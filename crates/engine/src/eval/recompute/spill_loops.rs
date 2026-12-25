@@ -108,6 +108,10 @@ impl CellStore {
         let mut from = 0;
         while let Some(id) = open.id_at(from) {
             from += 1;
+            // Nothing has a result that rests on a formula without one.
+            if from > chain.len() && !results.has(id) {
+                continue;
+            }
             let cells: Vec<_> = self
                 .result_cells(id)
                 .into_iter()
@@ -143,8 +147,11 @@ impl CellStore {
         let reads = self.open_reads(chain, start, affected, results);
         let of_chain = |members: &&Vec<FormulaId>| members.iter().any(|id| chain.contains(id));
         let mut found = FormulaWork::default();
-        found.extend(chain.iter().copied());
         found.extend(reads.loops().iter().filter(of_chain).flatten().copied());
+        if found.len() == 0 {
+            // It closed only through what its spills held before.
+            found.extend(chain.iter().copied());
+        }
 
         let mut beside: Vec<_> = reads.beside(&found).collect();
         beside.retain(|&id| results.spill_pass().loops.let_go_first(id));
@@ -214,14 +221,14 @@ impl CellStore {
         Ok(())
     }
 
-    /// The loop that `formulas` form. While loops iterate, with those that one of them
-    /// was in before.
+    /// The loop that `formulas` form. While loops iterate, and once formulas took turns
+    /// with a spill, with those that one of them was in before.
     fn joined_loop(
         &mut self,
         mut formulas: Vec<FormulaId>,
         results: &mut FormulaResults,
     ) -> OpenLoop {
-        if self.circular.is_iterating() {
+        if self.circular.is_iterating() || results.spill_pass().loops.are_joined(&formulas) {
             formulas = self.join_loops(formulas, results);
         }
 
@@ -245,6 +252,21 @@ impl CellStore {
         }
     }
 
+    /// Has `id` run again. When it only now joins the pass, the loop that it was in
+    /// before comes with it, as in [`Self::select_known_loops`].
+    pub(super) fn run_again(
+        &mut self,
+        id: FormulaId,
+        affected: &mut FormulaWork,
+        results: &mut FormulaResults,
+    ) {
+        if !affected.contains(id) {
+            if let Some(known) = self.circular.take_spill_loop_of(id) {
+                self.run_loop_again(&known.formulas, affected, results);
+            }
+        }
+        self.take_back(id, affected, results);
+    }
     fn run_loop_again(
         &self,
         formulas: &[FormulaId],
@@ -282,16 +304,31 @@ impl CellStore {
         all
     }
 
-    /// Whether `id` is in a loop that iterated and was settled without `spill`.
+    /// Opens the settled loops of `chain`, whose formulas take turns with a spill, and
+    /// has all of them stay one loop from now on. Returns them.
+    pub(super) fn join_turns(
+        &mut self,
+        mut chain: Vec<FormulaId>,
+        affected: &mut FormulaWork,
+        results: &mut FormulaResults,
+    ) -> Vec<FormulaId> {
+        for at in 0..chain.len() {
+            if let Some(known) = self.circular.take_spill_loop_of(chain[at]) {
+                self.run_loop_again(&known.formulas, affected, results);
+                chain.extend(known.formulas);
+            }
+        }
+        results.spill_pass().loops.join(&chain).to_vec()
+    }
+
+    /// Whether `id` is in a loop that was settled without `spill`.
     pub(super) fn is_settled_without(
         &self,
         id: FormulaId,
         spill: FormulaId,
         spill_pass: &SpillPass,
     ) -> bool {
-        self.circular.is_iterating()
-            && spill_pass.loops.is_closed(id)
-            && !spill_pass.loops.are_settled_together(id, spill)
+        spill_pass.loops.is_closed(id) && !spill_pass.loops.are_settled_together(id, spill)
     }
 
     /// Opens the settled loop of `id` again, because the spill `outside` changed

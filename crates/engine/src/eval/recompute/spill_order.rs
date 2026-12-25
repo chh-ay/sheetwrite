@@ -359,20 +359,23 @@ impl CellStore {
                 continue;
             }
             if !is_settled {
-                self.take_back(id, affected, results);
-                ran_with_old.extend(self.formula_slots.location(id));
+                ran_with_old.push((id, owner));
+                self.run_again(id, affected, results);
             }
             if taking_turns.is_none() && results.spill_pass().changed_again(id, owner) {
                 taking_turns = self.loop_from(id, owner, affected, results.spill_pass());
             }
         }
 
-        let mut readers = self.readers_of(&ran_with_old, results.spill_pass());
-        while let Some(id) = readers.pop() {
-            if self.has_used(id, affected, results) {
-                self.take_back(id, affected, results);
-                let cell = self.formula_slots.location(id);
-                readers.extend(self.readers_of(cell.as_slice(), results.spill_pass()));
+        while let Some((read, owner)) = ran_with_old.pop() {
+            let cell = self.formula_slots.location(read);
+            for id in self.readers_of(cell.as_slice(), results.spill_pass()) {
+                if self.has_used(id, affected, results) {
+                    ran_with_old.push((id, owner));
+                    self.run_again(id, affected, results);
+                } else if self.is_settled_without(id, owner, results.spill_pass()) {
+                    self.reopen_loop(id, owner, affected, results);
+                }
             }
         }
 
@@ -380,6 +383,7 @@ impl CellStore {
         // loop. One that still runs meets it itself.
         let is_running = |id: &FormulaId| results.visiting.contains(*id);
         if let Some(chain) = taking_turns.filter(|chain| !chain.iter().any(is_running)) {
+            let chain = self.join_turns(chain, affected, results);
             if let Err(NeededFirst(beside)) = self.break_loop(&chain, affected, results) {
                 results.run_first(beside);
             }
@@ -397,12 +401,6 @@ impl CellStore {
         affected: &FormulaWork,
         spill_pass: &mut SpillPass,
     ) -> Option<Vec<FormulaId>> {
-        // Without iteration, a settled loop shows 0 whatever changes.
-        let is_open = |id: FormulaId, spill_pass: &SpillPass| {
-            affected.contains(id)
-                && (self.circular.is_iterating() || !spill_pass.loops.is_closed(id))
-        };
-
         let mut found = vec![(reader, 0)];
         let mut seen = FormulaBits::default();
         seen.insert(reader);
@@ -425,7 +423,7 @@ impl CellStore {
             let mut readers = self.readers_of(&filled, spill_pass);
             readers.extend(spill_pass.waiting_for(id));
             readers.extend(spill_pass.loops.resting_on(id));
-            readers.retain(|&next| is_open(next, spill_pass) && seen.insert(next));
+            readers.retain(|&next| affected.contains(next) && seen.insert(next));
             found.extend(readers.into_iter().map(|next| (next, at)));
             at += 1;
         }

@@ -72,6 +72,7 @@ impl PassLoops {
 
     /// Ends [`Self::close`]. Whether `id` was closed.
     pub(super) fn open(&mut self, id: FormulaId) -> bool {
+        *self.settled_in.get_or_insert(id, 0) = 0;
         self.closed.remove(id)
     }
 
@@ -92,8 +93,12 @@ impl PassLoops {
         let mut all = Vec::with_capacity(formulas.len());
         for &id in formulas {
             match self.loop_of.get(id).copied() {
+                Some(before) if before == at => {}
                 Some(before) => all.append(&mut self.members[before]),
-                None => all.push(id),
+                None => {
+                    all.push(id);
+                    self.loop_of.get_or_insert(id, at);
+                }
             }
         }
         for &id in &all {
@@ -103,18 +108,28 @@ impl PassLoops {
         &self.members[at]
     }
 
+    /// Whether [`Self::join`] had one of `formulas` before.
+    pub(super) fn are_joined(&self, formulas: &[FormulaId]) -> bool {
+        formulas.iter().any(|&id| self.loop_of.get(id).is_some())
+    }
     /// Records that `formulas` were settled together. One that still ran wasn't,
     /// although it is in their loop.
     pub(super) fn note_settled(&mut self, formulas: &[FormulaId]) {
-        self.settled_count += 1;
+        // A part of a settled loop can close once more on its own.
+        let known = formulas.iter().filter_map(|&id| self.settled_in.get(id));
+        let mut loop_at = known.copied().max().unwrap_or_default();
+        if loop_at == 0 {
+            self.settled_count += 1;
+            loop_at = self.settled_count;
+        }
         for &id in formulas {
-            *self.settled_in.get_or_insert(id, 0) = self.settled_count;
+            *self.settled_in.get_or_insert(id, 0) = loop_at;
         }
     }
 
     /// Whether both formulas were last settled together.
     pub(super) fn are_settled_together(&self, id: FormulaId, other: FormulaId) -> bool {
-        let own = self.settled_in.get(id);
+        let own = self.settled_in.get(id).filter(|&&at| at != 0);
         own.is_some() && own == self.settled_in.get(other)
     }
 
