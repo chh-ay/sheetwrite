@@ -80,6 +80,15 @@ pub(super) struct OutputPlacement {
     pub(super) placed: FormulaResult<()>,
 }
 
+impl OutputPlacement {
+    const fn refused(changed: Vec<CellKey>, error: FormulaError) -> Self {
+        Self {
+            changed,
+            placed: Err(error),
+        }
+    }
+}
+
 impl CellStore {
     /// Places the cells as a formula spill does. `value_at(offset)` is row-major.
     pub(super) fn place_pivot_output<V: Borrow<Value>>(
@@ -97,10 +106,7 @@ impl CellStore {
         let is_on_sheet = self.sheets[owner].cells.is_inside(anchor_at.0, anchor_at.1)
             && self.grow_to_hold(owner, anchor_at).is_ok();
         if !is_on_sheet {
-            return OutputPlacement {
-                changed: Vec::new(),
-                placed: Err(FormulaError::Ref),
-            };
+            return OutputPlacement::refused(Vec::new(), FormulaError::Ref);
         }
 
         let data = &mut self.sheets[owner];
@@ -120,10 +126,7 @@ impl CellStore {
         let anchor_index = data.cells.index(anchor.0 as usize, anchor.1 as usize);
         if data.formulas.contains(anchor) || data.cells.source_kind_at(anchor_index) != KIND_EMPTY {
             vacated_cells(&mut changed);
-            return OutputPlacement {
-                changed,
-                placed: Err(FormulaError::Spill),
-            };
+            return OutputPlacement::refused(changed, FormulaError::Spill);
         }
         let admitted = if meets_merge {
             Err(FormulaError::Spill)
@@ -139,19 +142,13 @@ impl CellStore {
         if let Err(error) = has_grown {
             data.spill.refuse(range, &mut data.cells);
             vacated_cells(&mut changed);
-            return OutputPlacement {
-                changed,
-                placed: Err(error),
-            };
+            return OutputPlacement::refused(changed, error);
         }
 
         if !has_room || !data.spill.reserve(range, &mut data.cells) {
             data.spill.compact(&mut data.cells);
             vacated_cells(&mut changed);
-            return OutputPlacement {
-                changed,
-                placed: Err(FormulaError::Num),
-            };
+            return OutputPlacement::refused(changed, FormulaError::Num);
         }
 
         // The anchor just before the row-major body keeps the cells in ascending order, so the

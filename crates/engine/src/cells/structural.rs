@@ -60,7 +60,7 @@ impl CellStorage {
         let is_within_limit = checked_dense_cell_count(columns, self.column_room).is_some();
         if rows > self.column_room || !is_within_limit {
             self.set_column_room(room_with_spare(rows, columns), columns)?;
-        } else if columns > self.n_cols {
+        } else {
             self.add_dense_columns(columns)?;
         }
         self.row_count = rows;
