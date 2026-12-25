@@ -51,7 +51,8 @@ fn export(store: &mut CellStore, sheet: u32, options: SheetOptions, slice: usize
     let mut cells = WorkbookCells::start(store);
     let mut export = SheetExport::new(sheet, options);
     while export
-        .rows((&mut cells, store), &mut writer, &mut Host, slice)
+        .rows(store, &mut writer, &mut Host)
+        .write(&mut cells, slice)
         .unwrap()
     {}
 
@@ -162,13 +163,16 @@ fn a_file_has_the_state_at_its_start() {
             let mut cells = WorkbookCells::start(&mut store);
             let mut export = SheetExport::new(sheet, SheetOptions::default());
             for _ in 0..rows_before {
-                let slice = export.rows((&mut cells, &store), &mut writer, &mut Host, 1);
+                let slice = export
+                    .rows(&store, &mut writer, &mut Host)
+                    .write(&mut cells, 1);
                 assert_eq!(slice, Ok(true));
             }
             cells.before_change(&store);
             change(&mut store, sheet);
             while export
-                .rows((&mut cells, &store), &mut writer, &mut Host, 1)
+                .rows(&store, &mut writer, &mut Host)
+                .write(&mut cells, 1)
                 .unwrap()
             {
                 cells.before_change(&store);
@@ -190,7 +194,9 @@ fn an_export_that_ends_halfway_lets_the_store_clean_its_texts() {
         let mut writer = started_sheet();
         let mut cells = WorkbookCells::start(&mut store);
         let mut export = SheetExport::new(sheet, SheetOptions::default());
-        let slice = export.rows((&mut cells, &store), &mut writer, &mut Host, 1);
+        let slice = export
+            .rows(&store, &mut writer, &mut Host)
+            .write(&mut cells, 1);
         assert_eq!(slice, Ok(true));
         cells.before_change(&store);
         store.set_string(sheet, 0, 1, "in place of another text", 0);

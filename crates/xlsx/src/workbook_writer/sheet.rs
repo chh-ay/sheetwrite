@@ -119,11 +119,11 @@ impl<W: Write> SheetWriter<W> {
 
         let mut xml = String::new();
         let mut root = spreadsheet_part(&mut xml, "worksheet").content();
-        root.content_from_typescript(&ids.put_into(&properties)?);
+        root.piece(&ids.put_into(&properties)?);
         if let Some(area) = sheet.used_area {
             root.child("dimension").attribute("ref", area);
         }
-        root.content_from_typescript(&ids.put_into(&before_cells)?);
+        root.piece(&ids.put_into(&before_cells)?);
         let cells = root.child("sheetData").content().leave_open();
         let worksheet = root.leave_open();
 
@@ -279,7 +279,7 @@ impl<W: Write> SheetWriter<W> {
         }
         self.cells.resume(&mut self.xml).end();
         let mut worksheet = self.worksheet.resume(&mut self.xml);
-        worksheet.content_from_typescript(&self.ids.put_into(&self.after_cells)?);
+        worksheet.piece(&self.ids.put_into(&self.after_cells)?);
 
         let mut table_parts = Vec::with_capacity(self.tables.len());
         if !self.tables.is_empty() {
@@ -298,7 +298,7 @@ impl<W: Write> SheetWriter<W> {
 
         if !self.extensions.is_empty() {
             let mut extensions = worksheet.child("extLst").content();
-            extensions.content_from_typescript(&self.ids.put_into(&self.extensions)?);
+            extensions.piece(&self.ids.put_into(&self.extensions)?);
         }
 
         worksheet.end();

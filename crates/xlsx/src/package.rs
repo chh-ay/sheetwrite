@@ -67,7 +67,10 @@ impl<F: Read + Seek> PackageReader<F> {
             }
         }
 
-        String::from_utf8(bytes).map_err(|_error| Error::from(XmlFault::Encoding).at(name, None))
+        #[expect(clippy::map_err_ignore, reason = "the fault says the same")]
+        let text =
+            String::from_utf8(bytes).map_err(|_| Error::from(XmlFault::Encoding).at(name, None));
+        text
     }
 
     /// Writes the archive with other parts, by their names in lower case. The rest is copied byte

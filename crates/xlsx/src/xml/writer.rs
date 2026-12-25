@@ -42,7 +42,7 @@ macro_rules! whole_numbers {
     ($($number:ty),*) => {$(
         impl XmlValue for $number {
             fn push_to(self, xml: &mut String, _: Place) {
-                let _infallible = write!(xml, "{self}");
+                _ = write!(xml, "{self}");
             }
         }
     )*};
@@ -124,8 +124,8 @@ impl<'x> OpenTag<'x> {
         }
     }
 
-    /// Attributes that TypeScript wrote, each with a space before it.
-    pub(crate) fn attributes_from_typescript(self, attributes: &str) -> Self {
+    /// Attributes that another writer made, each with a space before it.
+    pub(crate) fn attribute_piece(self, attributes: &str) -> Self {
         self.0.xml.push_str(attributes);
         self
     }
@@ -151,8 +151,8 @@ impl Element<'_> {
         self.0.content().push_str(xml);
     }
 
-    /// XML that TypeScript wrote.
-    pub(crate) fn content_from_typescript(&mut self, xml: &str) {
+    /// XML that another writer made. It isn't checked.
+    pub(crate) fn piece(&mut self, xml: &str) {
         if !xml.is_empty() {
             self.0.content().push_str(xml);
         }

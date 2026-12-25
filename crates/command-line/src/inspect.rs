@@ -188,9 +188,7 @@ fn rows_of(sheet: &FileSheet, area: Area, wants_formulas: bool) -> Vec<Vec<CellC
             CellContent::value_of(cell).unwrap_or(CellContent::Blank)
         };
 
-        if let Some(target) = rows.get_mut(row).and_then(|cells| cells.get_mut(column)) {
-            *target = content;
-        }
+        rows[row][column] = content;
     }
 
     rows

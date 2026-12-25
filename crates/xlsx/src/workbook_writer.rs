@@ -175,7 +175,8 @@ impl<W: Write> WorkbookWriter<W> {
         if ids.is_empty() {
             new_part.write(bytes)?;
         } else {
-            let xml = std::str::from_utf8(bytes).map_err(|_fault| XmlFault::Encoding)?;
+            #[expect(clippy::map_err_ignore, reason = "the fault says the same")]
+            let xml = std::str::from_utf8(bytes).map_err(|_| XmlFault::Encoding)?;
             new_part.write(ids.put_into(xml)?.as_bytes())?;
         }
 
@@ -286,7 +287,7 @@ fn workbook_xml<W: Write>(
     if workbook.date_system == DateSystem::From1904 {
         root.child("workbookPr").attribute("date1904", true);
     }
-    root.content_from_typescript(&pieces.views);
+    root.piece(&pieces.views);
 
     let mut sheets = root.child("sheets").content();
     for (index, sheet) in workbook.sheets.iter().enumerate() {
@@ -308,7 +309,7 @@ fn workbook_xml<W: Write>(
 
     if !link_names.is_empty() || !pieces.external_references.is_empty() {
         let mut references = root.child("externalReferences").content();
-        references.content_from_typescript(&pieces.external_references);
+        references.piece(&pieces.external_references);
         for name in link_names {
             let target = Target::Part(name.clone());
             let id = part.relate(&relationship("externalLink"), target)?;
@@ -323,16 +324,16 @@ fn workbook_xml<W: Write>(
         for defined in &workbook.names {
             write_name(&mut names, defined);
         }
-        names.content_from_typescript(&pieces.names);
+        names.piece(&pieces.names);
     }
 
     if workbook.recalculates_on_open || !pieces.calculation.is_empty() {
         let on_open = workbook.recalculates_on_open.then_some(true);
         root.child("calcPr")
             .optional_attribute("fullCalcOnLoad", on_open)
-            .attributes_from_typescript(&pieces.calculation);
+            .attribute_piece(&pieces.calculation);
     }
-    root.content_from_typescript(&pieces.after_calculation);
+    root.piece(&pieces.after_calculation);
 
     root.end();
     Ok(xml)

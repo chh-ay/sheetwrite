@@ -308,12 +308,11 @@ impl LoadedSheet {
                 self.old_arrays.push(at);
             }
 
+            // One value has no cell to fight over.
             if matches!(formula.saved(), Some(BlockCell::Error(CellError::Spill))) {
                 self.spills.push((at, SavedSpill::Blocked));
             } else if !is_one_cell {
                 self.spills.push((at, SavedSpill::Filled));
-            } else {
-                // One value has no cell to fight over.
             }
 
             let last_row = at.0 + filled.rows.get() - 1;

@@ -133,7 +133,7 @@ fn cells_out_of_order_are_refused() {
 #[test]
 fn hidden_rows_are_marked_with_and_without_cells() {
     let sheet = NewSheet {
-        rows: [[0, 1], [3, 3], [5, 5]].map(hidden).to_vec(),
+        rows: vec![hidden(0, 1), hidden(3, 3), hidden(5, 5)],
         ..plain_sheet()
     };
     let one = WrittenValue::Number(1.0);
@@ -149,11 +149,11 @@ fn hidden_rows_are_marked_with_and_without_cells() {
 
     let columns = RowSettings {
         rows: Lines::between(Axis::Column, 0, 1).unwrap(),
-        ..hidden([0, 1])
+        ..hidden(0, 1)
     };
     for rows in [
-        vec![hidden([3, 3]), hidden([1, 1])],
-        vec![hidden([0, 1]), hidden([1, 2])],
+        vec![hidden(3, 3), hidden(1, 1)],
+        vec![hidden(0, 1), hidden(1, 2)],
         vec![columns],
     ] {
         let sheet = NewSheet {
@@ -165,7 +165,7 @@ fn hidden_rows_are_marked_with_and_without_cells() {
     }
 }
 
-fn hidden([first, last]: [u32; 2]) -> RowSettings {
+fn hidden(first: u32, last: u32) -> RowSettings {
     RowSettings {
         rows: Lines::between(Axis::Row, first, last).unwrap(),
         height: None,

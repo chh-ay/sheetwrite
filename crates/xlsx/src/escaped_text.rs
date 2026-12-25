@@ -33,7 +33,7 @@ pub(crate) fn push_cell_text(xml: &mut String, text: &str) {
 
         if is_forbidden || looks_escaped {
             push_escaped(xml, &text[plain_start..index]);
-            let _infallible = write!(xml, "_x{:04X}_", u32::from(character));
+            _ = write!(xml, "_x{:04X}_", u32::from(character));
             plain_start = index + character.len_utf8();
         }
     }
@@ -59,7 +59,7 @@ fn push_attribute_text(xml: &mut String, text: &str) {
         let plain = part.trim_end_matches(['\t', '\n']);
         push_cell_text(xml, plain);
         if let Some(space) = part[plain.len()..].chars().next() {
-            let _infallible = write!(xml, "_x{:04X}_", u32::from(space));
+            _ = write!(xml, "_x{:04X}_", u32::from(space));
         }
     }
 }

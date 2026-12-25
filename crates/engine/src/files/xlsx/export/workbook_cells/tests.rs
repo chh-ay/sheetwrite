@@ -41,7 +41,9 @@ fn a_cell_that_is_missing_in_the_file_stops_the_export() {
     store.clear_cell(sheet, 4, 0, 0);
 
     let mut export = SheetExport::new(sheet, SheetOptions::default());
-    let ended = export.rows((&mut cells, &store), &mut open_sheet(), &mut NoHost, 10);
+    let ended = export
+        .rows(&store, &mut open_sheet(), &mut NoHost)
+        .write(&mut cells, 10);
     assert_eq!(
         ended.unwrap_err().to_string(),
         "The file would lack cells of a sheet, so it isn't finished (the sheet Data, 1 of 2 cells)."
@@ -57,7 +59,9 @@ fn a_file_whose_cells_did_not_fit_in_memory_ends_with_an_error() {
         SheetExport::new(sheet, SheetOptions::default()),
     );
     assert_eq!(
-        export.rows((&mut cells, &store), &mut writer, &mut NoHost, 1),
+        export
+            .rows(&store, &mut writer, &mut NoHost)
+            .write(&mut cells, 1),
         Ok(true)
     );
     // What `before_change` leaves when memory runs out.
@@ -65,7 +69,9 @@ fn a_file_whose_cells_did_not_fit_in_memory_ends_with_an_error() {
     cells.state = State::Lost;
 
     cells.before_change(&store);
-    let ended = export.rows((&mut cells, &store), &mut writer, &mut NoHost, 1);
+    let ended = export
+        .rows(&store, &mut writer, &mut NoHost)
+        .write(&mut cells, 1);
     assert_eq!(
         ended.unwrap_err().to_string(),
         "There is too little memory to finish the file, because the workbook changed meanwhile."

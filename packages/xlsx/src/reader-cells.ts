@@ -104,8 +104,12 @@ export function valueCells(
   });
 }
 
-/** The problems that are warnings of the codec, with its code. */
-const PROBLEM_WARNINGS: Readonly<Partial<Record<string, XlsxWorkbookWarning["code"]>>> = {
+/**
+ * The codec's own code for each problem of the engine. A problem that isn't here is an
+ * `unsupported-feature`, so that nothing new is lost in silence. `null` isn't reported.
+ */
+// Really wanted: the engine's problems as they are, with their own codes.
+const SLOP_PROBLEM_WARNINGS: Readonly<Partial<Record<string, XlsxWorkbookWarning["code"] | null>>> = {
   "rich-text": "rich-text",
   "phonetic-text": "rich-text",
   "date-text": "unsupported-cell-value",
@@ -118,6 +122,24 @@ const PROBLEM_WARNINGS: Readonly<Partial<Record<string, XlsxWorkbookWarning["cod
   "refused-formula": "formula-loss",
   "live-data-formula": "external-formula",
   "getting-data": "unsupported-feature",
+  // The text is the same, and nobody can do anything about it.
+  apostrophe: null,
+  // TypeScript reads all of these itself and reports what it can't keep.
+  "unknown-format": null,
+  "macro-name": null,
+  "program-link": null,
+  "unknown-total": null,
+  "name-not-loaded": null,
+  "table-not-loaded": null,
+  "linked-workbook-not-loaded": null,
+  "linked-values-not-loaded": null,
+  "content-not-read": null,
+  "calculation-content-not-read": null,
+  "hidden-rows-not-read": null,
+  "pivot-table-not-read": null,
+  "excel-name-not-read": null,
+  "sheet-protection-not-read": null,
+  "edit-rules-not-read": null,
 };
 
 /** Reports what the engine lost. The TypeScript readers and writers report the rest. */
@@ -127,10 +149,10 @@ export function warnProblems(
   context: XlsxCodecContext,
 ): void {
   for (const { code: found, message, location } of problems) {
-    const code = PROBLEM_WARNINGS[found];
-    if (code === undefined) continue;
+    const code = SLOP_PROBLEM_WARNINGS[found];
+    if (code === null) continue;
     emitWarning(context, {
-      code,
+      code: code ?? "unsupported-feature",
       message,
       ...place,
       // A sheet's name can have a `!` too, but a cell can't.

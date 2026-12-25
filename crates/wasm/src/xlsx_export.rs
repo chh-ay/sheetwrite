@@ -373,12 +373,8 @@ impl XlsxExport {
             failure: None,
         };
         let has_more = export
-            .rows(
-                (&mut cells.0.borrow_mut(), &store.0),
-                writer,
-                &mut speller,
-                count,
-            )
+            .rows(&store.0, writer, &mut speller)
+            .write(&mut cells.0.borrow_mut(), count)
             .map_err(failure)?;
         match speller.failure {
             Some(thrown) => Err(thrown),

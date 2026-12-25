@@ -351,7 +351,7 @@ pub(crate) fn write_value(xml: &mut String, prefix: &str, value: WrittenValue<'_
 /// The shortest text that reads back as the same number. Excel has no subnormal numbers and takes
 /// them for 0.
 pub(crate) fn push_number(xml: &mut String, number: f64) {
-    let _infallible = if number.is_subnormal() {
+    _ = if number.is_subnormal() {
         write!(xml, "0")
     } else if number == 0.0 || PLAIN_NUMBERS.contains(&number.abs()) {
         write!(xml, "{number}")
@@ -367,7 +367,7 @@ impl XmlValue for f64 {
 }
 
 fn push_whole_number(xml: &mut String, number: u32) {
-    let _infallible = write!(xml, "{number}");
+    _ = write!(xml, "{number}");
 }
 
 fn push_parts(xml: &mut String, parts: &[&str]) {
