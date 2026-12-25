@@ -3,7 +3,8 @@
 import { REFERENCE_VALUE_REFUSED } from "../document-protocol.js";
 import { errorMessage } from "../error-text.js";
 import { SheetwriteError } from "../errors.js";
-import { hostColumnType, HostTexts, type HostValue, UnreadTexts } from "../host-data.js";
+import { hostColumnType, HostTexts, type HostValue } from "../host-data.js";
+import { UnreadTexts } from "../load-problems.js";
 import type { CellValue, Column } from "../types/cell.js";
 import type { DataCell, DataColumnTypes, DataSourceColumnBand, RowData } from "../types/data.js";
 import type { Style } from "../types/style.js";
@@ -85,7 +86,7 @@ export function readPageCells(
   }
 
   for (const { col, type, texts } of page_columns) {
-    const unread = new UnreadTexts(type);
+    const unread = new UnreadTexts(type, start, start + rowCount);
     texts.read((index, value) => {
       const cell = cells[index]!;
       cell.value = { kind: "literal", value };

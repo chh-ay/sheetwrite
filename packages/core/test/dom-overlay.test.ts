@@ -245,6 +245,23 @@ describe("retained DOM cell renderer overlay", () => {
     grid.destroy();
   });
 
+  it.each([0, 1])("paints a canvas renderer again on refresh, with %d frozen rows", (frozen) => {
+    const { workbook, data } = fixture();
+    workbook.sheets[0]!.frozenRows = frozen;
+    workbook.sheets[0]!.frozenCols = frozen;
+    let mood = "asleep";
+    const painted: string[] = [];
+    const { grid } = mount(workbook, data, {
+      dom: { canvas: () => painted.push(mood) },
+    });
+
+    painted.length = 0;
+    mood = "awake";
+    grid.refresh();
+    expect(new Set(painted)).toEqual(new Set(["awake"]));
+    grid.destroy();
+  });
+
   it("keeps the 32-actor by 8-range limit to labels and flags below the column headers", () => {
     const { workbook, data } = fixture();
     const { grid, host } = mount(workbook, data);

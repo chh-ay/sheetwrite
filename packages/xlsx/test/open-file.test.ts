@@ -5,7 +5,7 @@
 import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 
 import {
-  createGridFromSnapshot,
+  createGrid,
   fromXlsxWorkbookFile,
   type Grid,
   initSheetwrite,
@@ -47,11 +47,11 @@ let restore: () => void;
 beforeAll(async () => {
   await initSheetwrite({ addons: [xlsxAddon()] });
 });
-beforeEach(() => {
+beforeEach(async () => {
   restore = installCanvasTestStubs();
   host = document.createElement("div");
   document.body.append(host);
-  grid = createGridFromSnapshot(host, book([sheet("before", "Before")]));
+  grid = await createGrid(host, { snapshot: book([sheet("before", "Before")]) });
 });
 afterEach(() => {
   grid.destroy();
@@ -78,7 +78,7 @@ async function opens_as_its_snapshot(bytes: Uint8Array): Promise<void> {
   const file = new File([new Uint8Array(bytes)], "book.xlsx");
   const other_host = document.createElement("div");
   document.body.append(other_host);
-  const loaded = createGridFromSnapshot(other_host, await fromXlsxWorkbookFile(file));
+  const loaded = await createGrid(other_host, { snapshot: await fromXlsxWorkbookFile(file) });
 
   try {
     await openFile(grid, host, file);

@@ -44,12 +44,7 @@ Result with a server that applies both commits: the grid shows both edits at onc
 <summary>Full setup</summary>
 
 ```ts prelude="collaboration" partial="requires the persistenceAdapter shown below, a remoteOperationSource from your transport, and a #grid host and #save button in the page" title="Load, mount and sync a grid"
-import {
-  createGridFromSnapshot,
-  initSheetwrite,
-  type PersistenceAdapter,
-  type RemoteOperationSource,
-} from "@sheetwrite/core";
+import { createGrid, type PersistenceAdapter, type RemoteOperationSource } from "@sheetwrite/core";
 import { SyncCoordinator } from "@sheetwrite/core/sync";
 import "@sheetwrite/core/styles.css";
 
@@ -61,10 +56,9 @@ const saveButton = document.querySelector<HTMLButtonElement>("#save");
 if (host === null || saveButton === null) throw new Error("Missing #grid or #save");
 host.style.height = "320px";
 
-await initSheetwrite();
 const documentId = "workbook-42";
 const snapshot = await persistenceAdapter.load(documentId);
-const grid = createGridFromSnapshot(host, snapshot);
+const grid = await createGrid(host, { snapshot });
 const sync = new SyncCoordinator(grid, persistenceAdapter, {
   documentId,
   serverVersion: snapshot.version ?? 0,
@@ -348,7 +342,7 @@ clear the old durable IDs, remount, and submit the safe results as new
 mutations:
 
 ```ts prelude="collaboration" partial="requires surrounding host state" title="Partial example"
-import { createGridFromSnapshot, type Grid, type PersistenceCommitResponse } from "@sheetwrite/core";
+import { createGrid, type Grid, type PersistenceCommitResponse } from "@sheetwrite/core";
 import { rebaseDocumentOperations, SyncCoordinator } from "@sheetwrite/core/sync";
 
 type ConflictResponse = Extract<PersistenceCommitResponse, { status: "conflict" }>;
@@ -397,7 +391,7 @@ async function reloadAfterConflict(
   session.sync.destroy();
   session.grid.destroy();
 
-  const grid = createGridFromSnapshot(document.querySelector("#grid")!, latest);
+  const grid = await createGrid(document.querySelector("#grid")!, { snapshot: latest });
   const sync = new SyncCoordinator(grid, persistenceAdapter, {
     documentId,
     serverVersion: latest.version ?? 0,
