@@ -38,9 +38,7 @@ impl Pairing {
 /// stores none.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum ReadSize {
-    /// What the sheet stores.
     Stored,
-    /// What the formula writes.
     Written,
     /// All ranges are written in one size, and none has data past this one.
     Common(Extent),
@@ -72,8 +70,7 @@ impl ReadSize {
         }
     }
 
-    /// The size in which `range` is read; `stored` is the part that its sheet
-    /// stores.
+    /// `stored` is the part that its sheet stores.
     pub(super) fn of_range(
         self,
         store: &CellStore,

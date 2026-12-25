@@ -9,7 +9,6 @@
 
 use crate::types::{FormulaError, Value};
 
-/// How many powers of two the result lies below the left operand to become 0.
 const LOST_EXPONENTS: u64 = 50;
 
 const MANTISSA_BITS: u32 = f64::MANTISSA_DIGITS - 1;
@@ -20,8 +19,7 @@ const fn exponent(number: f64) -> u64 {
     (number.to_bits() >> MANTISSA_BITS) & EXPONENT_MASK
 }
 
-/// `sum`, the result of adding a number to `left` or taking one from it, or 0
-/// when almost nothing of `left` remains.
+/// Returns `sum`, or 0 when almost nothing of `left` remains.
 #[inline(always)]
 const fn remainder(left: f64, sum: f64) -> f64 {
     if exponent(left) >= exponent(sum) + LOST_EXPONENTS {
@@ -31,8 +29,7 @@ const fn remainder(left: f64, sum: f64) -> f64 {
     }
 }
 
-/// The value of a formula's last addition. Unlike a product, a sum keeps a
-/// subnormal number.
+/// Unlike a product, a sum keeps a subnormal number.
 #[inline(always)]
 pub(super) const fn last_sum(left: f64, sum: f64) -> Value {
     if sum.is_finite() {

@@ -1,5 +1,3 @@
-//! Financial function family dispatch.
-
 use crate::calc::Func;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
 
@@ -149,7 +147,6 @@ fn rate(values: &FuncAccumulator) -> Result<f64, FormulaError> {
         timing: payment_timing(values, 4)?,
     };
     let guess = number_arg(values, 5, Some(0.1))?;
-    // Excel 16 answers #VALUE! for a guess at or below -1.
     if guess <= -1.0 {
         return Err(FormulaError::Value);
     }
@@ -235,7 +232,6 @@ fn ppmt(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     finite(-(present_value + future_value) * share)
 }
 
-/// The arguments of IPMT and PPMT.
 fn loan_and_period(values: &FuncAccumulator) -> FormulaResult<(Loan, f64)> {
     require_arity(values, 4, 6)?;
     let rate = number_arg(values, 0, None)?;
@@ -248,9 +244,6 @@ fn loan_and_period(values: &FuncAccumulator) -> FormulaResult<(Loan, f64)> {
     Ok((loan, period))
 }
 
-/// The terms PMT, IPMT and PPMT share: the rate per period, the number of
-/// periods, the present and future values, and whether payments fall at the
-/// start of each period.
 #[derive(Clone, Copy)]
 struct Loan {
     rate: f64,
@@ -261,9 +254,8 @@ struct Loan {
 }
 
 impl Loan {
-    /// The loan at `rate` whose periods, present value, future value and
-    /// timing are the arguments from `periods` on, read in argument order so
-    /// the first error among them is the result.
+    /// Reads the arguments from `periods` on in argument order, so the first error among them is
+    /// the result.
     fn read(rate: f64, values: &FuncAccumulator, periods: usize) -> Result<Self, FormulaError> {
         Ok(Self {
             rate,
@@ -275,8 +267,6 @@ impl Loan {
     }
 }
 
-/// The terms RATE solves for: everything a loan has but its rate, and the
-/// payment instead.
 #[derive(Clone, Copy)]
 struct RateTerms {
     periods: f64,
@@ -317,10 +307,7 @@ fn timing_factor(rate: f64, timing: bool) -> f64 {
     }
 }
 
-/// What `periods` of compounding at `rate` do to a present value and to a
-/// payment per period, shared by PV and FV.
 struct PeriodicTerms {
-    /// `(1 + rate)^periods`.
     growth: f64,
     /// The future value of one payment per period: `(growth - 1) / rate`,
     /// or `periods` at a zero rate.
@@ -362,7 +349,6 @@ fn periodic_terms(rate: f64, periods: f64) -> FormulaResult<PeriodicTerms> {
 struct Discount {
     /// `(1 + rate)^-periods`.
     factor: f64,
-    /// The present value of one payment per period.
     annuity: f64,
 }
 
@@ -486,7 +472,6 @@ fn solve_root(
     guess: f64,
     mut sample: impl FnMut(f64) -> Result<RootSample, FormulaError>,
 ) -> Result<f64, FormulaError> {
-    // Excel 16 answers #VALUE! for a guess at or below -1.
     if guess <= -1.0 {
         return Err(FormulaError::Value);
     }

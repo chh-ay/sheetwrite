@@ -21,7 +21,6 @@ use super::preview_limits::RangeRead;
 use super::settled_columns::SettledRange;
 use super::{not_loaded, preview_limits, EvalAt, EvalPass};
 
-/// Cells that are read a column of some rows at a time.
 pub(super) trait Blocks {
     /// The rows and columns that hold cells; those past them are empty.
     fn stored_shape(&self) -> (usize, usize);
@@ -51,8 +50,8 @@ pub(super) trait SingleCells: Blocks {
     ) -> Result<Value, FormulaError>;
 }
 
-/// The part of a range that its sheet stores, which may be nothing, where all
-/// cells are typed. Most formulas need no more than this.
+/// The stored part of a range, which may be nothing, where all cells are typed. Most formulas need
+/// no more than this.
 #[derive(Clone, Copy)]
 pub(super) struct TypedCells<'a> {
     cells: &'a CellStorage,
@@ -82,7 +81,6 @@ pub(super) struct BlockCopy {
 }
 
 impl<'a> TypedCells<'a> {
-    /// `#REF!` for a sheet that is gone.
     #[inline]
     pub(super) fn open(store: &'a CellStore, range: CellRange) -> Result<Self, FormulaError> {
         let typed = Self::open_charged(store, range)?;
@@ -95,7 +93,6 @@ impl<'a> TypedCells<'a> {
         Ok(typed)
     }
 
-    /// [`Self::open`] for a read that the preview's limits already count.
     #[inline]
     fn open_charged(store: &'a CellStore, range: CellRange) -> Result<Self, FormulaError> {
         let clipped = ClippedRange::of(store, range)?;
@@ -178,7 +175,6 @@ impl<'a> RangeBlocks<'a> {
         Ok(Self::around(stored, store, range, depth))
     }
 
-    /// [`Self::open`] for a read that the preview's limits already count.
     pub(super) fn open_charged(
         store: &'a CellStore,
         range: CellRange,
@@ -188,7 +184,6 @@ impl<'a> RangeBlocks<'a> {
         Ok(Self::around(stored, store, range, depth))
     }
 
-    /// The range whose stored part is `stored`.
     pub(super) const fn around(
         stored: TypedCells<'a>,
         store: &'a CellStore,
@@ -251,8 +246,7 @@ impl<'a> RangeBlocks<'a> {
         self.settled.get_or_init(read).as_ref()
     }
 
-    /// Copies rows of one page that hold typed cells only, `false` when they
-    /// hold anything else.
+    /// Returns `false` when the rows hold anything but typed cells.
     fn copy_page(&self, column: usize, rows: Range<usize>, copy: &mut BlockCopy) -> bool {
         let cells = self.stored.cells;
         if !cells.is_paged() {
@@ -282,8 +276,7 @@ impl<'a> RangeBlocks<'a> {
         true
     }
 
-    /// Copies rows whose formulas all have their results in the sheet, `false`
-    /// when one doesn't.
+    /// Returns `false` when a formula has no result in the sheet yet.
     fn copy_results(
         &self,
         column: usize,
@@ -366,7 +359,6 @@ impl SingleCells for RangeBlocks<'_> {
     }
 }
 
-/// The bits in which any of some kinds differs from that of a number.
 #[derive(Clone, Copy)]
 struct KindsSeen(u8);
 
@@ -389,7 +381,6 @@ impl KindsSeen {
         )
     }
 
-    /// Whether no cell holds a formula or a spilled value.
     const fn are_typed(self) -> bool {
         self.0 & !LITERAL_KIND_BITS == 0
     }

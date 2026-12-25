@@ -21,8 +21,7 @@ use crate::formula_slots::FormulaStore;
 use crate::row_visibility::{HiddenRowCursor, SkippedRows};
 use crate::sheet::SheetData;
 
-/// Whether `ast` calls SUBTOTAL or AGGREGATE anywhere, through the defined
-/// names it reads too.
+/// Looks through the defined names that the formula reads too.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node calls no function"
@@ -46,9 +45,8 @@ pub(crate) fn ast_calls_subtotal(ast: &Ast, names: NameScope<'_>) -> bool {
     }
 }
 
-/// What a SUBTOTAL or AGGREGATE reference argument leaves out. A skipped
-/// cell is read as blank and is not evaluated, so an error there does not
-/// reach the result.
+/// A skipped cell is read as blank and is not evaluated, so an error there does not reach the
+/// result.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct SkippedCells {
     pub(crate) rows: Option<SkippedRows>,
@@ -56,7 +54,6 @@ pub(crate) struct SkippedCells {
 }
 
 impl SkippedCells {
-    /// The rows of `sheet` this skips, as a cursor for a walk down the rows.
     pub(crate) fn hidden_rows(self, sheet: &SheetData) -> HiddenRowCursor {
         self.rows.map_or_else(HiddenRowCursor::default, |rows| {
             sheet.visibility.hidden_rows(rows)
@@ -95,8 +92,7 @@ impl CellSink for SubtotalFold {
     }
 }
 
-/// The function and hidden rows of a SUBTOTAL code, or the error a code that
-/// isn't one gives once every argument is read.
+/// The error of a code that isn't one is given once every argument is read.
 fn subtotal_code(value: &Value, missing: bool) -> SubtotalCode {
     if missing {
         return Err(FormulaError::Value);
@@ -110,11 +106,10 @@ fn subtotal_code(value: &Value, missing: bool) -> SubtotalCode {
 }
 
 impl CellStore {
-    /// SUBTOTAL, with its references read in place: hidden rows are stepped
-    /// over run by run, and only formula cells are checked for a nested
-    /// SUBTOTAL. Every argument is read in order, as the function accumulator
-    /// reads it, so the same error wins. See `eval_func_family` for why
-    /// families live in out-of-line `*_family` handlers.
+    /// Hidden rows are stepped over run by run, and only formula cells are checked for a nested
+    /// SUBTOTAL. Every argument is read in order, so the same error wins as in the function
+    /// accumulator. See `eval_func_family` for why families live in out-of-line `*_family`
+    /// handlers.
     #[inline(never)]
     pub(super) fn eval_subtotal_family(
         &self,
@@ -136,7 +131,6 @@ impl CellStore {
             return first;
         }
 
-        // A code that is no function is reported once every argument is read.
         let code = subtotal_code(&first, matches!(code_arg, Ast::Missing));
         let (function, rows) = code.unwrap_or((9, SkippedRows::Filtered));
         let mut reader = SubtotalReader {
@@ -165,7 +159,7 @@ struct SubtotalReader<'a> {
     store: &'a CellStore,
     skipped: SkippedCells,
     fold: SubtotalFold,
-    /// Cells of the call so far, against the accumulator's limit.
+    /// These count against the accumulator's limit.
     cells: u64,
 }
 
@@ -198,7 +192,6 @@ impl SubtotalReader<'_> {
 
         let view = RangeView::clipped(self.store, range, depth)?;
         let (rows, columns) = view.shape();
-        // A product past usize is past the limit too, so saturating is exact.
         let cells = u64::try_from(rows.saturating_mul(columns)).unwrap_or(u64::MAX);
         if self.cells.saturating_add(cells) > RANGE_CELL_LIMIT {
             return Err(FormulaError::Num);

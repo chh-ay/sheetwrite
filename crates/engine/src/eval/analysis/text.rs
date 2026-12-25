@@ -56,14 +56,13 @@ const MAX_DECIMALS: i64 = 127;
 /// Any number rounds to 0 at this many places left of the point, so fewer
 /// decimals change nothing.
 const MIN_DECIMALS: i64 = -400;
-/// The longest text DOLLAR and FIXED return; a longer one is `#VALUE!`.
+/// A longer text is `#VALUE!`.
 const MAX_FIXED_CHARS: usize = 254;
 
 struct Context<'a, 'p> {
     store: &'a CellStore,
     sheet: SheetHandle,
     pass: &'a mut EvalPass<'p>,
-    /// Depth of the function call; its arguments evaluate one level deeper.
     depth: usize,
 }
 
@@ -128,16 +127,13 @@ impl Context<'_, '_> {
         }
     }
 
-    /// Whether `ast` is a range or gives an array.
     fn is_array(&self, ast: &Ast) -> bool {
         let names = self.store.name_scope(self.sheet);
         range_from_ast(ast, names).is_some()
             || super::super::array::ast_produces_array(ast, self.pass.shapes(names))
     }
 
-    /// The delimiter argument of TEXTBEFORE and TEXTAFTER: one text, read
-    /// as a scalar argument without a list to hold it, or the texts of an
-    /// array or range to match any of.
+    /// One text is read as a scalar argument, without a list to hold it.
     fn any_delimiter(&mut self, arguments: &[Ast]) -> Result<AnyDelimiter, FormulaError> {
         match optional_ast(arguments, 1) {
             Some(ast) if self.is_array(ast) => self.delimiter_list(ast).map(AnyDelimiter::Many),
@@ -156,8 +152,6 @@ impl Context<'_, '_> {
         Ok(delimiters)
     }
 
-    /// The texts of a delimiter argument: one value, or an array or range
-    /// of delimiters to match any of.
     fn delimiter_list(&mut self, ast: &Ast) -> Result<Vec<String>, FormulaError> {
         let matrix = self.matrix(ast)?;
         let mut delimiters = Vec::new();
@@ -233,7 +227,6 @@ fn delimiter_length(
     Ok(Some(end))
 }
 
-/// The delimiters of TEXTBEFORE and TEXTAFTER.
 enum AnyDelimiter {
     One(String),
     Many(Vec<String>),
@@ -262,7 +255,6 @@ fn first_delimiter_length(
     Ok(None)
 }
 
-/// Whether TEXTSPLIT keeps the empty text between two adjacent delimiters.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum EmptyParts {
     Keep,
@@ -345,7 +337,6 @@ fn before_after(
         return Err(FormulaError::Value);
     }
     let is_before = function == Function::TEXTBEFORE;
-    // An empty delimiter matches at once.
     if delimiters.iter().any(String::is_empty) {
         return text_value(if is_before == (instance > 0) {
             String::new()
@@ -402,10 +393,9 @@ fn before_after(
     }
 }
 
-/// TEXTBEFORE and TEXTAFTER of empty text: only an empty delimiter matches,
-/// giving empty text, and the end of the text never counts as one. An
-/// instance that is given is #VALUE!: empty text has no place for it
-/// (verified in Excel 16.0.20625).
+/// Only an empty delimiter matches, giving empty text, and the end of the text never counts as one.
+/// An instance that is given is #VALUE!: empty text has no place for it (verified in Excel
+/// 16.0.20625).
 fn empty_text_before_after(
     context: &mut Context<'_, '_>,
     arguments: &[Ast],
@@ -421,7 +411,6 @@ fn empty_text_before_after(
     not_found(context, arguments)
 }
 
-/// The `if_not_found` argument of TEXTBEFORE and TEXTAFTER, or #N/A.
 fn not_found(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<Value, FormulaError> {
     if optional_ast(arguments, 5).is_some() {
         Ok(context.scalar(arguments, 5, Value::Blank))
@@ -487,10 +476,9 @@ fn fixed(
     text_value(text)
 }
 
-/// Writes `value` at the end of `output`, so ARRAYTOTEXT builds one string, not one per
-/// cell. Only a number allocates, in `general_text`. A blank writes nothing in either
-/// format: `VALUETOTEXT(A1,1)` of an empty A1 is empty text (verified in Excel
-/// 16.0.20625).
+/// Writes at the end of `output`, so ARRAYTOTEXT builds one string, not one per cell. A blank
+/// writes nothing in either format: `VALUETOTEXT(A1,1)` of an empty A1 is empty text (verified in
+/// Excel 16.0.20625).
 fn serialize(output: &mut String, value: &Value, strict: bool) -> Result<(), FormulaError> {
     match value {
         Value::Text(text) if strict => {
@@ -546,7 +534,6 @@ fn to_text(
                 output.push_str(column_separator);
             }
             serialize(&mut output, &matrix.value(row, column), strict)?;
-            // Past this many bytes the text is past Excel's limit already.
             if output.len() > MAX_TEXT_BYTES {
                 return Err(FormulaError::Calc);
             }
@@ -558,17 +545,15 @@ fn to_text(
     written_text(output)
 }
 
-/// The text VALUETOTEXT or ARRAYTOTEXT writes, `#CALC!` past Excel's longest
-/// text ([`limited_text`]).
+/// Gives `#CALC!` past Excel's longest text ([`limited_text`]).
 fn written_text(text: String) -> Result<Value, FormulaError> {
     super::super::preview_limits::text(text.len())?;
     Ok(limited_text(text, FormulaError::Calc))
 }
 
-/// The values ARRAYTOTEXT writes. A single value, or a single cell, gives
-/// its own error, and an empty one is #VALUE!: `ARRAYTOTEXT(1/0)` is #DIV/0!
-/// while `ARRAYTOTEXT({1,2}/0)` writes the errors as text (verified in Excel
-/// 16.0.20625).
+/// A single value, or a single cell, gives its own error, and an empty one is #VALUE!:
+/// `ARRAYTOTEXT(1/0)` is #DIV/0! while `ARRAYTOTEXT({1,2}/0)` writes the errors as text (verified
+/// in Excel 16.0.20625).
 fn array_to_text_source(
     context: &mut Context<'_, '_>,
     source: &Ast,
@@ -589,10 +574,8 @@ fn array_to_text_source(
     Ok(matrix)
 }
 
-/// The compiled program for a REGEX call's pattern. A literal pattern uses
-/// the program its formulas share. A computed pattern reuses a program this
-/// pass compiled for the same pattern and case mode, or compiles one and keeps
-/// it in the pass's small table of recent programs.
+/// A literal pattern uses the program its formulas share; a computed one is kept in the pass's
+/// small table of recent programs.
 fn compile_regex(
     results: &mut FormulaResults,
     arguments: &[Ast],
@@ -621,7 +604,6 @@ fn compile_regex(
     Ok(program)
 }
 
-/// Lets `read` search `text`.
 fn with_search<'t, T>(
     context: &mut Context<'_, '_>,
     program: &Program,
@@ -645,17 +627,15 @@ fn with_search<'t, T>(
     result
 }
 
-/// The lookup value of XLOOKUP or XMATCH as a pattern, with the steps that
-/// this recalculation's patterns have taken: a lookup reads its list while it
-/// borrows the pass, so it carries them until [`lookup_pattern_end_family`].
+/// The pattern carries the steps that this recalculation's patterns have taken until
+/// [`lookup_pattern_end_family`]: a lookup reads its list while it borrows the pass.
 pub(in crate::eval) struct LookupPattern {
     program: Rc<Program>,
     extra: ExtraSteps,
     took_too_long: bool,
 }
 
-/// The suffix keeps this and the two functions after it out of line, in the
-/// text family's module with the REGEX functions.
+/// The suffix keeps this and the two functions after it out of line, in the text family's module.
 #[inline(never)]
 pub(in crate::eval) fn lookup_pattern_family(
     results: &mut FormulaResults,
@@ -671,8 +651,7 @@ pub(in crate::eval) fn lookup_pattern_family(
     })
 }
 
-/// Whether `text` ends the search: it matches, or searching it took too long,
-/// which [`lookup_pattern_end_family`] reports.
+/// Returns true also when searching took too long, which [`lookup_pattern_end_family`] reports.
 #[inline(never)]
 pub(in crate::eval) fn lookup_pattern_matches_family(
     pattern: &mut LookupPattern,

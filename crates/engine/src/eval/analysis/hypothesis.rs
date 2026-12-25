@@ -1,6 +1,3 @@
-//! Hypothesis tests that return the probability of a test statistic:
-//! chi-squared, F, Student's t and z tests.
-
 use super::super::almost_whole::almost_whole;
 use super::super::functions::ensure;
 use super::super::functions::{
@@ -26,8 +23,7 @@ family_functions! {
     ZTEST,
 }
 
-/// The arguments of `function` that take one value: the tails and type of
-/// T.TEST, and `x` and sigma of Z.TEST. The samples are ranges or arrays.
+/// The samples are ranges or arrays.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::CHISQ_TEST | Function::CHITEST | Function::F_TEST | Function::FTEST => {
@@ -70,7 +66,6 @@ fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64>
     }
 }
 
-/// The count, mean and sample variance of a list of numbers.
 struct Sample {
     count: f64,
     mean: f64,
@@ -123,7 +118,6 @@ impl Sample {
     }
 }
 
-/// The numbers at one position of two lists.
 struct NumberPair {
     first: f64,
     second: f64,
@@ -134,8 +128,7 @@ struct TStatistic {
     degrees: f64,
 }
 
-/// The numbers at the same position in two lists. A pair where either value
-/// is not a number is skipped; an error in either list is returned.
+/// A pair where either value is not a number is skipped; an error in either list is returned.
 fn paired_numbers(left: &[FuncValue], right: &[FuncValue]) -> FormulaResult<Vec<NumberPair>> {
     let mut pairs = Vec::new();
     pairs.try_reserve(left.len())?;
@@ -154,8 +147,7 @@ fn paired_numbers(left: &[FuncValue], right: &[FuncValue]) -> FormulaResult<Vec<
     Ok(pairs)
 }
 
-/// `CHITEST(actual_range, expected_range)`: the right tail of the chi-squared
-/// statistic. The ranges must have the same shape.
+/// The ranges must have the same shape.
 fn chi_squared_test(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 2, 2)?;
     let (rows, columns) = values.arg_shape(0).ok_or(FormulaError::Value)?;
@@ -193,8 +185,6 @@ fn chi_squared_test(values: &FuncAccumulator) -> FormulaResult<f64> {
     gamma_probability(degrees * HALF, statistic * HALF, true)
 }
 
-/// `FTEST(array1, array2)`: the two-tailed probability that the variances
-/// of the two samples are not different.
 fn f_test(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 2, 2)?;
     let first = Sample::from_entries(values.arg(0).unwrap_or_default())?;
@@ -209,9 +199,7 @@ fn f_test(values: &FuncAccumulator) -> FormulaResult<f64> {
     Ok(TWO_TAILS * right.min(1.0 - right))
 }
 
-/// `TTEST(array1, array2, tails, type)`: the probability of Student's t
-/// statistic for a paired test (type 1), a two-sample test with equal
-/// variances (type 2) or a two-sample test with unequal variances (type 3).
+/// Type 1 is a paired test, 2 a two-sample test with equal variances, 3 with unequal variances.
 fn t_test(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 4, 4)?;
     let left = values.arg(0).unwrap_or_default();
@@ -232,7 +220,6 @@ fn t_test(values: &FuncAccumulator) -> FormulaResult<f64> {
     Ok(tails * student_tail(statistic.abs(), degrees)?)
 }
 
-/// The t statistic and degrees of freedom of the paired differences.
 fn paired_statistic(left: &[FuncValue], right: &[FuncValue]) -> FormulaResult<TStatistic> {
     if left.len() != right.len() {
         return Err(FormulaError::Na);
@@ -254,9 +241,7 @@ fn paired_statistic(left: &[FuncValue], right: &[FuncValue]) -> FormulaResult<TS
     })
 }
 
-/// The t statistic and degrees of freedom of two independent samples. With
-/// unequal variances the degrees of freedom are Welch's estimate, which is
-/// not rounded.
+/// With unequal variances the degrees of freedom are Welch's estimate, which is not rounded.
 fn two_sample_statistic(
     left: &[FuncValue],
     right: &[FuncValue],
@@ -299,9 +284,6 @@ fn two_sample_statistic(
     })
 }
 
-/// `ZTEST(array, x, [sigma])`: the one-tailed probability that the sample
-/// mean is greater than its observed value when the population mean is `x`.
-/// Without `sigma`, the sample standard deviation is used.
 fn z_test(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 2, 3)?;
     let sample = Sample::from_entries(values.arg(0).unwrap_or_default())?;

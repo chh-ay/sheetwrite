@@ -35,7 +35,6 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
     }
 }
 
-/// The place of `weekend` in the `.INTL` functions.
 const WEEKEND_ARGUMENT: usize = 2;
 
 const MAX_SERIAL: i64 = 2_958_465;
