@@ -13,7 +13,9 @@ use crate::mixed::Mixed;
 use crate::name_index::NameIndex;
 
 mod parts;
-pub use parts::{ColumnParts, ColumnValues, MixedParts};
+pub use parts::ColumnParts;
+pub use parts::ColumnValues;
+pub use parts::MixedParts;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Value<'a> {

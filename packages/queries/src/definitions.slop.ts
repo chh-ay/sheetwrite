@@ -70,7 +70,9 @@ type DocumentStep =
         aggregates: (NamedColumn & { summary: DocumentSummary })[];
       };
     }
-  | { unpivot: { columnIds: readonly string[]; nameColumn: NamedColumn; valueColumn: NamedColumn } };
+  | {
+      unpivot: { columnIds: readonly string[]; nameColumn: NamedColumn; valueColumn: NamedColumn };
+    };
 
 interface DocumentFile {
   sourceId: string;
@@ -176,11 +178,7 @@ function summary_of({ op, column }: QueryAggregate, step: number): DocumentSumma
   }
 }
 
-function aggregate_of(
-  id: string,
-  name: string,
-  summary: DocumentSummary,
-): QueryAggregate {
+function aggregate_of(id: string, name: string, summary: DocumentSummary): QueryAggregate {
   if ("rowCount" in summary) return { id, name, op: "countRows" };
   if ("valueCount" in summary) return { id, name, op: "count", column: summary.valueCount };
   if ("sum" in summary) return { id, name, op: "sum", column: summary.sum };
@@ -283,9 +281,7 @@ interface CsvOptions {
 
 function csv_options({ delimiter, headers, emptyIsNull }: CsvOptions) {
   return {
-    ...(delimiter === undefined
-      ? {}
-      : { delimiter: String.fromCodePoint(checkedU32(delimiter)) }),
+    ...(delimiter === undefined ? {} : { delimiter: String.fromCodePoint(checkedU32(delimiter)) }),
     hasNoHeaderRow: headers === false,
     keepsEmptyText: emptyIsNull === false,
   };
