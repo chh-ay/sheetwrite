@@ -944,6 +944,8 @@ export class GridImpl implements Grid {
   private restarted_at = -1;
   /** Set from the wait for a quiet moment until the document is kept. */
   private keep_timer: number | undefined;
+  /** Whether the app has heard that the document isn't kept. */
+  private is_unkept_told = false;
   private readonly remove_engine_failure_listener: () => void;
   private store_epoch = 0;
   private window_content_revision = 0;
@@ -2097,20 +2099,29 @@ export class GridImpl implements Grid {
 
     this.keep_timer = window.setTimeout(() => {
       whenIdle(this.lifetime.signal, () => {
-        this.keep_when_idle(store).catch(reportError);
+        void this.keep_when_idle(store);
       });
     }, KEEP_AFTER_MS);
   }
 
   private async keep_when_idle(store: SheetwriteStore): Promise<void> {
-    if (!this.interactions.isEditing) {
-      // The restart's own code comes now too: later there may be no network.
-      await Promise.all([loadEngineFamilies(["memory"]), import("./engine-restart.js")]);
-      if (this.lifetime.closed || this.engine_failure) return;
-      await store.keepDocument();
+    try {
+      if (!this.interactions.isEditing) {
+        // The restart's own code comes now too: later there may be no network.
+        await Promise.all([loadEngineFamilies(["memory"]), import("./engine-restart.js")]);
+        if (this.lifetime.closed || this.engine_failure) return;
+        await store.keepDocument();
+        this.is_unkept_told = false;
+      }
+    } catch (error) {
+      // Everything but the restart works without the copy, and the next change tries again.
+      if (!this.is_unkept_told) reportError(error);
+      this.is_unkept_told = true;
+      return;
+    } finally {
+      this.keep_timer = undefined;
     }
 
-    this.keep_timer = undefined;
     // Again, when something changed meanwhile.
     if (!this.lifetime.closed) this.keep_document();
   }

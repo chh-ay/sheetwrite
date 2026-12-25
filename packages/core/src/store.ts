@@ -441,14 +441,17 @@ export class SheetwriteStore implements Store {
     if (!kept) throw engineFailedError();
 
     const cells = await kept.cellBytes();
+    let reason: unknown;
     for (let end = kept.changes.length; ;) {
       await loadEngine();
       const made = this.made_again(kept, cells, end);
-      if (typeof made === "number") {
-        end = made;
+      if (!(made instanceof SheetwriteStore)) {
+        ({ end, reason } = made);
         continue;
       }
 
+      // A change that was made once can be made again, so this is a mistake of ours.
+      if (reason !== undefined) reportError(reason);
       this.failure = null;
       this.unfinished = null;
       this.exchange_with(made);
@@ -456,8 +459,12 @@ export class SheetwriteStore implements Store {
     }
   }
 
-  /** A store with the first `end` changes, or the position of the first that can't be made again. */
-  private made_again(kept: KeptDocument, cells: Uint8Array, end: number): SheetwriteStore | number {
+  /** A store with the first `end` changes, or where one of them can't be made again, and why. */
+  private made_again(
+    kept: KeptDocument,
+    cells: Uint8Array,
+    end: number,
+  ): SheetwriteStore | { readonly end: number; readonly reason: unknown } {
     const { snapshot, changes } = kept;
     const store = new SheetwriteStore(workbookOf(snapshot), undefined, this.options);
     store.document_id = snapshot.documentId;
@@ -466,22 +473,21 @@ export class SheetwriteStore implements Store {
     store.load_stored_tables();
 
     for (let index = 0; index < end; index++) {
-      if (store.makes_again(changes[index]!)) continue;
-      if (store.generation === engineGeneration()) store.dispose();
-      else forgetLiveStoreEngine(store);
-      return index;
+      try {
+        store.make_again(changes[index]!);
+      } catch (reason) {
+        if (store.generation === engineGeneration()) store.dispose();
+        else forgetLiveStoreEngine(store);
+        return { end: index, reason };
+      }
     }
     return store;
   }
 
-  /** False when the change is refused or stops the engine, whatever the reason. */
-  private makes_again({ patches }: Transaction): boolean {
-    try {
-      const options = { source: "remote", localReplay: true } as const;
-      return this.applyTransaction({ patches }, options).status === "applied";
-    } catch {
-      return false;
-    }
+  private make_again({ patches }: Transaction): void {
+    const result = this.applyTransaction({ patches }, { source: "remote", localReplay: true });
+    if (result.status === "applied") return;
+    throw new Error("Sheetwrite: a restart can't make a change again", { cause: result });
   }
 
   /** Replace only after a separate store has validated and hydrated every sheet. */

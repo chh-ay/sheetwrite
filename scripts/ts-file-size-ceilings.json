@@ -36,12 +36,12 @@
     },
     {
       "file": "packages/core/src/grid.ts",
-      "lines": 7393,
+      "lines": 7404,
       "reason": "a grid restarts its workbook after the engine stopped"
     },
     {
       "file": "packages/core/src/store.ts",
-      "lines": 1754,
+      "lines": 1760,
       "reason": "the store keeps its document outside the engine and makes it again after a stop"
     },
     {

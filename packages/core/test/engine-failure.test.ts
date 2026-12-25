@@ -1,5 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 
+import { families } from "@sheetwrite/wasm";
+
 import { releaseEngineMemory } from "../src/engine-memory.js";
 import { getEngine, loadEngineFamilies } from "../src/engine.js";
 import { SheetwriteError } from "../src/errors.js";
@@ -208,6 +210,7 @@ describe("restart after an engine failure", () => {
     for (const text of ["first", "bad", "third"]) {
       grid.applyTransaction({ patches: [set_text(text)] });
     }
+    const report_error = spyOn(globalThis, "reportError").mockImplementation(() => {});
     const restarts: Array<GridEvents["engine-restarted"]> = [];
     grid.on("engine-restarted", (event) => restarts.push(event));
 
@@ -220,6 +223,8 @@ describe("restart after an engine failure", () => {
       [[set_text("bad")], [set_text("third")]],
     ]);
     expect(text_at(grid, 0)).toBe("first");
+    // Whoever watches the page's errors learns why, once.
+    expect(report_error).toHaveBeenCalledTimes(1);
     grid.destroy();
   });
 
@@ -266,6 +271,7 @@ describe("restart after an engine failure", () => {
 
   it("stops the sync when changes are left out, until the document is loaded again", async () => {
     const { grid, store } = await mount_kept_grid();
+    spyOn(globalThis, "reportError").mockImplementation(() => {});
     const reloads: string[] = [];
     const never_answers = {
       load: () => new Promise<never>(() => {}),
@@ -334,6 +340,39 @@ describe("restart after an engine failure", () => {
     });
     expect(await notice).toContain("Everything is here");
     expect(text_at(grid, 0)).toBe("typed");
+    grid.destroy();
+  });
+
+  it("keeps the document after the next change when the code for it didn't load", async () => {
+    const { setTimeout: set_timeout } = window;
+    spyOn(window, "setTimeout").mockImplementation(((run: () => void) =>
+      set_timeout(run, 0)) as typeof window.setTimeout);
+    const { load } = families;
+    let is_missing = true;
+    spyOn(families, "load").mockImplementation((names) =>
+      is_missing && names.includes("memory") ? Promise.reject(new Error("404")) : load(names),
+    );
+    const told = Promise.withResolvers<void>();
+    const report_error = spyOn(globalThis, "reportError").mockImplementation(() => told.resolve());
+    const grid = mount_grid();
+    const store = grid.store as SheetwriteStore;
+    const kept = Promise.withResolvers<void>();
+    const keep_document = store.keepDocument.bind(store);
+    spyOn(store, "keepDocument").mockImplementation(() => keep_document().then(kept.resolve));
+
+    grid.applyTransaction({ patches: [set_text("before")] });
+    await told.promise;
+    expect(text_at(grid, 0)).toBe("before");
+    is_missing = false;
+    grid.setNote({ sheet: "s1", row: 1, col: 0 }, "after");
+    await kept.promise;
+    const notice = notice_with(grid, "had to restart");
+    stop_through(grid);
+    await notice;
+
+    expect(text_at(grid, 0)).toBe("before");
+    expect(grid.getNote({ sheet: "s1", row: 1, col: 0 })).toBe("after");
+    expect(report_error).toHaveBeenCalledTimes(1);
     grid.destroy();
   });
 
