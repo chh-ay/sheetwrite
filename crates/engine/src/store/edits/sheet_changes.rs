@@ -6,8 +6,7 @@
 use rustc_hash::FxHashMap;
 use sheetwrite_base::{Axis, CellPos};
 use sheetwrite_document::{
-    BlockParts, Change, ChangeRefusal, DocumentChanges, MadeBy, NoRoom, SheetArea, SheetId, Tab,
-    TabChange,
+    BlockParts, Change, ChangeRefusal, DocumentChanges, MadeBy, NoRoom, SheetId, Tab, TabChange,
 };
 
 use super::made_changes::no_memory;

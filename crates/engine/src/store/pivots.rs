@@ -277,7 +277,7 @@ impl CellStore {
 
     /// Pivots that read the sheet show `#REF!`.
     /// Returns those that the sheet had.
-    pub(crate) fn forget_pivot_sheet(&mut self, sheet: SheetHandle) -> Vec<Pivot> {
+    pub(super) fn forget_pivot_sheet(&mut self, sheet: SheetHandle) -> Vec<Pivot> {
         let Some(registry) = self.pivots.as_deref_mut() else {
             return Vec::new();
         };

@@ -1,8 +1,6 @@
 //! Edits that add, remove, rename and place sheets, on a real store.
 
-use sheetwrite_document::{
-    Change, EditStatus, MadeBy, ProblemCode, SheetId, SheetKind, SheetVisibility, TabChange, Undo,
-};
+use sheetwrite_document::{EditStatus, ProblemCode, SheetKind, SheetVisibility, Undo};
 
 use super::tests::{apply, codes, put, store};
 use super::whole_store::whole_store;
