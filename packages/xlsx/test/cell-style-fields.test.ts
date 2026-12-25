@@ -489,7 +489,7 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
       const styles = partText(bytes, "xl/styles.xml");
       const xfs = styles
         .match(/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/)?.[1]
-        ?.match(/<xf\b[^>]*(?:\/>|>[\s\S]*?<\/xf>)/g);
+        ?.match(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g);
       const cell_style_id = Number(
         partText(bytes, "xl/worksheets/sheet1.xml").match(
           /<c\b[^>]*\br="A1"[^>]*\bs="(\d+)"/,

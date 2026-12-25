@@ -12,19 +12,22 @@ use sheetwrite_document::{is_within, CellText};
 use super::pieces::{Ids, SheetPieces};
 use super::tables::{NewTable, TableRow};
 use super::{
-    content_type, relate_all, relationship, root, CellFormats, Contents, NewWorkbook,
-    WorkbookWriter, BUFFER_BYTES,
+    content_type, relate_all, relationship, Contents, NewWorkbook, WorkbookWriter, BUFFER_BYTES,
 };
 use crate::error::{Error, Result, SheetFault};
+use crate::formats::NewFormats;
 use crate::package::relationships::Target;
 use crate::package::NewPart;
 use crate::rows::RowSettings;
 use crate::sheet::{
-    fills_from, push_number, write_cell, WrittenCell, WrittenFormula, WrittenValue,
+    fills_from, write_cell, write_end_tag, write_row_tag, WrittenCell, WrittenFormula, WrittenValue,
 };
+use crate::spreadsheet::spreadsheet_part;
+use crate::subjects::{TABLES, WORKSHEETS};
 use crate::workbook::Visibility;
+use crate::xml::writer::LeftOpen;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct NewSheet {
     pub name: String,
     pub visibility: Visibility,
@@ -33,19 +36,6 @@ pub struct NewSheet {
     /// From the top down. Excel takes all hidden ones for rows that a person hid, not a filter.
     pub rows: Vec<RowSettings>,
     pub pieces: SheetPieces,
-}
-
-impl NewSheet {
-    #[must_use]
-    pub fn new(name: &str) -> Self {
-        Self {
-            name: name.to_owned(),
-            visibility: Visibility::Visible,
-            used_area: None,
-            rows: Vec::new(),
-            pieces: SheetPieces::default(),
-        }
-    }
 }
 
 #[derive(Debug)]
@@ -75,12 +65,14 @@ pub struct SheetWriter<W> {
     part: NewPart<W>,
     workbook: NewWorkbook,
     index: usize,
-    format_count: Option<usize>,
     ids: Ids,
     after_cells: String,
     extensions: String,
     contents: Contents,
     xml: String,
+    /// `<worksheet>` and in it `<sheetData>`, which last until the end.
+    worksheet: LeftOpen,
+    cells: LeftOpen,
     open_row: Option<Row>,
     last_cell: Option<CellPos>,
     settled_rows: Peekable<SettledRows>,
@@ -98,9 +90,16 @@ impl<W: Write> SheetWriter<W> {
         index: usize,
     ) -> Result<Self> {
         // The sheet is written once, so its settings and pieces can move out.
-        let sheet = &mut workbook.sheets[index];
+        let NewSheet {
+            used_area,
+            rows,
+            pieces,
+            // Written by `workbook_xml`.
+            name: _,
+            visibility: _,
+        } = &mut workbook.sheets[index];
         let settled_rows = SettledRows {
-            runs: std::mem::take(&mut sheet.rows).into_iter().peekable(),
+            runs: std::mem::take(rows).into_iter().peekable(),
             next_row: 0,
         };
         let SheetPieces {
@@ -109,36 +108,33 @@ impl<W: Write> SheetWriter<W> {
             after_cells,
             extensions,
             relationships,
-        } = std::mem::take(&mut sheet.pieces);
+        } = std::mem::take(pieces);
         let ids = relate_all(&mut part, relationships)?;
 
-        let mut xml = root("worksheet");
-        xml.push_str(&ids.put_into(&properties)?);
-        if let Some(area) = sheet.used_area {
-            xml.push_str("<dimension ref=\"");
-            write_area(area, &mut xml);
-            xml.push_str("\"/>");
+        let mut xml = String::new();
+        let mut root = spreadsheet_part(&mut xml, WORKSHEETS.word).content();
+        root.piece(&ids.put_into(&properties)?);
+        if let Some(area) = *used_area {
+            root.child("dimension").attribute("ref", area);
         }
-        xml.push_str(&ids.put_into(&before_cells)?);
-        xml.push_str("<sheetData>");
+        root.piece(&ids.put_into(&before_cells)?);
+        let cells = root.child("sheetData").content().leave_open();
+        let worksheet = root.leave_open();
 
         let on_sheet = workbook.tables.iter().filter(|table| table.sheet == index);
         let tables = on_sheet.map(NewTable::new).collect();
-        let format_count = match &workbook.cell_formats {
-            CellFormats::Listed(formats) => Some(formats.len().max(1)),
-            CellFormats::Part(_) => None,
-        };
 
         Ok(Self {
             part,
             workbook,
             index,
-            format_count,
             ids,
             after_cells,
             extensions,
             contents,
             xml,
+            worksheet,
+            cells,
             open_row: None,
             last_cell: None,
             settled_rows: settled_rows.peekable(),
@@ -147,6 +143,10 @@ impl<W: Write> SheetWriter<W> {
             tables,
             tables_in_row: Vec::new(),
         })
+    }
+
+    pub const fn formats(&mut self) -> &mut NewFormats {
+        &mut self.workbook.formats
     }
 
     /// Fails for a cell with which the file couldn't be opened, such as one that doesn't come after
@@ -196,7 +196,7 @@ impl<W: Write> SheetWriter<W> {
         }
 
         let style = usize_from_u32(cell.style);
-        if self.format_count.is_some_and(|count| style >= count) {
+        if style >= self.workbook.formats.count() {
             return Err(SheetFault::Style);
         }
 
@@ -259,6 +259,13 @@ impl<W: Write> SheetWriter<W> {
             .about(format!("the sheet {name}, {written} of {stored} cells"))
     }
 
+    /// For a caller that has a cell whose format isn't in the workbook's list.
+    #[cold]
+    #[must_use]
+    pub fn missing_format(&self, at: CellPos) -> Error {
+        self.refused(SheetFault::Style, at)
+    }
+
     #[cold]
     fn refused(&self, fault: SheetFault, at: CellPos) -> Error {
         let mut subject = format!("the cell {}!", self.workbook.sheets[self.index].name);
@@ -272,37 +279,35 @@ impl<W: Write> SheetWriter<W> {
         while let Some((row, settings)) = self.settled_rows.next() {
             self.write_empty_row(row, &settings)?;
         }
-        self.xml.push_str("</sheetData>");
-        self.xml.push_str(&self.ids.put_into(&self.after_cells)?);
+        self.cells.resume(&mut self.xml).end();
+        let mut worksheet = self.worksheet.resume(&mut self.xml);
+        worksheet.piece(&self.ids.put_into(&self.after_cells)?);
 
         let mut table_parts = Vec::with_capacity(self.tables.len());
         if !self.tables.is_empty() {
-            let count = self.tables.len();
-            self.xml
-                .push_str(&format!("<tableParts count=\"{count}\">"));
+            let list = worksheet.child("tableParts");
+            let mut listed = list.attribute("count", self.tables.len()).content();
             for table in &self.tables {
                 self.contents.table_count += 1;
                 let number = self.contents.table_count;
-                let name = format!("xl/tables/table{number}.xml");
+                let name = TABLES.part_name(number);
                 let target = Target::Part(name.clone());
-                let id = self.part.relate(&relationship("table"), target)?;
-                self.xml.push_str(&format!("<tablePart r:id=\"{id}\"/>"));
+                let id = self.part.relate(&relationship(TABLES.word), target)?;
+                listed.child("tablePart").attribute("r:id", id.as_str());
                 table_parts.push((name, table.xml(number)?));
             }
-            self.xml.push_str("</tableParts>");
         }
 
         if !self.extensions.is_empty() {
-            self.xml.push_str("<extLst>");
-            self.xml.push_str(&self.ids.put_into(&self.extensions)?);
-            self.xml.push_str("</extLst>");
+            let mut extensions = worksheet.child("extLst").content();
+            extensions.piece(&self.ids.put_into(&self.extensions)?);
         }
 
-        self.xml.push_str("</worksheet>");
+        worksheet.end();
         self.part.write(self.xml.as_bytes())?;
         let mut package = self.part.finish()?;
         for (name, xml) in table_parts {
-            let mut part = package.start_part(&name, &content_type("table"))?;
+            let mut part = package.start_part(&name, &content_type(TABLES.word))?;
             part.write(xml.as_bytes())?;
             package = part.finish()?;
         }
@@ -324,8 +329,8 @@ impl<W: Write> SheetWriter<W> {
         self.make_room()?;
         let is_own = |settled: &(u32, RowSettings)| settled.0 == row.index();
         let settled = self.settled_rows.next_if(is_own);
-        self.push_row_tag(row.index(), settled.map(|(_, settings)| settings).as_ref());
-        self.xml.push('>');
+        let settings = settled.map(|(_, settings)| settings);
+        write_row_tag(&mut self.xml, "", row.index(), settings.as_ref(), true);
         self.open_row = Some(row);
 
         self.filled_areas.retain(|area| area.last().row >= row);
@@ -338,40 +343,8 @@ impl<W: Write> SheetWriter<W> {
 
     fn write_empty_row(&mut self, row: u32, settings: &RowSettings) -> Result<()> {
         self.make_room()?;
-        self.push_row_tag(row, Some(settings));
-        self.xml.push_str("/>");
+        write_row_tag(&mut self.xml, "", row, Some(settings), false);
         Ok(())
-    }
-
-    fn push_row_tag(&mut self, row: u32, known: Option<&RowSettings>) {
-        self.xml.push_str(&format!("<row r=\"{}\"", row + 1));
-        let Some(settings) = known else {
-            return;
-        };
-
-        if let Some(style) = settings.style {
-            self.xml
-                .push_str(&format!(" s=\"{style}\" customFormat=\"1\""));
-        }
-        if let Some(height) = settings.height {
-            self.xml.push_str(" ht=\"");
-            push_number(&mut self.xml, height.points);
-            self.xml.push_str(if height.is_custom {
-                "\" customHeight=\"1\""
-            } else {
-                "\""
-            });
-        }
-        if settings.is_hidden {
-            self.xml.push_str(" hidden=\"1\"");
-        }
-        if settings.outline_level > 0 {
-            let level = settings.outline_level;
-            self.xml.push_str(&format!(" outlineLevel=\"{level}\""));
-        }
-        if settings.is_collapsed {
-            self.xml.push_str(" collapsed=\"1\"");
-        }
     }
 
     fn make_room(&mut self) -> Result<()> {
@@ -385,7 +358,7 @@ impl<W: Write> SheetWriter<W> {
 
     fn close_row(&mut self) {
         if self.open_row.take().is_some() {
-            self.xml.push_str("</row>");
+            write_end_tag(&mut self.xml, "", "row");
         }
     }
 }

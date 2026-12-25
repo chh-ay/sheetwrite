@@ -3,13 +3,14 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 
-use sheetwrite_base::{Area, CellPos};
+use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
     EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences,
-    LockState, ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange,
-    ProtectedWorkbook, RuleAnswer, RuleValue, SheetArea, SheetId, Style, StyleRuns, TriedCell,
-    TypedCells, UndoList, ValidationRule,
+    LockState, NoOrder, NoTyping, ObjectScope, ObjectType, OnDemandObject, Permissions,
+    ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea,
+    SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
+    ValidationRule,
 };
 
 use crate::calc::parse;
@@ -99,6 +100,17 @@ impl ProtectedWorkbook for OpenWorkbook<'_> {
         })
     }
 
+    fn sheet_protection(&self, sheet_id: &SheetId) -> Option<SheetProtection> {
+        self.read(|store| {
+            let settings = store.objects.document().settings(sheet_id)?;
+            settings.protection.clone()
+        })
+    }
+
+    fn locked_by_format(&self, area: &SheetArea) -> Vec<Area> {
+        self.read_results(|store| store.locked_by_format(area))
+    }
+
     fn permissions(&self) -> &Permissions {
         self.permissions
     }
@@ -141,14 +153,14 @@ impl EditedWorkbook for OpenWorkbook<'_> {
             let handle = store.sheet_called(typed_name)?;
             let cells = &store.sheets.get(handle.index())?.cells;
 
-            Some(EditedSheet {
-                sheet_id: store.tabs.id(handle)?.clone(),
-                name: store.tabs.names()[handle].clone(),
-                size: BlockSize::new(
+            EditedSheet::new(
+                store.tabs.id(handle)?.clone(),
+                store.tabs.names()[handle].clone(),
+                BlockSize::new(
                     u32_from_usize(cells.row_count()),
                     u32_from_usize(cells.n_cols()),
                 )?,
-            })
+            )
         })
     }
 
@@ -159,6 +171,19 @@ impl EditedWorkbook for OpenWorkbook<'_> {
                 .into_iter();
             found.filter_map(validation_rule).cloned().collect()
         })
+    }
+
+    fn tables(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<Table> {
+        self.read(|store| {
+            let found = store
+                .objects_on(sheet_id, ObjectType::Table, areas)
+                .into_iter();
+            found.filter_map(table).cloned().collect()
+        })
+    }
+
+    fn rows_to_remove(&self, sheet_id: &SheetId, rows: Lines) -> RowsToRemove {
+        self.read(|store| store.objects.document().rows_to_remove(sheet_id, rows))
     }
 
     fn rule_values(
@@ -225,6 +250,30 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         })
     }
 
+    fn spills(&self, cells: &SheetArea) -> Vec<Area> {
+        if self.read(|store| !store.can_have_spills()) {
+            return Vec::new();
+        }
+        self.read_results(|store| {
+            // Nothing is known of a sheet that isn't there, so nothing may be sorted.
+            let Some(sheet) = store.tabs.with_id(&cells.sheet_id) else {
+                return vec![cells.area];
+            };
+            let met = store.spills_over(sheet, cells.area);
+            met.filter(|area| area.first() != area.last()).collect()
+        })
+    }
+
+    fn pivots(&self, sheet_id: &SheetId) -> Vec<Area> {
+        if self.read(|store| store.pivots.is_none()) {
+            return Vec::new();
+        }
+        self.read_results(|store| {
+            let sheet = store.tabs.with_id(sheet_id);
+            sheet.map_or_else(Vec::new, |handle| store.pivot_areas(handle))
+        })
+    }
+
     fn cells_not_loaded(&self, area: &SheetArea) -> Option<Area> {
         let first = self.read(|store| store.first_cell_not_loaded(area))?;
         Some(Area::new(first, first))
@@ -238,8 +287,16 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read(|store| store.is_area_blank(area))
     }
 
-    fn typed_cells(&self, cells: &SheetArea, text: &str) -> Option<Vec<TypedCells>> {
-        Some(self.read_results(|store| store.typed_cells(cells, text, self.read_typing)))
+    fn has_nothing(&self, area: &SheetArea) -> bool {
+        self.read(|store| store.has_nothing(area))
+    }
+
+    fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Result<RowOrder, NoOrder> {
+        self.read_results(|store| store.sorted_rows(rows, keys))
+    }
+
+    fn typed_cells(&self, cells: &SheetArea, text: &str) -> Result<Vec<TypedCells>, NoTyping> {
+        self.read_results(|store| store.typed_cells(cells, text, self.read_typing))
     }
 
     fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns> {
@@ -300,6 +357,14 @@ impl EditableWorkbook for OpenWorkbook<'_> {
 const fn protected_range(object: &DocumentObject) -> Option<&ProtectedRange> {
     if let DocumentObject::ProtectedRange(range) = object {
         Some(range)
+    } else {
+        None
+    }
+}
+
+const fn table(object: &DocumentObject) -> Option<&Table> {
+    if let DocumentObject::Table(table) = object {
+        Some(table)
     } else {
         None
     }

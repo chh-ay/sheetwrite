@@ -38,24 +38,23 @@ fn a_block_holds_each_text_with_its_section_color() {
         (2469.0, 3, "€ 2469", 0),
         (-7.0, 3, "7", 10),
         (1.0, 4, "😀1", 0),
-        (0.25, 9, "0.25", 0),
     ];
 
     let numbers = cases.map(|(number, ..)| number);
     let indices = cases.map(|(_, index, ..)| index);
-    let block = NumberFormatter::default().show_numbers(&numbers, &indices, &formats, &[]);
+    let shown = NumberFormatter::default().show_numbers(&numbers, &indices, &formats, &[]);
     let expected = cases.map(|(.., text, color)| (text.to_owned(), color));
-    assert_eq!(cut(&block, cases.len()), expected);
+    assert_eq!(cut(&shown.unwrap(), cases.len()), expected);
 }
 
 #[test]
 fn places_narrow_general_numbers_only() {
     let formats = ["", "0.00"].map(|code| NumberFormat { code, locale: "" });
     let numbers = [1234.5678, 1234.5678, 1234.5678, 1234.5678];
-    let block =
+    let shown =
         NumberFormatter::default().show_numbers(&numbers, &[0, 0, 0, 1], &formats, &[6, 3, 0, 3]);
     let expected = ["1234.6", "#", "1234.5678", "1234.57"].map(|text| (text.to_owned(), 0));
-    assert_eq!(cut(&block, numbers.len()), expected);
+    assert_eq!(cut(&shown.unwrap(), numbers.len()), expected);
 }
 
 /// Recorded in Excel 16.0, en-US. Kinds: 0 text, 1 number, 2 boolean, 3 error, 4 formula.
@@ -81,7 +80,7 @@ fn typed_entries_read_as_in_excel() {
     ];
 
     let formatter = NumberFormatter::default();
-    let formats = formatter.entry_formats("");
+    let formats = formatter.entry_formats("").unwrap();
     // Tabs stand between the texts, as in a pasted block.
     let text = cases.map(|(text, ..)| text).join("\t");
     let mut start = 0;
@@ -95,7 +94,9 @@ fn typed_entries_read_as_in_excel() {
         })
         .collect();
 
-    let read = formatter.read_entries(&text, &spans, "", test_clock());
+    let read = formatter
+        .read_entries(&text, &spans, "", test_clock())
+        .unwrap();
     for ((text, kind, number, format), entry) in cases.into_iter().zip(read.chunks(2)) {
         let index = formats.iter().position(|code| code == format).unwrap();
         assert_eq!(
@@ -104,4 +105,28 @@ fn typed_entries_read_as_in_excel() {
             "{text:?}"
         );
     }
+}
+
+/// `1.234,5` in Italian is another number in US English, so neither side may guess.
+#[test]
+fn a_locale_that_was_not_added_shows_and_reads_nothing() {
+    let formatter = NumberFormatter::default();
+    let past_the_formats = formatter.show_numbers(&[0.25], &[0], &[], &[]);
+    assert_eq!(past_the_formats, None);
+
+    let italian = NumberFormat {
+        code: "#,##0.00",
+        locale: "it-IT",
+    };
+
+    assert_eq!(
+        formatter.show_numbers(&[1234.5], &[0], &[italian], &[]),
+        None
+    );
+    assert_eq!(
+        formatter.read_entries("1,5", &[0, 3], "it-IT", test_clock()),
+        None
+    );
+    assert_eq!(formatter.entry_formats("it-IT"), None);
+    assert_eq!(formatter.typed_input("1,5", false, "it-IT"), None);
 }

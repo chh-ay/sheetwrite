@@ -84,6 +84,28 @@ describe("familyManifest", () => {
     expect(manifest.shared.get(SIN)?.sort()).toEqual(["finance", "math"]);
   });
 
+  it("shares a function with the family that owns its caller", () => {
+    const rules: FamilyRules = {
+      math: { paths: ["eval::analysis::math::"] },
+      lambda: { paths: [], entries: ["lambda::evaluate_family$"] },
+      finance: { paths: ["eval::analysis::finance::"], requires: ["lambda"] },
+      array: { paths: ["eval::analysis::reshape::"], requires: ["lambda"] },
+    };
+    const graph = call_graph(
+      { defined: [LAMBDA_ENTRY, PMT, SIN], table: [FINANCE_HOOK, MATH_HOOK, ARRAY_HOOK] },
+      [
+        [FINANCE_HOOK, PMT],
+        [ARRAY_HOOK, PMT],
+        [PMT, SIN],
+        [MATH_HOOK, SIN],
+      ],
+    );
+
+    const { families, shared } = familyManifest(graph, rules, ASKED);
+    expect(families.get("lambda")).toContain(PMT);
+    expect(shared.get(SIN)?.sort()).toEqual(["lambda", "math"]);
+  });
+
   it("writes wasm-split's manifest format", () => {
     expect(
       manifestText({

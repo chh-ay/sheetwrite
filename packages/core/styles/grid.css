@@ -782,14 +782,12 @@
 }
 
 /* A list rule's dropdown (src/validation-editor.ts): a text box over the
-   cell, and below it a menu of the items the box's text keeps. Both use the
-   grid's font, as the cell does. */
+   cell, and below it (above it near the grid's lower edge) a menu of the
+   items the box's text keeps. Both use the grid's font, as the cell does. */
 .sheetwrite-validation-combo {
   position: absolute;
   z-index: var(--sheetwrite-z-popup);
   display: grid;
-  align-content: start;
-  gap: var(--sheetwrite-space-xs);
   font: var(--sheetwrite-font);
 }
 
@@ -830,7 +828,14 @@
 
 /* Twelve lines of options, then the list scrolls. */
 .sheetwrite-validation-list {
+  position: absolute;
+  z-index: var(--sheetwrite-z-popup);
+  min-width: 100%;
   max-height: 12lh;
+}
+
+.sheetwrite-entry-list {
+  min-width: 0;
 }
 
 .sheetwrite-validation-list > .sheetwrite-row {
