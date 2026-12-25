@@ -5088,6 +5088,7 @@ class SheetwriteStore
     replaceSnapshot: (snapshot: WorkbookSnapshot) => void;
     resetFormulaMatrixResourcePeak: () => void;
     resetRangeMutationAllocationStats: () => void;
+    restart: () => Promise<readonly Transaction[]>;
     rowGroups: (sheet: SheetId) => readonly RowGroup[];
     searchCells: (sheet: SheetId, query: string, opts?: {
       matchCase?: boolean;
