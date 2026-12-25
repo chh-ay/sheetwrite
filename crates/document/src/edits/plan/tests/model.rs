@@ -508,7 +508,7 @@ impl EditedWorkbook for Model {
 
     /// Numbers, percents and formulas. Only a percent brings a format.
     fn typed_cells(&self, cells: &SheetArea, text: &str) -> Result<Vec<TypedCells>, NoTyping> {
-        let number = |digits: &str| digits.parse::<f64>().map_err(|_| NoTyping::NotHere);
+        let number = |digits: &str| digits.parse::<f64>().ok().ok_or(NoTyping::NotHere);
         let (input, style) = if text.starts_with('=') {
             (CellInput::Formula(Cow::Owned(text.to_owned())), None)
         } else if let Some(percent) = text.strip_suffix('%') {

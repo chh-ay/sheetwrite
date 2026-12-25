@@ -1,6 +1,5 @@
 //! The engine's locale formatter against the shared cases in
-//! `test/fixtures/number-locale-cases.json`, which the TypeScript
-//! `formatNumber` and `formulaBarText` read too.
+//! `test/fixtures/number-locale-cases.json`.
 
 use super::number_format::format_number;
 use super::number_locale::{ExcelLocale, Names, NumberLocales, EXCEL_LOCALES};
@@ -122,7 +121,6 @@ fn joined<const COUNT: usize>(names: &Names<COUNT>) -> String {
     all.join("|")
 }
 
-/// TypeScript's own list is checked against the same file (`number-locales.test.ts`).
 #[test]
 fn excels_locales_are_those_read_off_in_excel() {
     let (fixture, _) = value(FIXTURE);

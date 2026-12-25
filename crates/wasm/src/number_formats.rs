@@ -5,9 +5,9 @@ use wasm_bindgen::prelude::*;
 
 use crate::javascript::{chosen_clock, javascript_error};
 
-/// An unknown locale must not show or read numbers in US English in silence.
-fn unknown_locale() -> JsError {
-    javascript_error("a number locale that the formatter was not given")
+/// Without it a number must not show in US English in silence.
+fn unknown_format() -> JsError {
+    javascript_error("a number format or locale that the formatter was not given")
 }
 
 /// Shows numbers as cells do. It belongs to no workbook.
@@ -55,7 +55,7 @@ impl NumberFormatter {
     ) -> Result<Vec<f64>, JsError> {
         self.0
             .read_entries(text, spans, locale, chosen_clock()?)
-            .ok_or_else(unknown_locale)
+            .ok_or_else(unknown_format)
     }
 
     /// Reads the texts of a column of numbers, or of dates with `holds_dates`:
@@ -75,7 +75,7 @@ impl NumberFormatter {
     /// The number formats typed text can give a cell, empty for General.
     #[wasm_bindgen(js_name = entryFormats)]
     pub fn entry_formats(&self, locale: &str) -> Result<Vec<String>, JsError> {
-        self.0.entry_formats(locale).ok_or_else(unknown_locale)
+        self.0.entry_formats(locale).ok_or_else(unknown_format)
     }
 
     /// The texts of `numbers`. `formats` holds two strings for each format:
@@ -104,6 +104,6 @@ impl NumberFormatter {
 
         self.0
             .show_numbers(numbers, indices, &formats, places)
-            .ok_or_else(unknown_locale)
+            .ok_or_else(unknown_format)
     }
 }
