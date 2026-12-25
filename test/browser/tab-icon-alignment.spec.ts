@@ -56,6 +56,10 @@ function offsets(page: Page): Promise<Record<string, number>> {
 
 const WIDTHS = [1_440, 834, 390, 320];
 
+/** A guide's live sheet starts when it comes into view. */
+const guideSheetReady = (page: Page) =>
+  page.locator(".sw-live-grid").first().scrollIntoViewIfNeeded();
+
 // Firefox and WebKit run the @portability tests too, so this runs in all three engines.
 for (const device_scale_factor of [1, 2]) {
   test.describe(`at DPR ${device_scale_factor}`, () => {
@@ -63,14 +67,14 @@ for (const device_scale_factor of [1, 2]) {
 
     for (const [path, ready] of [
       ["/showcases/spreadsheet/", spreadsheetShowcaseReady],
-      ["/showcases/host-rows/", null],
+      ["/docs/start/first-grid/", guideSheetReady],
     ] as const) {
       test(`the + and ⋯ icons sit on the tab labels' optical centre on ${path} @portability`, async ({
         page,
       }) => {
         await page.setViewportSize({ width: 1_440, height: 900 });
         await page.goto(path);
-        if (ready !== null) await ready(page);
+        await ready(page);
         await expect(page.locator(".sheetwrite-tab-add").first()).toBeVisible({ timeout: 20_000 });
         const misaligned: string[] = [];
         for (const width of WIDTHS) {
