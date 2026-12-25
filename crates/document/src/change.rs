@@ -84,6 +84,21 @@ pub enum Change {
 }
 
 impl Change {
+    /// Whether cells get other places or the document beside them changes. The changes
+    /// after it are written in terms of what it leaves.
+    #[must_use]
+    pub const fn is_structural(&self) -> bool {
+        match self {
+            Self::Shift { .. } | Self::CutToSheet { .. } | Self::Permute(_) | Self::Document(_) => {
+                true
+            }
+            Self::Cells { .. }
+            | Self::ScatteredCells { .. }
+            | Self::ClearCells(_)
+            | Self::Styles { .. } => false,
+        }
+    }
+
     /// Also for a cut inside of one sheet.
     #[must_use]
     pub fn cut_between(source: &SheetId, target: &SheetId, cut: Cut) -> Self {
