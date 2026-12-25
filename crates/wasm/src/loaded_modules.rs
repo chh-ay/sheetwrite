@@ -42,6 +42,6 @@ impl CellStore {
     /// A formula that waits for another family asks for it again.
     #[wasm_bindgen(js_name = recalculateFamilies)]
     pub fn recalculate_families(&mut self, mask: u32) {
-        self.0.recalculate_families(mask)
+        self.0.store_for_old_calls().recalculate_families(mask)
     }
 }

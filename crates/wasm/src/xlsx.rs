@@ -314,7 +314,9 @@ impl XlsxImport {
             .into_iter()
             .map(|sheet| (sheet != NONE).then_some(sheet));
         let sheets: Vec<_> = wanted.collect();
-        let filled = self.workbook.fill(&mut store.0, &sheets, &styles);
+        let filled = self
+            .workbook
+            .fill(store.0.store_for_old_calls(), &sheets, &styles);
         let problems = filled.map_err(failure)?.into_iter();
         Ok(problems.flat_map(spell_problem).collect())
     }

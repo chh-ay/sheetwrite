@@ -86,12 +86,16 @@ fn writes_that_go_past_lines_end_where_they_would_have_moved_to() {
             }
         ));
 
-        write_first.make_changes(&[write]).unwrap();
-        write_first.make_changes(&[shift_on("s1", shift)]).unwrap();
-        lines_first.make_changes(&[shift_on("s1", shift)]).unwrap();
+        write_first.make_confirmed(&[write]).unwrap();
+        write_first
+            .make_confirmed(&[shift_on("s1", shift)])
+            .unwrap();
+        lines_first
+            .make_confirmed(&[shift_on("s1", shift)])
+            .unwrap();
         // All its lines can be gone.
         if let Some(changes) = left(after_lines) {
-            lines_first.make_changes(&changes).unwrap();
+            lines_first.make_confirmed(&changes).unwrap();
         }
         assert_eq!(
             everything(&lines_first),
@@ -135,7 +139,7 @@ fn an_edit_that_is_not_made_takes_along_what_was_made_inside_it() {
         let formulas = ObjectFormulas { tabs: &store.tabs };
         let passed = PassedEdit::new(&[change], earlier, &formulas).unwrap();
         assert_eq!(!passed.left.is_empty(), is_left);
-        store.make_changes(&passed.left).unwrap();
+        store.make_confirmed(&passed.left).unwrap();
         earlier = passed.earlier;
     }
 
@@ -236,7 +240,7 @@ fn each_column_of_a_sort_is_sorted_once_wherever_others_move_it() {
             let edit = columns.edit_at_random(&mut random, number);
             story.push_str(&format!("\n{edit:?}"));
             let change = lines_on_first(edit);
-            store.make_changes(std::slice::from_ref(&change)).unwrap();
+            store.make_confirmed(std::slice::from_ref(&change)).unwrap();
             let formulas = ObjectFormulas { tabs: &store.tabs };
             waiting = PassedEdit::new(&waiting, vec![change], &formulas)
                 .unwrap()
@@ -245,7 +249,7 @@ fn each_column_of_a_sort_is_sorted_once_wherever_others_move_it() {
         }
 
         let before = everything(&store);
-        let undo = store.make_changes(&waiting).unwrap().undo;
+        let undo = store.make_confirmed(&waiting).unwrap().undo;
         for (column, name) in columns.names.iter().enumerate() {
             let is_sorted = columns.sorted.contains(name);
             let rows = if is_sorted { [1, 2, 0] } else { [0, 1, 2] };
@@ -268,12 +272,12 @@ fn each_column_of_a_sort_is_sorted_once_wherever_others_move_it() {
 fn made_after(store: &mut CellStore, mine: &Change, theirs: &[Change]) -> usize {
     let mut waiting = vec![mine.clone()];
     for edit in theirs {
-        store.make_changes(std::slice::from_ref(edit)).unwrap();
+        store.make_confirmed(std::slice::from_ref(edit)).unwrap();
         let formulas = ObjectFormulas { tabs: &store.tabs };
         let earlier = vec![edit.clone()];
         waiting = PassedEdit::new(&waiting, earlier, &formulas).unwrap().left;
     }
-    store.make_changes(&waiting).unwrap();
+    store.make_confirmed(&waiting).unwrap();
     waiting.len()
 }
 
@@ -311,10 +315,10 @@ fn a_sorted_relative_reference_counts_from_its_new_row() {
     ] {
         let mut sorted_first = sheets(text);
         sorted_first
-            .make_changes(std::slice::from_ref(&sort))
+            .make_confirmed(std::slice::from_ref(&sort))
             .unwrap();
         sorted_first
-            .make_changes(std::slice::from_ref(&inserted))
+            .make_confirmed(std::slice::from_ref(&inserted))
             .unwrap();
         let mut inserted_first = sheets(text);
         made_after(&mut inserted_first, &sort, std::slice::from_ref(&inserted));
@@ -407,7 +411,7 @@ fn a_sort_that_is_refused_at_its_second_part_changes_nothing() {
         LineMove::new(one(Axis::Column, 1), 4).unwrap(),
     ));
     store
-        .make_changes(std::slice::from_ref(&moved_away))
+        .make_confirmed(std::slice::from_ref(&moved_away))
         .unwrap();
     let merged = store
         .change_objects(r#"[{"type":"merge","sheetId":"s1","put":{"id":"m1","area":"E2:F2"}}]"#);
@@ -416,7 +420,7 @@ fn a_sort_that_is_refused_at_its_second_part_changes_nothing() {
     let formulas = ObjectFormulas { tabs: &store.tabs };
     let passed = PassedEdit::new(&[sort], vec![moved_away], &formulas).unwrap();
     let before = whole_store(&store);
-    assert!(store.make_changes(&passed.left).is_err());
+    assert!(store.make_confirmed(&passed.left).is_err());
     assert_eq!(whole_store(&store), before);
 }
 
@@ -493,9 +497,11 @@ fn a_cut_is_made_whole_or_not_at_all() {
         let mut store = plain_sheets();
         assert_eq!(made_after(&mut store, &cut, &theirs), 0);
         let mut untouched = plain_sheets();
-        untouched.make_changes(&theirs[..1]).unwrap();
+        untouched.make_confirmed(&theirs[..1]).unwrap();
         for edit in &theirs[1..] {
-            untouched.make_changes(std::slice::from_ref(edit)).unwrap();
+            untouched
+                .make_confirmed(std::slice::from_ref(edit))
+                .unwrap();
         }
         assert_eq!(everything(&store), everything(&untouched));
     }

@@ -48,6 +48,9 @@ enum Running {
 pub(crate) struct EditState {
     running: Running,
     last_revision: u64,
+    /// How often [`super::CellStore::commit_sources`] ran. Every edit ends there, whoever
+    /// made it, and every load.
+    pub(super) commit_count: u32,
 }
 
 impl EditState {

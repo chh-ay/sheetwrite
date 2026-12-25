@@ -161,6 +161,33 @@ fn each_range_names_its_own_rows() {
 }
 
 #[test]
+fn a_locked_cell_keeps_its_content_and_its_style() {
+    let text = r#"[{"action":"enterText","target":"Data!A1:A5","text":"5%"}]"#;
+    let bold =
+        r#"[{"action":"setCellStyle","target":"Data!A1:A5","style":{"font":{"bold":true}}}]"#;
+    let clear = r#"[{"action":"clearCells","target":"Data!A1:A5","parts":["styles"]}]"#;
+    for (edit, number) in [(text, 9), (bold, 7), (clear, 0)] {
+        let mut model = with_locked_rows(&[1, 3]).protect(ROWS);
+
+        let result = model.apply_json(edit, &skipping());
+        assert_eq!(named_places(&result), ["Data!A2", "Data!A4"], "{edit}");
+        assert_eq!(
+            written(&result),
+            ["Data!A1", "Data!A3", "Data!A5"],
+            "{edit}"
+        );
+        let styled = model
+            .styles
+            .iter()
+            .map(|((_, row, _), style)| (*row, *style));
+        assert_eq!(
+            styled.collect::<Vec<_>>(),
+            [(0, number), (2, number), (4, number)]
+        );
+    }
+}
+
+#[test]
 fn a_lock_without_a_clear_answer_stays_closed_and_says_why() {
     let edit = format!("[{}]", write("Data!A1:A2", "1"));
     let error = Model::default()

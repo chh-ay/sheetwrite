@@ -45,6 +45,7 @@ pub(crate) mod bulk_load;
 mod bulk_load_tests;
 #[cfg(test)]
 mod calculated_column_tests;
+mod cell_look;
 mod cell_reads;
 mod circular;
 #[cfg(test)]
@@ -184,11 +185,6 @@ impl std::fmt::Debug for CellStore {
 }
 
 impl CellStore {
-    /// Frees the store here, so that a crate that owns one needn't compile the
-    /// code for it again.
-    #[inline(never)]
-    pub fn free(self) {}
-
     /// RAND's values follow from `seed`: two stores with one seed show the same.
     #[must_use]
     pub fn for_host(_clock: ChosenClock, seed: u64) -> Self {
@@ -922,6 +918,7 @@ impl CellStore {
 
     #[inline(never)]
     pub fn commit_sources(&mut self) -> i32 {
+        self.edit.commit_count = self.edit.commit_count.wrapping_add(1);
         if self.edit.is_in_last_load() {
             self.name_columns_after_load();
         }
