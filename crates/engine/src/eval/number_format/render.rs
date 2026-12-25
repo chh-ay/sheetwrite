@@ -326,6 +326,17 @@ impl<'t, 'a> Fraction<'t, 'a> {
         })
     }
 
+    /// The denominator of `?/16`. With places behind it, as in `?/8 0`, Excel finds the fraction
+    /// freely and only writes the `8` in place of the denominator's first digits.
+    fn fixed_denominator(&self) -> Option<u32> {
+        let has_places_behind = self.tokens[self.denominator.end..]
+            .iter()
+            .any(Token::is_place);
+        self.tokens[self.denominator.start]
+            .written_denominator()
+            .filter(|_| !has_places_behind)
+    }
+
     fn places(&self, range: Range<usize>) -> impl Iterator<Item = char> + '_ {
         self.tokens[range].iter().filter_map(Token::placeholder)
     }
@@ -349,11 +360,16 @@ impl<'t, 'a> Fraction<'t, 'a> {
         } else {
             (0.0, magnitude)
         };
-        let written = self.tokens[self.denominator.start].written_denominator();
+        let written = self.fixed_denominator();
         let (mut numerator, denominator) = if let Some(fixed) = written.map(f64::from) {
             (round_decimal(part * fixed, 0, Rounding::Nearest), fixed)
         } else {
-            let places = self.denominator.len().min(MAX_DENOMINATOR_PLACES);
+            let is_written = self.places(self.denominator.clone()).next().is_none();
+            let places = if is_written {
+                MAX_DENOMINATOR_PLACES
+            } else {
+                self.denominator.len().min(MAX_DENOMINATOR_PLACES)
+            };
             excel_fraction(part, 10_u32.pow(u32_from_usize(places)) - 1)
         };
         if has_whole && numerator >= denominator {
@@ -460,6 +476,18 @@ impl<'t, 'a> Fraction<'t, 'a> {
         }
     }
 
+    fn write_denominator(&self, written: u32, digits: &str, text: &mut String) {
+        if self.fixed_denominator().is_some() {
+            text.push_str(digits);
+            return;
+        }
+
+        let shown = written.to_string();
+        let count = shown.len().min(digits.len());
+        text.push_str(&shown[..count]);
+        push_spaces(text, shown.len() - count);
+    }
+
     fn write_fraction(&self, numerator: f64, denominator: f64, text: &mut String) {
         let mut top = Decimal::of(numerator).integer_digits();
         if top.is_empty() {
@@ -493,9 +521,17 @@ impl<'t, 'a> Fraction<'t, 'a> {
             .map_or(self.denominator.end, |at| self.denominator.start + at);
         let mut right = Places::new(rest, self.denominator.end - first_zero, None);
 
+        // The digits that a written denominator left over: 1/12 is `1/8 20` in `?/8 0`.
+        let mut behind = self.tokens[self.denominator.start]
+            .written_denominator()
+            .and_then(|written| bottom.get(written.to_string().len()..))
+            .filter(|_| self.fixed_denominator().is_none())
+            .unwrap_or_default()
+            .chars();
+
         for (index, token) in self.tokens.iter().enumerate().skip(self.numerator.start) {
-            if token.written_denominator().is_some() {
-                text.push_str(&bottom);
+            if let Some(written) = token.written_denominator() {
+                self.write_denominator(written, &bottom, text);
                 continue;
             }
             let Some(placeholder) = token.placeholder() else {
@@ -511,9 +547,12 @@ impl<'t, 'a> Fraction<'t, 'a> {
                 text.extend(left_digits.next().or_else(|| padding(placeholder)));
             } else if index < self.denominator.end {
                 right.write(placeholder, text);
+            } else if placeholder == '?' {
+                text.extend(behind.next().or(Some(' ')));
             } else {
                 // Behind the fraction, a `#` shows 0 too.
-                text.push(padding(placeholder).unwrap_or('0'));
+                text.extend(behind.by_ref());
+                text.push('0');
             }
         }
     }

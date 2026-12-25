@@ -86,10 +86,7 @@ fn char_at(code: &str, index: usize, ch: char) -> &str {
 
 /// `None` when the section is one of a date or time, or can't be read.
 pub(super) fn parse_section(code: &str) -> Option<Section<'_>> {
-    let mut section = Section {
-        tokens: Vec::with_capacity(code.len()),
-        ..Section::default()
-    };
+    let mut section = Section::default();
     let mut chars = code.char_indices().peekable();
     while let Some((index, ch)) = chars.next() {
         let token = match ch {
@@ -153,6 +150,10 @@ pub(super) fn parse_section(code: &str) -> Option<Section<'_>> {
             _ if is_date_letter(ch) || ch == 'b' => return None,
             _ => Token::Literal(char_at(code, index, ch)),
         };
+        if section.tokens.is_empty() {
+            // Not before: a date's section ends above, without a token.
+            section.tokens.reserve(code.len());
+        }
         section.tokens.push(token);
     }
     settle_commas(&mut section);

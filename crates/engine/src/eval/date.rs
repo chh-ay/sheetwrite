@@ -660,6 +660,7 @@ fn date_text(
             b'.' if fraction_digits > 0 && code.get(index + 1) == Some(&b'0') => {
                 text = locale.decimal().as_bytes();
                 used = 1 + run_len(code, index + 1);
+                follows_other_code = true;
                 Some((units % fraction_scale, fraction_digits))
             }
             b'[' => {
@@ -710,7 +711,8 @@ fn date_text(
             next_m = match byte {
                 _ if is_hour => NextM::Minutes,
                 _ if time_unit == 1 && next_m == NextM::Month => NextM::Minutes,
-                b'm' if is_minutes || next_m == NextM::Minutes => NextM::MonthAgain,
+                _ if time_unit == SECONDS_PER_MINUTE => NextM::MonthAgain,
+                b'm' if next_m == NextM::Minutes => NextM::MonthAgain,
                 _ => next_m,
             };
         }
