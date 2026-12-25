@@ -5,7 +5,6 @@ use super::lost_formulas::CellBefore;
 use super::names::DefinedName;
 use super::*;
 use sheetwrite_base::Axis;
-use sheetwrite_document::MadeBy;
 
 const ROWS: usize = 12;
 const COLUMNS: usize = 6;
@@ -125,7 +124,7 @@ impl Book {
             false,
             vec!["item".into(), "qty".into()],
             vec!["Item".into(), "Qty".into()],
-            MadeBy::ThisPerson,
+            crate::MadeBy::ThisPerson,
         ));
         assert!(self.store.set_named_range(
             "Rate",
@@ -221,11 +220,9 @@ fn an_edit_back_and_the_lost_formulas_restore_the_workbook() {
             book.store.begin_mutation();
             let removed = removed_cells(&book.store, sheet, axis, at, count);
             let made = if inserts {
-                book.store
-                    .insert_lines(handle, axis, at, count, MadeBy::ThisPerson)
+                book.store.insert_lines(handle, axis, at, count)
             } else {
-                book.store
-                    .remove_lines(handle, axis, at, count, MadeBy::ThisPerson)
+                book.store.remove_lines(handle, axis, at, count)
             };
             book.store.commit_sources();
             let edited = book.read();
@@ -236,16 +233,10 @@ fn an_edit_back_and_the_lost_formulas_restore_the_workbook() {
 
             book.store.begin_mutation();
             let back = if inserts {
-                book.store
-                    .remove_lines(handle, axis, at, count, MadeBy::ThisPerson)
+                book.store.remove_lines(handle, axis, at, count)
             } else {
-                book.store.insert_lines(
-                    handle,
-                    axis,
-                    at,
-                    count.min(length - at),
-                    MadeBy::ThisPerson,
-                )
+                book.store
+                    .insert_lines(handle, axis, at, count.min(length - at))
             };
             assert!(back.is_some(), "the edit back fits");
             if !inserts {

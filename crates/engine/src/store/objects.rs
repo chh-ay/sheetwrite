@@ -517,8 +517,8 @@ impl WorkbookObjects {
         };
 
         let formulas = ObjectFormulas { tabs };
-        let followed = self.with_moved_cells(tabs, sheets, cells, |objects, moved| {
-            let moved = &moved.made_by(made_by);
+        let followed = self.with_moved_cells(tabs, sheets, cells, |objects, by_person| {
+            let moved = &by_person.made_by(made_by);
             let outcome = objects
                 .document
                 .move_objects(moved, changes.clone(), &formulas)?;

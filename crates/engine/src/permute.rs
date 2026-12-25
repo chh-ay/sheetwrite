@@ -74,6 +74,19 @@ struct PermutedBlock {
     columns: usize,
 }
 
+impl PermutedBlock {
+    fn of(sheet: SheetHandle, area: Area) -> Self {
+        let count = |axis| usize_from_u32(area.lines(axis).count());
+        Self {
+            sheet,
+            start_row: usize_from_u32(area.first().row.index()),
+            start_col: usize_from_u32(area.first().col.index()),
+            rows: count(Axis::Row),
+            columns: count(Axis::Column),
+        }
+    }
+}
+
 impl CellStore {
     #[expect(
         clippy::too_many_arguments,
@@ -98,43 +111,39 @@ impl CellStore {
 
         let handle = SheetHandle::from_raw(sheet);
         // Only someone else's sort and an undo take a spill apart.
-        let made_by = if takes_spills_apart {
-            MadeBy::Peer
-        } else {
-            MadeBy::ThisPerson
-        };
+        if takes_spills_apart {
+            return self.reorder_rows(handle, area, order, MadeBy::Peer);
+        }
 
-        self.reorder_rows(handle, area, order, takes_spills_apart, made_by)
+        let block = PermutedBlock::of(handle, area);
+        if self.permutation_fits(block, order) && !self.spills_cut_by(block).is_empty() {
+            return PERMUTE_PARTIAL_SPILL;
+        }
+
+        self.reorder_rows(handle, area, order, MadeBy::ThisPerson)
     }
 
-    /// `order` has an entry for each row of the area.
+    /// `order` has an entry for each row of the area. A spill that moves only in part
+    /// gives way.
     pub(crate) fn reorder_rows(
         &mut self,
         handle: SheetHandle,
         area: Area,
         order: &[u32],
-        takes_spills_apart: bool,
         made_by: MadeBy,
     ) -> u32 {
-        let start_row = usize_from_u32(area.first().row.index());
-        let start_col = usize_from_u32(area.first().col.index());
-        let columns = usize_from_u32(area.lines(Axis::Column).count());
-        let block = PermutedBlock {
-            sheet: handle,
-            start_row,
-            start_col,
-            rows: order.len(),
-            columns,
-        };
+        let block = PermutedBlock::of(handle, area);
         if !self.permutation_fits(block, order) {
             return BLOCK_INVALID;
         }
 
+        let PermutedBlock {
+            start_row,
+            start_col,
+            columns,
+            ..
+        } = block;
         let cut = self.spills_cut_by(block);
-        if !cut.is_empty() && !takes_spills_apart {
-            return PERMUTE_PARTIAL_SPILL;
-        }
-
         let revision = self.edit.next_cell_revision();
         if !self.sheets[handle].cells.can_dirty_rect(
             (start_row, start_col),

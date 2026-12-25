@@ -5,6 +5,7 @@ use super::lost_formulas::{CellBefore, LostFormulas, LostSources};
 use super::objects::ObjectMove;
 use super::*;
 use crate::calc::{inserted_or_removed, AxisEdit};
+use crate::convert::usize_from_u32;
 use crate::eval::place::FormulaOriginGuard;
 use crate::tables::TableEdit;
 use sheetwrite_base::{Axis, LineMove, LineShift, Lines, Shift};
@@ -12,14 +13,8 @@ use sheetwrite_document::MadeBy;
 
 impl CellStore {
     pub fn add_rows(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {
-        self.insert_lines(
-            SheetHandle::from_raw(sheet),
-            Axis::Row,
-            at,
-            count,
-            MadeBy::ThisPerson,
-        )
-        .map(LostFormulas::new)
+        self.insert_lines(SheetHandle::from_raw(sheet), Axis::Row, at, count)
+            .map(LostFormulas::new)
     }
 
     pub fn remove_rows(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {
@@ -33,30 +28,22 @@ impl CellStore {
         count: usize,
         made_by: MadeBy,
     ) -> Option<LostFormulas> {
-        self.remove_lines(SheetHandle::from_raw(sheet), Axis::Row, at, count, made_by)
-            .map(LostFormulas::new)
+        self.remove_existing(
+            SheetHandle::from_raw(sheet),
+            (Axis::Row, at, count),
+            made_by,
+        )
+        .map(LostFormulas::new)
     }
 
     pub fn insert_cols(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {
-        self.insert_lines(
-            SheetHandle::from_raw(sheet),
-            Axis::Column,
-            at,
-            count,
-            MadeBy::ThisPerson,
-        )
-        .map(LostFormulas::new)
+        self.insert_lines(SheetHandle::from_raw(sheet), Axis::Column, at, count)
+            .map(LostFormulas::new)
     }
 
     pub fn remove_cols(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {
-        self.remove_lines(
-            SheetHandle::from_raw(sheet),
-            Axis::Column,
-            at,
-            count,
-            MadeBy::ThisPerson,
-        )
-        .map(LostFormulas::new)
+        self.remove_lines(SheetHandle::from_raw(sheet), Axis::Column, at, count)
+            .map(LostFormulas::new)
     }
 
     pub fn resize_rows(&mut self, sheet: u32, length: usize) -> bool {
@@ -79,10 +66,8 @@ impl CellStore {
         axis: Axis,
         at: usize,
         count: usize,
-        made_by: MadeBy,
     ) -> Option<Vec<CellBefore>> {
         let length = self.sheet_length(sheet, axis)?;
-        let new_length = length.checked_add(count)?;
         if count == 0 {
             return Some(Vec::new());
         }
@@ -90,7 +75,7 @@ impl CellStore {
         let first = u32::try_from(at.min(length)).ok()?;
         let lines = Lines::new(axis, first, u32::try_from(count).ok()?)?;
 
-        self.shift_lines(sheet, lines, new_length, true, made_by)
+        self.shift_lines(sheet, lines, true, MadeBy::ThisPerson)
     }
 
     /// Removes `count` rows or columns from `at`, as many as the sheet has.
@@ -103,6 +88,14 @@ impl CellStore {
         axis: Axis,
         at: usize,
         count: usize,
+    ) -> Option<Vec<CellBefore>> {
+        self.remove_existing(sheet, (axis, at, count), MadeBy::ThisPerson)
+    }
+
+    fn remove_existing(
+        &mut self,
+        sheet: SheetHandle,
+        (axis, at, count): (Axis, usize, usize),
         made_by: MadeBy,
     ) -> Option<Vec<CellBefore>> {
         let length = self.sheet_length(sheet, axis)?;
@@ -114,7 +107,7 @@ impl CellStore {
         let first = u32::try_from(at).ok()?;
         let lines = Lines::new(axis, first, u32::try_from(removed).ok()?)?;
 
-        self.shift_lines(sheet, lines, length - removed, false, made_by)
+        self.shift_lines(sheet, lines, false, made_by)
     }
 
     fn sheet_length(&self, sheet: SheetHandle, axis: Axis) -> Option<usize> {
@@ -126,16 +119,22 @@ impl CellStore {
         })
     }
 
-    /// Runs an insert or removal that [`Self::insert_lines`] or
-    /// [`Self::remove_lines`] has checked against the sheet.
-    fn shift_lines(
+    /// Runs an insert or removal of lines that the sheet has or that begin right behind
+    /// its last one. Returns what [`Self::insert_lines`] and [`Self::remove_lines`] do.
+    pub(crate) fn shift_lines(
         &mut self,
         sheet: SheetHandle,
         lines: Lines,
-        new_length: usize,
         inserted: bool,
         made_by: MadeBy,
     ) -> Option<Vec<CellBefore>> {
+        let length = self.sheet_length(sheet, lines.axis())?;
+        let count = usize_from_u32(lines.count());
+        let new_length = if inserted {
+            length.checked_add(count)?
+        } else {
+            length.checked_sub(count)?
+        };
         let cells = &self.sheets[sheet].cells;
         let (rows, columns) = match lines.axis() {
             Axis::Row => (new_length, cells.n_cols()),

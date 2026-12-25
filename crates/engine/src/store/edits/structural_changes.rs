@@ -118,12 +118,12 @@ impl CellStore {
             Change::Shift {
                 sheet,
                 shift: Shift::Cut(cut),
-            } => self.make_cut(sheet, sheet, *cut, behind, made_by),
+            } => self.make_cut([sheet; 2], *cut, behind, made_by),
             Change::CutToSheet {
                 source,
                 target,
                 cut,
-            } => self.make_cut(source, target, *cut, behind, made_by),
+            } => self.make_cut([source, target], *cut, behind, made_by),
             Change::Shift {
                 sheet,
                 shift: Shift::Lines(shift),
@@ -215,9 +215,7 @@ impl CellStore {
         match shift {
             LineShift::Insert(lines) => {
                 self.check_lines(sheet_id, sheet, lines.axis(), lines.first())?;
-                let (first, count) = first_and_count(lines);
-                let Some(lost) = self.insert_lines(sheet, lines.axis(), first, count, made_by)
-                else {
+                let Some(lost) = self.shift_lines(sheet, lines, true, made_by) else {
                     return Err(self.why_not_moved());
                 };
                 undo.extend(self.formulas_back(lost)?);
@@ -235,9 +233,7 @@ impl CellStore {
                     })
                     .transpose()
                     .map_err(no_memory)?;
-                let (first, count) = first_and_count(lines);
-                let Some(lost) = self.remove_lines(sheet, lines.axis(), first, count, made_by)
-                else {
+                let Some(lost) = self.shift_lines(sheet, lines, false, made_by) else {
                     return Err(self.why_not_moved());
                 };
                 undo.extend(cells);

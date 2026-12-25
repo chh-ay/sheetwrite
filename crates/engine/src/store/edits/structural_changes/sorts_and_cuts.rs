@@ -37,7 +37,7 @@ impl CellStore {
             let sheet = self.sheet_with(sort.sheet_id(), area)?;
             // Whoever plans a sort refuses one that takes a spill apart. Here it is
             // decided already, perhaps by someone who saw no spill.
-            let status = self.reorder_rows(sheet, area, rows, true, made_by);
+            let status = self.reorder_rows(sheet, area, rows, made_by);
             if status != BLOCK_OK {
                 let refusal = self.why_not_moved();
                 self.take_back_sorted(sort, &areas[..index], &objects);
@@ -58,7 +58,7 @@ impl CellStore {
             let Ok(sheet) = self.sheet_with(sort.sheet_id(), area) else {
                 continue;
             };
-            let status = self.reorder_rows(sheet, area, back.as_slice(), true, MadeBy::Undo);
+            let status = self.reorder_rows(sheet, area, back.as_slice(), MadeBy::Undo);
             debug_assert_eq!(status, BLOCK_OK, "the way back of a sort that was made");
             let _restored_below = self.objects_back();
         }
@@ -99,8 +99,7 @@ impl CellStore {
 
     pub(super) fn make_cut(
         &mut self,
-        source: &SheetId,
-        target: &SheetId,
+        [source, target]: [&SheetId; 2],
         cut: Cut,
         objects: &ObjectChanges,
         made_by: MadeBy,
