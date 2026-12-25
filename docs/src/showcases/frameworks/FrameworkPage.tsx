@@ -1,5 +1,4 @@
 import { SHOWCASE_NAVIGATION } from "@docs/lib/site-links.js";
-import { ANALYTICS_ROWS } from "@docs/showcases/scenarios/analytics.js";
 import { BUSINESS_ROWS } from "@docs/showcases/scenarios/business.js";
 import { ENGINE_ROWS } from "@docs/showcases/scenarios/engine.js";
 import { OFFLINE_ROWS } from "@docs/showcases/scenarios/offline.js";
@@ -13,15 +12,14 @@ import { ProofCards } from "../layout/ProofPage.js";
 import { type ShowcaseCode, ShowcaseCodeBlock } from "../layout/ShowcasePage.js";
 
 /*
- * The page around each framework workbench (/vanilla/, /react/, /vue/,
- * /svelte/): the capability hero, the live workbench as the page's island, its
+ * The page around each framework workbench (/vanilla/, /vue/, /svelte/): the capability hero, the live workbench as the page's island, its
  * panels and the code behind it, what it demonstrates, and the install and
  * next links. Renders on the server only. Styles:
  * @docs/styles/workbench-stage.css, @docs/styles/showcase-capability-hero.css
  * and, with code, @docs/styles/showcase-layout.css.
  */
 
-export type Framework = "vanilla" | "react" | "vue" | "svelte";
+export type Framework = "vanilla" | "vue" | "svelte";
 
 export interface FrameworkProof {
   readonly title: string;
@@ -64,7 +62,6 @@ interface FrameworkPageProps {
 /** The dataset each adapter page loads, sized from its scenario constant. */
 const SCENARIO: Readonly<Record<Framework, string>> = {
   vanilla: `${ENGINE_ROWS.toLocaleString("en-US")} accounts`,
-  react: `${ANALYTICS_ROWS.toLocaleString("en-US")} accounts`,
   vue: `${BUSINESS_ROWS.toLocaleString("en-US")} purchase orders`,
   svelte: `${OFFLINE_ROWS.toLocaleString("en-US")} field tickets`,
 };
@@ -72,7 +69,6 @@ const SCENARIO: Readonly<Record<Framework, string>> = {
 /** What the host side of each workbench owns. */
 const OWNS: Readonly<Record<Framework, string>> = {
   vanilla: "Grid lifecycle",
-  react: "Query + analytics",
   vue: "Rules + permissions",
   svelte: "Offline outbox",
 };

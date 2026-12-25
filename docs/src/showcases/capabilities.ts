@@ -101,7 +101,7 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     href: "/react/",
     routeFile: "docs/src/routes/react.tsx",
     responsibility:
-      "Controlled analytics product: query and filter controls, formulas and aggregates, derived summaries, import/export workflow, React reset semantics.",
+      "A React component whose numbers are cells: it reads results with a hook and writes values and formulas.",
     kind: "framework",
   },
   {
@@ -272,7 +272,9 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
 
 const ENGINE_SCENARIO = "docs/src/showcases/scenarios/engine.ts";
 const FORMULAS_SCENARIO = "docs/src/showcases/scenarios/formulas.ts";
-const ANALYTICS_SCENARIO = "docs/src/showcases/scenarios/analytics.ts";
+const SPREADSHEET_SCENARIO = "docs/src/showcases/scenarios/spreadsheet.ts";
+const SORT_SCENARIO = "docs/src/showcases/scenarios/sort.ts";
+const SHELF_PRICES = "docs/src/showcases/stack/react/prices.ts";
 const BUSINESS_SCENARIO = "docs/src/showcases/scenarios/business.ts";
 const OFFLINE_SCENARIO = "docs/src/showcases/scenarios/offline.ts";
 const INTEROP_SCENARIO = "docs/src/showcases/scenarios/interoperability.ts";
@@ -283,7 +285,9 @@ const ANALYSIS_SCENARIO = "docs/src/showcases/scenarios/analysis.ts";
 const ORDERS_STORY = "docs/src/showcases/scenarios/orders-story.ts";
 
 const VANILLA_SPEC = "test/browser/vanilla-workbench.spec.ts";
-const REACT_SPEC = "test/browser/react-workbench.spec.ts";
+const REACT_SPEC = "test/browser/react-stack.spec.ts";
+const SPREADSHEET_SPEC = "test/browser/showcase-spreadsheet.spec.ts";
+const SORT_SPEC = "test/browser/showcase-sort.spec.ts";
 const VUE_SPEC = "test/browser/vue-workbench.spec.ts";
 const SVELTE_SPEC = "test/browser/svelte-workbench.spec.ts";
 const INTEROP_SPEC = "test/browser/showcase-interoperability.spec.ts";
@@ -306,7 +310,10 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     area: "editing",
     primary: "vanilla",
     secondary: [
-      { owner: "react", reason: "Controlled reconciliation keeps the analytics grid editable." },
+      {
+        owner: "react",
+        reason: "A React drawing follows each edited cell, and writes cells itself.",
+      },
       { owner: "vue", reason: "Business workflow edits run through validation and protection." },
       { owner: "svelte", reason: "Offline edits queue durably before they sync." },
     ],
@@ -336,48 +343,48 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "editing.clipboard",
     title: "Clipboard copy, cut & paste",
     area: "editing",
-    primary: "react",
+    primary: "spreadsheet",
     interaction: "Copy or cut a selected range, paste it elsewhere, values and styles arrive.",
     scope: "browser",
     accessibility: "Standard platform shortcuts (Ctrl/Cmd+C, X, V) work on the focused grid.",
-    testPath: REACT_SPEC,
-    sharedModules: [ANALYTICS_SCENARIO],
+    testPath: SPREADSHEET_SPEC,
+    sharedModules: [SPREADSHEET_SCENARIO],
     boundary: "System-clipboard permission prompts and non-grid paste targets are browser-owned.",
   },
   {
     id: "editing.fill",
     title: "Fill & series",
     area: "editing",
-    primary: "react",
+    primary: "spreadsheet",
     interaction: "Drag the fill handle (or fill down) to extend values and formula series.",
     scope: "browser",
     accessibility: "Fill results land in the document and are re-readable through the formula bar.",
-    testPath: REACT_SPEC,
-    sharedModules: [ANALYTICS_SCENARIO],
+    testPath: SPREADSHEET_SPEC,
+    sharedModules: [SPREADSHEET_SCENARIO],
     boundary: HOST_CHROME_BOUNDARY,
   },
   {
     id: "editing.undo-redo",
     title: "Undo & redo",
     area: "editing",
-    primary: "react",
+    primary: "spreadsheet",
     interaction: "Ctrl/Cmd+Z reverses committed transactions; Ctrl/Cmd+Y replays them.",
     scope: "browser",
     accessibility: "History shortcuts operate on the focused grid without pointer involvement.",
-    testPath: REACT_SPEC,
-    sharedModules: [ANALYTICS_SCENARIO],
+    testPath: SPREADSHEET_SPEC,
+    sharedModules: [SPREADSHEET_SCENARIO],
     boundary: "Undo history is per-grid and in-memory; durable history is host-owned.",
   },
   {
     id: "editing.search-replace",
     title: "Search & replace",
     area: "editing",
-    primary: "react",
-    interaction: "Open the find bar, search across 100k rows, replace an occurrence.",
+    primary: "spreadsheet",
+    interaction: "Open the find bar, search the sheet, list every match.",
     scope: "browser",
     accessibility: "Find bar is a labeled input; match navigation works from the keyboard.",
-    testPath: REACT_SPEC,
-    sharedModules: [ANALYTICS_SCENARIO],
+    testPath: SPREADSHEET_SPEC,
+    sharedModules: [SPREADSHEET_SCENARIO],
     boundary: HOST_CHROME_BOUNDARY,
   },
   {
@@ -411,11 +418,12 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     title: "Formula entry & recalculation",
     area: "modeling",
     primary: "react",
-    interaction: "Type =SUM(...) into a cell; dependent KPI cells recalculate in the Rust engine.",
+    interaction:
+      "Type a number or a formula into the price sheet; the shelf's price recalculates in the Rust engine.",
     scope: "browser",
-    accessibility: "Formulas are entered through the labeled formula bar, keyboard-only.",
+    accessibility: "A formula is typed into its cell, keyboard-only.",
     testPath: REACT_SPEC,
-    sharedModules: [ANALYTICS_SCENARIO],
+    sharedModules: [SHELF_PRICES],
     boundary:
       "Function coverage is the documented engine set; volatile recalc scheduling is engine-owned.",
   },
@@ -423,13 +431,13 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "formulas.references-names",
     title: "Cross-sheet references & named ranges",
     area: "modeling",
-    primary: "react",
+    primary: "spreadsheet",
     interaction:
-      "Summary KPIs reference Pipeline!F ranges and the ANNUAL_ARR named range; edits propagate across sheets.",
+      "The Summary sheet's SUMIF formulas read ranges of the Sales sheet; edits propagate across sheets.",
     scope: "browser",
     accessibility: "Reference sources remain inspectable through the formula bar.",
-    testPath: REACT_SPEC,
-    sharedModules: [ANALYTICS_SCENARIO],
+    testPath: SPREADSHEET_SPEC,
+    sharedModules: [SPREADSHEET_SCENARIO],
     boundary: "External-workbook references are unsupported; names live inside one document.",
   },
   {
@@ -535,25 +543,24 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "data.aggregation",
     title: "Aggregation",
     area: "modeling",
-    primary: "react",
-    interaction:
-      "SUM/AVERAGE/MAX/MIN and per-market SUMIF aggregates over 100k rows update live after an edit.",
+    primary: "spreadsheet",
+    interaction: "Per-region SUMIF aggregates over the Sales sheet update live after an edit.",
     scope: "browser",
     accessibility: "Aggregate outcomes are readable as text cells, not canvas-only artifacts.",
-    testPath: REACT_SPEC,
-    sharedModules: [ANALYTICS_SCENARIO],
+    testPath: SPREADSHEET_SPEC,
+    sharedModules: [SPREADSHEET_SCENARIO],
     boundary: "Derived dashboards beyond the grid are host-owned product surface.",
   },
   {
     id: "data.sort-filter",
     title: "Sort & filter",
     area: "modeling",
-    primary: "react",
+    primary: "data-tools",
     interaction: "Apply column sort keys and filters from controls; the view narrows live.",
     scope: "browser",
     accessibility: "Sort and filter controls are native form elements with labels.",
-    testPath: REACT_SPEC,
-    sharedModules: [ANALYTICS_SCENARIO],
+    testPath: SORT_SPEC,
+    sharedModules: [SORT_SCENARIO],
     boundary: "Server-side query pushdown is host-owned; the engine filters its own store.",
   },
   {
@@ -936,9 +943,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     title: "XLSX export",
     area: "interop",
     primary: "interoperability",
-    secondary: [
-      { owner: "react", reason: "The analytics workbench keeps an export workflow entry point." },
-    ],
+    secondary: [],
     interaction: "Export the working document to .xlsx and verify preserved features.",
     scope: "browser",
     accessibility: "Export triggers are labeled buttons; completion is announced in text.",
@@ -1286,7 +1291,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     scope: "browser",
     accessibility: "Reset state is observable through visible text, not console output.",
     testPath: LIFECYCLE_SPEC,
-    sharedModules: [ANALYTICS_SCENARIO],
+    sharedModules: [SHELF_PRICES],
     boundary:
       "Only initial | input-reset | renderer-reset reasons exist; host renders around them.",
   },

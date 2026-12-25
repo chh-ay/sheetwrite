@@ -5,6 +5,9 @@ const FLOOR = 236;
 const MOST = { width: 200, height: 220 };
 const LEAST = { width: 60, height: 60 };
 const STEP = 10;
+const WALL = "light-dark(#e3edff, #1b2140)";
+const GROUND = "light-dark(#b9cbf2, #10142a)";
+const WOOD = "light-dark(#8a4f1d, #c98a4b)";
 const COLORS = ["#ff6b4a", "#ffc93c", "#58c4dc", "#8fe36a", "#ff8fa8", "#7f8cff"] as const;
 
 const within = (value: number, axis: "width" | "height"): number =>
@@ -83,11 +86,11 @@ export function Drawing({
   }
 
   return (
-    <svg ref={svg} className="shelf" viewBox="-190 0 380 256">
-      <rect className="shelf-floor" x="-600" y={FLOOR} width="1200" height="400" />
+    <svg ref={svg} className="shelf" viewBox="-190 0 380 256" style={{ background: WALL }}>
+      <rect x="-600" y={FLOOR} width="1200" height="400" style={{ fill: GROUND }} />
       {width > 0 && (
         <>
-          <g className="shelf-wood">
+          <g style={{ fill: WOOD }}>
             <rect x={left} y={top} width="4" height={height} />
             <rect x={-left - 4} y={top} width="4" height={height} />
             {Array.from({ length: count }, (_, board) => (
@@ -99,10 +102,10 @@ export function Drawing({
               <Things board={board} width={width} room={gap - 4} />
             </g>
           ))}
-          <text x="0" y={top - 7}>
+          <text x="0" y={top - 7} fontSize="10">
             {width} cm
           </text>
-          <text x={left - 26} y={top + height / 2}>
+          <text x={left - 26} y={top + height / 2} fontSize="10">
             {height} cm
           </text>
           <g

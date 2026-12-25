@@ -2,7 +2,7 @@
 .sw-stack {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
-  grid-template-columns: minmax(24rem, 5fr) minmax(0, 6fr);
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
 }
 
 /* ── The file ───────────────────────────────────────────────────────── */
@@ -25,12 +25,12 @@
 .sw-stack__code .expressive-code .frame .header {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: var(--sw-z-raised);
   background: var(--sw-code-bg);
 }
 
 .sw-stack__code .ec-line {
-  transition: background-color 160ms;
+  transition: background-color var(--sw-motion-fast);
 }
 
 .sw-stack__code .ec-line[data-lit] {
@@ -95,7 +95,7 @@
 }
 
 .sw-stack__app > :is(header, footer) button {
-  min-height: 2rem;
+  min-height: var(--sw-space-8);
   padding: 0 var(--sw-space-3);
   border: var(--sw-hairline) solid var(--sw-field-edge);
   border-radius: 0;
@@ -124,7 +124,7 @@
 
 /* ── React: a shelf over its price list ─────────────────────────────── */
 .sw-stack[data-app="react"] > .sw-stack__app {
-  grid-template-rows: auto minmax(0, 1fr) 20rem;
+  grid-template-rows: auto minmax(0, 1fr) calc(10 * var(--sw-space-8));
 }
 
 .sw-stack__app > main {
@@ -135,21 +135,14 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: light-dark(#e3edff, #1b2140);
   touch-action: pan-y;
-}
-
-.shelf-floor {
-  fill: light-dark(#b9cbf2, #10142a);
-}
-
-.shelf-wood {
-  fill: light-dark(#8a4f1d, #c98a4b);
+  /* A pull must not select the sizes. */
+  user-select: none;
 }
 
 .shelf text {
   fill: var(--sw-fg-strong);
-  font: var(--sw-weight-semibold) 10px var(--sw-font-body);
+  font-weight: var(--sw-weight-semibold);
   text-anchor: middle;
 }
 

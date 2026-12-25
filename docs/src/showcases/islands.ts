@@ -192,13 +192,6 @@ export const SHOWCASE_ISLANDS = {
         with_props(VanillaWorkbench),
       ),
   },
-  "workbench-react": {
-    source: "src/showcases/frameworks/FrameworkMount.tsx",
-    load: () =>
-      import("./frameworks/FrameworkMount.js").then(({ ReactWorkbenchIsland }) =>
-        with_props(ReactWorkbenchIsland),
-      ),
-  },
   "workbench-vue": {
     source: "src/showcases/frameworks/FrameworkMount.tsx",
     load: () =>

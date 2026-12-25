@@ -102,7 +102,6 @@ export const DOCS_ROOT: StyleRoot = {
       "styles/home/colors.css",
       "styles/home/scenes.css",
       "styles/home/sheet.css",
-      "styles/react-workbench.css",
       "styles/showcase-capability-hero.css",
       "styles/showcase-workbook.css",
       "styles/showcase.css",

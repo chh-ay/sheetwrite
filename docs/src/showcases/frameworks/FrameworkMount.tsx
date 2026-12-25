@@ -7,13 +7,13 @@ export type MountWorkbench = (host: HTMLElement) => () => void;
 
 export interface FrameworkMountProps {
   /** The framework the workbench is written in. */
-  readonly framework: "react" | "vue" | "svelte";
+  readonly framework: "vue" | "svelte";
   /** Imports the workbench and its framework runtime; called once the host is near the viewport. */
   readonly load: () => Promise<MountWorkbench>;
 }
 
 /**
- * Hosts a workbench written in React, Vue or Svelte inside a Solid island.
+ * Hosts a workbench written in Vue or Svelte inside a Solid island.
  * Those pages demonstrate the framework's own adapter, so the workbench stays
  * in that framework: its runtime loads with it, only on that page and only
  * when the host comes near the viewport.
@@ -67,20 +67,6 @@ export function SvelteWorkbenchIsland() {
       load={() =>
         import("./svelte/mount.js").then(
           ({ mountSvelteWorkbench: mount_svelte_workbench }) => mount_svelte_workbench,
-        )
-      }
-    />
-  );
-}
-
-/** The /react/ page's island. */
-export function ReactWorkbenchIsland() {
-  return (
-    <FrameworkMount
-      framework="react"
-      load={() =>
-        import("./react/mount.js").then(
-          ({ mountReactWorkbench: mount_react_workbench }) => mount_react_workbench,
         )
       }
     />
