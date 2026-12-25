@@ -55,46 +55,19 @@ function places_of(numbers: Uint32Array): { readonly row: number; readonly col: 
   }));
 }
 
-const PROBLEM_KINDS = [
-  "richText",
-  "phoneticText",
-  "dateText",
-  "unknownError",
-  "dataTable",
-  "unknownFormat",
-  "namedStyle",
-  "apostrophe",
-  "macroName",
-  "programLink",
-  "unknownTotal",
-  "overlappingArray",
-] as const;
-
-/** Something that was read, but not kept as the file has it. */
-export interface XlsxCellProblem {
-  readonly kind: (typeof PROBLEM_KINDS)[number];
-  /** The sheet's place in the file; `undefined` for what belongs to no sheet. */
-  readonly sheet: number | undefined;
-  /** The first cell with it. */
-  readonly cell: { readonly row: number; readonly col: number } | undefined;
-  readonly count: number;
+/** What isn't in the workbook as the file has it, or the other way round. */
+export interface XlsxProblem {
+  /** A `ProblemCode` of the document in Rust. */
+  readonly code: string;
+  readonly message: string;
+  /** The first cell with it, with its sheet unless a file was written: `Data!B7`. */
+  readonly location?: string;
+  /** How often, if more than once. */
+  readonly count?: number;
 }
 
 const ROW_NUMBERS = 6;
-const PROBLEM_NUMBERS = 5;
 const PLACE_NUMBERS = 4;
-const LOAD_PROBLEM_TEXTS = 4;
-
-/** Something of the file that a store couldn't take. */
-interface XlsxLoadProblem {
-  readonly kind: string;
-  /** Its name; for a formula, the name of its sheet. */
-  readonly name: string;
-  /** The cell of a formula, such as `B7`, else empty. */
-  readonly cell: string;
-  /** The text of a formula, else empty. */
-  readonly formula: string;
-}
 
 /**
  * The cells of an XLSX file, read by the engine and not in a store yet. They lie in the engine's
@@ -255,29 +228,21 @@ export class XlsxCells {
     return places_of(this.#call((file) => file.spillHolders(sheet)));
   }
 
-  problems(): XlsxCellProblem[] {
-    const numbers = this.#call((file) => file.problems());
-    return Array.from({ length: numbers.length / PROBLEM_NUMBERS }, (_, index) => {
-      const at = index * PROBLEM_NUMBERS;
-      const [sheet = NONE, kind = 0, row = NONE, col = NONE, count = 0] = numbers.subarray(at);
-      return {
-        kind: PROBLEM_KINDS[kind]!,
-        sheet: sheet === NONE ? undefined : sheet,
-        cell: row === NONE ? undefined : { row, col },
-        count,
-      };
-    });
+  /** First what belongs to no sheet, such as shared texts, then a list for each sheet. */
+  problems(): XlsxProblem[][] {
+    return JSON.parse(this.#call((file) => file.problems())) as XlsxProblem[][];
   }
 
   /**
    * Gives the cells to `store`, an object of the same engine. `handles` has the store's sheet for
-   * each sheet of the file, or `undefined` to leave it out. Returns what the store couldn't take.
+   * each sheet of the file, or `undefined` to leave it out. Returns for each sheet of the file what
+   * the store couldn't take.
    */
   fill(
     store: CellStore,
     handles: readonly (number | undefined)[],
     styles: Uint32Array,
-  ): XlsxLoadProblem[] {
+  ): XlsxProblem[][] {
     const sheets = Uint32Array.from(handles, (handle) => handle ?? NONE);
     try {
       const problems = this.#call((file) => {
@@ -285,14 +250,7 @@ export class XlsxCells {
         this.#file = undefined;
         return file.fill(store, sheets, styles);
       });
-      return Array.from({ length: problems.length / LOAD_PROBLEM_TEXTS }, (_, index) => {
-        const at = index * LOAD_PROBLEM_TEXTS;
-        const [kind = "", name = "", cell = "", formula = ""] = problems.slice(
-          at,
-          at + LOAD_PROBLEM_TEXTS,
-        );
-        return { kind, name, cell, formula };
-      });
+      return JSON.parse(problems) as XlsxProblem[][];
     } finally {
       this.#release();
     }
@@ -314,6 +272,6 @@ export interface SnapshotCells {
   readonly sheets: readonly (SheetId | undefined)[];
   /** The whole style of each cell format of the file. */
   readonly styles: readonly (Style | undefined)[];
-  /** Hears what the store couldn't take. */
-  readonly onProblem: (problem: XlsxLoadProblem) => void;
+  /** Hears what the store couldn't take, for each sheet of the file. */
+  readonly onProblems: (problems: readonly (readonly XlsxProblem[])[]) => void;
 }

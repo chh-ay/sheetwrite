@@ -1,40 +1,25 @@
 //! CSV text straight into the declared typed columns.
 
 use sheetwrite_delimited::{
-    is_delimiter, read_text, Field, Limits as ReadLimits, ProblemKind, Problems, ReadError,
-    RecordSink,
+    read_text, Field, Limits as ReadLimits, ProblemKind, Problems, ReadError, RecordSink,
 };
+use sheetwrite_document::{CsvSource, QueryColumn};
 
 use crate::budget::OutputBudget;
 use crate::buffers::at_mut;
 use crate::column::{validate_names, Batch, Column, Value};
 use crate::execute::push_converted;
-use crate::plan::{ColumnSpec, Diagnostic, ErrorPolicy, Limits};
+use crate::limits::{Diagnostic, Limits};
 
-#[derive(Clone, Copy)]
-pub(crate) struct CsvOptions {
-    pub(crate) delimiter: u8,
-    pub(crate) headers: bool,
-    pub(crate) empty_is_null: bool,
-}
-
-pub(crate) fn parse(
-    text: &str,
-    columns: &[ColumnSpec],
-    options: CsvOptions,
-    limits: &Limits,
-) -> Result<Batch, Diagnostic> {
-    if !is_delimiter(options.delimiter) {
-        return Err(Diagnostic::new("csv-options"));
-    }
-
+pub(crate) fn parse(text: &str, source: &CsvSource, limits: &Limits) -> Result<Batch, Diagnostic> {
+    let columns = source.columns.as_slice();
     let output: Vec<Column> = columns.iter().cloned().map(Column::new).collect();
     validate_names(&output)?;
 
-    let stage = if options.headers {
-        Stage::Header(Vec::new())
-    } else {
+    let stage = if source.has_no_header_row {
         Stage::Rows((0..columns.len()).map(Some).collect())
+    } else {
+        Stage::Header(Vec::new())
     };
     let mut rows = TypedRows {
         columns,
@@ -42,7 +27,7 @@ pub(crate) fn parse(
         stage,
         field_index: 0,
         row_count: 0,
-        empty_is_null: options.empty_is_null,
+        keeps_empty_text: source.keeps_empty_text,
         limits,
         budget: OutputBudget::new(limits),
     };
@@ -53,7 +38,8 @@ pub(crate) fn parse(
         columns_max: usize::MAX,
         field_bytes_max: usize::MAX,
     };
-    let problems = read_text(text, options.delimiter, no_limits, &mut rows).map_err(refusal)?;
+    let delimiter = source.delimiter.character();
+    let problems = read_text(text, delimiter, no_limits, &mut rows).map_err(refusal)?;
     if is_malformed(&problems) {
         return Err(Diagnostic::new("csv"));
     }
@@ -92,12 +78,12 @@ type FieldPlaces = Vec<Option<usize>>;
 /// declared columns are ignored.
 /// <https://learn.microsoft.com/powerquery-m/csv-document>
 struct TypedRows<'a> {
-    columns: &'a [ColumnSpec],
+    columns: &'a [QueryColumn],
     output: Vec<Column>,
     stage: Stage,
     field_index: usize,
     row_count: usize,
-    empty_is_null: bool,
+    keeps_empty_text: bool,
     limits: &'a Limits,
     budget: OutputBudget,
 }
@@ -119,13 +105,13 @@ impl RecordSink for TypedRows<'_> {
         }
 
         if let Some(place) = places.get(self.field_index).copied().flatten() {
-            let value = if field.text.is_empty() && self.empty_is_null {
+            let value = if field.text.is_empty() && !self.keeps_empty_text {
                 Value::Null
             } else {
                 Value::Text(field.text)
             };
             let column = at_mut(&mut self.output, place)?;
-            push_converted(column, value, ErrorPolicy::Error, &mut self.budget)?;
+            push_converted(column, value, &mut self.budget)?;
         }
 
         self.field_index += 1;
@@ -140,7 +126,7 @@ impl RecordSink for TypedRows<'_> {
             Stage::Rows(places) if self.field_index > 0 => {
                 for &place in places.iter().skip(self.field_index).flatten() {
                     let column = at_mut(&mut self.output, place)?;
-                    push_converted(column, Value::Null, ErrorPolicy::Error, &mut self.budget)?;
+                    push_converted(column, Value::Null, &mut self.budget)?;
                 }
 
                 self.row_count += 1;
@@ -153,8 +139,12 @@ impl RecordSink for TypedRows<'_> {
     }
 }
 
-fn column_places(names: &[String], columns: &[ColumnSpec]) -> Result<FieldPlaces, Diagnostic> {
-    let place_of = |name: &String| columns.iter().position(|column| column.name == *name);
+fn column_places(names: &[String], columns: &[QueryColumn]) -> Result<FieldPlaces, Diagnostic> {
+    let place_of = |name: &String| {
+        columns
+            .iter()
+            .position(|column| column.name.as_str() == name)
+    };
     let places: FieldPlaces = names.iter().map(place_of).collect();
 
     for (place, column) in columns.iter().enumerate() {
@@ -164,7 +154,7 @@ fn column_places(names: &[String], columns: &[ColumnSpec]) -> Result<FieldPlaces
             .filter(|&&found| found == place)
             .count()
         {
-            0 => return Err(Diagnostic::column(&column.id)),
+            0 => return Err(Diagnostic::column(column.id.as_str())),
             1 => {}
             _ => return Err(Diagnostic::new("duplicate-column")),
         }

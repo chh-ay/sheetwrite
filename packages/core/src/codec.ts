@@ -124,8 +124,8 @@ export {
 export { withXlsxFormulaEngine } from "./xlsx-formulas.js";
 export {
   type SnapshotCells,
-  type XlsxCellProblem,
   XlsxCells,
+  type XlsxProblem,
   type XlsxRowRun,
   type XlsxValue,
 } from "./xlsx-cells.js";
