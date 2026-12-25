@@ -2516,8 +2516,9 @@ export class StoreDataEngine {
     sheet: SheetId,
     rows: { start: number; end: number },
     cols: readonly number[],
+    has_conditional_formats = false,
   ): VisibleWindowView {
-    const window = this.window_reader.read(sheet, rows, cols, undefined, false);
+    const window = this.window_reader.read(sheet, rows, cols, undefined, has_conditional_formats);
     this.record_window_boundary(window, "scroll");
     return window;
   }

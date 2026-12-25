@@ -40,6 +40,12 @@ export interface CellRef {
   col: number;
 }
 
+/** A cell in view rows, or the first cell shown of the merge it is in. */
+export interface AnchorCell extends CellRef {
+  /** Where its value and its look are, also when the first row of a merge is hidden. */
+  readonly dataRow: number;
+}
+
 export interface SelRect {
   r0: number;
   c0: number;
