@@ -98,6 +98,11 @@ impl RowVisibility {
         true
     }
 
+    /// As [`Self::hidden_rows`], for rows hidden by hand and by a filter.
+    pub(crate) fn all_hidden_rows(&self) -> HiddenRowCursor {
+        self.hidden_rows(SkippedRows::Hidden)
+    }
+
     /// A cursor over the rows that `skipped` leaves out, for a walk down the
     /// rows in ascending order.
     pub(crate) fn hidden_rows(&self, skipped: SkippedRows) -> HiddenRowCursor {
