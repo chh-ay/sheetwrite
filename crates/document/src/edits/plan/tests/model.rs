@@ -314,7 +314,7 @@ impl Model {
         if self.has_memory {
             assert_eq!(checked.status, result.status);
             assert_eq!(checked.problems, result.problems);
-            assert_eq!(checked.effects, result.effects);
+            assert_eq!(checked.written_cells, result.written_cells);
         }
         result
     }

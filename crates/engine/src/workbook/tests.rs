@@ -59,7 +59,7 @@ fn shown(workbook: &Workbook) -> [String; 4] {
 }
 
 fn codes(result: &EditResult) -> Vec<ProblemCode> {
-    let problems = result.problems.as_slice().iter();
+    let problems = result.problems.iter();
     problems.map(|problem| problem.code).collect()
 }
 

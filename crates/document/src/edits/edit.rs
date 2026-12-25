@@ -3,7 +3,6 @@ use sheetwrite_base::JsonKind;
 
 use crate::address::A1Reference;
 use crate::edits::cell_input::{name_of, CellInputs};
-use crate::edits::result::Problems;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{checked_list, choice, entries_from_json, Choice, Fields, Input, RecordError};
 use crate::style::{place_in_style, Style};
@@ -148,9 +147,9 @@ impl Edit {
 /// # Errors
 ///
 /// One problem for each edit that can't be read.
-pub fn edits_from_json(text: &str) -> Result<Vec<Edit>, Problems> {
+pub fn edits_from_json(text: &str) -> Result<Vec<Edit>, Vec<Problem>> {
     let entries = entries_from_json(text, Edit::COUNT_MAX, Edit::read)
-        .map_err(|error| Problems::first_of(vec![unreadable("edits", &error)]))?;
+        .map_err(|error| vec![unreadable("edits", &error)])?;
 
     let mut edits = Vec::with_capacity(entries.len());
     let mut problems = Vec::new();
@@ -170,7 +169,7 @@ pub fn edits_from_json(text: &str) -> Result<Vec<Edit>, Problems> {
     if problems.is_empty() {
         Ok(edits)
     } else {
-        Err(Problems::first_of(problems))
+        Err(problems)
     }
 }
 

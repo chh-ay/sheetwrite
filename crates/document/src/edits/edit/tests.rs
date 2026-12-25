@@ -126,7 +126,7 @@ fn a_known_edit_without_support_is_read_whatever_it_holds() {
 fn refuses_a_text_that_is_no_list_of_edits() {
     for text in ["", "{}", "null", "[1", "[] []"] {
         let problems = edits_from_json(text).unwrap_err();
-        let problem = &problems.as_slice()[0];
+        let problem = &problems[0];
         assert_eq!(problem.code, ProblemCode::InvalidEdit, "{text}");
         assert_eq!(problem.edit_index, None, "{text}");
     }

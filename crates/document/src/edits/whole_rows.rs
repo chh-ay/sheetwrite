@@ -9,7 +9,6 @@ use crate::block_area::area_of_block;
 use crate::edits::apply::Permissions;
 use crate::edits::closed_cells::{closed_cells, closed_ranges, lock_references, ClosedBy};
 use crate::edits::problems::refused_by_reason;
-use crate::edits::result::Problems;
 use crate::edits::target::sheet_of;
 use crate::edits::workbook::{EditedSheet, EditedWorkbook, ProtectedWorkbook};
 use crate::formula::EndFromCell;
@@ -23,13 +22,13 @@ pub fn check_removal(
     cells: &A1Reference,
     workbook: &dyn EditedWorkbook,
     given: &Permissions,
-) -> Problems {
+) -> Vec<Problem> {
     let sheet = match sheet_of(workbook, cells) {
         Ok(sheet) => sheet,
-        Err(refusal) => return Problems::first_of(vec![*refusal]),
+        Err(refusal) => return vec![*refusal],
     };
 
-    Problems::first_of(removal_problems(cells, &sheet, workbook, given))
+    removal_problems(cells, &sheet, workbook, given)
 }
 
 /// Why cells can't be cut from `source` and pasted on `target`. Empty when they
@@ -43,12 +42,12 @@ pub fn check_cut(
     target: &A1Reference,
     workbook: &dyn EditedWorkbook,
     given: &Permissions,
-) -> Problems {
+) -> Vec<Problem> {
     let mut problems = Vec::new();
     for cells in [source, target] {
         let sheet = match sheet_of(workbook, cells) {
             Ok(sheet) => sheet,
-            Err(refusal) => return Problems::first_of(vec![*refusal]),
+            Err(refusal) => return vec![*refusal],
         };
 
         problems.extend(removal_problems(cells, &sheet, workbook, given));
@@ -69,7 +68,7 @@ pub fn check_cut(
         }
     }
 
-    Problems::first_of(problems)
+    problems
 }
 
 /// Why the rows can't be sorted; `rows` are the cells without a header. Empty when
@@ -82,10 +81,10 @@ pub fn check_sort(
     rows: &A1Reference,
     workbook: &dyn EditedWorkbook,
     given: &Permissions,
-) -> Problems {
+) -> Vec<Problem> {
     let sheet = match sheet_of(workbook, rows) {
         Ok(sheet) => sheet,
-        Err(refusal) => return Problems::first_of(vec![*refusal]),
+        Err(refusal) => return vec![*refusal],
     };
 
     let mut problems = Vec::new();
@@ -109,7 +108,7 @@ pub fn check_sort(
         }
     }
 
-    Problems::first_of(problems)
+    problems
 }
 
 fn removal_problems(

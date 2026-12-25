@@ -9,13 +9,13 @@ use crate::edits::apply::Permissions;
 use crate::edits::plan::tests::model::{
     area, position, Model, COLUMN_COUNT, READS_BY_ROW, ROW_COUNT,
 };
-use crate::edits::result::Problems;
 use crate::formula::a1_text::A1Text;
 use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::MovedCells;
 use crate::object::change::{ObjectChange, ObjectChanges};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
+use crate::problem::Problem;
 use crate::Document;
 use crate::DocumentRefusal;
 
@@ -25,8 +25,8 @@ fn on_data(cells: &str) -> A1Reference {
     A1Reference::read(&format!("Data!{cells}")).unwrap()
 }
 
-fn messages(problems: &Problems) -> Vec<&str> {
-    let list = problems.as_slice().iter();
+fn messages(problems: &[Problem]) -> Vec<&str> {
+    let list = problems.iter();
     list.map(|problem| problem.message.as_str()).collect()
 }
 
@@ -101,7 +101,7 @@ fn a_range_whose_lock_does_not_name_its_cells_stays_as_it_is() {
                 "one deleted cell",
             ),
         ] {
-            assert!(!problems.as_slice().is_empty(), "{range}: {name}");
+            assert!(!problems.is_empty(), "{range}: {name}");
         }
     }
 }
@@ -171,7 +171,7 @@ fn no_allowed_sort_opens_a_locked_cell() {
         let locked: Vec<CellPos> = cells_of(sorted).filter(|&at| model.is_closed(at)).collect();
         let rows = A1Reference::new(Some("Data"), sorted);
         let problems = check_sort(&rows, &model, &Permissions::default());
-        if !problems.as_slice().is_empty() {
+        if !problems.is_empty() {
             assert!(!locked.is_empty(), "{sorted:?}: nothing is locked");
             refused += 1;
             continue;
@@ -241,10 +241,7 @@ fn a_cut_that_the_document_refuses_has_a_reason_in_words() {
                 DocumentRefusal::Object(ObjectRefusal::PartsCellsFromLock(_))
             ));
             let lock = model.protected[0].locked_when.as_ref().unwrap().as_str();
-            assert!(
-                !problems.as_slice().is_empty(),
-                "{source:?} to {first:?}, {lock}"
-            );
+            assert!(!problems.is_empty(), "{source:?} to {first:?}, {lock}");
             refused += 1;
         } else {
             made += 1;

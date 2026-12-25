@@ -110,12 +110,7 @@ pub fn apply_edits(
         workbook.take_back();
     }
 
-    let was_applied = has_changes && !list.is_refused;
-    EditResult {
-        was_applied: Some(was_applied),
-        is_saved: was_applied.then_some(false),
-        ..EditResult::new(list, local_revision)
-    }
+    EditResult::new(list, local_revision)
 }
 
 /// Plans each edit when the ones before it are made: a lock or a rule can read what
