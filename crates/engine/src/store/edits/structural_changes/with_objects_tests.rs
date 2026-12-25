@@ -7,6 +7,7 @@ use sheetwrite_document::{
 };
 
 use super::tests::{everything, shift_on};
+use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::edits::made_changes::tests::at;
 use crate::store::edits::whole_store::whole_store;
 use crate::store::CellStore;
@@ -85,7 +86,7 @@ fn edits_that_move_objects_are_undone_redone_and_taken_back_whole() {
         store.set_frozen_lines(0, 9, 0);
         let (before, whole) = (seen(&store), whole_store(&store));
 
-        let mut steps = store.changes_in_steps(MadeBy::Peer);
+        let mut steps = store.changes_in_steps(MadeBy::Peer, WholeEdit::MadeBefore);
         steps.make(&edit).unwrap();
         steps.take_back();
         assert_eq!(whole_store(&store), whole);
@@ -104,7 +105,7 @@ fn edits_that_move_objects_are_undone_redone_and_taken_back_whole() {
 fn only_an_undo_takes_a_row_out_of_a_table_and_never_its_first_or_last_one() {
     let mut store = two_tables();
     store.make_changes(&[move_row(11, 3)]).unwrap();
-    let mut by_user = store.changes_in_steps(MadeBy::ThisPerson);
+    let mut by_user = store.changes_in_steps(MadeBy::ThisPerson, WholeEdit::New);
     assert!(by_user.make(&[move_row(3, 11)]).is_err());
     by_user.take_back();
 
