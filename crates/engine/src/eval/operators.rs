@@ -360,8 +360,9 @@ impl CellStore {
     }
 }
 
-/// Whether the operands hold no more than their sheets do, so that the size of
-/// the result needs no check before they are read.
+/// Whether each operand holds no more than its sheet does. Their result can
+/// still be too large, a tall range times a wide one; it is refused after they
+/// are read.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node can give an array of any size"
