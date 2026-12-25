@@ -6,15 +6,16 @@ mod written_cell;
 use std::fmt;
 
 use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Row};
-use sheetwrite_document::BlockSize;
+use sheetwrite_document::{BlockSize, FileProblems, Problem};
 
 pub use self::changed_cells::CellChange;
 pub use self::changed_cells::NewContent;
 use self::filled_columns::FilledColumns;
 pub use self::tiles::PlacedBlock;
 use self::tiles::{Formula, Tiles, Value};
-pub(crate) use self::written_cell::push_number;
 pub(crate) use self::written_cell::write_cell;
+pub(crate) use self::written_cell::write_end_tag;
+pub(crate) use self::written_cell::write_row_tag;
 pub(crate) use self::written_cell::write_value;
 pub use self::written_cell::ErrorReason;
 pub use self::written_cell::SpillObstacle;
@@ -30,12 +31,15 @@ use crate::error::{Result, SheetFault};
 use crate::escaped_text::decode_escapes;
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index, parse_number};
-use crate::problem::{Problem, ProblemKind, Problems};
+use crate::problem::{
+    DATA_TABLE, DATE_TEXT, OVERLAPPING_ARRAY, PHONETIC_TEXT, RICH_TEXT, UNKNOWN_ERROR,
+};
 use crate::rich_errors::RichErrors;
 use crate::rows::RowSettings;
 use crate::shared_strings::SharedStrings;
-use crate::skipped::{Skipped, SkippedList};
+use crate::skipped;
 use crate::spreadsheet::{check_root, parse_error, read_text, Rich};
+use crate::subjects::WORKSHEETS;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
@@ -87,8 +91,7 @@ pub struct SheetReader<'a, I> {
     columns: Vec<ColumnSettings>,
     rows: Vec<RowSettings>,
     filtered_area: Option<Area>,
-    problems: Problems,
-    skipped: SkippedList,
+    problems: FileProblems,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,12 +131,12 @@ struct FormulaTag {
 }
 
 impl<'a, I: Input> SheetReader<'a, I> {
-    pub(crate) fn new(mut xml: XmlReader<I>, shared: Shared<'a>) -> Result<Self> {
+    pub(crate) fn new(mut xml: XmlReader<I>, name: &str, shared: Shared<'a>) -> Result<Self> {
         if shared.keeps_sheet_markup {
             xml.keep_markup();
         }
 
-        check_root(&mut xml, b"worksheet")?;
+        check_root(&mut xml, WORKSHEETS.word.as_bytes())?;
 
         Ok(Self {
             xml,
@@ -148,8 +151,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
             columns: Vec::new(),
             rows: Vec::new(),
             filtered_area: None,
-            problems: Problems::default(),
-            skipped: SkippedList::default(),
+            problems: FileProblems::on_sheet(name),
         })
     }
 
@@ -191,14 +193,10 @@ impl<'a, I: Input> SheetReader<'a, I> {
         self.xml.take_markup()
     }
 
+    /// What the sheet has and isn't kept as it is, or not read. It is complete once
+    /// [`Self::next_block`] gave `None`, because most of it comes after the cells.
     pub fn problems(&self) -> &[Problem] {
         self.problems.as_slice()
-    }
-
-    /// What the sheet holds and nothing reads. It is complete once [`Self::next_block`] gave
-    /// `None`, because most of it comes after the cells.
-    pub fn skipped(&self) -> &[Skipped] {
-        self.skipped.as_slice()
     }
 
     fn find_cells(&mut self) -> Result<()> {
@@ -214,8 +212,8 @@ impl<'a, I: Input> SheetReader<'a, I> {
                     read_columns(&mut self.xml, format_count, &mut self.columns)?;
                 }
                 Token::Start(tag) => {
-                    let rest = self.skipped.add_sheet_element(tag);
-                    self.skipped.skip(rest, &mut self.xml)?;
+                    let rest = skipped::add_sheet_element(&mut self.problems, tag);
+                    skipped::skip(&mut self.problems, rest, &mut self.xml)?;
                 }
                 Token::Finish => {
                     self.phase = Phase::Finished;
@@ -239,7 +237,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
                 self.read_row(row, formulas)
             }
             Token::Start(tag) => {
-                self.skipped.add_unknown_element("sheet", tag.local_name());
+                skipped::add_unknown_element(&mut self.problems, "sheet", tag.local_name());
                 self.xml.skip_element()
             }
             Token::End | Token::Finish => self.finish(),
@@ -260,8 +258,8 @@ impl<'a, I: Input> SheetReader<'a, I> {
                     self.read_filter(area)?;
                 }
                 Token::Start(tag) => {
-                    let rest = self.skipped.add_sheet_element(tag);
-                    self.skipped.skip(rest, &mut self.xml)?;
+                    let rest = skipped::add_sheet_element(&mut self.problems, tag);
+                    skipped::skip(&mut self.problems, rest, &mut self.xml)?;
                 }
                 Token::Finish => break,
                 Token::End | Token::Text(_) => {}
@@ -274,7 +272,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
     }
 
     fn read_filter(&mut self, area: Option<Area>) -> Result<()> {
-        self.skipped.add_filter_settings();
+        skipped::add_filter_settings(&mut self.problems);
         if has_condition(&mut self.xml)? {
             self.filtered_area = area;
         }
@@ -295,7 +293,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
                     self.read_cell(cell, formulas)?;
                 }
                 Token::Start(tag) => {
-                    self.skipped.add_unknown_element("row", tag.local_name());
+                    skipped::add_unknown_element(&mut self.problems, "row", tag.local_name());
                     self.xml.skip_element()?;
                 }
                 Token::End | Token::Finish => return Ok(()),
@@ -341,7 +339,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
                         self.report_rich(rich, cell.at);
                     }
                     name => {
-                        self.skipped.add_unknown_element("cell", name);
+                        skipped::add_unknown_element(&mut self.problems, "cell", name);
                         self.xml.skip_element()?;
                     }
                 },
@@ -355,11 +353,11 @@ impl<'a, I: Input> SheetReader<'a, I> {
 
     fn report_rich(&mut self, rich: Rich, at: CellPos) {
         if rich.has_runs {
-            self.problems.report(ProblemKind::RichText, Some(at));
+            self.problems.report(RICH_TEXT, Some(at));
         }
 
         if rich.has_phonetic {
-            self.problems.report(ProblemKind::PhoneticText, Some(at));
+            self.problems.report(PHONETIC_TEXT, Some(at));
         }
     }
 
@@ -378,7 +376,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
             .and_then(|parsed| parsed.kind)
             .filter(|kind| *kind != FormulaKind::Normal || !self.formula.is_empty());
         if tag.is_some_and(|parsed| parsed.kind.is_none()) {
-            self.problems.report(ProblemKind::DataTable, Some(cell.at));
+            self.problems.report(DATA_TABLE, Some(cell.at));
         }
 
         // The file has a value here too, but it belongs to the formula that fills the area.
@@ -391,7 +389,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
             cell.kind == CellType::Error && self.value == CellError::Value.shown_text()
         });
         if tag.is_none() && cell.rich_value > 0 && rich_error.is_none() {
-            self.skipped.add_rich_value();
+            skipped::add_rich_value(&mut self.problems);
         }
 
         if matches!(cell.kind, CellType::Text | CellType::Error | CellType::Date) {
@@ -420,8 +418,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
 
         let mut area = tag.and_then(|parsed| parsed.area);
         if area.is_some_and(|filled| !self.filled.add(filled)) {
-            self.problems
-                .report(ProblemKind::OverlappingArray, Some(cell.at));
+            self.problems.report(OVERLAPPING_ARRAY, Some(cell.at));
             area = None;
         }
 
@@ -447,7 +444,7 @@ fn parse_value<'a>(
     cell: CellTag,
     text: &'a str,
     strings: &'a SharedStrings,
-    problems: &mut Problems,
+    problems: &mut FileProblems,
 ) -> Result<Value<'a>, SheetFault> {
     let is_text = matches!(cell.kind, CellType::Text | CellType::Inline);
     if text.is_empty() && !is_text {
@@ -463,11 +460,11 @@ fn parse_value<'a>(
             .and_then(|index| Some(Value::Shared(index, strings.get(index)?)))
             .ok_or(SheetFault::SharedString),
         CellType::Error => Ok(Value::Error(parse_error(text).unwrap_or_else(|| {
-            problems.report(ProblemKind::UnknownError, Some(cell.at));
+            problems.report(UNKNOWN_ERROR, Some(cell.at));
             CellError::Value
         }))),
         CellType::Date => {
-            problems.report(ProblemKind::DateText, Some(cell.at));
+            problems.report(DATE_TEXT, Some(cell.at));
             Ok(Value::Text(text))
         }
         CellType::Text | CellType::Inline => Ok(Value::Text(text)),

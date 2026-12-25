@@ -505,6 +505,7 @@ fn pass_formatted_store_formats(session: &mut FindSession, sheet: u32, formulas:
     assert!(session.set_formats(
         sheet,
         Vec::new(),
+        Vec::new(),
         codes,
         vec![0, 1, 2, 4],
         vec![0, 3],

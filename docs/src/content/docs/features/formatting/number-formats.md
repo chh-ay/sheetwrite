@@ -225,7 +225,7 @@ A column's `numberLocale` sets the decimal and group separators, the month and d
 | `de-DE` | `1.234.567,89` | `15.1.2026` | `Mrz` | `09:30:00` |
 | `fr-FR` | `1 234 567,89` | `15/1/2026` | `mars` | `09:30:00` |
 
-A locale tag in a date code, such as `[$-407]mmmm`, shows the month and day names of that locale (`Januar`) when it is one of the four, and keeps the column's separators. `A/P` writes `A` or `P` as the code spells it, and `AM/PM` writes `AM` or `PM` in every locale, as Excel does. `TEXT()` in formulas keeps US English.
+A locale tag in a date code, such as `[$-407]mmmm`, shows the month and day names of that locale (`Januar`) when it is one of the four, and keeps the column's separators. `A/P` writes `A` or `P` as the code spells it, and `AM/PM` writes `AM` or `PM` in every locale, as Excel does. `TEXT()` in formulas shows those names too, and otherwise keeps US English.
 
 ### Text in calculations
 

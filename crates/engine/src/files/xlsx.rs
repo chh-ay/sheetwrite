@@ -28,23 +28,22 @@ mod test_workbook;
 use std::io::{Read, Seek};
 
 pub use crate::store::bulk_load::LoadRefusal;
-use sheetwrite_base::a1_notation::write_column_letters;
 use sheetwrite_base::Area;
+use sheetwrite_document::{FileProblems, Loss, Problem, ProblemCode};
 pub use sheetwrite_xlsx::Limits;
-pub use sheetwrite_xlsx::Problem;
-pub use sheetwrite_xlsx::ProblemKind;
 use sheetwrite_xlsx::{DefinedName, RowSettings, Table, WorkbookReader};
 
 use self::date_shift::DateShift;
-use self::formulas::{SheetFormulas, SheetTable};
+use self::export::position;
+use self::formulas::{SheetFormulas, SheetTable, Unreadable};
 use self::linked_workbooks::LinkedWorkbooks;
+use self::outside_data::reads_outside_data;
 use self::reach::{widen, Reach};
 use self::sheet::LoadedSheet;
 use crate::convert::usize_from_u32;
 use crate::families::Module;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::CellKey;
 
 #[derive(Debug)]
 pub enum ImportError {
@@ -71,32 +70,47 @@ pub struct ImportOptions {
     pub keeps_markup: bool,
 }
 
-fn spell_cell((row, column): CellKey) -> String {
-    let mut text = String::new();
-    write_column_letters(column, &mut text);
-    text.push_str(&(row + 1).to_string());
-    text
+const SPILL_NEEDS_ROOM: Loss<'static> = (
+    ProblemCode::SpillNeedsRoom,
+    "A formula has more results than fit on the sheet, so it shows #SPILL!.",
+);
+
+fn more_formulas(count: u32) -> String {
+    match count {
+        1 => "1 more formula like this was found.".to_owned(),
+        _ => format!("{count} more formulas like this were found."),
+    }
 }
 
-/// Something of the file that the store can't take, by its name.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum LoadProblem {
-    Name(String),
-    Table(String),
-    /// Another workbook with the same file name as one before it, by its address.
-    LinkedWorkbook(String),
-    /// The saved values of a sheet of another workbook, such as `[Budget.xlsx]Annual`.
-    LinkedValues(String),
-    /// A spill on this sheet needs more blank cells than a file gets, so it shows `#SPILL!`.
-    SpillRoom(String),
-    /// A formula that the engine can't read or calculate. Its cell has the saved result, or the text
-    /// of the formula if the file has none.
-    Formula {
-        sheet: String,
-        /// Such as `B7`.
-        cell: String,
-        text: String,
-    },
+/// The number of a link that wasn't read, as a file writes it: `[1]`.
+fn reads_link(formula: &str) -> bool {
+    let mut brackets = formula.split('[').skip(1);
+    brackets.any(|rest| {
+        let number = rest.split_once(']').map_or("", |(inner, _)| inner);
+        !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
+    })
+}
+
+fn report_formula(problems: &mut FileProblems, unreadable: &Unreadable) {
+    // A shared formula has no text when the cell with it comes too late.
+    let formula = match unreadable.text.as_str() {
+        "" => "A formula",
+        text => text,
+    };
+    let is_outside = reads_link(formula) || reads_outside_data(formula);
+    let (code, reason) = if is_outside {
+        let reason = "reads data from outside the workbook";
+        (ProblemCode::OutsideFormulaNotLoaded, reason)
+    } else {
+        (ProblemCode::FormulaNotLoaded, "can't be calculated here")
+    };
+    let shown = if unreadable.has_saved_value {
+        "The cell keeps the value from the file."
+    } else {
+        "The cell shows the formula as text."
+    };
+    let message = format!("{formula} {reason}. {shown}");
+    problems.report_own((code, &message), more_formulas, position(unreadable.at));
 }
 
 /// A cell with a value and no formula, before any store has it.
@@ -120,7 +134,8 @@ pub enum FoundValue {
 #[derive(Debug)]
 pub struct AttachedWorkbook {
     pub sheets: Vec<u32>,
-    pub problems: Vec<LoadProblem>,
+    /// What the store couldn't take: first what belongs to no sheet, then a list for each sheet.
+    pub problems: Vec<FileProblems>,
 }
 
 /// A workbook that was read and isn't in a store yet.
@@ -182,7 +197,7 @@ impl LoadedWorkbook {
             tables: workbook.tables().to_vec(),
             links,
             format_count: workbook.cell_format_count(),
-            problems: workbook.problems().copied().collect(),
+            problems: workbook.problems().cloned().collect(),
         })
     }
 
@@ -198,15 +213,11 @@ impl LoadedWorkbook {
         })
     }
 
-    /// What was read but couldn't be kept as the file has it, with the sheet it is on. `None` stands
-    /// for what belongs to no sheet, such as shared texts.
-    pub fn problems(&self) -> impl Iterator<Item = (Option<usize>, &Problem)> {
-        let shared = self.problems.iter().map(|problem| (None, problem));
-        let of_sheets = self.sheets.iter().enumerate().flat_map(|(index, sheet)| {
-            let problems = sheet.problems().iter();
-            problems.map(move |problem| (Some(index), problem))
-        });
-        shared.chain(of_sheets)
+    /// What isn't kept as the file has it, or not read: first what belongs to no sheet, such as
+    /// shared texts, then a list for each sheet.
+    pub fn problems(&self) -> impl Iterator<Item = &[Problem]> {
+        let of_sheets = self.sheets.iter().map(LoadedSheet::problems);
+        std::iter::once(self.problems.as_slice()).chain(of_sheets)
     }
 
     /// The first cells of a sheet's array formulas entered with Ctrl+Shift+Enter that fill several
@@ -289,17 +300,15 @@ impl LoadedWorkbook {
         styles: &[u32],
     ) -> Result<AttachedWorkbook, ImportError> {
         store.begin_page_load();
-        let mut problems = Vec::new();
-        let handles = self.add_sheets(store, &mut problems)?;
+        let mut of_workbook = FileProblems::default();
+        let handles = self.add_sheets(store, &mut of_workbook)?;
         for (sheet, handle) in self.sheets.iter().zip(&handles) {
             let holders: Vec<_> = sheet.spill_holders().collect();
             store.open_spill_holders(*handle, &holders);
         }
 
-        self.fill_family(store, &handles, styles, &mut problems)?;
-        store.commit_sources();
-        let short = store.names_without_room_for_spills(handles.iter().copied());
-        problems.extend(short.into_iter().map(LoadProblem::SpillRoom));
+        let mut problems = vec![of_workbook];
+        problems.extend(self.fill_and_calculate(store, &handles, styles)?);
         Ok(AttachedWorkbook {
             sheets: handles.iter().map(|handle| handle.raw()).collect(),
             problems,
@@ -308,13 +317,14 @@ impl LoadedWorkbook {
 
     /// Fills sheets that the store has already, in the order of the file; `None` leaves one out.
     /// They hold nothing yet, and names, tables and linked workbooks are there, so that formulas
-    /// bind. After an error the store has a part of the workbook, so it is of no more use.
+    /// bind. After an error the store has a part of the workbook, so it is of no more use. Gives for
+    /// each sheet of the file what the store couldn't take.
     pub fn fill(
         mut self,
         store: &mut CellStore,
         sheets: &[Option<u32>],
         styles: &[u32],
-    ) -> Result<Vec<LoadProblem>, ImportError> {
+    ) -> Result<Vec<FileProblems>, ImportError> {
         let all = std::mem::take(&mut self.sheets).into_iter().zip(sheets);
         let wanted =
             all.filter_map(|(sheet, target)| Some((sheet, SheetHandle::from_raw((*target)?))));
@@ -324,19 +334,40 @@ impl LoadedWorkbook {
             sheet.make_room(store, *handle)?;
         }
 
-        let mut problems = Vec::new();
         store.begin_page_load();
-        self.fill_family(store, &handles, styles, &mut problems)?;
+        let mut filled = self
+            .fill_and_calculate(store, &handles, styles)?
+            .into_iter();
+        let of_sheets = sheets.iter().map(|target| match target {
+            Some(_) => filled
+                .next()
+                .ok_or_else(|| ImportError::Store("A sheet wasn't filled.".to_owned())),
+            None => Ok(FileProblems::default()),
+        });
+        of_sheets.collect()
+    }
+
+    /// Gives for each sheet what the store couldn't take.
+    fn fill_and_calculate(
+        self,
+        store: &mut CellStore,
+        handles: &[SheetHandle],
+        styles: &[u32],
+    ) -> Result<Vec<FileProblems>, ImportError> {
+        let mut problems = self.fill_family(store, handles, styles)?;
         store.commit_sources();
-        let short = store.names_without_room_for_spills(handles.iter().copied());
-        problems.extend(short.into_iter().map(LoadProblem::SpillRoom));
+        for (index, &sheet) in handles.iter().enumerate() {
+            if store.lacks_room_for_a_spill(sheet) {
+                problems[index].report(SPILL_NEEDS_ROOM, None);
+            }
+        }
         Ok(problems)
     }
 
     fn add_sheets(
         &self,
         store: &mut CellStore,
-        problems: &mut Vec<LoadProblem>,
+        problems: &mut FileProblems,
     ) -> Result<Vec<SheetHandle>, ImportError> {
         let mut handles = Vec::with_capacity(self.sheets.len());
         for (index, sheet) in self.sheets.iter().enumerate() {
@@ -362,8 +393,7 @@ impl LoadedWorkbook {
         store: &mut CellStore,
         handles: &[SheetHandle],
         styles: &[u32],
-        problems: &mut Vec<LoadProblem>,
-    ) -> Result<(), ImportError> {
+    ) -> Result<Vec<FileProblems>, ImportError> {
         let formats = 0..self.format_count;
         let style_of = |format: u32| styles.get(usize_from_u32(format)).copied();
         let loaded_styles: Vec<u32> = std::iter::once(0)
@@ -374,6 +404,7 @@ impl LoadedWorkbook {
         let set_columns: Vec<_> = last_set.collect();
         let sheets = self.sheets.into_iter().zip(handles);
         let names = store.names_by_values();
+        let mut problems = Vec::with_capacity(handles.len());
         let (contents, formulas): (Vec<_>, Vec<_>) = sheets
             .map(|(sheet, handle)| {
                 let (content, formulas) = sheet.into_parts();
@@ -381,13 +412,11 @@ impl LoadedWorkbook {
                 let on_sheet = names.on_sheet(*handle);
                 let bound = formulas.bind(store, on_sheet, styles, &mut unreadable);
 
-                let name = &store.tabs.names()[*handle];
-                let left_out = unreadable.into_iter();
-                problems.extend(left_out.map(|formula| LoadProblem::Formula {
-                    sheet: name.clone(),
-                    cell: spell_cell(formula.at),
-                    text: formula.text,
-                }));
+                let mut on_this_sheet = FileProblems::on_sheet(&store.tabs.names()[*handle]);
+                for formula in &unreadable {
+                    report_formula(&mut on_this_sheet, formula);
+                }
+                problems.push(on_this_sheet);
                 (content, bound)
             })
             .unzip();
@@ -413,6 +442,6 @@ impl LoadedWorkbook {
             }
         }
 
-        Ok(())
+        Ok(problems)
     }
 }

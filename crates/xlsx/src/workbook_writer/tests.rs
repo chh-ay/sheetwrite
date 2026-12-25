@@ -1,7 +1,6 @@
 //! What is written is read again with the reader of this crate and compared.
 
 mod copies;
-mod formats;
 mod newer_errors;
 mod pieces;
 mod refusals;
@@ -9,8 +8,10 @@ mod refusals;
 use std::io::Cursor;
 
 use sheetwrite_base::{Axis, CellError, CellPos, Lines};
+use sheetwrite_document::{Font, FontName, FontSize, Style};
 
 use crate::address::{parse_area, parse_cell};
+use crate::workbook_tests::kept_differently;
 use crate::{
     ColumnFormula, ColumnTotal, DateSystem, DefinedName, ErrorKind, Limits, LinkedCell, LinkedName,
     LinkedSheet, LinkedValue, LinkedWorkbook, NewSheet, NewWorkbook, PackageReader, Result,
@@ -18,15 +19,30 @@ use crate::{
     WrittenCell, WrittenFormula, WrittenValue,
 };
 
-fn plain_sheet() -> NewSheet {
-    NewSheet::new("Data")
+/// What a cell shows with this format in a workbook with this usual one.
+pub(crate) fn shown(format: &Style, usual: &Style) -> Style {
+    let mut whole = format.clone().as_whole_format();
+    let Font { name, size, .. } = &mut whole.font;
+    let usual_name = || usual.font.name.clone().or_else(|| FontName::new("Calibri"));
+    *name = name.take().or_else(usual_name);
+    *size = size
+        .or(usual.font.size)
+        .or_else(|| FontSize::from_points(11.0));
+    whole
+}
+
+pub(crate) fn plain_sheet() -> NewSheet {
+    NewSheet {
+        name: "Data".to_owned(),
+        ..NewSheet::default()
+    }
 }
 
 fn at(address: &str) -> CellPos {
     parse_cell(address.as_bytes()).unwrap()
 }
 
-fn cell<'a>(address: &str, value: WrittenValue<'a>) -> WrittenCell<'a> {
+pub(crate) fn cell<'a>(address: &str, value: WrittenValue<'a>) -> WrittenCell<'a> {
     WrittenCell::new(at(address), value)
 }
 
@@ -37,7 +53,7 @@ fn formula<'a>(address: &str, text: &'a str, value: WrittenValue<'a>) -> Written
     }
 }
 
-fn write(workbook: NewWorkbook, cells: &[&[WrittenCell<'_>]]) -> Result<Vec<u8>> {
+pub(crate) fn write(workbook: NewWorkbook, cells: &[&[WrittenCell<'_>]]) -> Result<Vec<u8>> {
     let mut writer = workbook.write_to(Vec::new())?;
     for of_sheet in cells {
         let mut sheet = writer.start_sheet()?;
@@ -67,11 +83,11 @@ fn write_with_tables(
     write(workbook, &[cells])
 }
 
-fn open(file: Vec<u8>) -> WorkbookReader<Cursor<Vec<u8>>> {
+pub(crate) fn open(file: Vec<u8>) -> WorkbookReader<Cursor<Vec<u8>>> {
     WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap()
 }
 
-fn part(file: &[u8], name: &str) -> String {
+pub(crate) fn part(file: &[u8], name: &str) -> String {
     let mut package = PackageReader::open(Cursor::new(file), &Limits::default()).unwrap();
     let mut reader = package.part(name).unwrap();
     let mut bytes = Vec::new();
@@ -84,7 +100,7 @@ fn part(file: &[u8], name: &str) -> String {
     }
 }
 
-fn inside<'a>(xml: &'a str, element: &str) -> &'a str {
+pub(crate) fn inside<'a>(xml: &'a str, element: &str) -> &'a str {
     let start = xml.find(&format!("<{element}")).unwrap();
     let end = xml.rfind(&format!("</{element}>")).unwrap();
     &xml[start..end + element.len() + 3]
@@ -132,7 +148,7 @@ fn cells_out_of_order_are_refused() {
 #[test]
 fn hidden_rows_are_marked_with_and_without_cells() {
     let sheet = NewSheet {
-        rows: [[0, 1], [3, 3], [5, 5]].map(hidden).to_vec(),
+        rows: vec![hidden(0, 1), hidden(3, 3), hidden(5, 5)],
         ..plain_sheet()
     };
     let one = WrittenValue::Number(1.0);
@@ -148,11 +164,11 @@ fn hidden_rows_are_marked_with_and_without_cells() {
 
     let columns = RowSettings {
         rows: Lines::between(Axis::Column, 0, 1).unwrap(),
-        ..hidden([0, 1])
+        ..hidden(0, 1)
     };
     for rows in [
-        vec![hidden([3, 3]), hidden([1, 1])],
-        vec![hidden([0, 1]), hidden([1, 2])],
+        vec![hidden(3, 3), hidden(1, 1)],
+        vec![hidden(0, 1), hidden(1, 2)],
         vec![columns],
     ] {
         let sheet = NewSheet {
@@ -164,7 +180,7 @@ fn hidden_rows_are_marked_with_and_without_cells() {
     }
 }
 
-fn hidden([first, last]: [u32; 2]) -> RowSettings {
+fn hidden(first: u32, last: u32) -> RowSettings {
     RowSettings {
         rows: Lines::between(Axis::Row, first, last).unwrap(),
         height: None,
@@ -243,8 +259,9 @@ fn a_workbook_reads_back_with_its_sheets_names_and_links() {
         ("Deep", Visibility::VeryHidden),
     ];
     let new_sheets = sheets.map(|(name, visibility)| NewSheet {
+        name: name.to_owned(),
         visibility,
-        ..NewSheet::new(name)
+        ..NewSheet::default()
     });
     let workbook = NewWorkbook {
         sheets: new_sheets.to_vec(),
@@ -265,7 +282,7 @@ fn a_workbook_reads_back_with_its_sheets_names_and_links() {
     assert_eq!(read.date_system(), DateSystem::From1904);
     assert_eq!(read.names(), names);
     assert_eq!(read.linked_workbooks(), links);
-    assert_eq!(read.problems().count(), 0);
+    assert_eq!(kept_differently(read.problems()), []);
 }
 
 fn column(name: &str, total: Option<ColumnTotal>) -> TableColumn {

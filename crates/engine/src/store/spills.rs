@@ -69,17 +69,14 @@ impl CellStore {
     /// `#SPILL!` is then not Excel's result.
     #[must_use]
     pub fn sheets_without_room_for_spills(&self) -> Vec<String> {
-        self.names_without_room_for_spills(SheetHandle::all(&self.sheets))
-    }
-
-    pub(crate) fn names_without_room_for_spills(
-        &self,
-        sheets: impl Iterator<Item = SheetHandle>,
-    ) -> Vec<String> {
-        sheets
-            .filter(|&sheet| !self.sheets[sheet].spills_without_room().is_empty())
+        SheetHandle::all(&self.sheets)
+            .filter(|&sheet| self.lacks_room_for_a_spill(sheet))
             .map(|sheet| self.tabs.names()[sheet].clone())
             .collect()
+    }
+
+    pub(crate) fn lacks_room_for_a_spill(&self, sheet: SheetHandle) -> bool {
+        !self.sheets[sheet].spills_without_room().is_empty()
     }
 }
 
