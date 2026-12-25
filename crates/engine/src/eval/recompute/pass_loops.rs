@@ -14,6 +14,8 @@ pub(crate) struct PassLoops {
     wanted: FormulaMap<Option<CellRange>>,
     /// Spills beside a loop whose wanted cells had their readers run again.
     announced: FormulaBits,
+    /// Formulas that ran before a loop beside them, while loops iterate.
+    let_first: FormulaBits,
     /// Formulas whose result stays until a spill outside their loop changes what
     /// they read.
     closed: FormulaBits,
@@ -46,6 +48,11 @@ impl PassLoops {
     /// did before.
     pub(super) fn announce(&mut self, id: FormulaId) -> bool {
         self.announced.insert(id)
+    }
+
+    /// Records that `id` runs before a loop beside it. `false` when it did before.
+    pub(super) fn let_first(&mut self, id: FormulaId) -> bool {
+        self.let_first.insert(id)
     }
 
     pub(super) fn want(&mut self, id: FormulaId, area: CellRange) {
