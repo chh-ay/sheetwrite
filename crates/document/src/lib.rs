@@ -432,6 +432,7 @@ pub use record::from_json;
 pub use record::from_json_with;
 pub use record::to_json;
 pub use record::Input;
+pub use record::ObjectWriter;
 pub use record::OnDemandCode;
 pub use record::Record;
 pub use record::RecordError;

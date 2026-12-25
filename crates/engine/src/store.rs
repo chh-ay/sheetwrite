@@ -736,6 +736,9 @@ impl CellStore {
                 return false;
             }
         }
+
+        // A key that shows dates makes its table a date table for the measures.
+        self.settle_pivots();
         true
     }
 

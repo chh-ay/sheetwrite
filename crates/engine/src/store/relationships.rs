@@ -4,7 +4,7 @@
 
 use sheetwrite_document::{
     CalculatedColumn, DateTable, DocumentObject, Measure, ModelColumn, ObjectChanges, ObjectScope,
-    ObjectType, OnDemandObject, Relationship, StoredColumnType, StyleId,
+    ObjectType, ObjectWriter, OnDemandObject, Relationship, StoredColumnType, StyleId,
 };
 
 use super::CellStore;
@@ -23,6 +23,48 @@ pub enum RelationshipError {
     MissingTable,
     MissingColumn,
     Keys(KeyProblem),
+}
+
+impl RelationshipError {
+    /// The stable name of the reason, for programs.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::MissingTable => "missing-table",
+            Self::MissingColumn => "missing-column",
+            Self::Keys(KeyProblem::OneSideType { .. }) => "primary-key-type",
+            Self::Keys(KeyProblem::ManySideType { .. }) => "foreign-key-type",
+            Self::Keys(KeyProblem::DuplicateKey { .. }) => "duplicate-key",
+        }
+    }
+
+    /// Where it is, counted from 0 below the header.
+    fn rows(self) -> Vec<u32> {
+        match self {
+            Self::MissingTable | Self::MissingColumn => Vec::new(),
+            Self::Keys(KeyProblem::OneSideType { row } | KeyProblem::ManySideType { row }) => {
+                vec![row]
+            }
+            Self::Keys(KeyProblem::DuplicateKey { first, second }) => vec![first, second],
+        }
+    }
+}
+
+/// `{"unmatched":2}`, how many foreign keys lead to no row, or
+/// `{"problem":"duplicate-key","rows":[1,4]}`.
+#[must_use]
+pub fn relationship_answer(keys: Result<usize, RelationshipError>) -> String {
+    let mut out = String::new();
+    let mut answer = ObjectWriter::open(&mut out);
+    match keys {
+        Ok(unmatched) => answer.json("unmatched", &unmatched.to_string()),
+        Err(error) => {
+            answer.string("problem", error.code());
+            answer.json("rows", &format!("{:?}", error.rows()));
+        }
+    }
+    answer.close();
+    out
 }
 
 /// The rows are on the sheet, or in a stored table's column.
@@ -247,29 +289,23 @@ impl CellStore {
         })
     }
 
-    pub(super) fn key_value(&self, column: KeyColumn, row: u32) -> Value {
-        match column {
+    pub(super) fn key_value(&self, key: KeyColumn, row: u32) -> Value {
+        match key {
             KeyColumn::Cells {
                 sheet,
                 first_row,
-                column: sheet_column,
+                column,
                 ..
             } => settled_cell_value(
                 &self.sheets[sheet],
                 &self.strings,
-                (first_row + row) as usize,
-                sheet_column as usize,
+                usize_from_u32(first_row + row),
+                usize_from_u32(column),
                 &self.formula_slots,
             ),
-            KeyColumn::Stored {
-                table,
-                column: position,
-                ..
-            } => self
-                .stored_table_list()
-                .get(table)
-                .and_then(|found| found.columns.get(position as usize))
-                .map_or(Value::Blank, |found| found.value(row)),
+            KeyColumn::Stored { table, column, .. } => {
+                self.stored_table_list()[table].columns[usize_from_u32(column)].value(row)
+            }
         }
     }
 

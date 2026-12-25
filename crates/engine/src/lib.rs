@@ -141,6 +141,7 @@ pub use store::objects::object_changes_after_edit;
 pub use store::pivots::{PivotFields, PivotOutput};
 pub use store::planned_unsaved_cells::PlannedRoom;
 pub use store::range_transfer::{RangeSnapshot, SourceSnapshot};
+pub use store::relationships::relationship_answer;
 pub use store::relationships::RelationshipError;
 pub use store::stored_tables::StoredColumn;
 pub use store::stored_tables::StoredTable;

@@ -26,7 +26,8 @@ function slop_objects(
   const objects = new Map<string, { type: string; id: string; put: object }>();
   const add = (type: string, id: string, put: object) =>
     objects.set(`${type} ${id}`, { type, id, put });
-  // The engine doesn't know the number formats of whole columns, so a key of dates marks its table.
+  // No person made this mark, so it must never be saved. It goes when the engine knows the number
+  // formats of whole columns, which comes with the sheets' settings.
   for (const key of date_keys) add("dateTable", key.table, slop_column(key));
   for (const mark of model?.dateTables ?? []) add("dateTable", mark.table, slop_column(mark));
   for (const one of model?.relationships ?? []) add("relationship", one.id, slop_relationship(one));

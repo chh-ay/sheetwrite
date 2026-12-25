@@ -4,7 +4,7 @@ use wasm_bindgen::prelude::*;
 
 use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_document::{from_json, Relationship};
-use sheetwrite_engine::{KeyProblem, NameInput, NameRefusal, NameTarget, RelationshipError};
+use sheetwrite_engine::{relationship_answer, NameInput, NameRefusal, NameTarget};
 
 use crate::cell_store::CellStore;
 use crate::moving_cells::edit_made_by;
@@ -59,32 +59,14 @@ impl CellStore {
     /// How the keys of a relationship are as the cells are now. It is given as the document's
     /// object and needn't be in the model. The answer is `{"unmatched":2}`, how many foreign keys
     /// lead to no row, or `{"problem":"…","rows":[…]}`. Rows count from 0 below the header.
-    /// Undefined for a text that is no relationship, or while the module `pivot` isn't loaded.
+    /// Undefined while the module `pivot` isn't loaded. Throws for a text that is no relationship.
     ///
     /// @enginePublic Core shows with this what is wrong with a relationship.
     #[wasm_bindgen(js_name = checkRelationship)]
-    #[must_use]
-    pub fn check_relationship(&self, relationship: &str) -> Option<String> {
-        let read: Relationship = from_json(relationship).ok()?;
-        Some(match self.0.check_relationship(&read)? {
-            Ok(unmatched) => format!(r#"{{"unmatched":{unmatched}}}"#),
-            Err(error) => {
-                let (code, rows) = match error {
-                    RelationshipError::MissingTable => ("missing-table", vec![]),
-                    RelationshipError::MissingColumn => ("missing-column", vec![]),
-                    RelationshipError::Keys(KeyProblem::OneSideType { row }) => {
-                        ("primary-key-type", vec![row])
-                    }
-                    RelationshipError::Keys(KeyProblem::ManySideType { row }) => {
-                        ("foreign-key-type", vec![row])
-                    }
-                    RelationshipError::Keys(KeyProblem::DuplicateKey { first, second }) => {
-                        ("duplicate-key", vec![first, second])
-                    }
-                };
-                format!(r#"{{"problem":"{code}","rows":{rows:?}}}"#)
-            }
-        })
+    pub fn check_relationship(&self, relationship: &str) -> Result<Option<String>, JsError> {
+        let read: Relationship =
+            from_json(relationship).map_err(|error| JsError::new(error.code()))?;
+        Ok(self.0.check_relationship(&read).map(relationship_answer))
     }
 
     /// Add the table `id`, or replace it unless `is_new`, over the cells
