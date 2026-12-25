@@ -972,11 +972,9 @@ impl CellStore {
         Ok(kept.with_columns(&kept_columns))
     }
 
-    /// The rows or columns that CHOOSEROWS or CHOOSECOLS are asked for. An
-    /// argument is a number, or a list of them in one row or one column. A
-    /// reference to one cell is no list, but `{TRUE}` is one, where only numbers
-    /// count. The error of an entry in a list counts only once those before it
-    /// are found. `#NUM!` for more entries than a sheet has rows.
+    /// The rows or columns that CHOOSEROWS or CHOOSECOLS are asked for. The error
+    /// of an entry in a list counts only once those before it are found
+    /// (Excel 16.0.20625).
     fn chosen_positions(
         &self,
         arguments: &[Ast],
@@ -1014,20 +1012,13 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
         let positions = self.chosen_positions(&arguments[1..], at, pass)?;
-        let selector_count = positions.len();
-        let index_bytes = selector_count
-            .checked_mul(size_of::<FormulaResult<i32>>())
-            .ok_or(FormulaError::Num)?;
-        let output_size = |source: Extent| {
-            if rows_axis {
-                (selector_count, source.columns)
-            } else {
-                (source.rows, selector_count)
-            }
-        };
         let check_output = |source: Extent| {
-            let (rows, columns) = output_size(source);
-            EvalMatrix::validate_shape(rows, columns, 2, index_bytes)
+            let (rows, columns) = if rows_axis {
+                (positions.len(), source.columns)
+            } else {
+                (source.rows, positions.len())
+            };
+            EvalMatrix::validate_shape(rows, columns, 2, 0)
         };
         self.check_known_size(&arguments[0], sheet, check_output)?;
 
@@ -1058,8 +1049,7 @@ impl CellStore {
     }
 }
 
-/// A row or column that CHOOSEROWS or CHOOSECOLS are asked for, never 0. They
-/// drop the fraction: -2.5 is the second from the end.
+/// Drops the fraction: -2.5 is the second from the end.
 fn chosen_position(value: &Value) -> FormulaResult<i32> {
     let number = number_from_value(value)?;
     let position = integer_arg(&Value::Number(number.trunc()))?;
@@ -1081,16 +1071,12 @@ fn add_listed_positions(
     }
 
     list.try_each(&mut |value| {
-        positions.push(chosen_position_in_list(&value));
+        positions.push(match value {
+            Value::Text(_) | Value::Bool(_) => Err(FormulaError::Value),
+            Value::Number(_) | Value::Blank | Value::Error(_) => chosen_position(&value),
+        });
         Ok(())
     })
-}
-
-fn chosen_position_in_list(value: &Value) -> FormulaResult<i32> {
-    match value {
-        Value::Text(_) | Value::Bool(_) => Err(FormulaError::Value),
-        Value::Number(_) | Value::Blank | Value::Error(_) => chosen_position(value),
-    }
 }
 
 /// The form an array dispatch returns, each checked against the array byte

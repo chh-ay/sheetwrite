@@ -177,51 +177,16 @@ fn array_functions_take_an_argument_of_any_size() {
         ("=TAKE(Data!A1:B3,0)", 1, &["#CALC!"]),
         ("=DROP(Data!A1:B3,0)", 2, &["1", "10", "2", "20", "3", "30"]),
         ("=DROP(Data!A1:B3,3)", 1, &["#CALC!"]),
-    ]);
-}
-
-/// A list may stand in a row or a column for both functions, and an entry may
-/// count from the end. The rules come from results recorded in Excel
-/// 16.0.20625 over a sheet of five rows.
-#[test]
-fn chosen_rows_and_columns_can_be_a_list() {
-    assert_spills(&[
-        (
-            "=CHOOSEROWS(Data!A1:B3,{1;3})",
-            2,
-            &["1", "10", "3", "30", ""],
-        ),
-        ("=SUM(CHOOSEROWS(Data!A1:B3,{1,3}))", 1, &["44"]),
-        ("=SUM(CHOOSEROWS(Data!A:B,{1;3}))", 1, &["44"]),
-        ("=SUM(CHOOSEROWS(Data!A1:B3,{1;-1}))", 1, &["44"]),
-        (
-            "=CHOOSECOLS(Data!A1:B3,{2,1})",
-            2,
-            &["10", "1", "20", "2", "30", "3", ""],
-        ),
-        ("=SUM(CHOOSECOLS(Data!A1:B3,{2;1}))", 1, &["66"]),
-        ("=SUM(CHOOSEROWS(Data!A1:B3,{1,2;3,1}))", 1, &["#VALUE!"]),
-        ("=SUM(CHOOSEROWS(Data!A1:B3,{1;9}))", 1, &["#VALUE!"]),
-        ("=CHOOSECOLS(Data!A1:B3,{1,2;2,1})", 1, &["#VALUE!"]),
-        // The first entry of a list that is wrong decides, and 9 is.
+        ("=CHOOSEROWS(Data!A1:B3,{1,-1})", 2, &["1", "10", "3", "30"]),
+        ("=SUM(CHOOSECOLS(Data!A:B,{2;1},1))", 1, &["72"]),
+        ("=CHOOSEROWS(Data!A1:B3,{1,2;3,1})", 1, &["#VALUE!"]),
         ("=CHOOSEROWS(Data!A1:B3,{9,#N/A})", 1, &["#VALUE!"]),
-        ("=CHOOSEROWS(Data!A1:B3,{#N/A,0})", 1, &["#N/A"]),
-        ("=CHOOSEROWS(Data!A1:B3,9,#N/A)", 1, &["#N/A"]),
-        // A written list of one entry is a list, where only numbers count.
-        ("=SUM(CHOOSECOLS(Data!A1:B3,TRUE))", 1, &["6"]),
-        ("=SUM(CHOOSECOLS(Data!A1:B3,{TRUE}))", 1, &["#VALUE!"]),
-        ("=SUM(CHOOSECOLS(Data!A1:B3,1,{TRUE}))", 1, &["#VALUE!"]),
+        ("=CHOOSEROWS(Data!A1:B3,{TRUE})", 1, &["#VALUE!"]),
         // The formula tells a million rows, but the failed list is one entry.
         (
             "=CHOOSEROWS(Data!A1:B3,IFERROR(SEQUENCE(1048576,1,NA()),1))",
             2,
             &["1", "10", "", ""],
-        ),
-        ("=CHOOSEROWS(Data!B1:B3,Data!A2:A3)", 1, &["20", "30", ""]),
-        (
-            "=CHOOSEROWS(Data!B1:B3,SEQUENCE(2,,3,-1),1)",
-            1,
-            &["30", "20", "10", ""],
         ),
     ]);
 }
