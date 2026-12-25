@@ -20,9 +20,7 @@ pub struct ColumnSettings {
     /// The cell format of its blank cells.
     pub style: u32,
     pub is_hidden: bool,
-    /// How many outline groups the columns are in, up to 7.
     pub outline_level: u32,
-    /// Whether the outline group beside the column is closed.
     pub is_collapsed: bool,
 }
 
@@ -30,9 +28,7 @@ pub struct ColumnSettings {
 pub struct ColumnWidth {
     /// In digits of the workbook's default font, with Excel's padding, exactly as the file has it.
     pub digits: f64,
-    /// Whether a person or a program set it.
     pub is_custom: bool,
-    /// Whether Excel fitted it to the cells.
     pub is_fitted: bool,
 }
 

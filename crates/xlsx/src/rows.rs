@@ -16,9 +16,7 @@ pub struct RowSettings {
     /// The cell format of its blank cells, if it has one of its own.
     pub style: Option<u32>,
     pub is_hidden: bool,
-    /// How many outline groups the rows are in, up to 7.
     pub outline_level: u32,
-    /// Whether the outline group beside the row is closed.
     pub is_collapsed: bool,
 }
 
@@ -74,7 +72,6 @@ impl RowSettings {
         *self == default
     }
 
-    /// Adds the settings of one row, which comes after all of `runs`.
     pub(crate) fn add_to(self, runs: &mut Vec<Self>) {
         if self.is_default() {
             return;

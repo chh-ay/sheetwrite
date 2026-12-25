@@ -1,8 +1,9 @@
 use crate::edits::edit::Edit;
-use crate::edits::plan::plan_edits;
-use crate::edits::problems::no_room_problem;
-use crate::edits::result::{EditResult, EditStatus};
+use crate::edits::plan::{PlannedList, Planner};
+use crate::edits::problems::change_problem;
+use crate::edits::result::EditResult;
 use crate::edits::workbook::{EditableWorkbook, EditedWorkbook, UndoList};
+use crate::problem::{Problem, ProblemCode};
 use crate::record::{checked_list, choice, record};
 use crate::short_text::KeptText;
 
@@ -17,6 +18,7 @@ choice! {
 }
 
 checked_list! {
+    #[derive(Default)]
     Permissions of KeptText, up to 1_000
 }
 
@@ -40,7 +42,7 @@ impl Default for EditOptions {
     fn default() -> Self {
         Self {
             on_refused_cell: OnRefusedCell::RejectBatch,
-            permissions: Permissions(Vec::new()),
+            permissions: Permissions::default(),
             ignores_validation: false,
             expected_local_revision: None,
         }
@@ -58,51 +60,102 @@ impl Permissions {
 /// It also tells a grid which of the selected cells to grey out: check a
 /// `clearCells` for the selection with `onRefusedCell: "skip"`. Its problems with
 /// the code `protected` or `not-loaded` name the cells that can't be changed.
-#[must_use]
 pub fn check_edits(
     edits: Vec<Edit>,
-    workbook: &dyn EditedWorkbook,
+    mut workbook: impl EditableWorkbook,
     options: &EditOptions,
 ) -> EditResult {
-    let plan = plan_edits(edits, workbook, options);
+    let local_revision = workbook.local_revision();
+    let mut list = plan_edits(edits, &mut workbook, options);
+    let left = list.take_changes();
+    if !list.is_refused {
+        if let Err(refusal) = workbook.check_changes(&left) {
+            list.refuse(change_problem(refusal));
+        }
+    }
 
-    EditResult::new(
-        plan.status,
-        workbook.local_revision(),
-        plan.written_cells,
-        plan.problems,
-    )
+    workbook.take_back();
+    EditResult::new(list, local_revision)
 }
 
 /// Makes all the edits, or none of them when one is refused.
 pub fn apply_edits(
     edits: Vec<Edit>,
-    workbook: &mut dyn EditableWorkbook,
+    mut workbook: impl EditableWorkbook,
     options: &EditOptions,
 ) -> EditResult {
-    let mut plan = plan_edits(edits, workbook, options);
+    let revision_before = workbook.local_revision();
+    let mut list = plan_edits(edits, &mut workbook, options);
+    let left = list.take_changes();
+    if !list.is_refused {
+        if let Err(refusal) = workbook.make(left) {
+            list.refuse(change_problem(refusal));
+        }
+    }
 
-    if plan.status == EditStatus::Changed {
+    let mut local_revision = revision_before;
+    let has_changes = !list.is_refused && !list.written_cells.is_empty();
+    if has_changes {
+        // A user who lacks a permission couldn't undo what it was given for.
         let undo_list = if options.permissions.as_slice().is_empty() {
             UndoList::Added
         } else {
             UndoList::LeftOut
         };
-
-        if let Err(no_room) = workbook.apply(plan.steps, undo_list) {
-            plan.status = EditStatus::Refused;
-            plan.written_cells.clear();
-            plan.problems.push(no_room_problem(no_room));
+        match workbook.finish(undo_list) {
+            Ok(revision) => local_revision = revision,
+            Err(refusal) => list.refuse(change_problem(refusal)),
         }
+    } else {
+        workbook.take_back();
     }
 
+    let was_applied = has_changes && !list.is_refused;
     EditResult {
-        was_applied: Some(plan.status == EditStatus::Changed),
-        ..EditResult::new(
-            plan.status,
-            workbook.local_revision(),
-            plan.written_cells,
-            plan.problems,
-        )
+        was_applied: Some(was_applied),
+        is_saved: was_applied.then_some(false),
+        ..EditResult::new(list, local_revision)
     }
+}
+
+/// Plans each edit when the ones before it are made: a lock or a rule can read what
+/// they wrote, or what was calculated from it. The changes of the last edit are left
+/// in the list.
+fn plan_edits(
+    edits: Vec<Edit>,
+    workbook: &mut impl EditableWorkbook,
+    options: &EditOptions,
+) -> PlannedList {
+    let mut list = PlannedList::default();
+    if let Some(problem) = changed_since(options.expected_local_revision, workbook) {
+        list.refuse(problem);
+        return list;
+    }
+
+    for (index, edit) in (0..).zip(edits) {
+        let earlier = list.take_changes();
+        if !earlier.is_empty() {
+            if let Err(refusal) = workbook.make(earlier) {
+                list.refuse(change_problem(refusal));
+                return list;
+            }
+        }
+
+        Planner {
+            workbook,
+            options,
+            list: &mut list,
+        }
+        .plan(index, edit);
+    }
+
+    list
+}
+
+fn changed_since(expected: Option<u32>, workbook: &impl EditedWorkbook) -> Option<Problem> {
+    let current = workbook.local_revision();
+    let earlier = expected.filter(|revision| *revision != current)?;
+
+    let message = format!("The workbook is at revision {current}, not {earlier}.");
+    Some(Problem::new(ProblemCode::WorkbookChanged, message))
 }

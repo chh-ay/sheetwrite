@@ -69,7 +69,7 @@ fn inspect_shows_the_cells_of_a_range() {
     assert_eq!(
         values,
         json!({"ranges": [
-            {"range": "Data!A1:B2", "rows": [[1.5, 2], [{"text": "=x"}, 4]]},
+            {"range": "Data!A1:B2", "rows": [[1.5, 2], ["=x", 4]]},
             {"range": "Data!C1:C2", "rows": [[true], [{"error": "#N/A"}]]},
             {"range": "Data!F9", "rows": []},
         ]})

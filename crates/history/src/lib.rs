@@ -1,8 +1,6 @@
-//! History-only cell diff kernel. It has no formula engine: the document
-//! engine rebuilds both versions and exports bounded windows of their cells as
-//! packed bytes; this kernel aligns rows and columns through the structural
-//! operations of the log, compares the cells and writes one bounded page of
-//! changes into typed arrays.
+//! History-only cell diff kernel. The document engine rebuilds both versions and exports windows of
+//! their cells; this kernel aligns rows and columns through the structural operations of the log
+//! and compares the cells.
 
 mod axis;
 mod compare;
@@ -16,7 +14,6 @@ use sheetwrite_document::{BlockSize, CellBlock, CellOffset};
 use touch::{Touch, Touches};
 use wasm_bindgen::prelude::*;
 
-/// Rows, columns and writers of one sheet of the later version.
 #[derive(Debug)]
 struct Sheet {
     rows: Axis,
@@ -60,8 +57,6 @@ impl Page {
     }
 }
 
-/// Diff state for one comparison. JavaScript creates one per request and
-/// frees it when the request ends.
 #[wasm_bindgen]
 #[derive(Debug)]
 pub struct DiffKernel {
@@ -76,7 +71,6 @@ pub struct DiffKernel {
 
 #[wasm_bindgen]
 impl DiffKernel {
-    /// A kernel whose pages hold at most `limit` changes.
     #[wasm_bindgen(constructor)]
     #[must_use]
     pub fn new(limit: u32) -> Self {
@@ -111,7 +105,6 @@ impl DiffKernel {
         u32_from_usize(self.sheets.len() - 1)
     }
 
-    /// Stop tracking a removed sheet.
     #[wasm_bindgen(js_name = removeSheet)]
     pub fn remove_sheet(&mut self, slot: u32) {
         if let Some(sheet) = self.sheets.get_mut(usize_from_u32(slot)) {
@@ -119,43 +112,36 @@ impl DiffKernel {
         }
     }
 
-    /// Rows `at..at + count` were inserted.
     #[wasm_bindgen(js_name = insertRows)]
     pub fn insert_rows(&mut self, slot: u32, at: u32, count: u32) {
         self.rows(slot, AxisOp::Insert { at, count });
     }
 
-    /// Rows `at..at + count` were removed.
     #[wasm_bindgen(js_name = removeRows)]
     pub fn remove_rows(&mut self, slot: u32, at: u32, count: u32) {
         self.rows(slot, AxisOp::Remove { at, count });
     }
 
-    /// Rows `from..from + count` moved to start at row `to`.
     #[wasm_bindgen(js_name = moveRows)]
     pub fn move_rows(&mut self, slot: u32, from: u32, count: u32, to: u32) {
         self.rows(slot, AxisOp::Move { from, count, to });
     }
 
-    /// Columns `at..at + count` were inserted.
     #[wasm_bindgen(js_name = insertCols)]
     pub fn insert_cols(&mut self, slot: u32, at: u32, count: u32) {
         self.columns(slot, AxisOp::Insert { at, count });
     }
 
-    /// Columns `at..at + count` were removed.
     #[wasm_bindgen(js_name = removeCols)]
     pub fn remove_cols(&mut self, slot: u32, at: u32, count: u32) {
         self.columns(slot, AxisOp::Remove { at, count });
     }
 
-    /// Columns `from..from + count` moved to start at column `to`.
     #[wasm_bindgen(js_name = moveCols)]
     pub fn move_cols(&mut self, slot: u32, from: u32, count: u32, to: u32) {
         self.columns(slot, AxisOp::Move { from, count, to });
     }
 
-    /// Record that `author` wrote rows `r0..=r1` and columns `c0..=c1`.
     #[expect(
         clippy::too_many_arguments,
         reason = "a WebAssembly export: JavaScript passes the rectangle as numbers, without building an object per call"
@@ -190,7 +176,6 @@ impl DiffKernel {
         self.segments(slot, true)
     }
 
-    /// `[start, length, earlier start]` per column segment.
     #[wasm_bindgen(js_name = colSegments)]
     #[must_use]
     pub fn col_segments(&self, slot: u32) -> Vec<u32> {
@@ -206,7 +191,6 @@ impl DiffKernel {
         self.after.is_some()
     }
 
-    /// Decode the earlier cells of the next piece, as [`Self::load_after`].
     #[wasm_bindgen(js_name = loadBefore)]
     pub fn load_before(&mut self, bytes: &[u8]) -> bool {
         self.before = window(bytes);
@@ -214,14 +198,12 @@ impl DiffKernel {
         self.before.is_some()
     }
 
-    /// Compare a `rows` by `columns` piece of the loaded later window, at
-    /// `(piece_row, piece_col)` inside it, with the loaded earlier cells (or
-    /// with nothing when `earlier` is false). Cells are taken row by row from
-    /// ordinal `from`. `row0`, `col0` and `before_row0`, `before_col0` are
-    /// the sheet coordinates of the piece in each version. Returns the ordinal
-    /// of the next cell to compare: `rows * columns` when the piece is done, less
-    /// when the page filled up first. A piece that does not lie inside the
-    /// loaded windows is skipped and reported done, as for an unknown slot.
+    /// Compares a `rows` by `columns` piece of the later window, at `(piece_row, piece_col)` inside
+    /// it, with the loaded earlier cells, or with nothing when `earlier` is false. Starts at cell
+    /// `from`, counted row by row. `row0`, `col0`, `before_row0` and `before_col0` are the
+    /// coordinates of the piece in each version. Returns the next cell to compare: `rows * columns`
+    /// when the piece is done, less when the page filled up. A piece outside the loaded windows is
+    /// reported done.
     #[expect(
         clippy::too_many_arguments,
         reason = "a WebAssembly export: JavaScript passes the piece as numbers, without building an object per call"
@@ -272,7 +254,6 @@ impl DiffKernel {
                 row: piece_row + row,
                 column: piece_col + column,
             };
-            // Both windows hold the piece, checked above.
             let Some(after) = cell_at(after_window, place, &self.after_styles) else {
                 return total;
             };
@@ -297,8 +278,7 @@ impl DiffKernel {
             self.page.author.push(NONE);
         }
 
-        // One sweep over the write log for this call's changes, which are
-        // in row order, instead of one per change.
+        // One sweep over the log for all changes, not one per change: the log can be long.
         let page = &mut self.page;
         sheet.touches.last_authors(
             &page.row[run_start..],
@@ -308,8 +288,7 @@ impl DiffKernel {
         ordinal
     }
 
-    /// The sheet slot of each change. This and the other page getters hand
-    /// their column over: a second read is empty, and the next `compare`
+    /// Reading a column of the page hands it over: a second read is empty, and the next `compare`
     /// starts a new page.
     #[wasm_bindgen(js_name = pageSheets)]
     #[must_use]
@@ -318,7 +297,6 @@ impl DiffKernel {
         std::mem::take(&mut self.page.sheet)
     }
 
-    /// The later row of each change.
     #[wasm_bindgen(js_name = pageRows)]
     #[must_use]
     pub fn page_rows(&mut self) -> Vec<u32> {
@@ -326,7 +304,6 @@ impl DiffKernel {
         std::mem::take(&mut self.page.row)
     }
 
-    /// The later column of each change.
     #[wasm_bindgen(js_name = pageCols)]
     #[must_use]
     pub fn page_cols(&mut self) -> Vec<u32> {
@@ -342,7 +319,6 @@ impl DiffKernel {
         std::mem::take(&mut self.page.before_row)
     }
 
-    /// The earlier column of each change; `0xFFFFFFFF` for a new column.
     #[wasm_bindgen(js_name = pageBeforeCols)]
     #[must_use]
     pub fn page_before_cols(&mut self) -> Vec<u32> {
@@ -412,14 +388,12 @@ impl DiffKernel {
     }
 }
 
-/// The cells of the sheet that the store handed out, with their styles.
 fn window(bytes: &[u8]) -> Option<CellBlock> {
     let block = CellBlock::from_bytes(bytes, BlockSize::CELLS_MAX).ok()?;
 
     (block.content().is_some() && block.styles().is_some()).then_some(block)
 }
 
-/// The window, when `size` rows and columns from `first` lie inside it.
 fn holding(window: Option<&CellBlock>, first: (u32, u32), size: (u32, u32)) -> Option<&CellBlock> {
     let block = window?;
     let inside = |start: u32, count: u32, length: u32| {
@@ -528,6 +502,23 @@ mod tests {
         );
         assert_eq!(kernel.page_cols(), vec![2]);
         assert_eq!(kernel.page_authors(), vec![NONE]);
+    }
+
+    #[test]
+    fn every_other_row_keeps_its_earlier_position() {
+        let mut kernel = DiffKernel::new(1);
+        let sheet = kernel.add_sheet(6, 1, true);
+
+        kernel.insert_rows(sheet, 2, 2);
+        assert_eq!(kernel.row_segments(sheet), [0, 2, 0, 2, 2, NONE, 4, 4, 2]);
+        kernel.remove_rows(sheet, 3, 3);
+        assert_eq!(kernel.row_segments(sheet), [0, 2, 0, 2, 1, NONE, 3, 2, 4]);
+
+        let other = kernel.add_sheet(5, 1, true);
+        kernel.move_rows(other, 0, 2, 3);
+        assert_eq!(kernel.row_segments(other), [0, 3, 2, 3, 2, 0]);
+        kernel.move_rows(other, 3, 2, 0);
+        assert_eq!(kernel.row_segments(other), [0, 5, 0]);
     }
 
     #[test]

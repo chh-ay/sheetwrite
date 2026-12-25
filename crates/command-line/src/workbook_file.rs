@@ -7,7 +7,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{
-    A1Reference, BlockCell, BlockFormula, CellBlock, CellOffset, CellStep, Problem, ProblemCode,
+    A1Reference, BlockCell, BlockFormula, CellBlock, CellOffset, Problem, ProblemCode,
 };
 use sheetwrite_xlsx::{
     DefinedName, Error, ErrorKind, Excess, Limits, PlacedBlock, ProblemKind, RowSettings, Skipped,
@@ -356,6 +356,15 @@ impl WorkbookFile {
     }
 }
 
+/// What an edit does to the cells of one sheet.
+pub(crate) enum ChangedCells {
+    Written {
+        first: CellPos,
+        block: Box<CellBlock>,
+    },
+    Cleared(Area),
+}
+
 impl FileSheet {
     /// The cells that hold something, block by block.
     pub(crate) fn cells(&self) -> impl Iterator<Item = (CellPos, BlockCell<'_>)> {
@@ -449,12 +458,11 @@ impl FileSheet {
         found.unwrap_or(BlockCell::Blank)
     }
 
-    /// Makes a step of an edit. The file itself stays as it is. After the last step comes
+    /// The file itself stays as it is. After the last change comes
     /// [`Self::finish_changes`].
-    pub(crate) fn change(&mut self, step: CellStep) {
-        match step {
-            CellStep::Write { area, block } => {
-                let first = area.area.first();
+    pub(crate) fn change(&mut self, cells: ChangedCells) {
+        match cells {
+            ChangedCells::Written { first, block } => {
                 let written = self.written_blocks.len();
                 self.changed.extend(offsets_of(&block).filter_map(|offset| {
                     let at = moved(first, offset.row, offset.column)?;
@@ -463,8 +471,8 @@ impl FileSheet {
                 }));
                 self.written_blocks.push(*block);
             }
-            CellStep::Clear(area) => {
-                let cells = self.cells_in(area.area);
+            ChangedCells::Cleared(area) => {
+                let cells = self.cells_in(area);
                 let cleared: Vec<CellPos> = cells.map(|(at, _)| at).collect();
                 for at in cleared {
                     self.changed.insert(at, ChangedCell::Blank);

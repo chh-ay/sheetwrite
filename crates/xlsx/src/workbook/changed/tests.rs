@@ -130,45 +130,31 @@ fn a_sheet_without_cells_gets_some_and_a_sheet_without_a_place_refuses() {
 }
 
 #[test]
-fn a_cleared_cell_still_hides_the_format_of_its_column() {
-    let cols = "<cols><col min=\"1\" max=\"1\" style=\"1\"/></cols>";
-    let content =
-        format!("{cols}<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c></row></sheetData>");
-    let clear = CellChange {
-        at: cell("A1"),
-        content: NewContent::Value(WrittenValue::Blank),
-    };
+fn a_cleared_cell_stays_only_where_its_own_or_an_outer_format_would_show() {
+    let cols = "<cols><col min=\"1\" max=\"1\" style=\"1\"/></cols><sheetData><row r=\"1\">";
+    let row = "<sheetData><row r=\"1\" s=\"1\" customFormat=\"1\">";
+    let plain = "<sheetData><row r=\"1\">";
+    let one = "<c r=\"A1\"><v>1</v></c>";
+    let styled = "<c r=\"A1\" s=\"2\"><v>1</v></c><c r=\"B1\"><v>2</v></c>";
 
-    let changed = change_sheet(&content, &[clear]).unwrap();
+    for (start, before, after, addresses) in [
+        (cols, one, "<c r=\"A1\"/>", &["A1"][..]),
+        (row, one, "<c r=\"A1\"/>", &["A1"]),
+        (plain, styled, "<c r=\"A1\" s=\"2\"/>", &["A1", "B1", "C1"]),
+    ] {
+        let clears: Vec<_> = addresses
+            .iter()
+            .map(|address| CellChange {
+                at: cell(address),
+                content: NewContent::Value(WrittenValue::Blank),
+            })
+            .collect();
+        let content = format!("{start}{before}</row></sheetData>");
 
-    let blank = format!("{cols}<sheetData><row r=\"1\"><c r=\"A1\"/></row></sheetData>");
-    assert_eq!(changed, blank);
-}
+        let changed = change_sheet(&content, &clears).unwrap();
 
-#[test]
-fn a_cleared_cell_still_hides_the_format_of_its_row() {
-    let rows = "<row r=\"1\" s=\"1\" customFormat=\"1\"><c r=\"A1\"><v>1</v></c></row>";
-    let clear = CellChange {
-        at: cell("A1"),
-        content: NewContent::Value(WrittenValue::Blank),
-    };
-
-    let blank = "<row r=\"1\" s=\"1\" customFormat=\"1\"><c r=\"A1\"/></row>";
-    assert_eq!(change_rows(rows, &[clear]), blank);
-}
-
-#[test]
-fn a_cleared_cell_keeps_its_format_and_one_without_a_format_goes() {
-    let rows = "<row r=\"1\"><c r=\"A1\" s=\"2\"><v>1</v></c><c r=\"B1\"><v>2</v></c></row>";
-    let clear = |address| CellChange {
-        at: cell(address),
-        content: NewContent::Value(WrittenValue::Blank),
-    };
-
-    assert_eq!(
-        change_rows(rows, &[clear("A1"), clear("B1"), clear("C1")]),
-        "<row r=\"1\"><c r=\"A1\" s=\"2\"/></row>"
-    );
+        assert_eq!(changed, format!("{start}{after}</row></sheetData>"));
+    }
 }
 
 /// The cell with the text of a shared formula changes, so the others need the text themselves.

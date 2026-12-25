@@ -17,7 +17,6 @@ pub(super) fn parse_diagonal(tag: StartTag<'_>) -> DiagonalBorder {
     }
 }
 
-/// Reads the lines of the open `<border>` into `borders`, up to its end tag.
 pub(super) fn read_borders(
     xml: &mut XmlReader<impl Input>,
     borders: &mut Borders,

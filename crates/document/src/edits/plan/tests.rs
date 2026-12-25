@@ -1,31 +1,20 @@
 mod edits_in_between;
 mod locked_rows;
 pub(in crate::edits) mod model;
-mod random_lists;
 mod validated_values;
 
-use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use sheetwrite_base::{Area, CellPos};
-
-use super::plan_edits;
-use crate::cell_block::{BlockCell, BlockSize, CellBlock};
-use crate::edits::apply::{check_edits, EditOptions, Permissions};
+use super::{PlannedList, Planner};
+use crate::address::A1Reference;
+use crate::cell_block::{BlockCell, BlockSize};
+use crate::change::Change;
+use crate::edits::apply::{EditOptions, Permissions};
 use crate::edits::edit::edits_from_json;
 use crate::edits::result::{EditResult, EditStatus};
-use crate::edits::workbook::{
-    CalculatedCells, CellStep, EditedSheet, EditedWorkbook, LockState, NoRoom, RuleAnswer,
-    RuleValue, TriedCell,
-};
-use crate::formula::{Formula, FormulaReferences};
-use crate::ids::SheetId;
-use crate::problem::{ProblemCode, ProblemSeverity};
-use crate::protected_range::ProtectedRange;
+use crate::problem::{Problem, ProblemCode, ProblemSeverity};
 use crate::record::from_json;
-use crate::sheet_area::SheetArea;
 use crate::short_text::KeptText;
-use crate::validation_rule::ValidationRule;
 use model::{area, clear, skipping, write, Model, TOTALS};
 
 fn with_permission(permission: &str) -> EditOptions {
@@ -36,7 +25,15 @@ fn with_permission(permission: &str) -> EditOptions {
     }
 }
 
-/// The code, the edit and the place of a problem.
+/// All places of a problem.
+fn places_of(problem: &Problem) -> Vec<A1Reference> {
+    match &problem.places {
+        Some(places) => places.as_slice().to_vec(),
+        None => problem.location.iter().cloned().collect(),
+    }
+}
+
+/// The code, the edit and the first place of a problem.
 type Reported = (ProblemCode, Option<u32>, String);
 
 fn problems(result: &EditResult) -> Vec<Reported> {
@@ -62,15 +59,18 @@ fn writes_rows_one_value_and_a_formula_that_follows_its_cells() {
     let mut model = Model::default();
     let result = model.apply_json(
         r#"[
-            {"action":"writeCells","target":"data!A1","values":[[2,"=A1*2"],["a",true]]},
-            {"action":"writeCells","target":"Other!B1:C2","values":"=@"},
-            {"action":"writeCells","target":"Other!A1:A2,A4","values":{"text":"=x"}}
+            {"action":"writeCells","target":"data!A1","values":[[2,{"formula":"=A1*2"}],["a",true]]},
+            {"action":"writeCells","target":"Other!B1:C2","values":{"formula":"=@"}},
+            {"action":"writeCells","target":"Other!A1:A2,A4","values":"=x"}
         ]"#,
         &EditOptions::default(),
     );
 
     assert_eq!(result.status, EditStatus::Changed);
-    assert_eq!(result.was_applied, Some(true));
+    assert_eq!(
+        (result.was_applied, result.is_saved),
+        (Some(true), Some(false))
+    );
     assert_eq!(result.local_revision, 8);
     assert_eq!(
         written(&result),
@@ -145,7 +145,7 @@ fn refuses_a_wrong_place_size_or_formula() {
         ),
         (
             "Data!B2",
-            r#"[["=("]]"#,
+            r#"[[{"formula":"=("}]]"#,
             ProblemCode::FormulaSyntax,
             "Data!B2",
         ),
@@ -229,117 +229,14 @@ fn refuses_edits_that_there_is_no_room_for() {
     }
 }
 
-/// The model on a sheet as large as Excel's.
-struct Huge(Model);
-
-impl EditedWorkbook for Huge {
-    fn local_revision(&self) -> u32 {
-        self.0.local_revision()
-    }
-
-    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
-        let size = BlockSize::new(1_048_576, 16_384).unwrap();
-        self.0
-            .sheet(typed_name)
-            .map(|sheet| EditedSheet { size, ..sheet })
-    }
-
-    fn protected_ranges(&self, sheet_id: &SheetId) -> Vec<&ProtectedRange> {
-        self.0.protected_ranges(sheet_id)
-    }
-
-    fn permissions(&self) -> &Permissions {
-        self.0.permissions()
-    }
-
-    fn formula_references(&self) -> &dyn FormulaReferences {
-        self.0.formula_references()
-    }
-
-    fn names_all_it_reads(&self, formula: &Formula) -> bool {
-        self.0.names_all_it_reads(formula)
-    }
-
-    fn is_same_across_row(&self, formula: &Formula) -> bool {
-        self.0.is_same_across_row(formula)
-    }
-
-    fn lock_states(
-        &self,
-        sheet_id: &SheetId,
-        lock: &Formula,
-        written_at: CellPos,
-        area: Area,
-    ) -> Vec<LockState> {
-        self.0.lock_states(sheet_id, lock, written_at, area)
-    }
-
-    fn validation_rules(&self, sheet_id: &SheetId) -> Vec<&ValidationRule> {
-        self.0.validation_rules(sheet_id)
-    }
-
-    fn rule_values(
-        &self,
-        sheet_id: &SheetId,
-        formula: &Formula,
-        written_at: CellPos,
-        cells: &[TriedCell<'_>],
-    ) -> Vec<RuleValue> {
-        self.0.rule_values(sheet_id, formula, written_at, cells)
-    }
-
-    fn list_answers(
-        &self,
-        sheet_id: &SheetId,
-        source: &Formula,
-        written_at: CellPos,
-        cells: &[TriedCell<'_>],
-    ) -> Vec<RuleAnswer> {
-        self.0.list_answers(sheet_id, source, written_at, cells)
-    }
-
-    fn fixed_cells(
-        &self,
-        _sheet_id: &SheetId,
-        _areas: &[Area],
-        _is_clear: bool,
-    ) -> Option<CalculatedCells> {
-        None
-    }
-
-    fn cells_not_loaded(&self, _area: &SheetArea) -> Option<Area> {
-        None
-    }
-
-    fn holds(&self, _area: &SheetArea, _block: &CellBlock) -> bool {
-        false
-    }
-
-    fn is_blank(&self, _area: &SheetArea) -> bool {
-        false
-    }
-
-    fn formula_at<'t>(
-        &self,
-        _sheet_id: &SheetId,
-        text: &'t str,
-        _written_at: CellPos,
-        _at: CellPos,
-    ) -> Result<Cow<'t, str>, String> {
-        Ok(Cow::Borrowed(text))
-    }
-
-    fn check_room(&self, _steps: &[CellStep]) -> Result<(), NoRoom> {
-        Ok(())
-    }
-}
-
 #[test]
 fn the_number_of_cells_is_checked_before_they_are_made() {
-    let check = |edits: &str| {
-        let list = edits_from_json(edits).unwrap();
-        check_edits(list, &Huge(Model::default()), &EditOptions::default())
+    let mut huge = Model {
+        size: BlockSize::new(1_048_576, 16_384).unwrap(),
+        unsaved_cells_max: usize::MAX,
+        ..Model::default().with("s1", (0, 0), "Number(1.0)")
     };
+    let mut check = |edits: &str| huge.check_json(edits, &EditOptions::default());
 
     let whole_sheet = check(r#"[{"action":"writeCells","target":"Data!A:XFD","values":1}]"#);
     let too_many = |edit| {
@@ -363,36 +260,48 @@ fn the_number_of_cells_is_checked_before_they_are_made() {
 }
 
 #[test]
-fn a_protected_range_refuses_the_list_or_only_its_cells() {
+fn a_protected_range_refuses_the_list_and_says_why() {
     let edit = r#"[{"action":"writeCells","target":"Data!A1:C4","values":1}]"#;
     let model = Model::default().protect(TOTALS);
 
     let mut refused = model.clone();
     let result = refused.apply_json(edit, &EditOptions::default());
-    let places = [
-        (ProblemCode::Protected, Some(0), "Data!B2:C2".to_owned()),
-        (ProblemCode::Protected, Some(0), "Data!B4".to_owned()),
-    ];
+    let reported = [(ProblemCode::Protected, Some(0), "Data!B2:C2".to_owned())];
     assert_eq!(result.status, EditStatus::Refused);
-    assert_eq!(problems(&result), places);
+    assert_eq!(problems(&result), reported);
     assert_eq!(refused, model);
 
-    let problem = &result.problems.as_slice()[1];
+    let problem = &result.problems.as_slice()[0];
+    let places: Vec<_> = places_of(problem).iter().map(ToString::to_string).collect();
+    assert_eq!(places, ["Data!B2:C2", "Data!B4"]);
+    assert_eq!(problem.count, Some(2));
     assert_eq!(problem.severity, ProblemSeverity::Error);
-    assert_eq!(problem.message, "Data!B4 is in the protected range Totals.");
+    assert_eq!(
+        problem.message,
+        "Data!B2:C2 is in the protected range Totals."
+    );
     assert_eq!(
         problem.hint,
-        "Write outside Data!B4, or add \"finance\" to the workbook's permissions."
+        "Write outside Data!B2:C2, or add \"finance\" to the workbook's permissions."
     );
     assert_eq!(
         problem.object.as_ref().unwrap().name.as_deref(),
         Some("Totals")
     );
+}
+
+#[test]
+fn a_protected_range_is_left_out_or_opened_by_its_permission() {
+    let edit = r#"[{"action":"writeCells","target":"Data!A1:C4","values":1}]"#;
+    let model = Model::default().protect(TOTALS);
 
     let mut skipped = model.clone();
     let partly = skipped.apply_json(edit, &skipping());
     assert_eq!(partly.status, EditStatus::Changed);
-    assert_eq!(problems(&partly), places);
+    assert_eq!(
+        problems(&partly),
+        [(ProblemCode::Protected, Some(0), "Data!B2:C2".to_owned())]
+    );
     let mut left_out = partly.problems.as_slice().iter();
     assert!(left_out.all(|problem| problem.severity == ProblemSeverity::Warning));
     assert_eq!(skipped.cells.len(), 9);
@@ -499,12 +408,16 @@ fn one_value_is_stored_once_for_all_its_cells() {
     let text_count = |values: &str| {
         let edits = format!("[{}]", write("Data!A1:F8", values));
         let options = EditOptions::default();
-        let plan = plan_edits(
-            edits_from_json(&edits).unwrap(),
-            &Model::default(),
-            &options,
-        );
-        let CellStep::Write { block, .. } = &plan.steps[0] else {
+        let mut list = PlannedList::default();
+        let planner = &mut Planner {
+            workbook: &Model::default(),
+            options: &options,
+            list: &mut list,
+        };
+        for edit in edits_from_json(&edits).unwrap() {
+            planner.plan(0, edit);
+        }
+        let Change::Cells { block, .. } = &list.changes[0] else {
             panic!("a write");
         };
 
@@ -524,21 +437,24 @@ fn one_value_is_stored_once_for_all_its_cells() {
     };
 
     assert_eq!(text_count("\"a long text\""), 1);
-    assert_eq!(text_count("\"=1+1\""), 1);
-    assert_eq!(text_count("\"=@\""), 48);
+    assert_eq!(text_count(r#"{"formula":"=1+1"}"#), 1);
+    assert_eq!(text_count(r#"{"formula":"=@"}"#), 48);
 }
 
 /// 48 cells with a text of six or seven bytes each fit, four times that doesn't.
 #[test]
 fn the_texts_of_filled_formulas_add_up_over_the_list() {
-    let fill = write("Data!A1:F8", "\"=@\"");
+    let fill = write("Data!A1:F8", r#"{"formula":"=@"}"#);
+    let clear_all = clear("Data!A1:F8");
     let options = EditOptions::default();
 
     let one = Model::default().apply_json(&format!("[{fill}]"), &options);
     assert_eq!(one.status, EditStatus::Changed);
 
-    let list = [fill.as_str(); 4].join(",");
-    let four = Model::default().apply_json(&format!("[{list}]"), &options);
+    // Cleared in between, so that each fill changes the cells.
+    let list = format!("{fill},{clear_all}");
+    let four =
+        Model::default().apply_json(&format!("[{}]", [list.as_str(); 4].join(",")), &options);
     assert_eq!(problems(&four)[0].0, ProblemCode::TooManyCells);
 }
 
