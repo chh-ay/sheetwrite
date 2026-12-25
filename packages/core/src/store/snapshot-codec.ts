@@ -292,7 +292,6 @@ export class StoreSnapshotCodec {
         ...(this.workbook.xlsxSource ? { xlsxSource: this.workbook.xlsxSource } : {}),
         ...(this.workbook.calculation ? { calculation: { ...this.workbook.calculation } } : {}),
         ...(this.workbook.defaultFont ? { defaultFont: { ...this.workbook.defaultFont } } : {}),
-        // Always there: a workbook without it is one that 0.8 saved.
         ...(this.workbook.plainStyle ? { plainStyle: this.workbook.plainStyle } : {}),
         ...(this.workbook.themeColors ? { themeColors: { ...this.workbook.themeColors } } : {}),
         ...(this.workbook.dataModel ? { dataModel: cloneJsonValue(this.workbook.dataModel) } : {}),

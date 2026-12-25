@@ -965,8 +965,8 @@ export interface WorkbookSnapshot {
     /** Font of cells without their own family or size; omitted when the workbook has none. */
     defaultFont?: WorkbookFont;
     /**
-     * What a cell looks like when neither it nor its column has a format. A saved workbook
-     * always has it. One without it counts as saved by 0.8, whose text was in the middle.
+     * What a cell looks like when neither it nor its column has a format. Without it, such
+     * cells have Excel's defaults, with their text at the bottom.
      */
     plainStyle?: Style;
     /** Colors of the workbook theme; omitted when the workbook has none of its own. */
