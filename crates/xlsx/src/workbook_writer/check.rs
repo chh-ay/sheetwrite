@@ -9,13 +9,11 @@ use sheetwrite_document::{SheetName, Style};
 use super::{CellFormats, NewWorkbook};
 use crate::defined_names::DefinedName;
 use crate::error::{Error, Result, SheetFault};
+use crate::formats::CELL_FORMATS_MAX;
 use crate::linked_workbooks::LinkedWorkbook;
 use crate::rows::{RowSettings, OUTLINE_LEVEL_MAX};
 use crate::tables::{Table, TakenNames};
 use crate::workbook::Visibility;
-
-/// Excel opens no workbook with more.
-const FORMATS_MAX: usize = 65_490;
 
 pub(super) fn check_workbook(workbook: &NewWorkbook) -> Result<()> {
     check_sheets(workbook)?;
@@ -147,7 +145,7 @@ fn check_links(linked_workbooks: &[Option<LinkedWorkbook>]) -> Result<()> {
 }
 
 fn check_formats(formats: &[Style]) -> Result<()> {
-    if formats.len() > FORMATS_MAX {
+    if formats.len() > CELL_FORMATS_MAX {
         let subject = format!("{} formats", formats.len());
         return Err(refused(SheetFault::TooManyStyles, subject));
     }

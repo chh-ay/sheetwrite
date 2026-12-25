@@ -6,6 +6,7 @@ use sheetwrite_document::{
 use super::color::Palette;
 use super::Use;
 use crate::error::Result;
+use crate::file_words::FileWord;
 use crate::input::Input;
 use crate::number::parse_number;
 use crate::problem::known;
@@ -108,33 +109,13 @@ const fn solid(color: Option<Color>) -> Fill {
     })
 }
 
-const fn parse_pattern(written: Option<&[u8]>) -> Option<PatternType> {
-    let Some(word) = written else {
-        return Some(PatternType::LeftOut);
-    };
-
-    Some(PatternType::Lines(match word {
-        b"none" => return Some(PatternType::None),
-        b"solid" => return Some(PatternType::Solid),
-        b"darkGray" => Pattern::DarkGray,
-        b"mediumGray" => Pattern::MediumGray,
-        b"lightGray" => Pattern::LightGray,
-        b"gray125" => Pattern::Gray125,
-        b"gray0625" => Pattern::Gray0625,
-        b"darkHorizontal" => Pattern::DarkHorizontal,
-        b"darkVertical" => Pattern::DarkVertical,
-        b"darkDown" => Pattern::DarkDown,
-        b"darkUp" => Pattern::DarkUp,
-        b"darkGrid" => Pattern::DarkGrid,
-        b"darkTrellis" => Pattern::DarkTrellis,
-        b"lightHorizontal" => Pattern::LightHorizontal,
-        b"lightVertical" => Pattern::LightVertical,
-        b"lightDown" => Pattern::LightDown,
-        b"lightUp" => Pattern::LightUp,
-        b"lightGrid" => Pattern::LightGrid,
-        b"lightTrellis" => Pattern::LightTrellis,
-        _ => return None,
-    }))
+fn parse_pattern(written: Option<&[u8]>) -> Option<PatternType> {
+    match written {
+        None => Some(PatternType::LeftOut),
+        Some(b"none") => Some(PatternType::None),
+        Some(b"solid") => Some(PatternType::Solid),
+        Some(word) => Pattern::from_word(word).map(PatternType::Lines),
+    }
 }
 
 fn parse_shape(tag: StartTag<'_>) -> Option<GradientShape> {

@@ -2,28 +2,13 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_document::{Color, FileProblems, PaletteIndex, Rgb, ThemeColor, Tint};
 
 use crate::error::Result;
+use crate::file_words::FileWord;
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index, parse_number};
 use crate::problem::known;
 use crate::spreadsheet::check_root;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
-
-/// As the file numbers them. The theme part itself has the first four in another order.
-const THEME_COLORS: [ThemeColor; 12] = [
-    ThemeColor::Background1,
-    ThemeColor::Text1,
-    ThemeColor::Background2,
-    ThemeColor::Text2,
-    ThemeColor::Accent1,
-    ThemeColor::Accent2,
-    ThemeColor::Accent3,
-    ThemeColor::Accent4,
-    ThemeColor::Accent5,
-    ThemeColor::Accent6,
-    ThemeColor::Hyperlink,
-    ThemeColor::FollowedHyperlink,
-];
 
 const PALETTE_COLORS_MAX: usize = 64;
 
@@ -83,8 +68,8 @@ impl Palette {
             .and_then(|value| Tint::from_fraction(parse_number(value.bytes())?))
             .unwrap_or(Tint::NONE);
 
-        if let Some(theme) = index(b"theme") {
-            let color = *THEME_COLORS.get(usize_from_u32(theme))?;
+        if let Some(theme) = tag.attribute(b"theme") {
+            let color = ThemeColor::from_word(theme.bytes())?;
             return Some(Color::Theme { color, tint });
         }
 

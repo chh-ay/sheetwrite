@@ -24,7 +24,7 @@ use crate::spreadsheet::check_root;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
-/// Excel stops at 65,490 cell formats.
+/// More than Excel takes, so that no file of another program is refused for its formats alone.
 const ENTRIES_MAX: usize = 65_536;
 const GENERAL: NumberFormat = NumberFormat::BuiltIn(BuiltInFormat::GENERAL);
 
@@ -297,3 +297,6 @@ fn push<T>(entries: &mut Vec<T>, entry: T, xml: &XmlReader<impl Input>) -> Resul
     entries.push(entry);
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,7 +1,6 @@
 //! What is written is read again with the reader of this crate and compared.
 
 mod copies;
-mod formats;
 mod newer_errors;
 mod pieces;
 mod refusals;
@@ -19,7 +18,7 @@ use crate::{
     WrittenCell, WrittenFormula, WrittenValue,
 };
 
-fn plain_sheet() -> NewSheet {
+pub(crate) fn plain_sheet() -> NewSheet {
     NewSheet::new("Data")
 }
 
@@ -27,7 +26,7 @@ fn at(address: &str) -> CellPos {
     parse_cell(address.as_bytes()).unwrap()
 }
 
-fn cell<'a>(address: &str, value: WrittenValue<'a>) -> WrittenCell<'a> {
+pub(crate) fn cell<'a>(address: &str, value: WrittenValue<'a>) -> WrittenCell<'a> {
     WrittenCell::new(at(address), value)
 }
 
@@ -38,7 +37,7 @@ fn formula<'a>(address: &str, text: &'a str, value: WrittenValue<'a>) -> Written
     }
 }
 
-fn write(workbook: NewWorkbook, cells: &[&[WrittenCell<'_>]]) -> Result<Vec<u8>> {
+pub(crate) fn write(workbook: NewWorkbook, cells: &[&[WrittenCell<'_>]]) -> Result<Vec<u8>> {
     let mut writer = workbook.write_to(Vec::new())?;
     for of_sheet in cells {
         let mut sheet = writer.start_sheet()?;
@@ -68,11 +67,11 @@ fn write_with_tables(
     write(workbook, &[cells])
 }
 
-fn open(file: Vec<u8>) -> WorkbookReader<Cursor<Vec<u8>>> {
+pub(crate) fn open(file: Vec<u8>) -> WorkbookReader<Cursor<Vec<u8>>> {
     WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap()
 }
 
-fn part(file: &[u8], name: &str) -> String {
+pub(crate) fn part(file: &[u8], name: &str) -> String {
     let mut package = PackageReader::open(Cursor::new(file), &Limits::default()).unwrap();
     let mut reader = package.part(name).unwrap();
     let mut bytes = Vec::new();
@@ -85,7 +84,7 @@ fn part(file: &[u8], name: &str) -> String {
     }
 }
 
-fn inside<'a>(xml: &'a str, element: &str) -> &'a str {
+pub(crate) fn inside<'a>(xml: &'a str, element: &str) -> &'a str {
     let start = xml.find(&format!("<{element}")).unwrap();
     let end = xml.rfind(&format!("</{element}>")).unwrap();
     &xml[start..end + element.len() + 3]

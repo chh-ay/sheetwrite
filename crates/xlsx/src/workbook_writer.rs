@@ -2,7 +2,6 @@
 //! a sheet of any length takes little memory.
 
 mod check;
-mod formats;
 mod linked_workbooks;
 mod pieces;
 mod shared_strings;
@@ -16,7 +15,6 @@ use std::io::Write;
 use sheetwrite_document::Style;
 
 use self::check::check_workbook;
-use self::formats::formats_xml;
 use self::linked_workbooks::write_linked_workbook;
 use self::pieces::Ids;
 pub use self::pieces::NewRelationship;
@@ -30,6 +28,7 @@ use crate::date_system::DateSystem;
 use crate::defined_names::DefinedName;
 use crate::distinct_texts::DistinctTexts;
 use crate::error::{Error, Result, SheetFault, XmlFault};
+use crate::formats::formats_xml;
 use crate::limits::Limits;
 use crate::linked_workbooks::LinkedWorkbook;
 use crate::package::relationships::{Relationship, Target};
@@ -373,7 +372,7 @@ fn content_type(kind: &str) -> String {
 }
 
 /// The root element of one of the workbook's own parts.
-fn spreadsheet_part<'x>(xml: &'x mut String, name: &'static str) -> OpenTag<'x> {
+pub(crate) fn spreadsheet_part<'x>(xml: &'x mut String, name: &'static str) -> OpenTag<'x> {
     OpenTag::root(xml, name)
         .attribute("xmlns", MAIN_NAMESPACE)
         .attribute("xmlns:r", OFFICE_RELATIONSHIPS)
@@ -400,4 +399,4 @@ impl<W> fmt::Debug for WorkbookWriter<W> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

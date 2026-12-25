@@ -13,6 +13,8 @@ mod defined_names;
 mod distinct_texts;
 mod error;
 mod escaped_text;
+mod file_words;
+mod formats;
 mod input;
 mod limits;
 mod linked_workbooks;
@@ -28,9 +30,6 @@ mod shared_strings;
 mod sheet;
 mod skipped;
 mod spreadsheet;
-mod styles;
-#[cfg(test)]
-mod styles_tests;
 mod tables;
 #[cfg(test)]
 mod tests;

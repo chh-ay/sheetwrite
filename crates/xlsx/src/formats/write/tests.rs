@@ -8,8 +8,8 @@ use sheetwrite_document::{
     VerticalAlignment,
 };
 
-use super::{cell, inside, open, part, plain_sheet, write};
 use crate::workbook_tests::kept_differently;
+use crate::workbook_writer::tests::{cell, inside, open, part, plain_sheet, write};
 use crate::{CellFormats, ErrorKind, NewWorkbook, Result, SheetFault, WrittenCell, WrittenValue};
 
 const RED: Color = Color::Rgb {
