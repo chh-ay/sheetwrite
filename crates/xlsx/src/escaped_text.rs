@@ -3,6 +3,7 @@
 use std::fmt::Write;
 
 use crate::xml::text::push_escaped;
+use crate::xml::writer::{Place, XmlValue};
 
 const ESCAPE_BYTES: usize = 7;
 const UNDERSCORE: u16 = 0x5F;
@@ -40,8 +41,20 @@ pub(crate) fn push_cell_text(xml: &mut String, text: &str) {
     push_escaped(xml, &text[plain_start..]);
 }
 
+/// A text of a cell, where characters that XML can't hold are spelled out.
+pub(crate) struct CellText<'t>(pub(crate) &'t str);
+
+impl XmlValue for CellText<'_> {
+    fn push_to(self, xml: &mut String, place: Place) {
+        match place {
+            Place::Attribute => push_attribute_text(xml, self.0),
+            Place::Content => push_cell_text(xml, self.0),
+        }
+    }
+}
+
 /// As [`push_cell_text`], for an attribute, where XML takes a tab or a line end for a space.
-pub(crate) fn push_attribute_text(xml: &mut String, text: &str) {
+fn push_attribute_text(xml: &mut String, text: &str) {
     for part in text.split_inclusive(['\t', '\n']) {
         let plain = part.trim_end_matches(['\t', '\n']);
         push_cell_text(xml, plain);

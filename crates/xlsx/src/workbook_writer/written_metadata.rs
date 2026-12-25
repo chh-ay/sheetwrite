@@ -1,16 +1,20 @@
 //! What `xl/metadata.xml` says about cells: which formulas spill, and why cells show the newer errors
 //! `#SPILL!` and `#CALC!`. The reasons are rich values, in parts of their own.
 
-use rustc_hash::FxHashMap;
 use sheetwrite_base::CellError;
 
 use super::{MAIN_NAMESPACE, OFFICE_RELATIONSHIPS};
 use crate::sheet::{ErrorReason, SpillObstacle, WrittenCell, WrittenValue};
+use crate::xml::writer::{DistinctElements, OpenTag};
 use crate::xml::XML_DECLARATION;
 
 const RICH_DATA: &str = "http://schemas.microsoft.com/office/spreadsheetml/2017/richdata";
 const RICH_DATA_RELATIONSHIPS: &str = "http://schemas.microsoft.com/office/2017/06/relationships";
 
+const DYNAMIC_ARRAYS: &str = "http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray";
+const RICH_VALUE_EXTENSION: &str = "{3e2802c4-a4d2-4d8b-9148-e3be6c30e623}";
+
+const SPILL_CELLS: &str = "<cellMetadata count=\"1\"><bk><rc t=\"1\" v=\"0\"/></bk></cellMetadata>";
 const SPILL_TYPE: &str = concat!(
     "<metadataType name=\"XLDAPR\" minSupportedVersion=\"120000\" copy=\"1\" pasteAll=\"1\" ",
     "pasteValues=\"1\" merge=\"1\" splitFirst=\"1\" rowColShift=\"1\" clearFormats=\"1\" ",
@@ -84,19 +88,25 @@ pub(super) struct MetadataPart {
     pub(super) xml: String,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct WrittenMetadata {
     pub(super) has_spills: bool,
-    /// The place of each rich value, by its XML.
-    places: FxHashMap<String, usize>,
-    /// The same in their order.
-    values: Vec<String>,
+    values: DistinctElements,
+}
+
+impl Default for WrittenMetadata {
+    fn default() -> Self {
+        Self {
+            has_spills: false,
+            values: DistinctElements::new("rv"),
+        }
+    }
 }
 
 impl WrittenMetadata {
     /// The cell's `vm` for one with a newer error. `is_result` is true for a cell that shows the
     /// result of a formula, its own or another's.
-    pub(super) fn value_mark(&mut self, cell: &WrittenCell<'_>, is_result: bool) -> Option<usize> {
+    pub(super) fn value_mark(&mut self, cell: &WrittenCell<'_>, is_result: bool) -> Option<u32> {
         let WrittenValue::Error(error) = cell.value else {
             return None;
         };
@@ -121,22 +131,20 @@ impl WrittenMetadata {
             None => (Structure::WithReason, vec![error_type, 0]),
         };
 
-        let mut xml = format!("<rv s=\"{}\">", structure.place());
-        for number in numbers {
-            xml.push_str(&format!("<v>{number}</v>"));
-        }
-        xml.push_str("</rv>");
-
-        let place = *self.places.entry(xml).or_insert_with_key(|new_value| {
-            self.values.push(new_value.clone());
-            self.values.len()
-        });
-        Some(place)
+        // A cell counts them from 1.
+        Some(
+            1 + self.values.place_of(|value| {
+                let mut element = value.attribute("s", structure.place()).content();
+                for number in numbers {
+                    element.child("v").text(number);
+                }
+            }),
+        )
     }
 
     pub(super) fn parts(&self) -> Vec<MetadataPart> {
         let mut parts = Vec::new();
-        if self.has_spills || !self.values.is_empty() {
+        if self.has_spills || self.values.len() > 0 {
             parts.push(MetadataPart {
                 name: "xl/metadata.xml",
                 content_type:
@@ -145,33 +153,37 @@ impl WrittenMetadata {
                 xml: self.metadata_xml(),
             });
         }
-        if self.values.is_empty() {
+        if self.values.len() == 0 {
             return parts;
         }
 
-        let count = self.values.len();
-        let values = self.values.concat();
-        let structures: String = Structure::ALL
-            .iter()
-            .map(|structure| format!("<s t=\"_error\">{}</s>", structure.keys()))
-            .collect();
-        let structure_count = Structure::ALL.len();
+        let mut values = String::new();
+        self.values
+            .write_into(OpenTag::root(&mut values, "rvData").attribute("xmlns", RICH_DATA));
+
+        let mut structures = String::new();
+        let mut list = OpenTag::root(&mut structures, "rvStructures")
+            .attribute("xmlns", RICH_DATA)
+            .attribute("count", Structure::ALL.len())
+            .content();
+        for structure in Structure::ALL {
+            let mut element = list.child("s").attribute("t", "_error").content();
+            element.fixed(structure.keys());
+        }
+        list.end();
+
         parts.extend([
             MetadataPart {
                 name: "xl/richData/rdrichvalue.xml",
                 content_type: "application/vnd.ms-excel.rdrichvalue+xml",
                 relationship: format!("{RICH_DATA_RELATIONSHIPS}/rdRichValue"),
-                xml: format!(
-                    "{XML_DECLARATION}<rvData xmlns=\"{RICH_DATA}\" count=\"{count}\">{values}</rvData>"
-                ),
+                xml: values,
             },
             MetadataPart {
                 name: "xl/richData/rdrichvaluestructure.xml",
                 content_type: "application/vnd.ms-excel.rdrichvaluestructure+xml",
                 relationship: format!("{RICH_DATA_RELATIONSHIPS}/rdRichValueStructure"),
-                xml: format!(
-                    "{XML_DECLARATION}<rvStructures xmlns=\"{RICH_DATA}\" count=\"{structure_count}\">{structures}</rvStructures>"
-                ),
+                xml: structures,
             },
             MetadataPart {
                 name: "xl/richData/rdRichValueTypes.xml",
@@ -184,42 +196,60 @@ impl WrittenMetadata {
     }
 
     fn metadata_xml(&self) -> String {
-        let (spill_type, spill_entry, spill_cells) = if self.has_spills {
-            let cells = "<cellMetadata count=\"1\"><bk><rc t=\"1\" v=\"0\"/></bk></cellMetadata>";
-            (SPILL_TYPE, SPILL_ENTRY, cells)
-        } else {
-            ("", "", "")
-        };
         let count = self.values.len();
-        let rich_type = if count > 0 { RICH_VALUE_TYPE } else { "" };
         let type_count = usize::from(self.has_spills) + usize::from(count > 0);
 
-        let mut xml = format!(
-            "{XML_DECLARATION}<metadata xmlns=\"{MAIN_NAMESPACE}\" xmlns:xlrd=\"{RICH_DATA}\" \
-             xmlns:xda=\"http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray\">\
-             <metadataTypes count=\"{type_count}\">{spill_type}{rich_type}</metadataTypes>{spill_entry}"
-        );
-        if count > 0 {
-            xml.push_str(&format!(
-                "<futureMetadata name=\"XLRICHVALUE\" count=\"{count}\">"
-            ));
-            for index in 0..count {
-                xml.push_str(&format!(
-                    "<bk><extLst><ext uri=\"{{3e2802c4-a4d2-4d8b-9148-e3be6c30e623}}\">\
-                     <xlrd:rvb i=\"{index}\"/></ext></extLst></bk>"
-                ));
-            }
-            xml.push_str("</futureMetadata>");
+        let mut xml = String::new();
+        let mut root = OpenTag::root(&mut xml, "metadata")
+            .attribute("xmlns", MAIN_NAMESPACE)
+            .attribute("xmlns:xlrd", RICH_DATA)
+            .attribute("xmlns:xda", DYNAMIC_ARRAYS)
+            .content();
+        let mut types = root
+            .child("metadataTypes")
+            .attribute("count", type_count)
+            .content();
+        if self.has_spills {
+            types.fixed(SPILL_TYPE);
         }
-        xml.push_str(spill_cells);
         if count > 0 {
-            xml.push_str(&format!("<valueMetadata count=\"{count}\">"));
-            for index in 0..count {
-                xml.push_str(&format!("<bk><rc t=\"{type_count}\" v=\"{index}\"/></bk>"));
-            }
-            xml.push_str("</valueMetadata>");
+            types.fixed(RICH_VALUE_TYPE);
         }
-        xml.push_str("</metadata>");
+        types.end();
+
+        if self.has_spills {
+            root.fixed(SPILL_ENTRY);
+        }
+        if count > 0 {
+            let mut future = root
+                .child("futureMetadata")
+                .attribute("name", "XLRICHVALUE")
+                .attribute("count", count)
+                .content();
+            for index in 0..count {
+                let mut block = future.child("bk").content();
+                let mut list = block.child("extLst").content();
+                let extension = list.child("ext").attribute("uri", RICH_VALUE_EXTENSION);
+                extension.content().child("xlrd:rvb").attribute("i", index);
+            }
+        }
+
+        if self.has_spills {
+            root.fixed(SPILL_CELLS);
+        }
+        if count > 0 {
+            let list = root.child("valueMetadata").attribute("count", count);
+            let mut values = list.content();
+            for index in 0..count {
+                let mut block = values.child("bk").content();
+                block
+                    .child("rc")
+                    .attribute("t", type_count)
+                    .attribute("v", index);
+            }
+        }
+
+        root.end();
         xml
     }
 }

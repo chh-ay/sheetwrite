@@ -339,7 +339,7 @@ fn equal_parts_are_written_once() {
 
     assert_eq!(
         inside(&xml, "fonts"),
-        "<fonts count=\"2\"><font></font><font><b/></font></fonts>"
+        "<fonts count=\"2\"><font/><font><b/></font></fonts>"
     );
     assert!(xml.contains("<cellXfs count=\"4\">"));
 }

@@ -22,12 +22,13 @@ use self::pieces::Ids;
 pub use self::pieces::NewRelationship;
 pub use self::pieces::SheetPieces;
 pub use self::pieces::WorkbookPieces;
-use self::shared_strings::NewSharedStrings;
+use self::shared_strings::write_shared_strings;
 pub use self::sheet::NewSheet;
 pub use self::sheet::SheetWriter;
 use self::written_metadata::WrittenMetadata;
 use crate::date_system::DateSystem;
 use crate::defined_names::DefinedName;
+use crate::distinct_texts::DistinctTexts;
 use crate::error::{Error, Result, SheetFault, XmlFault};
 use crate::limits::Limits;
 use crate::linked_workbooks::LinkedWorkbook;
@@ -36,8 +37,7 @@ use crate::package::{NewPart, PackageWriter};
 use crate::spreadsheet::MAIN_NAMESPACE;
 use crate::tables::Table;
 use crate::workbook::Visibility;
-use crate::xml::text::push_escaped;
-use crate::xml::XML_DECLARATION;
+use crate::xml::writer::{Element, OpenTag};
 use crate::zip::writer::DeflatedBytes;
 
 const OFFICE_RELATIONSHIPS: &str =
@@ -117,7 +117,7 @@ pub struct WorkbookWriter<W> {
 #[derive(Default)]
 struct Contents {
     sheet_count: usize,
-    strings: NewSharedStrings,
+    strings: DistinctTexts,
     table_count: u32,
     metadata: WrittenMetadata,
 }
@@ -222,7 +222,7 @@ impl<W: Write> WorkbookWriter<W> {
         if !contents.strings.is_empty() {
             let kind = content_type(SHARED_STRINGS.content_type);
             let mut part = package.start_part(SHARED_STRINGS.name, &kind)?;
-            contents.strings.write(&mut part)?;
+            write_shared_strings(&mut part, &contents.strings)?;
             package = part.finish()?;
             side_parts.push(SHARED_STRINGS);
         }
@@ -281,59 +281,60 @@ fn workbook_xml<W: Write>(
     workbook: &NewWorkbook,
 ) -> Result<String> {
     let pieces = &workbook.pieces;
-    let mut xml = root("workbook");
+    let mut xml = String::new();
+    let mut root = spreadsheet_part(&mut xml, "workbook").content();
     if workbook.date_system == DateSystem::From1904 {
-        xml.push_str("<workbookPr date1904=\"1\"/>");
+        root.child("workbookPr").attribute("date1904", true);
     }
+    root.content_from_typescript(&pieces.views);
 
-    xml.push_str(&pieces.views);
-    xml.push_str("<sheets>");
+    let mut sheets = root.child("sheets").content();
     for (index, sheet) in workbook.sheets.iter().enumerate() {
         let target = Target::Part(sheet_part_name(index + 1));
         let id = part.relate(&relationship("worksheet"), target)?;
-        xml.push_str("<sheet name=\"");
-        push_escaped(&mut xml, &sheet.name);
-        xml.push_str(&format!("\" sheetId=\"{}\"", index + 1));
-        xml.push_str(match sheet.visibility {
-            Visibility::Visible => "",
-            Visibility::Hidden => " state=\"hidden\"",
-            Visibility::VeryHidden => " state=\"veryHidden\"",
-        });
-        xml.push_str(&format!(" r:id=\"{id}\"/>"));
+        let state = match sheet.visibility {
+            Visibility::Visible => None,
+            Visibility::Hidden => Some("hidden"),
+            Visibility::VeryHidden => Some("veryHidden"),
+        };
+        sheets
+            .child("sheet")
+            .attribute("name", sheet.name.as_str())
+            .attribute("sheetId", index + 1)
+            .optional_attribute("state", state)
+            .attribute("r:id", id.as_str());
     }
-    xml.push_str("</sheets>");
+    sheets.end();
 
     if !link_names.is_empty() || !pieces.external_references.is_empty() {
-        xml.push_str("<externalReferences>");
-        xml.push_str(&pieces.external_references);
+        let mut references = root.child("externalReferences").content();
+        references.content_from_typescript(&pieces.external_references);
         for name in link_names {
             let target = Target::Part(name.clone());
             let id = part.relate(&relationship("externalLink"), target)?;
-            xml.push_str(&format!("<externalReference r:id=\"{id}\"/>"));
+            references
+                .child("externalReference")
+                .attribute("r:id", id.as_str());
         }
-        xml.push_str("</externalReferences>");
     }
 
     if !workbook.names.is_empty() || !pieces.names.is_empty() {
-        xml.push_str("<definedNames>");
+        let mut names = root.child("definedNames").content();
         for defined in &workbook.names {
-            push_name(&mut xml, defined);
+            write_name(&mut names, defined);
         }
-        xml.push_str(&pieces.names);
-        xml.push_str("</definedNames>");
+        names.content_from_typescript(&pieces.names);
     }
 
     if workbook.recalculates_on_open || !pieces.calculation.is_empty() {
-        let on_open = if workbook.recalculates_on_open {
-            " fullCalcOnLoad=\"1\""
-        } else {
-            ""
-        };
-        xml.push_str(&format!("<calcPr{on_open}{}/>", pieces.calculation));
+        let on_open = workbook.recalculates_on_open.then_some(true);
+        root.child("calcPr")
+            .optional_attribute("fullCalcOnLoad", on_open)
+            .attributes_from_typescript(&pieces.calculation);
     }
-    xml.push_str(&pieces.after_calculation);
+    root.content_from_typescript(&pieces.after_calculation);
 
-    xml.push_str("</workbook>");
+    root.end();
     Ok(xml)
 }
 
@@ -347,24 +348,14 @@ fn relate_all<W: Write>(part: &mut NewPart<W>, listed: Vec<NewRelationship>) -> 
     Ok(ids)
 }
 
-fn push_name(xml: &mut String, defined: &DefinedName) {
-    xml.push_str("<definedName name=\"");
-    push_escaped(xml, &defined.name);
-    xml.push('"');
-    if let Some(comment) = &defined.comment {
-        xml.push_str(" comment=\"");
-        push_escaped(xml, comment);
-        xml.push('"');
-    }
-    if let Some(sheet) = defined.sheet {
-        xml.push_str(&format!(" localSheetId=\"{sheet}\""));
-    }
-    if defined.is_hidden {
-        xml.push_str(" hidden=\"1\"");
-    }
-    xml.push('>');
-    push_escaped(xml, &defined.formula);
-    xml.push_str("</definedName>");
+fn write_name(names: &mut Element<'_>, defined: &DefinedName) {
+    names
+        .child("definedName")
+        .attribute("name", defined.name.as_str())
+        .optional_attribute("comment", defined.comment.as_deref())
+        .optional_attribute("localSheetId", defined.sheet)
+        .optional_attribute("hidden", defined.is_hidden.then_some(true))
+        .text(defined.formula.as_str());
 }
 
 /// `number` counts from 1.
@@ -380,10 +371,11 @@ fn content_type(kind: &str) -> String {
     format!("{SPREADSHEET_TYPES}.{kind}+xml")
 }
 
-fn root(name: &str) -> String {
-    format!(
-        "{XML_DECLARATION}<{name} xmlns=\"{MAIN_NAMESPACE}\" xmlns:r=\"{OFFICE_RELATIONSHIPS}\">"
-    )
+/// The root element of one of the workbook's own parts.
+fn spreadsheet_part<'x>(xml: &'x mut String, name: &'static str) -> OpenTag<'x> {
+    OpenTag::root(xml, name)
+        .attribute("xmlns", MAIN_NAMESPACE)
+        .attribute("xmlns:r", OFFICE_RELATIONSHIPS)
 }
 
 fn write_part<W: Write>(

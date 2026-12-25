@@ -10,6 +10,7 @@ mod convert;
 mod date_system;
 mod date_text;
 mod defined_names;
+mod distinct_texts;
 mod error;
 mod escaped_text;
 mod input;

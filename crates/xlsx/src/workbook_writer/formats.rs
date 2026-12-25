@@ -1,6 +1,4 @@
-use std::fmt::Write as _;
-
-use rustc_hash::FxHashMap;
+use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_document::{
     Alignment, Border, Borders, CellProtection, Color, Fill, Font, FontFamily, Gradient,
     GradientShape, HorizontalAlignment, LineStyle, NumberFormat, Pattern, PatternFill,
@@ -8,17 +6,14 @@ use sheetwrite_document::{
     VerticalAlignment,
 };
 
-use super::root;
-use crate::sheet::push_number;
-use crate::xml::text::push_escaped;
+use super::spreadsheet_part;
+use crate::distinct_texts::DistinctTexts;
+use crate::xml::writer::{DistinctElements, Element, OpenTag, XmlValue};
 
 /// The ids below are Excel's own formats.
-const FIRST_OWN_NUMBER_FORMAT: usize = 164;
+const FIRST_OWN_NUMBER_FORMAT: u32 = 164;
 /// Excel takes the first two fills for these, whatever a file says.
-const FIRST_FILLS: [&str; 2] = [
-    "<fill><patternFill patternType=\"none\"/></fill>",
-    "<fill><patternFill patternType=\"gray125\"/></fill>",
-];
+const FIRST_FILLS: [&str; 2] = ["none", "gray125"];
 
 /// The part with the formats of the cells, each at its place in `listed`. The first one is also
 /// the format of cells that name none, and its font is the workbook's usual one.
@@ -26,138 +21,137 @@ pub(super) fn formats_xml(listed: &[Style]) -> String {
     let usual = [Style::default()];
     let formats = if listed.is_empty() { &usual } else { listed };
 
-    let mut parts = Parts::default();
-    for fill in FIRST_FILLS {
-        parts.fills.place_of(fill.to_owned());
-    }
+    let mut parts = Parts::new();
+    let places: Vec<Places> = formats
+        .iter()
+        .map(|format| parts.places_of(format))
+        .collect();
 
-    let mut cell_formats = String::new();
-    for format in formats {
-        parts.push_cell_format(&mut cell_formats, format);
-    }
+    let mut xml = String::new();
+    let mut root = spreadsheet_part(&mut xml, "styleSheet").content();
+    parts.write_number_formats(&mut root);
+    parts.fonts.write_into(root.child("fonts"));
+    parts.fills.write_into(root.child("fills"));
+    parts.borders.write_into(root.child("borders"));
+    root.fixed("<cellStyleXfs count=\"1\"><xf/></cellStyleXfs>");
 
-    let mut xml = root("styleSheet");
-    parts.number_formats.push_list(&mut xml, "numFmts");
-    parts.fonts.push_list(&mut xml, "fonts");
-    parts.fills.push_list(&mut xml, "fills");
-    parts.borders.push_list(&mut xml, "borders");
-    xml.push_str("<cellStyleXfs count=\"1\"><xf/></cellStyleXfs>");
-    push_list(&mut xml, "cellXfs", formats.len(), &cell_formats);
-    xml.push_str(
+    let list = root.child("cellXfs").attribute("count", formats.len());
+    let mut cell_formats = list.content();
+    for (format, used) in formats.iter().zip(&places) {
+        write_cell_format(cell_formats.child("xf"), format, used);
+    }
+    cell_formats.end();
+
+    root.fixed(
         "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/>\
-         </cellStyles></styleSheet>",
+         </cellStyles>",
     );
+    root.end();
     xml
 }
 
-#[derive(Default)]
 struct Parts {
-    number_formats: Entries,
-    fonts: Entries,
-    fills: Entries,
-    borders: Entries,
+    /// The codes of a workbook's own number formats.
+    number_formats: DistinctTexts,
+    fonts: DistinctElements,
+    fills: DistinctElements,
+    borders: DistinctElements,
 }
 
-#[derive(Default)]
-struct Entries {
-    xml: String,
-    places: FxHashMap<String, usize>,
-}
-
-impl Entries {
-    fn place_of(&mut self, entry: String) -> usize {
-        self.place_with(entry, |_, new| new.to_owned())
-    }
-
-    /// `spell` gets the place of an entry that is new.
-    fn place_with(&mut self, entry: String, spell: impl FnOnce(usize, &str) -> String) -> usize {
-        let next = self.places.len();
-        *self.places.entry(entry).or_insert_with_key(|new| {
-            self.xml.push_str(&spell(next, new));
-            next
-        })
-    }
-
-    fn push_list(&self, xml: &mut String, name: &str) {
-        if !self.places.is_empty() {
-            push_list(xml, name, self.places.len(), &self.xml);
-        }
-    }
+struct Places {
+    number_format: u32,
+    font: u32,
+    fill: u32,
+    border: u32,
 }
 
 impl Parts {
-    fn push_cell_format(&mut self, xml: &mut String, format: &Style) {
-        let number_format = self.number_format_id(format.number_format.as_ref());
-        let font = self.fonts.place_of(font_xml(&format.font));
-        let fill = self.fills.place_of(fill_xml(format.fill.as_ref()));
-        let border = self.borders.place_of(borders_xml(&format.borders));
-        let alignment = alignment_xml(&format.alignment);
-        let protection = protection_xml(&format.protection);
-
-        push(
-            xml,
-            format_args!(
-                "<xf numFmtId=\"{number_format}\" fontId=\"{font}\" fillId=\"{fill}\" \
-                 borderId=\"{border}\" xfId=\"0\""
-            ),
-        );
-
-        // Excel shows a part without its flag too, but other programs may not.
-        let used_parts = [
-            (number_format > 0, " applyNumberFormat=\"1\""),
-            (font > 0, " applyFont=\"1\""),
-            (fill > 0, " applyFill=\"1\""),
-            (border > 0, " applyBorder=\"1\""),
-            (!alignment.is_empty(), " applyAlignment=\"1\""),
-            (!protection.is_empty(), " applyProtection=\"1\""),
-        ];
-        for (_, flag) in used_parts.iter().filter(|(is_used, _)| *is_used) {
-            xml.push_str(flag);
+    fn new() -> Self {
+        let mut fills = DistinctElements::new("fill");
+        for pattern in FIRST_FILLS {
+            fills.place_of(|fill| write_plain_pattern(fill, pattern));
         }
 
-        if alignment.is_empty() && protection.is_empty() {
-            xml.push_str("/>");
+        Self {
+            number_formats: DistinctTexts::default(),
+            fonts: DistinctElements::new("font"),
+            fills,
+            borders: DistinctElements::new("border"),
+        }
+    }
+
+    fn places_of(&mut self, format: &Style) -> Places {
+        let number_format = match &format.number_format {
+            None => 0,
+            Some(NumberFormat::BuiltIn(built_in)) => u32::from(built_in.get()),
+            Some(NumberFormat::Code(own)) => {
+                FIRST_OWN_NUMBER_FORMAT + self.number_formats.index_of(own.as_str())
+            }
+        };
+
+        Places {
+            number_format,
+            font: self.fonts.place_of(|tag| write_font(tag, &format.font)),
+            fill: self
+                .fills
+                .place_of(|tag| write_fill(tag, format.fill.as_ref())),
+            border: self
+                .borders
+                .place_of(|tag| write_borders(tag, &format.borders)),
+        }
+    }
+
+    fn write_number_formats(&self, root: &mut Element<'_>) {
+        if self.number_formats.is_empty() {
             return;
         }
 
-        xml.push('>');
-        xml.push_str(&alignment);
-        xml.push_str(&protection);
-        xml.push_str("</xf>");
-    }
-
-    fn number_format_id(&mut self, format: Option<&NumberFormat>) -> usize {
-        let code = match format {
-            None => return 0,
-            Some(NumberFormat::BuiltIn(built_in)) => return usize::from(built_in.get()),
-            Some(NumberFormat::Code(own)) => own.as_str().to_owned(),
-        };
-
-        let place = self.number_formats.place_with(code, |new_place, new| {
-            let id = FIRST_OWN_NUMBER_FORMAT + new_place;
-            let mut xml = format!("<numFmt numFmtId=\"{id}\" formatCode=\"");
-            push_escaped(&mut xml, new);
-            xml.push_str("\"/>");
-            xml
-        });
-        FIRST_OWN_NUMBER_FORMAT + place
+        let list = root.child("numFmts");
+        let mut formats = list.attribute("count", self.number_formats.len()).content();
+        for (index, code) in self.number_formats.iter().enumerate() {
+            formats
+                .child("numFmt")
+                .attribute("numFmtId", usize_from_u32(FIRST_OWN_NUMBER_FORMAT) + index)
+                .attribute("formatCode", code);
+        }
     }
 }
 
-fn push_list(xml: &mut String, name: &str, count: usize, entries: &str) {
-    push(
-        xml,
-        format_args!("<{name} count=\"{count}\">{entries}</{name}>"),
-    );
-}
+fn write_cell_format(tag: OpenTag<'_>, format: &Style, used: &Places) {
+    let has_alignment = format.alignment != Alignment::default();
+    let has_protection = format.protection != CellProtection::default();
+    let mut element = tag
+        .attribute("numFmtId", used.number_format)
+        .attribute("fontId", used.font)
+        .attribute("fillId", used.fill)
+        .attribute("borderId", used.border)
+        .attribute("xfId", false)
+        // Excel shows a part without its flag too, but other programs may not.
+        .optional_attribute(
+            "applyNumberFormat",
+            (used.number_format > 0).then_some(true),
+        )
+        .optional_attribute("applyFont", (used.font > 0).then_some(true))
+        .optional_attribute("applyFill", (used.fill > 0).then_some(true))
+        .optional_attribute("applyBorder", (used.border > 0).then_some(true))
+        .optional_attribute("applyAlignment", has_alignment.then_some(true))
+        .optional_attribute("applyProtection", has_protection.then_some(true))
+        .content();
 
-fn push(xml: &mut String, text: std::fmt::Arguments<'_>) {
-    let _infallible = xml.write_fmt(text);
+    if has_alignment {
+        write_alignment(element.child("alignment"), &format.alignment);
+    }
+    if has_protection {
+        element
+            .child("protection")
+            .optional_attribute("locked", format.protection.locked)
+            .optional_attribute("hidden", format.protection.formula_hidden);
+    }
 }
 
 /// In the order in which Excel writes them.
-fn font_xml(font: &Font) -> String {
-    let mut xml = "<font>".to_owned();
+fn write_font(tag: OpenTag<'_>, font: &Font) {
+    let mut element = tag.content();
     let switches = [
         ("b", font.bold),
         ("i", font.italic),
@@ -168,247 +162,152 @@ fn font_xml(font: &Font) -> String {
         ("shadow", font.shadow),
     ];
     for (name, switch) in switches {
-        match switch {
-            Some(true) => push(&mut xml, format_args!("<{name}/>")),
-            Some(false) => push(&mut xml, format_args!("<{name} val=\"0\"/>")),
-            None => {}
+        if let Some(is_on) = switch {
+            let off = (!is_on).then_some(false);
+            element.child(name).optional_attribute("val", off);
         }
     }
 
-    push_value(&mut xml, "u", font.underline.map(underline_word));
-    push_value(&mut xml, "vertAlign", font.position.map(position_word));
-    if let Some(size) = font.size {
-        xml.push_str("<sz val=\"");
-        push_number(&mut xml, size.points());
-        xml.push_str("\"/>");
-    }
+    write_value_of(&mut element, "u", font.underline.map(underline_word));
+    write_value_of(&mut element, "vertAlign", font.position.map(position_word));
+    write_value_of(&mut element, "sz", font.size.map(|size| size.points()));
     if let Some(color) = font.color {
-        push_color(&mut xml, "color", color);
+        write_color(element.child("color"), color);
     }
-    if let Some(name) = &font.name {
-        xml.push_str("<name val=\"");
-        push_escaped(&mut xml, name.as_str());
-        xml.push_str("\"/>");
-    }
-    push_value(&mut xml, "family", font.family.map(family_number));
-    if let Some(set) = font.character_set {
-        push(&mut xml, format_args!("<charset val=\"{set}\"/>"));
-    }
-    push_value(&mut xml, "scheme", font.theme_font.map(theme_font_word));
-
-    xml.push_str("</font>");
-    xml
+    write_value_of(
+        &mut element,
+        "name",
+        font.name.as_ref().map(|name| name.as_str()),
+    );
+    write_value_of(&mut element, "family", font.family.map(family_number));
+    write_value_of(&mut element, "charset", font.character_set);
+    write_value_of(&mut element, "scheme", font.theme_font.map(theme_font_word));
 }
 
-fn push_value(xml: &mut String, name: &str, value: Option<&str>) {
-    if let Some(word) = value {
-        push(xml, format_args!("<{name} val=\"{word}\"/>"));
+fn write_value_of(font: &mut Element<'_>, name: &'static str, value: Option<impl XmlValue>) {
+    if let Some(known) = value {
+        font.child(name).attribute("val", known);
     }
 }
 
-fn push_color(xml: &mut String, name: &str, color: Color) {
-    let tint = match color {
+fn write_color(tag: OpenTag<'_>, color: Color) {
+    let (colored, tint) = match color {
         Color::Automatic => {
-            push(xml, format_args!("<{name} auto=\"1\"/>"));
+            tag.attribute("auto", true);
             return;
         }
-        Color::Indexed { color: index, tint } => {
-            push(xml, format_args!("<{name} indexed=\"{}\"", index.get()));
-            tint
-        }
+        Color::Indexed { color: index, tint } => (tag.attribute("indexed", index.get()), tint),
         Color::Rgb { color: rgb, tint } => {
             let Rgb { red, green, blue } = rgb;
-            push(
-                xml,
-                format_args!("<{name} rgb=\"FF{red:02X}{green:02X}{blue:02X}\""),
-            );
-            tint
+            let spelled = format!("FF{red:02X}{green:02X}{blue:02X}");
+            (tag.attribute("rgb", spelled.as_str()), tint)
         }
-        Color::Theme { color: theme, tint } => {
-            push(
-                xml,
-                format_args!("<{name} theme=\"{}\"", theme_place(theme)),
-            );
-            tint
-        }
+        Color::Theme { color: theme, tint } => (tag.attribute("theme", theme_place(theme)), tint),
     };
 
     let fraction = tint.fraction();
-    if fraction != 0.0 {
-        xml.push_str(" tint=\"");
-        push_number(xml, fraction);
-        xml.push('"');
-    }
-    xml.push_str("/>");
+    colored.optional_attribute("tint", (fraction != 0.0).then_some(fraction));
 }
 
-fn fill_xml(fill: Option<&Fill>) -> String {
-    let mut xml = "<fill>".to_owned();
+fn write_fill(tag: OpenTag<'_>, fill: Option<&Fill>) {
     match fill {
-        None | Some(Fill::None) => return FIRST_FILLS[0].to_owned(),
+        None | Some(Fill::None) => write_plain_pattern(tag, FIRST_FILLS[0]),
         Some(Fill::Solid(color)) => {
-            xml.push_str("<patternFill patternType=\"solid\">");
-            push_color(&mut xml, "fgColor", *color);
-            xml.push_str("</patternFill>");
+            let mut element = tag.content();
+            let pattern = element.child("patternFill");
+            let mut colors = pattern.attribute("patternType", "solid").content();
+            write_color(colors.child("fgColor"), *color);
         }
-        Some(Fill::Pattern(pattern)) => push_pattern(&mut xml, pattern),
-        Some(Fill::Gradient(gradient)) => push_gradient(&mut xml, gradient),
+        Some(Fill::Pattern(pattern)) => write_pattern(tag, pattern),
+        Some(Fill::Gradient(gradient)) => write_gradient(tag, gradient),
     }
-
-    xml.push_str("</fill>");
-    xml
 }
 
-fn push_pattern(xml: &mut String, fill: &PatternFill) {
-    let word = fill.pattern().map_or("none", pattern_word);
-    push(xml, format_args!("<patternFill patternType=\"{word}\""));
+fn write_plain_pattern(fill: OpenTag<'_>, word: &str) {
+    let mut element = fill.content();
+    element.child("patternFill").attribute("patternType", word);
+}
 
-    let colors = [
+fn write_pattern(tag: OpenTag<'_>, fill: &PatternFill) {
+    let word = fill.pattern().map_or(FIRST_FILLS[0], pattern_word);
+    let mut element = tag.content();
+    let pattern = element.child("patternFill");
+    let mut colors = pattern.attribute("patternType", word).content();
+    for (name, color) in [
         ("fgColor", fill.line_color()),
         ("bgColor", fill.background_color()),
-    ];
-    if colors.iter().all(|(_, color)| color.is_none()) {
-        xml.push_str("/>");
-        return;
-    }
-
-    xml.push('>');
-    for (name, color) in colors {
+    ] {
         if let Some(known) = color {
-            push_color(xml, name, known);
+            write_color(colors.child(name), known);
         }
     }
-    xml.push_str("</patternFill>");
 }
 
-fn push_gradient(xml: &mut String, gradient: &Gradient) {
-    xml.push_str("<gradientFill");
-    match &gradient.shape {
-        GradientShape::Linear(degrees) => push_numbers(xml, &[("degree", degrees.get())]),
-        GradientShape::Path(inner) => {
-            xml.push_str(" type=\"path\"");
-            let edges = [
-                ("left", inner.left.get()),
-                ("right", inner.right.get()),
-                ("top", inner.top.get()),
-                ("bottom", inner.bottom.get()),
-            ];
-            push_numbers(xml, &edges);
-        }
+fn write_gradient(tag: OpenTag<'_>, gradient: &Gradient) {
+    let mut element = tag.content();
+    let shape = element.child("gradientFill");
+    let mut stops = match &gradient.shape {
+        GradientShape::Linear(degrees) => shape.attribute("degree", degrees.get()),
+        GradientShape::Path(inner) => shape
+            .attribute("type", "path")
+            .attribute("left", inner.left.get())
+            .attribute("right", inner.right.get())
+            .attribute("top", inner.top.get())
+            .attribute("bottom", inner.bottom.get()),
     }
-    xml.push('>');
-
+    .content();
     for stop in gradient.stops.as_slice() {
-        xml.push_str("<stop");
-        push_numbers(xml, &[("position", stop.position.get())]);
-        xml.push('>');
-        push_color(xml, "color", stop.color);
-        xml.push_str("</stop>");
-    }
-    xml.push_str("</gradientFill>");
-}
-
-fn push_numbers(xml: &mut String, attributes: &[(&str, f64)]) {
-    for (name, number) in attributes {
-        push(xml, format_args!(" {name}=\""));
-        push_number(xml, *number);
-        xml.push('"');
+        let place = stops
+            .child("stop")
+            .attribute("position", stop.position.get());
+        write_color(place.content().child("color"), stop.color);
     }
 }
 
-fn borders_xml(borders: &Borders) -> String {
-    let mut xml = "<border".to_owned();
-    push_flag(&mut xml, "diagonalUp", borders.diagonal.up);
-    push_flag(&mut xml, "diagonalDown", borders.diagonal.down);
-    xml.push('>');
+fn write_borders(tag: OpenTag<'_>, borders: &Borders) {
+    let mut element = tag
+        .optional_attribute("diagonalUp", borders.diagonal.up)
+        .optional_attribute("diagonalDown", borders.diagonal.down)
+        .content();
+    for (name, border) in [
+        ("left", borders.left),
+        ("right", borders.right),
+        ("top", borders.top),
+        ("bottom", borders.bottom),
+        ("diagonal", borders.diagonal.line),
+    ] {
+        write_border(element.child(name), border);
+    }
 
-    push_border(&mut xml, "left", borders.left);
-    push_border(&mut xml, "right", borders.right);
-    push_border(&mut xml, "top", borders.top);
-    push_border(&mut xml, "bottom", borders.bottom);
-    push_border(&mut xml, "diagonal", borders.diagonal.line);
     // These two belong to ranges, and most cells have none.
-    if borders.inner_vertical.is_some() {
-        push_border(&mut xml, "vertical", borders.inner_vertical);
-    }
-    if borders.inner_horizontal.is_some() {
-        push_border(&mut xml, "horizontal", borders.inner_horizontal);
-    }
-
-    xml.push_str("</border>");
-    xml
-}
-
-fn push_border(xml: &mut String, name: &str, border: Option<Border>) {
-    let Some(Border::Line { style, color }) = border else {
-        push(xml, format_args!("<{name}/>"));
-        return;
-    };
-
-    push(
-        xml,
-        format_args!("<{name} style=\"{}\">", line_style_word(style)),
-    );
-    push_color(xml, "color", color);
-    push(xml, format_args!("</{name}>"));
-}
-
-fn alignment_xml(alignment: &Alignment) -> String {
-    let mut attributes = String::new();
-    let mut push_attribute = |name: &str, value: Option<String>| {
-        if let Some(text) = value {
-            push(&mut attributes, format_args!(" {name}=\"{text}\""));
+    for (name, border) in [
+        ("vertical", borders.inner_vertical),
+        ("horizontal", borders.inner_horizontal),
+    ] {
+        if border.is_some() {
+            write_border(element.child(name), border);
         }
-    };
-
-    let words = [
-        ("horizontal", alignment.horizontal.map(horizontal_word)),
-        ("vertical", alignment.vertical.map(vertical_word)),
-        ("readingOrder", alignment.reading_order.map(order_number)),
-    ];
-    for (name, word) in words {
-        push_attribute(name, word.map(str::to_owned));
     }
+}
 
-    let rotation = alignment.rotation.map(rotation_number);
-    let indent = alignment.indent.map(|indent| indent.get());
+fn write_border(tag: OpenTag<'_>, border: Option<Border>) {
+    if let Some(Border::Line { style, color }) = border {
+        let line = tag.attribute("style", line_style_word(style));
+        write_color(line.content().child("color"), color);
+    }
+}
+
+fn write_alignment(tag: OpenTag<'_>, alignment: &Alignment) {
     let relative_indent = alignment.relative_indent.map(|indent| indent.get());
-    push_attribute("textRotation", rotation.map(|number| number.to_string()));
-    push_attribute("indent", indent.map(|number| number.to_string()));
-    push_attribute(
-        "relativeIndent",
-        relative_indent.map(|number| number.to_string()),
-    );
-
-    push_flag(&mut attributes, "wrapText", alignment.wrap_text);
-    push_flag(&mut attributes, "shrinkToFit", alignment.shrink_to_fit);
-    push_flag(
-        &mut attributes,
-        "justifyLastLine",
-        alignment.justify_last_line,
-    );
-    element_with("alignment", &attributes)
-}
-
-fn protection_xml(protection: &CellProtection) -> String {
-    let mut attributes = String::new();
-    push_flag(&mut attributes, "locked", protection.locked);
-    push_flag(&mut attributes, "hidden", protection.formula_hidden);
-    element_with("protection", &attributes)
-}
-
-fn element_with(name: &str, attributes: &str) -> String {
-    if attributes.is_empty() {
-        return String::new();
-    }
-
-    format!("<{name}{attributes}/>")
-}
-
-fn push_flag(xml: &mut String, name: &str, flag: Option<bool>) {
-    if let Some(is_on) = flag {
-        push(xml, format_args!(" {name}=\"{}\"", u8::from(is_on)));
-    }
+    tag.optional_attribute("horizontal", alignment.horizontal.map(horizontal_word))
+        .optional_attribute("vertical", alignment.vertical.map(vertical_word))
+        .optional_attribute("readingOrder", alignment.reading_order.map(order_number))
+        .optional_attribute("textRotation", alignment.rotation.map(rotation_number))
+        .optional_attribute("indent", alignment.indent.map(|indent| indent.get()))
+        .optional_attribute("relativeIndent", relative_indent)
+        .optional_attribute("wrapText", alignment.wrap_text)
+        .optional_attribute("shrinkToFit", alignment.shrink_to_fit)
+        .optional_attribute("justifyLastLine", alignment.justify_last_line);
 }
 
 /// Up to 90 a file counts upwards from level, and after it downwards.

@@ -1,0 +1,60 @@
+use std::hash::{BuildHasher, BuildHasherDefault};
+
+use rustc_hash::{FxHashMap, FxHasher};
+use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
+
+/// Texts in the order in which they came, each kept once.
+#[derive(Debug, Default)]
+pub(crate) struct DistinctTexts {
+    text: String,
+    /// Where each text ends; it starts where the one before ends.
+    ends: Vec<usize>,
+    /// The last text with this hash.
+    places: FxHashMap<u64, u32>,
+    /// For each text, the one before it with the same hash.
+    earlier: Vec<Option<u32>>,
+}
+
+impl DistinctTexts {
+    pub(crate) fn index_of(&mut self, text: &str) -> u32 {
+        let hash = BuildHasherDefault::<FxHasher>::default().hash_one(text);
+        let last = self.places.get(&hash).copied();
+        let mut candidate = last;
+        while let Some(index) = candidate {
+            if self.get(usize_from_u32(index)) == text {
+                return index;
+            }
+
+            candidate = self.earlier[usize_from_u32(index)];
+        }
+
+        let index = u32_from_usize(self.ends.len());
+        self.text.push_str(text);
+        self.ends.push(self.text.len());
+        self.earlier.push(last);
+        self.places.insert(hash, index);
+        index
+    }
+
+    pub(crate) const fn len(&self) -> usize {
+        self.ends.len()
+    }
+
+    pub(crate) const fn is_empty(&self) -> bool {
+        self.ends.is_empty()
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &str> {
+        (0..self.len()).map(|index| self.get(index))
+    }
+
+    /// All of them, one after the other.
+    pub(crate) fn joined(&self) -> &str {
+        &self.text
+    }
+
+    fn get(&self, index: usize) -> &str {
+        let start = index.checked_sub(1).map_or(0, |before| self.ends[before]);
+        &self.text[start..self.ends[index]]
+    }
+}
