@@ -3,6 +3,8 @@ use sheetwrite_base::JsonKind;
 
 use crate::address::A1Reference;
 use crate::edits::cell_input::{name_of, CellInputs};
+use crate::edits::cell_styles::CellStyles;
+use crate::edits::copied_parts::CopiedParts;
 use crate::edits::result::Problems;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{checked_list, choice, entries_from_json, Choice, Fields, Input, RecordError};
@@ -47,27 +49,6 @@ checked_list! {
 
 impl ClearedParts {
     pub(super) fn has(&self, part: ClearedPart) -> bool {
-        self.0.contains(&part)
-    }
-}
-
-choice! {
-    /// What a paste takes over, as in Excel's Paste Special.
-    CopiedPart {
-        /// Values, and formulas that follow their cells.
-        Content = "content",
-        /// The results in place of the formulas.
-        Values = "values",
-        Styles = "styles",
-    }
-}
-
-checked_list! {
-    CopiedParts of CopiedPart, up to 3
-}
-
-impl CopiedParts {
-    pub(super) fn has(&self, part: CopiedPart) -> bool {
         self.0.contains(&part)
     }
 }
@@ -131,7 +112,10 @@ pub enum Edit {
     /// A target of one cell is the first cell of a block.
     WriteCells {
         target: A1Reference,
-        values: CellInputs,
+        /// Left out only when there are styles.
+        values: Option<CellInputs>,
+        /// For cells from outside, such as a paste from another program.
+        styles: Option<CellStyles>,
     },
     /// Reads the text as if someone typed it in each of the cells. A formula is
     /// written for the first one.
@@ -145,7 +129,7 @@ pub enum Edit {
     CopyCells {
         source: A1Reference,
         target: A1Reference,
-        /// Content and styles without it.
+        /// Everything without it.
         parts: Option<CopiedParts>,
     },
     /// The target has the same rows or the same columns as the source, beside it. Several
@@ -217,10 +201,15 @@ impl Edit {
 
         Ok(match action {
             EditAction::WriteCells => {
-                let fields = Fields::open(input, &["action", "target", "values"]);
+                let known = ["action", "target", "values", "styles", "cellStyles"];
+                let fields = Fields::open(input, &known);
+                let has_styles = fields.has("styles") || fields.has("cellStyles");
+                let values = (fields.has("values") || !has_styles)
+                    .then(|| fields.read("values", CellInputs::read));
                 Self::WriteCells {
                     target: fields.field("target"),
-                    values: fields.read("values", CellInputs::read),
+                    styles: has_styles.then(|| CellStyles::read(&fields, values.as_ref())),
+                    values,
                 }
             }
             EditAction::CopyCells => {
@@ -228,7 +217,7 @@ impl Edit {
                 Self::CopyCells {
                     source: fields.field("source"),
                     target: fields.field("target"),
-                    parts: fields.field("parts"),
+                    parts: read_copied_parts(&fields),
                 }
             }
             EditAction::FillCells => {
@@ -243,7 +232,7 @@ impl Edit {
                         kind: kind.unwrap_or(FillKind::Copy),
                         lists: lists.unwrap_or_default(),
                     },
-                    parts: fields.field("parts"),
+                    parts: read_copied_parts(&fields),
                 }
             }
             EditAction::ClearCells => {
@@ -311,6 +300,11 @@ impl Edit {
             | EditAction::UpdateWorkbookSettings => Self::NotSupported(action),
         })
     }
+}
+
+fn read_copied_parts(fields: &Fields<'_, '_>) -> Option<CopiedParts> {
+    let has_parts = fields.has("parts");
+    has_parts.then(|| fields.read("parts", CopiedParts::read))?
 }
 
 /// Reads a list of edits.

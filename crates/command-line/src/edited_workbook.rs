@@ -6,11 +6,11 @@ use std::sync::LazyLock;
 use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, CellInput, Change,
-    ChangeRefusal, CopiedCells, EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook,
-    FillRule, Formula, FormulaReference, FormulaReferences, LockState, NoOrder, NoTyping,
-    Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue,
-    SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells,
-    UndoList, ValidationRule,
+    ChangeRefusal, CopiedCells, CopiedStyles, EditOptions, EditableWorkbook, EditedSheet,
+    EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState, NoOrder,
+    NoTyping, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove,
+    RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table,
+    TriedCell, TypedCells, UndoList, ValidationRule,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -219,6 +219,14 @@ impl EditedWorkbook for FileEdits<'_> {
         self.is_blank(area)
     }
 
+    fn has_object(&self, _cells: &SheetArea, _object_type: ObjectType) -> bool {
+        false
+    }
+
+    fn add_styles(&self, _styles: &[Style]) -> Option<Vec<u32>> {
+        None
+    }
+
     fn is_blank(&self, area: &SheetArea) -> bool {
         self.0
             .sheet_with_id(&area.sheet_id)
@@ -235,14 +243,15 @@ impl EditedWorkbook for FileEdits<'_> {
         _copied: &CopiedCells,
         _target: Area,
         _rule: &FillRule,
-    ) -> Vec<Option<CellInput<'static>>> {
-        Vec::new()
+    ) -> Option<Vec<Option<CellInput<'static>>>> {
+        None
     }
 
     fn styles_after_paste(
         &self,
         _sheet_id: &SheetId,
         _pasted: &StyleRuns,
+        _parts: CopiedStyles,
         _keeps_locks: bool,
     ) -> Option<StyleRuns> {
         None

@@ -1,9 +1,9 @@
-//! Excel's AutoFill: what comes after some cells, and before them.
+//! Excel's `AutoFill`: what comes after some cells, and before them.
 //!
 //! The source falls into runs of cells of one kind, and each run goes on by itself:
 //! `1, x` is followed by `2, x`, and `1, 2, x, 5` by `3, 4, x, 6`.
 
-use sheetwrite_base::number_conversion::{f64_from_i64, usize_from_u32};
+use sheetwrite_base::number_conversion::{f64_from_i64, u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Area, Axis};
 use sheetwrite_document::{
     in_letters_of, BlockCell, CellInput, CellOffset, CopiedCells, CountedText, FillKind, FillLists,
@@ -16,12 +16,20 @@ use crate::eval::number_locale::{date_kind, DateKind};
 use crate::store::CellStore;
 
 const HOUR: f64 = 1.0 / 24.0;
+const WORKING_DAYS: f64 = 5.0;
 /// So that `0.1, 0.2, 0.3` has one step.
 const STEP_TOLERANCE: f64 = 1e-9;
 
 #[derive(Clone, Copy)]
+struct ShownNumber {
+    value: f64,
+    /// `None` for a number that isn't shown as a date or a time.
+    kind: Option<DateKind>,
+}
+
+#[derive(Clone, Copy)]
 enum FilledCell<'t> {
-    Number(f64, Option<DateKind>),
+    Number(ShownNumber),
     Text(&'t str),
     /// It is copied, and a formula follows its cell.
     Other,
@@ -140,12 +148,12 @@ impl Steps<'_> {
 }
 
 fn length<T>(list: &[T]) -> i64 {
-    i64::try_from(list.len()).unwrap_or(i64::MAX)
+    i64::from(u32_from_usize(list.len()))
 }
 
 /// For days, weekdays, months and years. They count from the first cell alone.
 fn unit_steps<'t>(first: FilledCell<'_>, kind: FillKind) -> Option<Steps<'t>> {
-    let FilledCell::Number(serial, _) = first else {
+    let FilledCell::Number(ShownNumber { value: serial, .. }) = first else {
         return None;
     };
     let months = |step| {
@@ -176,49 +184,57 @@ fn first_run<'t>(
     is_alone: bool,
 ) -> (usize, Steps<'t>) {
     match cells.first() {
-        Some(FilledCell::Number(..)) => {
-            let numbers: Vec<_> = cells
-                .iter()
-                .map_while(|cell| match cell {
-                    FilledCell::Number(value, shown) => Some((*value, *shown)),
-                    FilledCell::Text(_) | FilledCell::Other => None,
-                })
-                .collect();
-            let is_copied = is_alone && rule.kind == FillKind::Auto;
-            (numbers.len(), number_steps(&numbers, is_copied))
-        }
-        Some(FilledCell::Text(first)) => {
-            let texts: Vec<_> = cells
-                .iter()
-                .map_while(|cell| match cell {
-                    FilledCell::Text(text) => Some(*text),
-                    FilledCell::Number(..) | FilledCell::Other => None,
-                })
-                .collect();
-            word_run(&texts, &rule.lists)
-                .or_else(|| counted_run(first, &texts))
-                .unwrap_or((1, Steps::Copied))
-        }
+        Some(FilledCell::Number(..)) => number_run(cells, is_alone && rule.kind == FillKind::Auto),
+        Some(FilledCell::Text(first)) => text_run(first, cells, &rule.lists),
         Some(FilledCell::Other) | None => (1, Steps::Copied),
     }
 }
 
+fn number_run<'t>(cells: &[FilledCell<'t>], is_copied: bool) -> (usize, Steps<'t>) {
+    let numbers: Vec<_> = cells
+        .iter()
+        .map_while(|cell| match cell {
+            FilledCell::Number(number) => Some(*number),
+            FilledCell::Text(_) | FilledCell::Other => None,
+        })
+        .collect();
+
+    (numbers.len(), number_steps(&numbers, is_copied))
+}
+
+fn text_run<'t>(
+    first: &'t str,
+    cells: &[FilledCell<'t>],
+    lists: &'t FillLists,
+) -> (usize, Steps<'t>) {
+    let texts: Vec<_> = cells
+        .iter()
+        .map_while(|cell| match cell {
+            FilledCell::Text(text) => Some(*text),
+            FilledCell::Number(..) | FilledCell::Other => None,
+        })
+        .collect();
+
+    word_run(&texts, lists)
+        .or_else(|| counted_run(first, &texts))
+        .unwrap_or((1, Steps::Copied))
+}
+
 /// A date alone counts days, a time hours, and a plain number stays when it `is_copied`.
-fn number_steps<'t>(numbers: &[(f64, Option<DateKind>)], is_copied: bool) -> Steps<'t> {
-    let values: Vec<f64> = numbers.iter().map(|(value, _)| *value).collect();
-    if let [(first, shown)] = *numbers {
-        let step = match shown {
+fn number_steps<'t>(numbers: &[ShownNumber], is_copied: bool) -> Steps<'t> {
+    let values: Vec<f64> = numbers.iter().map(|number| number.value).collect();
+    if let [ShownNumber { value: first, kind }] = *numbers {
+        let step = match kind {
             Some(DateKind::Time) => HOUR,
-            Some(DateKind::Date) => 1.0,
             None if is_copied => return Steps::Copied,
-            None => 1.0,
+            Some(DateKind::Date) | None => 1.0,
         };
         return Steps::Line { first, step };
     }
 
     let are_dates = numbers
         .iter()
-        .all(|(value, shown)| *shown == Some(DateKind::Date) && value.fract() == 0.0);
+        .all(|number| number.kind == Some(DateKind::Date) && number.value.fract() == 0.0);
     let by_month = are_dates.then(|| month_steps(&values)).flatten();
     by_month.unwrap_or_else(|| line_through(&values))
 }
@@ -335,22 +351,15 @@ fn weekday_after(first: f64, place: i64) -> f64 {
     if place == 0 {
         return first;
     }
-    // Serial 1 is a Sunday.
-    let is_weekend = |serial: f64| matches!((serial - 1.0).rem_euclid(7.0), 0.0 | 6.0);
-    let direction = f64_from_i64(place.signum());
-    let mut serial = first.floor();
-    while is_weekend(serial) {
-        serial -= direction;
-    }
-
-    serial += 7.0 * f64_from_i64(place / 5);
-    for _ in 0..(place % 5).abs() {
-        serial += direction;
-        while is_weekend(serial) {
-            serial += direction;
-        }
-    }
-    serial + first - first.floor()
+    // Serial 2 is a Monday.
+    let day = (first.floor() - 2.0).rem_euclid(7.0);
+    let monday = first - day;
+    let working_day = match (day >= WORKING_DAYS, place > 0) {
+        (false, _) => day,
+        (true, true) => WORKING_DAYS - 1.0,
+        (true, false) => WORKING_DAYS,
+    } + f64_from_i64(place);
+    monday + 7.0 * (working_day / WORKING_DAYS).floor() + working_day.rem_euclid(WORKING_DAYS)
 }
 
 impl CellStore {
@@ -360,10 +369,8 @@ impl CellStore {
         copied: &CopiedCells,
         target: Area,
         rule: &FillRule,
-    ) -> Vec<Option<CellInput<'static>>> {
-        let Some(content) = copied.content.content() else {
-            return Vec::new();
-        };
+    ) -> Option<Vec<Option<CellInput<'static>>>> {
+        let content = copied.content.content()?;
         let kinds: Vec<_> = copied
             .styles
             .styles()
@@ -373,9 +380,10 @@ impl CellStore {
         let cell_at = |row: u32, column: u32| {
             let kind = kinds.get(usize_from_u32(column * row_count + row));
             match content.cell(CellOffset { row, column }) {
-                Some(BlockCell::Number(value)) => {
-                    FilledCell::Number(value, kind.copied().flatten())
-                }
+                Some(BlockCell::Number(value)) => FilledCell::Number(ShownNumber {
+                    value,
+                    kind: kind.copied().flatten(),
+                }),
                 Some(BlockCell::Text(text)) => FilledCell::Text(text),
                 _ => FilledCell::Other,
             }
@@ -412,7 +420,7 @@ impl CellStore {
             };
             series.get(usize::try_from(line).ok()?)?.at(place)
         });
-        filled.collect()
+        Some(filled.collect())
     }
 
     fn shown_date_kind(&self, style: u32) -> Option<DateKind> {

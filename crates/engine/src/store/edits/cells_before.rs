@@ -106,10 +106,13 @@ impl CellStore {
             .is_some_and(|(kind, _)| kind == KIND_FORMULA || kind == KIND_EMPTY);
         let result = data.cells.calculated_cell_at(data.cells.index(row, column));
         let Some((kind, payload)) = result.filter(|_| is_calculated) else {
-            return match self.source_before(data, place, before)? {
-                CellSource::Formula(_) => Ok(CellSource::NotLoaded),
-                own => Ok(own),
-            };
+            let own = self.source_before(data, place, before)?;
+            let is_formula = matches!(own, CellSource::Formula(_));
+            return Ok(if is_formula {
+                CellSource::NotLoaded
+            } else {
+                own
+            });
         };
 
         let error = if kind == KIND_ERROR {

@@ -13,6 +13,7 @@ use crate::document::RowsToRemove;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::{apply_edits, check_edits, EditOptions, OnRefusedCell, Permissions};
 use crate::edits::cell_input::CellInput;
+use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::{edits_from_json, Edit, FillRule};
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
@@ -23,6 +24,7 @@ use crate::edits::workbook::{
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
+use crate::object_type::ObjectType;
 use crate::protected_range::ProtectedRange;
 use crate::record::from_json;
 use crate::sheet_area::SheetArea;
@@ -588,6 +590,14 @@ impl EditedWorkbook for Model {
         self.is_blank(area)
     }
 
+    fn has_object(&self, _cells: &SheetArea, _object_type: ObjectType) -> bool {
+        false
+    }
+
+    fn add_styles(&self, _styles: &[Style]) -> Option<Vec<u32>> {
+        None
+    }
+
     fn sorted_rows(&self, _rows: &SheetArea, _keys: &SortKeys) -> Result<RowOrder, NoOrder> {
         Err(NoOrder::NotHere)
     }
@@ -602,14 +612,15 @@ impl EditedWorkbook for Model {
         _copied: &CopiedCells,
         _target: Area,
         _rule: &FillRule,
-    ) -> Vec<Option<CellInput<'static>>> {
-        Vec::new()
+    ) -> Option<Vec<Option<CellInput<'static>>>> {
+        None
     }
 
     fn styles_after_paste(
         &self,
         _sheet_id: &SheetId,
         _pasted: &StyleRuns,
+        _parts: CopiedStyles,
         _keeps_locks: bool,
     ) -> Option<StyleRuns> {
         None
@@ -778,6 +789,14 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.has_nothing(area)
     }
 
+    fn has_object(&self, cells: &SheetArea, object_type: ObjectType) -> bool {
+        self.model.has_object(cells, object_type)
+    }
+
+    fn add_styles(&self, styles: &[Style]) -> Option<Vec<u32>> {
+        self.model.add_styles(styles)
+    }
+
     fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Result<RowOrder, NoOrder> {
         self.model.sorted_rows(rows, keys)
     }
@@ -792,7 +811,7 @@ impl EditedWorkbook for ModelInSteps<'_> {
         copied: &CopiedCells,
         target: Area,
         rule: &FillRule,
-    ) -> Vec<Option<CellInput<'static>>> {
+    ) -> Option<Vec<Option<CellInput<'static>>>> {
         self.model.series_after(source, copied, target, rule)
     }
 
@@ -800,9 +819,11 @@ impl EditedWorkbook for ModelInSteps<'_> {
         &self,
         sheet_id: &SheetId,
         pasted: &StyleRuns,
+        parts: CopiedStyles,
         keeps_locks: bool,
     ) -> Option<StyleRuns> {
-        self.model.styles_after_paste(sheet_id, pasted, keeps_locks)
+        self.model
+            .styles_after_paste(sheet_id, pasted, parts, keeps_locks)
     }
 
     fn formula_at<'t>(

@@ -67,8 +67,8 @@ impl<'t> CountedText<'t> {
     }
 
     fn at_start(text: &'t str) -> Option<Self> {
-        let rest = text.trim_start_matches(|character: char| character.is_ascii_digit());
-        let digits = text.strip_suffix(rest)?;
+        let after_digits = text.trim_start_matches(|character: char| character.is_ascii_digit());
+        let digits = text.strip_suffix(after_digits)?;
         let number = number_of(digits)?;
         let counted = |place| {
             Some(Self {
@@ -77,11 +77,11 @@ impl<'t> CountedText<'t> {
                 digit_count_min: 0,
             })
         };
-        if rest.starts_with(' ') && !rest.trim().is_empty() {
-            return counted(Place::Start { rest });
+        if after_digits.starts_with(' ') && !after_digits.trim().is_empty() {
+            return counted(Place::Start { rest: after_digits });
         }
 
-        let (ending, rest) = rest.split_at_checked(2)?;
+        let (ending, rest) = after_digits.split_at_checked(2)?;
         let is_upper = ending == ending.to_ascii_uppercase();
         if ending != ordinal_ending(number, is_upper) {
             return None;
@@ -185,8 +185,8 @@ fn number_of(digits: &str) -> Option<i64> {
 }
 
 const fn ordinal_ending(number: i64, is_upper: bool) -> &'static str {
-    let is_teen = matches!(number % 100, 11..=13);
-    match (number % 10, is_upper) {
+    let is_teen = matches!(number.rem_euclid(100), 11..=13);
+    match (number.rem_euclid(10), is_upper) {
         (1, false) if !is_teen => "st",
         (1, true) if !is_teen => "ST",
         (2, false) if !is_teen => "nd",

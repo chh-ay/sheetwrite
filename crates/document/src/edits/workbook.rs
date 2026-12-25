@@ -8,9 +8,11 @@ use crate::document::RowsToRemove;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::Permissions;
 use crate::edits::cell_input::CellInput;
+use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::FillRule;
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
+use crate::object_type::ObjectType;
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
 use crate::sheet_protection::SheetProtection;
@@ -245,6 +247,12 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// all its cells there.
     fn has_nothing(&self, area: &SheetArea) -> bool;
 
+    /// Whether an object of the type is on one of the cells.
+    fn has_object(&self, cells: &SheetArea, object_type: ObjectType) -> bool;
+
+    /// The numbers of the styles in this workbook. `None` where cells can't get styles.
+    fn add_styles(&self, styles: &[Style]) -> Option<Vec<u32>>;
+
     /// The rows in the order of the keys, without a header.
     ///
     /// # Errors
@@ -264,15 +272,15 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// spill stays behind. `None` where cells can't be copied.
     fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells>;
 
-    /// What a fill of the target writes, down one column after the other. `None` for a cell
-    /// that gets a copy of its source cell.
+    /// What a fill of the target writes, down one column after the other, with `None` for a
+    /// cell that gets a copy of its source cell. `None` where cells can't be filled.
     fn series_after(
         &self,
         source: Area,
         copied: &CopiedCells,
         target: Area,
         rule: &FillRule,
-    ) -> Vec<Option<CellInput<'static>>>;
+    ) -> Option<Vec<Option<CellInput<'static>>>>;
 
     /// The styles of the cells after a paste of these. With `keeps_locks`, each cell
     /// stays as locked as it is. `None` where cells can't get styles.
@@ -280,6 +288,7 @@ pub trait EditedWorkbook: ProtectedWorkbook {
         &self,
         sheet_id: &SheetId,
         pasted: &StyleRuns,
+        parts: CopiedStyles,
         keeps_locks: bool,
     ) -> Option<StyleRuns>;
 

@@ -6,6 +6,7 @@ use std::num::NonZeroU32;
 
 use sheetwrite_base::{Area, Axis, CellPos};
 
+use self::copies::NewStyles;
 use crate::address::A1Reference;
 use crate::cell_block::builder::{BlockError, BlockParts, CellBlockBuilder, CellSource};
 use crate::cell_block::{BlockCell, BlockSize, CellBlock, CellOffset};
@@ -15,6 +16,8 @@ use crate::edits::allowed_change::{
 };
 use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
+use crate::edits::cell_styles::CellStyles;
+use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::{ClearedPart, ClearedParts, Edit, EditAction};
 use crate::edits::plan::moves::LinesEdit;
 use crate::edits::problems::{
@@ -122,7 +125,14 @@ impl Planner<'_> {
 
     fn add(&mut self, edit: Edit) -> Result<(), Refusal> {
         match edit {
-            Edit::WriteCells { target, values } => self.add_write(&target, values),
+            Edit::WriteCells {
+                target,
+                values,
+                styles: Some(styles),
+            } => self.write_styled(&target, values, &styles),
+            Edit::WriteCells { target, values, .. } => {
+                self.add_write(&target, values.unwrap_or(CellInputs::Nothing))
+            }
             Edit::EnterText { target, text } => self.add_typed(&target, &text),
             Edit::SetCellStyle { target, style } => {
                 let is_all_there = self.add_style(&target, Some(&style))?;
@@ -133,13 +143,13 @@ impl Planner<'_> {
                 source,
                 target,
                 parts,
-            } => self.copy_cells(&source, &target, parts.as_ref()),
+            } => self.copy_cells(&source, &target, parts),
             Edit::FillCells {
                 source,
                 target,
                 rule,
                 parts,
-            } => self.fill_cells(&source, &target, &rule, parts.as_ref()),
+            } => self.fill_cells(&source, &target, &rule, parts),
             Edit::ClearCells { target, parts } => self.clear_parts(&target, parts.as_ref()),
 
             Edit::InsertCells { target, shift } => {
@@ -204,9 +214,40 @@ impl Planner<'_> {
                     sheet: &sheet,
                     area: area_for_block(address, block.size())?,
                 };
-                is_all_there = self.write_block(&target, block)?;
+                is_all_there = self.write_block(&target, block, None)?;
             }
         }
+
+        self.report_unchanged(address, is_all_there);
+        Ok(())
+    }
+
+    /// The reader has checked that the values and the styles have one size.
+    fn write_styled(
+        &mut self,
+        address: &A1Reference,
+        values: Option<CellInputs>,
+        styles: &CellStyles,
+    ) -> Result<(), Refusal> {
+        let sheet = sheet_of(self.workbook, address)?;
+        let target = Target {
+            sheet: &sheet,
+            area: area_for_block(address, styles.size())?,
+        };
+        let added = self.workbook.add_styles(&styles.styles);
+        let numbers = added.ok_or_else(|| not_possible(EditAction::SetCellStyle))?;
+        let style_at = |at| {
+            let place = styles.place(offset_in(target.area, at))?;
+            numbers.get(place).copied()
+        };
+
+        let new = self.new_styles(&target, Some(CopiedStyles::Whole), &style_at);
+        let is_all_there = if let Some(CellInputs::Block(block)) = values {
+            self.write_block(&target, block, new)?
+        } else {
+            self.check_size(&target)?;
+            self.give_styles(&target, new)?
+        };
 
         self.report_unchanged(address, is_all_there);
         Ok(())
@@ -473,7 +514,12 @@ impl Planner<'_> {
     }
 
     /// As [`Self::write_one`].
-    fn write_block(&mut self, target: &Target<'_>, block: CellBlock) -> Result<bool, Refusal> {
+    fn write_block(
+        &mut self,
+        target: &Target<'_>,
+        block: CellBlock,
+        styles: Option<NewStyles<'_>>,
+    ) -> Result<bool, Refusal> {
         self.check_size(target)?;
         let value_at = |at| cell_of(&block, target.area, at).and_then(CellInput::from_block);
         let open = self.open_cells(target.sheet, target.area, NewContent::Values(&value_at));
@@ -483,12 +529,12 @@ impl Planner<'_> {
             self.check_formulas(target, piece.open().area(), &block)?;
         }
         if let Some(whole) = pieces.pop_if(|piece| piece.open().area() == target.area) {
-            return self.keep_write(target, whole, block);
+            return self.keep_cells(target, whole, block, styles);
         }
 
         for piece in pieces {
             let part = part_of(&block, target.area, piece.open().area())?;
-            self.keep_write(target, piece, part)?;
+            self.keep_cells(target, piece, part, styles)?;
         }
 
         Ok(false)

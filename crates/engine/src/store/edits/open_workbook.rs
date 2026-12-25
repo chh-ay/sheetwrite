@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, CellInput, ChangeRefusal, CopiedCells,
-    DocumentObject, EditableWorkbook, EditedSheet, EditedWorkbook, FillRule, Formula,
+    CopiedStyles, DocumentObject, EditableWorkbook, EditedSheet, EditedWorkbook, FillRule, Formula,
     FormulaReference, FormulaReferences, LockState, NoOrder, NoTyping, ObjectScope, ObjectType,
     OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove,
     RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table,
@@ -291,6 +291,20 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read(|store| store.has_nothing(area))
     }
 
+    fn has_object(&self, cells: &SheetArea, object_type: ObjectType) -> bool {
+        self.read(|store| {
+            let found = store.objects_on(&cells.sheet_id, object_type, &[cells.area]);
+            !found.is_empty()
+        })
+    }
+
+    fn add_styles(&self, styles: &[Style]) -> Option<Vec<u32>> {
+        let mut steps = self.steps.borrow_mut();
+        let table = &mut steps.calculated_store().styles;
+        let numbers = styles.iter().map(|style| table.add(style.clone()).number());
+        Some(numbers.collect())
+    }
+
     fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Result<RowOrder, NoOrder> {
         self.read_results(|store| store.sorted_rows(rows, keys))
     }
@@ -313,7 +327,7 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         copied: &CopiedCells,
         target: Area,
         rule: &FillRule,
-    ) -> Vec<Option<CellInput<'static>>> {
+    ) -> Option<Vec<Option<CellInput<'static>>>> {
         self.read(|store| store.series_after(source, copied, target, rule))
     }
 
@@ -321,9 +335,10 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         &self,
         sheet_id: &SheetId,
         pasted: &StyleRuns,
+        parts: CopiedStyles,
         keeps_locks: bool,
     ) -> Option<StyleRuns> {
-        self.read_results(|store| store.styles_after_paste(sheet_id, pasted, keeps_locks))
+        self.read_results(|store| store.styles_after_paste(sheet_id, pasted, parts, keeps_locks))
     }
 
     fn formula_at<'t>(

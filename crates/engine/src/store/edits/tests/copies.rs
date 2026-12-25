@@ -5,7 +5,7 @@ use sheetwrite_document::{
     from_json, Change, DocumentChanges, EditStatus, ProblemCode, SettingsChange, SheetId,
 };
 
-use super::{apply, codes, store};
+use super::{apply, check, codes, put, store};
 use crate::store::edits::whole_store::whole_store;
 use crate::store::CellStore;
 
@@ -19,8 +19,8 @@ fn write(target: &str, values: &str) -> String {
 }
 
 /// Every filled cell of the area as `D2:3`, with its formula behind.
-fn shown(store: &CellStore, area: &str) -> String {
-    let area: Area = from_json(&format!("\"{area}\"")).unwrap();
+fn shown(store: &CellStore, address: &str) -> String {
+    let area: Area = from_json(&format!("\"{address}\"")).unwrap();
     let mut cells = Vec::new();
     for row in area.lines(Axis::Row).first()..=area.lines(Axis::Row).last() {
         for column in area.lines(Axis::Column).first()..=area.lines(Axis::Column).last() {
@@ -164,6 +164,13 @@ fn a_protected_sheet_can_leave_out_the_formats_and_never_takes_the_lock() {
         (no_formats, "", 1.5, only_open, true),
         (no_formats, r#","parts":["values"]"#, 1.5, only_open, false),
         (no_formats, r#","parts":["styles"]"#, 0.0, only_open, true),
+        (
+            None,
+            r#","parts":["values","numberFormats"]"#,
+            1.5,
+            r#"[{"numberFormat":{"code":"0.00"},"protection":{"locked":false}}]"#,
+            false,
+        ),
     ] {
         let mut store = with_formats(protection);
         let result = apply(&mut store, &copy("A1", "B2", parts)).0;
@@ -181,4 +188,94 @@ fn a_protected_sheet_can_leave_out_the_formats_and_never_takes_the_lock() {
     let result = apply(&mut store, &copy("A1", "B2:C2", "")).0;
     assert_eq!(result.status, EditStatus::Refused);
     assert_eq!(store.get_cell(0, 1, 1).num().to_bits(), 0.0f64.to_bits());
+}
+
+#[test]
+fn a_copy_without_borders_keeps_those_of_the_target() {
+    let line =
+        |edge: &str| format!(r##"{{"{edge}":{{"style":"thin","color":{{"rgb":"#ff0000"}}}}}}"##);
+    let styled = |cell: &str, style: &str| {
+        format!(r#"{{"action":"setCellStyle","target":"Data!{cell}","style":{style}}}"#)
+    };
+    let mut store = store();
+    let source = format!(r#"{{"font":{{"bold":true}},"borders":{}}}"#, line("top"));
+    let target = format!(
+        r#"{{"font":{{"italic":true}},"borders":{}}}"#,
+        line("bottom")
+    );
+    let edits = format!("[{},{}]", styled("A1", &source), styled("B1", &target));
+    assert_eq!(codes(&apply(&mut store, &edits).0), []);
+
+    let edit = copy("A1", "B1", r#","parts":["stylesWithoutBorders"]"#);
+    assert_eq!(codes(&apply(&mut store, &edit).0), []);
+    let shown = store.styles_as_json(&[store.get_cell(0, 0, 1).style()]);
+    assert!(
+        shown.contains(r#""bold":true"#) && !shown.contains("italic"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains(r#""bottom""#) && !shown.contains(r#""top""#),
+        "{shown}"
+    );
+}
+
+#[test]
+fn cells_from_outside_get_their_styles_by_name() {
+    let mut store = store();
+    let bold = r#"[{"action":"setCellStyle","target":"Data!A2","style":{"font":{"bold":true}}}]"#;
+    apply(&mut store, bold);
+    let (bold, style_count) = (store.get_cell(0, 1, 0).style(), store.styles.count());
+    let edit = r#"[{"action":"writeCells","target":"Data!A1","values":[["Total",120],[null,95]],
+        "styles":{"head":{"font":{"italic":true}},"sum":{"numberFormat":{"code":"0.00"}}},
+        "cellStyles":[["head","sum"],[null,"sum"]]}]"#;
+
+    // Nobody sees a number that a check would leave behind, but the list would grow.
+    assert_eq!(codes(&check(&mut store, edit)), []);
+    assert_eq!(store.styles.count(), style_count);
+
+    let (result, made) = apply(&mut store, edit);
+    assert_eq!(codes(&result), []);
+    let style_at = |store: &CellStore, row, column| {
+        store.styles_as_json(&[store.get_cell(0, row, column).style()])
+    };
+    assert_eq!(style_at(&store, 0, 0), r#"[{"font":{"italic":true}}]"#);
+    assert_eq!(store.get_cell(0, 1, 0).style(), bold);
+    for row in 0..2 {
+        assert_eq!(
+            style_at(&store, row, 1),
+            r#"[{"numberFormat":{"code":"0.00"}}]"#
+        );
+    }
+    assert_eq!(apply(&mut store, edit).0.status, EditStatus::Unchanged);
+
+    store.make_undo(&made.unwrap().changes.undo).unwrap();
+    assert_eq!(store.get_cell(0, 0, 0).style(), 0);
+    assert_eq!(store.get_cell(0, 1, 0).style(), bold);
+
+    let only_styles = r#"[{"action":"writeCells","target":"Data!A2",
+        "styles":{"sum":{"numberFormat":{"code":"0.00"}}},"cellStyles":[["sum"]]}]"#;
+    assert_eq!(codes(&apply(&mut store, only_styles).0), []);
+    assert_eq!(
+        style_at(&store, 1, 0),
+        r#"[{"numberFormat":{"code":"0.00"}}]"#
+    );
+}
+
+#[test]
+fn a_copy_names_the_objects_that_stay_behind() {
+    let mut store = store();
+    put(&mut store, &[("merge", r#"{"id":"m1","area":"A1:B1"}"#)]);
+    let named = |store: &mut CellStore, source: &str, more: &str| {
+        let result = apply(store, &copy(source, "D5", more)).0;
+        let problems = result.problems.as_slice().iter();
+        let left_out = problems.filter(|problem| problem.code == ProblemCode::EditNotSupported);
+        left_out
+            .map(|problem| problem.message.clone())
+            .collect::<Vec<_>>()
+    };
+
+    let merged = "The merged cells of Data!A1:A2 aren't copied.";
+    assert_eq!(named(&mut store, "A1:A2", ""), [merged]);
+    assert!(named(&mut store, "A2:A3", "").is_empty());
+    assert!(named(&mut store, "A1:A2", r#","parts":["content"]"#).is_empty());
 }

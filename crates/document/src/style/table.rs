@@ -94,6 +94,18 @@ impl StyleTable {
         self.styles.iter().skip(1)
     }
 
+    #[must_use]
+    pub const fn count(&self) -> usize {
+        self.styles.len()
+    }
+
+    /// Forgets those after the first `count`. No cell may have one of them.
+    pub fn truncate(&mut self, count: usize) {
+        for style in self.styles.drain(count.max(1)..) {
+            self.ids.remove(to_json(&style).as_str());
+        }
+    }
+
     /// The number of what `shown` looks like after a change. `shown` is what the cell
     /// shows, also when that is the format of its row or column.
     pub fn changed(&mut self, shown: StyleId, change: &Style) -> StyleId {

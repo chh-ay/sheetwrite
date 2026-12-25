@@ -1,7 +1,9 @@
 //! What a copy of cells takes along, and what a paste makes of the formats.
 
 use sheetwrite_base::Area;
-use sheetwrite_document::{CopiedCells, SheetArea, SheetId, StyleId, StyleRuns};
+use sheetwrite_document::{
+    CopiedCells, CopiedStyles, SheetArea, SheetId, Style, StyleId, StyleRuns,
+};
 
 use super::held_cells::cells_of;
 use super::typing::columns_of;
@@ -42,40 +44,68 @@ impl CellStore {
         &mut self,
         sheet_id: &SheetId,
         pasted: &StyleRuns,
+        parts: CopiedStyles,
         keeps_locks: bool,
     ) -> Option<StyleRuns> {
         let cells = SheetArea {
             sheet_id: sheet_id.clone(),
             area: pasted.area(),
         };
-        let mut wanted = pasted.styles();
-        let mut after = Vec::new();
+        let mut shown_styles = Vec::new();
         for column in columns_of(cells.area) {
             for alike in self.looks(&cells, column) {
-                for _ in cells_of(alike.area) {
-                    let new = StyleId::from_number(wanted.next()??);
-                    let style = if keeps_locks {
-                        self.with_lock_of(new, alike.look.shown)
-                    } else {
-                        new
-                    };
-                    after.push((style != alike.look.shown).then_some(style.number()));
-                }
+                shown_styles.extend(cells_of(alike.area).map(|_| alike.look.shown));
             }
         }
 
-        StyleRuns::new(cells.area, after)
+        // Cells below each other mostly show one style and get one.
+        let mut last = None;
+        let cells_and_new = shown_styles.into_iter().zip(pasted.styles());
+        let after = cells_and_new.map(|cell| match last {
+            Some((known, style)) if known == cell => style,
+            _ => {
+                let (shown, new) = cell;
+                let style = new
+                    .map(|number| {
+                        self.pasted_style(StyleId::from_number(number), shown, parts, keeps_locks)
+                    })
+                    .filter(|style| *style != shown)
+                    .map(StyleId::number);
+                last = Some((cell, style));
+                style
+            }
+        });
+
+        StyleRuns::new(pasted.area(), after)
     }
 
-    fn with_lock_of(&mut self, style: StyleId, cell: StyleId) -> StyleId {
-        let lock_in = |id| self.styles.get(id).and_then(|own| own.protection.locked);
-        let locked = lock_in(cell);
-        if lock_in(style) == locked {
-            return style;
+    fn pasted_style(
+        &mut self,
+        new: StyleId,
+        shown: StyleId,
+        parts: CopiedStyles,
+        keeps_locks: bool,
+    ) -> StyleId {
+        if parts == CopiedStyles::Whole && !keeps_locks {
+            return new;
         }
 
-        let mut own = self.styles.get(style).cloned().unwrap_or_default();
-        own.protection.locked = locked;
-        self.styles.add(own)
+        let style_of = |id| self.styles.get(id).unwrap_or_else(|| self.styles.plain());
+        let (mut style, cell) = (style_of(new).clone(), style_of(shown).clone());
+        let locked = cell.protection.locked;
+        match parts {
+            CopiedStyles::Whole => {}
+            CopiedStyles::WithoutBorders => style.borders = cell.borders,
+            CopiedStyles::OnlyNumberFormats => {
+                style = Style {
+                    number_format: style.number_format,
+                    ..cell
+                };
+            }
+        }
+        if keeps_locks {
+            style.protection.locked = locked;
+        }
+        self.styles.add(style)
     }
 }

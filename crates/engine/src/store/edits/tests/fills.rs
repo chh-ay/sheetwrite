@@ -9,8 +9,8 @@ use crate::store::CellStore;
 const SOURCE_ROW: usize = 3;
 
 /// Types the cells down from a row, `'7` as a text and `.` as a blank cell.
-fn typed(store: &mut CellStore, first_row: usize, cells: &str) -> usize {
-    let cells: Vec<_> = cells.split(", ").collect();
+fn typed(store: &mut CellStore, first_row: usize, shown: &str) -> usize {
+    let cells: Vec<_> = shown.split(", ").collect();
     for (row, cell) in (first_row + 1..).zip(&cells) {
         let edit = match cell.strip_prefix('\'') {
             _ if *cell == "." => continue,
@@ -31,6 +31,7 @@ fn fill(source: &str, target: &str, more: &str) -> String {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "one table of Excel's fills")]
 fn a_fill_goes_on_as_in_excel() {
     let lists = r#""series","customLists":[["High","Medium","Low"]]"#;
 
