@@ -8,8 +8,8 @@ use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
     EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit, Formula, FormulaReference,
     FormulaReferences, LockState, NewIds, ObjectId, ObjectKey, ObjectScope, ObjectType,
-    OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer, RuleValue,
-    SheetArea, SheetId, Style, StyleRuns, TriedCell, TypedCells, UndoList, ValidationRule,
+    Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer, RuleValue, SheetArea, SheetId,
+    Style, StyleRuns, TriedCell, TypedCells, UndoList,
 };
 
 use crate::calc::parse;
@@ -164,12 +164,15 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.new_ids.next()
     }
 
-    fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
+    fn objects_on(
+        &self,
+        sheet_id: &SheetId,
+        object_type: ObjectType,
+        areas: &[Area],
+    ) -> Vec<DocumentObject> {
         self.read(|store| {
-            let found = store
-                .objects_on(sheet_id, ObjectType::ValidationRule, areas)
-                .into_iter();
-            found.filter_map(validation_rule).cloned().collect()
+            let found = store.objects_on(sheet_id, object_type, areas);
+            found.into_iter().cloned().collect()
         })
     }
 
@@ -246,8 +249,8 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read(|store| store.holds_block(area, block))
     }
 
-    fn is_blank(&self, area: &SheetArea) -> bool {
-        self.read(|store| store.is_area_blank(area))
+    fn first_content(&self, area: &SheetArea) -> Option<CellPos> {
+        self.read(|store| store.first_content(area))
     }
 
     fn typed_cells(&self, cells: &SheetArea, text: &str) -> Option<Vec<TypedCells>> {
@@ -327,14 +330,6 @@ impl EditableWorkbook for OpenWorkbook<'_> {
 const fn protected_range(object: &DocumentObject) -> Option<&ProtectedRange> {
     if let DocumentObject::ProtectedRange(range) = object {
         Some(range)
-    } else {
-        None
-    }
-}
-
-fn validation_rule(object: &DocumentObject) -> Option<&ValidationRule> {
-    if let OnDemandObject::ValidationRule(rule) = object.on_demand()? {
-        Some(rule)
     } else {
         None
     }

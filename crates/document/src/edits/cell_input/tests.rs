@@ -10,6 +10,7 @@ fn values(json: &str) -> Option<CellInputs> {
         Edit::ClearCells { .. }
         | Edit::EnterText { .. }
         | Edit::SetCellStyle { .. }
+        | Edit::MergeCells { .. }
         | Edit::SetObject(_)
         | Edit::RemoveObject(_)
         | Edit::NotSupported(_) => None,

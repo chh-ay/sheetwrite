@@ -312,7 +312,7 @@ import {
   visibleSheetNeighbor,
 } from "./ranges.js";
 import { endOfSets, type SetRun, setRunAt } from "./set-runs.js";
-import { type MovedRestores, NO_RESTORES, SheetObjects } from "./sheet-objects.js";
+import { type MovedRestores, NO_RESTORES, SheetObjects } from "./sheet-objects.slop.js";
 import { SheetRegistry } from "./sheet-registry.js";
 import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";

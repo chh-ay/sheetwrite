@@ -16,6 +16,7 @@ choice! {
         ClearCells = "clearCells",
         EnterText = "enterText",
         SetCellStyle = "setCellStyle",
+        MergeCells = "mergeCells",
         InsertCells = "insertCells",
         DeleteCells = "deleteCells",
         MoveCells = "moveCells",
@@ -89,6 +90,10 @@ pub enum Edit {
         /// Only the content without it, as Excel's Delete key does.
         parts: Option<ClearedParts>,
     },
+    /// Leaves the first content of the area, in its first cell.
+    MergeCells {
+        target: A1Reference,
+    },
     SetObject(GivenObject),
     RemoveObject(NamedObject),
     /// Planning refuses it by its name.
@@ -146,6 +151,12 @@ impl Edit {
                 Self::SetCellStyle {
                     target: fields.field("target"),
                     style: fields.field("style"),
+                }
+            }
+            EditAction::MergeCells => {
+                let fields = Fields::open(input, &["action", "target"]);
+                Self::MergeCells {
+                    target: fields.field("target"),
                 }
             }
             EditAction::SetObject => {
