@@ -2,8 +2,37 @@
 //! changed headers and new row filters become one list of rows to replace, and each row on it
 //! leaves its groups with the values it had and enters again with the ones it has now.
 
-use super::*;
-use crate::convert::u32_from_usize;
+use std::borrow::Cow;
+use std::rc::Rc;
+
+use super::axis::{NO_GROUP, ROOT};
+use super::cache::{pair_key, PivotCache, MAX_PIVOT_GROUPS};
+use super::grouping::GroupedSource;
+use super::layout::report_filters;
+use super::plan::{Aggregation, PivotDefinition};
+use super::source::{item_label, PivotSource};
+use super::totals::{contribution, Partial, CONTRIBUTION_BLANK, CONTRIBUTION_TEXT};
+use super::value_filters::Ranking;
+use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::eval::analysis::grouping::key_part;
+use crate::types::FormulaError;
+
+/// An in-place row update keeps the new contributions of this many value fields on the stack. A
+/// pivot with more updates its rows by leaving and entering their groups.
+const IN_PLACE_VALUES: usize = 8;
+/// What moving one row in or out of its groups costs, in rows a build groups: a move updates its
+/// pair at every level, a build its leaf pair and rolls the levels up once. With three row fields
+/// and one column field a move cost about 1.5 times a build's row.
+const MOVE_COST: usize = 2;
+/// A cache whose filters keep fewer than one source row in this many is built again rather than
+/// given new filters: that pass tests every source row, and a build of the tenth a slicer click
+/// keeps cost less than that pass.
+const FEW_GROUPED_ROWS_DIVISOR: usize = 4;
+/// New filters are first tried on this many blocks of neighbouring rows, spread over the source.
+/// Spread, so sorted sources give a fair sample; neighbours, so items that repeat every few rows do
+/// too.
+const SAMPLE_BLOCKS: usize = 32;
+const SAMPLE_BLOCK_ROWS: usize = 32;
 
 /// Only a build from the source brings the pivot back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -698,4 +727,15 @@ impl PivotCache {
             self.free_pairs.push(slot);
         }
     }
+}
+
+/// What [`PivotCache::update_values`] did with a row.
+enum RowUpdate {
+    /// The row kept its groups, and its new values replaced the old ones.
+    InPlace,
+    /// A key moved the row. Its keys, free of errors, are in `keys`, and the filters passed.
+    KeysRead,
+    /// The caller reads the row again: it was not grouped, a filter now drops it, a key holds an
+    /// error, or the pivot has more than [`IN_PLACE_VALUES`] value fields.
+    Skipped,
 }

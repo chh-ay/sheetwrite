@@ -38,9 +38,12 @@
 //! see [`compare_by_value`].
 
 use std::cmp::Ordering;
+use std::hash::Hash;
 
 use rustc_hash::FxHashMap;
 
+use super::cache::PivotCache;
+use super::layout::lines::Siblings;
 use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::eval::analysis::grouping::{key_part, KeyPart};
 use crate::types::{FormulaError, Value};
@@ -607,6 +610,62 @@ pub(crate) fn compare_by_value(left: &Value, right: &Value, descending: bool) ->
         (Value::Number(first), Value::Number(second)) if descending => second.total_cmp(first),
         (Value::Number(first), Value::Number(second)) => first.total_cmp(second),
         _ => place(left).cmp(&place(right)),
+    }
+}
+
+impl PivotCache {
+    /// The cells are for the `rows` and `columns` groups in output order (see
+    /// [`PivotLayout::shown`]). The list is empty when every slot shows its aggregates.
+    pub(super) fn shown_values(
+        &self,
+        rows: &[u32],
+        columns: &[u32],
+        siblings: [&Siblings; 2],
+    ) -> Vec<Vec<Value>> {
+        if self.outputs.iter().all(|value| value.show_as.is_none()) {
+            return Vec::new();
+        }
+
+        let row_axis = self.show_as_axis(true, siblings[0]);
+        let col_axis = self.show_as_axis(false, siblings[1]);
+        (0..self.outputs.len())
+            .map(|slot| {
+                let Some(show) = self.outputs[slot].show_as.as_deref() else {
+                    return Vec::new();
+                };
+                let mut grid = ShowAsGrid::new(&row_axis, &col_axis, |row, column| {
+                    self.slot_value(slot, (row, column))
+                });
+                let mut cells = Vec::with_capacity(rows.len() * columns.len());
+                let positions = rows
+                    .iter()
+                    .flat_map(|&row| columns.iter().map(move |&column| (row, column)));
+                cells.extend(positions.map(|(row, column)| grid.cell(show, row, column)));
+                cells
+            })
+            .collect()
+    }
+
+    /// Lists every group of the layout in its order, keyed by its item as the output shows it, so a
+    /// base item names a grouped field's item by text.
+    fn show_as_axis(&self, on_rows: bool, siblings: &Siblings) -> ShowAsAxis {
+        let axis = self.axis(on_rows);
+        let groups: Vec<_> = siblings
+            .groups
+            .iter()
+            .map(|&group| {
+                let entry = &axis.groups[group as usize];
+                let label =
+                    self.shown_label(on_rows, entry.depth as usize - 1, entry.label.clone());
+                (group, entry.parent, entry.depth, label)
+            })
+            .collect();
+        ShowAsAxis::new(
+            axis.groups.len(),
+            groups
+                .iter()
+                .map(|(group, parent, depth, label)| (*group, *parent, *depth, label)),
+        )
     }
 }
 
