@@ -213,8 +213,6 @@ function go_to_declaration(link: HTMLElement): void {
   const line = name?.closest("pre")?.querySelectorAll(".ec-line")[line_index ?? -1];
   if (line === undefined) return;
   close_explanation();
-  // Long code on a showcase is folded; the place may be in its hidden part.
-  line.closest("[data-folded]")?.querySelector("details")?.setAttribute("open", "");
   line.setAttribute(GONE_TO_ATTRIBUTE, "");
   const code = line.querySelector(".code") ?? line;
   const before = document.createRange();
