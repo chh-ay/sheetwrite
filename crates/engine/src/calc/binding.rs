@@ -134,17 +134,20 @@ pub(crate) fn ast_contains_sheet_span(ast: &Ast) -> bool {
 /// removed, as Excel does: removed sheets leave the span, a removed endpoint
 /// gives way to its nearest surviving neighbour inside the span, and an
 /// endpoint moved past the other endpoint leaves the span, so its inner
-/// neighbour becomes the endpoint. A span without surviving sheets becomes
-/// `#REF!`. `names` holds the sheet name of each handle.
+/// neighbour becomes the endpoint. A span with one sheet left becomes a plain
+/// reference to it, and one without any `#REF!`. `names` holds the sheet name of
+/// each handle.
 pub(crate) fn refresh_sheet_spans(ast: &mut Ast, order: &[SheetHandle], names: &[String]) -> bool {
     match ast {
         Ast::SheetSpan(span) => {
-            if let Some(changed) = refresh_span(span, order, names) {
-                changed
-            } else {
+            let Some(changed) = refresh_span(span, order, names) else {
                 *ast = Ast::InvalidRef;
-                true
+                return true;
+            };
+            if changed && span.first.handle == span.last.handle {
+                *ast = on_its_only_sheet(span);
             }
+            changed
         }
         Ast::Num(_)
         | Ast::Str(_)
@@ -177,6 +180,29 @@ pub(crate) fn refresh_sheet_spans(ast: &mut Ast, order: &[SheetHandle], names: &
         Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => {
             ast.fold_children_mut(&mut |child| refresh_sheet_spans(child, order, names))
         }
+    }
+}
+
+const fn on_its_only_sheet(span: &SheetSpanRef) -> Ast {
+    let sheet = SheetRef {
+        handle: span.first.handle,
+    };
+    let flags = RangeFlags {
+        start: span.flags.start.with_quoted(span.first.quoted),
+        end: span.flags.end,
+    };
+
+    if span.cell {
+        Ast::AbsCell(sheet, span.row_start, span.col_start, flags.start)
+    } else {
+        Ast::AbsRange(
+            sheet,
+            span.row_start,
+            span.col_start,
+            span.row_end,
+            span.col_end,
+            flags,
+        )
     }
 }
 

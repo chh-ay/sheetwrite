@@ -4,6 +4,7 @@ use sheetwrite_document::{EditStatus, ProblemCode, SheetKind, SheetVisibility, U
 
 use super::tests::{apply, codes, put, store};
 use super::whole_store::whole_store;
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
 /// "Data" with a merge, hidden rows, frozen lines, a spill and a cell far from the others,
@@ -59,12 +60,40 @@ fn names(store: &CellStore) -> Vec<String> {
     listed
 }
 
-/// Without what every edit counts on: its number, and random numbers.
+/// Without what every edit counts on, its number and random numbers, and without the empty
+/// places that removed sheets leave.
 fn everything(store: &CellStore) -> Vec<String> {
+    let sheets = SheetHandle::all(&store.sheets);
+    let removed: Vec<_> = sheets
+        .filter(|&sheet| !store.is_live(sheet))
+        .map(|sheet| format!("{sheet:?} "))
+        .collect();
     let lines = whole_store(store).into_iter();
-    lines
-        .filter(|line| !line.starts_with("edit ") && !line.contains(" unsaved "))
-        .collect()
+    let mut kept: Vec<_> = lines
+        .filter(|line| {
+            !["edit ", "tabs "]
+                .iter()
+                .any(|start| line.starts_with(start))
+        })
+        .filter(|line| !line.contains(" unsaved "))
+        .filter(|line| !removed.iter().any(|place| line.starts_with(place)))
+        .collect();
+    kept.push(format!("tabs {:?}", names(store)));
+
+    kept
+}
+
+fn assert_same(now: &[String], before: &[String], edits: &str) {
+    let only_in = |lines: &[String], others: &[String]| -> Vec<String> {
+        let missing = lines.iter().filter(|line| !others.contains(line));
+        missing.cloned().collect()
+    };
+    let nothing = (Vec::new(), Vec::new());
+    assert_eq!(
+        (only_in(now, before), only_in(before, now)),
+        nothing,
+        "{edits}"
+    );
 }
 
 fn undone(store: &mut CellStore, undo: &Undo) -> Undo {
@@ -105,7 +134,7 @@ fn an_added_sheet_has_its_place_and_kind_and_formulas_that_wait_for_it_read_it()
         .all(|line| sheets_left.contains(line)));
 
     undone(&mut store, &redo);
-    assert_eq!(everything(&store), after);
+    assert_same(&everything(&store), &after, "redo");
     assert_eq!(store.sheet_called("Later"), Some(later), "the same handle");
 }
 
@@ -122,7 +151,7 @@ fn a_removed_sheet_comes_back_with_all_that_it_had() {
     assert!(source.contains("#REF!"), "{source}");
 
     let redo = undone(&mut store, &undo);
-    assert_eq!(everything(&store), before);
+    assert_same(&everything(&store), &before, "undo");
 
     undone(&mut store, &redo);
     assert_eq!(names(&store), ["Sum"]);
@@ -163,7 +192,7 @@ fn a_renamed_and_moved_sheet_keeps_its_readers() {
 
     // The formula that waited for "Later" waits again and doesn't become one of "Data".
     undone(&mut store, &undo);
-    assert_eq!(everything(&store), before);
+    assert_same(&everything(&store), &before, "undo");
 }
 
 /// The first edits are made before the last one is refused.
@@ -186,7 +215,7 @@ fn a_refused_list_leaves_everything_as_it_was() {
             result.status == EditStatus::Refused && made.is_none(),
             "{edits}"
         );
-        assert_eq!(whole_store(&store), before, "{edits}");
+        assert_same(&whole_store(&store), &before, edits);
     }
 }
 
@@ -258,4 +287,68 @@ fn excels_rules_and_the_locks_decide_about_sheets() {
     changed(&mut store, &format!("[{frozen}]"));
     let (again, _) = apply(&mut store, &format!("[{frozen}]"));
     assert_eq!(again.status, EditStatus::Unchanged);
+}
+
+/// Recorded in Excel: Jan, Feb and Mar hold 1, 10 and 100, and Sum adds them up and reads
+/// Jan alone.
+#[test]
+fn a_reference_over_several_sheets_changes_with_their_tabs_as_in_excel() {
+    let remove = |name: &str| format!(r#"{{"action":"removeSheet","sheetName":"{name}"}}"#);
+    let place = |name: &str, index: u32| {
+        format!(
+            r#"{{"action":"updateSheetSettings","sheetName":"{name}","settings":{{"tabIndex":{index}}}}}"#
+        )
+    };
+    let add = |name: &str, index: u32, value: u32| {
+        format!(
+            r#"{{"action":"addSheet","sheetName":"{name}","settings":{{"tabIndex":{index}}}}},
+               {{"action":"writeCells","target":"{name}!A1","values":{value}}}"#
+        )
+    };
+    let renamed = r#"{"action":"updateSheetSettings","sheetName":"Jan","settings":{"name":"Q 1"}}"#;
+
+    let cases = [
+        (remove("Jan"), "=SUM(Feb:Mar!A1)", 110.0),
+        (remove("Feb"), "=SUM(Jan:Mar!A1)", 101.0),
+        (
+            [remove("Jan"), remove("Mar")].join(","),
+            "=SUM(Feb!A1)",
+            10.0,
+        ),
+        (place("Feb", 3), "=SUM(Jan:Mar!A1)", 101.0),
+        (place("Jan", 3), "=SUM(Feb:Mar!A1)", 110.0),
+        (place("Jan", 2), "=SUM(Feb:Mar!A1)", 110.0),
+        (add("New", 1, 1000), "=SUM(Jan:Mar!A1)", 1111.0),
+        (
+            [remove("Jan"), add("Jan", 0, 7)].join(","),
+            "=SUM(Feb:Mar!A1)",
+            110.0,
+        ),
+        (renamed.to_owned(), "=SUM('Q 1:Mar'!A1)", 111.0),
+    ];
+    for (edits, text, value) in cases {
+        let mut store = CellStore::new();
+        for (name, number) in [("Jan", 1.0), ("Feb", 10.0), ("Mar", 100.0), ("Sum", 0.0)] {
+            let sheet = store.add_sheet(4, 6);
+            assert!(store.set_sheet_name(sheet, name, name));
+            store.set_number(sheet, 0, 0, number, 0);
+        }
+        let sum = store.sheet_called("Sum").unwrap().raw();
+        store.set_formula(sum, 0, 0, "=SUM(Jan:Mar!A1)", 0);
+        store.set_formula(sum, 1, 0, "=Jan!A1", 0);
+        store.commit_sources();
+        let before = everything(&store);
+
+        let undo = changed(&mut store, &format!("[{edits}]"));
+        let source = store.formula_source(sum, 0, 0);
+        assert_eq!(source.as_deref(), Some(text), "{edits}");
+        assert_eq!([store.get_cell(sum, 0, 0).num()], [value], "{edits}");
+        // A new sheet with the old name repairs nothing.
+        let is_gone = edits.contains(&remove("Jan"));
+        let of_jan = store.formula_source(sum, 1, 0).unwrap();
+        assert_eq!(of_jan.contains("#REF!"), is_gone, "{edits}: {of_jan}");
+
+        undone(&mut store, &undo);
+        assert_same(&everything(&store), &before, &edits);
+    }
 }
