@@ -534,6 +534,31 @@ describe("workbook document protocol", () => {
     ]);
   });
 
+  it("leaves out a merge on a table, keeps its cells, and names it", () => {
+    const beside = { r0: 5, c0: 0, r1: 6, c1: 1 };
+    const saved = merge_snapshot([{ r0: 1, c0: 0, r1: 2, c1: 0 }, beside], 10, 3);
+    const [sheet] = saved.sheets;
+    sheet!.tables = [
+      {
+        id: "t",
+        name: "Sales",
+        range: { sheet: sheet!.id, start: { row: 0, col: 0 }, end: { row: 3, col: 0 } },
+        columns: [{ id: "c", name: "Amount" }],
+        headerRow: true,
+        totalsRow: false,
+      },
+    ];
+
+    const result = validateWorkbookSnapshot(saved);
+
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    expect(result.value.sheets[0]).toMatchObject({ merges: [beside], tables: sheet!.tables! });
+    expect(result.value.sheets[0]!.cells).toEqual(sheet!.cells);
+    expect(result.repairs?.map(({ message }) => message)).toEqual([
+      "The merge A2:A3 is on a table and is left out, because cells in a table can't be merged",
+    ]);
+  });
+
   it("accepts a kept XLSX part of many megabytes and checks its base64 to the last character", () => {
     const with_part = (data: string): WorkbookSnapshot => {
       const snapshot = rich_snapshot();

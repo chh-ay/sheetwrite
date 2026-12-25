@@ -8,6 +8,7 @@ use super::argument::{ArgumentList, ArgumentSlot};
 use super::cells::{Cells, ColumnRows, Rows, Run};
 use super::clipped_range::ClippedRange;
 use super::functions::{treats_cell_as_reference, ReductionFold};
+use super::matrix::EvalMatrix;
 use super::preview_limits::{self, RangeRead};
 use super::range_reader::RangeReader;
 use super::shape::Extent;
@@ -35,11 +36,16 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Option<FormulaResult<()>> {
-        let found = self.eval_dynamic_array(argument, at.sheet, pass, at.depth)?;
+        let found = self.eval_rows(argument, at.sheet, pass, at.depth)?;
+        let mut push = |matrix: &EvalMatrix| {
+            matrix.validate_copies(2)?;
+            fold.push_cells(matrix.cells())
+        };
         Some(match found {
-            Ok(matrix) => matrix
-                .validate_copies(2)
-                .and_then(|()| fold.push_cells(matrix.cells())),
+            Ok(rows) => match rows.whole_matrix() {
+                Some(matrix) => push(matrix),
+                None => push(&rows.into_matrix()),
+            },
 
             // An array that fails as a whole is one error, given directly.
             // `#NUM!` can also be a size that the engine refuses, which the

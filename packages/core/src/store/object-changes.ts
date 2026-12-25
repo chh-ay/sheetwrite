@@ -101,7 +101,10 @@ function corners_of(area: AreaText): Corners {
 
 const area_of = (range: Range): AreaText => area_text(normalizedRange(range));
 
-const range_of = (sheet: SheetId, area: AreaText): Range => ({ sheet, ...corners_of(area) });
+export const rangeOf = (sheet: SheetId, area: AreaText): Range => ({
+  sheet,
+  ...corners_of(area),
+});
 
 export const mergeArea = ({ r0, c0, r1, c1 }: MergeRange): AreaText =>
   area_text({ start: { row: r0, col: c0 }, end: { row: r1, col: c1 } });
@@ -121,7 +124,7 @@ export const noteOf = (sheet: SheetId, note: NoteObject): CellNote => ({
 function link_target(target: LinkObject["target"]): HyperlinkTarget {
   if ("web" in target) return { kind: "external", url: target.web };
   if ("cells" in target) {
-    return { kind: "internal", range: range_of(target.cells.sheetId, target.cells.area) };
+    return { kind: "internal", range: rangeOf(target.cells.sheetId, target.cells.area) };
   }
 
   return { kind: "broken" };
@@ -129,14 +132,14 @@ function link_target(target: LinkObject["target"]): HyperlinkTarget {
 
 export const linkOf = (sheet: SheetId, link: LinkObject): CellHyperlink => ({
   id: link.id,
-  ranges: link.areas.map((area) => range_of(sheet, area)),
+  ranges: link.areas.map((area) => rangeOf(sheet, area)),
   target: link_target(link.target),
   ...(link.label === undefined ? {} : { display: link.label }),
 });
 
 export const protectedRangeOf = (sheet: SheetId, object: ProtectedRangeObject): ProtectedRange => ({
   id: object.id,
-  ranges: object.areas.map((area) => range_of(sheet, area)),
+  ranges: object.areas.map((area) => rangeOf(sheet, area)),
   ...(object.label === undefined ? {} : { label: object.label }),
   ...(object.permission === undefined ? {} : { permissionKey: object.permission }),
 });

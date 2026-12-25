@@ -26,7 +26,6 @@ use crate::record::{Fields, ObjectWriter, Record};
 use crate::saved_query::SavedQuery;
 use crate::slicer::{Slicer, Timeline};
 use crate::sparkline::SparklineGroup;
-use crate::table::Table;
 use crate::tabs::Tabs;
 use crate::validation_rule::ValidationRule;
 
@@ -190,7 +189,8 @@ macro_rules! on_demand_objects {
                 | ObjectType::Merge
                 | ObjectType::ProtectedRange
                 | ObjectType::SpillHolder
-                | ObjectType::DefinedName => return None,
+                | ObjectType::DefinedName
+                | ObjectType::Table => return None,
             };
 
             Some(BoxedOnDemandObject::new(object))
@@ -201,7 +201,6 @@ macro_rules! on_demand_objects {
 on_demand_objects! {
     ValidationRule(Box<ValidationRule>),
     ConditionalFormat(Box<ConditionalFormat>),
-    Table(Box<Table>),
     NamedView(NamedView),
     Picture(Box<Picture>),
     SparklineGroup(Box<SparklineGroup>),

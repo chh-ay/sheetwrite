@@ -879,6 +879,7 @@ fn a_sheets_own_name_binds_the_formulas_on_that_sheet() {
 fn a_name_over_a_table_follows_the_table() {
     let (mut store, sheet) = data_store();
     let table = |store: &mut CellStore, last_row: usize| {
+        store.give_ids();
         store.set_table(
             "amounts",
             "Amounts",
@@ -891,6 +892,7 @@ fn a_name_over_a_table_follows_the_table() {
             false,
             vec!["a".to_owned()],
             vec!["Amount".to_owned()],
+            crate::MadeBy::ThisPerson,
         )
     };
     assert!(table(&mut store, 1), "Amounts is A1:A2");
