@@ -9,7 +9,7 @@ use sheetwrite_document::{
     EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit, Formula, FormulaReference,
     FormulaReferences, FrozenPanes, LockState, NewIds, ObjectId, ObjectKey, ObjectScope,
     ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer, RuleValue,
-    SettingsChange, SheetArea, SheetId, Style, StyleRuns, TriedCell, TypedCells, UndoList,
+    SettingsChange, SheetArea, SheetId, Style, StyleRuns, Tabs, TriedCell, TypedCells, UndoList,
 };
 
 use crate::calc::{is_external_sheet, parse};
@@ -162,6 +162,14 @@ impl EditedWorkbook for OpenWorkbook<'_> {
                 size: size_of_sheet(store, handle)?,
             })
         })
+    }
+
+    fn tabs(&self) -> Tabs {
+        self.read(|store| store.document().tabs().clone())
+    }
+
+    fn new_sheet_id(&self) -> SheetId {
+        self.new_ids.next_of_sheet()
     }
 
     fn frozen_panes(&self, sheet_id: &SheetId) -> FrozenPanes {

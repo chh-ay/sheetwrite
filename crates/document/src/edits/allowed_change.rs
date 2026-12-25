@@ -27,6 +27,7 @@ use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
 use crate::sheet_settings::SettingsChange;
 use crate::style_runs::StyleRuns;
+use crate::tabs::TabChange;
 
 /// Whoever makes changes takes nothing else, so no edit can forget to ask the locks.
 #[derive(Debug)]
@@ -82,6 +83,35 @@ impl AllowedChange {
 
         Ok(Self::of_this_person(Change::Document(DocumentChanges {
             settings: vec![(sheet.sheet_id.clone(), change)],
+            ..DocumentChanges::default()
+        })))
+    }
+
+    /// No lock can be on a sheet that isn't there yet.
+    pub(super) const fn new_sheet(changes: DocumentChanges) -> Self {
+        Self::of_this_person(Change::Document(changes))
+    }
+
+    /// To remove, rename, move, show or hide a sheet, all its cells have to be open.
+    ///
+    /// # Errors
+    ///
+    /// The reasons, when one of its cells is closed.
+    pub(super) fn tabs(
+        sheet: &EditedSheet,
+        changes: Vec<TabChange>,
+        workbook: &dyn ProtectedWorkbook,
+        given: &Permissions,
+    ) -> Result<Self, Vec<Problem>> {
+        let problems = area_of_sheet(sheet.size).map_or_else(Vec::new, |area| {
+            JudgedCells::ask(&Target { sheet, area }, workbook, given).1
+        });
+        if !problems.is_empty() {
+            return Err(problems);
+        }
+
+        Ok(Self::of_this_person(Change::Document(DocumentChanges {
+            tabs: changes,
             ..DocumentChanges::default()
         })))
     }

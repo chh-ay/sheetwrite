@@ -18,6 +18,7 @@ use crate::sheet_area::SheetArea;
 use crate::sheet_settings::SettingsChange;
 use crate::style::Style;
 use crate::style_runs::StyleRuns;
+use crate::tabs::Tabs;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditedSheet {
@@ -143,6 +144,11 @@ pub trait EditedWorkbook: ProtectedWorkbook {
 
     /// By the name as someone typed it, in capital or small letters.
     fn sheet(&self, typed_name: &str) -> Option<EditedSheet>;
+
+    fn tabs(&self) -> Tabs;
+
+    /// Another one each time.
+    fn new_sheet_id(&self) -> SheetId;
 
     fn frozen_panes(&self, sheet_id: &SheetId) -> FrozenPanes;
 
