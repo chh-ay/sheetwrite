@@ -9,7 +9,10 @@ fn trade(formula: &str) -> String {
             column: "Amount",
         } => Some("Net]".into()),
         DaxName::MeasureOrColumn("Total") => Some("Sum".into()),
-        _ => None,
+        DaxName::Table(_)
+        | DaxName::TableOrVariable(_)
+        | DaxName::Column { .. }
+        | DaxName::MeasureOrColumn(_) => None,
     })
     .unwrap()
 }

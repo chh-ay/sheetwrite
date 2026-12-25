@@ -17,7 +17,7 @@ use crate::cells::{
 };
 use crate::clock::ChosenClock;
 use crate::eval::date::SharedTime;
-use crate::eval::{IterationLimits, RandomSource};
+use crate::eval::{IterationLimits, RandomSource, SpillHolderChange};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, SavedFormula};
 use crate::graph::{DirtyRect, FormulaGraph};
 use crate::memory::{
@@ -158,7 +158,7 @@ pub struct CellStore {
     /// Whether the pass follows an own edit, so spills keep the cells they hold.
     pub(crate) keeps_spill_holders: bool,
     /// See [`CellStore::take_spill_holder_changes`].
-    pub(crate) spill_holder_changes: Vec<u32>,
+    pub(crate) spill_holder_changes: Vec<SpillHolderChange>,
     pub(crate) pivots: Option<Box<pivots::PivotRegistry>>,
     /// Read-only model tables whose rows only Excel's data model holds.
     /// `None` until the host sends one.

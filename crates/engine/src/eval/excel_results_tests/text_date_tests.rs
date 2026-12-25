@@ -553,6 +553,7 @@ fn analysis_text_functions() {
                 "14",
             ),
             (r#"=REGEXREPLACE("aaa","a",REPT("x",32767))"#, "#VALUE!"),
+            (r#"=LEN(REGEXREPLACE("pp","p",REPT("😀",8192)))"#, "16384"),
             // Patterns have no Unicode classes or Unicode case folding.
             (r#"=REGEXTEST("é","\p{L}")"#, "#VALUE!"),
             (r#"=REGEXEXTRACT("é","\P{L}")"#, "#VALUE!"),

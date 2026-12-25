@@ -3,11 +3,13 @@ use std::io::Cursor;
 use sheetwrite_base::{CellError, CellPos, Col, Row};
 
 use crate::address::parse_area;
+use crate::workbook_tests::kept_differently;
 use crate::{
     ColumnFormula, ColumnTotal, DefinedName, ErrorKind, Limits, LinkedCell, LinkedName,
-    LinkedSheet, LinkedValue, LinkedWorkbook, PackageWriter, ProblemKind, Result, SheetFault,
-    Table, TableColumn, Target, TotalFunction, WorkbookReader,
+    LinkedSheet, LinkedValue, LinkedWorkbook, PackageWriter, Result, SheetFault, Table,
+    TableColumn, Target, TotalFunction, WorkbookReader,
 };
+use sheetwrite_document::ProblemCode;
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -66,8 +68,8 @@ impl Parts<'_> {
     }
 }
 
-fn problems(workbook: &MemoryWorkbook) -> Vec<ProblemKind> {
-    workbook.problems().map(|found| found.kind).collect()
+fn problems(workbook: &MemoryWorkbook) -> Vec<ProblemCode> {
+    kept_differently(workbook.problems())
 }
 
 fn names(list: &str) -> String {
@@ -125,7 +127,7 @@ fn reports_names_that_stand_for_macros() {
         .unwrap();
 
         assert_eq!(workbook.names(), [defined("Run", "#REF!")]);
-        assert_eq!(problems(&workbook), [ProblemKind::MacroName], "{attribute}");
+        assert_eq!(problems(&workbook), [ProblemCode::MacroName], "{attribute}");
     }
 }
 
@@ -195,7 +197,7 @@ fn reads_a_table() {
         ],
     };
     assert_eq!(workbook.tables(), [table]);
-    assert_eq!(problems(&workbook), [ProblemKind::UnknownTotal]);
+    assert_eq!(problems(&workbook), [ProblemCode::UnknownTotal]);
 }
 
 /// Excel opens none of these.
@@ -315,7 +317,7 @@ fn a_link_to_a_program_is_no_workbook() {
     .unwrap();
 
     assert_eq!(workbook.linked_workbooks(), [None]);
-    assert_eq!(problems(&workbook), [ProblemKind::ProgramLink]);
+    assert_eq!(problems(&workbook), [ProblemCode::ProgramLink]);
 }
 
 #[test]

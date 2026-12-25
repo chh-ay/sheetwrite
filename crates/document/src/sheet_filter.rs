@@ -1,3 +1,4 @@
+use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, Carried, Col, LineShift, PartShift, Shift};
 
 use crate::filter::FilterCondition;
@@ -24,10 +25,8 @@ record! {
 checked_list! {
     /// Only columns with a condition or without a button, from left to right.
     #[derive(Default)]
-    FilterColumns of FilterColumn, up to COLUMNS_MAX, if are_in_order
+    FilterColumns of FilterColumn, up to usize_from_u32(Axis::Column.length()), if are_in_order
 }
-
-const COLUMNS_MAX: usize = 16_384;
 
 fn are_in_order(columns: &[FilterColumn]) -> bool {
     columns.is_sorted_by(|before, column| before.column < column.column)
