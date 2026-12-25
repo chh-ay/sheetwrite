@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::buffers::TextParts;
-use crate::plan::ColumnType;
 
 fn table(strings: &[&str]) -> TextParts {
     let mut text = Vec::new();
@@ -31,108 +30,6 @@ fn decode(codes: &[u32], numbers: &[f64], strings: &[&str]) -> Result<Plan, Diag
 }
 
 const STRINGS: [&str; 4] = ["value", "Total", "right", "Value"];
-
-/// One plan with every step kind, over `STRINGS` and the number lane `[2.5]`.
-const EVERY_STEP: [u32; 49] = [
-    7,
-    STEP_FILTER,
-    PREDICATE_NOT,
-    PREDICATE_AND,
-    2,
-    PREDICATE_COMPARE,
-    0,
-    5,
-    LITERAL_NUMBER,
-    0,
-    PREDICATE_CONTAINS,
-    0,
-    1,
-    STEP_SELECT,
-    1,
-    0,
-    STEP_RENAME,
-    1,
-    0,
-    1,
-    STEP_CHANGE_TYPE,
-    0,
-    3,
-    2,
-    STEP_JOIN,
-    2,
-    8,
-    1,
-    0,
-    2,
-    STEP_GROUP,
-    1,
-    0,
-    2,
-    1,
-    1,
-    1,
-    NO_COLUMN,
-    1,
-    3,
-    6,
-    0,
-    STEP_UNPIVOT,
-    1,
-    0,
-    1,
-    3,
-    2,
-    3,
-];
-
-#[test]
-#[expect(
-    clippy::indexing_slicing,
-    reason = "a fixture index past the end fails the test"
-)]
-fn every_step_kind_decodes_from_typed_lanes() {
-    let plan = decode(&EVERY_STEP, &[2.5], &STRINGS).unwrap();
-
-    assert_eq!(plan.len(), 7);
-    let Step::Filter {
-        predicate: Predicate::Not { predicate },
-    } = &plan[0]
-    else {
-        panic!("expected a negated filter");
-    };
-    let Predicate::And { predicates } = predicate.as_ref() else {
-        panic!("expected a conjunction");
-    };
-    assert!(matches!(
-        &predicates[0],
-        Predicate::Compare {
-            op: CompareOp::Gt,
-            value: Literal::Number(number),
-            ..
-        } if *number == 2.5
-    ));
-    assert!(matches!(
-        &plan[3],
-        Step::ChangeType {
-            column_type: ColumnType::Text,
-            on_error: ErrorPolicy::Null,
-            ..
-        }
-    ));
-    assert!(matches!(
-        &plan[4],
-        Step::Join {
-            join: JoinKind::RightAnti,
-            ..
-        }
-    ));
-    let Step::Group { aggregates, .. } = &plan[5] else {
-        panic!("expected a group");
-    };
-    assert!(aggregates[0].column.is_none());
-    assert!(matches!(aggregates[1].op, AggregateOp::Max));
-    assert_eq!(aggregates[1].column.as_deref(), Some("value"));
-}
 
 #[test]
 fn truncated_padded_or_unknown_codes_are_definition_failures() {

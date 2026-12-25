@@ -98,7 +98,6 @@ impl<'a> Merge<'a> {
     }
 }
 
-// The side projection and payload budget have one lifetime: this join's output.
 struct JoinOutput<'a> {
     left: &'a Batch,
     right: &'a Batch,
@@ -148,8 +147,6 @@ impl<'a> JoinOutput<'a> {
         })
     }
 
-    /// Appends each left row of `run` (positions in `left_rows`) without a
-    /// right partner.
     fn append_left_only(&mut self, left_rows: &[u32], run: Range<usize>) -> Result<(), Diagnostic> {
         for index in run {
             self.append(Some(*at(left_rows, index)?), None)?;
@@ -157,8 +154,6 @@ impl<'a> JoinOutput<'a> {
         Ok(())
     }
 
-    /// Appends each right row of `run` (positions in `right_rows`) without a
-    /// left partner.
     fn append_right_only(
         &mut self,
         right_rows: &[u32],
@@ -170,8 +165,6 @@ impl<'a> JoinOutput<'a> {
         Ok(())
     }
 
-    /// Appends every pair of a left row of `merge`'s `left_run` and a right
-    /// row of its `right_run`: the rows of one matched key.
     fn append_pairs(
         &mut self,
         merge: &Merge<'_>,

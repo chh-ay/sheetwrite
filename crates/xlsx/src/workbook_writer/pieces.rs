@@ -10,12 +10,10 @@ use crate::package::relationships::Target;
 /// Stands around the name of a relationship where its XML needs the id. XML can't hold it.
 const MARK: char = '\u{1}';
 
-/// Something that the XML of a part refers to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewRelationship {
     /// In XML, `\u{1}chart\u{1}` becomes the id of the relationship named `chart`.
     pub name: String,
-    /// A URI.
     pub kind: String,
     pub target: Target,
 }
@@ -52,7 +50,6 @@ pub struct WorkbookPieces {
     pub of_package: Vec<NewRelationship>,
 }
 
-/// The ids of relationships by their names.
 #[derive(Debug, Default)]
 pub(super) struct Ids(FxHashMap<String, String>);
 
@@ -69,7 +66,6 @@ impl Ids {
         }
     }
 
-    /// The XML with an id for each marked name.
     pub(super) fn put_into<'x>(&self, xml: &'x str) -> Result<Cow<'x, str>> {
         if !xml.contains(MARK) {
             return Ok(Cow::Borrowed(xml));

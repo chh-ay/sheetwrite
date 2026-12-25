@@ -1,9 +1,6 @@
-//! What a file holds that nothing here reads yet. The lists name what is known. Anything else counts
-//! as able to change results, so a new kind of content can't make a recalculation wrong unnoticed.
-//! Whoever starts to read something takes it out of its list.
-//!
-//! What can change a result depends on the functions we have: `CELL` would read column widths and
-//! number formats with `"width"` and `"format"`, and doesn't know them.
+//! What a file holds that nothing here reads yet. Anything unknown counts as able to change
+//! results, so a new kind of content can't make a recalculation wrong unnoticed. Whoever starts to
+//! read something takes it out of its list.
 
 use std::borrow::Cow;
 
@@ -21,7 +18,6 @@ const UNKNOWN_NAMES_MAX: u32 = 100;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Skipped {
-    /// In words a person knows, such as `defined names`.
     pub name: Cow<'static, str>,
     pub count: u32,
     pub effect: SkippedEffect,
@@ -152,7 +148,6 @@ impl SkippedList {
         Rest::Entries(entries)
     }
 
-    /// Passes over the element whose start tag was given last.
     pub(crate) fn skip(&mut self, rest: Rest, xml: &mut XmlReader<impl Input>) -> Result<()> {
         if matches!(rest, Rest::Whole) {
             return xml.skip_element();
@@ -316,7 +311,6 @@ const SHEET_EXTENSIONS: [KnownExtension; 8] = [
 /// Every program that writes these files uses Excel's folders, so a part's name tells its kind.
 /// A name here is the start of a part's name.
 const PARTS: [(&str, Content); 37] = [
-    // Read.
     ("xl/worksheets/", Content::Ignored),
     ("xl/tables/", Content::Ignored),
     ("xl/externalLinks/", Content::Ignored),

@@ -53,7 +53,6 @@ impl Problems {
         }
     }
 
-    /// Reports a value of a format that could not be read.
     pub(crate) fn known<T>(&mut self, value: Option<T>) -> Option<T> {
         if value.is_none() {
             self.report(ProblemKind::UnknownFormat, None);

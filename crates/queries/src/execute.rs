@@ -1,5 +1,3 @@
-//! Step dispatch moves column ownership; filters retain a checked row-id selection.
-
 use crate::budget::OutputBudget;
 use crate::buffers::{at, at_mut, flat_index, row_index};
 use crate::calendar::{date_from_text, datetime_from_text};

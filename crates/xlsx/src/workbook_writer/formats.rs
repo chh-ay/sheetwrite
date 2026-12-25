@@ -58,7 +58,6 @@ struct Parts {
     borders: Entries,
 }
 
-/// Parts of one kind, each different one once.
 #[derive(Default)]
 struct Entries {
     xml: String,
@@ -354,7 +353,6 @@ fn push_border(xml: &mut String, name: &str, border: Option<Border>) {
     push(xml, format_args!("</{name}>"));
 }
 
-/// Empty when nothing is set.
 fn alignment_xml(alignment: &Alignment) -> String {
     let mut attributes = String::new();
     let mut push_attribute = |name: &str, value: Option<String>| {
@@ -392,7 +390,6 @@ fn alignment_xml(alignment: &Alignment) -> String {
     element_with("alignment", &attributes)
 }
 
-/// Empty when nothing is set.
 fn protection_xml(protection: &CellProtection) -> String {
     let mut attributes = String::new();
     push_flag(&mut attributes, "locked", protection.locked);

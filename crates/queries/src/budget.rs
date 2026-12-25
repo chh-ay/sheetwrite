@@ -1,5 +1,3 @@
-//! A refresh-local byte budget bounds text-heavy expansion across all output columns.
-
 use crate::column::{Column, Value};
 use crate::plan::{ColumnType, Diagnostic, Limits};
 
@@ -16,17 +14,14 @@ pub(crate) struct OutputBudget {
 }
 
 impl OutputBudget {
-    /// A budget of `limits.max_output_bytes` for one output. It is not kept after that output
-    /// is built.
     pub(crate) const fn new(limits: &Limits) -> Self {
         Self {
             remaining: limits.max_output_bytes,
         }
     }
 
-    /// Charge `value` to the budget, then push it to `column`. The charge comes first, so a
-    /// cell over the budget never grows a payload buffer. A number that is not finite becomes
-    /// a `conversion` error.
+    /// Charges `value` first, so a cell over the budget never grows a payload buffer. A number that
+    /// is not finite becomes a `conversion` error.
     pub(crate) fn push(&mut self, column: &mut Column, value: Value<'_>) -> Result<(), Diagnostic> {
         let admitted = if matches!(value, Value::Number(number) if !number.is_finite()) {
             Value::Error("conversion")
@@ -38,9 +33,7 @@ impl OutputBudget {
         column.push(admitted)
     }
 
-    /// Charge one cell of type `kind`, or fail with a `limit` diagnostic. `push` uses this for
-    /// new cells, and `Batch::validate_budget` uses it for the cells of an existing batch, so
-    /// both use the same weights.
+    /// Charges one cell of type `kind`, or fails with a `limit` diagnostic.
     pub(crate) fn admit(&mut self, kind: ColumnType, value: Value<'_>) -> Result<(), Diagnostic> {
         let mut weight = payload_bytes(kind, value)?
             .checked_add(MASK_BYTES_PER_CELL)

@@ -20,7 +20,6 @@ struct Target<'a> {
     budget: OutputBudget,
 }
 
-/// Schema and record path are fixed before parsing the first source row.
 pub(crate) fn parse(
     bytes: &[u8],
     specs: &[ColumnSpec],
@@ -100,7 +99,6 @@ fn record(reader: &mut JsonReader<'_>, target: &mut Target<'_>) -> Result<(), Di
             continue;
         };
 
-        // A column that already has this row's value means the member repeats.
         if at(&target.columns, index)?.len() > target.rows {
             return Err(Diagnostic::new("duplicate-column"));
         }
