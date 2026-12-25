@@ -1,5 +1,4 @@
 import { cellScalarToText } from "./cell-input.js";
-import { CellLooks } from "./cell-look.js";
 import {
   type FindScanOptions,
   findsFilledDate,
@@ -59,7 +58,6 @@ export function scanCells(
   const view =
     store.getDataWindow?.(sheet.id, rows, cols) ?? store.getVisibleWindow(sheet.id, rows, cols);
   const n = cols.length;
-  const looks = new CellLooks();
 
   for (let r = 0; r < sheet.rowCount; r++) {
     for (let c = 0; c < n; c++) {
@@ -74,7 +72,7 @@ export function scanCells(
       const shown = reads_formats
         ? formattedNumberText(
             v,
-            looks.of(column, view.styles[view.styleIds[index] ?? 0]).numberFormat,
+            view.styles[view.styleIds[index] ?? 0]?.numberFormat,
             column?.numberLocale,
             look_in,
           )

@@ -103,7 +103,7 @@ import { xlsxAddon } from "@sheetwrite/xlsx";
 
 await initSheetwrite({ addons: [xlsxAddon()] });
 const source: WorkbookSnapshot = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   workbook: { activeSheet: "s" },
   sheets: [{
     id: "s", name: "Sales", order: 0, rowCount: 3,
@@ -139,7 +139,7 @@ Formulas import as formulas, and `SheetwriteStore.fromSnapshot` calculates them 
 
 ## Default font
 
-Import keeps the workbook's default font, the font of Excel's Normal cell style, as `workbook.defaultFont`: its family and its size in CSS pixels (11pt is `11 * 96 / 72`). It is Aptos Narrow 11 in files from Excel 365, Calibri 11 from Excel 2007 to 2021, Arial 10 from Excel 97 to 2003, and 等线 11 or 宋体 11 from Chinese-locale Excel and WPS. Cells whose font has the same family and size get no `fontFamily` or `fontSize` of their own, so they follow it. The grid draws them in it, as Excel does; see [the workbook default font](/docs/features/formatting/styles/#the-workbook-default-font).
+Import keeps the workbook's default font, the font of Excel's Normal cell style, as `workbook.defaultFont`: its family and its size in CSS pixels (11pt is `11 * 96 / 72`). It is Aptos Narrow 11 in files from Excel 365, Calibri 11 from Excel 2007 to 2021, Arial 10 from Excel 97 to 2003, and 等线 11 or 宋体 11 from Chinese-locale Excel and WPS. Cells whose font has the same family and size get no font name or size of their own, so they follow it. The grid draws them in it, as Excel does; see [the workbook default font](/docs/features/formatting/styles/#the-workbook-default-font).
 
 Excel counts column widths in characters of the default font's widest digit, so import converts them with that font: a column 9 characters wide is 63 px in a Calibri 11 workbook and 72 px in an 等线 11 one, as Excel shows them.
 
@@ -169,7 +169,7 @@ Each sheet takes the view of the file's first window: its frozen panes, active c
 
 ## Hyperlinks
 
-Hyperlinks retain stable IDs in Sheetwrite metadata. Internal targets use stable sheet IDs: a sheet rename does not retarget a link. Removing the destination atomically removes inbound links; undo restores them with the sheet. Activating a link whose target no longer exists is refused.
+Hyperlinks retain stable IDs in Sheetwrite metadata. Internal targets use stable sheet IDs, so a link still leads to its sheet after a rename. The target keeps its address when rows, columns or cells are inserted, deleted or moved, as in Excel. When its sheet is removed, the link stays with a broken target; undo restores both. Activating a link whose target no longer exists is refused.
 
 External targets may be absolute `http://` and `https://` URLs with a host, as Excel saves them, and `mailto:` addresses. Every other scheme (`javascript:`, `vbscript:`, `data:`, `file:` and the rest), user names and passwords in a URL, control characters, malformed URLs and internal OOXML relationship traversal are rejected before document mutation or activation. Import drops such a link with a `hyperlink` warning; the same rule applies to `setHyperlink`, synced operations, pasted links and the ribbon's **Link** form.
 

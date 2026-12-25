@@ -35,10 +35,9 @@ test("formatting controls change the live budget and XLSX preserves the edited s
   }, REVENUE);
   expect(styled.resolved).toBe(84250);
   expect(styled.style).toMatchObject({
-    bold: true,
-    fontFamily: "Georgia",
-    numberFormat: "0.00%",
-    border: { top: { width: 2 }, left: { style: "dashed" }, right: { style: "dotted" } },
+    numberFormat: { code: "0.00%" },
+    font: { name: "Georgia", bold: true },
+    borders: { left: { style: "dashed" }, right: { style: "dotted" }, top: { style: "medium" } },
   });
 
   await pick(page, "Number format", "General");
@@ -47,7 +46,7 @@ test("formatting controls change the live budget and XLSX preserves the edited s
       (address) => window.__sheetwriteFormattingGrid?.store.getCell(address).style?.numberFormat,
       REVENUE,
     ),
-  ).toBe("General");
+  ).toEqual({ code: "General" });
 
   // Format Cells opens on B3:C3 with Excel's tabs; Ctrl+1 in the grid opens it too.
   const format_cells = page.getByRole("dialog", { name: "Format Cells", exact: true });
@@ -136,10 +135,17 @@ test("a sideways scroll over bordered cells paints what a full repaint paints", 
     // Excel's All Borders, then thick right edges over fills: a right edge is
     // drawn by the cell left of it alone, so a half of it the shift cut off
     // stays missing unless the strip grows past the seam.
-    grid.styleRange(range(0, last_col), { border: { all: { color: "#1f4e79", width: 1 } } });
+    grid.styleRange(range(0, last_col), {
+      borders: {
+        left: { style: "thin", color: "#1f4e79" },
+        right: { style: "thin", color: "#1f4e79" },
+        top: { style: "thin", color: "#1f4e79" },
+        bottom: { style: "thin", color: "#1f4e79" },
+      },
+    });
     grid.styleRange(range(1, last_col), {
-      backgroundColor: "#fde9d9",
-      border: { right: { color: "#c00000", width: 3 } },
+      fill: { solid: "#fde9d9" },
+      borders: { right: { style: "thick", color: "#c00000" } },
     });
     grid.setSelection({ kind: "cell", addr: { sheet: sheet.id, row: 0, col: 0 } });
     // Frozen panes never shift; the budget's header row and labels are frozen.
@@ -350,7 +356,7 @@ test("a sideways scroll that leaves a number's ink on the row gutter's edge pain
     });
     grid.styleRange(
       { sheet: sheet.id, start: { row: 1, col: 0 }, end: { row: 1, col: 0 } },
-      { bold: true, align: "right", backgroundColor: "#ddf2e7" },
+      { font: { bold: true }, fill: { solid: "#ddf2e7" }, alignment: { horizontal: "right" } },
     );
     grid.setSelection({ kind: "cell", addr: { sheet: sheet.id, row: 9, col: 3 } });
     return scroll;

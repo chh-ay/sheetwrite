@@ -136,7 +136,7 @@ export class HistoryCells {
     };
     return range_part(range, this.cells(id, addresses_of(range))).cells.filter(
       ({ value, style }) =>
-        value.kind !== "literal" || value.value !== null || Object.keys(style ?? {}).length > 0,
+        value.kind !== "literal" || value.value !== null || (style ?? null) !== null,
     );
   }
 
@@ -154,12 +154,12 @@ export class HistoryCells {
   }
 }
 
-/** `{}` clears a style the write adds; an omitted style would keep it. */
+/** `null` clears a style the write adds; an omitted style would keep it. */
 function set_operation(
   addr: CellAddress,
   cell: Pick<SnapshotCell, "value" | "style"> | CapturedCell,
 ): SetOperation {
-  return { op: "set", addr, value: cell.value, style: cell.style ?? {} };
+  return { op: "set", addr, value: cell.value, style: cell.style ?? null };
 }
 
 function range_part(input: Range, sets: readonly SetOperation[]): SetRangeOperation {

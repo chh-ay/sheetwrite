@@ -76,7 +76,7 @@ describe("the search in JavaScript", () => {
     for (let row = 0; row < ROWS; row++) {
       for (let col = 0; col < 3; col++) {
         const addr = { sheet: SHEET, row, col };
-        const style = next() < 0.5 ? { style: { numberFormat: pick(FORMATS) } } : {};
+        const style = next() < 0.5 ? { style: { numberFormat: { code: pick(FORMATS) } } } : {};
         if (next() < 0.1) {
           const src = pick(FORMULAS);
           texts.push(src);

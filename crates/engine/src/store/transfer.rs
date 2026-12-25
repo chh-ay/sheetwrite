@@ -1,6 +1,8 @@
 //! Same-build instance migration; never exposed as the document persistence format.
 
 use super::*;
+use sheetwrite_document::{from_json, style_problem, to_json};
+
 use crate::calc::NamedRangeRef;
 use crate::transfer::Writer;
 use crate::transfer::{Reader, TransferResult, TransferSource};
@@ -206,6 +208,15 @@ impl CellStore {
         let mut store = Self::for_host(clock, 0);
         store.strings = input.strings()?;
         store.strings.epoch = store.strings.epoch.wrapping_add(1);
+        let read_style = |input: &mut Reader<'_>| {
+            from_json(&input.text()?)
+                .map_err(|error| ["invalid transferred style: ", &style_problem(&error)].concat())
+        };
+        store.styles.set_plain(read_style(&mut input)?);
+        for _ in 0..input.count()? {
+            let style = read_style(&mut input)?;
+            store.styles.add(style);
+        }
 
         store.tabs = Tabs::read_transfer(&mut input)?;
         store.read_objects(&input.text()?)?;
@@ -217,7 +228,7 @@ impl CellStore {
 
         store.graph = FormulaGraph::read_transfer(&mut input)?;
         store.edit = EditState::read_transfer(&mut input)?;
-        store.volatile_serial = f64::from_bits(input.u64()?);
+        store.time = SharedTime::at(f64::from_bits(input.u64()?));
         store.random = RandomSource::from_state(input.u64()?);
         store.limits = StorageLimits::read_transfer(&mut input)?;
 
@@ -330,10 +341,11 @@ impl CellStore {
             tabs,
             objects,
             strings,
+            styles,
             formula_slots: _, // as `sheets`
             graph,
             edit,
-            volatile_serial,
+            time,
             random,
             limits,
             circular,
@@ -359,6 +371,11 @@ impl CellStore {
 
         let mut out = Writer::new(STORE_TAG);
         out.strings(strings);
+        out.text(&to_json(styles.plain()));
+        out.usize(styles.formats().count());
+        for style in styles.formats() {
+            out.text(&to_json(style));
+        }
         tabs.write_transfer(&mut out);
         out.text(&objects.as_transfer());
         self.write_defined_names(&mut out);
@@ -366,7 +383,7 @@ impl CellStore {
 
         graph.write_transfer(&mut out);
         edit.write_transfer(&mut out);
-        out.u64(volatile_serial.to_bits());
+        out.u64(time.serial().to_bits());
         out.u64(random.state());
         limits.write_transfer(&mut out);
         self.write_sheets(&mut out);

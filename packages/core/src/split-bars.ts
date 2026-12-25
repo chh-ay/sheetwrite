@@ -5,7 +5,7 @@
 // makes the pane a press lands in the active one, and scrolls an active top
 // or left pane with the wheel.
 
-import { h } from "./dom.js";
+import { h, wheelScale } from "./dom.js";
 import {
   type GeometryLayoutController,
   type PaneAxis,
@@ -34,9 +34,6 @@ export interface SplitBarsHost {
   setSplit(split: SheetSplit | null, place: SplitPlacement): void;
   scheduleRender(): void;
 }
-
-/** A wheel's line, as browsers count `DOM_DELTA_LINE`, in CSS pixels. */
-const WHEEL_LINE_PX = 16;
 
 /**
  * The split's commands and bars over the active sheet's panes. A drag moves
@@ -276,12 +273,7 @@ export class SplitBars {
     // In a top or left pane the grid scrolls each axis itself: that pane's
     // own scroll on the axis it leads, and the scroller on the other one.
     event.preventDefault();
-    const scale =
-      event.deltaMode === WheelEvent.DOM_DELTA_LINE
-        ? WHEEL_LINE_PX
-        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
-          ? Math.max(rows.lead, columns.lead)
-          : 1;
+    const scale = wheelScale(event, Math.max(rows.lead, columns.lead));
     // Shift turns a vertical wheel sideways, as browsers scroll.
     const sideways = event.shiftKey && event.deltaX === 0;
     const dy = (sideways ? 0 : event.deltaY) * scale;

@@ -314,7 +314,7 @@ it("splits the selection into categories and series as Excel does", async () => 
         op: "set",
         addr: { sheet: "s1", row: r, col },
         value: { kind: "literal", value },
-        ...(is_date(r, col) ? { style: { numberFormat: "yyyy-mm-dd" } } : {}),
+        ...(is_date(r, col) ? { style: { numberFormat: { code: "yyyy-mm-dd" } } } : {}),
       })),
     );
     expect(grid.applyTransaction({ patches }).status).toBe("applied");

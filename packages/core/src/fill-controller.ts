@@ -5,7 +5,7 @@
 
 import { shiftA1Refs } from "./a1.js";
 import { cellDisplayText } from "./cell-input.js";
-import { cellLook } from "./cell-look.js";
+import { shownFormat, shownNumberFormat } from "./cell-look.js";
 import type { CustomList } from "./custom-lists.js";
 import {
   detectFillSeries,
@@ -18,10 +18,11 @@ import type { SelRect } from "./selection.js";
 import type { SheetwriteStore } from "./store.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { UnloadedCells } from "./store/unloaded-cells.js";
-import type { CellScalar, CellStyle, CellValue } from "./types/cell.js";
+import type { CellScalar, CellValue } from "./types/cell.js";
 import type { Range, SheetId } from "./types/coordinates.js";
 import type { CommitReason, DocumentOp, Sheet, SnapshotCell } from "./types/document.js";
 import type { Store } from "./types/store.js";
+import type { Style } from "./types/style.js";
 import type { ApplyTransactionResult } from "./types/transaction.js";
 import {
   type CopiedValidation,
@@ -67,7 +68,8 @@ export interface FillControllerDeps {
 interface FillCell {
   readonly value: CellValue;
   readonly resolved: CellScalar;
-  readonly style: CellStyle;
+  /** The cell's own format. */
+  readonly style: Style | null;
   readonly formula: string | null;
   /** Whether the cell shows a date or only a time, which sets how one cell steps. */
   readonly kind: "date" | "time" | null;
@@ -161,9 +163,9 @@ export class FillController {
     const col = !vertical && end.c0 < source.rect.c0 ? end.c0 : end.c1;
     const write = this.write(plan, row, col);
     if (write.value.kind === "error") return write.value.error;
-    return write.value.kind === "literal"
-      ? cellDisplayText(write.value.value, write.style.numberFormat)
-      : null;
+    if (write.value.kind !== "literal") return null;
+    const format = shownNumberFormat(write.style, this.deps.sheet().columns[col]);
+    return cellDisplayText(write.value.value, format);
   }
 
   /**
@@ -302,7 +304,7 @@ export class FillController {
       cells: this.read_cells(coordinates, unread).map((cell, index) => ({
         ...cell,
         kind: numberFormatDateKind(
-          cellLook(columns[coordinates[index]?.col ?? -1], cell.style).numberFormat,
+          shownNumberFormat(cell.style, columns[coordinates[index]?.col ?? -1]),
         ),
       })),
     };
@@ -377,7 +379,11 @@ export class FillController {
    * What the fill writes into cell (`row`, `col`) in the plan's rows, with the
    * format of the source cell it repeats.
    */
-  private write(plan: FillPlan, row: number, col: number): { value: CellValue; style: CellStyle } {
+  private write(
+    plan: FillPlan,
+    row: number,
+    col: number,
+  ): { value: CellValue; style: Style | null } {
     const { rect, vertical } = plan;
     // The source cell this target repeats; series steps count along the fill axis.
     const rows = rect.r1 - rect.r0 + 1;
@@ -390,18 +396,24 @@ export class FillController {
     const from_row = vertical && step.kind === "tile" ? rect.r0 + step.sourceIndex : source_row;
     const from_col = !vertical && step.kind === "tile" ? rect.c0 + step.sourceIndex : source_col;
     const cell = plan.at(from_row, from_col);
-    // Fill copies the source cell's format along with its value, as in Excel.
-    if (step.kind === "value")
-      return { value: { kind: "literal", value: step.value }, style: cell.style };
+    // Fill copies what the source cell shows along with its value, as in Excel.
+    const style = vertical
+      ? cell.style
+      : shownFormat(
+          cell.style,
+          this.deps.sheet().columns[from_col],
+          this.deps.store.getWorkbook().plainStyle,
+        );
+    if (step.kind === "value") return { value: { kind: "literal", value: step.value }, style };
     // A typed error repeats as the error, not as its text.
-    if (cell.value.kind === "error") return { value: cell.value, style: cell.style };
+    if (cell.value.kind === "error") return { value: cell.value, style };
     if (cell.formula === null) {
-      return { value: { kind: "literal", value: cell.resolved }, style: cell.style };
+      return { value: { kind: "literal", value: cell.resolved }, style };
     }
     const d_row = plan.dataRow(row) - plan.dataRow(from_row);
     return {
       value: { kind: "formula", src: shiftA1Refs(cell.formula, d_row, col - from_col) },
-      style: cell.style,
+      style,
     };
   }
 

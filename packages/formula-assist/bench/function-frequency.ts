@@ -51,7 +51,7 @@ const IDENTIFIER = /^[A-Z_$][A-Z0-9_$]*$/i;
 
 await initSheetwrite();
 const store = SheetwriteStore.fromSnapshot({
-  schemaVersion: 1,
+  schemaVersion: 2,
   sheets: [
     {
       id: "s0",

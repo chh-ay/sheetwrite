@@ -154,7 +154,7 @@ function order_operations(): DocumentOp[] {
       start: { row: 1, col: field("revenue") },
       end: { row: ORDER_ROWS, col: field("revenue") },
     },
-    style: { numberFormat: MONEY },
+    style: { numberFormat: { code: MONEY } },
   });
   return operations;
 }

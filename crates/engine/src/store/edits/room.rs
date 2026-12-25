@@ -12,11 +12,29 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::edit_state::WriteMode;
 use crate::store::CellStore;
 
+/// When the limit of unsaved cells is asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum UnsavedLimit {
+    OfThisList,
+    /// The list is one part of an edit, and a later part can take cells away.
+    OfWholeEdit,
+}
+
 /// A cell counts once, however often the list writes it.
-#[derive(Default)]
 pub(super) struct NeededRoom<'s> {
     unsaved: FxHashMap<&'s SheetId, UnsavedCells>,
+    limit: UnsavedLimit,
     formula_count: usize,
+}
+
+impl NeededRoom<'_> {
+    pub(super) fn new(limit: UnsavedLimit) -> Self {
+        Self {
+            unsaved: FxHashMap::default(),
+            limit,
+            formula_count: 0,
+        }
+    }
 }
 
 /// On a sheet with a data source.
@@ -29,7 +47,7 @@ struct UnsavedCells {
 
 impl CellStore {
     pub(super) fn check_room_for(&self, steps: &[CellStep]) -> Result<(), NoRoom> {
-        let mut room = NeededRoom::default();
+        let mut room = NeededRoom::new(UnsavedLimit::OfThisList);
 
         for step in steps {
             match step {
@@ -83,6 +101,7 @@ impl CellStore {
         };
 
         let held_count = cells.paged_stats().map_or(0, |stats| stats.dirty_cells);
+        let is_limited = room.limit == UnsavedLimit::OfThisList;
         let of_sheet = room.unsaved.entry(sheet_id).or_default();
         for (row, column) in written {
             of_sheet.written_count += 1;
@@ -91,7 +110,7 @@ impl CellStore {
             }
 
             of_sheet.new.insert((row, column));
-            if held_count + of_sheet.new.len() > count_max {
+            if is_limited && held_count + of_sheet.new.len() > count_max {
                 return Err(NoRoom::UnsavedCells { count_max });
             }
         }

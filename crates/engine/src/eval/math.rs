@@ -1,10 +1,13 @@
 //! Bounded math, rounding, and numeric aggregation functions.
 
 use crate::calc::Func;
+use crate::convert::excel_integer;
 use crate::row_visibility::SkippedRows;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
+use super::almost_whole::almost_whole_places;
 use super::functions::{integer_arg, number_arg, require_arity, FuncAccumulator};
+use super::near_zero;
 use super::number_format::{self, round_decimal, Rounding};
 use super::value::{aggregate_number, whole_number_operand};
 
@@ -26,7 +29,10 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
         Func::Power => binary(values, excel_power),
         Func::Floor => significance(values, f64::floor, Err(FormulaError::DivZero)),
         Func::Ceiling => significance(values, f64::ceil, Ok(0.0)),
-        Func::Int => unary(values, |value| Ok(value.floor())),
+        Func::Int => unary(
+            values,
+            |value| Ok(number_format::significant(value).floor()),
+        ),
         Func::Trunc => trunc(values),
         Func::Sign => unary(values, excel_sign),
         Func::Pi => require_arity(values, 0, 0)
@@ -60,13 +66,30 @@ fn excel_sqrt(value: f64) -> Result<f64, FormulaError> {
     }
 }
 
-/// MOD: the remainder with the divisor's sign, `#DIV/0!` for a zero divisor.
+/// MOD refuses quotients from here on (Excel 16.0.20625).
+const MOD_QUOTIENT_LIMIT: f64 = 1.1259e12;
+
+/// MOD: the exact remainder with the divisor's sign, so `MOD(7,0.7)` is
+/// 4.4E-16, the part that 0.7 lacks as a double. `#DIV/0!` for a zero divisor.
+#[expect(
+    clippy::modulo_arithmetic,
+    reason = "`%` rounds nothing; the steps after it give the divisor's sign"
+)]
 fn excel_mod(number: f64, divisor: f64) -> Result<f64, FormulaError> {
     if divisor == 0.0 {
-        Err(FormulaError::DivZero)
-    } else {
-        Ok(number - divisor * (number / divisor).floor())
+        return Err(FormulaError::DivZero);
     }
+    if (number / divisor).abs() >= MOD_QUOTIENT_LIMIT {
+        return Err(FormulaError::Num);
+    }
+
+    let remainder = number % divisor;
+    if remainder == 0.0 || (remainder < 0.0) == (divisor < 0.0) {
+        return Ok(remainder);
+    }
+    // A tiny remainder of the other sign rounds up to the whole divisor.
+    let moved = remainder + divisor;
+    Ok(if moved == divisor { 0.0 } else { moved })
 }
 
 /// The largest whole exponent that [`excel_power_of`] multiplies out.
@@ -185,6 +208,16 @@ fn excel_log10(value: f64) -> Result<f64, FormulaError> {
     }
 }
 
+/// `number` at 15 significant digits if it has a fraction, so that
+/// 2.999999999999999 is 3. Larger whole numbers keep their last digits.
+fn without_rounding_error(number: f64) -> f64 {
+    if number.fract() == 0.0 {
+        number
+    } else {
+        number_format::significant(number)
+    }
+}
+
 /// MROUND: 0 when either argument is 0, and `#NUM!` when their signs differ
 /// or the quotient overflows (`MROUND(9E307,1E-300)` in Excel 16).
 fn excel_mround(number: f64, multiple: f64) -> Result<f64, FormulaError> {
@@ -194,7 +227,8 @@ fn excel_mround(number: f64, multiple: f64) -> Result<f64, FormulaError> {
     if number.is_sign_negative() != multiple.is_sign_negative() {
         return Err(FormulaError::Num);
     }
-    finite(finite(number / multiple)?.round() * multiple)
+    let multiples = without_rounding_error(finite(number / multiple)?).round();
+    finite(multiples * multiple)
 }
 
 /// QUOTIENT: the integer part of the division, `#DIV/0!` for a zero
@@ -239,7 +273,10 @@ const ROUND_PLACES: std::ops::RangeInclusive<i64> = -308..=308;
 fn round(values: &FuncAccumulator, rounding: Rounding) -> Value {
     let result = require_arity(values, 2, 2).and_then(|_| {
         let number = number_arg(values, 0, None)?;
-        let places = integer_arg(values, 1, None)?;
+        let places = excel_integer(match rounding {
+            Rounding::Nearest => almost_whole_places(number_arg(values, 1, None)?),
+            Rounding::Away | Rounding::Toward => number_arg(values, 1, None)?,
+        })?;
         if !ROUND_PLACES.contains(&places) {
             return Err(FormulaError::Num);
         }
@@ -248,10 +285,17 @@ fn round(values: &FuncAccumulator, rounding: Rounding) -> Value {
     result.map_or_else(Value::Error, Value::number)
 }
 
+/// The multiple of `significance` that `operation` rounds `number` to. The
+/// quotient is read at 15 significant digits, so `FLOOR(0.3,0.1)` sees exactly
+/// 3 multiples rather than 2.9999999999999996.
+pub(super) fn nearby_multiple(number: f64, significance: f64, operation: fn(f64) -> f64) -> f64 {
+    let multiples = operation(number_format::significant(number / significance));
+    number_format::significant(multiples * significance)
+}
+
 /// FLOOR and CEILING: a multiple of `significance`. A positive number with a
 /// negative significance is `#NUM!`; `zero_significance` is the result for a
-/// zero significance. The quotient is read at 15 significant digits, so
-/// `FLOOR(0.3,0.1)` sees exactly 3 multiples rather than 2.9999999999999996.
+/// zero significance.
 fn significance(
     values: &FuncAccumulator,
     operation: fn(f64) -> f64,
@@ -264,8 +308,7 @@ fn significance(
         if number > 0.0 && significance < 0.0 {
             return Err(FormulaError::Num);
         }
-        let multiples = operation(number_format::significant(number / significance));
-        finite(number_format::significant(multiples * significance))
+        finite(nearby_multiple(number, significance, operation))
     });
     result.map_or_else(Value::Error, Value::number)
 }
@@ -278,7 +321,7 @@ fn parity(values: &FuncAccumulator, is_odd: bool) -> Value {
             return Err(FormulaError::Value);
         }
 
-        let number = number_arg(values, 0, None)?.trunc();
+        let number = without_rounding_error(number_arg(values, 0, None)?).trunc();
 
         Ok((number.rem_euclid(2.0) != 0.0) == is_odd)
     });
@@ -298,11 +341,9 @@ fn precise(values: &FuncAccumulator, operation: fn(f64) -> f64) -> Value {
             return Ok(0.0);
         }
 
-        let multiples = operation(number_format::significant(number / significance));
-
         // Adding zero turns a negative zero, such as the ceiling of -0.5,
         // into 0.
-        finite(number_format::significant(multiples * significance) + 0.0)
+        finite(nearby_multiple(number, significance, operation) + 0.0)
     });
 
     result.map_or_else(Value::Error, Value::number)
@@ -317,6 +358,7 @@ fn binary_numbers<T>(
     operation(number_arg(values, 0, None)?, number_arg(values, 1, None)?)
 }
 
+/// TRUNC: ROUNDDOWN with 0 as the usual number of places.
 fn trunc(values: &FuncAccumulator) -> Value {
     if let Err(error) = require_arity(values, 1, 2) {
         return Value::Error(error);
@@ -326,16 +368,11 @@ fn trunc(values: &FuncAccumulator) -> Value {
         Err(error) => return Value::Error(error),
     };
     let digits = match integer_arg(values, 1, Some(0)) {
-        Ok(value) if (-308..=308).contains(&value) => value as i32,
+        Ok(value) if ROUND_PLACES.contains(&value) => value as i32,
         Ok(_) => return Value::Error(FormulaError::Num),
         Err(error) => return Value::Error(error),
     };
-    let factor = 10f64.powi(digits.abs());
-    Value::number(if digits >= 0 {
-        (number * factor).trunc() / factor
-    } else {
-        (number / factor).trunc() * factor
-    })
+    Value::number(round_decimal(number, digits, Rounding::Toward))
 }
 
 fn product(values: &FuncAccumulator) -> Value {
@@ -534,6 +571,8 @@ pub(super) struct SubtotalFold {
     function: i64,
     count: usize,
     aggregate: f64,
+    /// The number added last, which [`near_zero::total`] asks for.
+    last: f64,
     mean: f64,
     squared_deviations: f64,
     error: Option<FormulaError>,
@@ -551,6 +590,7 @@ impl SubtotalFold {
                 6 => 1.0,
                 _ => 0.0,
             },
+            last: 0.0,
             mean: 0.0,
             squared_deviations: 0.0,
             error: None,
@@ -597,10 +637,6 @@ impl SubtotalFold {
     fn add(&mut self, number: f64) {
         self.count += 1;
         match self.function {
-            1 => {
-                let weight = 1.0 / self.count as f64;
-                self.mean = self.mean.mul_add(1.0 - weight, number * weight);
-            }
             4 => self.aggregate = self.aggregate.max(number),
             5 => self.aggregate = self.aggregate.min(number),
             6 => self.aggregate *= number,
@@ -609,10 +645,12 @@ impl SubtotalFold {
                 self.mean += delta / self.count as f64;
                 self.squared_deviations += delta * (number - self.mean);
             }
-            _ => self.aggregate += number,
+            _ => {
+                self.aggregate += number;
+                self.last = number;
+            }
         }
         let selected = match self.function {
-            1 => self.mean,
             7 | 8 | 10 | 11 => self.squared_deviations,
             _ => self.aggregate,
         };
@@ -627,7 +665,8 @@ impl SubtotalFold {
         }
         match self.function {
             1 if self.count == 0 => Value::Error(FormulaError::DivZero),
-            1 => Value::number(self.mean),
+            1 => Value::number(near_zero::total(self.aggregate, self.last) / self.count as f64),
+            9 => Value::number(near_zero::total(self.aggregate, self.last)),
             2 | 3 => Value::number(self.count as f64),
             7 | 8 | 10 | 11 => {
                 let sample = matches!(self.function, 7 | 10);

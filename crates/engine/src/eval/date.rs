@@ -1,5 +1,7 @@
 //! Excel serial date conversion, parsing, and formatting.
 
+use std::cell::Cell;
+
 use crate::calc::Func;
 use crate::clock::local_milliseconds;
 use crate::convert::div_floor;
@@ -8,11 +10,11 @@ use crate::families::{is_resident, Module};
 use crate::types::FormulaError;
 use crate::types::{EvalResult, Value};
 
+use super::almost_whole::{almost_whole, position_arg};
 use super::day_count::{days_360_worksheet, Basis, Date};
 use super::functions::{
     bool_arg, integer_arg, number_arg, require_arity, text_arg, FuncAccumulator,
 };
-use super::lookup::almost_whole;
 use super::number_locale::Shown;
 use super::value::{number_from_text, number_from_value, read_date_time};
 
@@ -36,9 +38,34 @@ pub(crate) struct YearMonthDay {
 /// What the user's wall clock shows, as a serial. `recalculateVolatile` of the
 /// TypeScript store converts its date the same way, so both agree in every time
 /// zone.
-pub(crate) fn host_clock_serial() -> f64 {
+pub(super) fn host_clock_serial() -> f64 {
     // Whole milliseconds, so only the division rounds, as in core's `dateToSerial`.
     (local_milliseconds() + UNIX_EPOCH_SERIAL as f64 * MILLISECONDS_PER_DAY) / MILLISECONDS_PER_DAY
+}
+
+/// The time that TODAY and NOW give, in cells, conditional formats and all other
+/// rules. The first one that asks after [`Self::forget`] reads the clock, and the
+/// others get the same moment. An edit that nobody asks for the time never leaves the
+/// engine for it, which would cost more than the edit.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SharedTime(Cell<Option<f64>>);
+
+impl SharedTime {
+    pub(crate) const fn at(serial: f64) -> Self {
+        Self(Cell::new(Some(serial)))
+    }
+
+    pub(crate) fn serial(&self) -> f64 {
+        self.0.get().unwrap_or_else(|| {
+            let serial = host_clock_serial();
+            self.0.set(Some(serial));
+            serial
+        })
+    }
+
+    pub(crate) fn forget(&mut self) {
+        *self = Self::default();
+    }
 }
 
 /// The days from 1970-01-01 to a date of the real (proleptic Gregorian)
@@ -983,7 +1010,7 @@ fn day_or_month(values: &FuncAccumulator, index: usize) -> Result<i64, FormulaEr
 /// DATE(year, month, day); `#NUM!` for a date before the calendar starts.
 fn date_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 3, 3)?;
-    let year = integer_arg(values, 0, None)?;
+    let year = position_arg(values, 0, None)?;
     let month = day_or_month(values, 1)?;
     let day = day_or_month(values, 2)?;
     if month == MAX_DATE_TIME_PART {
@@ -1021,7 +1048,10 @@ fn time_value_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
 /// `WEEKDAY(serial, [return_type])`.
 fn weekday_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 1, 2)?;
-    Ok(weekday_number(shown_date_arg(values, 0)?, integer_arg(values, 1, Some(1))?)? as f64)
+    Ok(weekday_number(
+        shown_date_arg(values, 0)?,
+        position_arg(values, 1, Some(1))?,
+    )? as f64)
 }
 
 /// `WEEKNUM(serial, [return_type])`.
@@ -1029,7 +1059,7 @@ fn week_num_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 1, 2)?;
     Ok(week_number(
         serial_date_arg(values, 0)?,
-        integer_arg(values, 1, Some(1))?,
+        position_arg(values, 1, Some(1))?,
     )? as f64)
 }
 

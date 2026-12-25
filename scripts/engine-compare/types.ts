@@ -124,7 +124,6 @@ export type Step =
   | { op: "model"; model: DataModel }
   | { op: "links"; links: ExternalLink[] }
   | { op: "hide"; sheet: number; manual: number[]; kept: number[] | null }
-  | { op: "blockers"; sheet: number; bounds: number[] }
   | { op: "iterate"; enabled: boolean; iterations: number; change: number }
   | { op: "undo" }
   | { op: "redo" }
@@ -271,4 +270,4 @@ export interface Surface {
 }
 
 /** Raise this when a step, an observation or what a step does changes. */
-export const PROTOCOL = 4;
+export const PROTOCOL = 5;

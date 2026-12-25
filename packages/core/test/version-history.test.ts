@@ -39,7 +39,7 @@ afterAll(() => {
 /** One 100-row sheet whose A1 holds `value`, with one note. */
 function snapshot(value = 10): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: "budget",
     version: 0,
     workbook: { activeSheet: "sales" },

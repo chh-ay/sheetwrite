@@ -71,7 +71,7 @@
   /* The canvas painter's cell padding at zoom 1 (cellPadding in src); the
      editor sets its own when the zoom changes it. */
   --sheetwrite-cell-pad: 6px;
-  /* One cell indent level, CellStyle.indent's step on the canvas. */
+  /* One cell indent level, a step of `Alignment.indent` on the canvas. */
   --sheetwrite-indent-step: 9px;
 }
 

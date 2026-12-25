@@ -19,6 +19,8 @@ mod everyday_tests;
 mod finance_tests;
 mod lifting_tests;
 mod math_tests;
+mod near_zero_tests;
+mod row_column_tests;
 mod statistics_tests;
 mod text_date_tests;
 mod workbook_cases;
@@ -559,7 +561,7 @@ fn subtotal_function_rules() {
             ("=SUBTOTAL(3,A1:A5)", "4"),
             ("=SUBTOTAL(9,E1:E2)", "#DIV/0!"),
             ("=SUBTOTAL(11,B1:B8)", "4"),
-            ("=SUBTOTAL(1,C1:C2)=C1", "TRUE"),
+            ("=SUBTOTAL(1,C1:C2)", "#NUM!"),
             ("=SUBTOTAL(12,D1)", "#VALUE!"),
             ("=SUBTOTAL(109,D1:D2)", "3"),
             ("=SUBTOTAL(112,D1)", "#VALUE!"),
@@ -808,6 +810,7 @@ fn information_functions() {
         ("=ISNONTEXT(Data!F1)", "TRUE"),
         // N and T read the top-left cell of a range.
         ("=N(Data!A1:A3)", "1"),
+        ("=SUMPRODUCT(N(+Data!A1:A3))", "6"),
         ("=T(Data!D2:D3)", "x"),
         ("=ISNONTEXT(Data!D2)", "FALSE"),
         ("=ISREF(Data!A1:B2)", "TRUE"),

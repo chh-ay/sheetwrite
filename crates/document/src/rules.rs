@@ -37,6 +37,8 @@ pub(crate) fn check(
         return Err(ObjectRefusal::OverlapsMerge(merge));
     }
 
+    workbook_names::check(objects, previous)?;
+
     // An object of these types was read, so their code is there.
     if previous
         .iter()
@@ -71,7 +73,6 @@ fn check_on_demand_family(
     images: &Images,
     previous: &ObjectChanges,
 ) -> Result<(), ObjectRefusal> {
-    workbook_names::check(objects, previous)?;
     pictures::check(objects, images, previous)?;
     named_views::check(objects, previous)?;
     sparklines::check(objects, previous)?;

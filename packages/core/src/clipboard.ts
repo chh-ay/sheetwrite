@@ -1,6 +1,7 @@
 import type { CopiedConditionalFormat, CopiedNote } from "./paste-rules.js";
-import type { CellHyperlink, CellScalar, CellStyle, CellValue } from "./types/cell.js";
+import type { CellHyperlink, CellScalar, CellValue } from "./types/cell.js";
 import type { Range } from "./types/coordinates.js";
+import type { Style } from "./types/style.js";
 import type { CopiedValidation } from "./validation-transfer.js";
 
 /**
@@ -11,7 +12,8 @@ import type { CopiedValidation } from "./validation-transfer.js";
 export interface ClipboardCell {
   value: CellValue;
   resolved: CellScalar;
-  style: CellStyle;
+  /** What the cell showed: its own format, or that of its column. */
+  style: Style;
 }
 
 /**

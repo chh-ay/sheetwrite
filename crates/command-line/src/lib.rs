@@ -49,7 +49,7 @@ pub fn run(
     };
 
     let written = match result {
-        Ok(outcome) => write_outcome(&outcome, arguments.json, output),
+        Ok(outcome) => write_outcome(&outcome, arguments.json, output, messages),
         Err(failure) => write_failure(&failure, arguments.json, output, messages),
     };
 
@@ -77,7 +77,12 @@ fn write_outcome(
     outcome: &Outcome,
     is_json: bool,
     output: &mut impl Write,
+    messages: &mut impl Write,
 ) -> io::Result<ExitStatus> {
+    if let Some(missing) = &outcome.missing_zone {
+        let warning = format!("warning: {missing}\n");
+        messages.write_all(without_controls(warning.as_bytes()).as_bytes())?;
+    }
     if is_json {
         outcome.report.write_json(output)?;
     } else {

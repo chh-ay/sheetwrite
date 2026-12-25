@@ -12,13 +12,9 @@ import type {
   RuntimeResourceSnapshot,
 } from "../resource-accounting.js";
 import type {
-  CellAlign,
   CellHyperlink,
   CellScalar,
-  CellStyle,
-  CellTextRotation,
   CellValue,
-  CellVerticalAlign,
   Column,
   ColumnFilter,
   ConditionalFormatRule,
@@ -62,12 +58,14 @@ import type {
   ProgressPresentation,
   ProgressTask,
 } from "./notice.js";
+import type { PaintedStyle } from "./painted-style.js";
 import type { PictureRef, SheetPicture } from "./picture.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./pivot.js";
 import type { Problem } from "./problem.js";
 import type { CellRenderer, Theme } from "./render.js";
 import type { SheetSlicer } from "./slicer.js";
 import type { Store } from "./store.js";
+import type { Alignment, TextRotation, Style } from "./style.js";
 import type {
   ApplyTransactionResult,
   ChangeEvent,
@@ -296,7 +294,7 @@ export interface GridActions {
   /** Turn strikethrough on or off for the selection, based on the focus cell. */
   toggleStrikethrough(): void;
   /** Set the selection's horizontal text alignment. */
-  setAlign(align: CellAlign): void;
+  setAlign(align: NonNullable<Alignment["horizontal"]>): void;
   /** Set the selection's text color; null returns it to automatic (the theme color). */
   setTextColor(color: string | null): void;
   /**
@@ -314,12 +312,12 @@ export interface GridActions {
   setBorders(preset: BorderPreset): void;
   /** Set the selection's font family; null returns it to the column/theme font. */
   setFontFamily(family: string | null): void;
-  /** Set the selection's font size in CSS pixels; null returns it to the default. */
+  /** Set the selection's font size in points; null returns it to the default. */
   setFontSize(size: number | null): void;
   /** Step the focus cell's font size to the next larger (1) or smaller (-1) standard size. */
   stepFontSize(direction: 1 | -1): void;
   /** Set the selection's vertical text alignment. */
-  setVerticalAlign(align: CellVerticalAlign): void;
+  setVerticalAlign(align: NonNullable<Alignment["vertical"]>): void;
   /**
    * Move the selection's text one indent level in (1) or out (-1) from the
    * focus cell's level, as Excel's Increase Indent and Decrease Indent do.
@@ -328,10 +326,10 @@ export interface GridActions {
    */
   stepIndent(direction: 1 | -1): void;
   /**
-   * Set the selection's text orientation: an angle from -90 to 90 degrees, or
-   * `"vertical"` for stacked letters; null returns it to horizontal text.
+   * Set the selection's text orientation, such as `{ degrees: 45 }` or
+   * `{ stacked: true }`; null returns it to horizontal text.
    */
-  setTextRotation(rotation: CellTextRotation | null): void;
+  setTextRotation(rotation: TextRotation | null): void;
   /** Turn text wrapping on or off for the selection, based on the focus cell. */
   toggleWrap(): void;
   /** Set the selection's number format; null returns it to the column's format. */
@@ -467,11 +465,7 @@ export interface GridActions {
    * format; OK applies what changed. The dialog's code loads the first time it
    * opens. Does nothing on a read-only grid.
    */
-  formatCells(format?: {
-    style?: Partial<CellStyle>;
-    border?: BorderPreset;
-    tab?: FormatCellsTab;
-  }): void;
+  formatCells(format?: { style?: Style; border?: BorderPreset; tab?: FormatCellsTab }): void;
   /**
    * Open the Data Validation dialog for the selection (Data › Data Validation).
    * As in Excel, its Settings, Input Message and Error Alert tabs show the
@@ -1134,6 +1128,8 @@ export interface GridConfig {
   };
   /** Bottom sheet-tab bar for multi-sheet workbooks (default true). */
   tabs?: boolean;
+  /** The bars on the headers that a user drags to freeze rows and columns (default true). */
+  freezeBars?: boolean;
   /**
    * Built-in keyboard handling. `true` (default) keeps Excel's default
    * bindings. An object replaces individual action bindings; omitted actions
@@ -1590,11 +1586,10 @@ export interface Grid extends Disposable {
   /** Query undo/redo availability and formatting active/mixed/disabled state. */
   getCommandState(command: GridCommandName): GridCommandState;
   /**
-   * The style the focus cell shows. It is the cell's own style over its
-   * column's `cellStyle`, with the column's `numberFormat` when neither sets
-   * one. Empty when nothing is selected.
+   * What the focus cell looks like, for a toolbar: its own format, or that of its
+   * column. Colors are `#rrggbb`, sizes CSS pixels. A plain look when nothing is selected.
    */
-  getFocusCellStyle(): CellStyle;
+  getFocusCellStyle(): PaintedStyle;
   /**
    * Totals for the current selection, for a status bar. Large selections are
    * read in chunks between frames, so the page stays responsive; abort
@@ -1737,7 +1732,10 @@ export interface Grid extends Disposable {
    * @see Transaction
    */
   applyTransaction(transaction: GridTransaction): ApplyTransactionResult;
-  /** Export the whole workbook document, complete, and the same for the same workbook every time. */
+  /**
+   * Export the whole workbook document, complete, and the same for the same workbook every time.
+   * Cells with the same format share one `style` object, so replace it to change a single cell.
+   */
   exportSnapshot(): WorkbookSnapshot;
   /**
    * Apply changes from your server, such as a collaborator's edits. They do not
@@ -2282,7 +2280,7 @@ export interface Grid extends Disposable {
    * undoable transaction. Styles land in the store and paint in the canvas —
    * unlike {@link highlightCells}, which draws a translucent overlay above it.
    */
-  styleRange(range: Range, style: Partial<CellStyle> | null): void;
+  styleRange(range: Range, style: Style | null): void;
   /** Open the cell editor at a view cell, optionally seeding text / selecting all. */
   beginEdit(row: number, col: number, initial?: string, selectAll?: boolean): void;
   /**

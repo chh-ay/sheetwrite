@@ -60,7 +60,7 @@ function clear(row: number, col: number): DocumentOp {
 
 function snapshot(columns = COLUMNS): WorkbookSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documentId: DOCUMENT,
     version: 0,
     workbook: { activeSheet: "s1" },
@@ -400,6 +400,29 @@ describe("undo and redo", () => {
       expect(shown(store)).toEqual(after_shown);
     });
   }
+
+  it("an edit reports the mark it brings, not an operation it left out", () => {
+    const { store, controller, commit } = controlled();
+    commit(ACROSS);
+    const other = opened(store.exportSnapshot());
+
+    // A merge of one cell isn't one, so it's left out, and the engine adds the mark.
+    const left_out: DocumentOp = {
+      op: "addMerge",
+      sheet: "s1",
+      merge: { r0: 20, c0: 0, r1: 20, c1: 0 },
+    };
+    const outcome = controller.commit([DOWN, left_out], "api");
+    expect(shown(store)).toEqual(ACROSS_HOLDS);
+
+    if (outcome.status !== "applied") throw new Error(outcome.status);
+    const { patches } = outcome.transaction;
+    expect(patches.map(({ op }) => op)).toEqual(["set", "setSpillHolders"]);
+
+    other.applyTransaction({ patches }, { source: "remote" });
+    expect(shown(other)).toEqual(ACROSS_HOLDS);
+    expect(other.exportSnapshot().sheets).toEqual(store.exportSnapshot().sheets);
+  });
 
   it("undoing the holder's entry lets the other one take the cells", () => {
     const { store, controller, commit } = controlled();

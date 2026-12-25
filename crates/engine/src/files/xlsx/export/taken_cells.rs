@@ -56,6 +56,13 @@ pub(super) struct Spilling {
     pub(super) calculation_error: u8,
 }
 
+impl Spilling {
+    /// Whether the result fills more cells, or would with room for it.
+    pub(super) const fn needs_area(&self) -> bool {
+        self.installed.is_some() || self.blocked.is_some()
+    }
+}
+
 struct TakenFormula {
     text: Range<usize>,
     spilling: Option<Box<Spilling>>,

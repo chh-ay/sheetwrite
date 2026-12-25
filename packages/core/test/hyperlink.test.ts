@@ -1,22 +1,12 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, mock } from "bun:test";
 
-import {
-  MAX_CELL_FONT_SIZE,
-  MIN_CELL_FONT_SIZE,
-  sanitizeCellStyle,
-} from "../src/cell-style-fields.js";
 import { ContextMenu } from "../src/context-menu.js";
 import { SheetwriteError } from "../src/errors.js";
 import { DEFAULT_THEME, GridImpl, initSheetwrite } from "../src/grid.js";
-import {
-  hyperlinkAt,
-  isSafeExternalHyperlink,
-  resolveHyperlinkTarget,
-  sanitizeCellHyperlink,
-} from "../src/hyperlink.js";
+import { hyperlinkAt, isSafeExternalHyperlink, resolveHyperlinkTarget } from "../src/hyperlink.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { CellHyperlink, GridOptions, Workbook } from "../src/types.js";
+import type { CellHyperlink, GridOptions, Style, Workbook } from "../src/types.js";
 import { makeWorkbook, mountHost, scrollerOf, sheet } from "./fixtures.js";
 
 function external_link(url = "https://example.com/report?q=1"): CellHyperlink {
@@ -95,61 +85,6 @@ describe("hyperlink policy", () => {
     }
   });
 
-  it("sanitizes cell styles without invoking accessors or cloning hostile graphs", () => {
-    expect(
-      sanitizeCellStyle({
-        color: "#123456",
-        bold: true,
-        fontSize: 16,
-        border: { bottom: { color: "#654321", width: 2, style: "solid" } },
-      }),
-    ).toEqual({
-      color: "#123456",
-      bold: true,
-      fontSize: 16,
-      border: { bottom: { color: "#654321", width: 2, style: "solid" } },
-    });
-    for (const font_size of [MIN_CELL_FONT_SIZE, MAX_CELL_FONT_SIZE]) {
-      expect(sanitizeCellStyle({ fontSize: font_size })).toEqual({ fontSize: font_size });
-    }
-    for (const font_size of [Number.POSITIVE_INFINITY, 546, 1]) {
-      expect(sanitizeCellStyle({ fontSize: font_size })).toBeNull();
-    }
-    const excel_alignment = {
-      align: "centerAcrossSelection",
-      verticalAlign: "distributed",
-      shrinkToFit: true,
-      textRotation: "vertical",
-    } as const;
-    expect(sanitizeCellStyle(excel_alignment)).toEqual(excel_alignment);
-    for (const text_rotation of [91, 1.5, "up"]) {
-      expect(sanitizeCellStyle({ textRotation: text_rotation })).toBeNull();
-    }
-    expect(sanitizeCellStyle({ color: "x".repeat(1_000_000) })).toBeNull();
-    expect(sanitizeCellStyle({ unknown: { deep: { graph: new Array(10_000) } } })).toBeNull();
-
-    let getter_calls = 0;
-    const getter_style = Object.defineProperty({}, "color", {
-      enumerable: true,
-      get() {
-        getter_calls += 1;
-        return "#123456";
-      },
-    });
-    expect(sanitizeCellStyle(getter_style)).toBeNull();
-    expect(getter_calls).toBe(0);
-    const throwing_proxy = new Proxy(
-      {},
-      {
-        ownKeys() {
-          throw new Error("hostile");
-        },
-      },
-    );
-    expect(sanitizeCellStyle(throwing_proxy)).toBeNull();
-    expect(sanitizeCellHyperlink({ ...external_link(), style: getter_style })).toBeNull();
-  });
-
   it("keeps internal targets on stable sheet IDs across rename and rejects removal", () => {
     const workbook = makeWorkbook(2);
     workbook.sheets.push({
@@ -194,7 +129,7 @@ describe("hyperlink policy", () => {
     ).toThrow(SheetwriteError);
   });
 
-  it("paints explicit cell link fonts before defaults while retaining the default link look", () => {
+  it("a linked cell looks like a link until it gets a format, and each change starts from that look", () => {
     const workbook = makeWorkbook(2);
     const sheet = workbook.sheets[0];
     if (!sheet) throw new Error("missing sheet");
@@ -206,17 +141,21 @@ describe("hyperlink policy", () => {
       return view.styles[view.styleIds[0] ?? 0];
     };
 
-    expect(visible_style()).toMatchObject({ color: "#0563C1", underline: true });
-    store.applyTransaction({
-      patches: [
-        {
-          op: "setRangeStyle",
-          range: link.ranges[0]!,
-          style: { color: "#123456", underline: false },
-        },
-      ],
+    expect(visible_style()).toMatchObject({ color: "#0563c1", underline: true });
+    const change = (style: Style | null) =>
+      store.applyTransaction({ patches: [{ op: "setRangeStyle", range: link.ranges[0]!, style }] });
+
+    change({ font: { bold: true } });
+    expect(visible_style()).toEqual({
+      color: "#0563c1",
+      underline: true,
+      bold: true,
+      verticalAlign: "bottom",
     });
-    expect(visible_style()).toMatchObject({ color: "#123456", underline: false });
+    change({ font: { underline: "none", bold: false, color: { automatic: true } } });
+    expect(visible_style()).toEqual({ verticalAlign: "bottom" });
+    change(null);
+    expect(visible_style()).toMatchObject({ color: "#0563c1", underline: true });
   });
 
   it("rejects unsafe mutations before document state changes", () => {
@@ -253,17 +192,12 @@ describe("hyperlink policy", () => {
     grid.redo();
     expect(store.exportSnapshot().sheets[0]!.hyperlinks).toEqual([hyperlink]);
 
+    // The target keeps its address, as in Excel.
     store.applyTransaction({
       patches: [{ op: "addRows", sheet: "destination", at: 0, count: 1 }],
     });
-    expect(store.getWorkbook().sheets[0]!.hyperlinks![0]!.target).toMatchObject({
-      range: { start: { row: 2, col: 1 }, end: { row: 2, col: 1 } },
-    });
     store.applyTransaction({
       patches: [{ op: "moveRows", sheet: "destination", from: 2, count: 1, to: 0 }],
-    });
-    expect(store.getWorkbook().sheets[0]!.hyperlinks![0]!.target).toMatchObject({
-      range: { start: { row: 0, col: 1 }, end: { row: 0, col: 1 } },
     });
     store.applyTransaction({
       patches: [
@@ -275,15 +209,13 @@ describe("hyperlink policy", () => {
         },
       ],
     });
-    expect(store.getWorkbook().sheets[0]!.hyperlinks![0]!.target).toMatchObject({
-      range: { start: { row: 0, col: 2 }, end: { row: 0, col: 2 } },
-    });
     store.applyTransaction({
       patches: [{ op: "moveColumns", sheet: "destination", from: 2, count: 1, to: 0 }],
     });
-    expect(store.getWorkbook().sheets[0]!.hyperlinks![0]!.target).toMatchObject({
-      range: { start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
+    store.applyTransaction({
+      patches: [{ op: "removeRows", sheet: "destination", at: 1, count: 1 }],
     });
+    expect(store.getWorkbook().sheets[0]!.hyperlinks).toEqual([hyperlink]);
     const before_removal = store.getWorkbook().sheets[0]!.hyperlinks;
     expect(grid.removeSheet("destination").status).toBe("applied");
     expect(store.getWorkbook().sheets[0]!.hyperlinks![0]!.target).toEqual({ kind: "broken" });
@@ -291,6 +223,37 @@ describe("hyperlink policy", () => {
     expect(reopened.getWorkbook().sheets[0]!.hyperlinks![0]!.target).toEqual({ kind: "broken" });
     grid.undo();
     expect(store.getWorkbook().sheets[0]!.hyperlinks).toEqual(before_removal);
+  });
+
+  it("keeps a target whose row is deleted, also when saved, and can't follow it", () => {
+    const workbook = makeWorkbook(5);
+    const { grid, store } = mount_grid({ workbook });
+    const link_to = (row: number): CellHyperlink => ({
+      id: "last-row",
+      ranges: [{ sheet: "s1", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } }],
+      target: {
+        kind: "internal",
+        range: { sheet: "s1", start: { row, col: 0 }, end: { row, col: 0 } },
+      },
+    });
+    const links = () => store.getWorkbook().sheets[0]!.hyperlinks;
+    expect(grid.setHyperlink(link_to(4)).status).toBe("applied");
+
+    store.applyTransaction({ patches: [{ op: "removeRows", sheet: "s1", at: 2, count: 2 }] });
+    const reopened = SheetwriteStore.fromSnapshot(store.exportSnapshot());
+    expect(reopened.getWorkbook().sheets[0]!.hyperlinks).toEqual([link_to(4)]);
+    expect(() => grid.activateHyperlink({ sheet: "s1", row: 0, col: 0 })).toThrow(
+      expect.objectContaining({ code: "unsafe-hyperlink", operation: "hyperlink-activate" }),
+    );
+
+    expect(grid.removeHyperlink("last-row").status).toBe("applied");
+    expect(links()).toEqual([]);
+    grid.undo();
+    expect(links()).toEqual([link_to(4)]);
+
+    // No sheet has this row.
+    grid.setHyperlink(link_to(1_048_576));
+    expect(links()).toEqual([link_to(4)]);
   });
 
   it("emits a validated host event without opening external URLs", () => {

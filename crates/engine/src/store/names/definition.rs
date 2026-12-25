@@ -38,6 +38,8 @@ pub(super) fn move_range_cells(range: &mut NamedRangeRef, edit: &CellMove) -> Op
 
 /// A name's definition in one scope. A formula is boxed, so a named range,
 /// the common definition, stays small in its name's list.
+#[derive(Clone)]
+#[cfg_attr(test, derive(Debug))]
 pub(in crate::store) enum DefinedName {
     Range(NamedRangeRef),
     Formula(Box<Definition>),
@@ -101,6 +103,8 @@ impl DefinedName {
     }
 }
 
+#[derive(Clone)]
+#[cfg_attr(test, derive(Debug))]
 pub(in crate::store) struct Definition {
     pub(super) name: String,
     /// The formula with its leading `=`, as the host reads it back.
@@ -152,7 +156,8 @@ pub(in crate::store) struct Definition {
 /// Any other sheet reads [`Definition::facts`]. Worked out once per sheet
 /// when the names are bound, so a read never works them out again for each
 /// path to the name.
-#[derive(Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub(in crate::store) struct SheetFacts(pub(super) Vec<(SheetHandle, NameFacts)>);
 
 impl Definition {
@@ -179,6 +184,12 @@ impl Definition {
     /// [`Self::sheet_shapes`].
     pub(super) const fn sheet_shapes(&self) -> bool {
         self.sheet_shapes.is_some()
+    }
+
+    /// The sheets that may read the formula differently from the workbook.
+    pub(super) fn sheets_with_own_facts(&self) -> impl Iterator<Item = SheetHandle> + '_ {
+        let by_sheet = self.sheet_shapes.iter();
+        by_sheet.flat_map(|facts| facts.0.iter().map(|(sheet, _)| *sheet))
     }
 
     /// The facts of the formula as a formula on `sheet` reads it.

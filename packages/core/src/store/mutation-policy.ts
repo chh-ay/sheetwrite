@@ -22,6 +22,7 @@ import {
 } from "../validation-rule.js";
 import { ListDrafts } from "./list-drafts.js";
 import { protectedRangesAfterMove } from "./object-changes.js";
+import { shownObject } from "./object-lists.js";
 import { ProtectionIndex } from "./protection-index.js";
 import {
   cellRange,
@@ -143,8 +144,17 @@ export class StoreMutationPolicy {
       return outputs;
     };
 
+    // What the last allowed operation does to the protected ranges. Only a later
+    // operation needs it, so one alone reads and copies no list.
+    let change_protections: (() => void) | undefined;
+
     for (let operation_index = 0; operation_index < patches.length; operation_index++) {
+      change_protections?.();
+      change_protections = undefined;
+
       const patch = patches[operation_index]!;
+      const changes_protection =
+        patch.op === "setProtectedRange" || patch.op === "removeProtectedRange";
       // A fill under many rules can raise millions of issues: they are joined
       // and copied without spreading them into arguments, which overflows the stack.
       let patch_issues: MutationIssue[] = [];
@@ -165,7 +175,7 @@ export class StoreMutationPolicy {
             patch,
             operation_index,
             commit_reason,
-            protections_for(sheet_id),
+            changes_protection ? [] : protections_for(sheet_id),
             resolver,
           ),
           // A paste or a fill lands its values as in Excel, whose validation
@@ -226,15 +236,19 @@ export class StoreMutationPolicy {
           rules_for(patch.sheet).filter((rule) => rule.id !== patch.id),
         );
       } else if (patch.op === "setProtectedRange") {
-        const ranges = drafts.upsert(protections_for(patch.sheet), patch.protectedRange);
-        // The draft changed in place, so an index built for it is stale.
-        this.protection_indexes.delete(ranges);
-        protections_by_sheet.set(patch.sheet, ranges);
+        change_protections = () => {
+          const ranges = drafts.upsert(protections_for(patch.sheet), patch.protectedRange);
+          // The draft changed in place, so an index built for it is stale.
+          this.protection_indexes.delete(ranges);
+          protections_by_sheet.set(patch.sheet, ranges);
+        };
       } else if (patch.op === "removeProtectedRange") {
-        protections_by_sheet.set(
-          patch.sheet,
-          protections_for(patch.sheet).filter((range) => range.id !== patch.id),
-        );
+        change_protections = () => {
+          protections_by_sheet.set(
+            patch.sheet,
+            protections_for(patch.sheet).filter((range) => range.id !== patch.id),
+          );
+        };
       } else if (patch.op === "setPivot") {
         const pivots = pivots_for(patch.sheet);
         const index = pivots.findIndex((pivot) => pivot.id === patch.pivot.id);
@@ -400,9 +414,7 @@ export class StoreMutationPolicy {
         return patch.hyperlink.ranges.map(normalizedRange);
 
       case "removeHyperlink": {
-        const hyperlink = this.sheet(patch.sheet)?.hyperlinks?.find(
-          (candidate) => candidate.id === patch.id,
-        );
+        const hyperlink = shownObject(this.sheet(patch.sheet), "link", patch.id);
         return hyperlink?.ranges.map(normalizedRange) ?? [];
       }
 

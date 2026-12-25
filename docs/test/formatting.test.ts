@@ -34,7 +34,7 @@ it("round-trips live edits rather than the seed, including General overriding th
   document.body.append(host);
   grid = createGridFromSnapshot(host, createFormattingSnapshot(), { config: { toolbar: false } });
   grid.styleRange(FORMATTING_TARGET, EMPHASIS);
-  grid.styleRange(FORMATTING_TARGET, { numberFormat: "General" });
+  grid.styleRange(FORMATTING_TARGET, { numberFormat: { code: "General" } });
   const report = await roundTripFormatting(grid);
 
   expect(report.differences).toEqual([]);
@@ -51,10 +51,12 @@ it("round-trips live edits rather than the seed, including General overriding th
       })),
     )
     .find((entry) => entry.row === 2 && entry.col === 1);
-  expect(edited?.style).toMatchObject({ bold: true, fontFamily: "Arial", numberFormat: "General" });
+  expect(edited?.style).toMatchObject({ font: { name: "Arial", bold: true } });
+  // Without a number format in its own style, a cell shows General, not its column's currency.
+  expect(edited?.style?.numberFormat ?? { code: "General" }).toEqual({ code: "General" });
   expect(edited?.value).toEqual({ kind: "literal", value: 84250 });
   expect(sheet?.columns[1]?.numberFormat).toBe("$#,##0.00");
   expect(
-    grid.store.getCell({ sheet: FORMATTING_SHEET, row: 3, col: 1 }).style.numberFormat,
+    grid.store.getCell({ sheet: FORMATTING_SHEET, row: 3, col: 1 }).style?.numberFormat,
   ).toBeUndefined();
 });

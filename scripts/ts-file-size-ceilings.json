@@ -7,7 +7,7 @@
     "packages/core/src/datasource-controller.ts": 1834,
     "packages/core/src/document-controller.ts": 1661,
     "packages/core/src/document-protocol.ts": 3911,
-    "packages/core/src/grid.ts": 7330,
+    "packages/core/src/grid.ts": 7316,
     "packages/core/src/history-archive.ts": 1502,
     "packages/core/src/interaction-sessions.ts": 2950,
     "packages/core/src/overlay-painter.ts": 2212,
@@ -15,8 +15,24 @@
     "packages/core/src/store.ts": 1613,
     "packages/core/src/store/data-engine.ts": 6332,
     "packages/core/src/sync.ts": 2292,
-    "packages/core/src/types/grid.ts": 2382,
+    "packages/core/src/types/grid.ts": 2384,
     "packages/xlsx/src/pivot.ts": 2944
   },
-  "raises": []
+  "raises": [
+    {
+      "file": "packages/xlsx/src/pivot.ts",
+      "lines": 2954,
+      "reason": "a pivot's cells keep the whole format under their number format"
+    },
+    {
+      "file": "packages/core/src/document-protocol.ts",
+      "lines": 3914,
+      "reason": "checks the workbook's plain style"
+    },
+    {
+      "file": "packages/core/src/interaction-sessions.ts",
+      "lines": 2960,
+      "reason": "the editor opens in the cell's whole format"
+    }
+  ]
 }

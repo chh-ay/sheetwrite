@@ -112,7 +112,7 @@ interface Grid {
   removeRows(at: number, count?: number): void;
   insertColumns(at: number, count?: number): void;
   removeColumns(at: number, count?: number): void;
-  styleRange(range: Range, style: Partial<CellStyle> | null): void;
+  styleRange(range: Range, style: Style | null): void;
   setConditionalFormats(rules: readonly ConditionalFormatRule[]): void;
   setValidationRule(rule: DataValidationRule): ApplyTransactionResult;
   removeValidationRule(id: string): ApplyTransactionResult;
@@ -242,7 +242,7 @@ interface Grid {
   setConfig(config: GridConfig | undefined): void;
   setReadOnly(readOnly: boolean): void;
   getCommandState(command: GridCommandName): GridCommandState;
-  getFocusCellStyle(): CellStyle;
+  getFocusCellStyle(): PaintedStyle;
   getShortcutLabel(action: KeyboardAction): string;
   openKeyboardSettings(): void;
   openPanel(panel: GridPanel | null): void;
@@ -327,7 +327,7 @@ interface Grid {
 
 ### Freeze bars
 
-A grip on the row header marks where the frozen rows end, and one on the column header where the frozen columns end; with nothing frozen they sit at the headers' edges, as in Google Sheets. Drag a grip to freeze up to the row or column nearest the pointer: a dashed line shows where the freeze lands, and a tip on the headers, clear of the cells, says what it freezes. Escape during the drag cancels it. The grip sits just past the line, on the scrolling side, so the last frozen row or column still resizes from its own side of the line, with a mouse or a finger. Each grip is a separator that Tab reaches: the arrow keys freeze one row or column more or less, Home unfreezes and End freezes as many as fit and still leave the body room to scroll. A drop or a key makes one undo step, as `setFrozen` does. The grips hide over a split, on a dashboard and in a read-only grid.
+A grip on the row header marks where the frozen rows end, and one on the column header where the frozen columns end; with nothing frozen they sit at the headers' edges, as in Google Sheets. Drag a grip to freeze up to the row or column nearest the pointer: a dashed line shows where the freeze lands, and a tip on the headers, clear of the cells, says what it freezes. Escape during the drag cancels it. The grip sits just past the line, on the scrolling side, so the last frozen row or column still resizes from its own side of the line, with a mouse or a finger. Each grip is a separator that Tab reaches: the arrow keys freeze one row or column more or less, Home unfreezes and End freezes as many as fit and still leave the body room to scroll. A drop or a key makes one undo step, as `setFrozen` does. The grips hide over a split, on a dashboard and in a read-only grid. A small grid in a page can do without them: `config: { toolbar: false, freezeBars: false }`. `setFrozen` and Freeze Panes still work.
 
 ### Split panes
 

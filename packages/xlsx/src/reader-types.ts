@@ -42,8 +42,6 @@ export interface ParsedSheet {
   readonly cellCount: number;
   /** The values in an area, row by row. The engine has the cells. */
   readonly valuesIn: (area: CellRect) => SnapshotCell[];
-  /** The cell formats that the cells of each column have. */
-  readonly columnFormats: ReadonlyMap<number, ReadonlySet<number>>;
   readonly rowCount: number;
   readonly columnCount: number;
   readonly conditionalFormats: ConditionalFormatRule[];

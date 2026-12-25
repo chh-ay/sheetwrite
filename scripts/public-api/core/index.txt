@@ -15,6 +15,33 @@ type AggregateOp
     | "max"
     | "count";
 
+interface Alignment
+  export interface Alignment {
+    horizontal?:
+      | "general"
+      | "left"
+      | "center"
+      | "right"
+      | "fill"
+      | "justify"
+      | "centerAcrossSelection"
+      | "distributed";
+    vertical?: "top"
+      | "center"
+      | "bottom"
+      | "justify"
+      | "distributed";
+    rotation?: TextRotation;
+    wrapText?: boolean;
+    shrinkToFit?: boolean;
+    indent?: number;
+    relativeIndent?: number;
+    justifyLastLine?: boolean;
+    readingOrder?: "byContext"
+      | "leftToRight"
+      | "rightToLeft";
+  }
+
 type ApplyTransactionResult
   export type ApplyTransactionResult =
     | {
@@ -47,6 +74,15 @@ interface AutoFilter
     range: Range;
   }
 
+type Border
+  export type Border = {
+    style: "none"
+  }
+    | {
+    style: LineStyle;
+    color?: Color
+  };
+
 type BorderPreset
   export type BorderPreset =
     | "all"
@@ -57,6 +93,17 @@ type BorderPreset
     | "left"
     | "right"
     | "none";
+
+interface Borders
+  export interface Borders {
+    left?: Border;
+    right?: Border;
+    top?: Border;
+    bottom?: Border;
+    diagonal?: DiagonalBorder;
+    innerVertical?: Border;
+    innerHorizontal?: Border;
+  }
 
 type BoundaryDirection
   export type BoundaryDirection = "js-to-wasm"
@@ -102,16 +149,6 @@ interface CellAddress
     col: number;
   }
 
-type CellAlign
-  export type CellAlign =
-    | "left"
-    | "center"
-    | "right"
-    | "fill"
-    | "justify"
-    | "centerAcrossSelection"
-    | "distributed";
-
 interface CellBlock
   export interface CellBlock {
     startRow: number;
@@ -121,43 +158,13 @@ interface CellBlock
     cells: SnapshotCell[];
   }
 
-interface CellBorder
-  export interface CellBorder {
-    color?: string;
-    width?: number;
-    style?: "solid"
-      | "dashed"
-      | "dotted";
-  }
-
-interface CellBorders
-  export interface CellBorders {
-    all?: CellBorder;
-    top?: CellBorder;
-    right?: CellBorder;
-    bottom?: CellBorder;
-    left?: CellBorder;
-    diagonal?: CellDiagonalBorder;
-  }
-
 interface CellChange
   export interface CellChange {
     addr: CellAddress;
     oldValue: CellValue | null;
     newValue: CellValue;
-    oldStyle?: CellStyle;
-    newStyle?: CellStyle;
-  }
-
-interface CellDiagonalBorder
-  export interface CellDiagonalBorder {
-    up?: boolean;
-    down?: boolean;
-    color?: string;
-    style?: "solid"
-      | "dashed"
-      | "dotted";
-    width?: number;
+    oldStyle?: Style | null;
+    newStyle?: Style | null;
   }
 
 interface CellEditor
@@ -217,24 +224,6 @@ type CellErrorCode
     | "#CALC!"
     | "#GETTING_DATA";
 
-interface CellGradientFill
-  export interface CellGradientFill {
-    type?: "linear"
-      | "path";
-    degree?: number;
-    left?: number;
-    right?: number;
-    top?: number;
-    bottom?: number;
-    stops: CellGradientStop[];
-  }
-
-interface CellGradientStop
-  export interface CellGradientStop {
-    position: number;
-    color: string;
-  }
-
 interface CellHyperlink
   export interface CellHyperlink {
     id: string;
@@ -278,28 +267,14 @@ interface CellPaintContext
     w: number;
     h: number;
     theme: Theme;
-    style: CellStyle;
+    style: PaintedStyle;
   }
 
-type CellPatternStyle
-  export type CellPatternStyle =
-    | "darkGray"
-    | "mediumGray"
-    | "lightGray"
-    | "gray125"
-    | "gray0625"
-    | "darkHorizontal"
-    | "darkVertical"
-    | "darkDown"
-    | "darkUp"
-    | "darkGrid"
-    | "darkTrellis"
-    | "lightHorizontal"
-    | "lightVertical"
-    | "lightDown"
-    | "lightUp"
-    | "lightGrid"
-    | "lightTrellis";
+interface CellProtection
+  export interface CellProtection {
+    locked?: boolean;
+    formulaHidden?: boolean;
+  }
 
 interface CellRef
   export interface CellRef {
@@ -321,39 +296,6 @@ type CellScalar
     | boolean
     | null;
 
-interface CellStyle
-  export interface CellStyle {
-    bold?: boolean;
-    italic?: boolean;
-    underline?: boolean | CellUnderline;
-    strikethrough?: boolean;
-    fontSize?: number;
-    fontFamily?: string;
-    color?: string;
-    backgroundColor?: string;
-    patternStyle?: CellPatternStyle;
-    patternColor?: string;
-    gradientFill?: CellGradientFill;
-    align?: CellAlign;
-    verticalAlign?: CellVerticalAlign;
-    indent?: number;
-    shrinkToFit?: boolean;
-    textRotation?: CellTextRotation;
-    numberFormat?: string;
-    wrap?: boolean;
-    border?: CellBorders;
-    ignoresColumn?: boolean;
-  }
-
-type CellTextRotation
-  export type CellTextRotation = number
-    | "vertical";
-
-type CellUnderline
-  export type CellUnderline = "double"
-    | "singleAccounting"
-    | "doubleAccounting";
-
 type CellValue
   export type CellValue =
     | {
@@ -368,13 +310,6 @@ type CellValue
     kind: "formula";
     src: string
   };
-
-type CellVerticalAlign
-  export type CellVerticalAlign = "top"
-    | "middle"
-    | "bottom"
-    | "justify"
-    | "distributed";
 
 interface ChangeEvent
   export interface ChangeEvent {
@@ -752,7 +687,7 @@ interface ClipboardWindowView
     readonly cols: readonly number[];
     readonly values: ArrayLike<CellScalar>;
     readonly styleIds: Uint32Array;
-    readonly styles: readonly CellStyle[];
+    readonly styles: readonly Style[];
     readonly spillDerived: Uint8Array;
     readonly formulas: readonly ClipboardFormulaEntry[];
     readonly errors?: readonly {
@@ -763,6 +698,25 @@ interface ClipboardWindowView
     readonly transferredElements: number;
   }
 
+type Color
+  export type Color =
+    | string
+    | {
+    rgb: string;
+    tint?: number
+  }
+    | {
+    theme: ThemeColor;
+    tint?: number
+  }
+    | {
+    indexed: number;
+    tint?: number
+  }
+    | {
+    automatic: true
+  };
+
 interface Column
   export interface Column {
     key: string;
@@ -770,7 +724,7 @@ interface Column
     width: number;
     numberFormat?: string;
     numberLocale?: string;
-    headerStyle?: CellStyle;
+    headerStyle?: Style;
     cellStyle?: ColumnCellStyle;
     visible?: boolean;
     renderer?: string;
@@ -778,9 +732,8 @@ interface Column
   }
 
 interface ColumnCellStyle
-  export interface ColumnCellStyle extends Omit<CellStyle, "numberFormat" | "ignoresColumn"> {
+  export interface ColumnCellStyle extends Omit<Style, "numberFormat"> {
     numberFormat?: never;
-    ignoresColumn?: never;
   }
 
 type ColumnFilter
@@ -1015,7 +968,7 @@ interface ConditionalFormatRule
     range: Range;
     ranges?: Range[];
     when: ConditionalFormatPredicate;
-    style: CellStyle;
+    style: Style;
     stopIfTrue?: boolean;
   }
 
@@ -1441,7 +1394,7 @@ type DataCell
     | CellValue
     | {
     value: CellValue;
-    style?: CellStyle
+    style?: Style
   };
 
 type DataColumnType
@@ -1617,13 +1570,20 @@ interface DecodedStoredTable
     readonly columns: readonly DecodedStoredColumn[];
   }
 
+interface DiagonalBorder
+  export interface DiagonalBorder {
+    line?: Border;
+    up?: boolean;
+    down?: boolean;
+  }
+
 type DocumentOp
   export type DocumentOp =
     | {
     op: "set";
     addr: CellAddress;
     value: CellValue;
-    style?: CellStyle
+    style?: Style | null
   }
     | {
     op: "setRange";
@@ -1645,7 +1605,7 @@ type DocumentOp
     | {
     op: "setRangeStyle";
     range: Range;
-    style: Partial<CellStyle> | null
+    style: Style | null
   }
     | {
     op: "clearRange";
@@ -2064,6 +2024,21 @@ type ExternalLinkValue
     error: string
   };
 
+type Fill
+  export type Fill =
+    | {
+    none: true
+  }
+    | {
+    solid: Color
+  }
+    | {
+    pattern: PatternFill
+  }
+    | {
+    gradient: Gradient
+  };
+
 interface FilterCondition
   export interface FilterCondition {
     op:
@@ -2078,6 +2053,38 @@ interface FilterCondition
       | "contains"
       | "notContains";
     value: number | string;
+  }
+
+interface FontStyle
+  export interface FontStyle {
+    name?: string;
+    size?: number;
+    color?: Color;
+    bold?: boolean;
+    italic?: boolean;
+    underline?: "none"
+      | "single"
+      | "double"
+      | "singleAccounting"
+      | "doubleAccounting";
+    strikethrough?: boolean;
+    position?: "baseline"
+      | "superscript"
+      | "subscript";
+    outline?: boolean;
+    shadow?: boolean;
+    condense?: boolean;
+    extend?: boolean;
+    themeFont?: "none"
+      | "headings"
+      | "body";
+    family?: "notApplicable"
+      | "roman"
+      | "swiss"
+      | "modern"
+      | "script"
+      | "decorative";
+    characterSet?: number;
   }
 
 type FormatCellsTab
@@ -2121,13 +2128,29 @@ interface FormulaSuggestionSession
     close(): void;
   }
 
+interface Gradient
+  export interface Gradient {
+    shape: {
+      angle: number
+    } | {
+      from: InnerRectangle
+    };
+    stops: GradientStop[];
+  }
+
+interface GradientStop
+  export interface GradientStop {
+    position: number;
+    color: Color;
+  }
+
 interface Grid
   export interface Grid extends Disposable {
     readonly store: Store;
     readonly actions: GridActions;
     getRuntimeResourceSnapshot( operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation, ): Promise<RuntimeResourceSnapshot>;
     getCommandState(command: GridCommandName): GridCommandState;
-    getFocusCellStyle(): CellStyle;
+    getFocusCellStyle(): PaintedStyle;
     summarizeSelection(signal?: AbortSignal): Promise<SelectionSummary | null>;
     setActiveSheet(id: SheetId): void;
     scrollToCell(addr: CellAddress): void;
@@ -2261,7 +2284,7 @@ interface Grid
     setMinColumns(minColumns?: number): void;
     highlightCells(ranges: readonly HighlightRange[] | null, color?: string): void;
     setPresenceOverlays(overlays: readonly PresenceOverlay[] | null): void;
-    styleRange(range: Range, style: Partial<CellStyle> | null): void;
+    styleRange(range: Range, style: Style | null): void;
     beginEdit(row: number, col: number, initial?: string, selectAll?: boolean): void;
     dataEdge(row: number, col: number, dRow: number, dCol: number): number | null;
     setRowHeight(row: number, height: number): void;
@@ -2292,7 +2315,7 @@ interface GridActions
     toggleItalic(): void;
     toggleUnderline(): void;
     toggleStrikethrough(): void;
-    setAlign(align: CellAlign): void;
+    setAlign(align: NonNullable<Alignment["horizontal"]>): void;
     setTextColor(color: string | null): void;
     setFillColor(color: string | null): void;
     toggleBorder(): void;
@@ -2300,9 +2323,9 @@ interface GridActions
     setFontFamily(family: string | null): void;
     setFontSize(size: number | null): void;
     stepFontSize(direction: 1 | -1): void;
-    setVerticalAlign(align: CellVerticalAlign): void;
+    setVerticalAlign(align: NonNullable<Alignment["vertical"]>): void;
     stepIndent(direction: 1 | -1): void;
-    setTextRotation(rotation: CellTextRotation | null): void;
+    setTextRotation(rotation: TextRotation | null): void;
     toggleWrap(): void;
     setNumberFormat(code: string | null): void;
     stepDecimals(direction: 1 | -1): void;
@@ -2347,9 +2370,9 @@ interface GridActions
       ask?: boolean;
     }): void;
     formatCells(format?: {
-      style?: Partial<CellStyle>;
+      style?: Style;
       border?: BorderPreset;
-      tab?: FormatCellsTab;
+      tab?: FormatCellsTab
     }): void;
     dataValidation(): void;
     createTable(options?: {
@@ -2432,6 +2455,7 @@ interface GridConfig
       keepValidation?: boolean;
     };
     tabs?: boolean;
+    freezeBars?: boolean;
     keyboard?: boolean | KeyboardOptions | ((e: KeyboardEvent, grid: Grid) => boolean);
     keyboardSettings?: boolean | KeyboardSettingsOptions;
     customLists?: readonly (readonly string[])[];
@@ -2884,6 +2908,14 @@ interface InitSheetwriteOptions
     addons?: readonly SheetwriteAddon[];
   }
 
+interface InnerRectangle
+  export interface InnerRectangle {
+    left: number;
+    right: number;
+    top: number;
+    bottom: number;
+  }
+
 interface InsertPictureOptions
   export interface InsertPictureOptions {
     at?: CellAddress;
@@ -2969,6 +3001,22 @@ interface KeyboardSettingsOptions
   export interface KeyboardSettingsOptions {
     locked?: readonly KeyboardAction[];
   }
+
+type LineStyle
+  export type LineStyle =
+    | "hair"
+    | "thin"
+    | "medium"
+    | "thick"
+    | "double"
+    | "dotted"
+    | "dashed"
+    | "dashDot"
+    | "dashDotDot"
+    | "mediumDashed"
+    | "mediumDashDot"
+    | "mediumDashDotDot"
+    | "slantDashDot";
 
 variable MAX_CHART_POINTS
   10000
@@ -3128,6 +3176,14 @@ type NamedRangeSnapshot
   export type NamedRangeSnapshot = NamedReferenceSnapshot
     | NamedFormulaSnapshot;
 
+type NumberFormat
+  export type NumberFormat = {
+    code: string
+  }
+    | {
+    builtIn: number
+  };
+
 interface OpenedCsv
   export interface OpenedCsv {
     readonly workbook: SheetwriteStore;
@@ -3154,7 +3210,7 @@ interface PackedCellBlock
       source: string]>;
     errors?: Array<[offset: number,
       error: CellErrorCode]>;
-    styleTable?: CellStyle[];
+    styleTable?: (Style | null)[];
     styleIds?: number[];
   }
 
@@ -3167,6 +3223,85 @@ interface PagedStoreStats
     dirtyAllocatedBytes: number;
     fullyLoaded: boolean;
   }
+
+type PaintedAlign
+  export type PaintedAlign =
+    | "left"
+    | "center"
+    | "right"
+    | "fill"
+    | "justify"
+    | "centerAcrossSelection"
+    | "distributed";
+
+interface PaintedBorders
+  export interface PaintedBorders {
+    top?: PaintedLine;
+    right?: PaintedLine;
+    bottom?: PaintedLine;
+    left?: PaintedLine;
+    diagonal?: PaintedLine & {
+      up?: boolean;
+      down?: boolean
+    };
+  }
+
+interface PaintedGradient
+  export interface PaintedGradient {
+    type?: "path";
+    degree?: number;
+    left?: number;
+    right?: number;
+    top?: number;
+    bottom?: number;
+    stops: {
+      position: number;
+      color: string
+    }[];
+  }
+
+interface PaintedLine
+  export interface PaintedLine {
+    color?: string;
+    width: number;
+    style: "solid"
+      | "dashed"
+      | "dotted";
+  }
+
+interface PaintedStyle
+  export interface PaintedStyle {
+    bold?: boolean;
+    italic?: boolean;
+    underline?: boolean
+      | "double"
+      | "singleAccounting"
+      | "doubleAccounting";
+    strikethrough?: boolean;
+    fontSize?: number;
+    fontFamily?: string;
+    color?: string;
+    backgroundColor?: string;
+    patternStyle?: PatternStyle;
+    patternColor?: string;
+    gradientFill?: PaintedGradient;
+    align?: PaintedAlign;
+    verticalAlign: PaintedVerticalAlign;
+    indent?: number;
+    shrinkToFit?: boolean;
+    wrap?: boolean;
+    textRotation?: number
+      | "vertical";
+    numberFormat?: string;
+    border?: PaintedBorders;
+  }
+
+type PaintedVerticalAlign
+  export type PaintedVerticalAlign = "top"
+    | "middle"
+    | "bottom"
+    | "justify"
+    | "distributed";
 
 interface ParsedEntry
   export interface ParsedEntry {
@@ -3183,6 +3318,33 @@ interface PasteSpecialOptions
     link?: boolean;
     ask?: boolean;
   }
+
+interface PatternFill
+  export interface PatternFill {
+    style?: PatternStyle;
+    lineColor?: Color;
+    backgroundColor?: Color;
+  }
+
+type PatternStyle
+  export type PatternStyle =
+    | "darkGray"
+    | "mediumGray"
+    | "lightGray"
+    | "gray125"
+    | "gray0625"
+    | "darkHorizontal"
+    | "darkVertical"
+    | "darkDown"
+    | "darkUp"
+    | "darkGrid"
+    | "darkTrellis"
+    | "lightHorizontal"
+    | "lightVertical"
+    | "lightDown"
+    | "lightUp"
+    | "lightGrid"
+    | "lightTrellis";
 
 interface PendingCommit
   export interface PendingCommit {
@@ -3959,7 +4121,7 @@ interface ReplaceResult
 interface ResolvedCell
   export interface ResolvedCell {
     resolved: CellScalar;
-    style: CellStyle;
+    style: Style | null;
     error?: CellErrorCode;
   }
 
@@ -5069,7 +5231,7 @@ interface SnapshotCell
     rowOffset: number;
     colOffset: number;
     value: CellValue;
-    style?: CellStyle;
+    style?: Style | null;
     saved?: Extract<CellValue, {
       kind: "literal"
         | "error"
@@ -5245,6 +5407,16 @@ type StoredTableStatus
     reason: string
   };
 
+interface Style
+  export interface Style {
+    numberFormat?: NumberFormat;
+    font?: FontStyle;
+    fill?: Fill;
+    borders?: Borders;
+    alignment?: Alignment;
+    protection?: CellProtection;
+  }
+
 interface SyncMutationRecord
   export interface SyncMutationRecord {
     status: SyncMutationStatus;
@@ -5279,6 +5451,17 @@ interface TableRelationship
     active?: boolean;
   }
 
+type TextRotation
+  export type TextRotation = {
+    degrees: number
+  }
+    | {
+    stacked: true
+  }
+    | {
+    byContext: true
+  };
+
 interface Theme
   export interface Theme {
     font: string;
@@ -5299,6 +5482,21 @@ interface Theme
     searchActiveMatch: string;
     highlight: string;
   }
+
+type ThemeColor
+  export type ThemeColor =
+    | "background1"
+    | "text1"
+    | "background2"
+    | "text2"
+    | "accent1"
+    | "accent2"
+    | "accent3"
+    | "accent4"
+    | "accent5"
+    | "accent6"
+    | "hyperlink"
+    | "followedHyperlink";
 
 interface Timeline
   export interface Timeline {
@@ -5452,7 +5650,7 @@ interface VisibleWindowView
     cols: readonly number[];
     values: ArrayLike<CellScalar>;
     styleIds: Uint32Array;
-    styles: readonly CellStyle[];
+    styles: readonly PaintedStyle[];
     valueKinds?: Uint8Array;
     numberValues?: Float64Array;
     stringPoolEpoch: number;
@@ -5486,11 +5684,10 @@ variable WASM_MEMORY_OWNERS
     "wasm.dependency-edges",
     "wasm.sheet-indexes-metadata",
     "wasm.spill-ranges",
-    "wasm.spill-owners",
-    "wasm.spill-blockers"]
+    "wasm.spill-owners"]
 
 variable WORKBOOK_SCHEMA_VERSION
-  1
+  2
 
 type WasmMemoryOwner
   export type WasmMemoryOwner = (typeof WASM_MEMORY_OWNERS)[number];
@@ -5503,6 +5700,7 @@ interface Workbook
     xlsxSource?: XlsxSourceSnapshot;
     calculation?: CalculationSettings;
     defaultFont?: WorkbookFont;
+    plainStyle?: Style;
     themeColors?: WorkbookThemeColors;
     dataModel?: DataModel;
     queries?: SavedQuery[];
@@ -5528,7 +5726,7 @@ interface WorkbookMedia
 
 interface WorkbookSnapshot
   export interface WorkbookSnapshot {
-    schemaVersion: 1;
+    schemaVersion: 2;
     documentId?: string;
     version?: number;
     workbook: {
@@ -5537,6 +5735,7 @@ interface WorkbookSnapshot
       xlsxSource?: XlsxSourceSnapshot;
       calculation?: CalculationSettings;
       defaultFont?: WorkbookFont;
+      plainStyle?: Style;
       themeColors?: WorkbookThemeColors;
       dataModel?: DataModel;
       queries?: SavedQuery[];
@@ -5660,7 +5859,7 @@ interface WorkbookTableXmlElement
     attributes: Record<string, string>;
     text: string;
     children: WorkbookTableXmlElement[];
-    differentialStyle?: CellStyle;
+    differentialStyle?: Style;
   }
 
 interface WorkbookThemeColors
@@ -5963,9 +6162,6 @@ function hyperlinkAt
 function initSheetwrite
   (options?: InitSheetwriteOptions): Promise<void>
 
-function isCellFontFamily
-  (value: string): boolean
-
 function isDynamicDateFilter
   (name: string): name is DynamicDateFilter
 
@@ -6032,10 +6228,6 @@ function rowBridgeTransactionId
 
 function sanitizeCellHyperlink
   (value: unknown): CellHyperlink
-    | null
-
-function sanitizeCellStyle
-  (value: unknown): CellStyle
     | null
 
 function serialToDate

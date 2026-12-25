@@ -6,7 +6,7 @@
 // collapsed item's rows stay under it, as its totals count them.
 // https://support.microsoft.com/en-us/excel/expand-collapse-or-show-details-in-a-pivottable-or-pivotchart
 
-import { CellLooks } from "../cell-look.js";
+import { readDataWindow } from "../data-window-reads.js";
 import { gridAlert } from "../grid-dialogs.js";
 import { sourceDataRange } from "../pivot-source-cells.js";
 import { newSheetShape, nextSheetName } from "../sheet-commands.js";
@@ -74,9 +74,6 @@ function read_rows(
 ): DetailRows {
   const width = range.end.col - range.start.col + 1;
   const columns = Array.from({ length: width }, (_, offset) => range.start.col + offset);
-  const sheet_columns =
-    grid.store.getWorkbook().sheets.find((sheet) => sheet.id === range.sheet)?.columns ?? [];
-  const looks = new CellLooks();
   const values: CellScalar[] = [];
   const formats: (string | undefined)[] = [];
   let at = 0;
@@ -91,27 +88,15 @@ function read_rows(
     }
     const first = range.start.row + (rows[at] ?? 0);
     const count = end - at;
-    const window = grid.store.getDataWindow?.(
+    const window = readDataWindow(
+      grid.store,
       range.sheet,
       { start: first, end: first + count },
       columns,
     );
-    for (let row = 0; row < count; row++) {
-      for (let offset = 0; offset < width; offset++) {
-        const index = row * width + offset;
-        const cell = window
-          ? null
-          : grid.store.getCell({
-              sheet: range.sheet,
-              row: first + row,
-              col: range.start.col + offset,
-            });
-        values.push(window ? (window.values[index] ?? null) : (cell?.resolved ?? null));
-        const own = window ? window.styles[window.styleIds[index] ?? 0] : cell?.style;
-        const column = sheet_columns[range.start.col + offset];
-        const { numberFormat: format } = looks.of(column, own);
-        formats.push(format);
-      }
+    for (let index = 0; index < count * width; index++) {
+      values.push(window.values[index] ?? null);
+      formats.push(window.styles[window.styleIds[index] ?? 0]?.numberFormat);
     }
     at = end;
   }
@@ -195,7 +180,7 @@ export function showPivotDetails(grid: Grid, address: CellAddress): void {
         rowOffset: index + 1,
         colOffset: col,
         value: { kind: "literal", value },
-        ...(format === undefined ? {} : { style: { numberFormat: format } }),
+        ...(format === undefined ? {} : { style: { numberFormat: { code: format } } }),
       });
     }
   }

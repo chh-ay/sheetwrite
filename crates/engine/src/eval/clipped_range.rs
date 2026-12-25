@@ -13,7 +13,15 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, Value};
 
-/// A written range cut to the size of its sheet.
+use super::shape::Extent;
+
+/// The rows and columns that a range may have before the search for the last
+/// filled ones is worth it.
+const SEARCHED_ROWS: usize = 1024;
+const SEARCHED_COLUMNS: usize = 64;
+
+/// A written range cut to what its sheet holds: to its size, and a long range
+/// also to the last row and column that aren't empty.
 #[derive(Clone, Copy)]
 pub(super) struct ClippedRange {
     pub(super) row_start: usize,
@@ -47,12 +55,31 @@ impl ClippedRange {
 
         let row_end = usize_from_u32(range.row_end).min(data.cells.row_count() - 1);
         let col_end = usize_from_u32(range.col_end).min(data.cells.n_cols() - 1);
+        let mut rows = row_end - row_start + 1;
+        let mut columns = col_end - col_start + 1;
+        let is_long = rows > SEARCHED_ROWS || columns > SEARCHED_COLUMNS;
+        if is_long && store.unstored_cells_are_empty(range.sheet) {
+            let in_rows = row_start..row_end + 1;
+            let mut in_columns = col_start..col_end + 1;
+            // Never one row or column: a function may read a single cell in
+            // another way.
+            if columns > SEARCHED_COLUMNS {
+                in_columns.end = data
+                    .cells
+                    .held_columns_end(in_columns.clone(), in_rows.clone())
+                    .max(col_start + 2);
+                columns = in_columns.len();
+            }
+            if rows > SEARCHED_ROWS {
+                rows = (data.cells.held_end(in_columns, in_rows) - row_start).max(2);
+            }
+        }
 
         Ok(Self {
             row_start,
             col_start,
-            rows: row_end - row_start + 1,
-            columns: col_end - col_start + 1,
+            rows,
+            columns,
             is_past_edge: false,
         })
     }
@@ -91,14 +118,36 @@ fn empty_length(start: usize, end: u32, count: usize) -> usize {
     written.min(if covered == 0 { count.max(1) } else { covered })
 }
 
-/// How many cells `range` holds as the formula writes it.
-pub(super) fn written_cells(range: CellRange) -> f64 {
-    let rows = range.row_end - range.row_start + 1;
-    let columns = range.col_end - range.col_start + 1;
-    f64::from(rows) * f64::from(columns)
+impl Extent {
+    /// The rows and columns that `range` names, whatever its sheet stores.
+    pub(super) const fn written(range: CellRange) -> Self {
+        Self {
+            rows: usize_from_u32(range.row_end - range.row_start) + 1,
+            columns: usize_from_u32(range.col_end - range.col_start) + 1,
+        }
+    }
 }
 
 impl CellStore {
+    /// The size of the array that `range` gives: `A1:A20*1` has 20 rows on a
+    /// sheet of 8, as in Excel. A linked workbook's array ends with the saved
+    /// cells, because nobody knows the ones after them.
+    pub(super) fn array_size(&self, range: CellRange) -> Result<Extent, FormulaError> {
+        let ClippedRange { rows, columns, .. } = ClippedRange::of(self, range)?;
+        Ok(self.written_size(range, Extent { rows, columns }))
+    }
+
+    /// [`Self::array_size`] of a `range` whose sheet stores the `stored` part.
+    #[inline]
+    pub(super) fn written_size(&self, range: CellRange, stored: Extent) -> Extent {
+        let written = Extent::written(range);
+        if stored == written || self.unstored_cells_are_empty(range.sheet) {
+            written
+        } else {
+            stored
+        }
+    }
+
     /// Whether a cell past the last row or column of `sheet` is known to be
     /// empty: not when the sheet is gone or belongs to a linked workbook.
     fn unstored_cells_are_empty(&self, sheet: SheetHandle) -> bool {
@@ -117,3 +166,6 @@ impl CellStore {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

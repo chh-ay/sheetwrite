@@ -90,6 +90,8 @@ mod formula_rewrite_tests;
 #[cfg(test)]
 mod formula_tokens_tests;
 #[cfg(test)]
+mod number_keys_tests;
+#[cfg(test)]
 mod permute_tests;
 #[cfg(test)]
 mod tests;
@@ -126,6 +128,7 @@ pub use sheetwrite_document::MadeBy;
 pub use shown_numbers::NumberFormat;
 pub use shown_numbers::NumberFormatter;
 pub use stack::set_family_stack;
+pub use store::edits::changes_in_steps::ChangesInSteps;
 pub use store::edits::made_changes::MadeChanges;
 pub use store::edits::undo_record::RecordedUndo;
 pub use store::edits::workbook_view::WorkbookView;

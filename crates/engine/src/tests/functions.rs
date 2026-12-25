@@ -294,6 +294,69 @@ fn typed_error_constants_are_errors_to_every_reader() {
     );
 }
 
+/// A function that pairs the values of two lists gives an error when one is
+/// longer: a loop over `zip` alone would leave out the rest without a word.
+/// `x` and `y` are the lists, as ranges and as arrays, each once the longer
+/// one. A new function that pairs lists gets a line here.
+#[test]
+fn paired_lists_of_different_length_are_an_error() {
+    const LISTS: [(&str, &str); 2] = [("A1:A4", "B1:B3"), ("{1;2;3;5}", "{2;4;7}")];
+    const PAIRED: &[(&str, &str)] = &[
+        ("=SUMPRODUCT(x,y)", "#VALUE!"),
+        ("=SUMX2MY2(x,y)", "#N/A"),
+        ("=SUMX2PY2(x,y)", "#N/A"),
+        ("=SUMXMY2(x,y)", "#N/A"),
+        ("=CORREL(x,y)", "#N/A"),
+        ("=PEARSON(x,y)", "#N/A"),
+        ("=RSQ(x,y)", "#N/A"),
+        ("=SLOPE(x,y)", "#N/A"),
+        ("=INTERCEPT(x,y)", "#N/A"),
+        ("=STEYX(x,y)", "#N/A"),
+        ("=COVAR(x,y)", "#N/A"),
+        ("=COVARIANCE.P(x,y)", "#N/A"),
+        ("=COVARIANCE.S(x,y)", "#N/A"),
+        ("=FORECAST(2,x,y)", "#N/A"),
+        ("=FORECAST.LINEAR(2,x,y)", "#N/A"),
+        ("=TREND(x,y)", "#REF!"),
+        ("=GROWTH(x,y)", "#REF!"),
+        ("=LINEST(x,y)", "#REF!"),
+        ("=LOGEST(x,y)", "#REF!"),
+        ("=FORECAST.ETS(9,x,y)", "#N/A"),
+        ("=FORECAST.ETS.STAT(x,y,1)", "#N/A"),
+        ("=FORECAST.ETS.CONFINT(9,x,y)", "#N/A"),
+        ("=FORECAST.ETS.SEASONALITY(x,y)", "#N/A"),
+        ("=T.TEST(x,y,2,1)", "#N/A"),
+        ("=TTEST(x,y,2,1)", "#N/A"),
+        ("=CHISQ.TEST(x,y)", "#N/A"),
+        ("=CHITEST(x,y)", "#N/A"),
+        ("=PROB(x,y,1)", "#N/A"),
+        ("=XNPV(0.1,x,y)", "#NUM!"),
+        ("=XIRR(x,y)", "#NUM!"),
+        ("=SUMIFS(x,y,\">0\")", "#VALUE!"),
+        ("=COUNTIFS(x,\">0\",y,\">0\")", "#VALUE!"),
+        ("=AVERAGEIFS(x,y,\">0\")", "#VALUE!"),
+        ("=MAXIFS(x,y,\">0\")", "#VALUE!"),
+        ("=MINIFS(x,y,\">0\")", "#VALUE!"),
+        ("=XLOOKUP(5,x,y)", "#VALUE!"),
+        ("=FILTER(x,y>0)", "#VALUE!"),
+        ("=SORTBY(x,y)", "#VALUE!"),
+        ("=GROUPBY(x,y,SUM)", "#VALUE!"),
+        ("=PIVOTBY(x,y,y,SUM)", "#VALUE!"),
+        ("=SUM(x*y)", "#N/A"),
+    ];
+
+    let mut cases = Vec::with_capacity(PAIRED.len() * LISTS.len() * 2);
+    for (long, short) in LISTS {
+        for (first, second) in [(long, short), (short, long)] {
+            for &(formula, error) in PAIRED {
+                cases.push((formula.replace('x', first).replace('y', second), error));
+            }
+        }
+    }
+
+    assert_results_on(&[&["1", "2"], &["2", "4"], &["3", "7"], &["5", ""]], &cases);
+}
+
 /// LOOKUP reads on past a result range that is shorter than its list, so an
 /// edit of a cell there must reach the formula.
 #[test]

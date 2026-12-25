@@ -15,6 +15,7 @@ import type {
   DashboardItemExport,
   SheetSnapshot,
   SnapshotCell,
+  Style,
 } from "@sheetwrite/core";
 
 import type { PivotCells } from "./chart-cells.js";
@@ -41,7 +42,12 @@ export function staticCell(
   format: string | null,
   caption: boolean,
 ): SnapshotCell {
-  const style = format !== null ? { numberFormat: format } : caption ? { bold: true } : undefined;
+  const style: Style | undefined =
+    format !== null
+      ? { numberFormat: { code: format } }
+      : caption
+        ? { font: { bold: true } }
+        : undefined;
   return {
     rowOffset: row,
     colOffset: col,

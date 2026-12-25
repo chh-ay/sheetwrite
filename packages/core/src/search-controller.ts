@@ -1,5 +1,6 @@
+import { cellA1 } from "./a1.js";
 import { cellScalarToText, parseCellEntry } from "./cell-input.js";
-import { cellLook } from "./cell-look.js";
+import { shownNumberFormat } from "./cell-look.js";
 import { getEngine, isEngineFamilyLoaded, onEngineFamilies } from "./engine.js";
 import {
   type FindLookIn,
@@ -13,6 +14,7 @@ import { findMatcher, replaceInText } from "./search-replace.js";
 import type { SelRect } from "./selection.js";
 import type { SheetwriteStore } from "./store.js";
 import { storeEngine } from "./store/engine-registry.js";
+import { shownObject } from "./store/object-lists.js";
 import type { CellScalar, CellValue } from "./types/cell.js";
 import type { CellAddress, SheetId } from "./types/coordinates.js";
 import type { DocumentOp, Sheet, SnapshotCell } from "./types/document.js";
@@ -896,9 +898,7 @@ export class SearchController {
   /** The replacement in one match: its note, or its cell. */
   private replacement_patch(addr: CellAddress, replacement: string): Planned | null {
     if (this.search_opts.lookIn !== "notes") return this.cell_replacement(addr, replacement);
-    const note = this.deps
-      .sheet(addr.sheet)
-      .notes?.find((entry) => entry.addr.row === addr.row && entry.addr.col === addr.col);
+    const note = shownObject(this.deps.sheet(addr.sheet), "note", cellA1(addr.row, addr.col));
     return this.note_replacement(addr, note?.text, replacement);
   }
 
@@ -976,7 +976,7 @@ export class SearchController {
     const column = this.deps.sheet(addr.sheet).columns[addr.col];
     return formattedNumberText(
       cell.resolved,
-      cellLook(column, cell.style).numberFormat,
+      shownNumberFormat(cell.style, column),
       column?.numberLocale,
       this.search_opts.lookIn === "values" ? "values" : "formulas",
     );

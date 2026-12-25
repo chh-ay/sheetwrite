@@ -8,6 +8,7 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{cell_key, CellRange, FormulaError, Value};
 
+use super::super::almost_whole::almost_whole;
 use super::super::criteria::{typed_operand, Criterion};
 use super::super::lift::ValueArgs;
 use super::super::matrix::{range_from_ast, EvalMatrix};
@@ -83,7 +84,7 @@ pub(crate) fn evaluate_ast(
     }
     // A field number drops its fraction, and TRUE is the first column.
     let field = match store.eval_ast(&arguments[1], sheet, pass, depth + 1) {
-        Value::Number(number) => Value::Number(number.trunc()),
+        Value::Number(number) => Value::Number(almost_whole(number)),
         Value::Bool(flag) => Value::Number(f64::from(u8::from(flag))),
         field @ (Value::Text(_) | Value::Blank | Value::Error(_)) => field,
     };
@@ -94,7 +95,7 @@ pub(crate) fn evaluate_ast(
     {
         None
     } else {
-        match field_column(&database.values[..database.columns], &field) {
+        match field_column(&database.row(0), &field) {
             Ok(column) => Some(column),
             Err(error) => return Value::Error(error),
         }
@@ -285,16 +286,15 @@ fn compile_criteria<'a>(
     if criteria.rows < 2 {
         return Err(FormulaError::Value);
     }
-    let headers = &database.values[..database.columns];
+    let headers = database.row(0);
+    let criteria_headers = criteria.row(0);
     let mut rows = Vec::with_capacity(criteria.rows - 1);
-    for (row, values) in criteria.values[criteria.columns..]
-        .chunks_exact(criteria.columns)
-        .enumerate()
-    {
+    for row in 1..criteria.rows {
         let mut conditions = Vec::new();
-        for (column, value) in values.iter().enumerate() {
-            let formula = || cells.formula(row + 1, column);
-            if let Some(condition) = condition(headers, &criteria.values[column], value, formula)? {
+        for (column, header) in criteria_headers.iter().enumerate() {
+            let formula = || cells.formula(row, column);
+            let value = criteria.value(row, column);
+            if let Some(condition) = condition(&headers, header, &value, formula)? {
                 conditions.push(condition);
             }
         }
@@ -366,11 +366,11 @@ impl Records<'_, '_, '_> {
         criteria: &CriteriaRows<'_>,
     ) -> Value {
         let mut tally = DatabaseTally::new();
-        let records = database.values[database.columns..].chunks_exact(database.columns);
-        for (index, record) in records.enumerate() {
+        for index in 0..database.rows - 1 {
+            let value_of = |field: usize| database.value(index + 1, field);
             if !criteria
                 .iter()
-                .any(|conditions| self.meets(conditions, record, index))
+                .any(|conditions| self.meets(conditions, &value_of, index))
             {
                 continue;
             }
@@ -378,18 +378,23 @@ impl Records<'_, '_, '_> {
                 tally.count += 1;
                 continue;
             };
-            if let Err(error) = tally.add(function, &record[field]) {
+            if let Err(error) = tally.add(function, &value_of(field)) {
                 return Value::Error(error);
             }
         }
         tally.finish(function)
     }
 
-    /// Whether record `index`, whose values are `record`, meets every one
-    /// of `conditions`.
-    fn meets(&mut self, conditions: &[Condition<'_>], record: &[Value], index: usize) -> bool {
+    /// Whether record `index`, whose values `value_of` gives by field, meets
+    /// every one of `conditions`.
+    fn meets(
+        &mut self,
+        conditions: &[Condition<'_>],
+        value_of: &impl Fn(usize) -> Value,
+        index: usize,
+    ) -> bool {
         conditions.iter().all(|condition| match condition {
-            Condition::Field(column, criterion) => criterion.matches(&record[*column]),
+            Condition::Field(column, criterion) => criterion.matches(&value_of(*column)),
             Condition::Constant(passed) => *passed,
             Condition::Formula { ast, at } => passes(&self.formula_value(ast, *at, index)),
         })
@@ -417,7 +422,7 @@ impl Records<'_, '_, '_> {
             .store
             .eval_dynamic_array(&placed, sheet, self.pass, depth)
         {
-            Some(Ok(matrix)) => matrix.values.first().cloned().unwrap_or(Value::Blank),
+            Some(Ok(matrix)) => matrix.value(0, 0),
             Some(Err(error)) => Value::Error(error),
             None => self.store.eval_ast(&placed, sheet, self.pass, depth),
         }

@@ -6,7 +6,7 @@ use crate::sorting::{positions_by_number, sort_indices_by};
 use crate::store::CellStore;
 use crate::types::{FormulaError, Value};
 
-use super::super::lookup::integer_arg;
+use super::super::almost_whole::position_from;
 use super::super::matrix::optional_ast;
 use super::super::operators::Operand;
 use super::super::value::compare_sorted;
@@ -21,7 +21,7 @@ pub(super) struct SortKey {
 /// The order of the items whose keys `values` holds, item after item. `descending`
 /// has one entry for each key of an item.
 #[inline(never)]
-pub(in crate::eval) fn order_by_keys(values: &[&Value], descending: &[bool]) -> Vec<u32> {
+pub(in crate::eval) fn order_by_keys(values: &[Value], descending: &[bool]) -> Vec<u32> {
     if let &[is_descending] = descending {
         if let Some(numbers) = numbers_only(values) {
             return positions_by_number(&numbers, is_descending);
@@ -30,8 +30,8 @@ pub(in crate::eval) fn order_by_keys(values: &[&Value], descending: &[bool]) -> 
         let mut order: Vec<u32> = (0..u32_from_usize(values.len())).collect();
         sort_indices_by(&mut order, &mut |left, right| {
             compare_sorted(
-                values[usize_from_u32(left)],
-                values[usize_from_u32(right)],
+                &values[usize_from_u32(left)],
+                &values[usize_from_u32(right)],
                 is_descending,
             )
         });
@@ -45,7 +45,7 @@ pub(in crate::eval) fn order_by_keys(values: &[&Value], descending: &[bool]) -> 
         let left_keys = &values[usize_from_u32(left) * descending.len()..];
         let right_keys = &values[usize_from_u32(right) * descending.len()..];
         for (key, &is_descending) in descending.iter().enumerate() {
-            let ordering = compare_sorted(left_keys[key], right_keys[key], is_descending);
+            let ordering = compare_sorted(&left_keys[key], &right_keys[key], is_descending);
             if ordering.is_ne() {
                 return ordering;
             }
@@ -56,7 +56,7 @@ pub(in crate::eval) fn order_by_keys(values: &[&Value], descending: &[bool]) -> 
     order
 }
 
-fn numbers_only(values: &[&Value]) -> Option<Vec<f64>> {
+fn numbers_only(values: &[Value]) -> Option<Vec<f64>> {
     values
         .iter()
         .map(|value| {
@@ -78,6 +78,13 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Result<Vec<SortKey>, FormulaError> {
+        if arguments.len() == 1 {
+            return Ok(vec![SortKey {
+                line: 0,
+                is_descending: false,
+            }]);
+        }
+
         // A single error is the result; an error inside an array is a wrong key.
         let mut operand = |index: usize| {
             let Some(ast) = optional_ast(arguments, index) else {
@@ -104,14 +111,14 @@ impl CellStore {
             .iter()
             .enumerate()
             .map(|(index, position)| {
-                let line = integer_arg(position)
+                let line = position_from(position)
                     .ok()
                     .and_then(|number| usize::try_from(number).ok())
                     .and_then(|number| number.checked_sub(1))
                     .filter(|&line| line < lines)
                     .ok_or(FormulaError::Value)?;
                 let order = orders.get(index).or_else(|| orders.first());
-                let is_descending = match order.map_or(Ok(1), integer_arg) {
+                let is_descending = match order.map_or(Ok(1), position_from) {
                     Ok(1) => false,
                     Ok(-1) => true,
                     _ => return Err(FormulaError::Value),

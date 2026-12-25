@@ -184,7 +184,9 @@ function case_sheet(entry: ConformanceCase, index: number, order: number): Sheet
   cells.push({
     ...cell_position(target_of(entry)),
     value: { kind: "formula", src: formula_of(entry) },
-    ...(entry.numberFormat === undefined ? {} : { style: { numberFormat: entry.numberFormat } }),
+    ...(entry.numberFormat === undefined
+      ? {}
+      : { style: { numberFormat: { code: entry.numberFormat } } }),
   });
   cells.sort((left, right) => left.rowOffset - right.rowOffset || left.colOffset - right.colOffset);
   // Only the cells the check names; an Excel sheet has every row and column
@@ -298,7 +300,7 @@ async function workbook_bytes(
   // iteration leaves formulas without a circular reference unchanged.
   const calculation = cases.find((entry) => entry.calculation)?.calculation;
   const snapshot: WorkbookSnapshot = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     workbook: {
       activeSheet: "checks",
       ...(calculation ? { calculation: { ...calculation } } : {}),

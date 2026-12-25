@@ -11,6 +11,9 @@ const RULES: FamilyRules = {
   array: { paths: ["eval::analysis::reshape::"], requires: ["lambda"] },
 };
 
+/** The families that the engine asks for before it calls them. */
+const ASKED = new Set(Object.keys(RULES));
+
 /** A call graph as `wasm-opt --print-call-graph` writes it. */
 function call_graph(
   nodes: { exported?: string[]; defined?: string[]; table?: string[] },
@@ -58,7 +61,7 @@ const GRAPH = call_graph(
 );
 
 describe("familyManifest", () => {
-  const manifest = familyManifest(GRAPH, RULES);
+  const manifest = familyManifest(GRAPH, RULES, ASKED);
 
   it("gives a family its hooks, rule entries and the code only they reach", () => {
     expect(manifest.families.get("finance")?.sort()).toEqual([FINANCE_HOOK, PMT].sort());
@@ -93,25 +96,36 @@ describe("familyManifest", () => {
 
   it("reads crate disambiguators of fewer than 16 hex digits", () => {
     const short_crate = GRAPH.replaceAll(CRATE, "sheetwrite_engine[123456789abcdef]");
-    expect(familyManifest(short_crate, RULES).families.get("math")).toEqual([
+    expect(familyManifest(short_crate, RULES, ASKED).families.get("math")).toEqual([
       MATH_HOOK.replace(CRATE, "sheetwrite_engine[123456789abcdef]"),
     ]);
   });
 
   it("copies the primary code a family's rules name into that family, and keeps the original", () => {
     const rules = { ...RULES, finance: { ...RULES.finance!, copies: ["^pow$"] } };
-    const copying = familyManifest(GRAPH, rules);
+    const copying = familyManifest(GRAPH, rules, ASKED);
     expect(copying.copied.get(POW)).toEqual(["finance"]);
     expect([...copying.families.values()].flat()).not.toContain(POW);
   });
 
   it("fails when a family copies a function none of its functions calls", () => {
     const rules = { ...RULES, math: { ...RULES.math!, copies: ["^pow$"] } };
-    expect(() => familyManifest(GRAPH, rules)).toThrow("math copies ^pow$");
+    expect(() => familyManifest(GRAPH, rules, ASKED)).toThrow("math copies ^pow$");
+  });
+
+  it("fails when the engine calls into a module that it can't ask for", () => {
+    const without = (family: string): Set<string> =>
+      new Set([...ASKED].filter((asked) => asked !== family));
+    // The primary calls lambda's entry; array requires lambda, so that call is fine.
+    expect(() => familyManifest(GRAPH, RULES, without("lambda"))).toThrow(
+      "eval::eval_ast (primary) calls eval::analysis::lambda::evaluate_family in the module lambda",
+    );
+    // Only the table, which the host fills, leads to finance.
+    expect(() => familyManifest(GRAPH, RULES, without("finance"))).not.toThrow();
   });
 
   it("fails when a family's rules match no function", () => {
     const rules = { ...RULES, text: { paths: ["eval::analysis::text::"] } };
-    expect(() => familyManifest(GRAPH, rules)).toThrow("text");
+    expect(() => familyManifest(GRAPH, rules, ASKED)).toThrow("text");
   });
 });

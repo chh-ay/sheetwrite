@@ -16,9 +16,9 @@ use crate::cells::{
     DEFAULT_MAX_PAGED_DIRTY_CELLS, DEFAULT_PAGE_CHUNK_ROWS,
 };
 use crate::clock::ChosenClock;
-use crate::eval::date::host_clock_serial;
+use crate::eval::date::SharedTime;
 use crate::eval::{IterationLimits, RandomSource};
-use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore};
+use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, SavedFormula};
 use crate::graph::{DirtyRect, FormulaGraph};
 use crate::memory::{
     StoreMemoryStats, SHEET_INDEXES_METADATA, STRING_INDEX, STRING_POOL_SPANS, STRING_POOL_UTF8,
@@ -26,7 +26,6 @@ use crate::memory::{
 use crate::sheet::{formula_error_at, SheetData};
 use crate::sheet_handle::SheetHandle;
 use crate::sorting::sort_by_key96;
-use crate::spill::SpillBlocker;
 use crate::tables::{Table, TableColumn};
 use crate::types::{
     cell_key, string_from_pool, AbsCellKey, CellKey, FormulaEntry, FormulaError, StringCollection,
@@ -97,6 +96,7 @@ mod storage_limits;
 mod stored_table_tests;
 pub(crate) mod stored_tables;
 mod structural;
+mod styles;
 mod tables;
 mod tabs;
 mod transfer;
@@ -114,7 +114,7 @@ use edit_state::{EditState, WriteMode};
 use edits::room::EditedCells;
 use edits::undo_record::UndoRecorder;
 use sheetwrite_base::Area;
-use sheetwrite_document::BlockParts;
+use sheetwrite_document::{BlockParts, StyleTable};
 use storage_limits::StorageLimits;
 use tabs::Tabs;
 
@@ -124,6 +124,8 @@ pub struct CellStore {
     pub(crate) tabs: Tabs,
     objects: Box<WorkbookObjects>,
     pub(crate) strings: StringStorage,
+    /// What the style numbers of the cells mean.
+    pub(crate) styles: StyleTable,
     /// Shared with everyone who keeps numbers of texts, such as a file that is being written.
     text_users: Arc<()>,
     /// Stable ids keep formula passes independent of address-index allocation.
@@ -148,8 +150,7 @@ pub struct CellStore {
     _formula_templates: crate::calc::FormulaTemplatesHold,
     /// The defined names, by the id formulas hold, and the tables.
     pub(crate) bindings: names::Bindings,
-    /// What NOW gives, in a cell and in a conditional format.
-    pub(crate) volatile_serial: f64,
+    pub(crate) time: SharedTime,
     pub(crate) random: RandomSource,
     pub(crate) limits: StorageLimits,
     pub(crate) circular: Circular,
@@ -196,6 +197,7 @@ impl CellStore {
             tabs: Tabs::default(),
             objects: Box::default(),
             strings: StringStorage::new(),
+            styles: StyleTable::default(),
             text_users: Arc::default(),
             formula_slots: FormulaStore::default(),
             formula_results: None,
@@ -209,7 +211,7 @@ impl CellStore {
             unsaved_before: Vec::new(),
             _formula_templates: crate::calc::FormulaTemplatesHold,
             bindings: names::Bindings::default(),
-            volatile_serial: host_clock_serial(),
+            time: SharedTime::default(),
             random: RandomSource::from_state(seed),
             limits: StorageLimits::MAX,
             circular: Circular::default(),
@@ -419,15 +421,21 @@ impl CellStore {
 
     pub fn begin_mutation(&mut self) -> u64 {
         self.reset_recalculation();
-        self.read_clock();
+        self.time.forget();
         self.edit.begin_edit()
+    }
+
+    /// Ends an edit that was taken back, as if it had never begun.
+    pub(crate) fn drop_mutation(&mut self, revision: u64) {
+        self.reset_recalculation();
+        self.edit.drop_edit(revision);
     }
 
     /// Begins an undo or redo and returns its revision. No limit of unsaved cells stops
     /// it, since it only writes cells that the step's edit wrote.
     pub fn begin_history_step(&mut self) -> u64 {
         self.reset_recalculation();
-        self.read_clock();
+        self.time.forget();
         self.edit.begin_history_step()
     }
 
@@ -443,7 +451,7 @@ impl CellStore {
     }
 
     pub fn begin_peer_edit(&mut self) {
-        self.read_clock();
+        self.time.forget();
         self.edit.begin_peer_edit();
     }
 
@@ -825,7 +833,7 @@ impl CellStore {
             return false;
         }
         self.reset_recalculation();
-        self.volatile_serial = serial;
+        self.time = SharedTime::at(serial);
         self.recompute_volatile_formulas();
         true
     }
@@ -1300,6 +1308,14 @@ impl CellStore {
             Some(entry),
         );
         data.formulas.mark_cell_dirty(location.local());
+    }
+
+    /// Puts each formula into its cell as it was saved, once the cells are in their places
+    /// and the names and tables that it uses are there.
+    pub(crate) fn restore_formulas(&mut self, saved: Vec<SavedFormula>) {
+        for (place, formula) in saved {
+            self.replace_bound_formula(place, formula);
+        }
     }
 
     pub(crate) fn parse_formula_entry(

@@ -13,8 +13,9 @@
   position: relative;
   overflow: hidden;
   font: var(--sheetwrite-font);
-  color: var(--sheetwrite-fg);
-  background: var(--sheetwrite-bg);
+  /* The grid's own theme, once there is a grid. */
+  color: var(--sheetwrite-widget-fg, var(--sheetwrite-fg));
+  background: var(--sheetwrite-widget-bg, var(--sheetwrite-bg));
   outline: none;
 }
 

@@ -5,10 +5,16 @@ use std::cmp::Ordering;
 use crate::calc::{Ast, BinaryOperator, ChainStep, CmpOp, Op, OperatorChain};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{FormulaError, Value, FORMULA_RECURSION_LIMIT};
+use crate::types::{FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
 
+use super::cells::{
+    calculate_pairs, Elements, NumberRule, OfNumbers, OtherOperand, PairRule, Repeats,
+    ShortOperand, Source, SHORT_CELLS,
+};
 use super::math::excel_power;
 use super::matrix::{add_text_bytes, EvalMatrix};
+use super::near_zero;
+use super::shape::Extent;
 use super::value::{compare_operands, number_from_value, text_from_value};
 use super::EvalPass;
 
@@ -66,14 +72,32 @@ pub(super) fn binary<Right: std::borrow::Borrow<Value>>(
         Ok(number) => number,
         Err(error) => return Value::Error(error),
     };
+    arithmetic(op, left, right)
+}
+
+/// Always inlined, so that a loop over numbers asks once which operator it is.
+#[inline(always)]
+fn arithmetic(op: Op, left: f64, right: f64) -> Value {
     match op {
         Op::Add => Value::number(left + right),
         Op::Sub => Value::number(left - right),
+        Op::LastAdd => near_zero::last_sum(left, left + right),
+        Op::LastSub => near_zero::last_sum(left, left - right),
         Op::Mul => Value::number(left * right),
         Op::Div if right == 0.0 => Value::Error(FormulaError::DivZero),
         Op::Div => Value::number(left / right),
         Op::Pow => excel_power(left, right).map_or_else(Value::Error, Value::number),
-        Op::Concat => unreachable!("concatenation returned before numeric coercion"),
+        Op::Concat => unreachable!("concatenation reads texts"),
+    }
+}
+
+/// `left operator right` for any two values. Out of line, so that the loops of
+/// all operators share it.
+#[inline(never)]
+fn pair_result(operator: BinaryOperator, left: &Value, right: &Value) -> Value {
+    match operator {
+        BinaryOperator::Arithmetic(op) => binary(op, left, || right),
+        BinaryOperator::Comparison(op) => comparison(op, left, right),
     }
 }
 
@@ -104,24 +128,45 @@ pub(super) enum Operand {
 
 impl Operand {
     /// `op` applied to every element.
-    fn with_unary(self, op: UnaryOp) -> Self {
-        match self {
-            Self::Scalar(value) => Self::Scalar(unary(op, &value)),
-            Self::Array(mut matrix) => {
-                for value in &mut matrix.values {
-                    // Most arrays hold numbers, and `unary` has too many callers
-                    // for the compiler to inline it here.
-                    *value = match value {
-                        Value::Number(number) if number.is_finite() => op.of_number(*number),
-                        Value::Number(_)
-                        | Value::Text(_)
-                        | Value::Bool(_)
-                        | Value::Blank
-                        | Value::Error(_) => unary(op, value),
-                    };
-                }
-                Self::Array(matrix)
+    fn with_unary(mut self, op: UnaryOp) -> FormulaResult<Self> {
+        if let Self::Scalar(value) = &self {
+            return Ok(Self::Scalar(unary(op, value)));
+        }
+
+        let of_value = |value: &Value| match value {
+            Value::Number(number) if number.is_finite() => op.of_number(*number),
+            Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => {
+                unary(op, value)
             }
+        };
+        if let Some(values) = self.short_values_mut() {
+            for value in values {
+                *value = of_value(value);
+            }
+            return Ok(self);
+        }
+
+        // The second operand is never read.
+        let operands = [self.source(), Source::Value(&Value::Number(0.0))];
+        let of_numbers = OfNumbers {
+            apply: |number, _| op.of_number(number),
+            reads_booleans: true,
+        };
+        calculate_pairs(
+            &operands,
+            self.source().size(),
+            Repeats::Once,
+            Some(&of_numbers),
+            &mut |elements| Ok(of_value(&elements.value(0))),
+        )
+        .map(|cells| Self::Array(cells.into()))
+    }
+
+    /// The values of a short array, to be overwritten; `None` for one value.
+    const fn short_values_mut(&mut self) -> Option<&mut [Value]> {
+        match self {
+            Self::Scalar(_) => None,
+            Self::Array(matrix) => matrix.short_values_mut(),
         }
     }
 
@@ -130,24 +175,28 @@ impl Operand {
         match self {
             Self::Scalar(Value::Text(text)) => text.len(),
             Self::Scalar(_) => 0,
-            Self::Array(matrix) => {
-                matrix.values.capacity() * size_of::<Value>()
-                    + matrix
-                        .values
-                        .iter()
-                        .map(|value| match value {
-                            Value::Text(text) => text.len(),
-                            Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => 0,
-                        })
-                        .sum::<usize>()
-            }
+            Self::Array(matrix) => matrix.bytes(),
         }
     }
 
-    pub(super) fn values(&self) -> &[Value] {
+    pub(super) fn first(&self) -> Value {
         match self {
-            Self::Scalar(value) => std::slice::from_ref(value),
-            Self::Array(matrix) => &matrix.values,
+            Self::Scalar(value) => value.clone(),
+            Self::Array(matrix) => matrix.value(0, 0),
+        }
+    }
+
+    pub(super) fn values(&self) -> Vec<Value> {
+        match self {
+            Self::Scalar(value) => vec![value.clone()],
+            Self::Array(matrix) => matrix.written_out(),
+        }
+    }
+
+    pub(super) const fn source(&self) -> Source<'_> {
+        match self {
+            Self::Scalar(value) => Source::Value(value),
+            Self::Array(matrix) => Source::Cells(matrix.cells()),
         }
     }
 
@@ -156,52 +205,6 @@ impl Operand {
         match self {
             Self::Scalar(_) => (1, 1),
             Self::Array(matrix) => (matrix.rows, matrix.columns),
-        }
-    }
-
-    /// The elements for a result of `rows` × `columns`, in its order.
-    fn elements(&self, rows: usize, columns: usize) -> Elements<'_> {
-        let step = match self {
-            Self::Scalar(_) => Some(0),
-            Self::Array(_) => (self.shape() == (rows, columns)).then_some(1),
-        };
-        Elements {
-            operand: self,
-            values: self.values(),
-            step,
-        }
-    }
-
-    /// The element at `row`, `column` of the broadcast shape: a single row or
-    /// column repeats along its axis, and `None` lies outside the operand.
-    pub(super) fn at(&self, row: usize, column: usize) -> Option<&Value> {
-        match self {
-            Self::Scalar(value) => Some(value),
-            Self::Array(matrix) => matrix.get(
-                if matrix.rows == 1 { 0 } else { row },
-                if matrix.columns == 1 { 0 } else { column },
-            ),
-        }
-    }
-}
-
-/// An [`Operand`] read in the order of a result that may be larger.
-struct Elements<'a> {
-    operand: &'a Operand,
-    values: &'a [Value],
-    /// From one element to the next in `values`: 0 for one value, 1 for an
-    /// array of the result's shape. `None` for an array of another shape.
-    step: Option<usize>,
-}
-
-impl<'a> Elements<'a> {
-    /// The element for the result's element `index`, which is at `row` and
-    /// `column`, as [`Operand::at`] gives.
-    #[inline]
-    fn at(&self, index: usize, row: usize, column: usize) -> Option<&'a Value> {
-        match self.step {
-            Some(step) => self.values.get(index * step),
-            None => self.operand.at(row, column),
         }
     }
 }
@@ -225,7 +228,8 @@ impl CellStore {
         clippy::wildcard_enum_match_arm,
         reason = "every other node is no operator"
     )]
-    pub(super) fn eval_operator_array(
+    #[inline(never)]
+    pub(super) fn eval_operator_array_family(
         &self,
         ast: &Ast,
         sheet: SheetHandle,
@@ -241,17 +245,17 @@ impl CellStore {
             Ast::Bin(op, left, right, _) => {
                 self.operator_bound(left, right, sheet).refuse_too_large()?;
                 let operator = BinaryOperator::Arithmetic(*op);
-                combined(operator, &operand(left)?, &operand(right)?)?
+                combined(operator, operand(left)?, operand(right)?)?
             }
             Ast::Cmp(op, left, right, _) => {
                 self.operator_bound(left, right, sheet).refuse_too_large()?;
                 let operator = BinaryOperator::Comparison(*op);
-                combined(operator, &operand(left)?, &operand(right)?)?
+                combined(operator, operand(left)?, operand(right)?)?
             }
             // Excel's unary plus returns its operand unchanged: text stays text.
             Ast::Pos(inner, _) => operand(inner)?,
-            Ast::Neg(inner, _) => operand(inner)?.with_unary(UnaryOp::Neg),
-            Ast::Percent(inner, _) => operand(inner)?.with_unary(UnaryOp::Percent),
+            Ast::Neg(inner, _) => operand(inner)?.with_unary(UnaryOp::Neg)?,
+            Ast::Percent(inner, _) => operand(inner)?.with_unary(UnaryOp::Percent)?,
             Ast::Chain(chain, _) => self.eval_chain_operand(chain, sheet, pass, depth)?,
             _ => return Err(FormulaError::Value),
         };
@@ -277,11 +281,11 @@ impl CellStore {
             result = match step {
                 ChainStep::Binary(operator, operand) => {
                     let right = self.operator_operand(operand, sheet, pass, depth + 1)?;
-                    combined(*operator, &result, &right)?
+                    combined(*operator, result, right)?
                 }
-                ChainStep::Neg => result.with_unary(UnaryOp::Neg),
+                ChainStep::Neg => result.with_unary(UnaryOp::Neg)?,
                 ChainStep::Pos => result,
-                ChainStep::Percent => result.with_unary(UnaryOp::Percent),
+                ChainStep::Percent => result.with_unary(UnaryOp::Percent)?,
             };
         }
 
@@ -323,72 +327,157 @@ impl CellStore {
 /// repeats to the other operand's shape; a cell outside an operand is `#N/A`.
 fn combined(
     operator: BinaryOperator,
-    left: &Operand,
-    right: &Operand,
+    left: Operand,
+    right: Operand,
 ) -> Result<Operand, FormulaError> {
-    if let (Operand::Scalar(left_value), Operand::Scalar(right_value)) = (left, right) {
-        return Ok(Operand::Scalar(match operator {
-            BinaryOperator::Arithmetic(op) => binary(op, left_value, || right_value),
-            BinaryOperator::Comparison(op) => comparison(op, left_value, right_value),
-        }));
+    if let (Operand::Scalar(left_value), Operand::Scalar(right_value)) = (&left, &right) {
+        return Ok(Operand::Scalar(pair_result(
+            operator,
+            left_value,
+            right_value,
+        )));
     }
 
-    // One loop for each kind of operator, so that none asks for every element
-    // which kind it is.
+    // One loop over numbers for each kind of operator, so that none asks for
+    // every element which kind it is. All else goes through one function.
+    let pair =
+        |left_value: &Value, right_value: &Value| pair_result(operator, left_value, right_value);
     match operator {
         BinaryOperator::Arithmetic(op) => {
-            element_by_element(left, right, |left_cell, right_cell| {
-                binary(op, left_cell, || right_cell)
-            })
+            let of_numbers = OfNumbers {
+                apply: |left_number, right_number| arithmetic(op, left_number, right_number),
+                reads_booleans: true,
+            };
+            let rule: &dyn NumberRule = &of_numbers;
+            let of_numbers_or_none = (op != Op::Concat).then_some(rule);
+            element_by_element_family(left, right, of_numbers_or_none, &pair, op == Op::Mul)
         }
         BinaryOperator::Comparison(op) => {
-            element_by_element(left, right, |left_cell, right_cell| {
-                comparison(op, left_cell, right_cell)
-            })
+            let of_numbers = OfNumbers {
+                apply: |left_number, right_number| {
+                    comparison(
+                        op,
+                        &Value::Number(left_number),
+                        &Value::Number(right_number),
+                    )
+                },
+                reads_booleans: false,
+            };
+            element_by_element_family(left, right, Some(&of_numbers), &pair, false)
         }
     }
     .map(Operand::Array)
 }
 
-/// [`combined`] for an array operand and the operator `apply`. The loop holds
-/// the only call of `apply`: with a second one, the compiler stops inlining it,
-/// and array operators ran 8 to 12% slower.
-fn element_by_element(
-    left: &Operand,
-    right: &Operand,
-    apply: impl Fn(&Value, &Value) -> Value,
-) -> Result<EvalMatrix, FormulaError> {
-    let (left_rows, left_cols) = left.shape();
-    let (right_rows, right_cols) = right.shape();
-    let (rows, columns) = (left_rows.max(right_rows), left_cols.max(right_cols));
+/// Zero times any row number is zero, so `(A:A<>"")*ROW(A:A)` doesn't read a
+/// million of them where column A is empty.
+fn product(elements: &Elements<'_, '_>) -> Value {
+    for (counting, other) in [(0, 1), (1, 0)] {
+        if elements.counts(counting) && !elements.counts(other) {
+            let factor = elements.value(other);
+            if number_from_value(&factor) == Ok(0.0) {
+                return Value::Number(0.0);
+            }
+        }
+    }
+
+    binary(Op::Mul, &elements.value(0), || elements.value(1))
+}
+
+/// [`combined`] for two short operands, or `None` for others. The result takes
+/// the place of the operand that has its size, so a chain of operators needs no
+/// new list for each step.
+fn in_place(
+    left: &mut Operand,
+    right: &mut Operand,
+    rule: &dyn NumberRule,
+    pair: PairRule<'_>,
+) -> Option<EvalMatrix> {
+    let left_operand = ShortOperand::of(left.source())?;
+    let right_operand = ShortOperand::of(right.source())?;
+    let (left_size, right_size) = (left_operand.size(), right_operand.size());
+    let size = Extent {
+        rows: left_size.rows.max(right_size.rows),
+        columns: left_size.columns.max(right_size.columns),
+    };
+    if size.cells() > SHORT_CELLS || !left_operand.covers(size) || !right_operand.covers(size) {
+        return None;
+    }
+
+    let has_size =
+        |operand: &Operand, own: Extent| own == size && matches!(operand, Operand::Array(_));
+    let is_left = has_size(left, left_size) || !has_size(right, right_size);
+    let (kept, other) = if is_left {
+        (left, right)
+    } else {
+        (right, left)
+    };
+    if !has_size(kept, kept.source().size()) {
+        let stretched = ShortOperand::of(kept.source())?.stretched(size);
+        *kept = Operand::Array(stretched.into());
+    }
+    let read = ShortOperand::of(other.source())?;
+    let other_operand = OtherOperand {
+        values: read,
+        is_right: is_left,
+    };
+    rule.in_place(kept.short_values_mut()?, size.columns, other_operand, pair);
+    match std::mem::replace(kept, Operand::Scalar(Value::Blank)) {
+        Operand::Array(matrix) => Some(matrix),
+        Operand::Scalar(_) => None,
+    }
+}
+
+/// [`combined`] for an array operand and the operator `pair`; `is_product` for
+/// `*`, which needs only one of its operands where that is zero.
+#[inline(never)]
+fn element_by_element_family(
+    mut left: Operand,
+    mut right: Operand,
+    of_numbers: Option<&dyn NumberRule>,
+    pair: PairRule<'_>,
+    is_product: bool,
+) -> FormulaResult<EvalMatrix> {
+    if let Some(rule) = of_numbers {
+        if let Some(result) = in_place(&mut left, &mut right, rule, pair) {
+            return Ok(result);
+        }
+    }
+
+    let sources = [left.source(), right.source()];
+    let [left_size, right_size] = sources.map(Source::size);
+    let size = Extent {
+        rows: left_size.rows.max(right_size.rows),
+        columns: left_size.columns.max(right_size.columns),
+    };
+    // Outside a smaller operand the other one isn't read: `{1,2,"a"}*{1,2}` ends
+    // in #N/A (Excel 16.0.20625).
+    let result_of = |elements: &Elements<'_, '_>| {
+        if elements.has_outside() {
+            Value::Error(FormulaError::Na)
+        } else if is_product {
+            product(elements)
+        } else {
+            pair(&elements.value(0), &elements.value(1))
+        }
+    };
+    // Even with the longest texts, short arrays are far below the byte limit.
+    if size.cells() <= SHORT_CELLS {
+        return calculate_pairs(&sources, size, Repeats::Once, of_numbers, &mut |elements| {
+            Ok(result_of(elements))
+        })
+        .map(EvalMatrix::from);
+    }
+
     let operand_bytes = left
         .bytes()
         .checked_add(right.bytes())
         .ok_or(FormulaError::Num)?;
-    let cells = EvalMatrix::validate_shape(rows, columns, 1, operand_bytes)?;
-
-    let left_elements = left.elements(rows, columns);
-    let right_elements = right.elements(rows, columns);
-    let mut bytes = operand_bytes + cells * size_of::<Value>();
-    let mut values = Vec::with_capacity(cells);
-    let (mut row, mut column) = (0, 0);
-    for index in 0..cells {
-        let value = match (
-            left_elements.at(index, row, column),
-            right_elements.at(index, row, column),
-        ) {
-            (Some(left_cell), Some(right_cell)) => apply(left_cell, right_cell),
-            _ => Value::Error(FormulaError::Na),
-        };
+    let mut bytes = operand_bytes;
+    let result = calculate_pairs(&sources, size, Repeats::Once, of_numbers, &mut |elements| {
+        let value = result_of(elements);
         add_text_bytes(&mut bytes, &value)?;
-        values.push(value);
-
-        column += 1;
-        if column == columns {
-            column = 0;
-            row += 1;
-        }
-    }
-
-    Ok(EvalMatrix::new(rows, columns, values))
+        Ok(value)
+    })?;
+    Ok(result.into())
 }

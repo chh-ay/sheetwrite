@@ -2,14 +2,15 @@
 // No runtime values live here.
 
 import type { SheetwriteError } from "../errors.js";
-import type { CellScalar, CellStyle, CellValue } from "./cell.js";
+import type { CellScalar, CellValue } from "./cell.js";
 import type { SheetId } from "./coordinates.js";
+import type { Style } from "./style.js";
 
 /** Column aggregate operation for `Grid.aggregate` / `Store` data ops. */
 export type AggregateOp = "sum" | "avg" | "min" | "max" | "count";
 
 /** Datasource cell value with optional cell-specific styling. */
-export type DataCell = CellScalar | CellValue | { value: CellValue; style?: CellStyle };
+export type DataCell = CellScalar | CellValue | { value: CellValue; style?: Style };
 
 /** What the texts of a data column are: numbers such as `1,234.5` or `$12`, or dates such as `2026-01-15`. */
 export type DataColumnType = "number" | "date";

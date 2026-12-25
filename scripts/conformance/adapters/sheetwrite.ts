@@ -313,7 +313,7 @@ const FEATURE_CHECKS: Readonly<Record<string, (context: FeatureContext) => boole
                 end: { row: 149, col: 0 },
               },
               when: { kind: "greaterThan", value: 0 },
-              style: { bold: true },
+              style: { font: { bold: true } },
             },
           ],
         },
@@ -330,10 +330,10 @@ const FEATURE_CHECKS: Readonly<Record<string, (context: FeatureContext) => boole
           start: { row: 159, col: 0 },
           end: { row: 159, col: 0 },
         },
-        style: { bold: true, backgroundColor: "#ffeeaa" },
+        style: { font: { bold: true }, fill: { solid: "#ffeeaa" } },
       },
     ]);
-    return store.getCell({ sheet: "oracle", row: 159, col: 0 }).style.bold === true;
+    return store.getCell({ sheet: "oracle", row: 159, col: 0 }).style?.font?.bold === true;
   },
   merges: ({ apply, store }) => {
     apply([

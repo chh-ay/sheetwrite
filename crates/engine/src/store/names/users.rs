@@ -13,7 +13,8 @@ use crate::calc::{workbook_name_key, NameId};
 
 /// The names that an entry's formulas use, and the names whose formula uses
 /// the entry.
-#[derive(Default)]
+#[derive(Clone, Default)]
+#[cfg_attr(test, derive(Debug))]
 pub(super) struct Links {
     /// Sorted.
     uses: Vec<NameId>,
