@@ -502,9 +502,13 @@ impl Planner<'_> {
 
         // Nobody wants to hear about a value that isn't written anyway.
         let open = judged.open();
+        let rules = self.active_rules(&sheet.sheet_id, &[area]);
+        if rules.is_empty() {
+            return open;
+        }
+
         let open_areas = areas_of(&open);
         let mut has_failed = false;
-        let rules = self.active_rules(&sheet.sheet_id, &[area]);
         for active in rules.iter().filter_map(ActiveRule::new) {
             let places =
                 failing_cells(self.workbook, &sheet.sheet_id, active, &open_areas, content);

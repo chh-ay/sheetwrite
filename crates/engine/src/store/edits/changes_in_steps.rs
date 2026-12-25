@@ -98,7 +98,8 @@ impl ChangesInSteps<'_> {
             let mut left = allowed.into_iter().peekable();
             while let Some(first) = left.next() {
                 let made_by = first.made_by();
-                let mut alike = vec![first.into_change()];
+                let mut alike = Vec::with_capacity(left.len() + 1);
+                alike.push(first.into_change());
                 let others = from_fn(|| left.next_if(|next| next.made_by() == made_by));
                 alike.extend(others.map(AllowedChange::into_change));
                 steps.make_parts(&alike, made_by)?;
