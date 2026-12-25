@@ -277,7 +277,6 @@ const CUSTOMERS = "docs/src/showcases/stack/react/customers.ts";
 const CAFE = "docs/src/showcases/stack/vue/cafe.ts";
 const SHOPPING = "docs/src/showcases/stack/svelte/shopping.ts";
 const INVOICE = "docs/src/showcases/stack/vanilla/items.ts";
-const GRID_FIXTURE = "docs/src/test-fixtures/grid/GridFixture.tsx";
 const DATA_TOOLS_SCENARIO = "docs/src/showcases/scenarios/data-tools.ts";
 const INTEROP_SCENARIO = "docs/src/showcases/scenarios/interoperability.ts";
 const SCALE_SCENARIO = "docs/src/showcases/scenarios/scale.ts";
@@ -396,7 +395,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     scope: "browser",
     accessibility: "Sheet tabs are focusable controls with accessible names.",
     testPath: GRID_SPEC,
-    sharedModules: [GRID_FIXTURE],
+    sharedModules: [SPREADSHEET_SCENARIO],
     boundary: HOST_CHROME_BOUNDARY,
   },
   {
@@ -862,7 +861,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     scope: "browser+worker",
     accessibility: "The active renderer mode is reported as text in the host UI.",
     testPath: GRID_SPEC,
-    sharedModules: [GRID_FIXTURE],
+    sharedModules: [SCALE_SCENARIO],
     boundary: "OffscreenCanvas availability is browser-owned; selection is honest about fallback.",
   },
   {
@@ -875,7 +874,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     scope: "browser+worker",
     accessibility: "Fallback is announced in host UI text, never silent.",
     testPath: GRID_SPEC,
-    sharedModules: [GRID_FIXTURE],
+    sharedModules: [SCALE_SCENARIO],
     boundary: "Worker CSP and cross-origin isolation constraints are host-deployment-owned.",
   },
   {
