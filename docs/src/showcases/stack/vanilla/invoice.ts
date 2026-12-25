@@ -4,6 +4,8 @@ import { fitSheet } from "../fit-sheet.js";
 import { createLetter } from "./letter.js";
 import {
   data,
+  fillRows,
+  leaving,
   lineAt,
   prices,
   quantityOf,
@@ -18,15 +20,18 @@ const config = { toolbar: false, freezeBars: false };
 interface Options {
   readonly theme: Partial<Theme>;
   readonly isDark: boolean;
-  readonly isPhone: boolean;
 }
 
 /** An invoice in `sheet`, and in `desk` the letter that the customer gets. */
 export async function showInvoice(sheet: HTMLElement, desk: HTMLElement, options: Options) {
-  const { theme, isDark, isPhone } = options;
-  const grid = await createGrid(sheet, { workbook: workbook(isPhone), data, theme, config });
+  const { theme, isDark } = options;
+  const grid = await createGrid(sheet, { workbook, data, theme, config });
   grid.store.applyTransaction({ patches: [prices, ...styles(isDark)] });
-  fitSheet(grid);
+  fitSheet(grid, leaving);
+
+  const isBeside = matchMedia("(min-width: 72rem)");
+  fillRows(grid, isBeside.matches);
+  isBeside.addEventListener("change", () => fillRows(grid, isBeside.matches));
 
   // A line of the letter leads to its quantity in the sheet.
   const letter = createLetter(desk, (line) => {

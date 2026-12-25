@@ -1,6 +1,6 @@
 import { pageMeta } from "@docs/lib/seo.js";
+import { CAPABILITY_OWNERS } from "@docs/showcases/capabilities.js";
 import { HUB_INDEX, type IndexedCapability } from "@docs/showcases/capability-index.js";
-import { CAPABILITY_OWNERS } from "@docs/showcases/hub-inventory.js";
 import { HUB_STILL_SIZE, hubStillKey, hubStillUrl } from "@docs/showcases/hub-stills.js";
 import { createFileRoute } from "@tanstack/solid-router";
 import { For } from "solid-js";

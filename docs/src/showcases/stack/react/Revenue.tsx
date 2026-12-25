@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { fitSheet } from "../fit-sheet.js";
 import { cities, columns, customers } from "./customers.js";
 
-const [CITY, REVENUE] = [1, 3];
+const [CITY, PLAN, REVENUE] = [1, 2, 3];
 const config = { toolbar: false, tabs: false, freezeBars: false };
 
 export function Revenue({ theme }: { theme?: Partial<Theme> }) {
@@ -17,7 +17,7 @@ export function Revenue({ theme }: { theme?: Partial<Theme> }) {
   // A number that changes in the sheet changes its bar.
   useEffect(() => {
     if (!grid) return;
-    fitSheet(grid);
+    fitSheet(grid, [PLAN]);
     const read = () => setRevenue(revenueByCity(grid));
     read();
     return grid.on("change", read);

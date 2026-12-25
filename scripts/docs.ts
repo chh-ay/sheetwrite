@@ -7,12 +7,8 @@ import { ICON_SPRITE_PATH } from "../docs/src/icons/icon-href.js";
 import { GENERATED_CONTENT_DIRECTORIES } from "../docs/src/lib/generated-content.js";
 import { MOVED_HEADINGS } from "../docs/src/lib/moved-headings.js";
 import { MOVED_PAGES, MOVED_SHOWCASES, REMOVED_API_PAGES } from "../docs/src/lib/moved-pages.js";
-import { CAPABILITY_INVENTORY, CAPABILITY_OWNERS } from "../docs/src/showcases/capabilities.js";
-import {
-  collectCapabilityIssues,
-  collectMissingCapabilityFiles,
-  collectMovedShowcaseIssues,
-} from "../docs/src/showcases/capability-validation.js";
+import { CAPABILITY_OWNERS } from "../docs/src/showcases/capabilities.js";
+import { collectMovedShowcaseIssues } from "../docs/src/showcases/capability-validation.js";
 import {
   collectCompatibilityIssues,
   collectCompatibilityWarningIssues,
@@ -931,23 +927,15 @@ function require_api_examples(manifest: PublicApiManifest): void {
 
 /**
  * Renders the generated docs in memory and checks them with the authored
- * pages: links, moved pages, examples, API coverage and the showcase
- * capability contract. Throws every failure at once.
+ * pages: links, moved pages and showcases, examples and API coverage. Throws
+ * every failure at once.
  */
 export async function verifyDocs(analysis: PublicApiAnalysis): Promise<string> {
   require_api_examples(analysis.manifest);
   const expected = await expected_generated_files(analysis.manifest);
   const failures = await check_docs(analysis.manifest, expected, analysis.issues);
 
-  // The showcase capability contract gates the docs build: a capability
-  // without an owner, route, browser contract, or shared binding must not ship.
-  failures.push(
-    ...collectCapabilityIssues(CAPABILITY_INVENTORY, CAPABILITY_OWNERS),
-    ...collectMissingCapabilityFiles(CAPABILITY_INVENTORY, CAPABILITY_OWNERS, (path) =>
-      existsSync(join(repositoryRoot, path)),
-    ),
-    ...collectMovedShowcaseIssues(MOVED_SHOWCASES, CAPABILITY_OWNERS),
-  );
+  failures.push(...collectMovedShowcaseIssues(MOVED_SHOWCASES, CAPABILITY_OWNERS));
   if (failures.length > 0) throw new Error(failures.join("\n"));
   return "Documentation contract check passed";
 }

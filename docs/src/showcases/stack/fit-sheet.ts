@@ -1,22 +1,69 @@
-import type { Grid } from "@sheetwrite/core";
+import type { CellAddress, Grid } from "@sheetwrite/core";
 
 import { rowGutterWidth } from "../column-fit.js";
 
+/** The space beside a cell's text, on both sides together, and a pixel for its line. */
+const CELL_SPACE = 14;
+/** The rows that a column is measured on. */
+const MEASURED_ROWS = 300;
+/** A point of a cell's own text size, in pixels. */
+const POINT = 4 / 3;
+const INDENT = 10;
+
+const pen = document.createElement("canvas").getContext("2d");
+
+const theme_font = (grid: Grid) => String(grid.getTheme().font);
+
+/** The width that a cell's text needs in its column. Text that runs into an empty cell needs none. */
+function cell_width(grid: Grid, addr: CellAddress, next: number | undefined): number {
+  const { resolved, style } = grid.store.getCell(addr);
+  if (resolved === null || resolved === "" || pen === null) return 0;
+  const beside = next === undefined ? null : grid.store.getCell({ ...addr, col: next }).resolved;
+  if (typeof resolved === "string" && next !== undefined && (beside === null || beside === "")) {
+    return 0;
+  }
+  const { bold, size } = style?.font ?? {};
+  const font = bold ? theme_font(grid).replace(/^\d+/, "700") : theme_font(grid);
+  pen.font = size === undefined ? font : font.replace(/[\d.]+px/, `${size * POINT}px`);
+  const indent = (style?.alignment?.indent ?? 0) * INDENT;
+  return Math.ceil(pen.measureText(grid.getCellText(addr)).width) + CELL_SPACE + indent;
+}
+
+/** Shares `room` by the declared widths, but gives no column less than it needs. */
+function share(room: number, columns: readonly { width: number; need: number }[]): number[] {
+  const tight = new Set<number>();
+  for (;;) {
+    const free = columns.reduce((sum, { need }, i) => (tight.has(i) ? sum - need : sum), room);
+    const total = columns.reduce((sum, { width }, i) => (tight.has(i) ? sum : sum + width), 0);
+    const widths = columns.map(({ width, need }, i) =>
+      tight.has(i) ? need : Math.floor((free * width) / total),
+    );
+    const short = columns.findIndex(({ need }, i) => !tight.has(i) && (widths[i] ?? 0) < need);
+    if (short >= 0) {
+      tight.add(short);
+      continue;
+    }
+    // The first column takes the odd pixels.
+    const odd = room - widths.reduce((sum, width) => sum + width, 0);
+    return widths.map((width, i) => (i === 0 ? width + Math.max(0, odd) : width));
+  }
+}
+
 /**
- * Keeps the columns of the sheets that look alike exactly as wide as the room beside the row
- * numbers and the scroll bar, in the proportions they were declared with (the
- * first one takes the odd pixels), and lets the sheet end where its rows end.
- * No step to undo.
+ * Keeps the columns exactly as wide as the room beside the row numbers and the
+ * scroll bar, in the proportions they were declared with, on every sheet that
+ * has the same columns, and lets the sheet end where its rows end. With
+ * `leaving`, each column is at least as wide as its widest text, and where that
+ * doesn't fit, those columns go, the first one first. No step to undo.
  */
-export function fitSheet(grid: Grid): void {
+export function fitSheet(grid: Grid, leaving: readonly number[] = []): void {
   const scroller = document.querySelector(".sw-stack__app .sheetwrite-scroller");
   const frame = scroller?.closest("main");
   const sheet = grid.store.getWorkbook().sheets[0];
   if (!scroller || !frame || sheet === undefined) return;
-  const shown = sheet.columns.flatMap(({ visible, width }, col) =>
-    visible === false ? [] : [{ col, width }],
+  const declared = sheet.columns.flatMap(({ visible, width, header }, col) =>
+    visible === false ? [] : [{ col, width, header }],
   );
-  const total = shown.reduce((sum, { width }) => sum + width, 0);
   const { rowHeaderWidth } = grid.getTheme();
   const rowNumbers = rowHeaderWidth === 0 ? 0 : rowGutterWidth(sheet.rowCount, rowHeaderWidth);
 
@@ -27,27 +74,72 @@ export function fitSheet(grid: Grid): void {
     const others = frame.offsetHeight - scroller.clientHeight; // The sheet tabs and the border
     frame.style.height = `${headerHeight + rows * rowHeight + others}px`;
   };
-  // Also after each new width below; not at once, or the observer would watch its own change.
-  grid.on("change", () => requestAnimationFrame(endWithRows));
 
-  const observer = new ResizeObserver(() => {
-    if (!scroller.isConnected) return observer.disconnect();
+  /** What a column needs for all of its texts, and what it needs for its numbers: a cut number is no number. */
+  const needed = (columns: typeof declared) =>
+    columns.map(({ col, width, header }, i) => {
+      if (leaving.length === 0) return { col, width, need: 0, least: 0 };
+      const next = columns[i + 1]?.col;
+      const rows = Math.min(MEASURED_ROWS, grid.store.getWorkbook().sheets[0]?.rowCount ?? 0);
+      if (pen !== null) pen.font = theme_font(grid).replace(/^\d+/, "700");
+      const head = header.trim() === "" ? 0 : (pen?.measureText(header).width ?? 0) + CELL_SPACE;
+      let [need, least] = [head, head];
+      for (let row = 0; row < rows; row++) {
+        const addr = { sheet: sheet.id, row, col };
+        const wide = cell_width(grid, addr, next);
+        need = Math.max(need, wide);
+        if (typeof grid.store.getCell(addr).resolved === "number") least = Math.max(least, wide);
+      }
+      return { col, width, need: Math.ceil(need), least: Math.ceil(least) };
+    });
+
+  const fit = () => {
     const room = scroller.clientWidth - rowNumbers;
     if (room <= 0) return;
-    const widths = shown.map(({ width }) => Math.floor((room * width) / total));
-    const odd = room - widths.reduce((sum, width) => sum + width, 0);
-    const alike = grid.store
+    const gone = new Set<number>();
+    const kept = () => needed(declared.filter(({ col }) => !gone.has(col)));
+    const fits = (columns: ReturnType<typeof kept>) =>
+      columns.reduce((sum, { need }) => sum + need, 0) <= room;
+    let columns = kept();
+    for (const col of leaving) {
+      if (fits(columns)) break;
+      gone.add(col);
+      columns = kept();
+    }
+    // A name may still be cut, a number never.
+    if (!fits(columns)) columns = columns.map((column) => ({ ...column, need: column.least }));
+    const widths = new Map(share(room, columns).map((width, i) => [columns[i]?.col, width]));
+    const patches = grid.store
       .getWorkbook()
-      .sheets.filter(({ columns }) => columns.length === sheet.columns.length);
-    const patches = alike.flatMap(({ id }) =>
-      shown.map(({ col }, i) => ({
-        op: "setColumn" as const,
-        sheet: id,
-        col,
-        patch: { width: (widths[i] ?? 0) + (i === 0 ? odd : 0) },
-      })),
-    );
-    grid.store.applyTransaction({ patches });
+      .sheets.filter(({ columns: own }) => own.length === sheet.columns.length)
+      .flatMap(({ id, columns: own }) =>
+        declared.flatMap(({ col }) => {
+          const width = widths.get(col);
+          const now = own[col];
+          if (width === undefined) {
+            return now?.visible === false
+              ? []
+              : [{ op: "setColumn" as const, sheet: id, col, patch: { visible: false } }];
+          }
+          return now?.visible !== false && now?.width === width
+            ? []
+            : [{ op: "setColumn" as const, sheet: id, col, patch: { width, visible: true } }];
+        }),
+      );
+    if (patches.length > 0) grid.store.applyTransaction({ patches });
+  };
+
+  const observer = new ResizeObserver(() => {
+    if (scroller.isConnected) fit();
+    else observer.disconnect();
   });
   observer.observe(scroller);
+  // Not at once: the observer would watch its own change, and a longer number is not in its cell yet.
+  grid.on("change", () =>
+    requestAnimationFrame(() => {
+      if (!scroller.isConnected) return;
+      endWithRows();
+      if (leaving.length > 0) fit();
+    }),
+  );
 }

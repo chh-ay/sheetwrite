@@ -130,6 +130,12 @@ export function week(): DocumentOp[] {
         range: area(day.name, [0, TOP - 1], [0, FIRST - 1]),
         style: { font: { bold: true } },
       },
+      {
+        // A shift is its colour, without its number.
+        op: "setRangeStyle",
+        range: area(day.name, [TOP, ROWS - 1], TIMES),
+        style: { numberFormat: { code: ";;;" } },
+      },
     ];
   });
 }
@@ -144,7 +150,7 @@ export function colors(is_dark: boolean): DocumentOp[] {
         {
           range: area(sheet, shifts, TIMES),
           when: { kind: "formula", source: `=AND(E${TOP + 1}=1,$B${TOP + 1}="${role}")` },
-          style: { fill: { solid: color }, font: { color } },
+          style: { fill: { solid: color } },
         },
         {
           range: area(sheet, [1, ROWS - 1], [1, 1]),

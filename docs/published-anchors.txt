@@ -1637,6 +1637,5 @@
 /showcases/queries/ excel-download queries-rules showcase-code-title
 /showcases/spreadsheet/ spreadsheet-commands showcase-code-title
 /showcases/version-history/ version-history-rules showcase-code-title
-/svelte/ svelte-panels showcase-code-title svelte-runtime-details
-/vanilla/ vanilla-runtime-details
-/vue/ vue-panels showcase-code-title vue-runtime-details
+/svelte/ showcase-code-title
+/vue/ showcase-code-title

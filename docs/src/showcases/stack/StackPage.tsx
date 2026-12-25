@@ -41,7 +41,10 @@ export function StackPage(props: {
             <Island component={StackApp} name="stack-app" props={{ app: props.app }} />
           </div>
         </div>
-        <section class="sw-stack-page__code">
+        <section aria-labelledby="showcase-code-title" class="sw-stack-page__code">
+          <h2 class="sw-visually-hidden" id="showcase-code-title">
+            Code
+          </h2>
           <Code />
         </section>
       </main>

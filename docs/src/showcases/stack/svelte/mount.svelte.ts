@@ -8,8 +8,7 @@ import FamilyMonth from "./FamilyMonth.svelte";
 const is_dark = () => siteColorScheme() === "dark";
 
 export const mount: MountStackApp = (host, theme) => {
-  const isPhone = matchMedia("(max-width: 43.999rem)").matches;
-  const props = $state({ theme, isDark: is_dark(), isPhone });
+  const props = $state({ theme, isDark: is_dark() });
   const app = mountComponent(FamilyMonth, { target: host, props });
   return {
     setTheme: (next) => {

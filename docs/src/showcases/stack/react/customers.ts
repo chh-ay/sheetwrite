@@ -25,11 +25,11 @@ export const customers = Array.from({ length: 240 }, (_, row) => {
 
 const text = { headerStyle: { font: { bold: true }, alignment: { horizontal: "left" } } } as const;
 
-/** The widths are proportions: the columns fill the sheet. A phone has no room for the plan. */
+/** The widths are proportions: the columns fill the sheet. */
 export const columns = [
   { key: "customer", title: "Customer", width: 170, ...text },
   { key: "city", title: "City", width: 100, ...text },
-  { key: "plan", title: "Plan", width: 100, visible: globalThis.innerWidth > 700, ...text },
+  { key: "plan", title: "Plan", width: 100, ...text },
   {
     key: "revenue",
     title: "Revenue",

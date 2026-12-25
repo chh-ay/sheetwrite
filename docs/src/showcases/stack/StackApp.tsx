@@ -14,10 +14,12 @@ const MOUNTS: Readonly<Record<StackAppId, () => Promise<{ mount: MountStackApp }
   vanilla: () => import("./vanilla/mount.js"),
 };
 
+const PHONE = "(max-width: 43.999rem)";
+
 /** The site's colours, with large text and high rows; a phone has no room for large text. */
 function calm_theme(element: HTMLElement): Partial<Theme> {
   const theme = siteGridTheme(element);
-  if (innerWidth < 700) return { ...theme, rowHeight: 32, headerHeight: 32 };
+  if (matchMedia(PHONE).matches) return { ...theme, rowHeight: 32, headerHeight: 32 };
   const font = String(theme.font).replace("13px", "15px");
   return { ...theme, font, rowHeight: 36, headerHeight: 36 };
 }
@@ -41,10 +43,14 @@ export function StackApp(props: { readonly app: StackAppId }) {
         if (!is_gone) running = mount(element, app_theme(props.app, element));
       })
       .catch((cause: unknown) => set_error(errorText(cause)));
-    const stop_theme = observeSiteTheme(() => running?.setTheme(app_theme(props.app, element)));
+    const set_theme = () => running?.setTheme(app_theme(props.app, element));
+    const stop_theme = observeSiteTheme(set_theme);
+    const phone = matchMedia(PHONE);
+    phone.addEventListener("change", set_theme);
     onCleanup(() => {
       is_gone = true;
       stop_theme();
+      phone.removeEventListener("change", set_theme);
       running?.unmount();
     });
   });

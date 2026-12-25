@@ -11,13 +11,8 @@ export const mount: MountStackApp = (host, theme) => {
     throw new Error("The page has no sheet");
   }
   const is_dark = () => siteColorScheme() === "dark";
-  const isPhone = matchMedia("(max-width: 43.999rem)").matches;
-  const look = (next: typeof theme) => ({
-    ...next,
-    rowHeight: 30,
-    ...(isPhone && { rowHeaderWidth: 0 }),
-  });
-  const grid = showInvoice(sheet, desk, { theme: look(theme), isDark: is_dark(), isPhone });
+  const look = (next: typeof theme) => ({ ...next, rowHeight: 30 });
+  const grid = showInvoice(sheet, desk, { theme: look(theme), isDark: is_dark() });
   return {
     setTheme: (next) =>
       void grid.then((ready) => {

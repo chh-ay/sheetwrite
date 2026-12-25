@@ -84,44 +84,56 @@ const area = (from: number, to: number, first = ITEM, last = TOTAL): Range => ({
   end: { row: to, col: last },
 });
 
-/** The invoice, and the price list it looks its prices up in. A phone has no room for the discount. */
-export function workbook(is_phone: boolean): Workbook {
-  const widths = is_phone ? [98, 90, 70, 0, 98] : [210, 96, 120, 110, 140];
-  return {
-    activeSheet: SHEET,
-    sheets: [
-      {
-        id: SHEET,
-        name: "Invoice",
-        // Beside the letter, empty rows fill the sheet; over it, the sheet ends.
-        rowCount: matchMedia("(min-width: 72rem)").matches ? 42 : rows.length + 1,
-        columns: COLUMNS.map((key, col) => ({
-          key,
-          header: "",
-          width: widths[col] ?? 0,
-          visible: widths[col] !== 0,
-        })),
-        validationRules: [
-          {
-            id: "item",
-            range: area(TOP, END - 1, ITEM, ITEM),
-            condition: { kind: "list", source: `=Prices!$A$1:$A$${PRICES.length}` },
-            policy: "reject",
-          },
-        ],
-        activeCell: { row: TOP + 1, col: QUANTITY },
-      },
-      {
-        id: "prices",
-        name: "Prices",
-        rowCount: 30,
-        columns: [
-          { key: "item", header: "", width: 160 },
-          { key: "price", header: "", width: 110, numberFormat: "$#,##0.00" },
-        ],
-      },
-    ],
-  };
+/** The widths are proportions: the columns fill the sheet. */
+const WIDTHS = [210, 96, 120, 110, 140];
+/** The columns that a small screen leaves out, the first one first: the letter has them, too. */
+export const leaving = [DISCOUNT, PRICE];
+
+/** The invoice, and the price list it looks its prices up in. */
+export const workbook: Workbook = {
+  activeSheet: SHEET,
+  sheets: [
+    {
+      id: SHEET,
+      name: "Invoice",
+      rowCount: rows.length + 1,
+      columns: COLUMNS.map((key, col) => ({
+        key,
+        header: "",
+        width: WIDTHS[col] ?? 0,
+      })),
+      validationRules: [
+        {
+          id: "item",
+          range: area(TOP, END - 1, ITEM, ITEM),
+          condition: { kind: "list", source: `=Prices!$A$1:$A$${PRICES.length}` },
+          policy: "reject",
+        },
+      ],
+      activeCell: { row: TOP + 1, col: QUANTITY },
+    },
+    {
+      id: "prices",
+      name: "Prices",
+      rowCount: 30,
+      columns: [
+        { key: "item", header: "", width: 160 },
+        { key: "price", header: "", width: 110, numberFormat: "$#,##0.00" },
+      ],
+    },
+  ],
+};
+
+/** Beside the letter, empty rows fill the sheet to its lower edge; over the letter, it ends with the invoice. */
+export function fillRows(grid: Grid, is_beside: boolean): void {
+  const count = grid.store.getWorkbook().sheets[0]?.rowCount ?? 0;
+  const wanted = is_beside ? 42 : rows.length + 1;
+  const [at, more] = [Math.min(count, wanted), wanted - count];
+  if (more === 0) return;
+  const change = { sheet: SHEET, at, count: Math.abs(more), atEnd: true };
+  grid.store.applyTransaction({
+    patches: [{ op: more > 0 ? "addRows" : "removeRows", ...change }],
+  });
 }
 
 /** Fills the price list. */

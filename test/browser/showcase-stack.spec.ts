@@ -12,9 +12,8 @@ const revenue = berlin.reduce((sum, customer) => sum + customer.revenue, 0);
 async function open(page: Page, path: string): Promise<{ right: number; top: number }> {
   await page.goto(path);
   // The app's number over the sheet, once the sheet has its data.
-  await expect(page.locator(".sw-stack__app :is(strong, b)").first()).toHaveText(/[1-9]/, {
-    timeout: 30_000,
-  });
+  const number = page.locator(".sw-stack__app :is(strong, b)").filter({ hasText: /[1-9]/ });
+  await expect(number.first()).toBeVisible({ timeout: 30_000 });
   const sheet = await page.locator(".sw-stack__app main").boundingBox();
   if (sheet === null) throw new Error("The sheet has no box");
   return { right: sheet.x + sheet.width, top: sheet.y };
@@ -105,6 +104,14 @@ test("Svelte: a pressed field selects its amount, and a new amount changes its s
   await expect.poll(size).toBe(before);
 });
 
+test("Svelte: on a phone, the small fields stand together, and none is empty", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, "/svelte/");
+  const all = page.locator(".month button");
+  await expect(all.filter({ hasText: /^\d+ more \$\d+$/ })).toHaveCount(1);
+  for (const text of await all.allTextContents()) expect(text.trim()).not.toBe("");
+});
+
 test("Plain TypeScript: the letter has each key before Enter, and the same sum after it @portability", async ({
   page,
 }) => {
@@ -131,8 +138,32 @@ test("Plain TypeScript: the letter has each key before Enter, and the same sum a
   await expect(letter).toContainText("To pay $3,111.24");
 });
 
-// One margin on both sides, and columns as wide as the sheet: also after the window changes.
-test("the framework pages keep their edges at every width @portability", async ({ page }) => {
+declare global {
+  interface Window {
+    /** The numbers that the last drawn frame had no room for. */
+    __cutNumbers?: string[];
+  }
+}
+
+// One margin on both sides, columns as wide as the sheet, and no ##### for a number: also after the window changes.
+test("the framework pages keep their edges and numbers at every width @portability", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const draw = CanvasRenderingContext2D.prototype.fillText;
+    let [frame, drawn] = [0, -1];
+    const tick = () => {
+      frame += 1;
+      requestAnimationFrame(tick);
+    };
+    tick();
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...place) {
+      if (drawn !== frame) window.__cutNumbers = [];
+      drawn = frame;
+      if (/^#+$/.test(text)) window.__cutNumbers?.push(text);
+      draw.call(this, text, ...place);
+    };
+  });
   for (const path of ["/react/", "/vue/", "/svelte/", "/vanilla/"]) {
     await open(page, path);
     for (const width of [2560, 1728, 1280, 820, 390]) {
@@ -152,11 +183,12 @@ test("the framework pages keep their edges at every width @portability", async (
               return {
                 isEven: margins[0] === margins[1] && Math.round(title) === margins[0],
                 sideways: scroller.scrollWidth - scroller.clientWidth,
+                cutNumbers: window.__cutNumbers,
               };
             }),
           { message: `${path} at ${width} px` },
         )
-        .toEqual({ isEven: true, sideways: 0 });
+        .toEqual({ isEven: true, sideways: 0, cutNumbers: [] });
     }
   }
 });

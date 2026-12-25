@@ -3,15 +3,14 @@
   import { type Grid, SheetwriteGrid } from "@sheetwrite/svelte";
 
   import { fitSheet } from "../fit-sheet.js";
-  import { cell, colors, data, type Group, readMonth, SPENT, workbook } from "./budget.js";
+  import { cell, colors, data, type Group, leaving, readMonth, SPENT, workbook } from "./budget.js";
   import { fields, GAP } from "./fields.js";
 
   interface Props {
     theme: Partial<Theme>;
     isDark: boolean;
-    isPhone: boolean;
   }
-  let { theme, isDark, isPhone }: Props = $props();
+  let { theme, isDark }: Props = $props();
 
   const config = { toolbar: false, tabs: false, freezeBars: false };
   let grid = $state<Grid>();
@@ -27,7 +26,7 @@
 
   $effect(() => {
     if (!grid) return;
-    fitSheet(grid);
+    fitSheet(grid, leaving);
     month = readMonth(grid);
   });
 
@@ -49,12 +48,12 @@
 </script>
 
 <div class="month" bind:this={map} bind:clientWidth={width} bind:clientHeight={height}>
-  {#each shown as { item, group, text, x, y, width, height } (item.row)}
+  {#each shown as { item, row, title, group, text, x, y, width, height } (item.row)}
     <button
       type="button"
-      title="{item.name}: ${item.spent} of ${item.planned}"
-      aria-label="{item.name}: ${item.spent} of ${item.planned}"
-      data-picked={item.row === picked || undefined}
+      {title}
+      aria-label={title}
+      data-picked={row === picked || undefined}
       data-layout={text?.layout}
       style:left="{x}px"
       style:top="{y}px"
@@ -63,7 +62,7 @@
       style:padding="{text?.padding ?? 0}px"
       style:color={group.ink}
       style:--color={group.color}
-      onclick={() => pick(item.row)}
+      onclick={() => pick(row)}
     >
       {#if text}
         <span style:font-size="{text.nameSize}px">{text.name}</span>
@@ -77,9 +76,9 @@
 <main>
   <SheetwriteGrid
     bind:grid
-    workbook={workbook(isPhone)}
+    {workbook}
     {data}
-    theme={{ ...theme, rowHeight: 28, headerHeight: 30, ...(isPhone && { rowHeaderWidth: 0 }) }}
+    theme={{ ...theme, rowHeight: 28, headerHeight: 30 }}
     presentation="data-grid"
     {config}
     fill

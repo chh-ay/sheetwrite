@@ -68,6 +68,8 @@ const GROUPS: readonly {
 const SHEET = "october";
 const [PLANNED, LEFT, BAR] = [1, 3, 4];
 export const SPENT = 2;
+/** The columns that a small screen leaves out, the first one first. */
+export const leaving = [BAR, PLANNED];
 
 /** Each group's row, then its items' rows; the month is the last one. */
 const groups = GROUPS.map((group, g) => ({
@@ -156,31 +158,28 @@ export const data = {
   },
 };
 
-/** The sheet. A phone has no room for the bars. */
-export function workbook(is_phone: boolean): Workbook {
-  return {
-    activeSheet: SHEET,
-    sheets: [
-      {
-        id: SHEET,
-        name: "October",
-        rowCount: MONTH + 1,
-        columns: [
-          { key: "name", header: "October", width: is_phone ? 140 : 190 },
-          { key: "planned", header: "Planned", width: is_phone ? 74 : 96, numberFormat: "$#,##0" },
-          { key: "spent", header: "Spent", width: is_phone ? 74 : 96, numberFormat: "$#,##0" },
-          {
-            key: "left",
-            header: "Left",
-            width: is_phone ? 66 : 76,
-            numberFormat: "$#,##0;-$#,##0;–",
-          },
-          { key: "bar", header: " ", width: 114, visible: !is_phone },
-        ],
-      },
-    ],
-  };
-}
+export const workbook: Workbook = {
+  activeSheet: SHEET,
+  sheets: [
+    {
+      id: SHEET,
+      name: "October",
+      rowCount: MONTH + 1,
+      columns: [
+        { key: "name", header: "October", width: 190 },
+        { key: "planned", header: "Planned", width: 96, numberFormat: "$#,##0" },
+        { key: "spent", header: "Spent", width: 96, numberFormat: "$#,##0" },
+        {
+          key: "left",
+          header: "Left",
+          width: 76,
+          numberFormat: "$#,##0;-$#,##0;–",
+        },
+        { key: "bar", header: " ", width: 114 },
+      ],
+    },
+  ],
+};
 
 const area = (from: number, to: number, first: number, last = first): Range => ({
   sheet: SHEET,

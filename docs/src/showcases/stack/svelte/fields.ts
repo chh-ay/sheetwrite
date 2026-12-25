@@ -143,8 +143,11 @@ function label(item: Item, box: Box, family: string): Label | undefined {
   return undefined;
 }
 
-/** The fields of the month, the largest group and the largest item first. */
-export function fields(groups: readonly Group[], width: number, height: number, family: string) {
+/** The row of the field that stands for the small ones. */
+const TOGETHER = -1;
+
+/** The fields of the groups, the largest group and the largest item first. */
+function place(groups: readonly Group[], width: number, height: number, family: string) {
   const of = ({ items }: Group) => items.reduce((sum, { spent }) => sum + spent, 0);
   const sorted = groups.toSorted((a, b) => of(b) - of(a));
   const boxes = split(sorted.map(of), { x: 0, y: 0, width, height });
@@ -158,8 +161,47 @@ export function fields(groups: readonly Group[], width: number, height: number, 
     );
     return items.flatMap((item, i) => {
       const part = parts[i];
-      if (part === undefined || item.spent === 0) return [];
-      return [{ ...part, item, group, text: label(item, part, family) }];
+      return part === undefined ? [] : [{ ...part, item, group, text: label(item, part, family) }];
     });
   });
+}
+
+/** The fields of the month. Items whose field has no room for a name stand together in one: "7 more". */
+export function fields(groups: readonly Group[], width: number, height: number, family: string) {
+  const small = new Set<number>();
+  for (;;) {
+    const apart = groups.flatMap((group) => {
+      const items = group.items.filter(({ row, spent }) => spent > 0 && !small.has(row));
+      return items.length === 0 ? [] : [{ ...group, items }];
+    });
+    const rest = groups.flatMap(({ items }) => items.filter(({ row }) => small.has(row)));
+    const sum = (amounts: readonly number[]) => amounts.reduce((all, amount) => all + amount, 0);
+    const together: Item = {
+      name: `${rest.length} more`,
+      row: TOGETHER,
+      planned: sum(rest.map(({ planned }) => planned)),
+      spent: sum(rest.map(({ spent }) => spent)),
+    };
+    const grey = { name: "", color: "#c9cec9", ink: "#232823", items: [together] };
+    const shown = place(rest.length > 0 ? [...apart, grey] : apart, width, height, family);
+    const apart_ones = shown.filter(({ item }) => item !== together);
+    const nameless = apart_ones.filter(({ text }) => text === undefined);
+    // The field of the small ones needs room for its name, too: the next small one joins it.
+    if (nameless.length === 0 && rest.length > 0 && shown.length > apart_ones.length) {
+      const is_named = shown.some(({ item, text }) => item === together && text !== undefined);
+      const smallest = apart_ones.toSorted((a, b) => a.item.spent - b.item.spent)[0];
+      if (!is_named && smallest !== undefined) nameless.push(smallest);
+    }
+    if (nameless.length === 0) {
+      return shown.map((field) => ({
+        ...field,
+        // The field of the small ones leads to the first of them, and says what they are.
+        row: field.item === together ? (rest[0]?.row ?? TOGETHER) : field.item.row,
+        title: (field.item === together ? rest : [field.item])
+          .map(({ name, spent, planned }) => `${name}: $${spent} of $${planned}`)
+          .join(", "),
+      }));
+    }
+    for (const { item } of nameless) small.add(item.row);
+  }
 }

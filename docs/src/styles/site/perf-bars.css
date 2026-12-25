@@ -585,6 +585,14 @@
   }
 }
 
+@media (max-width: 36rem) {
+  .sw-prose .perf-bars__table :is(td, thead th, tbody th),
+  .perf-bars__table :is(td, thead th, tbody th) {
+    padding-inline: var(--sw-space-1);
+    overflow-wrap: anywhere;
+  }
+}
+
 .sw-prose .perf-bars__table tbody th,
 .perf-bars__table tbody th {
   color: var(--sw-fg-strong);
