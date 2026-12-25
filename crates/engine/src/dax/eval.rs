@@ -13,6 +13,7 @@ use super::model::{Activation, ColumnId, ColumnRead, Model, TableIndex};
 use super::parser::{BinaryOperator, UnaryOperator};
 use super::scalar::{arithmetic, compare, concatenate, extreme_pair, logic, same_key, truth};
 use super::too_deep;
+use crate::calc::Ast;
 use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::eval::analysis::lambda::{bind_slots, unbind_slots, Slot};
 use crate::eval::ConditionalPlace;
@@ -492,6 +493,13 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
             .iter()
             .map(|id| Slot::Value(self.scalar(*id, context), None))
             .collect();
+        self.worksheet_call(call, slots)
+    }
+
+    /// Apart, so that a level of nested functions doesn't hold the state of a pass on
+    /// its small stack.
+    #[inline(never)]
+    fn worksheet_call(&self, call: &Ast, slots: Vec<Slot>) -> Value {
         let store = self.model.store();
         let mut results = FormulaResults::default();
         bind_slots(&mut results, slots);
