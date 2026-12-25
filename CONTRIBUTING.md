@@ -10,7 +10,7 @@ Everyone who takes part agrees to the [Code of Conduct](.github/CODE_OF_CONDUCT.
 
 ## Prerequisites
 
-Use Bun 1.5.0, Rust 1.100.1 with `wasm32-unknown-unknown`, Node 26.15.1, and npm 12.2.3. Install the pinned Rust toolchain explicitly — rustup no longer auto-installs toolchain files for most commands — then install dependencies:
+Use Bun 1.5.0, Rust 1.101.0 with `wasm32-unknown-unknown`, Node 26.15.1, and npm 12.2.3. Install the pinned Rust toolchain explicitly — rustup no longer auto-installs toolchain files for most commands — then install dependencies:
 
 ```sh
 rustup toolchain install
