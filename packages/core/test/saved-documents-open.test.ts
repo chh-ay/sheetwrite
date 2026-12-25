@@ -9,6 +9,7 @@ import { GridImpl } from "../src/grid.js";
 import { reportOpenedAboveLimit } from "../src/host-data.js";
 import { initSheetwrite } from "../src/index.js";
 import { gridFromSnapshot } from "../src/persistence.js";
+import { nextTurn, Scope } from "../src/scope.js";
 import {
   DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   type SnapshotResourceLimits,
@@ -128,7 +129,7 @@ describe("a workbook with more filled cells than edits may reach", () => {
     const problems: Problem[] = [];
     grid.on("data-problem", (problem) => problems.push(problem));
 
-    await Promise.resolve();
+    await nextTurn(new Scope());
 
     expect(problems.map(({ code }) => code)).toEqual(["above-cell-limit"]);
     expect(warn).toHaveBeenCalled();
