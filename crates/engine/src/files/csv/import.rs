@@ -3,6 +3,8 @@ use sheetwrite_delimited::{
     ReadError, ReadOptions, Reader, RecordSink, Sample,
 };
 
+use sheetwrite_document::{is_within, CellText};
+
 use super::column::{Column, ColumnRequest};
 use super::field::{convert, convert_typed, is_identifier, Convert, FieldValue};
 use crate::cells::{encode_num, StyledCell};
@@ -319,7 +321,7 @@ impl CellSink {
 
         let value = self.value(field, is_text);
         self.columns[self.place.column].note(value, self.place);
-        if is_past_excels_cell(field.text) {
+        if !is_within(field.text, CellText::UNITS_MAX) {
             self.long_texts.add(self.place);
         }
 
@@ -449,12 +451,6 @@ impl FileSink for CellSink {
 
         Ok(())
     }
-}
-
-fn is_past_excels_cell(text: &str) -> bool {
-    const UNITS_MAX: usize = 32_767;
-
-    text.len() > UNITS_MAX && text.encode_utf16().count() > UNITS_MAX
 }
 
 #[derive(Default)]
