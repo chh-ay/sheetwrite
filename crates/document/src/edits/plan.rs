@@ -17,7 +17,8 @@ use crate::edits::cell_input::{CellInput, CellInputs};
 use crate::edits::edit::{ClearedPart, ClearedParts, Edit, EditAction};
 use crate::edits::plan::moves::LinesEdit;
 use crate::edits::problems::{
-    change_problem, fixed_problem, no_room_problem, no_typing_problem, not_possible_problem,
+    change_problem, fixed_problem, no_room_problem, no_typing_problem, not_loaded_problem,
+    not_possible_problem,
 };
 use crate::edits::result::NewPlace;
 use crate::edits::target::{cells_of, sheet_of, Refusal, Target};
@@ -394,14 +395,10 @@ impl Planner<'_> {
     }
 
     fn check_loaded(&self, target: &Target<'_>, cells: &SheetArea) -> Result<(), Refusal> {
-        let Some(unknown) = self.workbook.cells_not_loaded(cells) else {
-            return Ok(());
-        };
-
-        let reference = target.reference(unknown);
-        let message = format!("{reference} isn't loaded yet.");
-        let problem = Problem::new(ProblemCode::NotLoaded, message);
-        Err(Box::new(problem.at(reference)))
+        match self.workbook.cells_not_loaded(cells) {
+            None => Ok(()),
+            Some(unknown) => Err(Box::new(not_loaded_problem(target.reference(unknown)))),
+        }
     }
 
     /// Returns whether the cells hold the value already.

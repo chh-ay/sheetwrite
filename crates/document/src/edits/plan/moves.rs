@@ -6,7 +6,7 @@ use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, PartShift, Sh
 
 use super::{not_possible, Planner};
 use crate::address::A1Reference;
-use crate::edits::allowed_change::{lines_past_the_end, AllowedChange, Judged};
+use crate::edits::allowed_change::{AllowedChange, Judged};
 use crate::edits::edit::{DeleteShift, DestinationMode, EditAction, InsertShift};
 use crate::edits::problems::no_order_problem;
 use crate::edits::result::NewPlace;
@@ -98,7 +98,7 @@ impl Planner<'_> {
                 AreaShift::Lines(LineShift::Remove(rows)) if rows.axis() == Axis::Row => {
                     self.remove_rows(address, &sheet, rows)?;
                 }
-                AreaShift::Lines(lines) => self.shift_lines(&sheet, lines)?,
+                AreaShift::Lines(lines) => self.shift_lines(&sheet, lines),
             }
             if self.list.is_refused {
                 break;
@@ -130,35 +130,14 @@ impl Planner<'_> {
             }
             self.make_planned()?;
             let sheet = sheet_of(self.workbook, address)?;
-            self.shift_lines(&sheet, LineShift::Remove(rows))?;
+            self.shift_lines(&sheet, LineShift::Remove(rows));
         }
 
         Ok(())
     }
 
-    fn shift_lines(&mut self, sheet: &EditedSheet, shift: LineShift) -> Result<(), Refusal> {
-        if let Some(lost) = lines_past_the_end(sheet, shift) {
-            self.check_nothing_is_lost(&Target {
-                sheet,
-                area: sheet.cells.with_lines(lost),
-            })?;
-        }
-
+    fn shift_lines(&mut self, sheet: &EditedSheet, shift: LineShift) {
         self.keep_shift(sheet, Shift::Lines(shift), shift.split(sheet.cells));
-        Ok(())
-    }
-
-    /// The cells are pushed off the end of the sheet.
-    fn check_nothing_is_lost(&self, lost: &Target<'_>) -> Result<(), Refusal> {
-        if self.workbook.has_nothing(&lost.sheet_area(lost.area)) {
-            return Ok(());
-        }
-
-        let reference = lost.reference(lost.area);
-        let message = format!("{reference} isn't blank and would leave the sheet.");
-        let problem = Problem::new(ProblemCode::OutsideSheet, message)
-            .with_hint("Clear these cells first, or insert fewer.");
-        Err(Box::new(problem.at(reference)))
     }
 
     /// Excel's Shift cells: the cells up to the end of the sheet go along.
@@ -174,42 +153,32 @@ impl Planner<'_> {
         )?;
 
         match part.shift() {
-            LineShift::Insert(inserted) => self.push_cells(target, part, inserted, last),
+            LineShift::Insert(inserted) => {
+                self.push_cells(target, part, inserted, last);
+                Ok(())
+            }
             LineShift::Remove(removed) => self.pull_cells(target, part, removed, last),
             LineShift::Move(_) => Err(not_possible(EditAction::MoveCells)),
         }
     }
 
-    fn push_cells(
-        &mut self,
-        target: &Target<'_>,
-        part: PartShift,
-        inserted: Lines,
-        last: u32,
-    ) -> Result<(), Refusal> {
-        let place = |first: u32, end: u32| {
-            Lines::between(inserted.axis(), first, end).map(|along| target.area.with_lines(along))
-        };
-        let first_lost = inserted.first().max(last + 1 - inserted.count());
-        if let Some(lost) = place(first_lost, last) {
-            self.check_nothing_is_lost(&Target {
-                sheet: target.sheet,
-                area: lost,
-            })?;
+    fn push_cells(&mut self, target: &Target<'_>, part: PartShift, inserted: Lines, last: u32) {
+        let shift = Shift::Part(part);
+        let pushed = last
+            .checked_sub(inserted.count())
+            .and_then(|end| Lines::between(inserted.axis(), inserted.first(), end));
+        if let Some(along) = pushed {
+            let places = part.shift().split(target.area.with_lines(along));
+            self.keep_shift(target.sheet, shift, places);
+            return;
         }
 
-        let pushed = first_lost
-            .checked_sub(1)
-            .and_then(|end| place(inserted.first(), end));
-        match pushed {
-            Some(cells) => {
-                let places = part.shift().split(cells);
-                self.keep_shift(target.sheet, Shift::Part(part), places);
-            }
-            None => self.report_unchanged(&target.reference(target.area), true),
+        // Up to the end of the sheet, blank cells would take the place of blank ones.
+        let given = &self.options.permissions;
+        match AllowedChange::shift(target.sheet, shift, self.workbook, given) {
+            Ok(_) => self.report_unchanged(&target.reference(target.area), true),
+            Err(problems) => self.refuse(problems),
         }
-
-        Ok(())
     }
 
     fn pull_cells(

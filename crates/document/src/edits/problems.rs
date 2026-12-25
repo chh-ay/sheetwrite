@@ -311,6 +311,11 @@ pub(super) fn no_order_problem(reason: NoOrder, place: A1Reference) -> Problem {
     }
 }
 
+pub(super) fn not_loaded_problem(cells: A1Reference) -> Problem {
+    let message = format!("{cells} isn't loaded yet.");
+    Problem::new(ProblemCode::NotLoaded, message).at(cells)
+}
+
 pub(super) fn no_room_problem(no_room: NoRoom) -> Problem {
     let problem = |message: String| Problem::new(ProblemCode::NoRoom, message);
 
