@@ -237,6 +237,7 @@ pub use edits::edit::NamedObject;
 pub use edits::edit::NewSheet;
 pub use edits::edit::RowsToFreeze;
 pub use edits::edit::SheetSettingsUpdate;
+pub use edits::edit::TabColor;
 pub use edits::edit::TabIndex;
 pub use edits::result::EditEffects;
 pub use edits::result::EditResult;

@@ -127,6 +127,7 @@ impl EditedWorkbook for FileEdits<'_> {
                 Visibility::VeryHidden => SheetVisibility::VeryHidden,
             },
             kind: SheetKind::Worksheet,
+            color: None,
         }))
     }
 

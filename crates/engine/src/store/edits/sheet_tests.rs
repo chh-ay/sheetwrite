@@ -1,11 +1,12 @@
 //! Edits that add, remove, rename and place sheets, on a real store.
 
-use sheetwrite_document::{EditStatus, ProblemCode, SheetKind, SheetVisibility, Undo};
+use sheetwrite_document::{to_json, EditStatus, ProblemCode, SheetKind, SheetVisibility, Undo};
 
 use super::tests::{apply, codes, put, store};
 use super::whole_store::whole_store;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
+use crate::tests::support::test_clock;
 
 /// "Data" with a merge, hidden rows, frozen lines, a spill and a cell far from the others,
 /// and "Sum", whose formulas read it. "Later" is no sheet yet.
@@ -351,4 +352,60 @@ fn a_reference_over_several_sheets_changes_with_their_tabs_as_in_excel() {
         undone(&mut store, &undo);
         assert_same(&everything(&store), &before, &edits);
     }
+}
+
+#[test]
+fn a_tab_gets_a_color_also_with_a_locked_cell_and_loses_it_with_undo() {
+    let mut store = two_sheets();
+    let locked = r#"{"id":"r1","areas":["A1"],"label":"Totals"}"#;
+    put(&mut store, &[("protectedRange", locked)]);
+    let color = |store: &CellStore| {
+        let tabs = store.objects.document().tabs().as_slice();
+        tabs[0].color.map(|own| to_json(&own))
+    };
+    let paint = |json: &str| {
+        format!(
+            r#"[{{"action":"updateSheetSettings","sheetName":"Data","settings":{{"tabColor":{json}}}}}]"#
+        )
+    };
+
+    let green = r##""#00b050""##;
+    let undo = changed(&mut store, &paint(green));
+    assert_eq!(color(&store).as_deref(), Some(green));
+    let (again, _) = apply(&mut store, &paint(green));
+    assert_eq!(again.status, EditStatus::Unchanged);
+
+    undone(&mut store, &undo);
+    assert_eq!(color(&store), None);
+    changed(&mut store, &paint(green));
+    changed(&mut store, &paint("null"));
+    assert_eq!(color(&store), None);
+}
+
+/// The engine moves to a new instance to give memory back.
+#[test]
+fn tabs_move_to_another_instance_and_a_removal_can_be_undone_there() {
+    let mut store = two_sheets();
+    let settings = r##"{"tabIndex":0,"visibility":"hidden","tabColor":"#ff0000"}"##;
+    changed(
+        &mut store,
+        &format!(
+            r#"[{{"action":"addSheet","sheetName":"Board","kind":"dashboard","settings":{settings}}}]"#
+        ),
+    );
+    let before = everything(&store);
+    let undo = changed(
+        &mut store,
+        r#"[{"action":"removeSheet","sheetName":"Data"}]"#,
+    );
+
+    let mut other =
+        CellStore::read_memory_state(test_clock(), &store.export_memory_state()).unwrap();
+    assert_eq!(
+        other.objects.document().tabs(),
+        store.objects.document().tabs()
+    );
+
+    undone(&mut other, &undo);
+    assert_same(&everything(&other), &before, "undone in the new instance");
 }

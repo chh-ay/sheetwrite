@@ -12,7 +12,7 @@ use crate::record::{
     checked_list, choice, entries_from_json, whole_number, Choice, Fields, Input, Record,
     RecordError,
 };
-use crate::style::{place_in_style, Style};
+use crate::style::{place_in_style, Color, Style};
 use crate::tabs::{SheetKind, SheetVisibility};
 
 choice! {
@@ -136,19 +136,42 @@ pub struct NewSheet {
     pub settings: SheetSettingsUpdate,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum TabColor {
+    Own(Color),
+    /// `null` in JSON.
+    None,
+}
+
+impl TabColor {
+    fn read(input: &mut Input<'_, '_>) -> Self {
+        let color: Option<Color> = Record::read(input);
+        color.map_or(Self::None, Self::Own)
+    }
+
+    pub(super) const fn color(self) -> Option<Color> {
+        match self {
+            Self::Own(color) => Some(color),
+            Self::None => None,
+        }
+    }
+}
+
 /// `None` leaves a setting as it is, or gives a new sheet the usual one.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SheetSettingsUpdate {
     pub tab_index: Option<TabIndex>,
     pub visibility: Option<SheetVisibility>,
+    pub color: Option<TabColor>,
     pub frozen_rows: Option<RowsToFreeze>,
     pub frozen_columns: Option<ColumnsToFreeze>,
 }
 
 impl SheetSettingsUpdate {
-    const NAMES: [&str; 4] = [
+    const NAMES: [&str; 5] = [
         "tabIndex",
         "visibility",
+        "tabColor",
         "frozenRowCount",
         "frozenColumnCount",
     ];
@@ -159,16 +182,19 @@ impl SheetSettingsUpdate {
 
     /// With the sheet's new name, which a new sheet has beside its settings.
     fn with_name(input: &mut Input<'_, '_>) -> (Option<String>, Self) {
-        let [index, visibility, rows, columns] = Self::NAMES;
-        let fields = Fields::open(input, &["name", index, visibility, rows, columns]);
+        let [index, visibility, color, rows, columns] = Self::NAMES;
+        let fields = Fields::open(input, &["name", index, visibility, color, rows, columns]);
         (given(&fields, "name"), Self::from_fields(&fields))
     }
 
     fn from_fields(fields: &Fields<'_, '_>) -> Self {
-        let [index, visibility, rows, columns] = Self::NAMES;
+        let [index, visibility, color, rows, columns] = Self::NAMES;
         Self {
             tab_index: given(fields, index),
             visibility: given(fields, visibility),
+            color: fields
+                .has(color)
+                .then(|| fields.read(color, TabColor::read)),
             frozen_rows: given(fields, rows),
             frozen_columns: given(fields, columns),
         }

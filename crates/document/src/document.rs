@@ -175,6 +175,7 @@ impl Document {
                 name: SheetName::new(sheet_id).unwrap(),
                 visibility: SheetVisibility::Visible,
                 kind,
+                color: None,
             },
         };
 
@@ -204,6 +205,15 @@ impl Document {
     /// `None` for a sheet with the default settings.
     pub fn settings_by_sheet(&self) -> impl Iterator<Item = (&SheetId, &SheetSettings)> {
         self.settings.iter().map(|(sheet_id, own)| (sheet_id, own))
+    }
+
+    /// One without anything on its sheets.
+    #[must_use]
+    pub fn with_tabs(tabs: Tabs) -> Self {
+        Self {
+            tabs,
+            ..Self::default()
+        }
     }
 
     /// Not a change: another instance of the document had them.
@@ -336,8 +346,12 @@ impl Document {
 
     /// Formulas name sheets by their names.
     fn formulas_may_name_others(&mut self, changes: &[TabChange]) {
-        let keeps_names =
-            |change: &TabChange| matches!(change, TabChange::Move { .. } | TabChange::Show { .. });
+        let keeps_names = |change: &TabChange| {
+            matches!(
+                change,
+                TabChange::Move { .. } | TabChange::Show { .. } | TabChange::Paint { .. }
+            )
+        };
         if !changes.iter().all(keeps_names) {
             self.objects.forget_formulas();
         }
@@ -350,7 +364,8 @@ impl Document {
                 TabChange::Remove { .. }
                 | TabChange::Rename { .. }
                 | TabChange::Move { .. }
-                | TabChange::Show { .. } => None,
+                | TabChange::Show { .. }
+                | TabChange::Paint { .. } => None,
             })
             .filter(|sheet_id| self.tabs.tab(sheet_id).is_none())
             .cloned()

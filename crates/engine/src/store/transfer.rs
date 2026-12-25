@@ -1,7 +1,7 @@
 //! Same-build instance migration; never exposed as the document persistence format.
 
 use super::*;
-use sheetwrite_document::{from_json, style_problem, to_json};
+use sheetwrite_document::{from_json, style_problem, to_json, Tab};
 
 use crate::calc::NamedRangeRef;
 use crate::transfer::Writer;
@@ -154,14 +154,12 @@ impl CellStore {
         Ok(())
     }
 
-    fn read_objects(&mut self, objects: &str) -> Result<(), String> {
-        let tabs = &self.tabs;
-        let mut sheets = SheetHandle::enumerate(tabs.names().iter());
-        let all_named = sheets.all(|(sheet, name)| {
-            tabs.id(sheet)
-                .is_none_or(|sheet_id| self.objects.name_sheet(sheet_id, None, name))
-        });
-        if all_named && self.objects.read_transfer(objects) {
+    fn read_objects(&mut self, tabs: &str, objects: &str) -> Result<(), String> {
+        let is_read = self.objects.read_transfer(tabs, objects);
+        let is_known = |tab: &Tab| self.tabs.with_id(&tab.sheet_id).is_some();
+        let has_the_same_tabs = self.document().tabs().as_slice().iter().all(is_known);
+
+        if is_read && has_the_same_tabs {
             Ok(())
         } else {
             Err("invalid transferred objects".into())
@@ -189,7 +187,7 @@ impl CellStore {
         }
 
         store.tabs = Tabs::read_transfer(&mut input)?;
-        store.read_objects(&input.text()?)?;
+        store.read_objects(&input.text()?, &input.text()?)?;
         for _ in 0..input.count()? {
             if !store.objects.read_settings(&input.text()?, &input.text()?) {
                 return Err("invalid transferred settings".into());
@@ -329,6 +327,7 @@ impl CellStore {
             out.text(&to_json(style));
         }
         tabs.write_transfer(&mut out);
+        out.text(&to_json(objects.document().tabs()));
         out.text(&objects.as_transfer());
         let settings = objects.settings_as_transfer();
         out.usize(settings.len());

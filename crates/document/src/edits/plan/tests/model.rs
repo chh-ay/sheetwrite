@@ -430,6 +430,7 @@ impl EditedWorkbook for Model {
             name: SheetName::kept(name),
             visibility: SheetVisibility::Visible,
             kind: SheetKind::Worksheet,
+            color: None,
         }))
     }
 

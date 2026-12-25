@@ -85,8 +85,8 @@ impl AllowedChange {
         })))
     }
 
-    /// No lock can be on a sheet that isn't there yet.
-    pub(super) const fn new_sheet(changes: DocumentChanges) -> Self {
+    /// For what no lock closes: a sheet that isn't there yet, and the color of a tab.
+    pub(super) const fn without_locks(changes: DocumentChanges) -> Self {
         Self::of_this_person(Change::Document(changes))
     }
 
