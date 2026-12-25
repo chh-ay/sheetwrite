@@ -61,11 +61,10 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal
       - name: Pick the jobs
         id: paths
-        env:
-          # `cargo metadata` only reads the manifests: the runner's own Cargo does.
-          RUSTUP_TOOLCHAIN: stable
         run: bun scripts/ci-paths.ts | tee -a "$GITHUB_OUTPUT"
 
   preflight:
