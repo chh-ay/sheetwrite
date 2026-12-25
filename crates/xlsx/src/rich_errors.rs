@@ -12,14 +12,12 @@ use crate::spreadsheet::{check_root, read_text};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
-/// The kind of metadata whose entries are rich values.
 const RICH_VALUE: &[u8] = b"XLRICHVALUE";
 
 /// For each kind of rich value, which of its numbers is the type of its error.
 #[derive(Debug, Default)]
 pub(crate) struct RichValueKinds(Vec<Option<usize>>);
 
-/// The error of each rich value, if it is one that we have.
 #[derive(Debug, Default)]
 pub(crate) struct RichValues(Vec<Option<CellError>>);
 

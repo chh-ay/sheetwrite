@@ -1,5 +1,3 @@
-//! Sources are parsed in Rust directly into the declared typed columns.
-
 use crate::column::Batch;
 use crate::csv::CsvOptions;
 use crate::plan::{Diagnostic, Limits, SourceSpec};
