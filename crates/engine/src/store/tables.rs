@@ -89,7 +89,8 @@ fn table_columns(ids: &[String], names: &[String]) -> Option<TableColumns> {
         Some(ColumnInDocument {
             id: ColumnId::new(id)?,
             name: HeaderText::new(name)?,
-            total: None,
+            formula: None,
+            hidden_total: None,
         })
     });
 
