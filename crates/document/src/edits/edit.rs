@@ -5,10 +5,15 @@ use crate::address::A1Reference;
 use crate::edits::cell_input::{name_of, CellInputs};
 use crate::edits::result::Problems;
 use crate::ids::ObjectId;
+use crate::line_settings::{HeightInPixels, HeightSource, RowHeight, RowPatch};
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode};
-use crate::record::{checked_list, choice, entries_from_json, Choice, Fields, Input, RecordError};
+use crate::record::{
+    checked_list, choice, entries_from_json, whole_number, Choice, Fields, Input, Record,
+    RecordError,
+};
 use crate::style::{place_in_style, Style};
+use crate::tabs::{SheetKind, SheetVisibility};
 
 choice! {
     EditAction {
@@ -89,10 +94,107 @@ pub enum Edit {
         /// Only the content without it, as Excel's Delete key does.
         parts: Option<ClearedParts>,
     },
+    /// The target is whole rows.
+    SetRowLayout {
+        target: A1Reference,
+        patch: RowPatch,
+    },
+    AddSheet(NewSheet),
+    RemoveSheet {
+        sheet_name: String,
+    },
+    UpdateSheetSettings {
+        sheet_name: String,
+        /// The new name.
+        name: Option<String>,
+        settings: SheetSettingsUpdate,
+    },
     SetObject(GivenObject),
     RemoveObject(NamedObject),
     /// Planning refuses it by its name.
     NotSupported(EditAction),
+}
+
+whole_number! {
+    RowsToFreeze(u32), 0..=1_048_575
+}
+
+whole_number! {
+    ColumnsToFreeze(u32), 0..=16_383
+}
+
+whole_number! {
+    /// Where a tab stands among all tabs, hidden ones too, counted from 0.
+    TabIndex(u32), 0..=9_999
+}
+
+#[derive(Clone, Debug)]
+pub struct NewSheet {
+    pub name: String,
+    pub kind: SheetKind,
+    /// Without a place, it becomes the last tab.
+    pub settings: SheetSettingsUpdate,
+}
+
+/// `None` leaves a setting as it is, or gives a new sheet the usual one.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SheetSettingsUpdate {
+    pub tab_index: Option<TabIndex>,
+    pub visibility: Option<SheetVisibility>,
+    pub frozen_rows: Option<RowsToFreeze>,
+    pub frozen_columns: Option<ColumnsToFreeze>,
+}
+
+impl SheetSettingsUpdate {
+    const NAMES: [&str; 4] = [
+        "tabIndex",
+        "visibility",
+        "frozenRowCount",
+        "frozenColumnCount",
+    ];
+
+    fn of_new_sheet(input: &mut Input<'_, '_>) -> Self {
+        Self::from_fields(&Fields::open(input, &Self::NAMES))
+    }
+
+    /// With the sheet's new name, which a new sheet has beside its settings.
+    fn with_name(input: &mut Input<'_, '_>) -> (Option<String>, Self) {
+        let [index, visibility, rows, columns] = Self::NAMES;
+        let fields = Fields::open(input, &["name", index, visibility, rows, columns]);
+        (given(&fields, "name"), Self::from_fields(&fields))
+    }
+
+    fn from_fields(fields: &Fields<'_, '_>) -> Self {
+        let [index, visibility, rows, columns] = Self::NAMES;
+        Self {
+            tab_index: given(fields, index),
+            visibility: given(fields, visibility),
+            frozen_rows: given(fields, rows),
+            frozen_columns: given(fields, columns),
+        }
+    }
+}
+
+fn given<T: Record>(fields: &Fields<'_, '_>, name: &'static str) -> Option<T> {
+    fields.has(name).then(|| fields.field(name))
+}
+
+/// `heightInPixels` is `null` for a row that is to fit its text again.
+fn row_patch(fields: &Fields<'_, '_>) -> RowPatch {
+    let (height, hidden) = ("heightInPixels", "hidden");
+    let new_height = || {
+        let pixels: Option<HeightInPixels> = fields.field(height);
+        pixels.map(|given| RowHeight {
+            points: given.into(),
+            source: HeightSource::Set,
+        })
+    };
+
+    RowPatch {
+        height: fields.has(height).then(new_height),
+        is_hidden: fields.has(hidden).then(|| fields.field(hidden)),
+        ..RowPatch::default()
+    }
 }
 
 const ACTION_CHARACTERS_MAX: usize = 64;
@@ -108,6 +210,10 @@ enum UnknownAction {
 impl Edit {
     pub const COUNT_MAX: usize = 10_000;
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one table with the fields of each edit"
+    )]
     fn read(input: &mut Input<'_, '_>) -> Result<Self, UnknownAction> {
         if input.kind() != Some(JsonKind::Object) {
             return Err(UnknownAction::NoEdit(name_of(input.kind())));
@@ -148,6 +254,42 @@ impl Edit {
                     style: fields.field("style"),
                 }
             }
+            EditAction::SetRowLayout => {
+                let names = ["action", "target", "heightInPixels", "hidden"];
+                let fields = Fields::open(input, &names);
+                Self::SetRowLayout {
+                    target: fields.field("target"),
+                    patch: row_patch(&fields),
+                }
+            }
+            EditAction::AddSheet => {
+                let fields = Fields::open(input, &["action", "sheetName", "kind", "settings"]);
+                let read_settings = || fields.read("settings", SheetSettingsUpdate::of_new_sheet);
+                Self::AddSheet(NewSheet {
+                    name: fields.field("sheetName"),
+                    kind: given(&fields, "kind").unwrap_or_default(),
+                    settings: if fields.has("settings") {
+                        read_settings()
+                    } else {
+                        SheetSettingsUpdate::default()
+                    },
+                })
+            }
+            EditAction::RemoveSheet => {
+                let fields = Fields::open(input, &["action", "sheetName"]);
+                Self::RemoveSheet {
+                    sheet_name: fields.field("sheetName"),
+                }
+            }
+            EditAction::UpdateSheetSettings => {
+                let fields = Fields::open(input, &["action", "sheetName", "settings"]);
+                let (name, settings) = fields.read("settings", SheetSettingsUpdate::with_name);
+                Self::UpdateSheetSettings {
+                    sheet_name: fields.field("sheetName"),
+                    name,
+                    settings,
+                }
+            }
             EditAction::SetObject => {
                 let fields = Fields::open(input, &["action", "sheetName", "type", "id", "object"]);
                 Self::SetObject(GivenObject {
@@ -170,10 +312,6 @@ impl Edit {
             | EditAction::MoveCells
             | EditAction::SortRows
             | EditAction::SetColumnLayout
-            | EditAction::SetRowLayout
-            | EditAction::AddSheet
-            | EditAction::UpdateSheetSettings
-            | EditAction::RemoveSheet
             | EditAction::UpdateWorkbookSettings => Self::NotSupported(action),
         })
     }

@@ -179,7 +179,7 @@ impl CellStore {
     /// Whether the document takes the changes. Then everything is calculated.
     fn change_tables(&mut self, list: Vec<ObjectChange>, made_by: MadeBy) -> bool {
         let made = ObjectChanges::new(list)
-            .is_some_and(|changes| self.change_document_objects(changes, made_by).is_ok());
+            .is_some_and(|changes| self.change_document(changes.into(), made_by).is_ok());
         if made {
             self.recompute_all_sheets();
         }

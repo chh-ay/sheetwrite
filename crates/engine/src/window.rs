@@ -281,7 +281,7 @@ fn translated_formula(ast: &Ast, shift: (i64, i64)) -> Ast {
 /// The window read reports per-cell matches as bitmasks over the rules that
 /// reach the window, so the host merges styles only for matched cells;
 /// predicates evaluate here, where the cell data lives.
-struct CondRule {
+pub(crate) struct CondRule {
     r0: u32,
     c0: u32,
     r1: u32,
@@ -389,9 +389,16 @@ impl ConditionalRules {
         self.by_sheet.get(&sheet).map_or(&[], Vec::as_slice)
     }
 
-    /// Drops the rules of a removed sheet: its handle never renders again.
-    pub(crate) fn remove_sheet(&mut self, sheet: SheetHandle) {
-        self.by_sheet.remove(&sheet);
+    /// Returns those that the removed sheet had.
+    pub(crate) fn remove_sheet(&mut self, sheet: SheetHandle) -> Vec<CondRule> {
+        self.by_sheet.remove(&sheet).unwrap_or_default()
+    }
+
+    /// For a sheet whose edit is taken back.
+    pub(crate) fn put_back(&mut self, sheet: SheetHandle, rules: Vec<CondRule>) {
+        if !rules.is_empty() {
+            self.by_sheet.insert(sheet, rules);
+        }
     }
 
     /// Whether a rule reads a formula, which may call SUBTOTAL or AGGREGATE.

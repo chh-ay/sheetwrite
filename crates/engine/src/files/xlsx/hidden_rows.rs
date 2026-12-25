@@ -1,4 +1,5 @@
-use sheetwrite_base::Area;
+use sheetwrite_base::{Area, Axis, Lines};
+use sheetwrite_document::{LineRuns, RowPatch};
 
 use crate::convert::u32_from_usize;
 use crate::sheet_handle::SheetHandle;
@@ -21,7 +22,7 @@ impl HiddenRows {
         }
 
         if self.filtered_areas.is_empty() {
-            store.set_row_visibility(sheet.raw(), self.rows.as_flattened(), None);
+            hide(store, sheet, self.rows.iter().copied());
             return;
         }
 
@@ -38,12 +39,22 @@ impl HiddenRows {
         let mut left_out = filtered.into_iter().peekable();
         let kept = (0..u32_from_usize(store.sheets[sheet].cells.row_count()))
             .filter(|row| left_out.next_if_eq(row).is_none())
-            .collect();
-        store.set_row_visibility(sheet.raw(), by_hand.as_flattened(), Some(kept));
+            .collect::<Vec<_>>();
+        store.set_filtered_rows(sheet.raw(), Some(&kept));
+        hide(store, sheet, by_hand.into_iter());
     }
 
     fn is_filtered(&self, row: u32) -> bool {
         let mut areas = self.filtered_areas.iter();
         areas.any(|area| (area.first().row.index()..=area.last().row.index()).contains(&row))
     }
+}
+
+fn hide(store: &mut CellStore, sheet: SheetHandle, runs: impl Iterator<Item = [u32; 2]>) {
+    let hidden = RowPatch {
+        is_hidden: Some(true),
+        ..RowPatch::default()
+    };
+    let lines = runs.filter_map(|[first, last]| Lines::between(Axis::Row, first, last));
+    store.change_rows(sheet, LineRuns::alike(lines, hidden));
 }

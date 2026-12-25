@@ -20,14 +20,18 @@ use crate::edits::workbook::{
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
+use crate::frozen_panes::FrozenPanes;
 use crate::ids::{ObjectId, SheetId};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::DocumentObject;
 use crate::protected_range::ProtectedRange;
 use crate::record::from_json;
 use crate::sheet_area::SheetArea;
+use crate::sheet_name::SheetName;
+use crate::sheet_settings::SettingsChange;
 use crate::style::Style;
 use crate::style_runs::StyleRuns;
+use crate::tabs::{SheetKind, SheetVisibility, Tab, Tabs};
 use crate::validation_rule::ValidationRule;
 
 /// A lock that names a range and still depends on the row it is in.
@@ -420,6 +424,27 @@ impl EditedWorkbook for Model {
         })
     }
 
+    fn tabs(&self) -> Tabs {
+        Tabs::of_file([("s1", "Data"), ("s2", "Other")].map(|(id, name)| Tab {
+            sheet_id: SheetId::new(id).unwrap(),
+            name: SheetName::kept(name),
+            visibility: SheetVisibility::Visible,
+            kind: SheetKind::Worksheet,
+        }))
+    }
+
+    fn new_sheet_id(&self) -> SheetId {
+        SheetId::new("new").unwrap()
+    }
+
+    fn frozen_panes(&self, _sheet_id: &SheetId) -> FrozenPanes {
+        FrozenPanes::default()
+    }
+
+    fn has_settings(&self, _sheet_id: &SheetId, _change: &SettingsChange) -> bool {
+        false
+    }
+
     fn object(&self, _key: &ObjectKey) -> Option<DocumentObject> {
         None
     }
@@ -632,6 +657,22 @@ impl EditedWorkbook for ModelInSteps<'_> {
 
     fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
         self.model.sheet(typed_name)
+    }
+
+    fn tabs(&self) -> Tabs {
+        self.model.tabs()
+    }
+
+    fn new_sheet_id(&self) -> SheetId {
+        self.model.new_sheet_id()
+    }
+
+    fn frozen_panes(&self, _sheet_id: &SheetId) -> FrozenPanes {
+        FrozenPanes::default()
+    }
+
+    fn has_settings(&self, _sheet_id: &SheetId, _change: &SettingsChange) -> bool {
+        false
     }
 
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject> {

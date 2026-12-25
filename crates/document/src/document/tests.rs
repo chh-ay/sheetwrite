@@ -659,8 +659,8 @@ fn shifting_in_place_equals_recording_every_change() {
             "round {round}: {moved:?}"
         );
         assert_eq!(in_place.after_moving_back, of_record.after_moving_back);
-        let answer = move_answer(&in_place).replace(r#","shifted":true"#, "");
-        assert_eq!(answer, move_answer(&of_record));
+        let answer = move_answer(&in_place, &[], Vec::new()).replace(r#","shifted":true"#, "");
+        assert_eq!(answer, move_answer(&of_record, &[], Vec::new()));
 
         shifted_count += in_place.shifted.as_ref().map_or(0, |all| all.lists.len());
         recorded_count += usize::from(!in_place.previous.is_empty());

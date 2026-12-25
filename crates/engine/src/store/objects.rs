@@ -12,10 +12,11 @@ use crate::formula_slots::FormulaBits;
 use crate::tables::TableEdit;
 use sheetwrite_base::{CellPos, Cut, LineMove, LineShift, PartShift, Shift};
 use sheetwrite_document::{
-    change_answer, document_as_changes, from_json_with, move_answer, objects_answer,
+    change_answer, document_as_changes, from_json, from_json_with, move_answer, objects_answer,
     refusal_answer, shifted_areas, to_json, ChangeError, Document, DocumentChanges, DocumentObject,
-    DocumentRefusal, MadeBy, MovedCells, MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal,
-    ObjectScope, ObjectType, OnDemandCode, RecordError, RowOrder, SheetId, SheetKind, SheetName,
+    DocumentRefusal, FrozenColumnCount, FrozenPanes, FrozenRowCount, MadeBy, MovedCells,
+    MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal, ObjectScope, ObjectType, OnDemandCode,
+    RecordError, RowOrder, SettingsChange, SheetId, SheetKind, SheetName, SheetSettings,
     SheetVisibility, SortedRows, Tab, TabChange,
 };
 
@@ -24,9 +25,11 @@ use sheetwrite_document::{
 #[derive(Debug, Default)]
 pub(crate) struct WorkbookObjects {
     document: Document,
-    /// The frozen rows and columns by sheet handle.
-    frozen: Vec<(u32, u32)>,
     last_move: LastMove,
+    /// What an undo of the last move has to change.
+    lost_settings: Vec<(SheetId, SettingsChange)>,
+    /// The sheets of the last move that had settings.
+    moved_settings: Vec<SheetId>,
     /// Where merges came or went since the last calculation. The spills there run
     /// again.
     pub(in crate::store) moved_merges: Vec<(SheetId, DirtyRect)>,
@@ -128,6 +131,77 @@ impl CellStore {
         (marked, without_formula)
     }
 
+    /// Changes the document as a change of its tabs needs it: the formulas of objects get
+    /// the new name of a sheet, and lose a removed one. What follows is up to the caller.
+    pub(super) fn change_document_with_tabs(
+        &mut self,
+        changes: DocumentChanges,
+        made_by: MadeBy,
+    ) -> Result<DocumentChanges, DocumentRefusal> {
+        let document = &mut self.objects.document;
+        let mut renamed = Vec::new();
+        let mut removed = Vec::new();
+        for change in &changes.tabs {
+            match change {
+                TabChange::Rename { sheet_id, name } => {
+                    let before = document.tabs().tab(sheet_id).map(|tab| tab.name.clone());
+                    renamed.extend(before.map(|earlier| (earlier, name.clone())));
+                }
+                TabChange::Remove { sheet_id } => {
+                    let before = document.tabs().tab(sheet_id);
+                    removed.extend(before.map(|tab| tab.name.clone()));
+                }
+                TabChange::Add { .. } | TabChange::Move { .. } | TabChange::Show { .. } => {}
+            }
+        }
+
+        let mut undo = document.change_made_by(changes, made_by)?;
+        let mut given_back = ObjectChanges::default();
+        for (earlier, name) in &renamed {
+            let rename = |text: &str| rename_formula_sheet(text, earlier.as_str(), name.as_str());
+            match document.change_formulas(&rename) {
+                // The earlier name undoes that by itself.
+                Ok(before) => given_back = given_back.joined_with(before),
+                Err(refusal) => {
+                    undo.objects = undo.objects.joined_with(given_back);
+                    let is_back = document.change_made_by(undo, MadeBy::Undo).is_ok();
+                    debug_assert!(is_back, "the change was made here");
+                    return Err(DocumentRefusal::Object(refusal));
+                }
+            }
+        }
+        for name in &removed {
+            let remove = |text: &str| remove_formula_sheet(text, name.as_str());
+            // A formula that would get too long keeps the name, which means `#REF!` too.
+            let before = document.change_formulas(&remove).unwrap_or_default();
+            undo.objects = undo.objects.joined_with(before);
+        }
+
+        Ok(undo)
+    }
+
+    pub(super) fn read_hidden_rows_of(&mut self, sheet_id: &SheetId) {
+        if let Some(sheet) = self.tabs.with_id(sheet_id) {
+            self.read_hidden_rows(sheet);
+        }
+    }
+
+    /// Everything that follows the document, given what undoes the change.
+    pub(super) fn document_changed(&mut self, undo: &DocumentChanges) {
+        self.objects_changed(&undo.objects);
+
+        let mut sheets: Vec<_> = undo
+            .settings
+            .iter()
+            .filter(|(_, change)| matches!(change, SettingsChange::Rows(_)))
+            .filter_map(|(sheet_id, _)| self.tabs.with_id(sheet_id))
+            .collect();
+        sheets.dedup();
+        for sheet in sheets {
+            self.read_hidden_rows(sheet);
+        }
+    }
+
     fn objects_changed(&mut self, undo: &ObjectChanges) {
         self.spill_holders_changed(undo);
         self.objects.note_merges(undo);
@@ -186,8 +260,8 @@ impl CellStore {
 
         match changed {
             Ok(undo) => {
-                self.objects_changed(&undo);
-                if tables_among(&undo).is_empty() {
+                self.document_changed(&undo);
+                if tables_among(&undo.objects).is_empty() {
                     self.settle_pivots();
                 } else {
                     self.recompute_all_sheets();
@@ -240,16 +314,11 @@ impl CellStore {
         shifted_areas(&self.objects.document, sheet_id, object_type)
     }
 
-    /// How many rows and columns of a sheet are frozen. A merge can't be drawn
-    /// across their edge, so an edit that would move one there is refused.
-    pub fn set_frozen_lines(&mut self, sheet: u32, rows: u32, columns: u32) {
-        let index = SheetHandle::from_raw(sheet).index();
-        let frozen = &mut self.objects.frozen;
-        if frozen.len() <= index {
-            frozen.resize(index + 1, (0, 0));
-        }
-
-        frozen[index] = (rows, columns);
+    /// `None` for a sheet that has no settings of its own, and for a missing one.
+    #[must_use]
+    pub fn sheet_settings(&self, sheet: u32) -> Option<&SheetSettings> {
+        let sheet_id = self.tabs.id(SheetHandle::from_raw(sheet))?;
+        self.objects.document.settings(sheet_id)
     }
 
     /// What the last edit that moved cells did, as [`Self::change_objects`]
@@ -257,7 +326,12 @@ impl CellStore {
     pub fn take_moved_objects(&mut self) -> Option<String> {
         match std::mem::take(&mut self.objects.last_move) {
             LastMove::Untouched => None,
-            LastMove::Moved(moved) => (!moved.is_empty()).then(|| move_answer(&moved)),
+            LastMove::Moved(moved) => {
+                let sheets = std::mem::take(&mut self.objects.moved_settings);
+                let lost_settings = std::mem::take(&mut self.objects.lost_settings);
+                let is_untouched = moved.is_empty() && sheets.is_empty();
+                (!is_untouched).then(|| move_answer(&moved, &sheets, lost_settings))
+            }
             LastMove::Refused(error) => Some(refusal_answer(&error)),
         }
     }
@@ -289,25 +363,36 @@ impl CellStore {
 
         moved_tables.extend(self.read_last_moved_tables());
         self.after_table_edits(&moved_tables);
+        self.settings_follow(sheets, cells);
 
         Ok(moved)
     }
 
-    /// [`Self::change_document`] for tables, without the code for settings, which would
-    /// add 6 KB to the first download. It goes when the engine owns the settings of
-    /// sheets, which needs that code there anyway.
-    pub(crate) fn change_document_objects(
-        &mut self,
-        changes: ObjectChanges,
-        made_by: MadeBy,
-    ) -> Result<ObjectChanges, DocumentRefusal> {
-        // `Document::change` would bring the code for all settings into the first file.
-        let (_, undo) =
-            self.objects
-                .document
-                .change_tabs_and_objects(Vec::new(), changes, made_by)?;
-        self.objects_changed(&undo);
-        Ok(undo)
+    fn settings_follow(&mut self, sheets: [SheetHandle; 2], cells: ObjectMove<'_>) {
+        let follow = |objects: &mut WorkbookObjects, moved: &MovedCells<'_>| {
+            let has_settings = |document: &Document, id: &SheetId| document.settings(id).is_some();
+            let mut sheet_ids = moved.sheet_ids();
+            let had_settings: Vec<_> = sheet_ids
+                .iter()
+                .map(|id| has_settings(&objects.document, id))
+                .collect();
+            let lost = objects.document.move_settings(moved);
+
+            let mut had = had_settings.into_iter();
+            sheet_ids
+                .retain(|id| had.next().unwrap_or_default() || has_settings(&objects.document, id));
+            objects.moved_settings = sheet_ids.into_iter().cloned().collect();
+            lost
+        };
+        let lost = self
+            .objects
+            .with_moved_cells(&self.tabs, sheets, cells, follow);
+        self.objects.lost_settings = lost.unwrap_or_default();
+
+        self.read_hidden_rows(sheets[0]);
+        if sheets[1] != sheets[0] {
+            self.read_hidden_rows(sheets[1]);
+        }
     }
 
     /// Changes objects and settings together, or none of them. Returns what undoes it.
@@ -317,20 +402,24 @@ impl CellStore {
         made_by: MadeBy,
     ) -> Result<DocumentChanges, DocumentRefusal> {
         let undo = self.objects.document.change_made_by(changes, made_by)?;
-        self.objects_changed(&undo.objects);
+        self.document_changed(&undo);
         Ok(undo)
     }
 
-    /// The objects that moving the cells back doesn't restore after the last move;
-    /// `None` when it restores all.
-    pub(crate) fn take_objects_back(&mut self) -> Option<ObjectChanges> {
-        match std::mem::take(&mut self.objects.last_move) {
-            LastMove::Moved(moved) => {
-                let objects = moved.not_restored_by_moving_back;
-                (!objects.is_empty()).then_some(objects)
-            }
-            LastMove::Untouched | LastMove::Refused(_) => None,
-        }
+    /// The objects and settings that moving the cells back doesn't restore after the
+    /// last move; `None` when it restores all.
+    pub(crate) fn take_document_back(&mut self) -> Option<DocumentChanges> {
+        let objects = match std::mem::take(&mut self.objects.last_move) {
+            LastMove::Moved(moved) => moved.not_restored_by_moving_back,
+            LastMove::Untouched | LastMove::Refused(_) => ObjectChanges::default(),
+        };
+        let settings = std::mem::take(&mut self.objects.lost_settings);
+
+        let is_restored = objects.is_empty() && settings.is_empty();
+        (!is_restored).then(|| DocumentChanges {
+            settings,
+            ..objects.into()
+        })
     }
 
     /// Why an object refused the last move, if one did.
@@ -359,7 +448,7 @@ impl CellStore {
 /// [`crate::formula_after_edit`] takes.
 #[must_use]
 pub fn object_changes_after_edit(changes: &str, sheet_id: &str, edit: &[u32]) -> Option<String> {
-    let saved: ObjectChanges = from_json_with(changes, on_demand_code())
+    let saved: DocumentChanges = from_json_with(changes, on_demand_code())
         .inspect_err(request_missing_code)
         .ok()?;
     let edited_sheet = SheetId::new(sheet_id)?;
@@ -423,17 +512,33 @@ impl WorkbookObjects {
 
     /// Returns the changes that undo what this did to objects.
     fn change_tabs(&mut self, tabs: Vec<TabChange>) -> Result<ObjectChanges, DocumentRefusal> {
-        let (_, undo) = self.document.change_tabs_and_objects(
+        let changes = DocumentChanges {
             tabs,
-            ObjectChanges::default(),
-            MadeBy::ThisPerson,
-        )?;
-        Ok(undo)
+            ..DocumentChanges::default()
+        };
+        let undo = self.document.change_made_by(changes, MadeBy::ThisPerson)?;
+        Ok(undo.objects)
     }
 
     /// The objects for another instance of the engine, see `store/transfer.rs`.
     pub(crate) fn as_transfer(&self) -> String {
         document_as_changes(&self.document)
+    }
+
+    /// The id of each sheet with settings, and these as [`Self::read_settings`] takes them.
+    pub(crate) fn settings_as_transfer(&self) -> Vec<(&str, String)> {
+        let all = self.document.settings_by_sheet();
+        all.map(|(sheet_id, settings)| (sheet_id.as_str(), to_json(settings)))
+            .collect()
+    }
+
+    /// Returns `false` for a text that holds none.
+    pub(crate) fn read_settings(&mut self, sheet_id: &str, settings: &str) -> bool {
+        let read = SheetId::new(sheet_id).zip(from_json(settings).ok());
+        read.is_some_and(|(id, own)| {
+            self.document.set_settings(&id, own);
+            true
+        })
     }
 
     /// Reads what [`Self::as_transfer`] wrote, once all sheets have their names.
@@ -487,11 +592,11 @@ impl WorkbookObjects {
                 return false;
             };
 
-            sheets.into_iter().any(|sheet| {
-                let is_there = tabs.id(sheet).is_some_and(|id| key.is_on(id));
-                let frozen = self.frozen.get(sheet.index());
-                is_there && frozen.is_some_and(|&lines| is_across(merge.area.area(), lines))
-            })
+            let mut sheet_ids = sheets.into_iter().filter_map(|sheet| tabs.id(sheet));
+            let settings = sheet_ids
+                .find(|sheet_id| key.is_on(sheet_id))
+                .and_then(|sheet_id| self.document.settings(sheet_id));
+            settings.is_some_and(|own| is_across(merge.area.area(), own.frozen))
         };
 
         let changed = moved.previous.iter().map(|(key, _)| key);
@@ -506,6 +611,8 @@ impl WorkbookObjects {
         made_by: MadeBy,
     ) -> bool {
         self.last_move = LastMove::Untouched;
+        self.lost_settings.clear();
+        self.moved_settings.clear();
         let changes = match cells {
             ObjectMove::Cut(_, objects) => objects.clone(),
             ObjectMove::Shift(_)
@@ -590,7 +697,9 @@ impl WorkbookObjects {
     }
 }
 
-const fn is_across(area: Area, (frozen_rows, frozen_columns): (u32, u32)) -> bool {
+fn is_across(area: Area, frozen: FrozenPanes) -> bool {
+    let frozen_rows = frozen.rows.map_or(0, FrozenRowCount::get);
+    let frozen_columns = frozen.columns.map_or(0, FrozenColumnCount::get);
     let (first, last) = (area.first(), area.last());
     let crosses_rows = first.row.index() < frozen_rows && frozen_rows <= last.row.index();
     let crosses_columns = first.col.index() < frozen_columns && frozen_columns <= last.col.index();

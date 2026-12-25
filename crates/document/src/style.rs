@@ -54,6 +54,7 @@ pub use number_format::NumberFormat;
 pub use painted::PaintedDash;
 pub use painted::PaintedLine;
 pub use painted::ThemePalette;
+pub(crate) use painted_json::POINTS_PER_PIXEL;
 pub use problem::style_problem;
 pub use protection::CellProtection;
 pub use table::StyleId;

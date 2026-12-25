@@ -3,10 +3,29 @@ use sheetwrite_base::Axis;
 use crate::line_runs::{LineSettings, LineValue};
 use crate::record::{choice, decimal_number, record, whole_number};
 use crate::record::{Fields, Input, ObjectWriter, Record};
-use crate::style::Style;
+use crate::style::{Style, POINTS_PER_PIXEL};
 
 decimal_number! {
     HeightInPoints, 0.0..=409.5
+}
+
+decimal_number! {
+    /// As a screen of 96 dots per inch shows it: four pixels are three points.
+    HeightInPixels, 0.0..=546.0
+}
+
+impl HeightInPoints {
+    /// As [`HeightInPixels`] counts.
+    #[must_use]
+    pub fn pixels(self) -> f64 {
+        self.get() / POINTS_PER_PIXEL
+    }
+}
+
+impl From<HeightInPixels> for HeightInPoints {
+    fn from(height: HeightInPixels) -> Self {
+        Self(height.get() * POINTS_PER_PIXEL)
+    }
 }
 
 decimal_number! {
@@ -74,10 +93,29 @@ macro_rules! line_settings {
 
         impl LineValue for $settings {
             const AXIS: Axis = $axis;
+
+            fn between(above: &Self, below: &Self) -> Self {
+                let around_both = above.group_depth.zip(below.group_depth);
+                Self {
+                    group_depth: around_both.map(|(one, other)| {
+                        if one.get() < other.get() { one } else { other }
+                    }),
+                    ..Self::default()
+                }
+            }
         }
 
         impl LineValue for $patch {
             const AXIS: Axis = $axis;
+
+            /// The rest of a patch doesn't reach lines that it didn't know.
+            fn between(above: &Self, below: &Self) -> Self {
+                let is_same = above.group_depth == below.group_depth;
+                Self {
+                    group_depth: above.group_depth.filter(|_| is_same),
+                    ..Self::default()
+                }
+            }
         }
 
         impl LineSettings for $settings {

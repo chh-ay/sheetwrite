@@ -25,7 +25,7 @@ use crate::store::blocks::BLOCK_OK;
 use crate::store::lost_formulas::{CellBefore, MoveLosses};
 use crate::store::CellStore;
 
-/// Whether the change is made alone, with [`CellStore::make_structural_change`].
+/// Whether the change is made alone, with [`CellStore::make_structural_part`].
 pub(super) const fn is_structural(change: &Change) -> bool {
     match change {
         Change::Shift { .. }
@@ -42,6 +42,10 @@ pub(super) const fn is_structural(change: &Change) -> bool {
 /// Whether other cells are in the places of the sheet after the change.
 pub(super) const fn moves_cells(change: &Change) -> bool {
     is_structural(change) && !matches!(change, Change::Document(_))
+}
+
+pub(super) const fn changes_tabs(change: &Change) -> bool {
+    matches!(change, Change::Document(changes) if !changes.tabs.is_empty())
 }
 
 const fn is_cut(change: &Change) -> bool {
@@ -90,14 +94,6 @@ pub(super) fn make_next<'c, T>(
     }
 }
 
-const fn only_objects(changes: &DocumentChanges) -> Result<&ObjectChanges, ChangeRefusal> {
-    if changes.tabs.is_empty() && changes.settings.is_empty() && changes.patches.is_empty() {
-        Ok(&changes.objects)
-    } else {
-        Err(ChangeRefusal::NotMadeHere)
-    }
-}
-
 impl CellStore {
     /// Makes a part of [`make_next`] that begins with a structural change, or nothing.
     /// Returns what undoes it, in its order: the change back, then objects and cells
@@ -107,13 +103,43 @@ impl CellStore {
         part: &[Change],
         made_by: MadeBy,
     ) -> Result<Vec<Change>, ChangeRefusal> {
-        let no_objects = ObjectChanges::default();
+        let nothing = DocumentChanges::default();
         let (change, behind) = match part {
-            [change] => (change, &no_objects),
-            [change, Change::Document(behind)] => (change, only_objects(behind)?),
+            [change] => (change, &nothing),
+            [change, Change::Document(behind)]
+                if behind.tabs.is_empty() && behind.patches.is_empty() =>
+            {
+                (change, behind)
+            }
             _ => return Err(ChangeRefusal::NotMadeHere),
         };
+        if behind.settings.is_empty() {
+            return self.make_structural_change(change, &behind.objects, made_by);
+        }
 
+        // Nothing may be refused any more once the cells are moved.
+        let mut sheet_ids = behind.settings.iter().map(|(sheet_id, _)| sheet_id);
+        if let Some(gone) = sheet_ids.find(|id| self.tabs.with_id(id).is_none()) {
+            return Err(ChangeRefusal::NoSuchSheet(gone.clone()));
+        }
+        let move_back = self.make_structural_change(change, &behind.objects, made_by)?;
+        let settings = DocumentChanges {
+            settings: behind.settings.clone(),
+            ..DocumentChanges::default()
+        };
+
+        // They name the lines where they are after the move, so they are undone first.
+        let mut undo = self.make_document_change(&settings, made_by)?;
+        undo.extend(move_back);
+        Ok(undo)
+    }
+
+    fn make_structural_change(
+        &mut self,
+        change: &Change,
+        behind: &ObjectChanges,
+        made_by: MadeBy,
+    ) -> Result<Vec<Change>, ChangeRefusal> {
         match change {
             Change::Shift {
                 sheet,
@@ -192,7 +218,7 @@ impl CellStore {
         made_by: MadeBy,
     ) -> Result<Vec<Change>, ChangeRefusal> {
         if !changes.tabs.is_empty() {
-            return Err(ChangeRefusal::NotMadeHere);
+            return self.make_tab_changes(changes, made_by);
         }
 
         let undo = self
@@ -250,14 +276,14 @@ impl CellStore {
             }
         }
 
-        undo.extend(self.objects_back());
+        undo.extend(self.document_back());
         Ok(undo)
     }
 
-    /// The objects that the last move changed and that the move back doesn't restore.
-    fn objects_back(&mut self) -> Option<Change> {
-        let objects = self.take_objects_back()?;
-        Some(Change::Document(objects.into()))
+    /// The objects and settings that the last move changed and that the move back
+    /// doesn't restore.
+    fn document_back(&mut self) -> Option<Change> {
+        self.take_document_back().map(Change::Document)
     }
 
     fn move_lines(

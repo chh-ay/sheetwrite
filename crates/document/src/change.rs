@@ -84,7 +84,7 @@ pub enum Change {
 }
 
 impl Change {
-    /// Why its sheets can't take it. What a change of the document itself may do is asked
+    /// Why its sheets can't take it. What a change may do with tabs and objects is asked
     /// when it's made.
     pub fn check_sheets(&self, document: &Document) -> Result<(), DocumentRefusal> {
         match self {
@@ -98,7 +98,11 @@ impl Change {
             | Self::Styles { sheet, .. } => document.check_has_cells(sheet),
             Self::Permute(sort) => document.check_has_cells(sort.sheet_id()),
             Self::ClearCells(cells) => document.check_has_cells(&cells.sheet_id),
-            Self::Document(_) => Ok(()),
+            Self::Document(changes) => changes
+                .settings
+                .iter()
+                .filter(|(_, change)| change.is_about_cells())
+                .try_for_each(|(sheet_id, _)| document.check_has_cells(sheet_id)),
         }
     }
 

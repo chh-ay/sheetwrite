@@ -1,4 +1,4 @@
-use sheetwrite_base::{Axis, Cut, LineShift, Shift};
+use sheetwrite_base::{Axis, Cut, LineShift, Lines, Shift};
 
 use crate::frozen_panes::FrozenPanes;
 use crate::line_runs::LineRuns;
@@ -6,7 +6,7 @@ use crate::line_settings::{
     ColumnPatch, ColumnSettings, HeightInPoints, RowPatch, RowSettings, WidthInDigits,
 };
 use crate::page_setup::PageSetup;
-use crate::record::record;
+use crate::record::{record, Fields, Input, ObjectWriter, Record};
 use crate::sheet_filter::SheetFilter;
 use crate::sheet_protection::SheetProtection;
 use crate::sheet_view::SheetView;
@@ -55,6 +55,54 @@ pub enum SettingsChange {
 }
 
 impl SettingsChange {
+    /// The lines whose cells look or read otherwise after the change.
+    pub(crate) fn restyled_lines(&self) -> Vec<Lines> {
+        match self {
+            Self::Columns(patches) => patches
+                .iter()
+                .filter(|(_, patch)| patch.format.is_some() || patch.number_locale.is_some())
+                .map(|(lines, _)| lines)
+                .collect(),
+            Self::Rows(_)
+            | Self::LineDefaults(_)
+            | Self::View(_)
+            | Self::Frozen(_)
+            | Self::Filter(_)
+            | Self::PageSetup(_)
+            | Self::Protection(_) => Vec::new(),
+        }
+    }
+
+    /// The change for the same rows and columns after somebody else's edit of lines
+    /// on its sheet; `None` when they are gone. The second value says whether a part
+    /// of it is gone with its lines.
+    pub(crate) fn after_lines(&self, shift: LineShift) -> (Option<Self>, bool) {
+        match self {
+            Self::Rows(patches) => {
+                let (after, has_lost) = patches.after_shift(shift);
+                ((!after.is_empty()).then_some(Self::Rows(after)), has_lost)
+            }
+            Self::Columns(patches) => {
+                let (after, has_lost) = patches.after_shift(shift);
+                let left = (!after.is_empty()).then_some(Self::Columns(after));
+                (left, has_lost)
+            }
+            Self::Frozen(frozen) => (Some(Self::Frozen(frozen.after_shift(shift))), false),
+            Self::Filter(Some(filter)) => {
+                let after = filter.after_shift(Shift::Lines(shift));
+                let is_gone = after.is_none();
+                (after.map(|left| Self::Filter(Some(left))), is_gone)
+            }
+            Self::PageSetup(setup) => {
+                let after = setup.after_shift(Shift::Lines(shift));
+                (Some(Self::PageSetup(Box::new(after))), false)
+            }
+            Self::Filter(None) | Self::LineDefaults(_) | Self::View(_) | Self::Protection(_) => {
+                (Some(self.clone()), false)
+            }
+        }
+    }
+
     pub(crate) const fn is_about_cells(&self) -> bool {
         match self {
             Self::Rows(_)
@@ -103,6 +151,22 @@ impl SheetSettings {
             SettingsChange::Protection(protection) => {
                 replace_if_new(&mut self.protection, protection.map(|boxed| *boxed))
                     .map(|before| SettingsChange::Protection(before.map(Box::new)))
+            }
+        }
+    }
+
+    /// Whether the change would change nothing.
+    pub(crate) fn has(&self, change: &SettingsChange) -> bool {
+        match change {
+            SettingsChange::Rows(patches) => self.rows.has(patches),
+            SettingsChange::Columns(patches) => self.columns.has(patches),
+            SettingsChange::LineDefaults(defaults) => self.line_defaults == *defaults,
+            SettingsChange::View(view) => self.view == *view,
+            SettingsChange::Frozen(frozen) => self.frozen == *frozen,
+            SettingsChange::Filter(filter) => self.filter == *filter,
+            SettingsChange::PageSetup(setup) => self.page_setup == **setup,
+            SettingsChange::Protection(protection) => {
+                self.protection.as_ref() == protection.as_deref()
             }
         }
     }
@@ -212,17 +276,15 @@ impl SheetSettings {
 
     /// Returns what an undo has to change after it has cut the cells back.
     pub(crate) fn paste(&mut self, cut: Cut, settings: CutSettings) -> Vec<SettingsChange> {
-        let lines = |axis| (cut.source().lines(axis), cut.target().lines(axis));
+        let landing = cut.target();
         let mut undo = Vec::new();
         if let Some(rows) = settings.rows {
-            let (from, landing) = lines(Axis::Row);
-            let lost = self.rows.paste(rows, from, landing);
+            let lost = self.rows.paste(&rows, landing.lines(Axis::Row));
             undo.extend((!lost.is_empty()).then_some(SettingsChange::Rows(lost)));
         }
 
         if let Some(columns) = settings.columns {
-            let (from, landing) = lines(Axis::Column);
-            let lost = self.columns.paste(columns, from, landing);
+            let lost = self.columns.paste(&columns, landing.lines(Axis::Column));
             undo.extend((!lost.is_empty()).then_some(SettingsChange::Columns(lost)));
         }
 
@@ -234,3 +296,66 @@ impl SheetSettings {
 fn replace_if_new<T: PartialEq>(value: &mut T, new_value: T) -> Option<T> {
     (*value != new_value).then(|| std::mem::replace(value, new_value))
 }
+
+const CHANGE_NAMES: [&str; 8] = [
+    "rows",
+    "columns",
+    "lineDefaults",
+    "view",
+    "frozen",
+    "filter",
+    "pageSetup",
+    "protection",
+];
+
+/// An object with the one setting that changes, such as `{"frozen":{"rowCount":2}}`.
+/// `null` takes a filter or a protection away.
+impl Record for SettingsChange {
+    fn read(input: &mut Input<'_, '_>) -> Self {
+        let fields = Fields::open(input, &CHANGE_NAMES);
+        let mut given = CHANGE_NAMES.into_iter().filter(|name| fields.has(name));
+        let (name, second) = (given.next(), given.next());
+        if let Some(too_much) = second {
+            fields.refuse(too_much);
+        }
+
+        match name {
+            Some("columns") => Self::Columns(fields.field("columns")),
+            Some("lineDefaults") => Self::LineDefaults(fields.field("lineDefaults")),
+            Some("view") => Self::View(fields.field("view")),
+            Some("frozen") => Self::Frozen(fields.field("frozen")),
+            Some("filter") => Self::Filter(fields.field("filter")),
+            Some("pageSetup") => Self::PageSetup(Box::new(fields.field("pageSetup"))),
+            Some("protection") => {
+                let protection: Option<SheetProtection> = fields.field("protection");
+                Self::Protection(protection.map(Box::new))
+            }
+            Some(_) => Self::Rows(fields.field("rows")),
+            None => {
+                fields.refuse("rows");
+                Self::Rows(LineRuns::default())
+            }
+        }
+    }
+
+    fn write(&self, out: &mut String) {
+        let mut object = ObjectWriter::open(out);
+        match self {
+            Self::Rows(patches) => object.field_always("rows", patches),
+            Self::Columns(patches) => object.field_always("columns", patches),
+            Self::LineDefaults(defaults) => object.field_always("lineDefaults", defaults),
+            Self::View(view) => object.field_always("view", view),
+            Self::Frozen(frozen) => object.field_always("frozen", frozen),
+            Self::Filter(filter) => object.field_always("filter", filter),
+            Self::PageSetup(setup) => object.field_always("pageSetup", &**setup),
+            Self::Protection(protection) => match protection {
+                Some(own) => object.field_always("protection", &**own),
+                None => object.field_always("protection", &None::<SheetProtection>),
+            },
+        }
+        object.close();
+    }
+}
+
+#[cfg(test)]
+mod tests;

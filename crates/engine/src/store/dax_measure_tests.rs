@@ -304,7 +304,7 @@ impl TestModel {
         let changes = model.clone().removing(gone.collect());
 
         store
-            .change_document_objects(changes, MadeBy::ThisPerson)
+            .change_document(changes.into(), MadeBy::ThisPerson)
             .unwrap();
         store.settle_pivots();
     }

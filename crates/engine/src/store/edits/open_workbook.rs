@@ -7,9 +7,10 @@ use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
     EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit, Formula, FormulaReference,
-    FormulaReferences, LockState, NewIds, NoTyping, ObjectId, ObjectKey, ObjectScope, ObjectType,
-    OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer, RuleValue,
-    SheetArea, SheetId, Style, StyleRuns, TriedCell, TypedCells, UndoList, ValidationRule,
+    FormulaReferences, FrozenPanes, LockState, NewIds, NoTyping, ObjectId, ObjectKey, ObjectScope,
+    ObjectType, OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer,
+    RuleValue, SettingsChange, SheetArea, SheetId, Style, StyleRuns, Tabs, TriedCell, TypedCells,
+    UndoList, ValidationRule,
 };
 
 use crate::calc::parse;
@@ -154,6 +155,25 @@ impl EditedWorkbook for OpenWorkbook<'_> {
                 )?,
             })
         })
+    }
+
+    fn tabs(&self) -> Tabs {
+        self.read(|store| store.document().tabs().clone())
+    }
+
+    fn new_sheet_id(&self) -> SheetId {
+        self.new_ids.next_of_sheet()
+    }
+
+    fn frozen_panes(&self, sheet_id: &SheetId) -> FrozenPanes {
+        self.read(|store| {
+            let settings = store.objects.document().settings(sheet_id);
+            settings.map(|own| own.frozen).unwrap_or_default()
+        })
+    }
+
+    fn has_settings(&self, sheet_id: &SheetId, change: &SettingsChange) -> bool {
+        self.read(|store| store.objects.document().has_settings(sheet_id, change))
     }
 
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject> {

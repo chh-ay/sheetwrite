@@ -1,11 +1,20 @@
-use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Axis, LineShift, Lines};
+use std::ops::Range;
 
-use crate::record::{write_list, Fields, Input, ObjectWriter, Record};
+use rustc_hash::FxHashMap;
+use sheetwrite_base::number_conversion::usize_from_u32;
+use sheetwrite_base::{Axis, LineShift, Lines, Runs};
+
+use crate::numbered_values::NumberedValues;
+use crate::record::{write_list_with, Fields, Input, ObjectWriter, Record};
 
 /// Something that rows have, or columns. Most lines have the default.
 pub trait LineValue: Clone + Default + PartialEq + Record {
     const AXIS: Axis;
+
+    /// What lines have as soon as they are inserted between two others: a group around
+    /// both stays one group.
+    #[must_use]
+    fn between(above: &Self, below: &Self) -> Self;
 }
 
 /// What a row or a column has besides its cells.
@@ -27,22 +36,143 @@ pub trait LineSettings: LineValue {
 }
 
 /// A value for each row or each column of a sheet, as runs of neighbouring lines
-/// that are alike. Lines with the default are in no run, so equal values are
-/// equal runs.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LineRuns<T>(Vec<Run<T>>);
+/// that are alike. Lines with the default are in no run.
+#[derive(Clone, Debug)]
+pub struct LineRuns<T> {
+    /// 0 for the default.
+    numbers: Runs,
+    values: Values<T>,
+}
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// The values that lines have.
+#[derive(Clone, Debug)]
+struct Values<T> {
+    listed: NumberedValues<T>,
+    /// With this many, those that no line has any more are dropped.
+    sweep_at: usize,
+}
+
+const SWEEP_AT_LEAST: usize = 64;
+const LINES_BETWEEN_MAX: u32 = 256;
+
+/// Neighbouring lines with the same value, as JSON has them.
 struct Run<T> {
     first: u32,
     last: u32,
     value: T,
 }
 
+impl<T> Default for Values<T> {
+    fn default() -> Self {
+        Self {
+            listed: NumberedValues::default(),
+            sweep_at: SWEEP_AT_LEAST,
+        }
+    }
+}
+
+impl<T> Values<T> {
+    /// `None` for 0, the default.
+    fn get(&self, number: u32) -> Option<&T> {
+        self.listed.get(number)
+    }
+}
+
+impl<T: LineValue> Values<T> {
+    fn number_of(&mut self, value: T) -> u32 {
+        if value == T::default() {
+            0
+        } else {
+            self.listed.number_of(value)
+        }
+    }
+
+    /// The same runs with numbers from `self`, for the converted values of `other`.
+    fn numbers_for<U>(
+        &mut self,
+        runs: &Runs,
+        other: &Values<U>,
+        convert: impl Fn(&U) -> T,
+    ) -> Runs {
+        let mut known = FxHashMap::default();
+        let mut renumbered = Runs::new();
+        for (lines, number) in runs.runs() {
+            let new_number = *known.entry(number).or_insert_with(|| {
+                other
+                    .get(number)
+                    .map_or(0, |value| self.number_of(convert(value)))
+            });
+            renumbered.set(lines, new_number);
+        }
+
+        renumbered
+    }
+}
+
+/// Patches on their way into the settings of lines.
+struct Patching<'p, T: LineSettings> {
+    patches: &'p LineRuns<T::Patch>,
+    undo: LineRuns<T::Patch>,
+    /// What came of a number and its patch before.
+    known: FxHashMap<Unpatched, Patched>,
+}
+
+/// Numbers of settings and of a patch for them.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Unpatched {
+    settings: u32,
+    patch: u32,
+}
+
+/// Numbers of the settings after a patch and of the patch that undoes it.
+#[derive(Clone, Copy)]
+struct Patched {
+    settings: u32,
+    undo: u32,
+}
+
+impl<T: LineSettings> Patching<'_, T> {
+    fn patched(&mut self, before: Unpatched, values: &mut Values<T>) -> Patched {
+        let Some(patch) = self.patches.values.get(before.patch) else {
+            return Patched {
+                settings: before.settings,
+                undo: 0,
+            };
+        };
+        if let Some(known) = self.known.get(&before) {
+            return *known;
+        }
+
+        let mut settings = values.get(before.settings).cloned().unwrap_or_default();
+        let undo = settings.change(patch);
+        let patched = Patched {
+            settings: values.number_of(settings),
+            undo: self.undo.values.number_of(undo),
+        };
+        self.known.insert(before, patched);
+        patched
+    }
+}
+
 impl<T> Default for LineRuns<T> {
     fn default() -> Self {
-        Self(Vec::new())
+        Self {
+            numbers: Runs::new(),
+            values: Values::default(),
+        }
     }
+}
+
+impl<T: LineValue> PartialEq for LineRuns<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.iter().eq(other.iter())
+    }
+}
+
+impl<T: LineValue + Eq> Eq for LineRuns<T> {}
+
+const fn range(lines: Lines) -> Range<u32> {
+    lines.first()..lines.last() + 1
 }
 
 impl<T: LineValue> LineRuns<T> {
@@ -61,15 +191,28 @@ impl<T: LineValue> LineRuns<T> {
         Self::from_runs(runs.into_iter().map(to_run).collect::<Option<_>>()?)
     }
 
+    /// One value for all of these lines, in any order.
+    #[must_use]
+    pub fn alike(all: impl IntoIterator<Item = Lines>, value: T) -> Self {
+        let mut runs = Self::default();
+        let number = runs.values.number_of(value);
+        for lines in all {
+            runs.numbers.set(range(lines), number);
+        }
+
+        runs
+    }
+
     fn from_runs(runs: Vec<Run<T>>) -> Option<Self> {
         let is_valid = runs.iter().all(|run| run.first <= run.last)
             && runs.is_sorted_by(|before, run| before.last < run.first)
             && runs.last().is_none_or(|run| run.last < T::AXIS.length());
 
         is_valid.then(|| {
-            let mut all = Self(Vec::with_capacity(runs.len()));
+            let mut all = Self::default();
             for run in runs {
-                all.push(run.first, run.last, run.value);
+                let number = all.values.number_of(run.value);
+                all.numbers.set(run.first..run.last + 1, number);
             }
 
             all
@@ -77,207 +220,169 @@ impl<T: LineValue> LineRuns<T> {
     }
 
     #[must_use]
-    pub const fn is_empty(&self) -> bool {
-        self.0.is_empty()
+    pub fn is_empty(&self) -> bool {
+        self.numbers.is_empty()
     }
 
     /// `None` for a line that has the default.
     #[must_use]
     pub fn get(&self, line: u32) -> Option<&T> {
-        let run = self.0.get(self.first_run_ending_at_or_after(line))?;
-        (run.first <= line).then_some(&run.value)
+        self.values.get(self.numbers.get(line))
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (Lines, &T)> {
-        self.0.iter().filter_map(|run| {
-            Lines::between(T::AXIS, run.first, run.last).map(|lines| (lines, &run.value))
+        self.numbers.runs().filter_map(|(lines, number)| {
+            let value = self.values.get(number)?;
+            Some((Lines::between(T::AXIS, lines.start, lines.end - 1)?, value))
         })
     }
 
-    fn first_run_ending_at_or_after(&self, line: u32) -> usize {
-        self.0.partition_point(|run| run.last < line)
+    /// Those of `lines` that have a value, cut at its ends.
+    pub fn iter_in(&self, lines: Lines) -> impl Iterator<Item = (Lines, &T)> {
+        self.numbers
+            .runs_in(range(lines))
+            .filter_map(|(run, number)| {
+                let value = self.values.get(number)?;
+                Some((Lines::between(T::AXIS, run.start, run.end - 1)?, value))
+            })
     }
 
-    /// The place among the runs where those from `line` on begin. A run around
-    /// `line` becomes two.
-    fn split_before(&mut self, line: u32) -> usize {
-        let at = self.first_run_ending_at_or_after(line);
-        let Some(run) = self.0.get_mut(at).filter(|run| run.first < line) else {
-            return at;
-        };
-
-        let mut rest = run.clone();
-        rest.first = line;
-        run.last = line - 1;
-        self.0.insert(at + 1, rest);
-        at + 1
+    /// Those of `lines`, in the JSON of the whole list.
+    #[must_use]
+    pub fn json_of(&self, lines: Lines) -> String {
+        let mut out = String::new();
+        write_runs(&mut out, self.iter_in(lines));
+        out
     }
 
-    /// Makes the run at `at` and the one before it one, if they are alike and
-    /// nothing is between them.
-    fn join(&mut self, at: usize) {
-        let Some([before, run]) = at.checked_sub(1).and_then(|from| self.0.get_mut(from..=at))
-        else {
-            return;
-        };
-
-        if before.last + 1 == run.first && before.value == run.value {
-            before.last = run.last;
-            self.0.remove(at);
-        }
-    }
-
-    /// The lines come after all the others.
-    fn push(&mut self, first: u32, last: u32, value: T) {
-        if value == T::default() {
-            return;
-        }
-
-        match self.0.last_mut() {
-            Some(run) if run.last + 1 == first && run.value == value => run.last = last,
-            _ => self.0.push(Run { first, last, value }),
-        }
-    }
-
-    /// Takes the runs of `lines` out, so that these have the default.
-    fn take(&mut self, lines: Lines) -> Self {
-        let start = self.split_before(lines.first());
-        let end = self.split_before(lines.last() + 1);
-        Self(self.0.drain(start..end).collect())
-    }
-
-    /// The runs of `from` once these lines are at `landing`.
-    fn moved(mut self, from: Lines, landing: Lines) -> Self {
-        for run in &mut self.0 {
-            run.first = run.first - from.first() + landing.first();
-            run.last = run.last - from.first() + landing.first();
-        }
-
-        self
-    }
-
-    /// Puts runs back where nothing is.
-    fn put(&mut self, runs: Self) {
-        let Some(first) = runs.0.first().map(|run| run.first) else {
-            return;
-        };
-
-        let start = self.first_run_ending_at_or_after(first);
-        let end = start + runs.0.len();
-        self.0.splice(start..start, runs.0);
-        self.join(end);
-        self.join(start);
-    }
-
-    /// Makes room for `lines`. As many lines at the end of the sheet have the
-    /// default.
-    fn open(&mut self, lines: Lines) {
-        let start = self.split_before(lines.first());
-        for run in &mut self.0[start..] {
-            run.first += lines.count();
-            run.last += lines.count();
-        }
-    }
-
-    /// Closes the gap that `lines` leave. They have the default.
-    fn close(&mut self, lines: Lines) {
-        let start = self.first_run_ending_at_or_after(lines.first());
-        for run in &mut self.0[start..] {
-            run.first -= lines.count();
-            run.last -= lines.count();
-        }
-
-        self.join(start);
-    }
-
-    /// The values go with their lines, and inserted lines get the default.
-    pub(crate) fn follow(&mut self, shift: LineShift) {
+    /// The values go with their lines, and inserted lines get the default. Returns
+    /// the numbers of the lines that are gone, counted from the first of them.
+    fn follow(&mut self, shift: LineShift) -> Runs {
         match shift {
             LineShift::Insert(lines) => {
                 let end = T::AXIS.length();
-                if let Some(pushed_off) = Lines::between(T::AXIS, end - lines.count(), end - 1) {
-                    self.take(pushed_off);
-                }
-
-                self.open(lines);
+                let pushed_off = self.numbers.take(end - lines.count()..end);
+                self.numbers.insert(lines.first(), lines.count());
+                pushed_off
             }
             LineShift::Remove(lines) => {
-                self.take(lines);
-                self.close(lines);
+                let removed = self.numbers.take(range(lines));
+                self.numbers.remove(range(lines));
+                removed
             }
             LineShift::Move(moved) => {
-                let (from, landing) = (moved.from(), moved.landing());
-                let taken = self.take(from);
-                self.close(from);
-                self.open(landing);
-                self.put(taken.moved(from, landing));
+                let (from, landing) = (range(moved.from()), range(moved.landing()));
+                let taken = self.numbers.take(from.clone());
+                self.numbers.remove(from);
+                self.numbers.insert(landing.start, moved.landing().count());
+                self.numbers.put(landing, &taken);
+                Runs::new()
             }
         }
     }
 
-    /// The last `count` lines of the sheet, which have the default, get what the
-    /// line before them has.
-    fn repeat_last_line(&mut self, count: u32) {
-        let end = T::AXIS.length();
-        if let Some(run) = self.0.last_mut().filter(|run| run.last + 1 + count == end) {
-            run.last = end - 1;
-        }
+    /// The number of what lines have that are inserted after the line above `end_above`
+    /// and before `below`.
+    fn number_between(&mut self, end_above: u32, below: u32) -> u32 {
+        let own = |line: Option<u32>| line.and_then(|index| self.get(index)).cloned();
+        let above = own(end_above.checked_sub(1)).unwrap_or_default();
+        let next = own(Some(below)).unwrap_or_default();
+        self.values.number_of(T::between(&above, &next))
     }
-}
 
-/// The piece of `runs` that begins at `line`: its last line, and its value if it
-/// is in a run. `next` is the first run that doesn't end before `line`.
-const fn piece_at<T>(next: Option<&Run<T>>, line: u32) -> (u32, Option<&T>) {
-    match next {
-        Some(run) if run.first <= line => (run.last, Some(&run.value)),
-        Some(run) => (run.first - 1, None),
-        None => (u32::MAX, None),
+    /// The values where their lines are after the shift, and whether some are gone
+    /// with their lines.
+    pub(crate) fn after_shift(&self, shift: LineShift) -> (Self, bool) {
+        let mut after = self.clone();
+        let has_lost = shift.axis() == T::AXIS && !after.follow(shift).is_empty();
+        if let LineShift::Insert(lines) = shift {
+            if lines.axis() == T::AXIS {
+                let between = after.number_between(lines.first(), lines.last() + 1);
+                after.numbers.set(range(lines), between);
+            }
+        }
+        (after, has_lost)
+    }
+
+    /// The lines with a value. Those with few others between them come as one, as a
+    /// change costs everything from its first line to its last.
+    fn close_together(&self) -> Vec<Range<u32>> {
+        let mut all: Vec<Range<u32>> = Vec::new();
+        for (lines, _) in self.numbers.runs().filter(|&(_, number)| number != 0) {
+            match all.last_mut() {
+                Some(before) if lines.start - before.end <= LINES_BETWEEN_MAX => {
+                    before.end = lines.end;
+                }
+                _ => all.push(lines),
+            }
+        }
+
+        all
+    }
+
+    /// Costs all runs, but only after as many new values as there were in use.
+    fn drop_unused_values(&mut self) {
+        if self.values.listed.count() < self.values.sweep_at {
+            return;
+        }
+
+        let mut used = Values::default();
+        self.numbers = used.numbers_for(&self.numbers, &self.values, T::clone);
+        used.sweep_at = SWEEP_AT_LEAST.max(2 * used.listed.count());
+        self.values = used;
     }
 }
 
 impl<T: LineSettings> LineRuns<T> {
     /// Returns the patches that undo these.
     pub fn change(&mut self, patches: &LineRuns<T::Patch>) -> LineRuns<T::Patch> {
-        let mut undo = LineRuns::default();
-        let ([first_patch, ..], [.., last_patch]) = (&*patches.0, &*patches.0) else {
-            return undo;
+        self.drop_unused_values();
+
+        let mut patching = Patching::<T> {
+            patches,
+            undo: LineRuns::default(),
+            known: FxHashMap::default(),
         };
-
-        let (mut line, last_line) = (first_patch.first, last_patch.last);
-        let start = self.split_before(line);
-        let end = self.split_before(last_line + 1);
-        let before: Vec<Run<T>> = self.0.drain(start..end).collect();
-
-        let mut after = Self(Vec::with_capacity(before.len() + patches.0.len()));
-        let (mut settings_runs, mut patch_runs) = (&*before, &*patches.0);
-        while line <= last_line {
-            let (settings_last, own_settings) = piece_at(settings_runs.first(), line);
-            let (patch_last, own_patch) = piece_at(patch_runs.first(), line);
-            let last = settings_last.min(patch_last).min(last_line);
-
-            let mut settings = own_settings.cloned().unwrap_or_default();
-            if let Some(patch) = own_patch {
-                undo.push(line, last, settings.change(patch));
-            }
-
-            after.push(line, last, settings);
-            line = last + 1;
-            settings_runs = without_first_if_before(settings_runs, line);
-            patch_runs = without_first_if_before(patch_runs, line);
+        for lines in patches.close_together() {
+            self.change_lines(lines, &mut patching);
         }
 
-        self.put(after);
-        undo
+        patching.undo
+    }
+
+    fn change_lines(&mut self, all: Range<u32>, patching: &mut Patching<'_, T>) {
+        let mut after = Runs::new();
+        for (patched_lines, patch) in patching.patches.numbers.runs_in(all.clone()) {
+            for (lines, settings) in self.numbers.runs_in(patched_lines) {
+                let patched = patching.patched(Unpatched { settings, patch }, &mut self.values);
+                after.set(
+                    lines.start - all.start..lines.end - all.start,
+                    patched.settings,
+                );
+                patching.undo.numbers.set(lines, patched.undo);
+            }
+        }
+
+        self.numbers.put(all, &after);
+    }
+
+    /// Whether the patches would change nothing.
+    pub(crate) fn has(&self, patches: &LineRuns<T::Patch>) -> bool {
+        let changes_nothing = |number: u32, patch: &T::Patch| {
+            let mut settings = self.values.get(number).cloned().unwrap_or_default();
+            settings.change(patch) == T::Patch::default()
+        };
+        patches.iter().all(|(lines, patch)| {
+            let mut own = self.numbers.runs_in(range(lines));
+            own.all(|(_, number)| changes_nothing(number, patch))
+        })
     }
 
     /// The patches that make these settings from the default ones.
     pub(crate) fn to_patches(&self) -> LineRuns<T::Patch> {
-        let mut patches = LineRuns::default();
-        for run in &self.0 {
-            patches.push(run.first, run.last, run.value.to_patch());
-        }
-
-        patches
+        let mut values = Values::default();
+        let numbers = values.numbers_for(&self.numbers, &self.values, T::to_patch);
+        LineRuns { numbers, values }
     }
 
     /// The patch for inserted `lines` that are to look like the line `beside`
@@ -288,7 +393,8 @@ impl<T: LineSettings> LineRuns<T> {
         if let Some(settings_beside) = self.get(beside) {
             let settings = settings_beside.for_inserted_line();
             if settings != T::default() {
-                patches.push(lines.first(), lines.last(), settings.to_patch());
+                let number = patches.values.number_of(settings.to_patch());
+                patches.numbers.set(range(lines), number);
             }
         }
 
@@ -304,81 +410,82 @@ impl<T: LineSettings> LineRuns<T> {
             return LineRuns::default();
         }
 
+        let lost = self.follow(shift);
+        let end = T::AXIS.length();
         match shift {
-            LineShift::Insert(lines) => self.insert(lines),
+            LineShift::Insert(lines) => {
+                let between = self.number_between(lines.first(), lines.last() + 1);
+                self.numbers.set(range(lines), between);
+
+                // The undo's removal gives the last lines the settings of the line that
+                // is last then.
+                let last_kept = if lines.last() == end - 1 {
+                    lines.first().checked_sub(1)
+                } else {
+                    Some(end - 1)
+                };
+                let repeated = last_kept.map_or(0, |line| self.numbers.get(line));
+                self.restoring(&lost, end - lines.count()..end, repeated)
+            }
             LineShift::Remove(lines) => {
-                let removed = self.take(lines);
-                self.close(lines);
                 self.repeat_last_line(lines.count());
-                removed.restoring_over(lines, &T::default())
+                // The undo's insertion gives the lines this first.
+                let between = self.number_between(lines.first(), lines.first());
+                self.restoring(&lost, range(lines), between)
             }
-            LineShift::Move(_) => {
-                self.follow(shift);
-                LineRuns::default()
-            }
+            LineShift::Move(_) => LineRuns::default(),
         }
     }
 
-    /// The settings of whole lines that are cut. The lines stay, with the default
-    /// ones.
-    pub(crate) fn cut(&mut self, from: Lines) -> Self {
-        self.take(from)
-    }
-
-    /// Gives `landing` the settings that were cut `from` this sheet or another
-    /// one. Returns what an undo has to change after it has cut them back.
-    pub(crate) fn paste(&mut self, cut: Self, from: Lines, landing: Lines) -> LineRuns<T::Patch> {
-        let overwritten = self.take(landing);
-        self.put(cut.moved(from, landing));
-        overwritten.restoring_over(landing, &T::default())
-    }
-
-    fn insert(&mut self, lines: Lines) -> LineRuns<T::Patch> {
+    /// The last `count` lines of the sheet, which have the default, get what the
+    /// line before them has.
+    fn repeat_last_line(&mut self, count: u32) {
         let end = T::AXIS.length();
-        let Some(pushed_off) = Lines::between(T::AXIS, end - lines.count(), end - 1) else {
-            return LineRuns::default();
-        };
-
-        let lost = self.take(pushed_off);
-        self.open(lines);
-
-        // The undo's removal gives the last lines the settings of the line that is
-        // last then.
-        let last_kept = if lines.last() == end - 1 {
-            lines.first().checked_sub(1)
-        } else {
-            Some(end - 1)
-        };
-        let repeated = last_kept.and_then(|line| self.get(line).cloned());
-        lost.restoring_over(pushed_off, &repeated.unwrap_or_default())
+        let first_new = end - count;
+        if let Some(last_kept) = first_new.checked_sub(1) {
+            self.numbers
+                .set(first_new..end, self.numbers.get(last_kept));
+        }
     }
 
-    /// The patches that give `lines` the settings they have here, where all of
-    /// them have `current` by then.
-    fn restoring_over(&self, lines: Lines, current: &T) -> LineRuns<T::Patch> {
+    /// The settings of whole lines that are cut, counted from the first of them.
+    /// The lines stay, with the default ones.
+    pub(crate) fn cut(&mut self, from: Lines) -> Self {
+        let taken = self.numbers.take(range(from));
+        let mut values = Values::default();
+        let numbers = values.numbers_for(&taken, &self.values, T::clone);
+        Self { numbers, values }
+    }
+
+    /// Gives `landing` the settings that were cut from this sheet or another
+    /// one. Returns what an undo has to change after it has cut them back.
+    pub(crate) fn paste(&mut self, cut: &Self, landing: Lines) -> LineRuns<T::Patch> {
+        self.drop_unused_values();
+        let overwritten = self.numbers.take(range(landing));
+        let numbers = self.values.numbers_for(&cut.numbers, &cut.values, T::clone);
+        self.numbers.put(range(landing), &numbers);
+        self.restoring(&overwritten, range(landing), 0)
+    }
+
+    /// The patches that give `lines` the settings they had, where all of them have
+    /// those of `current` by then. `taken` counts from the first of `lines`.
+    fn restoring(&self, taken: &Runs, lines: Range<u32>, current: u32) -> LineRuns<T::Patch> {
         let mut patches = LineRuns::default();
-        let mut runs = &*self.0;
-        let mut line = lines.first();
-        while line <= lines.last() {
-            let (run_last, own_settings) = piece_at(runs.first(), line);
-            let last = run_last.min(lines.last());
-            let settings = own_settings.cloned().unwrap_or_default();
-            if settings != *current {
-                patches.push(line, last, settings.to_patch());
+        let mut known = FxHashMap::default();
+        for (run, number) in taken.runs_in(0..lines.end - lines.start) {
+            if number == current {
+                continue;
             }
 
-            line = last + 1;
-            runs = without_first_if_before(runs, line);
+            let patch_number = *known.entry(number).or_insert_with(|| {
+                let settings = self.values.get(number).cloned().unwrap_or_default();
+                patches.values.number_of(settings.to_patch())
+            });
+            let changed = lines.start + run.start..lines.start + run.end;
+            patches.numbers.set(changed, patch_number);
         }
 
         patches
-    }
-}
-
-const fn without_first_if_before<T>(runs: &[Run<T>], line: u32) -> &[Run<T>] {
-    match runs {
-        [run, rest @ ..] if run.last < line => rest,
-        _ => runs,
     }
 }
 
@@ -395,7 +502,7 @@ impl<T: LineValue> Record for LineRuns<T> {
     }
 
     fn write(&self, out: &mut String) {
-        write_list(out, &self.0);
+        write_runs(out, self.iter());
     }
 
     fn is_left_out(&self) -> bool {
@@ -414,12 +521,22 @@ impl<T: LineValue> Record for Run<T> {
     }
 
     fn write(&self, out: &mut String) {
-        let mut object = ObjectWriter::open(out);
-        object.field("firstIndex", &self.first);
-        object.field("lastIndex", &self.last);
-        object.field("settings", &self.value);
-        object.close();
+        write_run(out, self.first, self.last, &self.value);
     }
+}
+
+fn write_runs<'r, T: LineValue + 'r>(out: &mut String, runs: impl Iterator<Item = (Lines, &'r T)>) {
+    write_list_with(out, runs, |(lines, value), list| {
+        write_run(list, lines.first(), lines.last(), value);
+    });
+}
+
+fn write_run(out: &mut String, first: u32, last: u32, value: &impl Record) {
+    let mut object = ObjectWriter::open(out);
+    object.field("firstIndex", &first);
+    object.field("lastIndex", &last);
+    object.field("settings", value);
+    object.close();
 }
 
 #[cfg(test)]

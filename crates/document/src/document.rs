@@ -1,3 +1,4 @@
+mod changes_as_json;
 pub(crate) mod moved_formulas;
 mod moved_rules;
 mod on_demand_move;
@@ -10,6 +11,8 @@ pub use tables::TypedHeaders;
 
 use moved_formulas::with_new_formulas;
 use on_demand_move::follow_family;
+
+use sheetwrite_base::Shift;
 
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::ObjectScope;
@@ -113,6 +116,35 @@ impl MovedObjects {
 /// The tabs change before the objects, as in [`DocumentChanges`].
 pub type TabAndObjectChanges = (Vec<TabChange>, ObjectChanges);
 
+impl DocumentChanges {
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.tabs.is_empty()
+            && self.settings.is_empty()
+            && self.objects.is_empty()
+            && self.patches.is_empty()
+    }
+
+    /// As [`ObjectChanges::after_shift`], with the settings.
+    #[must_use]
+    pub fn after_shift(self, sheet_id: &SheetId, shift: Shift) -> Self {
+        let settings = self.settings.into_iter().filter_map(|(own_id, change)| {
+            let left = match shift {
+                Shift::Lines(lines) if own_id == *sheet_id => change.after_lines(lines).0,
+                Shift::Lines(_) | Shift::Cut(_) | Shift::Part(_) => Some(change),
+            };
+            left.map(|after| (own_id, after))
+        });
+
+        Self {
+            tabs: self.tabs,
+            settings: settings.collect(),
+            objects: self.objects.after_shift(sheet_id, shift),
+            patches: self.patches,
+        }
+    }
+}
+
 impl From<ObjectChanges> for DocumentChanges {
     fn from(objects: ObjectChanges) -> Self {
         Self {
@@ -170,6 +202,24 @@ impl Document {
     }
 
     /// `None` for a sheet with the default settings.
+    pub fn settings_by_sheet(&self) -> impl Iterator<Item = (&SheetId, &SheetSettings)> {
+        self.settings.iter().map(|(sheet_id, own)| (sheet_id, own))
+    }
+
+    /// Not a change: another instance of the document had them.
+    pub fn set_settings(&mut self, sheet_id: &SheetId, settings: SheetSettings) {
+        self.with_settings_of(sheet_id, |own| *own = settings);
+    }
+
+    /// Whether the change would leave the settings of the sheet as they are.
+    #[must_use]
+    pub fn has_settings(&self, sheet_id: &SheetId, change: &SettingsChange) -> bool {
+        self.settings(sheet_id).map_or_else(
+            || SheetSettings::default().has(change),
+            |settings| settings.has(change),
+        )
+    }
+
     #[must_use]
     pub fn settings(&self, sheet_id: &SheetId) -> Option<&SheetSettings> {
         let place = self.place_of_settings(sheet_id).ok()?;
@@ -258,10 +308,8 @@ impl Document {
         })
     }
 
-    /// [`Self::change_made_by`] for a host that still holds the settings of sheets
-    /// itself. Their code is much of the WebAssembly module, so only callers that
-    /// need it should reach it.
-    pub fn change_tabs_and_objects(
+    /// The part of [`Self::change`] without settings.
+    pub(crate) fn change_tabs_and_objects(
         &mut self,
         tabs: Vec<TabChange>,
         objects: ObjectChanges,
@@ -723,7 +771,9 @@ impl Document {
         self.objects.apply(moved.previous);
     }
 
-    fn move_settings(&mut self, moved: &MovedCells<'_>) -> Vec<(SheetId, SettingsChange)> {
+    /// The settings follow their rows and columns. Returns what an undo has to change
+    /// after it has moved the cells back.
+    pub fn move_settings(&mut self, moved: &MovedCells<'_>) -> Vec<(SheetId, SettingsChange)> {
         let (sheet_id, undo) = if let Some((sheet_id, shift)) = moved.shift_on_sheet() {
             let undo = self.with_settings_of(sheet_id, |settings| settings.shift(shift));
             (sheet_id, undo)

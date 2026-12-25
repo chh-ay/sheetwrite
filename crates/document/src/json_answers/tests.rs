@@ -1,6 +1,7 @@
 use super::{change_answer, objects_answer, refusal_answer};
 use crate::document::Document;
 use crate::ids::SheetId;
+use crate::record::to_json;
 
 const NOTE: &str = r#"[{"type":"note","sheetId":"s1","put":{"id":"n1","cell":"A1","text":"a"}}]"#;
 
@@ -59,4 +60,34 @@ fn a_list_holds_the_objects_of_one_type_and_sheet() {
         objects_answer(&document, None, "note").as_deref(),
         Some("[]")
     );
+}
+
+#[test]
+fn settings_and_objects_change_in_one_list_and_come_back_with_it() {
+    let mut document = Document::with_sheets(&["s1"]);
+    let settings = |put: &str| format!(r#"{{"type":"settings","sheetId":"s1","put":{put}}}"#);
+    let note = NOTE.trim_start_matches('[').trim_end_matches(']');
+    let both = format!("[{},{note}]", settings(r#"{"frozen":{"rowCount":2}}"#));
+
+    let undo = document.change_from_json(&both).unwrap();
+    assert_eq!(
+        change_answer(&undo),
+        format!(
+            r#"{{"changed":[{},{}],"undo":[{},{}]}}"#,
+            r#"{"type":"note","sheetId":"s1"}"#,
+            r#"{"type":"settings","sheetId":"s1"}"#,
+            settings(r#"{"frozen":{}}"#),
+            r#"{"type":"note","sheetId":"s1","remove":"n1"}"#,
+        )
+    );
+    document.change_from_json(&to_json(&undo)).unwrap();
+    assert_eq!(document, Document::with_sheets(&["s1"]));
+
+    // All of it, or nothing.
+    let gone = both.replace(
+        r#""settings","sheetId":"s1""#,
+        r#""settings","sheetId":"s9""#,
+    );
+    assert!(document.change_from_json(&gone).is_err());
+    assert_eq!(document, Document::with_sheets(&["s1"]));
 }

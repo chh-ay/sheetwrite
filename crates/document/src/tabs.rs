@@ -105,6 +105,11 @@ impl Tabs {
     /// Excel has no limit of its own, and nobody finds a tab among this many.
     pub const COUNT_MAX: usize = 10_000;
 
+    /// Those of a workbook that exists. Only changes are checked.
+    pub fn of_file(tabs: impl IntoIterator<Item = Tab>) -> Self {
+        Self(tabs.into_iter().collect())
+    }
+
     #[must_use]
     pub fn as_slice(&self) -> &[Tab] {
         &self.0

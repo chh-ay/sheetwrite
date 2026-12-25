@@ -1,14 +1,14 @@
+use sheetwrite_document::{DocumentChanges, LineRuns, MadeBy, RowPatch, SettingsChange};
+
 use super::CellStore;
 use crate::sheet_handle::SheetHandle;
 use crate::types::{CellKey, FormulaEntry};
 
 impl CellStore {
-    pub fn set_row_visibility(
-        &mut self,
-        sheet: u32,
-        manual: &[u32],
-        kept: Option<Vec<u32>>,
-    ) -> bool {
+    /// Takes the rows that the filters of a sheet keep, or `None` without a filter.
+    /// Returns `false`, changing nothing, for a sheet that is gone and for rows out of
+    /// order or past its end.
+    pub fn set_filtered_rows(&mut self, sheet: u32, kept: Option<&[u32]>) -> bool {
         let handle = SheetHandle::from_raw(sheet);
         if !self.is_live(handle) {
             return false;
@@ -17,21 +17,50 @@ impl CellStore {
         let Ok(row_count) = u32::try_from(data.cells.row_count()) else {
             return false;
         };
+        let Some(has_changed) = data.visibility.replace_filtered(kept, row_count) else {
+            return false;
+        };
 
-        match data
-            .visibility
-            .replace_kept(manual, kept.as_deref(), row_count)
-        {
-            None => return false,
-            Some(false) => return true,
-            Some(true) => {}
+        if has_changed {
+            self.recalculate_hidden_row_readers(handle);
         }
+        true
+    }
 
-        let seeds = self.mark_hidden_row_readers_dirty(handle);
+    /// For a sheet that is opened. It has a name already.
+    pub(crate) fn change_rows(&mut self, sheet: SheetHandle, patches: LineRuns<RowPatch>) -> bool {
+        let Some(sheet_id) = self.tabs.id(sheet).cloned() else {
+            return false;
+        };
+        let changes = DocumentChanges {
+            settings: vec![(sheet_id, SettingsChange::Rows(patches))],
+            ..DocumentChanges::default()
+        };
+        self.change_document(changes, MadeBy::Peer).is_ok()
+    }
+
+    /// Reads again which rows the document hides. The index that SUBTOTAL uses decides
+    /// nothing itself.
+    pub(crate) fn read_hidden_rows(&mut self, sheet: SheetHandle) {
+        let settings = self
+            .tabs
+            .id(sheet)
+            .and_then(|sheet_id| self.objects.document().settings(sheet_id));
+        let rows = settings.into_iter().flat_map(|own| own.rows.iter());
+        let hidden = rows
+            .filter(|(_, its)| its.is_hidden)
+            .map(|(lines, _)| (lines.first(), lines.last()));
+
+        if self.sheets[sheet].visibility.replace_manual(hidden) {
+            self.recalculate_hidden_row_readers(sheet);
+        }
+    }
+
+    fn recalculate_hidden_row_readers(&mut self, sheet: SheetHandle) {
+        let seeds = self.mark_hidden_row_readers_dirty(sheet);
         if !seeds.is_empty() && self.edit.is_idle() {
             self.recompute_seed_sheets(&seeds);
         }
-        true
     }
 
     pub fn reads_row_visibility(&self) -> bool {

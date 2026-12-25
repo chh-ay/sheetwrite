@@ -69,7 +69,7 @@ struct SheetPivot {
     definition: PivotDefinition,
 }
 
-struct Pivot {
+pub(super) struct Pivot {
     saved: SheetPivot,
     /// `None` until the first build.
     built_from: Option<Rc<BuiltFrom>>,
@@ -284,13 +284,24 @@ impl CellStore {
         }
     }
 
-    pub(crate) fn remove_pivots_on(&mut self, sheet: SheetHandle) {
+    /// Returns those that the sheet had.
+    pub(super) fn remove_pivots_on(&mut self, sheet: SheetHandle) -> Vec<Pivot> {
         let Some(registry) = self.pivots.as_deref_mut() else {
-            return;
+            return Vec::new();
         };
-        registry.sheets.remove(&sheet);
-        if registry.sheets.is_empty() {
+        let removed = registry.sheets.remove(&sheet).unwrap_or_default();
+        if registry.sheets.is_empty() && registry.before_edit.is_none() {
             self.pivots = None;
+        }
+
+        removed
+    }
+
+    /// For a sheet whose edit is taken back.
+    pub(super) fn put_pivots_back(&mut self, sheet: SheetHandle, pivots: Vec<Pivot>) {
+        if !pivots.is_empty() {
+            let registry = self.pivots.get_or_insert_default();
+            registry.sheets.insert(sheet, pivots);
         }
     }
 }

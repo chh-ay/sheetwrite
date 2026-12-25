@@ -8,6 +8,7 @@ use crate::document::DocumentChanges;
 use crate::edits::apply::Permissions;
 use crate::edits::closed_cells::{closed_range_problem, refused_cells};
 use crate::edits::open_cells::open_cells;
+use crate::edits::plan::area_of_sheet;
 use crate::edits::problems::RefusedCells;
 use crate::edits::target::Target;
 use crate::edits::workbook::{
@@ -22,7 +23,9 @@ use crate::object_type::ObjectType;
 use crate::objects::for_each_area;
 use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
+use crate::sheet_settings::SettingsChange;
 use crate::style_runs::StyleRuns;
+use crate::tabs::TabChange;
 
 /// Whoever makes changes takes nothing else, so no edit can forget to ask the locks.
 #[derive(Debug)]
@@ -53,6 +56,62 @@ impl AllowedChange {
     #[must_use]
     pub const fn made_by(&self) -> MadeBy {
         self.made_by
+    }
+
+    /// Locks protect what is in cells and how it looks. Heights, widths, hidden and
+    /// frozen lines change neither, so with one locked cell they can still change.
+    ///
+    /// # Errors
+    ///
+    /// The reasons, when the change restyles a line with a locked cell.
+    pub(super) fn settings(
+        sheet: &EditedSheet,
+        change: SettingsChange,
+        workbook: &dyn ProtectedWorkbook,
+        given: &Permissions,
+    ) -> Result<Self, Vec<Problem>> {
+        let restyled = change.restyled_lines().into_iter();
+        let problems: Vec<Problem> = restyled
+            .filter_map(|lines| Some(area_of_sheet(sheet.size)?.with_lines(lines)))
+            .flat_map(|area| JudgedCells::ask(&Target { sheet, area }, workbook, given).1)
+            .collect();
+        if !problems.is_empty() {
+            return Err(problems);
+        }
+
+        Ok(Self::of_this_person(Change::Document(DocumentChanges {
+            settings: vec![(sheet.sheet_id.clone(), change)],
+            ..DocumentChanges::default()
+        })))
+    }
+
+    /// No lock can be on a sheet that isn't there yet.
+    pub(super) const fn new_sheet(changes: DocumentChanges) -> Self {
+        Self::of_this_person(Change::Document(changes))
+    }
+
+    /// To remove, rename, move, show or hide a sheet, all its cells have to be open.
+    ///
+    /// # Errors
+    ///
+    /// The reasons, when one of its cells is closed.
+    pub(super) fn tabs(
+        sheet: &EditedSheet,
+        changes: Vec<TabChange>,
+        workbook: &dyn ProtectedWorkbook,
+        given: &Permissions,
+    ) -> Result<Self, Vec<Problem>> {
+        let problems = area_of_sheet(sheet.size).map_or_else(Vec::new, |area| {
+            JudgedCells::ask(&Target { sheet, area }, workbook, given).1
+        });
+        if !problems.is_empty() {
+            return Err(problems);
+        }
+
+        Ok(Self::of_this_person(Change::Document(DocumentChanges {
+            tabs: changes,
+            ..DocumentChanges::default()
+        })))
     }
 
     #[must_use]
