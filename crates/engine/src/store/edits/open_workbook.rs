@@ -61,7 +61,7 @@ impl<'s> OpenWorkbook<'s> {
         made: &'s mut Option<MadeEdit>,
     ) -> Self {
         Self {
-            steps: RefCell::new(store.changes_in_steps(WholeEdit::New)),
+            steps: RefCell::new(store.changes_in_steps(WholeEdit::New(new_ids))),
             permissions,
             new_ids,
             read_typing,
@@ -176,12 +176,15 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.new_ids.next()
     }
 
-    fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
+    fn objects_on(
+        &self,
+        sheet_id: &SheetId,
+        object_type: ObjectType,
+        areas: &[Area],
+    ) -> Vec<DocumentObject> {
         self.read(|store| {
-            let found = store
-                .objects_on(sheet_id, ObjectType::ValidationRule, areas)
-                .into_iter();
-            found.filter_map(validation_rule).cloned().collect()
+            let found = store.objects_on(sheet_id, object_type, areas);
+            found.into_iter().cloned().collect()
         })
     }
 
@@ -258,8 +261,8 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read(|store| store.holds_block(area, block))
     }
 
-    fn is_blank(&self, area: &SheetArea) -> bool {
-        self.read(|store| store.is_area_blank(area))
+    fn first_content(&self, area: &SheetArea) -> Option<CellPos> {
+        self.read(|store| store.first_content(area))
     }
 
     fn typed_cells(&self, cells: &SheetArea, text: &str) -> Option<Vec<TypedCells>> {
@@ -319,11 +322,8 @@ impl EditableWorkbook for OpenWorkbook<'_> {
 
     fn finish(self, undo_list: UndoList) -> Result<FinishedEdit, ChangeRefusal> {
         let revision_before = self.local_revision();
-        let steps = self.steps.into_inner();
-        let objects = steps.store().document().objects();
-        let changed_objects = objects.as_changes(steps.changed_objects());
-
-        let changes = steps.finish()?;
+        let mut changes = self.steps.into_inner().finish()?;
+        let changed_objects = std::mem::take(&mut changes.changed_objects);
         *self.made = Some(MadeEdit { changes, undo_list });
         Ok(FinishedEdit {
             local_revision: revision_before.wrapping_add(1),
@@ -339,14 +339,6 @@ impl EditableWorkbook for OpenWorkbook<'_> {
 const fn protected_range(object: &DocumentObject) -> Option<&ProtectedRange> {
     if let DocumentObject::ProtectedRange(range) = object {
         Some(range)
-    } else {
-        None
-    }
-}
-
-fn validation_rule(object: &DocumentObject) -> Option<&ValidationRule> {
-    if let OnDemandObject::ValidationRule(rule) = object.on_demand()? {
-        Some(rule)
     } else {
         None
     }

@@ -21,16 +21,6 @@ impl CellStore {
             .change_objects_made_by(changes, edit_made_by(made_by_peer))
     }
 
-    /// Adds the merges of a sheet that is opened, with ids that count up from `start`.
-    /// `areas` holds the first row and column and the last row and column of each. Returns
-    /// `false`, adding none, when one can't be there.
-    #[wasm_bindgen(js_name = openMerges)]
-    pub fn open_merges(&mut self, sheet: u32, start: u32, areas: &[u32]) -> bool {
-        self.0
-            .store_for_old_calls()
-            .open_merges(sheet, start, areas)
-    }
-
     /// The objects of one type on a sheet as a JSON list; `undefined` for a type
     /// or a sheet that doesn't exist.
     #[wasm_bindgen(js_name = sheetObjects)]
@@ -81,13 +71,4 @@ impl CellStore {
 #[must_use]
 pub fn object_changes_after_edit(changes: &str, sheet_id: &str, edit: &[u32]) -> Option<String> {
     sheetwrite_engine::object_changes_after_edit(changes, sheet_id, edit)
-}
-
-/// Which merges of a sheet go because they are on a table, by their positions, for a
-/// file that is checked before it is opened. An area is its first row and column and its
-/// last row and column. `undefined` when one can't be there.
-#[wasm_bindgen(js_name = mergesOnTables)]
-#[must_use]
-pub fn merges_on_tables(tables: &[u32], merges: &[u32]) -> Option<Vec<u32>> {
-    sheetwrite_document::positions_of_merges_on_tables(tables, merges)
 }

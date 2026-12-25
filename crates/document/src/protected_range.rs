@@ -21,6 +21,8 @@ record! {
 }
 
 impl FollowsCells for ProtectedRange {
+    const PLACE_FIELDS: &'static [&'static str] = &["areas"];
+
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }

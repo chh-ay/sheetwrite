@@ -12,6 +12,7 @@ fn values(json: &str) -> Option<CellInputs> {
         | Edit::SetCellStyle { .. }
         | Edit::SetRowLayout { .. }
         | Edit::UpdateSheetSettings { .. }
+        | Edit::MergeCells { .. }
         | Edit::SetObject(_)
         | Edit::RemoveObject(_)
         | Edit::NotSupported(_) => None,

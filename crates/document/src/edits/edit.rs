@@ -19,6 +19,7 @@ choice! {
         ClearCells = "clearCells",
         EnterText = "enterText",
         SetCellStyle = "setCellStyle",
+        MergeCells = "mergeCells",
         InsertCells = "insertCells",
         DeleteCells = "deleteCells",
         MoveCells = "moveCells",
@@ -100,6 +101,10 @@ pub enum Edit {
     UpdateSheetSettings {
         sheet_name: String,
         settings: SheetSettingsUpdate,
+    },
+    /// Leaves the first content of the area, in its first cell.
+    MergeCells {
+        target: A1Reference,
     },
     SetObject(GivenObject),
     RemoveObject(NamedObject),
@@ -221,6 +226,12 @@ impl Edit {
                 Self::UpdateSheetSettings {
                     sheet_name: fields.field("sheetName"),
                     settings: fields.read("settings", SheetSettingsUpdate::read),
+                }
+            }
+            EditAction::MergeCells => {
+                let fields = Fields::open(input, &["action", "target"]);
+                Self::MergeCells {
+                    target: fields.field("target"),
                 }
             }
             EditAction::SetObject => {

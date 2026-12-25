@@ -16,6 +16,8 @@ record! {
 }
 
 impl FollowsCells for SpillHolder {
+    const PLACE_FIELDS: &'static [&'static str] = &["cell"];
+
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }

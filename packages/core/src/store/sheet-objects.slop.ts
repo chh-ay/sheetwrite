@@ -1,3 +1,4 @@
+// Really wanted: Workbook::edit with setObject, removeObject and mergeCells; its result names the changed objects.
 /**
  * Notes, hyperlinks, merged cells, protected ranges and spill holders. The engine holds them and
  * moves them with their cells. The lists of `Sheet` are copies to draw and check
@@ -173,7 +174,12 @@ export class SheetObjects {
       // A file can have them, and they show nothing.
       const notes = sheet.notes?.filter(({ text }) => text.length > 0);
       const merges = sheet.merges?.filter(({ r0, c0, r1, c1 }) => r0 !== r1 || c0 !== c1);
-      if (merges && !this.open_merges(sheet, merges)) return false;
+
+      if (merges?.length) {
+        const objects = merges.map((merge) => ({ id: this.next_id(), area: mergeArea(merge) }));
+        for (const put of objects) changes.push({ type: "merge", sheetId: sheet_id, put });
+        shows.push(() => this.show(sheet, "merge", source_of(sheet_id, "merge", objects)));
+      }
 
       if (notes?.length) {
         const objects = notes.map(({ addr, text, visible }) =>
@@ -207,21 +213,6 @@ export class SheetObjects {
     if (changes.length > 0 && this.change(changes) === "refused") return false;
 
     for (const show of shows) show();
-
-    return true;
-  }
-
-  private open_merges(sheet: Sheet, merges: readonly MergeRange[]): boolean {
-    const areas = new Uint32Array(merges.length * 4);
-    merges.forEach(({ r0, c0, r1, c1 }, position) => areas.set([r0, c0, r1, c1], position * 4));
-
-    const first_id = this.take_ids(merges.length);
-    if (!this.wasm().openMerges(this.sheets.handleOf(sheet.id), first_id, areas)) return false;
-
-    this.show(sheet, "merge", {
-      shown: merges.map(({ r0, c0, r1, c1 }) => ({ r0, c0, r1, c1 })),
-      ids: () => counted_ids(first_id, merges.length),
-    });
 
     return true;
   }
@@ -445,21 +436,10 @@ export class SheetObjects {
     showList(sheet, type, new ObjectList(type, () => source));
   }
 
+  /** The engine sorts objects by id, so a new one comes after those before it. */
   private next_id(): string {
-    return id_text(this.take_ids(1));
-  }
+    this.last_id += 1;
 
-  /** The first of `count` new numbers. */
-  private take_ids(count: number): number {
-    const first = this.last_id + 1;
-    this.last_id += count;
-
-    return first;
+    return this.last_id.toString().padStart(12, "0");
   }
 }
-
-/** The engine sorts objects by id, so a new one comes after those before it. It counts the same way. */
-const id_text = (number: number): string => number.toString().padStart(12, "0");
-
-const counted_ids = (first: number, count: number): string[] =>
-  Array.from({ length: count }, (_, position) => id_text(first + position));

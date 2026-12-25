@@ -18,13 +18,33 @@ use crate::problem::{Problem, ProblemCode, ProblemObject};
 use crate::record::RecordError;
 
 /// Where an object belongs. It has no sheet if it belongs to the workbook.
-struct ObjectPlace {
+pub(super) struct ObjectPlace {
     sheet: Option<EditedSheet>,
     scope: ObjectScope,
 }
 
+impl ObjectPlace {
+    pub(super) fn on_sheet(sheet: EditedSheet) -> Self {
+        let scope = ObjectScope::Sheet(sheet.sheet_id.clone());
+        Self {
+            sheet: Some(sheet),
+            scope,
+        }
+    }
+
+    pub(super) const fn scope(&self) -> &ObjectScope {
+        &self.scope
+    }
+}
+
 impl Planner<'_> {
     pub(super) fn set_object(&mut self, given: GivenObject) -> Result<(), Refusal> {
+        if given.object_type == ObjectType::Merge {
+            let message = "A merge also changes what its cells hold.";
+            let problem = Problem::new(ProblemCode::InvalidEdit, message);
+            return Err(Box::new(problem.with_hint("Use mergeCells.")));
+        }
+
         let place = self.place_of_object(given.sheet_name.as_deref(), given.object_type)?;
         let Some(id) = given.id else {
             let id = self.workbook.new_object_id();
@@ -59,7 +79,7 @@ impl Planner<'_> {
         Ok(())
     }
 
-    fn keep_object(&mut self, place: &ObjectPlace, object: EditedObject) {
+    pub(super) fn keep_object(&mut self, place: &ObjectPlace, object: EditedObject) {
         let given = &self.options.permissions;
         match AllowedChange::object(place.sheet.as_ref(), object, self.workbook, given) {
             Ok(allowed) => self.list.changes.push(allowed),
@@ -75,15 +95,19 @@ impl Planner<'_> {
         let sheet = sheet_name
             .map(|name| sheet_called(self.workbook, name))
             .transpose()?;
-        let scope = sheet.as_ref().map_or(ObjectScope::Workbook, |own| {
-            ObjectScope::Sheet(own.sheet_id.clone())
-        });
+        let place = sheet.map_or(
+            ObjectPlace {
+                sheet: None,
+                scope: ObjectScope::Workbook,
+            },
+            ObjectPlace::on_sheet,
+        );
 
-        if object_type.can_be_on(&scope) {
-            return Ok(ObjectPlace { sheet, scope });
+        if object_type.can_be_on(&place.scope) {
+            return Ok(place);
         }
 
-        let (message, hint) = if sheet.is_some() {
+        let (message, hint) = if place.sheet.is_some() {
             (
                 "The object belongs to the workbook, not to a sheet.",
                 "Leave out sheetName.",

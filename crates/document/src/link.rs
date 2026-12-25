@@ -162,7 +162,7 @@ record! {
 }
 
 impl Link {
-    fn with_areas(&self, areas: Areas) -> Self {
+    pub(crate) fn with_areas(&self, areas: Areas) -> Self {
         Self {
             areas,
             ..self.clone()
@@ -171,6 +171,8 @@ impl Link {
 }
 
 impl FollowsCells for Link {
+    const PLACE_FIELDS: &'static [&'static str] = &["areas"];
+
     fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self> {
         match &self.target {
             LinkTarget::Cells(cells) if tabs.tab(&cells.sheet_id).is_none() => {

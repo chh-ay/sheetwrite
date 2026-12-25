@@ -19,6 +19,9 @@ use crate::edits::validation::{failing_cells, ActiveRule, NewContent};
 use crate::edits::value_problems::value_problems;
 use crate::edits::workbook::{area_of_block, EditedSheet, EditedWorkbook, TypedCells};
 use crate::ids::SheetId;
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
+use crate::on_demand_object::OnDemandObject;
 use crate::problem::{Problem, ProblemCode};
 use crate::style::Style;
 use crate::style_runs::StyleRuns;
@@ -84,9 +87,15 @@ impl Planner<'_> {
             return Vec::new();
         }
 
-        let mut rules = self.workbook.validation_rules(sheet_id, areas);
-        rules.retain(|rule| !rule.alert.is_off && rule.condition.is_some());
-        rules
+        let found = self
+            .workbook
+            .objects_on(sheet_id, ObjectType::ValidationRule, areas);
+        found
+            .iter()
+            .filter_map(validation_rule)
+            .filter(|rule| !rule.alert.is_off && rule.condition.is_some())
+            .cloned()
+            .collect()
     }
 
     pub(super) fn report(&mut self, problem: Problem) {
@@ -115,6 +124,7 @@ impl Planner<'_> {
                 settings,
             } => self.add_sheet_settings(&sheet_name, settings),
             Edit::ClearCells { target, parts } => self.clear_parts(&target, parts.as_ref()),
+            Edit::MergeCells { target } => self.merge_cells(&target),
             Edit::SetObject(object) => self.set_object(object),
             Edit::RemoveObject(object) => self.remove_object(object),
             Edit::NotSupported(action) => Err(not_possible(action)),
@@ -354,7 +364,7 @@ impl Planner<'_> {
         };
         self.check_loaded(&target, open)?;
 
-        let is_there = self.workbook.is_blank(open.cells());
+        let is_there = self.workbook.first_content(open.cells()).is_none();
         if !is_there {
             self.keep(cells.clear(), target.reference(target.area));
         }
@@ -362,7 +372,11 @@ impl Planner<'_> {
         Ok(is_there)
     }
 
-    fn check_loaded(&self, target: &Target<'_>, open: &OpenCells) -> Result<(), Refusal> {
+    pub(super) fn check_loaded(
+        &self,
+        target: &Target<'_>,
+        open: &OpenCells,
+    ) -> Result<(), Refusal> {
         let Some(unknown) = self.workbook.cells_not_loaded(open.cells()) else {
             return Ok(());
         };
@@ -454,7 +468,7 @@ impl Planner<'_> {
         Ok(false)
     }
 
-    fn check_size(&mut self, target: &Target<'_>) -> Result<(), Refusal> {
+    pub(super) fn check_size(&mut self, target: &Target<'_>) -> Result<(), Refusal> {
         let sheet = area_of_sheet(target.sheet.size);
         if let Some(all) = sheet.filter(|all| !all.covers(target.area)) {
             let reference = target.reference(target.area);
@@ -572,7 +586,7 @@ impl Planner<'_> {
     }
 
     /// Reports the cells that protected ranges close.
-    fn ask_locks(&mut self, target: &Target<'_>) -> JudgedCells {
+    pub(super) fn ask_locks(&mut self, target: &Target<'_>) -> JudgedCells {
         let given = &self.options.permissions;
         let (judged, problems) = JudgedCells::ask(target, self.workbook, given);
         self.refuse(problems);
@@ -591,7 +605,7 @@ impl Planner<'_> {
         });
     }
 
-    fn writable(
+    pub(super) fn writable(
         &self,
         target: &Target<'_>,
         pieces: Vec<OpenCells>,
@@ -624,11 +638,19 @@ impl Planner<'_> {
 }
 
 /// `None` reaches beyond the open cells.
-fn allowed<T>(part: Option<T>, reference: &A1Reference) -> Result<T, Refusal> {
+pub(super) fn allowed<T>(part: Option<T>, reference: &A1Reference) -> Result<T, Refusal> {
     part.ok_or_else(|| {
         let message = format!("The edit reaches from {reference} into locked cells.");
         Box::new(Problem::new(ProblemCode::Protected, message).at(reference.clone()))
     })
+}
+
+fn validation_rule(object: &DocumentObject) -> Option<&ValidationRule> {
+    if let OnDemandObject::ValidationRule(rule) = object.on_demand()? {
+        Some(rule)
+    } else {
+        None
+    }
 }
 
 fn areas_of(pieces: &[OpenCells]) -> Vec<Area> {
@@ -752,7 +774,7 @@ fn part_of(block: &CellBlock, area: Area, piece: Area) -> Result<CellBlock, Refu
     Ok(part.finish())
 }
 
-fn not_possible(action: EditAction) -> Refusal {
+pub(super) fn not_possible(action: EditAction) -> Refusal {
     Box::new(Problem::new(
         ProblemCode::EditNotSupported,
         format!("The edit {} isn't possible here yet.", action.word()),

@@ -24,6 +24,8 @@ use crate::frozen_panes::FrozenPanes;
 use crate::ids::{ObjectId, SheetId};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
+use crate::on_demand_object::OnDemandObject;
 use crate::protected_range::ProtectedRange;
 use crate::record::from_json;
 use crate::sheet_area::SheetArea;
@@ -438,11 +440,22 @@ impl EditedWorkbook for Model {
         ObjectId::new("new").unwrap()
     }
 
-    fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
-        let is_here = sheet_id.as_str() == "s1";
+    fn objects_on(
+        &self,
+        sheet_id: &SheetId,
+        object_type: ObjectType,
+        areas: &[Area],
+    ) -> Vec<DocumentObject> {
+        if sheet_id.as_str() != "s1" || object_type != ObjectType::ValidationRule {
+            return Vec::new();
+        }
+
         let mut rules = self.rules.clone();
-        rules.retain(|rule| is_here && is_on(&rule.areas, areas));
+        rules.retain(|rule| is_on(&rule.areas, areas));
         rules
+            .into_iter()
+            .map(|rule| OnDemandObject::ValidationRule(Box::new(rule)).into())
+            .collect()
     }
 
     fn rule_values(
@@ -555,9 +568,10 @@ impl EditedWorkbook for Model {
             })
     }
 
-    fn is_blank(&self, area: &SheetArea) -> bool {
-        let mut held = self.cells.keys().chain(&self.not_loaded);
-        !held.any(|place| is_in(area, place))
+    fn first_content(&self, area: &SheetArea) -> Option<CellPos> {
+        // The places are in the order of rows, then columns.
+        let held = self.cells.keys().find(|held| is_in(area, held))?;
+        Some(position(held.1, held.2))
     }
 
     /// `=@` stands for a formula with references: it says how far it moved.
@@ -658,8 +672,13 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.new_object_id()
     }
 
-    fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
-        self.model.validation_rules(sheet_id, areas)
+    fn objects_on(
+        &self,
+        sheet_id: &SheetId,
+        object_type: ObjectType,
+        areas: &[Area],
+    ) -> Vec<DocumentObject> {
+        self.model.objects_on(sheet_id, object_type, areas)
     }
 
     fn rule_values(
@@ -707,8 +726,8 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.holds(area, block)
     }
 
-    fn is_blank(&self, area: &SheetArea) -> bool {
-        self.model.is_blank(area)
+    fn first_content(&self, area: &SheetArea) -> Option<CellPos> {
+        self.model.first_content(area)
     }
 
     fn formula_at<'t>(

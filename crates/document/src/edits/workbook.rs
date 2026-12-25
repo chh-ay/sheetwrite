@@ -12,12 +12,12 @@ use crate::frozen_panes::FrozenPanes;
 use crate::ids::{ObjectId, SheetId};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
 use crate::sheet_settings::SettingsChange;
 use crate::style::Style;
 use crate::style_runs::StyleRuns;
-use crate::validation_rule::ValidationRule;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditedSheet {
@@ -155,7 +155,12 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     fn new_object_id(&self) -> ObjectId;
 
     /// Those with a cell in one of the areas.
-    fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule>;
+    fn objects_on(
+        &self,
+        sheet_id: &SheetId,
+        object_type: ObjectType,
+        areas: &[Area],
+    ) -> Vec<DocumentObject>;
 
     /// What the formula of a rule, written for `written_at`, gives in each of the
     /// cells, as if that cell already held its new value.
@@ -194,8 +199,9 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// nothing we know, so the answer is `false`.
     fn holds(&self, area: &SheetArea, block: &CellBlock) -> bool;
 
-    /// As [`Self::holds`], for blank cells.
-    fn is_blank(&self, area: &SheetArea) -> bool;
+    /// The first cell, row by row, that holds something itself. What a spill shows isn't
+    /// in the cell. Cells that aren't loaded count as blank.
+    fn first_content(&self, area: &SheetArea) -> Option<CellPos>;
 
     /// What the text makes in the cells, which depends on the number format that each
     /// shows. `None` where nobody can type.

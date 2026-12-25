@@ -1,6 +1,6 @@
 //! What proves that the locks were asked about a change.
 
-use sheetwrite_base::Area;
+use sheetwrite_base::{Area, CellPos, Cut, Shift};
 
 use crate::cell_block::CellBlock;
 use crate::change::Change;
@@ -328,6 +328,22 @@ impl WritableCells {
                 area,
             }))
         })
+    }
+
+    /// Empties them. A spill that shows something in them gives way.
+    pub(super) fn clear(self) -> AllowedChange {
+        AllowedChange::of_this_person(Change::ClearCells(self.0 .0))
+    }
+
+    /// As a cut does, so the formulas that read the cell follow it.
+    pub(super) fn move_cell(&self, from: CellPos, to: CellPos) -> Option<AllowedChange> {
+        let SheetArea { sheet_id, area } = &self.0 .0;
+        let cut = Cut::new(Area::new(from, from), to)
+            .filter(|_| area.contains(from) && area.contains(to))?;
+        Some(AllowedChange::of_this_person(Change::Shift {
+            sheet: sheet_id.clone(),
+            shift: Shift::Cut(cut),
+        }))
     }
 
     /// The block has the size of the cells.

@@ -2,7 +2,7 @@
  * What rows and columns carry besides their cells: row heights, rules and
  * defined names. They follow inserted, deleted and moved rows and columns here;
  * `undo-record.ts` gives undo what the edit took. Tables, notes, hyperlinks, merges
- * and protected ranges follow in the engine, see `sheet-objects.ts`.
+ * and protected ranges follow in the engine, see `sheet-objects.slop.ts`.
  */
 import { type FormulaAxisEdit, formulaAfterLines, remapFormulaA1Refs } from "../a1.js";
 import { ruleThroughEdit } from "../conditional-format.js";

@@ -18,8 +18,9 @@ const ADDRESS_UNITS_MAX: usize = 32_767;
 const FORMULA_UNITS_MAX: usize = 8_192;
 
 checked_text! {
-    /// As formulas show it: `Budget 2024.xlsx`.
-    LinkedWorkbookName: is_a_name
+    /// Of a workbook as formulas show it (`Budget 2024.xlsx`), of a sheet or of a
+    /// defined name. Other programs allow names that Excel doesn't.
+    NameInLink: is_a_name
 }
 
 checked_text! {
@@ -27,15 +28,6 @@ checked_text! {
     LinkedWorkbookAddress: |address: &str| {
         !address.is_empty() && is_within(address, ADDRESS_UNITS_MAX)
     }
-}
-
-checked_text! {
-    /// Other programs allow names that Excel doesn't, so this isn't a `SheetName`.
-    LinkedSheetName: is_a_name
-}
-
-checked_text! {
-    LinkedNameText: is_a_name
 }
 
 checked_text! {
@@ -49,7 +41,7 @@ checked_text! {
 record! {
     LinkedSheet {
         id: SheetId = "id",
-        name: LinkedSheetName = "name",
+        name: NameInLink = "name",
         /// Its cells are `#REF!` and not blank, because nothing is known of them.
         is_unread: bool = "unread",
     }
@@ -57,7 +49,7 @@ record! {
 
 record! {
     LinkedName {
-        name: LinkedNameText = "name",
+        name: NameInLink = "name",
         /// `None` for a name of the whole workbook.
         sheet_id: Option<SheetId> = "sheetId",
         formula: LinkedNameFormula = "formula",
@@ -82,7 +74,7 @@ checked_list! {
 record! {
     LinkedWorkbook changed by field {
         id: ObjectId = "id",
-        name: LinkedWorkbookName = "name",
+        name: NameInLink = "name",
         address: LinkedWorkbookAddress = "address",
         names: LinkedNames = "names",
         sheets: LinkedSheets = "sheets",

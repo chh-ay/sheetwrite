@@ -3,6 +3,7 @@
 
 mod dashboard_items;
 mod data_model;
+mod giving_way;
 mod linked_workbooks;
 mod named_views;
 mod names;
@@ -23,6 +24,7 @@ use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::objects::Objects;
+pub(crate) use giving_way::giving_way;
 pub(crate) use linked_workbooks::linked_sheet_id_in_use;
 use overlap::object_in_the_way;
 pub(crate) use sheet_kinds::can_have;

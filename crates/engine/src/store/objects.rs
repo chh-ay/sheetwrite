@@ -222,15 +222,6 @@ impl CellStore {
         }
     }
 
-    /// Adds the merges of a sheet that is opened, see [`Document::open_merges`].
-    pub fn open_merges(&mut self, sheet: u32, first_id: u32, areas: &[u32]) -> bool {
-        let Some(sheet_id) = self.tabs.id(SheetHandle::from_raw(sheet)) else {
-            return false;
-        };
-
-        self.objects.document.open_merges(sheet_id, first_id, areas)
-    }
-
     /// Marks the holders of spills on a sheet that is opened, see [`Document::open_spill_holders`].
     pub(crate) fn open_spill_holders(&mut self, sheet: SheetHandle, cells: &[CellKey]) -> bool {
         let Some(sheet_id) = self.tabs.id(sheet) else {

@@ -8,9 +8,9 @@ use sheetwrite_document::{
     AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal,
     DocumentObject, EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit,
     Formula, FormulaReference, FormulaReferences, FrozenPanes, LockState, NewIds, ObjectChanges,
-    ObjectId, ObjectKey, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer, RuleValue,
-    SettingsChange, SheetArea, SheetId, Style, StyleRuns, TriedCell, TypedCells, UndoList,
-    ValidationRule,
+    ObjectId, ObjectKey, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer,
+    RuleValue, SettingsChange, SheetArea, SheetId, Style, StyleRuns, TriedCell, TypedCells,
+    UndoList, ValidationRule,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -135,7 +135,12 @@ impl EditedWorkbook for FileEdits<'_> {
 
     /// The reader doesn't give them yet either, and `edit` says so. Without them, nothing asks for
     /// the values below.
-    fn validation_rules(&self, _sheet_id: &SheetId, _areas: &[Area]) -> Vec<ValidationRule> {
+    fn objects_on(
+        &self,
+        _sheet_id: &SheetId,
+        _object_type: ObjectType,
+        _areas: &[Area],
+    ) -> Vec<DocumentObject> {
         Vec::new()
     }
 
@@ -197,10 +202,10 @@ impl EditedWorkbook for FileEdits<'_> {
         })
     }
 
-    fn is_blank(&self, area: &SheetArea) -> bool {
-        self.0
-            .sheet_with_id(&area.sheet_id)
-            .is_none_or(|sheet| sheet.cells_in(area.area).next().is_none())
+    fn first_content(&self, area: &SheetArea) -> Option<CellPos> {
+        let sheet = self.0.sheet_with_id(&area.sheet_id)?;
+        let places = sheet.cells_in(area.area).map(|(at, _)| at);
+        places.min_by_key(|at| (at.row, at.col))
     }
 
     fn formula_at<'t>(
