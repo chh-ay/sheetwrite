@@ -1,7 +1,10 @@
+use std::cmp::Ordering;
+
+use sheetwrite_document::QueryColumnIds;
+
 use crate::buffers::{at, flat_index, row_index};
 use crate::column::{compare, Batch, Value};
-use crate::plan::Diagnostic;
-use std::cmp::Ordering;
+use crate::limits::Diagnostic;
 
 /// Composite keys compare left to right; null equals null and sorts before every other value.
 #[expect(
@@ -37,7 +40,12 @@ pub(crate) fn sorted_rows(batch: &Batch, keys: &[u32]) -> Result<Vec<u32>, Diagn
         for row in 0..batch.row_count() {
             if matches!(batch.value(row_index(*column)?, row)?, Value::Error(_)) {
                 return Err(Diagnostic {
-                    column: Some(at(&batch.columns, row_index(*column)?)?.id().to_owned()),
+                    column: Some(
+                        at(&batch.columns, row_index(*column)?)?
+                            .id()
+                            .as_str()
+                            .to_owned(),
+                    ),
                     row: Some(row),
                     ..Diagnostic::new("key-error")
                 });
@@ -68,8 +76,9 @@ pub(crate) fn sorted_rows(batch: &Batch, keys: &[u32]) -> Result<Vec<u32>, Diagn
 
 /// The column index of each id, in order. An id listed twice is a `duplicate-column` error, so
 /// the output cannot hold two columns with one identity.
-pub(crate) fn indexes(batch: &Batch, ids: &[String]) -> Result<Vec<u32>, Diagnostic> {
+pub(crate) fn indexes(batch: &Batch, ids: &QueryColumnIds) -> Result<Vec<u32>, Diagnostic> {
     let columns = ids
+        .as_slice()
         .iter()
         .map(|id| batch.column_index(id).and_then(flat_index))
         .collect::<Result<Vec<_>, _>>()?;

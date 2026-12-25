@@ -313,23 +313,12 @@ interface SnapshotCells
     readonly cells: XlsxCells;
     readonly sheets: readonly (SheetId | undefined)[];
     readonly styles: readonly (Style | undefined)[];
-    readonly onProblem: (problem: XlsxLoadProblem) => void;
+    readonly onProblems: (problems: readonly (readonly XlsxProblem[])[]) => void;
   }
 
 type SpellFormula
   export type SpellFormula = (formula: string) => string
     | undefined;
-
-interface XlsxCellProblem
-  export interface XlsxCellProblem {
-    readonly kind: (typeof PROBLEM_KINDS)[number];
-    readonly sheet: number | undefined;
-    readonly cell: {
-      readonly row: number;
-      readonly col: number
-    } | undefined;
-    readonly count: number;
-  }
 
 interface XlsxCellToWrite
   export interface XlsxCellToWrite {
@@ -352,14 +341,14 @@ class XlsxCells
     clear: (sheet: number, area: XlsxArea) => void;
     dispose: () => void;
     engine: EngineInstance;
-    fill: (store: CellStore, handles: readonly (number | undefined)[], styles: Uint32Array) => XlsxLoadProblem[];
+    fill: (store: CellStore, handles: readonly (number | undefined)[], styles: Uint32Array) => XlsxProblem[][];
     formatCount: () => number;
     hasFormulaIn: (sheet: number, area: XlsxArea) => boolean;
     oldArrays: (sheet: number) => {
       readonly row: number;
       readonly col: number;
     }[];
-    problems: () => XlsxCellProblem[];
+    problems: () => XlsxProblem[][];
     rowRuns: (sheet: number) => XlsxRowRun[];
     sheetNames: () => string[];
     sheetSizes: () => readonly {
@@ -397,6 +386,10 @@ class XlsxFile
     dispose: () => void;
     finish: (workbook: XlsxWorkbookParts) => void;
     lostContent: () => readonly XlsxLostContent[];
+    numberFormatId: (format: NumberFormat) => number;
+    placeOfChange: (style: Style) => number;
+    placeOfFormat: (style: Style) => number;
+    setUsualFormat: (style: Style) => void;
     take: () => Uint8Array;
     writePlainSheet: (groups: Iterable<readonly XlsxCellToWrite[]>) => Generator<void, void>;
     writeSheet: (sheet: SheetId, formatOf: (column: number, style: Style | undefined) => number, merges: readonly MergeRange[], replaced: readonly XlsxCellToWrite[], spell?: SpellFormula) => Generator<void, void>;
@@ -415,6 +408,14 @@ interface XlsxPart
     readonly contentType: string;
     readonly data: Uint8Array | XlsxDeflatedBytes;
     readonly keptRelationships?: readonly XlsxRelationship[];
+  }
+
+interface XlsxProblem
+  export interface XlsxProblem {
+    readonly code: string;
+    readonly message: string;
+    readonly location?: string;
+    readonly count?: number;
   }
 
 interface XlsxRelationship
@@ -496,7 +497,6 @@ interface XlsxValue
 
 interface XlsxWorkbookParts
   export interface XlsxWorkbookParts {
-    readonly formats: string;
     readonly views: string;
     readonly externalReferences: string;
     readonly names: string;

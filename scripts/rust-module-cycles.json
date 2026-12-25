@@ -80,13 +80,8 @@
   "queries": [
     {
       "budget": ["column"],
-      "column": ["budget", "mixed", "wire"],
-      "mixed": ["column"],
-      "wire": ["mixed"]
-    },
-    {
-      "column_input": ["transport"],
-      "transport": ["column_input"]
+      "column": ["budget", "mixed"],
+      "mixed": ["column"]
     }
   ]
 }

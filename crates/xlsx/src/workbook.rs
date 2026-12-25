@@ -3,24 +3,24 @@ mod changed;
 use std::io::{Read, Seek};
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_document::Style;
+use sheetwrite_document::{FileProblems, Problem, Style};
 
 pub use self::changed::SheetChanges;
 use crate::date_system::DateSystem;
 use crate::defined_names::{DefinedName, DefinedNames};
 use crate::error::{Error, PackageFault, Result, SheetFault};
+use crate::formats::{Palette, Styles};
 use crate::input::Input;
 use crate::limits::Limits;
 use crate::linked_workbooks::LinkedWorkbook;
 use crate::package::relationships::{Relationship, Target};
 use crate::package::PackageReader;
-use crate::problem::{Problem, Problems};
 use crate::rich_errors::{RichErrors, RichValueKinds, RichValues};
 use crate::shared_strings::SharedStrings;
 use crate::sheet::{Shared, SheetReader};
-use crate::skipped::{Skipped, SkippedList};
+use crate::skipped;
 use crate::spreadsheet::{check_root, relationship_id};
-use crate::styles::{Palette, Styles};
+use crate::subjects::{FORMATS, LINKED_WORKBOOKS, SHARED_STRINGS, TABLES, WORKSHEETS};
 use crate::tables::{Table, TakenNames};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
@@ -49,8 +49,7 @@ pub struct WorkbookReader<F> {
     names: Vec<DefinedName>,
     tables: Vec<Table>,
     linked_workbooks: Vec<Option<LinkedWorkbook>>,
-    problems: Problems,
-    skipped: SkippedList,
+    problems: FileProblems,
     keeps_sheet_markup: bool,
 }
 
@@ -87,8 +86,8 @@ impl<F: Read + Seek> WorkbookReader<F> {
         let mut xml = package.xml(&main_part)?;
         let mut listed = Listed::read(&mut xml, &relationships)?;
 
-        let strings_part = related_part(&relationships, "sharedStrings");
-        let styles_part = related_part(&relationships, "styles");
+        let strings_part = related_part(&relationships, SHARED_STRINGS.word);
+        let styles_part = related_part(&relationships, FORMATS.word);
         let sheet_parts = listed
             .sheets
             .iter()
@@ -101,7 +100,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
             .collect();
         for name in package.part_names() {
             if !read_parts.contains(&name.to_ascii_lowercase()) {
-                listed.skipped.add_part(name);
+                skipped::add_part(&mut listed.problems, name);
             }
         }
 
@@ -140,7 +139,6 @@ impl<F: Read + Seek> WorkbookReader<F> {
             tables,
             linked_workbooks,
             problems,
-            skipped: listed.skipped,
             keeps_sheet_markup: false,
         })
     }
@@ -167,6 +165,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
         &self.linked_workbooks
     }
 
+    /// What isn't kept as the file has it, or not read. Each sheet has its own list.
     pub fn problems(&self) -> impl Iterator<Item = &Problem> {
         let of_texts = self.strings.problems().iter();
         of_texts
@@ -190,11 +189,6 @@ impl<F: Read + Seek> WorkbookReader<F> {
         self.styles.changes()
     }
 
-    /// What the file holds besides its sheets and nothing reads. Each sheet has its own list.
-    pub fn skipped(&self) -> &[Skipped] {
-        self.skipped.as_slice()
-    }
-
     /// Sheets opened from now on also give the rest of their part, for a caller that reads what
     /// this crate doesn't. So each part is inflated only once.
     pub const fn keep_sheet_markup(&mut self) {
@@ -203,8 +197,12 @@ impl<F: Read + Seek> WorkbookReader<F> {
 
     /// Reads the cells of the sheet at `index` of [`Self::sheets`]. `None` if it has no cells.
     pub fn sheet(&mut self, index: usize) -> Result<Option<PartSheetReader<'_, F>>> {
-        let listed = self.sheets.get(index);
-        let Some(part) = listed.and_then(|sheet| sheet.part.as_deref()) else {
+        let Some(Sheet {
+            name,
+            part: Some(part),
+            ..
+        }) = self.sheets.get(index)
+        else {
             return Ok(None);
         };
 
@@ -216,7 +214,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
             keeps_sheet_markup: self.keeps_sheet_markup,
         };
 
-        SheetReader::new(self.package.xml(part)?, shared).map(Some)
+        SheetReader::new(self.package.xml(part)?, name, shared).map(Some)
     }
 }
 
@@ -248,7 +246,7 @@ impl<'a> Unlisted<'a> {
     }
 
     fn take_link(&mut self, tag: StartTag<'_>) -> Option<String> {
-        let part = part_of(self.take(tag)?, "externalLink")?;
+        let part = part_of(self.take(tag)?, LINKED_WORKBOOKS.word)?;
         self.list_part(part).then(|| part.to_owned())
     }
 }
@@ -259,8 +257,7 @@ struct Listed {
     date_system: DateSystem,
     names: Vec<DefinedName>,
     links: Vec<String>,
-    problems: Problems,
-    skipped: SkippedList,
+    problems: FileProblems,
 }
 
 impl Listed {
@@ -275,7 +272,7 @@ impl Listed {
                 Token::Start(tag) => match tag.local_name() {
                     b"workbookPr" => {
                         listed.date_system = DateSystem::parse(tag);
-                        listed.skipped.add_date_system(listed.date_system);
+                        skipped::add_date_system(&mut listed.problems, listed.date_system);
                     }
                     b"sheet" => {
                         let sheet = Sheet::parse(tag, &mut unlisted);
@@ -294,8 +291,8 @@ impl Listed {
                     }
                     b"sheets" | b"externalReferences" | b"definedNames" => {}
                     _ => {
-                        let rest = listed.skipped.add_workbook_element(tag);
-                        listed.skipped.skip(rest, xml)?;
+                        let rest = skipped::add_workbook_element(&mut listed.problems, tag);
+                        skipped::skip(&mut listed.problems, rest, xml)?;
                     }
                 },
                 Token::Finish => {
@@ -324,7 +321,7 @@ impl Sheet {
             return Err(PackageFault::Relationship.into());
         }
 
-        let part = part_of(relationship, "worksheet");
+        let part = part_of(relationship, WORKSHEETS.word);
         if part.is_some_and(|part_name| !unlisted.list_part(part_name)) {
             return Err(SheetFault::Listing.into());
         }
@@ -337,13 +334,12 @@ impl Sheet {
     }
 }
 
-/// Excel also refuses tables that
-/// overlap and names it doesn't allow; whoever puts the tables into a document checks those.
+/// Excel also refuses tables that overlap and names it doesn't allow; whoever puts the tables into a document checks those.
 fn read_tables<F: Read + Seek>(
     package: &mut PackageReader<F>,
     sheets: &[Sheet],
     names: &[DefinedName],
-    problems: &mut Problems,
+    problems: &mut FileProblems,
 ) -> Result<Vec<Table>> {
     let mut tables = Vec::new();
     let mut parts = FxHashSet::default();
@@ -354,7 +350,7 @@ fn read_tables<F: Read + Seek>(
         };
 
         for relationship in package.relationships(sheet_part)? {
-            let Some(part) = part_of(&relationship, "table") else {
+            let Some(part) = part_of(&relationship, TABLES.word) else {
                 continue;
             };
 
