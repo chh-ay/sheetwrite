@@ -35,7 +35,7 @@ impl OpenReads {
         members: &'a FormulaWork,
     ) -> impl Iterator<Item = FormulaId> + 'a {
         let own = self.formulas.iter().zip(&self.reads);
-        own.filter(|(&id, _)| members.contains(id))
+        own.filter(|&(&id, _)| members.contains(id))
             .flat_map(|(_, reads)| reads.iter().map(|&at| self.formulas[at]))
             .filter(|&id| !members.contains(id))
     }

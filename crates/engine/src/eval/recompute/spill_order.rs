@@ -23,6 +23,7 @@ use std::cmp::Reverse;
 use super::spill_pass::Wait;
 use crate::eval::dependency::visit_direct_readers;
 use crate::eval::rectangles::GrowingRectangles;
+use crate::eval::unfinished::NeededFirst;
 use crate::eval::*;
 use crate::formula_slots::FormulaBits;
 use crate::sorting::{key96, sort_by_key96};
@@ -379,7 +380,7 @@ impl CellStore {
         // loop. One that still runs meets it itself.
         let is_running = |id: &FormulaId| results.visiting.contains(*id);
         if let Some(chain) = taking_turns.filter(|chain| !chain.iter().any(is_running)) {
-            if let Err(beside) = self.break_loop(&chain, affected, results) {
+            if let Err(NeededFirst(beside)) = self.break_loop(&chain, affected, results) {
                 results.run_first(beside);
             }
         }

@@ -7,7 +7,7 @@
 //! again with that 0. Spills that form a loop on their own show 0 themselves.
 
 use super::spill_order::cells_of;
-use crate::eval::unfinished::LoopStart;
+use crate::eval::unfinished::{LoopStart, NeededFirst};
 use crate::eval::*;
 use crate::store::circular::SpillLoop;
 use crate::types::CellKey;
@@ -102,7 +102,7 @@ impl CellStore {
         chain: &[FormulaId],
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
-    ) -> Result<Vec<FormulaId>, Vec<FormulaId>> {
+    ) -> Result<Vec<FormulaId>, NeededFirst> {
         let mut open = FormulaWork::default();
         open.extend(chain.iter().copied());
         let mut from = 0;
@@ -151,7 +151,7 @@ impl CellStore {
         if beside.is_empty() {
             Ok(self.in_rows(&found))
         } else {
-            Err(beside)
+            Err(NeededFirst(beside))
         }
     }
 
@@ -163,7 +163,7 @@ impl CellStore {
         chain: &[FormulaId],
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
-    ) -> Result<(), Vec<FormulaId>> {
+    ) -> Result<(), NeededFirst> {
         let formulas = self.whole_loop(chain, affected, results)?;
         let mut open = self.joined_loop(formulas, results);
         affected.extend(open.formulas.iter().copied());

@@ -40,6 +40,9 @@ struct Unfinished {
     host_calls: Vec<HostCall>,
 }
 
+/// Formulas beside a loop that need their results before it can end.
+pub(super) struct NeededFirst(pub(super) Vec<FormulaId>);
+
 /// What one run of a formula gave.
 enum Run {
     Value(EvalResult),
@@ -201,9 +204,9 @@ impl UnfinishedFormulas {
 }
 
 impl FormulaResults {
-    /// Has `formulas` run before what is on the stack. One that is on it already
-    /// waited for a loop on a guess, which is dropped.
-    pub(super) fn run_first(&mut self, formulas: Vec<FormulaId>) {
+    /// Has `formulas` run before what is on the stack, the last one first. One that is
+    /// on it already waited for a loop on a guess, which is dropped.
+    pub(super) fn run_first(&mut self, formulas: impl IntoIterator<Item = FormulaId>) {
         for id in formulas {
             if self.visiting.contains(id) {
                 let guess = self.unfinished.guess_after(id);
@@ -647,8 +650,8 @@ impl CellStore {
     /// there are any, or one waits for `id`.
     fn let_spills_go_first(&self, id: FormulaId, results: &mut FormulaResults) -> bool {
         let mut before = self.spills_before(id, results);
-        let spill_pass = results.spill_pass.as_deref();
-        if spill_pass.is_some_and(|spill_pass| spill_pass.loops.went_first(id)) {
+        let spills = results.spill_pass.as_deref();
+        if spills.is_some_and(|pass| pass.loops.went_first(id)) {
             // Its run shows what it reads.
             before.possible.clear();
         }
@@ -679,13 +682,11 @@ impl CellStore {
             let (is_guess, pulled_before) = (first.is_guess, first.pulled_before);
             self.drop_from(start, pulled_before, results);
             // Its sweeps can refute a guess further down.
-            if let Err(beside) = self.break_loop(&chain, affected, results) {
+            if let Err(NeededFirst(beside)) = self.break_loop(&chain, affected, results) {
                 // It closes the loop again after them. If it was a guess, the formula
                 // below asks again when it does read it.
-                if !is_guess {
-                    results.unfinished.push(chain[0], false);
-                }
-                results.run_first(beside);
+                let again = (!is_guess).then_some(chain[0]);
+                results.run_first(again.into_iter().chain(beside));
             }
         }
 
