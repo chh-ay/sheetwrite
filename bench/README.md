@@ -50,8 +50,7 @@ the largest value of one leaf group, so the cache must read the next largest
 value from its counted set. Outside the timed loop, the script checks the MAX
 with the extreme present and removed. After three warmups, fifteen samples
 compare each full cache build with batches of 100 edits of each kind. The JSON
-reports the timing distributions, the three speedups, output status, and the
-increase in retained engine bytes for the SUM/AVERAGE pivot (cache and output).
+reports the timing distributions, the three speedups and the output status.
 The command exits unsuccessfully when any speedup is below the 100× target. It
 needs no core or XLSX build.
 
@@ -167,7 +166,7 @@ chooses what a formula capture measures:
 | Scenario | Rows | Engine on a split checkout | Engine on an older checkout |
 | --- | --- | --- | --- |
 | `resident` (default) | every row | the primary module with every family preloaded | its full engine, `packages/formulas` |
-| `primary` | the rows of the 0.7 default engine | the primary module with only the `memory` family, which the allocation samples read | its default engine, `packages/wasm` |
+| `primary` | the rows of the 0.7 default engine | the primary module with only the `memory` family, as in its earlier captures | its default engine, `packages/wasm` |
 
 `src/formula-engine.ts` decides the checkout's layout by
 `packages/wasm/families.mjs`, sets `SHEETWRITE_ENGINE_FAMILIES` for the
@@ -620,8 +619,8 @@ run, so they are the noisiest; the 100K rows are the reliable load signal.
 Recalibrate these limits when the matrix, the sampling or the default pair
 count changes, from fresh same-engine pairs that are not the acceptance runs.
 
-Retained bytes, peak transient bytes, transient allocation counts, and the
-isolated WASM deltas are nearly deterministic: one row differed by 105 B in one
+Peak transient bytes, transient allocation counts, and the isolated WASM deltas
+are nearly deterministic: one row differed by 105 B in one
 of 14 same-engine captures. The gate compares the middle candidate capture with
 the middle base capture, so growth that appears in most captures fails even
 at one byte. A reviewed trade-off may pass `--accept-bytes <file>` for that
@@ -632,7 +631,7 @@ exact candidate engine:
   "candidateEngineDigest": "<engineDigest from the candidate captures>",
   "rows": [
     {
-      "key": "workload=vlookup-many;size=1000.allocation.retainedBytes",
+      "key": "workload=vlookup-many;size=1000.allocation.peakTransientBytes",
       "maximum": 520000,
       "reason": "lookup cache: +8 B per formula; paired median -20%"
     }
@@ -990,7 +989,6 @@ Other entries in `bench/package.json`, run from `bench/` with `bun run <entry>`:
 | `bench:view-index` | Packed view-row index against a map baseline (`src/view-index-bench.ts`) |
 | `bench:find` | Find as you type: the engine's search per keystroke at 1M × 10, with no, half or all number texts built, and the build's chunks and bytes (`src/find-bench.ts`) |
 | `bench:find-session` | Find as you type through the grid's search: the find session's prefill, its steps and the JavaScript memory it keeps, and each keystroke before, during and after it, with and without two formatted number columns, for `--look-in formulas` or `values` (`src/find-session-bench.ts`) |
-| `bench:resource`, `bench:resource:smoke` | Ingest memory and string-pool resources at 1M rows (`src/resource-bench.ts`) |
 | `bench:data:smoke`, `bench:core-paths:smoke`, `bench:xlsx:smoke` | Smoke matrices of `bench:data`, `bench:core-paths` and `bench:xlsx` |
 | `test:gates` | The bench package tests (`bun test test`) |
 

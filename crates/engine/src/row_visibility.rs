@@ -7,7 +7,6 @@
 //! inclusive row runs, so the cost follows the number of hidden ranges, not
 //! the number of rows. A sheet without hidden rows holds one null pointer.
 
-use crate::memory::{StoreMemoryStats, SHEET_INDEXES_METADATA};
 use crate::transfer::Writer;
 use crate::transfer::{Reader, TransferResult};
 
@@ -99,6 +98,11 @@ impl RowVisibility {
         true
     }
 
+    /// As [`Self::hidden_rows`], for rows hidden by hand and by a filter.
+    pub(crate) fn all_hidden_rows(&self) -> HiddenRowCursor {
+        self.hidden_rows(SkippedRows::Hidden)
+    }
+
     /// A cursor over the rows that `skipped` leaves out, for a walk down the
     /// rows in ascending order.
     pub(crate) fn hidden_rows(&self, skipped: SkippedRows) -> HiddenRowCursor {
@@ -155,18 +159,6 @@ impl RowVisibility {
         if runs.manual.is_empty() && runs.filtered.is_empty() {
             self.0 = None;
         }
-    }
-
-    pub(crate) fn add_memory_stats(&self, stats: &mut StoreMemoryStats) {
-        let Some(runs) = &self.0 else {
-            return;
-        };
-
-        let metadata = stats.owner_mut(SHEET_INDEXES_METADATA);
-        let size = size_of::<HiddenRuns>();
-        metadata.add_payload(size, size);
-        metadata.add_vec::<RowRun>(runs.manual.len(), runs.manual.capacity());
-        metadata.add_vec::<RowRun>(runs.filtered.len(), runs.filtered.capacity());
     }
 
     pub(crate) fn write_transfer(&self, out: &mut Writer) {
@@ -315,7 +307,6 @@ fn push_merged(runs: &mut Vec<RowRun>, run: RowRun) {
 #[cfg(test)]
 mod tests {
     use super::{RowVisibility, SkippedRows};
-    use crate::memory::{StoreMemoryStats, SHEET_INDEXES_METADATA};
 
     fn hidden_rows(visibility: &RowVisibility, skipped: SkippedRows) -> Vec<u32> {
         let mut hidden = visibility.hidden_rows(skipped);
@@ -337,14 +328,10 @@ mod tests {
     #[test]
     fn no_hidden_rows_hold_no_heap_and_clearing_frees_the_runs() {
         let mut visibility = RowVisibility::default();
-        let mut stats = StoreMemoryStats::default();
-        visibility.add_memory_stats(&mut stats);
-        assert_eq!(stats.allocated_bytes(), 0);
+        assert!(visibility.0.is_none());
 
         visibility.replace(&[0, 999_999], &[]);
-        let mut stats = StoreMemoryStats::default();
-        visibility.add_memory_stats(&mut stats);
-        assert_eq!(stats.owner_mut(SHEET_INDEXES_METADATA).entries, 1);
+        assert!(visibility.0.is_some());
 
         assert_eq!(visibility.replace(&[], &[]), Some(true));
         assert!(visibility.0.is_none());

@@ -8,7 +8,6 @@ use crate::sheet_handle::SheetHandle;
 use rustc_hash::FxHashSet;
 
 use crate::graph::{offset_or_search, DirtyRect, DirtySeeds, FORMULA_INDEX_PAGE_ROWS};
-use crate::memory::MemoryOwnerStats;
 use crate::sheet::SheetData;
 use crate::sorting::{key96, sort_by_key96, sort_cell_formulas_column_major};
 use crate::types::{AbsCellKey, CellRange, FormulaEntry, ReadSet};
@@ -389,43 +388,6 @@ impl DepIndex {
             .get(group)
             .map_or(start, |stored| stored.end as usize);
         self.range_readers.get(start..end).unwrap_or_default()
-    }
-
-    pub(crate) fn memory_stats(&self) -> (MemoryOwnerStats, MemoryOwnerStats) {
-        let mut nodes = MemoryOwnerStats::default();
-        let mut edges = MemoryOwnerStats::default();
-        nodes.add_vec::<ExactColumn>(self.exact.len(), self.exact.capacity());
-        for column in &self.exact {
-            nodes.add_vec::<ExactBand>(column.bands.len(), column.bands.capacity());
-            for band in &column.bands {
-                nodes.add_vec::<(u32, u32)>(band.sources.len(), band.sources.capacity());
-                edges.add_vec::<FormulaId>(band.readers.len(), band.readers.capacity());
-            }
-        }
-
-        nodes.add_vec::<RangeGroup>(self.range_groups.len(), self.range_groups.capacity());
-        edges.add_vec::<FormulaId>(self.range_readers.len(), self.range_readers.capacity());
-        nodes.add_vec::<RangeSheetIndex>(self.range_sheets.len(), self.range_sheets.capacity());
-        for sheet in &self.range_sheets {
-            nodes.add_vec::<RangeInterval>(
-                sheet.row_intervals.len(),
-                sheet.row_intervals.capacity(),
-            );
-            nodes.add_vec::<RangeInterval>(
-                sheet.col_intervals.len(),
-                sheet.col_intervals.capacity(),
-            );
-        }
-        nodes.add_vec::<(FormulaId, ReadSet)>(self.pending.len(), self.pending.capacity());
-        self.pending_ids.add_memory_stats(&mut nodes);
-        if let Ok(marks) = self.group_marks.try_borrow() {
-            marks.add_memory_stats(&mut nodes);
-        }
-        for (_, reads) in &self.pending {
-            edges.add_vec::<AbsCellKey>(reads.cells.len(), reads.cells.capacity());
-            edges.add_vec::<CellRange>(reads.ranges.len(), reads.ranges.capacity());
-        }
-        (nodes, edges)
     }
 
     /// Whether any formula reads another formula through its static reads.
@@ -1213,11 +1175,6 @@ impl GroupMarks {
         self.members.push(group as u32);
         Some(slot)
     }
-
-    const fn add_memory_stats(&self, stats: &mut MemoryOwnerStats) {
-        stats.add_vec::<u32>(self.slots.len(), self.slots.capacity());
-        stats.add_vec::<u32>(self.members.len(), self.members.capacity());
-    }
 }
 
 /// A walk that reached at most this many groups keeps its cleared member list.
@@ -1507,13 +1464,14 @@ mod tests {
                 set_readers(&mut store, sheet, MOVING_READERS, &source(target + 1));
                 store.recompute(sheet);
             }
-            let (_, edges) = store.graph.index().expect("built index").memory_stats();
+            let index = store.graph.index().expect("built index");
+            let bands = index.exact.iter().flat_map(|column| &column.bands);
+            let slots = bands.map(|band| band.readers.capacity()).sum::<usize>()
+                + index.range_readers.capacity();
             let live_edges = TARGETS + MOVING_READERS;
-            let maximum_slots = live_edges * 2 + TARGETS * RETAINED_SLACK_PER_TARGET;
             assert!(
-                edges.allocated_bytes <= maximum_slots * size_of::<AbsCellKey>(),
-                "historical reader locations retained {} bytes for {live_edges} live edges",
-                edges.allocated_bytes
+                slots <= live_edges * 2 + TARGETS * RETAINED_SLACK_PER_TARGET,
+                "{slots} reader slots are kept for {live_edges} live edges"
             );
             assert_eq!(store.get_cell(sheet, MOVING_READERS - 1, 2).num(), 0.0);
         }

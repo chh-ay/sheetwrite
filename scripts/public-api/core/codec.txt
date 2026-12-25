@@ -250,7 +250,6 @@ class SheetwriteError
       | "query"
       | "render"
       | "renderer-worker"
-      | "resource-diagnostics"
       | "row-bridge"
       | "snapshot-allocate"
       | "snapshot-validate"
