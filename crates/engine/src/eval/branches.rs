@@ -119,6 +119,27 @@ impl Branching {
         }
     }
 
+    /// The whole argument that a call returns when what it tests turned out to be one value, as in
+    /// `IFERROR(IF(TRUE,A1,B1:B4),C1:C4)`. `None` for a lifted call, and for an error, which still
+    /// fills the size of all arguments.
+    fn whole_result(self, arguments: &[Ast], operands: &mut Vec<Operand>) -> Option<EvalMatrix> {
+        let is_lifted = operands.iter().enumerate().any(|(index, operand)| {
+            self.selects_by(index, arguments.len()) && matches!(operand, Operand::Array(_))
+        });
+        if is_lifted {
+            return None;
+        }
+
+        match self.pick(arguments, |index| operands[index].first()) {
+            Pick::Argument(index) if matches!(arguments[index], Ast::Missing) => {
+                Some(EvalMatrix::one_value(Value::Blank))
+            }
+            Pick::Argument(index) => Some(operands.swap_remove(index).into()),
+            Pick::Value(Value::Error(_)) => None,
+            Pick::Value(value) => Some(EvalMatrix::one_value(value)),
+        }
+    }
+
     /// The scalar rule. It asks `element` only for the arguments it needs, in order.
     fn pick(self, arguments: &[Ast], mut element: impl FnMut(usize) -> Value) -> Pick {
         match self {
@@ -403,20 +424,8 @@ impl CellStore {
             operands.push(operand);
         }
 
-        // `IFERROR(IF(TRUE,A1,B1:B4),C1:C4)` tests one value, although it could have been an array.
-        let is_lifted = operands.iter().enumerate().any(|(index, operand)| {
-            kind.selects_by(index, arguments.len()) && matches!(operand, Operand::Array(_))
-        });
-        if !is_lifted {
-            match kind.pick(arguments, |index| operands[index].first()) {
-                Pick::Argument(index) if matches!(arguments[index], Ast::Missing) => {
-                    return Ok(EvalMatrix::one_value(Value::Blank));
-                }
-                Pick::Argument(index) => return Ok(operands.swap_remove(index).into()),
-                // An error still fills the size of all arguments.
-                Pick::Value(Value::Error(_)) => {}
-                Pick::Value(value) => return Ok(EvalMatrix::one_value(value)),
-            }
+        if let Some(result) = kind.whole_result(arguments, &mut operands) {
+            return Ok(result);
         }
 
         let mut bytes = operand_bytes;
