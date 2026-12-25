@@ -17,6 +17,7 @@ pub(crate) use numbers::decimal_number;
 pub(crate) use numbers::whole_number;
 pub(crate) use numbers::write_number;
 pub(crate) use numbers::write_whole_number;
+pub(crate) use patch::are_all_fields;
 pub(crate) use patch::read_onto;
 pub(crate) use patch::ChangedByField;
 pub(crate) use patch::FieldSet;

@@ -77,7 +77,7 @@ pub(super) enum EditedObject {
 }
 
 impl EditedObject {
-    fn object_type(&self) -> ObjectType {
+    pub(super) fn object_type(&self) -> ObjectType {
         match self {
             Self::New(object) | Self::Removed(object) => object.object_type(),
             Self::Changed { patch, .. } => patch.whole().object_type(),
@@ -129,6 +129,12 @@ impl EditedObject {
     }
 }
 
+pub(super) struct AllowedObject {
+    pub(super) change: AllowedChange,
+    /// The cells of the object whose locks were asked.
+    pub(super) open: Vec<OpenCells>,
+}
+
 /// What the locks of cells say about an object.
 enum LocksOfObject {
     /// One closed cell refuses it, before or after the edit.
@@ -176,14 +182,19 @@ impl AllowedChange {
         object: EditedObject,
         workbook: &dyn ProtectedWorkbook,
         given: &Permissions,
-    ) -> Result<Self, Vec<Problem>> {
+    ) -> Result<AllowedObject, Vec<Problem>> {
+        let mut open = Vec::new();
         let problems = match (locks_of(object.object_type()), sheet) {
             (LocksOfObject::None, _) | (LocksOfObject::ItsCells, None) => Vec::new(),
             (LocksOfObject::ItsCells, Some(own)) => {
                 let areas = object.areas().into_iter();
                 let targets = areas.map(|area| Target { sheet: own, area });
                 targets
-                    .flat_map(|cells| JudgedCells::ask(&cells, workbook, given).1)
+                    .flat_map(|cells| {
+                        let (judged, problems) = JudgedCells::ask(&cells, workbook, given);
+                        open.extend(judged.open());
+                        problems
+                    })
                     .collect()
             }
             (LocksOfObject::ItsPermission, _) => {
@@ -204,9 +215,18 @@ impl AllowedChange {
         let scope = sheet.map_or(ObjectScope::Workbook, |own| {
             ObjectScope::Sheet(own.sheet_id.clone())
         });
-        Ok(Self::of_this_person(Change::Document(
-            object.into_changes(scope),
-        )))
+        let change = Change::Document(object.into_changes(scope));
+        Ok(AllowedObject {
+            change: Self::of_this_person(change),
+            open,
+        })
+    }
+
+    /// For an object that loses only cells whose locks were asked. The others that it is on
+    /// can be locked, because nothing changes for them.
+    pub(super) fn object_without(object: EditedObject, taken: &OpenCells) -> Self {
+        let scope = ObjectScope::Sheet(taken.cells().sheet_id.clone());
+        Self::of_this_person(Change::Document(object.into_changes(scope)))
     }
 }
 

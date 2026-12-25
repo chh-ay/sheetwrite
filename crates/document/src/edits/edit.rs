@@ -35,12 +35,16 @@ choice! {
 choice! {
     ClearedPart {
         Content = "content",
+        /// Conditional formats too.
         Styles = "styles",
+        Notes = "notes",
+        Links = "links",
+        ValidationRules = "validationRules",
     }
 }
 
 checked_list! {
-    ClearedParts of ClearedPart, up to 2
+    ClearedParts of ClearedPart, up to 5
 }
 
 impl ClearedParts {
@@ -87,7 +91,7 @@ pub enum Edit {
     },
     ClearCells {
         target: A1Reference,
-        /// Only the content without it, as Excel's Delete key does.
+        /// Only the content without it, as Excel's Delete key does. Links go with it.
         parts: Option<ClearedParts>,
     },
     /// Leaves the first content of the area, in its first cell.

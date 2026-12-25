@@ -172,7 +172,7 @@ pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
     }
 }
 
-fn object_problem(refusal: &ObjectRefusal) -> Problem {
+pub(super) fn object_problem(refusal: &ObjectRefusal) -> Problem {
     let object = refusal.object().map(|key| ProblemObject {
         object_type: key.object_type,
         id: key.id.clone(),

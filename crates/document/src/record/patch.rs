@@ -38,6 +38,41 @@ impl FieldSet {
     }
 }
 
+/// For lists of names that a type gives in a constant.
+pub(crate) const fn are_all_fields(names: &[&str], fields: &[&str]) -> bool {
+    let mut left = names;
+    while let [name, rest @ ..] = left {
+        if !is_field(name, fields) {
+            return false;
+        }
+        left = rest;
+    }
+    true
+}
+
+const fn is_field(name: &str, fields: &[&str]) -> bool {
+    let mut left = fields;
+    while let [field, rest @ ..] = left {
+        if is_same_text(name.as_bytes(), field.as_bytes()) {
+            return true;
+        }
+        left = rest;
+    }
+    false
+}
+
+/// `==` can't be asked in a constant yet.
+const fn is_same_text(one: &[u8], other: &[u8]) -> bool {
+    let (mut one_left, mut other_left) = (one, other);
+    while let ([first, rest @ ..], [other_first, other_rest @ ..]) = (one_left, other_left) {
+        if *first != *other_first {
+            return false;
+        }
+        (one_left, other_left) = (rest, other_rest);
+    }
+    one_left.is_empty() && other_left.is_empty()
+}
+
 /// `record! { Note changed by field { … } }` implements it.
 pub(crate) trait ChangedByField: Clone {
     const FIELDS: &'static [&'static str];

@@ -13,6 +13,7 @@ use crate::edits::allowed_change::{
 use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
 use crate::edits::edit::{ClearedPart, ClearedParts, Edit, EditAction};
+use crate::edits::object_plan::ObjectPlace;
 use crate::edits::problems::{fixed_problem, no_room_problem};
 use crate::edits::target::{cells_of, sheet_of, Refusal, Target};
 use crate::edits::validation::{failing_cells, ActiveRule, NewContent};
@@ -136,8 +137,19 @@ impl Planner<'_> {
         if clears(ClearedPart::Styles) {
             is_all_there &= self.add_style(target, None)?;
         }
-        if parts.is_none() || clears(ClearedPart::Content) {
+        let clears_content = parts.is_none() || clears(ClearedPart::Content);
+        if clears_content {
             is_all_there &= self.add_clear(target)?;
+        }
+        // The content takes them along.
+        if clears(ClearedPart::Links) && !clears_content {
+            is_all_there &= !self.clear_objects(target, ObjectType::Link)?;
+        }
+        if clears(ClearedPart::Notes) {
+            is_all_there &= !self.clear_notes(target)?;
+        }
+        if clears(ClearedPart::ValidationRules) {
+            is_all_there &= !self.clear_objects(target, ObjectType::ValidationRule)?;
         }
 
         self.report_unchanged(target, is_all_there);
@@ -192,6 +204,10 @@ impl Planner<'_> {
             }
         }
 
+        // As in Excel: a link goes with the content, and its look stays.
+        let open: Vec<_> = pieces.iter().collect();
+        is_all_there &= !self.take_cells(&open, ObjectType::Link, |_| false)?;
+
         let clearable = ClearableCells::ask(pieces, self.workbook)
             .map_err(|cells| Box::new(fixed_problem(cells, &sheet)))?;
         for cells in clearable {
@@ -199,6 +215,34 @@ impl Planner<'_> {
         }
 
         Ok(is_all_there)
+    }
+
+    /// Returns whether there was one.
+    fn clear_notes(&mut self, address: &A1Reference) -> Result<bool, Refusal> {
+        let sheet = sheet_of(self.workbook, address)?;
+        let place = ObjectPlace::on_sheet(sheet.clone());
+
+        Ok(self.remove_notes(&sheet, &place, address.areas()))
+    }
+
+    /// Returns whether one was on these cells.
+    fn clear_objects(
+        &mut self,
+        address: &A1Reference,
+        object_type: ObjectType,
+    ) -> Result<bool, Refusal> {
+        let sheet = sheet_of(self.workbook, address)?;
+        let mut pieces = Vec::new();
+        for &area in address.areas() {
+            let target = Target {
+                sheet: &sheet,
+                area: without_unused_lines(area, sheet.size),
+            };
+            pieces.extend(self.ask_locks(&target).open());
+        }
+
+        let open: Vec<_> = pieces.iter().collect();
+        self.take_cells(&open, object_type, |_| false)
     }
 
     fn report_unchanged(&mut self, address: &A1Reference, is_all_there: bool) {
@@ -331,6 +375,11 @@ impl Planner<'_> {
         self.check_size(target)?;
         let pieces = self.ask_locks(target).open();
         let mut is_all_there = is_whole(&pieces, target.area);
+        if change.is_none() {
+            // As in Excel's Clear Formats.
+            let open: Vec<_> = pieces.iter().collect();
+            is_all_there &= !self.take_cells(&open, ObjectType::ConditionalFormat, |_| false)?;
+        }
 
         for open in pieces {
             self.check_loaded(target, &open)?;

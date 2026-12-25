@@ -3,7 +3,7 @@
 use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
-use crate::edits::allowed_change::{AllowedChange, EditedObject};
+use crate::edits::allowed_change::{AllowedChange, EditedObject, OpenCells};
 use crate::edits::edit::{unreadable, GivenObject, NamedObject};
 use crate::edits::plan::{area_of_sheet, Planner};
 use crate::edits::target::{sheet_called, Refusal};
@@ -31,10 +31,6 @@ impl ObjectPlace {
             scope,
         }
     }
-
-    pub(super) const fn scope(&self) -> &ObjectScope {
-        &self.scope
-    }
 }
 
 impl Planner<'_> {
@@ -52,8 +48,7 @@ impl Planner<'_> {
                 .map_err(|error| self.unreadable_object("", &error))?;
 
             check_cells(place.sheet.as_ref(), &object)?;
-            self.keep_object(&place, EditedObject::New(object));
-            return Ok(());
+            return self.put_object(&place, &id, EditedObject::New(object));
         };
 
         let before = self.object(&place, given.object_type, id)?;
@@ -67,7 +62,25 @@ impl Planner<'_> {
         }
 
         check_cells(place.sheet.as_ref(), patch.whole())?;
-        self.keep_object(&place, EditedObject::Changed { before, patch });
+        let id = before.id().clone();
+        self.put_object(&place, &id, EditedObject::Changed { before, patch })
+    }
+
+    /// A cell has at most one validation rule, so the others lose the cells, as when it is
+    /// set in Excel's dialog.
+    fn put_object(
+        &mut self,
+        place: &ObjectPlace,
+        id: &ObjectId,
+        object: EditedObject,
+    ) -> Result<(), Refusal> {
+        let is_rule = object.object_type() == ObjectType::ValidationRule;
+        let open = self.keep_object(place, object);
+        if is_rule {
+            let cells: Vec<_> = open.iter().collect();
+            self.take_cells(&cells, ObjectType::ValidationRule, |other| other.id() == id)?;
+        }
+
         Ok(())
     }
 
@@ -79,11 +92,22 @@ impl Planner<'_> {
         Ok(())
     }
 
-    pub(super) fn keep_object(&mut self, place: &ObjectPlace, object: EditedObject) {
+    /// Returns the cells of the object whose locks were asked, none when they refuse it.
+    pub(super) fn keep_object(
+        &mut self,
+        place: &ObjectPlace,
+        object: EditedObject,
+    ) -> Vec<OpenCells> {
         let given = &self.options.permissions;
         match AllowedChange::object(place.sheet.as_ref(), object, self.workbook, given) {
-            Ok(allowed) => self.list.changes.push(allowed),
-            Err(problems) => self.refuse(problems),
+            Ok(allowed) => {
+                self.list.changes.push(allowed.change);
+                allowed.open
+            }
+            Err(problems) => {
+                self.refuse(problems);
+                Vec::new()
+            }
         }
     }
 

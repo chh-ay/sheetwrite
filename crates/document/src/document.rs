@@ -3,6 +3,7 @@ mod moved_rules;
 mod on_demand_move;
 mod patches;
 mod tables;
+pub(crate) mod without_cells;
 
 pub use tables::RenamedColumn;
 pub use tables::RowsToRemove;
