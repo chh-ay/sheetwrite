@@ -10,16 +10,10 @@ import {
   type XlsxBenchmarkArtifact,
   validateXlsxBenchmarkArtifact,
 } from "../bench/src/xlsx-bench.js";
-import { inlineIcon } from "../docs/src/icons/inline-icon.js";
 import type { ComparisonStyle } from "../docs/src/lib/comparison-rows.js";
 import type { SheetMachine, SheetMetric } from "../docs/src/lib/comparison-sheet.js";
 import { formatTimes, type PerfRow, type PerfStat } from "../docs/src/lib/perf-bars.js";
 import type { ChangeMachine } from "../docs/src/lib/release-change.js";
-import {
-  renderSpeedupStory,
-  STORY_CATEGORIES,
-  type StoryMachine,
-} from "../docs/src/lib/speedup-story.js";
 import { exists, frontmatter, posix, repositoryRoot } from "./docs-shared.js";
 import {
   allMeasurements,
@@ -742,14 +736,17 @@ const FORMULA_METHOD = bench_method(
   ],
 );
 
-/** The workbook size the speed story and the comparison sheet open on. */
-const STORY_ROWS = 100_000;
+/** The workbook size the comparison sheet opens on. */
+const COMPARED_ROWS = 100_000;
 
-/** How the speed story and the render comparison draw the two grids. */
+/** How the render comparison draws the two grids. */
 const COMPARISON_STYLE: ComparisonStyle = "pair";
 
+/** The kinds of interaction, in reading order. */
+const INTERACTION_KINDS = ["Scroll", "Edit", "Insert/remove rows", "Keyboard", "Paint"] as const;
+
 /** Each render scenario's kind, named after the scenario family. */
-const STORY_CATEGORY_OF: ReadonlyArray<readonly [RegExp, (typeof STORY_CATEGORIES)[number]]> = [
+const KIND_OF: ReadonlyArray<readonly [RegExp, (typeof INTERACTION_KINDS)[number]]> = [
   [/^scroll-/u, "Scroll"],
   [/^edit-/u, "Edit"],
   [/^altering\./u, "Insert/remove rows"],
@@ -757,13 +754,13 @@ const STORY_CATEGORY_OF: ReadonlyArray<readonly [RegExp, (typeof STORY_CATEGORIE
   [/^arrow-/u, "Keyboard"],
 ];
 
-/** The kind a render scenario belongs to, for the speed story and the comparison sheet. */
-function story_category(scenario: string): (typeof STORY_CATEGORIES)[number] {
-  return STORY_CATEGORY_OF.find(([pattern]) => pattern.test(scenario))?.[1] ?? "Paint";
+/** The kind a render scenario belongs to, for the comparison sheet. */
+function interaction_kind(scenario: string): (typeof INTERACTION_KINDS)[number] {
+  return KIND_OF.find(([pattern]) => pattern.test(scenario))?.[1] ?? "Paint";
 }
 
-/** Each render scenario named within its kind, for the speed story and the comparison sheet. */
-const STORY_SHORT_LABELS: Readonly<Record<string, string>> = {
+/** Each render scenario named within its kind, for the comparison sheet. */
+const SCENARIO_LABELS: Readonly<Record<string, string>> = {
   "scroll-down.top-left": "Down 50 px from the top",
   "scroll-down.middle": "Down 50 px from the middle",
   "scroll-smooth.same-window": "1 px, same rows",
@@ -779,54 +776,6 @@ const STORY_SHORT_LABELS: Readonly<Record<string, string>> = {
   "formatted-paint.top-left": "Formatted cells",
   "merge-heavy.paint": "Merged cells",
 };
-
-/** Each machine's interactions at `STORY_ROWS`: the speed story's data, on the pages and the landing. */
-function story_machines(
-  machines: readonly MachineEvidence<ValidatedRenderEvidence>[],
-): StoryMachine[] {
-  return machines.map(({ machine, evidence }) => {
-    const { name, detail } = machineName(machine);
-    const rounds = (engine: string, scenario: string): number[] =>
-      evidence.results
-        .filter(
-          (result) =>
-            result.rows === STORY_ROWS &&
-            result.engine === engine &&
-            result.scenarioId === scenario &&
-            result.status === "success",
-        )
-        .map((result) => result.medianMs);
-    return {
-      machine: machine.machine,
-      name,
-      detail,
-      note: `${formatCount(STORY_ROWS)} rows · median of ${evidence.metadata.rounds} rounds · Chromium ${evidence.metadata.browserVersion} · captured ${evidence.metadata.timestamp.slice(0, 10)}`,
-      interactions: evidence.config.scenarios.flatMap((scenario) => {
-        const ours = rounds("sheetwrite", scenario);
-        const theirs = rounds("handsontable", scenario);
-        if (ours.length === 0) return [];
-        return [
-          {
-            id: scenario,
-            label: readableId(scenario),
-            shortLabel: STORY_SHORT_LABELS[scenario] ?? readableId(scenario),
-            category: story_category(scenario),
-            measured: {
-              value: median(ours),
-              spread: [Math.min(...ours), Math.max(...ours)] as const,
-            },
-            ...(theirs.length === 0
-              ? {}
-              : {
-                  base: median(theirs),
-                  baseSpread: [Math.min(...theirs), Math.max(...theirs)] as const,
-                }),
-          },
-        ];
-      }),
-    };
-  });
-}
 
 /** One machine's capture as the comparison sheet reads it: every round, at every size and both metrics. */
 function sheet_machine({
@@ -862,8 +811,8 @@ function sheet_machine({
         metric,
         rows: evidence.config.scenarios.map((scenario) => ({
           id: scenario,
-          label: STORY_SHORT_LABELS[scenario] ?? readableId(scenario),
-          kind: story_category(scenario),
+          label: SCENARIO_LABELS[scenario] ?? readableId(scenario),
+          kind: interaction_kind(scenario),
           rounds: {
             sheetwrite: completed_rounds(size, "sheetwrite", scenario, metric),
             handsontable: completed_rounds(size, "handsontable", scenario, metric),
@@ -890,11 +839,11 @@ function render_comparison_sheet(
       { key: "sheetwrite", name: `Sheetwrite ${measured_release(versions.sheetwrite)}` },
       { key: "handsontable", name: `Handsontable ${versions.handsontable}` },
     ],
-    kinds: STORY_CATEGORIES,
+    kinds: INTERACTION_KINDS,
     sizes: BENCH_SIZES.filter((size) =>
       machines.some(({ evidence: capture }) => capture.config.rows.includes(size)),
     ),
-    defaultSize: STORY_ROWS,
+    defaultSize: COMPARED_ROWS,
     machines: machines.map(sheet_machine),
   });
 }

@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { districts, type Flat, flats, type Place, riverAt, TOWN } from "./flats.js";
+import { districts, type Flat, flats, type Place, riverAt, TOWN } from "./rentals.js";
 
 /** Up to so many flats show their rents. */
 const FEW = 46;

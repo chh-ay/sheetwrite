@@ -127,7 +127,6 @@ export const DOCS_ROOT: StyleRoot = {
       "styles/site/perf-bars.css",
       "styles/site/playground.css",
       "styles/site/release-change.css",
-      "styles/site/speed-story.css",
       "styles/site/upgrade-guide.css",
       "styles/site/version-bars.css",
     ].map((file) => ({ file, owner: DOCS_PAGES })),

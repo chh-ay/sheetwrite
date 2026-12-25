@@ -1627,13 +1627,11 @@
 /showcases/charts/ excel-download charts-how showcase-code-title
 /showcases/collaboration/ collaboration-faults clb-a-faults-title clb-b-faults-title clb-server-tools-title collaboration-code-title collaboration-proof-points collaboration-boundary database-failure-lab dbx-counters-title database-code-title database-proof-points database-boundary
 /showcases/data-model/ excel-download data-model-rules showcase-code-title
-/showcases/data-tools/ data-rules filter-code-title data-events excel-download sort-rules sort-code-title
 /showcases/formatting/ excel-download formatting-notes showcase-code-title
 /showcases/formula-assist/ formula-assist-demo formula-assist-how formula-assist-help showcase-code-title
 /showcases/formulas/ formulas-engines analysis-code-title functions-notes functions-code-title
-/showcases/host-rows/ host-rows-loading showcase-code-title
+/showcases/host-rows/ showcase-code-title
 /showcases/interoperability/ interoperability-flow showcase-code-title interop-labs-title vault-question vault-browse vault-bounds source-question source-producers evidence-question delimited-question delimited-out delimited-in delimited-probe security-question runtime-question
-/showcases/performance/ performance-paging scale-code-title paging-title resource-title crossing-title evidence-title recalculation-notes recalculation-code-title
 /showcases/queries/ excel-download queries-rules showcase-code-title
 /showcases/spreadsheet/ spreadsheet-commands showcase-code-title
 /showcases/version-history/ version-history-rules showcase-code-title

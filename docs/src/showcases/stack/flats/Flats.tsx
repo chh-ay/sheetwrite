@@ -4,7 +4,7 @@ import { SheetwriteGrid } from "@sheetwrite/react";
 import { useEffect, useState } from "react";
 
 import { fitSheet, focusSheet } from "../fit-sheet.js";
-import * as rows from "./flats.js";
+import * as rows from "./rentals.js";
 import { Town } from "./Town.js";
 
 const { ADDRESS, DISTRICT, NUMBER, RENT, SHEET } = rows;

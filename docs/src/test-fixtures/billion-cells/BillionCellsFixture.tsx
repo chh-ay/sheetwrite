@@ -36,8 +36,9 @@ const source: DataSource = {
 
 /** A sheet of a billion cells whose rows load as they come into view; `?small-cache` keeps 1 MiB of them. */
 export function BillionCellsFixture() {
-  let host!: HTMLElement;
+  let host: HTMLElement | undefined;
   onMount(() => {
+    if (host === undefined) return;
     const removal = new AbortController();
     const cache = location.search === "?small-cache" ? MEBIBYTE : 32 * MEBIBYTE;
     void createGrid(host, {
@@ -68,5 +69,5 @@ export function BillionCellsFixture() {
       window.__sheetwriteScaleGrid?.destroy();
     });
   });
-  return <main ref={host} style={{ height: "640px" }} />;
+  return <main ref={(element) => (host = element)} style={{ height: "640px" }} />;
 }
