@@ -975,8 +975,8 @@
 /docs/api/wasm/formulas-to-xlsx/ declaration examples parameters returns see-also
 /docs/api/wasm/function-names/ declaration returns referenced-by
 /docs/api/wasm/init-input/ declaration
-/docs/api/wasm/init-output/ declaration referenced-by
-/docs/api/wasm/init-sync/ declaration parameters returns
+/docs/api/wasm/init-output/ declaration
+/docs/api/wasm/init-sync/ declaration parameters
 /docs/api/wasm/is-loaded/ declaration returns
 /docs/api/wasm/load/ declaration examples parameters see-also referenced-by
 /docs/api/wasm/move-formula-axis/ declaration parameters returns referenced-by

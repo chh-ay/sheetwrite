@@ -81,6 +81,10 @@ export const MOVED_HEADINGS: Readonly<Record<string, Readonly<Record<string, str
   "/docs/performance/benchmark-protocol/": {
     "release-comparison": "/docs/performance/release-comparison/",
   },
+  "/docs/reference/errors/": {
+    "grid-engine-initialization-required":
+      "/docs/reference/errors/#engine-initialization-required",
+  },
 };
 
 /**
