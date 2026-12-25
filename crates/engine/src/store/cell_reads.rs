@@ -1,7 +1,11 @@
-use sheetwrite_document::BlockCell;
+use sheetwrite_base::Area;
+use sheetwrite_document::{
+    BlockCell, BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset, CellSource,
+};
 
 use super::CellStore;
 use crate::cells::{payload_num, payload_str_id};
+use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::types::{
     string_from_pool_ref, FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER, KIND_STRING,
@@ -18,6 +22,34 @@ impl CellStore {
             return 0;
         }
         data.cells.style_at(data.cells.index(row, column))
+    }
+
+    /// `None` when one of the cells isn't loaded, or without memory for them.
+    pub(super) fn shown_block(&self, sheet: SheetHandle, area: Area) -> Option<CellBlock> {
+        let (first, last) = (area.first(), area.last());
+        let size = BlockSize::new(
+            last.row.index() - first.row.index() + 1,
+            last.col.index() - first.col.index() + 1,
+        )?;
+        let mut block = CellBlockBuilder::new(size, BlockParts::Content).ok()?;
+        for row in 0..size.rows.get() {
+            for column in 0..size.columns.get() {
+                let at = (first.row.index() + row, first.col.index() + column);
+                let shown =
+                    self.shown_value(sheet.raw(), usize_from_u32(at.0), usize_from_u32(at.1));
+                let source = match shown {
+                    BlockCell::Blank => CellSource::Blank,
+                    BlockCell::Number(number) => CellSource::Number(number),
+                    BlockCell::Bool(is_true) => CellSource::Bool(is_true),
+                    BlockCell::Text(text) => CellSource::Text(block.add_text(text).ok()?),
+                    BlockCell::Error(error) => CellSource::Error(error),
+                    BlockCell::Formula(_) | BlockCell::NotLoaded => return None,
+                };
+                block.set_content(CellOffset { row, column }, source).ok()?;
+            }
+        }
+
+        Some(block.finish())
     }
 
     /// [`Self::get_cell`] gives an error as its text, as JavaScript reads it; here the two are told

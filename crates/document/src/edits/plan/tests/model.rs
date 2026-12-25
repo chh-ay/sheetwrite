@@ -16,7 +16,8 @@ use crate::edits::edit::{edits_from_json, Edit};
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
     area_of_block, CalculatedCells, EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit,
-    LockState, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells, UndoList,
+    LinkReaders, LockState, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells,
+    UndoList,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
@@ -451,6 +452,14 @@ impl EditedWorkbook for Model {
         None
     }
 
+    fn readers_of_linked_workbook(&self, _name: &str) -> LinkReaders {
+        LinkReaders::default()
+    }
+
+    fn shown_values(&self, _cells: &SheetArea) -> Option<CellBlock> {
+        None
+    }
+
     fn size_of_linked_sheet(&self, _sheet_id: &SheetId) -> Option<BlockSize> {
         None
     }
@@ -693,6 +702,14 @@ impl EditedWorkbook for ModelInSteps<'_> {
 
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject> {
         self.model.object(key)
+    }
+
+    fn readers_of_linked_workbook(&self, name: &str) -> LinkReaders {
+        self.model.readers_of_linked_workbook(name)
+    }
+
+    fn shown_values(&self, cells: &SheetArea) -> Option<CellBlock> {
+        self.model.shown_values(cells)
     }
 
     fn size_of_linked_sheet(&self, sheet_id: &SheetId) -> Option<BlockSize> {

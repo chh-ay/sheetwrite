@@ -131,6 +131,7 @@ impl Planner<'_> {
             Edit::SetObject(object) => self.set_object(object),
             Edit::RemoveObject(object) => self.remove_object(object),
             Edit::SetLinkedValues { id, sheets } => self.set_linked_values(id, sheets),
+            Edit::BreakLinks { ids } => self.break_links(ids),
             Edit::NotSupported(action) => Err(not_possible(action)),
         }
     }
@@ -619,7 +620,7 @@ impl Planner<'_> {
     }
 
     /// Leaves out a write that would change nothing, and returns whether it did.
-    fn keep_write(
+    pub(super) fn keep_write(
         &mut self,
         target: &Target<'_>,
         writable: WritableCells,

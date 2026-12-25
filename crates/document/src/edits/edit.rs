@@ -32,6 +32,7 @@ choice! {
         SetObject = "setObject",
         RemoveObject = "removeObject",
         SetLinkedValues = "setLinkedValues",
+        BreakLinks = "breakLinks",
         AddSheet = "addSheet",
         UpdateSheetSettings = "updateSheetSettings",
         RemoveSheet = "removeSheet",
@@ -122,6 +123,10 @@ pub enum Edit {
     SetLinkedValues {
         id: ObjectId,
         sheets: Vec<GivenLinkedSheet>,
+    },
+    /// Each formula that reads one of these linked workbooks becomes what it shows.
+    BreakLinks {
+        ids: Vec<ObjectId>,
     },
     /// Planning refuses it by its name.
     NotSupported(EditAction),
@@ -316,6 +321,12 @@ impl Edit {
                     id: fields.field("id"),
                     fields: fields.read("object", |object| object.raw_object()),
                 })
+            }
+            EditAction::BreakLinks => {
+                let fields = Fields::open(input, &["action", "ids"]);
+                Self::BreakLinks {
+                    ids: fields.read("ids", |list| list.list(Self::COUNT_MAX)),
+                }
             }
             EditAction::SetLinkedValues => {
                 let fields = Fields::open(input, &["action", "id", "sheets"]);

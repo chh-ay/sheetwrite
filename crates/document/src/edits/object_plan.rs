@@ -81,6 +81,7 @@ impl Planner<'_> {
     pub(super) fn remove_object(&mut self, named: NamedObject) -> Result<(), Refusal> {
         let place = self.place_of_object(named.sheet_name.as_deref(), named.object_type)?;
         let before = self.object(&place, named.object_type, named.id)?;
+        self.check_not_read(&before)?;
 
         self.keep_object(&place, EditedObject::Removed(before));
         Ok(())

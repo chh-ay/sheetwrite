@@ -2,7 +2,6 @@ use super::*;
 
 /// The formula text of `ast`, with its `=`, written without workbook names
 /// ([`WrittenNames::NONE`]).
-#[cfg(test)]
 pub(crate) fn serialize(ast: &Ast) -> String {
     let mut out = String::from("=");
     write_ast(ast, &mut out);

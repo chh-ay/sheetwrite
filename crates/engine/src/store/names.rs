@@ -18,6 +18,7 @@ mod binding_tests;
 mod defining;
 mod definition;
 mod kept;
+pub(in crate::store) mod link_readers;
 mod order;
 mod read;
 pub(crate) mod shapes;

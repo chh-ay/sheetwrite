@@ -88,6 +88,8 @@ choice! {
         /// A workbook shows at least one sheet.
         LastVisibleSheet = "last-visible-sheet",
         TooManySheets = "too-many-sheets",
+        /// Formulas or names read it.
+        LinkedWorkbookInUse = "linked-workbook-in-use",
     }
 }
 
@@ -153,7 +155,8 @@ impl ProblemCode {
             | Self::SheetWithoutCells
             | Self::ImageNotFound
             | Self::LastVisibleSheet
-            | Self::TooManySheets => ProblemSeverity::Error,
+            | Self::TooManySheets
+            | Self::LinkedWorkbookInUse => ProblemSeverity::Error,
             Self::CircularReference
             | Self::SavedResultDiffers
             | Self::NotChecked
@@ -237,6 +240,9 @@ impl ProblemCode {
             Self::SheetWithoutCells => "Choose a worksheet.",
             Self::ImageNotFound => "Add the image first.",
             Self::LastVisibleSheet => "Add or show another sheet first.",
+            Self::LinkedWorkbookInUse => {
+                "Use breakLinks to keep the values in place of the formulas, and change the names."
+            }
         }
     }
 }

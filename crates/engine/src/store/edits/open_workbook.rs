@@ -7,8 +7,8 @@ use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
     EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit, Formula, FormulaReference,
-    FormulaReferences, FrozenPanes, LockState, NewIds, ObjectId, ObjectKey, ObjectScope,
-    ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer, RuleValue,
+    FormulaReferences, FrozenPanes, LinkReaders, LockState, NewIds, ObjectId, ObjectKey,
+    ObjectScope, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer, RuleValue,
     SettingsChange, SheetArea, SheetId, Style, StyleRuns, Tabs, TriedCell, TypedCells, UndoList,
 };
 
@@ -77,6 +77,20 @@ impl<'s> OpenWorkbook<'s> {
     fn read_results<T>(&self, question: impl FnOnce(&mut CellStore) -> T) -> T {
         question(self.steps.borrow_mut().calculated_store())
     }
+}
+
+/// `None` for a sheet of a linked workbook, so that no edit of cells gets to it.
+fn edited_sheet(store: &CellStore, sheet: SheetHandle) -> Option<EditedSheet> {
+    let name = &store.tabs.names()[sheet];
+    if is_external_sheet(name) {
+        return None;
+    }
+
+    Some(EditedSheet {
+        sheet_id: store.tabs.id(sheet)?.clone(),
+        name: name.clone(),
+        size: size_of_sheet(store, sheet)?,
+    })
 }
 
 fn size_of_sheet(store: &CellStore, sheet: SheetHandle) -> Option<BlockSize> {
@@ -149,19 +163,7 @@ impl EditedWorkbook for OpenWorkbook<'_> {
     }
 
     fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
-        self.read(|store| {
-            let handle = store.sheet_called(typed_name)?;
-            let name = &store.tabs.names()[handle];
-            if is_external_sheet(name) {
-                return None;
-            }
-
-            Some(EditedSheet {
-                sheet_id: store.tabs.id(handle)?.clone(),
-                name: name.clone(),
-                size: size_of_sheet(store, handle)?,
-            })
-        })
+        self.read(|store| edited_sheet(store, store.sheet_called(typed_name)?))
     }
 
     fn tabs(&self) -> Tabs {
@@ -185,6 +187,26 @@ impl EditedWorkbook for OpenWorkbook<'_> {
 
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject> {
         self.read(|store| store.document().objects().object(key).cloned())
+    }
+
+    fn readers_of_linked_workbook(&self, name: &str) -> LinkReaders {
+        self.read_results(|store| {
+            let readers = store.readers_of_linked_workbook(name);
+            let cells = readers.cells.into_iter();
+            LinkReaders {
+                cells: cells
+                    .filter_map(|(sheet, area)| Some((edited_sheet(store, sheet)?, area)))
+                    .collect(),
+                names: readers.names,
+            }
+        })
+    }
+
+    fn shown_values(&self, cells: &SheetArea) -> Option<CellBlock> {
+        self.read_results(|store| {
+            let sheet = store.tabs.with_id(&cells.sheet_id)?;
+            store.shown_block(sheet, cells.area)
+        })
     }
 
     fn size_of_linked_sheet(&self, sheet_id: &SheetId) -> Option<BlockSize> {

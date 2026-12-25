@@ -28,6 +28,13 @@ pub struct EditedSheet {
     pub size: BlockSize,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LinkReaders {
+    /// Each formula with the cells that it fills.
+    pub cells: Vec<(EditedSheet, Area)>,
+    pub names: Vec<String>,
+}
+
 /// Calculated cells that an edit can't change one by one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CalculatedCells {
@@ -156,6 +163,13 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     fn has_settings(&self, sheet_id: &SheetId, change: &SettingsChange) -> bool;
 
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject>;
+
+    /// What reads the linked workbook with this name, also through a name.
+    fn readers_of_linked_workbook(&self, name: &str) -> LinkReaders;
+
+    /// What the cells show, without their formulas. `None` when one of them isn't loaded, or
+    /// without memory for them.
+    fn shown_values(&self, cells: &SheetArea) -> Option<CellBlock>;
 
     /// `None` for one without cells yet.
     fn size_of_linked_sheet(&self, sheet_id: &SheetId) -> Option<BlockSize>;

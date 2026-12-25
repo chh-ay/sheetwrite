@@ -1,4 +1,4 @@
-//! New values for a linked workbook, as Excel's Update Values reads them.
+//! Linked workbooks: Excel's Update Values and Break Link.
 
 use sheetwrite_base::{sheet_name_key, CellPos};
 
@@ -9,7 +9,8 @@ use crate::edits::cell_input::CellInputs;
 use crate::edits::edit::EditAction;
 use crate::edits::object_plan::ObjectPlace;
 use crate::edits::plan::{area_of_sheet, not_possible, Planner};
-use crate::edits::target::Refusal;
+use crate::edits::target::{Refusal, Target};
+use crate::edits::workbook::LinkReaders;
 use crate::ids::{ObjectId, SheetId};
 use crate::linked_workbook::{LinkedSheet, LinkedSheets, LinkedWorkbook, NameInLink};
 use crate::object::patch::ObjectPatch;
@@ -19,6 +20,9 @@ use crate::on_demand_object::OnDemandObject;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{Fields, Input};
 use crate::sheet_area::SheetArea;
+
+/// In the message that a workbook is still used.
+const READERS_SHOWN_MAX: usize = 5;
 
 /// All that is known of a sheet of the other workbook. Its other cells are blank.
 #[derive(Clone, Debug)]
@@ -112,6 +116,85 @@ impl Planner<'_> {
         }
         self.list.changes.extend(allowed);
         Ok(())
+    }
+
+    /// As Excel does it: names stay, and with them the link. A formula that fills several cells
+    /// becomes the values of all of them.
+    pub(super) fn break_links(&mut self, ids: Vec<ObjectId>) -> Result<(), Refusal> {
+        for id in ids {
+            let place = ObjectPlace::of_workbook();
+            let before = self.object(&place, ObjectType::LinkedWorkbook, id)?;
+            let readers = self.readers_of(&before);
+
+            let mut is_read = !readers.names.is_empty();
+            for (sheet, area) in &readers.cells {
+                let target = Target { sheet, area: *area };
+                self.check_size(&target)?;
+                let open = self.ask_locks(&target).open();
+                if !open.iter().any(|cells| cells.area() == *area) {
+                    // The refusal is reported already.
+                    is_read = true;
+                    continue;
+                }
+
+                for cells in self.writable(&target, open)? {
+                    let shown = self.workbook.shown_values(cells.open().cells());
+                    let block = shown.ok_or_else(|| {
+                        let message = "A formula with a link has no result to keep yet.";
+                        let problem = Problem::new(ProblemCode::NotLoaded, message);
+                        Box::new(problem.at(target.reference(*area)))
+                    })?;
+                    self.keep_write(&target, cells, block)?;
+                }
+            }
+
+            if !is_read {
+                self.keep_object(&place, EditedObject::Removed(before));
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Without the workbook, whatever reads it would show `#REF!`.
+    pub(super) fn check_not_read(&self, object: &DocumentObject) -> Result<(), Refusal> {
+        let readers = self.readers_of(object);
+        let cells = readers.cells.iter();
+        let mut places: Vec<String> = cells
+            .take(READERS_SHOWN_MAX)
+            .map(|(sheet, area)| Target { sheet, area: *area }.reference(*area).to_string())
+            .collect();
+        let count = readers.cells.len() + readers.names.len();
+        places.extend(readers.names);
+        places.truncate(READERS_SHOWN_MAX);
+        if places.is_empty() {
+            return Ok(());
+        }
+
+        let more = count - places.len();
+        let others = if more > 0 {
+            format!(" and {more} more")
+        } else {
+            String::new()
+        };
+        let message = format!(
+            "The linked workbook is still used by {}{others}.",
+            places.join(", ")
+        );
+        Err(Box::new(Problem::new(
+            ProblemCode::LinkedWorkbookInUse,
+            message,
+        )))
+    }
+
+    /// Nothing for another object.
+    fn readers_of(&self, object: &DocumentObject) -> LinkReaders {
+        if let Some(OnDemandObject::LinkedWorkbook(workbook)) = object.on_demand() {
+            self.workbook
+                .readers_of_linked_workbook(workbook.name.as_str())
+        } else {
+            LinkReaders::default()
+        }
     }
 
     /// A sheet keeps its id, so that what reads it goes on reading it.

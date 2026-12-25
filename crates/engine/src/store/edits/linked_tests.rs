@@ -1,10 +1,10 @@
 //! Linked workbooks as edits, on a real store. Excel 16.0 gave the values of missing and updated
 //! links, and what Ctrl+Z does after an update.
 
-use sheetwrite_document::{EditStatus, NewIds, ProblemCode, Undo, UndoList};
+use sheetwrite_document::{edits_from_json, EditStatus, NewIds, ProblemCode, Undo, UndoList};
 
 use super::open_workbook::MadeEdit;
-use super::tests::{apply, apply_with_ids, codes, store};
+use super::tests::{apply, apply_with_ids, codes, put, store};
 use super::whole_store::whole_store;
 use crate::store::CellStore;
 
@@ -16,7 +16,7 @@ const ADD: &str = r#"[{"action":"setObject","type":"linkedWorkbook","object":{
 /// The formulas of Excel's recording, and one with a name of the linked workbook.
 fn formulas_that_wait() -> CellStore {
     let mut store = store();
-    assert!(store.set_named_formula("Far", -1, "=[Budget.xlsx]Annual!$A$1:$A$3"));
+    assert!(store.set_named_formula("Far", -1, "='[Budget.xlsx]Annual'!$A$1:$A$3"));
     for (row, formula) in [
         "=[Budget.xlsx]Annual!A1",
         "=SUM([Budget.xlsx]Annual!A1:A3)",
@@ -41,7 +41,7 @@ fn changed(store: &mut CellStore, edits: &str) -> MadeEdit {
 
 fn values(rows: &str) -> String {
     format!(
-        r#"[{{"action":"setLinkedValues","id":"{}","sheets":[{{"name":"annual",
+        r#"[{{"action":"setLinkedValues","id":"{}","sheets":[{{"name":"Annual",
             "blocks":[{{"firstCell":"A1","values":{rows}}}]}}]}}]"#,
         NewIds::new(1).next().as_str()
     )
@@ -136,6 +136,7 @@ fn another_source_is_named_by_every_formula() {
     changed(&mut store, ADD);
     changed(&mut store, &values("[[1],[2],[3]]"));
     store.set_formula(0, 5, 0, "='C:\\Old\\[Budget.xlsx]Annual'!A2", 0);
+    store.recompute(0);
     let before = everything(&store);
 
     let id = NewIds::new(1).next();
@@ -159,14 +160,80 @@ fn another_source_is_named_by_every_formula() {
 }
 
 #[test]
+fn a_broken_link_leaves_what_the_formulas_showed() {
+    let mut store = formulas_that_wait();
+    changed(&mut store, ADD);
+    changed(&mut store, &values("[[1],[{\"error\":\"#N/A\"}],[3]]"));
+    store.set_formula(0, 0, 2, "=[Budget.xlsx]Annual!A1:A3", 0);
+    store.set_formula(0, 5, 2, "=ISNA(C2)", 0);
+    store.recompute(0);
+    let before = everything(&store);
+    let break_links = format!(
+        r#"[{{"action":"breakLinks","ids":["{}"]}}]"#,
+        NewIds::new(1).next().as_str()
+    );
+
+    let lock = r#"{"id":"r1","areas":["C1:C3"],"label":"Spill"}"#;
+    put(&mut store, &[("protectedRange", lock)]);
+    let (refused, _) = apply(&mut store, &break_links);
+    assert_eq!(codes(&refused)[0].0, ProblemCode::Protected);
+    assert!(store.formula_source(0, 0, 0).is_some());
+    let answer =
+        store.change_objects(r#"[{"type":"protectedRange","sheetId":"s1","remove":"r1"}]"#);
+    assert!(!answer.contains("refused"), "{answer}");
+
+    let broken = changed(&mut store, &break_links);
+    assert_eq!(shown(&store)[..3], ["1", "#N/A", "1"]);
+    for row in 0..5 {
+        assert_eq!(store.formula_source(0, row, 0), None);
+        assert_eq!(store.formula_source(0, row, 2), None);
+    }
+    let spilled = [0, 2].map(|row| store.get_cell(0, row, 2).num());
+    assert_eq!(spilled, [1.0, 3.0]);
+    assert_eq!(store.get_cell(0, 5, 2).num(), 1.0, "a real error");
+    assert!(
+        store.sheet_called("[Budget.xlsx]Annual").is_some(),
+        "Far reads it"
+    );
+
+    undone(&mut store, &broken.changes.undo);
+    assert_eq!(everything(&store), before);
+}
+
+#[test]
+fn a_linked_workbook_goes_only_when_nothing_reads_it() {
+    let mut store = formulas_that_wait();
+    changed(&mut store, ADD);
+    let remove = format!(
+        r#"[{{"action":"removeObject","type":"linkedWorkbook","id":"{}"}}]"#,
+        NewIds::new(1).next().as_str()
+    );
+    let (refused, _) = apply(&mut store, &remove);
+    let problem = &refused.problems.as_slice()[0];
+    assert_eq!(problem.code, ProblemCode::LinkedWorkbookInUse);
+    assert!(problem.message.contains("Data!A1"), "{}", problem.message);
+
+    changed(
+        &mut store,
+        r#"[{"action":"clearCells","target":"Data!A1:A5"}]"#,
+    );
+    let (refused, _) = apply(&mut store, &remove);
+    assert!(refused.problems.as_slice()[0].message.contains("Far"));
+
+    assert!(store.remove_named_range("Far", -1));
+    changed(&mut store, &remove);
+    assert!(store.sheet_called("[Budget.xlsx]Annual").is_none());
+}
+
+#[test]
 fn no_other_edit_reaches_the_cells_of_a_linked_sheet() {
     let mut store = formulas_that_wait();
     changed(&mut store, ADD);
     let before = everything(&store);
 
     let write = r#"[{"action":"writeCells","target":"'[Budget.xlsx]Annual'!A1","values":9}]"#;
-    let (result, _) = apply(&mut store, write);
-    assert_eq!(codes(&result)[0].0, ProblemCode::EditNotSupported);
+    let refused = edits_from_json(write).unwrap_err();
+    assert_eq!(refused.as_slice()[0].code, ProblemCode::InvalidAddress);
     let mixed = values("[[1]]").replace(
         "[{\"action\"",
         r#"[{"action":"clearCells","target":"Data!H1"},{"action""#,

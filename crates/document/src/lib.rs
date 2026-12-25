@@ -254,6 +254,7 @@ pub use edits::workbook::EditableWorkbook;
 pub use edits::workbook::EditedSheet;
 pub use edits::workbook::EditedWorkbook;
 pub use edits::workbook::FinishedEdit;
+pub use edits::workbook::LinkReaders;
 pub use edits::workbook::LockState;
 pub use edits::workbook::ProtectedWorkbook;
 pub use edits::workbook::RuleAnswer;

@@ -7,10 +7,10 @@ use sheetwrite_base::{Area, Axis, CellPos};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal,
     DocumentObject, EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit,
-    Formula, FormulaReference, FormulaReferences, FrozenPanes, LockState, NewIds, ObjectChanges,
-    ObjectId, ObjectKey, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer,
-    RuleValue, SettingsChange, SheetArea, SheetId, SheetKind, SheetName, SheetVisibility, Style,
-    StyleRuns, Tab, Tabs, TriedCell, TypedCells, UndoList,
+    Formula, FormulaReference, FormulaReferences, FrozenPanes, LinkReaders, LockState, NewIds,
+    ObjectChanges, ObjectId, ObjectKey, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook,
+    RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId, SheetKind, SheetName,
+    SheetVisibility, Style, StyleRuns, Tab, Tabs, TriedCell, TypedCells, UndoList,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -150,6 +150,14 @@ impl EditedWorkbook for FileEdits<'_> {
     }
 
     /// Nothing gets it: [`FileEdits::make`] refuses every object.
+    fn readers_of_linked_workbook(&self, _name: &str) -> LinkReaders {
+        LinkReaders::default()
+    }
+
+    fn shown_values(&self, _cells: &SheetArea) -> Option<CellBlock> {
+        None
+    }
+
     fn size_of_linked_sheet(&self, _sheet_id: &SheetId) -> Option<BlockSize> {
         None
     }
