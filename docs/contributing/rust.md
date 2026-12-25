@@ -162,6 +162,17 @@ pointing every copy at one target directory; with such a tool, keep `target/`
 in place with `mbx settings set target.views false`. Ordinary git worktrees
 need nothing.
 
+**Line numbers in backtraces.** Test builds hold no debug information. A failed
+assertion still names its file and line, but a backtrace shows only function
+names. To see the lines, too, set it for one command:
+
+```sh
+RUST_BACKTRACE=1 CARGO_PROFILE_DEV_DEBUG=line-tables-only cargo test -p sheetwrite-engine NAME
+```
+
+Cargo keeps both builds, so going back compiles nothing again. A debugger needs
+`CARGO_PROFILE_DEV_DEBUG=full`.
+
 **`wasm-opt` outputs.** The package builds run `wasm-pack` through
 `scripts/wasm-pack.ts`, which puts `scripts/bin` first on `PATH`; `wasm-pack`
 runs the first `wasm-opt` it finds, so `wasm-opt` goes through
