@@ -63,6 +63,8 @@ import { protocolCaptureMeta } from "./protocol-meta.js";
 import { forceGc, mib, ms, now, summarize } from "./stats.js";
 
 export const FORMULA_SIZES = [1_000, 10_000, 100_000] as const;
+/** What the engine may hold after all workloads of a capture. */
+const ENGINE_MEMORY_LIMIT = 512 * 1024 * 1024;
 /** Each lookup function runs once as a first-recalculation workload and once as a key-edit one. */
 const LOOKUP_EDIT_SUFFIX = "-edit";
 /** Key-table sizes of the mixed-type exact lookup rows. */
@@ -805,19 +807,34 @@ function probe_memory(formulas: number): FormulaMemoryResult {
   return { formulas, wasmDeltaBytes: value.wasmDeltaBytes };
 }
 
-async function run_memory_mode(formulas: number): Promise<FormulaMemoryResult> {
+async function engine_memory(): Promise<WebAssembly.Memory> {
   // The engine runs already; its glue then only gives its memory. Every version has this call.
   const { default: running_engine } = await import(ENGINE_GLUE_PATH.href);
   const wasm: { memory: WebAssembly.Memory } = await running_engine({
     module_or_path: readFileSync(WASM_PATH),
   });
+  return wasm.memory;
+}
+
+/** The engine's memory never shrinks, so one look after the last workload sees the largest one. */
+async function check_engine_memory(): Promise<void> {
+  const bytes = (await engine_memory()).buffer.byteLength;
+  assert(
+    bytes < ENGINE_MEMORY_LIMIT,
+    `the workloads left the engine with ${mib(bytes)}, the limit is ${mib(ENGINE_MEMORY_LIMIT)}`,
+  );
+  console.error(`engine memory after all workloads: ${mib(bytes)}`);
+}
+
+async function run_memory_mode(formulas: number): Promise<FormulaMemoryResult> {
+  const memory = await engine_memory();
   forceGc();
-  const before = wasm.memory.buffer.byteLength;
+  const before = memory.buffer.byteLength;
   const fixture = createFormulaFixture("independent-first-recompute", formulas);
   fixture.run();
   assert(fixture.check() === formulas, "memory fixture");
   forceGc();
-  return { formulas, wasmDeltaBytes: wasm.memory.buffer.byteLength - before };
+  return { formulas, wasmDeltaBytes: memory.buffer.byteLength - before };
 }
 
 function markdown(result: CompleteFormulaBenchmarkResult): string {
@@ -897,6 +914,7 @@ async function run_benchmark(
   const capture = protocolCaptureMeta();
   const source = currentFormulaSourceProvenance(capture.commit);
   const workloads = run_workloads(smoke);
+  await check_engine_memory();
   const memory = smoke ? [probe_memory(1_000)] : FORMULA_SIZES.map(probe_memory);
   const baseline_identity = baseline ? formulaRegressionBaselineIdentity(baseline) : undefined;
   let regression: PassedRegressionGate | BlockedRegressionGate;
