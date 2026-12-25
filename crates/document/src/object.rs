@@ -4,10 +4,10 @@ pub(crate) mod shared;
 pub(crate) mod shifted;
 
 use crate::areas::Areas;
+use crate::contents::ContentId;
 use crate::defined_name::{DefinedName, NameTarget};
 use crate::formula::FormulaChange;
 use crate::ids::{ObjectId, ObjectScope};
-use crate::images::ImageId;
 use crate::link::Link;
 use crate::merge::Merge;
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
@@ -189,11 +189,19 @@ impl DocumentObject {
     }
 
     /// The image that is needed to show it.
-    pub(crate) fn image_id(&self) -> Option<ImageId> {
+    pub(crate) fn image_id(&self) -> Option<ContentId> {
         if let Self::OnDemand(object) = self {
             object.image_id()
         } else {
             None
+        }
+    }
+
+    pub(crate) fn content_ids(&self) -> Vec<ContentId> {
+        if let Self::OnDemand(object) = self {
+            object.content_ids()
+        } else {
+            Vec::new()
         }
     }
 

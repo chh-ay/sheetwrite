@@ -49,4 +49,5 @@ object_types! {
     StoredTable = "storedTable" on Workbook,
     SavedQuery = "savedQuery" on Workbook,
     Pivot = "pivot" on Workbook,
+    KeptPart = "keptPart" on Sheet | Workbook,
 }

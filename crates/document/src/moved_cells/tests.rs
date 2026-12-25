@@ -163,6 +163,7 @@ fn cells_of_object(object: &DocumentObject) -> BTreeSet<CellPos> {
             | OnDemandObject::StoredTable(_)
             | OnDemandObject::SavedQuery(_)
             | OnDemandObject::Pivot(_)
+            | OnDemandObject::KeptPart(_)
             | OnDemandObject::DashboardItem(_)
             | OnDemandObject::ValidationRule(_)
             | OnDemandObject::ConditionalFormat(_) => panic!("{object:?} is tested elsewhere"),

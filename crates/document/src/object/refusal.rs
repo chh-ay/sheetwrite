@@ -54,6 +54,10 @@ pub enum ObjectRefusal {
     OverlapsDashboardItem(ObjectKey),
     /// The image has to be added before the picture that shows it.
     ImageNotFound(ObjectKey),
+    /// Bytes of a kept part aren't in the workbook.
+    ContentNotFound(ObjectKey),
+    /// A link leads nowhere, or the place isn't one of its scope.
+    KeptPartIsDamaged(ObjectKey),
 }
 
 impl ObjectRefusal {
@@ -87,6 +91,8 @@ impl ObjectRefusal {
             Self::PivotsReadDifferentSources(_) => "pivots-read-different-sources",
             Self::OverlapsDashboardItem(_) => "overlaps-dashboard-item",
             Self::ImageNotFound(_) => "image-not-found",
+            Self::ContentNotFound(_) => "content-not-found",
+            Self::KeptPartIsDamaged(_) => "kept-part-is-damaged",
         }
     }
 
@@ -119,7 +125,9 @@ impl ObjectRefusal {
             | Self::PivotHasProblem { pivot: key, .. }
             | Self::PivotsReadDifferentSources(key)
             | Self::OverlapsDashboardItem(key)
-            | Self::ImageNotFound(key) => Some(key),
+            | Self::ImageNotFound(key)
+            | Self::ContentNotFound(key)
+            | Self::KeptPartIsDamaged(key) => Some(key),
         }
     }
 }

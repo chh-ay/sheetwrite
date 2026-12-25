@@ -3,6 +3,7 @@
 
 mod dashboard_items;
 mod data_model;
+mod kept_parts;
 mod named_views;
 mod names;
 mod overlap;
@@ -14,6 +15,7 @@ mod sparklines;
 mod tables;
 mod workbook_names;
 
+use crate::contents::Contents;
 use crate::ids::ObjectScope;
 use crate::images::Images;
 use crate::object::change::{ObjectChanges, ObjectKey};
@@ -29,6 +31,7 @@ pub(crate) use tables::merges_on_tables;
 pub(crate) fn check(
     objects: &Objects,
     images: &Images,
+    contents: &Contents,
     previous: &ObjectChanges,
 ) -> Result<(), ObjectRefusal> {
     if let Some(note) = object_in_the_way(objects, previous, ObjectType::Note) {
@@ -46,7 +49,7 @@ pub(crate) fn check(
         .iter()
         .any(|(key, _)| key.object_type.is_on_demand())
     {
-        check_on_demand_family(objects, images, previous)?;
+        check_on_demand_family(objects, images, contents, previous)?;
     }
 
     check_tables(objects, previous)
@@ -68,9 +71,11 @@ pub(crate) fn check_tables(
 fn check_on_demand_family(
     objects: &Objects,
     images: &Images,
+    contents: &Contents,
     previous: &ObjectChanges,
 ) -> Result<(), ObjectRefusal> {
     pictures::check(objects, images, previous)?;
+    kept_parts::check(objects, contents, previous)?;
     named_views::check(objects, previous)?;
     sparklines::check(objects, previous)?;
     data_model::check(objects, previous)?;

@@ -1,6 +1,6 @@
 use crate::anchor::Anchor;
+use crate::contents::ContentId;
 use crate::ids::{ObjectId, ObjectScope};
-use crate::images::ImageId;
 use crate::layer::Layer;
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::{checked_text, record};
@@ -19,7 +19,7 @@ checked_text! {
 record! {
     Picture {
         id: ObjectId = "id",
-        image_id: ImageId = "imageId",
+        image_id: ContentId = "imageId",
         anchor: Anchor = "anchor",
         layer: Layer = "layer",
         /// As in Excel's Selection Pane, such as "Picture 1".

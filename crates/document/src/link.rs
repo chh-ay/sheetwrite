@@ -8,7 +8,7 @@ use crate::short_text::ShortText;
 use crate::tabs::Tabs;
 use crate::text_rules::is_within;
 
-const ADDRESS_UNITS_MAX: usize = 2_048;
+pub(crate) const ADDRESS_UNITS_MAX: usize = 2_048;
 
 /// An `http:`, `https:` or `mailto:` address that names no user or password and
 /// hides no control character. The browser checks it again before it opens it.

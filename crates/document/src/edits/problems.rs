@@ -283,7 +283,9 @@ fn object_problem(refusal: &ObjectRefusal) -> Problem {
         | ObjectRefusal::PivotHasProblem { .. }
         | ObjectRefusal::PivotsReadDifferentSources(_)
         | ObjectRefusal::OverlapsDashboardItem(_)
-        | ObjectRefusal::ImageNotFound(_) => (
+        | ObjectRefusal::ImageNotFound(_)
+        | ObjectRefusal::ContentNotFound(_)
+        | ObjectRefusal::KeptPartIsDamaged(_) => (
             ProblemCode::InvalidEdit,
             format!("The workbook refuses the edit: {}.", refusal.code()),
         ),
