@@ -19,7 +19,6 @@ use crate::edits::value_problems::value_problems;
 use crate::edits::workbook::{area_of_block, EditedSheet, EditedWorkbook};
 use crate::ids::SheetId;
 use crate::problem::{Problem, ProblemCode};
-use crate::style_runs::StyleRuns;
 use crate::validation_rule::{AlertStyle, ValidationRule};
 
 /// As many as the largest sheet that the engine holds in memory.
@@ -95,7 +94,6 @@ impl Planner<'_> {
         match edit {
             Edit::WriteCells { target, values } => self.add_write(&target, values),
             Edit::ClearCells { target } => self.add_clear(&target),
-            Edit::StyleCells { sheet_name, styles } => self.add_styles(&sheet_name, &styles),
             Edit::NotSupported(action) => Err(Box::new(Problem::new(
                 ProblemCode::EditNotSupported,
                 format!("The edit {} isn't possible here yet.", action.word()),
@@ -166,31 +164,6 @@ impl Planner<'_> {
             let message = format!("{address} already holds this.");
             self.report(Problem::new(ProblemCode::NoChange, message).at(address.clone()));
         }
-        Ok(())
-    }
-
-    /// The styles of closed cells stay. Nobody asks a validation rule about a style.
-    fn add_styles(&mut self, sheet_name: &str, styles: &StyleRuns) -> Result<(), Refusal> {
-        let address = A1Reference::new(Some(sheet_name), styles.area());
-        let sheet = sheet_of(self.workbook, &address)?;
-        let target = Target {
-            sheet: &sheet,
-            area: styles.area(),
-        };
-        self.check_size(&target)?;
-
-        let closed = self.closed_areas(&sheet, target.area);
-        let open = open_cells(target.area, &closed);
-        if open.is_empty() {
-            return Ok(());
-        }
-
-        self.list.changes.push(Change::Styles {
-            sheet: sheet.sheet_id.clone(),
-            styles: styles.without(&closed),
-        });
-        let references = open.into_iter().map(|piece| target.reference(piece));
-        self.list.written_cells.extend(references);
         Ok(())
     }
 

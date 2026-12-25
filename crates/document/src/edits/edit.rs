@@ -7,7 +7,6 @@ use crate::edits::result::Problems;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{choice, entries_from_json, Choice, Fields, Input, RecordError};
 use crate::style::place_in_style;
-use crate::style_runs::StyleRuns;
 
 choice! {
     EditAction {
@@ -41,12 +40,6 @@ pub enum Edit {
     },
     /// Leaves styles, notes and everything else in place.
     ClearCells { target: A1Reference },
-    /// Gives each cell its own style and keeps the content. Only a program that has
-    /// the workbook's styles makes this one: a text can't name them.
-    StyleCells {
-        sheet_name: String,
-        styles: StyleRuns,
-    },
     /// Planning refuses it by its name.
     NotSupported(EditAction),
 }

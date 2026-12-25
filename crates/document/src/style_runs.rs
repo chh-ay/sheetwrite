@@ -1,5 +1,4 @@
-use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, Axis};
+use sheetwrite_base::Area;
 
 /// Neighbouring cells with one style.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,35 +37,6 @@ impl StyleRuns {
     pub(crate) fn from_runs(area: Area, runs: Vec<StyleRun>) -> Option<Self> {
         let cell_count: u64 = runs.iter().map(|run| run.cell_count).sum();
         (cell_count == cells_in(area)).then_some(Self { area, runs })
-    }
-
-    /// Leaves the cells of `places` alone.
-    pub(crate) fn without(&self, places: &[Area]) -> Self {
-        if places.is_empty() {
-            return self.clone();
-        }
-
-        let mut styles: Vec<Option<u32>> = self.styles().collect();
-        let (rows, columns) = (self.area.lines(Axis::Row), self.area.lines(Axis::Column));
-        let row_count = usize_from_u32(rows.count());
-        let left = places
-            .iter()
-            .filter_map(|place| place.intersection(self.area));
-        for place in left {
-            let own_rows = place.lines(Axis::Row);
-            let start = usize_from_u32(own_rows.first() - rows.first());
-            let own_columns = place.lines(Axis::Column);
-            for column in own_columns.first()..=own_columns.last() {
-                let top = usize_from_u32(column - columns.first()) * row_count + start;
-                let cells = styles.iter_mut().skip(top);
-                cells
-                    .take(usize_from_u32(own_rows.count()))
-                    .for_each(|style| *style = None);
-            }
-        }
-
-        // As many styles as before.
-        Self::new(self.area, styles).unwrap_or_else(|| self.clone())
     }
 
     #[must_use]

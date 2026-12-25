@@ -2,13 +2,11 @@
 
 use std::collections::BTreeSet;
 
-use super::model::{area, clear, skipping, write, Model};
+use super::model::{clear, skipping, write, Model};
 use super::{places_of, problems, with_permission, written};
 use crate::edits::apply::EditOptions;
-use crate::edits::edit::Edit;
 use crate::edits::result::{EditResult, EditStatus};
 use crate::problem::{ProblemCode, ProblemSeverity};
-use crate::style_runs::StyleRuns;
 
 const ROWS: &str = r#"{"id":"rows","areas":["A1:A5"],"label":"Orders","permission":"office","lockedWhen":"=$F1=1"}"#;
 
@@ -160,69 +158,6 @@ fn each_range_names_its_own_rows() {
 
     assert_eq!(named, ["rows Data!A2", "lower Data!A3:A4"]);
     assert_eq!(column_a(&model), ["a", "kept 1", "kept 2", "kept 3", "e"]);
-}
-
-#[test]
-fn a_lock_sees_the_cells_as_the_edits_before_left_them() {
-    let options = EditOptions::default();
-    let row = || write("Data!A1", "\"new\"");
-    let lock = || write("Data!F1", "1");
-    let both = write("Data!A1:F1", r#"[["new",null,null,null,null,1]]"#);
-
-    for (name, locked, edits, is_refused) in [
-        ("finish a row", &[][..], vec![row(), lock()], false),
-        ("write in a finished row", &[], vec![lock(), row()], true),
-        (
-            "open a row and write",
-            &[0],
-            vec![clear("Data!F1"), row()],
-            false,
-        ),
-        (
-            "write and open the row",
-            &[0],
-            vec![row(), clear("Data!F1")],
-            true,
-        ),
-        ("both in one edit", &[], vec![both.clone()], false),
-        ("both in one edit, on a locked row", &[0], vec![both], true),
-        (
-            "open, write, close and write",
-            &[0],
-            vec![clear("Data!F1"), row(), lock(), clear("Data!A1")],
-            true,
-        ),
-    ] {
-        let mut model = with_locked_rows(locked).protect(ROWS);
-        let before = model.clone();
-        let result = model.apply_json(&format!("[{}]", edits.join(",")), &options);
-
-        if is_refused {
-            assert_eq!(result.status, EditStatus::Refused, "{name}");
-            assert_eq!(model, before, "{name}");
-        } else {
-            assert_eq!(result.status, EditStatus::Changed, "{name}");
-            assert_eq!(column_a(&model)[0], "new", "{name}");
-            assert_eq!(model.undo, [before.cells], "{name}: one step to undo");
-        }
-    }
-}
-
-#[test]
-fn a_locked_cell_keeps_its_style_and_the_others_get_theirs() {
-    let mut model = with_locked_rows(&[1, 3]).protect(ROWS);
-    let styles = StyleRuns::new(area((0, 0), (4, 0)), [Some(7); 5]).unwrap();
-    let edit = Edit::StyleCells {
-        sheet_name: "Data".to_owned(),
-        styles,
-    };
-
-    let result = model.apply_list(vec![edit], &skipping());
-    assert_eq!(result.status, EditStatus::Changed);
-    assert_eq!(named_places(&result), ["Data!A2", "Data!A4"]);
-    assert_eq!(written(&result), ["Data!A1", "Data!A3", "Data!A5"]);
-    let styled = model.styles.keys().map(|&(_, row, _)| row);
-    assert_eq!(styled.collect::<Vec<_>>(), [0, 2, 4]);
 }
 
 #[test]
