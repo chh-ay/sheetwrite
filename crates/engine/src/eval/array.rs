@@ -9,8 +9,9 @@ use std::ops::Range;
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
+use super::argument::{Argument, Reference};
 use super::functions::module_of;
-use crate::calc::{Ast, Func, LAMBDA_CALL};
+use crate::calc::{Ast, Func, LAMBDA_CALL, SHEET_ROWS};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::families::{is_resident, Module};
 use crate::sheet_handle::SheetHandle;
@@ -28,7 +29,7 @@ use super::matrix::{
     intersection_range, optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS,
 };
 use super::range_view::ValueRows;
-use super::reference::{is_runtime_reference, RewriteAt, RewriteScope};
+use super::reference::{is_runtime_reference, is_single_cell, RewriteAt, RewriteScope};
 use super::shape::Extent;
 use super::value::{bool_from_value, number_from_value};
 use super::{EvalAt, EvalPass};
@@ -972,37 +973,29 @@ impl CellStore {
     }
 
     /// The rows or columns that CHOOSEROWS or CHOOSECOLS are asked for. An
-    /// argument is a number, or a list of them in one row or one column. The
-    /// error of an entry in a list counts only once those before it are found.
+    /// argument is a number, or a list of them in one row or one column. A
+    /// reference to one cell is no list, but `{TRUE}` is one, where only numbers
+    /// count. The error of an entry in a list counts only once those before it
+    /// are found. `#NUM!` for more entries than a sheet has rows.
     fn chosen_positions(
         &self,
         arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<Vec<FormulaResult<i32>>> {
-        let EvalAt { sheet, depth } = at;
         let mut positions = Vec::with_capacity(arguments.len());
         for ast in arguments {
-            let Some(evaluated) = self.eval_dynamic_array(ast, sheet, pass, depth + 1) else {
-                let value = self.scalar_array_arg(ast, sheet, pass, depth + 1);
-                positions.push(Ok(chosen_position(&value)?));
-                continue;
+            let one_value = match self.eval_argument(ast, at.deeper(), pass) {
+                Argument::Value(value) => value,
+                Argument::Reference(cell @ Reference::Range(range)) if is_single_cell(range) => {
+                    self.eval_one_cell(&cell, at.depth + 1, pass)
+                }
+                array @ (Argument::Reference(_) | Argument::Array(_)) => {
+                    add_listed_positions(&mut positions, &self.argument_matrix(array, at, pass)?)?;
+                    continue;
+                }
             };
-
-            let list = evaluated?;
-            if list.rows > 1 && list.columns > 1 {
-                return Err(FormulaError::Value);
-            }
-            // One cell is read like a value; in a list only numbers count.
-            let read = if list.cell_count() > 1 {
-                chosen_position_in_list
-            } else {
-                chosen_position
-            };
-            list.try_each(&mut |value| {
-                positions.push(read(&value));
-                Ok(())
-            })?;
+            positions.push(Ok(chosen_position(&one_value)?));
         }
         Ok(positions)
     }
@@ -1074,6 +1067,23 @@ fn chosen_position(value: &Value) -> FormulaResult<i32> {
     (position != 0)
         .then_some(position)
         .ok_or(FormulaError::Value)
+}
+
+fn add_listed_positions(
+    positions: &mut Vec<FormulaResult<i32>>,
+    list: &EvalMatrix,
+) -> FormulaResult<()> {
+    if list.rows > 1 && list.columns > 1 {
+        return Err(FormulaError::Value);
+    }
+    if positions.len() + list.cell_count() > usize_from_u32(SHEET_ROWS) {
+        return Err(FormulaError::Num);
+    }
+
+    list.try_each(&mut |value| {
+        positions.push(chosen_position_in_list(&value));
+        Ok(())
+    })
 }
 
 fn chosen_position_in_list(value: &Value) -> FormulaResult<i32> {

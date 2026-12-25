@@ -81,11 +81,12 @@ fn sequence_bound(arguments: &[Ast]) -> SizeBound {
 
 impl CellStore {
     /// How many rows or columns the arguments after the first of CHOOSEROWS or
-    /// CHOOSECOLS name, when the formula tells it. A list counts with each entry.
+    /// CHOOSECOLS name, when the formula tells it. A list counts with each entry;
+    /// one that may fail as a whole has a single entry then, so it tells nothing.
     fn chosen_count(&self, chosen: &[Ast], sheet: SheetHandle) -> Option<usize> {
         chosen
             .iter()
-            .map(|argument| self.argument_bound(argument, sheet).known())
+            .map(|argument| self.argument_bound(argument, sheet).certain())
             .try_fold(0, |count: usize, list| count.checked_add(list?.cells()))
     }
 
