@@ -818,7 +818,7 @@ export class StoreDataEngine {
       this.view.flushHiddenRows();
       for (const sheet of workbook.sheets) {
         for (const table of sheet.tables ?? []) {
-          if (!this.sync_table(sheet.id, table, true)) {
+          if (!this.sync_table(sheet, table, true)) {
             throw store_failure(
               "invalid-snapshot",
               errorMessage("store-table-invalid", `invalid workbook table: ${table.id}`),
@@ -1354,9 +1354,10 @@ export class StoreDataEngine {
   }
 
   /** Whether the engine took the table: it alone decides whether it fits the workbook. */
-  private sync_table(sheet: SheetId, table: WorkbookTable, is_new: boolean): boolean {
+  private sync_table(sheet: Sheet, table: WorkbookTable, is_new: boolean): boolean {
     const { range } = table;
-    if (range.sheet !== sheet) return false;
+    // The binding would cut a number past 32 bits.
+    if (!rangeInSheet(range, sheet)) return false;
     const text_bytes =
       (table.id.length +
         table.name.length +
@@ -4348,7 +4349,7 @@ export class StoreDataEngine {
         if (!sheet) return false;
         const table = structuredClone(patch.table);
         dropInactiveTableFilters(table);
-        if (!this.sync_table(sheet.id, table, true)) {
+        if (!this.sync_table(sheet, table, true)) {
           return !this.by_peer && this.refuse(REFUSED_TABLE);
         }
         if (this.by_peer) this.objects.readMergesAgain(sheet);
@@ -4388,7 +4389,7 @@ export class StoreDataEngine {
         if (next.autoFilter === undefined) delete next.autoFilter;
         if (next.sortState === undefined) delete next.sortState;
         dropInactiveTableFilters(next);
-        if (!this.sync_table(sheet.id, next, false)) {
+        if (!this.sync_table(sheet, next, false)) {
           return !this.by_peer && this.refuse(REFUSED_TABLE);
         }
         if (this.by_peer) this.objects.readMergesAgain(sheet);
@@ -5233,7 +5234,7 @@ export class StoreDataEngine {
     if (!this.objects.load([sheet])) return false;
 
     this.sync_sheet_order();
-    if (sheet.tables?.some((table) => !this.sync_table(sheet.id, table, true))) {
+    if (sheet.tables?.some((table) => !this.sync_table(sheet, table, true))) {
       this.remove_sheet_snapshot(sheet.id);
       return false;
     }

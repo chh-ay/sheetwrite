@@ -96,10 +96,10 @@ import type { WorkbookTable } from "./types/table.js";
 import type { TransactionResourceLimits } from "./types/transaction.js";
 import {
   arrayAt,
-  checkComposed,
   checkField,
   checkFields,
   checkLength,
+  checkName,
   checkValue,
   type DocumentValidationError,
   type FieldReader,
@@ -117,7 +117,7 @@ import {
 import { isWorkbookFontFamily, MAX_FONT_FAMILY_LENGTH } from "./workbook-font.js";
 import {
   DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
-  MAX_TABLE_STYLE_NAME_LENGTH,
+  MAX_TABLE_NAME_LENGTH,
   MAX_TOTALS_LABEL_LENGTH,
   tableFitsSnapshot,
   tableHasDataRow,
@@ -1474,8 +1474,8 @@ function validate_workbook_table_column_shape(
   const column = recordAt(value, path, errors);
   if (!column) return;
   checkFields(column, path, errors, TABLE_COLUMN_FIELDS);
-  checkComposed(column, "id", path, errors);
-  checkComposed(column, "name", path, errors);
+  checkName(column, "id", MAX_TABLE_NAME_LENGTH, path, errors);
+  checkName(column, "name", MAX_TABLE_NAME_LENGTH, path, errors);
   checkLength(column, "totalsRowLabel", MAX_TOTALS_LABEL_LENGTH, path, errors);
   const filter = ownValue(column, "filter");
   if (filter !== undefined) validate_filter_shape(filter, `${path}.filter`, errors);
@@ -1516,7 +1516,7 @@ function validate_workbook_table_shape(
   const table = recordAt(value, path, errors);
   if (!table) return;
   checkFields(table, path, errors, partial ? TABLE_PATCH_NAME_FIELDS : TABLE_ID_FIELDS);
-  checkComposed(table, "name", path, errors);
+  checkName(table, "name", MAX_TABLE_NAME_LENGTH, path, errors);
 
   const range = ownValue(table, "range");
   if (range !== undefined || !partial) validate_range_shape(range, `${path}.range`, errors);
@@ -1544,7 +1544,7 @@ function validate_workbook_table_shape(
     const style = recordAt(style_value, style_path, errors);
     if (style) {
       checkFields(style, style_path, errors, TABLE_STYLE_FIELDS);
-      checkLength(style, "name", MAX_TABLE_STYLE_NAME_LENGTH, style_path, errors);
+      checkLength(style, "name", MAX_TABLE_NAME_LENGTH, style_path, errors);
     }
   } else if (!partial && style_value === null) {
     invalid(errors, `${path}.style`, "Table style may not be null");

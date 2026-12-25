@@ -1,7 +1,7 @@
 import { colToA1, labelToCol } from "./a1.js";
 import { isStyle } from "./cell-style-validation.js";
 import { formulaNameKey } from "./name-key.js";
-import { rangesIntersect } from "./store/ranges.js";
+import { rangeInSheet, rangesIntersect } from "./store/ranges.js";
 import type { Sheet } from "./types/document.js";
 import type { WorkbookTable, WorkbookTableXmlElement } from "./types/table.js";
 
@@ -15,6 +15,9 @@ export const TABLE_STYLE_FAMILIES = [
   ["Dark", 11],
 ] as const;
 
+/** For a table, a column, a column's ID and a style. The engine refuses longer ones, too. */
+export const MAX_TABLE_NAME_LENGTH = 255;
+
 /** Size limits for workbook tables. */
 export const DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS = Object.freeze({
   /** The largest number of tables in one workbook. */
@@ -22,12 +25,11 @@ export const DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS = Object.freeze({
   /** The largest number of columns in one table. */
   maxColumnsPerTable: 16_384,
   /** The longest table or column name, in UTF-16 code units. */
-  maxNameLength: 255,
+  maxNameLength: MAX_TABLE_NAME_LENGTH,
 });
 
 /** As many characters as one cell holds in Excel. */
 export const MAX_TOTALS_LABEL_LENGTH = 32_767;
-export const MAX_TABLE_STYLE_NAME_LENGTH = 255;
 
 /** Stable reason code returned when a workbook table name is rejected. */
 export type WorkbookTableNameIssueCode =
@@ -318,11 +320,10 @@ export function tableFitsSnapshot(
   const name = table.name.toLowerCase();
 
   return (
-    table.range.sheet === sheet.id &&
+    validateWorkbookTableName(table.name).ok &&
+    rangeInSheet(table.range, sheet) &&
     start.row <= end.row &&
     start.col <= end.col &&
-    end.row < sheet.rowCount &&
-    end.col < sheet.columns.length &&
     table.columns.length === end.col - start.col + 1 &&
     are_different(table.columns.map((column) => column.id)) &&
     are_different(table.columns.map((column) => column.name.toLowerCase())) &&

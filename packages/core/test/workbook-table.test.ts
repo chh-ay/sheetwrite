@@ -132,7 +132,8 @@ describe("canonical workbook tables", () => {
     );
   });
 
-  it("refuses a table with a taken id, and keeps the one that has it", () => {
+  it("refuses a table with a taken id or a reversed range, and keeps the others", () => {
+    const reversed = { sheet: "summary", start: { row: 3, col: 1 }, end: { row: 0, col: 0 } };
     const on = (sheet: string): WorkbookTable => ({
       ...table("Other"),
       range: { sheet, start: { row: 0, col: 0 }, end: { row: 3, col: 1 } },
@@ -142,6 +143,7 @@ describe("canonical workbook tables", () => {
     const edits: DocumentOp[] = [
       { op: "addTable", table: on("data") },
       { op: "addTable", table: on("summary") },
+      { op: "addTable", table: { ...on("summary"), id: "new", range: reversed } },
       { op: "addSheet", sheet: added_sheet },
     ];
     for (const edit of edits) {
@@ -172,6 +174,28 @@ describe("canonical workbook tables", () => {
   ])("rejects unsafe table-rule %s before snapshot allocation", (_name, auto_filter) => {
     const candidate = { ...table(), autoFilter: auto_filter };
     expect(validateWorkbookSnapshot(snapshot([candidate])).ok).toBe(false);
+  });
+
+  it("checks a saved table's names as strictly as an edit does", () => {
+    const changes = (length: number): ((table: WorkbookTable) => void)[] => [
+      (saved) => (saved.name = "x".repeat(length)),
+      (saved) => (saved.columns[0]!.id = "x".repeat(length)),
+      (saved) => (saved.columns[0]!.name = "x".repeat(length)),
+    ];
+    const accepted = (change: (table: WorkbookTable) => void) => {
+      const saved = table();
+      change(saved);
+      const store = new SheetwriteStore(workbook());
+      const { status } = store.applyTransaction({ patches: [{ op: "addTable", table: saved }] });
+      store.dispose();
+      return [validateWorkbookSnapshot(snapshot([saved])).ok, status === "applied"];
+    };
+    expect(changes(255).map(accepted)).toEqual(Array(3).fill([true, true]));
+    expect(changes(256).map(accepted)).toEqual(Array(3).fill([false, false]));
+
+    const names = ["A1", "XFE1", "R1C1", "a b", "1a", "a?b"];
+    const named = names.map((name) => accepted((saved) => (saved.name = name)));
+    expect(named).toEqual(names.map(() => [false, false]));
   });
 
   it("takes a totals-row label as long as a cell's text", () => {
