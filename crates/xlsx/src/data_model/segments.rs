@@ -4,7 +4,8 @@ use super::Budget;
 use crate::error::{ModelFault, Result};
 use crate::fields::Fields;
 
-/// The value of a run whose rows are among the packed ones.
+/// The value of a run whose rows are the first packed ones. A later such run has this less the
+/// number of packed rows before it.
 const PACKED_RUN: i32 = -1;
 const WORD_BITS: u32 = u64::BITS;
 
@@ -52,6 +53,7 @@ impl Segment {
     fn unpack(&self, runs: &[Word], packed: &[Word], ids: &mut Vec<i32>) -> Option<()> {
         let end = ids.len() + self.row_count;
         let mut packed_ids = self.packed_ids(packed);
+        let mut next_packed_run = PACKED_RUN;
         for run in runs.get(..self.run_count)? {
             let (count, id) = u32_halves(u64::from_le_bytes(*run));
             let value = id.cast_signed();
@@ -60,9 +62,12 @@ impl Segment {
                 return None;
             }
 
-            if value == PACKED_RUN {
+            if value == next_packed_run {
                 let rows = run_end - ids.len();
                 ids.extend(packed_ids.by_ref().take(rows));
+                next_packed_run = value.checked_sub_unsigned(count)?;
+            } else if value < 0 {
+                return None;
             } else {
                 ids.resize(run_end, value);
             }

@@ -3,6 +3,7 @@ use std::io::Cursor;
 use sheetwrite_document::PackedValue;
 
 use super::lz77::decompress;
+use super::segments::Segment;
 use super::*;
 use crate::zip::reader::Archive;
 use crate::{ErrorKind, Input};
@@ -206,6 +207,38 @@ fn rows_that_a_small_file_only_claims_take_no_memory() {
         matches!(refused.kind(), ErrorKind::TooLarge(_)),
         "{refused}"
     );
+}
+
+/// Excel numbers the packed runs by the packed rows before them: the second one here begins with
+/// packed row 2, so its value is -3.
+#[test]
+fn rows_are_packed_in_several_runs() {
+    let runs = [[-1, 2], [9, 3], [-3, 2]];
+    let packed = 0b11_10_01_00_u64;
+    let file = |runs: [[i32; 2]; 3]| -> Vec<u8> {
+        let runs = runs.iter().flatten().flat_map(|half| half.to_le_bytes());
+        let mut bytes = 3_i64.to_le_bytes().to_vec();
+        bytes.extend(runs);
+        bytes.extend(1_i64.to_le_bytes());
+        bytes.extend(packed.to_le_bytes());
+        bytes
+    };
+    let segment = Segment {
+        row_count: 7,
+        bits_per_row: 2,
+        first_id: 3,
+        run_count: 3,
+    };
+    let read = |runs| {
+        let mut budget = Budget {
+            limits: Limits::default(),
+            bytes_used: 0,
+        };
+        read_ids(&file(runs), &[segment], &mut budget)
+    };
+
+    assert_eq!(read(runs).unwrap(), [3, 4, 9, 9, 9, 5, 6]);
+    assert!(read([[-1, 2], [9, 3], [-2, 2]]).is_err());
 }
 
 /// A damaged byte gives an error or other values, and a file that ends early always an error.
