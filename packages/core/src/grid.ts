@@ -1050,23 +1050,20 @@ export class GridImpl implements Grid {
     );
     this.host = host;
     this.heldInput = new HeldInput({
-      grid: this,
       element: host,
       actOnKey: (key) => this.interactions.actOnKey(key),
       enter: (cell) => this.interactions.enter(cell, "stay"),
       place: () => ({ sheet: this.active_sheet, selection: this.getSelection() }),
-      goTo: ({ sheet = this.active_sheet, selection }) => {
+      goTo: ({ sheet, selection }) => {
         if (sheet === this.active_sheet && this.interactions.pointAt(selection)) return true;
         if (!this.interactions.leaveEdit()) return false;
         this.setActiveSheet(sheet);
         this.setSelection(selection);
         return true;
       },
-      leaveEdit: () => this.interactions.leaveEdit(),
       changesAllowed: () => {
-        if (this.store instanceof SheetwriteStore) {
-          this.store.refusesChanges = this.heldInput.isStarting;
-        }
+        const engine = storeEngine(this.store);
+        if (engine) engine.refusesChanges = this.heldInput.isStarting;
         this.sync_change_chrome();
       },
       showWait: () => this.progress({ message: "Still loading. Your input waits." }),
@@ -2569,29 +2566,18 @@ export class GridImpl implements Grid {
   private mount_tabs(sheet_tabs: typeof SheetTabs): void {
     const bar = this.tab_bar;
     if (!bar) return;
-    const actions = (grid: GridImpl) => grid.sheet_tab_actions(() => grid.sheet_tabs);
-    // While the grid starts, a change waits for its turn; `null` is a sheet to add.
-    const change = (id: SheetId | null, work: (grid: GridImpl) => SheetLifecycleResult) => {
-      if (!this.heldInput.whenStarted) return work(this);
-      this.heldInput.hold((grid) => work(grid).status !== "rejected", id === null);
-      const sheet = id ?? this.active_sheet;
-      return { status: "noop", epoch: this.store_epoch, reason: "empty", sheet } as const;
-    };
+    const tab_actions = this.sheet_tab_actions(() => this.sheet_tabs);
     this.sheet_tabs = new sheet_tabs(bar, {
       onActivate: (id) => this.setActiveSheet(id),
       focusSheet: () => this.host.focus({ preventScroll: true }),
-      onAdd: (index) => change(null, (grid) => insertSheet(grid, index)),
-      onRemove: (id) => change(id, (grid) => actions(grid).remove(id)),
-      onRename: (id, name) => change(id, (grid) => grid.renameSheet(id, name)),
-      onMove: (id, to_index) => change(id, (grid) => grid.moveSheet(id, to_index)),
-      onCommand: (command, id) => {
-        const { whenStarted: started } = this.heldInput;
-        if (started) void started.then(() => actions(this).command(command, id));
-        else actions(this).command(command, id);
-      },
-      onHide: (id) => change(id, (grid) => grid.setSheetVisibility(id, "hidden")),
-      onUnhide: (id) => change(id, (grid) => grid.setSheetVisibility(id, "visible")),
-      readOnly: this.is_view_only,
+      onAdd: (index) => insertSheet(this, index),
+      onRemove: (id) => tab_actions.remove(id),
+      onRename: (id, name) => this.renameSheet(id, name),
+      onMove: (id, to_index) => this.moveSheet(id, to_index),
+      onCommand: (command, id) => tab_actions.command(command, id),
+      onHide: (id) => this.setSheetVisibility(id, "hidden"),
+      onUnhide: (id) => this.setSheetVisibility(id, "visible"),
+      readOnly: this.read_only,
       icons: () => this.config?.icons,
     });
   }
@@ -4070,7 +4056,7 @@ export class GridImpl implements Grid {
     }
 
     this.interactions.reconcile("sheet");
-    this.heldInput.sheetShown();
+    this.heldInput.moves++;
     this.hidden_active = null;
     this.notes?.dismiss();
     this.cancel_auto_fit();
@@ -4624,6 +4610,14 @@ export class GridImpl implements Grid {
     run: (module: Module, host: AutoFilterHost) => void,
   ): void {
     if (this.lifetime.closed) return;
+    const { isStarting: is_starting, whenStarted: started, moves } = this.heldInput;
+    if (is_starting) {
+      // It opens when the grid has started, unless the person went on elsewhere.
+      void started?.then(() => {
+        if (moves === this.heldInput.moves) this.with_filter_menu(load, run);
+      });
+      return;
+    }
     const build = this.auto_filter_builds.current();
     this.load_command(
       load(),
@@ -4958,7 +4952,7 @@ export class GridImpl implements Grid {
 
   /**
    * Whether the sheet can't change now, because the app wants it so or the grid still starts.
-   * All that changes a sheet asks this; the cell editor and the tabs work, and `heldInput` waits.
+   * All that changes a sheet asks this; only the cell editor works, and what it enters waits.
    */
   private get read_only(): boolean {
     return this.is_view_only || this.heldInput.isStarting;
@@ -4972,12 +4966,12 @@ export class GridImpl implements Grid {
       this.notes?.dismiss();
     }
     this.aria_mirror.setReadOnly(read_only);
-    this.sheet_tabs?.setReadOnly(read_only);
     this.sync_change_chrome();
   }
 
   /** Bring everything that offers a change in line with `read_only`. */
   private sync_change_chrome(): void {
+    this.sheet_tabs?.setReadOnly(this.read_only);
     this.dashboard_view?.sync();
     this.reset_find_bar();
     this.emit_command_state_change();

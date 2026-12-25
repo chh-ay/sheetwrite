@@ -8,7 +8,6 @@
 
 import type { OpenedCell } from "./cell-entry.js";
 import type { EditNavigate } from "./editor.js";
-import type { GridImpl } from "./grid.js";
 import type { CellValue } from "./types/cell.js";
 import type { CellAddress, Selection, SheetId } from "./types/coordinates.js";
 import type { NoticeOptions, ProgressTask } from "./types/notice.js";
@@ -21,18 +20,13 @@ export interface EnteredCell {
   readonly opened: OpenedCell | undefined;
 }
 
-/** A change by a sheet tab, for the grid that is there then; false if that grid refuses it. */
-type HeldChange = (grid: GridImpl) => boolean;
-
 /** What a person sees when they press a key: the sheet and what is selected on it. */
 export interface HeldPlace {
-  /** Undefined after "add a sheet": the new sheet, whose id only the ready grid knows. */
-  readonly sheet: SheetId | undefined;
+  readonly sheet: SheetId;
   readonly selection: Selection | null;
 }
 
 interface HeldInputHost {
-  readonly grid: GridImpl;
   readonly element: HTMLElement;
   /** What the grid does for a key pressed on it. */
   actOnKey(key: KeyboardEvent): void;
@@ -41,8 +35,6 @@ interface HeldInputHost {
   place(): HeldPlace;
   /** What a click on the sheet and its cells does; false if the formula in the cell editor can't take it. */
   goTo(place: HeldPlace): boolean;
-  /** Ends an open edit, as a click elsewhere does; false if its formula isn't finished. */
-  leaveEdit(): boolean;
   /** The sheet can change from now on, or no longer. */
   changesAllowed(): void;
   showWait(): ProgressTask;
@@ -50,7 +42,7 @@ interface HeldInputHost {
 
 /** What waits, and where it belongs: clicks also act at once while something waits. */
 interface Step {
-  readonly act: KeyboardEvent | EnteredCell | HeldChange;
+  readonly act: KeyboardEvent | EnteredCell;
   readonly moves: number;
   readonly place: HeldPlace;
 }
@@ -99,7 +91,6 @@ export class HeldInput {
   private is_closed = false;
   private last_place: HeldPlace | undefined;
   private started: PromiseWithResolvers<void> | undefined;
-  private is_on_new_sheet = false;
   private is_sending = false;
   /** Where the person's focus was when the grid had started; what waits isn't meant for it. */
   private own_focus: Element | null = null;
@@ -112,9 +103,9 @@ export class HeldInput {
     return !this.is_sending && (this.state !== "ready" || this.loads > 0);
   }
 
-  /** Whether something waits that later keys must not overtake; an entry has its cell already. */
-  private get has_order(): boolean {
-    return this.steps.some(({ act }) => !("address" in act));
+  /** An entry has its cell already, so later keys may overtake it, but not a key. */
+  private get has_keys(): boolean {
+    return this.steps.some(({ act }) => act instanceof KeyboardEvent);
   }
 
   get isStarting(): boolean {
@@ -137,16 +128,16 @@ export class HeldInput {
    */
   receive(event: KeyboardEvent, shortcut: string | null, is_grid_key: boolean): boolean {
     // A key that waits already may open the cell editor, which takes more keys than the grid.
-    const is_text = this.has_order && (types_character(event) || EDITOR_KEY.test(event.key));
+    const is_text = this.has_keys && (types_character(event) || EDITOR_KEY.test(event.key));
     if (shortcut === null && !is_grid_key && !is_text) return false;
     // Another sheet shows at once, as by a click on its tab.
-    if (this.isStarting && SHEET_KEY.test(shortcut ?? "") && !this.is_on_new_sheet) return true;
+    if (this.isStarting && SHEET_KEY.test(shortcut ?? "")) return true;
     if (shortcut === null && this.works_now(event)) {
       this.moves++;
       return true;
     }
     event.preventDefault();
-    this.hold(event, shortcut === "insertSheet");
+    this.hold(event);
     return false;
   }
 
@@ -156,7 +147,7 @@ export class HeldInput {
    * more of the engine.
    */
   private works_now({ key, ctrlKey: ctrl, metaKey: meta, altKey: alt }: KeyboardEvent): boolean {
-    if (!this.isStarting || ctrl || meta || alt || this.has_order) return false;
+    if (!this.isStarting || ctrl || meta || alt || this.has_keys) return false;
     return CHARACTER.test(key) ? key !== "=" : WORKING_KEY.test(key);
   }
 
@@ -174,23 +165,8 @@ export class HeldInput {
       : undefined;
   }
 
-  /** With `adds_sheet`, what follows belongs to the sheet that `act` adds. */
-  hold(act: Step["act"], adds_sheet = false): void {
-    this.add({ act, ...this.now() });
-    this.is_on_new_sheet ||= adds_sheet;
-  }
-
-  sheetShown(): void {
-    this.is_on_new_sheet = false;
-    this.moves++;
-  }
-
-  private now(): Omit<Step, "act"> {
-    const { sheet, selection } = this.host.place();
-    return {
-      moves: this.moves,
-      place: { sheet: this.is_on_new_sheet ? undefined : sheet, selection },
-    };
+  hold(act: Step["act"]): void {
+    this.add({ act, moves: this.moves, place: this.host.place() });
   }
 
   private add(...steps: Step[]): void {
@@ -207,7 +183,6 @@ export class HeldInput {
     this.moves = before.moves;
     this.add(...before.steps.splice(0));
     if (before.last_place) this.host.goTo(before.last_place);
-    this.is_on_new_sheet = before.is_on_new_sheet;
   }
 
   loadStarted(): void {
@@ -240,7 +215,7 @@ export class HeldInput {
    * copy, a paste would bring what was copied before.
    */
   async release(): Promise<void> {
-    const now = this.now();
+    const now = { moves: this.moves, place: this.host.place() };
     let at = now;
     const go_to = (next: Omit<Step, "act">): boolean => {
       if (next.moves === at.moves) return true;
@@ -261,9 +236,7 @@ export class HeldInput {
         if (next === undefined) break;
         const { act } = next;
         if (act instanceof KeyboardEvent) is_done = go_to(next) && this.act(act);
-        else if (typeof act === "function") {
-          is_done = go_to(next) && this.host.leaveEdit() && act(this.host.grid);
-        } else {
+        else {
           // Only Ctrl+Enter, which stays, enters into all that was selected.
           const is_there = act.navigate !== "stay" && act.address.sheet === at.place.sheet;
           is_done = (is_there || go_to(next)) && this.host.enter(act);

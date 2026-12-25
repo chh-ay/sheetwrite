@@ -113,7 +113,7 @@ export function buildGrid(host: HTMLElement, options: CreateGridOptions): GridIm
 /**
  * Whether a grid with the option may show on the engine's first file. Such a
  * grid may be made twice, so an option that holds the app's own code waits for
- * all of the engine.
+ * all of the engine; `config` may hold some, such as `onClick` of a toolbar item.
  */
 const SHOWS_EARLY = {
   workbook: true,
@@ -135,16 +135,24 @@ const SHOWS_EARLY = {
   addons: false,
   theme: true,
   readOnly: true,
-  config: true,
+  config: "if-plain-data",
   overscan: true,
   minColumns: true,
-} as const satisfies Record<keyof GridOptions, boolean>;
+} as const satisfies Record<keyof GridOptions, boolean | "if-plain-data">;
+
+function is_plain_data(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return typeof value !== "function";
+  const is_plain = Array.isArray(value) || Object.getPrototypeOf(value) === Object.prototype;
+  return is_plain && Object.values(value).every(is_plain_data);
+}
 
 /** A host's store lives in the engine that a second start replaces. */
 function can_start_early(options: CreateGridOptions): boolean {
   if (areAddonsInstalled() || (options.workbook && isStore(options.workbook))) return false;
   return (Object.keys(SHOWS_EARLY) as (keyof GridOptions)[]).every(
-    (key) => SHOWS_EARLY[key] || options[key] === undefined,
+    (key) =>
+      options[key] === undefined ||
+      (SHOWS_EARLY[key] === "if-plain-data" ? is_plain_data(options[key]) : SHOWS_EARLY[key]),
   );
 }
 

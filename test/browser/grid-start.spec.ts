@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 
+import type { ColumnarData, CreateGridOptions, Workbook } from "../../packages/core/src/index.js";
 import { expect, test } from "./fixtures.js";
 import { canvas, open, ORIGIN, sales, start, state } from "./grid-start/page.js";
 const amounts = (page: Page) =>
@@ -63,9 +64,8 @@ test("while a grid starts, changes of its sheets wait, and entries keep their ce
   await enter("80");
   // This key waits for the grid, although a tab has the focus by the time the grid is ready.
   await page.keyboard.press("Delete");
-  await page.getByRole("tab", { name: "Costs" }).dblclick();
-  await page.keyboard.type("Plan");
-  await page.keyboard.press("Enter");
+  await page.getByRole("tab", { name: "Costs" }).focus();
+  await expect(page.getByRole("button", { name: "Add sheet" })).toBeHidden();
   await canvas(page).click({ button: "right", position: { x: 260, y: 72 }, force: true });
   await page.waitForTimeout(300);
   await expect(page.getByRole("menuitem")).toHaveCount(0);
@@ -79,7 +79,29 @@ test("while a grid starts, changes of its sheets wait, and entries keep their ce
     ),
   );
   expect(entered).toEqual([70, 80]);
-  await expect(page.getByRole("tab", { name: "Plan" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Costs" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("button", { name: "Add sheet" })).toBeVisible();
+});
+
+test("while a grid starts, a filter button opens its menu when the grid is ready @portability", async ({
+  page,
+}) => {
+  const release = await open(page);
+  const { workbook, data } = sales() as { workbook: Workbook; data: ColumnarData };
+  const [sheet] = workbook.sheets;
+  if (!sheet) throw new Error("sales() has a sheet");
+  const range = { sheet: sheet.id, start: { row: 0, col: 0 }, end: { row: 2, col: 1 } };
+  const filtered = { ...sheet, autoFilter: { range } };
+  await start(page, { workbook: { ...workbook, sheets: [filtered] }, data });
+  await expect(canvas(page)).toBeVisible();
+  const box = await canvas(page).boundingBox();
+  const press = () => page.mouse.click((box?.x ?? 0) + 294, (box?.y ?? 0) + 46);
+  await press();
+  await page.waitForTimeout(300);
+  await expect(page.locator(".sheetwrite-autofilter")).toHaveCount(0);
+  expect(await state(page)).toBe("starting");
+  release();
+  await expect(page.locator(".sheetwrite-autofilter")).toBeVisible();
 });
 
 /** The amounts after pressing keys and dragging over their rows. */
@@ -217,6 +239,21 @@ for (const [name, options, third] of [
     expect(errors).toEqual([]);
   });
 }
+
+test("a grid whose config holds the app's own code shows when all of the engine is there", async ({
+  page,
+}) => {
+  const release = await open(page);
+  const second_file = page.waitForRequest(/rest\.wasm/);
+  await page.evaluate((options) => {
+    window.start({ ...(options as CreateGridOptions), config: { keyboard: () => false } });
+  }, sales() as unknown);
+  await second_file;
+  await page.waitForTimeout(300);
+  await expect(canvas(page)).toHaveCount(0);
+  release();
+  await expect(canvas(page)).toBeVisible();
+});
 
 test("a start that is given up leaves the element as it was", async ({ page }) => {
   const release = await open(page);

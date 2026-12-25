@@ -642,6 +642,8 @@ export class StoreDataEngine {
   private object_restores: MovedRestores = NO_RESTORES;
   private readonly window_reader: StoreWindowReader;
   private readonly snapshot_codec: StoreSnapshotCodec;
+  /** Set while the store's grid starts: the grid may be made again without the change. */
+  refusesChanges = false;
   /** Resolves when the rows of the stored tables are read, or can't be. */
   modelRowsRead: Promise<void> = Promise.resolve();
   private readonly boundary_accounting = new BoundaryResourceAccounting();
