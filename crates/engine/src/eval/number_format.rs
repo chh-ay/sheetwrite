@@ -392,29 +392,36 @@ fn push_exponent_digits(exponent: i32, width: usize, text: &mut String) {
 
 const MAX_SECTIONS: usize = 4;
 
+/// The bytes of a format code outside quotes and escapes, with their places. Every mark of a code
+/// is ASCII, so no part of a longer character passes for one.
+pub(super) fn code_bytes(code: &[u8]) -> impl Iterator<Item = (usize, u8)> + '_ {
+    let mut quoted = false;
+    let mut escaped = false;
+    code.iter().copied().enumerate().filter(move |&(_, byte)| {
+        let is_code = !quoted && !escaped && byte != b'"';
+        match byte {
+            _ if escaped => escaped = false,
+            b'"' => quoted = !quoted,
+            b'\\' => escaped = !quoted,
+            _ => {}
+        }
+        is_code
+    })
+}
+
 /// Splits at the `;` outside quotes and escapes; sections past the fourth are ignored. An array,
 /// not a `Vec`, because TEXT splits its code for every value it formats.
 fn sections(code: &str) -> ([&str; MAX_SECTIONS], usize) {
     let mut parts = [""; MAX_SECTIONS];
     let mut count = 0;
     let mut start = 0;
-    let mut quoted = false;
-    let mut escaped = false;
-    for (index, ch) in code.char_indices() {
-        match ch {
-            _ if escaped => escaped = false,
-            '\\' if !quoted => escaped = true,
-            '"' => quoted = !quoted,
-            ';' if !quoted => {
-                parts[count] = &code[start..index];
-                count += 1;
-                if count == MAX_SECTIONS {
-                    return (parts, count);
-                }
-                start = index + 1;
-            }
-            _ => {}
+    for (index, _) in code_bytes(code.as_bytes()).filter(|&(_, byte)| byte == b';') {
+        parts[count] = &code[start..index];
+        count += 1;
+        if count == MAX_SECTIONS {
+            return (parts, count);
         }
+        start = index + 1;
     }
     parts[count] = &code[start..];
     (parts, count + 1)
@@ -645,18 +652,7 @@ pub(super) fn whole_text(number: f64) -> String {
 }
 
 fn has_text_placeholder(section: &str) -> bool {
-    let mut quoted = false;
-    let mut escaped = false;
-    section.chars().any(|ch| {
-        let text = !quoted && !escaped && ch == '@';
-        match ch {
-            _ if escaped => escaped = false,
-            '\\' if !quoted => escaped = true,
-            '"' => quoted = !quoted,
-            _ => {}
-        }
-        text
-    })
+    code_bytes(section.as_bytes()).any(|(_, byte)| byte == b'@')
 }
 
 /// Excel shows no numerator from here on.

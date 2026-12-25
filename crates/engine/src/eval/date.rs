@@ -13,7 +13,7 @@ use super::day_count::{days_360_worksheet, Basis, Date};
 use super::functions::{
     bool_arg, integer_arg, number_arg, require_arity, text_arg, FuncAccumulator,
 };
-use super::number_format::{significant, whole_text};
+use super::number_format::{code_bytes, significant, whole_text};
 use super::number_locale::Shown;
 use super::value::{number_from_text, number_from_value, read_date_time};
 
@@ -284,22 +284,6 @@ const CODE_BYTES: &[u8] = b"eymdhsabg.,:[\"\\_*/";
 /// The Buddhist calendar counts from 543 years earlier.
 const BUDDHIST_YEARS: i64 = 543;
 
-/// The places of `code` outside quotes and escapes.
-fn code_places(code: &[u8]) -> impl Iterator<Item = (usize, u8)> + '_ {
-    let mut quoted = false;
-    let mut escaped = false;
-    code.iter().copied().enumerate().filter(move |&(_, byte)| {
-        let is_code = !quoted && !escaped && byte != b'"';
-        match byte {
-            _ if escaped => escaped = false,
-            b'"' => quoted = !quoted,
-            b'\\' => escaped = !quoted,
-            _ => {}
-        }
-        is_code
-    })
-}
-
 /// Whether the point at `at` starts the fraction of a second, which it does behind any unit:
 /// `hh.00` shows it too.
 fn is_second_fraction(code: &[u8], at: usize) -> bool {
@@ -308,21 +292,22 @@ fn is_second_fraction(code: &[u8], at: usize) -> bool {
 
 /// A second, or its fraction alone (`mm:.0`), makes an `m` before it minutes.
 fn second_follows(rest: &[u8]) -> bool {
-    code_places(rest)
+    code_bytes(rest)
         .find(|&(at, byte)| b"seymdhb".contains(&byte) || is_second_fraction(rest, at))
         .is_some_and(|(_, byte)| matches!(byte, b's' | b'.'))
 }
 
 const AM_PM_LEN: usize = 5;
 
+/// The length of the `AM/PM` or `A/P` that `rest` starts with, in any case; 0 without one.
 pub(super) fn meridiem_len(rest: &[u8]) -> usize {
-    if rest.starts_with(b"am/pm") {
-        AM_PM_LEN
-    } else if rest.starts_with(b"a/p") {
-        3
-    } else {
-        0
-    }
+    [&b"am/pm"[..], b"a/p"]
+        .into_iter()
+        .find(|word| {
+            rest.get(..word.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(word))
+        })
+        .map_or(0, <[u8]>::len)
 }
 
 pub(super) fn is_elapsed_unit(inside: &str) -> bool {
@@ -356,7 +341,7 @@ fn counted_unit(code: &[u8]) -> Option<u64> {
     let mut has_bracket = false;
     let mut largest = 0;
     let mut from = 0;
-    for (at, byte) in code_places(code) {
+    for (at, byte) in code_bytes(code) {
         if at < from {
             continue;
         }
@@ -388,6 +373,39 @@ fn counted_unit(code: &[u8]) -> Option<u64> {
     }
 
     has_bracket.then_some(largest)
+}
+
+/// What a date section has beside its plain codes. One scan finds the bytes that most don't have.
+struct CodeMarks {
+    is_twelve_hour: bool,
+    /// The decimals of a second that the section shows.
+    fraction_digits: usize,
+    /// See [`counted_unit`].
+    counted: Option<u64>,
+}
+
+impl CodeMarks {
+    fn of(code: &[u8]) -> Self {
+        let (mut is_twelve_hour, mut has_point, mut has_bracket) = (false, false, false);
+        for (at, byte) in code.iter().enumerate() {
+            match byte {
+                b'a' => is_twelve_hour |= meridiem_len(&code[at..]) > 0,
+                b'.' => has_point = true,
+                b'[' => has_bracket = true,
+                _ => {}
+            }
+        }
+
+        let fraction = has_point
+            .then(|| code_bytes(code).find(|&(at, _)| is_second_fraction(code, at)))
+            .flatten();
+        Self {
+            is_twelve_hour,
+            fraction_digits: fraction
+                .map_or(0, |(at, _)| run_len(code, at + 1).min(MAX_SECOND_DIGITS)),
+            counted: has_bracket.then(|| counted_unit(code)).flatten(),
+        }
+    }
 }
 
 /// What Excel shows for a counted unit behind another code: 12 hours and a day for each second of
@@ -572,25 +590,14 @@ fn date_text(
     let mut short = [0u8; SHORT_CODE_LEN];
     let mut long = Vec::new();
     let code = lowercase(section, &mut short, &mut long);
-    // One scan finds what most codes don't have.
-    let (mut is_twelve_hour, mut has_point, mut has_bracket) = (false, false, false);
-    for (at, byte) in code.iter().enumerate() {
-        match byte {
-            b'a' => is_twelve_hour |= meridiem_len(&code[at..]) > 0,
-            b'.' => has_point = true,
-            b'[' => has_bracket = true,
-            _ => {}
-        }
-    }
-
-    let fraction_digits = has_point
-        .then(|| code_places(code).find(|&(at, _)| is_second_fraction(code, at)))
-        .flatten()
-        .map_or(0, |(at, _)| run_len(code, at + 1).min(MAX_SECOND_DIGITS));
+    let CodeMarks {
+        is_twelve_hour,
+        fraction_digits,
+        counted,
+    } = CodeMarks::of(code);
     let fraction_scale = 10u64.pow(fraction_digits as u32);
     let exact_units = written_serial * SECONDS_PER_DAY as f64 * fraction_scale as f64;
     let units = exact_units.round() as u64;
-    let counted = has_bracket.then(|| counted_unit(code)).flatten();
     let mut follows_other_code = false;
     let seconds = units.div_euclid(fraction_scale);
     let days = seconds.div_euclid(SECONDS_PER_DAY as u64);

@@ -108,8 +108,8 @@ pub(super) fn render(
         return Err(FormulaError::Value);
     }
 
-    let fraction = layout.has_slash.then(|| Fraction::of(&section.tokens));
-    if let Some(fraction) = fraction.flatten() {
+    let written_fraction = layout.has_slash.then(|| Fraction::of(&section.tokens));
+    if let Some(fraction) = written_fraction.flatten() {
         let group = section.grouped.then(|| shown.group());
         return fraction
             .render(scaled, group)
@@ -327,10 +327,7 @@ impl<'t, 'a> Fraction<'t, 'a> {
     }
 
     fn places(&self, range: Range<usize>) -> impl Iterator<Item = char> + '_ {
-        self.tokens[range].iter().filter_map(|token| match token {
-            Token::Digit(placeholder) => Some(*placeholder),
-            _ => None,
-        })
+        self.tokens[range].iter().filter_map(Token::placeholder)
     }
 
     /// The closest fraction the denominator allows. One that rounds to zero leaves spaces in its
@@ -352,21 +349,18 @@ impl<'t, 'a> Fraction<'t, 'a> {
         } else {
             (0.0, magnitude)
         };
-        let (mut numerator, denominator) = match self.tokens[self.denominator.start] {
-            Token::Denominator(written) => (
-                round_decimal(part * f64::from(written), 0, Rounding::Nearest),
-                f64::from(written),
-            ),
-            _ => {
-                let places = self.denominator.len().min(MAX_DENOMINATOR_PLACES);
-                excel_fraction(part, 10_u32.pow(u32_from_usize(places)) - 1)
-            }
+        let written = self.tokens[self.denominator.start].written_denominator();
+        let (mut numerator, denominator) = if let Some(fixed) = written.map(f64::from) {
+            (round_decimal(part * fixed, 0, Rounding::Nearest), fixed)
+        } else {
+            let places = self.denominator.len().min(MAX_DENOMINATOR_PLACES);
+            excel_fraction(part, 10_u32.pow(u32_from_usize(places)) - 1)
         };
         if has_whole && numerator >= denominator {
             whole += 1.0;
             numerator = 0.0;
         }
-        let limit = if matches!(self.tokens[self.denominator.start], Token::Denominator(_)) {
+        let limit = if written.is_some() {
             WRITTEN_DENOMINATOR_LIMIT
         } else {
             NUMERATOR_LIMIT
@@ -448,16 +442,17 @@ impl<'t, 'a> Fraction<'t, 'a> {
             .enumerate()
             .skip(self.numerator.start)
         {
-            let width = match token {
-                Token::Digit('#') if missing > 0 && index >= self.denominator.start => {
-                    missing -= 1;
-                    0
-                }
-                Token::Digit(_) => 1,
-                Token::Denominator(written) => written.to_string().len(),
-                other => other.literal().chars().count(),
-            };
-            push_spaces(text, width);
+            let is_missing =
+                *token == Token::Digit('#') && missing > 0 && index >= self.denominator.start;
+            if is_missing {
+                missing -= 1;
+            } else if token.is_place() {
+                text.push(' ');
+            } else if let Some(written) = token.written_denominator() {
+                push_spaces(text, written.to_string().len());
+            } else {
+                push_spaces(text, token.literal().chars().count());
+            }
         }
 
         for token in &self.tokens[end..] {
@@ -488,32 +483,37 @@ impl<'t, 'a> Fraction<'t, 'a> {
                 from_left += 1;
             }
         }
-        let (left_digits, right_digits) = bottom
+        let (left, rest) = bottom
             .split_at_checked(from_left)
             .unwrap_or((bottom.as_str(), ""));
-        let mut left_digits = left_digits.chars();
+        let mut left_digits = left.chars();
         let first_zero = self
             .places(self.denominator.clone())
             .position(|place| place == '0')
             .map_or(self.denominator.end, |at| self.denominator.start + at);
-        let mut right = Places::new(right_digits, self.denominator.end - first_zero, None);
+        let mut right = Places::new(rest, self.denominator.end - first_zero, None);
 
         for (index, token) in self.tokens.iter().enumerate().skip(self.numerator.start) {
-            match token {
-                Token::Digit(placeholder) if index < self.numerator.end => {
-                    top_places.write(*placeholder, text);
-                }
-                Token::Digit('#') if missing > 0 => missing -= 1,
-                Token::Digit(placeholder) if index < first_zero => {
-                    text.extend(left_digits.next().or_else(|| padding(*placeholder)));
-                }
-                Token::Digit(placeholder) if index < self.denominator.end => {
-                    right.write(*placeholder, text);
-                }
+            if token.written_denominator().is_some() {
+                text.push_str(&bottom);
+                continue;
+            }
+            let Some(placeholder) = token.placeholder() else {
+                text.push_str(token.literal());
+                continue;
+            };
+
+            if index < self.numerator.end {
+                top_places.write(placeholder, text);
+            } else if placeholder == '#' && missing > 0 {
+                missing -= 1;
+            } else if index < first_zero {
+                text.extend(left_digits.next().or_else(|| padding(placeholder)));
+            } else if index < self.denominator.end {
+                right.write(placeholder, text);
+            } else {
                 // Behind the fraction, a `#` shows 0 too.
-                Token::Digit(placeholder) => text.push(padding(*placeholder).unwrap_or('0')),
-                Token::Denominator(_) => text.push_str(&bottom),
-                other => text.push_str(other.literal()),
+                text.push(padding(placeholder).unwrap_or('0'));
             }
         }
     }

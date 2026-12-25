@@ -33,7 +33,29 @@ pub(super) enum Token<'a> {
 
 impl Token<'_> {
     pub(super) const fn is_place(&self) -> bool {
-        matches!(self, Self::Digit(_))
+        self.placeholder().is_some()
+    }
+
+    pub(super) const fn placeholder(&self) -> Option<char> {
+        if let Self::Digit(placeholder) = self {
+            Some(*placeholder)
+        } else {
+            None
+        }
+    }
+
+    pub(super) const fn written_denominator(&self) -> Option<u32> {
+        if let Self::Denominator(written) = self {
+            Some(*written)
+        } else {
+            None
+        }
+    }
+
+    /// Whether a comma behind this belongs to it, as behind a digit, and isn't text.
+    const fn takes_comma(self) -> bool {
+        matches!(self, Self::Digit(_) | Self::Point | Self::Denominator(_))
+            || matches!(self, Self::Literal(text) if matches!(text.as_bytes(), [b'1'..=b'9']))
     }
 
     /// The token as text, where it stands for no digits.
@@ -64,7 +86,6 @@ fn char_at(code: &str, index: usize, ch: char) -> &str {
 
 /// `None` when the section is one of a date or time, or can't be read.
 pub(super) fn parse_section(code: &str) -> Option<Section<'_>> {
-    const GENERAL_REST: &str = "eneral";
     let mut section = Section {
         tokens: Vec::with_capacity(code.len()),
         ..Section::default()
@@ -78,18 +99,12 @@ pub(super) fn parse_section(code: &str) -> Option<Section<'_>> {
             ',' => Token::Comma,
             '/' => {
                 section.tokens.push(Token::Slash);
-                let rest = &code[index + 1..];
-                let written = rest
-                    .find(|next: char| !next.is_ascii_digit())
-                    .map_or(rest, |end| &rest[..end]);
                 let follows_places = section.tokens.iter().any(Token::is_place);
-                if !follows_places || written.starts_with('0') {
-                    continue;
-                }
-                let Ok(denominator) = written.parse() else {
+                let written = written_number(&code[index + 1..]).filter(|_| follows_places);
+                let Some((denominator, length)) = written else {
                     continue;
                 };
-                chars.nth(written.len() - 1);
+                chars.nth(length - 1);
                 Token::Denominator(denominator)
             }
             '"' => {
@@ -114,32 +129,26 @@ pub(super) fn parse_section(code: &str) -> Option<Section<'_>> {
             }
             // Colors and conditions change no characters; a currency tag writes its symbol.
             '[' => {
-                let end = chars
-                    .by_ref()
-                    .find(|&(_, next)| next == ']')
-                    .map_or(code.len(), |(end, _)| end);
-                let inside = &code[index + 1..end];
+                let rest = &code[index + 1..];
+                let inside = rest.split_once(']').map_or(rest, |(inside, _)| inside);
                 if is_elapsed_unit(inside) {
                     return None;
                 }
 
-                let symbol = bracket_symbol(inside);
-                if symbol.is_empty() {
-                    continue;
+                chars.by_ref().find(|&(_, next)| next == ']');
+                match bracket_symbol(inside) {
+                    "" => continue,
+                    symbol => Token::Literal(symbol),
                 }
-                Token::Literal(symbol)
             }
             'E' | 'e' if matches!(chars.peek(), Some((_, '+' | '-'))) => Token::Exponent {
                 always_signed: chars.next().map(|(_, sign)| sign) == Some('+'),
             },
-            'G' | 'g' => {
-                let rest = code.get(index + 1..index + 1 + GENERAL_REST.len())?;
-                if !rest.eq_ignore_ascii_case(GENERAL_REST) {
-                    return None;
-                }
-                chars.nth(GENERAL_REST.len() - 1);
+            'G' | 'g' if starts_with_general(&code[index..]) => {
+                chars.nth(GENERAL.len() - 2);
                 Token::General
             }
+            'G' | 'g' => return None,
             'A' | 'a' if starts_date_word(&code.as_bytes()[index..]) => return None,
             _ if is_date_letter(ch) || ch == 'b' => return None,
             _ => Token::Literal(char_at(code, index, ch)),
@@ -150,13 +159,27 @@ pub(super) fn parse_section(code: &str) -> Option<Section<'_>> {
     Some(section)
 }
 
+/// The number that `code` starts with, and its length; `None` for `0`, which is a place.
+fn written_number(code: &str) -> Option<(u32, usize)> {
+    let digits = code
+        .find(|next: char| !next.is_ascii_digit())
+        .map_or(code, |end| &code[..end]);
+    let number = digits.parse().ok().filter(|_| !digits.starts_with('0'))?;
+    Some((number, digits.len()))
+}
+
 /// `A/P`, `AM/PM`, and `aaa`, the name of the day.
 fn starts_date_word(code: &[u8]) -> bool {
-    let mut start = [0; 5];
-    let length = code.len().min(start.len());
-    start[..length].copy_from_slice(&code[..length]);
-    start.make_ascii_lowercase();
-    start.starts_with(b"aaa") || meridiem_len(&start) > 0
+    const DAY_NAME: &[u8] = b"aaa";
+    let start = code.get(..DAY_NAME.len()).unwrap_or_default();
+    start.eq_ignore_ascii_case(DAY_NAME) || meridiem_len(code) > 0
+}
+
+pub(super) const GENERAL: &str = "General";
+
+pub(super) fn starts_with_general(code: &str) -> bool {
+    code.get(..GENERAL.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(GENERAL))
 }
 
 /// Returns `€` for `[$€-407]` and `CHF` for `[$CHF]`; empty for a locale tag alone (`[$-407]`) and
@@ -168,72 +191,113 @@ fn bracket_symbol(content: &str) -> &str {
     tag.split_once('-').map_or(tag, |(symbol, _)| symbol)
 }
 
-/// What stands before a comma decides what it means.
 #[derive(Clone, Copy, PartialEq)]
-enum Before {
-    /// A comma after text is text.
+enum CommaMeaning {
+    /// After text, or before every other token.
     Text,
-    /// Of several commas in a row, one is shown.
-    ShownComma,
-    /// A comma after a digit or the point writes nothing.
-    Digit,
+    /// Between whole digits.
+    Group,
+    /// Right behind the last whole digit, or the last digit of all (`#,##0.0,,`).
+    Thousands,
+    /// Right behind the denominator of a fraction.
+    Refused,
+    Nothing,
 }
 
-/// Removes the commas that write nothing. Between whole digits one groups thousands, and each one
-/// right after the last whole digit, or the last digit of all (`#,##0.0,,`), divides the value by
-/// 1,000. One with an exponent or a fraction in its section divides nothing.
+/// Where the parts of a section end that give a comma its meaning.
+struct CommaPlaces {
+    whole_end: usize,
+    last_whole: Option<usize>,
+    last: Option<usize>,
+    denominator_end: Option<usize>,
+    /// Neither an exponent nor a fraction, which divide nothing.
+    can_scale: bool,
+}
+
+impl CommaPlaces {
+    fn of(tokens: &[Token<'_>]) -> Self {
+        let slash = tokens.iter().position(|token| *token == Token::Slash);
+        let exponent = tokens
+            .iter()
+            .position(|token| matches!(token, Token::Exponent { .. }));
+        let point = tokens.iter().position(|token| *token == Token::Point);
+        let whole_end = [slash, exponent, point]
+            .into_iter()
+            .flatten()
+            .min()
+            .unwrap_or(tokens.len());
+
+        Self {
+            whole_end,
+            last_whole: tokens[..whole_end].iter().rposition(Token::is_place),
+            last: tokens.iter().rposition(Token::is_place),
+            denominator_end: slash.and_then(|at| {
+                let start = at + tokens[at..].iter().position(Token::is_place)?;
+                let places = tokens[start..].iter().take_while(|token| token.is_place());
+                Some(start + places.count())
+            }),
+            can_scale: slash.is_none() && exponent.is_none(),
+        }
+    }
+
+    /// The meaning of the comma at `index`, whose neighbors that aren't commas are `before` and
+    /// `after`.
+    fn meaning(
+        &self,
+        index: usize,
+        before: Option<Token<'_>>,
+        after: Option<Token<'_>>,
+    ) -> CommaMeaning {
+        if !before.is_some_and(|token| token.takes_comma()) {
+            return CommaMeaning::Text;
+        }
+
+        let is_behind_whole = Some(index) > self.last_whole && index < self.whole_end;
+        if self.denominator_end == Some(index) {
+            CommaMeaning::Refused
+        } else if is_behind_whole || Some(index) > self.last {
+            if self.can_scale {
+                CommaMeaning::Thousands
+            } else {
+                CommaMeaning::Nothing
+            }
+        } else if index < self.whole_end && after.is_some_and(|token| token.is_place()) {
+            CommaMeaning::Group
+        } else {
+            CommaMeaning::Nothing
+        }
+    }
+}
+
+/// Removes the commas that write nothing. Of several commas of text in a row, one is shown.
 fn settle_commas(section: &mut Section<'_>) {
     let tokens = &mut section.tokens;
     if !tokens.iter().any(|token| matches!(token, Token::Comma)) {
         return;
     }
 
-    let whole_end = tokens
-        .iter()
-        .position(|token| matches!(token, Token::Point | Token::Exponent { .. } | Token::Slash))
-        .unwrap_or(tokens.len());
-    let last_whole = tokens[..whole_end].iter().rposition(Token::is_place);
-    let last = tokens.iter().rposition(Token::is_place);
-    let slash = tokens.iter().position(|token| *token == Token::Slash);
-    let has_exponent = tokens
-        .iter()
-        .any(|token| matches!(token, Token::Exponent { .. }));
-    let denominator_end = slash.and_then(|at| {
-        let start = at + tokens[at..].iter().position(Token::is_place)?;
-        let places = tokens[start..].iter().take_while(|token| token.is_place());
-        Some(start + places.count())
-    });
-
-    let mut before = Before::Text;
+    let places = CommaPlaces::of(tokens);
+    let mut before = None;
     let mut kept = 0;
     for index in 0..tokens.len() {
         let token = tokens[index];
-        if token != Token::Comma {
-            before = match token {
-                Token::Digit(_) | Token::Point | Token::Denominator(_) => Before::Digit,
-                Token::Literal(text) if matches!(text.as_bytes(), [b'1'..=b'9']) => Before::Digit,
-                _ => Before::Text,
-            };
-        } else if before == Before::ShownComma {
-            continue;
-        } else if before == Before::Digit {
-            let is_behind_whole = Some(index) > last_whole && index < whole_end;
-            if denominator_end == Some(index) {
-                section.refused = true;
-            } else if is_behind_whole || Some(index) > last {
-                if slash.is_none() && !has_exponent {
-                    section.thousands_scale += 1;
+        if token == Token::Comma {
+            let after = tokens[index..].iter().find(|next| **next != Token::Comma);
+            match places.meaning(index, before, after.copied()) {
+                CommaMeaning::Text if tokens[..index].last() != Some(&Token::Comma) => {
+                    tokens[kept] = token;
+                    kept += 1;
                 }
-            } else if index < whole_end {
-                let next = tokens[index..].iter().find(|next| **next != Token::Comma);
-                section.grouped |= next.is_some_and(Token::is_place);
+                CommaMeaning::Text | CommaMeaning::Nothing => {}
+                CommaMeaning::Group => section.grouped = true,
+                CommaMeaning::Thousands => section.thousands_scale += 1,
+                CommaMeaning::Refused => section.refused = true,
             }
-            continue;
         } else {
-            before = Before::ShownComma;
+            before = Some(token);
+            tokens[kept] = token;
+            kept += 1;
         }
-        tokens.swap(kept, index);
-        kept += 1;
     }
     tokens.truncate(kept);
 }

@@ -1,6 +1,7 @@
 //! Which section of a format code shows a number.
 
-use super::{has_text_placeholder, sections, MAX_SECTIONS};
+use super::tokens::starts_with_general;
+use super::{code_bytes, has_text_placeholder, sections, MAX_SECTIONS};
 
 /// How a code shows one number.
 pub(super) enum Choice<'a> {
@@ -14,22 +15,19 @@ pub(super) enum Choice<'a> {
 }
 
 pub(super) fn section_for(number: f64, code: &str) -> Choice<'_> {
-    let (all_parts, mut count) = sections(code);
-    let mut skips_text = false;
+    let (all_parts, count) = sections(code);
     // A last section that holds `@` is the text section, which numbers skip.
     // `contains` is a fast byte search; most codes have no `@`.
-    if count < MAX_SECTIONS && code.contains('@') && has_text_placeholder(all_parts[count - 1]) {
-        if count == 1 {
-            return if section_condition(all_parts[0]).is_some() {
-                Choice::Nothing
-            } else {
-                Choice::General
-            };
-        }
-        count -= 1;
-        skips_text = true;
+    let skips_text =
+        count < MAX_SECTIONS && code.contains('@') && has_text_placeholder(all_parts[count - 1]);
+    if skips_text && count == 1 {
+        return if section_condition(all_parts[0]).is_some() {
+            Choice::Nothing
+        } else {
+            Choice::General
+        };
     }
-    let parts = &all_parts[..count];
+    let parts = &all_parts[..count - usize::from(skips_text)];
     // `contains` is a fast byte search; most codes have no brackets.
     let conditional = if code.contains('[') {
         conditional_section(parts, number, skips_text)
@@ -110,10 +108,7 @@ fn conditional_section<'a>(parts: &[&'a str], number: f64, skips_text: bool) -> 
 }
 
 fn shows_general(part: &str) -> bool {
-    const GENERAL: &[u8] = b"general";
-    part.as_bytes()
-        .windows(GENERAL.len())
-        .any(|word| word.eq_ignore_ascii_case(GENERAL))
+    (0..part.len()).any(|at| part.get(at..).is_some_and(starts_with_general))
 }
 
 /// A comparison in a section's brackets, such as `[<=100]`.
@@ -193,27 +188,12 @@ impl Condition {
 fn section_condition(section: &str) -> Option<Condition> {
     let mut rest = section;
     loop {
-        let inside = &rest[bracket_start(rest)? + 1..];
+        let (open, _) = code_bytes(rest.as_bytes()).find(|&(_, byte)| byte == b'[')?;
+        let inside = &rest[open + 1..];
         let close = inside.find(']')?;
         if let Some(condition) = Condition::parse(&inside[..close]) {
             return Some(condition);
         }
         rest = &inside[close + 1..];
     }
-}
-
-/// Where the first `[` outside quotes and escapes is.
-fn bracket_start(section: &str) -> Option<usize> {
-    let mut quoted = false;
-    let mut escaped = false;
-    section.char_indices().find_map(|(index, ch)| {
-        let open = !quoted && !escaped && ch == '[';
-        match ch {
-            _ if escaped => escaped = false,
-            '\\' if !quoted => escaped = true,
-            '"' => quoted = !quoted,
-            _ => {}
-        }
-        open.then_some(index)
-    })
 }

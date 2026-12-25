@@ -1,6 +1,7 @@
 //! Which number format codes TEXT takes.
 
-use super::super::date::is_elapsed_unit;
+use super::super::date::{is_elapsed_unit, meridiem_len};
+use super::tokens::{starts_with_general, GENERAL};
 use super::{is_date_letter, MAX_SECTIONS};
 
 const COLORS: [&str; 8] = [
@@ -141,6 +142,12 @@ impl SectionParts {
         is_first && has_digit && (self.digits || self.point)
     }
 
+    /// Refuses a comma between two places of an exponent, as `0E+0,0`, but
+    /// not after a point, as `0.0E+0,0`, nor at the end, as `0E+0,`.
+    fn refuses_comma(&self, previous: Option<char>, rest: &str) -> bool {
+        self.exponent && !self.point && previous.is_some_and(is_place) && rest.starts_with(is_place)
+    }
+
     const fn conflict(&self, number: usize) -> bool {
         (self.digits && (self.text || self.date || self.colon))
             || (number == MAX_SECTIONS && (self.digits || self.date))
@@ -185,11 +192,6 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
         let Some(ch) = chars.next() else {
             return parts.conflict(number);
         };
-        let starts_with = |word: &str| {
-            at.get(..word.len())
-                .is_some_and(|start| start.eq_ignore_ascii_case(word))
-        };
-
         match ch {
             '"' => _ = chars.any(|next| next == '"'),
             '\\' => _ = chars.next(),
@@ -229,26 +231,19 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
                     chars.next();
                 }
             }
-            // `0E+0,0` is refused, `0.0E+0,0` and `0E+0,` are not.
-            ',' if parts.exponent
-                && !parts.point
-                && previous.is_some_and(is_place)
-                && chars.as_str().starts_with(is_place) =>
-            {
-                return true;
-            }
+            ',' if parts.refuses_comma(previous, chars.as_str()) => return true,
             '0' | '#' | '?' => parts.digits = true,
             ':' => parts.colon = true,
             '/' if parts.has_no_code() => return true,
             '.' => parts.point = true,
-            'G' | 'g' if starts_with("general") => {
+            'G' | 'g' if starts_with_general(at) => {
                 parts.general = true;
-                chars = at["general".len()..].chars();
+                chars = at[GENERAL.len()..].chars();
             }
-            'A' | 'a' if starts_with("am/pm") || starts_with("a/p") => {
+            'A' | 'a' if meridiem_len(at.as_bytes()) > 0 => {
                 parts.late_meridiem = parts.elapsed;
                 parts.date = true;
-                chars = at[if starts_with("a/p") { 3 } else { 5 }..].chars();
+                chars = at[meridiem_len(at.as_bytes())..].chars();
             }
             'E' | 'e' if !parts.date && chars.as_str().starts_with(['+', '-']) => {
                 if !parts.accept_exponent(chars.as_str()) {
