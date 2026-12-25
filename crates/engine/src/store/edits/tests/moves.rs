@@ -38,6 +38,7 @@ fn numbered() -> CellStore {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "one table of moves")]
 fn cells_come_and_go_and_move_with_the_formulas_that_read_them() {
     let changed = |moved: &[&str]| {
         let places = moved.iter().map(|&text| text.to_owned()).collect();
