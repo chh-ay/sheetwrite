@@ -1,6 +1,8 @@
 //! A workbook as everything outside the engine sees it.
 
-use sheetwrite_document::{apply_edits, check_edits, Edit, EditOptions, EditResult, Permissions};
+use sheetwrite_document::{
+    apply_edits, check_edits, Edit, EditOptions, EditResult, NewIds, Permissions,
+};
 
 use crate::shown_numbers::NumberFormatter;
 use crate::store::edits::open_workbook::OpenWorkbook;
@@ -14,15 +16,19 @@ pub struct Workbook {
     /// Those of the person or the program that uses it.
     permissions: Permissions,
     numbers: NumberFormatter,
+    new_ids: NewIds,
 }
 
 impl Workbook {
     #[must_use]
     pub fn new(store: CellStore) -> Self {
+        let new_ids = NewIds::new(store.random.next_seed());
+
         Self {
             store,
             permissions: Permissions::default(),
             numbers: NumberFormatter::default(),
+            new_ids,
         }
     }
 
@@ -46,6 +52,7 @@ impl Workbook {
         then(OpenWorkbook::new(
             &mut self.store,
             &self.permissions,
+            &self.new_ids,
             &read_typing,
             &mut None,
         ))

@@ -46,7 +46,7 @@ choice! {
 
 record! {
     /// The items of a field as buttons.
-    Slicer {
+    Slicer changed by field {
         id: ObjectId = "id",
         name: ShortText = "name",
         /// `None` shows the name of the field.
@@ -79,7 +79,7 @@ choice! {
 
 record! {
     /// The dates of a field as a band, of which a span is selected.
-    Timeline {
+    Timeline changed by field {
         id: ObjectId = "id",
         name: ShortText = "name",
         /// `None` shows the name of the field.

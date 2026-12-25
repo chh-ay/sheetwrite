@@ -99,7 +99,6 @@ class CellStore
     moveRows: (sheet: number, from: number, count: number, to: number, made_by_peer: boolean) => number;
     namedFormulaSource: (name: string, scope: number) => string | undefined;
     openMerges: (sheet: number, start: number, areas: Uint32Array | number[]) => boolean;
-    openNotes: (sheet: number, start: number, cells: Uint32Array | number[], texts: string, shown: Uint32Array | number[]) => boolean;
     pagedStats: (sheet: number) => Float64Array;
     paintedStylesAsJson: (numbers: Uint32Array | number[], theme: Uint32Array | number[]) => string;
     permuteRows: (sheet: number, start_row: number, start_col: number, columns: number, order: Uint32Array | number[], takes_spills_apart: boolean) => number;
@@ -484,7 +483,6 @@ interface InitOutput
       number,
       number];
     readonly cellstore_openMerges: (a: number, b: number, c: number, d: number, e: number) => number;
-    readonly cellstore_openNotes: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
     readonly cellstore_pagedStats: (a: number, b: number) => [number,
       number];
     readonly cellstore_paintedStylesAsJson: (a: number, b: number, c: number, d: number, e: number) => [number,

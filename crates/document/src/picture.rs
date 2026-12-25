@@ -17,7 +17,7 @@ checked_text! {
 }
 
 record! {
-    Picture {
+    Picture changed by field {
         id: ObjectId = "id",
         image_id: ImageId = "imageId",
         anchor: Anchor = "anchor",

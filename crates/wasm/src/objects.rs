@@ -19,30 +19,9 @@ impl CellStore {
             .change_objects_made_by(changes, edit_made_by(made_by_peer))
     }
 
-    /// Adds the notes of a sheet that is opened, with ids that count up from
-    /// `start`. `cells` holds the row and column of each, `texts` is a JSON list,
-    /// and `shown` holds the positions of those that are always shown, in order.
-    /// Returns `false`, adding none, when one can't be there.
-    #[wasm_bindgen(js_name = openNotes)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the lists as they are, without building an object per call"
-    )]
-    pub fn open_notes(
-        &mut self,
-        sheet: u32,
-        start: u32,
-        cells: &[u32],
-        texts: &str,
-        shown: &[u32],
-    ) -> bool {
-        self.0
-            .store_for_old_calls()
-            .open_notes(sheet, start, cells, texts, shown)
-    }
-
-    /// `openNotes` for merges. `areas` holds the first row and column and the last
-    /// row and column of each.
+    /// Adds the merges of a sheet that is opened, with ids that count up from `start`.
+    /// `areas` holds the first row and column and the last row and column of each. Returns
+    /// `false`, adding none, when one can't be there.
     #[wasm_bindgen(js_name = openMerges)]
     pub fn open_merges(&mut self, sheet: u32, start: u32, areas: &[u32]) -> bool {
         self.0

@@ -1,15 +1,15 @@
 use crate::areas::Areas;
 use crate::formula::{Formula, FormulaChange};
 use crate::ids::{ObjectId, ObjectScope};
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, OwnFormulas, WithoutMissingSheets};
 use crate::record::record;
 use crate::short_text::KeptText;
 use crate::tabs::Tabs;
 
 record! {
-    /// Cells that only some people may edit. The host decides who, by the
-    /// permission. It is not Excel's sheet protection.
-    ProtectedRange {
+    /// Cells that only people with its permission may edit. It is not Excel's
+    /// sheet protection.
+    ProtectedRange changed by field {
         id: ObjectId = "id",
         areas: Areas = "areas",
         label: Option<KeptText> = "label",
@@ -36,18 +36,26 @@ impl FollowsCells for ProtectedRange {
             .map(|areas| self.with_areas(areas))
     }
 
-    /// It has no `rule_areas`, because it isn't cut up like a rule: a range keeps
-    /// one name and one permission.
-    fn with_formulas(&self, _areas: Option<Areas>, change: &mut FormulaChange<'_>) -> Option<Self> {
-        let locked_when = change(self.locked_when.as_ref()?);
-        Some(self.with_lock(self.areas.clone(), locked_when))
-    }
-
     fn joined_with(&self, part: &Self) -> Option<Self> {
         let is_same = self.with_areas(part.areas.clone()) == *part;
         let areas = self.areas.joined_with(&part.areas)?;
 
         is_same.then(|| self.with_areas(areas))
+    }
+}
+
+impl OwnFormulas for ProtectedRange {
+    const CHANGED_TOGETHER: &'static [&'static str] = &["areas", "lockedWhen"];
+
+    fn rule_areas(&self) -> Option<&Areas> {
+        None
+    }
+
+    /// It has no `rule_areas`, because it isn't cut up like a rule: a range keeps
+    /// one name and one permission.
+    fn with_formulas(&self, _areas: Option<Areas>, change: &mut FormulaChange<'_>) -> Option<Self> {
+        let locked_when = change(self.locked_when.as_ref()?);
+        Some(self.with_lock(self.areas.clone(), locked_when))
     }
 }
 

@@ -98,7 +98,7 @@ one_of! {
 }
 
 record! {
-    Pivot {
+    Pivot changed by field {
         id: ObjectId = "id",
         name: PivotCaption = "name",
         source: PivotSource = "source",

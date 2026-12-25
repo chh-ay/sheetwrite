@@ -90,6 +90,10 @@ impl ObjectChanges {
         is_in_order(&changes).then_some(Self(changes))
     }
 
+    pub(crate) fn of_one(scope: &ObjectScope, object: DocumentObject) -> Self {
+        Self(vec![(ObjectKey::of(&object, scope), Some(object.into()))])
+    }
+
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         self.0.is_empty()
@@ -227,6 +231,18 @@ impl ObjectChanges {
         }
 
         after
+    }
+
+    /// The types of the objects that change, each once.
+    pub(crate) fn object_types(&self) -> Vec<ObjectType> {
+        let mut object_types = Vec::new();
+        for of_one_list in self.0.chunk_by(|(one, _), (next, _)| {
+            one.object_type == next.object_type && one.scope == next.scope
+        }) {
+            let object_type = of_one_list.first().map(|(key, _)| key.object_type);
+            object_types.extend(object_type.filter(|known| !object_types.contains(known)));
+        }
+        object_types
     }
 
     /// The scopes in which objects of this type change, each once.

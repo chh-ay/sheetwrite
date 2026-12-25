@@ -39,7 +39,7 @@ impl Record for MergeArea {
 }
 
 record! {
-    Merge {
+    Merge changed by field {
         id: ObjectId = "id",
         area: MergeArea = "area",
     }

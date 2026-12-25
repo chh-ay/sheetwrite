@@ -10,7 +10,9 @@ use crate::edits::target::{cells_of, Target};
 use crate::edits::workbook::{LockState, ProtectedWorkbook};
 use crate::formula::{EndFromCell, Formula, ReferenceFromCell};
 use crate::ids::SheetId;
-use crate::problem::ProblemCode;
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
+use crate::problem::{Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
 
 /// Cells that lie together and are closed for the same reason.
@@ -73,14 +75,44 @@ pub(super) fn closed_ranges(
     areas: &[Area],
 ) -> Vec<ProtectedRange> {
     let mut ranges = workbook.protected_ranges(sheet_id, areas);
-    ranges.retain(|range| {
-        // A range without a permission is closed to everyone.
-        range.permission.as_ref().is_none_or(|needed| {
-            !workbook.permissions().contains(needed) && !given.contains(needed)
-        })
-    });
+    ranges.retain(|range| is_closed(range, workbook, given));
 
     ranges
+}
+
+/// A range without a permission is closed to everyone.
+fn is_closed(
+    range: &ProtectedRange,
+    workbook: &dyn ProtectedWorkbook,
+    given: &Permissions,
+) -> bool {
+    range
+        .permission
+        .as_ref()
+        .is_none_or(|needed| !workbook.permissions().contains(needed) && !given.contains(needed))
+}
+
+/// Why the caller may not change or remove this object: a protected range needs the same
+/// permission as its cells. `None` for any other object.
+pub(super) fn closed_range_problem(
+    object: &DocumentObject,
+    workbook: &dyn ProtectedWorkbook,
+    given: &Permissions,
+) -> Option<Problem> {
+    let DocumentObject::ProtectedRange(range) = object else {
+        return None;
+    };
+
+    is_closed(range, workbook, given).then(|| {
+        let message = "The protected range can only be changed with its permission.";
+        Problem::new(ProblemCode::Protected, message)
+            .with_hint("Add the range's permission to those of the workbook.")
+            .about(ProblemObject {
+                object_type: ObjectType::ProtectedRange,
+                id: range.id.clone(),
+                name: range.label.as_ref().map(|label| label.as_str().to_owned()),
+            })
+    })
 }
 
 /// The cells of the area that the range closes, as they are now.

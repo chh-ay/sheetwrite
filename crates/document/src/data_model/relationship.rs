@@ -1,6 +1,6 @@
 use super::ModelColumn;
-use crate::ids::ObjectId;
-use crate::moved_cells::{FollowsCells, WithoutMissingSheets};
+use crate::ids::{ObjectId, ObjectScope};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::record;
 use crate::tabs::Tabs;
 
@@ -8,7 +8,7 @@ record! {
     /// Many rows with the same foreign key belong to the one row that has it
     /// as its primary key. It stays when a table or column is removed, so that
     /// undoing the removal brings it back to life.
-    Relationship {
+    Relationship changed by field {
         id: ObjectId = "id",
         foreign_key: ModelColumn = "foreignKey",
         primary_key: ModelColumn = "primaryKey",
@@ -18,6 +18,10 @@ record! {
 }
 
 impl FollowsCells for Relationship {
+    fn after_move(&self, _scope: &ObjectScope, _moved: &MovedCells<'_>) -> AfterMove<Self> {
+        AfterMove::Same
+    }
+
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }

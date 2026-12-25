@@ -25,31 +25,97 @@ use overlap::object_in_the_way;
 pub(crate) use tables::merges_on;
 pub(crate) use tables::merges_on_tables;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Rule {
+    Notes,
+    Merges,
+    WorkbookNames,
+    Tables,
+    OnDemand(OnDemandRule),
+}
+
+/// Their code is loaded with the objects that they are about.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OnDemandRule {
+    Pictures,
+    NamedViews,
+    Sparklines,
+    DataModel,
+    SavedQueries,
+    Pivots,
+    Slicers,
+    DashboardItems,
+}
+
+/// What can be broken when an object of this type is added, changed or removed.
+const fn rules_about(object_type: ObjectType) -> &'static [Rule] {
+    match object_type {
+        ObjectType::Note => &[Rule::Notes],
+        ObjectType::Merge => &[Rule::Merges, Rule::Tables],
+        ObjectType::Table => &[Rule::WorkbookNames, Rule::Tables],
+        ObjectType::DefinedName => &[Rule::WorkbookNames],
+        ObjectType::NamedView => &[Rule::OnDemand(OnDemandRule::NamedViews)],
+        ObjectType::Picture => &[Rule::OnDemand(OnDemandRule::Pictures)],
+        ObjectType::SparklineGroup => &[Rule::OnDemand(OnDemandRule::Sparklines)],
+        ObjectType::Slicer | ObjectType::Timeline => &[Rule::OnDemand(OnDemandRule::Slicers)],
+        ObjectType::DashboardItem => &[Rule::OnDemand(OnDemandRule::DashboardItems)],
+        ObjectType::Relationship
+        | ObjectType::Measure
+        | ObjectType::CalculatedColumn
+        | ObjectType::DateTable
+        | ObjectType::Hierarchy
+        | ObjectType::StoredTable => &[Rule::OnDemand(OnDemandRule::DataModel)],
+        ObjectType::SavedQuery => &[Rule::OnDemand(OnDemandRule::SavedQueries)],
+        // A pivot doesn't know its slicers.
+        ObjectType::Pivot => &[
+            Rule::OnDemand(OnDemandRule::Pivots),
+            Rule::OnDemand(OnDemandRule::Slicers),
+        ],
+        ObjectType::Link
+        | ObjectType::ProtectedRange
+        | ObjectType::SpillHolder
+        | ObjectType::ValidationRule
+        | ObjectType::ConditionalFormat
+        | ObjectType::Chart => &[],
+    }
+}
+
 /// `previous` holds the changed objects as they were before.
 pub(crate) fn check(
     objects: &Objects,
     images: &Images,
     previous: &ObjectChanges,
 ) -> Result<(), ObjectRefusal> {
-    if let Some(note) = object_in_the_way(objects, previous, ObjectType::Note) {
-        return Err(ObjectRefusal::CellHasNote(note));
+    let mut checked = Vec::new();
+    for object_type in previous.object_types() {
+        for &rule in rules_about(object_type) {
+            if checked.contains(&rule) {
+                continue;
+            }
+
+            checked.push(rule);
+            check_one(rule, objects, images, previous)?;
+        }
     }
 
-    if let Some(merge) = object_in_the_way(objects, previous, ObjectType::Merge) {
-        return Err(ObjectRefusal::OverlapsMerge(merge));
+    Ok(())
+}
+
+fn check_one(
+    rule: Rule,
+    objects: &Objects,
+    images: &Images,
+    previous: &ObjectChanges,
+) -> Result<(), ObjectRefusal> {
+    match rule {
+        Rule::Notes => object_in_the_way(objects, previous, ObjectType::Note)
+            .map_or(Ok(()), |note| Err(ObjectRefusal::CellHasNote(note))),
+        Rule::Merges => object_in_the_way(objects, previous, ObjectType::Merge)
+            .map_or(Ok(()), |merge| Err(ObjectRefusal::OverlapsMerge(merge))),
+        Rule::WorkbookNames => workbook_names::check(objects, previous),
+        Rule::Tables => check_tables(objects, previous),
+        Rule::OnDemand(on_demand) => check_on_demand_family(on_demand, objects, images, previous),
     }
-
-    workbook_names::check(objects, previous)?;
-
-    // An object of these types was read, so their code is there.
-    if previous
-        .iter()
-        .any(|(key, _)| key.object_type.is_on_demand())
-    {
-        check_on_demand_family(objects, images, previous)?;
-    }
-
-    check_tables(objects, previous)
 }
 
 /// No merge is put on a table, and no table on another one.
@@ -66,18 +132,21 @@ pub(crate) fn check_tables(
 
 #[inline(never)]
 fn check_on_demand_family(
+    rule: OnDemandRule,
     objects: &Objects,
     images: &Images,
     previous: &ObjectChanges,
 ) -> Result<(), ObjectRefusal> {
-    pictures::check(objects, images, previous)?;
-    named_views::check(objects, previous)?;
-    sparklines::check(objects, previous)?;
-    data_model::check(objects, previous)?;
-    saved_queries::check(objects, previous)?;
-    pivots::check(objects, previous)?;
-    slicers::check(objects, previous)?;
-    dashboard_items::check(objects, previous)
+    match rule {
+        OnDemandRule::Pictures => pictures::check(objects, images, previous),
+        OnDemandRule::NamedViews => named_views::check(objects, previous),
+        OnDemandRule::Sparklines => sparklines::check(objects, previous),
+        OnDemandRule::DataModel => data_model::check(objects, previous),
+        OnDemandRule::SavedQueries => saved_queries::check(objects, previous),
+        OnDemandRule::Pivots => pivots::check(objects, previous),
+        OnDemandRule::Slicers => slicers::check(objects, previous),
+        OnDemandRule::DashboardItems => dashboard_items::check(objects, previous),
+    }
 }
 
 fn workbook_key(object: &DocumentObject) -> ObjectKey {

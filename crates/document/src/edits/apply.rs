@@ -93,8 +93,8 @@ pub fn apply_edits(
         }
     }
 
-    let mut local_revision = revision_before;
-    let has_changes = !list.is_refused && !list.written_cells.is_empty();
+    let mut finished = None;
+    let has_changes = !list.is_refused && list.has_changes;
     if has_changes {
         // A user who lacks a permission couldn't undo what it was given for.
         let undo_list = if options.permissions.as_slice().is_empty() {
@@ -103,19 +103,23 @@ pub fn apply_edits(
             UndoList::LeftOut
         };
         match workbook.finish(undo_list) {
-            Ok(revision) => local_revision = revision,
+            Ok(edit) => finished = Some(edit),
             Err(refusal) => list.refuse(change_problem(refusal)),
         }
     } else {
         workbook.take_back();
     }
 
-    let was_applied = has_changes && !list.is_refused;
-    EditResult {
-        was_applied: Some(was_applied),
-        is_saved: was_applied.then_some(false),
-        ..EditResult::new(list, local_revision)
+    let revision_after = finished.as_ref().map(|edit| edit.local_revision);
+    let mut result = EditResult {
+        was_applied: Some(finished.is_some()),
+        is_saved: finished.is_some().then_some(false),
+        ..EditResult::new(list, revision_after.unwrap_or(revision_before))
+    };
+    if let Some(edit) = finished {
+        result.effects.changed_objects = edit.changed_objects;
     }
+    result
 }
 
 /// Plans each edit when the ones before it are made: a lock or a rule can read what
