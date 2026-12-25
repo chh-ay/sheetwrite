@@ -63,7 +63,7 @@ for (const device_scale_factor of [1, 2]) {
 
     for (const [path, ready] of [
       ["/showcases/spreadsheet/", spreadsheetShowcaseReady],
-      ["/react/", null],
+      ["/showcases/host-rows/", null],
     ] as const) {
       test(`the + and ⋯ icons sit on the tab labels' optical centre on ${path} @portability`, async ({
         page,

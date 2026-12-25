@@ -530,7 +530,7 @@ test("the formula bar over the document operations finds a row by its name or it
   await expect(table.getByRole("heading", { name: "Sheets", exact: true })).toBeVisible();
 });
 
-test("on a wide screen a type's table reaches the edge, and a live sheet the outline", async ({
+test("on a wide screen a type's table reaches the edge, and a live sheet keeps the page's space", async ({
   page,
 }) => {
   const width = 2377;
@@ -547,7 +547,7 @@ test("on a wide screen a type's table reaches the edge, and a live sheet the out
   // The body's edge, not the window's: a classic scrollbar keeps its room free beside it.
   expect((await edges(".api-type")).right).toBe((await edges("body")).right);
   await page.goto("/docs/start/first-grid/");
-  expect((await edges(".sw-live-grid")).right).toBe((await edges(".sw-toc")).left);
+  expect((await edges(".sw-toc")).left - (await edges(".sw-live-grid")).right).toBe(20);
 });
 
 /** The first Pagefind query loads the index; a cold load can take a while in CI. */
