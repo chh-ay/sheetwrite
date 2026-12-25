@@ -4,14 +4,14 @@ mod steps;
 
 use sheetwrite_document::{
     apply_edits, apply_undo, check_edits, AllowedChange, Change, ChangeRefusal, Direction, Edit,
-    EditOptions, EditResult, OthersChange, Permissions, StepAfter, UndoList, UndoStep,
+    EditOptions, EditResult, OthersChange, Permissions, StepAfter, UndoList, UndoOptions, UndoStep,
 };
 
 use crate::shown_numbers::NumberFormatter;
 use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::edits::open_workbook::{MadeEdit, OpenWorkbook};
 use crate::store::CellStore;
-use steps::{StepPlace, Steps};
+use steps::{Finished, StepPlace, Steps};
 
 /// Whoever wants to change it says what they want, never which cells to write: locks,
 /// validation rules and spills then hold for every edit.
@@ -45,18 +45,15 @@ impl Workbook {
         let (result, made) = self.open(WholeEdit::New, |workbook| {
             apply_edits(edits, workbook, options)
         });
-        let Some(MadeEdit {
-            changes,
-            undo_list: UndoList::Added,
-        }) = made
-        else {
-            return result;
-        };
-        match completed {
-            None => self.steps.add(changes.undo, result.local_revision),
-            Some(StepPlace::Newest) => self.steps.join_newest(changes.undo),
-            // Without a step of its own, the user's own steps stay as they are.
-            Some(StepPlace::Undone | StepPlace::Elsewhere) => {}
+        if let Some(MadeEdit { changes, undo_list }) = made {
+            let step = UndoStep::new(changes.undo, result.local_revision);
+            let finished = match (undo_list, completed) {
+                (UndoList::Added, None) => Finished::NewStep(step),
+                (UndoList::Added, Some(StepPlace::Newest)) => Finished::RestOfNewest(step),
+                (UndoList::Added, Some(StepPlace::Undone | StepPlace::Elsewhere))
+                | (UndoList::LeftOut, _) => Finished::WithoutStep(step.what_stays()),
+            };
+            self.steps.take_in(finished, &self.store.object_formulas());
         }
 
         result
@@ -74,16 +71,16 @@ impl Workbook {
     /// Takes back the person's last edit. Cells that are locked before and after it stay as
     /// they are. A step that can't be made any more goes, so that the ones before it can be
     /// reached.
-    pub fn undo(&mut self, options: &EditOptions) -> EditResult {
+    pub fn undo(&mut self, options: &UndoOptions) -> EditResult {
         self.take_step(Direction::Undo, options)
     }
 
     /// Makes again what [`Self::undo`] took back last.
-    pub fn redo(&mut self, options: &EditOptions) -> EditResult {
+    pub fn redo(&mut self, options: &UndoOptions) -> EditResult {
         self.take_step(Direction::Redo, options)
     }
 
-    fn take_step(&mut self, direction: Direction, options: &EditOptions) -> EditResult {
+    fn take_step(&mut self, direction: Direction, options: &UndoOptions) -> EditResult {
         let Some(step) = self.steps.take(direction) else {
             return EditResult::unchanged(self.store.local_revision());
         };
@@ -119,14 +116,19 @@ impl Workbook {
     /// # Errors
     ///
     /// Why it can't be made.
-    pub fn make_confirmed(&mut self, changes: Vec<Change>) -> Result<(), ChangeRefusal> {
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the sync with the server is the first caller")
+    )]
+    pub(crate) fn make_confirmed(&mut self, changes: Vec<Change>) -> Result<(), ChangeRefusal> {
         let theirs: Vec<_> = changes.iter().flat_map(OthersChange::of).collect();
 
         let mut steps = self.store.changes_in_steps(WholeEdit::MadeBefore);
         steps.make(changes.into_iter().map(AllowedChange::confirmed).collect())?;
         steps.finish()?;
 
-        self.steps.go_past(&theirs, &self.store.object_formulas());
+        self.steps
+            .take_in(Finished::WithoutStep(theirs), &self.store.object_formulas());
         Ok(())
     }
 

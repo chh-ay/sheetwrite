@@ -27,9 +27,14 @@ pub struct UndoStep {
 /// Somebody else's change as a step sees it: where it is, without its content.
 #[derive(Clone, Debug)]
 pub enum OthersChange {
-    Lines { sheet: SheetId, edit: LineShift },
+    Lines {
+        sheet: SheetId,
+        edit: LineShift,
+    },
     Cells(SheetArea),
     Object(ObjectKey),
+    /// No step knows yet what to do about them.
+    TabsOrSettings,
 }
 
 /// What a step can still do beside other people.
@@ -65,13 +70,12 @@ impl OthersChange {
                 settings,
                 objects,
             } = changes;
-            debug_assert!(
-                tabs.is_empty() && settings.is_empty(),
-                "the engine makes neither yet, so no step knows what to do about them"
-            );
-
             let keys = objects.iter().map(|(key, _)| key.clone());
-            return keys.map(Self::Object).collect();
+            let mut parts: Vec<_> = keys.map(Self::Object).collect();
+            if !tabs.is_empty() || !settings.is_empty() {
+                parts.push(Self::TabsOrSettings);
+            }
+            return parts;
         }
 
         let areas = change.touched_areas().into_iter();
@@ -95,8 +99,8 @@ impl UndoStep {
     }
 
     /// A later edit belongs to the step. It's taken back first.
-    pub fn join(&mut self, later: Undo) {
-        let mut changes = later.into_changes();
+    pub fn join(&mut self, later: Self) {
+        let mut changes = later.undo.into_changes();
         changes.extend_from_slice(self.undo.changes());
         self.undo = Undo::new(changes);
     }
@@ -112,22 +116,19 @@ impl UndoStep {
     }
 
     /// Fits the step to the workbook after `theirs`. Returns `theirs` as they are for the
-    /// step that was made before this one.
-    ///
-    /// # Errors
-    ///
-    /// When there is no room for the cells that are left. The step fits nothing any more
-    /// then, nor do those before it.
+    /// step that was made before this one, or `None` when the step can't be fitted. It would
+    /// write to the wrong places then, and so would those before it.
+    #[must_use]
     pub fn go_past(
         &mut self,
         theirs: Vec<OthersChange>,
         formulas: &dyn FormulaReferences,
-    ) -> Result<Vec<OthersChange>, BlockError> {
+    ) -> Option<Vec<OthersChange>> {
         let mut for_step_before = Vec::with_capacity(theirs.len());
         for change in theirs {
             match change {
                 OthersChange::Lines { sheet, edit } => {
-                    for_step_before.extend(self.go_past_lines(&sheet, edit, formulas)?);
+                    for_step_before.extend(self.go_past_lines(&sheet, edit, formulas).ok()?);
                 }
                 OthersChange::Cells(area) => {
                     let before = self.places_after_undo(area.clone());
@@ -138,14 +139,14 @@ impl UndoStep {
                     self.undo.leave_out(&key);
                     for_step_before.push(OthersChange::Object(key));
                 }
+                OthersChange::TabsOrSettings => return None,
             }
         }
 
-        Ok(for_step_before)
+        Some(for_step_before)
     }
 
-    /// For the steps before this one, when it can't be made: what its edit did stays, as if
-    /// somebody else had done it.
+    /// What its edit did, for steps that have to go past it: as if somebody else had done it.
     #[must_use]
     pub fn what_stays(&self) -> Vec<OthersChange> {
         let edit = self.undo.changes().iter().rev();
@@ -154,7 +155,7 @@ impl UndoStep {
                 sheet,
                 edit: edit.reversed(),
             },
-            OthersChange::Cells(_) | OthersChange::Object(_) => part,
+            OthersChange::Cells(_) | OthersChange::Object(_) | OthersChange::TabsOrSettings => part,
         });
         parts.collect()
     }

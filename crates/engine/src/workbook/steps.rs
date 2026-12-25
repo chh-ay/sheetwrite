@@ -1,6 +1,6 @@
 //! What the person can undo and do again.
 
-use sheetwrite_document::{Direction, FormulaReferences, OthersChange, StepLimits, Undo, UndoStep};
+use sheetwrite_document::{Direction, FormulaReferences, OthersChange, StepLimits, UndoStep};
 
 /// The newest step is the last one of each list.
 #[derive(Debug, Default)]
@@ -19,11 +19,36 @@ pub(super) enum StepPlace {
     Elsewhere,
 }
 
+/// What a finished change is for the steps. Each one goes through [`Steps::take_in`], so
+/// that no step is left on places that have moved.
+pub(super) enum Finished {
+    NewStep(UndoStep),
+    /// It completes the newest step.
+    RestOfNewest(UndoStep),
+    /// The user can't undo it: somebody else's, or one with a special permission.
+    WithoutStep(Vec<OthersChange>),
+}
+
 impl Steps {
-    /// After a new edit, nothing can be done again.
-    pub(super) fn add(&mut self, undo: Undo, revision: u32) {
-        self.redo.clear();
-        self.put(Direction::Undo, UndoStep::new(undo, revision));
+    pub(super) fn take_in(&mut self, change: Finished, formulas: &dyn FormulaReferences) {
+        match change {
+            // After a new edit, nothing can be done again.
+            Finished::NewStep(step) => {
+                self.redo.clear();
+                self.put(Direction::Undo, step);
+            }
+            Finished::RestOfNewest(rest) => {
+                go_past(&mut self.redo, rest.what_stays(), formulas);
+                if let Some(newest) = self.undo.last_mut() {
+                    newest.join(rest);
+                    self.drop_oldest();
+                }
+            }
+            Finished::WithoutStep(done) => {
+                go_past(&mut self.redo, done.clone(), formulas);
+                go_past(&mut self.undo, done, formulas);
+            }
+        }
     }
 
     pub(super) fn place_of(&self, revision: u32) -> StepPlace {
@@ -37,13 +62,6 @@ impl Steps {
         }
     }
 
-    pub(super) fn join_newest(&mut self, later: Undo) {
-        if let Some(newest) = self.undo.last_mut() {
-            newest.join(later);
-            self.drop_oldest();
-        }
-    }
-
     pub(super) fn take(&mut self, direction: Direction) -> Option<UndoStep> {
         self.list(direction).pop()
     }
@@ -51,12 +69,6 @@ impl Steps {
     pub(super) fn put(&mut self, direction: Direction, step: UndoStep) {
         self.list(direction).push(step);
         self.drop_oldest();
-    }
-
-    /// Fits all steps to the workbook after somebody else's changes.
-    pub(super) fn go_past(&mut self, theirs: &[OthersChange], formulas: &dyn FormulaReferences) {
-        go_past(&mut self.undo, theirs.to_vec(), formulas);
-        go_past(&mut self.redo, theirs.to_vec(), formulas);
     }
 
     /// Something of the step that was taken last stays as it is. The steps behind it were
@@ -101,14 +113,14 @@ fn go_past(
 ) {
     let mut not_fitted = steps.len();
     for step in steps.iter_mut().rev() {
-        let Ok(for_step_before) = step.go_past(theirs, formulas) else {
+        let Some(for_step_before) = step.go_past(theirs, formulas) else {
             break;
         };
         theirs = for_step_before;
         not_fitted -= 1;
     }
 
-    // There was no room to fit these. They would write to the wrong cells.
+    // These couldn't be fitted. They would write to the wrong cells.
     steps.drain(..not_fitted);
     steps.retain(|step| !step.is_empty());
 }

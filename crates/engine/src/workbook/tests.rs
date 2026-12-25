@@ -1,7 +1,7 @@
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
     edits_from_json, Change, EditOptions, EditResult, EditStatus, OnRefusedCell, ProblemCode,
-    SheetId,
+    SheetId, UndoOptions,
 };
 
 use super::Workbook;
@@ -55,10 +55,10 @@ fn protect(workbook: &mut Workbook, range: &str) {
     assert!(!answer.contains("\"code\""), "{answer}");
 }
 
-fn skipping() -> EditOptions {
-    EditOptions {
+fn skipping() -> UndoOptions {
+    UndoOptions {
         on_refused_cell: OnRefusedCell::Skip,
-        ..EditOptions::default()
+        ..UndoOptions::default()
     }
 }
 
@@ -82,7 +82,7 @@ fn codes(result: &EditResult) -> Vec<ProblemCode> {
 #[test]
 fn undo_and_redo_go_back_and_forth_until_a_new_edit() {
     let mut workbook = empty();
-    let options = EditOptions::default();
+    let options = UndoOptions::default();
     write(&mut workbook, "Data!A1", "[[1]]");
     write(&mut workbook, "Data!A1:A2", "[[2],[3]]");
     let both = shown(&workbook);
@@ -110,7 +110,7 @@ fn an_undo_leaves_out_rows_that_somebody_else_has_closed() {
     write(&mut workbook, "Data!A1:A2", "[[1],[2]]");
     write_as_other(&mut workbook, (0, 1), Content::Text("Done"));
 
-    let all_or_nothing = workbook.undo(&EditOptions::default());
+    let all_or_nothing = workbook.undo(&UndoOptions::default());
     assert_eq!(all_or_nothing.status, EditStatus::Refused);
     assert_eq!(codes(&all_or_nothing), [ProblemCode::Locked]);
     assert_eq!(shown(&workbook), ["1", "Done", "2", ""]);
@@ -123,7 +123,7 @@ fn an_undo_leaves_out_rows_that_somebody_else_has_closed() {
     // Only what was taken back is made again.
     write_as_other(&mut workbook, (0, 1), Content::Text("Open"));
     write_as_other(&mut workbook, (0, 0), Content::Number(7.0));
-    workbook.redo(&EditOptions::default());
+    workbook.redo(&UndoOptions::default());
     assert_eq!(shown(&workbook), ["7", "Open", "2", ""]);
 }
 
@@ -135,11 +135,11 @@ fn a_step_whose_cells_are_all_closed_makes_way_for_the_one_before_it() {
     write(&mut workbook, "Data!A1", "[[1]]");
     write_as_other(&mut workbook, (0, 1), Content::Text("Done"));
 
-    let closed = workbook.undo(&EditOptions::default());
+    let closed = workbook.undo(&UndoOptions::default());
     assert_eq!(codes(&closed), [ProblemCode::Locked]);
     assert_eq!(shown(&workbook), ["1", "Done", "2", ""]);
 
-    workbook.undo(&EditOptions::default());
+    workbook.undo(&UndoOptions::default());
     assert_eq!(shown(&workbook), ["1", "Done", "", ""]);
 }
 
@@ -150,7 +150,7 @@ fn an_undo_that_opens_a_row_writes_to_it() {
     write(&mut workbook, "Data!A1:B1", r#"[[1,"Open"]]"#);
     write(&mut workbook, "Data!A1:B1", r#"[[5,"Done"]]"#);
 
-    let result = workbook.undo(&EditOptions::default());
+    let result = workbook.undo(&UndoOptions::default());
 
     assert_eq!(result.status, EditStatus::Changed, "{result:?}");
     assert_eq!(shown(&workbook), ["1", "Open", "", ""]);
@@ -178,12 +178,12 @@ fn nobody_can_take_back_what_somebody_else_wrote() {
     write(&mut workbook, "Data!A1:B1", "[[1,2]]");
     write_as_other(&mut workbook, (0, 0), Content::Number(9.0));
 
-    let undone = workbook.undo(&EditOptions::default());
+    let undone = workbook.undo(&UndoOptions::default());
     assert_eq!(codes(&undone), [ProblemCode::ChangedByOther]);
     assert_eq!(shown(&workbook), ["9", "", "", ""]);
 
     write_as_other(&mut workbook, (0, 1), Content::Number(8.0));
-    let redone = workbook.redo(&EditOptions::default());
+    let redone = workbook.redo(&UndoOptions::default());
     assert_eq!(redone.status, EditStatus::Unchanged);
     assert_eq!(codes(&redone), [ProblemCode::ChangedByOther]);
     assert_eq!(shown(&workbook), ["9", "8", "", ""]);
@@ -203,13 +203,13 @@ fn undo_finds_my_cells_in_their_new_rows() {
     workbook.make_confirmed(vec![insert]).unwrap();
     assert_eq!(shown(&workbook), ["", "", "3", "9"]);
 
-    workbook.undo(&EditOptions::default());
+    workbook.undo(&UndoOptions::default());
     assert_eq!(shown(&workbook), ["", "", "1", "9"]);
-    workbook.undo(&EditOptions::default());
+    workbook.undo(&UndoOptions::default());
     assert_eq!(shown(&workbook), ["", "", "", "9"]);
 
-    workbook.redo(&EditOptions::default());
-    workbook.redo(&EditOptions::default());
+    workbook.redo(&UndoOptions::default());
+    workbook.redo(&UndoOptions::default());
     assert_eq!(shown(&workbook), ["", "", "3", "9"]);
 }
 
@@ -217,7 +217,7 @@ fn undo_finds_my_cells_in_their_new_rows() {
 #[test]
 fn an_edit_that_completes_the_last_one_is_undone_with_it() {
     let mut workbook = empty();
-    let options = EditOptions::default();
+    let options = UndoOptions::default();
     let first = write(&mut workbook, "Data!A1", "[[1]]");
     complete(&mut workbook, &first, "B1");
     assert_eq!(shown(&workbook), ["1", "5", "", ""]);
@@ -241,7 +241,7 @@ fn an_edit_that_completes_the_last_one_is_undone_with_it() {
 #[test]
 fn what_an_undo_could_not_take_back_stays_for_the_steps_before_it() {
     let mut workbook = empty();
-    let options = EditOptions::default();
+    let options = UndoOptions::default();
     protect(&mut workbook, ROWS_THAT_ARE_DONE);
     write(&mut workbook, "Data!A1:A2", "[[1],[1]]");
     write(&mut workbook, "Data!A1", "[[2]]");
@@ -254,10 +254,83 @@ fn what_an_undo_could_not_take_back_stays_for_the_steps_before_it() {
     assert_eq!(shown(&workbook), ["2", "Open", "", ""]);
 }
 
+fn insert_row_with(workbook: &mut Workbook, options: &EditOptions) {
+    let edits = edits_from_json(&format!("[{INSERT_ROW_1}]")).unwrap();
+    let result = workbook.edit(edits, options);
+    assert_eq!(result.status, EditStatus::Changed, "{result:?}");
+}
+
+/// The user can't undo such an edit, but the own steps have to follow it.
+#[test]
+fn an_edit_with_a_permission_moves_the_steps_before_it() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1", "[[1]]");
+    let options = EditOptions {
+        permissions: sheetwrite_document::from_json(r#"["r9"]"#).unwrap(),
+        ..EditOptions::default()
+    };
+    insert_row_with(&mut workbook, &options);
+    assert_eq!(shown(&workbook), ["", "", "1", ""]);
+
+    workbook.undo(&UndoOptions::default());
+
+    assert_eq!(shown(&workbook), ["", "", "", ""]);
+}
+
+#[test]
+fn a_late_completing_edit_moves_the_steps_before_it() {
+    let mut workbook = empty();
+    let first = write(&mut workbook, "Data!B1", "[[1]]");
+    write(&mut workbook, "Data!A1", "[[2]]");
+    let options = EditOptions {
+        completes: Some(first.local_revision),
+        ..EditOptions::default()
+    };
+    insert_row_with(&mut workbook, &options);
+
+    workbook.undo(&UndoOptions::default());
+
+    assert_eq!(shown(&workbook), ["", "", "", "1"]);
+}
+
+#[test]
+fn a_completing_edit_moves_what_can_be_done_again() {
+    let mut workbook = empty();
+    let first = write(&mut workbook, "Data!B1", "[[1]]");
+    write(&mut workbook, "Data!A1", "[[2]]");
+    workbook.undo(&UndoOptions::default());
+    let options = EditOptions {
+        completes: Some(first.local_revision),
+        ..EditOptions::default()
+    };
+    insert_row_with(&mut workbook, &options);
+
+    workbook.redo(&UndoOptions::default());
+
+    assert_eq!(shown(&workbook), ["", "", "2", "1"]);
+}
+
+#[test]
+fn an_undo_for_another_revision_changes_nothing_and_can_be_repeated() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1", "[[1]]");
+    let options = UndoOptions {
+        expected_local_revision: Some(0),
+        ..UndoOptions::default()
+    };
+
+    let result = workbook.undo(&options);
+    assert_eq!(codes(&result), [ProblemCode::WorkbookChanged]);
+    assert_eq!(shown(&workbook), ["1", "", "", ""]);
+
+    workbook.undo(&UndoOptions::default());
+    assert_eq!(shown(&workbook), ["", "", "", ""]);
+}
+
 #[test]
 fn a_row_that_stays_moves_the_steps_before_it() {
     let mut workbook = empty();
-    let options = EditOptions::default();
+    let options = UndoOptions::default();
     write(&mut workbook, "Data!A1", "[[1]]");
     let inserted = make(&mut workbook, INSERT_ROW_1);
     assert_eq!(inserted.moved_cells.len(), 1);
@@ -290,10 +363,10 @@ fn moves_are_undone_and_redone_with_what_they_took_away() {
         let after = shown(&workbook);
         assert_ne!(after, before, "{edit}");
 
-        let undone = workbook.undo(&EditOptions::default());
+        let undone = workbook.undo(&UndoOptions::default());
         assert_eq!(undone.status, EditStatus::Changed, "{edit}: {undone:?}");
         assert_eq!(shown(&workbook), before, "{edit}");
-        workbook.redo(&EditOptions::default());
+        workbook.redo(&UndoOptions::default());
         assert_eq!(shown(&workbook), after, "{edit}");
     }
 }
@@ -319,11 +392,11 @@ fn a_redo_does_not_write_into_a_pivot_that_somebody_made_since() {
     store.set_sheet_name(output, "s2", "Report");
     let mut workbook = Workbook::new(store);
     write(&mut workbook, "Report!B2", "[[1]]");
-    workbook.undo(&EditOptions::default());
+    workbook.undo(&UndoOptions::default());
 
     make_fixture_pivot(&mut workbook.store, source, output);
 
-    let refused = workbook.redo(&EditOptions::default());
+    let refused = workbook.redo(&UndoOptions::default());
 
     assert_eq!(refused.status, EditStatus::Refused);
     assert_eq!(codes(&refused), [ProblemCode::PivotOutput]);

@@ -6,13 +6,14 @@ use crate::address::A1Reference;
 use crate::block_area::cells_not_left_alone;
 use crate::change::{on_sheet, Change, ChangeRefusal, NoRoom};
 use crate::edits::allowed_change::{count_of_first_part, AllowedChange, NotUndone, UndoneCells};
-use crate::edits::apply::{EditOptions, OnRefusedCell};
+use crate::edits::apply::{changed_since, OnRefusedCell, Permissions};
 use crate::edits::plan::PlannedList;
 use crate::edits::problems::{change_problem, changed_by_other};
 use crate::edits::result::{EditResult, NewPlace};
 use crate::edits::workbook::{UndoList, UndoableWorkbook};
 use crate::ids::SheetId;
 use crate::problem::Problem;
+use crate::record::record;
 use crate::sheet_area::SheetArea;
 use crate::undo_step::{LeftOfStep, UndoStep};
 
@@ -39,15 +40,40 @@ impl From<ChangeRefusal> for NotMade {
     }
 }
 
+record! {
+    UndoOptions {
+        on_refused_cell: OnRefusedCell = "onRefusedCell",
+        /// For this call, besides those of the workbook.
+        permissions: Permissions = "permissions",
+        /// Refuses to undo when the workbook has changed since this revision.
+        expected_local_revision: Option<u32> = "expectedLocalRevision",
+    }
+}
+
+impl Default for UndoOptions {
+    fn default() -> Self {
+        Self {
+            on_refused_cell: OnRefusedCell::RejectBatch,
+            permissions: Permissions::default(),
+            expected_local_revision: None,
+        }
+    }
+}
+
 /// Leaves out what somebody else wrote since, and what is closed to the person. A step that
 /// moves cells is made whole or not at all.
 pub fn apply_undo(
     step: &UndoStep,
     mut workbook: impl UndoableWorkbook,
-    options: &EditOptions,
+    options: &UndoOptions,
 ) -> (EditResult, StepAfter) {
     let revision_before = workbook.local_revision();
     let mut list = PlannedList::default();
+    if let Some(problem) = changed_since(options.expected_local_revision, &workbook) {
+        list.refuse(problem);
+        workbook.take_back();
+        return (EditResult::new(list, revision_before), StepAfter::Kept);
+    }
 
     let made = make_left_of(step, &mut workbook, options, &mut list);
     let finished = match made {
@@ -86,7 +112,7 @@ pub fn apply_undo(
 fn make_left_of(
     step: &UndoStep,
     workbook: &mut impl UndoableWorkbook,
-    options: &EditOptions,
+    options: &UndoOptions,
     list: &mut PlannedList,
 ) -> Result<Vec<SheetArea>, NotMade> {
     let Ok(left) = step.left() else {

@@ -227,6 +227,7 @@ pub use edits::apply::OnRefusedCell;
 pub use edits::apply::Permissions;
 pub use edits::apply_undo::apply_undo;
 pub use edits::apply_undo::StepAfter;
+pub use edits::apply_undo::UndoOptions;
 pub use edits::cell_input::CellInput;
 pub use edits::cell_input::CellInputs;
 pub use edits::edit::edits_from_json;

@@ -160,7 +160,10 @@ fn plan_edits(
     list
 }
 
-fn changed_since(expected: Option<u32>, workbook: &impl EditedWorkbook) -> Option<Problem> {
+pub(super) fn changed_since(
+    expected: Option<u32>,
+    workbook: &impl EditedWorkbook,
+) -> Option<Problem> {
     let current = workbook.local_revision();
     let earlier = expected.filter(|revision| *revision != current)?;
 
