@@ -2,6 +2,7 @@
 //! including the conditional-format rules evaluated against it.
 
 use rustc_hash::FxHashMap;
+use sheetwrite_document::{is_within, Formula};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -112,9 +113,6 @@ const FLAG_PERCENT: u8 = 4;
 const FLAG_LOW: u8 = 8;
 const FLAG_OR_EQUAL: u8 = 16;
 const FLAG_UNIQUE: u8 = 32;
-
-/// Longest formula source a rule parses; a longer one never holds.
-const MAX_CONDITIONAL_FORMULA_BYTES: usize = 8_192;
 
 /// Matches of one window are reported as one bit per rule, in words of this
 /// many bits.
@@ -498,7 +496,7 @@ impl ThresholdInput<'_> {
 
 /// `source` parsed for `sheet` at A1; `None` when it is too long or does not parse.
 fn conditional_formula(store: &CellStore, source: &str, sheet: SheetHandle) -> Option<Ast> {
-    (source.len() <= MAX_CONDITIONAL_FORMULA_BYTES)
+    is_within(source, Formula::UNITS_MAX)
         .then(|| store.parse_formula_entry(source, sheet, 0, 0).ast)
         .flatten()
 }

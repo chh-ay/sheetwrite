@@ -7,8 +7,9 @@ use crate::address::A1Reference;
 use crate::change::{ChangeRefusal, NoRoom};
 use crate::document::DocumentRefusal;
 use crate::edits::closed_cells::{ClosedBy, ClosedCells};
+use crate::edits::edit::EditAction;
 use crate::edits::target::Refusal;
-use crate::edits::workbook::{CalculatedCells, EditedSheet, LockState};
+use crate::edits::workbook::{CalculatedCells, EditedSheet, LockState, NoTyping};
 use crate::formula::FormulaReferences;
 use crate::object::refusal::ObjectRefusal;
 use crate::object_type::ObjectType;
@@ -25,6 +26,28 @@ pub(super) struct RefusedCells {
     /// Names the first of the areas and counts them.
     pub(super) problem: Problem,
     pub(super) areas: Vec<Area>,
+}
+
+pub(super) fn not_possible_problem(action: EditAction) -> Problem {
+    Problem::new(
+        ProblemCode::EditNotSupported,
+        format!("The edit {} isn't possible here yet.", action.word()),
+    )
+}
+
+pub(super) fn no_typing_problem(reason: NoTyping, cells: A1Reference) -> Problem {
+    let problem = match reason {
+        NoTyping::NotHere => not_possible_problem(EditAction::EnterText),
+        NoTyping::UnknownLocale(locale) => Problem::new(
+            ProblemCode::EditNotSupported,
+            format!("How numbers are typed in the number locale \"{locale}\" isn't known here."),
+        )
+        .with_hint(
+            "Write the value itself with writeCells, or give the column another number locale.",
+        ),
+    };
+
+    problem.at(cells)
 }
 
 /// One entry for each code, however many places there are.

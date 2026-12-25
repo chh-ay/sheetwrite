@@ -1,6 +1,7 @@
 use std::cmp::Ordering;
 
-use sheetwrite_base::Shift;
+use sheetwrite_base::number_conversion::usize_from_u32;
+use sheetwrite_base::{Axis, Shift};
 
 use crate::ids::SheetId;
 use crate::ids::{ObjectId, ObjectScope};
@@ -58,7 +59,7 @@ pub struct ObjectChanges(Vec<ChangedObject>);
 
 impl ObjectChanges {
     /// As many cells as a column has: no set of changes needs more.
-    pub const COUNT_MAX: usize = 1_048_576;
+    pub const COUNT_MAX: usize = usize_from_u32(Axis::Row.length());
 
     /// `None` when the list changes one object twice, or one that its type
     /// can't have there, such as a note without a sheet.
