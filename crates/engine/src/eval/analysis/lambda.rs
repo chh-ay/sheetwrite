@@ -116,6 +116,13 @@ impl Slot {
             source,
         }
     }
+
+    const fn is_array(&self) -> bool {
+        match self {
+            Self::OneCell(..) | Self::Array { .. } => true,
+            Self::Value(..) | Self::Missing | Self::Closure { .. } => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -185,6 +192,16 @@ impl CallFrame {
         let base = self.slots.len();
         self.slots.extend(arguments);
         self.slots.resize_with(base + parameters, || Slot::Missing);
+    }
+
+    /// Which arguments of the last call are arrays, one bit each after a leading 1. `None` with a
+    /// LAMBDA among them, which has a shape of its own, or with too many.
+    fn argument_kinds(&self) -> Option<u32> {
+        let base = self.calls.last()?.base as usize;
+        self.slots[base..].iter().try_fold(1_u32, |kinds, slot| {
+            let is_known = !matches!(slot, Slot::Closure { .. }) && kinds.leading_zeros() > 0;
+            is_known.then(|| kinds << 1 | u32::from(slot.is_array()))
+        })
     }
 
     fn clear_arguments(&mut self) {
@@ -350,35 +367,25 @@ impl<'a> Shapes<'a> {
         } else {
             self.call
         };
-        Some(match frame.slot_from(from, depth, index)? {
-            Slot::Value(..) | Slot::Missing => Kind::Scalar,
-            Slot::OneCell(..) | Slot::Array { .. } => Kind::Array,
-            Slot::Closure {
-                definition, link, ..
-            } => Kind::Closure(
-                definition,
-                Shapes {
-                    frame: Some(frame),
-                    call: *link,
-                    scope: None,
-                    nesting: self.nesting,
-                    names: self.names,
-                },
-            ),
-        })
-    }
-
-    /// Which of the last call's `count` arguments are arrays, one bit each after a leading 1. `None`
-    /// with a LAMBDA among them, which has a shape of its own, or with too many.
-    fn argument_kinds(self, count: usize) -> Option<u32> {
-        (0..count).try_fold(1_u32, |kinds, index| {
-            let bit = match self.kind(0, index as u16)? {
-                Kind::Scalar => 0,
-                Kind::Array => 1,
-                Kind::Closure(..) => return None,
-            };
-            Some(kinds.checked_mul(2)? | bit)
-        })
+        let slot = frame.slot_from(from, depth, index)?;
+        let Slot::Closure {
+            definition, link, ..
+        } = slot
+        else {
+            return Some(if slot.is_array() {
+                Kind::Array
+            } else {
+                Kind::Scalar
+            });
+        };
+        let created = Shapes {
+            frame: Some(frame),
+            call: *link,
+            scope: None,
+            nesting: self.nesting,
+            names: self.names,
+        };
+        Some(Kind::Closure(definition, created))
     }
 
     /// A parameter nothing binds is taken as an array, so its formula still decides its shape when
@@ -638,11 +645,11 @@ impl OpenCall<'_, '_, '_> {
         let LambdaDefinition { parameters, body } = &*self.callee.definition;
         let frame = self.context.pass.results.call_frame_mut();
         frame.next_arguments(arguments, parameters.len());
-        let shapes = self.context.shapes();
-        let kinds = shapes.argument_kinds(parameters.len());
+
+        let kinds = frame.argument_kinds();
         let is_array = match self.known_shape {
             Some((known, is_array)) if kinds == Some(known) => is_array,
-            _ => ast_produces_array(body, shapes),
+            _ => ast_produces_array(body, self.context.shapes()),
         };
         self.known_shape = kinds.map(|asked| (asked, is_array));
         Ok(is_array)
