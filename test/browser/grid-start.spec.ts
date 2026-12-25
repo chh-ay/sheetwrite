@@ -65,7 +65,10 @@ test("while a grid starts, changes of its sheets wait, and entries keep their ce
   // The key is for the cells of Sales. On a tab, which has the focus later, it deletes a sheet.
   await page.getByRole("tab", { name: "Sales" }).click();
   await page.keyboard.press("Delete");
-  await page.getByRole("tab", { name: "Costs" }).click();
+  // A tab's new name goes to no cell.
+  await page.getByRole("tab", { name: "Costs" }).dblclick();
+  await page.keyboard.type("Plan");
+  await page.keyboard.press("Enter");
   await page.getByRole("tab", { name: "Costs" }).focus();
   await expect(page.getByRole("button", { name: "Add sheet" })).toBeHidden();
   await canvas(page).click({ button: "right", position: { x: 260, y: 72 }, force: true });
@@ -81,11 +84,42 @@ test("while a grid starts, changes of its sheets wait, and entries keep their ce
     ),
   );
   expect(entered).toEqual([70, 80]);
-  await expect(page.getByRole("tab", { name: "Costs" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Plan" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tab")).toHaveCount(2);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add sheet" })).toBeVisible();
 });
+
+for (const [name, enters, shown, tabs] of [
+  ["is still open when the grid is ready", false, "Plan", ["Sales", "Plan"]],
+  ["is refused", true, "Sales", ["Sales", "Costs"]],
+] as const) {
+  test(`while a grid starts, a tab's new name that ${name} goes to no cell @portability`, async ({
+    page,
+  }) => {
+    const release = await open(page, /\/families\/rest\.wasm$/);
+    const columns = [{ key: "a", header: "A", width: 160 }];
+    const sheets = ["Sales", "Costs"].map((id) => ({ id, name: id, rowCount: 9, columns }));
+    const data = { rowCount: 1, columns: { a: [12] } };
+    await start(page, { workbook: { activeSheet: "Sales", sheets }, data });
+    await page.getByRole("tab", { name: "Costs" }).dblclick();
+    await page.keyboard.type(shown);
+    if (enters) await page.keyboard.press("Enter");
+    expect(await state(page)).toBe("starting");
+    release();
+    await expect.poll(() => state(page)).toBe("started");
+    if (enters)
+      await expect(page.getByText("Sheet name duplicates another sheet").first()).toBeVisible();
+    else await page.keyboard.press("Enter");
+    await expect(page.getByRole("tab")).toHaveText(tabs);
+    const cells = await page.evaluate(() =>
+      ["Sales", "Costs"].map(
+        (sheet) => window.run.grid?.store.getCell({ sheet, row: 0, col: 0 }).resolved,
+      ),
+    );
+    expect(cells).toEqual([12, null]);
+  });
+}
 
 test("while a grid starts, a filter button opens its menu when the grid is ready @portability", async ({
   page,

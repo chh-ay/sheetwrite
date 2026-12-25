@@ -185,6 +185,7 @@ import { SelectionModel, type SelRect } from "./selection.js";
 import {
   changesSheetTabs,
   insertSheet,
+  showRefusal,
   registerSheetTabActions,
   runSheetKey,
   type SheetTabActions,
@@ -2573,12 +2574,18 @@ export class GridImpl implements Grid {
       focusSheet: () => this.host.focus({ preventScroll: true }),
       onAdd: (index) => insertSheet(this, index),
       onRemove: (id) => tab_actions.remove(id),
-      onRename: (id, name) => this.renameSheet(id, name),
+      onRename: (id, name) => {
+        const { whenStarted: started } = this.heldInput;
+        if (!started) return this.renameSheet(id, name);
+        void started.then(() => showRefusal(this, this.renameSheet(id, name)));
+        return { status: "noop", epoch: this.store_epoch, reason: "empty", sheet: id };
+      },
       onMove: (id, to_index) => this.moveSheet(id, to_index),
       onCommand: (command, id) => tab_actions.command(command, id),
       onHide: (id) => this.setSheetVisibility(id, "hidden"),
       onUnhide: (id) => this.setSheetVisibility(id, "visible"),
       readOnly: this.read_only,
+      canRename: !this.is_view_only,
       icons: () => this.config?.icons,
     });
   }
@@ -4614,9 +4621,7 @@ export class GridImpl implements Grid {
     const { isStarting: is_starting, whenStarted: started, moves } = this.heldInput;
     if (is_starting) {
       // It opens when the grid has started, unless the person went on elsewhere.
-      void started?.then(() => {
-        if (moves === this.heldInput.moves) this.with_filter_menu(load, run);
-      });
+      void started?.then(() => moves === this.heldInput.moves && this.with_filter_menu(load, run));
       return;
     }
     const build = this.auto_filter_builds.current();
@@ -4972,7 +4977,7 @@ export class GridImpl implements Grid {
 
   /** Bring everything that offers a change in line with `read_only`. */
   private sync_change_chrome(): void {
-    this.sheet_tabs?.setReadOnly(this.read_only);
+    this.sheet_tabs?.setReadOnly(this.read_only, !this.is_view_only);
     this.dashboard_view?.sync();
     this.reset_find_bar();
     this.emit_command_state_change();

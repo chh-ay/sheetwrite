@@ -46,6 +46,8 @@ export interface SheetTabsOptions {
   label?: string;
   /** Suppresses document lifecycle affordances while retaining navigation. */
   readOnly?: boolean;
+  /** Whether sheets can be renamed; without it, unless `readOnly`. */
+  canRename?: boolean;
   /** The host's glyph overrides (`config.icons`), read each time the sheet menu opens. */
   icons?: () => IconOverrides | undefined;
 }
@@ -197,6 +199,7 @@ export class SheetTabs {
   private move_indexes: number[] = [];
   private dragged_id: SheetId | null = null;
   private read_only: boolean;
+  private can_rename: boolean;
   private rendering = false;
   private destroyed = false;
 
@@ -211,6 +214,7 @@ export class SheetTabs {
     this.on_hide = options.onHide;
     this.on_unhide = options.onUnhide;
     this.read_only = options.readOnly ?? false;
+    this.can_rename = options.canRename ?? !this.read_only;
     this.label = options.label ?? "Sheets";
     this.icons = options.icons;
     this.focus_sheet = options.focusSheet;
@@ -266,12 +270,13 @@ export class SheetTabs {
   }
 
   /** Changes mutation availability without rebuilding the owner or losing controlled sheet state. */
-  setReadOnly(readOnly: boolean): void {
-    if (this.destroyed || this.read_only === readOnly) return;
+  setReadOnly(readOnly: boolean, canRename = !readOnly): void {
+    if (this.destroyed || (this.read_only === readOnly && this.can_rename === canRename)) return;
     const had_focus = this.host.contains(document.activeElement);
     this.read_only = readOnly;
+    this.can_rename = canRename;
+    if (!canRename) this.editing = null;
     if (readOnly) {
-      this.editing = null;
       this.feedback = null;
       this.clear_menu_state();
     }
@@ -506,7 +511,7 @@ export class SheetTabs {
       });
     }
 
-    if (!this.read_only && this.on_rename) {
+    if (this.can_rename && this.on_rename) {
       tab.addEventListener("dblclick", (event) => {
         event.preventDefault();
         this.start_rename(sheet.id);
@@ -899,7 +904,7 @@ export class SheetTabs {
   }
 
   private start_rename(id: SheetId): void {
-    if (this.destroyed || this.read_only || !this.on_rename) return;
+    if (this.destroyed || !this.can_rename || !this.on_rename) return;
     const sheet = this.sheets.find((candidate) => candidate.id === id);
     if (!sheet || sheet.visibility === "hidden" || sheet.visibility === "veryHidden") return;
     this.focused_id = id;
@@ -919,7 +924,7 @@ export class SheetTabs {
 
   private commit_rename(): void {
     const editing = this.editing;
-    if (!editing || this.read_only || !this.on_rename) return;
+    if (!editing || !this.can_rename || !this.on_rename) return;
     if (editing.draft === editing.sourceName) {
       this.cancel_rename();
       return;
@@ -1440,13 +1445,13 @@ export class SheetTabs {
     if (current < 0) return;
     const id = this.button_ids[current]!;
 
-    if (!this.read_only) {
-      if (event.key === "F2" && this.on_rename) {
-        event.preventDefault();
-        this.start_rename(id);
-        return;
-      }
+    if (event.key === "F2" && this.can_rename && this.on_rename) {
+      event.preventDefault();
+      this.start_rename(id);
+      return;
+    }
 
+    if (!this.read_only) {
       const on_remove = this.on_remove;
       if (event.key === "Delete" && on_remove && this.buttons.length > 1) {
         event.preventDefault();

@@ -240,7 +240,8 @@ export async function startGrid(
   };
   const unmake = (): void => {
     if (grid === undefined) return;
-    had_focus = host.matches(":focus-within");
+    // Text for a tab's name must not go to the cells of the next grid.
+    had_focus = host.matches(":focus-within") && !host.querySelector(".sheetwrite-tabbar :focus");
     discard(grid);
     changes?.undo();
     grid = changes = undefined;

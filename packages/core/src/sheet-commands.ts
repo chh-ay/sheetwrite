@@ -97,6 +97,13 @@ export function insertSheet(grid: Grid, index: number): SheetLifecycleResult {
   return result;
 }
 
+/** Tells why a sheet didn't change, where no tab can show it. */
+export function showRefusal(grid: Grid, result: SheetLifecycleResult): void {
+  if (result.status !== "rejected") return;
+  const issue = result.issues.find(({ kind }) => kind === "sheet-lifecycle");
+  if (issue) actionFeedbackFor(grid)?.show(issue.message, "warning");
+}
+
 /**
  * Excel's Ctrl+PageDown and Ctrl+PageUp activate the next or previous
  * visible sheet; the first and last sheets stay. Shift+F11 inserts a sheet
@@ -105,14 +112,8 @@ export function insertSheet(grid: Grid, index: number): SheetLifecycleResult {
 export function runSheetKey(grid: Grid, key: SheetKey): void {
   const sheets = grid.store.getWorkbook().sheets;
   if (key === "insertSheet") {
-    const result = insertSheet(
-      grid,
-      sheets.findIndex((sheet) => sheet.id === grid.getActiveSheet()),
-    );
-    if (result.status === "rejected") {
-      const issue = result.issues.find(({ kind }) => kind === "sheet-lifecycle");
-      if (issue) actionFeedbackFor(grid)?.show(issue.message, "warning");
-    }
+    const index = sheets.findIndex((sheet) => sheet.id === grid.getActiveSheet());
+    showRefusal(grid, insertSheet(grid, index));
     return;
   }
 
