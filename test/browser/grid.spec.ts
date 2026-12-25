@@ -3,7 +3,6 @@ import type { Page } from "@playwright/test";
 import type { Grid } from "../../packages/core/src/types.js";
 import {
   canvasPainted,
-  cellValue,
   expect,
   focusAt,
   gridCellTexts,
@@ -18,7 +17,6 @@ declare global {
   }
 }
 
-const HANDLE = "__sheetwriteTestGrid";
 const GRID = ".sheetwrite";
 const CANVAS = `${GRID} .sheetwrite-canvas`;
 const SCROLLER = `${GRID} .sheetwrite-scroller`;
@@ -49,6 +47,12 @@ async function type_into(page: Page, row: number, col: number, text: string): Pr
   await page.locator(GRID).focus();
   await page.keyboard.type(text);
   await page.keyboard.press("Enter");
+}
+
+function first_order_status(page: Page): Promise<unknown> {
+  return page.evaluate(
+    () => window.__sheetwriteTestGrid?.store.getCell({ sheet: "orders", row: 0, col: 1 }).resolved,
+  );
 }
 
 function sheet_names(page: Page): Promise<string[] | undefined> {
@@ -103,7 +107,7 @@ test("destroy leaves no canvas and no Worker, and a new grid starts clean @fixtu
   await open(page, "?renderer=worker");
   expect(page.workers()).toHaveLength(1);
   await type_into(page, 0, 1, "Shipped");
-  await expect.poll(() => cellValue(page, HANDLE, "orders", 0, 1)).toBe("Shipped");
+  await expect.poll(() => first_order_status(page)).toBe("Shipped");
 
   await page.getByRole("button", { name: "Destroy" }).click();
   await expect(page.locator(GRID)).toHaveCount(0);
@@ -113,7 +117,7 @@ test("destroy leaves no canvas and no Worker, and a new grid starts clean @fixtu
   await page.getByRole("button", { name: "Create" }).click();
   await grid_painted(page);
   await expect(page.locator(CANVAS)).toHaveCount(1);
-  expect(await cellValue(page, HANDLE, "orders", 0, 1)).toBe("Open");
+  expect(await first_order_status(page)).toBe("Open");
 });
 
 test("the Worker renderer paints, and repaints a cached view after a scroll of less than a row @portability @fixture", async ({
@@ -166,7 +170,7 @@ test.describe(() => {
     expect(blocked_files).toBe(1);
     await expect.poll(() => page.workers().length).toBe(0);
     await type_into(page, 0, 1, "Shipped");
-    await expect.poll(() => cellValue(page, HANDLE, "orders", 0, 1)).toBe("Shipped");
+    await expect.poll(() => first_order_status(page)).toBe("Shipped");
     expect(page_errors).toEqual([]);
   });
 });

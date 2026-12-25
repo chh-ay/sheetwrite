@@ -3,7 +3,7 @@ import { expect, test } from "./fixtures.js";
 // Every docs page with a formula bar shows it one control high and one line,
 // whether the page mounts it in a `.sheetwrite-shell` or in its own markup.
 
-/** The showcase and framework pages that mount a name box and formula bar. */
+/** The showcase pages that mount a name box and formula bar. */
 const PAGES = [
   "/showcases/analysis/",
   "/showcases/analysis/#dashboards",
@@ -18,8 +18,6 @@ const PAGES = [
   "/showcases/data-tools/#sort",
   "/showcases/spreadsheet/",
   "/showcases/version-history/",
-  "/svelte/",
-  "/vanilla/",
 ] as const;
 
 /** The control height under a fine pointer at the site's text size. */

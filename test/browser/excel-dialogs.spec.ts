@@ -1,10 +1,17 @@
 import type { Page } from "@playwright/test";
 
+import type { Grid } from "../../packages/core/src/types.js";
 import { expect, nextFrames, test } from "./fixtures.js";
 
 // The layout of Excel's Move or Copy dialog, the Sort dialog, the Keyboard
 // shortcuts panel with no command to show, and the AutoFilter value list, on
-// the Vue workbench's grid.
+// the test grid.
+
+declare global {
+  interface Window {
+    __sheetwriteTestGrid?: Grid | undefined;
+  }
+}
 
 const SHEET = "dialogs";
 /** The side of the box a visually hidden label is clipped to. */
@@ -12,14 +19,11 @@ const HIDDEN_LABEL_BOX_PX = 1;
 
 /** A sheet with a header and two items, active and with A1 selected. */
 async function open(page: Page) {
-  await page.goto("/vue/");
-  await page.waitForSelector(".sheetwrite canvas", { state: "attached", timeout: 15_000 });
-  await expect
-    .poll(() => page.evaluate(() => Boolean(window.__sheetwriteVueWorkbench?.grid)))
-    .toBe(true);
+  await page.goto("/test/grid/?tabs");
+  await page.waitForFunction(() => window.__sheetwriteTestGrid, null, { timeout: 15_000 });
   await page.evaluate((sheet) => {
-    const grid = window.__sheetwriteVueWorkbench?.grid;
-    if (!grid) throw new Error("Vue grid is unavailable");
+    const grid = window.__sheetwriteTestGrid;
+    if (!grid) throw new Error("The test grid is missing");
     grid.addSheet({
       id: sheet,
       name: "Dialogs",
@@ -36,14 +40,14 @@ async function open(page: Page) {
     });
     grid.setSelection({ kind: "cell", addr: { sheet, row: 0, col: 0 } });
   }, SHEET);
-  await page.locator(".sw-demo-grid .sheetwrite").focus();
+  await page.locator(".sheetwrite").focus();
 }
 
-test("Move or Copy is a modal dialog whose Before sheet list uses the widget font", async ({
+test("Move or Copy is a modal dialog whose Before sheet list uses the widget font @fixture", async ({
   page,
 }) => {
   await open(page);
-  await page.locator(".sw-demo-grid .sheetwrite-tab-options-button").click();
+  await page.locator(".sheetwrite-tab-options-button").click();
   await page.getByRole("menuitem", { name: /^Move or copy/i }).click();
   const dialog = page.getByRole("dialog", { name: "Move or Copy" });
   await expect(dialog).toBeVisible();
@@ -64,13 +68,13 @@ test("Move or Copy is a modal dialog whose Before sheet list uses the widget fon
   await expect(dialog).toHaveCount(0);
 });
 
-test("Data › Custom Sort is Excel's modal Sort dialog, and OK sorts as one undo step", async ({
+test("Data › Custom Sort is Excel's modal Sort dialog, and OK sorts as one undo step @fixture", async ({
   page,
 }) => {
   await open(page);
   await page.evaluate(() => {
-    const grid = window.__sheetwriteVueWorkbench?.grid;
-    if (!grid) throw new Error("Vue grid is unavailable");
+    const grid = window.__sheetwriteTestGrid;
+    if (!grid) throw new Error("The test grid is missing");
     grid.addSheet({
       id: "sort",
       name: "Sort",
@@ -98,17 +102,16 @@ test("Data › Custom Sort is Excel's modal Sort dialog, and OK sorts as one und
     });
     grid.setSelection({ kind: "cell", addr: { sheet: "sort", row: 1, col: 0 } });
   });
-  const grid = page.locator(".sw-demo-grid .sheetwrite");
+  const grid = page.locator(".sheetwrite");
   await grid.focus();
   const values = () =>
     page.evaluate(() => {
-      const store = window.__sheetwriteVueWorkbench?.grid.store;
+      const store = window.__sheetwriteTestGrid?.store;
       return [0, 1, 2, 3].map((row) =>
         [0, 1].map((col) => store?.getCell({ sheet: "sort", row, col }).resolved),
       );
     });
-  const custom_sort = () =>
-    page.evaluate(() => window.__sheetwriteVueWorkbench?.grid.actions.customSort());
+  const custom_sort = () => page.evaluate(() => window.__sheetwriteTestGrid?.actions.customSort());
 
   await custom_sort();
   const dialog = page.getByRole("dialog", { name: "Sort" });
@@ -169,10 +172,12 @@ test("Data › Custom Sort is Excel's modal Sort dialog, and OK sorts as one und
 // A drop-down list opens over the dialog rather than inside its scrolling
 // body, and closes when the body scrolls its field away, as Windows'
 // drop-down lists do: https://learn.microsoft.com/en-us/windows/win32/uxguide/ctrl-drop
-test("a dropdown lists over its scroll box and closes when the box scrolls", async ({ page }) => {
+test("a dropdown lists over its scroll box and closes when the box scrolls @fixture", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1_000, height: 420 });
   await open(page);
-  await page.evaluate(() => window.__sheetwriteVueWorkbench?.grid.actions.customSort());
+  await page.evaluate(() => window.__sheetwriteTestGrid?.actions.customSort());
   const body = page.getByRole("dialog", { name: "Sort" }).locator(".sheetwrite-dialog-body");
   for (let level = 0; level < 4; level += 1) {
     await body.getByRole("button", { name: "Add Level" }).click();
@@ -194,11 +199,11 @@ test("a dropdown lists over its scroll box and closes when the box scrolls", asy
 test.describe("by touch", () => {
   test.use({ hasTouch: true });
 
-  test("a tap on a dropdown's option chooses it and closes the list @portability", async ({
+  test("a tap on a dropdown's option chooses it and closes the list @portability @fixture", async ({
     page,
   }) => {
     await open(page);
-    await page.evaluate(() => window.__sheetwriteVueWorkbench?.grid.actions.customSort());
+    await page.evaluate(() => window.__sheetwriteTestGrid?.actions.customSort());
     const field = page
       .getByRole("dialog", { name: "Sort" })
       .getByRole("combobox", { name: "Sort by Column" });
@@ -209,9 +214,11 @@ test.describe("by touch", () => {
   });
 });
 
-test("a dialog is centred in the window, whatever the page's scroll bar", async ({ page }) => {
+test("a dialog is centred in the window, whatever the page's scroll bar @fixture", async ({
+  page,
+}) => {
   await open(page);
-  await page.evaluate(() => window.__sheetwriteVueWorkbench?.grid.actions.formatCells());
+  await page.evaluate(() => window.__sheetwriteTestGrid?.actions.formatCells());
   const dialog = page.getByRole("dialog", { name: "Format Cells" });
   await expect(dialog).toBeVisible();
   const off_centre = await dialog.evaluate((element) => {
@@ -221,11 +228,11 @@ test("a dialog is centred in the window, whatever the page's scroll bar", async 
   expect(Math.abs(off_centre)).toBeLessThan(1);
 });
 
-test("Format Cells Fill reaches down to the buttons, as tall as the tallest tab", async ({
+test("Format Cells Fill reaches down to the buttons, as tall as the tallest tab @fixture", async ({
   page,
 }) => {
   await open(page);
-  await page.evaluate(() => window.__sheetwriteVueWorkbench?.grid.actions.formatCells());
+  await page.evaluate(() => window.__sheetwriteTestGrid?.actions.formatCells());
   const dialog = page.getByRole("dialog", { name: "Format Cells" });
   await dialog.getByRole("tab", { name: "Fill" }).click();
   // The Sample takes the height the tallest tab leaves, so no empty band
@@ -242,30 +249,32 @@ test("Format Cells Fill reaches down to the buttons, as tall as the tallest tab"
   expect(Math.max(...bands)).toBeLessThan(1);
 });
 
-test("Data Validation spaces the rows of its tabs as Format Cells does", async ({ page }) => {
+test("Data Validation spaces the rows of its tabs as Format Cells does @fixture", async ({
+  page,
+}) => {
   await open(page);
   const row_gap = (name: string) =>
     page
       .getByRole("dialog", { name })
       .locator("[role=tabpanel]:not([hidden])")
       .evaluate((panel) => getComputedStyle(panel).rowGap);
-  await page.evaluate(() => window.__sheetwriteVueWorkbench?.grid.actions.formatCells());
+  await page.evaluate(() => window.__sheetwriteTestGrid?.actions.formatCells());
   const format_cells = await row_gap("Format Cells");
   await page
     .getByRole("dialog", { name: "Format Cells" })
     .getByRole("button", { name: "Cancel" })
     .click();
-  await page.evaluate(() => window.__sheetwriteVueWorkbench?.grid.actions.dataValidation());
+  await page.evaluate(() => window.__sheetwriteTestGrid?.actions.dataValidation());
   expect(await row_gap("Data Validation")).toBe(format_cells);
 });
 
-test("Keyboard shortcuts with no matching command shows one line, not an empty table", async ({
+test("Keyboard shortcuts with no matching command shows one line, not an empty table @fixture", async ({
   page,
 }) => {
   await open(page);
   await page.evaluate(() => {
-    const grid = window.__sheetwriteVueWorkbench?.grid;
-    if (!grid) throw new Error("Vue grid is unavailable");
+    const grid = window.__sheetwriteTestGrid;
+    if (!grid) throw new Error("The test grid is missing");
     grid.setConfig({ keyboardSettings: true });
     grid.openKeyboardSettings();
   });
@@ -292,14 +301,14 @@ test("Keyboard shortcuts with no matching command shows one line, not an empty t
   expect(Math.abs(off_centre)).toBeLessThan(24);
 });
 
-test("Keyboard shortcuts on a phone keeps each column header on one line inside its row @portability", async ({
+test("Keyboard shortcuts on a phone keeps each column header on one line inside its row @portability @fixture", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page);
   await page.evaluate(() => {
-    const grid = window.__sheetwriteVueWorkbench?.grid;
-    if (!grid) throw new Error("Vue grid is unavailable");
+    const grid = window.__sheetwriteTestGrid;
+    if (!grid) throw new Error("The test grid is missing");
     grid.setConfig({ keyboardSettings: true });
     grid.openKeyboardSettings();
   });
@@ -334,9 +343,9 @@ test("Keyboard shortcuts on a phone keeps each column header on one line inside 
   expect(headers.filter((header) => header.lines > 1)).toEqual([]);
 });
 
-test("the AutoFilter value list is as tall as its rows", async ({ page }) => {
+test("the AutoFilter value list is as tall as its rows @fixture", async ({ page }) => {
   await open(page);
-  const grid = page.locator(".sw-demo-grid .sheetwrite");
+  const grid = page.locator(".sheetwrite");
   await grid.press("ControlOrMeta+Shift+L");
   await grid.press("Alt+ArrowDown");
   const values = page
