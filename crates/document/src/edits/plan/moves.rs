@@ -4,11 +4,11 @@ use std::cmp::Reverse;
 
 use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, PartShift, Shift};
 
-use super::Planner;
+use super::{not_possible, Planner};
 use crate::address::A1Reference;
 use crate::edits::allowed_change::{lines_past_the_end, AllowedChange, Judged};
 use crate::edits::edit::{DeleteShift, DestinationMode, EditAction, InsertShift};
-use crate::edits::problems::{no_order_problem, not_possible};
+use crate::edits::problems::no_order_problem;
 use crate::edits::result::NewPlace;
 use crate::edits::target::{sheet_of, Refusal, Target};
 use crate::edits::workbook::EditedSheet;
@@ -167,7 +167,7 @@ impl Planner<'_> {
         let axis = part.shift().axis();
         let last = target.sheet.cells.lines(axis).last();
         let from_here = Lines::between(axis, target.area.lines(axis).first(), last)
-            .ok_or_else(|| Box::new(not_possible(EditAction::MoveCells)))?;
+            .ok_or_else(|| not_possible(EditAction::MoveCells))?;
         self.check_loaded(
             target,
             &target.sheet_area(target.area.with_lines(from_here)),
@@ -176,7 +176,7 @@ impl Planner<'_> {
         match part.shift() {
             LineShift::Insert(inserted) => self.push_cells(target, part, inserted, last),
             LineShift::Remove(removed) => self.pull_cells(target, part, removed, last),
-            LineShift::Move(_) => Err(Box::new(not_possible(EditAction::MoveCells))),
+            LineShift::Move(_) => Err(not_possible(EditAction::MoveCells)),
         }
     }
 
@@ -341,8 +341,7 @@ impl Planner<'_> {
         } else {
             place
         };
-        let moved =
-            LineMove::new(from, to).ok_or_else(|| Box::new(not_possible(EditAction::MoveCells)))?;
+        let moved = LineMove::new(from, to).ok_or_else(|| not_possible(EditAction::MoveCells))?;
         let shift = LineShift::Move(moved);
         self.keep_shift(sheet, Shift::Lines(shift), shift.split(sheet.cells));
         Ok(())
@@ -448,7 +447,7 @@ fn shift_for(area: Area, edit: LinesEdit, address: &A1Reference) -> Result<AreaS
         )),
         (None, Some(along)) => PartShift::new(shift(along), area.lines(along.other()))
             .map(AreaShift::Part)
-            .ok_or_else(|| Box::new(not_possible(edit.action))),
+            .ok_or_else(|| not_possible(edit.action)),
         (None, None) => Err(invalid(
             format!("{address} is no whole row or column, and shift is missing."),
             "Say in shift where the cells go, or name whole rows or columns, as in Data!3:4.",

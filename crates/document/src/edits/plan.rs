@@ -16,7 +16,9 @@ use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
 use crate::edits::edit::{ClearedPart, ClearedParts, Edit, EditAction};
 use crate::edits::plan::moves::LinesEdit;
-use crate::edits::problems::{change_problem, fixed_problem, no_room_problem, not_possible};
+use crate::edits::problems::{
+    change_problem, fixed_problem, no_room_problem, no_typing_problem, not_possible_problem,
+};
 use crate::edits::result::NewPlace;
 use crate::edits::target::{cells_of, sheet_of, Refusal, Target};
 use crate::edits::validation::{failing_cells, ActiveRule, NewContent};
@@ -143,7 +145,7 @@ impl Planner<'_> {
                 keys,
                 has_header_row,
             } => self.sort_rows(&target, &keys, has_header_row == Some(true)),
-            Edit::NotSupported(action) => Err(Box::new(not_possible(action))),
+            Edit::NotSupported(action) => Err(not_possible(action)),
         }
     }
 
@@ -314,7 +316,7 @@ impl Planner<'_> {
         let typed = self
             .workbook
             .typed_cells(&target.sheet_area(area), text)
-            .ok_or_else(|| Box::new(not_possible(EditAction::EnterText)))?;
+            .map_err(|reason| no_typing_problem(reason, target.reference(area)))?;
 
         match typed.iter().find_map(|cells| cells.input.fault()) {
             None => Ok(typed),
@@ -361,7 +363,7 @@ impl Planner<'_> {
             let styles = self
                 .workbook
                 .styles_after(open.cells(), change)
-                .ok_or_else(|| Box::new(not_possible(EditAction::SetCellStyle)))?;
+                .ok_or_else(|| not_possible(EditAction::SetCellStyle))?;
             if styles.changes_nothing() {
                 continue;
             }
@@ -768,6 +770,10 @@ fn part_of(block: &CellBlock, area: Area, piece: Area) -> Result<CellBlock, Refu
     }
 
     Ok(part.finish())
+}
+
+fn not_possible(action: EditAction) -> Refusal {
+    Box::new(not_possible_problem(action))
 }
 
 fn no_memory(_: BlockError) -> Refusal {

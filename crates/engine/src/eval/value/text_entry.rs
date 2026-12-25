@@ -3,6 +3,8 @@
 
 use std::borrow::Cow;
 
+use sheetwrite_document::CellInput;
+
 pub use super::text_value::DateOrder;
 use super::text_value::{
     date_and_time, decimal, dressed_number, folded_digits, iso_date_and_time, short_amount,
@@ -14,6 +16,10 @@ pub(crate) struct Entry {
     pub(crate) number: f64,
     pub(crate) format: EntryFormat,
 }
+
+/// What a typed text makes in a cell, and the code of the number format that shows it as typed,
+/// empty for General.
+pub(crate) type TypedInput = (CellInput<'static>, Cow<'static, str>);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]

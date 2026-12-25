@@ -246,6 +246,7 @@ pub use edits::workbook::EditedSheet;
 pub use edits::workbook::EditedWorkbook;
 pub use edits::workbook::LockState;
 pub use edits::workbook::NoOrder;
+pub use edits::workbook::NoTyping;
 pub use edits::workbook::ProtectedWorkbook;
 pub use edits::workbook::RuleAnswer;
 pub use edits::workbook::RuleValue;

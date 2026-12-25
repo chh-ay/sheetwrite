@@ -75,6 +75,15 @@ pub struct TriedCell<'v> {
     pub value: CellInput<'v>,
 }
 
+/// Why nobody can type into cells.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NoTyping {
+    /// This workbook can't read typed texts.
+    NotHere,
+    /// The number locale of a column that nobody has passed: `1,5` is another number in each.
+    UnknownLocale(String),
+}
+
 /// Cells in which a typed text makes the same.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TypedCells {
@@ -235,8 +244,8 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Result<RowOrder, NoOrder>;
 
     /// What the text makes in the cells, which depends on the number format that each
-    /// shows. `None` where nobody can type.
-    fn typed_cells(&self, cells: &SheetArea, text: &str) -> Option<Vec<TypedCells>>;
+    /// shows.
+    fn typed_cells(&self, cells: &SheetArea, text: &str) -> Result<Vec<TypedCells>, NoTyping>;
 
     /// The styles of the cells after a change of what they show, or without a style of
     /// their own. `None` where cells can't get styles.
