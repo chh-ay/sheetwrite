@@ -7,7 +7,6 @@
     border-radius: var(--sw-radius-lg);
     background: var(--sw-surface-1);
     color: var(--sw-fg);
-    box-shadow: var(--sw-shadow-lg);
   }
 
   .sw-demo-app[data-framework="react"] {
@@ -273,14 +272,9 @@
     padding: clamp(var(--sw-space-4), 2vw, var(--sw-space-8)) 0 var(--sw-space-16);
   }
 
-  /* Workbench pages take the showcases' 120rem frame, which the site header
-     shares. */
-  .sw-showcase-frame--workbench {
-    --sw-frame-max: 120rem;
-  }
-
+  /* Workbench pages take the whole width, as the showcases do. */
   .sw-showcase-frame--workbench .sw-showcase-page {
-    width: min(100% - 2 * var(--sw-page-gutter), var(--sw-frame-max));
+    width: calc(100% - 2 * var(--sw-cell-start));
   }
 
   .sw-showcase-page__eyebrow {
@@ -992,8 +986,6 @@ button[aria-busy="true"]::after {
 /* One readable failure line next to the controls it belongs to. */
 .sw-action-error {
   margin: var(--sw-space-2) 0 0;
-  border-left: 3px solid var(--sw-danger);
-  border-radius: 0 0.4rem 0.4rem 0;
   padding: var(--sw-space-2) var(--sw-space-3);
   color: var(--sw-fg);
   background: color-mix(in srgb, var(--sw-danger) 12%, transparent);

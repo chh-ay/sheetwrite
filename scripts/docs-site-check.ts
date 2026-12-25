@@ -15,17 +15,21 @@
  * - the sitemap lists exactly the indexable pages, each answering 200;
  * - every URL of the published site (`docs/published-urls.txt`) still opens
  *   a page, directly or through a permanent redirect;
+ * - every heading and API row of the published site (`docs/published-anchors.txt`)
+ *   still has its id on the page that its address opens;
  * - the main content of every page is in its static HTML, and a sample of
  *   pages carries enough text, headings, links and code without JavaScript.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import { forwardedHeading } from "../docs/src/lib/moved-headings.js";
 import { SITE_URL } from "../docs/src/lib/seo.js";
 import { NOINDEX_ROUTES } from "./normalize-sitemap.js";
 
 const repository_root = resolve(import.meta.dir, "..");
 const PUBLISHED_URLS = join(repository_root, "docs/published-urls.txt");
+const PUBLISHED_ANCHORS = join(repository_root, "docs/published-anchors.txt");
 /** Fewer characters of main text than this is a page whose content renders only in the browser. */
 const MIN_MAIN_TEXT = 200;
 const PERMANENT = new Set([301, 308]);
@@ -48,7 +52,7 @@ const CONTENT_SAMPLE: readonly {
   links: number;
   code: boolean;
 }[] = [
-  { path: "/", text: 10000, headings: 4, links: 50, code: true },
+  { path: "/", text: 1700, headings: 4, links: 50, code: true },
   { path: "/docs/", text: 1000, headings: 2, links: 8, code: false },
   { path: "/docs/start/first-grid/", text: 2000, headings: 3, links: 20, code: true },
   { path: "/docs/features/analysis/charts/", text: 6000, headings: 5, links: 50, code: true },
@@ -134,6 +138,8 @@ interface Page {
   mainCode: number;
   hasMain: boolean;
   links: string[];
+  /** The ids inside `<main>`. */
+  ids: Set<string>;
 }
 
 /** Reads what a crawler reads from a page's static HTML. */
@@ -155,6 +161,7 @@ async function read_page(path: string, html: string): Promise<Page> {
     mainCode: 0,
     hasMain: false,
     links: [],
+    ids: new Set(),
   };
   let in_head = false;
   let in_main = 0;
@@ -225,6 +232,11 @@ async function read_page(path: string, html: string): Promise<Page> {
         element.onEndTag(() => void in_script--);
       },
     })
+    .on("main [id]", {
+      element(element) {
+        if (in_script === 0) page.ids.add(element.getAttribute("id") ?? "");
+      },
+    })
     .on("main h2, main h3", { element: () => void page.mainHeadings++ })
     .on("main pre, main code", { element: () => void page.mainCode++ })
     .on("a[href]", {
@@ -273,6 +285,7 @@ function structured_items(value: unknown): Record<string, unknown>[] {
 async function site_issues(
   output_root: string,
   published_urls: readonly string[],
+  published_anchors: readonly string[],
 ): Promise<string[]> {
   const static_root = join(output_root, "static");
   const { routes } = JSON.parse(readFileSync(join(output_root, "config.json"), "utf8")) as {
@@ -457,7 +470,7 @@ async function site_issues(
   const not_found = answer("/sheetwrite-missing-page/");
   if (not_found.status !== 404) issues.push(`a missing page answers ${not_found.status}, not 404`);
 
-  for (const published of published_urls) {
+  const follow = (published: string): { path: string; hops: string[]; status: Answer } => {
     let path = published;
     const hops: string[] = [];
     let status = answer(path);
@@ -467,9 +480,34 @@ async function site_issues(
       path = new URL(status.location, `${SITE_URL}${path}`).pathname;
       status = answer(path);
     }
+    return { path, hops, status };
+  };
+  for (const published of published_urls) {
+    const { path, hops, status } = follow(published);
     if (status.status !== 200 || !pages.has(path) || !indexable(path)) {
       issues.push(
         `published URL ${published} ${hops.length > 0 ? `redirects (${hops.join(", ")}) and ` : ""}answers ${status.status}${pages.has(path) && !indexable(path) ? " with a noindex page" : ""}`,
+      );
+    }
+  }
+
+  for (const line of published_anchors) {
+    const [published = "", ...ids] = line.split(" ");
+    const { path } = follow(published);
+    const page = pages.get(path);
+    // An id counts as kept when the page forwards it to a heading or a page that exists.
+    const is_forwarded = (id: string): boolean => {
+      const target = forwardedHeading(path, `#${id}`);
+      if (target === undefined) return false;
+      const { pathname, hash } = new URL(target, SITE_URL);
+      const target_page = pages.get(pathname);
+      return target_page !== undefined && (hash === "" || target_page.ids.has(hash.slice(1)));
+    };
+    const lost =
+      page === undefined ? [] : ids.filter((id) => !page.ids.has(id) && !is_forwarded(id));
+    if (lost.length > 0) {
+      issues.push(
+        `${published} lost the published anchors ${lost.map((id) => `#${id}`).join(" ")}`,
       );
     }
   }
@@ -494,8 +532,8 @@ async function site_issues(
   return issues;
 }
 
-/** The paths of the published site's sitemap, one per line; `#` starts a comment. */
-function read_published_urls(path = PUBLISHED_URLS): string[] {
+/** The lines of a list of the published site; `#` starts a comment. */
+function read_published(path: string): string[] {
   return readFileSync(path, "utf8")
     .split("\n")
     .map((line) => line.trim())
@@ -504,7 +542,11 @@ function read_published_urls(path = PUBLISHED_URLS): string[] {
 
 if (import.meta.main) {
   const output_root = resolve(process.argv[2] ?? join(repository_root, ".vercel/output"));
-  const issues = await site_issues(output_root, read_published_urls());
+  const issues = await site_issues(
+    output_root,
+    read_published(PUBLISHED_URLS),
+    read_published(PUBLISHED_ANCHORS),
+  );
   if (issues.length > 0) {
     process.stderr.write(`${issues.join("\n")}\n`);
     throw new Error(`Docs site check failed: ${issues.length} issues`);

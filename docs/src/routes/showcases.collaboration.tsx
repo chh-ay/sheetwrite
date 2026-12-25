@@ -25,6 +25,7 @@ import proofCardsStylesheet from "../styles/showcases/proof-cards.css?url";
 import proofStylesheet from "../styles/showcases/proofs.css?url";
 import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
 import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
+import workbookStylesheet from "@docs/styles/showcase-workbook.css?url";
 
 const description =
   "Two people edit the same sheet through one server. Take one offline, edit and reconnect, or run a stress test: both sheets end the same, with no edit lost.";
@@ -44,6 +45,7 @@ export const Route = createFileRoute("/showcases/collaboration")({
       { rel: "stylesheet", href: layoutStylesheet },
       { rel: "stylesheet", href: proofStylesheet },
       { rel: "stylesheet", href: proofCardsStylesheet },
+      { rel: "stylesheet", href: workbookStylesheet },
     ],
   }),
   component: CollaborationShowcase,

@@ -1,7 +1,6 @@
-import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join, relative, resolve, sep } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 
 import { optionValue } from "../bench/src/cli-options.js";
@@ -21,60 +20,29 @@ import { inlineCssImports } from "./flatten-styles.js";
 import { readReleaseManifestDigest } from "./release-artifacts.js";
 import { readJson } from "./script-io.js";
 import {
-  assertAttributionAssetsFresh,
-  buildAttributionFindings,
-  loadBundlerEvidence,
-} from "./size-bundler-evidence.js";
-import {
+  CLOSURES,
   loadPackedArtifacts,
   measureClosure,
-  OPTIONAL_PACKAGE_CLOSURES,
   packPackages,
+  repositoryRoot,
   runCommand,
 } from "./size-install.js";
 import { PUBLISHABLE_PACKAGE_ORDER } from "./workspace-tooling.js";
 
-export const SIZE_PROTOCOL_VERSION = 2;
-export const SIZE_TOOL_NAME = "sheetwrite-delivery-size";
-export const SIZE_TOOL_VERSION = "2.0.0";
-export const BUNDLER_SOURCE_MAP_MODE = "hidden-external";
+const SIZE_REPORT_VERSION = 3;
 
 export type MetricUnit = "bytes" | "count";
-export type PackedCategory =
-  | "assets"
-  | "css"
-  | "declarations"
-  | "maps"
-  | "metadata"
-  | "runtime-js"
-  | "runtime-source"
-  | "wasm";
-export type AssetKind = "css" | "javascript" | "wasm";
-
-export interface PackFile {
-  path: string;
-  size: number;
-}
-
-export interface PackResult {
-  filename: string;
-  size: number;
-  unpackedSize: number;
-  files: readonly PackFile[];
-}
 
 export interface Metric {
   actual: number;
   unit: MetricUnit;
-  category: string;
-  owner: string;
 }
 
 export interface SizeReleaseSnapshot {
   version: string;
   capturedAt?: string;
   source: string;
-  metrics: Record<string, Pick<Metric, "actual" | "unit">>;
+  metrics: Record<string, Metric>;
 }
 
 export interface SizeHistory {
@@ -82,107 +50,13 @@ export interface SizeHistory {
   releases: SizeReleaseSnapshot[];
 }
 
-export interface BundlerAsset {
-  path: string;
-  kind: AssetKind;
-  owner: string;
-  roles: string[];
-}
-export interface BundlerProvenance {
-  buildMode: string;
-  minified: boolean;
-  minifier: { name: string; version: string };
-  externals: string[];
-  target: string;
-  sourceMaps: string;
-  attributionMethod: string;
-}
+const BUNDLERS = ["vite", "webpack", "next"] as const;
+const ASSET_KINDS = ["javascript", "css", "wasm"] as const;
 
-export interface BundlerModuleAttribution {
-  id: string;
-  owner: string;
-  attribution: "source-map" | "opaque-asset";
-  rawBytes: number;
-  gzipBytes: number;
-  brotliBytes: number;
-}
-export interface BundlerAttributedAsset {
-  path: string;
-  sha256: string;
-}
-
-export interface BundlerEntryAttribution {
-  name: string;
-  entry: string;
-  eagerImports: string[];
-  assets: BundlerAttributedAsset[];
-  generatedBytes: number;
-  modules: BundlerModuleAttribution[];
-}
-
-export interface BundlerEvidence {
-  schemaVersion: number;
-  bundler: "next" | "vite" | "webpack";
-  version: string;
-  assets: BundlerAsset[];
-  provenance: BundlerProvenance;
-  attribution: BundlerEntryAttribution[];
-}
-
-export interface PackageReport {
-  name: string;
-  tarballBytes: number;
-  unpackedBytes: number;
-  fileCount: number;
-  categories: Record<PackedCategory, number>;
-}
-
-export interface ClosureReport {
-  name: string;
-  packageCount: number;
-  logicalBytes: number;
-  packages: string[];
-}
-
-export interface AssetReport extends BundlerAsset {
-  rawBytes: number;
-  gzipBytes: number;
-  brotliBytes: number;
-  sha256: string;
-}
-export interface AttributionFindings {
-  comparison: {
-    entry: "core-first-paint";
-    buildMode: string;
-    minified: true;
-    externals: string[];
-    target: string;
-    sourceMaps: string;
-    attributionMethod: string;
-    minifiers: Record<"next" | "vite", { name: string; version: string }>;
-    fixtureAndConfigurationDifferences: Array<{
-      bundler: "next" | "vite";
-      eagerImports: string[];
-      nonSheetwriteRawBytes: number;
-      opaqueFrameworkRawBytes: number;
-    }>;
-  };
-  firstPaint: Array<{
-    bundler: "next" | "vite";
-    generatedBytes: number;
-    sheetwriteRawBytes: number;
-    rootBarrelRawBytes: number;
-    eagerImports: string[];
-  }>;
-  /** `@sheetwrite/core/sync` modules in each root-only first paint; always zero. */
-  syncEntry: {
-    modules: string[];
-    retainedModules: Array<{
-      bundler: "next" | "vite";
-      rawBytes: number;
-      brotliBytes: number;
-    }>;
-  };
+/** What `test/bundler-fixtures` writes for each bundler: its files and when a page loads them. */
+export interface BundlerAssets {
+  bundler: (typeof BUNDLERS)[number];
+  assets: { path: string; kind: (typeof ASSET_KINDS)[number]; roles: string[] }[];
 }
 
 /** One engine module as a browser fetches it, against its delivery budget. */
@@ -212,28 +86,12 @@ export interface SizeBudgets {
 
 export interface SizeReport {
   schemaVersion: number;
-  protocolVersion: number;
-  tool: { name: string; version: string };
-  /** Protocol-binding capture stamp; the docs evidence page requires it. */
   meta: { commit: string; dirty: boolean; timestamp: string };
-  toolchain: Record<string, string>;
   metrics: Record<string, Metric>;
-  packages: PackageReport[];
-  closures: ClosureReport[];
-  bundlers: Array<{
-    name: BundlerEvidence["bundler"];
-    version: string;
-    provenance: BundlerProvenance;
-    attribution: BundlerEntryAttribution[];
-    assets: AssetReport[];
-  }>;
-  attributionFindings: AttributionFindings;
   engine: EngineReport;
-  reproduction: string;
 }
 
-export const repositoryRoot = resolve(import.meta.dir, "..");
-export const bundlerEvidenceRoot = join(repositoryRoot, "test-results/bundlers");
+const bundler_assets_root = join(repositoryRoot, "test-results/bundlers");
 const report_path = join(import.meta.dir, "size-report.json");
 const history_path = join(import.meta.dir, "size-history.json");
 const budgets_path = join(import.meta.dir, "size-budgets.json");
@@ -260,13 +118,11 @@ export const ENGINE_FIRST_LOAD_FILES = [
  */
 export const DEFAULT_ENGINE_FIRST_LOAD_BROTLI_BYTES = 415_807;
 
-export function isNonNegativeInteger(value: unknown): value is number {
-  return (
-    typeof value === "number" && Number.isFinite(value) && value >= 0 && Number.isInteger(value)
-  );
+function is_non_negative_integer(value: unknown): value is number {
+  return Number.isInteger(value) && Number(value) >= 0;
 }
 
-export function compressedSizes(data: Uint8Array): {
+function compressed_sizes(data: Uint8Array): {
   rawBytes: number;
   gzipBytes: number;
   brotliBytes: number;
@@ -284,76 +140,46 @@ export function compressedSizes(data: Uint8Array): {
   };
 }
 
-function add_metric(
-  metrics: Record<string, Metric>,
-  key: string,
-  actual: number,
-  unit: MetricUnit,
-  category: string,
-  owner: string,
-): void {
-  if (metrics[key] !== undefined) throw new Error(`Duplicate size metric ${key}`);
-  if (!isNonNegativeInteger(actual)) throw new Error(`Metric ${key} is non-finite or malformed`);
-  metrics[key] = { actual, unit, category, owner };
-}
-
-async function report_asset(asset: BundlerAsset): Promise<AssetReport> {
-  const absolute_path = resolve(repositoryRoot, asset.path);
-  if (!absolute_path.startsWith(`${repositoryRoot}${sep}`)) {
-    throw new Error(`Bundler asset escapes repository root: ${asset.path}`);
-  }
-  const content = await readFile(absolute_path);
-  const compressed = compressedSizes(content);
-  return {
-    ...asset,
-    ...compressed,
-    sha256: createHash("sha256").update(content).digest("hex"),
-  };
-}
 function metric_segment(value: string): string {
   return value.replace(/[^a-zA-Z0-9]+(.)/g, (_, next: string) => next.toUpperCase());
 }
 
-export function addPackageSizeMetrics(
-  metrics: Record<string, Metric>,
-  report: PackageReport,
-): void {
-  const prefix = `package.${report.name}`;
-  add_metric(
-    metrics,
-    `${prefix}.tarballBytes`,
-    report.tarballBytes,
-    "bytes",
-    "package-tarball",
-    report.name,
-  );
-  add_metric(
-    metrics,
-    `${prefix}.unpackedBytes`,
-    report.unpackedBytes,
-    "bytes",
-    "package-unpacked",
-    report.name,
-  );
-  add_metric(
-    metrics,
-    `${prefix}.fileCount`,
-    report.fileCount,
-    "count",
-    "package-files",
-    report.name,
-  );
-  for (const [category, bytes] of Object.entries(report.categories).sort(([left], [right]) =>
-    left.localeCompare(right),
-  )) {
-    add_metric(
-      metrics,
-      `${prefix}.${metric_segment(category)}Bytes`,
-      bytes,
-      "bytes",
-      `package-unpacked-${category}`,
-      report.name,
-    );
+/** What a page downloads at once. No lazy file may be among it. */
+const INITIAL_ROLES = new Set([
+  "core-initial",
+  "react-initial",
+  "vue-initial",
+  "svelte-initial",
+  "shell-initial",
+]);
+
+export function leakedLazyAssets({ assets }: BundlerAssets): string[] {
+  return assets
+    .filter(
+      ({ roles }) =>
+        roles.some((role) => role.endsWith("-async")) &&
+        roles.some((role) => INITIAL_ROLES.has(role)),
+    )
+    .map(({ path }) => path);
+}
+
+async function add_bundler_metrics(metrics: Record<string, Metric>): Promise<void> {
+  for (const bundler of BUNDLERS) {
+    const found = await readJson<BundlerAssets>(join(bundler_assets_root, `${bundler}.json`));
+    const leaked = leakedLazyAssets(found);
+    if (leaked.length > 0) {
+      throw new Error(`${bundler} loads lazy files with the page: ${leaked.join(", ")}`);
+    }
+    for (const { path, kind, roles } of found.assets) {
+      const sizes = compressed_sizes(await readFile(join(repositoryRoot, path)));
+      for (const role of roles) {
+        for (const [size, bytes] of Object.entries(sizes)) {
+          const metric = (metrics[`bundler.${bundler}.${metric_segment(role)}.${kind}.${size}`] ??=
+            { actual: 0, unit: "bytes" });
+          metric.actual += bytes;
+        }
+      }
+    }
   }
 }
 
@@ -363,7 +189,7 @@ export function addPackageSizeMetrics(
  * imports (grid.css brings tokens.css and primitives.css), the icon sheet
  * that icons.css loads, and shell.css.
  */
-async function core_stylesheets(): Promise<{ name: string; owner: string; bytes: Uint8Array }[]> {
+async function core_stylesheets(): Promise<{ name: string; bytes: Uint8Array }[]> {
   const core = join(repositoryRoot, "packages/core");
   const index = await readFile(join(core, "styles.css"), "utf8");
   const parts = [...index.matchAll(/@import "\.\/styles\/([a-z-]+)\.css";/g)].map(
@@ -373,25 +199,21 @@ async function core_stylesheets(): Promise<{ name: string; owner: string; bytes:
   const part_sheets = await Promise.all(
     parts.map(async (part) => ({
       name: `styles.${metric_segment(part)}`,
-      owner: `@sheetwrite/core/styles/${part}.css`,
       bytes: Buffer.from(await inlineCssImports(join(core, "styles", `${part}.css`))),
     })),
   );
   return [
     {
       name: "styles",
-      owner: "@sheetwrite/core/styles.css",
       bytes: Buffer.concat(part_sheets.map((sheet) => sheet.bytes)),
     },
     ...part_sheets,
     {
       name: "styles.iconSheet",
-      owner: "@sheetwrite/core/styles/icons.svg",
       bytes: await readFile(join(core, "styles/icons.svg")),
     },
     {
       name: "shell",
-      owner: "@sheetwrite/core/shell.css",
       bytes: await readFile(join(core, "shell.css")),
     },
   ];
@@ -410,7 +232,7 @@ export async function measureEngineModules(
   budgets: SizeBudgets["engine"],
 ): Promise<EngineReport> {
   const brotli_bytes = async (path: string): Promise<number> =>
-    compressedSizes(await readFile(join(packageRoot, path))).brotliBytes;
+    compressed_sizes(await readFile(join(packageRoot, path))).brotliBytes;
   const families = (await readdir(join(packageRoot, ENGINE_FAMILY_DIRECTORY)))
     .filter((file) => file.endsWith(".wasm"))
     .sort();
@@ -494,234 +316,57 @@ async function build_size_report(
     const packed_packages =
       artifact_directory === undefined
         ? await packPackages(temporary_root)
-        : await loadPackedArtifacts(artifact_directory, temporary_root);
+        : await loadPackedArtifacts(artifact_directory);
     const tarballs = new Map(packed_packages.map((entry) => [entry.name, entry.tarballPath]));
-    const closure_specs: Array<[string, string[]]> = [
-      ["core", ["@sheetwrite/wasm", "@sheetwrite/core"]],
-      ["react", ["@sheetwrite/wasm", "@sheetwrite/core", "@sheetwrite/react"]],
-      ["vue", ["@sheetwrite/wasm", "@sheetwrite/core", "@sheetwrite/vue"]],
-      ["svelte", ["@sheetwrite/wasm", "@sheetwrite/core", "@sheetwrite/svelte"]],
-      ["core-xlsx", ["@sheetwrite/wasm", "@sheetwrite/core", "@sheetwrite/xlsx"]],
-      ["core-charts", ["@sheetwrite/wasm", "@sheetwrite/core", "@sheetwrite/charts"]],
-      [
-        "core-formula-assist",
-        ["@sheetwrite/wasm", "@sheetwrite/core", "@sheetwrite/formula-assist"],
-      ],
-      ["core-queries", ["@sheetwrite/wasm", "@sheetwrite/core", "@sheetwrite/queries"]],
-    ];
+    const metrics: Record<string, Metric> = {};
+    for (const { name, ...packed } of packed_packages) {
+      metrics[`package.${name}.tarballBytes`] = { actual: packed.tarballBytes, unit: "bytes" };
+      metrics[`package.${name}.unpackedBytes`] = { actual: packed.unpackedBytes, unit: "bytes" };
+      metrics[`package.${name}.fileCount`] = { actual: packed.fileCount, unit: "count" };
+    }
+
     const closures = await Promise.all(
-      closure_specs.map(([name, names], index) =>
-        measureClosure(name, names, tarballs, temporary_root, index),
+      Object.entries(CLOSURES).map(([name, packages]) =>
+        measureClosure(name, packages, tarballs, temporary_root),
       ),
     );
-    const repeated_core = await measureClosure(
-      "core",
-      closure_specs[0]?.[1] ?? [],
-      tarballs,
-      temporary_root,
-      closure_specs.length,
-    );
-    const core = closures[0];
-    if (
-      core === undefined ||
-      core.packageCount !== repeated_core.packageCount ||
-      core.logicalBytes !== repeated_core.logicalBytes ||
-      JSON.stringify(core.packages) !== JSON.stringify(repeated_core.packages)
-    ) {
-      throw new Error("Repeated core clean-install closure measurement was not deterministic");
+    for (const { name, ...closure } of closures) {
+      metrics[`closure.${name}.packageCount`] = { actual: closure.packageCount, unit: "count" };
+      metrics[`closure.${name}.logicalBytes`] = { actual: closure.logicalBytes, unit: "bytes" };
     }
 
-    const bundler_evidence = await loadBundlerEvidence(reuse_bundlers, artifact_directory);
-    const attribution_findings = buildAttributionFindings(bundler_evidence);
-    const bundlers: SizeReport["bundlers"] = [];
-    for (const evidence of bundler_evidence) {
-      const assets = await Promise.all(evidence.assets.map(report_asset));
-      assets.sort((left, right) => left.path.localeCompare(right.path));
-      assertAttributionAssetsFresh(evidence, assets);
-      bundlers.push({
-        name: evidence.bundler,
-        version: evidence.version,
-        provenance: evidence.provenance,
-        attribution: evidence.attribution,
-        assets,
-      });
+    if (!reuse_bundlers) {
+      const artifacts =
+        artifact_directory === undefined ? [] : ["--artifacts", resolve(artifact_directory)];
+      await runCommand(["node", "test/bundler-fixtures/run.mjs", ...artifacts]);
     }
-    bundlers.sort((left, right) => left.name.localeCompare(right.name));
+    await add_bundler_metrics(metrics);
 
-    const metrics: Record<string, Metric> = {};
-    for (const entry of packed_packages) addPackageSizeMetrics(metrics, entry.report);
-    for (const closure of closures) {
-      const prefix = `closure.${closure.name}`;
-      add_metric(
-        metrics,
-        `${prefix}.packageCount`,
-        closure.packageCount,
-        "count",
-        "install-closure",
-        closure.name,
-      );
-      add_metric(
-        metrics,
-        `${prefix}.logicalBytes`,
-        closure.logicalBytes,
-        "bytes",
-        "install-closure",
-        closure.name,
-      );
-      for (const optional of OPTIONAL_PACKAGE_CLOSURES) {
-        if (closure.name === optional.closure) continue;
-
-        add_metric(
-          metrics,
-          `${prefix}.${optional.metric}`,
-          closure.packages.filter((identity) => identity.startsWith(`${optional.packageName}@`))
-            .length,
-          "count",
-          "optional-dependency-isolation",
-          closure.name,
-        );
-      }
-    }
-    for (const bundler of bundlers) {
-      const roles = [...new Set(bundler.assets.flatMap((asset) => asset.roles))].sort();
-      for (const role of roles) {
-        for (const kind of ["javascript", "css", "wasm"] as const) {
-          const selected = bundler.assets.filter(
-            (asset) => asset.kind === kind && asset.roles.includes(role),
-          );
-          if (selected.length === 0) continue;
-          const prefix = `bundler.${bundler.name}.${metric_segment(role)}.${kind}`;
-          add_metric(
-            metrics,
-            `${prefix}.rawBytes`,
-            selected.reduce((sum, asset) => sum + asset.rawBytes, 0),
-            "bytes",
-            `browser-${kind}`,
-            `${bundler.name}:${role}`,
-          );
-          add_metric(
-            metrics,
-            `${prefix}.gzipBytes`,
-            selected.reduce((sum, asset) => sum + asset.gzipBytes, 0),
-            "bytes",
-            `browser-${kind}`,
-            `${bundler.name}:${role}`,
-          );
-          add_metric(
-            metrics,
-            `${prefix}.brotliBytes`,
-            selected.reduce((sum, asset) => sum + asset.brotliBytes, 0),
-            "bytes",
-            `browser-${kind}`,
-            `${bundler.name}:${role}`,
-          );
-        }
-      }
-    }
-    for (const entry of attribution_findings.firstPaint) {
-      add_metric(
-        metrics,
-        `attribution.${entry.bundler}.coreFirstPaint.sheetwriteRawBytes`,
-        entry.sheetwriteRawBytes,
-        "bytes",
-        "browser-module-attribution",
-        `${entry.bundler}:@sheetwrite/core`,
-      );
-      add_metric(
-        metrics,
-        `attribution.${entry.bundler}.coreFirstPaint.rootBarrelRawBytes`,
-        entry.rootBarrelRawBytes,
-        "bytes",
-        "browser-module-attribution",
-        `${entry.bundler}:@sheetwrite/core`,
-      );
-    }
-    for (const retained of attribution_findings.syncEntry.retainedModules) {
-      add_metric(
-        metrics,
-        `attribution.${retained.bundler}.syncEntry.rawBytes`,
-        retained.rawBytes,
-        "bytes",
-        "browser-module-attribution",
-        `${retained.bundler}:@sheetwrite/core/sync`,
-      );
-      add_metric(
-        metrics,
-        `attribution.${retained.bundler}.syncEntry.brotliBytes`,
-        retained.brotliBytes,
-        "bytes",
-        "browser-module-attribution",
-        `${retained.bundler}:@sheetwrite/core/sync`,
-      );
-    }
-    for (const stylesheet of await core_stylesheets()) {
-      for (const [metric, value] of Object.entries(compressedSizes(stylesheet.bytes))) {
-        add_metric(
-          metrics,
-          `css.${stylesheet.name}.${metric}`,
-          value,
-          "bytes",
-          "browser-css",
-          stylesheet.owner,
-        );
+    for (const { name, bytes } of await core_stylesheets()) {
+      for (const [size, actual] of Object.entries(compressed_sizes(bytes))) {
+        metrics[`css.${name}.${size}`] = { actual, unit: "bytes" };
       }
     }
 
     const engine_tarball = tarballs.get("@sheetwrite/wasm");
     if (engine_tarball === undefined) throw new Error("No packed @sheetwrite/wasm to measure");
     const engine = await packed_engine_report(engine_tarball, temporary_root);
-    for (const entry of engine.modules) {
-      add_metric(
-        metrics,
-        `engine.${entry.name}.brotliBytes`,
-        entry.brotliBytes,
-        "bytes",
-        "engine-module",
-        `@sheetwrite/wasm/${entry.path}`,
-      );
+    for (const entry of [...engine.modules, { name: "firstLoad", ...engine.firstLoad }]) {
+      metrics[`engine.${entry.name}.brotliBytes`] = { actual: entry.brotliBytes, unit: "bytes" };
     }
-    add_metric(
-      metrics,
-      "engine.firstLoad.brotliBytes",
-      engine.firstLoad.brotliBytes,
-      "bytes",
-      "engine-first-load",
-      "@sheetwrite/wasm",
-    );
 
-    const node_version = (await runCommand(["node", "--version"])).trim().replace(/^v/, "");
-    const npm_version = (await runCommand(["npm", "--version"])).trim();
-
+    const changes = await runCommand(["git", "status", "--porcelain", "--untracked-files=no"]);
     return {
-      schemaVersion: SIZE_PROTOCOL_VERSION,
-      protocolVersion: SIZE_PROTOCOL_VERSION,
-      tool: { name: SIZE_TOOL_NAME, version: SIZE_TOOL_VERSION },
+      schemaVersion: SIZE_REPORT_VERSION,
       meta: {
         commit: (await runCommand(["git", "rev-parse", "HEAD"])).trim(),
-        dirty:
-          (await runCommand(["git", "status", "--porcelain", "--untracked-files=no"])).trim()
-            .length > 0,
+        dirty: changes.trim() !== "",
         timestamp: new Date().toISOString(),
-      },
-      toolchain: {
-        bun: Bun.version,
-        next: bundlers.find((entry) => entry.name === "next")?.version ?? "missing",
-        node: node_version,
-        npm: npm_version,
-        vite: bundlers.find((entry) => entry.name === "vite")?.version ?? "missing",
-        webpack: bundlers.find((entry) => entry.name === "webpack")?.version ?? "missing",
       },
       metrics: Object.fromEntries(
         Object.entries(metrics).sort(([left], [right]) => left.localeCompare(right)),
       ),
-      packages: packed_packages
-        .map((entry) => entry.report)
-        .sort((left, right) => left.name.localeCompare(right.name)),
-      closures: closures.sort((left, right) => left.name.localeCompare(right.name)),
-      bundlers,
-      attributionFindings: attribution_findings,
       engine,
-      reproduction: "bun run size:report",
     };
   } finally {
     await rm(temporary_root, { recursive: true, force: true });
@@ -762,26 +407,25 @@ export function formatMetricDelta(
   return [change, percentage];
 }
 
-export function formatTable(report: SizeReport): string {
+function format_table(report: SizeReport): string {
   const rows = ["metric\tactual\tunit"];
   for (const [key, metric] of Object.entries(report.metrics)) {
-    const [value, unit] = formatMetricDisplay(metric);
-    rows.push(`${key}\t${value}\t${unit}`);
+    rows.push([key, ...formatMetricDisplay(metric)].join("\t"));
   }
   return rows.join("\n");
 }
 
-export function formatReleaseComparison(
-  current: Record<string, Pick<Metric, "actual" | "unit">>,
+function format_release_comparison(
+  current: Record<string, Metric>,
   baseline: SizeReleaseSnapshot,
 ): string {
   const rows = [`metric\tcurrent\tunit\tchange vs v${baseline.version}\tchange %`];
   for (const [key, previous] of Object.entries(baseline.metrics)) {
     const metric = current[key];
     if (metric === undefined || metric.unit !== previous.unit) continue;
-    const [value, unit] = formatMetricDisplay(metric);
-    const [change, percentage] = formatMetricDelta(metric, previous);
-    rows.push(`${key}\t${value}\t${unit}\t${change}\t${percentage}`);
+    rows.push(
+      [key, ...formatMetricDisplay(metric), ...formatMetricDelta(metric, previous)].join("\t"),
+    );
   }
   return rows.join("\n");
 }
@@ -853,8 +497,8 @@ export async function capturePublishedRelease(
     if (
       metadata.version !== version ||
       !metadata.dist?.tarball ||
-      !isNonNegativeInteger(metadata.dist.fileCount) ||
-      !isNonNegativeInteger(metadata.dist.unpackedSize)
+      !is_non_negative_integer(metadata.dist.fileCount) ||
+      !is_non_negative_integer(metadata.dist.unpackedSize)
     ) {
       throw new Error(`Incomplete registry size metadata: ${package_name}@${version}`);
     }
@@ -922,85 +566,60 @@ async function record_release(history: SizeHistory, release: SizeReleaseSnapshot
   await runCommand(["bun", "fmt", history_path]);
 }
 
-async function write_report(report: SizeReport): Promise<void> {
-  await rm(join(import.meta.dir, "size-report-failure.json"), { force: true });
-  await writeFile(report_path, `${JSON.stringify(report, null, 2)}\n`);
-  await runCommand(["bun", "fmt", report_path]);
-}
-
-async function write_failure(error: unknown): Promise<void> {
-  const message = error instanceof Error ? error.message : String(error);
-  await writeFile(
-    join(import.meta.dir, "size-report-failure.json"),
-    `${JSON.stringify(
-      {
-        schemaVersion: SIZE_PROTOCOL_VERSION,
-        tool: { name: SIZE_TOOL_NAME, version: SIZE_TOOL_VERSION },
-        error: message,
-        reproduction: "bun run size:report",
-      },
-      null,
-      2,
-    )}\n`,
-  );
-}
-
-async function cli(): Promise<void> {
-  const mode = process.argv[2] ?? "report";
-  const reuse_bundlers = process.argv.includes("--reuse-bundlers");
-  try {
-    const artifact_directory = optionValue(process.argv, "--artifacts");
-    if (mode !== "report" && mode !== "record") {
-      throw new Error(`Unknown size-report mode: ${mode}`);
-    }
-    const history = await read_size_history();
-    if (mode === "record") {
-      const version = optionValue(process.argv, "--version");
-      if (version === undefined) throw new Error("record mode requires --version");
-      if (history.releases.some((release) => release.version === version)) {
-        console.log(
-          `Published v${version} is already present in ${relative(repositoryRoot, history_path)}`,
-        );
-        return;
-      }
-      const release = await capturePublishedRelease(version);
-      await record_release(history, release);
-      console.log(`Recorded published v${version} in ${relative(repositoryRoot, history_path)}`);
-      return;
-    }
-    const required_artifacts = process.env.SHEETWRITE_RELEASE_ARTIFACTS;
-    if (process.env.SHEETWRITE_ARTIFACT_ONLY === "1" && artifact_directory === undefined) {
-      throw new Error("Artifact-only size reporting requires --artifacts");
-    }
-    if (
-      required_artifacts !== undefined &&
-      (artifact_directory === undefined ||
-        resolve(artifact_directory) !== resolve(required_artifacts))
-    ) {
-      throw new Error("Size report artifact input differs from the canonical artifact set");
-    }
-    const report = await build_size_report(reuse_bundlers, artifact_directory);
-    await write_report(report);
-    console.log(formatTable(report));
-    const baseline = history.releases.at(-1);
-    if (baseline !== undefined) {
-      console.log(
-        `\nCurrent workspace vs latest published release:\n${formatReleaseComparison(report.metrics, baseline)}`,
-      );
-    }
-    process.stdout.write(`\nEngine modules (Brotli):\n${formatEngineTable(report.engine)}\n`);
-    console.log(`JSON report: ${relative(repositoryRoot, report_path)}`);
-    if (artifact_directory !== undefined) {
-      console.log(
-        `Artifact manifest SHA-512: ${await readReleaseManifestDigest(artifact_directory)}`,
-      );
-    }
-    const over_budget = engineBudgetFailures(report.engine);
-    if (over_budget.length > 0) throw new Error(over_budget.join("\n"));
-  } catch (error) {
-    await write_failure(error);
-    throw error;
+async function record(version: string | undefined): Promise<void> {
+  if (version === undefined) throw new Error("record mode requires --version");
+  const history = await read_size_history();
+  const file = relative(repositoryRoot, history_path);
+  if (history.releases.some((release) => release.version === version)) {
+    console.log(`Published v${version} is already present in ${file}`);
+    return;
   }
+  await record_release(history, await capturePublishedRelease(version));
+  console.log(`Recorded published v${version} in ${file}`);
 }
 
-if (import.meta.main) await cli();
+async function report(): Promise<void> {
+  const artifact_directory = optionValue(process.argv, "--artifacts");
+  const required_artifacts = process.env.SHEETWRITE_RELEASE_ARTIFACTS;
+  if (process.env.SHEETWRITE_ARTIFACT_ONLY === "1" && artifact_directory === undefined) {
+    throw new Error("Artifact-only size reporting requires --artifacts");
+  }
+  if (
+    required_artifacts !== undefined &&
+    (artifact_directory === undefined ||
+      resolve(artifact_directory) !== resolve(required_artifacts))
+  ) {
+    throw new Error("Size report artifact input differs from the canonical artifact set");
+  }
+
+  const sizes = await build_size_report(
+    process.argv.includes("--reuse-bundlers"),
+    artifact_directory,
+  );
+  // On one line, so that the formatter keeps each metric on a line of its own.
+  await writeFile(report_path, JSON.stringify(sizes));
+  await runCommand(["bun", "fmt", report_path]);
+  console.log(format_table(sizes));
+  const baseline = (await read_size_history()).releases.at(-1);
+  if (baseline !== undefined) {
+    console.log(
+      `\nCurrent workspace vs latest published release:\n${format_release_comparison(sizes.metrics, baseline)}`,
+    );
+  }
+  process.stdout.write(`\nEngine modules (Brotli):\n${formatEngineTable(sizes.engine)}\n`);
+  console.log(`JSON report: ${relative(repositoryRoot, report_path)}`);
+  if (artifact_directory !== undefined) {
+    console.log(
+      `Artifact manifest SHA-512: ${await readReleaseManifestDigest(artifact_directory)}`,
+    );
+  }
+  const over_budget = engineBudgetFailures(sizes.engine);
+  if (over_budget.length > 0) throw new Error(over_budget.join("\n"));
+}
+
+if (import.meta.main) {
+  const mode = process.argv[2] ?? "report";
+  if (mode === "report") await report();
+  else if (mode === "record") await record(optionValue(process.argv, "--version"));
+  else throw new Error(`Unknown size-report mode: ${mode}`);
+}

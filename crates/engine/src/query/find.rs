@@ -1,5 +1,5 @@
-//! Find and text matching: the needle a scan compares cells with, the match
-//! cache over the string pool, and the `search` export.
+//! Find and text matching: the needle a scan compares cells with, the match cache over the string
+//! pool, and the `search` export.
 
 use super::*;
 
@@ -7,15 +7,13 @@ pub(crate) mod formats;
 mod number_texts;
 mod scan;
 
-/// What Find keeps between the searches of one store. The host holds one for
-/// each store, so that grids on one page can't change each other's.
+/// The host holds one for each store, so that grids on one page can't change each other's.
 #[derive(Default)]
 pub struct FindSession {
-    /// The number formats of each searched sheet; none while the find bar is closed.
+    /// This is empty while the find bar is closed.
     formats: Vec<formats::FindFormats>,
-    /// The number texts of the sheet the find bar searches.
     texts: Option<number_texts::NumberTexts>,
-    /// The last scan's matches, so that a query that narrows it reads only them.
+    /// A query that narrows the last scan reads only its matches.
     last_scan: Option<scan::FindMemo>,
 }
 
@@ -61,9 +59,8 @@ impl FindSession {
     }
 }
 
-/// What a text match compares a cell with: the needle, which the caller has
-/// lowercased when the match ignores case, and whether it must equal the
-/// whole cell. A scan builds it once and passes it to every cell.
+/// The caller has lowercased the needle when the match ignores case. A scan builds this once and
+/// passes it to every cell.
 #[derive(Clone, Copy)]
 pub(crate) struct TextNeedle<'a> {
     pub(crate) text: &'a str,
@@ -72,13 +69,8 @@ pub(crate) struct TextNeedle<'a> {
 }
 
 impl TextNeedle<'_> {
-    /// Whether `hay` matches, as a substring or the whole cell.
-    ///
-    /// The case-insensitive path is allocation-free for ASCII haystacks — the
-    /// overwhelmingly common case for sheet text and formatted numbers —
-    /// folding case byte-by-byte in place. It falls back to a heap
-    /// `to_lowercase` only for non-ASCII Unicode, where the lowercase mapping
-    /// can change length and a byte comparison would be unsound.
+    /// Ignoring case, an ASCII `hay` is compared byte by byte without allocation. Other text falls
+    /// back to `to_lowercase`, whose mapping can change length and make a byte comparison unsound.
     pub(crate) fn matches(self, hay: &str) -> bool {
         let needle = self.text;
         if !self.case_insensitive {
@@ -107,21 +99,18 @@ impl TextNeedle<'_> {
         }
     }
 
-    /// Whether a numeric cell's textual form matches. The text is the one
-    /// `f64::to_string` gives, written on the stack so a cell does not
+    /// The text is the one `f64::to_string` gives, written on the stack so a cell does not
     /// allocate.
     pub(crate) fn matches_number(self, value: f64) -> bool {
-        // A finite number's text has only digits, `-` and `.`, none of which
-        // has a case: a needle with any other character cannot match it, so
-        // the number is not written out.
+        // A finite number's text has only digits, `-` and `.`, so a needle with any other character
+        // cannot match it and the number is not written out.
         if value.is_finite() && !self.text.bytes().all(is_number_text_byte) {
             return false;
         }
         self.number_text_matches(value)
     }
 
-    /// [`Self::matches_number`] for a needle of only number-text bytes, or
-    /// a number that is not finite.
+    /// The needle has only number-text bytes, or the number is not finite.
     #[inline]
     fn number_text_matches(self, value: f64) -> bool {
         let text = NumberText::of(value);
@@ -131,9 +120,8 @@ impl TextNeedle<'_> {
         self.finite_text_matches(text.as_str().as_bytes())
     }
 
-    /// Whether `hay`, a finite number's text, matches a needle of only
-    /// number-text bytes. Digits, `-` and `.` have no case, so the bytes
-    /// compare as they are.
+    /// `hay` is a finite number's text and the needle has only number-text bytes. None of them has
+    /// a case, so the bytes compare as they are.
     #[inline]
     fn finite_text_matches(self, hay: &[u8]) -> bool {
         let needle = self.text.as_bytes();
@@ -144,16 +132,14 @@ impl TextNeedle<'_> {
     }
 }
 
-/// Whether `needle` occurs in `hay`, for the short texts of numbers: each
-/// start is tested on its first byte, and the rest compared byte by byte,
-/// without a call per position.
+/// Numbers have short texts: each start is tested on its first byte and the rest compared byte by
+/// byte, without a call per position.
 #[inline]
 fn contains_bytes(hay: &[u8], needle: &[u8]) -> bool {
     let Some((&first, rest)) = needle.split_first() else {
         return true;
     };
-    // One byte, as the first keystroke types: every byte is compared,
-    // without a branch on each.
+    // The first keystroke types one byte: every byte is compared, without a branch on each.
     if rest.is_empty() {
         return hay
             .iter()
@@ -170,10 +156,9 @@ fn contains_bytes(hay: &[u8], needle: &[u8]) -> bool {
     })
 }
 
-/// The answer for a literal cell of a dense column, from its raw kind byte
-/// and payload alone; `None` for a formula or calculated cell, which
-/// [`cell_matches_text`] reads. Literals never carry the calculated bit, so
-/// the raw byte classifies them and their payload is their value.
+/// Returns `None` for a formula or calculated cell, which [`cell_matches_text`] reads. Literals
+/// never carry the calculated bit, so the raw byte classifies them and their payload is their
+/// value.
 #[inline]
 pub(super) fn literal_matches_text(
     strings: &StringStorage,
@@ -191,8 +176,8 @@ pub(super) fn literal_matches_text(
     }
 }
 
-/// Case-insensitive ASCII substring test that never allocates. Anchors on the
-/// first needle byte so most positions are rejected with a single comparison.
+/// This never allocates. It anchors on the first needle byte, so most positions are rejected with a
+/// single comparison.
 pub(crate) fn ascii_contains_ignore_case(hay: &[u8], needle: &[u8]) -> bool {
     if needle.is_empty() {
         return true;
@@ -213,17 +198,13 @@ const fn is_number_text_byte(byte: u8) -> bool {
     byte.is_ascii_digit() || byte == b'-' || byte == b'.'
 }
 
-/// Number of direct-mapped slots in [`MatchCache`]. A power of two so the slot
-/// index is a mask; sized to stay L1-resident while covering common categorical columns.
+/// The size is a power of two so the slot index is a mask, and small enough for the L1 cache while
+/// it covers common categorical columns.
 pub(crate) const MATCH_CACHE_SLOTS: usize = 1024;
 
-/// Direct-mapped cache of string-pool match results for one scan.
-///
-/// Cells are dictionary-encoded (`str_id` into a shared pool), so a
-/// low-cardinality column can reuse matches for cached distinct values.
-/// The table is fixed-size and L1-resident: high-cardinality columns simply
-/// keep missing and fall through to a direct match, paying only a tag check,
-/// so it never allocates per scan or builds an O(pool) table.
+/// Cells hold ids of a shared string pool, so a column of few distinct texts reuses its matches.
+/// The table is direct-mapped and of fixed size: a column of many distinct texts keeps missing and
+/// pays only a tag check, and no scan builds an O(pool) table.
 pub(crate) struct MatchCache {
     tag: [u32; MATCH_CACHE_SLOTS],
     hit: [bool; MATCH_CACHE_SLOTS],
@@ -231,18 +212,16 @@ pub(crate) struct MatchCache {
 
 impl MatchCache {
     pub(crate) const fn new() -> Self {
-        // `NO_STRING` (u32::MAX) is the empty sentinel: a real pool id never
-        // reaches it, so an untouched slot never spuriously reports a hit.
+        // A real pool id never reaches `NO_STRING` (u32::MAX), so an untouched slot never reports a
+        // hit.
         Self {
             tag: [NO_STRING; MATCH_CACHE_SLOTS],
             hit: [false; MATCH_CACHE_SLOTS],
         }
     }
 
-    /// Match the interned string `id`, reusing a cached result when the slot
-    /// still holds this id. `needle` is constant for a given scan.
-    /// Inlined so a scan pays only the tag check for a cached id; the text
-    /// match stays out of line.
+    /// `needle` is constant for a given scan. This is inlined so a scan pays only the tag check for
+    /// a cached id; the text match stays out of line.
     #[inline]
     pub(super) fn matches(
         &mut self,
@@ -261,33 +240,29 @@ impl MatchCache {
     }
 }
 
-/// Whether the pool text `id` matches `needle`, as [`TextNeedle::matches`]
-/// decides.
 #[inline(never)]
 fn pool_text_matches(strings: &StringStorage, id: u32, needle: TextNeedle<'_>) -> bool {
     string_from_pool_ref(strings, id).is_some_and(|text| needle.matches(text))
 }
 
-/// What a Find query compares: plain text, or an Excel wildcard pattern.
 enum FindText {
-    /// Text without wildcards, lowercased when the search ignores case.
+    /// The text has no wildcards and is lowercased when the search ignores case.
     Plain(String),
-    /// A pattern with `*`, `?` or a `~` escape. A search within cell text
-    /// has extended it with `*` at both ends.
+    /// A pattern has `*`, `?` or a `~` escape. A search within cell text has extended it with `*`
+    /// at both ends.
     Pattern(Wildcard),
 }
 
-/// Excel's Find "Look in" choice.
+/// Excel's Find has this as "Look in".
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LookIn {
-    /// Every cell matches by its value.
     Values,
     /// A formula cell matches by its formula text.
     Formulas,
 }
 
-/// Excel's Find options: Match case (unset in `case_insensitive`), Match
-/// entire cell contents and Look in.
+/// These are Excel's Find options Match case (unset in `case_insensitive`), Match entire cell
+/// contents and Look in.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct FindSettings {
     case_insensitive: bool,
@@ -295,20 +270,18 @@ struct FindSettings {
     look_in: LookIn,
 }
 
-/// A Find query, parsed once per scan, with its options.
 struct FindQuery {
     text: FindText,
     settings: FindSettings,
-    /// Whether the plain text holds only the bytes a finite number's text
-    /// can (digits, `-` and `.`): no finite number matches any other.
+    /// The plain text holds only digits, `-` and `.`: no finite number matches any other.
     number_needle: bool,
-    /// The plain text's ASCII characters ([`formats::ascii_set`]); `None`
-    /// for a pattern, whose wildcards make characters optional.
+    /// These are the plain text's ASCII characters ([`formats::ascii_set`]). It is `None` for a
+    /// pattern, whose wildcards make characters optional.
     plain_chars: Option<u128>,
 }
 
 impl FindQuery {
-    /// `None` for an empty query, or a pattern that cannot be allocated.
+    /// Returns `None` for an empty query, or a pattern that cannot be allocated.
     fn new(query: &str, settings: FindSettings) -> Option<Self> {
         if query.is_empty() {
             return None;
@@ -339,7 +312,6 @@ impl FindQuery {
         })
     }
 
-    /// The plain text `needle` with this query's case and extent.
     const fn needle<'a>(&self, needle: &'a str) -> TextNeedle<'a> {
         TextNeedle {
             text: needle,
@@ -348,7 +320,6 @@ impl FindQuery {
         }
     }
 
-    /// Whether a number's value text matches, as a value search reads it.
     #[inline]
     fn number_matches(&self, number: f64) -> bool {
         match &self.text {
@@ -361,8 +332,8 @@ impl FindQuery {
         }
     }
 
-    /// The needle of a plain query of only number-text bytes, which a
-    /// finite number's text matches byte for byte.
+    /// A finite number's text matches this needle byte for byte. It is `None` unless the query is
+    /// plain and has only number-text bytes.
     fn number_needle(&self) -> Option<TextNeedle<'_>> {
         match &self.text {
             FindText::Plain(needle) if self.number_needle => Some(self.needle(needle)),
@@ -370,15 +341,13 @@ impl FindQuery {
         }
     }
 
-    /// Whether no finite number can match: a plain query with a character
-    /// that no finite number's text has.
+    /// A plain query with a character that no finite number's text has can't match one.
     const fn misses_finite_numbers(&self) -> bool {
         matches!(self.text, FindText::Plain(_)) && !self.number_needle
     }
 
-    /// [`Self::number_matches`] for a number whose text `built` may give:
-    /// a finite number's text written ahead by the find bar, which a plain
-    /// query of number-text bytes compares without writing it again.
+    /// `built` may give the number's text, written ahead by the find bar, which a plain query of
+    /// number-text bytes compares without writing it again.
     #[inline]
     fn built_number_matches<'t>(
         &self,
@@ -395,9 +364,9 @@ impl FindQuery {
         }
     }
 
-    /// Whether a cell Excel fills with `#`, a date it cannot show, matches:
-    /// as Excel's Find reads it, a plain query of only `#`, as a part of the
-    /// cell and never the whole cell, whatever the fill's length.
+    /// Excel fills a cell with `#` for a date it cannot show. Its Find matches such a cell with a
+    /// plain query of only `#`, as a part of the cell and never the whole cell, whatever the fill's
+    /// length.
     fn matches_fill(&self) -> bool {
         matches!(&self.text, FindText::Plain(needle) if needle.bytes().all(|byte| byte == b'#'))
             && !self.settings.whole_cell
@@ -412,8 +381,8 @@ impl FindQuery {
         }
     }
 
-    /// Whether `cell` matches: by its formula text when the query looks in
-    /// formulas and the cell holds one, otherwise by its value.
+    /// A cell with a formula matches by its formula text when the query looks in formulas, any
+    /// other cell by its value.
     fn cell_matches(&self, cell: FilterCell<'_>, cache: &mut MatchCache) -> bool {
         if self.settings.look_in == LookIn::Formulas {
             if let Some(matched) = with_formula_source(cell, |source| self.matches_text(source)) {
@@ -429,8 +398,7 @@ impl FindQuery {
     }
 }
 
-/// Calls `visit` with the formula text of `cell`, or returns `None` when the
-/// cell holds no formula (a value, a reference or a spill).
+/// Returns `None` when the cell holds no formula (a value, a reference or a spill).
 fn with_formula_source<R>(cell: FilterCell<'_>, visit: impl FnOnce(&str) -> R) -> Option<R> {
     let FilterCell {
         data: sheet,
@@ -445,9 +413,8 @@ fn with_formula_source<R>(cell: FilterCell<'_>, visit: impl FnOnce(&str) -> R) -
     Some(visit(&entry.source(&store.written_names())))
 }
 
-/// Calls `visit` with the text a value search compares for `cell`, the same
-/// text [`cell_matches_text`] reads, or returns `None` when the cell is empty
-/// or shows a formula's blank result.
+/// `visit` gets the same text [`cell_matches_text`] reads. Returns `None` when the cell is empty or
+/// shows a formula's blank result.
 fn with_value_text<R>(cell: FilterCell<'_>, visit: impl FnOnce(&str) -> R) -> Option<R> {
     let FilterCell {
         data: sheet,
@@ -473,8 +440,7 @@ fn with_value_text<R>(cell: FilterCell<'_>, visit: impl FnOnce(&str) -> R) -> Op
     }
 }
 
-/// Whether `cell` matches `needle` by the text its value shows: a number's
-/// or a boolean's text, an error's sentinel, or its string.
+/// A number and a boolean have their text, an error its sentinel.
 pub(super) fn cell_matches_text(
     cell: FilterCell<'_>,
     needle: TextNeedle<'_>,

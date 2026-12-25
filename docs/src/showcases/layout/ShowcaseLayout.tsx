@@ -1,4 +1,13 @@
-import { children, createEffect, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
+import {
+  children,
+  createEffect,
+  createSignal,
+  createUniqueId,
+  For,
+  type JSX,
+  onCleanup,
+  Show,
+} from "solid-js";
 
 import { Icon, type IconName } from "../../components/Icon.js";
 import { Button } from "../ui/Button.js";
@@ -43,16 +52,16 @@ export function ShowcaseStage(props: ShowcaseStageProps) {
     <div class="sw-showcase__stage" data-has-controls={has_controls}>
       <section aria-label={props.demoLabel} class="sw-showcase__demo">
         <div class="sw-showcase__app">
+          {props.demo}
           <Show when={"demoActions" in props}>
-            <header class="sw-showcase__demo-bar">
+            <footer class="sw-showcase__demo-bar">
               <span class="sw-showcase__demo-title">
                 <Icon name="sheet" />
                 {props.demoTitle}
               </span>
               {props.demoActions}
-            </header>
+            </footer>
           </Show>
-          {props.demo}
         </div>
         {props.actions}
       </section>
@@ -158,6 +167,9 @@ export function ShowcaseActions(props: {
   const steps = children(() => props.children);
   const step_count = () => steps.toArray().length;
   const [shown_step, set_shown_step] = createSignal(0);
+  const title_id = createUniqueId();
+  // On a phone the steps are a sheet at the lower edge: closed it names the step, open it shows how.
+  const [open, set_open] = createSignal(false);
 
   createEffect(() => {
     const shown = shown_step();
@@ -167,9 +179,22 @@ export function ShowcaseActions(props: {
   });
 
   return (
-    <div aria-labelledby="sw-showcase-try-title" class="sw-showcase__try" role="group">
+    <div
+      aria-labelledby={title_id}
+      class="sw-showcase__try"
+      data-open={open() ? "" : undefined}
+      role="group"
+    >
+      <button
+        aria-expanded={open()}
+        class="sw-showcase__try-toggle"
+        onClick={() => set_open(!open())}
+        type="button"
+      >
+        Try it
+      </button>
       <div class="sw-showcase__try-pane">
-        <span class="sw-showcase__try-title" id="sw-showcase-try-title">
+        <span class="sw-showcase__try-title" id={title_id}>
           Try it
         </span>
         <ol class="sw-showcase__try-steps">{steps()}</ol>
@@ -216,6 +241,8 @@ export interface ShowcaseActionProps {
   readonly onClick?: () => void;
   readonly icon?: IconName;
   readonly disabled?: boolean;
+  /** What the grid says about the step. With it, only the grid ticks the step, never a press; a tick stays. */
+  readonly done?: boolean;
   /** The step is a toggle, and this is its state. */
   readonly pressed?: boolean;
   /** The step's button is the demo's one main action, so it is the filled one. */
@@ -255,8 +282,13 @@ export function ShowcaseAction(props: ShowcaseActionProps) {
     clear_mark = undefined;
   };
   onCleanup(unmark);
+  const grid_ticks = "done" in props;
+  createEffect(() => {
+    if (props.done) set_done(true);
+  });
   // The wrapper only observes what the reader does in the step's controls; it takes no press itself.
   const watch_control = (control: HTMLElement) => {
+    if (grid_ticks) return;
     control.addEventListener("click", (event) => {
       if (event.target instanceof Element && event.target.closest(STEP_ACTED) !== null) {
         set_done(true);

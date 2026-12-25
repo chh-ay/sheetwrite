@@ -51,7 +51,6 @@ enum State {
 
 /// The cells of a sheet that aren't given out yet.
 struct SheetCells {
-    /// How many cells of its own the sheet has.
     stored: usize,
     /// The columns with cells that aren't taken yet, with the row of the next one.
     waiting: Vec<(usize, usize)>,
@@ -149,7 +148,6 @@ impl WorkbookCells {
         found
     }
 
-    /// How many cells of its own the sheet has.
     pub(super) fn stored(&self, sheet: u32) -> usize {
         self.sheets.get(&sheet).map_or(0, |cells| cells.stored)
     }
@@ -195,7 +193,6 @@ impl WorkbookCells {
 }
 
 impl WorkbookFacts {
-    /// The table that has the cell.
     pub(super) fn table_at(&self, sheet: SheetHandle, at: CellKey) -> Option<&str> {
         let mut tables = self.tables.iter();
         let found = tables.find(|table| {

@@ -1,3 +1,4 @@
+import type { ApiHead } from "@docs/lib/api-head.js";
 import { normalizeDocumentHref } from "@docs/lib/document-href.js";
 import type { OutlineItem } from "@docs/lib/outline.js";
 import type { Component } from "solid-js";
@@ -16,6 +17,8 @@ export interface DocumentFrontmatter {
   outline?: readonly OutlineItem[];
   /** An API entry point's exported symbol count. */
   symbols?: number;
+  /** What the head of a generated API symbol page shows. */
+  api?: ApiHead;
   /** Set on pages the docs generator writes; they have no source to edit. */
   generated?: boolean;
 }
@@ -48,6 +51,8 @@ export interface DocumentRecord {
   outline: readonly OutlineItem[];
   /** An API entry point's exported symbol count, for its filter. */
   symbols: number | undefined;
+  /** What the head of an API symbol page shows. */
+  api: ApiHead | undefined;
   /** The page's source file in the repository; generated pages have none. */
   sourcePath: string | undefined;
   stylesheets: readonly string[];
@@ -97,6 +102,7 @@ export async function documentForSplat(
     kind: module.frontmatter?.kind,
     outline: module.frontmatter?.outline ?? [],
     symbols: module.frontmatter?.symbols,
+    api: module.frontmatter?.api,
     sourcePath: module.frontmatter?.generated ? undefined : source.sourcePath,
     stylesheets: module.stylesheets ?? [],
   };

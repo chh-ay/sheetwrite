@@ -2,6 +2,7 @@
 //! formulas. Excel moves the formula of each cell on its own, so one rule can
 //! become several.
 
+use super::MadeBy;
 use sheetwrite_base::{Area, Axis, CellPos, LineShift, Lines, Shift};
 
 use super::{EffectOnSheet, MoveRefusal, MovedCells};
@@ -63,12 +64,15 @@ impl MovedCells<'_> {
         } else {
             None
         };
-        match followed {
-            Some(read) => Ok(read),
-            None if follower.is_touched() && !self.brings_back => {
+        if let Some(read) = followed {
+            return Ok(read);
+        }
+
+        match self.made_by {
+            MadeBy::ThisPerson | MadeBy::Peer if follower.is_touched() => {
                 Err(MoveRefusal::PartsCellsFromLock)
             }
-            None => {
+            MadeBy::ThisPerson | MadeBy::Undo | MadeBy::Peer => {
                 let unchanged: Vec<_> = references.iter().flatten().cloned().collect();
                 Ok(ReadByLock {
                     on_own_sheet: unchanged.clone(),

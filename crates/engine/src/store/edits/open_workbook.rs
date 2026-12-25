@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal, DocumentObject, EditableWorkbook,
-    EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences, LockState,
+    EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences, LockState, MadeBy,
     ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook,
     RuleAnswer, RuleValue, SheetArea, SheetId, TriedCell, UndoList, ValidationRule,
 };
@@ -52,7 +52,7 @@ impl<'s> OpenWorkbook<'s> {
         made: &'s mut Option<MadeEdit>,
     ) -> Self {
         Self {
-            steps: RefCell::new(store.changes_in_steps()),
+            steps: RefCell::new(store.changes_in_steps(MadeBy::ThisPerson)),
             permissions,
             local_revision,
             made,

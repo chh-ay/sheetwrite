@@ -1,4 +1,5 @@
 use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineShift, Lines, Row, Shift};
+use sheetwrite_document::ObjectChanges;
 
 use crate::sheet_handle::SheetHandle;
 use crate::store::objects::{ObjectMove, REFUSED_BY_OBJECT};
@@ -55,7 +56,11 @@ fn remove_rows(first: u32, count: u32) -> Shift {
 #[test]
 fn objects_follow_an_edit_and_its_undo() {
     let (mut store, [sheet, _]) = store_with_a_note();
-    assert!(store.objects_follow([sheet; 2], ObjectMove::Shift(remove_rows(2, 1))));
+    assert!(store.objects_follow(
+        [sheet; 2],
+        ObjectMove::Shift(remove_rows(2, 1)),
+        MadeBy::ThisPerson
+    ));
     assert_eq!(notes(&store, sheet), "[]");
 
     // The engine's answer after a move: moving back doesn't bring the note.
@@ -66,7 +71,11 @@ fn objects_follow_an_edit_and_its_undo() {
     assert_eq!(store.take_moved_objects(), Some(answer));
     assert_eq!(store.take_moved_objects(), None);
 
-    assert!(store.objects_follow([sheet; 2], ObjectMove::Shift(remove_rows(2, 1).reversed())));
+    assert!(store.objects_follow(
+        [sheet; 2],
+        ObjectMove::Shift(remove_rows(2, 1).reversed()),
+        MadeBy::ThisPerson
+    ));
     store.change_objects(&undo);
     assert_eq!(notes(&store, sheet), format!("[{}]", note(2)));
 }
@@ -78,7 +87,11 @@ fn a_refused_edit_says_why_and_changes_nothing() {
     store.change_objects(merge);
 
     let cut = Cut::new(Area::new(cell(5, 0), cell(5, 0)), cell(9, 0)).unwrap();
-    assert!(!store.objects_follow([sheet; 2], ObjectMove::Shift(Shift::Cut(cut))));
+    assert!(!store.objects_follow(
+        [sheet; 2],
+        ObjectMove::Shift(Shift::Cut(cut)),
+        MadeBy::ThisPerson
+    ));
 
     let refusal = r#"{"refused":{"code":"tears-merge","type":"merge","sheetId":"s1","id":"m1"}}"#;
     assert_eq!(store.take_moved_objects().as_deref(), Some(refusal));
@@ -89,7 +102,11 @@ fn a_refused_edit_says_why_and_changes_nothing() {
 fn objects_go_back_when_their_cells_could_not_move() {
     let (mut store, [sheet, other]) = store_with_a_note();
     let cut = Cut::new(Area::new(cell(2, 0), cell(2, 0)), cell(7, 0)).unwrap();
-    assert!(store.objects_follow([sheet, other], ObjectMove::Cut(cut)));
+    assert!(store.objects_follow(
+        [sheet, other],
+        ObjectMove::Cut(cut, &ObjectChanges::default()),
+        MadeBy::ThisPerson
+    ));
     assert_eq!(notes(&store, other), format!("[{}]", note(7)));
 
     store.take_back_objects();
@@ -131,7 +148,11 @@ fn a_spill_gives_way_to_a_merge_that_comes_moves_and_goes() {
 
     let handle = SheetHandle::from_raw(sheet);
     let cut = Cut::new(Area::new(cell(3, 0), cell(3, 1)), cell(1, 0)).unwrap();
-    assert!(store.objects_follow([handle; 2], ObjectMove::Cut(cut)));
+    assert!(store.objects_follow(
+        [handle; 2],
+        ObjectMove::Cut(cut, &ObjectChanges::default()),
+        MadeBy::ThisPerson
+    ));
     assert_eq!(calculated(&mut store), "#SPILL!", "pasted into it");
 
     assert_eq!(change(&mut store, r#""remove":"m""#), "1 2 3");
@@ -141,7 +162,11 @@ fn a_spill_gives_way_to_a_merge_that_comes_moves_and_goes() {
 fn notes_follow_a_sort() {
     let (mut store, [sheet, _]) = store_with_a_note();
     let rows = Area::new(cell(1, 0), cell(3, 1));
-    assert!(store.objects_follow([sheet; 2], ObjectMove::Sort(rows, &[1, 2, 0])));
+    assert!(store.objects_follow(
+        [sheet; 2],
+        ObjectMove::Sort(rows, &[1, 2, 0]),
+        MadeBy::ThisPerson
+    ));
     assert_eq!(notes(&store, sheet), format!("[{}]", note(1)));
 }
 
@@ -162,7 +187,11 @@ fn objects_move_to_another_instance_of_the_engine() {
         CellStore::read_memory_state(test_clock(), &store.export_memory_state()).unwrap();
     assert_eq!(notes(&other, sheet), format!("[{}]", note(2)));
 
-    assert!(other.objects_follow([sheet; 2], ObjectMove::Shift(remove_rows(0, 1))));
+    assert!(other.objects_follow(
+        [sheet; 2],
+        ObjectMove::Shift(remove_rows(0, 1)),
+        MadeBy::ThisPerson
+    ));
     assert_eq!(notes(&other, sheet), format!("[{}]", note(1)));
 }
 

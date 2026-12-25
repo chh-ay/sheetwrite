@@ -30,7 +30,9 @@ export interface NumberFormatTexts {
   readonly code: string;
   /** Empty for US English, the engine's own. */
   readonly locale: string;
-  readonly texts: Map<number, ShownNumber>;
+  /** Whether a text can show as something else than itself, such as in `@" kg"`. */
+  readonly changesText: boolean;
+  readonly texts: Map<number | string, ShownNumber>;
 
   /** A General number's texts by the characters they may take besides a minus sign. */
   readonly narrow: Map<number, readonly string[]>;
@@ -85,7 +87,15 @@ export function numberFormatTexts(
   const key = `${tag}\n${code}`;
   let found = formats.get(key);
   if (found === undefined) {
-    found = { code, locale: tag, texts: new Map(), narrow: new Map() };
+    // The text section is the one with `@`, or the fourth.
+    const changes_text = code !== "@" && (code.includes("@") || code.split(";").length > 3);
+    found = {
+      code,
+      locale: tag,
+      changesText: changes_text,
+      texts: new Map(),
+      narrow: new Map(),
+    };
     formats.set(key, found);
   }
 
@@ -140,7 +150,23 @@ export class NumberTextRequest {
   }
 }
 
-export function keepNumberText(format: NumberFormatTexts, value: number, shown: ShownNumber): void {
+/** What a cell shows for a text that is not an error. */
+export function shownText(value: string, format: NumberFormatTexts): string {
+  if (!format.changesText || value === "") return value;
+
+  const known = format.texts.get(value);
+  if (known !== undefined) return known.text;
+
+  const text = formatter_with([]).showText(value, format.code);
+  keepNumberText(format, value, { text, color: 0 });
+  return text;
+}
+
+export function keepNumberText(
+  format: NumberFormatTexts,
+  value: number | string,
+  shown: ShownNumber,
+): void {
   format.texts.set(value, shown);
   kept_texts += 1;
 }
@@ -193,9 +219,9 @@ function shown_number(
  */
 export function formatNumber(value: number | string, format?: string, locale?: string): string {
   if (typeof value === "number") return shown_number(value, format, locale).text;
-  return format === undefined || isGeneralCode(format)
-    ? value
-    : formatter_with([]).showText(value, format);
+
+  limitNumberTexts();
+  return shownText(value, numberFormatTexts(format, undefined));
 }
 
 /** The CSS color a number takes from its format's section, such as `[Red]`. */
