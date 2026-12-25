@@ -41,19 +41,34 @@ test("the first grid shows before all of the engine is there, and does then what
   expect(changes).toContain("selection while starting");
 });
 
-/** Presses keys and drags over the amounts, `from` to `to`; both grids get the same. */
-const INPUT: Readonly<Record<string, (string | { from: number; to: number })[]>> = {
-  "two entries, one edited with Home": ["1", "2", "3", "Home", "9", "Enter", "7", "Enter"],
-  "typing after a key that waits": ["Delete", "5", "6", "Backspace", "Enter", "F2", "8", "Enter"],
-  "Delete after two drags": [{ from: 2, to: 1 }, { from: 0, to: 2 }, "Delete"],
-  "undo after Enter": ["5", "Enter", "ControlOrMeta+z"],
-};
+/** The amounts after pressing keys and dragging over their rows. */
+const INPUT: readonly [string, (number | null)[], (string | { from: number; to: number })[]][] = [
+  ["moving the caret", [192, 7, 9], ["F2", "ArrowLeft", "9", "Enter", "7", "Enter"]],
+  [
+    "typing after Delete",
+    [5, 48, 9],
+    ["Delete", "5", "6", "Backspace", "Enter", "F2", "8", "Enter"],
+  ],
+  ["Delete after two drags", [null, null, 9], [{ from: 2, to: 1 }, { from: 0, to: 1 }, "Delete"]],
+  ["undo after Enter", [12, 4, 9], ["5", "Enter", "ControlOrMeta+z"]],
+  [
+    "two clicks in a formula",
+    [13, 4, 9],
+    ["=", { from: 1, to: 1 }, "+", { from: 2, to: 2 }, "Enter"],
+  ],
+  // In the last row, because the help for the function covers the cells below it.
+  [
+    "a drag in a formula",
+    [12, 4, 16],
+    [{ from: 2, to: 2 }, "=", "S", "U", "M", "(", { from: 0, to: 1 }, ")", "Enter"],
+  ],
+];
 
-for (const [name, steps] of Object.entries(INPUT)) {
+for (const [name, expected, steps] of INPUT) {
   test(`${name}: the same as on a ready grid @portability`, async ({ page, context }) => {
     const act = async (target: Page): Promise<void> => {
       const box = await canvas(target).boundingBox();
-      const at = (row: number) => [(box?.x ?? 0) + 260, (box?.y ?? 0) + 36 + 24 * row] as const;
+      const at = (row: number) => [(box?.x ?? 0) + 260, (box?.y ?? 0) + 44 + 28 * row] as const;
       await target.mouse.click(...at(0));
       for (const step of steps) {
         if (typeof step === "string") {
@@ -79,9 +94,9 @@ for (const [name, steps] of Object.entries(INPUT)) {
     await start(ready, sales());
     await expect.poll(() => state(ready)).toBe("started");
     await act(ready);
-    const expected = await amounts(ready);
-    await expect.poll(() => state(page)).toBe("started");
-    await expect.poll(() => amounts(page)).toEqual(expected);
+    for (const target of [ready, page]) {
+      await expect.poll(() => amounts(target)).toEqual(expected);
+    }
   });
 }
 

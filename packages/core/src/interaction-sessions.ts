@@ -61,7 +61,7 @@ import { rangeContains } from "./store/ranges.js";
 import type { UnloadedCells } from "./store/unloaded-cells.js";
 import { TapMenu } from "./tap-menu.js";
 import type { CellScalar, CellValue, Column } from "./types/cell.js";
-import type { CellAddress, HighlightRange, SheetId } from "./types/coordinates.js";
+import type { CellAddress, HighlightRange, Selection, SheetId } from "./types/coordinates.js";
 import type { CommitReason, DataValidationRule, DocumentOp, Sheet } from "./types/document.js";
 import type { KeyboardOptions } from "./types/grid.js";
 import type {
@@ -1321,6 +1321,15 @@ export class InteractionSessions {
     const rect = this.deps.selection().activeRect;
     const has_several = rect !== null && (rect.r0 !== rect.r1 || rect.c0 !== rect.c1);
     return this.editor.commit(navigate ?? (has_several ? "down" : "none"));
+  }
+
+  /** Puts the cells of `selection` into the formula in the cell editor, as a click or drag there does. */
+  pointAt(selection: Selection | null): boolean {
+    if (!this.isEditing || !this.editor.value.startsWith("=")) return false;
+    if (selection?.kind === "cell") this.point_at(selection.addr, selection.addr);
+    else if (selection?.kind === "range") this.point_at(selection.range.start, selection.range.end);
+    else return false;
+    return true;
   }
 
   /** Ends an edit as a click elsewhere does; false in a formula, where a click may point at a cell. */

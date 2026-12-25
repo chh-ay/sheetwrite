@@ -26,7 +26,7 @@ interface HeldInputHost {
   actOnKey(key: KeyboardEvent): void;
   enter(cell: EnteredCell): void;
   selection(): Selection | null;
-  /** What a click on `selection` does; false if the formula in the cell editor isn't finished. */
+  /** What a click on `selection` does; false if the formula in the cell editor can't take it. */
   select(selection: Selection | null): boolean;
   showWait(): ProgressTask;
 }

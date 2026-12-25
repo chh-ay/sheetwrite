@@ -1054,6 +1054,7 @@ export class GridImpl implements Grid {
       enter: (cell) => this.interactions.enter(cell, "stay"),
       selection: () => this.getSelection(),
       select: (selection) => {
+        if (this.interactions.pointAt(selection)) return true;
         if (!this.interactions.leaveEdit()) return false;
         this.setSelection(selection);
         return true;
