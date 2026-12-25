@@ -1,6 +1,6 @@
 import { isRepeatClick } from "@docs/lib/action-guard.js";
 import type { ShowcaseActor } from "@docs/showcases/collaboration-protocol.js";
-import { For, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 
 import { Icon } from "../../components/Icon.js";
 import { ActionError } from "../../lib/use-action.js";
@@ -150,14 +150,31 @@ function ProtocolActions() {
   const ready = () => status() === "ready";
   const pending = () => views.b.syncState?.pendingCount ?? 0;
 
+  // What Ana's grid received of Bram's selection, against what it received first.
+  const [first_selection, set_first_selection] = createSignal<string>();
+  const [selected, set_selected] = createSignal(false);
+  const [queued_offline, set_queued_offline] = createSignal(false);
+  createEffect(() => {
+    const message = views.a.roster[0];
+    if (!ready() || message === undefined) return;
+    const received = JSON.stringify(message.selections);
+    if (first_selection() === undefined) set_first_selection(received);
+    else if (received !== first_selection()) set_selected(true);
+  });
+  createEffect(() => {
+    if (!views.b.online && pending() > 0) set_queued_offline(true);
+  });
+
   return (
     <ShowcaseActions>
       <ShowcaseAction
+        done={selected()}
         hint="Ana's grid marks his selection in his color, with a flag on its top border."
         title="Select a range in Bram's grid"
       />
       <ShowcaseAction
         disabled={!ready() || !views.b.online}
+        done={!views.b.online}
         icon="cloud-off"
         label="Take Bram offline"
         onClick={() => engine()?.toggleOnline("b", false)}
@@ -167,6 +184,7 @@ function ProtocolActions() {
       />
       <ShowcaseAction
         disabled={!ready() || views.b.online || actionPending()}
+        done={queued_offline()}
         icon="plus"
         label={actionPending() ? "Queuing edit…" : "Queue an edit as Bram"}
         onClick={() => engine()?.sampleEdit("b")}
@@ -175,6 +193,7 @@ function ProtocolActions() {
       />
       <ShowcaseAction
         disabled={!ready() || views.b.online}
+        done={queued_offline() && views.b.online && pending() === 0}
         icon="cloud"
         label="Reconnect Bram"
         onClick={() => engine()?.toggleOnline("b", true)}
@@ -183,6 +202,7 @@ function ProtocolActions() {
       />
       <ShowcaseAction
         disabled={chaosPending() || !ready() || storm_busy() || restoreRunning()}
+        done={chaos()?.phase === "converged"}
         icon="bolt"
         label={
           chaos()?.phase === "storm"
@@ -270,13 +290,6 @@ function ClientPanel(props: Readonly<ClientPanelProps>) {
     >
       <header class="sw-clb__client-head">
         <span class="sw-clb__actor">{props.actor.displayName}</span>
-        <span
-          class="sw-clb__connection"
-          data-connection={connection()}
-          data-testid={`clb-${props.slug}-connection`}
-        >
-          {connection()}
-        </span>
         <label class="sheetwrite-scope sheetwrite-choice sw-proofs-switch">
           <input
             aria-checked={props.view.online}
@@ -298,21 +311,6 @@ function ClientPanel(props: Readonly<ClientPanelProps>) {
 
       {props.children}
 
-      <div class="sw-clb__client-action">
-        <Button
-          aria-busy={actionPending() || undefined}
-          disabled={!props.view.ready || actionPending()}
-          onClick={() => engine()?.sampleEdit(props.slug)}
-        >
-          <Icon name="plus" />
-          {actionPending() ? "Applying edit…" : `Add $500 to ${props.view.account}`}
-        </Button>
-        <p aria-live="polite">
-          <span>Latest</span>
-          {props.view.log[0]?.text ?? "No sync events yet."}
-        </p>
-      </div>
-
       <dl class="sw-clb__stats">
         <div>
           <dt>Version</dt>
@@ -332,22 +330,6 @@ function ClientPanel(props: Readonly<ClientPanelProps>) {
         <div>
           <dt>Forecast total</dt>
           <dd data-testid={`clb-${props.slug}-total`}>{props.view.total}</dd>
-        </div>
-        <div class="sw-clb__presence">
-          <dt>Presence</dt>
-          <dd>
-            <ul
-              aria-label={`Collaborators visible to ${props.actor.displayName}`}
-              data-testid={`clb-${props.slug}-roster`}
-            >
-              <For
-                each={props.view.roster}
-                fallback={<li class="sw-clb__presence-empty">No one yet</li>}
-              >
-                {(message) => <li>{message.actor.displayName ?? message.actor.id}</li>}
-              </For>
-            </ul>
-          </dd>
         </div>
       </dl>
     </article>

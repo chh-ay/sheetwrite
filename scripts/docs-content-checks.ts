@@ -7,7 +7,7 @@ import { createFileSystemLayer } from "typescript/fs";
 import { MOVED_PAGES, type MovedPage } from "../docs/src/lib/moved-pages.js";
 import { DOCS_NAVIGATION, navigationPages } from "../docs/src/lib/navigation.js";
 import { isRunnableMeta, RUNNABLE_IMPORTS } from "../docs/src/lib/runnable-code.js";
-import { collectFenceHovers, isHighQualityHover } from "../docs/src/lib/sheetwrite-code-hovers.js";
+import { collectFenceHovers, isHighQualityHover } from "../docs/src/lib/sheetwrite-code-names.js";
 import { SheetwriteTypeEngine } from "../docs/src/lib/sheetwrite-type-engine.js";
 import { routeForContentPath } from "./docs-paths.js";
 import {
@@ -148,7 +148,7 @@ export function trackerReferenceIssues(documents: readonly MarkdownDocument[]): 
 /**
  * Fence languages the site highlights: Shiki's grammars for most, and the
  * site's own `formula`, `ts-member` and `ts-type` grammars (code-theme.ts). A
- * `perf-lanes` fence becomes a figure, not code. A fence with any other
+ * `perf-lanes` fence becomes a figure and a `sheet` fence a grid, not code. A fence with any other
  * language, `text` included, or with none renders as plain monochrome text.
  */
 const HIGHLIGHTED_FENCE_LANGUAGES = new Set([
@@ -157,6 +157,7 @@ const HIGHLIGHTED_FENCE_LANGUAGES = new Set([
   "html",
   "js",
   "perf-lanes",
+  "sheet",
   "sh",
   "sql",
   "svelte",
@@ -635,6 +636,8 @@ async function validate_documents(
     }
     for (const fence of fences) {
       const classified =
+        // A sheet is no code; the site's build checks its cells (docs/src/lib/sheet-fence.ts).
+        fence.language === "sheet" ||
         /(?:^|\s)(?:compile|generated|verify|diagram)(?:\s|$)/.test(fence.meta) ||
         /(?:^|\s)partial=(?:"[^"]+"|'[^']+')/.test(fence.meta);
       if (!classified) {

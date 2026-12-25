@@ -224,7 +224,8 @@ impl Planner<'_> {
         for open in &pieces {
             for cells in self.typed_cells(target, open.area(), text)? {
                 let block = self.filled(target, cells.area, &cells.input, written_first)?;
-                let is_there = self.keep_write(target, open, cells.area, block)?;
+                let part = allowed(open.part(cells.area), &target.reference(cells.area))?;
+                let is_there = self.keep_write(target, part, block)?;
                 is_all_there &= is_there && cells.style.is_none();
 
                 let format = cells
@@ -353,9 +354,9 @@ impl Planner<'_> {
         let mut is_all_there = is_whole(&pieces, target.area);
 
         self.check_fixed_cells(target.sheet, &pieces, false)?;
-        for open in &pieces {
+        for open in pieces {
             let block = self.filled(target, open.area(), value, target.area.first())?;
-            is_all_there &= self.keep_write(target, open, open.area(), block)?;
+            is_all_there &= self.keep_write(target, open, block)?;
         }
 
         Ok(is_all_there)
@@ -404,21 +405,19 @@ impl Planner<'_> {
     fn write_block(&mut self, target: &Target<'_>, block: CellBlock) -> Result<bool, Refusal> {
         self.check_size(target)?;
         let value_at = |at| cell_of(&block, target.area, at).and_then(CellInput::from_block);
-        let pieces = self.open_cells(target.sheet, target.area, NewContent::Values(&value_at));
+        let mut pieces = self.open_cells(target.sheet, target.area, NewContent::Values(&value_at));
         self.check_fixed_cells(target.sheet, &pieces, false)?;
 
         for open in &pieces {
             self.check_formulas(target, open.area(), &block)?;
         }
-        if let [open] = pieces.as_slice() {
-            if open.area() == target.area {
-                return self.keep_write(target, open, target.area, block);
-            }
+        if let Some(whole) = pieces.pop_if(|open| open.area() == target.area) {
+            return self.keep_write(target, whole, block);
         }
 
-        for open in &pieces {
+        for open in pieces {
             let part = part_of(&block, target.area, open.area())?;
-            self.keep_write(target, open, open.area(), part)?;
+            self.keep_write(target, open, part)?;
         }
 
         Ok(false)
@@ -511,9 +510,13 @@ impl Planner<'_> {
 
         // Nobody wants to hear about a value that isn't written anyway.
         let open = judged.open();
+        let rules = self.active_rules(&sheet.sheet_id, &[area]);
+        if rules.is_empty() {
+            return open;
+        }
+
         let open_areas = areas_of(&open);
         let mut has_failed = false;
-        let rules = self.active_rules(&sheet.sheet_id, &[area]);
         for active in rules.iter().filter_map(ActiveRule::new) {
             let places =
                 failing_cells(self.workbook, &sheet.sheet_id, active, &open_areas, content);
@@ -572,17 +575,13 @@ impl Planner<'_> {
     fn keep_write(
         &mut self,
         target: &Target<'_>,
-        open: &OpenCells,
-        area: Area,
+        open: OpenCells,
         block: CellBlock,
     ) -> Result<bool, Refusal> {
-        let is_there = self.workbook.holds(&target.sheet_area(area), &block);
+        let is_there = self.workbook.holds(open.cells(), &block);
         if !is_there {
-            let reference = target.reference(area);
-            self.keep(
-                allowed(open.write(area.first(), block), &reference)?,
-                reference,
-            );
+            let reference = target.reference(open.area());
+            self.keep(allowed(open.write(block), &reference)?, reference);
         }
 
         Ok(is_there)
@@ -594,12 +593,9 @@ impl Planner<'_> {
     }
 }
 
-/// `None` is a change that reaches beyond the open cells.
-fn allowed(
-    change: Option<AllowedChange>,
-    reference: &A1Reference,
-) -> Result<AllowedChange, Refusal> {
-    change.ok_or_else(|| {
+/// `None` reaches beyond the open cells.
+fn allowed<T>(part: Option<T>, reference: &A1Reference) -> Result<T, Refusal> {
+    part.ok_or_else(|| {
         let message = format!("The edit reaches from {reference} into locked cells.");
         Box::new(Problem::new(ProblemCode::Protected, message).at(reference.clone()))
     })

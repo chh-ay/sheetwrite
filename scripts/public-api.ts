@@ -29,6 +29,7 @@ import {
   resolvedSymbol,
   symbolDocumentation,
   symbolKind,
+  variantDocumentation,
   unstableErrorContract,
 } from "./public-api-declarations.js";
 import { readJson } from "./script-io.js";
@@ -479,7 +480,9 @@ async function describe_export(
     jsDocTags: [...tags].sort(),
     documentation: mergeDocumentation(documentation),
     memberDocs:
-      kind === "interface" || kind === "class" ? await memberDocumentation(target, project) : [],
+      kind === "interface" || kind === "class"
+        ? await memberDocumentation(target, project)
+        : await variantDocumentation(target, project),
   };
 }
 

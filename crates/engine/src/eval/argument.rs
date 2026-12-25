@@ -9,7 +9,7 @@ use crate::types::{CellRange, FormulaError, FormulaResult, Value, FORMULA_RECURS
 
 use super::areas::intersected_cell;
 use super::array::ast_produces_array;
-use super::functions::treats_cell_as_reference;
+use super::functions::{counts_empty_value, treats_cell_as_reference};
 use super::matrix::{intersection_range, range_from_ast, EvalMatrix};
 use super::place::current_formula_origin;
 use super::reference::{is_runtime_reference, range_ast, reference_ast};
@@ -115,10 +115,18 @@ fn is_position(func: Func, argument: usize) -> bool {
     }
 }
 
+/// Where a value that a function reads comes from: `AVERAGE` skips a text in a
+/// cell and reads a typed one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ValueSource {
+    Typed,
+    Cell,
+    Array,
+}
+
 pub(super) trait ArgumentList {
-    /// Adds one value, read from a cell when `from_cell`. An error value stops
-    /// a list that doesn't keep errors.
-    fn push_value(&mut self, value: Value, from_cell: bool) -> FormulaResult<()>;
+    /// Adds one value. An error value stops a list that doesn't keep errors.
+    fn push_value(&mut self, value: Value, source: ValueSource) -> FormulaResult<()>;
 
     /// Adds the cells of `area`. Returns its shape in the list.
     fn push_area(
@@ -128,6 +136,13 @@ pub(super) trait ArgumentList {
         store: &CellStore,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<Extent>;
+
+    /// Adds the values of an array, or the one value it holds.
+    fn push_matrix(&mut self, matrix: &EvalMatrix) -> FormulaResult<Extent> {
+        let source = matrix.source();
+        matrix.try_each(&mut |value| self.push_value(value, source))?;
+        Ok(matrix.cells().size())
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -248,15 +263,29 @@ impl CellStore {
         let returned = match self.chosen_argument(argument, at, pass) {
             Some(Ok(Ast::Cell(row, column, flags))) => {
                 let value = self.eval_placed_cell((*row, *column, *flags), at.deeper(), pass);
-                return Some(list.push_value(value, true).map(|()| Extent::CELL));
+                return Some(
+                    list.push_value(value, ValueSource::Cell)
+                        .map(|()| Extent::CELL),
+                );
             }
             Some(Ok(Ast::AbsCell(sheet_ref, row, column, flags))) => {
                 let on_sheet = EvalAt::new(sheet_ref.handle, at.depth + 1);
                 let value = self.eval_placed_cell((*row, *column, *flags), on_sheet, pass);
-                return Some(list.push_value(value, true).map(|()| Extent::CELL));
+                return Some(
+                    list.push_value(value, ValueSource::Cell)
+                        .map(|()| Extent::CELL),
+                );
             }
             Some(Ok(Ast::Missing)) => Argument::Value(Value::Blank),
-            Some(Ok(chosen)) => self.eval_argument(chosen, at, pass),
+            Some(Ok(chosen)) => {
+                let evaluated = self.eval_argument(chosen, at, pass);
+                let is_empty = matches!(evaluated, Argument::Value(Value::Blank));
+                if is_empty && counts_empty_value(func, chosen) {
+                    Argument::Value(Value::number(0.0))
+                } else {
+                    evaluated
+                }
+            }
             Some(Err(value)) => Argument::Value(value),
             None if can_be_reference(argument, self.name_scope(at.sheet)) => {
                 self.eval_argument(argument, at, pass)
@@ -265,13 +294,10 @@ impl CellStore {
         };
 
         Some(match returned {
-            Argument::Value(value) => list.push_value(value, false).map(|()| Extent::CELL),
-            Argument::Array(matrix) => matrix
-                .try_each(&mut |value| list.push_value(value, true))
-                .map(|()| Extent {
-                    rows: matrix.rows,
-                    columns: matrix.columns,
-                }),
+            Argument::Value(value) => list
+                .push_value(value, ValueSource::Typed)
+                .map(|()| Extent::CELL),
+            Argument::Array(matrix) => list.push_matrix(&matrix),
             Argument::Reference(Reference::Range(area)) => {
                 list.push_area(area, at.depth, self, pass)
             }
@@ -290,6 +316,16 @@ impl CellStore {
         })
     }
 
+    /// The range that `argument` writes, without evaluating it; `None` past the depth limit, too.
+    #[inline]
+    pub(super) fn written_range(&self, argument: &Ast, at: EvalAt) -> Option<CellRange> {
+        if at.depth > FORMULA_RECURSION_LIMIT {
+            return None;
+        }
+
+        range_from_ast(argument, self.name_scope(at.sheet))
+    }
+
     /// Evaluates `argument` once, without reading a reference's cells.
     pub(super) fn eval_argument(
         &self,
@@ -301,12 +337,11 @@ impl CellStore {
             return Argument::error(FormulaError::Num);
         }
 
-        let names = self.name_scope(at.sheet);
-        if let Some(range) = range_from_ast(argument, names) {
+        if let Some(range) = self.written_range(argument, at) {
             return Argument::range(Ok(range));
         }
 
-        if !can_be_reference(argument, names) {
+        if !can_be_reference(argument, self.name_scope(at.sheet)) {
             return self.eval_computed(argument, at, pass);
         }
 

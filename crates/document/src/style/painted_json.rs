@@ -3,8 +3,8 @@
 use crate::record::{write_number, ObjectWriter};
 use crate::style::{
     Border, BuiltInFormat, Color, DiagonalBorder, Fill, Font, Gradient, GradientShape,
-    HorizontalAlignment, NumberFormat, PaintedDash, Rgb, Style, TextRotation, ThemePalette,
-    Underline, VerticalAlignment,
+    HorizontalAlignment, NumberFormat, PaintedDash, Rgb, Style, TextRotation, ThemeColor,
+    ThemePalette, Tint, Underline, VerticalAlignment,
 };
 
 const PIXELS_PER_POINT: f64 = 96.0 / 72.0;
@@ -18,7 +18,10 @@ impl Style {
         let mut out = String::new();
         let mut painted = ObjectWriter::open(&mut out);
 
-        write_font(&mut painted, &self.font, theme);
+        write_font(&mut painted, &self.font);
+        if !self.has_ordinary_text(theme) {
+            write_color(&mut painted, "color", self.font.color, theme);
+        }
         if let Some(fill) = &self.fill {
             write_fill(&mut painted, fill, theme);
         }
@@ -36,6 +39,20 @@ impl Style {
 
         painted.close();
         out
+    }
+
+    /// Excel gives most text the theme's black by name. Without a fill of its own such a
+    /// text takes the grid's color, or a dark grid would show black on black.
+    fn has_ordinary_text(&self, theme: &ThemePalette) -> bool {
+        self.fill.is_none()
+            && matches!(
+                self.font.color,
+                Some(Color::Theme {
+                    color: ThemeColor::Text1,
+                    tint: Tint::NONE,
+                })
+            )
+            && theme.color(ThemeColor::Text1) == Rgb::BLACK
     }
 
     fn write_alignment(&self, painted: &mut ObjectWriter<'_>) {
@@ -97,7 +114,7 @@ impl Style {
     }
 }
 
-fn write_font(painted: &mut ObjectWriter<'_>, font: &Font, theme: &ThemePalette) {
+fn write_font(painted: &mut ObjectWriter<'_>, font: &Font) {
     painted.field("bold", &font.bold);
     painted.field("italic", &font.italic);
     match font.underline {
@@ -115,7 +132,6 @@ fn write_font(painted: &mut ObjectWriter<'_>, font: &Font, theme: &ThemePalette)
     if let Some(name) = &font.name {
         painted.string("fontFamily", name.as_str());
     }
-    write_color(painted, "color", font.color, theme);
 }
 
 fn write_fill(painted: &mut ObjectWriter<'_>, fill: &Fill, theme: &ThemePalette) {

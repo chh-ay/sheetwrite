@@ -1,4 +1,4 @@
-// The blueprint figure kit: boxes on a dotted canvas joined by connectors
+// The blueprint figure kit: boxes on a canvas joined by connectors
 // whose ends come from the boxes' geometry, never from typed coordinates.
 // A figure is data: its boxes (nodes) and the connectors between them
 // (edges), in a wide and a narrow layout; art.css draws the blueprint style.
@@ -135,19 +135,19 @@ export const SPACING = {
 } as const;
 
 /**
- * The body face (Atkinson Hyperlegible Next) at weight 600, its figures
+ * The body face (Archivo) at weight 600, its figures
  * tabular: the advance of each printable ASCII character, from " " to "~",
  * in ems, as Chromium sets it. The regular weight is narrower. Any other
  * character counts as OTHER_EM, as wide as an arrow (→) in a fallback face.
  */
 const BODY_EMS = [
-  0.302, 0.298, 0.363, 0.73, 0.604, 0.954, 0.727, 0.195, 0.324, 0.324, 0.485, 0.598, 0.252, 0.37,
-  0.253, 0.308, 0.632, 0.632, 0.632, 0.632, 0.632, 0.632, 0.632, 0.632, 0.632, 0.632, 0.253, 0.253,
-  0.564, 0.617, 0.564, 0.526, 0.78, 0.684, 0.634, 0.637, 0.682, 0.588, 0.562, 0.711, 0.699, 0.414,
-  0.546, 0.653, 0.549, 0.848, 0.71, 0.736, 0.618, 0.746, 0.639, 0.604, 0.608, 0.687, 0.647, 0.884,
-  0.666, 0.664, 0.615, 0.333, 0.424, 0.344, 0.573, 0.391, 0.274, 0.544, 0.587, 0.489, 0.586, 0.555,
-  0.36, 0.582, 0.565, 0.285, 0.284, 0.536, 0.293, 0.871, 0.565, 0.569, 0.587, 0.591, 0.377, 0.497,
-  0.361, 0.559, 0.533, 0.747, 0.545, 0.523, 0.491, 0.37, 0.249, 0.37, 0.543,
+  0.2, 0.292, 0.444, 0.583, 0.541, 0.966, 0.729, 0.246, 0.357, 0.357, 0.407, 0.636, 0.3, 0.333, 0.3,
+  0.298, 0.579, 0.579, 0.579, 0.579, 0.579, 0.579, 0.579, 0.579, 0.579, 0.579, 0.336, 0.336, 0.636,
+  0.636, 0.636, 0.613, 0.998, 0.709, 0.706, 0.721, 0.728, 0.672, 0.609, 0.794, 0.732, 0.282, 0.585,
+  0.695, 0.57, 0.844, 0.732, 0.782, 0.67, 0.782, 0.717, 0.667, 0.549, 0.724, 0.651, 0.934, 0.686,
+  0.617, 0.634, 0.339, 0.298, 0.339, 0.636, 0.507, 0.209, 0.556, 0.592, 0.547, 0.592, 0.561, 0.307,
+  0.591, 0.584, 0.252, 0.25, 0.543, 0.252, 0.861, 0.584, 0.598, 0.592, 0.592, 0.362, 0.541, 0.314,
+  0.583, 0.529, 0.758, 0.546, 0.529, 0.509, 0.394, 0.245, 0.394, 0.636,
 ] as const;
 const FIRST_PRINTABLE = 32;
 const OTHER_EM = 1;
@@ -384,14 +384,7 @@ function Node(props: Readonly<{ node: BlueprintNode }>) {
   });
   return (
     <g class="bp-node" data-tone={props.node.tone ?? "plain"}>
-      <rect
-        class="bp-node__box"
-        height={round(h)}
-        rx={6}
-        width={round(w)}
-        x={round(x)}
-        y={round(y)}
-      />
+      <rect class="bp-node__box" height={round(h)} width={round(w)} x={round(x)} y={round(y)} />
       <For each={placed}>
         {({ row, middle }) =>
           row.kind === "sheet" ? (
@@ -718,7 +711,7 @@ const WIDE_FROM = [384, 448, 512, 576, 640, 704] as const;
 
 /**
  * A blueprint figure: the wide layout, and the narrow one art.css shows in
- * a figure narrower than the wide drawing, each on its dotted canvas, and a
+ * a figure narrower than the wide drawing, each on its canvas, and a
  * note under the canvas.
  */
 export function BlueprintDiagram(
@@ -767,19 +760,13 @@ export function BlueprintDiagram(
   );
 }
 
-/** The step of the dotted canvas a card picture draws itself, as the figure canvas's dots. */
-const DOT_STEP = 16;
-
 /**
- * A card's blueprint picture: boxes and connectors on the dotted canvas,
- * drawn in the picture, since a card has no figure frame. It is decorative:
- * the card's title and text say what it shows. The dots run past the frame,
- * so a card box of any shape is filled.
+ * A card's blueprint picture. It is decorative: the card's title and text say
+ * what it shows.
  */
 export function BlueprintCard(
   props: Readonly<{ layout: BlueprintLayout; class?: string }>,
 ): JSX.Element {
-  const dots = `bp-dots-${createUniqueId()}`;
   const { nodes, edges, frame } = place_layout(props.layout, SPACING.card.frame);
   return (
     <svg
@@ -789,16 +776,6 @@ export function BlueprintCard(
       preserveAspectRatio="xMidYMid meet"
       viewBox={`${frame.x} ${frame.y} ${frame.w} ${frame.h}`}
     >
-      <pattern height={DOT_STEP} id={dots} patternUnits="userSpaceOnUse" width={DOT_STEP}>
-        <circle class="bp-dot" cx={1} cy={1} r={1} />
-      </pattern>
-      <rect
-        fill={`url(#${dots})`}
-        height={round(frame.h * 5)}
-        width={round(frame.w * 5)}
-        x={round(frame.x - frame.w * 2)}
-        y={round(frame.y - frame.h * 2)}
-      />
       <For each={nodes}>{(node) => <Node node={node} />}</For>
       <For each={edges}>{({ edge, geometry }) => <Edge edge={edge} geometry={geometry} />}</For>
     </svg>

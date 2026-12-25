@@ -127,6 +127,25 @@ pub(super) enum Operand {
     Array(EvalMatrix),
 }
 
+impl From<Operand> for EvalMatrix {
+    fn from(operand: Operand) -> Self {
+        match operand {
+            Operand::Scalar(value) => Self::one_value(value),
+            Operand::Array(matrix) => matrix,
+        }
+    }
+}
+
+impl From<EvalMatrix> for Operand {
+    fn from(matrix: EvalMatrix) -> Self {
+        if matrix.is_one_value() {
+            Self::Scalar(matrix.into_first())
+        } else {
+            Self::Array(matrix)
+        }
+    }
+}
+
 impl Operand {
     /// `op` applied to every element.
     fn with_unary(mut self, op: UnaryOp) -> FormulaResult<Self> {
@@ -246,7 +265,7 @@ impl CellStore {
         }
 
         match self.eval_dynamic_array(ast, sheet, pass, depth + 1) {
-            Some(matrix) => matrix.map(Operand::Array),
+            Some(matrix) => matrix.map(Operand::from),
             None => Ok(Operand::Scalar(self.eval_ast(ast, sheet, pass, depth + 1))),
         }
     }
@@ -265,10 +284,8 @@ impl CellStore {
             self.size_bound(ast, sheet).refuse_too_large()?;
         }
 
-        Ok(match self.operator_result(ast, sheet, pass, depth)? {
-            Operand::Array(matrix) => matrix,
-            Operand::Scalar(value) => EvalMatrix::new(1, 1, vec![value]),
-        })
+        self.operator_result(ast, sheet, pass, depth)
+            .map(EvalMatrix::from)
     }
 
     #[expect(

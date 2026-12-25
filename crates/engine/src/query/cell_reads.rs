@@ -1,10 +1,5 @@
-//! What a query reads from one cell: a formula cell's error or calculated
-//! value, the cell's value class, its boolean, and the text a text test
-//! compares.
-
 use super::*;
 
-/// What a formula cell shows: its formula's error, or its calculated value.
 /// Text is the pool id of a calculated string.
 #[derive(Clone, Copy)]
 pub(super) enum FormulaShows {
@@ -15,9 +10,8 @@ pub(super) enum FormulaShows {
     Bool(bool),
 }
 
-/// Resolves the formula cell at `index`: its error first, then its calculated
-/// value by kind, so a blank result stays blank instead of reading as 0.
-/// `None` when the cell has no key.
+/// The error comes first, then the value by kind, so a blank result stays blank instead of reading
+/// as 0. Returns `None` when the cell has no key.
 #[inline]
 pub(super) fn resolve_formula_cell(
     sheet: &SheetData,
@@ -36,8 +30,6 @@ pub(super) fn resolve_formula_cell(
     })
 }
 
-/// The error the cell at `index` shows: a typed error constant, a spilled
-/// error, or its formula's error result.
 pub(super) fn cell_error(
     sheet: &SheetData,
     index: usize,
@@ -54,14 +46,13 @@ pub(super) fn cell_error(
     }
 }
 
-/// Value classes of [`resolved_kind`]: an empty cell or a blank result, a
-/// number, text or an error, and a boolean.
+/// [`resolved_kind`] gives these: empty for a blank result too, one for a number, text or an error,
+/// and one for a boolean.
 pub(super) const CLASS_EMPTY: u8 = 0;
 pub(super) const CLASS_NUMBER: u8 = 1;
 pub(super) const CLASS_TEXT: u8 = 2;
 pub(super) const CLASS_BOOL: u8 = 3;
 
-/// The value class of the cell at `index` that the filter rules test.
 pub(super) fn resolved_kind(sheet: &SheetData, index: usize, slots: &FormulaStore) -> u8 {
     match sheet.cells.kind_at(index) {
         KIND_NUMBER => CLASS_NUMBER,
@@ -77,7 +68,6 @@ pub(super) fn resolved_kind(sheet: &SheetData, index: usize, slots: &FormulaStor
     }
 }
 
-/// The boolean the cell at `index` shows, literal or calculated.
 pub(super) fn boolean_cell_value(
     sheet: &SheetData,
     index: usize,
@@ -96,8 +86,7 @@ pub(super) fn boolean_cell_value(
     }
 }
 
-/// The text a text test compares for the cell at `index`: a boolean's text,
-/// a string, or an error's sentinel; `None` for numbers and blanks.
+/// A boolean gives its text and an error its sentinel; numbers and blanks give `None`.
 pub(super) fn resolved_text<'a>(
     sheet: &SheetData,
     strings: &'a StringStorage,

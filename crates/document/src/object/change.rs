@@ -28,7 +28,8 @@ impl ObjectKey {
         self.object_type == object_type && self.scope == *scope
     }
 
-    pub(crate) fn of(object: &DocumentObject, scope: &ObjectScope) -> Self {
+    #[must_use]
+    pub fn of(object: &DocumentObject, scope: &ObjectScope) -> Self {
         Self {
             scope: scope.clone(),
             object_type: object.object_type(),
@@ -123,6 +124,15 @@ impl ObjectChanges {
             Ok(place) => self.0[place].1 = object,
             Err(place) => self.0.insert(place, (key, object)),
         }
+    }
+
+    /// The same changes, but these objects go.
+    #[must_use]
+    pub fn removing(mut self, keys: Vec<ObjectKey>) -> Self {
+        for key in keys {
+            self.insert(key, None);
+        }
+        self
     }
 
     pub(crate) fn remove(&mut self, key: &ObjectKey) {

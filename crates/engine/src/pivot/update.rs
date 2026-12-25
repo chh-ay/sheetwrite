@@ -1,33 +1,30 @@
-//! The one way a pivot cache changes after its build: [`PivotCache::update`]
-//! takes edited source rows, changed headers and new row filters together.
-//! They become one list of rows to replace, and each row on it leaves its
-//! groups with the values it had and enters again with the ones it has now.
+//! [`PivotCache::update`] is the one way a pivot cache changes after its build. Edited source rows,
+//! changed headers and new row filters become one list of rows to replace, and each row on it
+//! leaves its groups with the values it had and enters again with the ones it has now.
 
 use super::*;
 use crate::convert::u32_from_usize;
 
-/// The cache is gone; only a build from the source brings the pivot back.
+/// Only a build from the source brings the pivot back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct MustRebuild;
 
-/// What changed since a pivot's cache was built or last updated.
 pub(crate) struct SourceChange<'a> {
-    /// Differs from the definition the cache was built for in its row
-    /// filters alone, and only with `filters_changed`.
+    /// This differs from the definition the cache was built for in its row filters alone, and only
+    /// with `filters_changed`.
     pub(crate) definition: &'a PivotDefinition,
     pub(crate) filters_changed: bool,
     pub(crate) headers_changed: bool,
-    /// Edited source rows, in any order and possibly repeated.
+    /// The rows can be in any order and repeated.
     pub(crate) rows: &'a mut Vec<u32>,
 }
 
-/// What an update changed in the output.
 #[must_use = "the installed output is out of date until these changes are written"]
 #[derive(Debug)]
 pub(crate) enum Changes {
-    /// Groups, their labels or the headers: the output needs a new layout.
+    /// Groups, their labels or the headers changed: the output needs a new layout.
     Layout,
-    /// Only the aggregates of `pairs`, which may repeat.
+    /// Only the aggregates of `pairs` changed; a pair may repeat.
     Cells {
         pairs: Vec<(u32, u32)>,
         moved_rows: bool,
@@ -42,7 +39,6 @@ impl Changes {
         }
     }
 
-    /// Whether any row is in other groups than before.
     pub(crate) const fn regrouped(&self) -> bool {
         match self {
             Self::Layout => true,
@@ -97,8 +93,8 @@ pub(crate) struct UpdatedCache {
     pub(crate) changes: Changes,
 }
 
-/// Source rows to replace, ascending and each once: a row that is both
-/// edited and moved by a filter must leave its groups a single time.
+/// The rows are ascending and each is there once: a row that is both edited and moved by a filter
+/// must leave its groups a single time.
 struct StaleRows<'a>(Cow<'a, [u32]>);
 
 impl<'a> StaleRows<'a> {
@@ -108,8 +104,7 @@ impl<'a> StaleRows<'a> {
         Self(Cow::Borrowed(rows))
     }
 
-    /// Adds the rows below `count` that `is_stale` names. It runs for every
-    /// row, those already listed included.
+    /// `is_stale` runs for every row below `count`, those already listed included.
     fn and(&self, count: usize, mut is_stale: impl FnMut(usize) -> bool) -> StaleRows<'static> {
         let mut listed = self.0.iter().peekable();
         let rows = (0..count)
@@ -126,18 +121,17 @@ impl<'a> StaleRows<'a> {
     }
 }
 
-/// The pairs of a source row's groups that [`PivotCache::apply_row`] updates.
 #[derive(Clone, Copy)]
 pub(super) enum PairLevels {
-    /// The leaf pair only, which a build rolls up later.
+    /// A build updates the leaf pair only and rolls the levels up later.
     Leaf,
     Every,
 }
 
 impl PivotCache {
-    /// The cache after `change`, equal to one built new from `source`, which
-    /// has the rows the cache was built from. By value, so an update that
-    /// fails or stops halfway leaves no cache to read.
+    /// The result equals a cache built new from `source`, which has the rows the cache was built
+    /// from. It is taken by value, so an update that fails or stops halfway leaves no cache to
+    /// read.
     pub(crate) fn update(
         mut self,
         change: SourceChange<'_>,
@@ -161,9 +155,8 @@ impl PivotCache {
 
         let filters = filters_changed.then(|| definition.with_grouped_fields(self.source_width));
         let groups = Rc::clone(&self.groups);
-        // Through the grouped source only: one more instantiation of the row
-        // updates for the plain source changed how the build loop inlined,
-        // and cost a build about 5%.
+        // Every update goes through the grouped source: one more instantiation of the row updates
+        // for the plain source changed how the build loop inlined, and cost a build about 5%.
         let grouped = GroupedSource::new(source, &groups);
 
         let edited = StaleRows::new(rows);
@@ -179,7 +172,6 @@ impl PivotCache {
         self.row_leaf.len()
     }
 
-    /// `filters` is the resolved definition with the new row filters.
     fn take_in(
         &mut self,
         filters: Option<&PivotDefinition>,
@@ -205,9 +197,8 @@ impl PivotCache {
         Ok(changes)
     }
 
-    /// Ranks the items of the value filters again and marks the rows of those
-    /// now hidden. When other items are hidden than before, returns `edited`
-    /// with every row of an item that came in or went out.
+    /// When other items are hidden than before, returns `edited` with every row of an item that
+    /// came in or went out.
     fn rank_again(
         &mut self,
         filters: Option<&PivotDefinition>,
@@ -226,8 +217,8 @@ impl PivotCache {
         }
 
         let now_hidden = twin.hidden_groups(&self.definition.value_filters);
-        // With new groups an id may name another item than before, and new
-        // row filters bring unedited rows into items already hidden.
+        // With new groups an id may name another item than before, and new row filters bring
+        // unedited rows into items already hidden.
         let same_rows =
             filters.is_none() && matches!(changes, Changes::Cells { .. }) && now_hidden == *hidden;
         *hidden = now_hidden;
@@ -249,9 +240,8 @@ impl PivotCache {
         Ok(Some(edited.and(twin.row_leaf.len(), flips)))
     }
 
-    /// Takes the row filters of `next` and returns `stale` with every row they
-    /// decide differently about. Fails when a build costs less than moving
-    /// those rows, or when other fields filter the report.
+    /// Returns `stale` with every row that `next` decides differently about. Fails when a build
+    /// costs less than moving those rows, or when other fields filter the report.
     fn refilter(
         &mut self,
         next: &PivotDefinition,
@@ -263,8 +253,7 @@ impl PivotCache {
             return Err(MustRebuild);
         }
 
-        // A report filter's row shows the name of its field, which only a new
-        // layout writes.
+        // A report filter's row shows the name of its field, which only a new layout writes.
         let pages = report_filters(next);
         let field_of = |definition: &PivotDefinition, page: usize| definition.filters[page].field;
         let is_renamed = |&page: &usize| field_of(next, page) != field_of(&self.definition, page);
@@ -292,9 +281,7 @@ impl PivotCache {
         }))
     }
 
-    /// Whether a build costs less than moving the rows that the new filters
-    /// decide differently about. Judged from a sample, because a pass over
-    /// every row would be lost work before a build.
+    /// This judges from a sample, because a pass over every row would be lost work before a build.
     fn is_build_cheaper(&mut self, source: &impl PivotSource) -> bool {
         let count = self.row_leaf.len();
         let spacing = count.div_ceil(SAMPLE_BLOCKS).max(SAMPLE_BLOCK_ROWS);
@@ -311,15 +298,15 @@ impl PivotCache {
         moved * MOVE_COST > kept
     }
 
-    /// Whether `row` passed the filters when it was last read. A key error
-    /// keeps a row that passed out of its groups.
+    /// This says whether `row` passed the filters when it was last read. A key error keeps a row
+    /// that passed out of its groups.
     fn holds(&self, row: usize) -> bool {
         self.row_leaf[row] != NO_GROUP
             || (!self.key_errors.is_empty() && self.key_errors.contains_key(&u32_from_usize(row)))
     }
 
-    /// The cache keeps what each row contributed, so a row leaves its groups
-    /// with its old values, whatever `source` holds now.
+    /// The cache keeps what each row contributed, so a row leaves its groups with its old values,
+    /// whatever `source` holds now.
     fn replace_rows(
         &mut self,
         rows: &StaleRows<'_>,
@@ -346,8 +333,8 @@ impl PivotCache {
                 changes.record_move();
             }
 
-            // Keep the old axis membership until the replacement enters:
-            // changing a singleton's value must not destroy its layout.
+            // The old axis membership stays until the replacement enters: changing a singleton's
+            // value must not destroy its layout.
             if row_leaf == NO_GROUP {
                 continue;
             }
@@ -364,8 +351,8 @@ impl PivotCache {
             );
         }
 
-        // Later rows of the batch still had their old groups while earlier
-        // rows left, so find new label rows only now.
+        // Later rows of the batch still had their old groups while earlier rows left, so new label
+        // rows are found only now.
         let relabeled_row =
             self.row_axis
                 .adopt_donors(&row_orphans, &self.row_leaf, &self.definition.rows, source);
@@ -378,8 +365,8 @@ impl PivotCache {
         changes.need_layout_if(relabeled_row || relabeled_column);
     }
 
-    /// Returns whether a header changed. The names of calculated fields follow
-    /// the source's headers and stay.
+    /// Returns whether a header changed. The names of calculated fields follow the source's headers
+    /// and stay.
     fn read_headers(&mut self, source: &impl PivotSource) -> bool {
         let mut changed = false;
         for (field, header) in self.headers.iter_mut().enumerate().take(source.width()) {
@@ -392,10 +379,9 @@ impl PivotCache {
         changed
     }
 
-    /// Groups `row` on both axes and records its contributions, without
-    /// adding them to any pair. Returns whether the row passed the filters
-    /// and its keys hold no error. With `keys_ready`, the caller has checked
-    /// both and left the keys in `self.keys`.
+    /// The contributions are recorded but not added to any pair. Returns whether the row passed the
+    /// filters and its keys hold no error. With `keys_ready`, the caller has checked both and left
+    /// the keys in `self.keys`.
     pub(super) fn enter_row(
         &mut self,
         row: usize,
@@ -407,8 +393,7 @@ impl PivotCache {
             if !self.passes_filters(row, source) {
                 return false;
             }
-            // Read and check every key first, so a key error leaves both
-            // axes as they were.
+            // Every key is checked first, so a key error leaves both axes as they were.
             if let Err(error) = self.read_keys(row, source) {
                 self.key_errors.insert(row as u32, error);
                 return false;
@@ -437,8 +422,7 @@ impl PivotCache {
         true
     }
 
-    /// Reads `row`'s row and column keys into `self.keys`, stopping at the
-    /// first key that holds an error.
+    /// This stops at the first key that holds an error.
     fn read_keys(&mut self, row: usize, source: &impl PivotSource) -> Result<(), FormulaError> {
         let mut keys = std::mem::take(&mut self.keys);
         keys.clear();
@@ -455,10 +439,9 @@ impl PivotCache {
         result
     }
 
-    /// Whether `row` passes every filter. Filters of a grouped field
-    /// compare the item text the output shows. `#[inline(always)]` keeps it
-    /// in the build loop, which runs it per source row, although the
-    /// refilter pass calls it too.
+    /// Filters of a grouped field compare the item text the output shows. `#[inline(always)]` keeps
+    /// this in the build loop, which runs it per source row, although the refilter pass calls it
+    /// too.
     #[inline(always)]
     fn passes_filters(&mut self, row: usize, source: &impl PivotSource) -> bool {
         if self.value_filtered.get(row).copied().unwrap_or(false) {
@@ -481,8 +464,7 @@ impl PivotCache {
                 .all(|filter| filter.keeps(&item(filter.field)))
     }
 
-    /// Whether `row` passes every date filter; kept out of
-    /// [`Self::passes_filters`] so a pivot without them pays one check.
+    /// This is kept out of [`Self::passes_filters`] so a pivot without date filters pays one check.
     #[inline(never)]
     fn passes_dates(&self, row: usize, source: &impl PivotSource) -> bool {
         self.definition
@@ -491,11 +473,9 @@ impl PivotCache {
             .all(|filter| filter.keeps(&source.value(row, filter.field)))
     }
 
-    /// Replaces the values `row` contributes when its keys and filter fields
-    /// keep it in its groups: each pair on its paths takes the old values
-    /// out and the new ones in with one lookup, where leaving and entering
-    /// the groups looks every pair up twice. Any other row changes nothing;
-    /// see [`RowUpdate`] for what it leaves behind.
+    /// Each pair on the row's paths takes the old values out and the new ones in with one lookup,
+    /// where leaving and entering the groups looks every pair up twice. A row that its keys or
+    /// filter fields move changes nothing; see [`RowUpdate`].
     fn update_values(
         &mut self,
         row: usize,
@@ -531,8 +511,6 @@ impl PivotCache {
         RowUpdate::InPlace
     }
 
-    /// Swaps `row`'s recorded contributions for `contributions` in every
-    /// pair on its paths, then records them.
     fn replace_contributions(
         &mut self,
         row: usize,
@@ -568,8 +546,7 @@ impl PivotCache {
         }
     }
 
-    /// [`Self::replace_contributions`] in the pair of `groups`. Inline into
-    /// its one caller, so the path loop compiles as one body.
+    /// This is inlined into its one caller, so the path loop compiles as one body.
     #[inline(always)]
     fn replace_pair_contributions(
         &mut self,
@@ -621,10 +598,8 @@ impl PivotCache {
         self.col_leaf[row] = NO_GROUP;
     }
 
-    /// Adds or removes `row`'s contribution in the pairs of its row and
-    /// column groups that `levels` names. The build shares this loop instead
-    /// of a loop of its own, so the always-inlined pair lookup and aggregate
-    /// update are not expanded into one more loop body.
+    /// The build shares this loop, so the always-inlined pair lookup and aggregate update are not
+    /// expanded into one more loop body.
     pub(super) fn apply_row(
         &mut self,
         row: usize,
@@ -655,8 +630,7 @@ impl PivotCache {
         self.col_path = col_path;
     }
 
-    /// [`Self::apply_row`] in the pair of `groups`. Inline into its one
-    /// caller, so the path loop compiles as one body.
+    /// This is inlined into its one caller, so the path loop compiles as one body.
     #[inline(always)]
     fn apply_pair(&mut self, row: usize, (row_group, col_group): (u32, u32), adding: bool) {
         let values = self.definition.values.len();
@@ -682,7 +656,7 @@ impl PivotCache {
         }
     }
 
-    // Inline at both callers, as `Partial::update` is.
+    // This is inline at both callers, as `Partial::update` is.
     #[inline(always)]
     fn pair_slot(&mut self, row_group: u32, col_group: u32, adding: bool) -> u32 {
         if let Some(&slot) = self.pairs.get(&pair_key(row_group, col_group)) {
@@ -695,8 +669,7 @@ impl PivotCache {
         self.new_pair(row_group, col_group, 1)
     }
 
-    /// Gives the pair of `row_group` and `col_group` a slot of empty
-    /// aggregates, counting `rows` rows.
+    /// The slot has empty aggregates and counts `rows` rows.
     pub(super) fn new_pair(&mut self, row_group: u32, col_group: u32, rows: u32) -> u32 {
         let slot = if let Some(slot) = self.free_pairs.pop() {
             self.pair_rows[slot as usize] = rows;

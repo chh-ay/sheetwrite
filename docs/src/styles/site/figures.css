@@ -123,7 +123,7 @@
   justify-self: end;
   min-width: 100%;
   padding: var(--sw-space-1) var(--sw-space-2);
-  border-radius: var(--sw-radius-round);
+  border-radius: var(--sw-radius);
   background: linear-gradient(
     to right,
     color-mix(in srgb, var(--fig-tone, var(--sw-icon-accent)) 24%, transparent)

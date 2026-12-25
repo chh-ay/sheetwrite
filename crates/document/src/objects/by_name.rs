@@ -12,8 +12,11 @@ pub(crate) fn own_name(object: &DocumentObject) -> Option<&str> {
         return Some(defined.name.as_str());
     }
 
+    if let DocumentObject::Table(table) = object {
+        return Some(table.name.as_str());
+    }
+
     match object.on_demand()? {
-        OnDemandObject::Table(table) => Some(table.name.as_str()),
         OnDemandObject::NamedView(view) => Some(view.name.as_str()),
         OnDemandObject::Slicer(slicer) => Some(slicer.name.as_str()),
         OnDemandObject::Timeline(timeline) => Some(timeline.name.as_str()),

@@ -50,8 +50,8 @@ test("a placed diagram follows its heading, and the page imports the picture and
 });
 
 test("a lead placement follows the first paragraph", async () => {
-  const output = await compile_page("start/first-grid.mdx", "Lead.\n\nMore.");
-  expect(output).toContain('<p>{"Lead."}</p><DocsPicture name="first-grid" />');
+  const output = await compile_page("start/engine-families.md", "Lead.\n\nMore.");
+  expect(output).toContain('<p>{"Lead."}</p><DocsPicture name="engines" />');
 });
 
 test("a placement whose heading is gone fails the build", async () => {

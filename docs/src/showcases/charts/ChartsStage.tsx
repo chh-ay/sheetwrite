@@ -38,13 +38,6 @@ export interface ChartsStageProps {
   readonly pending: ChartsSnapshot;
 }
 
-/**
- * Sheet rows the grid shows: the table and the chart beside it on a wide
- * screen, or the table and the chart under it on a phone, with no band of
- * empty rows under them (scenarios/charts.ts places the chart).
- */
-const GRID_ROWS = 16;
-
 function round_trip_text(result: RoundTrip | null): string {
   if (result === null) return "Not saved yet";
   const size = `${(result.bytes / 1024).toFixed(1)} KB`;
@@ -222,12 +215,7 @@ export function ChartsStage(props: ChartsStageProps) {
       }
       demo={
         <>
-          <DemoGrid
-            host={live.host}
-            label="Sales workbook with a chart"
-            rows={GRID_ROWS}
-            testId="charts-grid"
-          />
+          <DemoGrid host={live.host} label="Sales workbook with a chart" testId="charts-grid" />
           <ActionError error={live.error()} />
         </>
       }

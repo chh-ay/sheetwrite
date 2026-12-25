@@ -15,9 +15,6 @@ import { Button } from "../ui/Button.js";
 import { DemoGrid } from "../ui/feature-controls.js";
 import { setItemCount } from "./item-count.js";
 
-/** Sheet rows that hold the nine dashboard rows the starting items fill. */
-const GRID_ROWS = 18;
-
 export interface DashboardsStageProps {
   /** The region the slicer button keeps. */
   readonly firstRegion: string;
@@ -106,12 +103,7 @@ export function DashboardsStage(props: DashboardsStageProps) {
       }
       demo={
         <>
-          <DemoGrid
-            host={live.host}
-            label="Sales dashboard workbook"
-            rows={GRID_ROWS}
-            testId="dashboard-grid"
-          />
+          <DemoGrid host={live.host} label="Sales dashboard workbook" testId="dashboard-grid" />
           <ActionError error={live.error() ?? action.error()} />
         </>
       }

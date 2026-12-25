@@ -313,6 +313,18 @@ export const API_ENTRY_GUIDES: Readonly<Record<string, ApiEntryGuide>> = {
   },
 };
 
+/** What a field of a union's cases means wherever it stands without a comment, by export name. */
+export const API_COMMON_FIELDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  DocumentOp: {
+    addr: "The cell.",
+    range: "The cells.",
+    sheet: "The sheet's id, not the name on its tab.",
+    at: "The index of the first one, counting from 0.",
+    count: "How many.",
+    id: "The id it was added with.",
+  },
+};
+
 /** One group of a symbol's members, by what they are for. */
 export interface ApiMemberTask {
   readonly task: string;
@@ -524,6 +536,100 @@ export const API_MEMBER_TASKS: Readonly<Record<string, readonly ApiMemberTask[]>
     {
       task: "Events and cleanup",
       members: ["on", "refresh", "trimMemory", "destroy", "getRuntimeResourceSnapshot"],
+    },
+  ],
+  DocumentOp: [
+    {
+      task: "Cells",
+      members: [
+        "set",
+        "setRange",
+        "setBlock",
+        "restoreBlock",
+        "setRangeStyle",
+        "clearRange",
+        "moveCells",
+        "permuteRows",
+        "addMerge",
+        "removeMerge",
+        "setSpillHolders",
+        "setNote",
+        "setHyperlink",
+        "removeHyperlink",
+      ],
+    },
+    {
+      task: "Rows and columns",
+      members: [
+        "addRows",
+        "removeRows",
+        "moveRows",
+        "setRowMeta",
+        "addColumns",
+        "removeColumns",
+        "moveColumns",
+        "setColumn",
+      ],
+    },
+    {
+      task: "Sheets",
+      members: [
+        "addSheet",
+        "removeSheet",
+        "renameSheet",
+        "moveSheet",
+        "setSheetVisibility",
+        "setSheetMeta",
+      ],
+    },
+    {
+      task: "Rules and locks",
+      members: [
+        "setValidationRule",
+        "removeValidationRule",
+        "setProtectedRange",
+        "removeProtectedRange",
+      ],
+    },
+    {
+      task: "Tables, charts and pictures",
+      members: [
+        "addTable",
+        "updateTable",
+        "removeTable",
+        "setChart",
+        "removeChart",
+        "setPivot",
+        "removePivot",
+        "setSlicer",
+        "removeSlicer",
+        "addMedia",
+        "setPicture",
+        "removePicture",
+        "setDashboardItem",
+        "removeDashboardItem",
+      ],
+    },
+    {
+      task: "Names and calculation",
+      members: ["setNamedRange", "removeNamedRange", "setCalculation", "setExternalLinks"],
+    },
+    {
+      task: "Data model and queries",
+      members: [
+        "setRelationship",
+        "removeRelationship",
+        "setMeasure",
+        "removeMeasure",
+        "setDateTable",
+        "removeDateTable",
+        "setCalculatedColumn",
+        "removeCalculatedColumn",
+        "setHierarchy",
+        "removeHierarchy",
+        "setQuery",
+        "removeQuery",
+      ],
     },
   ],
 };

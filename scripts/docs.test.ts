@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { SITE_URL } from "../docs/src/lib/seo.js";
+import { rowText } from "./docs-api-types.js";
 import {
   documentationLinkRoutes,
   functionFields,
@@ -22,7 +23,6 @@ import {
 } from "./docs-content-checks.js";
 import {
   landingBenchPayload,
-  landingDownloads,
   PERFORMANCE_PAGES,
   runCompletionSummary,
   splitPerformancePages,
@@ -118,12 +118,18 @@ describe("API reference pages", () => {
     expect(new Set(anchors).size).toBe(anchors.length);
     expect(anchors).toEqual(expect.arrayContaining(["applytransaction", "rendererkind"]));
     const members = [
-      ...symbol_page.matchAll(/<article class="api-card api-member" id="([^"]+)"/gu),
+      ...symbol_page.matchAll(/<tr class="api-row api-member"[^>]* id="([^"]+)"/gu),
     ].map((match) => match[1]);
     expect(members.filter((id) => id?.startsWith("grid-parse"))).toHaveLength(2);
     expect(members).toContain("grid-parse");
     expect(symbol_page).toContain("Bypasses history.");
     expect(symbol_page).toContain('<a href="/docs/api/core/grid/"><code>Grid</code></a>');
+    // An argument is a row inside its member's row.
+    expect(symbol_page).toMatch(
+      /<tr class="api-row"[^>]* id="grid-apply-transaction\.tx"[^>]* data-in="grid-apply-transaction" data-closed/,
+    );
+    // The headings that the table replaced: links to them still lead to it.
+    expect(anchors).toEqual(expect.arrayContaining(["members", "methods"]));
     const change_event_page = await renderSymbolPage(
       core_package,
       core_entry,
@@ -171,18 +177,17 @@ describe("API reference pages", () => {
     expect(page).toContain("```tsx compile\nconst view = <div />;\n```");
     expect(page).toContain("[Commit reasons](/docs/api/core/commit-reason/)");
     expect(page).toContain("[https://example.com/guide](https://example.com/guide)");
-    // Symbol sections sit under the page title (H2), member sections under their group (H4).
+    // Symbol sections sit under the page title (H2).
     expect(page.slice(0, page.indexOf("## Members"))).not.toMatch(/^### /m);
-    expect(section(page, /<aside class="api-layout__aside"[\s\S]*?<\/aside>/)).toMatch(
-      /^## Examples$/m,
-    );
+    // What the symbol holds comes before how it is used.
+    expect(page.indexOf("## Members")).toBeLessThan(page.indexOf("\n## Examples\n"));
     const member = section(
       page,
-      /<article class="api-card api-member" id="grid-apply-transaction"[\s\S]*?<\/article>/,
+      /<tr class="api-row-rest" data-in="grid-apply-transaction"[\s\S]*?<\/tr>/,
     );
-    // Anchored to the line start: "##### Examples" would contain "#### Examples".
+    // Its own paragraph, or Markdown would show the fence as text.
     expect(member).toMatch(
-      /^#### Examples\n\n```ts compile\ngrid\.applyTransaction\(\{ patches: \[\] \}\);/m,
+      /\n\n```ts compile\ngrid\.applyTransaction\(\{ patches: \[\] \}\);\n```\n\n/,
     );
     expect(member).toContain("[Renderer](/docs/api/core/grid/#grid-renderer-kind)");
     expect(page).not.toMatch(/@(?:example|see)\b/);
@@ -226,7 +231,7 @@ describe("API reference pages", () => {
     expect(run_page).not.toContain("## Returns");
   });
 
-  it("shows @throws on function pages and param, returns and throws as lines on member cards", async () => {
+  it("shows @throws on function pages, and arguments, returns and throws inside a member's row", async () => {
     const resolve = api_export(
       "resolveLimits",
       "function",
@@ -249,19 +254,158 @@ describe("API reference pages", () => {
     const entry = entry_point(".", [resolve, backend]);
     const pkg: ApiPackage = { name: "@sheetwrite/core", entryPoints: [entry] };
     const page = await renderSymbolPage(pkg, entry, resolve);
-    expect(section(page, /## Throws[\s\S]*?<\/div>\n/)).toContain(
+    expect(section(page, /## Throws[\s\S]*?<\/ul>/)).toContain(
       "SheetwriteError with code <code>invalid-limits</code> when a value is negative.",
     );
     expect(section(page, /## Returns[\s\S]*?## Throws/)).not.toContain("SheetwriteError");
-    const card = section(
+    const table = section(
       await renderSymbolPage(pkg, entry, backend),
-      /<article class="api-card api-member"[\s\S]*?<\/article>/,
+      /<table aria-label="Backend"[\s\S]*?<\/table>/,
     );
-    expect(card).toContain('<p class="api-card__doc">Write a workbook.</p>');
-    expect(card).toContain("<dt>Parameter</dt><dd><code>workbook</code> The workbook.</dd>");
-    expect(card).toContain("<dt>Returns</dt><dd>The file's bytes.</dd>");
-    expect(card).toContain("<dt>Throws</dt><dd><code>TypeError</code> when it is closed.</dd>");
-    expect(card).not.toContain("@param");
+    expect(table).toContain('<td class="api-row__about">Write a workbook.</td>');
+    const argument = section(
+      table,
+      /<tr class="api-row"[^>]* id="backend-write\.workbook"[\s\S]*?<\/tr>/,
+    );
+    expect(argument).toContain('<td class="api-row__about">The workbook.</td>');
+    expect(table).toContain("<dt>Returns</dt><dd>The file's bytes.</dd>");
+    expect(table).toContain("<dt>Throws</dt><dd><code>TypeError</code> when it is closed.</dd>");
+    expect(table).not.toContain("@param");
+  });
+
+  /** More than a closed row holds. */
+  const LONG_TEXT = `It ${"never ".repeat(40)}leaves the page.`;
+
+  it("a row says its default, shows short names in full and opens the fields of the type it names", async () => {
+    const limits = api_export(
+      "Limits",
+      "interface",
+      "interface Limits { most?: number; }",
+      "Limits summary.",
+      [{ name: "most", documentation: "At most this many edits.\n@default `10,000`" }],
+    );
+    const mode = api_export("Mode", "type", 'type Mode = "open" | "shut";');
+    const options = api_export(
+      "Options",
+      "interface",
+      "interface Options { host: HTMLElement; mode?: Mode; limits?: Partial<Limits>; }",
+      "Options summary.",
+      [
+        {
+          name: "mode",
+          documentation: `What a click does. ${LONG_TEXT}\n@default off`,
+        },
+      ],
+    );
+    const entry = entry_point(".", [limits, mode, options]);
+    const pkg: ApiPackage = { name: "@sheetwrite/core", entryPoints: [entry] };
+    await prepareDeclarationShapes(
+      [limits, mode, options].map((item) => parseableDeclaration(item)),
+    );
+    const page = await renderSymbolPage(pkg, entry, options);
+    const row = (id: string): string =>
+      section(page, new RegExp(`<tr class="api-row[^>]* id="${id}"[\\s\\S]*?</tr>`));
+
+    expect(row("options-host")).toContain('<span class="tok-say">required</span>');
+    // The browser's own type has nothing to open.
+    expect(row("options-host")).not.toContain("data-opens");
+    expect(row("options-mode")).toContain("open");
+    expect(row("options-mode")).not.toContain("Mode</a>");
+    expect(row("options-mode")).toContain('<span class="tok-say">off</span>');
+    expect(row("options-mode")).toContain('<td class="api-row__about">What a click does.</td>');
+    expect(page).toContain(`<p>${LONG_TEXT}</p>`);
+    expect(row("options-limits")).toContain('href="/docs/api/core/limits/"');
+    expect(row("options-limits\\.most")).toContain('<code class="tok-number">10,000</code>');
+  });
+
+  it("a field and a field inside another never share an id", async () => {
+    const delta = api_export(
+      "Delta",
+      "interface",
+      "interface Delta { transaction: { id: string }; transactionId: string; }",
+      "Delta summary.",
+    );
+    const entry = entry_point(".", [delta]);
+    await prepareDeclarationShapes([parseableDeclaration(delta)]);
+    const page = await renderSymbolPage(
+      { name: "@sheetwrite/core", entryPoints: [entry] },
+      entry,
+      delta,
+    );
+    const ids = [...page.matchAll(/\sid="([^"]+)"/gu)].map((match) => match[1]);
+    expect(ids.filter((id) => /transaction/.test(id ?? "")).toSorted()).toEqual([
+      "delta-transaction",
+      "delta-transaction-id",
+      "delta-transaction.id",
+    ]);
+    // `transactionId` keeps the address it had.
+    expect(page).toMatch(/id="delta-transaction-id"[^>]* data-member="transactionId"/);
+  });
+
+  it("a row's first sentence never ends inside code", () => {
+    expect(rowText("Text `k` is `ends[k - 4] ?? (k + 1)`. Read it once.\n@default `0`")).toEqual({
+      about: "Text `k` is `ends[k - 4] ?? (k + 1)`.",
+      more: "Read it once.",
+      standard: "`0`",
+    });
+  });
+
+  it.each([
+    ["Case-sensitive match (default false).", "`false`", "Case-sensitive match."],
+    ["Extra rows on each edge. Defaults to 6; use 0 for none.", "`6`", "Extra rows on each edge."],
+    [
+      "The cell of its corner; default: the active cell.",
+      "the active cell",
+      "The cell of its corner.",
+    ],
+    [
+      "Distance from the left edge, in CSS pixels; default 0.",
+      "`0`",
+      "Distance from the left edge, in CSS pixels.",
+    ],
+    ["A checkbox column (off by default), with a box.", "off", "A checkbox column, with a box."],
+    [
+      'Across each row (`"rows"`, the default).',
+      '`"rows"`',
+      'Across each row (`"rows"`, the default).',
+    ],
+    ["Opens a target. `open` (default) opens a tab.", "`open`", "Opens a target."],
+    [
+      "Restrict to a sheet (defaults to the active sheet).",
+      "the active sheet",
+      "Restrict to a sheet.",
+    ],
+  ])("a default that the comment names goes into its column: %s", (comment, standard, about) => {
+    const text = rowText(comment);
+    expect(text.standard).toBe(standard);
+    expect(text.about).toBe(about);
+  });
+
+  it("a union of named objects is a table of its cases, each with its comment and what it takes", async () => {
+    const change = api_export(
+      "Change",
+      "type",
+      'type Change = { op: "add"; at: number; count?: number } | { op: "clear" };',
+      "A change.",
+      [{ name: '"add"', documentation: "Insert rows." }],
+    );
+    const entry = entry_point(".", [change]);
+    const pkg: ApiPackage = { name: "@sheetwrite/core", entryPoints: [entry] };
+    const page = await renderSymbolPage(pkg, entry, change);
+    const add = section(
+      page,
+      /<tr class="api-row api-row--case[^>]* id="change-add"[\s\S]*?<\/tr>/,
+    );
+    expect(add).toContain(">at</span>");
+    expect(add).toContain(">[count]</span>");
+    expect(add).toContain('<td class="api-row__about">Insert rows.</td>');
+    expect(
+      section(page, /<tr class="api-row"[^>]* id="change-add\.count"[\s\S]*?<\/tr>/),
+    ).toContain("Can be left out.");
+    // A case that takes nothing has nothing to open.
+    expect(section(page, /<tr class="api-row[^>]* id="change-clear"[^>]*>/)).not.toContain(
+      "data-opens",
+    );
   });
 
   it("leaves wasm-bindgen glue off the count: InitOutput's members, and free() on generated classes", async () => {
@@ -662,55 +806,6 @@ describe("landing benchmark data", () => {
     });
     expect(JSON.parse(none).available).toBe(false);
     expect(none).not.toContain("null");
-  });
-
-  it("publishes download sizes only when every part is known", () => {
-    const first_load = (javascript: number, wasm: number, css: number) => ({
-      "bundler.vite.coreInitial.javascript.brotliBytes": { actual: javascript },
-      "bundler.vite.coreInitial.wasm.brotliBytes": { actual: wasm },
-      "bundler.vite.coreInitial.css.brotliBytes": { actual: css },
-    });
-    const module = (name: string, brotli_bytes: number) => ({
-      name,
-      path: `pkg/${name}.wasm`,
-      brotliBytes: brotli_bytes,
-      budgetBytes: brotli_bytes,
-    });
-    const engine = {
-      modules: [module("primary", 390), module("stats", 28), module("dates", 7)],
-    };
-    const downloads = landingDownloads({ metrics: first_load(130, 256, 2), engine });
-    expect(downloads).toEqual({
-      coreFirstLoadBrotliBytes: 388,
-      primaryEngineBrotliBytes: 390,
-      smallestFamilyBrotliBytes: 7,
-      largestFamilyBrotliBytes: 28,
-    });
-
-    // A partial report would understate the download, so the landing shows none.
-    const { "bundler.vite.coreInitial.css.brotliBytes": _css, ...no_css } = first_load(1, 1, 1);
-    expect(landingDownloads({ metrics: no_css, engine })).toBeUndefined();
-    expect(landingDownloads({ metrics: first_load(130, 256, 2) })).toBeUndefined();
-    expect(
-      landingDownloads({
-        metrics: first_load(130, 256, 2),
-        engine: { modules: engine.modules.slice(0, 1) },
-      }),
-    ).toBeUndefined();
-    expect(landingDownloads({ metrics: first_load(130, Number.NaN, 2), engine })).toBeUndefined();
-
-    // Sizes are published even when no benchmark capture is available.
-    const missing = {
-      available: false as const,
-      reason: "x",
-      source: "x",
-      reproduction: "x",
-    };
-    expect(JSON.parse(landingBenchPayload(missing, downloads))).toEqual({
-      available: false,
-      reason: "x",
-      downloads,
-    });
   });
 });
 

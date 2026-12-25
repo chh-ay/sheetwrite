@@ -3,7 +3,7 @@
     "crates/engine/src/cells/paged.rs": 1957,
     "crates/engine/src/pivot.rs": 2822,
     "crates/engine/src/store/names.rs": 1715,
-    "crates/engine/src/store/pivot_tests.rs": 1331,
+    "crates/engine/src/store/pivot_tests.rs": 912,
     "crates/engine/src/store/pivots.rs": 1774
   },
   "inline_tests": {
@@ -163,7 +163,6 @@
     "crates/engine/src/eval/math.rs": 4,
     "crates/engine/src/eval/matrix.rs": 1,
     "crates/engine/src/eval/mod.rs": 3,
-    "crates/engine/src/eval/number_format_corpus_tests.rs": 1,
     "crates/engine/src/eval/number_format.rs": 3,
     "crates/engine/src/eval/number_locale_tests.rs": 1,
     "crates/engine/src/eval/number_locale.rs": 2,

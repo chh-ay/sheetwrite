@@ -14,13 +14,7 @@ permissions:
   contents: read
 
 env:
-  BUN_VERSION: "1.5.0"
-  NODE_VERSION: "26.15.1"
-  NPM_VERSION: "12.2.3"
-  RUST_VERSION: "1.101.0"
-  WASM_TARGET: "wasm32-unknown-unknown"
-  WASM_PACK_VERSION: "0.15.2"
-  CARGO_AUDIT_VERSION: "0.23.0"
+  MISE_VERSION: "2026.12.17"
   # Pull requests restore caches but never save them: a pull request's cache can only be
   # restored by that same pull request, so saving there fills the 10 GB budget and evicts
   # the develop caches every branch shares.
@@ -57,10 +51,12 @@ jobs:
         with:
           # A pull request's merge commit and its parents.
           fetch-depth: 2
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Install pinned tools
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          bun-version: ${{ env.BUN_VERSION }}
+          version: ${{ env.MISE_VERSION }}
+          cache_save: ${{ env.SAVE_CACHE }}
+          install_args: bun
       - name: Pick the jobs
         id: paths
         env:
@@ -82,41 +78,30 @@ jobs:
         env:
           BASE_BRANCH: ${{ github.base_ref || 'develop' }}
         run: git fetch --no-tags origin "+refs/heads/$BASE_BRANCH:refs/remotes/origin/$BASE_BRANCH"
-      - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Install pinned tools
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
-      - name: Install pinned npm
-        run: npm install --global "npm@$NPM_VERSION"
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
+          version: ${{ env.MISE_VERSION }}
+          cache_save: ${{ env.SAVE_CACHE }}
       - name: Cache Bun downloads
         id: bun-downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Install pinned Rust toolchain
-        run: rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy --component rustfmt --component llvm-tools-preview --target "$WASM_TARGET"
-      - name: Assert clean checkout and exact toolchain
+        run: rustup toolchain install
+      - name: Assert clean checkout
         run: |
           test -z "$(git status --porcelain --untracked-files=all)"
           bun scripts/verify-clean-build.ts --assert-absent
-          test "$(bun --version)" = "$BUN_VERSION"
-          test "$(node --version)" = "v$NODE_VERSION"
-          test "$(npm --version)" = "$NPM_VERSION"
-          test "$(rustc --version | cut -d' ' -f2)" = "$RUST_VERSION"
       # The release job runs these scripts without generated docs data.
       - name: Release scripts load without generated docs data
         run: bun -e 'await import("./scripts/release-github.ts")'
       - name: Changeset status
         run: bun run changeset:ci
-      - name: Install checksum-pinned wasm-pack, typos, cargo-deny and mbx
-        run: bun scripts/install-tools.ts wasm-pack rust-checks mbx
       - name: Cache Rust compilations
         uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
         with:
@@ -134,17 +119,6 @@ jobs:
         run: bun run check:cycles
       - name: JavaScript dependency audit
         run: bun run audit:js
-      - name: Cache cargo-audit
-        id: cargo-audit
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/bin/cargo-audit
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: cargo-audit-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ env.CARGO_AUDIT_VERSION }}
-      - name: Install cargo-audit
-        run: command -v cargo-audit >/dev/null || cargo install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked
       - name: Rust dependency audit
         run: cargo audit
       - name: Rust lint
@@ -157,15 +131,6 @@ jobs:
         with:
           path: ~/.bun/install/cache
           key: ${{ steps.bun-downloads.outputs.cache-primary-key }}
-      - name: Save cargo-audit cache
-        if: env.SAVE_CACHE == 'true' && steps.cargo-audit.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/bin/cargo-audit
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: ${{ steps.cargo-audit.outputs.cache-primary-key }}
 
   # Package suites and the analysis, history and queries Rust tests run under
   # coverage. Core also runs in development mode to exercise its extra checks;
@@ -179,20 +144,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Install pinned tools
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
+          version: ${{ env.MISE_VERSION }}
+          cache_save: ${{ env.SAVE_CACHE }}
+          install_args: bun node
       - name: Cache Bun downloads
         id: bun-downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Download canonical tarballs
@@ -235,20 +198,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Install pinned tools
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
+          version: ${{ env.MISE_VERSION }}
+          cache_save: ${{ env.SAVE_CACHE }}
+          install_args: bun node
       - name: Cache Bun downloads
         id: bun-downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Download canonical tarballs
@@ -282,14 +243,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Install pinned tools
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          bun-version: ${{ env.BUN_VERSION }}
+          version: ${{ env.MISE_VERSION }}
+          cache_save: ${{ env.SAVE_CACHE }}
+          install_args: bun github:jdx/mr-boxington github:taiki-e/cargo-llvm-cov
       - name: Install pinned Rust toolchain
-        run: rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy --component llvm-tools-preview --target "$WASM_TARGET"
-      - name: Install checksum-pinned cargo-llvm-cov and mbx
-        run: bun scripts/install-tools.ts cargo-llvm-cov mbx
+        run: rustup toolchain install
       - name: Cache Rust compilations
         uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
         with:
@@ -324,20 +285,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Install pinned tools
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
+          version: ${{ env.MISE_VERSION }}
+          cache_save: ${{ env.SAVE_CACHE }}
+          install_args: bun node
       - name: Cache Bun downloads
         id: bun-downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Download canonical tarballs
@@ -355,7 +314,6 @@ jobs:
         run: |
           bun run typecheck
           bun run api:check
-          bun run naming:check
           bun scripts/check-cell-look.ts
           bun scripts/check-engine-exports.ts
           bun run docs:check
@@ -375,20 +333,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Install pinned tools
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
+          version: ${{ env.MISE_VERSION }}
+          cache_save: ${{ env.SAVE_CACHE }}
+          install_args: bun node
       - name: Cache Bun downloads
         id: bun-downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Cache Chromium
@@ -438,29 +394,21 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Install pinned tools
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
-      - name: Install pinned npm
-        run: npm install --global "npm@$NPM_VERSION"
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
+          version: ${{ env.MISE_VERSION }}
+          cache_save: ${{ env.SAVE_CACHE }}
       - name: Cache Bun downloads
         id: bun-downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
       - name: Install pinned Rust toolchain
-        run: rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy --component llvm-tools-preview --target "$WASM_TARGET"
-      # The release manifest records the cargo-audit and cargo-llvm-cov versions.
-      - name: Install dependencies, wasm-pack, cargo-audit, cargo-llvm-cov and mbx
-        run: |
-          bun install --frozen-lockfile
-          bun scripts/install-tools.ts wasm-pack cargo-audit cargo-llvm-cov mbx
+        run: rustup toolchain install
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
       - name: Cache Rust compilations
         uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
         with:
@@ -478,7 +426,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/sheetwrite/wasm-opt
-          key: wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock', 'crates/**/Cargo.toml', 'crates/**/*.rs', 'scripts/workspace-tooling.ts') }}
+          key: wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock', 'crates/**/Cargo.toml', 'crates/**/*.rs', 'mise.toml') }}
           restore-keys: |
             wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Validate compatibility test set
@@ -530,22 +478,23 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Install pinned tools
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
-      - name: Install pinned npm
-        run: npm install --global "npm@$NPM_VERSION"
-      - name: Setup Bun
+          version: ${{ env.MISE_VERSION }}
+          cache_save: ${{ env.SAVE_CACHE }}
+          install_args: bun node npm
+      - name: Setup the oldest Bun
+        if: matrix.version
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: ${{ matrix.version || env.BUN_VERSION }}
+          bun-version: ${{ matrix.version }}
       - name: Cache Bun downloads
         id: bun-downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ matrix.version || env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ matrix.bun }}-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Cache Chromium
@@ -591,22 +540,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Install pinned tools
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
-      - name: Install pinned npm
-        run: npm install --global "npm@$NPM_VERSION"
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
+          version: ${{ env.MISE_VERSION }}
+          cache_save: ${{ env.SAVE_CACHE }}
+          install_args: bun node npm
       - name: Cache Bun downloads
         id: bun-downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Cache Chromium
@@ -652,22 +597,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Install pinned tools
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
-      - name: Install pinned npm
-        run: npm install --global "npm@$NPM_VERSION"
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
+          version: ${{ env.MISE_VERSION }}
+          cache_save: ${{ env.SAVE_CACHE }}
+          install_args: bun node npm
       - name: Cache Bun downloads
         id: bun-downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Cache Chromium
@@ -729,20 +670,18 @@ jobs:
         # every other branch: 2 GB, against 130 MB for this history.
         with:
           fetch-depth: 2147483647
-      - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Install pinned tools
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
+          version: ${{ env.MISE_VERSION }}
+          cache_save: ${{ env.SAVE_CACHE }}
+          install_args: bun node
       - name: Cache Bun downloads
         id: bun-downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Download canonical tarballs
@@ -808,13 +747,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # setup-bun needs unzip, which the Playwright image lacks; npm ships the
-      # same pinned Bun binary as a package.
-      - name: Setup Bun
-        run: |
-          npm install --prefix "$HOME/.bun-npm" --no-save "bun@$BUN_VERSION"
-          echo "$HOME/.bun-npm/node_modules/.bin" >> "$GITHUB_PATH"
-          test "$("$HOME/.bun-npm/node_modules/.bin/bun" --version)" = "$BUN_VERSION"
+      - name: Install pinned tools
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          version: ${{ env.MISE_VERSION }}
+          cache: false
+          install_args: bun
       # No Bun download cache in the Playwright image: the runner's entry
       # unpacks outside the container's writable home and fails to restore,
       # and the install takes about two seconds without it.

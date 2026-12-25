@@ -1,16 +1,24 @@
 //! Tables: the registry, and rebinding the formulas that use a table when
 //! it changes.
 
+mod from_document;
+
+use sheetwrite_base::{Axis, LineShift};
+use sheetwrite_document::{
+    ColumnId, DocumentObject, HeaderText, MadeBy, ObjectChange, ObjectChanges, ObjectId, ObjectKey,
+    ObjectScope, ObjectType, Table as TableInDocument, TableColumn as ColumnInDocument,
+    TableColumns, TableName,
+};
+
+use super::lost_formulas::CellBefore;
+use super::names::Bindings;
 use super::*;
 use crate::calc::same_name;
 use crate::spill::SpillRange;
+use crate::tables::TableEdit;
+pub(super) use from_document::tables_among;
 
 const MAX_TABLES: usize = 1_024;
-const MAX_TABLE_COLUMNS: usize = 16_384;
-// Name and id lengths count UTF-16 code units, as the TypeScript table limits
-// `maxNameLength` and `maxIdLength` do; Excel allows 255 characters a name.
-const MAX_TABLE_NAME_UNITS: usize = 255;
-const MAX_TABLE_ID_UNITS: usize = 128;
 
 /// Makes the new entry of the formula in the cell it is given after a table
 /// edit, reading the tables (and the defined names) of the formula's sheet as
@@ -71,36 +79,20 @@ fn rows_only_grew(previous: &Table, table: &Table) -> bool {
         && table.row_end >= previous.row_end
 }
 
-/// The columns of a table whose first column is `col_start`, one for each
-/// id and name; `None` when an id or name is empty, over-long or repeated.
-fn table_columns(
-    column_ids: Vec<String>,
-    column_names: Vec<String>,
-    col_start: usize,
-) -> Option<Vec<TableColumn>> {
-    let mut ids = FxHashSet::with_capacity_and_hasher(column_ids.len(), FxBuildHasher);
-    let mut names = FxHashSet::with_capacity_and_hasher(column_names.len(), FxBuildHasher);
-    let mut columns = Vec::with_capacity(column_ids.len());
-    for (column_index, (column_id, column_name)) in
-        column_ids.into_iter().zip(column_names).enumerate()
-    {
-        let column_key = workbook_name_key(&column_name);
-        if column_id.is_empty()
-            || column_id.encode_utf16().count() > MAX_TABLE_ID_UNITS
-            || column_name.is_empty()
-            || column_name.encode_utf16().count() > MAX_TABLE_NAME_UNITS
-            || !ids.insert(workbook_name_key(&column_id))
-            || !names.insert(column_key)
-        {
-            return None;
-        }
-        columns.push(TableColumn {
-            id: column_id,
-            name: column_name,
-            column: col_start as u32 + column_index as u32,
-        });
-    }
-    Some(columns)
+/// `None` when an id or a name is empty, too long or there twice.
+fn table_columns(ids: &[String], names: &[String]) -> Option<TableColumns> {
+    let columns = ids.iter().zip(names).map(|(id, name)| {
+        Some(ColumnInDocument {
+            id: ColumnId::new(id)?,
+            name: HeaderText::new(name)?,
+            total: None,
+        })
+    });
+
+    (ids.len() == names.len())
+        .then(|| columns.collect::<Option<Vec<_>>>())
+        .flatten()
+        .and_then(TableColumns::new)
 }
 
 impl CellStore {
@@ -122,101 +114,113 @@ impl CellStore {
         totals_row: bool,
         column_ids: Vec<String>,
         column_names: Vec<String>,
+        made_by: MadeBy,
     ) -> bool {
         let handle = SheetHandle::from_raw(sheet);
-        let existing = self.bindings.tables.with_id(id).map(|(slot, _)| slot);
-        if (existing.is_none() && self.bindings.tables.len() >= MAX_TABLES)
-            || id.is_empty()
-            || id.encode_utf16().count() > MAX_TABLE_ID_UNITS
-            || name.is_empty()
-            || name.encode_utf16().count() > MAX_TABLE_NAME_UNITS
-            || column_ids.is_empty()
-            || column_ids.len() > MAX_TABLE_COLUMNS
-            || column_ids.len() != column_names.len()
+        let tables = &self.bindings.tables;
+        let known_on = tables.with_id(id).map(|(_, table)| table.sheet);
+        if (known_on.is_none() && tables.len() >= MAX_TABLES)
             || !self.is_live(handle)
-            || row_start > row_end
-            || col_start > col_end
             || row_end >= self.sheets[handle].cells.row_count()
             || col_end >= self.sheets[handle].cells.n_cols()
-            || col_end - col_start + 1 != column_ids.len()
-            || (header_row && totals_row && row_start == row_end)
             || !matches!(parse(name), Ok(Ast::Name(_)))
+            // The document doesn't have the defined names yet.
+            || self.bindings.names.defines(&workbook_name_key(name))
         {
             return false;
         }
-        let name_key = workbook_name_key(name);
-        if self.bindings.names.defines(&name_key) {
-            return false;
-        }
-        if self
-            .bindings
-            .tables
-            .named(name)
-            .is_some_and(|(_, table)| table.id != id)
-        {
-            return false;
-        }
-        let Some(columns) = table_columns(column_ids, column_names, col_start) else {
+
+        let corners = [row_start, col_start, row_end, col_end].map(crate::convert::u32_from_usize);
+        let [first_row, first_column, last_row, last_column] = corners;
+        let checked = (|| {
+            Some(TableInDocument {
+                id: ObjectId::new(id)?,
+                name: TableName::new(name)?,
+                area: area_between((first_row, first_column), (last_row, last_column))?,
+                hides_header: !header_row,
+                has_totals: totals_row,
+                columns: table_columns(&column_ids, &column_names)?,
+                style: None,
+                filter: None,
+                sort_keys: None,
+            })
+        })();
+        let Some((table, scope)) = checked.zip(self.scope_of_sheet(handle)) else {
             return false;
         };
-        let definition = Table {
-            id: id.to_owned(),
-            name: name.to_owned(),
-            sheet: handle,
-            row_start: row_start as u32,
-            col_start: col_start as u32,
-            row_end: row_end as u32,
-            col_end: col_end as u32,
-            header_row,
-            totals_row,
-            columns,
+
+        let moved_from = known_on.filter(|sheet| *sheet != handle);
+        let left = moved_from.and_then(|sheet| self.table_key(sheet, id));
+        let put = ObjectChange::Put {
+            scope,
+            object: DocumentObject::Table(Box::new(table)),
         };
-        if self.bindings.tables.iter().any(|(_, other)| {
-            other.id != id
-                && other.sheet == definition.sheet
-                && definition.row_start <= other.row_end
-                && definition.row_end >= other.row_start
-                && definition.col_start <= other.col_end
-                && definition.col_end >= other.col_start
-        }) {
-            return false;
-        }
-        let (slot, previous) = match existing {
-            Some(slot) => (slot, self.bindings.tables.replace(slot, definition)),
-            None => (self.bindings.tables.insert(definition), None),
-        };
-        self.after_table_edit(slot, previous.as_ref());
-        self.invalidate_table_pivots();
-        self.recompute_all_sheets();
-        true
+
+        let removed = left.map(ObjectChange::Remove).into_iter();
+        self.change_tables(removed.chain([put]).collect(), made_by)
     }
 
     pub fn remove_table(&mut self, id: &str) -> bool {
-        let Some(slot) = self.bindings.tables.with_id(id).map(|(slot, _)| slot) else {
+        let known_on = self
+            .bindings
+            .tables
+            .with_id(id)
+            .map(|(_, table)| table.sheet);
+        let Some(key) = known_on.and_then(|sheet| self.table_key(sheet, id)) else {
             return false;
         };
-        let removed = self.bindings.tables.remove(slot);
-        self.after_table_edit(slot, removed.as_ref());
-        self.invalidate_table_pivots();
-        self.recompute_all_sheets();
-        true
+
+        self.change_tables(vec![ObjectChange::Remove(key)], MadeBy::ThisPerson)
+    }
+
+    /// Whether the document takes the changes. Then everything is calculated.
+    fn change_tables(&mut self, list: Vec<ObjectChange>, made_by: MadeBy) -> bool {
+        let made = ObjectChanges::new(list)
+            .is_some_and(|changes| self.change_document_objects(changes, made_by).is_ok());
+        if made {
+            self.recompute_all_sheets();
+        }
+
+        made
+    }
+
+    fn scope_of_sheet(&self, sheet: SheetHandle) -> Option<ObjectScope> {
+        self.tabs.id(sheet).cloned().map(ObjectScope::Sheet)
+    }
+
+    fn table_key(&self, sheet: SheetHandle, id: &str) -> Option<ObjectKey> {
+        Some(ObjectKey {
+            scope: self.scope_of_sheet(sheet)?,
+            object_type: ObjectType::Table,
+            id: ObjectId::new(id)?,
+        })
     }
 }
 
 impl CellStore {
-    /// Follow an edit of the table in `slot`, which held `replaced` (`None`
-    /// for a new table): refresh the cells of the formulas that use it, by
+    /// Has the formulas follow the tables among changed objects.
+    pub(super) fn tables_have_changed(&mut self, before: &ObjectChanges) {
+        let edits = self.read_changed_tables(&tables_among(before));
+        self.after_table_edits(&edits);
+    }
+
+    /// Follow edits of tables: refresh the cells of the formulas that use them, by
     /// stable column id, and bind the formulas whose table reference waited
     /// for a table. Only those formulas change; their reads are patched in
     /// the dependency index and they recalculate. A defined name's formula
     /// uses tables through expansions the index does not list, so the users
     /// of such names are bound again too.
-    pub(super) fn after_table_edit(&mut self, slot: u16, replaced: Option<&Table>) {
-        self.recheck_spills_at(slot, replaced);
+    pub(super) fn after_table_edits(&mut self, edits: &[TableEdit]) {
+        if edits.is_empty() {
+            return;
+        }
 
-        if let Some(previous) = replaced {
-            self.refresh_table_users(slot, previous);
-            self.rename_table_in_named_formulas(slot, previous);
+        for TableEdit { slot, previous } in edits {
+            self.recheck_spills_at(*slot, previous.as_ref());
+            if let Some(table) = previous {
+                self.refresh_table_users(*slot, table);
+                self.rename_table_in_named_formulas(*slot, table);
+            }
         }
         // The formulas holding a table reference that no table bound may
         // bind now. Their text stays as typed.
@@ -224,18 +228,101 @@ impl CellStore {
         self.rebind_table_users(waiting, &|entry, location, names| {
             entry.bind_tables(location, names)
         });
-        // A formula that used the name of the new table before the table was
+        // A formula that used the name of a new table before the table was
         // there holds it as an undefined name.
-        let mut changed: Vec<_> = self
-            .bindings
-            .tables
-            .get(slot)
-            .map(|table| workbook_name_key(&table.name))
-            .and_then(|key| self.bindings.names.settled().id(&key))
-            .into_iter()
-            .collect();
+        let mut changed = Vec::new();
+        for TableEdit { slot, .. } in edits {
+            let Bindings { names, tables } = &mut self.bindings;
+            changed.extend(tables.get(*slot).and_then(|table| {
+                let key = workbook_name_key(&table.name);
+                names.settled().id(&key)
+            }));
+        }
+
         self.add_names_over_tables(&mut changed);
         self.rebind_name_users(&changed);
+        self.invalidate_table_pivots();
+    }
+
+    pub(super) fn read_last_moved_tables(&mut self) -> Vec<TableEdit> {
+        let Some(moved) = self.last_moved_objects() else {
+            return Vec::new();
+        };
+
+        self.read_changed_tables(&tables_among(&moved.previous))
+    }
+
+    /// The tables that whole lines have moved, for [`Self::move_with_objects`]: the
+    /// references in the formulas name the columns where they are now.
+    ///
+    /// Adds the formulas to `lost_cells` that lose a table without losing cells, such as
+    /// `Sales[#Totals]` of a table without totals.
+    pub(super) fn read_shifted_tables(
+        &mut self,
+        sheet: SheetHandle,
+        shift: LineShift,
+        lost_cells: &mut Vec<CellBefore>,
+    ) -> Vec<TableEdit> {
+        self.note_users_of_lost_tables(sheet, shift, lost_cells);
+        let mut edits = self.read_last_moved_tables();
+        let edited: FxHashSet<_> = edits.iter().map(|edit| edit.slot).collect();
+        // Rows that trade places inside a table don't change it. But the references of
+        // formulas are ranges, whose edge goes along with a moved row.
+        let is_move = matches!(shift, LineShift::Move(_));
+
+        let tables = &self.bindings.tables;
+        edits.retain(|edit| tables.get(edit.slot).is_none());
+        edits.extend(tables.iter().filter_map(|(slot, table)| {
+            let is_stale = edited.contains(&slot) || (is_move && table.sheet == sheet);
+
+            is_stale.then(|| TableEdit {
+                slot,
+                previous: Some(table.clone()),
+            })
+        }));
+
+        edits
+    }
+
+    /// Before the tables are read again: the formulas are written with their names.
+    fn note_users_of_lost_tables(
+        &self,
+        sheet: SheetHandle,
+        shift: LineShift,
+        lost_cells: &mut Vec<CellBefore>,
+    ) {
+        let Some(moved) = self.last_moved_objects() else {
+            return;
+        };
+
+        let keys = tables_among(&moved.previous);
+        let gone = keys
+            .iter()
+            .filter(|key| self.document().objects().object(key).is_none())
+            .filter_map(|key| self.bindings.tables.with_id(key.id.as_str()));
+        let back = shift.reversed();
+        let place_before = |mut at: AbsCellKey| {
+            if at.sheet == sheet {
+                let line = match shift.axis() {
+                    Axis::Row => &mut at.row,
+                    Axis::Column => &mut at.column,
+                };
+                *line = back.carry_line(*line).unwrap_or(*line);
+            }
+
+            at
+        };
+        let names = self.written_names();
+
+        let users = gone.flat_map(|(slot, _)| self.formula_slots.table_users(slot, true));
+        lost_cells.extend(users.filter_map(|formula| {
+            let entry = self.formula_slots.get(formula)?;
+
+            Some(CellBefore {
+                at: place_before(self.formula_slots.location(formula)?),
+                source: entry.source(&names).into_owned(),
+            })
+        }));
     }
 
     /// Whether a spill over `range` of `sheet` starts in a table or reaches

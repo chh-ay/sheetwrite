@@ -7,6 +7,7 @@ import {
   initSheetwrite,
   type WorkbookSnapshot,
   XlsxResourceError,
+  SheetwriteStore,
 } from "@sheetwrite/core";
 import { strToU8, unzipSync } from "fflate";
 
@@ -30,6 +31,7 @@ import {
   cellsOf,
   collectWarnings,
   editParts,
+  fixture,
   partText,
   patchEntries,
   range,
@@ -423,6 +425,21 @@ describe("pinned external XLSX behavioral vectors", () => {
     for (const workbook of [read, opened]) {
       expect(sheetAt(workbook).merges).toEqual([{ r0: 0, c0: 0, r1: 1, c1: 1 }]);
     }
+  });
+
+  it("opens a file of 0.8.1 with a merge across a table's edge, and warns that the merge is gone", async () => {
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const file = await fixture("sheetwrite-0.8.1-merge-on-table.xlsx");
+
+    const read = await backend.fromXlsxWorkbook(file, { onWarning: on_warning });
+
+    expect(sheetAt(read)).toMatchObject({ tables: [{ name: "Sales" }] });
+    expect(sheetAt(read).merges ?? []).toEqual([]);
+    expect(warnings.map(({ message }) => message)).toEqual([
+      expect.stringContaining("is on a table and is left out"),
+    ]);
+    await initSheetwrite();
+    SheetwriteStore.fromSnapshot(read).dispose();
   });
 
   // Excel's Name Manager keeps constants and formulas as names, not only cell ranges.

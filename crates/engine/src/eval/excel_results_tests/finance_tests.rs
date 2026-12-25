@@ -474,10 +474,10 @@ fn depreciation_over_long_lives() {
     ]);
 }
 
-/// YIELD searches from Excel's estimate, so it ends in `#NUM!` for the same
-/// extreme bonds, at a coupon of 15 and not at 14.
+/// YIELD and ODDFYIELD search from Excel's first yield, so they end in `#NUM!`
+/// for the same extreme bonds.
 #[test]
-fn yield_gives_up_where_excel_does() {
+fn yields_give_up_where_excel_does() {
     assert_results(&[
         (
             "=YIELD(44000,45000,14,95,100,2,0)",
@@ -500,6 +500,43 @@ fn yield_gives_up_where_excel_does() {
             "-0.830066582633036±0.0000000001",
         ),
         ("=YIELD(44000,44200,0.05,95,3,2,0)", "#NUM!"),
+        (
+            "=YIELD(44000,45000,0.05,4500,100,1,0)",
+            "-0.744678673288896±0.000000001",
+        ),
+        ("=YIELD(44000,45000,0.05,5000,100,1,0)", "#NUM!"),
+        (
+            "=YIELD(44000,45000,0.05,4700,100,2,0)",
+            "-1.0002976095983227±0.000000001",
+        ),
+        ("=YIELD(44000,45000,0.05,5000,100,2,0)", "#NUM!"),
+        // Prices per 1,000 over little more than a year.
+        ("=YIELD(44000,44400,0.05,980,1000,1,0)", "#NUM!"),
+        (
+            "=YIELD(44000,44450,0.05,980,1000,1,0)",
+            "0.021637436780053632±0.000000001",
+        ),
+        (
+            "=YIELD(44000,44450,0.05,850,100,1,0)",
+            "-0.8165953182548149±0.000000001",
+        ),
+        ("=YIELD(44000,44450,0.05,1500,100,1,0)", "#NUM!"),
+        (
+            "=ODDFYIELD(39763,44256,39736,39873,57,84.5,100,2,0)",
+            "24.1822012809853±0.000000001",
+        ),
+        (
+            "=ODDFYIELD(39763,44256,39736,39873,58,84.5,100,2,0)",
+            "#NUM!",
+        ),
+        (
+            "=ODDFYIELD(39763,44256,39736,39873,0.0575,22000,100,2,0)",
+            "-0.3845271208825532±0.000000001",
+        ),
+        (
+            "=ODDFYIELD(39763,44256,39736,39873,0.0575,23000,100,2,0)",
+            "#NUM!",
+        ),
     ]);
 }
 

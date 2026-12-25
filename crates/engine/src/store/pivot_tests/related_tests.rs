@@ -71,6 +71,7 @@ impl RelatedFixture {
             ),
             ("regions", self.regions, 4, vec!["id", "name"]),
         ] {
+            self.store.give_ids();
             assert!(
                 self.store.set_table(
                     table_id,
@@ -84,6 +85,7 @@ impl RelatedFixture {
                     false,
                     ids.iter().map(|id| id.to_string()).collect(),
                     ids.iter().map(|id| id.to_string()).collect(),
+                    crate::MadeBy::ThisPerson,
                 ),
                 "the table installs"
             );

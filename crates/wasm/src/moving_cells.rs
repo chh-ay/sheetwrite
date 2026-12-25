@@ -17,7 +17,7 @@ pub struct LostFormulas(pub(crate) sheetwrite_engine::LostFormulas);
 #[derive(Debug)]
 pub struct MoveLosses(pub(crate) sheetwrite_engine::MoveLosses);
 
-const fn edit_made_by(peer: bool) -> MadeBy {
+pub(crate) const fn edit_made_by(peer: bool) -> MadeBy {
     if peer {
         MadeBy::Peer
     } else {
@@ -125,7 +125,7 @@ impl CellStore {
     /// reference in the workbook follows the cells it names. Status: `0`
     /// success, `1` invalid rows, `3` resource limit (dirty capacity, or a
     /// cell write that failed), `5` an object that refuses the move. A peer's move takes a
-    /// merge apart where the person's own is refused.
+    /// merge or a table apart where the person's own is refused.
     #[wasm_bindgen(js_name = moveRows)]
     #[expect(
         clippy::too_many_arguments,
@@ -236,11 +236,20 @@ impl CellStore {
     /// Remove `count` rows from `at`, as many as the sheet has. Returns the
     /// formulas outside them that undo has to write again; `undefined`, changing
     /// nothing, when the sheet is missing or the edit is refused.
+    ///
+    /// With `made_by_peer`, a peer's document has lost the rows already, so no object
+    /// refuses.
     #[wasm_bindgen(js_name = removeRows)]
-    pub fn remove_rows(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {
+    pub fn remove_rows(
+        &mut self,
+        sheet: u32,
+        at: usize,
+        count: usize,
+        made_by_peer: bool,
+    ) -> Option<LostFormulas> {
         self.0
             .store_for_old_calls()
-            .remove_rows(sheet, at, count)
+            .remove_rows_made_by(sheet, at, count, edit_made_by(made_by_peer))
             .map(LostFormulas)
     }
 

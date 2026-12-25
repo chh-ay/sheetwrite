@@ -31,8 +31,7 @@
         "scripts/wasm-opt-cache.ts",
         "scripts/wasm-pack.ts"
       ],
-      "project": ["scripts/**/*.{ts,mjs}"],
-      "ignore": ["scripts/fixtures/**"]
+      "project": ["scripts/**/*.{ts,mjs}"]
     },
     "packages/core": {
       "entry": [

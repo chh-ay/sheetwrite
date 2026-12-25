@@ -73,7 +73,7 @@ function NoteBox(props: Note) {
   const center = LANES[props.lane].x;
   return (
     <g class="sw-collab-flow__note" data-kind={props.kind}>
-      <rect height={height} rx={8} width={NOTE_WIDTH} x={center - NOTE_WIDTH / 2} y={props.y} />
+      <rect height={height} width={NOTE_WIDTH} x={center - NOTE_WIDTH / 2} y={props.y} />
       <For each={props.lines}>
         {(line, index) => (
           <text text-anchor="middle" x={center} y={props.y + 21 + index() * LINE_HEIGHT}>
@@ -97,7 +97,7 @@ export default function CollaborationFlow() {
           <For each={LANES}>
             {(lane) => (
               <g class="sw-collab-flow__lane">
-                <rect height={52} rx={10} width={210} x={lane.x - 105} y={16} />
+                <rect height={52} width={210} x={lane.x - 105} y={16} />
                 <text class="sw-collab-flow__lane-title" text-anchor="middle" x={lane.x} y={38}>
                   {lane.title}
                 </text>
@@ -110,7 +110,7 @@ export default function CollaborationFlow() {
           </For>
           {/* The conflict path is an alternative, so it sits in its own frame. */}
           <g class="sw-collab-flow__alt">
-            <rect height={126} rx={10} width={724} x={18} y={420} />
+            <rect height={126} width={724} x={18} y={420} />
             <text x={30} y={440}>
               If baseVersion is behind the server
             </text>

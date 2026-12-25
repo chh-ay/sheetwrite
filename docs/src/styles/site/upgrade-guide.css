@@ -70,7 +70,7 @@
 }
 .sw-prose .sw-upgrade__impact {
   border: 1px solid color-mix(in srgb, var(--step-hue) 40%, var(--sw-border));
-  border-radius: var(--sw-radius-round);
+  border-radius: var(--sw-radius);
   padding: var(--sw-space-1) var(--sw-space-2);
   color: var(--step-hue);
   background: color-mix(in srgb, var(--step-hue) 8%, transparent);

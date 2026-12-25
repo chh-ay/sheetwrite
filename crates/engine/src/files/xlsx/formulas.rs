@@ -31,7 +31,6 @@ pub(super) struct SheetFormulas {
     removed: FxHashSet<CellKey>,
 }
 
-/// A table that lies on the sheet.
 #[derive(Debug)]
 pub(super) struct SheetTable {
     pub(super) name: String,
@@ -193,7 +192,6 @@ impl SheetFormulas {
         is_formula
     }
 
-    /// Whether one of the formulas can spill.
     pub(super) const fn has_arrays(&self) -> bool {
         self.has_arrays
     }

@@ -254,11 +254,10 @@ impl Cells<'_> {
             rows: rows.len(),
             columns: columns.len(),
         };
-        if let Some(values) = self.short_values() {
+        if size.rows == 1 || size.cells() <= SHORT_CELLS || self.short_values().is_some() {
             let mut picked = Vec::with_capacity(size.cells());
             for row in rows {
-                let in_row = &values[row * self.size.columns..];
-                picked.extend(columns.iter().map(|&column| in_row[column].clone()));
+                picked.extend(columns.iter().map(|&column| self.value(row, column)));
             }
             return Cells::from_rows(size, picked);
         }
@@ -271,7 +270,7 @@ impl Cells<'_> {
                 .collect();
             push_columns_of(&mut copy, &picked, run.count);
         });
-        copy.finish().shortened()
+        copy.finish()
     }
 
     /// The `rows` of this array, in that order. The last of them fills the

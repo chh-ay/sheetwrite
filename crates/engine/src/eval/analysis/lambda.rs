@@ -10,7 +10,7 @@ use crate::sheet_handle::SheetHandle;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use super::super::argument::{Argument, Reference};
+use super::super::argument::{Argument, ArgumentList, Reference, ValueSource};
 use super::super::array::ast_produces_array;
 use super::super::matrix::{EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
 use super::super::shape::{Extent, SizeBound};
@@ -86,9 +86,7 @@ pub(crate) enum Slot {
     /// checks.
     OneCell(Value, Source),
     Array {
-        rows: usize,
-        columns: usize,
-        values: Rc<[Value]>,
+        matrix: Rc<EvalMatrix>,
         source: Source,
     },
     /// The definition is shared with the tree that wrote it, so a closure costs one handle.
@@ -112,11 +110,9 @@ impl Slot {
         }
     }
 
-    pub(in crate::eval) fn array(matrix: &EvalMatrix, source: Source) -> Self {
+    pub(in crate::eval) fn array(matrix: EvalMatrix, source: Source) -> Self {
         Self::Array {
-            rows: matrix.rows,
-            columns: matrix.columns,
-            values: matrix.written_out().into(),
+            matrix: Rc::new(matrix),
             source,
         }
     }
@@ -428,7 +424,7 @@ pub(in crate::eval) fn parameter_reference(
 pub(crate) fn parameter_value(frame: Option<&CallFrame>, depth: u16, index: u16) -> Value {
     match frame.and_then(|active| active.slot(depth, index)) {
         Some(Slot::Value(value, _) | Slot::OneCell(value, _)) => value.clone(),
-        Some(Slot::Array { values, .. }) => values.first().cloned().unwrap_or(Value::Blank),
+        Some(Slot::Array { matrix, .. }) => matrix.value(0, 0),
         Some(Slot::Missing) => Value::Blank,
         // A LAMBDA is not a value, as `=LAMBDA(x,x)` is not.
         Some(Slot::Closure { .. }) => Value::Error(CalcReason::Lambda.error()),
@@ -436,57 +432,40 @@ pub(crate) fn parameter_value(frame: Option<&CallFrame>, depth: u16, index: u16)
     }
 }
 
-/// An error stops the reading.
-pub(in crate::eval) type ReadValue<'a> = dyn FnMut(Value) -> Result<(), FormulaError> + 'a;
-
-/// Reads the values in row-major order, without copying the array. Returns `None` when `argument`
-/// is not an array or one-cell parameter.
-pub(in crate::eval) fn read_parameter_values(
+/// Adds the values of an array or one-cell parameter to `list` without copying the array; `None` for
+/// any other argument.
+pub(in crate::eval) fn push_parameter(
     frame: Option<&CallFrame>,
     argument: &Ast,
-    read: &mut ReadValue<'_>,
+    list: &mut dyn ArgumentList,
 ) -> Option<FormulaResult<Extent>> {
     let Ast::Parameter { depth, index, .. } = argument else {
         return None;
     };
-    let slot = frame?.slot(*depth, *index)?;
-    let shape = parameter_slot_shape(slot)?;
-    Some(read_slot_values(slot, read).map(|()| shape))
-}
-
-/// Reads the values in row-major order. A scalar, missing or closure slot is `#VALUE!`.
-fn read_slot_values(slot: &Slot, read: &mut ReadValue<'_>) -> Result<(), FormulaError> {
-    match slot {
-        Slot::OneCell(value, _) => read(value.clone()),
-        Slot::Array { values, .. } => values.iter().try_for_each(|value| read(value.clone())),
-        Slot::Value(..) | Slot::Missing | Slot::Closure { .. } => Err(FormulaError::Value),
-    }
-}
-
-/// The values of an array or one-cell parameter.
-pub(in crate::eval) fn parameter_matrix(
-    frame: Option<&CallFrame>,
-    depth: u16,
-    index: u16,
-) -> Option<EvalMatrix> {
-    let slot = frame?.slot(depth, index)?;
-    let Extent { rows, columns } = parameter_slot_shape(slot)?;
-    let mut values = Vec::with_capacity(rows * columns);
-    read_slot_values(slot, &mut |value| {
-        values.push(value);
-        Ok(())
-    })
-    .ok()?;
-    Some(EvalMatrix::new(rows, columns, values))
-}
-
-const fn parameter_slot_shape(slot: &Slot) -> Option<Extent> {
-    match slot {
-        Slot::OneCell(..) => Some(Extent::CELL),
-        Slot::Array { rows, columns, .. } => Some(Extent {
-            rows: *rows,
-            columns: *columns,
-        }),
+    match frame?.slot(*depth, *index)? {
+        Slot::OneCell(value, reference) => {
+            let source = if reference.is_some() {
+                ValueSource::Cell
+            } else {
+                ValueSource::Typed
+            };
+            Some(
+                list.push_value(value.clone(), source)
+                    .map(|()| Extent::CELL),
+            )
+        }
+        Slot::Array {
+            matrix,
+            source: Some(_),
+        } => Some(
+            matrix
+                .try_each(&mut |value| list.push_value(value, ValueSource::Cell))
+                .map(|()| matrix.cells().size()),
+        ),
+        Slot::Array {
+            matrix,
+            source: None,
+        } => Some(list.push_matrix(matrix)),
         Slot::Value(..) | Slot::Missing | Slot::Closure { .. } => None,
     }
 }
@@ -821,7 +800,7 @@ impl<'a, 'p> Context<'a, 'p> {
                 if is_array {
                     let depth = self.depth + 1;
                     let cells = self.store.eval_range_matrix(source, self.pass, depth)?;
-                    Slot::array(&cells, Some(source))
+                    Slot::array(cells, Some(source))
                 } else {
                     let value = self
                         .store
@@ -829,12 +808,10 @@ impl<'a, 'p> Context<'a, 'p> {
                     Slot::element(value, Some(source))
                 }
             }
-            Argument::Array(matrix) => Slot::array(&matrix, None),
+            Argument::Array(matrix) => Slot::array(matrix, None),
             Argument::Value(Value::Error(error)) if is_array => return Err(error),
             // The body was shaped for an array here.
-            Argument::Value(value) if is_array => {
-                Slot::array(&EvalMatrix::new(1, 1, vec![value]), None)
-            }
+            Argument::Value(value) if is_array => Slot::OneCell(value, None),
             // The body can handle an error: `LAMBDA(x,IFERROR(x,0))(1/0)` is 0.
             Argument::Value(value) => Slot::element(value, None),
         })
@@ -1248,21 +1225,44 @@ fn by_line(
     let callee = context.callee(&arguments[1])?;
     let mut values = Vec::with_capacity(count);
     let mut slots = Vec::with_capacity(1);
-    for index in 0..count {
-        let line: Rc<[Value]> = if by_row {
-            (0..array.columns)
-                .map(|column| array.value(index, column))
-                .collect()
+    let columns: Vec<usize> = (0..array.columns).collect();
+    let line_at = |index: usize| {
+        let cells = if by_row {
+            array.cells().part(index..index + 1, &columns)
         } else {
-            (0..array.rows).map(|row| array.value(row, index)).collect()
+            array.cells().part(0..array.rows, &columns[index..=index])
         };
+        Rc::new(EvalMatrix::from(cells))
+    };
+    let value_at = |index: usize, offset: usize| {
+        let (row, column) = if by_row {
+            (index, offset)
+        } else {
+            (offset, index)
+        };
+        array.value(row, column)
+    };
+    let mut line = line_at(0);
+    for index in 0..count {
         slots.push(Slot::Array {
-            rows: if by_row { 1 } else { array.rows },
-            columns: if by_row { array.columns } else { 1 },
-            values: line,
+            matrix: Rc::clone(&line),
             source: range.map(|cells| line_of(cells, index, by_row)),
         });
         values.push(context.invoke(&callee, &mut slots)?);
+
+        let next = index + 1;
+        if next == count {
+            break;
+        }
+        // A line that the call didn't keep takes the next values.
+        match Rc::get_mut(&mut line).and_then(EvalMatrix::short_values_mut) {
+            Some(held) => {
+                for (offset, value) in held.iter_mut().enumerate() {
+                    *value = value_at(next, offset);
+                }
+            }
+            None => line = line_at(next),
+        }
     }
     Ok(EvalMatrix::new(
         if by_row { count } else { 1 },

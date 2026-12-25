@@ -4,8 +4,8 @@
 
 use super::coupons::{period_months, Coupons};
 use super::{
-    basis_arg, date_arg, ensure, frequency_arg, growth, number_arg, require_arity, solve,
-    FuncAccumulator, FACE_VALUE,
+    basis_arg, date_arg, ensure, first_yield, frequency_arg, growth, number_arg, require_arity,
+    solve, FuncAccumulator, FACE_VALUE,
 };
 use crate::eval::day_count::{days_360_us, Basis, Date};
 use crate::types::FormulaResult;
@@ -52,10 +52,12 @@ pub(super) fn first_period(values: &FuncAccumulator, is_yield: bool) -> FormulaR
         return Ok(bond.price(quote));
     }
 
-    solve(
-        &|annual_yield| quote - bond.price(annual_yield),
-        bond.yield_guess(quote),
-    )
+    let gain = quote - FACE_VALUE;
+    let (annual_yield, last_step) = solve(
+        &|annual_yield| bond.price(annual_yield) - quote,
+        first_yield(bond.rate, bond.years_left(), gain, gain.abs()),
+    )?;
+    Ok(annual_yield + last_step)
 }
 
 impl FirstPeriodBond {
@@ -73,21 +75,22 @@ impl FirstPeriodBond {
             == self.first_coupon
     }
 
-    /// Starts from the simple-interest return.
-    fn yield_guess(&self, price: f64) -> f64 {
-        let days = self.basis.days(self.settlement, self.maturity);
-        let gain = price - FACE_VALUE;
-        let numerator = self.rate * days * FACE_VALUE - gain;
-        let denominator = gain / 4.0 + days * gain / 2.0 + days * FACE_VALUE;
+    /// The normal period that the settlement date is in, and its days.
+    fn settlement_period(&self) -> (Coupons, f64) {
+        let period = Coupons::find(self.settlement, self.first_coupon, self.frequency);
+        let days = self
+            .basis
+            .period_days(period.previous, period.next, self.frequency);
+        (period, days)
+    }
 
-        numerator / denominator
+    fn years_left(&self) -> f64 {
+        let (_, period_days) = self.settlement_period();
+        self.days(self.settlement, self.maturity) / (period_days * self.frequency)
     }
 
     fn price(&self, annual_yield: f64) -> f64 {
-        let first_period = Coupons::find(self.settlement, self.first_coupon, self.frequency);
-        let period_days =
-            self.basis
-                .period_days(first_period.previous, first_period.next, self.frequency);
+        let (first_period, period_days) = self.settlement_period();
 
         if self.days(self.issue, self.first_coupon) < period_days {
             self.short_first_price(annual_yield, period_days)

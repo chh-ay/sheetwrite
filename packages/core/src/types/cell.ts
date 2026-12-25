@@ -296,11 +296,11 @@ export interface ColumnCellStyle extends Omit<Style, "numberFormat"> {
 
 /** Schema and default presentation for one workbook column. */
 export interface Column {
-  /** Non-empty key, unique within the sheet, used to map input and datasource values. */
+  /** The column's name in your data and datasource: not empty, and unique on the sheet. */
   key: string;
-  /** Schema label used by table exports and data-grid presentation headers. */
+  /** The column's title in table exports and in the data-grid presentation. */
   header: string;
-  /** Unzoomed column width in CSS pixels. */
+  /** Width in CSS pixels, before zoom. */
   width: number;
   /**
    * Excel number-format code, e.g. "#,##0.00", of the cells without one of their

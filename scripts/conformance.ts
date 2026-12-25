@@ -14,7 +14,6 @@ import {
 } from "./conformance/excel-workbook.js";
 import { sha256 } from "./conformance/normalize.js";
 import { runOffline } from "./conformance/offline.js";
-import { captureLibreOfficeWorkbookRoundtrips } from "./conformance/roundtrip.js";
 import type { OfflineConformanceResult } from "./conformance/types.js";
 
 export { runSheetwriteCase } from "./conformance/adapters/sheetwrite.js";
@@ -35,18 +34,6 @@ export {
 } from "./conformance/generate.js";
 export { canonicalJson, sha256, sha256Bytes } from "./conformance/normalize.js";
 export { runOffline } from "./conformance/offline.js";
-export type {
-  WorkbookRoundtripArtifact,
-  WorkbookRoundtripChain,
-  WorkbookRoundtripResaver,
-} from "./conformance/roundtrip.js";
-export {
-  captureLibreOfficeWorkbookRoundtrips,
-  createLibreOfficeResaver,
-  runWorkbookRoundtrips,
-  structuralDifferences,
-  workbookFeatureState,
-} from "./conformance/roundtrip.js";
 export { validateCorpus, validateResult } from "./conformance/schema.js";
 export type {
   CaptureArtifact,
@@ -198,21 +185,6 @@ async function main(): Promise<void> {
   }
   if (command === "excel-read") {
     await read_excel_workbooks(process.argv.slice(3));
-    return;
-  }
-  if (command === "roundtrip-libreoffice") {
-    const artifact = await captureLibreOfficeWorkbookRoundtrips(process.argv[3]);
-    console.log(
-      `LibreOffice save-and-open checks: status=${artifact.status} checks=${artifact.chains.length} LibreOffice=${artifact.producerVersion}`,
-    );
-    if (artifact.status !== "pass") {
-      throw new Error(
-        `Workbook compatibility is PARTIAL: ${artifact.chains
-          .filter((chain) => chain.status !== "pass")
-          .map((chain) => `${chain.id} (${chain.differences.length} differences)`)
-          .join(", ")}`,
-      );
-    }
     return;
   }
   const corpus = await loadCorpus(
