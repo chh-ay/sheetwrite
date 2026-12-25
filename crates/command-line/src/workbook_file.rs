@@ -17,7 +17,6 @@ use sheetwrite_xlsx::{
 use crate::arguments::FileArguments;
 use crate::cell_content::CellContent;
 use crate::formula_text::TypedFormulas;
-use crate::formula_tokens::WrittenReference;
 use crate::report::{ExitStatus, Failure};
 
 /// The place of a sheet, and a cell of it.
@@ -129,22 +128,6 @@ impl WorkbookFile {
 pub(crate) struct SheetIndexes(FxHashMap<String, usize>);
 
 impl SheetIndexes {
-    /// The sheet that a formula on the sheet `own_index` means. `None` when there is no such sheet.
-    pub(crate) fn sheet_of(
-        &self,
-        reference: &WrittenReference<'_>,
-        own_index: usize,
-    ) -> Option<usize> {
-        match reference.sheet_name {
-            Some(name) => self.index_of(name),
-            None => Some(own_index),
-        }
-    }
-
-    fn index_of(&self, written: &str) -> Option<usize> {
-        self.index_of_name(&without_quotes(written))
-    }
-
     /// Whether the workbook has the sheet, or both sheets of `'Jan:Mar'`. Those of a linked
     /// workbook, as in `[1]Data`, aren't asked for here.
     pub(crate) fn has_all_of(&self, written: &str) -> bool {

@@ -1,19 +1,11 @@
-//! What a formula says before anyone calculates it: the cells, functions and names in its text.
+//! What a formula says before anyone calculates it: the sheets, functions and names in its text.
 
 use sheetwrite_base::a1_notation::AreaEnd;
 use sheetwrite_base::number_conversion::u32_from_usize;
-use sheetwrite_base::Area;
 
 /// The text of each token. The engine's own lexer cuts the formula, so both agree on it.
 #[derive(Debug)]
 pub(crate) struct FormulaTokens<'a>(Vec<&'a str>);
-
-#[derive(Debug, PartialEq)]
-pub(crate) struct WrittenReference<'a> {
-    /// As the formula spells it, with its quotes. `None` for the formula's own sheet.
-    pub(crate) sheet_name: Option<&'a str>,
-    pub(crate) area: Area,
-}
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct FirstArgument<'a> {
@@ -43,38 +35,6 @@ impl<'a> FormulaTokens<'a> {
         }
 
         Self(texts)
-    }
-
-    pub(crate) fn references(&self) -> Vec<WrittenReference<'a>> {
-        let mut found = Vec::new();
-        let mut sheet_name = None;
-        let mut position = 0;
-
-        while let Some(token) = self.at(position) {
-            if self.at(position + 1) == Some("!") {
-                sheet_name = Some(token);
-                position += 2;
-                continue;
-            }
-
-            let first = self.area_end(position);
-            let has_second = self.at(position + 1) == Some(":");
-            let second = has_second.then(|| self.area_end(position + 2)).flatten();
-            let area = match (first, second) {
-                (Some(corner), Some(opposite)) => corner.area_to(opposite),
-                (Some(cell @ AreaEnd::Cell { .. }), None) => cell.area_to(cell),
-                _ => None,
-            };
-
-            found.extend(area.map(|cells| WrittenReference {
-                sheet_name,
-                area: cells,
-            }));
-            sheet_name = None;
-            position += if second.is_some() { 3 } else { 1 };
-        }
-
-        found
     }
 
     /// The names of the functions it calls, with a name for each call. `local_names` are those
