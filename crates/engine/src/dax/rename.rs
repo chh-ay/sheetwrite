@@ -1,25 +1,20 @@
-//! Renames tables, columns and measures in DAX formula text, as Excel
-//! updates a model's formulas when one of them is renamed.
-
 use super::bind::is_function_name;
 use super::lexer::{spanned_tokens, Spanned, Token};
 
-/// Words that DAX reads as keywords, so a table with that name is quoted.
+/// A table with one of these names is quoted.
 const KEYWORDS: [&str; 6] = ["VAR", "RETURN", "IN", "NOT", "TRUE", "FALSE"];
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Rename<'a> {
-    /// The table whose name or column changes; empty, with a `column`, for
-    /// `[Name]` references without a table: measures, and columns of a
-    /// calculated column's own table.
+    /// This is empty, with a `column`, for `[Name]` references without a table: measures, and
+    /// columns of a calculated column's own table.
     pub(crate) table: &'a str,
-    /// The column or measure to rename; empty to rename the table itself.
+    /// This is empty to rename the table itself.
     pub(crate) column: &'a str,
     pub(crate) to: &'a str,
 }
 
-/// `source` with the references `rename` names renamed; `None` when the
-/// text is not DAX syntax, so the caller keeps it as it is.
+/// Returns `None` when the text is not DAX syntax, so the caller keeps it as it is.
 pub(crate) fn rename_reference(source: &str, rename: Rename<'_>) -> Option<String> {
     let tokens = spanned_tokens(source).ok()?;
     let mut out = String::with_capacity(source.len());
@@ -38,7 +33,6 @@ pub(crate) fn rename_reference(source: &str, rename: Rename<'_>) -> Option<Strin
     Some(out)
 }
 
-/// The new text of one token, if the rename changes it.
 fn replacement(
     spanned: &Spanned,
     previous: Option<&Spanned>,
@@ -88,8 +82,7 @@ fn replacement(
         .then(|| format!("[{}]", rename.to.replace(']', "]]")))
 }
 
-/// A table name as a reference writes it: bare when it is a plain word
-/// DAX does not read as anything else, quoted otherwise.
+/// A name is bare when it is a plain word DAX does not read as anything else, and quoted otherwise.
 fn table_name(name: &str) -> String {
     let plain = name
         .chars()
