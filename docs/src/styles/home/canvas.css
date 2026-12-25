@@ -1,0 +1,247 @@
+/* The canvas: it stays in the window while the reader scrolls, and grows whole. */
+.sw-home {
+  .canvas {
+    position: relative;
+    height: 250vh;
+    background: var(--paper);
+  }
+  .canvas .stage {
+    position: sticky;
+    top: var(--sw-header-height);
+    z-index: 6;
+    height: calc(100vh - var(--sw-header-height) - var(--sw-sheet-tabs-height));
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    background: var(--paper);
+  }
+  /* Its picture has passed the letters: they show again, over what is left of it. */
+  .canvas[data-passed] .stage {
+    z-index: 4;
+  }
+  .canvas .picture img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: none;
+  }
+  .canvas:not([data-live]) {
+    height: auto;
+  }
+  .canvas:not([data-live]) .stage {
+    position: relative;
+    top: 0;
+  }
+  .canvas:not([data-live]) :is(canvas, .early, .controls, .speed, .sheets) {
+    display: none;
+  }
+  .canvas:not([data-live]) h2 {
+    opacity: 1;
+  }
+  :root:not([data-theme="dark"]) & .canvas:not([data-live]) .on-light,
+  :root[data-theme="dark"] & .canvas:not([data-live]) .on-dark {
+    display: block;
+  }
+  .canvas .picture {
+    position: relative;
+    min-height: 0;
+  }
+  .canvas canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: pan-y;
+  }
+  .canvas .engine {
+    position: absolute;
+    width: 200px;
+    height: 100px;
+    overflow: hidden;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  /* Its sheets, as a workbook has them */
+  .canvas .sheets {
+    display: flex;
+    height: 44px;
+    background: var(--grid-head);
+    border-top: 1px solid var(--line-strong);
+    padding-left: calc(48px * var(--u));
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .canvas .sheets button {
+    flex: none;
+    min-width: 44px;
+    padding: 0 calc(18px * var(--u));
+    border: 0;
+    border-right: 1px solid var(--line);
+    background: none;
+    color: var(--ink);
+    font: calc(16px * var(--u)) var(--sw-font-body);
+    cursor: pointer;
+  }
+  .canvas .sheets button:hover {
+    background: var(--green-soft);
+  }
+  .canvas .sheets [aria-selected="true"] {
+    background: var(--paper);
+    color: var(--green);
+    font-weight: 700;
+    box-shadow: inset 0 -3px var(--green);
+  }
+  .canvas .sheets button:focus-visible {
+    outline: 2px solid var(--green);
+    outline-offset: -4px;
+  }
+  .canvas .words {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: calc(40px * var(--u));
+    min-height: calc(112px * var(--u));
+    padding: 0 calc(24px * var(--u)) 0 calc(55px * var(--u));
+    border-top: 1px solid var(--line-strong);
+  }
+  .canvas .say {
+    display: grid;
+  }
+  .canvas .say > * {
+    grid-area: 1 / 1;
+    margin: 0;
+    transition: opacity 400ms ease;
+  }
+  .canvas h2,
+  .canvas .early {
+    font: 800 calc(40px * var(--u)) / 1.05 var(--sw-font-display);
+    letter-spacing: -0.02em;
+    padding: 0;
+    text-wrap: balance;
+  }
+  .canvas h2,
+  .canvas .controls,
+  .canvas .speed {
+    opacity: 0;
+  }
+  .canvas[data-whole] :is(h2, .controls, .speed),
+  .canvas .controls:focus-within {
+    opacity: 1;
+  }
+  .canvas[data-whole] .early {
+    opacity: 0;
+  }
+  .canvas .controls,
+  .canvas .speed {
+    transition: opacity 400ms ease;
+  }
+  .canvas .controls {
+    display: grid;
+    grid-template-columns: auto calc(96px * var(--u)) calc(240px * var(--u));
+    align-items: center;
+    gap: calc(16px * var(--u));
+    font-size: calc(18px * var(--u));
+  }
+  .canvas [data-words] {
+    display: none;
+    grid-column: span 2;
+  }
+  .canvas[data-text] [data-words] {
+    display: block;
+  }
+  .canvas[data-text] :is([data-number], [data-slide]) {
+    display: none;
+  }
+  .canvas[data-text] [data-words] {
+    text-align: left;
+  }
+  .canvas :is([data-number], [data-words]) {
+    box-sizing: border-box;
+    width: 100%;
+    height: calc(40px * var(--u));
+    padding: 0 calc(8px * var(--u));
+    border: 2px solid var(--green);
+    border-radius: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 700 calc(20px * var(--u)) var(--sw-font-body);
+    text-align: right;
+    appearance: textfield;
+  }
+  .canvas [data-number]::-webkit-inner-spin-button {
+    display: none;
+  }
+  .canvas [data-slide] {
+    width: 100%;
+    height: 44px;
+    accent-color: var(--green);
+  }
+  .canvas .speed {
+    margin: 0;
+    width: calc(206px * var(--u));
+    color: var(--soft);
+    font-size: calc(16px * var(--u));
+    line-height: 1.4;
+  }
+  .canvas .speed b {
+    display: block;
+    color: var(--ink);
+    font: 800 calc(24px * var(--u)) / 1.2 var(--sw-font-display);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .canvas {
+      height: auto;
+    }
+    .canvas .stage {
+      position: relative;
+      top: 0;
+    }
+  }
+  @media (max-width: 1119px) {
+    .canvas .sheets {
+      padding-left: 0;
+    }
+    .canvas .words {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px 16px;
+      padding: 14px 16px;
+    }
+    .canvas .say {
+      grid-column: 1 / -1;
+    }
+    .canvas h2,
+    .canvas .early {
+      font-size: 28px;
+    }
+    .canvas .controls {
+      grid-template-columns: auto 72px minmax(80px, 1fr);
+      gap: 10px;
+    }
+    .canvas .speed {
+      width: 86px;
+      text-align: right;
+      font-size: 14px;
+    }
+    .canvas .speed .where {
+      display: none;
+    }
+    .canvas .controls {
+      min-width: 0;
+    }
+    .canvas [data-words] {
+      min-width: 0;
+    }
+    .canvas[data-text] .controls {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .canvas[data-text] .controls label {
+      display: none;
+    }
+    .canvas[data-text] [data-words] {
+      grid-column: 1;
+    }
+    .canvas .speed b {
+      font-size: 20px;
+    }
+  }
+}

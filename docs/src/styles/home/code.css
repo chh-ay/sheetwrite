@@ -1,0 +1,180 @@
+/* The code: each framework is a merged cell, and the code is one merged cell
+   beside them, as high as all four. The type of the chosen name stands in the
+   next cell, so nothing moves. Expressive Code resets what stands in its
+   frames, so these rules name two classes. */
+.sw-home .listing {
+  --text-row: calc(24px * var(--u));
+  --code: calc(6 * var(--free));
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--y) * var(--cell));
+  left: calc(var(--gutter) + 2 * var(--free));
+  width: calc(min(10 * var(--free), var(--left) + var(--right) - 2 * var(--free)) - 1px);
+}
+
+.sw-home .listing > .expressive-code {
+  width: calc(var(--code) - 1px);
+  margin: 0;
+}
+
+.sw-home .listing .expressive-code :is(.frame, .frame pre) {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.sw-home .listing .frame pre {
+  box-sizing: border-box;
+  height: calc(12 * var(--cell) - 1px);
+  padding: calc(24px * var(--u)) 0;
+  overflow: auto hidden;
+  background: var(--code-paper);
+}
+
+.sw-home .listing .frame pre > code {
+  padding: 0;
+  font: round(calc(15px * var(--u)), 1px) / var(--text-row) var(--sw-font-mono);
+}
+
+/* A long line scrolls instead of wrapping, so no line hangs to the left. */
+.sw-home .listing pre.wrap .ec-line .code {
+  padding-inline: calc(20px * var(--u));
+  text-indent: 0;
+  white-space: pre;
+}
+
+/* Copy is a cell, too, in the corner of the code. */
+.sw-home .listing .frame .copy {
+  position: absolute;
+  inset: 0 0 auto auto;
+  z-index: 1;
+  opacity: 1;
+}
+
+.sw-home .listing .frame .copy button {
+  width: calc(var(--free) - 1px);
+  height: calc(var(--cell) - 1px);
+  border: 0;
+  border-radius: 0;
+  opacity: 1;
+  background: var(--grid-head);
+  color: var(--green);
+}
+
+.sw-home .listing .frame .copy button > * {
+  display: none;
+}
+
+.sw-home .listing .frame .copy button::after {
+  content: "Copy";
+  position: static;
+  background: none;
+  mask: none;
+  line-height: 1;
+  font: var(--sw-weight-bold) calc(15px * var(--u)) var(--sw-font-body);
+}
+
+.sw-home .type-place {
+  position: absolute;
+  top: 0;
+  left: var(--code);
+  right: 0;
+  box-sizing: border-box;
+  height: calc(12 * var(--cell) - 1px);
+  margin: 0;
+  padding: calc(24px * var(--u)) calc(16px * var(--u)) 0;
+  overflow: hidden auto;
+  background: var(--paper);
+}
+
+.sw-home .type-place .sw-code-explanation {
+  position: static;
+  gap: calc(8px * var(--u));
+  width: auto;
+  padding: 0;
+  font-size: calc(15px * var(--u));
+  line-height: calc(24px * var(--u));
+  user-select: text;
+}
+
+/* The type, what it is for and the way to the rest: the reference has the parameters. */
+.sw-home .type-place :is(.sw-code-explanation__lead, .sw-code-explanation__tag) {
+  display: none;
+}
+
+.sw-home .type-place .sw-code-explanation__signature {
+  font: round(calc(13px * var(--u)), 1px) / calc(22px * var(--u)) var(--sw-font-mono);
+}
+
+@media (max-width: 1119px) {
+  .sw-home .listing {
+    width: calc(var(--right) - 2 * var(--free) - 1px);
+  }
+
+  .sw-home .listing > .expressive-code {
+    width: auto;
+  }
+
+  .sw-home .listing .frame pre {
+    padding-top: 40px;
+  }
+
+  /* The code runs to the window's edge; its corner is the last whole column. */
+  .sw-home .listing .frame .copy {
+    right: mod(var(--right), var(--free));
+  }
+
+  .sw-home .type-place {
+    position: static;
+    height: calc(6 * var(--cell) - 1px);
+    margin-top: 1px;
+    padding-top: 12px;
+  }
+}
+
+@media (max-width: 699px) {
+  .sw-home .listing {
+    --text-row: 20px;
+    top: calc((var(--y) + 2) * var(--cell));
+    left: var(--gutter);
+    width: calc(4 * var(--free) - 1px);
+  }
+
+  .sw-home .listing .frame .copy {
+    right: 0;
+  }
+
+  .sw-home .listing .frame pre {
+    height: calc(10 * var(--cell) - 1px);
+    padding: 40px 0 0;
+  }
+
+  /* Few lines of code: the type follows them without empty rows between. */
+  .sw-home .listing[data-short] .frame pre {
+    height: calc(6 * var(--cell) - 1px);
+  }
+
+  .sw-home .listing .frame pre > code {
+    font-size: 13px;
+  }
+
+  .sw-home .listing pre.wrap .ec-line .code {
+    padding-inline: 8px;
+  }
+
+  .sw-home .type-place {
+    padding: 8px 8px 0;
+  }
+
+  .sw-home .type-place .sw-code-explanation {
+    line-height: 20px;
+  }
+}
+
+@media (scripting: none) {
+  .sw-home .listing .frame .copy,
+  .sw-home .type-place {
+    display: none;
+  }
+}

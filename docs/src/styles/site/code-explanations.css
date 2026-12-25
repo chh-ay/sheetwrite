@@ -1,0 +1,178 @@
+/* Names in code that explain themselves (`lib/code-explanations.ts`): the name,
+   the short note at the end of its line, and the explanation under the line.
+   Every rule names two classes: Expressive Code resets what stands in its
+   frames, and only a stronger selector outranks that. */
+
+/* The tint of a name that explains itself, and of a line that a showcase's
+   list of calls points at. Every code colour keeps 4.5:1 on it in both themes. */
+:root {
+  --sw-code-name-mark: color-mix(in srgb, var(--sw-accent-soft) 70%, var(--sw-code-bg));
+}
+
+.expressive-code pre:has(.sw-code-name) {
+  position: relative;
+}
+
+/* ── Names ─────────────────────────────────────────────────────────────────
+   At rest code reads as plain highlighted code: only Sheetwrite API names
+   carry a very faint dotted underline. */
+.expressive-code .sw-code-name {
+  border-radius: var(--sw-radius-inner);
+  color: inherit;
+  text-decoration: underline dotted transparent;
+  text-decoration-thickness: var(--sw-hairline);
+  text-underline-offset: 0.25em;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.expressive-code .sw-code-name[data-sw-api] {
+  text-decoration-color: color-mix(in srgb, var(--sw-border-strong) 60%, transparent);
+}
+
+/* The tint covers the glyphs only, so it never reaches the next character. */
+.expressive-code .sw-code-name[data-noted],
+.expressive-code .sw-code-name[aria-expanded="true"] {
+  background: var(--sw-code-name-mark);
+  text-decoration-color: transparent;
+}
+
+.expressive-code .sw-code-name:focus-visible {
+  outline: var(--sw-focus-width) solid var(--sw-accent);
+  outline-offset: 1px;
+}
+
+/* Without a pointer that can rest, every name shows that it can be tapped. */
+@media (hover: none) {
+  .expressive-code .sw-code-name {
+    text-decoration-color: var(--sw-border-strong);
+  }
+}
+
+/* Identifiers in generated declarations link to their API pages. */
+.sw-prose .expressive-code a.sw-code-ref {
+  color: inherit;
+  text-decoration: underline dotted var(--sw-field-edge);
+  text-decoration-thickness: var(--sw-hairline);
+  text-underline-offset: 0.25em;
+}
+
+@media (hover: hover) {
+  .sw-prose .expressive-code a.sw-code-ref:hover {
+    color: var(--sw-accent-strong);
+    text-decoration-color: currentColor;
+  }
+}
+
+/* ── The note ──────────────────────────────────────────────────────────────
+   Distance and a quiet colour set it apart from the code; it has no box. */
+.expressive-code .sw-code-note {
+  position: absolute;
+  transform: translateY(-50%);
+  color: var(--sw-code-comment);
+  font: var(--sw-weight-regular) 0.9em / 1 var(--sw-font-mono);
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* A click gives more. */
+.expressive-code .sw-code-note::after {
+  content: "+";
+  position: absolute;
+  left: 100%;
+  margin-inline-start: 0.5ch;
+  color: var(--sw-accent);
+  font-weight: var(--sw-weight-semibold);
+}
+
+/* ── The explanation ───────────────────────────────────────────────────────
+   It keeps the block's visible width while the code scrolls sideways. */
+.expressive-code .sw-code-explanation {
+  /* Set for each explanation: the name's place in the block, and that width. */
+  --sw-column: 0px;
+  --sw-shown: 100%;
+  position: sticky;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sw-space-1);
+  box-sizing: border-box;
+  width: var(--sw-shown);
+  padding: var(--sw-space-2) var(--sw-space-4) var(--sw-space-3)
+    calc(var(--sw-column) + var(--sw-space-6) + var(--sw-space-1));
+  color: var(--sw-fg);
+  font: var(--sw-weight-regular) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
+  white-space: normal;
+  /* Selecting code never takes an explanation with it. */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* From the name's column down to the first line of the text. */
+.expressive-code .sw-code-explanation__lead {
+  position: absolute;
+  top: -2px;
+  left: calc(var(--sw-column) + 3px);
+  width: calc(var(--sw-space-4) + var(--sw-space-1));
+  height: calc(var(--sw-space-2) + 0.75em);
+  border: 0 solid var(--sw-border-strong);
+  border-width: 0 0 var(--sw-hairline) var(--sw-hairline);
+}
+
+/* A name far to the right: the line leads back to the block's edge. */
+.expressive-code .sw-code-explanation[data-from-right] {
+  padding: var(--sw-space-4) var(--sw-space-4) var(--sw-space-3);
+}
+
+.expressive-code .sw-code-explanation[data-from-right] .sw-code-explanation__lead {
+  left: var(--sw-space-4);
+  width: calc(var(--sw-column) - var(--sw-space-3));
+  height: var(--sw-space-2);
+  border-width: 0 var(--sw-hairline) var(--sw-hairline) 0;
+}
+
+.expressive-code .sw-code-explanation__signature {
+  color: var(--sw-code-fg);
+  font: var(--sw-weight-regular) 0.93em / var(--sw-leading-code) var(--sw-font-mono);
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.expressive-code .sw-code-explanation__need {
+  margin-inline-start: var(--sw-space-2);
+  color: var(--sw-fg-muted);
+}
+
+.expressive-code .sw-code-explanation__docs {
+  max-width: var(--sw-measure-lead);
+}
+
+.expressive-code .sw-code-explanation__tag {
+  color: var(--sw-fg-muted);
+}
+
+.expressive-code .sw-code-explanation__tag-name {
+  margin-inline-end: var(--sw-space-inside);
+  color: var(--sw-fg);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.expressive-code .sw-code-explanation__separator {
+  margin-inline: var(--sw-space-2);
+}
+
+.expressive-code :is(.sw-code-explanation__tag-link, .sw-code-explanation__link) {
+  align-self: flex-start;
+  color: var(--sw-fg-muted);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) {
+  .expressive-code :is(.sw-code-explanation__tag-link, .sw-code-explanation__link):hover {
+    color: var(--sw-accent);
+  }
+}

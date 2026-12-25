@@ -1,6 +1,7 @@
 import { access, readdir, readFile } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 
+import type { ApiHead } from "../docs/src/lib/api-head.js";
 import { isGeneratedContentPath } from "../docs/src/lib/generated-content.js";
 
 export const repositoryRoot = resolve(import.meta.dir, "..");
@@ -128,12 +129,14 @@ export function stableJson(value: unknown): string {
 export function frontmatter(
   title: string,
   description: string,
-  details: { kind?: string; symbols?: number; headTitle?: string } = {},
+  details: { kind?: string; symbols?: number; headTitle?: string; api?: ApiHead } = {},
 ): string {
-  const { kind, symbols, headTitle: head_title } = details;
+  const { kind, symbols, headTitle: head_title, api } = details;
   const head_title_line =
     head_title === undefined ? "" : `headTitle: ${JSON.stringify(head_title)}\n`;
   const kind_line = kind === undefined ? "" : `kind: ${JSON.stringify(kind)}\n`;
   const symbols_line = symbols === undefined ? "" : `symbols: ${symbols}\n`;
-  return `---\ntitle: ${JSON.stringify(title)}\n${head_title_line}description: ${JSON.stringify(description)}\n${kind_line}${symbols_line}---\n\n`;
+  // JSON is YAML, too.
+  const api_line = api === undefined ? "" : `api: ${JSON.stringify(api)}\n`;
+  return `---\ntitle: ${JSON.stringify(title)}\n${head_title_line}description: ${JSON.stringify(description)}\n${kind_line}${symbols_line}${api_line}---\n\n`;
 }

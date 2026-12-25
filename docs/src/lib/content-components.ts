@@ -67,7 +67,7 @@ export const CONTENT_COMPONENTS = {
   Badge: ["color", "size"],
   Tooltip: ["tip", "headline", "href"],
   Update: ["version", "tags"],
-  LiveGrid: ["name", "height", "label", "caption"],
+  LiveGrid: ["name", "height", "label", "caption", "rows", "cells"],
   Related: ["pages"],
   Highlights: ["pictures"],
   Change: ["title", "id", "who", "area", "typed", "todo", "search"],

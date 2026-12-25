@@ -6,5 +6,5 @@
 @import "@docs/styles/components.css";
 @import "@docs/styles/site/base.css";
 @import "@docs/styles/site/glyph.css";
-@import "@docs/styles/site/code-hovers.css";
+@import "@docs/styles/site/code-explanations.css";
 @import "./islands.css";

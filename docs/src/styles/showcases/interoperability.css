@@ -603,7 +603,6 @@
   border: var(--sw-hairline) solid var(--sw-border);
   border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
-  box-shadow: var(--sw-shadow-sm);
 }
 
 .sw-labs__panel:focus-visible {
@@ -757,7 +756,7 @@
   gap: 0.3rem;
   min-height: 1.5rem;
   padding: 0 0.55rem;
-  border-radius: var(--sw-radius-round);
+  border-radius: var(--sw-radius);
   background: var(--sw-surface-3);
   color: var(--sw-fg);
   font-size: var(--sw-text-caption);
@@ -1187,11 +1186,7 @@
 }
 
 .sw-vault-table tbody tr[data-selected] > :is(th, td) {
-  background: var(--sw-info-soft);
-}
-
-.sw-vault-table tbody tr[data-selected] > th {
-  box-shadow: inset 3px 0 0 var(--sw-info);
+  background: var(--sw-accent-soft);
 }
 
 .sw-vault-table tbody th button:focus-visible {
@@ -1317,8 +1312,6 @@
 
 .sw-vault-why {
   margin: 0;
-  padding-left: var(--sw-space-3);
-  border-left: 3px solid var(--sw-border-strong);
   color: var(--sw-fg);
   font-size: var(--sw-text-small);
 }
@@ -1463,8 +1456,7 @@
 }
 
 .sw-vault-bound li button[aria-pressed="true"] {
-  background: var(--sw-info-soft);
-  box-shadow: inset 3px 0 0 var(--sw-info);
+  background: var(--sw-accent-soft);
 }
 
 .sw-vault-bound li small {
