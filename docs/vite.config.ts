@@ -64,6 +64,8 @@ export const REACT_WORKBENCH_FILES = [
   "showcases/stack/bakery/Bakery.tsx",
   "showcases/stack/bakery/Cake.tsx",
   "showcases/stack/bakery/Steps.tsx",
+  "showcases/stack/flats/Flats.tsx",
+  "showcases/stack/flats/Town.tsx",
   "showcases/stack/weather/Weather.tsx",
   "showcases/stack/weather/Years.tsx",
   // The React fixture of /test/framework-lifecycle/react/ (test builds only).

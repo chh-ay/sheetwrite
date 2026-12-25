@@ -10,7 +10,7 @@ const LOOKS: Readonly<Record<string, { cake: string; icing: string; dots: string
   Pistachio: { cake: "#e8d6b0", icing: "#8fd19a", dots: "#6b3f28" },
 };
 const CANDLES = ["#5b8cff", "#ff7d5c", "#2fcf8e"];
-const [MIDDLE, PLATE, HEIGHT] = [60, 104, 21];
+const [MIDDLE, PLATE, HEIGHT] = [60, 104, 27];
 
 const steps = (count: number) => Array.from({ length: count }, (_, i) => i);
 
@@ -31,7 +31,7 @@ export function Cake({ order }: { order: Order }) {
   const top = PLATE - layers * HEIGHT;
   const free = width(layers - 1) - 10;
   return (
-    <svg aria-hidden="true" preserveAspectRatio="xMidYMax meet" viewBox="0 0 120 116">
+    <svg aria-hidden="true" preserveAspectRatio="xMidYMax meet" viewBox="0 -28 120 142">
       <path className="cake__plate" d="M6 104h108v5h-44v5h-20v-5h-44z" />
       {steps(layers).map((layer) => {
         const [wide, left] = [width(layer), MIDDLE - width(layer) / 2];
@@ -44,7 +44,7 @@ export function Cake({ order }: { order: Order }) {
             {steps(dots).map((dot) => (
               <circle
                 cx={left + 8 + (dot * (wide - 16)) / (dots - 1)}
-                cy={y + 15.5}
+                cy={y + 19}
                 fill={look.dots}
                 key={dot}
                 r={2}

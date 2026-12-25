@@ -597,7 +597,7 @@
   --plate: #c9b49a;
 
   display: flex;
-  flex: 1 0 auto;
+  flex: none;
 }
 
 .bakery section {
@@ -656,7 +656,6 @@
   flex: 1;
   justify-content: space-between;
   gap: var(--sw-space-1);
-  min-height: 10.5rem;
 }
 
 .bakery button {
@@ -680,7 +679,6 @@
 
 .bakery button svg {
   width: 100%;
-  height: 100%;
 }
 
 .bakery button b {
@@ -710,6 +708,14 @@
 
 /* A very large window: the cakes stand in two rows, and are larger. */
 @media (min-width: 120rem) and (min-height: 70rem) {
+  .bakery {
+    flex: 1 0 auto;
+  }
+
+  .bakery button svg {
+    height: 100%;
+  }
+
   .bakery section {
     flex-grow: 1 !important;
   }
@@ -748,8 +754,228 @@
     padding: 2px;
     font-size: 0.75rem;
   }
+}
 
-  .bakery button svg {
+/* ── Filter, sort, validate: each flat of the sheet on a map of its town ─ */
+.sw-stack[data-app="flats"] .sw-stack__app {
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(46.125rem, 56%));
+  gap: 1.25rem;
+}
+
+.town {
+  --street: #dfe7dc;
+  --block: #f3f5ee;
+  --park: #b9dfb4;
+  --water: #8cc8ee;
+  --low: #1fa971;
+  --middle: #f0a81c;
+  --high: #ee5a3a;
+
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--street);
+}
+
+:root[data-theme="dark"] .town {
+  --street: #1a211d;
+  --block: #252e29;
+  --park: #1f4a33;
+  --water: #1f4d6b;
+}
+
+.town svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.town__ground {
+  transition: transform 0.5s;
+}
+
+.town__block {
+  fill: var(--block);
+}
+
+.town__park {
+  fill: var(--park);
+}
+
+.town path {
+  fill: none;
+  stroke: var(--street);
+  stroke-width: 74;
+}
+
+.town path.town__river {
+  stroke: var(--water);
+  stroke-width: 44;
+}
+
+.town__bridge {
+  fill: var(--street);
+}
+
+.town :is(circle, li)[data-level="low"] {
+  --level: var(--low);
+}
+
+.town :is(circle, li)[data-level="middle"] {
+  --level: var(--middle);
+}
+
+.town :is(circle, li)[data-level="high"] {
+  --level: var(--high);
+}
+
+.town circle {
+  fill: var(--level);
+  stroke: var(--block);
+  stroke-width: 1.4px;
+  vector-effect: non-scaling-stroke;
+  cursor: pointer;
+  transition: opacity 0.3s;
+}
+
+.town circle[data-gone] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.town circle[data-selected] {
+  stroke: var(--sw-fg-strong);
+  stroke-width: 3px;
+}
+
+.town button {
+  position: absolute;
+  padding: 0.25rem 0.75rem;
+  border: 0;
+  background: #161816;
+  color: #fff;
+  font: var(--sw-weight-bold) var(--sw-text-small) / var(--sw-leading-ui) var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transform: translateX(-50%);
+}
+
+/* A finger gets more room than the name takes. */
+.town button::after {
+  position: absolute;
+  inset: -0.5rem 0;
+  content: "";
+}
+
+.town button:is(:hover, [aria-pressed="true"]) {
+  background: #00754b;
+}
+
+.town button:focus-visible {
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: var(--sw-focus-offset);
+}
+
+.town__rent {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid #161816;
+  background: #fff;
+  color: #161816;
+  font: var(--sw-weight-bold) 0.8125rem / 1.1875rem var(--font-sans);
+  text-align: center;
+  pointer-events: none;
+  animation: town-rent 0.2s 0.4s backwards;
+}
+
+@keyframes town-rent {
+  from {
+    opacity: 0;
+  }
+}
+
+.town > :is(p, ul) {
+  position: absolute;
+  bottom: 0;
+  margin: 0;
+  padding: var(--sw-space-2) var(--sw-space-3);
+  background: var(--sw-surface-0);
+}
+
+.town > p {
+  left: 0;
+  padding-left: 0;
+  font-size: var(--sw-text-body);
+}
+
+.town > p b {
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) var(--sw-text-h3) / var(--sw-leading-heading) var(--sw-font-display);
+}
+
+.town > ul {
+  right: 0;
+  display: flex;
+  gap: var(--sw-space-3);
+  padding-right: 0;
+  list-style: none;
+}
+
+.town li::before {
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: 0.375rem;
+  border-radius: 50%;
+  background: var(--level);
+  content: "";
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .town :is(.town__ground, circle) {
+    transition: none;
+  }
+
+  .town__rent {
+    animation: none;
+  }
+}
+
+@media (max-width: 71.999rem) {
+  .sw-stack[data-app="flats"] .sw-stack__app {
+    grid-template-rows: 26rem auto;
+    grid-template-columns: minmax(0, 1fr);
     height: auto;
+  }
+
+  .sw-stack[data-app="flats"] main {
+    max-height: 30rem;
+  }
+}
+
+@media (max-width: 44rem) {
+  .sw-stack[data-app="flats"] .sw-stack__app {
+    grid-template-rows: 22rem auto;
+  }
+
+  .town > ul {
+    top: 0;
+    bottom: auto;
+    left: 0;
+    justify-content: space-between;
+    padding: var(--sw-space-1) 0;
+  }
+
+  .sw-stack[data-app="flats"] .town button {
+    min-height: 0;
+    padding-inline: 0.5rem;
+    font-size: 0.8125rem;
+  }
+
+  .town button[aria-pressed="true"] {
+    margin-top: var(--sw-space-6);
   }
 }

@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 import type { Grid, Theme } from "@sheetwrite/core";
 import { SheetwriteGrid } from "@sheetwrite/react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { fitSheet } from "../fit-sheet.js";
 import {
@@ -25,6 +25,7 @@ export function Bakery({ theme }: { theme?: Partial<Theme> }) {
   // The orders belong to the app. The sheet shows them, and says what a person changed.
   const [orders, setOrders] = useState(today);
   const [selected, setSelected] = useState<string>();
+  const airy = useMemo(() => ({ ...theme, rowHeight: 32 }), [theme]);
 
   useEffect(() => {
     if (!grid) return;
@@ -61,7 +62,7 @@ export function Bakery({ theme }: { theme?: Partial<Theme> }) {
           rowBridge={bridge}
           onRowDelta={(change) => setOrders((before) => changed(before, change))}
           presentation="data-grid"
-          theme={theme}
+          theme={airy}
           config={config}
           fill
         />
