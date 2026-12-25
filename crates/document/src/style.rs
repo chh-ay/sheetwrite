@@ -7,7 +7,7 @@ mod border;
 mod color;
 mod fill;
 mod font;
-mod number_format;
+pub mod number_format;
 mod painted;
 mod painted_json;
 mod problem;

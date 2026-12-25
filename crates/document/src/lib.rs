@@ -527,6 +527,7 @@ pub use sparkline::SparklineGroup;
 pub use sparkline::SparklineType;
 pub use sparkline::Sparklines;
 pub use spill_holder::SpillHolder;
+pub use style::number_format;
 pub use style::style_problem;
 pub use style::Alignment;
 pub use style::Border;

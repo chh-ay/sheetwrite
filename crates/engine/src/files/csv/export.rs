@@ -5,13 +5,14 @@ use super::number_text::push_number;
 use crate::cells::{payload_num, payload_str_id};
 use crate::convert::usize_from_u32;
 use crate::eval::boolean_text;
-use crate::eval::number_format::{format_text, NumberForm};
+use crate::eval::number_format::format_text;
 use crate::eval::text_entry::Conventions;
 use crate::query::find::formats::{FindFormats, FormatTable, FormattedText};
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, KIND_BOOL, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING};
+use sheetwrite_document::number_format::NumberForm;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Content {
