@@ -13,7 +13,7 @@ use sheetwrite_document::{
     change_answer, document_as_changes, from_json_with, move_answer, objects_answer,
     refusal_answer, shifted_areas, to_json, ChangeError, Document, DocumentObject, DocumentRefusal,
     MadeBy, MovedCells, MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal, ObjectScope,
-    ObjectType, OnDemandCode, RecordError, RowOrder, SheetId, SheetName, SheetVisibility,
+    ObjectType, Objects, OnDemandCode, RecordError, RowOrder, SheetId, SheetName, SheetVisibility,
     SortedRows, Tab, TabChange,
 };
 
@@ -249,6 +249,10 @@ impl CellStore {
         made_by: MadeBy,
     ) -> bool {
         self.objects.follow(&self.tabs, sheets, cells, made_by)
+    }
+
+    pub(crate) const fn document_objects(&self) -> &Objects {
+        self.objects.document.objects()
     }
 
     /// Changes objects together, or none of them. Returns what undoes it.

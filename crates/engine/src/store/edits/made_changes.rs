@@ -16,6 +16,7 @@ use crate::cells::{encode_num, encode_str_id, StyledCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::edit_state::WriteMode;
+use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::{CellSourceWrite, CellStore, RangeWriteAt};
 use crate::types::{
     FormulaEntry, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
@@ -25,6 +26,9 @@ use crate::types::{
 #[derive(Debug)]
 pub struct MadeChanges {
     pub undo: Undo,
+    /// Marks of spills that an own edit needed, made already and in the undo. They are
+    /// sent behind its changes.
+    pub added: Option<Change>,
     /// A data source that has saved the cells says so with this number.
     pub revision: u64,
 }
@@ -62,22 +66,21 @@ impl CellStore {
     /// Why nothing was changed.
     pub fn make_changes(&mut self, changes: &[Change]) -> Result<MadeChanges, ChangeRefusal> {
         if changes.iter().any(is_structural) {
-            let mut steps = self.changes_in_steps(MadeBy::Peer);
+            let mut steps = self.changes_in_steps(MadeBy::Peer, WholeEdit::MadeBefore);
             steps.make(changes)?;
             return steps.finish();
         }
         self.make_cell_changes(changes)
     }
 
-    /// Makes an undo or a redo. It may do what an edit may not: a row that was moved
-    /// into a table can leave it again.
+    /// Makes an undo or a redo, see [`MadeBy::Undo`].
     ///
     /// # Errors
     ///
     /// Why nothing was changed.
     pub fn make_undo(&mut self, undo: &Undo) -> Result<MadeChanges, ChangeRefusal> {
         if undo.changes().iter().any(is_structural) {
-            let mut steps = self.changes_in_steps(MadeBy::Undo);
+            let mut steps = self.changes_in_steps(MadeBy::Undo, WholeEdit::MadeBefore);
             steps.make(undo.changes())?;
             return steps.finish();
         }
@@ -94,6 +97,7 @@ impl CellStore {
 
         written.map(|()| MadeChanges {
             undo: Undo::new(undo),
+            added: None,
             revision,
         })
     }

@@ -16,7 +16,7 @@ use crate::cell_area::area_between;
 use crate::convert::u32_from_usize;
 use crate::formula_rewrite::translate_formula;
 use crate::sheet_handle::SheetHandle;
-use crate::store::edits::changes_in_steps::ChangesInSteps;
+use crate::store::edits::changes_in_steps::{ChangesInSteps, WholeEdit};
 use crate::store::edits::made_changes::MadeChanges;
 use crate::store::edits::room::rect_of;
 use crate::store::pivots::STATUS_STRIDE;
@@ -52,7 +52,7 @@ impl<'s> OpenWorkbook<'s> {
         made: &'s mut Option<MadeEdit>,
     ) -> Self {
         Self {
-            steps: RefCell::new(store.changes_in_steps(MadeBy::ThisPerson)),
+            steps: RefCell::new(store.changes_in_steps(MadeBy::ThisPerson, WholeEdit::New)),
             permissions,
             local_revision,
             made,

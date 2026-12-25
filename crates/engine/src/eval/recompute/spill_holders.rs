@@ -48,14 +48,25 @@ impl CellStore {
     /// [`Self::commit_sources`] for a new edit made here, not one that comes from
     /// someone else, is undone, redone or loaded: spills keep the cells they hold.
     pub fn commit_own_edit(&mut self) -> i32 {
-        // With cells missing, a spill can look smaller than it is.
-        self.keeps_spill_holders = self.sheets.iter().all(|data| data.cells.is_fully_loaded());
-        let rects = self.commit_sources();
-        if std::mem::take(&mut self.keeps_spill_holders) {
+        let rects = self.keeping_spill_holders(Self::commit_sources);
+        if self.knows_all_spills() {
             self.spill_holder_changes = self.missing_spill_holder_changes();
         }
 
         rects
+    }
+
+    /// Spills keep the cells they hold while this calculates.
+    pub(crate) fn keeping_spill_holders<T>(&mut self, calculate: impl FnOnce(&mut Self) -> T) -> T {
+        self.keeps_spill_holders = self.knows_all_spills();
+        let calculated = calculate(self);
+        self.keeps_spill_holders = false;
+        calculated
+    }
+
+    /// With cells missing, a spill can look smaller than it is.
+    pub(crate) fn knows_all_spills(&self) -> bool {
+        self.sheets.iter().all(|data| data.cells.is_fully_loaded())
     }
 
     /// The marks that the last own edit has to set or remove so that everyone sees
@@ -65,8 +76,9 @@ impl CellStore {
         (!changes.is_empty()).then_some(changes)
     }
 
-    /// A spill needs a mark when it holds cells that an earlier one wants.
-    fn missing_spill_holder_changes(&self) -> Vec<u32> {
+    /// A spill needs a mark when it holds cells that an earlier one wants. The numbers
+    /// are those of [`Self::take_spill_holder_changes`].
+    pub(crate) fn missing_spill_holder_changes(&self) -> Vec<u32> {
         let (marked, without_formula) = self.spill_holders();
         let mut needed = FormulaBits::default();
         for data in &self.sheets {

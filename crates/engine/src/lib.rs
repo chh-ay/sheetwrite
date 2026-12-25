@@ -129,6 +129,7 @@ pub use shown_numbers::NumberFormat;
 pub use shown_numbers::NumberFormatter;
 pub use stack::set_family_stack;
 pub use store::edits::changes_in_steps::ChangesInSteps;
+pub use store::edits::changes_in_steps::WholeEdit;
 pub use store::edits::made_changes::MadeChanges;
 pub use store::edits::open_workbook::MadeEdit;
 pub use store::edits::open_workbook::OpenWorkbook;
