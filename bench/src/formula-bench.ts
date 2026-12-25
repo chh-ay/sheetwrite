@@ -62,8 +62,6 @@ import { sha256 } from "./harness.js";
 import { protocolCaptureMeta } from "./protocol-meta.js";
 import { forceGc, mib, ms, now, summarize } from "./stats.js";
 
-const STORE_MEMORY_SCHEMA = 3;
-
 export const FORMULA_SIZES = [1_000, 10_000, 100_000] as const;
 /** Each lookup function runs once as a first-recalculation workload and once as a key-edit one. */
 const LOOKUP_EDIT_SUFFIX = "-edit";
@@ -401,20 +399,9 @@ const BASELINE_CONTEXT =
     : captureEngineBaselineContext(protocolCaptureMeta().commit, [ENGINE_PACKAGE]);
 
 function allocation_at(store: CellStore): FormulaAllocationSample {
-  const memory = Array.from(store.memoryStats());
-  const owner_count = memory[1];
-  assert(
-    memory[0] === STORE_MEMORY_SCHEMA &&
-      Number.isInteger(owner_count) &&
-      owner_count! > 0 &&
-      memory.length === 5 + owner_count! * 3,
-    "store memory stats schema",
-  );
-  const retained_bytes = memory.at(-1)!;
   const transient = Array.from(store.formulaMatrixResourceStats());
   assert(transient.length === 3, "formula matrix resource stats schema");
   const sample = {
-    retainedBytes: retained_bytes,
     peakTransientBytes: transient[1]!,
     transientAllocations: transient[2]!,
   };
@@ -423,7 +410,6 @@ function allocation_at(store: CellStore): FormulaAllocationSample {
 
 function summarize_allocations(samples: readonly FormulaAllocationSample[]): FormulaAllocationStat {
   return {
-    retainedBytes: summarize(samples.map((sample) => sample.retainedBytes)),
     peakTransientBytes: summarize(samples.map((sample) => sample.peakTransientBytes)),
     transientAllocations: summarize(samples.map((sample) => sample.transientAllocations)),
   };
@@ -840,12 +826,12 @@ function markdown(result: CompleteFormulaBenchmarkResult): string {
     "",
     `Bun ${result.meta.bun} · ${result.meta.platform}/${result.meta.arch} · median (p95) ms · raw post-warmup timing/allocation samples in JSON.`,
     "",
-    "| workload | size | median (p95) ms | retained p95 | transient peak p95 | samples |",
-    "|---|---:|---:|---:|---:|---:|",
+    "| workload | size | median (p95) ms | transient peak p95 | samples |",
+    "|---|---:|---:|---:|---:|",
   ];
   for (const workload of result.workloads) {
     lines.push(
-      `| ${workload.id} | ${workload.size.toLocaleString("en-US")} | ${ms(workload.stat.median)} (${ms(workload.stat.p95)}) | ${mib(workload.allocationStat.retainedBytes.p95)} | ${mib(workload.allocationStat.peakTransientBytes.p95)} | ${workload.samplesMs.length} |`,
+      `| ${workload.id} | ${workload.size.toLocaleString("en-US")} | ${ms(workload.stat.median)} (${ms(workload.stat.p95)}) | ${mib(workload.allocationStat.peakTransientBytes.p95)} | ${workload.samplesMs.length} |`,
     );
   }
   lines.push("", "## Blocked capability workloads", "");

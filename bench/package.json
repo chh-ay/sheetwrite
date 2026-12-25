@@ -31,8 +31,6 @@
     "bench:find-session": "bun run src/find-session-bench.ts",
     "reader:gate": "bun run src/reader-gate.ts",
     "bench:formula:smoke": "bun run src/formula-bench.ts --smoke",
-    "bench:resource": "bun run src/resource-bench.ts",
-    "bench:resource:smoke": "bun run src/resource-bench.ts --smoke",
     "bench:render:prepare": "cd .. && bun run build:wasm && bun run --filter '@sheetwrite/core' build",
     "bench:render": "bun run src/render-driver.ts",
     "bench:render:diagnostic": "bun run src/render-driver.ts --scenario-set diagnostic --engine sheetwrite",

@@ -1140,34 +1140,21 @@ it("bounds metadata across deterministic million-row by thousand-column scroll/r
     expect(controller.getTelemetry().activeRequests).toBeLessThanOrEqual(
       DATASOURCE_MAX_ACTIVE_REQUESTS,
     );
-    const owners = controller.getResourceOwners();
-    const non_schema_bytes = owners
-      .filter((owner) => owner.owner !== "js.datasource.schema-index")
-      .reduce((bytes, owner) => bytes + owner.allocatedBytes, 0);
-    expect(non_schema_bytes).toBeLessThanOrEqual(128 * 1024);
-    expect(
-      owners.find((owner) => owner.owner === "js.datasource.tile-state")!.entries,
-    ).toBeLessThanOrEqual(128);
+    const { loadedBands, ownedBands, visibleWaitingBands } = controller.getTelemetry();
+    expect(loadedBands + ownedBands + visibleWaitingBands).toBeLessThanOrEqual(128);
     if (step > 0 && step % 19 === 0) {
       controller.reset(row_count);
       expect(controller.getTelemetry()).toMatchObject({ loadedBands: 0, ownedBands: 0 });
     }
   }
 
-  const total_bytes = controller
-    .getResourceOwners()
-    .reduce((bytes, owner) => bytes + owner.allocatedBytes, 0);
-  expect(total_bytes).toBeLessThanOrEqual(1024 * 1024);
-  expect(
-    controller
-      .getResourceOwners()
-      .find((owner) => owner.owner === "js.datasource.pending-requests")!.entries,
-  ).toBeGreaterThan(0);
+  expect(controller.getTelemetry().activeRequests).toBeGreaterThan(0);
   controller.destroy();
-  expect(
-    controller
-      .getResourceOwners()
-      .every((owner) => owner.entries === 0 && owner.allocatedBytes === 0),
-  ).toBe(true);
+  expect(controller.getTelemetry()).toMatchObject({
+    activeRequests: 0,
+    loadedBands: 0,
+    ownedBands: 0,
+    visibleWaitingBands: 0,
+  });
   store.dispose();
 });

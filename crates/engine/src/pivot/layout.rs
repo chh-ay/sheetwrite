@@ -186,44 +186,6 @@ impl OutputOptions {
             item_orders: Vec::new(),
         }
     }
-
-    pub(crate) fn retained_bytes(&self) -> usize {
-        let text = |text: &Option<String>| text.as_ref().map_or(0, String::capacity);
-        (self.row_levels.capacity() + self.column_levels.capacity()) * size_of::<LevelOptions>()
-            + [
-                &self.empty_text,
-                &self.error_text,
-                &self.row_caption,
-                &self.column_caption,
-            ]
-            .into_iter()
-            .map(text)
-            .sum::<usize>()
-            + self.field_names.capacity() * size_of::<(usize, String)>()
-            + self
-                .field_names
-                .iter()
-                .map(|(_, name)| name.capacity())
-                .sum::<usize>()
-            + self.item_names.capacity() * size_of::<ItemName>()
-            + self
-                .item_names
-                .iter()
-                .map(|name| name.name.capacity())
-                .sum::<usize>()
-            + self.collapsed.capacity() * size_of::<Collapsed>()
-            + self
-                .collapsed
-                .iter()
-                .map(|collapsed| collapsed.items.capacity() * size_of::<Value>())
-                .sum::<usize>()
-            + self.item_orders.capacity() * size_of::<ItemOrder>()
-            + self
-                .item_orders
-                .iter()
-                .map(|order| order.items.capacity() * size_of::<Value>())
-                .sum::<usize>()
-    }
 }
 
 /// A field is named by its depth on the axis, from 1.
@@ -527,23 +489,6 @@ impl PivotLayout {
     /// Excel lays out a pivot with column fields and no row field so.
     pub(super) const fn label_names_value(&self) -> bool {
         self.row_levels.is_empty() && self.label_cols > 0
-    }
-
-    pub(crate) fn retained_bytes(&self) -> usize {
-        (self.row_lines.capacity() + self.col_lines.capacity()) * size_of::<Line>()
-            + (self.row_levels.capacity() + self.col_levels.capacity()) * size_of::<Level>()
-            + (self.level_columns.capacity()
-                + self.column_levels.capacity()
-                + self.col_header_levels.capacity())
-                * size_of::<u16>()
-            + (self.row_positions.capacity() + self.col_positions.capacity()) * size_of::<u32>()
-            + self.pages.capacity() * size_of::<usize>()
-            + (self.shown_rows.capacity() + self.shown_cols.capacity()) * size_of::<u32>()
-            + self
-                .shown
-                .iter()
-                .map(|cells| cells.capacity() * size_of::<Value>())
-                .sum::<usize>()
     }
 
     /// The axis without Σ Values is looked up once.
