@@ -369,3 +369,32 @@ fn whole_columns_need_no_million_values() {
         .collect();
     assert!(wrong.is_empty(), "\n: {}", wrong.join("\n: "));
 }
+
+/// Arrays that are calculated together, as when a workbook opens, show what
+/// each shows alone. The last fits no sheet of 40 rows.
+#[test]
+fn arrays_over_whole_columns_leave_room_for_each_other() {
+    let formulas = [
+        "=UNIQUE(Data!A:A)",
+        "=FILTER(Data!A:A,Data!A:A>1)",
+        "=TOCOL(Data!A:A,1)",
+        "=SORT(UNIQUE(TOCOL(Data!A:A,1)))",
+        "=Data!A:A*1",
+    ];
+    let mut store = CellStore::new();
+    let data = store.add_sheet(1, 40);
+    let report = store.add_sheet(3 * formulas.len(), 40);
+    assert!(store.set_sheet_name(data, "data", "Data"));
+    for (row, number) in [3.0, 1.0, 3.0].into_iter().enumerate() {
+        store.set_number(data, row, 0, number, 0);
+    }
+    for (column, formula) in formulas.iter().cycle().take(15).enumerate() {
+        store.set_formula(report, 0, column, formula, 0);
+    }
+    store.commit_sources();
+
+    let first_cells: Vec<String> = (0..15)
+        .map(|column| shown(&store, report, 0, column))
+        .collect();
+    assert_eq!(first_cells, ["3", "3", "3", "1", "#SPILL!"].repeat(3));
+}
