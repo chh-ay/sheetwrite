@@ -256,7 +256,11 @@ import type { Style } from "../types/style.js";
 import type { WorkbookTable } from "../types/table.js";
 import type { ChangeEvent } from "../types/transaction.js";
 import type { ValidationReads } from "../validation-rule.js";
-import { tableFitsSnapshot, validateWorkbookTableName } from "../workbook-table.js";
+import {
+  DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
+  tableFitsSnapshot,
+  validateWorkbookTableName,
+} from "../workbook-table.js";
 import type { SnapshotCells } from "../xlsx-cells.js";
 import type { ApplyOptions } from "./apply-options.js";
 import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
@@ -291,6 +295,7 @@ import {
   integerAt,
   MAX_VALIDATION_RULES,
   mergeCrossesFreeze,
+  mergesOverlap,
   normalizedRange,
   normalizeMerge,
   positiveCount,
@@ -5148,7 +5153,14 @@ export class StoreDataEngine {
     const tables = this.workbook.sheets.flatMap((one) => one.tables ?? []);
     const names = new Set(this.workbook.namedRanges?.map((one) => formulaNameKey(one.name)));
     for (const table of sheet.tables ?? []) {
-      if (names.has(formulaNameKey(table.name)) || !tableFitsSnapshot(table, sheet, tables)) {
+      const { start, end } = table.range;
+      const cells = { r0: start.row, c0: start.col, r1: end.row, c1: end.col };
+      if (
+        tables.length >= DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS.maxTables ||
+        names.has(formulaNameKey(table.name)) ||
+        !tableFitsSnapshot(table, sheet, tables) ||
+        (!this.by_peer && merges.some((merge) => mergesOverlap(merge, cells)))
+      ) {
         return false;
       }
       tables.push(table);

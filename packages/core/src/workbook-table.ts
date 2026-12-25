@@ -324,6 +324,7 @@ export function tableFitsSnapshot(
     rangeInSheet(table.range, sheet) &&
     start.row <= end.row &&
     start.col <= end.col &&
+    tableHasDataRow(table) &&
     table.columns.length === end.col - start.col + 1 &&
     are_different(table.columns.map((column) => column.id)) &&
     are_different(table.columns.map((column) => formulaNameKey(column.name))) &&

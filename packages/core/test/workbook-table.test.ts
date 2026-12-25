@@ -201,13 +201,20 @@ describe("canonical workbook tables", () => {
       patches: [{ op: "set", addr: at, value: { kind: "formula", src: "=New!A1" } }],
     });
     const taken = { ...table(), range: { ...table().range, sheet: "new" } };
-    const sheet = { ...snapshot().sheets[1]!, id: "new", name: "New", tables: [taken] };
-
-    expect(store.applyTransaction({ patches: [{ op: "addSheet", sheet }] }).status).not.toBe(
-      "applied",
-    );
-
-    expect(store.getFormula(at)).toBe("=New!A1");
+    const free = { ...taken, id: "free", name: "Free" };
+    const { start, end } = taken.range;
+    const without_data = { ...free, range: { ...taken.range, end: { ...end, row: start.row } } };
+    const under_table = { r0: start.row, c0: start.col, r1: start.row, c1: end.col };
+    for (const refused of [
+      { tables: [taken] },
+      { tables: [without_data] },
+      { tables: [free], merges: [under_table] },
+    ]) {
+      const sheet = { ...snapshot().sheets[1]!, id: "new", name: "New", ...refused };
+      const { status } = store.applyTransaction({ patches: [{ op: "addSheet", sheet }] });
+      expect(status).not.toBe("applied");
+      expect(store.getFormula(at)).toBe("=New!A1");
+    }
     store.dispose();
   });
 
