@@ -140,9 +140,7 @@ shell, including non-interactive ones (`.zshenv` for zsh; on macOS it is
 too. `command -v cargo` shows which one runs; `MBX_DISABLE=1` turns mbx off for
 one command. Check reuse by building the engine in a second checkout: the
 build summary (`mbx[cache]: N hits, …`) should report hits for every
-dependency and for the history and query crates. The exports crate itself
-(`crates/wasm`) always compiles, in every checkout: mbx never caches a
-workspace library with both `cdylib` and `rlib` crate types.
+dependency.
 
 **Never build the engine incrementally.** Outside CI, mbx by default compiles
 a workspace crate it has seen change with its own incremental state, and it

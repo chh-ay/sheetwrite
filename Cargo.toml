@@ -1,10 +1,3 @@
-# One Cargo workspace for the Rust crates: what they all share (crates/base),
-# what a workbook contains (crates/document), CSV and TSV (crates/delimited),
-# the engine (crates/engine), its JavaScript exports (crates/wasm), the
-# version-history kernel (crates/history), the query steps (crates/queries),
-# Excel files (crates/xlsx) and the `sheetwrite` program (crates/command-line).
-# They share this file's release profile and lint set, one Cargo.lock and one
-# target directory.
 [workspace]
 members = [
     "crates/base",
@@ -19,35 +12,19 @@ members = [
 ]
 resolver = "2"
 
-# Tests build with it, too. Backtraces keep their line numbers; only a debugger
-# misses the variables. An engine test build takes about 30% less processor time.
+# Failed assertions still name their file and line.
 [profile.dev]
-debug = "line-tables-only"
+debug = "none"
 
-# Optimize for speed, not size. In interleaved captures at v0.4.0, `"s"`
-# saved 14,218 Brotli bytes but made the resolved 100k formula paths
-# 8.60–11.71% slower.
 [profile.release]
-opt-level = 3
 lto = "fat"
 codegen-units = 1
 
-# The history kernel loads only when a diff opens, so it is built for size: it
-# has no formula engine and no hot inner loop that needs aggressive inlining.
-# Cargo takes only some settings per package; `lto` and `codegen-units` are the
-# workspace's, which are the kernel's own. WebAssembly builds abort on panic.
 [profile.release.package.sheetwrite-history]
 opt-level = "s"
 
-# Notes, links and the other objects change a few at a time, and nothing in here
-# runs per cell of a calculation.
 [profile.release.package.sheetwrite-document]
 opt-level = "s"
-
-# The lint set of every crate; each crate's `[lints]` takes it with
-# `workspace = true`. `bun scripts/rust-lint.ts` fails when a lint's warning
-# count differs from scripts/rust-lint-baseline.json. Policy and examples:
-# docs/contributing/rust.md.
 
 [workspace.lints.cargo]
 unused_dependencies = "deny"
@@ -56,8 +33,6 @@ unused_dependencies = "deny"
 elided_lifetimes_in_paths = "deny"
 explicit_outlives_requirements = "warn"
 missing_debug_implementations = "deny"
-# `missing_docs` stays off: it asked for docs that restate a name ("Less
-# than." on `Lt`). docs/contributing/rust.md says which items need a doc.
 redundant_imports = "deny"
 redundant_lifetimes = "warn"
 rust_2018_idioms = { level = "deny", priority = -1 }
@@ -74,7 +49,6 @@ unused_lifetimes = "deny"
 unused_must_use = "deny"
 variant_size_differences = "deny"
 
-# A path that spells out what is imported (#1636).
 unused_qualifications = "deny"
 
 [workspace.lints.rustdoc]
@@ -86,42 +60,28 @@ perf = { level = "deny", priority = -1 }
 complexity = { level = "deny", priority = -1 }
 style = { level = "deny", priority = -1 }
 suspicious = { level = "deny", priority = -1 }
-# Named types instead of nested generics and tuples (#1636).
 type_complexity = "deny"
-# At most five arguments; inputs that travel together are a struct (#1636).
 too_many_arguments = "deny"
 
-# Lints with warnings left warn while they are fixed (#1636);
-# scripts/rust-lint-baseline.json holds their counts.
 cognitive_complexity = "warn"
 too_many_lines = "warn"
 
-# Number conversions go through `convert.rs`, the one home of `as`, so every
-# cast that can truncate, wrap, lose sign or lose precision says how it does.
 as_conversions = "warn"
 cast_lossless = "deny"
 cast_possible_truncation = "warn"
 cast_possible_wrap = "warn"
 cast_precision_loss = "warn"
 cast_sign_loss = "warn"
-# Integer division and remainder name their rounding through the helpers in
-# `convert.rs`; floating-point division is unaffected.
 integer_division = "warn"
 modulo_arithmetic = "deny"
-# An exception is `#[expect(lint, reason = "...")]`, which fails once the lint
-# no longer fires, never an `#[allow]` that outlives its cause.
 allow_attributes = "deny"
-# Every `else if` chain ends in an `else` that handles or asserts the rest.
 else_if_without_else = "warn"
-# Limits set in .clippy.toml: nesting depth, flag arguments, short and
-# abbreviated names, field order and commented-out code.
 disallowed_names = "deny"
 excessive_nesting = "deny"
 fn_params_excessive_bools = "deny"
 inconsistent_struct_constructor = "deny"
 min_ident_chars = "deny"
 
-# Pedantic and nursery lints.
 borrow_as_ptr = "deny"
 branches_sharing_code = "deny"
 checked_conversions = "deny"
@@ -197,7 +157,6 @@ verbose_file_reads = "deny"
 while_float = "deny"
 zero_sized_map_values = "deny"
 
-# Restriction lints. Tests may unwrap, expect and panic (.clippy.toml).
 allow_attributes_without_reason = "deny"
 clone_on_ref_ptr = "deny"
 dbg_macro = "deny"
@@ -222,7 +181,6 @@ unimplemented = "deny"
 unwrap_used = "deny"
 wildcard_enum_match_arm = "deny"
 
-# Off: noisy for this code, or covered by another rule.
 len_without_is_empty = "allow"
 literal_string_with_formatting_args = "allow"
 # `mul_add` and `hypot` round differently from the separate operations that
