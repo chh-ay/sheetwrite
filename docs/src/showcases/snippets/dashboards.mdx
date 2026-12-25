@@ -1,17 +1,16 @@
 ```ts compile title="dashboards.ts"
 import "@sheetwrite/core/styles.css";
-import { createGrid, initSheetwrite, type DashboardItem, type Workbook } from "@sheetwrite/core";
+import { createGrid, type DashboardItem, type Workbook } from "@sheetwrite/core";
 
 // An "orders" table with a Region column (B) and a Revenue column (E)
 declare const workbook: Workbook;
 
-// Pivots and measures compute once the engine's pivot family loads
-await initSheetwrite();
 // The grid fills its host, so the host needs a height
 const host = document.querySelector<HTMLElement>("#grid");
 if (host === null) throw new Error("Missing #grid host");
 host.style.height = "480px";
-const grid = createGrid(host, { workbook });
+// Pivots and measures compute once the engine's pivot family loads
+const grid = await createGrid(host, { workbook });
 
 // A dashboard sheet lays out pivots, charts, KPI cards and slicers on twelve columns
 grid.addSheet({ id: "dashboard", name: "Sales dashboard", kind: "dashboard" });

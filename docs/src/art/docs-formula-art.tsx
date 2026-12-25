@@ -218,7 +218,7 @@ export function CustomFunctionsDiagram() {
       text={{
         title: "Where a registered custom function shows up",
         description:
-          "Functions given to functionsAddon, or to one grid's addons.functions, register when the grid is created; initSheetwrite loads the engine's functions family first. Each is { metadata, implementation }. Formulas call it by name during recalculation; it is synchronous, gets values and arrays of rows, and returns a value. Formula help reads its metadata. With volatile: true it runs again on every edit; otherwise only when its arguments change. A thrown error or a promise shows #VALUE!.",
+          "Functions given to functionsAddon, or to one grid's addons.functions, register when the grid is created; createGrid takes the add-on in engine: { addons }. Each is { metadata, implementation }. Formulas call it by name during recalculation; it is synchronous, gets values and arrays of rows, and returns a value. Formula help reads its metadata. With volatile: true it runs again on every edit; otherwise only when its arguments change. A thrown error or a promise shows #VALUE!.",
       }}
       tiles={[
         {

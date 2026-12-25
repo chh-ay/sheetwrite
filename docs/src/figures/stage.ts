@@ -1,13 +1,7 @@
 import "@sheetwrite/core/styles.css";
 import "@sheetwrite/core/shell.css";
 import "../styles/tokens.css";
-import {
-  type Grid,
-  type GridPresentation,
-  initSheetwrite,
-  type Workbook,
-  type WorkbookSnapshot,
-} from "@sheetwrite/core";
+import type { Grid, GridPresentation, Workbook, WorkbookSnapshot } from "@sheetwrite/core";
 import { dashboardsAddon } from "@sheetwrite/core/dashboards";
 import type { HistoryArchive } from "@sheetwrite/core/history";
 import { pivotsAddon } from "@sheetwrite/core/pivots";
@@ -70,18 +64,6 @@ async function mount_figure(host: HTMLElement, params: URLSearchParams): Promise
     import("@sheetwrite/core/external-links"),
     import("@sheetwrite/core/history"),
   ]);
-  await initSheetwrite({
-    // A screenshot must never catch a formula while its family loads.
-    engine: { preload: "all" },
-    addons: [
-      dashboardsAddon(),
-      pivotsAddon(),
-      charts_addon(),
-      queries_addon(),
-      external_links_addon(),
-      history.historyAddon(),
-    ],
-  });
   const archive = await history.HistoryArchive.open({
     documentId: HISTORY_DOCUMENT,
     storage: new history.MemoryHistoryStorage(),
@@ -90,7 +72,7 @@ async function mount_figure(host: HTMLElement, params: URLSearchParams): Promise
   const sheet = params.get("sheet") ?? FIGURE_SHEETS.dashboard;
   const presentation: GridPresentation =
     params.get("presentation") === "data-grid" ? "data-grid" : "spreadsheet";
-  const shell = createSpreadsheetShell(host, {
+  const shell = await createSpreadsheetShell(host, {
     ribbon: { mode: params.get("ribbon") === "compact" ? "compact" : "full" },
     grid: {
       workbook: PLACEHOLDER_WORKBOOK,
@@ -106,6 +88,18 @@ async function mount_figure(host: HTMLElement, params: URLSearchParams): Promise
         },
         externalLinks: { resolve: async () => null },
         history: { archive, authorId: "Avery Brooks" },
+      },
+      engine: {
+        // A screenshot must never catch a formula while its family loads.
+        preload: "all",
+        addons: [
+          dashboardsAddon(),
+          pivotsAddon(),
+          charts_addon(),
+          queries_addon(),
+          external_links_addon(),
+          history.historyAddon(),
+        ],
       },
     },
   });

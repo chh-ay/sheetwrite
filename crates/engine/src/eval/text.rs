@@ -1,3 +1,5 @@
+use sheetwrite_document::{is_within, CellText};
+
 use crate::calc::Func;
 use crate::convert::excel_integer;
 use crate::families::{is_resident, Module};
@@ -12,9 +14,6 @@ use super::value::{format_basic_text, number_from_text, read_number, text_from_v
 use super::wildcard::Wildcard;
 
 const MAX_TEXT_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
-/// The longest text a function returns in Excel, in UTF-16 units: an emoji
-/// counts two (verified in Excel 16.0.20625).
-const MAX_RESULT_UNITS: usize = 32_767;
 
 /// Text longer than this many UTF-16 units is long text to Excel's older
 /// functions: REPT refuses it as its text, TYPE says 64, ERROR.TYPE 3, and N
@@ -22,24 +21,18 @@ const MAX_RESULT_UNITS: usize = 32_767;
 const MAX_SHORT_TEXT_UNITS: usize = 255;
 
 pub(super) fn is_long_text(text: &str) -> bool {
-    text.len() > MAX_SHORT_TEXT_UNITS && text.encode_utf16().count() > MAX_SHORT_TEXT_UNITS
-}
-
-/// Text of no more bytes than the limit fits, since no character takes fewer UTF-8 bytes than
-/// UTF-16 units, so only a long text is counted.
-fn exceeds_text_limit(text: &str) -> bool {
-    text.len() > MAX_RESULT_UNITS && text.encode_utf16().count() > MAX_RESULT_UNITS
+    !is_within(text, MAX_SHORT_TEXT_UNITS)
 }
 
 /// `text` as a result, or `error` when it is longer than Excel's longest
 /// text result: REPT, SUBSTITUTE and REPLACE return `#VALUE!`, CONCAT,
-/// TEXTJOIN, VALUETOTEXT and ARRAYTOTEXT `#CALC!` (verified in Excel
-/// 16.0.20625).
+/// TEXTJOIN, VALUETOTEXT and ARRAYTOTEXT `#CALC!`. An emoji counts two
+/// (verified in Excel 16.0.20625).
 pub(super) fn limited_text(text: String, error: FormulaError) -> Value {
-    if exceeds_text_limit(&text) {
-        Value::Error(error)
-    } else {
+    if is_within(&text, CellText::UNITS_MAX) {
         Value::text(text)
+    } else {
+        Value::Error(error)
     }
 }
 
@@ -47,7 +40,7 @@ pub(super) fn limited_text(text: String, error: FormulaError) -> Value {
 /// theirs (verified in Excel 16.0.20625). Inline: every `&` asks.
 #[inline]
 pub(super) fn truncated_text(text: String) -> Value {
-    if text.len() > MAX_RESULT_UNITS {
+    if text.len() > CellText::UNITS_MAX {
         return cut_text(text);
     }
     Value::text(text)
@@ -61,7 +54,7 @@ fn cut_text(mut text: String) -> Value {
         .char_indices()
         .find(|(_, character)| {
             units += character.len_utf16();
-            units > MAX_RESULT_UNITS
+            units > CellText::UNITS_MAX
         })
         .map_or(text.len(), |(offset, _)| offset);
     text.truncate(end);
@@ -586,7 +579,7 @@ fn repeat(values: &FuncAccumulator) -> Value {
     // A result past Excel's longest text is #VALUE!, so the result's size
     // is known before it is built.
     let units = text.encode_utf16().count();
-    if units.saturating_mul(count) > MAX_RESULT_UNITS {
+    if units.saturating_mul(count) > CellText::UNITS_MAX {
         return Value::Error(FormulaError::Value);
     }
     let length = text.len().saturating_mul(count);

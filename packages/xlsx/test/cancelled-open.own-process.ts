@@ -5,7 +5,7 @@
 
 import { afterAll, beforeAll, expect, it } from "bun:test";
 
-import { createGridFromSnapshot, initSheetwrite, releaseEngineMemory } from "@sheetwrite/core";
+import { createGrid, initSheetwrite, releaseEngineMemory } from "@sheetwrite/core";
 import { installCanvasTestStubs } from "@sheetwrite/core/testing";
 
 import { xlsxAddon } from "../src/index.js";
@@ -24,7 +24,7 @@ afterAll(() => restore());
 async function open_and_close(file: File, turns: number, microtasks: number): Promise<boolean> {
   const host = document.createElement("div");
   document.body.append(host);
-  const grid = createGridFromSnapshot(host, book([sheet("before", "Before")]));
+  const grid = await createGrid(host, { snapshot: book([sheet("before", "Before")]) });
   const { opened } = await chooseFile(grid, host, file);
   let is_open = false;
   const settled = opened.then(

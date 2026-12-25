@@ -100,7 +100,8 @@ function create_lazy_chart_renderer(store: Store): ChartRenderer {
 
 /**
  * The charts add-on. It makes core's `openChartViews(store)` return live chart
- * views, and grids created after `initSheetwrite` draw their charts as SVG.
+ * views, and grids draw their charts as SVG. Pass it to `createGrid` as
+ * `engine: { addons: [chartsAddon()] }`, or to `initSheetwrite` without a grid.
  * Without it, a grid shows a plain frame with the chart title. The SVG code
  * loads when the first grid is created, not with the first chunk.
  *

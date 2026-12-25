@@ -2,29 +2,16 @@
 // The host says which columns' texts are numbers or dates, and the engine reads
 // them all at once.
 
-import { cellA1, colToA1 } from "./a1.js";
 import { CellTexts } from "./cell-texts.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
+import { COLUMN_HOLDS } from "./load-problems.js";
 import { ENTRY_BOOLEAN, ENTRY_NUMBER, readColumnTexts } from "./number-texts.js";
-import { referenceSheetName } from "./sheet-reference.js";
 import type { CellScalar, CellValue } from "./types/cell.js";
 import type { DataColumnType, DataColumnTypes } from "./types/data.js";
-import type { Problem } from "./types/problem.js";
 
 /** A value of host data; a `{ kind: "literal" }` one is unwrapped. */
 export type HostValue = CellScalar | Exclude<CellValue, { kind: "literal" }> | undefined;
-
-const HOLDS: Readonly<Record<DataColumnType, string>> = {
-  number: "numbers",
-  date: "dates",
-};
-
-const HINTS: Readonly<Record<DataColumnType, string>> = {
-  number:
-    "Pass numbers, or text such as 1234.5 or $1,234.50; or leave the column out of `columnTypes`.",
-  date: "Pass text such as 2026-01-15 or 2026-01-15T09:30:00, or a date serial; or leave the column out of `columnTypes`.",
-};
 
 /** What the host says about the texts of the column `key`. Refuses a word that isn't a type. */
 export function hostColumnType(
@@ -34,7 +21,7 @@ export function hostColumnType(
   if (types === undefined || !Object.hasOwn(types, key)) return undefined;
 
   const type = types[key];
-  if (type === undefined || Object.hasOwn(HOLDS, type)) return type;
+  if (type === undefined || Object.hasOwn(COLUMN_HOLDS, type)) return type;
 
   throw new SheetwriteError(
     "invalid-argument",
@@ -46,10 +33,6 @@ export function hostColumnType(
     { context: { column: key } },
   );
 }
-
-/** Most places that a {@link Problem} names. */
-const PLACES = 10;
-const EXAMPLE_LENGTH = 40;
 
 const MINUS = 0x2d;
 const ZERO = 0x30;
@@ -141,103 +124,4 @@ export function readHostTexts(values: HostValue[], type: DataColumnType | undefi
   texts.read((place, value) => {
     values[place] = value;
   });
-}
-
-/** The texts of one column that don't fit its type. */
-export class UnreadTexts {
-  private count = 0;
-  private example = "";
-  private readonly rows: number[] = [];
-
-  constructor(private readonly type: DataColumnType | undefined) {}
-
-  /** Counts `value`, the cell of `row` after {@link readHostTexts}, if it is such a text. */
-  note(value: HostValue, row: number): void {
-    if (typeof value !== "string" || this.type === undefined) return;
-
-    if (this.count === 0) this.example = value;
-    if (this.count < PLACES) this.rows.push(row);
-    this.count += 1;
-  }
-
-  /** What to tell the host about column `col` of the sheet named `sheet`. */
-  problem(sheet: string, col: number): Problem | undefined {
-    if (this.count === 0 || this.type === undefined) return undefined;
-
-    const places = this.rows.map((row) => `${referenceSheetName(sheet)}!${cellA1(row, col)}`);
-    const example =
-      this.example.length > EXAMPLE_LENGTH
-        ? `${this.example.slice(0, EXAMPLE_LENGTH)}…`
-        : this.example;
-    return {
-      code: "not-converted",
-      severity: "warning",
-      at: places[0]!,
-      ...(this.count > 1 ? { count: this.count, places } : {}),
-      message: `Column ${colToA1(col)} holds ${HOLDS[this.type]}, but ${JSON.stringify(example)} isn't one and stays text.`,
-      hint: HINTS[this.type],
-    };
-  }
-}
-
-/**
- * Tells the console, and then a grid's listeners: the store may load in the
- * grid's constructor, before a host can listen.
- */
-export function announceDataProblem(
-  problem: Problem,
-  listeners: ReadonlySet<(problem: Problem) => void>,
-  lifetime: { readonly closed: boolean },
-): void {
-  warnDataProblem(problem);
-  tell_listeners_later(problem, listeners, lifetime);
-}
-
-/** The workbooks opened with more filled cells than their users' edits may reach. */
-const OPENED_ABOVE_LIMIT = new WeakMap<object, Problem>();
-
-/** Tells the app that `store` opened such a workbook, now or when a grid shows it. */
-export function reportOpenedAboveLimit(
-  store: object,
-  filled: number,
-  max: number,
-  tell: (problem: Problem) => void = warnDataProblem,
-): void {
-  const problem: Problem = {
-    code: "above-cell-limit",
-    severity: "warning",
-    message: `The workbook has ${filled.toLocaleString("en-US")} filled cells, more than the limit of ${max.toLocaleString("en-US")} for edits.`,
-    hint: "It works as usual, but an edit that adds cells is refused until enough others are cleared.",
-  };
-  OPENED_ABOVE_LIMIT.set(store, problem);
-  tell(problem);
-}
-
-/** Tells a new grid's listeners what {@link reportOpenedAboveLimit} told about its store. */
-export function tellOpenedAboveLimit(
-  store: object,
-  listeners: ReadonlySet<(problem: Problem) => void>,
-  lifetime: { readonly closed: boolean },
-): void {
-  const problem = OPENED_ABOVE_LIMIT.get(store);
-  if (problem) tell_listeners_later(problem, listeners, lifetime);
-}
-
-/** Tells the grid's listeners once its constructor is done and a host could listen. */
-function tell_listeners_later(
-  problem: Problem,
-  listeners: ReadonlySet<(problem: Problem) => void>,
-  lifetime: { readonly closed: boolean },
-): void {
-  queueMicrotask(() => {
-    if (lifetime.closed) return;
-    for (const listener of listeners) listener(problem);
-  });
-}
-
-/** Tells a developer about a problem that no one listens for. */
-export function warnDataProblem({ at, count, message, hint }: Problem): void {
-  const others = count === undefined ? "" : ` (${count} cells)`;
-  const place = at === undefined ? "" : `${at}${others}: `;
-  console.warn(`Sheetwrite: ${place}${message} ${hint}`);
 }

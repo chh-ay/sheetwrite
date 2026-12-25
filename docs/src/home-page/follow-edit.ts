@@ -71,10 +71,11 @@ class RollingAmount {
 
 /** The plan in a small hidden sheet, where a number is tried while it is typed or dragged. */
 class Trial {
-  private readonly grid: Grid;
+  private constructor(private readonly grid: Grid) {}
 
-  constructor(holder: HTMLElement, sheet: FirstSheet) {
-    this.grid = createGrid(holder, {
+  static async open(holder: HTMLElement, sheet: FirstSheet, signal: AbortSignal): Promise<Trial> {
+    const grid = await createGrid(holder, {
+      signal,
       workbook: {
         activeSheet: HOME_SHEET,
         sheets: [
@@ -91,7 +92,7 @@ class Trial {
         ],
       },
     });
-    this.grid.applyRemoteOperations(
+    grid.applyRemoteOperations(
       PLAN_ROWS.flatMap((line, row) =>
         line.map((_, col) => {
           const input = sheet.inputAt(sheet.planCell(row, col));
@@ -104,6 +105,7 @@ class Trial {
         }),
       ),
     );
+    return new Trial(grid);
   }
 
   valueAt(row: number, col: number): number {
@@ -131,6 +133,8 @@ class FollowedEdit {
   private readonly revenue: RollingAmount;
   private readonly total: RollingAmount;
   private trial: Trial | undefined;
+  /** Gives up a trial that ends while its grid starts. */
+  private trial_start: AbortController | undefined;
   private tried: number | undefined;
   private pause: number | undefined;
   private waiting: number[] = [];
@@ -259,12 +263,20 @@ class FollowedEdit {
     }
   }
 
-  private start_trial(): Trial {
-    this.trial = new Trial(part(this.section, ".trial"), this.sheet);
-    return this.trial;
+  private async start_trial(): Promise<void> {
+    const start = new AbortController();
+    this.trial_start = start;
+    try {
+      this.trial = await Trial.open(part(this.section, ".trial"), this.sheet, start.signal);
+      this.show_trial();
+    } catch (error) {
+      if (!start.signal.aborted) throw error;
+    }
   }
 
   private end_trial(): void {
+    this.trial_start?.abort();
+    this.trial_start = undefined;
     this.trial?.destroy();
     this.trial = undefined;
     this.tried = undefined;
@@ -277,10 +289,15 @@ class FollowedEdit {
    */
   private preview(units: number): void {
     if (units === (this.tried ?? this.units)) return;
-    if (this.trial === undefined) this.dim();
-    const trial = this.trial ?? this.start_trial();
+    if (this.tried === undefined) this.dim();
     this.tried = units;
-    const { ms, formulas } = trial.recalculate(units);
+    if (this.trial_start === undefined) void this.start_trial();
+    else this.show_trial();
+  }
+
+  private show_trial(): void {
+    if (this.trial === undefined || this.tried === undefined) return;
+    const { ms, formulas } = this.trial.recalculate(this.tried);
     this.say_quick(ms, formulas);
     this.show_sheet(WEST_UNITS.row);
   }
@@ -365,9 +382,12 @@ class FollowedEdit {
   /** The time shows from the start: the trial sheet recalculates once, when nothing else is to do. */
   private time_once(): void {
     const later = window.requestIdleCallback ?? ((run: () => void) => setTimeout(run, STEP_MS));
-    later(() => {
-      if (this.trial !== undefined || this.version > 1) return;
-      const { ms, formulas } = this.start_trial().recalculate(this.units + 1);
+    later(async () => {
+      if (this.trial_start !== undefined || this.version > 1) return;
+      await this.start_trial();
+      // The reader may have begun to type or drag meanwhile: the trial is theirs then.
+      if (this.trial === undefined || this.tried !== undefined) return;
+      const { ms, formulas } = this.trial.recalculate(this.units + 1);
       this.say_quick(ms, formulas);
       this.end_trial();
     });
