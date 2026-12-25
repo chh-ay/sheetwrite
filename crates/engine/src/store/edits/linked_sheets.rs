@@ -21,12 +21,14 @@ use crate::types::AbsCellKey;
 /// The columns and rows of a sheet that was never here.
 type NewSize<'s> = dyn Fn(&SheetId) -> (usize, usize) + 's;
 
+type NamedSheet = (SheetId, String);
+
 /// What the engine still has to do after a change of the document.
 struct SheetsToFollow {
     gone: Vec<(SheetHandle, SheetId)>,
     /// With their new names.
-    renamed: Vec<(SheetHandle, SheetId, String)>,
-    added: Vec<(SheetId, String, SheetData)>,
+    renamed: Vec<(SheetHandle, NamedSheet)>,
+    added: Vec<(NamedSheet, SheetData)>,
     /// Formulas with their new texts.
     respelled: Vec<(AbsCellKey, String)>,
     /// Of the linked workbooks, as formulas use them: before, and now with their formulas.
@@ -57,7 +59,7 @@ fn linked_workbook(object: &DocumentObject) -> Option<&LinkedWorkbook> {
 }
 
 /// Those with known cells, under the names that formulas use.
-fn linked_sheets(document: &Document) -> Vec<(SheetId, String)> {
+fn linked_sheets(document: &Document) -> Vec<NamedSheet> {
     let workbooks = document
         .objects()
         .iter(&ObjectScope::Workbook, ObjectType::LinkedWorkbook)
@@ -193,7 +195,7 @@ impl CellStore {
             };
             match wanted.remove(sheet_id) {
                 None => gone.push((sheet, sheet_id.clone())),
-                Some(now) if now != *name => renamed.push((sheet, sheet_id.clone(), now)),
+                Some(now) if now != *name => renamed.push((sheet, (sheet_id.clone(), now))),
                 Some(_) => {}
             }
         }
@@ -204,7 +206,7 @@ impl CellStore {
         let added = wanted.into_iter().map(|(sheet_id, name)| {
             let size = size_of_new(&sheet_id);
             let cells = self.cells_for(&sheet_id, size)?;
-            Ok((sheet_id, name, cells))
+            Ok(((sheet_id, name), cells))
         });
         Ok(SheetsToFollow {
             gone,
@@ -228,19 +230,22 @@ impl CellStore {
         }
 
         let written = self.written_names();
-        let mut respelled = Vec::new();
-        for (sheet, data) in SheetHandle::enumerate(self.sheets.iter()) {
-            for (cell, entry) in data.formulas.iter(&self.formula_slots) {
-                let text = renamed_shown_workbooks(&entry.source(&written), |book| {
-                    let new_name = new_names.get(&book_key(book))?;
-                    let is_tab = self.sheet_called(book).is_some();
-                    (!is_tab).then(|| (*new_name).to_owned())
-                });
-                respelled.extend(text.map(|new| (AbsCellKey::from_local(sheet, cell), new)));
-            }
-        }
-
-        respelled
+        let new_name = |book: &str| {
+            let new = new_names.get(&book_key(book))?;
+            let is_tab = self.sheet_called(book).is_some();
+            (!is_tab).then(|| (*new).to_owned())
+        };
+        let sheets = SheetHandle::enumerate(self.sheets.iter());
+        sheets
+            .flat_map(|(sheet, data)| {
+                let formulas = data.formulas.iter(&self.formula_slots);
+                formulas.map(move |(cell, entry)| (AbsCellKey::from_local(sheet, cell), entry))
+            })
+            .filter_map(|(at, entry)| {
+                let text = renamed_shown_workbooks(&entry.source(&written), new_name)?;
+                Some((at, text))
+            })
+            .collect()
     }
 
     fn lost_with_links(&self, follow: &SheetsToFollow) -> Result<Vec<Change>, ChangeRefusal> {
@@ -275,13 +280,13 @@ impl CellStore {
         }
 
         let mut names = Vec::with_capacity(follow.renamed.len() + follow.added.len());
-        for (sheet, sheet_id, name) in follow.renamed {
+        for (sheet, (sheet_id, name)) in follow.renamed {
             let key = sheet_name_key(&name);
             let old_name = self.tabs.rename(sheet, sheet_id, &name, key);
             self.rename_sheet_in_named_formulas(sheet, &old_name, &name);
             names.push(name);
         }
-        for (sheet_id, name, cells) in follow.added {
+        for ((sheet_id, name), cells) in follow.added {
             let sheet = self.place_for(&sheet_id, cells);
             let key = sheet_name_key(&name);
             self.tabs.link(sheet, Some(sheet_id), name.clone(), key);

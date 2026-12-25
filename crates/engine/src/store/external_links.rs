@@ -24,10 +24,10 @@ impl CellStore {
         self.tabs
             .link(handle, None, name.clone(), sheet_name_key(&name));
         let affected = self.bind_pending_sheet_formulas(&name);
-        if self.bind_names_awaiting_sheet(&name) {
-            self.recompute_all_sheets();
-        } else if !affected.is_empty() {
-            self.recompute_with_volatile_sheets(affected);
+        match (self.bind_names_awaiting_sheet(&name), affected.is_empty()) {
+            (true, _) => self.recompute_all_sheets(),
+            (false, false) => self.recompute_with_volatile_sheets(affected),
+            (false, true) => {}
         }
 
         Ok(handle.raw())
@@ -41,9 +41,9 @@ impl CellStore {
 
         // Unlink first, so removing the sheet leaves no reference to turn
         // into #REF! text.
-        self.unlink_sheets(&[handle]);
+        let affected = self.unlink_sheets(&[handle]);
         let is_removed = self.remove_sheet(handle.raw());
-        self.recompute_all_sheets();
+        self.recompute_with_volatile_sheets(affected);
 
         is_removed
     }
@@ -51,8 +51,9 @@ impl CellStore {
 
 impl CellStore {
     /// Formulas and names that read these sheets keep their text and wait for them, in one walk
-    /// for all sheets. They are calculated later.
-    pub(super) fn unlink_sheets(&mut self, gone: &[SheetHandle]) {
+    /// for all sheets. Returns the sheets that have to be calculated.
+    pub(super) fn unlink_sheets(&mut self, gone: &[SheetHandle]) -> Vec<SheetHandle> {
+        let mut affected = Vec::new();
         for (formula_sheet, data) in SheetHandle::enumerate(self.sheets.iter_mut()) {
             if !self.tabs.is_live(formula_sheet) {
                 continue;
@@ -66,12 +67,18 @@ impl CellStore {
                 });
             if changed {
                 data.formulas.mark_all_dirty();
+                affected.push(formula_sheet);
             }
         }
-
         self.graph.invalidate();
 
         let changed_names = self.unlink_names(gone);
-        self.names_changed(&changed_names);
+        if !changed_names.is_empty() {
+            self.names_changed(&changed_names);
+            let all = SheetHandle::all(&self.sheets);
+            affected = all.filter(|&sheet| self.tabs.is_live(sheet)).collect();
+        }
+
+        affected
     }
 }

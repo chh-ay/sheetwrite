@@ -137,17 +137,13 @@ pub(crate) fn for_each_table_ref(ast: &Ast, visit: &mut TableRefVisit<'_>) {
 /// Makes the references to the sheets `gone` wait for a sheet with that name
 /// again. Only the sheets of linked workbooks go this way; the text stays the same.
 pub(crate) fn unlink_sheet_refs(ast: &mut Ast, gone: &[SheetHandle], names: &[String]) -> bool {
-    let (sheet, quoted, target) = match *ast {
-        Ast::AbsCell(sheet, row, column, flags) => {
-            (sheet, flags.quoted(), Ast::Cell(row, column, flags))
-        }
-        Ast::AbsRange(sheet, r0, c0, r1, c1, flags) => {
-            let target = Ast::Range(r0, c0, r1, c1, flags);
-            (sheet, flags.start.quoted(), target)
-        }
-        _ => {
-            return ast.fold_children_mut(&mut |child| unlink_sheet_refs(child, gone, names));
-        }
+    let (sheet, quoted, target) = if let Ast::AbsCell(sheet, row, column, flags) = *ast {
+        (sheet, flags.quoted(), Ast::Cell(row, column, flags))
+    } else if let Ast::AbsRange(sheet, r0, c0, r1, c1, flags) = *ast {
+        let target = Ast::Range(r0, c0, r1, c1, flags);
+        (sheet, flags.start.quoted(), target)
+    } else {
+        return ast.fold_children_mut(&mut |child| unlink_sheet_refs(child, gone, names));
     };
     if !gone.contains(&sheet.handle) {
         return false;

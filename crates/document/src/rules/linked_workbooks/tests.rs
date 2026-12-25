@@ -53,8 +53,8 @@ fn no_two_sheets_have_one_id_be_they_tabs_or_linked() {
     let tab = Tab {
         sheet_id: SheetId::new("l1").unwrap(),
         name: SheetName::new("New").unwrap(),
-        kind: SheetKind::Worksheet,
         visibility: SheetVisibility::Visible,
+        kind: SheetKind::Worksheet,
     };
     let added = document.change_as_this_person(DocumentChanges {
         tabs: vec![TabChange::Add { place: 1, tab }],

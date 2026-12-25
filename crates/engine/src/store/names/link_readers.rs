@@ -21,21 +21,23 @@ impl CellStore {
         };
         let names = linked.names_in(&self.bindings.names);
 
-        let mut cells = Vec::new();
-        for (sheet, data) in SheetHandle::enumerate(self.sheets.iter()) {
-            for (cell, entry) in data.formulas.iter(&self.formula_slots) {
+        let sheets = SheetHandle::enumerate(self.sheets.iter());
+        let cells = sheets.flat_map(|(sheet, data)| {
+            let formulas = data.formulas.iter(&self.formula_slots);
+            let readers = formulas.filter(|(_, entry)| {
                 let tree = entry.ast.as_ref();
-                if !tree.is_some_and(|ast| linked.is_read_by(ast, &names)) {
-                    continue;
-                }
+                tree.is_some_and(|ast| linked.is_read_by(ast, &names))
+            });
 
+            readers.filter_map(move |(cell, _)| {
                 let mut spills = data.spill.installed_ranges();
                 let last = spills
                     .find(|range| range.anchor == cell)
                     .map_or(cell, |range| (range.row_end, range.col_end));
-                cells.extend(area_between(cell, last).map(|area| (sheet, area)));
-            }
-        }
+                Some((sheet, area_between(cell, last)?))
+            })
+        });
+        let reading_cells = cells.collect();
 
         let own = names
             .iter()
@@ -44,7 +46,7 @@ impl CellStore {
         let mut own_names: Vec<_> = own.map(|entry| entry.spelling.to_string()).collect();
         own_names.sort_unstable();
         LinkReaders {
-            cells,
+            cells: reading_cells,
             names: own_names,
         }
     }
@@ -72,25 +74,27 @@ impl Linked<'_> {
         let mut names = FxHashSet::default();
         loop {
             let before = names.len();
-            for (id, entry) in table.entries_with_ids() {
-                let mut definitions = entry.definitions.iter();
-                let is_reader = self.is_name(&entry.spelling)
-                    || definitions.any(|(_, own)| match own {
-                        DefinedName::Formula(formula) => {
-                            self.is_read_by(&formula.expression, &names)
-                        }
-                        DefinedName::Range(_) => self.is_read_by(&own.tree(), &names),
-                    });
-                if is_reader {
-                    names.insert(id);
-                }
-            }
+            let readers: Vec<_> = table
+                .entries_with_ids()
+                .filter(|(_, entry)| self.is_reader(entry, &names))
+                .map(|(id, _)| id)
+                .collect();
+            names.extend(readers);
 
             // A name can read one that comes after it in the table.
             if names.len() == before {
                 return names;
             }
         }
+    }
+
+    fn is_reader(&self, entry: &NameEntry, names: &FxHashSet<NameId>) -> bool {
+        let mut definitions = entry.definitions.iter();
+        self.is_name(&entry.spelling)
+            || definitions.any(|(_, own)| match own {
+                DefinedName::Formula(formula) => self.is_read_by(&formula.expression, names),
+                DefinedName::Range(_) => self.is_read_by(&own.tree(), names),
+            })
     }
 
     #[expect(

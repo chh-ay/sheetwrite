@@ -32,7 +32,13 @@ pub struct GivenLinkedSheet {
 }
 
 impl GivenLinkedSheet {
-    pub(super) fn read(input: &mut Input<'_, '_>) -> Self {
+    pub(super) fn read_all(input: &mut Input<'_, '_>) -> Vec<Self> {
+        let mut sheets = Vec::new();
+        input.each_entry(usize::MAX, |sheet| sheets.push(Self::read(sheet)));
+        sheets
+    }
+
+    fn read(input: &mut Input<'_, '_>) -> Self {
         let fields = Fields::open(input, &["name", "blocks"]);
         let mut blocks = Vec::new();
         fields.read("blocks", |list| {
@@ -82,8 +88,8 @@ impl Planner<'_> {
             return Err(not_possible(EditAction::SetLinkedValues));
         };
 
-        let sheets = given.iter().map(|sheet| self.linked_sheet(known, sheet));
-        let sheets = LinkedSheets::new(sheets.collect()).ok_or_else(|| {
+        let given_sheets = given.iter().map(|sheet| self.linked_sheet(known, sheet));
+        let sheets = LinkedSheets::new(given_sheets.collect()).ok_or_else(|| {
             let message = "Two sheets of the linked workbook have the same name.";
             Box::new(Problem::new(ProblemCode::NameTaken, message))
         })?;
@@ -110,8 +116,8 @@ impl Planner<'_> {
         let allowed = AllowedChange::linked_values(&after, changes);
 
         let whole = DocumentObject::from(OnDemandObject::LinkedWorkbook(Box::new(after)));
-        let patch = ObjectPatch::between(place.scope().clone(), &before, whole.into());
-        if let Some(patch) = patch.filter(|changed| !changed.is_empty()) {
+        let between = ObjectPatch::between(place.scope().clone(), &before, whole.into());
+        if let Some(patch) = between.filter(|changed| !changed.is_empty()) {
             self.keep_object(&place, EditedObject::Changed { before, patch });
         }
         self.list.changes.extend(allowed);
@@ -128,24 +134,7 @@ impl Planner<'_> {
 
             let mut is_read = !readers.names.is_empty();
             for (sheet, area) in &readers.cells {
-                let target = Target { sheet, area: *area };
-                self.check_size(&target)?;
-                let open = self.ask_locks(&target).open();
-                if !open.iter().any(|cells| cells.area() == *area) {
-                    // The refusal is reported already.
-                    is_read = true;
-                    continue;
-                }
-
-                for cells in self.writable(&target, open)? {
-                    let shown = self.workbook.shown_values(cells.open().cells());
-                    let block = shown.ok_or_else(|| {
-                        let message = "A formula with a link has no result to keep yet.";
-                        let problem = Problem::new(ProblemCode::NotLoaded, message);
-                        Box::new(problem.at(target.reference(*area)))
-                    })?;
-                    self.keep_write(&target, cells, block)?;
-                }
+                is_read |= !self.keep_results(&Target { sheet, area: *area })?;
             }
 
             if !is_read {
@@ -154,6 +143,27 @@ impl Planner<'_> {
         }
 
         Ok(())
+    }
+
+    /// Returns `false` when a lock closes some of the cells, which is reported then.
+    fn keep_results(&mut self, target: &Target<'_>) -> Result<bool, Refusal> {
+        self.check_size(target)?;
+        let open = self.ask_locks(target).open();
+        if !open.iter().any(|cells| cells.area() == target.area) {
+            return Ok(false);
+        }
+
+        for cells in self.writable(target, open)? {
+            let shown = self.workbook.shown_values(cells.open().cells());
+            let block = shown.ok_or_else(|| {
+                let message = "A formula with a link has no result to keep yet.";
+                let problem = Problem::new(ProblemCode::NotLoaded, message);
+                Box::new(problem.at(target.reference(target.area)))
+            })?;
+            self.keep_write(target, cells, block)?;
+        }
+
+        Ok(true)
     }
 
     /// Without the workbook, whatever reads it would show `#REF!`.

@@ -126,10 +126,7 @@ impl LinkedWorkbooks {
 
         let mut workbooks = Vec::with_capacity(self.links.len());
         let mut sheets = FxHashMap::default();
-        for (number, linked) in (1..).zip(&self.links) {
-            let Some(linked) = linked else {
-                continue;
-            };
+        for (number, linked) in (1..).zip(self.links.iter().flatten()) {
             let Some(workbook) = linked.in_document(number, problems) else {
                 let message = format!("The linked workbook {} can't be used.", linked.name);
                 problems.report((ProblemCode::LinkedWorkbookNotLoaded, &message), None);
@@ -223,7 +220,10 @@ impl Linked {
                 let message =
                     format!("The saved values of {shown} take too much space and were left out.");
                 problems.report((ProblemCode::LinkedValuesNotLoaded, &message), None);
-            } else if let Some(handle) = store.sheet_called(&shown) {
+                continue;
+            }
+
+            if let Some(handle) = store.sheet_called(&shown) {
                 fill_sheet(handle, sheet, store);
             }
         }

@@ -11,11 +11,13 @@ use crate::text_rules::folded;
 
 /// The spelling that finds an object of this type by its name.
 pub(crate) fn own_name_key(object_type: ObjectType, name: &str) -> String {
-    match object_type {
-        ObjectType::SavedQuery => folded(name),
+    if object_type == ObjectType::SavedQuery {
+        folded(name)
+    } else if object_type == ObjectType::LinkedWorkbook {
         // Formulas find the workbook by this key.
-        ObjectType::LinkedWorkbook => sheet_name_key(&format!("[{name}]")),
-        _ => name_key(name),
+        sheet_name_key(&format!("[{name}]"))
+    } else {
+        name_key(name)
     }
 }
 

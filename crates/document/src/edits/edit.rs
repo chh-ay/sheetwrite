@@ -330,15 +330,9 @@ impl Edit {
             }
             EditAction::SetLinkedValues => {
                 let fields = Fields::open(input, &["action", "id", "sheets"]);
-                let mut sheets = Vec::new();
-                fields.read("sheets", |list| {
-                    list.each_entry(usize::MAX, |sheet| {
-                        sheets.push(GivenLinkedSheet::read(sheet));
-                    });
-                });
                 Self::SetLinkedValues {
                     id: fields.field("id"),
-                    sheets,
+                    sheets: fields.read("sheets", GivenLinkedSheet::read_all),
                 }
             }
             EditAction::RemoveObject => {
