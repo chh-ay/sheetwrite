@@ -111,8 +111,11 @@ impl CellStore {
         let mut from = 0;
         while let Some(id) = open.id_at(from) {
             from += 1;
-            // Nothing has a result that rests on a formula that never had one.
-            let has_had_one = !affected.contains(id) || results.spill_pass().has_run(id);
+            // Nothing has a result that rests on a formula that never had one. A spill
+            // that hasn't run yet can still fill its cells from the last pass.
+            let has_had_one = !affected.contains(id)
+                || results.spill_pass().has_run(id)
+                || self.held_cells(id).is_some();
             if from > chain.len() && !results.has(id) && !has_had_one {
                 continue;
             }
