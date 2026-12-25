@@ -313,7 +313,7 @@ import {
 } from "./ranges.js";
 import { endOfSets, type SetRun, setRunAt } from "./set-runs.js";
 import { type MovedRestores, NO_RESTORES, SheetObjects } from "./sheet-objects.js";
-import { SheetRegistry } from "./sheet-registry.js";
+import { SheetRegistry, type SheetHandles } from "./sheet-registry.js";
 import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
 import { spillHolderOperations } from "./spill-holders.js";
@@ -5838,9 +5838,40 @@ export class StoreDataEngine {
 
   /** Build everything before any live store is changed. Commit is synchronous and non-allocating. */
   prepareMemoryRelease(instance: EngineInstance): PreparedEngineMemoryRelease | null {
-    if (this.disposed) return null;
+    return this.disposed ? null : this.prepare_state(instance, this.wasm.exportMemoryState());
+  }
 
-    const replacement = instance.CellStore.importMemoryState(this.wasm.exportMemoryState());
+  /** Everything that a document holds but its cells; {@link cellsPiece} has those. */
+  documentWithoutCells(id: string | undefined, version: number | undefined): WorkbookSnapshot {
+    return this.withoutCells(
+      () => false,
+      () => this.exportSnapshot(id, version),
+    );
+  }
+
+  /**
+   * The cells and what the engine knows of them, in pieces of a few
+   * milliseconds; undefined after the last. They need the engine family
+   * `memory`, and fit together only when nothing changes in between.
+   */
+  cellsPiece(position: number): Uint8Array<ArrayBuffer> | undefined {
+    return this.wasm.exportMemoryPiece(position) as Uint8Array<ArrayBuffer> | undefined;
+  }
+
+  /**
+   * Takes all pieces of {@link cellsPiece} into a store made for their document.
+   * `stopped` wrote them, when its sheets had these `handles`.
+   */
+  restoreCells(cells: Uint8Array, handles: SheetHandles, stopped: StoreDataEngine): void {
+    this.sheets.takeHandles(handles);
+    this.styles.clear();
+    this.prepare_state(getEngine(), cells).commit();
+    this.objects.continueAfter(stopped.objects);
+    this.snapshot_authoritative = true;
+  }
+
+  private prepare_state(instance: EngineInstance, state: Uint8Array): PreparedEngineMemoryRelease {
+    const replacement = instance.CellStore.importMemoryState(state);
     const history: Array<{
       replacement: RangeSnapshot;
       replace(resource: RangeSnapshot): void;

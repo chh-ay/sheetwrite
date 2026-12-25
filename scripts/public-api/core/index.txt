@@ -2545,8 +2545,9 @@ interface GridEvents
     "chart-select": ChartRef | null;
     "chart-activate": ChartRef;
     "picture-select": PictureRef | null;
-    "engine-failed": {
-      error: SheetwriteError
+    "engine-failed": EngineFailedEvent;
+    "engine-restarted": {
+      notMade: readonly Transaction[]
     };
     "engine-family-error": {
       families: readonly EngineFamily[];
@@ -5121,6 +5122,7 @@ class SheetwriteStore
       readonly col: number;
       readonly value: CellScalar;
     }, undefined>;
+    changesSinceKept: readonly Transaction[];
     circularReferences: () => readonly (readonly CellAddress[])[];
     clearView: (sheet: SheetId) => ApplyTransactionResult;
     columnFilters: (sheet: SheetId) => ReadonlyMap<number, ColumnFilter>;
@@ -5169,8 +5171,11 @@ class SheetwriteStore
     hasView: (sheet: SheetId) => boolean;
     hiddenRows: (sheet: SheetId) => number[];
     hideRows: (sheet: SheetId, rows: readonly number[]) => ApplyTransactionResult;
+    isKept: boolean;
+    isKeptLong: boolean;
     isPaged: (sheet: SheetId) => boolean;
     isRangeFullyLoaded: (input: Range) => boolean;
+    keepDocument: () => Promise<void>;
     loadPage: (sheet: SheetId, page: DataSourcePage, protect?: (addr: CellAddress) => boolean, columnTypes?: DataColumnTypes) => void;
     on: (_evt: "change", fn: ChangeListener) => () => void;
     queryCapability: (sheet: SheetId) => QueryCapability;
@@ -5188,6 +5193,7 @@ class SheetwriteStore
     resetFormulaMatrixResourcePeak: () => void;
     resetRangeMutationAllocationStats: () => void;
     resetRuntimeResourceAccounting: () => void;
+    restart: () => Promise<readonly Transaction[]>;
     rowGroups: (sheet: SheetId) => readonly RowGroup[];
     searchCells: (sheet: SheetId, query: string, opts?: {
       matchCase?: boolean;
@@ -5219,6 +5225,7 @@ class SheetwriteStore
     sortRange: (range: Range, keys: readonly SortKey[], options?: {
       hasHeader?: boolean;
     }) => ApplyTransactionResult;
+    stoppedChange: Transaction | null;
     takeOver: (filled: SheetwriteStore) => void;
     ungroupRows: (sheet: SheetId, start: number, end: number) => ApplyTransactionResult;
     viewRowCount: (sheet: SheetId) => number;

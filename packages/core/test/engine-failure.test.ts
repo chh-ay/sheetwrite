@@ -1,12 +1,13 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 
 import { releaseEngineMemory } from "../src/engine-memory.js";
-import { getEngine } from "../src/engine.js";
+import { getEngine, loadEngineFamilies } from "../src/engine.js";
 import { SheetwriteError } from "../src/errors.js";
 import { buildGrid } from "../src/grid-start.js";
 import { GridImpl, initSheetwrite, isSheetwriteReady } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
 import { StoreDataEngine } from "../src/store/data-engine.js";
+import { SyncCoordinator } from "../src/sync.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { DocumentOp, GridEvents } from "../src/types.js";
 import { XlsxFile } from "../src/xlsx-file.js";
@@ -104,6 +105,258 @@ function stop_through(store: { applyTransaction: SheetwriteStore["applyTransacti
     apply_patches.mockRestore();
   }
 }
+
+/** What the browsers throw when their stack runs out inside the engine. */
+function out_of_stack(name: string, message: string, stack: string): Error {
+  return Object.assign(new RangeError(message), { name, stack });
+}
+
+const STOPS: [string, Error][] = [
+  ["a trap", new WebAssembly.RuntimeError("unreachable")],
+  [
+    "Chromium's stack",
+    out_of_stack(
+      "RangeError",
+      "Maximum call stack size exceeded",
+      "RangeError: Maximum call stack size exceeded\n    at wasm://wasm/2f834b82:wasm-function[0]:0x1f",
+    ),
+  ],
+  [
+    "Firefox's stack",
+    out_of_stack(
+      "InternalError",
+      "too much recursion",
+      "@engine.js > WebAssembly.Module:wasm-function[0]:0x1f",
+    ),
+  ],
+  [
+    "WebKit's stack",
+    out_of_stack(
+      "RangeError",
+      "Maximum call stack size exceeded.",
+      "0@wasm-function[0]\n0@wasm-function[0]",
+    ),
+  ],
+];
+
+/** From now on every change that holds `text` stops the engine, also when it's made again. */
+function stop_at_every(text: string, by: Error = STOPS[0]![1]): void {
+  const { applyPatches: apply_patches } = StoreDataEngine.prototype;
+  spyOn(StoreDataEngine.prototype, "applyPatches").mockImplementation(function (
+    this: StoreDataEngine,
+    ...given
+  ) {
+    if (!JSON.stringify(given[0]).includes(text)) return Reflect.apply(apply_patches, this, given);
+    poison(this);
+    throw by;
+  });
+}
+
+const text_at = (grid: GridImpl, row: number) =>
+  grid.store.getCell({ sheet: "s1", row, col: 0 }).resolved;
+
+/** The next notice of the grid that holds `words`. Every way through a restart ends with one. */
+function notice_with(grid: GridImpl, words: string): Promise<string> {
+  const { promise, resolve } = Promise.withResolvers<string>();
+  const notify = grid.notify.bind(grid);
+  spyOn(grid, "notify").mockImplementation((options) => {
+    if (options.message.includes(words)) resolve(options.message);
+    return notify(options);
+  });
+  return promise;
+}
+
+/** A grid whose document is kept, as every grid does by itself a second after its first paint. */
+async function mount_kept_grid(): Promise<{ grid: GridImpl; store: SheetwriteStore }> {
+  const grid = mount_grid();
+  const store = grid.store as SheetwriteStore;
+  await loadEngineFamilies(["memory"]);
+  await store.keepDocument();
+  return { grid, store };
+}
+
+describe("restart after an engine failure", () => {
+  it("keeps every change but the one that was being made", async () => {
+    const { grid } = await mount_kept_grid();
+    const range = { sheet: "s1", start: { row: 1, col: 0 }, end: { row: 2, col: 1 } };
+    grid.applyTransaction({ patches: [set_text("kept")] });
+    grid.setSelection({ kind: "range", range });
+    const failures: Array<GridEvents["engine-failed"]> = [];
+    grid.on("engine-failed", (event) => failures.push(event));
+
+    const notice = notice_with(grid, "had to restart");
+    stop_through(grid);
+
+    expect(await notice).toContain("“lost”");
+    expect(failures[0]?.change?.patches).toEqual([set_text("lost")]);
+    expect(text_at(grid, 0)).toBe("kept");
+    expect(grid.getSelection()).toMatchObject({ kind: "range", range });
+    expect(grid.applyTransaction({ patches: [set_text("after")] }).status).toBe("applied");
+    expect(text_at(grid, 0)).toBe("after");
+    grid.destroy();
+  });
+
+  it.each(STOPS)("leaves out a change that stops the new engine too, by %s", async (_, by) => {
+    const { grid } = await mount_kept_grid();
+    for (const text of ["first", "bad", "third"]) {
+      grid.applyTransaction({ patches: [set_text(text)] });
+    }
+    const restarts: Array<GridEvents["engine-restarted"]> = [];
+    grid.on("engine-restarted", (event) => restarts.push(event));
+
+    const notice = notice_with(grid, "had to restart");
+    stop_through(grid);
+    stop_at_every("bad", by);
+    await notice;
+
+    expect(restarts.map(({ notMade }) => notMade.map(({ patches }) => patches))).toEqual([
+      [[set_text("bad")], [set_text("third")]],
+    ]);
+    expect(text_at(grid, 0)).toBe("first");
+    grid.destroy();
+  });
+
+  it("stops the sync when changes are left out, until the document is loaded again", async () => {
+    const { grid, store } = await mount_kept_grid();
+    const reloads: string[] = [];
+    const never_answers = {
+      load: () => new Promise<never>(() => {}),
+      commit: () => new Promise<never>(() => {}),
+    };
+    const sync = new SyncCoordinator(grid, never_answers, { documentId: "d", serverVersion: 0 });
+    sync.on(({ type }) => type.startsWith("reload") && reloads.push(type));
+    for (const text of ["first", "second", "bad", "fourth", "fifth"]) {
+      grid.applyTransaction({ patches: [set_text(text)] });
+    }
+
+    const notice = notice_with(grid, "had to restart");
+    stop_through(grid);
+    stop_at_every("bad");
+    await notice;
+    mock.restore();
+    await sync.applyVersionedOperation({
+      version: 1,
+      operations: [set_text("from somebody else")],
+    });
+
+    expect(reloads).toEqual(["reload-required"]);
+    expect(text_at(grid, 0)).toBe("second");
+    expect(grid.applyTransaction({ patches: [set_text("on top")] }).status).not.toBe("applied");
+    // What was typed after the bad change isn't lost: it still waits for the server.
+    expect(sync.pendingCount).toBe(5);
+
+    await sync.resumeAfterReload({ ...store.exportSnapshot(), version: 6 });
+    expect(grid.applyTransaction({ patches: [set_text("after")] }).status).toBe("applied");
+    sync.destroy();
+    grid.destroy();
+  });
+
+  it("keeps the notes from before and between two restarts", async () => {
+    const { grid } = await mount_kept_grid();
+    const notes = ["before", "between", "after"];
+    const place_of = (row: number) => ({ sheet: "s1", row, col: 0 });
+
+    grid.setNote(place_of(0), "before");
+    for (const row of [1, 2]) {
+      const notice = notice_with(grid, "had to restart");
+      stop_through(grid);
+      await notice;
+      grid.setNote(place_of(row), notes[row]!);
+    }
+
+    expect(notes.map((_, row) => grid.getNote(place_of(row)))).toEqual(notes);
+    grid.destroy();
+  });
+
+  it("shows the document from before when the engine stops while another one opens", async () => {
+    const { grid, store } = await mount_kept_grid();
+    grid.applyTransaction({ patches: [set_text("typed")] });
+    const other = store.exportSnapshot();
+    const engine = getEngine();
+    spyOn(StoreDataEngine.prototype, "hydrateSnapshot").mockImplementationOnce(() => {
+      spyOn(engine, "firstPanic").mockReturnValue("a row was read above, at cells.rs:1");
+      trap();
+    });
+
+    const notice = notice_with(grid, "had to restart");
+    const failure = await grid.importWorkbook(other).catch((error: unknown) => error);
+
+    expect(expect_engine_failed(failure).cause).toMatchObject({
+      message: "a row was read above, at cells.rs:1",
+    });
+    expect(await notice).toContain("Everything is here");
+    expect(text_at(grid, 0)).toBe("typed");
+    grid.destroy();
+  });
+
+  it("leaves everything to an app that prevents it", async () => {
+    const { grid, store } = await mount_kept_grid();
+    const restart = spyOn(store, "restart");
+    grid.on("engine-failed", (event) => event.preventDefault());
+
+    stop_through(grid);
+    // The grid would have asked for this module first, and restarted then.
+    await import("../src/engine-restart.js");
+
+    expect(restart).not.toHaveBeenCalled();
+    expect(isSheetwriteReady()).toBe(false);
+    grid.destroy();
+  });
+
+  it("goes on when an app's own code runs out of stack", async () => {
+    const { grid, store } = await mount_kept_grid();
+    const endless = (depth: number): number => endless(depth + 1) + 1;
+    const stop_listening = store.on("change", () => endless(0));
+
+    expect(() => store.applyTransaction({ patches: [set_text("typed")] })).toThrow(RangeError);
+    stop_listening();
+
+    expect(isSheetwriteReady()).toBe(true);
+    expect(text_at(grid, 0)).toBe("typed");
+    grid.destroy();
+  });
+
+  it("keeps every change when the engine stops while it calculates", async () => {
+    const { grid, store } = await mount_kept_grid();
+    grid.applyTransaction({ patches: [set_text("typed")] });
+    spyOn(StoreDataEngine.prototype, "recomputeVolatile").mockImplementationOnce(trap);
+
+    const notice = notice_with(grid, "had to restart");
+    expect_engine_failed(caught(() => store.recalculateVolatile()));
+
+    expect(await notice).toContain("Everything is here");
+    expect(text_at(grid, 0)).toBe("typed");
+    grid.destroy();
+  });
+
+  it("restarts once, not again and again, when it stops at a picture", async () => {
+    const { grid, store } = await mount_kept_grid();
+    grid.applyTransaction({ patches: [set_text("typed")] });
+    const restart = spyOn(store, "restart");
+    spyOn(SheetwriteStore.prototype, "getVisibleWindow").mockImplementation(trap);
+
+    const notice = notice_with(grid, "can't go on");
+    grid.refresh();
+    await notice;
+
+    expect(restart).toHaveBeenCalledTimes(1);
+    expect(store.changesSinceKept.map(({ patches }) => patches)).toEqual([[set_text("typed")]]);
+    grid.destroy();
+  });
+
+  it("says so when the workbook can't be made again", async () => {
+    const { grid } = await mount_kept_grid();
+    spyOn(StoreDataEngine.prototype, "restoreCells").mockImplementation(trap);
+    const report_error = spyOn(globalThis, "reportError").mockImplementation(() => {});
+
+    const notice = notice_with(grid, "can't go on");
+    stop_through(grid);
+
+    await notice;
+    expect(report_error).toHaveBeenCalledTimes(1);
+    grid.destroy();
+  });
+});
 
 describe("engine failure", () => {
   it("stops the engine on a trap and makes every grid on it read-only", async () => {

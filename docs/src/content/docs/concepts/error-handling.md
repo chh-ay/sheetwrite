@@ -162,43 +162,51 @@ The worker requests do not return promises, so no request stays pending after a 
 
 ## Engine failure
 
-A WASM trap, for example `RuntimeError: unreachable` after an internal engine
-panic, leaves the engine instance half-written. Sheetwrite never calls that
-instance again:
+An internal mistake can stop the engine, for example with
+`RuntimeError: unreachable`. Its memory can then hold half a change, so
+Sheetwrite never calls that engine again.
 
-- The call that trapped throws a `SheetwriteError` with code `engine-failed` and operation `engine`. Its `cause` is the trap.
-- Every grid on that instance emits `engine-failed` once. It keeps its last frame, becomes read-only and does not read its store again. `setReadOnly(false)` does not undo this.
-- Every store on that instance throws `engine-failed` from `applyTransaction`, `recalculateVolatile` and `loadPage`. `isSheetwriteReady()` returns `false`.
-- A trap while `releaseEngineMemory()` prepares its copy also stops the engine, because the trap can come from the live instance.
+**A grid that can be edited restarts by itself.** It keeps the document outside
+the engine: a copy from soon after the start, and every finished change since.
+From these a new engine makes the workbook again.
 
-One grid can also stop alone. When an edit is refused and Sheetwrite can't take
-back the part it already applied, only the grid of that workbook emits
-`engine-failed`, and only its store throws it. The message names the reason, and
-`cause` holds the error. `isSheetwriteReady()` stays `true` and other grids go on.
-Neither the refused edit nor any part of it was sent to your data source or to
-other people.
+- Every finished change is there, saved or not. The selection stays.
+- The change that was being made isn't there. A message says so, shows what was typed, and offers to copy it.
+- If a finished change stops the new engine too, that change and all after it are left out. The message says so, and `engine-restarted` gives them as `notMade`.
+- Undo starts anew.
 
-To continue, destroy the grid and call `createGrid` with a document that you
-saved, for example through persistence or sync. It starts the engine again. The
-restart uses the same compiled module and does not download it again. Do
-not read the failed grid or store to get the document: its engine state is not
-reliable.
+A read-only grid has nothing to lose, so it doesn't keep a copy. It shows its
+last picture and a message that asks to reload the page. An editable grid does
+the same when its workbook can't be made again, and then offers to copy what was
+typed since the copy.
 
-Edits that were applied before the failure but not saved yet are not lost if
-your app has them outside the engine:
+In your code:
 
-- **With `SyncCoordinator`**, `sync.pendingCommits()` still returns them after the failure. With a `pendingStorage`, a new coordinator for the same document restores and sends them; see [Durable pending commits](/docs/features/collaboration/#durable-pending-commits). Without one, keep the result before you dispose the coordinator.
-- **With your own saving**, use the operations from the `change` events that your server has not confirmed.
+- The call that stopped the engine throws a `SheetwriteError` with code `engine-failed` and operation `engine`. Its `cause` is the trap.
+- Every grid on that engine emits `engine-failed`, with the unfinished change as `change`. Until the restart is done, it is read-only.
+- A store without a grid throws `engine-failed` from `applyTransaction`, `recalculateVolatile` and `loadPage`. `isSheetwriteReady()` returns `false` until `await initSheetwrite()`.
 
-```ts prelude="wasm" partial="requires surrounding host state" title="Restart after an engine failure"
+One grid can also stop alone, when an edit is refused and Sheetwrite can't take
+back the part it already applied. That grid restarts in the same way, and other
+grids go on. Neither the refused edit nor any part of it was sent to your data
+source or to other people.
+
+To do all of this yourself, call `preventDefault()`. Then destroy the grid and
+create a new one from a document that you saved, not from the failed grid or
+store. The new engine uses the same compiled module and downloads nothing.
+[`sync.pendingCommits()`](/docs/features/collaboration/#durable-pending-commits)
+still returns the edits that weren't sent.
+
+```ts prelude="wasm" partial="requires surrounding host state" title="Restart from your own document"
 import { createGrid, type Grid, type WorkbookSnapshot } from "@sheetwrite/core";
 declare const host: HTMLElement;
 declare function lastSavedSnapshot(): Promise<WorkbookSnapshot>;
 declare function useGrid(next: Grid): void;
 declare function reportEngineFailure(code: string): void;
 
-grid.on("engine-failed", async ({ error }) => {
-  reportEngineFailure(error.code);
+grid.on("engine-failed", async (event) => {
+  event.preventDefault();
+  reportEngineFailure(event.error.code);
   grid.destroy();
   useGrid(await createGrid(host, { snapshot: await lastSavedSnapshot() }));
 });

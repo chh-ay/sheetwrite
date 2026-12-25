@@ -70,6 +70,7 @@ class CellStore
     dataEdgeOrdered: (sheet: number, order: Uint32Array | number[], row: number, column: number, d_row: number, d_col: number) => number;
     distinctValues: (sheet: number, column: number, limit: number) => DistinctColumn;
     distinctValuesInRows: (sheet: number, column: number, start_row: number, end_row: number, limit: number, rows: Uint32Array | number[] | null | undefined, counted: boolean) => DistinctColumn;
+    exportMemoryPiece: (position: number) => Uint8Array | undefined;
     exportMemoryState: () => Uint8Array;
     filterRows: (sheet: number, column: number, needle: string) => Uint32Array;
     filterRowsMulti: (sheet: number, columns: Uint32Array | number[], kinds: Uint8Array | number[], flags: Uint8Array | number[], nums: Float64Array | number[], num_counts: Uint32Array | number[], text_counts: Uint32Array | number[], value_nums: Float64Array | number[], value_texts: string[]) => Uint32Array;
@@ -117,7 +118,6 @@ class CellStore
     poolStrings: (ids: Uint32Array | number[]) => string[];
     previewFormula: (cell: Uint32Array | number[], source: string, out: Float64Array) => string | undefined;
     previewFormulaWith: (cell: Uint32Array | number[], source: string, kind: number, number: number, text: string, out: Float64Array) => string | undefined;
-    queryResourceStats: () => Float64Array;
     rangeFullyLoaded: (sheet: number, r0: number, c0: number, r1: number, c1: number) => boolean;
     rangeStyleIds: (sheet: number, r0: number, c0: number, r1: number, c1: number) => Uint32Array;
     readSpans: (sheet: number, start_row: number, end_row: number, column: number) => Uint32Array;
@@ -139,7 +139,6 @@ class CellStore
     removeTable: (id: string) => boolean;
     renameSheet: (sheet: number, id: string, name: string) => boolean;
     resetFormulaMatrixResourceStats: () => void;
-    resetQueryResourceStats: () => void;
     resizeColumns: (sheet: number, length: number) => boolean;
     resizeRows: (sheet: number, length: number) => boolean;
     restoreRange: (sheet: number, r0: number, c0: number, snapshot: RangeSnapshot) => boolean;
@@ -406,6 +405,10 @@ interface InitOutput
     readonly cellstore_dataEdgeOrdered: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
     readonly cellstore_distinctValues: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_distinctValuesInRows: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
+    readonly cellstore_exportMemoryPiece: (a: number, b: number) => [number,
+      number,
+      number,
+      number];
     readonly cellstore_exportMemoryState: (a: number) => [number,
       number,
       number,
@@ -481,8 +484,6 @@ interface InitOutput
       number];
     readonly cellstore_previewFormulaWith: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: any) => [number,
       number];
-    readonly cellstore_queryResourceStats: (a: number) => [number,
-      number];
     readonly cellstore_rangeFullyLoaded: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_rangeStyleIds: (a: number, b: number, c: number, d: number, e: number, f: number) => [number,
       number];
@@ -509,7 +510,6 @@ interface InitOutput
     readonly cellstore_removeTable: (a: number, b: number, c: number) => number;
     readonly cellstore_renameSheet: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_resetFormulaMatrixResourceStats: (a: number) => void;
-    readonly cellstore_resetQueryResourceStats: (a: number) => void;
     readonly cellstore_resizeColumns: (a: number, b: number, c: number) => number;
     readonly cellstore_resizeRows: (a: number, b: number, c: number) => number;
     readonly cellstore_restoreRange: (a: number, b: number, c: number, d: number, e: number) => number;
@@ -643,6 +643,8 @@ interface InitOutput
       number,
       number,
       number];
+    readonly firstPanic: () => [number,
+      number];
     readonly formulaAfterEdit: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
       number];
     readonly formulaTokens: (a: number, b: number) => [number,
@@ -720,6 +722,7 @@ interface InitOutput
       number];
     readonly rangesnapshot_styleIds: (a: number) => [number,
       number];
+    readonly remember_panics: () => void;
     readonly removeFormulaSheet: (a: number, b: number, c: number, d: number) => [number,
       number];
     readonly renameDaxReference: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number,
@@ -1120,6 +1123,10 @@ variable families
     hasFailed(): boolean;
   }
 
+function firstPanic
+  (): string
+    | undefined
+
 function formulaAfterEdit
   (source: string, edited_sheet: string, on_edited_sheet: boolean, edits: Uint32Array | number[]): string
 
@@ -1175,6 +1182,9 @@ function rangeAfterCellMove
 
 function rangeWithout
   (range: Uint32Array | number[], holes: Uint32Array | number[]): Uint32Array
+
+function remember_panics
+  (): void
 
 function removeFormulaSheet
   (source: string, sheet: string): string

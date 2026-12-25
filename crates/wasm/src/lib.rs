@@ -17,6 +17,7 @@ pub mod moving_cells;
 pub mod names_and_tables;
 pub mod number_formats;
 pub mod objects;
+pub mod panics;
 pub mod pivots;
 pub mod range_snapshots;
 pub mod searching_and_sorting;

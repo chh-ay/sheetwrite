@@ -363,6 +363,8 @@ export class SyncCoordinator {
   private outstanding_conflict?: { response: ConflictResponse; appliedVersion: number };
   private readonly limits: Readonly<SyncCoordinatorLimits>;
   private readonly dispose_grid: () => void;
+  /** Set when a restart of the engine left out changes, until the app loads the document again. */
+  private lacks_changes = false;
   private readonly ready_promise: Promise<void>;
   private dispose_remote?: () => void;
   private hydrating: boolean;
@@ -401,10 +403,18 @@ export class SyncCoordinator {
         : { phase: "online" };
     this.hydrating = options.pendingStorage !== undefined;
 
-    this.dispose_grid = registerGridTransactionAdmission(grid, {
+    const dispose_admission = registerGridTransactionAdmission(grid, {
       reserve: (operations) => this.reserve_local_transaction(operations),
       preservesOperations: true,
     });
+    const stop_listening = grid.on("engine-restarted", () => {
+      this.lacks_changes = true;
+      this.emit_reload_required(this.version);
+    });
+    this.dispose_grid = () => {
+      dispose_admission();
+      stop_listening();
+    };
     this.ready_promise = this.hydrating
       ? Promise.resolve()
           .then(() => this.restore_pending())
@@ -865,7 +875,8 @@ export class SyncCoordinator {
    * gap starts recovery through `recoverVersionGap`, or asks for a reload.
    */
   applyVersionedOperation(operation: VersionedOperation): Promise<void> {
-    if (this.destroyed) return Promise.resolve();
+    // The document that the app loads again has this version.
+    if (this.destroyed || this.lacks_changes) return Promise.resolve();
     let inspected: InspectedVersionedOperation;
     try {
       inspected = inspectVersionedOperation(operation, this.limits);
@@ -945,6 +956,7 @@ export class SyncCoordinator {
     const queue = await this.persist_queue_onto(version);
     if (this.destroyed) return;
     this.version = version;
+    this.lacks_changes = false;
     this.outstanding_conflict = undefined;
     this.clear_gap_buffer();
     this.adopt_queue_base(queue);
@@ -1161,12 +1173,12 @@ export class SyncCoordinator {
   private reserve_local_transaction(
     operations: readonly DocumentOp[],
   ): GridTransactionAdmissionDecision {
-    if (this.destroyed || this.hydrating || this.hydration_error !== undefined) {
-      const reason = this.destroyed
-        ? "destroyed"
-        : this.hydrating
-          ? "restoring durable records"
-          : "unavailable after a restore failure";
+    const { destroyed, hydrating, lacks_changes } = this;
+    if (destroyed || hydrating || lacks_changes || this.hydration_error !== undefined) {
+      let reason = "unavailable after a restore failure";
+      if (destroyed) reason = "destroyed";
+      else if (hydrating) reason = "restoring durable records";
+      else if (lacks_changes) reason = "waiting until the document is loaded again";
       return this.reject_pending_capacity(
         "pending-commits",
         this.limits.maxPendingCommits + 1,

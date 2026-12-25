@@ -4,7 +4,7 @@
 import type { EngineInstance } from "@sheetwrite/wasm";
 import { createEngineFromModule } from "@sheetwrite/wasm";
 
-import { isEngineTrap } from "./engine.js";
+import { isEngineFault, isEngineTrap } from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 
@@ -43,6 +43,7 @@ export function noRoomError(
 
 /** Whether creating or filling a store failed for want of memory. */
 export function isAllocationFailure(error: unknown): boolean {
+  if (isEngineFault(error)) return false;
   if (error instanceof RangeError) return true;
   if (error instanceof SheetwriteError) return error.code === "resource-limit";
   if (typeof error === "string") return ALLOCATION_MESSAGE.test(error);
@@ -71,7 +72,7 @@ function rehearsed_bytes(
   try {
     open(rehearsal);
   } catch (error) {
-    if (is_out_of_memory(error)) return undefined;
+    if (rehearsal.firstPanic() === undefined && is_out_of_memory(error)) return undefined;
   } finally {
     rehearsal.retire();
   }

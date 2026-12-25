@@ -62,7 +62,6 @@ impl CellStore {
         let sheets = self.tabs.names().len();
 
         let (ast, features) = if input.bool()? {
-            #[expect(clippy::map_err_ignore, reason = "the host needs only the failure")]
             let (tree, features) = self
                 .resolve_formula_ast(&source, sheet, row, column)
                 .map_err(|_| "invalid transferred formula".to_owned())?;
@@ -278,13 +277,77 @@ impl CellStore {
     /// Everything the store holds, for [`Self::read_memory_state`]. Fails while a
     /// page is loading or a change is being applied.
     pub fn memory_state(&self) -> Result<Vec<u8>, &'static str> {
-        if !self.edit.is_idle() {
-            return Err("engine memory release requires an idle store");
+        self.is_ready_to_copy()?;
+
+        let mut out = Writer::default();
+        for piece in self.state_pieces() {
+            self.write_piece(piece, &mut out);
         }
 
+        Ok(out.0)
+    }
+
+    /// The bytes of [`Self::memory_state`] at `position` in the list of its
+    /// pieces; `None` after the last. They fit together only when nothing
+    /// changes the store in between.
+    pub fn memory_state_piece(&self, position: usize) -> Result<Option<Vec<u8>>, &'static str> {
+        self.is_ready_to_copy()?;
+
+        Ok(self.state_pieces().nth(position).map(|piece| {
+            let mut out = Writer::default();
+            self.write_piece(piece, &mut out);
+            out.0
+        }))
+    }
+
+    const fn is_ready_to_copy(&self) -> Result<(), &'static str> {
+        if self.edit.is_idle() {
+            Ok(())
+        } else {
+            Err("the engine's memory can't be copied during an edit")
+        }
+    }
+
+    fn state_pieces(&self) -> impl Iterator<Item = StatePiece> + '_ {
+        let sheets = self.sheets.iter().enumerate().flat_map(|(sheet, data)| {
+            let formulas = (0..data.formulas.len())
+                .step_by(FORMULAS_IN_PIECE)
+                .map(move |first| StatePiece::Formulas { sheet, first });
+            std::iter::once(StatePiece::Cells { sheet }).chain(formulas)
+        });
+
+        std::iter::once(StatePiece::Start)
+            .chain(sheets)
+            .chain(std::iter::once(StatePiece::End))
+    }
+
+    fn write_piece(&self, piece: StatePiece, out: &mut Writer) {
+        match piece {
+            StatePiece::Start => self.write_start(out),
+            StatePiece::Cells { sheet } => {
+                let data = &self.sheets[sheet];
+                data.write_transfer(out);
+                out.usize(data.formulas.len());
+            }
+            StatePiece::Formulas { sheet, first } => {
+                let formulas = self.sheets[sheet].formulas.iter(&self.formula_slots);
+                for ((row, column), entry) in formulas.skip(first).take(FORMULAS_IN_PIECE) {
+                    out.u32(row);
+                    out.u32(column);
+                    write_formula(out, entry, &self.written_names());
+                }
+            }
+            StatePiece::End => {
+                let location = |id| self.formula_slots.location(id);
+                self.circular.write_transfer(out, location);
+            }
+        }
+    }
+
+    fn write_start(&self, out: &mut Writer) {
         // Every field is named, so a new one is written here or left out on purpose.
         let Self {
-            sheets: _, // `write_sheets` below
+            sheets: _, // pieces of their own
             tabs,
             objects,
             strings,
@@ -295,7 +358,7 @@ impl CellStore {
             time,
             random,
             limits,
-            circular,
+            circular: _, // `StatePiece::End`
             // Of one edit.
             keeps_spill_holders: _,
             spill_holder_changes: _,
@@ -316,40 +379,35 @@ impl CellStore {
             stored_tables: _,
         } = self;
 
-        let mut out = Writer::new(STORE_TAG);
+        out.u32(STORE_TAG);
         out.strings(strings);
         out.text(&to_json(styles.plain()));
         out.usize(styles.formats().count());
         for style in styles.formats() {
             out.text(&to_json(style));
         }
-        tabs.write_transfer(&mut out);
+        tabs.write_transfer(out);
         out.text(&objects.as_transfer());
-        self.write_defined_names(&mut out);
+        self.write_defined_names(out);
 
-        graph.write_transfer(&mut out);
-        edit.write_transfer(&mut out);
+        graph.write_transfer(out);
+        edit.write_transfer(out);
         out.u64(time.serial().to_bits());
         out.u64(random.state());
-        limits.write_transfer(&mut out);
-        self.write_sheets(&mut out);
-        circular.write_transfer(&mut out, |id| self.formula_slots.location(id));
-
-        Ok(out.0)
-    }
-
-    fn write_sheets(&self, out: &mut Writer) {
+        limits.write_transfer(out);
         out.usize(self.sheets.len());
-        for data in &self.sheets {
-            data.write_transfer(out);
-            out.usize(data.formulas.len());
-            for ((row, column), entry) in data.formulas.iter(&self.formula_slots) {
-                out.u32(row);
-                out.u32(column);
-                write_formula(out, entry, &self.written_names());
-            }
-        }
     }
+}
+
+/// A page has time for this many between two frames: about 9 ms.
+const FORMULAS_IN_PIECE: usize = 25_000;
+
+/// Where a part of the state starts. All parts, one after another, are the state.
+enum StatePiece {
+    Start,
+    Cells { sheet: usize },
+    Formulas { sheet: usize, first: usize },
+    End,
 }
 
 #[cfg(test)]

@@ -33,6 +33,21 @@
       "file": "packages/core/src/interaction-sessions.ts",
       "lines": 2960,
       "reason": "the editor opens in the cell's whole format"
+    },
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 7391,
+      "reason": "a grid restarts its workbook after the engine stopped"
+    },
+    {
+      "file": "packages/core/src/store.ts",
+      "lines": 1753,
+      "reason": "the store keeps its document outside the engine and makes it again after a stop"
+    },
+    {
+      "file": "packages/core/src/sync.ts",
+      "lines": 2302,
+      "reason": "no more edits after a restart that left some out, until the document is loaded again"
     }
   ]
 }

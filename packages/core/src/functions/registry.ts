@@ -1,5 +1,6 @@
 import type { CellStore } from "@sheetwrite/wasm";
 
+import { noteHostFunction } from "../engine.js";
 import { errorMessage } from "../error-text.js";
 import { SheetwriteError, type SheetwriteErrorMessage } from "../errors.js";
 import type { HostFunctionHooks } from "../store/data-engine.js";
@@ -189,6 +190,7 @@ export class HostFunctionRegistry implements HostFunctionHooks {
       calls: this.calls,
       sheetId: (handle) => this.sheets?.idsByHandle[handle],
       onCall: (running) => {
+        noteHostFunction(running);
         this.running_calls += running ? 1 : -1;
       },
     });

@@ -72,4 +72,14 @@ impl CellStore {
     pub fn export_memory_state(&self) -> Result<Vec<u8>, JsError> {
         self.0.memory_state().map_err(javascript_error)
     }
+
+    /// The bytes of `exportMemoryState` in pieces that each take a few
+    /// milliseconds, or `undefined` after the last. They fit together only
+    /// when nothing changes the store in between.
+    #[wasm_bindgen(js_name = exportMemoryPiece)]
+    pub fn export_memory_piece(&self, position: usize) -> Result<Option<Vec<u8>>, JsError> {
+        self.0
+            .memory_state_piece(position)
+            .map_err(javascript_error)
+    }
 }

@@ -85,6 +85,7 @@ import {
   engineGeneration,
   isEngineLoaded as isLoaded,
   loadEngine,
+  loadEngineFamilies,
   onEngineFailure,
   onEngineFamilyFailure,
   stopEngine,
@@ -132,6 +133,7 @@ import {
   schedulePreload,
   sheetTabsModule,
   tabsShowAtOnce,
+  whenIdle,
 } from "./lazy-ui.js";
 import { warnDataProblem } from "./load-problems.js";
 import { type MergeWarning, mergeSelection } from "./merge-command.js";
@@ -304,6 +306,7 @@ import type {
   ChangeEvent,
   GridTransaction,
   RemoteOperationOptions,
+  Transaction,
   TransactionResourceLimits,
 } from "./types/transaction.js";
 import type { GridViewState, ScrollPosition } from "./types/view-state.js";
@@ -356,6 +359,8 @@ const DEFAULT_FONT_SIZE = 13;
 const DEFAULT_OVERSCAN = 6;
 /** How long the cells an undo or redo changed stay tinted, in milliseconds. */
 const FLASH_MS = 600;
+/** How long a grid waits before it keeps its document outside the engine. */
+const KEEP_AFTER_MS = 1_000;
 /** Changed ranges tinted at most; a step that changes more cells tints the first ones. */
 const FLASH_RANGES = 256;
 /** Clear CSS pixels between a new chart and a docked side panel, whose edge would cover it. */
@@ -854,6 +859,7 @@ export class GridImpl implements Grid {
     "picture-select": new Set(),
     "chart-activate": new Set(),
     "engine-failed": new Set(),
+    "engine-restarted": new Set(),
     "engine-family-error": new Set(),
     "key-bindings-change": new Set(),
     "custom-lists-change": new Set(),
@@ -931,9 +937,13 @@ export class GridImpl implements Grid {
   /** The panel `side_panels` holds open, which `trimMemory` asks to trim. */
   private open_side_panel: GridPanel | null = null;
   /** Engine generation of this grid's store; traps from its reads stop that instance only. */
-  private readonly engine_generation: number;
+  private engine_generation: number;
   /** Set once the engine stopped; read-only stays on until the host recreates the grid. */
   private engine_failure: SheetwriteError | null = null;
+  /** The epoch in which the last restart ended, or -1. */
+  private restarted_at = -1;
+  /** Set from the wait for a quiet moment until the document is kept. */
+  private keep_timer: number | undefined;
   private readonly remove_engine_failure_listener: () => void;
   private store_epoch = 0;
   private window_content_revision = 0;
@@ -1104,6 +1114,7 @@ export class GridImpl implements Grid {
     });
     registerGridDocument(this, this.document);
     this.lifetime.add(() => window.clearTimeout(this.flash_timer));
+    this.lifetime.add(() => window.clearTimeout(this.keep_timer));
     // Turned, stacked and spread text paints level until its painter loads.
     this.lifetime.add(
       onExcelTextLayoutInstalled(() => {
@@ -1980,18 +1991,126 @@ export class GridImpl implements Grid {
     if (this.lifetime.closed || this.engine_failure) return;
 
     this.engine_failure = failure;
+    const was_read_only = this.read_only;
     this.read_only = true;
     this.read_windows.freeze();
     // A microtask cannot be cancelled, so it reads the closed state instead.
     queueMicrotask(() => {
       if (this.lifetime.closed) return;
 
+      const stopped = this.loadable?.stoppedChange ?? null;
+      let is_prevented = false;
+      const event: GridEvents["engine-failed"] = {
+        error: failure,
+        change: stopped,
+        get defaultPrevented() {
+          return is_prevented;
+        },
+        preventDefault: () => {
+          is_prevented = true;
+        },
+      };
       try {
         this.sync_read_only_chrome(true);
       } finally {
-        for (const fn of this.listeners["engine-failed"]) fn({ error: failure });
+        for (const fn of this.listeners["engine-failed"]) fn(event);
       }
+      if (!is_prevented) void this.restart_after_stop(stopped, was_read_only);
     });
+  }
+
+  private async restart_after_stop(stopped: Transaction | null, read_only: boolean): Promise<void> {
+    const store = this.loadable;
+    // Without a change, the same picture or calculation would stop the next engine too.
+    const stops_again = stopped === null && this.restarted_at === this.store_epoch;
+    if (!store?.isKept) {
+      this.say_stopped();
+      return;
+    }
+
+    try {
+      const { restartAfterStop: restart_after_stop } = await import("./engine-restart.js");
+      await restart_after_stop(
+        {
+          store,
+          signal: this.lifetime.signal,
+          resume: () => this.resume(read_only),
+          tellNotMade: (changes) => {
+            for (const fn of this.listeners["engine-restarted"]) fn({ notMade: changes });
+          },
+          notify: (options) => this.notify(options),
+          sayStopped: (action) => this.say_stopped(action),
+        },
+        stopped,
+        stops_again,
+      );
+    } catch (error) {
+      if (this.lifetime.closed) return;
+      this.say_stopped();
+      reportError(error);
+    }
+  }
+
+  private say_stopped(action?: NoticeOptions["action"]): void {
+    this.notify({
+      kind: "error",
+      duration: 0,
+      message:
+        "The spreadsheet stopped and can't go on. You see its last picture. Reload the page.",
+      action,
+    });
+  }
+
+  /** Shows the store again, whose workbook a new engine made, at the same place. */
+  private resume(read_only: boolean): void {
+    const selection = this.getSelection();
+    this.engine_failure = null;
+    this.engine_generation = engineGeneration();
+    this.read_only = read_only;
+
+    this.document_operations?.close();
+    this.read_windows.thaw();
+    this.read_windows.resetDocument();
+    this.document.destroy();
+    this.clipboard.cancel();
+    this.reached_columns.clear();
+    this.store_epoch += 1;
+    this.window_content_revision += 1;
+    this.restarted_at = this.store_epoch;
+
+    this.sync_read_only_chrome(read_only);
+    this.setActiveSheet(this.active_sheet, true);
+    if (selection) this.setSelection(selection);
+  }
+
+  /**
+   * Keeps the document outside the engine, so that nobody loses his work when
+   * that stops. A grid that is only read has none to lose. It waits a moment,
+   * for the first picture or for the next change of somebody who is typing.
+   */
+  private keep_document(): void {
+    const store = this.loadable;
+    const is_done = !store || (store.isKept && !store.isKeptLong);
+    if (is_done || this.read_only || this.keep_timer !== undefined) return;
+
+    this.keep_timer = window.setTimeout(() => {
+      whenIdle(this.lifetime.signal, () => {
+        this.keep_when_idle(store).catch(reportError);
+      });
+    }, KEEP_AFTER_MS);
+  }
+
+  private async keep_when_idle(store: SheetwriteStore): Promise<void> {
+    if (!this.interactions.isEditing) {
+      // The restart's own code comes now too: later there may be no network.
+      await Promise.all([loadEngineFamilies(["memory"]), import("./engine-restart.js")]);
+      if (this.lifetime.closed || this.engine_failure) return;
+      await store.keepDocument();
+    }
+
+    this.keep_timer = undefined;
+    // Again, when something changed meanwhile.
+    if (!this.lifetime.closed) this.keep_document();
   }
 
   /** Listen for first use without fetching the panel chunk on ordinary grids. */
@@ -2106,6 +2225,7 @@ export class GridImpl implements Grid {
     // Chart edits, undo and sheet changes all arrive here.
     this.sync_objects();
     this.schedule_render();
+    this.keep_document();
     this.follow_circular_references(event);
     for (const fn of this.listeners.change) fn(event);
     this.queue_command_state_change();
@@ -2621,6 +2741,7 @@ export class GridImpl implements Grid {
       () => this.mount_lazy_ui(),
       (error: unknown) => reportError(error),
     );
+    this.keep_document();
   }
 
   /**
@@ -4925,11 +5046,12 @@ export class GridImpl implements Grid {
   }
 
   setReadOnly(readOnly: boolean): void {
-    // Only a new grid on a restarted engine can edit again.
+    // Only a running engine can edit.
     if (this.engine_failure || readOnly === this.read_only) return;
 
     this.read_only = readOnly;
     this.sync_read_only_chrome(readOnly);
+    this.keep_document();
   }
 
   /** Bring editors, tabs, the find bar and command state in line with `read_only`. */

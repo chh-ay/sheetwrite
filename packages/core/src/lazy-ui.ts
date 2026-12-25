@@ -59,6 +59,15 @@ export async function preloadSheetTabs(): Promise<void> {
   await sheetTabsModule.load().catch((error: unknown) => reportError(error));
 }
 
+/** Runs `run` once when nobody types or scrolls, or not at all once `signal` aborts. */
+export function whenIdle(signal: AbortSignal, run: () => void): void {
+  const once = (): void => {
+    if (!signal.aborted) run();
+  };
+  if (typeof requestIdleCallback === "function") requestIdleCallback(once);
+  else setTimeout(once, 0);
+}
+
 /** Wait for idle time after paint before an idle preload; at most this long. */
 const IDLE_PRELOAD_TIMEOUT_MS = 2000;
 

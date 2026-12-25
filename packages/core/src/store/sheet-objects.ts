@@ -160,6 +160,14 @@ export class SheetObjects {
     if (sheet.merges?.length) this.outdate(sheet, "merge", false);
   }
 
+  /** After the engine took the bytes of `before`: the objects have the ids from there. */
+  continueAfter(before: SheetObjects): void {
+    this.last_id = before.last_id;
+    for (const sheet of this.sheets.workbook.sheets) {
+      for (const type of Object.keys(SHOWN) as ObjectType[]) this.outdate(sheet, type, false);
+    }
+  }
+
   /** Why the engine refused the last change; undefined when it made it. */
   refusal: string | undefined;
 
