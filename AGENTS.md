@@ -18,7 +18,7 @@ Before changing any Rust crate (everything in `crates/`), read `docs/contributin
 
 ### Naming
 
-The public API is camelCase and internal TypeScript is snake_case. Read "Naming" in `CONTRIBUTING.md` before you name anything; `bun run naming:check` checks it.
+The public API is camelCase and internal TypeScript is snake_case. Read "Naming" in `CONTRIBUTING.md` before you name anything.
 
 ### Design
 
