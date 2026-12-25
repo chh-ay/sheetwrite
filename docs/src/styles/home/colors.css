@@ -1,0 +1,22 @@
+/* Short names for the site's colors, which the home page's grids read as well
+   (home/page-sheet.ts). A `.sw-light` or `.sw-inverse` element has the colors
+   of that theme, whatever the page's theme is. */
+.sw-home,
+.sw-home-colors {
+  --paper: var(--sw-surface-1);
+  --ink: var(--sw-fg);
+  --soft: var(--sw-fg-muted);
+  --line: var(--sw-grid-line);
+  --line-strong: var(--sw-border-strong);
+  --grid-head: var(--sw-surface-2);
+  --green: var(--sw-accent);
+  --green-soft: var(--sw-accent-soft);
+  --on-green: var(--sw-accent-ink);
+  --code-paper: var(--sw-code-bg);
+  --grid-selection: rgb(0 116 79 / 10%);
+}
+
+:root[data-theme="dark"] .sw-home,
+.sw-home-colors.sw-inverse {
+  --grid-selection: rgb(62 220 155 / 14%);
+}

@@ -1,0 +1,8 @@
+```ts prelude="home"
+import { createGrid } from "@sheetwrite/core";
+import "@sheetwrite/core/styles.css";
+
+const grid = await createGrid(element, { workbook });
+
+grid.on("change", (event) => save(event.transaction));
+```

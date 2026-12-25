@@ -123,7 +123,7 @@
 .sw-prose .compat-result__meta code,
 .compat-result__meta [data-status] {
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-round);
+  border-radius: var(--sw-radius);
   padding: var(--sw-space-1) var(--sw-space-2);
   background: var(--sw-surface-2);
   color: var(--sw-fg-muted);
@@ -465,7 +465,7 @@
 
 .compat-evidence-file > header > span {
   border: 1px solid var(--sw-border-strong);
-  border-radius: var(--sw-radius-round);
+  border-radius: var(--sw-radius);
   padding: var(--sw-space-1) var(--sw-space-2);
   color: var(--sw-fg-muted);
   font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / 1.4 var(--sw-font-mono);

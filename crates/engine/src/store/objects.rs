@@ -4,10 +4,12 @@
 mod merges_in_spills;
 
 use super::object_formulas::ObjectFormulas;
+use super::tables::tables_among;
 use super::*;
 use crate::families::{is_loaded, request, Module};
 use crate::formula_rewrite::{remove_formula_sheet, rename_formula_sheet, shift_from};
 use crate::formula_slots::FormulaBits;
+use crate::tables::TableEdit;
 use sheetwrite_base::{CellPos, Cut, LineMove, LineShift, PartShift, Shift};
 use sheetwrite_document::{
     change_answer, document_as_changes, from_json_with, move_answer, objects_answer,
@@ -66,6 +68,22 @@ enum LastMove {
 /// [`CellStore::take_moved_objects`] says which.
 pub(crate) const REFUSED_BY_OBJECT: u32 = 5;
 
+/// Why cells stayed where they were.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum NotMoved {
+    /// [`CellStore::take_moved_objects`] says by which object.
+    Refused,
+    NoRoom,
+}
+
+pub(crate) const fn status_of_move(moved: Result<(), NotMoved>) -> u32 {
+    match moved {
+        Ok(()) => BLOCK_OK,
+        Err(NotMoved::Refused) => REFUSED_BY_OBJECT,
+        Err(NotMoved::NoRoom) => BLOCK_RESOURCE_LIMIT,
+    }
+}
+
 /// How cells move, without the ids of the sheets.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ObjectMove<'a> {
@@ -109,6 +127,19 @@ impl CellStore {
     fn objects_changed(&mut self, undo: &ObjectChanges) {
         self.spill_holders_changed(undo);
         self.objects.note_merges(undo);
+        self.tables_have_changed(undo);
+    }
+
+    pub(super) const fn document(&self) -> &Document {
+        &self.objects.document
+    }
+
+    /// `None` when the last move changed no object or was refused.
+    pub(super) const fn last_moved_objects(&self) -> Option<&MovedObjects> {
+        match &self.objects.last_move {
+            LastMove::Moved(moved) => Some(moved),
+            LastMove::Untouched | LastMove::Refused(_) => None,
+        }
     }
 
     /// Has the spills run again that new or removed marks can move, given what `undo`
@@ -140,14 +171,22 @@ impl CellStore {
     /// `crates/document/src/json_answers.rs`. With the code `not-loaded`, call it
     /// again when the family `objects` is there.
     pub fn change_objects(&mut self, changes: &str) -> String {
-        let changed = self
-            .objects
-            .document
-            .change_from_json_with(changes, on_demand_code());
+        self.change_objects_made_by(changes, MadeBy::ThisPerson)
+    }
+
+    pub fn change_objects_made_by(&mut self, changes: &str, made_by: MadeBy) -> String {
+        let changed =
+            self.objects
+                .document
+                .change_from_json_with(changes, on_demand_code(), made_by);
 
         match changed {
             Ok(undo) => {
                 self.objects_changed(&undo);
+                if !tables_among(&undo).is_empty() {
+                    self.recompute_all_sheets();
+                }
+
                 change_answer(&undo)
             }
             Err(error) => {
@@ -239,16 +278,35 @@ impl CellStore {
         }
     }
 
-    /// Follows cells that move from the first sheet to the second, or on one
-    /// sheet. Returns `false`, changing nothing, when an object refuses the edit;
-    /// the cells must stay then.
-    pub(crate) fn objects_follow(
+    /// Moves cells from the first sheet to the second, or on one sheet, and the
+    /// objects with them. `move_cells` runs once the objects are in their places, and
+    /// returns `None` when it leaves the cells where they were. Then the objects go
+    /// back, too.
+    ///
+    /// Formulas follow the tables last: until the cells are written, a moved formula
+    /// is read with the columns where they were. A move of whole lines has to read the
+    /// tables earlier, and adds what it has read to the list.
+    pub(crate) fn move_with_objects<T>(
         &mut self,
         sheets: [SheetHandle; 2],
         cells: ObjectMove<'_>,
         made_by: MadeBy,
-    ) -> bool {
-        self.objects.follow(&self.tabs, sheets, cells, made_by)
+        move_cells: impl FnOnce(&mut Self, &mut Vec<TableEdit>) -> Option<T>,
+    ) -> Result<T, NotMoved> {
+        if !self.objects.follow(&self.tabs, sheets, cells, made_by) {
+            return Err(NotMoved::Refused);
+        }
+
+        let mut moved_tables = Vec::new();
+        let Some(moved) = move_cells(self, &mut moved_tables) else {
+            self.take_back_objects();
+            return Err(NotMoved::NoRoom);
+        };
+
+        moved_tables.extend(self.read_last_moved_tables());
+        self.after_table_edits(&moved_tables);
+
+        Ok(moved)
     }
 
     pub(crate) const fn document_objects(&self) -> &Objects {
@@ -259,8 +317,13 @@ impl CellStore {
     pub(crate) fn change_document_objects(
         &mut self,
         changes: ObjectChanges,
+        made_by: MadeBy,
     ) -> Result<ObjectChanges, DocumentRefusal> {
-        let undo = self.objects.document.change(changes.into())?.objects;
+        // `Document::change` would bring the code for all settings into the first file.
+        let (_, undo) =
+            self.objects
+                .document
+                .change_tabs_and_objects(Vec::new(), changes, made_by)?;
         self.objects_changed(&undo);
         Ok(undo)
     }
@@ -288,9 +351,11 @@ impl CellStore {
     }
 
     /// Puts the objects back when their cells couldn't move after all.
-    pub(crate) fn take_back_objects(&mut self) {
+    fn take_back_objects(&mut self) {
         if let LastMove::Moved(moved) = std::mem::take(&mut self.objects.last_move) {
+            let tables = tables_among(&moved.previous);
             self.objects.document.take_back_objects(moved);
+            self.read_changed_tables(&tables);
         }
     }
 }
@@ -364,9 +429,11 @@ impl WorkbookObjects {
 
     /// Returns the changes that undo what this did to objects.
     fn change_tabs(&mut self, tabs: Vec<TabChange>) -> Result<ObjectChanges, DocumentRefusal> {
-        let (_, undo) = self
-            .document
-            .change_tabs_and_objects(tabs, ObjectChanges::default())?;
+        let (_, undo) = self.document.change_tabs_and_objects(
+            tabs,
+            ObjectChanges::default(),
+            MadeBy::ThisPerson,
+        )?;
         Ok(undo)
     }
 
@@ -379,7 +446,7 @@ impl WorkbookObjects {
     /// Returns `false` for another text.
     pub(crate) fn read_transfer(&mut self, objects: &str) -> bool {
         self.document
-            .change_from_json_with(objects, on_demand_code())
+            .change_from_json_with(objects, on_demand_code(), MadeBy::Peer)
             .is_ok()
     }
 

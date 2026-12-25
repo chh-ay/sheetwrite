@@ -124,6 +124,7 @@ impl Book {
             false,
             vec!["item".into(), "qty".into()],
             vec!["Item".into(), "Qty".into()],
+            crate::MadeBy::ThisPerson,
         ));
         assert!(self.store.set_named_range(
             "Rate",
@@ -218,14 +219,17 @@ fn an_edit_back_and_the_lost_formulas_restore_the_workbook() {
 
             book.store.begin_mutation();
             let removed = removed_cells(&book.store, sheet, axis, at, count);
-            let lost = if inserts {
+            let made = if inserts {
                 book.store.insert_lines(handle, axis, at, count)
             } else {
                 book.store.remove_lines(handle, axis, at, count)
-            }
-            .expect("the sheet has room for the edit");
+            };
             book.store.commit_sources();
             let edited = book.read();
+            let Some(lost) = made else {
+                assert_eq!(edited, expected, "refused by the table in seed {seed}");
+                continue;
+            };
 
             book.store.begin_mutation();
             let back = if inserts {

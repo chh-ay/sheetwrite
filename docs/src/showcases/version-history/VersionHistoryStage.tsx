@@ -22,7 +22,6 @@ export interface VersionHistoryStageProps {
   readonly baselineName: string;
   /** The teammate who edits from the second client. */
   readonly teammate: string;
-  readonly rowsUsed: number;
 }
 
 function ChangeList(props: {
@@ -169,12 +168,7 @@ export function VersionHistoryStage(props: VersionHistoryStageProps) {
       }
       demo={
         <>
-          <DemoGrid
-            host={live.host}
-            label="Budget workbook"
-            rows={props.rowsUsed}
-            testId="history-grid"
-          />
+          <DemoGrid host={live.host} label="Budget workbook" testId="history-grid" />
           <ActionError error={live.error()} />
         </>
       }

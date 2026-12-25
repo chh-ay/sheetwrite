@@ -95,7 +95,7 @@
   display: inline-block;
   padding: var(--sw-space-1) var(--sw-space-2);
   border: 1px solid currentcolor;
-  border-radius: var(--sw-radius-round);
+  border-radius: var(--sw-radius);
   color: var(--sw-fg-muted);
   font: var(--sw-weight-medium) var(--sw-text-caption) var(--sw-font-body);
   white-space: nowrap;

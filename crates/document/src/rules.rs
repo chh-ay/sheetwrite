@@ -22,6 +22,8 @@ use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::objects::Objects;
 use overlap::object_in_the_way;
+pub(crate) use tables::merges_on;
+pub(crate) use tables::merges_on_tables;
 
 /// `previous` holds the changed objects as they were before.
 pub(crate) fn check(
@@ -56,15 +58,10 @@ pub(crate) fn check_tables(
     previous: &ObjectChanges,
 ) -> Result<(), ObjectRefusal> {
     if objects.has(ObjectType::Table) {
-        check_tables_family(objects, previous)
+        tables::check(objects, previous)
     } else {
         Ok(())
     }
-}
-
-#[inline(never)]
-fn check_tables_family(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
-    tables::check(objects, previous)
 }
 
 #[inline(never)]

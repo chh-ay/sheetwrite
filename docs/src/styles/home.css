@@ -1,0 +1,8 @@
+/* The home page (routes/index.tsx). It is one sheet from the headline to the
+   last line: sheet.css has its columns, rows and first screen, canvas.css the
+   canvases, code.css the code, scenes.css the product at work. */
+@import "./home/colors.css";
+@import "./home/sheet.css";
+@import "./home/canvas.css";
+@import "./home/code.css";
+@import "./home/scenes.css";
