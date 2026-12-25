@@ -1,7 +1,7 @@
 // An error is a cold. A1 sneezes, B1 catches it, and C1 wears a mask: IFERROR.
 import { Creature, GREEN, INK, WHITE } from "../creature.js";
 import { between, chance, hump, mix, onCurve, quiver, slowDown, smooth } from "../motion.js";
-import { band, CARD, MARGIN, words } from "../scenery.js";
+import { band, words } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const ROUND = 11;
@@ -15,8 +15,6 @@ const PATIENTS = [
 const CURED = 9.3;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 6.6,
   build(stage) {
     band(stage, paint("#dff3e4", "#16283a"));

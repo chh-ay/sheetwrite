@@ -2,6 +2,7 @@
 // storm the planes wait on the beach; afterwards they fly off in the order they were folded.
 import { Creature, INK } from "../creature.js";
 import { between, chance, hump, mix, onCurve, smooth } from "../motion.js";
+import { inFineUnits, pointerInFineUnits } from "../scenery.js";
 import { paint, type Scene, type Shape } from "../stage.js";
 
 const ROUND = 17;
@@ -65,10 +66,9 @@ function shown_on(side: "left" | "right", t: number): { value: number; since: nu
 }
 
 const scene: Scene = {
-  width: 720,
-  height: 300,
   still: 10.2,
-  build(stage) {
+  build(card) {
+    const stage = inFineUnits(card);
     stage.add("rect", { width: 720, height: 300, fill: paint("#ffd9b8", "#0b1533") });
     stage.add("rect", { width: 720, height: 90, fill: paint("#ffcaa6", "#091029") });
     for (let star = 0; star < 46; star++) {
@@ -164,7 +164,8 @@ const scene: Scene = {
       fill: paint("#454e60", "#2a3049"),
     });
 
-    return (time, pointer) => {
+    return (time, card_pointer) => {
+      const pointer = pointerInFineUnits(card_pointer);
       const t = time % ROUND;
       const reset = smooth(between(t, ROUND - 0.6, ROUND));
       const storm =

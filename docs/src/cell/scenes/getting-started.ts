@@ -1,6 +1,7 @@
 // The hand comes first. It draws a cell out of nothing, and somebody is in it.
 import { Creature, GREEN, INK, WHITE } from "../creature.js";
-import { between, chance, hump, mix, slowDown, smooth, speedUp, spring } from "../motion.js";
+import { between, hump, mix, slowDown, smooth, speedUp, spring } from "../motion.js";
+import { band, stars } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const GROUND = 166;
@@ -9,26 +10,17 @@ const LEFT = 180 - 54;
 const TOP = GROUND - 75;
 
 const scene: Scene = {
-  width: 360,
-  height: 204,
   still: 4.35,
   build(stage) {
-    stage.add("rect", { width: 360, height: 204, fill: paint("#ffc93c", "#25235f") });
-    for (let star = 0; star < 26; star++) {
-      stage.add("circle", {
-        cx: chance(star) * 360,
-        cy: chance(star + 50) * 130,
-        r: 0.7 + chance(star + 90),
-        fill: paint("transparent", "#cfd2ff"),
-      });
-    }
+    band(stage, paint("#ffc93c", "#25235f"));
+    stars(stage, 34, 4);
     const sun = stage.add("circle", { cx: 286, r: 40, fill: paint("#fff0b8", "#f4f0ff") });
     const crater = stage.add("circle", { cx: 302, r: 34, fill: paint("transparent", "#25235f") });
     stage.add("path", {
-      d: "M0 158Q70 132 150 154T360 146V204H0Z",
+      d: "M-70 166Q0 140 40 146T150 154T430 140V204H-70Z",
       fill: paint("#f9b52a", "#332f7c"),
     });
-    stage.add("rect", { y: GROUND, width: 360, height: 40, fill: paint("#f09a1a", "#1a1850") });
+    band(stage, paint("#f09a1a", "#1a1850"), GROUND);
     const shadow = stage.add("ellipse", { cy: 170, ry: 5, fill: paint("#c4720a", "#0f0d38") });
     const rays = Array.from({ length: 10 }, () =>
       stage.add("line", {

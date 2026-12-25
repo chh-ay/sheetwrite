@@ -2,7 +2,7 @@
 // they can be undone, and they are sent to the others. What the others sent gets neither.
 import { Creature, INK } from "../creature.js";
 import { between, hump, mix, quiver, smooth } from "../motion.js";
-import { band, CARD, MARGIN, words } from "../scenery.js";
+import { band, words } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const EACH = 5;
@@ -13,8 +13,6 @@ const GUESTS = [
 ] as const;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 2.7,
   build(stage) {
     band(stage, paint("#ffe0ef", "#20132e"));

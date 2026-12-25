@@ -1,7 +1,7 @@
 // Whatever the day asks for, there is a hat: a chart, a filter, a brush, a lock.
 import { Creature, INK } from "../creature.js";
 import { between, hump, quiver, slowDown, speedUp } from "../motion.js";
-import { band, CARD, MARGIN } from "../scenery.js";
+import { band } from "../scenery.js";
 import { paint, type Scene, type Shape } from "../stage.js";
 
 const EACH = 2.4;
@@ -54,8 +54,6 @@ const HATS: readonly ((hat: Shape) => void)[] = [
 ];
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 1.4,
   build(stage) {
     band(stage, paint("#8be0c8", "#0c2f33"));

@@ -2,15 +2,13 @@
 // drag on the handle makes the selection larger.
 import { Creature, INK } from "../creature.js";
 import { between, hump, mix, quiver, smooth } from "../motion.js";
-import { band, CARD, MARGIN, sign } from "../scenery.js";
+import { band, sign } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const EACH = 3;
 const ACTS = ["Tap: select", "Double tap: edit", "Drag: scroll", "Drag the handle"] as const;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 3 * EACH + 1.7,
   build(stage) {
     band(stage, paint("#fff1c9", "#20203a"));

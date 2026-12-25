@@ -2,7 +2,7 @@
 // owner, and after the photo they go back.
 import { Creature, GREEN, INK } from "../creature.js";
 import { between, hump, mix, smooth } from "../motion.js";
-import { band, CARD, MARGIN, words } from "../scenery.js";
+import { band, words } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const ROUND = 10;
@@ -15,8 +15,6 @@ const PLACE = [-16, 52, 120, 188] as const;
 const FLOOR = 156;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 4.9,
   build(stage) {
     band(stage, paint("#bfe6ff", "#15243f"));

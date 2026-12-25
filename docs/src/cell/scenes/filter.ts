@@ -2,7 +2,7 @@
 // the hedge with their row numbers, and nobody is deleted.
 import { Creature, GREEN, INK } from "../creature.js";
 import { between, hump, mix, smooth } from "../motion.js";
-import { band, CARD, MARGIN, sign, stars, words } from "../scenery.js";
+import { band, sign, stars, words } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const ROUND = 11;
@@ -16,8 +16,6 @@ const FLOOR = 158;
 const PLACE = [-14, 54, 122, 190] as const;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 6.2,
   build(stage) {
     band(stage, paint("#ffd9a8", "#1d1836"));

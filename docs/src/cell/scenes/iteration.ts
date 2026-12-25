@@ -2,7 +2,7 @@
 // when it hardly changes, the wheel stops.
 import { Creature, INK } from "../creature.js";
 import { between, hump, quiver, slowDown, smooth } from "../motion.js";
-import { band, CARD, MARGIN, words } from "../scenery.js";
+import { band, words } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const ROUND = 11;
@@ -13,8 +13,6 @@ const PRINTS = PASSES.map((_, pass) => 0.7 + pass * 0.72 + pass * pass * 0.022);
 const STOPS = 6.9;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 7.8,
   build(stage) {
     band(stage, paint("#c9b6ff", "#1f1545"));

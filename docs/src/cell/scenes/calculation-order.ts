@@ -3,6 +3,7 @@
 // wait for the slower one. D1 reads none of them and sleeps on.
 import { Creature, INK, Snore } from "../creature.js";
 import { between, hump, mix, onCurve, slowDown, smooth, speedUp, spring } from "../motion.js";
+import { inFineUnits, pointerInFineUnits } from "../scenery.js";
 import { paint, type Scene, type Shape } from "../stage.js";
 
 const SIZE = 1.25;
@@ -39,10 +40,9 @@ function shelf(stage: Shape, x: number, y: number, width: number, name: string, 
 }
 
 const scene: Scene = {
-  width: 720,
-  height: 300,
   still: 6.05,
-  build(stage) {
+  build(card) {
+    const stage = inFineUnits(card);
     stage.add("rect", { width: 720, height: 300, fill: paint("#ffe1cc", "#231a4d") });
     for (let stripe = 0; stripe < 12; stripe++) {
       stage.add("rect", {
@@ -98,7 +98,8 @@ const scene: Scene = {
       fill: INK,
     });
 
-    return (time, pointer) => {
+    return (time, card_pointer) => {
+      const pointer = pointerInFineUnits(card_pointer);
       const t = time % ROUND;
       const is_odd = Math.floor(time / ROUND) % 2 === 1;
       const before = (index: number): string =>

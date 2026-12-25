@@ -2,7 +2,7 @@
 // same message goes again, and the copy is taken down only when the answer is there.
 import { Creature, INK } from "../creature.js";
 import { between, hump, mix, onCurve, smooth } from "../motion.js";
-import { band, CARD, MARGIN, words } from "../scenery.js";
+import { band, words } from "../scenery.js";
 import { paint, type Scene, type Shape } from "../stage.js";
 
 const ROUND = 12;
@@ -39,8 +39,6 @@ function bottle(stage: Shape): Shape {
 }
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 7.6,
   build(stage) {
     band(stage, paint("#ffd6c2", "#131a3e"));

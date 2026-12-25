@@ -1,6 +1,7 @@
 // Four houses in the colors of React, Vue, Svelte and TypeScript, and it is at home in each.
 import { Creature, INK } from "../creature.js";
-import { between, chance, hump, mix, quiver, smooth } from "../motion.js";
+import { between, hump, mix, quiver, smooth } from "../motion.js";
+import { band, stars } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const STREET = 178;
@@ -15,19 +16,10 @@ const HOUSES = [
 const ROUND = [0, 1, 2, 3, 2, 1] as const;
 
 const scene: Scene = {
-  width: 360,
-  height: 204,
   still: 3.45,
   build(stage) {
-    stage.add("rect", { width: 360, height: 204, fill: paint("#efe7ff", "#1c1546") });
-    for (let star = 0; star < 24; star++) {
-      stage.add("circle", {
-        cx: chance(star + 7) * 360,
-        cy: chance(star + 31) * 90,
-        r: 0.7 + chance(star + 77),
-        fill: paint("transparent", "#d9ceff"),
-      });
-    }
+    band(stage, paint("#efe7ff", "#1c1546"));
+    stars(stage, 32, 7, 90);
     stage.add("circle", { cx: 300, cy: 42, r: 70, fill: paint("#ddcdff", "#2b2164") });
     stage.add("circle", { cx: 300, cy: 42, r: 34, fill: paint("#cbb4ff", "#f3ecff") });
     const clouds = [0, 1].map((index) =>
@@ -37,7 +29,7 @@ const scene: Scene = {
         "data-index": index,
       }),
     );
-    stage.add("rect", { y: STREET, width: 360, height: 26, fill: paint("#6a4bd8", "#0e0a2b") });
+    band(stage, paint("#6a4bd8", "#0e0a2b"), STREET);
     const homes = HOUSES.map(({ x, wall, roof }) => {
       const house = stage.add("g", { transform: `translate(${x} ${STREET})` }).add("g");
       const hat = house.add("path", { d: roof, fill: paint(INK, "#0a0720") });

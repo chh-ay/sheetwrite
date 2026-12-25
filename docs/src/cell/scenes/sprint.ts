@@ -1,15 +1,13 @@
 // So fast that its own hand has to hurry after it.
 import { Creature, INK } from "../creature.js";
 import { between, chance, hump, mix, smooth, speedUp } from "../motion.js";
-import { band, CARD, MARGIN } from "../scenery.js";
+import { band } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const ROUND = 7;
 const FLOOR = 164;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 3.2,
   build(stage) {
     band(stage, paint("#ff9e5e", "#2b1038"));

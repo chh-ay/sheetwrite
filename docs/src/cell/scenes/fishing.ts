@@ -2,7 +2,7 @@
 // and pulls out just the rows it needs.
 import { Creature, INK } from "../creature.js";
 import { between, hump, mix, quiver, smooth, spring } from "../motion.js";
-import { band, CARD, MARGIN, sign, words } from "../scenery.js";
+import { band, sign, words } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const ROUND = 10;
@@ -14,8 +14,6 @@ const FISH = [
 ] as const;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 3.9,
   build(stage) {
     band(stage, paint("#ffe2b8", "#1b1c46"));

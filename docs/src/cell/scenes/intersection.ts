@@ -2,7 +2,7 @@
 // space between two ranges asks for.
 import { Creature, GREEN, INK } from "../creature.js";
 import { between, hump, smooth, spring } from "../motion.js";
-import { band, CARD, MARGIN, sign, stars } from "../scenery.js";
+import { band, sign, stars } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const ROUND = 9;
@@ -11,8 +11,6 @@ const ROWS = [92, 140, 188] as const;
 const MET = { row: 1, column: 3 };
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 4.6,
   build(stage) {
     band(stage, paint("#3b3f8f", "#12122e"));

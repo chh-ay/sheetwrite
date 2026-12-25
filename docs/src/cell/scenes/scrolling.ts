@@ -2,6 +2,7 @@
 // others are empty outlines. The cell rides the scroll bar.
 import { Creature, INK, WHITE } from "../creature.js";
 import { between, chance, clamp, hump, mix, smooth } from "../motion.js";
+import { inFineUnits, pointerInFineUnits } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const FLOOR = 62;
@@ -22,10 +23,9 @@ function top_floor(t: number): number {
 }
 
 const scene: Scene = {
-  width: 720,
-  height: 300,
   still: 7.1,
-  build(stage) {
+  build(card) {
+    const stage = inFineUnits(card);
     stage.add("rect", { width: 720, height: 300, fill: paint("#cfe9ff", "#101a3d") });
     const clouds = [0, 1, 2].map((index) =>
       stage.add("path", {
@@ -109,7 +109,8 @@ const scene: Scene = {
 
     let drawn = 0;
 
-    return (time, pointer) => {
+    return (time, card_pointer) => {
+      const pointer = pointerInFineUnits(card_pointer);
       const t = time % ROUND;
       const top = top_floor(t);
       const speed = top_floor(Math.min(t + 0.04, ROUND - 0.01)) - top;

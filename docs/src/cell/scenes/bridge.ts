@@ -2,7 +2,7 @@
 // from either side.
 import { Creature, INK } from "../creature.js";
 import { between, hump, mix, quiver, smooth } from "../motion.js";
-import { band, CARD, MARGIN, words } from "../scenery.js";
+import { band, words } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const ROUND = 9;
@@ -13,8 +13,6 @@ const HOMES = [
 ] as const;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 2.2,
   build(stage) {
     band(stage, paint("#c8f0ff", "#0f1c40"));

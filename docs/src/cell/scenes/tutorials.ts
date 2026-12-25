@@ -1,6 +1,7 @@
 // It pulls up each step with its own hand, climbs it, and enjoys the view.
 import { Creature, GREEN, INK } from "../creature.js";
-import { between, chance, hump, mix, smooth, spring } from "../motion.js";
+import { between, hump, mix, smooth, spring } from "../motion.js";
+import { band, stars } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const WIDTH = 72;
@@ -19,26 +20,17 @@ const LAST = STEPS.length - 1;
 const HOME = 9.4;
 
 const scene: Scene = {
-  width: 360,
-  height: 204,
   still: 6.2,
   build(stage) {
-    stage.add("rect", { width: 360, height: 204, fill: paint("#ff7a59", "#071a2b") });
-    for (let star = 0; star < 30; star++) {
-      stage.add("circle", {
-        cx: chance(star + 13) * 360,
-        cy: chance(star + 63) * 170,
-        r: 0.7 + chance(star + 21),
-        fill: paint("transparent", "#bfe6ff"),
-      });
-    }
+    band(stage, paint("#ff7a59", "#071a2b"));
+    stars(stage, 40, 13, 170);
     const glow = stage.add("circle", { cx: 236, r: 82, fill: paint("#ff9a7a", "#0d2c44") });
     const sun = stage.add("circle", { cx: 236, r: 52, fill: paint("#ffd0b0", "#e9f6ff") });
     stage.add("path", {
-      d: "M0 204V150L52 104L96 146L150 92L214 150L262 118L360 176V204Z",
+      d: "M-70 204V128L-34 112L0 150L52 104L96 146L150 92L214 150L262 118L360 176L430 130V204Z",
       fill: paint("#f4603f", "#0a2236"),
     });
-    const steps = STEPS.map(({ fill }) => stage.add("rect", { width: WIDTH + 1, fill }));
+    const steps = STEPS.map(({ fill }) => stage.add("rect", { width: WIDTH + 71, fill }));
     const flag = stage.add("g");
     flag.add("rect", { x: -2, y: -44, width: 4, height: 44, fill: INK });
     const cloth = flag.add("path", { fill: GREEN, stroke: INK, "stroke-width": 3 });
@@ -51,7 +43,11 @@ const scene: Scene = {
         const start = start_of(index);
         const up = index === 0 ? 1 : spring(between(t, start + 0.12, start + 0.7)) * (1 - sink);
         const height = Math.max(0, mix(index === 0 ? height_of(0) : 0, height_of(index), up));
-        step.set({ x: index * WIDTH - 0.5, y: 204 - height, height: height + 1 });
+        step.set({
+          x: index === 0 ? -70 : index * WIDTH - 0.5,
+          y: 204 - height,
+          height: height + 1,
+        });
       }
 
       let x = center(0);

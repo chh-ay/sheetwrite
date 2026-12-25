@@ -2,6 +2,7 @@
 // crab sits down in one of the places, and the whole thing bursts.
 import { Creature, GREEN, INK } from "../creature.js";
 import { between, chance, clamp, hump, mix, quiver, slowDown, smooth, spring } from "../motion.js";
+import { inFineUnits, pointerInFineUnits } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const ROUND = 17;
@@ -16,10 +17,9 @@ const BAD = 9.6;
 const BURST = BAD + 1.05;
 
 const scene: Scene = {
-  width: 720,
-  height: 300,
   still: 5,
-  build(stage) {
+  build(card) {
+    const stage = inFineUnits(card);
     stage.add("rect", { width: 720, height: 300, fill: paint("#19a9bf", "#08264a") });
     stage.add("rect", { width: 720, height: 96, fill: paint("#3cc6d2", "#0d3560") });
     const rays = [70, 250, 430, 600].map((x, index) =>
@@ -138,7 +138,8 @@ const scene: Scene = {
     );
     const cell = new Creature(stage, 30);
 
-    return (time, pointer) => {
+    return (time, card_pointer) => {
+      const pointer = pointerInFineUnits(card_pointer);
       const t = time % ROUND;
       for (const [index, ray] of rays.entries())
         ray.set({ transform: `translate(${Math.sin(time * 0.35 + index) * 16} 0)` });

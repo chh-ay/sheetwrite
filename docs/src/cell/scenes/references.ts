@@ -2,7 +2,7 @@
 // hang on the one buoy that has an anchor.
 import { Creature, INK } from "../creature.js";
 import { between, hump, mix, quiver, slowDown, smooth } from "../motion.js";
-import { band, CARD, MARGIN, sign, words } from "../scenery.js";
+import { band, sign, words } from "../scenery.js";
 import { paint, type Scene, type Shape } from "../stage.js";
 
 const ROUND = 10;
@@ -26,8 +26,6 @@ function buoy(stage: Shape, x: number, y: number, name: string, is_fixed: boolea
 }
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 6.4,
   build(stage) {
     band(stage, paint("#48c1d0", "#0c3550"));

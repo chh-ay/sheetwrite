@@ -2,7 +2,7 @@
 // cell as it is.
 import { Creature, INK } from "../creature.js";
 import { between, hump, mix, quiver, speedUp } from "../motion.js";
-import { band, CARD, MARGIN, sign, words } from "../scenery.js";
+import { band, sign, words } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const ROUND = 8.5;
@@ -14,8 +14,6 @@ const PAIRS = [
 ] as const;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 0.9,
   build(stage) {
     band(stage, paint("#bdf0df", "#0d2b30"));

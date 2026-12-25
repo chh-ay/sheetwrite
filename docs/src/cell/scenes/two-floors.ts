@@ -2,7 +2,7 @@
 // colleague paints, whatever happens upstairs.
 import { Creature, INK } from "../creature.js";
 import { between, mix, smooth } from "../motion.js";
-import { band, CARD, MARGIN, words } from "../scenery.js";
+import { band, words } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const ROUND = 6;
@@ -11,8 +11,6 @@ const DOWN = 194;
 const STRIPES = ["#ff5fa2", "#ffc93c", "#3edc9b", "#58c4dc", "#b99bff"] as const;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 4.1,
   build(stage) {
     band(stage, paint("#bfe9ff", "#152a52"), 0, 100);

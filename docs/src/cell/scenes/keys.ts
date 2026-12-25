@@ -2,7 +2,7 @@
 // whose key fits no house stays outside.
 import { Creature, INK } from "../creature.js";
 import { between, hump, mix, onCurve, quiver, smooth } from "../motion.js";
-import { band, CARD, MARGIN, stars, words } from "../scenery.js";
+import { band, stars, words } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const ROUND = 11;
@@ -20,8 +20,6 @@ const ORDERS = [
 ] as const;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 5.2,
   build(stage) {
     band(stage, paint("#fff0d6", "#141a3a"));

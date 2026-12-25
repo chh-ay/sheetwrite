@@ -1,7 +1,7 @@
 // One push and the whole row falls: a formula follows from the cells it reads.
 import { Creature, GREEN, INK } from "../creature.js";
 import { between, hump, mix, quiver, smooth, speedUp } from "../motion.js";
-import { band, CARD, MARGIN, sign } from "../scenery.js";
+import { band, sign } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const ROUND = 9;
@@ -23,8 +23,6 @@ const PUSH = 1.5;
 const LEAN = 62;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 2.5,
   build(stage) {
     band(stage, paint("#ffe3ec", "#2a1030"));

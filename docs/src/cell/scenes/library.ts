@@ -2,7 +2,7 @@
 // exactly the book you asked for.
 import { Creature, INK } from "../creature.js";
 import { between, chance, hump, mix, quiver, smooth } from "../motion.js";
-import { band, CARD, MARGIN, words } from "../scenery.js";
+import { band, words } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const EACH = 3.2;
@@ -25,8 +25,6 @@ const COLORS = [
 ] as const;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 2,
   build(stage) {
     band(stage, paint("#a85f3b", "#26131b"));

@@ -1,7 +1,7 @@
 // Cells of three colors fall on a heap each, the heaps are columns, and a column is a sum.
 import { Creature } from "../creature.js";
 import { between, hump, mix, quiver, smooth, speedUp } from "../motion.js";
-import { band, CARD, MARGIN, sign, words } from "../scenery.js";
+import { band, sign, words } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const ROUND = 11;
@@ -17,8 +17,6 @@ const FLOOR = 170;
 const HIGH = 27;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 7.4,
   build(stage) {
     band(stage, paint("#dff6e6", "#0f2a24"));

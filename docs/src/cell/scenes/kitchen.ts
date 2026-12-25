@@ -2,15 +2,13 @@
 // only the plates that somebody looks at come to the table.
 import { Creature, INK } from "../creature.js";
 import { between, hump, mix, smooth } from "../motion.js";
-import { band, CARD, MARGIN, words } from "../scenery.js";
+import { band, words } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const ROUND = 9;
 const FLOOR = 162;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 5.9,
   build(stage) {
     band(stage, paint("#ffe7bd", "#2a1b2e"));

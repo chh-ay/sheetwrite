@@ -1,7 +1,7 @@
 // The hand pulls a folded chain of paper dolls apart, and the series goes on by itself.
 import { Creature, GREEN, INK } from "../creature.js";
 import { between, hump, mix, quiver, smooth, speedUp, spring } from "../motion.js";
-import { band, CARD, MARGIN } from "../scenery.js";
+import { band } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const ROUND = 9.5;
@@ -12,8 +12,6 @@ const NUMBERS = ["10", "20", "30", "40", "50"] as const;
 const PAPER = "#fff6d9";
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 4.4,
   build(stage) {
     band(stage, paint("#ffb3c7", "#3a1740"));

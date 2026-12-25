@@ -2,7 +2,7 @@
 // file that would blow up stops at the gate.
 import { Creature, INK } from "../creature.js";
 import { between, hump, quiver, smooth } from "../motion.js";
-import { band, CARD, MARGIN, words } from "../scenery.js";
+import { band, words } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const ROUND = 12;
@@ -15,8 +15,6 @@ const CASES = [
 ] as const;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 1.9,
   build(stage) {
     band(stage, paint("#d6e6fb", "#151b36"));

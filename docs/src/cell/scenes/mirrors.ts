@@ -1,7 +1,7 @@
 // A number format is a mirror: the cell stays 0.5, and each mirror shows it another way.
 import { Creature, INK } from "../creature.js";
 import { between, hump, mix, smooth } from "../motion.js";
-import { band, CARD, MARGIN, words } from "../scenery.js";
+import { band, words } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const EACH = 2.2;
@@ -14,8 +14,6 @@ const MIRRORS = [
 ] as const;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: EACH + 1.4,
   build(stage) {
     band(stage, paint("#ffd3b5", "#2c1226"));

@@ -1,7 +1,7 @@
 // OFFSET is a treasure map: from the first cell so many down, so many to the right, and dig.
 import { Creature, INK } from "../creature.js";
 import { between, chance, clamp, hump, mix, smooth, speedUp, spring } from "../motion.js";
-import { band, CARD, MARGIN, sign, words } from "../scenery.js";
+import { band, sign, words } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const ROUND = 11;
@@ -18,8 +18,6 @@ const STOPS = Array.from({ length: DOWN + RIGHT + 1 }, (_, step) => ({
 const ARRIVES = 1 + (DOWN + RIGHT) * WALK;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 7.4,
   build(stage) {
     band(stage, paint("#2b8f7b", "#0a2b33"));

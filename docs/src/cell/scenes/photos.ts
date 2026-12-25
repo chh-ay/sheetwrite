@@ -2,7 +2,7 @@
 // brings that stage back.
 import { Creature, INK } from "../creature.js";
 import { between, hump, mix, quiver, smooth, spring } from "../motion.js";
-import { band, CARD, MARGIN, words } from "../scenery.js";
+import { band, words } from "../scenery.js";
 import { paint, type Scene, type Shape } from "../stage.js";
 
 const ROUND = 11;
@@ -55,8 +55,6 @@ function plant(stage: Shape): (size: number) => void {
 }
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 6.9,
   build(stage) {
     band(stage, paint("#cfe3ff", "#1b1d42"));

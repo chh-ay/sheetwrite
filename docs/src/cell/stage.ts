@@ -13,11 +13,13 @@ export interface Shape {
 /** Where the reader's pointer is, in the scene's own units; null when it rests. */
 export type Pointer = { readonly x: number; readonly y: number } | null;
 
+/** The middle of every picture, where the story is. `MARGIN` more is seen on both sides. */
+export const MIDDLE = { width: 360, height: 204 } as const;
+export const MARGIN = 65;
+/** What every picture shows, so all have the same height beside each other. */
+export const VIEW = `${-MARGIN} 0 ${MIDDLE.width + 2 * MARGIN} ${MIDDLE.height}`;
+
 export interface Scene {
-  readonly width: number;
-  readonly height: number;
-  /** How much further it goes on both sides: a page shows that part, a card doesn't. */
-  readonly margin?: number;
   /** The moment, in seconds, that stands for the scene when nothing moves. */
   readonly still: number;
   /** Builds the scene and gives the function that draws it at a time in seconds. */

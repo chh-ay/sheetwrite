@@ -2,6 +2,7 @@
 // and strikethrough only just misses.
 import { Creature } from "../creature.js";
 import { between, chance, hump, mix, quiver, slowDown, smooth, spring } from "../motion.js";
+import { band } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const FLOOR = 168;
@@ -12,11 +13,9 @@ const FOLD = paint("#a30f3d", "#5a0a2c");
 const CONFETTI = ["#ffc93c", "#58c4dc", "#ff5a2b", "#3edc9b", "#ffffff"] as const;
 
 const scene: Scene = {
-  width: 360,
-  height: 204,
   still: 1.15,
   build(stage) {
-    stage.add("rect", { width: 360, height: 204, fill: paint("#5b1038", "#240618") });
+    band(stage, paint("#5b1038", "#240618"));
     const letter = stage.add("text", {
       x: 180,
       class: "cell-letter",
@@ -24,7 +23,7 @@ const scene: Scene = {
       "text-anchor": "middle",
       fill: paint("#7d1d4e", "#3d0f2a"),
     });
-    stage.add("rect", { y: FLOOR, width: 360, height: 40, fill: paint("#f0a35e", "#6b3a22") });
+    band(stage, paint("#f0a35e", "#6b3a22"), FLOOR);
     stage.add("path", {
       d: "M60 204L92 168M130 204L142 168M230 204L218 168M300 204L268 168",
       stroke: paint("#d08544", "#54290f"),
@@ -49,14 +48,16 @@ const scene: Scene = {
       const curtain = stage.add("g", {
         transform: side === 0 ? "" : "translate(360 0) scale(-1 1)",
       });
-      curtain.add("path", { d: "M0 0H70Q52 80 34 120Q46 160 42 190H0Z", fill: CURTAIN });
-      curtain.add("path", {
-        d: "M14 0Q18 100 12 190H20Q26 100 24 0ZM40 0Q34 90 27 124Q33 160 31 190H37Q40 156 32 122Q42 80 50 0Z",
-        fill: FOLD,
-      });
+      curtain.add("path", { d: "M-70 0H70Q52 80 34 120Q46 160 42 190H-70Z", fill: CURTAIN });
+      for (const x of [-48, 0])
+        curtain.add("path", {
+          transform: `translate(${x} 0)`,
+          d: "M14 0Q18 100 12 190H20Q26 100 24 0ZM40 0Q34 90 27 124Q33 160 31 190H37Q40 156 32 122Q42 80 50 0Z",
+          fill: FOLD,
+        });
     }
     stage.add("path", {
-      d: "M0 0H360V20Q330 40 300 20Q270 40 240 20Q210 40 180 20Q150 40 120 20Q90 40 60 20Q30 40 0 20Z",
+      d: `M420 0H480V20${"q-30 20 -60 0".repeat(10)}V0Z`,
       fill: CURTAIN,
       stroke: FOLD,
       "stroke-width": 3,

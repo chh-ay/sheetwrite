@@ -2,7 +2,7 @@
 // those far behind go dark again.
 import { Creature, INK } from "../creature.js";
 import { between, clamp, mix, smooth } from "../motion.js";
-import { band, CARD, MARGIN, stars, words } from "../scenery.js";
+import { band, stars, words } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const ROUND = 14;
@@ -12,8 +12,6 @@ const FLOOR = 160;
 const REACH = 150;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 3.6,
   build(stage) {
     band(stage, paint("#33407f", "#0b1030"));

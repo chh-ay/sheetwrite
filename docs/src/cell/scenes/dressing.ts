@@ -2,7 +2,7 @@
 // only what is still free.
 import { Creature, INK } from "../creature.js";
 import { between, hump, mix, quiver, smooth, speedUp } from "../motion.js";
-import { band, CARD, MARGIN, words } from "../scenery.js";
+import { band, words } from "../scenery.js";
 import { paint, type Scene, type Shape } from "../stage.js";
 
 const ROUND = 10;
@@ -23,8 +23,6 @@ function top_hat(stage: Shape, fill: string): Shape {
 }
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 6.9,
   build(stage) {
     band(stage, paint("#e9dcff", "#221540"));

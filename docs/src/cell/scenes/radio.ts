@@ -2,7 +2,7 @@
 // sheet, and its twin on the radio reads each cell aloud.
 import { Creature, INK } from "../creature.js";
 import { between, hump, mix, smooth } from "../motion.js";
-import { band, CARD, MARGIN, stars, words } from "../scenery.js";
+import { band, stars, words } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const STEP = 2;
@@ -17,8 +17,6 @@ const WIDE = 86;
 const TOP = 118;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 3.1,
   build(stage) {
     band(stage, paint("#ffc1d6", "#1a1440"));

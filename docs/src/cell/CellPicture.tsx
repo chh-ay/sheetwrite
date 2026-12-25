@@ -1,21 +1,20 @@
 import { type JSX, Show } from "solid-js";
 
 import { CELL_PICTURES } from "./pictures.js";
-import { stillOf } from "./stage.js";
+import { stillOf, VIEW } from "./stage.js";
 
 /** The still of a picture with the cell. `play.ts` moves it once it comes into view. */
 export default function CellPicture(
-  props: Readonly<{ name: string; isCard?: boolean }>,
+  props: Readonly<{ name: string; place?: "card" }>,
 ): JSX.Element {
   const picture = CELL_PICTURES[props.name];
   if (picture === undefined) throw new Error(`No picture of the cell named "${props.name}"`);
 
   const { scene, alt, caption } = picture;
-  const margin = props.isCard ? 0 : (scene.margin ?? 0);
   const drawing = (
     <svg
-      class={props.isCard ? "cell-picture sw-card__art" : "cell-picture"}
-      viewBox={`${-margin} 0 ${scene.width + 2 * margin} ${scene.height}`}
+      class={props.place === "card" ? "cell-picture sw-card__art" : "cell-picture"}
+      viewBox={VIEW}
       role="img"
       aria-label={alt}
       data-cell-scene={props.name}
@@ -23,7 +22,7 @@ export default function CellPicture(
     />
   );
   return (
-    <Show when={!props.isCard} fallback={drawing}>
+    <Show when={props.place !== "card"} fallback={drawing}>
       <figure class="cell-figure">
         {drawing}
         <Show when={caption}>

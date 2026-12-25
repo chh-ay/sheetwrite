@@ -1,7 +1,7 @@
 // A function is a trick: numbers go into the hat, and one comes out.
 import { Creature, INK } from "../creature.js";
 import { between, chance, hump, onCurve, quiver, slowDown, smooth, spring } from "../motion.js";
-import { band, CARD, MARGIN, stars, words } from "../scenery.js";
+import { band, stars, words } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const EACH = 5;
@@ -13,8 +13,6 @@ const TRICKS = [
 ] as const;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 3.4,
   build(stage) {
     band(stage, paint("#4a35b8", "#140d38"));

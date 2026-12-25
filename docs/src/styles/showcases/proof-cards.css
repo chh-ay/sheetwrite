@@ -1,15 +1,16 @@
-/*
- * What a scenario proves, as cards (ProofCards in layout/ProofPage.tsx): each
- * claim's title and detail. Five cards run three
- * then two, and five across from 110rem; four run two by two, then four
- * across; phones show one column.
- */
+/* What a scenario proves, as cards (ProofCards in layout/ProofPage.tsx). */
 .sw-proof-cards {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
   gap: var(--sw-space-4);
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.sw-prose > .sw-proof-cards {
+  margin: 0;
+  padding: 0;
 }
 
 .sw-proof-cards > li {
@@ -43,49 +44,6 @@
 .sw-proof-card p {
   margin: 0;
   color: var(--sw-fg-muted);
-}
-
-@media (min-width: 40rem) {
-  .sw-proof-cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  /* An odd last card takes the row. */
-  .sw-proof-cards > li:last-child:nth-child(odd) {
-    grid-column: 1 / -1;
-  }
-}
-
-@media (min-width: 72rem) {
-  .sw-proof-cards {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-
-  .sw-proof-cards > li,
-  .sw-proof-cards > li:last-child:nth-child(odd) {
-    grid-column: span 2;
-  }
-
-  .sw-proof-cards > li:last-child:nth-child(odd)   /* Five cards: three, then two wider; four: two by two. */
-  .sw-proof-cards:has(> li:nth-child(5):last-child) > li:nth-child(n + 4),
-  .sw-proof-cards:has(> li:nth-child(4):last-child) > li {
-    grid-column: span 3;
-  }
-}
-
-@media (min-width: 110rem) {
-  .sw-proof-cards:has(> li:nth-child(5):last-child) {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-
-  .sw-proof-cards:has(> li:nth-child(4):last-child) {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .sw-proof-cards:has(> li:nth-child(5):last-child) > li,
-  .sw-proof-cards:has(> li:nth-child(4):last-child) > li {
-    grid-column: auto;
-  }
 }
 
 /* The framework pages' proof section: the cards take its full width, and

@@ -52,7 +52,7 @@ function place_card_pictures(node: HastNode): boolean {
   node.children = node.children?.map((child) => {
     if (child.tagName === CARD_PICTURE_TAG) {
       changed = true;
-      return picture({ name: String(child.properties?.dataName), isCard: "" }, false);
+      return picture({ name: String(child.properties?.dataName), place: "card" }, false);
     }
     if (place_card_pictures(child)) changed = true;
     return child;

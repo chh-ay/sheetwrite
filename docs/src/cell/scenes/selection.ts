@@ -2,7 +2,7 @@
 // column and a row.
 import { Creature, INK } from "../creature.js";
 import { between, hump, mix, smooth } from "../motion.js";
-import { band, CARD, MARGIN, sign, words } from "../scenery.js";
+import { band, sign, words } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const BEAT = 2;
@@ -27,8 +27,6 @@ const DANCES = [
 ] as const;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: BEAT + 1.2,
   build(stage) {
     band(stage, paint("#5b2a86", "#170a2b"));

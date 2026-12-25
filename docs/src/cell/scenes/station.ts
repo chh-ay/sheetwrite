@@ -1,7 +1,7 @@
 // A formula that waits for rows says so, and calculates when their train comes in.
 import { Creature, INK } from "../creature.js";
 import { between, hump, mix, quiver, slowDown, speedUp } from "../motion.js";
-import { band, CARD, MARGIN, sign, words } from "../scenery.js";
+import { band, sign, words } from "../scenery.js";
 import { paint, type Scene } from "../stage.js";
 
 const ROUND = 9;
@@ -10,8 +10,6 @@ const ROWS = ["500", "450", "300"] as const;
 const COLORS = ["#ff8fa8", "#ffc93c", "#8fe36a"] as const;
 
 const scene: Scene = {
-  ...CARD,
-  margin: MARGIN,
   still: 5.2,
   build(stage) {
     band(stage, paint("#cdeefc", "#111d3c"));

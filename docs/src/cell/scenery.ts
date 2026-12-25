@@ -1,17 +1,13 @@
-// What many scenes stand in front of. A scene with `MARGIN` draws past the 360 units of a
-// card on both sides, and a page shows those parts too.
+// What many scenes stand in front of.
 import { INK } from "./creature.js";
 import { chance } from "./motion.js";
-import { paint, type Shape } from "./stage.js";
-
-export const CARD = { width: 360, height: 204 } as const;
-export const MARGIN = 65;
+import { MIDDLE, MARGIN, paint, type Pointer, type Shape } from "./stage.js";
 
 const FROM = -MARGIN - 5;
-const ACROSS = CARD.width + 2 * -FROM;
+const ACROSS = MIDDLE.width + 2 * -FROM;
 
 /** A band over the whole width, by default the whole picture. */
-export function band(stage: Shape, fill: string, y = 0, height = CARD.height - y): Shape {
+export function band(stage: Shape, fill: string, y = 0, height = MIDDLE.height - y): Shape {
   return stage.add("rect", { x: FROM, y, width: ACROSS, height, fill });
 }
 
@@ -63,6 +59,19 @@ export function sign(
   });
   return { all, text: words(all, 0, size * 0.35, text, size, INK, isCode) };
 }
+
+/** The same picture in units of 720 by 300, for a scene with much in it. */
+export const inFineUnits = (stage: Shape): Shape =>
+  stage.add("g", { transform: `translate(${-MARGIN} 0) scale(${MIDDLE.height / 300})` });
+
+/** The reader's pointer in those units. */
+export const pointerInFineUnits = (pointer: Pointer): Pointer =>
+  pointer === null
+    ? null
+    : {
+        x: ((pointer.x + MARGIN) * 300) / MIDDLE.height,
+        y: (pointer.y * 300) / MIDDLE.height,
+      };
 
 /** A centered text. */
 export function words(
