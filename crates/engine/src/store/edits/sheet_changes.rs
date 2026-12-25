@@ -37,7 +37,8 @@ impl CellStore {
         for change in &changes.tabs {
             match change {
                 TabChange::Add { tab, .. } => {
-                    let cells = self.cells_for(&tab.sheet_id)?;
+                    let new_size = (NEW_SHEET_COLUMNS, NEW_SHEET_ROWS);
+                    let cells = self.cells_for(&tab.sheet_id, new_size)?;
                     new_sheets.insert(tab.sheet_id.clone(), cells);
                     lost.extend(self.formulas_awaiting(tab.name.key())?);
                 }
@@ -79,16 +80,18 @@ impl CellStore {
         Ok(lost)
     }
 
-    /// A sheet that comes back has the size that it had.
+    /// A sheet that comes back has the size that it had. `new_size` is columns and rows.
     #[expect(
         clippy::map_err_ignore,
         reason = "it is too large to hold, nothing else"
     )]
-    pub(super) fn cells_for(&self, sheet_id: &SheetId) -> Result<SheetData, ChangeRefusal> {
+    pub(super) fn cells_for(
+        &self,
+        sheet_id: &SheetId,
+        new_size: (usize, usize),
+    ) -> Result<SheetData, ChangeRefusal> {
         let before = self.tabs.place_before_removal(sheet_id);
-        let (n_cols, row_count) = before.map_or((NEW_SHEET_COLUMNS, NEW_SHEET_ROWS), |sheet| {
-            (sheet.n_cols, sheet.row_count)
-        });
+        let (n_cols, row_count) = before.map_or(new_size, |sheet| (sheet.n_cols, sheet.row_count));
 
         self.new_sheet_data(n_cols, row_count, None)
             .map_err(|_| ChangeRefusal::NoRoom(NoRoom::Memory))

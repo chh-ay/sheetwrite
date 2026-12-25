@@ -2,10 +2,10 @@
 //! id, but no tab.
 
 use rustc_hash::FxHashMap;
-use sheetwrite_base::{sheet_name_key, Axis, CellPos};
+use sheetwrite_base::{sheet_name_key, CellPos};
 use sheetwrite_document::{
     BlockParts, Change, ChangeRefusal, Document, DocumentChanges, DocumentObject, LinkedWorkbook,
-    MadeBy, NoRoom, ObjectScope, ObjectType, OnDemandObject, SheetId,
+    MadeBy, NoRoom, ObjectChange, ObjectChanges, ObjectScope, ObjectType, OnDemandObject, SheetId,
 };
 
 use super::undo_record::cell_at;
@@ -17,6 +17,9 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::names::{NameInput, NameTarget};
 use crate::store::CellStore;
 use crate::types::AbsCellKey;
+
+/// The columns and rows of a sheet that was never here.
+type NewSize<'s> = dyn Fn(&SheetId) -> (usize, usize) + 's;
 
 /// What the engine still has to do after a change of the document.
 struct SheetsToFollow {
@@ -133,12 +136,13 @@ impl CellStore {
     pub(super) fn follow_linked_workbooks(
         &mut self,
         undo: &DocumentChanges,
+        size_of_new: &NewSize<'_>,
     ) -> Result<Vec<Change>, ChangeRefusal> {
         if !changes_linked_workbooks(undo) {
             return Ok(Vec::new());
         }
 
-        let prepared = self.sheets_to_follow(undo).and_then(|follow| {
+        let prepared = self.sheets_to_follow(undo, size_of_new).and_then(|follow| {
             let lost = self.lost_with_links(&follow)?;
             Ok((follow, lost))
         });
@@ -155,7 +159,30 @@ impl CellStore {
         }
     }
 
-    fn sheets_to_follow(&self, undo: &DocumentChanges) -> Result<SheetsToFollow, ChangeRefusal> {
+    /// Those of a file, whose sheets then get their saved values.
+    pub(crate) fn open_linked_workbooks(
+        &mut self,
+        workbooks: Vec<LinkedWorkbook>,
+        size_of_sheet: &NewSize<'_>,
+    ) -> Result<(), ChangeRefusal> {
+        let added = workbooks.into_iter().map(|workbook| ObjectChange::Put {
+            scope: ObjectScope::Workbook,
+            object: OnDemandObject::LinkedWorkbook(Box::new(workbook)).into(),
+        });
+        let changes = ObjectChanges::new(added.collect()).unwrap_or_default();
+        let undo = self
+            .change_document(changes.into(), MadeBy::Peer)
+            .map_err(ChangeRefusal::Document)?;
+
+        self.follow_linked_workbooks(&undo, size_of_sheet)?;
+        Ok(())
+    }
+
+    fn sheets_to_follow(
+        &self,
+        undo: &DocumentChanges,
+        size_of_new: &NewSize<'_>,
+    ) -> Result<SheetsToFollow, ChangeRefusal> {
         let document = self.document();
         let mut wanted: FxHashMap<SheetId, String> = linked_sheets(document).into_iter().collect();
         let mut gone = Vec::new();
@@ -175,7 +202,8 @@ impl CellStore {
         let before = changed.iter().filter_map(|workbook| workbook.before);
         let now = changed.iter().filter_map(|workbook| workbook.now);
         let added = wanted.into_iter().map(|(sheet_id, name)| {
-            let cells = self.cells_for(&sheet_id)?;
+            let size = size_of_new(&sheet_id);
+            let cells = self.cells_for(&sheet_id, size)?;
             Ok((sheet_id, name, cells))
         });
         Ok(SheetsToFollow {
@@ -314,19 +342,14 @@ impl CellStore {
 
             let cells = &self.sheets[sheet].cells;
             let (row_count, n_cols) = (cells.row_count(), cells.n_cols());
-            let (size, row, column) = (block.size(), first.row.index(), first.col.index());
-            for (axis, length, end) in [
-                (Axis::Row, row_count, row.saturating_add(size.rows.get())),
-                (
-                    Axis::Column,
-                    n_cols,
-                    column.saturating_add(size.columns.get()),
-                ),
-            ] {
-                let missing = usize_from_u32(end).saturating_sub(length);
-                if self.insert_lines(sheet, axis, length, missing).is_none() {
-                    return Err(ChangeRefusal::NoRoom(NoRoom::Memory));
-                }
+            let size = block.size();
+            let last_row = first.row.index().saturating_add(size.rows.get());
+            let last_column = first.col.index().saturating_add(size.columns.get());
+            // Not by inserting: a reference that reaches past the end stays as it is.
+            let has_room = self.resize_rows(sheet.raw(), row_count.max(usize_from_u32(last_row)))
+                && self.resize_columns(sheet.raw(), n_cols.max(usize_from_u32(last_column)));
+            if !has_room {
+                return Err(ChangeRefusal::NoRoom(NoRoom::Memory));
             }
         }
 
