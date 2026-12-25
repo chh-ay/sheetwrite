@@ -10,7 +10,6 @@ import type {
   SavedQuerySource,
 } from "@sheetwrite/core";
 
-import { checkedU32 } from "./encoding.js";
 import { QueryError } from "./errors.js";
 import type { QuerySource } from "./types.js";
 
@@ -108,9 +107,19 @@ const COMPARISONS = {
   greaterOrEqual: "gte",
 } as const;
 const COMMA = ",";
+const LAST_ASCII_CODE = 0x7f;
 
 function invalid(code: string, step: number | null = null): QueryError {
   return new QueryError({ code, column: null, step, row: null });
+}
+
+function json_of(definition: object): string {
+  try {
+    return JSON.stringify(definition);
+  } catch {
+    // JSON holds no BigInt and no cycle.
+    throw invalid("definition");
+  }
 }
 
 function condition_of(predicate: QueryPredicate): DocumentCondition {
@@ -197,6 +206,8 @@ function document_step(step: QueryStep, index: number): DocumentStep {
     case "rename":
       return { rename: step.columns.map(([columnId, name]) => ({ columnId, name })) };
     case "changeType":
+      if (step.onError !== "error" && step.onError !== "null") throw invalid("definition", index);
+
       return {
         changeType: {
           columnId: step.column,
@@ -279,9 +290,14 @@ interface CsvOptions {
   readonly emptyIsNull?: boolean;
 }
 
+function delimiter_of(code: number): string {
+  if (!Number.isInteger(code) || code < 0 || code > LAST_ASCII_CODE) throw invalid("definition");
+  return String.fromCharCode(code);
+}
+
 function csv_options({ delimiter, headers, emptyIsNull }: CsvOptions) {
   return {
-    ...(delimiter === undefined ? {} : { delimiter: String.fromCodePoint(checkedU32(delimiter)) }),
+    ...(delimiter === undefined ? {} : { delimiter: delimiter_of(delimiter) }),
     hasNoHeaderRow: headers === false,
     keepsEmptyText: emptyIsNull === false,
   };
@@ -297,9 +313,9 @@ function document_source(source: SavedQuerySource): DocumentSource {
     ...(source.locator === undefined ? {} : { locator: source.locator }),
     columns,
   };
-  return source.kind === "csv"
-    ? { csv: { ...file, ...csv_options(source) } }
-    : { json: { ...file, path: [...(source.path ?? [])] } };
+  if (source.kind === "csv") return { csv: { ...file, ...csv_options(source) } };
+  if (source.kind === "json") return { json: { ...file, path: [...(source.path ?? [])] } };
+  throw invalid("definition");
 }
 
 function public_source(source: DocumentSource): SavedQuerySource {
@@ -319,21 +335,19 @@ function public_source(source: DocumentSource): SavedQuerySource {
 /** The document's JSON of a source. A source outside a workbook has no name, so it gets one. */
 export function sourceJson(source: QuerySource): string {
   const file = { sourceId: "source", columns: document_columns(source.columns) };
-  const definition: DocumentSource =
-    source.format === "csv"
-      ? { csv: { ...file, ...csv_options(source) } }
-      : { json: { ...file, path: [...(source.path ?? [])] } };
-
-  return JSON.stringify(definition);
+  if (source.format === "csv") return json_of({ csv: { ...file, ...csv_options(source) } });
+  if (source.format === "json")
+    return json_of({ json: { ...file, path: [...(source.path ?? [])] } });
+  throw invalid("definition");
 }
 
 export function stepsJson(steps: readonly QueryStep[]): string {
-  return JSON.stringify(steps.map(document_step));
+  return json_of(steps.map(document_step));
 }
 
 /** Without the output table, which Power Query's language has no place for. */
 export function savedQueryJson(query: SavedQuery): string {
-  return JSON.stringify({
+  return json_of({
     id: query.id,
     name: query.name,
     source: document_source(query.source),
