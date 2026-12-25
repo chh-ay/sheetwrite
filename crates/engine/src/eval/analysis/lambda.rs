@@ -169,7 +169,7 @@ impl CallFrame {
         self.slot_from(self.top(), depth, index)
     }
 
-    fn push(&mut self, link: u32, caller_let_base: usize, slots: &mut Vec<Slot>) {
+    fn push(&mut self, link: u32, caller_let_base: usize) {
         let base = self.slots.len() as u32;
         self.last_id = self.last_id.next();
         self.calls.push(CallRecord {
@@ -178,7 +178,6 @@ impl CallFrame {
             link,
             caller_let_base,
         });
-        self.slots.append(slots);
     }
 
     /// Gives the last call, whose arguments were cleared, those of the next element. It counts as a
@@ -633,7 +632,8 @@ struct Callee {
     let_base: usize,
 }
 
-/// The call of a helper's LAMBDA, open for all its elements.
+/// A LAMBDA in progress: every call of one begins with [`Context::open`] and ends with this. A
+/// helper keeps it open for all its elements.
 struct OpenCall<'h, 'a, 'p> {
     context: &'h mut Context<'a, 'p>,
     callee: Callee,
@@ -643,19 +643,24 @@ struct OpenCall<'h, 'a, 'p> {
 }
 
 impl OpenCall<'_, '_, '_> {
+    fn take(&mut self, arguments: impl IntoIterator<Item = Slot>) -> Result<(), FormulaError> {
+        // A result preview counts calls, not the nodes each call evaluates.
+        super::super::preview_limits::work(1)?;
+        let frame = self.context.pass.results.call_frame_mut();
+        frame.charge()?;
+        frame.next_arguments(arguments);
+        frame.add_left_out(self.callee.definition.parameters.len());
+        Ok(())
+    }
+
     /// Tells whether the body gives an array for these arguments. The caller evaluates the body and
     /// then clears them, so that a helper can use an argument's memory again.
     fn begin(&mut self, arguments: impl IntoIterator<Item = Slot>) -> Result<bool, FormulaError> {
-        self.context.charge_call()?;
-        let LambdaDefinition { parameters, body } = &*self.callee.definition;
-        let frame = self.context.pass.results.call_frame_mut();
-        frame.next_arguments(arguments);
-        frame.add_left_out(parameters.len());
-
-        let kinds = frame.argument_kinds();
+        self.take(arguments)?;
+        let kinds = self.context.pass.results.call_frame_mut().argument_kinds();
         let is_array = match self.known_shape {
             Some((known, is_array)) if kinds == Some(known) => is_array,
-            _ => ast_produces_array(body, self.context.shapes()),
+            _ => ast_produces_array(&self.callee.definition.body, self.context.shapes()),
         };
         self.known_shape = kinds.map(|asked| (asked, is_array));
         Ok(is_array)
@@ -699,7 +704,8 @@ impl OpenCall<'_, '_, '_> {
 
 impl Drop for OpenCall<'_, '_, '_> {
     fn drop(&mut self) {
-        self.context.leave_call();
+        let caller_let_base = self.context.pass.results.call_frame_mut().pop();
+        self.context.move_let_base(caller_let_base);
     }
 }
 
@@ -934,23 +940,7 @@ impl<'a, 'p> Context<'a, 'p> {
         })
     }
 
-    fn charge_call(&mut self) -> Result<(), FormulaError> {
-        // A result preview counts calls, not the nodes each call evaluates.
-        super::super::preview_limits::work(1)?;
-        self.pass.results.call_frame_mut().charge()
-    }
-
-    /// The caller evaluates the body and then calls [`Context::leave_call`].
-    fn enter_call(&mut self, callee: &Callee, slots: &mut Vec<Slot>) -> Result<(), FormulaError> {
-        self.charge_call()?;
-        self.push_call(callee.link, slots);
-        let frame = self.pass.results.call_frame_mut();
-        frame.add_left_out(callee.definition.parameters.len());
-        self.move_let_base(callee.let_base);
-        Ok(())
-    }
-
-    /// Opens one call for all elements of a helper, each with `supplied` arguments.
+    /// Opens a call that takes `supplied` arguments, once or for each element of a helper.
     fn open(
         &mut self,
         callee: Callee,
@@ -959,7 +949,9 @@ impl<'a, 'p> Context<'a, 'p> {
         if !callee.definition.accepts(supplied) {
             return Err(FormulaError::Value);
         }
-        self.push_call(callee.link, &mut Vec::new());
+        let caller_let_base = self.pass.results.let_base();
+        let frame = self.pass.results.call_frame_mut();
+        frame.push(callee.link, caller_let_base);
         self.move_let_base(callee.let_base);
         Ok(OpenCall {
             context: self,
@@ -968,52 +960,37 @@ impl<'a, 'p> Context<'a, 'p> {
         })
     }
 
-    fn leave_call(&mut self) {
-        let caller_let_base = self.pass.results.call_frame_mut().pop();
-        self.move_let_base(caller_let_base);
-    }
-
-    fn push_call(&mut self, link: u32, slots: &mut Vec<Slot>) {
-        let let_base = self.pass.results.let_base();
-        self.pass
-            .results
-            .call_frame_mut()
-            .push(link, let_base, slots);
-    }
-
     fn move_let_base(&mut self, base: usize) {
         if let Some(frame) = self.pass.results.existing_let_frame_mut() {
             frame.move_expanded_base(base);
         }
     }
 
-    /// Binds the arguments in the caller's call, then enters the new one.
-    fn enter_arguments(&mut self, arguments: &[Ast]) -> Result<Callee, FormulaError> {
+    /// Binds the arguments in the caller's call, then opens the new one with them.
+    fn open_with(&mut self, arguments: &[Ast]) -> Result<OpenCall<'_, 'a, 'p>, FormulaError> {
         let (function, supplied) = arguments.split_first().ok_or(FormulaError::Value)?;
         let callee = self.callee(function)?;
         if !callee.definition.accepts(supplied.len()) {
             return Err(FormulaError::Value);
         }
-        let mut slots = supplied
+        let slots = supplied
             .iter()
             .map(|argument| self.bind(argument))
             .collect::<Result<Vec<_>, _>>()?;
-        self.enter_call(&callee, &mut slots)?;
-        Ok(callee)
+
+        let mut call = self.open(callee, slots.len())?;
+        call.take(slots)?;
+        Ok(call)
     }
 
     fn call_value(&mut self, arguments: &[Ast]) -> Result<Value, FormulaError> {
-        let callee = self.enter_arguments(arguments)?;
-        let value = self.body_scalar(&callee.definition.body);
-        self.leave_call();
-        Ok(value)
+        let call = self.open_with(arguments)?;
+        Ok(call.context.body_scalar(&call.callee.definition.body))
     }
 
     fn call_matrix(&mut self, arguments: &[Ast]) -> Result<EvalMatrix, FormulaError> {
-        let callee = self.enter_arguments(arguments)?;
-        let matrix = self.body_matrix(&callee.definition.body);
-        self.leave_call();
-        matrix
+        let call = self.open_with(arguments)?;
+        call.context.body_matrix(&call.callee.definition.body)
     }
 }
 
@@ -1038,12 +1015,10 @@ pub(in crate::eval) fn call_argument(
         pass,
         depth: at.depth,
     };
-    let result = match context.enter_arguments(arguments) {
-        Ok(callee) => {
+    let result = match context.open_with(arguments) {
+        Ok(call) => {
             let body_at = EvalAt::new(at.sheet, BODY_DEPTH);
-            let evaluated = eval_body(&callee.definition.body, body_at, context.pass);
-            context.leave_call();
-            evaluated
+            eval_body(&call.callee.definition.body, body_at, call.context.pass)
         }
         Err(error) => Argument::error(error),
     };
@@ -1384,18 +1359,14 @@ impl Context<'_, '_> {
 pub(in crate::eval) fn call_with_slots(
     mut context: Context<'_, '_>,
     function: &Ast,
-    mut slots: Vec<Slot>,
+    slots: Vec<Slot>,
 ) -> Result<Value, FormulaError> {
     let depth = context.depth;
     context.pass.results.call_frame_mut().enter(depth)?;
     let result = context.callee(function).and_then(|callee| {
-        if !callee.definition.accepts(slots.len()) {
-            return Err(FormulaError::Value);
-        }
-        context.enter_call(&callee, &mut slots)?;
-        let value = context.aggregation_value(&callee.definition.body);
-        context.leave_call();
-        value
+        let mut call = context.open(callee, slots.len())?;
+        call.take(slots)?;
+        call.context.aggregation_value(&call.callee.definition.body)
     });
     context.pass.results.call_frame_mut().exit(depth);
     result
@@ -1406,18 +1377,21 @@ pub(in crate::eval) fn call_with_slots(
 pub(in crate::eval) fn evaluate_with_slots(
     mut context: Context<'_, '_>,
     expression: &Ast,
-    mut slots: Vec<Slot>,
+    slots: Vec<Slot>,
 ) -> Result<Value, FormulaError> {
-    context.push_call(NO_CALL, &mut slots);
+    bind_slots(context.pass.results, slots);
     let result = context.aggregation_value(expression);
-    context.pass.results.call_frame_mut().pop();
+    unbind_slots(context.pass.results);
     result
 }
 
-/// Binds the parameters for the measures of a pivot cell. [`unbind_slots`] ends it.
+/// Binds the parameters of an expression that isn't a LAMBDA: a built-in aggregation, or the
+/// measures of a pivot cell. [`unbind_slots`] ends it.
 pub(crate) fn bind_slots(results: &mut FormulaResults, mut slots: Vec<Slot>) {
     let let_base = results.let_base();
-    results.call_frame_mut().push(NO_CALL, let_base, &mut slots);
+    let frame = results.call_frame_mut();
+    frame.push(NO_CALL, let_base);
+    frame.slots.append(&mut slots);
 }
 
 pub(crate) fn unbind_slots(results: &mut FormulaResults) {
