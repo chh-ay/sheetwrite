@@ -12,12 +12,13 @@ pub(crate) mod filter;
 mod fold;
 mod lexer;
 pub(crate) mod model;
+pub(crate) mod names;
 mod parser;
-mod rename;
 mod scalar;
 mod tables;
 mod time;
 
+use self::names::DaxName;
 use crate::families::{is_resident, Module};
 use crate::types::FormulaError;
 
@@ -80,7 +81,7 @@ pub fn rename_dax_reference(source: &str, table: &str, column: &str, to: &str) -
     if !is_resident(Module::Dax) {
         return None;
     }
-    dax_rename_family(source, rename::Rename { table, column, to })
+    dax_rename_family(source, [table, column], to)
 }
 
 #[inline(never)]
@@ -89,6 +90,19 @@ fn dax_syntax_family(text: &str) -> bool {
 }
 
 #[inline(never)]
-fn dax_rename_family(source: &str, change: rename::Rename<'_>) -> Option<String> {
-    rename::rename_reference(source, change)
+fn dax_rename_family(source: &str, [table, column]: [&str; 2], to: &str) -> Option<String> {
+    let same = |name: &str, wanted: &str| crate::calc::same_name(name, wanted);
+    names::with_names(source, &mut |name| {
+        let is_renamed = match name {
+            DaxName::Table(found) | DaxName::TableOrVariable(found) => {
+                column.is_empty() && same(found, table)
+            }
+            DaxName::Column {
+                table: owner,
+                column: found,
+            } => same(owner, table) && same(found, column),
+            DaxName::MeasureOrColumn(found) => table.is_empty() && same(found, column),
+        };
+        is_renamed.then(|| to.to_owned())
+    })
 }
