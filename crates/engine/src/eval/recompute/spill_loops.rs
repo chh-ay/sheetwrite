@@ -162,16 +162,14 @@ impl CellStore {
             found.extend(chain.iter().copied());
         }
 
-        // A formula beside the loop has its result before the loop ends. It stays
-        // then, because it leads to no member, so each one is asked for only once.
+        // A formula beside the loop has its result before the loop ends. Only once: with
+        // the values of its run it can lead to a member, although it did not from empty
+        // cells, and then the search takes its result back.
         let mut beside: Vec<_> = reads
             .beside(&found)
             .filter(|&id| matches!(start, LoopStart::Empty) && results.can_go_first(id))
             .collect();
-        // One that iterates in a loop of its own has no final result to stay.
-        if self.circular.is_iterating() {
-            beside.retain(|&id| results.spill_pass().loops.let_first(id));
-        }
+        beside.retain(|&id| results.spill_pass().loops.let_first(id));
         if beside.is_empty() {
             Ok(self.in_rows(&found))
         } else {

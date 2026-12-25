@@ -14,7 +14,8 @@ pub(crate) struct PassLoops {
     wanted: FormulaMap<Option<CellRange>>,
     /// Spills beside a loop whose wanted cells had their readers run again.
     announced: FormulaBits,
-    /// Formulas that ran before a loop beside them, while loops iterate.
+    /// Formulas that ran before a loop beside them, since a spill last started again
+    /// or a loop was opened by another one.
     let_first: FormulaBits,
     /// Formulas whose result stays until a spill outside their loop changes what
     /// they read.
@@ -39,7 +40,11 @@ impl PassLoops {
     /// Records that the spill `id` starts again from empty cells. `false` when it did
     /// before.
     pub(super) fn restart(&mut self, id: FormulaId) -> bool {
-        self.restarted.insert(id)
+        let is_first = self.restarted.insert(id);
+        if is_first {
+            self.let_first = FormulaBits::default();
+        }
+        is_first
     }
 
     pub(super) fn has_restarted(&self, id: FormulaId) -> bool {
@@ -145,6 +150,7 @@ impl PassLoops {
             self.opened_again = Some(pair);
         } else {
             self.opened.push(pair);
+            self.let_first = FormulaBits::default();
         }
     }
 
