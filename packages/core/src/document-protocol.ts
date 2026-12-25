@@ -6,7 +6,6 @@
 // state. Callers: the store and its data engine, the document controller, the
 // codec, persistence and the history archive.
 
-import { rangeA1 } from "./a1.js";
 import { isBase64Text } from "./base64-text.js";
 import { cellErrorCode } from "./cell-error.js";
 import {
@@ -50,7 +49,7 @@ import {
 } from "./hyperlink.js";
 import { boundedJsonByteLength, JsonByteLengthError, measureJson } from "./json-bytes.js";
 import { unknownLimit } from "./limit-names.js";
-import { mergesToLeaveOut } from "./merge-repair.js";
+import { mergesThatStay } from "./merge-repair.js";
 import { formulaNameKey } from "./name-key.js";
 import { patchSheetId } from "./operation-facts.js";
 import {
@@ -119,7 +118,7 @@ import {
   DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
   validWorkbookTable,
   validWorkbookTableXmlElement,
-  tableWithItsRows,
+  tableHasDataRow,
 } from "./workbook-table.js";
 
 /** Current workbook snapshot schema version accepted by Sheetwrite. */
@@ -3395,15 +3394,6 @@ function validate_json_safe_snapshot(
       merges.push(merge);
     }
 
-    const is_left_out = mergesToLeaveOut(merges, overlappingMergeIndices(merges));
-    for (const [index, { r0, c0, r1, c1 }] of merges.entries()) {
-      if (!is_left_out[index]) continue;
-      const cells = rangeA1({ row: r0, col: c0 }, { row: r1, col: c1 });
-      const problem = `The merge ${cells} overlaps an earlier one and is left out`;
-      invalid(repairs, `${path}.merges[${index}]`, problem, "overlapping-merge");
-    }
-    const kept_merges = merges.filter((_merge, index) => !is_left_out[index]);
-
     // Only a sheet with a duplicate address pays for the Set that names each
     // duplicate in cell order.
     const occupied = has_duplicate_cell_address(sheet) ? new Set<number>() : undefined;
@@ -3535,16 +3525,16 @@ function validate_json_safe_snapshot(
       );
     }
 
-    const tables = sheet.tables?.map((table) => tableWithItsRows(table, sheet));
-    for (const [index, table] of (tables ?? []).entries()) {
-      if (table !== sheet.tables![index]) {
+    // Sheetwrite 0.8.1 let people delete all rows of data.
+    const tables = sheet.tables?.filter(tableHasDataRow);
+    for (const [index, table] of (sheet.tables ?? []).entries()) {
+      if (!tableHasDataRow(table)) {
         invalid(
           repairs,
           `${path}.tables[${index}]`,
-          `Table ${table.name} had one row left for its header and its totals`,
+          `Table ${table.name} had no row for data, so its cells are an ordinary range now`,
         );
-      }
-      if (!validWorkbookTable(table, sheet, accepted_tables)) {
+      } else if (!validWorkbookTable(table, sheet, accepted_tables)) {
         invalid(
           errors,
           `${path}.tables[${index}]`,
@@ -3555,6 +3545,8 @@ function validate_json_safe_snapshot(
       }
     }
 
+    const overlaps = overlappingMergeIndices(merges);
+    const kept_merges = mergesThatStay(merges, overlaps, tables ?? [], path, repairs);
     const normalized_sheet: SheetSnapshot = {
       ...sheet,
       merges: kept_merges.length > 0 ? kept_merges : undefined,

@@ -17,7 +17,6 @@
 <alloc::raw_vec::RawVec<core::option::Option<dax::filter::ValueKey>>>::grow_one
 <alloc::raw_vec::RawVec<core::option::Option<eval::operators::Operand>>>::grow_one
 <alloc::raw_vec::RawVec<core::option::Option<sheetwrite_base::cell_error::CellError>>>::grow_one
-<alloc::raw_vec::RawVec<core::option::Option<tables::Table>>>::grow_one
 <alloc::raw_vec::RawVec<dax::filter::Filter>>::grow_one
 <alloc::raw_vec::RawVec<eval::dependency::circular::ComponentFrame>>::grow_one
 <alloc::raw_vec::RawVec<f64>>::grow_one
@@ -64,6 +63,7 @@
 <alloc::string::String as wasm_bindgen::convert::traits::VectorIntoWasmAbi>::vector_into_abi
 <alloc::string::String>::try_reserve
 <alloc::vec::Vec<(sheetwrite_document::object::change::ObjectKey, core::option::Option<sheetwrite_document::object::shared::SharedObject>)> as core::clone::Clone>::clone
+<alloc::vec::Vec<alloc::string::String> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<alloc::string::String, core::iter::adapters::map::Map<core::slice::iter::Iter<sheetwrite_document::table::TableColumn>, <sheetwrite_document::table::headers::TakenNames>::of<core::slice::iter::Iter<sheetwrite_document::table::TableColumn>>::{closure#0}>>>::from_iter
 <alloc::vec::Vec<bool> as alloc::vec::spec_extend_with::SpecExtendWith<bool>>::spec_extend_with
 <alloc::vec::Vec<char> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<char, core::str::iter::Chars>>::from_iter
 <alloc::vec::Vec<sheetwrite_document::cell_block::BlockKind>>::try_reserve_exact
@@ -77,6 +77,8 @@
 <alloc::vec::Vec<u64> as alloc::vec::spec_extend_with::SpecExtendWith<u64>>::spec_extend_with
 <alloc::vec::Vec<u64>>::try_reserve_exact
 <alloc::vec::Vec<u8>>::into_boxed_slice
+<alloc::vec::Vec<usize> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<usize, core::ops::range::Range<usize>>>::from_iter
+<alloc::vec::Vec<usize> as core::clone::Clone>::clone
 <alloc::vec::Vec<usize>>::dedup_by::<<alloc::vec::Vec<usize>>::dedup::{closure#1}>
 <alloc::vec::Vec<usize>>::extend_trusted::<core::result::IntoIter<usize>>
 <alloc::vec::into_iter::IntoIter<sheetwrite_document::ids::SheetId> as core::ops::drop::Drop>::drop
@@ -93,9 +95,10 @@
 <calc::ast::Ast as core::cmp::PartialEq>::eq
 <calc::ast::Ast>::any_child
 <calc::ast::Ast>::bin
-<calc::ast::Ast>::chain
 <calc::ast::Ast>::cmp
 <calc::ast::Ast>::fold_children_mut
+<calc::ast::Ast>::is_one_cell
+<calc::ast::OperatorChain>::shape
 <calc::lexer::Cursor>::fill
 <calc::lexer::Cursor>::lex_next
 <calc::lexer::Cursor>::next
@@ -132,8 +135,9 @@
 <core::fmt::Formatter>::pad_integral
 <core::fmt::Formatter>::pad_integral::write_prefix
 <core::fmt::Formatter>::write_formatted_parts
-<core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core::iter::adapters::zip::Zip<core::ops::range::RangeFrom<u32>, core::slice::iter::Iter<[u32; 4usize]>>, <sheetwrite_document::document::Document>::open_merges::{closure#0}>, core::option::Option<!>> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::try_for_each::call<sheetwrite_document::object::DocumentObject, core::ops::control_flow::ControlFlow<sheetwrite_document::object::DocumentObject>, core::ops::control_flow::ControlFlow<sheetwrite_document::object::DocumentObject>::Break>::{closure#0}, core::ops::control_flow::ControlFlow<sheetwrite_document::object::DocumentObject>>
+<core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core::iter::adapters::zip::Zip<core::ops::range::RangeFrom<u32>, alloc::vec::into_iter::IntoIter<sheetwrite_base::area::Area>>, <sheetwrite_document::document::Document>::open_merges::{closure#0}>, core::option::Option<!>> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::try_for_each::call<sheetwrite_document::object::DocumentObject, core::ops::control_flow::ControlFlow<sheetwrite_document::object::DocumentObject>, core::ops::control_flow::ControlFlow<sheetwrite_document::object::DocumentObject>::Break>::{closure#0}, core::ops::control_flow::ControlFlow<sheetwrite_document::object::DocumentObject>>
 <core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core::iter::adapters::zip::Zip<core::slice::iter::Iter<[u32; 2usize]>, alloc::vec::into_iter::IntoIter<sheetwrite_document::note::NoteText>>, <sheetwrite_document::document::Document>::open_notes::{closure#0}>, core::option::Option<!>> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::try_for_each::call<sheetwrite_document::object::DocumentObject, core::ops::control_flow::ControlFlow<sheetwrite_document::object::DocumentObject>, core::ops::control_flow::ControlFlow<sheetwrite_document::object::DocumentObject>::Break>::{closure#0}, core::ops::control_flow::ControlFlow<sheetwrite_document::object::DocumentObject>>
+<core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core::slice::iter::Iter<[u32; 4usize]>, sheetwrite_document::opening::areas_from::{closure#0}>, core::option::Option<!>> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::try_for_each::call<sheetwrite_base::area::Area, core::ops::control_flow::ControlFlow<sheetwrite_base::area::Area>, core::ops::control_flow::ControlFlow<sheetwrite_base::area::Area>::Break>::{closure#0}, core::ops::control_flow::ControlFlow<sheetwrite_base::area::Area>>
 <core::iter::adapters::cloned::Cloned<core::iter::adapters::filter::Filter<core::iter::adapters::filter_map::FilterMap<core::slice::iter::Iter<sheetwrite_document::tabs::TabChange>, <sheetwrite_document::document::Document>::removed_by::{closure#0}>, <sheetwrite_document::document::Document>::removed_by::{closure#1}>> as core::iter::traits::iterator::Iterator>::next
 <core::iter::adapters::cloned::Cloned<core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::iter::adapters::map::Map<core::slice::iter::Iter<(sheetwrite_document::object::change::ObjectKey, core::option::Option<sheetwrite_document::object::shared::SharedObject>)>, <sheetwrite_document::object::change::ObjectChanges>::iter::{closure#0}>, <store::objects::WorkbookObjects>::merges_across_frozen_lines::{closure#1}>, <store::objects::WorkbookObjects>::merges_across_frozen_lines::{closure#2}>> as core::iter::traits::iterator::Iterator>::next
 <core::iter::adapters::filter::Filter<core::iter::adapters::flatten::Flatten<core::iter::adapters::flatten::Flatten<core::array::iter::IntoIter<core::option::Option<alloc::vec::Vec<sheetwrite_document::undo_steps::StepPart>>, 2usize>>>, <sheetwrite_document::undo_steps::UndoSteps>::keep_applied::{closure#3}> as core::iter::traits::iterator::Iterator>::next
@@ -177,6 +181,7 @@
 <eval::cells::Cells>::text_bytes
 <eval::cells::Cells>::try_each
 <eval::cells::Cells>::try_each_in_column
+<eval::cells::Cells>::value
 <eval::cells::Cells>::with_repeated_end
 <eval::cells::Cells>::written_out
 <eval::cells::Columns>::column
@@ -222,6 +227,7 @@
 <eval::lookup::search::Search>::of_modes
 <eval::lookup::states::LookupStates>::get
 <eval::matrix::EvalMatrix as core::convert::From<eval::cells::Cells>>::from
+<eval::matrix::EvalMatrix as eval::array::ArrayResult>::calculate
 <eval::matrix::EvalMatrix>::bytes
 <eval::matrix::EvalMatrix>::new
 <eval::number_format::Decimal>::fraction_digits
@@ -272,7 +278,6 @@
 <hashbrown::map::HashMap<(u32, u32), types::FormulaEntry, rustc_hash::FxBuildHasher>>::remove_entry::<(u32, u32)>
 <hashbrown::map::HashMap<alloc::boxed::Box<str>, calc::ast::NameId, rustc_hash::FxBuildHasher>>::insert
 <hashbrown::map::HashMap<alloc::boxed::Box<str>, sheetwrite_document::style::table::StyleId, rustc_hash::FxBuildHasher>>::insert
-<hashbrown::map::HashMap<alloc::string::String, (), rustc_hash::FxBuildHasher>>::insert
 <hashbrown::map::HashMap<alloc::string::String, eval::number_locale::NumberLocale, rustc_hash::FxBuildHasher>>::insert
 <hashbrown::map::HashMap<alloc::string::String, sheet_handle::SheetHandle, rustc_hash::FxBuildHasher>>::insert
 <hashbrown::map::HashMap<calc::ast::NameId, (), rustc_hash::FxBuildHasher>>::insert
@@ -280,6 +285,7 @@
 <hashbrown::raw::RawTable<((u32, u32), types::FormulaEntry)>>::reserve_rehash::<hashbrown::map::make_hasher<(u32, u32), types::FormulaEntry, rustc_hash::FxBuildHasher>::{closure#0}>
 <hashbrown::raw::RawTable<(alloc::boxed::Box<str>, sheetwrite_document::style::table::StyleId)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::boxed::Box<str>, sheetwrite_document::style::table::StyleId, rustc_hash::FxBuildHasher>::{closure#0}>
 <hashbrown::raw::RawTable<(alloc::string::String, eval::number_locale::NumberLocale)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, eval::number_locale::NumberLocale, rustc_hash::FxBuildHasher>::{closure#0}>
+<hashbrown::raw::RawTable<(alloc::string::String, sheet_handle::SheetHandle)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, sheet_handle::SheetHandle, rustc_hash::FxBuildHasher>::{closure#0}>
 <hashbrown::raw::RawTable<(calc::ast::NameId, ())>>::reserve_rehash::<hashbrown::map::make_hasher<calc::ast::NameId, (), rustc_hash::FxBuildHasher>::{closure#0}>
 <hashbrown::raw::RawTable<(formula_slots::FormulaId, formula_slots::TableUses)>>::reserve_rehash::<hashbrown::map::make_hasher<formula_slots::FormulaId, formula_slots::TableUses, rustc_hash::FxBuildHasher>::{closure#0}>
 <hashbrown::raw::RawTable<(sheet_handle::SheetHandle, ())>>::reserve_rehash::<hashbrown::map::make_hasher<sheet_handle::SheetHandle, (), rustc_hash::FxBuildHasher>::{closure#0}>
@@ -311,6 +317,7 @@
 <sheet::SheetData>::shift_cells
 <sheetwrite_base::a1_notation::AreaEnd>::read
 <sheetwrite_base::area::Area as sheetwrite_document::record::Record>::read
+<sheetwrite_base::area::Area as sheetwrite_document::record::Record>::write
 <sheetwrite_base::json::JsonReader>::enter_array
 <sheetwrite_base::json::JsonReader>::kind
 <sheetwrite_base::json::JsonReader>::next_item
@@ -344,11 +351,14 @@
 <sheetwrite_document::document::Document>::check_sheet
 <sheetwrite_document::document::Document>::formulas_may_name_others
 <sheetwrite_document::document::Document>::left_by_moving_back
+<sheetwrite_document::document::Document>::move_and_record
 <sheetwrite_document::document::Document>::move_objects
 <sheetwrite_document::document::Document>::on_existing_sheets
 <sheetwrite_document::document::Document>::open
+<sheetwrite_document::document::Document>::without_merges_on_tables
 <sheetwrite_document::ids::ObjectId as sheetwrite_document::record::Record>::read
 <sheetwrite_document::ids::SheetId>::new
+<sheetwrite_document::merge::Merge as sheetwrite_document::record::Record>::write
 <sheetwrite_document::moved_cells::MovedCells>::reversed
 <sheetwrite_document::moved_cells::MovedCells>::sheet_ids
 <sheetwrite_document::object::DocumentObject>::id
@@ -357,13 +367,17 @@
 <sheetwrite_document::object::change::ObjectChanges as sheetwrite_document::record::Record>::read
 <sheetwrite_document::object::change::ObjectChanges as sheetwrite_document::record::Record>::write
 <sheetwrite_document::object::change::ObjectChanges>::joined_with
+<sheetwrite_document::object::change::ObjectChanges>::new
 <sheetwrite_document::object::change::ObjectKey>::is_in
 <sheetwrite_document::object::change::ObjectKey>::of
 <sheetwrite_document::object_type::ObjectType as sheetwrite_document::record::Record>::write
+<sheetwrite_document::object_type::ObjectType as sheetwrite_document::record::choice::Choice>::from_word
 <sheetwrite_document::object_type::ObjectType>::can_be_on
 <sheetwrite_document::objects::ObjectList>::place
 <sheetwrite_document::objects::Objects>::apply
+<sheetwrite_document::objects::Objects>::are_on
 <sheetwrite_document::objects::Objects>::concerned_by
+<sheetwrite_document::objects::Objects>::iter
 <sheetwrite_document::objects::Objects>::meeting
 <sheetwrite_document::objects::Objects>::meeting::{closure#0}
 <sheetwrite_document::objects::Objects>::object
@@ -378,6 +392,8 @@
 <sheetwrite_document::objects::by_area::IdsByArea>::near::{closure#2}
 <sheetwrite_document::objects::by_area::IdsByArea>::near::{closure#4}
 <sheetwrite_document::objects::by_area::PlacedArea>::new
+<sheetwrite_document::objects::by_name::IdsByName>::ids::{closure#0}
+<sheetwrite_document::objects::sorted_blocks::SortedBlocks<(alloc::string::String, sheetwrite_document::ids::ObjectId)>>::first_not
 <sheetwrite_document::objects::sorted_blocks::SortedBlocks<sheetwrite_document::objects::by_area::PlacedArea>>::first_not
 <sheetwrite_document::objects::sorted_blocks::SortedBlocks<sheetwrite_document::objects::by_area::PlacedArea>>::from
 <sheetwrite_document::record::Fields>::field::<alloc::string::String>
@@ -433,6 +449,8 @@
 <sheetwrite_document::style::table::StyleTable>::get
 <sheetwrite_document::style::table::StyleTable>::plain
 <sheetwrite_document::style::table::StyleTable>::set_plain
+<sheetwrite_document::table::TableColumns>::new
+<sheetwrite_document::table::headers::HeaderText>::new
 <sheetwrite_document::tabs::Tabs>::apply
 <sheetwrite_document::tabs::Tabs>::change
 <sheetwrite_document::tabs::Tabs>::tab
@@ -452,7 +470,7 @@
 <std::sys::sync::once::no_threads::Once>::call::<<std::sync::once::Once>::call_once_force<<std::sync::lazy_lock::LazyLock<sheetwrite_base::text_order::table::Table>>::force::{closure#0}>::{closure#0}>
 <store::CellStore>::add_names_over_tables
 <store::CellStore>::add_sheet_for
-<store::CellStore>::after_table_edit
+<store::CellStore>::after_table_edits
 <store::CellStore>::area_at
 <store::CellStore>::argument_bound
 <store::CellStore>::argument_matrix
@@ -463,6 +481,7 @@
 <store::CellStore>::bind_pending_sheet_formulas
 <store::CellStore>::block_before
 <store::CellStore>::calculate_rows_family
+<store::CellStore>::change_tables
 <store::CellStore>::circular_references
 <store::CellStore>::collect_strings
 <store::CellStore>::commit_sources
@@ -497,7 +516,8 @@
 <store::CellStore>::finish_formula_free_pass
 <store::CellStore>::finish_recompute::<core::iter::adapters::copied::Copied<core::slice::iter::Iter<sheet_handle::SheetHandle>>>
 <store::CellStore>::first_selected
-<store::CellStore>::fold_array_family
+<store::CellStore>::fold_argument_family
+<store::CellStore>::fold_argument_family::{closure#1}
 <store::CellStore>::fold_ifs
 <store::CellStore>::fold_range
 <store::CellStore>::follow_lines
@@ -506,17 +526,18 @@
 <store::CellStore>::get_cell
 <store::CellStore>::get_window::{closure#0}
 <store::CellStore>::index_area
-<store::CellStore>::invalidate_table_pivots
 <store::CellStore>::known_list
 <store::CellStore>::lifted_bound
 <store::CellStore>::lookup_arg
-<store::CellStore>::objects_follow
+<store::CellStore>::objects_changed
 <store::CellStore>::operator_operand
 <store::CellStore>::operator_result
 <store::CellStore>::parse_formula_entry
 <store::CellStore>::permutation_fits
 <store::CellStore>::permute_block_rows
 <store::CellStore>::prepare_edit
+<store::CellStore>::read_changed_tables
+<store::CellStore>::read_last_moved_tables
 <store::CellStore>::read_moved_cell
 <store::CellStore>::rebind_name_users
 <store::CellStore>::rebind_table_users
@@ -525,6 +546,7 @@
 <store::CellStore>::recompute_formulas
 <store::CellStore>::recompute_seed_sheets
 <store::CellStore>::recompute_with_volatile_sheets
+<store::CellStore>::reorder_rows
 <store::CellStore>::replace_cell_source
 <store::CellStore>::resolve_formula_ast
 <store::CellStore>::resolve_sheets
@@ -563,6 +585,7 @@
 <store::names::NameTable>::insert
 <store::names::NameTable>::intern
 <store::names::NameTable>::settle
+<store::objects::WorkbookObjects>::follow
 <store::objects::WorkbookObjects>::follow::{closure#0}
 <store::objects::WorkbookObjects>::name_sheet
 <store::objects::WorkbookObjects>::note_merges
@@ -576,6 +599,7 @@
 <str>::trim_matches::<<char>::is_whitespace>
 <str>::trim_matches::<char>
 <str>::trim_start_matches::<<char>::is_whitespace>
+<tables::TableSlots>::with_id
 <types::FormulaEntry>::parsed_source
 <types::FormulaEntry>::source
 <types::ReadSet>::collect
@@ -617,6 +641,7 @@ __wbg_windowview_free
 __wbindgen_free
 __wbindgen_malloc
 __wbindgen_realloc
+alloc::boxed::box_new_uninit
 alloc::fmt::format::format_inner
 alloc::rcs::rc::rc_inner_layout_for_value_layout
 alloc::str::join_generic_copy::<str, u8, alloc::string::String>
@@ -717,6 +742,7 @@ cellstore_setSheetName
 cellstore_setSparseBlock
 cellstore_setString
 cellstore_setTable
+cellstore_sheetObjects multivalue shim
 cellstore_snapshotNumbers multivalue shim
 cellstore_snapshotTexts multivalue shim
 cellstore_sortRowsMulti multivalue shim
@@ -748,7 +774,6 @@ core::ptr::drop_glue::<calc::ast::Ast>
 core::ptr::drop_glue::<calc::lexer::Cursor>
 core::ptr::drop_glue::<calc::template::Templates>
 core::ptr::drop_glue::<cells::CellStorage>
-core::ptr::drop_glue::<core::iter::adapters::enumerate::Enumerate<core::iter::adapters::zip::Zip<alloc::vec::into_iter::IntoIter<alloc::string::String>, alloc::vec::into_iter::IntoIter<alloc::string::String>>>>
 core::ptr::drop_glue::<core::iter::adapters::filter::Filter<core::iter::adapters::flatten::Flatten<core::iter::adapters::flatten::Flatten<core::array::iter::IntoIter<core::option::Option<alloc::vec::Vec<sheetwrite_document::undo_steps::StepPart>>, 2usize>>>, <sheetwrite_document::undo_steps::UndoSteps>::keep_applied::{closure#3}>>
 core::ptr::drop_glue::<core::ops::control_flow::ControlFlow<sheetwrite_document::undo_steps::StepPart>>
 core::ptr::drop_glue::<core::option::Option<alloc::boxed::Box<eval::regex_patterns::PatternIndex>>>
@@ -756,18 +781,18 @@ core::ptr::drop_glue::<core::option::Option<alloc::boxed::Box<formula_slots::Pas
 core::ptr::drop_glue::<core::option::Option<alloc::boxed::Box<formula_slots::ReferenceUsers>>>
 core::ptr::drop_glue::<core::option::Option<alloc::vec::Vec<sheetwrite_document::undo_steps::StepPart>>>
 core::ptr::drop_glue::<core::option::Option<calc::lexer::Tok>>
-core::ptr::drop_glue::<core::option::Option<core::iter::adapters::map::Map<core::iter::adapters::flatten::FlatMap<alloc::vec::into_iter::IntoIter<graph::FormulaPage>, alloc::vec::Vec<(u32, formula_slots::FormulaId)>, <graph::SheetFormulas>::move_entries<<store::CellStore>::shift_lines::{closure#0}>::{closure#0}::{closure#0}>, <graph::SheetFormulas>::move_entries<<store::CellStore>::shift_lines::{closure#0}>::{closure#0}::{closure#1}>>>
+core::ptr::drop_glue::<core::option::Option<core::iter::adapters::map::Map<core::iter::adapters::flatten::FlatMap<alloc::vec::into_iter::IntoIter<graph::FormulaPage>, alloc::vec::Vec<(u32, formula_slots::FormulaId)>, <graph::SheetFormulas>::move_entries<<store::CellStore>::shift_cells_and_formulas::{closure#0}>::{closure#0}::{closure#0}>, <graph::SheetFormulas>::move_entries<<store::CellStore>::shift_cells_and_formulas::{closure#0}>::{closure#0}::{closure#1}>>>
 core::ptr::drop_glue::<core::option::Option<eval::dependency::DepIndex>>
 core::ptr::drop_glue::<core::option::Option<sheetwrite_document::document::ShiftedObjects>>
 core::ptr::drop_glue::<core::option::Option<sheetwrite_document::table::ColumnTotal>>
 core::ptr::drop_glue::<core::option::Option<types::Value>>
-core::ptr::drop_glue::<core::result::Result<calc::ast::Ast, alloc::string::String>>
 core::ptr::drop_glue::<eval::cells::Cells>
 core::ptr::drop_glue::<eval::criteria::Criterion>
 core::ptr::drop_glue::<eval::lookup::LookupArg>
 core::ptr::drop_glue::<eval::lookup::states::RememberedList>
 core::ptr::drop_glue::<eval::number_locale::NumberLocales>
 core::ptr::drop_glue::<eval::range_blocks::RangeBlocks>
+core::ptr::drop_glue::<eval::range_view::ValueRows>
 core::ptr::drop_glue::<formula_slots::FormulaResults>
 core::ptr::drop_glue::<formula_slots::FormulaStore>
 core::ptr::drop_glue::<graph::SheetFormulas>
@@ -777,6 +802,7 @@ core::ptr::drop_glue::<sheetwrite_document::cell_block::Content>
 core::ptr::drop_glue::<sheetwrite_document::document::MovedObjects>
 core::ptr::drop_glue::<sheetwrite_document::object::change::ObjectChanges>
 core::ptr::drop_glue::<sheetwrite_document::object::change::ObjectKey>
+core::ptr::drop_glue::<sheetwrite_document::objects::by_named_sheet::ObjectsByNamedSheet>
 core::ptr::drop_glue::<sheetwrite_document::style::Style>
 core::ptr::drop_glue::<spill::SpillState>
 core::ptr::drop_glue::<std::collections::hash::map::HashMap<(u32, u32), types::FormulaEntry, rustc_hash::FxBuildHasher>>
@@ -838,6 +864,7 @@ eval::array::produces::value_args_shape
 eval::array::produces::written_extent
 eval::array::produces::xlookup_returns_array
 eval::array_products::add_products::{closure#3}
+eval::array_products::first_error::{closure#0}
 eval::cell_value_of::<<eval::cells::column::ValueSlice>::value::{closure#0}>
 eval::cells::elementwise::calculate_pairs
 eval::cells::elementwise::calculate_short::{closure#1}
@@ -969,16 +996,24 @@ sheetwrite_document::object::change::is_in_order
 sheetwrite_document::objects::by_area::for_each_area
 sheetwrite_document::objects::by_name::entry
 sheetwrite_document::objects::by_name::own_name
+sheetwrite_document::opening::areas_from
 sheetwrite_document::opening::counted_id
 sheetwrite_document::record::from_json_with::<sheetwrite_document::style::Style>
 sheetwrite_document::record::numbers::write_number
 sheetwrite_document::record::numbers::write_whole_number
 sheetwrite_document::record::write_string
+sheetwrite_document::rules::check_tables
 sheetwrite_document::rules::names::check_names
 sheetwrite_document::rules::overlap::object_in_the_way
 sheetwrite_document::rules::overlap::object_in_the_way::{closure#2}
+sheetwrite_document::rules::tables::first_on
+sheetwrite_document::rules::tables::merges_on
+sheetwrite_document::sorted_positions::are_different
+sheetwrite_document::sorted_positions::sorted_positions
 sheetwrite_document::style::painted_json::painted_line
 sheetwrite_document::style::painted_json::write_color
+sheetwrite_document::table::have_own_ids_and_names::{closure#2}
+sheetwrite_document::table::have_own_ids_and_names::{closure#3}
 sheetwrite_wasm::javascript::chosen_clock
 sheetwrite_wasm::memory_steps::take_step
 shown_numbers::split_at_utf16
@@ -997,6 +1032,7 @@ store::names::uses::is_positional
 store::names::uses::used_names
 store::prepare_rect_write
 store::sheets::check_sheet_size
+store::tables::from_document::tables_among
 styleLook multivalue shim
 styleProblem multivalue shim
 types::any_with_names::<types::calls_spill_ref>

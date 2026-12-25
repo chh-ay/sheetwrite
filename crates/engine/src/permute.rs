@@ -21,7 +21,7 @@ use crate::graph::DirtyRect;
 use crate::row_order::order_targets;
 use crate::sheet_handle::SheetHandle;
 use crate::store::lost_formulas::MoveLosses;
-use crate::store::objects::{ObjectMove, REFUSED_BY_OBJECT};
+use crate::store::objects::{status_of_move, ObjectMove};
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
 use sheetwrite_base::{Area, Axis, LineMove, LineShift};
@@ -108,12 +108,15 @@ impl CellStore {
         let Some(area) = area_at((row, column), (row_count, column_count)) else {
             return BLOCK_INVALID;
         };
+
         let handle = SheetHandle::from_raw(sheet);
+        // Only someone else's sort and an undo take a spill apart.
+        if takes_spills_apart {
+            return self.reorder_rows(handle, area, order, MadeBy::Peer);
+        }
+
         let block = PermutedBlock::of(handle, area);
-        if !takes_spills_apart
-            && self.permutation_fits(block, order)
-            && !self.spills_cut_by(block).is_empty()
-        {
+        if self.permutation_fits(block, order) && !self.spills_cut_by(block).is_empty() {
             return PERMUTE_PARTIAL_SPILL;
         }
 
@@ -151,24 +154,19 @@ impl CellStore {
         }
 
         let (sheets, cells) = ([handle; 2], ObjectMove::Sort(area, order));
-        if !self.objects_follow(sheets, cells, made_by) {
-            return REFUSED_BY_OBJECT;
-        }
+        status_of_move(self.move_with_objects(sheets, cells, made_by, |store, _| {
+            // Their formulas fill new ranges after the move.
+            let data = &mut store.sheets[handle];
+            for rect in cut {
+                data.spill
+                    .clear((rect.row_start, rect.col_start), &mut data.cells);
+                data.formulas.mark_dirty_rect(rect);
+            }
 
-        // Their formulas fill new ranges after the move.
-        let data = &mut self.sheets[handle];
-        for rect in cut {
-            data.spill
-                .clear((rect.row_start, rect.col_start), &mut data.cells);
-            data.formulas.mark_dirty_rect(rect);
-        }
-
-        if self.permute_block_rows(block, order, revision, true) {
-            BLOCK_OK
-        } else {
-            self.take_back_objects();
-            BLOCK_RESOURCE_LIMIT
-        }
+            store
+                .permute_block_rows(block, order, revision, true)
+                .then_some(())
+        }))
     }
 
     #[expect(
@@ -598,33 +596,30 @@ impl CellStore {
             return BLOCK_RESOURCE_LIMIT;
         }
 
-        if !self.objects_follow([sheet; 2], ObjectMove::MoveLines(moved), made_by) {
-            return REFUSED_BY_OBJECT;
-        }
+        let cells = ObjectMove::MoveLines(moved);
+        status_of_move(
+            self.move_with_objects([sheet; 2], cells, made_by, |store, moved_tables| {
+                moved_tables.extend(store.move_references(sheet, moved));
+                let order = moved_order(start, span, LineShift::Move(moved));
+                let is_empty = rect_size.0 == 0 || rect_size.1 == 0;
+                let written = is_empty
+                    || if columns {
+                        store.permute_columns(sheet, start, &order, revision)
+                    } else {
+                        let rows = PermutedBlock {
+                            sheet,
+                            start_row: start,
+                            start_col: 0,
+                            rows: span,
+                            columns: column_count,
+                        };
+                        store.permute_block_rows(rows, &order, revision, false)
+                    };
+                store.graph.invalidate();
 
-        self.move_references(sheet, moved);
-        let order = moved_order(start, span, LineShift::Move(moved));
-        let written = rect_size.0 == 0
-            || rect_size.1 == 0
-            || if columns {
-                self.permute_columns(sheet, start, &order, revision)
-            } else {
-                let rows = PermutedBlock {
-                    sheet,
-                    start_row: start,
-                    start_col: 0,
-                    rows: span,
-                    columns: column_count,
-                };
-                self.permute_block_rows(rows, &order, revision, false)
-            };
-        self.graph.invalidate();
-        if written {
-            BLOCK_OK
-        } else {
-            self.take_back_objects();
-            BLOCK_RESOURCE_LIMIT
-        }
+                written.then_some(())
+            }),
+        )
     }
 }
 

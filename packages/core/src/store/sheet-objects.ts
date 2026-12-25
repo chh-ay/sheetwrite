@@ -43,18 +43,37 @@ import {
   withTwins,
 } from "./object-lists.js";
 import type { SheetRegistry } from "./sheet-registry.js";
+import {
+  type TableChange,
+  type TableObject,
+  tableRestores,
+  tablesAfter,
+  tablesById,
+} from "./table-objects.js";
+
+/** What the undo of a move needs besides the cells back. */
+export interface MovedRestores {
+  /** Names and formulas can read them, so they come first. */
+  readonly tables: readonly DocumentOp[];
+  readonly others: readonly DocumentOp[];
+}
+
+export const NO_RESTORES: MovedRestores = { tables: [], others: [] };
+
+const is_of_table = (change: ObjectChange | TableChange): change is TableChange =>
+  change.type === "table";
 
 type Answer =
   | { readonly refused: { readonly code: string } }
   | {
       readonly changed: readonly {
-        readonly type: ObjectType;
+        readonly type: ObjectType | "table";
         readonly sheetId: SheetId;
         /** Only the places of the objects are new. */
         readonly shifted?: true;
       }[];
-      readonly undo: readonly ObjectChange[];
-      readonly afterMovingBack?: readonly ObjectChange[];
+      readonly undo: readonly (ObjectChange | TableChange)[];
+      readonly afterMovingBack?: readonly (ObjectChange | TableChange)[];
     };
 
 /** The engine's order. */
@@ -132,7 +151,17 @@ export class SheetObjects {
     /** Freeing the engine's memory replaces its store. */
     private readonly wasm: () => CellStore,
     private readonly sheets: SheetRegistry,
+    /** Whether the edit that applies is in someone else's document already, or an undo. */
+    private readonly by_peer: () => boolean,
   ) {}
+
+  /** The engine takes away merges that meet someone else's table. */
+  readMergesAgain(sheet: Sheet): void {
+    if (sheet.merges?.length) this.outdate(sheet, "merge", false);
+  }
+
+  /** Why the engine refused the last change; undefined when it made it. */
+  refusal: string | undefined;
 
   /** Gives the engine the lists of sheets that a snapshot brought; false when it refuses one. */
   load(sheets: readonly Sheet[]): boolean {
@@ -170,7 +199,7 @@ export class SheetObjects {
       }
     }
 
-    if (changes.length > 0 && !this.change(changes)) return false;
+    if (changes.length > 0 && this.change(changes) === "refused") return false;
 
     for (const show of shows) show();
 
@@ -284,7 +313,7 @@ export class SheetObjects {
       }
     }
 
-    if (changes.length === 0 || !this.change(changes)) return false;
+    if (changes.length === 0 || this.change(changes) === "refused") return false;
 
     for (const show of shows) show();
     showList(sheet, "spillHolder", list);
@@ -300,7 +329,10 @@ export class SheetObjects {
     const sheet = this.sheets.sheetMeta(sheet_id);
     const list = listOf(sheet, type);
     list.load();
-    if (!this.change([{ type, sheetId: sheet_id, put } as ObjectChange])) return false;
+    const outcome = this.change([{ type, sheetId: sheet_id, put } as ObjectChange]);
+    if (outcome === "refused") return false;
+    // Someone else's merge on a table is gone at once.
+    if (outcome === "same") return true;
 
     list.set(put.id, SHOWN[type](sheet_id, put));
     showList(sheet, type, list);
@@ -313,7 +345,8 @@ export class SheetObjects {
     const list = listOf(this.sheets.sheetMeta(sheet_id), type);
     const known = list.find(key);
     if (!known) return false;
-    if (!this.change([{ type, sheetId: sheet_id, remove: known.id } as ObjectChange])) return false;
+    const removal = { type, sheetId: sheet_id, remove: known.id } as ObjectChange;
+    if (this.change([removal]) === "refused") return false;
 
     list.delete(key);
 
@@ -330,37 +363,73 @@ export class SheetObjects {
     return list === undefined ? [] : (JSON.parse(list) as ObjectTypes[Type][]);
   }
 
+  /** Why an object refused the last move of cells; undefined when none did. */
+  takeRefusal(): string | undefined {
+    const answer = this.wasm().takeMovedObjects();
+    const moved = answer === undefined ? undefined : (JSON.parse(answer) as Answer);
+
+    return moved && "refused" in moved ? moved.refused.code : undefined;
+  }
+
   /**
-   * Marks the lists as outdated that the last insert, delete, move, cut or sort changed.
-   * Returns the operations that its undo needs besides the edit back; null when it
-   * changed none, or when the engine refused the edit.
+   * Reads the tables that the last insert, delete, move, cut or sort changed, and marks the
+   * other lists as outdated. Returns the operations that its undo needs besides the edit
+   * back; null when it changed none, or when the engine refused the edit.
    */
-  takeMoved(): DocumentOp[] | null {
+  takeMoved(): MovedRestores | null {
     const answer = this.wasm().takeMovedObjects();
     if (answer === undefined) return null;
 
     const moved = JSON.parse(answer) as Answer;
     if ("refused" in moved) return null;
 
+    const with_tables: Sheet[] = [];
     for (const { type, sheetId: sheet_id, shifted } of moved.changed) {
       const sheet = this.sheets.find(sheet_id);
       // An edit can remove the sheet itself.
-      if (sheet) this.outdate(sheet, type, shifted === true);
+      if (!sheet) continue;
+      if (type === "table") with_tables.push(sheet);
+      else this.outdate(sheet, type, shifted === true);
     }
 
     // A removed sheet comes back with its own objects.
-    const is_here = (change: ObjectChange) => this.sheets.find(change.sheetId) !== undefined;
+    const here = moved.undo.filter((change) => this.sheets.find(change.sheetId) !== undefined);
+    const after_back = (moved.afterMovingBack ?? []).filter(
+      (change): change is ObjectChange =>
+        !is_of_table(change) && this.sheets.find(change.sheetId) !== undefined,
+    );
 
-    return [
-      ...(moved.afterMovingBack ?? []).filter(is_here).flatMap(removeOperation),
-      ...moved.undo.filter(is_here).flatMap(putOperation),
-    ];
+    return {
+      tables: this.follow_tables(with_tables, here.filter(is_of_table)),
+      others: [
+        ...after_back.flatMap(removeOperation),
+        ...here.flatMap((change) => (is_of_table(change) ? [] : putOperation(change))),
+      ],
+    };
   }
 
-  private change(changes: readonly ObjectChange[]): boolean {
-    const answer = JSON.parse(this.wasm().changeObjects(JSON.stringify(changes))) as Answer;
+  /** Returns the operations that restore what `undo` has of the tables. */
+  private follow_tables(sheets: readonly Sheet[], undo: readonly TableChange[]): DocumentOp[] {
+    if (sheets.length === 0) return [];
 
-    return !("refused" in answer);
+    const all = this.sheets.workbook.sheets;
+    const before = tablesById(all);
+    for (const sheet of sheets) {
+      const list = this.wasm().sheetObjects(this.sheets.handleOf(sheet.id), "table");
+      const objects = list === undefined ? [] : (JSON.parse(list) as TableObject[]);
+      sheet.tables = tablesAfter(sheet.id, objects, before);
+    }
+
+    return tableRestores(undo, before, tablesById(all));
+  }
+
+  private change(changes: readonly ObjectChange[]): "refused" | "same" | "changed" {
+    const text = this.wasm().changeObjects(JSON.stringify(changes), this.by_peer());
+    const answer = JSON.parse(text) as Answer;
+    this.refusal = "refused" in answer ? answer.refused.code : undefined;
+    if ("refused" in answer) return "refused";
+
+    return answer.changed.length > 0 ? "changed" : "same";
   }
 
   /** The list is read when something first asks for it, so many edits in a row read it once. */

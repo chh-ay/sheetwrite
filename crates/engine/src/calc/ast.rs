@@ -509,6 +509,19 @@ impl NodeShape {
 }
 
 impl Ast {
+    /// Whether this is a range written with one cell, such as `A1:A1`, which is
+    /// one value like the cell. `A$1:A1` is none: it grows when it's filled.
+    #[inline(never)]
+    pub(crate) fn is_one_cell(&self) -> bool {
+        if let Self::Range(top, left, bottom, right, flags)
+        | Self::AbsRange(_, top, left, bottom, right, flags) = self
+        {
+            top == bottom && left == right && flags.start == flags.end
+        } else {
+            false
+        }
+    }
+
     /// The name that this LAMBDA parameter declares: `x`, or `[x]` for one
     /// that a call can leave out, which parses as a column of a table.
     #[inline(never)]

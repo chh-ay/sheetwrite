@@ -5129,7 +5129,7 @@ export class GridImpl implements Grid {
     operations: readonly DocumentOp[],
     options: RemoteOperationOptions = {},
   ): ApplyTransactionResult {
-    return this.document.applyRemoteOperations(operations, options);
+    return this.refused_edit.applyRemote(this.store, this.document, operations, options);
   }
 
   setZoom(zoom: number): void {

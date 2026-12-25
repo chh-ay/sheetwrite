@@ -67,6 +67,17 @@ const typed: DocumentOp = {
 };
 /** Refused by the engine, since a merge spans rows 9 and 10. */
 const split_merge: DocumentOp = { op: "moveRows", sheet: "s", from: 10, count: 1, to: 11 };
+const table_on_merge: DocumentOp = {
+  op: "addTable",
+  table: {
+    id: "t",
+    name: "Sales",
+    range: area(8, 2, 11, 2),
+    headerRow: true,
+    totalsRow: false,
+    columns: [{ id: "c", name: "Units" }],
+  },
+};
 
 describe("an edit that is refused near the limit of unsaved cells", () => {
   it.each<[name: string, patches: DocumentOp[]]>([
@@ -84,6 +95,11 @@ describe("an edit that is refused near the limit of unsaved cells", () => {
       [{ op: "clearRange", range: area(3, 0, 3, 1) }, typed, split_merge],
     ],
     ["a sheet is removed first", [{ op: "removeSheet", sheet: "other" }, split_merge]],
+    ["a table is put on merged cells", [typed, table_on_merge]],
+    [
+      "rows are added at a wrong end",
+      [typed, { op: "addRows", sheet: "s", at: 3, count: 1, atEnd: true }],
+    ],
   ])("leaves everything as it was: %s", (_name, patches) => {
     const store = store_near_limit(8);
     const prepare: DocumentOp[] = [

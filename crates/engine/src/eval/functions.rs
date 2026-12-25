@@ -16,10 +16,11 @@ use crate::types::{
     MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT,
 };
 
-use super::argument::ArgumentList;
+use super::argument::{ArgumentList, ValueSource};
 use super::near_zero;
 use super::read_size::ReadSize;
 use super::shape::Extent;
+use super::statistics::ArrayValues;
 use super::value::{aggregate_number, bool_from_value, number_from_value, text_from_value};
 use super::{date, financial, math, statistics, text, EvalPass};
 
@@ -87,22 +88,27 @@ pub(super) struct FuncAccumulator {
     args: [MaybeUninit<FuncArg>; MAX_FUNCTION_ARGS],
     arg_count: usize,
     keeps_errors: bool,
+    array_values: ArrayValues,
     read_size: ReadSize,
 }
 
 impl Default for FuncAccumulator {
     fn default() -> Self {
-        Self::new(false, ReadSize::Stored, Vec::new())
+        Self::new(false, ArrayValues::LikeCells, ReadSize::Stored, Vec::new())
     }
 }
 
 impl ArgumentList for FuncAccumulator {
-    fn push_value(&mut self, value: Value, from_cell: bool) -> FormulaResult<()> {
+    fn push_value(&mut self, value: Value, source: ValueSource) -> FormulaResult<()> {
         if let (Value::Error(error), false) = (&value, self.keeps_errors()) {
             return Err(*error);
         }
 
-        self.push(value, from_cell)
+        match source {
+            ValueSource::Typed => self.push_scalar(value),
+            ValueSource::Cell => self.push_cell(value),
+            ValueSource::Array => self.push_cell(self.array_values.read(value)),
+        }
     }
 
     fn push_area(
@@ -117,12 +123,18 @@ impl ArgumentList for FuncAccumulator {
 }
 
 impl FuncAccumulator {
-    const fn new(keeps_errors: bool, read_size: ReadSize, values: Vec<FuncValue>) -> Self {
+    const fn new(
+        keeps_errors: bool,
+        array_values: ArrayValues,
+        read_size: ReadSize,
+        values: Vec<FuncValue>,
+    ) -> Self {
         Self {
             values,
             args: [MaybeUninit::uninit(); MAX_FUNCTION_ARGS],
             arg_count: 0,
             keeps_errors,
+            array_values,
             read_size,
         }
     }
@@ -152,7 +164,12 @@ impl FuncAccumulator {
         let keeps_errors = matches!(func, Func::Count | Func::CountA)
             || matches!(func, Func::Analysis(id) if super::analysis::keeps_errors(id));
 
-        Self::new(keeps_errors, read_size, take_argument_list())
+        Self::new(
+            keeps_errors,
+            ArrayValues::of(func),
+            read_size,
+            take_argument_list(),
+        )
     }
 
     pub(super) const fn read_size(&self) -> ReadSize {
@@ -184,7 +201,7 @@ impl FuncAccumulator {
         self.push(value, false)
     }
 
-    pub(super) fn push_range(&mut self, value: Value) -> Result<(), FormulaError> {
+    pub(super) fn push_cell(&mut self, value: Value) -> Result<(), FormulaError> {
         self.push(value, true)
     }
 
@@ -286,12 +303,15 @@ impl FuncAccumulator {
 
 /// Whether the list function `func` counts the empty value that `argument`
 /// gives as 0: `+A1` and `IFERROR(A1,1)` make a value of an empty A1. LET can
-/// give an argument left empty, which stays that, and SUMPRODUCT refuses both.
+/// give an argument left empty, which stays that. SUMPRODUCT and MODE.SNGL
+/// refuse both.
 #[cold]
 pub(super) fn counts_empty_value(func: Func, argument: &Ast) -> bool {
     let is_calculated = matches!(argument, Ast::Pos(..))
         || matches!(argument, Ast::Func(called, ..) if *called != Func::Let);
-    is_calculated && func != Func::SumProduct && treats_cell_as_reference(func)
+    is_calculated
+        && !matches!(func, Func::SumProduct | Func::ModeSngl)
+        && treats_cell_as_reference(func)
 }
 
 /// Whether the argument at `index`, written empty as in `=ROUND(2.5,)`, counts
@@ -784,6 +804,11 @@ impl ReductionFold {
     /// say. Every other reduction returns the first error it reads.
     pub(super) const fn counts_errors(&self) -> bool {
         matches!(self.kind, ReductionKind::Count | ReductionKind::CountA)
+    }
+
+    /// COUNTA counts an array's empty values, too, and leaves out only empty cells.
+    pub(super) const fn counts_every_value(&self) -> bool {
+        matches!(self.kind, ReductionKind::CountA)
     }
 
     #[inline(never)]

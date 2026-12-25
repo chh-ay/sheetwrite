@@ -12,6 +12,7 @@ use crate::ids::{ObjectId, ObjectScope};
 use crate::link::{Link, LinkTarget};
 use crate::merge::{Merge, MergeArea};
 use crate::moved_cells::FollowsCells;
+use crate::moved_cells::{ColumnEdit, TableAfter, TableCells};
 use crate::note::{Note, NoteText};
 use crate::object::DocumentObject;
 use crate::on_demand_object::OnDemandObject;
@@ -164,10 +165,11 @@ fn cells_of_object(object: &DocumentObject) -> BTreeSet<CellPos> {
             | OnDemandObject::Pivot(_)
             | OnDemandObject::DashboardItem(_)
             | OnDemandObject::ValidationRule(_)
-            | OnDemandObject::ConditionalFormat(_)
-            | OnDemandObject::Table(_) => panic!("{object:?} is tested elsewhere"),
+            | OnDemandObject::ConditionalFormat(_) => panic!("{object:?} is tested elsewhere"),
         },
-        DocumentObject::DefinedName(_) => panic!("{object:?} is tested elsewhere"),
+        DocumentObject::DefinedName(_) | DocumentObject::Table(_) => {
+            panic!("{object:?} is tested elsewhere")
+        }
     }
 }
 
@@ -313,6 +315,59 @@ fn a_peers_row_move_takes_a_merge_apart_and_never_refuses() {
         let moved = MovedCells::on_sheet(&sheet, edit).made_by(MadeBy::Peer);
         let left = after_edit(&DocumentObject::Merge(merge("C3:D6")), &moved);
         assert_eq!(left, covered(expected), "{edit:?}");
+    }
+}
+
+/// A table on `C3:D7` with a header and totals. Excel refuses all of these edits.
+#[test]
+fn a_table_gives_way_to_a_peers_edit_of_rows() {
+    let sheet = SheetId::new("s1").unwrap();
+    let scope = ObjectScope::Sheet(sheet.clone());
+    let table = TableCells {
+        area: area("C3:D7"),
+        has_header: true,
+        has_totals: true,
+    };
+    let cases = [
+        (
+            "its header is removed",
+            remove(3, 3),
+            Some(("C3:D6", false, true)),
+        ),
+        ("all its data is removed", remove(4, 6), None),
+        (
+            "a data row moves out",
+            move_rows(5, 5, 10),
+            Some(("C3:D6", true, true)),
+        ),
+        (
+            "the header moves into the data",
+            move_rows(3, 3, 6),
+            Some(("C3:D7", false, true)),
+        ),
+        (
+            "the totals move to the top",
+            move_rows(6, 7, 1),
+            Some(("C5:D7", true, false)),
+        ),
+    ];
+
+    for (what, edit, left) in cases {
+        let moved = MovedCells::on_sheet(&sheet, edit);
+        assert!(moved.follow_table(&scope, table).is_err(), "{what}");
+
+        let expected = left.map_or(TableAfter::Gone, |(cells, has_header, has_totals)| {
+            TableAfter::OnOwnSheet {
+                cells: TableCells {
+                    area: area(cells),
+                    has_header,
+                    has_totals,
+                },
+                columns: ColumnEdit::Same,
+            }
+        });
+        let by_peer = moved.made_by(MadeBy::Peer).follow_table(&scope, table);
+        assert_eq!(by_peer, Ok(Some(expected)), "{what}");
     }
 }
 

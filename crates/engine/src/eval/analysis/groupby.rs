@@ -566,20 +566,15 @@ impl Aggregator {
             );
         }
         let source = |indices: &[usize]| {
-            let column_values: std::rc::Rc<[Value]> = if indices.is_empty() {
-                [Value::Blank].into()
+            let column_values: Vec<Value> = if indices.is_empty() {
+                vec![Value::Blank]
             } else {
                 indices
                     .iter()
                     .map(|&row| values.value(row, column))
                     .collect()
             };
-            Slot::Array {
-                rows: column_values.len(),
-                columns: 1,
-                values: column_values,
-                source: None,
-            }
+            Slot::array(EvalMatrix::new(column_values.len(), 1, column_values), None)
         };
         context.charge(rows.len() + if self.arity == 2 { total_rows.len() } else { 0 })?;
         let mut slots = vec![source(rows)];

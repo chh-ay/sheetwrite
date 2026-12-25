@@ -1,3 +1,4 @@
+use sheetwrite_document::MadeBy;
 use sheetwrite_xlsx::Table;
 
 use super::LoadProblem;
@@ -39,5 +40,6 @@ fn set_table(id: &str, table: &Table, store: &mut CellStore, sheet: SheetHandle)
         table.has_totals_row,
         ids.collect(),
         names.collect(),
+        MadeBy::Peer,
     )
 }
