@@ -525,6 +525,17 @@ fn a_workbook_name_used_inside_another_name_reads_the_sheet_of_each_formula() {
     );
 }
 
+#[test]
+fn a_name_that_may_give_an_array_can_end_in_one_value() {
+    let (mut store, data) = data_store();
+    assert!(store.set_named_formula("Total", -1, "=LET(r,Data!$A$1:$A$3,SUM(r))"));
+    store.set_formula(data, 0, 4, "=SUM(MAP(A1:A3,LAMBDA(a,Total)))", 0);
+    store.set_formula(data, 1, 4, "=ROWS(VSTACK(Total,1))", 0);
+    store.recompute(data);
+    assert_eq!(shown_text(&store, data, 0, 4), "18");
+    assert_eq!(shown_text(&store, data, 1, 4), "2");
+}
+
 /// Once the sheet's own name is removed, the workbook's applies on that sheet
 /// again.
 #[test]
