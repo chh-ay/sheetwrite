@@ -1,14 +1,15 @@
 use sheetwrite_document::{
-    Color, Fill, FiniteNumber, Fraction, Gradient, GradientShape, GradientStop, GradientStops,
-    InnerRectangle, Pattern, PatternFill,
+    Color, FileProblems, Fill, FiniteNumber, Fraction, Gradient, GradientShape, GradientStop,
+    GradientStops, InnerRectangle, Pattern, PatternFill,
 };
 
 use super::color::Palette;
-use super::Use;
 use crate::error::Result;
+use crate::file_words::FileWord;
+use crate::formats::Use;
 use crate::input::Input;
 use crate::number::parse_number;
-use crate::problem::Problems;
+use crate::problem::known;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
@@ -27,22 +28,23 @@ pub(super) fn read_fill(
     xml: &mut XmlReader<impl Input>,
     used_by: Use,
     palette: &Palette,
-    problems: &mut Problems,
+    problems: &mut FileProblems,
 ) -> Result<Option<Fill>> {
     let mut fill = None;
+
     loop {
         match xml.next_token()? {
             Token::Start(tag) => match tag.local_name() {
                 b"patternFill" => {
                     let written = tag.attribute(b"patternType");
-                    let pattern = problems.known(parse_pattern(written.map(|word| word.bytes())));
+                    let pattern = known(problems, parse_pattern(written.map(|word| word.bytes())));
                     let colors = PatternColors::read(xml, palette, problems)?;
                     fill = pattern.and_then(|kind| colors.fill(kind, used_by));
                 }
                 b"gradientFill" => {
-                    let shape = problems.known(parse_shape(tag));
+                    let shape = known(problems, parse_shape(tag));
                     let stops = read_stops(xml, palette, problems)?;
-                    let gradient = shape.zip(problems.known(GradientStops::new(stops)));
+                    let gradient = shape.zip(known(problems, GradientStops::new(stops)));
                     fill = gradient
                         .map(|(shape, stops)| Fill::Gradient(Box::new(Gradient { shape, stops })));
                 }
@@ -64,17 +66,17 @@ impl PatternColors {
     fn read(
         xml: &mut XmlReader<impl Input>,
         palette: &Palette,
-        problems: &mut Problems,
+        problems: &mut FileProblems,
     ) -> Result<Self> {
         let mut colors = Self::default();
         loop {
             match xml.next_token()? {
                 Token::Start(tag) if tag.local_name() == b"fgColor" => {
-                    colors.foreground = problems.known(palette.parse_color(tag));
+                    colors.foreground = known(problems, palette.parse_color(tag));
                     xml.skip_element()?;
                 }
                 Token::Start(tag) if tag.local_name() == b"bgColor" => {
-                    colors.background = problems.known(palette.parse_color(tag));
+                    colors.background = known(problems, palette.parse_color(tag));
                     xml.skip_element()?;
                 }
                 Token::Start(_) => xml.skip_element()?,
@@ -108,33 +110,13 @@ const fn solid(color: Option<Color>) -> Fill {
     })
 }
 
-const fn parse_pattern(written: Option<&[u8]>) -> Option<PatternType> {
-    let Some(word) = written else {
-        return Some(PatternType::LeftOut);
-    };
-
-    Some(PatternType::Lines(match word {
-        b"none" => return Some(PatternType::None),
-        b"solid" => return Some(PatternType::Solid),
-        b"darkGray" => Pattern::DarkGray,
-        b"mediumGray" => Pattern::MediumGray,
-        b"lightGray" => Pattern::LightGray,
-        b"gray125" => Pattern::Gray125,
-        b"gray0625" => Pattern::Gray0625,
-        b"darkHorizontal" => Pattern::DarkHorizontal,
-        b"darkVertical" => Pattern::DarkVertical,
-        b"darkDown" => Pattern::DarkDown,
-        b"darkUp" => Pattern::DarkUp,
-        b"darkGrid" => Pattern::DarkGrid,
-        b"darkTrellis" => Pattern::DarkTrellis,
-        b"lightHorizontal" => Pattern::LightHorizontal,
-        b"lightVertical" => Pattern::LightVertical,
-        b"lightDown" => Pattern::LightDown,
-        b"lightUp" => Pattern::LightUp,
-        b"lightGrid" => Pattern::LightGrid,
-        b"lightTrellis" => Pattern::LightTrellis,
-        _ => return None,
-    }))
+fn parse_pattern(written: Option<&[u8]>) -> Option<PatternType> {
+    match written {
+        None => Some(PatternType::LeftOut),
+        Some(b"none") => Some(PatternType::None),
+        Some(b"solid") => Some(PatternType::Solid),
+        Some(word) => Pattern::from_word(word).map(PatternType::Lines),
+    }
 }
 
 fn parse_shape(tag: StartTag<'_>) -> Option<GradientShape> {
@@ -164,7 +146,7 @@ fn parse_shape(tag: StartTag<'_>) -> Option<GradientShape> {
 fn read_stops(
     xml: &mut XmlReader<impl Input>,
     palette: &Palette,
-    problems: &mut Problems,
+    problems: &mut FileProblems,
 ) -> Result<Vec<GradientStop>> {
     let mut stops = Vec::new();
     loop {
@@ -174,7 +156,7 @@ fn read_stops(
                     .attribute(b"position")
                     .and_then(|value| Fraction::new(parse_number(value.bytes())?));
                 let color = palette.read_color(xml, problems)?;
-                let stop = problems.known(position.zip(color));
+                let stop = known(problems, position.zip(color));
                 if stops.len() < STOPS_READ_MAX {
                     stops.extend(stop.map(|(position, color)| GradientStop { position, color }));
                 }

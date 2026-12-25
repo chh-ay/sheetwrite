@@ -1,10 +1,12 @@
-use sheetwrite_document::{Border, Borders, Color, DiagonalBorder, LineStyle};
+use sheetwrite_document::{Border, Borders, Color, DiagonalBorder, FileProblems};
 
 use super::color::Palette;
-use super::{flag, Use};
+use super::flag;
 use crate::error::Result;
+use crate::file_words::FileWord;
+use crate::formats::Use;
 use crate::input::Input;
-use crate::problem::Problems;
+use crate::problem::known;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
@@ -22,7 +24,7 @@ pub(super) fn read_borders(
     borders: &mut Borders,
     used_by: Use,
     palette: &Palette,
-    problems: &mut Problems,
+    problems: &mut FileProblems,
 ) -> Result<()> {
     loop {
         match xml.next_token()? {
@@ -45,7 +47,7 @@ pub(super) fn read_borders(
                 // `None` for no line. A line of an unknown style stays unset instead.
                 let line = match tag.attribute(b"style").map(|word| word.bytes()) {
                     None | Some(b"none") => None,
-                    Some(word) => Some(problems.known(parse_line_style(word))),
+                    Some(word) => Some(known(problems, FileWord::from_word(word))),
                 };
                 let color = palette.read_color(xml, problems)?;
 
@@ -61,23 +63,4 @@ pub(super) fn read_borders(
             Token::Text(_) => {}
         }
     }
-}
-
-const fn parse_line_style(word: &[u8]) -> Option<LineStyle> {
-    Some(match word {
-        b"hair" => LineStyle::Hair,
-        b"thin" => LineStyle::Thin,
-        b"medium" => LineStyle::Medium,
-        b"thick" => LineStyle::Thick,
-        b"double" => LineStyle::Double,
-        b"dotted" => LineStyle::Dotted,
-        b"dashed" => LineStyle::Dashed,
-        b"dashDot" => LineStyle::DashDot,
-        b"dashDotDot" => LineStyle::DashDotDot,
-        b"mediumDashed" => LineStyle::MediumDashed,
-        b"mediumDashDot" => LineStyle::MediumDashDot,
-        b"mediumDashDotDot" => LineStyle::MediumDashDotDot,
-        b"slantDashDot" => LineStyle::SlantDashDot,
-        _ => return None,
-    })
 }
