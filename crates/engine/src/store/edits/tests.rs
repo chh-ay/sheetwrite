@@ -95,7 +95,7 @@ fn check(store: &mut CellStore, edits: &str) -> EditResult {
     result
 }
 
-fn apply(store: &mut CellStore, edits: &str) -> (EditResult, Option<MadeEdit>) {
+pub(super) fn apply(store: &mut CellStore, edits: &str) -> (EditResult, Option<MadeEdit>) {
     let list = edits_from_json(edits).unwrap();
     open(store, |workbook| {
         apply_edits(list, workbook, &EditOptions::default())

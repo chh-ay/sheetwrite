@@ -62,6 +62,13 @@ fn cells_come_and_go_and_move_with_the_formulas_that_read_them() {
             "=A2",
             "3 4 5",
         ),
+        // H1 loses the cell that it reads, and undo gives it back.
+        (
+            r#"{"action":"deleteCells","target":"Data!A4","shift":"up"}"#,
+            changed(&["Data!A5:A12 to Data!A4:A11"]),
+            "=#REF!",
+            "1 2 3 5",
+        ),
         // The rows below come up only once each.
         (
             r#"{"action":"deleteCells","target":"Data!1:1,3:3"}"#,

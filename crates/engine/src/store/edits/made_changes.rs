@@ -29,6 +29,9 @@ use crate::types::{
 )]
 pub(crate) struct MadeChanges {
     pub undo: Undo,
+    /// Marks of spills that a new edit needed, made already and in the undo. They are
+    /// sent behind its changes.
+    pub added: Option<Change>,
     /// A data source that has saved the cells says so with this number.
     pub revision: u64,
 }
