@@ -23,10 +23,7 @@ const BOOLEAN: u8 = 1;
 fn a_stored_column_reads_excel_identifiers_as_its_values() {
     let mut store = CellStore::new();
     let columns = vec!["a".into(), "b".into(), "c".into()];
-    assert!(
-        store.set_stored_table("t".into(), "T".into(), 4, columns),
-        "the table installs"
-    );
+    store.set_stored_table("t".into(), "T".into(), 4, columns);
     let texts =
         store.set_stored_text_column("t", 0, vec![3, 2, 4, 3], "EastWest".into(), vec![4, 8]);
     assert!(texts, "the text column installs");
@@ -75,10 +72,7 @@ fn a_stored_column_reads_excel_identifiers_as_its_values() {
 #[test]
 fn identifiers_that_do_not_fit_change_nothing() {
     let mut store = CellStore::new();
-    assert!(
-        store.set_stored_table("t".into(), "T".into(), 2, vec!["a".into()]),
-        "the table installs"
-    );
+    store.set_stored_table("t".into(), "T".into(), 2, vec!["a".into()]);
     let refused = [
         (
             "t",
@@ -121,10 +115,7 @@ fn install(formula: &str) -> (CellStore, u32) {
         store.set_string(regions, row + 1, 1, manager, 0);
     }
     let columns = vec!["Region".into(), "Units".into()];
-    assert!(
-        store.set_stored_table("Sales".into(), "Sales".into(), 5, columns),
-        "the sales install"
-    );
+    store.set_stored_table("Sales".into(), "Sales".into(), 5, columns);
     let regions_column = store.set_stored_text_column(
         "Sales",
         0,

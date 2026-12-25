@@ -101,7 +101,6 @@ impl CellStore {
     /// Adds the read-only table `id`, or replaces the one with that ID, with
     /// `rows` data rows and the columns `columnIds`, whose values come with
     /// the `setStored…Column` calls; until then a column reads as blank.
-    /// Returns `false`, changing nothing, past the table or column limits.
     ///
     /// @enginePublic Core's store sends an imported workbook's stored tables with this.
     #[wasm_bindgen(js_name = setStoredTable)]
@@ -111,8 +110,8 @@ impl CellStore {
         name: String,
         rows: u32,
         column_ids: Vec<String>,
-    ) -> bool {
-        self.0.set_stored_table(id, name, rows, column_ids)
+    ) {
+        self.0.set_stored_table(id, name, rows, column_ids);
     }
 
     /// Sets column `column` of stored table `table` to text: `ids` holds
