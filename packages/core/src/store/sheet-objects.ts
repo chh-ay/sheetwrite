@@ -10,12 +10,7 @@ import { cellA1 } from "../a1.js";
 import { compareCodeUnits } from "../plain-data.js";
 import type { CellHyperlink } from "../types/cell.js";
 import type { CellAddress, MergeRange, Range, SheetId } from "../types/coordinates.js";
-import type {
-  DocumentOp,
-  ProtectedRange,
-  Sheet,
-  SpillHolderChange,
-} from "../types/document.js";
+import type { DocumentOp, ProtectedRange, Sheet, SpillHolderChange } from "../types/document.js";
 import {
   linkObject,
   linkOf,
