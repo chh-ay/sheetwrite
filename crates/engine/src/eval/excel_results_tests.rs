@@ -508,17 +508,28 @@ fn statistics_functions() {
             ("=VARA(B1:B10)", "754.26667±5E-6"),
             ("=VARPA(B1:B10)", "678.84±5E-3"),
             // An array counts no logical value, and only AVERAGEA counts its
-            // text. An empty cell's value in it is 0.
+            // text. An empty cell's value isn't counted in it, except by
+            // COUNTA, but is 0 where IF picks it for an array.
             ("=AVERAGEA(3,4,4,5,{\"2\",TRUE,3})", "~3.166666666667"),
             ("=MINA(3,4,4,5,{\"2\",TRUE,3})", "3"),
             ("=VARPA(3,4,4,5,{\"2\",TRUE,3})", "~0.560000000000"),
-            ("=AVERAGEA(5,7,IF({TRUE},E5))", "4"),
+            ("=MINA(5,+E5:E6)", "5"),
+            ("=COUNTA(+E5:E6)", "2"),
             ("=MINA(5,7,IF({TRUE},E5))", "0"),
+            ("=MIN(5,IF({TRUE},E5))", "0"),
             ("=MINA(5,7,IF({TRUE},G1))", "5"),
-            ("=LAMBDA(a,AVERAGEA(5,a))(E5)", "5"),
-            // A returned reference is read as its cells.
+            // A returned reference is read as its cells, and so is a range of
+            // one cell.
             ("=MINA(5,7,IF(TRUE,G1:G2))", "0"),
+            ("=MINA(5,7,IF(D1:D1=FALSE,G1))", "0"),
             ("=MINA(5,7,CHOOSE(2,A1,E5:E6))", "5"),
+            ("=LAMBDA(a,AVERAGEA(5,a))(E5)", "5"),
+            ("=COUNT(E1:E1=5)", "1"),
+            // A value is read as typed, also where a range could be returned.
+            ("=SUM(5,IF(1,\"2\",A1:A3))", "7"),
+            ("=MEDIAN(5,IF(1,\"2\",A1:A3))", "3.5"),
+            ("=COUNT(IF(0,E1:E3))", "1"),
+            ("=PRODUCT(5,IF(1,+E5))", "0"),
             ("=MAXA(2,\"\")", "#VALUE!"),
             ("=MEDIAN({5,1,3,3})", "3"),
             ("=MODE.SNGL({5,1,3,3})", "3"),

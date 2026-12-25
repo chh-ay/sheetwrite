@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use super::areas::has_areas;
-use super::argument::{ArgumentList, ArgumentSlot};
+use super::argument::{ArgumentList, ArgumentSlot, ValueSource};
 use super::cells::{Cells, ColumnRows, Rows, Run};
 use super::clipped_range::ClippedRange;
 use super::functions::{treats_cell_as_reference, ReductionFold};
@@ -26,20 +26,30 @@ use crate::types::{
 };
 
 impl CellStore {
-    /// Folds a calculated array, or `None` when `argument` gives none after all.
+    /// Folds one argument that isn't written as a range: a reference or a value
+    /// that a call passes on, or an array. `None` when it's neither.
     #[inline(never)]
-    pub(super) fn fold_array_family(
+    pub(super) fn fold_argument_family(
         &self,
-        argument: &Ast,
-        fold: &mut ReductionFold,
+        slot: ArgumentSlot<'_>,
+        mixed: &mut MixedFold,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Option<FormulaResult<()>> {
-        let found = self.eval_dynamic_array(argument, at.sheet, pass, at.depth)?;
+        if let Some(pushed) = self.push_passed_argument(slot, at, pass, mixed) {
+            return Some(pushed.map(|_| ()));
+        }
+
+        let fold = &mut mixed.fold;
+        let found = self.eval_dynamic_array(slot.argument, at.sheet, pass, at.depth)?;
         Some(match found {
-            Ok(matrix) => matrix
-                .validate_copies(2)
-                .and_then(|()| fold.push_cells(matrix.cells())),
+            Ok(matrix) => matrix.validate_copies(2).and_then(|()| {
+                if fold.counts_every_value() {
+                    fold.push_repeated(&Value::Number(0.0), matrix.cell_count())
+                } else {
+                    fold.push_cells(matrix.cells())
+                }
+            }),
 
             // An array that fails as a whole is one error, given directly.
             // `#NUM!` can also be a size that the engine refuses, which the
@@ -55,6 +65,17 @@ impl CellStore {
             }
             Err(error) => Err(error),
         })
+    }
+
+    pub(super) fn fold_range_argument(
+        &self,
+        range: CellRange,
+        mixed: &mut MixedFold,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<()> {
+        self.fold_range(range, &mut mixed.fold, pass, at.depth)
+            .map(|_| ())
     }
 
     /// `SUM` arguments that the streamed reduction does not take: one range,
@@ -113,18 +134,16 @@ impl CellStore {
             return None;
         }
 
-        let mut sum = MixedSum {
-            fold: ReductionFold::new(Func::Sum)?,
-            deferred: None,
-        };
+        let mut sum = MixedFold::new(Func::Sum)?;
         for argument in arguments {
             let result = match sum_scalar_or_range(argument, names, || pass.shapes(names))? {
                 SumArg::Range(range) => self
                     .fold_range(range, &mut sum.fold, pass, depth)
                     .map(|_| ()),
-                SumArg::Scalar { reference: true } => {
-                    sum.push(&self.eval_ast(argument, sheet, pass, depth), true)
-                }
+                SumArg::Scalar { reference: true } => sum.push(
+                    &self.eval_ast(argument, sheet, pass, depth),
+                    ValueSource::Cell,
+                ),
                 SumArg::Scalar { reference: false } => {
                     self.sum_argument(argument, &mut sum, EvalAt::new(sheet, depth), pass)
                 }
@@ -134,10 +153,7 @@ impl CellStore {
             }
         }
 
-        Some(match sum.deferred {
-            Some(error) => Value::Error(error),
-            None => sum.fold.finish(),
-        })
+        Some(sum.finish())
     }
 
     /// Adds one argument that isn't written as a reference. One that a call
@@ -146,7 +162,7 @@ impl CellStore {
     fn sum_argument(
         &self,
         argument: &Ast,
-        sum: &mut MixedSum,
+        sum: &mut MixedFold,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Result<(), FormulaError> {
@@ -157,7 +173,10 @@ impl CellStore {
         };
         match self.push_passed_argument(slot, at, pass, sum) {
             Some(pushed) => pushed.map(|_| ()),
-            None => sum.push(&self.eval_ast(argument, at.sheet, pass, at.depth), false),
+            None => sum.push(
+                &self.eval_ast(argument, at.sheet, pass, at.depth),
+                ValueSource::Typed,
+            ),
         }
     }
 
@@ -397,17 +416,17 @@ fn push_cell(fold: &mut ReductionFold, value: &Value) -> Result<(), FormulaError
     fold.push(value)
 }
 
-/// A `SUM` of ranges and values while its arguments are read.
-struct MixedSum {
+/// A fold of ranges, arrays and values while its arguments are read.
+pub(super) struct MixedFold {
     fold: ReductionFold,
     /// The first error from reading a value as a number, which counts only
     /// once every argument is read.
     deferred: Option<FormulaError>,
 }
 
-impl ArgumentList for MixedSum {
-    fn push_value(&mut self, value: Value, from_cell: bool) -> Result<(), FormulaError> {
-        self.push(&value, from_cell)
+impl ArgumentList for MixedFold {
+    fn push_value(&mut self, value: Value, source: ValueSource) -> Result<(), FormulaError> {
+        self.push(&value, source)
     }
 
     fn push_area(
@@ -417,24 +436,45 @@ impl ArgumentList for MixedSum {
         store: &CellStore,
         pass: &mut EvalPass<'_>,
     ) -> Result<Extent, FormulaError> {
-        // A sum keeps no shapes.
+        // A fold keeps no shapes.
         store
             .fold_range(area, &mut self.fold, pass, depth)
             .map(|_| Extent::CELL)
     }
 }
 
-impl MixedSum {
-    /// Adds one value, read from a cell when `from_cell`. An error value stops
-    /// the sum.
-    fn push(&mut self, value: &Value, from_cell: bool) -> Result<(), FormulaError> {
-        if let Value::Error(error) = value {
-            return Err(*error);
+impl MixedFold {
+    /// `None` when the function needs its values.
+    pub(super) fn new(func: Func) -> Option<Self> {
+        ReductionFold::new(func).map(|fold| Self {
+            fold,
+            deferred: None,
+        })
+    }
+
+    pub(super) fn finish(self) -> EvalResult {
+        match self.deferred {
+            Some(error) => Value::Error(error),
+            None => self.fold.finish(),
+        }
+    }
+
+    fn push(&mut self, value: &Value, source: ValueSource) -> Result<(), FormulaError> {
+        if matches!(value, Value::Error(_)) {
+            return push_cell(&mut self.fold, value);
+        }
+        if self.fold.counts_every_value() {
+            let is_empty_cell = source == ValueSource::Cell && matches!(value, Value::Blank);
+            if !is_empty_cell {
+                self.fold.push_number(0.0);
+            }
+            return Ok(());
         }
 
-        match aggregate_number(value, from_cell) {
+        match aggregate_number(value, source != ValueSource::Typed) {
             Ok(Some(number)) => self.fold.push_number(number),
             Ok(None) => {}
+            Err(_) if self.fold.counts_errors() => {}
             Err(error) => {
                 self.deferred.get_or_insert(error);
             }

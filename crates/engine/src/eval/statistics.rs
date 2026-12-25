@@ -417,7 +417,9 @@ fn variance(numbers: &[f64], spread: Spread) -> Result<f64, FormulaError> {
 #[derive(Clone, Copy, Debug)]
 pub(super) enum ArrayValues {
     LikeCells,
-    /// AVERAGEA: no logical values, and 0 for text and for an empty cell's value.
+    /// COUNTA.
+    AllCount,
+    /// AVERAGEA: no logical values, and 0 for text.
     TextIsZero,
     /// MAXA, MINA, STDEVA, STDEVPA, VARA and VARPA: no text either.
     NumbersOnly,
@@ -430,6 +432,7 @@ impl ArrayValues {
     )]
     pub(super) const fn of(func: Func) -> Self {
         match func {
+            Func::CountA => Self::AllCount,
             Func::AverageA => Self::TextIsZero,
             Func::MaxA | Func::MinA | Func::StdevA | Func::StdevPA | Func::VarA | Func::VarPA => {
                 Self::NumbersOnly
@@ -441,9 +444,12 @@ impl ArrayValues {
     /// `value` as the cell that counts the same; an empty cell doesn't count.
     pub(super) fn read(self, value: Value) -> Value {
         match (self, value) {
-            (Self::LikeCells, same) | (_, same @ (Value::Number(_) | Value::Error(_))) => same,
-            (_, Value::Blank) | (Self::TextIsZero, Value::Text(_)) => Value::number(0.0),
-            (_, Value::Bool(_)) | (Self::NumbersOnly, Value::Text(_)) => Value::Blank,
+            (Self::AllCount, Value::Blank) | (Self::TextIsZero, Value::Text(_)) => {
+                Value::number(0.0)
+            }
+            (Self::NumbersOnly, Value::Text(_))
+            | (Self::TextIsZero | Self::NumbersOnly, Value::Bool(_)) => Value::Blank,
+            (_, same) => same,
         }
     }
 }

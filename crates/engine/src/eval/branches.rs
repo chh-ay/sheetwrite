@@ -406,9 +406,15 @@ impl CellStore {
         let size = Extent { rows, columns };
         let result = calculate_elements(&sources, size, Repeats::Once, &mut |elements| {
             let value_of = |index| elements.value(index);
-            let value = match kind.pick(arguments, value_of) {
+            let picked = match kind.pick(arguments, value_of) {
                 Pick::Argument(index) => value_of(index),
                 Pick::Value(value) => value,
+            };
+            // An empty cell's value is 0 in the array.
+            let value = if matches!(picked, Value::Blank) {
+                Value::number(0.0)
+            } else {
+                picked
             };
             add_text_bytes(&mut bytes, &value)?;
             Ok(value)

@@ -112,7 +112,7 @@ use crate::types::{
 };
 
 use areas::has_areas;
-use argument::{ArgumentList as _, ArgumentSlot};
+use argument::{ArgumentList as _, ArgumentSlot, ValueSource};
 pub(crate) use array::{
     ast_produces_array, call_shape, gives_several, node_shape, produces_array_with, written_extent,
     Shapes,
@@ -127,7 +127,7 @@ pub(crate) use dependency::{
 use dependency::{collect_affected_formulas, order_formulas, OrderInputs};
 use functions::{
     apply_func_inline, counts_empty_value, empty_is_left_out, refuses_logical_value,
-    treats_cell_as_reference, FuncAccumulator, ReductionFold,
+    treats_cell_as_reference, FuncAccumulator,
 };
 pub(crate) use iteration::IterationLimits;
 use iteration::IterationPassGuard;
@@ -146,6 +146,7 @@ pub(crate) use matrix::range_from_ast as static_range;
 use matrix::{argument_range, range_from_ast, EvalMatrix};
 pub(crate) use matrix::{intersection_range, matrix_resource_stats, reset_matrix_resource_stats};
 pub(crate) use random::RandomSource;
+use range_fold::MixedFold;
 pub(crate) use range_operator::read_envelopes;
 use range_view::RangeView;
 use read_size::ReadSize;
@@ -641,6 +642,17 @@ impl CellStore {
                 ),
                 Err(error) => Value::Error(error),
             },
+            Ast::Range(..) | Ast::AbsRange(..) if ast.is_one_cell() => {
+                match argument_range(ast, self.name_scope(sheet)) {
+                    Some(cell) => self.eval_at(
+                        EvalAt::new(cell.sheet, depth + 1),
+                        cell.row_start as usize,
+                        cell.col_start as usize,
+                        pass,
+                    ),
+                    None => Value::Error(FormulaError::Ref),
+                }
+            }
             Ast::Range(..) | Ast::AbsRange(..) | Ast::SheetSpan(_) => {
                 Value::Error(FormulaError::Value)
             }
@@ -1078,14 +1090,14 @@ impl CellStore {
 
                 // An array parameter's values go straight into the accumulator.
                 let frame = pass.results.call_frame();
-                let is_reference = analysis::lambda::parameter_reference(frame, argument).is_some();
+                let source = if analysis::lambda::parameter_reference(frame, argument).is_some() {
+                    ValueSource::Cell
+                } else {
+                    ValueSource::Array
+                };
                 if let Some(read) =
                     analysis::lambda::read_parameter_values(frame, argument, &mut |value| {
-                        if is_reference {
-                            values.push_value(value, true)
-                        } else {
-                            values.push_array_value(value)
-                        }
+                        values.push_value(value, source)
                     })
                 {
                     let finished = read.and_then(|extent| {
@@ -1134,14 +1146,13 @@ impl CellStore {
                             // One calculated error counts as given directly, not as read
                             // from a cell.
                             let is_one = matrix.cell_count() == 1;
-                            let pushed = matrix.try_each(&mut |value| match value {
-                                Value::Error(error) if !keeps_errors => Err(error),
-                                Value::Error(_) if is_one => values.push_scalar(value),
-                                Value::Error(_)
-                                | Value::Number(_)
-                                | Value::Text(_)
-                                | Value::Bool(_)
-                                | Value::Blank => values.push_array_value(value),
+                            let pushed = matrix.try_each(&mut |value| {
+                                let source = if is_one && matches!(value, Value::Error(_)) {
+                                    ValueSource::Typed
+                                } else {
+                                    ValueSource::Array
+                                };
+                                values.push_value(value, source)
                             });
                             if let Err(error) = pushed {
                                 break 'collect Err(error);
@@ -1176,7 +1187,7 @@ impl CellStore {
                             let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
                                 && treats_cell_as_reference(func)
                             {
-                                values.push_range(value)
+                                values.push_cell(value)
                             } else {
                                 values.push_scalar(value)
                             };
@@ -1196,7 +1207,7 @@ impl CellStore {
                     let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
                         && treats_cell_as_reference(func)
                     {
-                        values.push_range(value)
+                        values.push_cell(value)
                     } else if matches!(value, Value::Blank) && counts_empty_value(func, argument) {
                         values.push_scalar(Value::number(0.0))
                     } else {
@@ -1385,9 +1396,8 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Option<EvalResult> {
-        let EvalAt { sheet, depth } = at;
-        let mut fold = ReductionFold::new(func)?;
-        let names = self.name_scope(sheet);
+        let mut fold = MixedFold::new(func)?;
+        let names = self.name_scope(at.sheet);
         let is_read_whole = |argument: &Ast| {
             range_from_ast(argument, names).is_some()
                 || (!has_areas(argument, names)
@@ -1397,12 +1407,16 @@ impl CellStore {
             return None;
         }
 
-        for argument in arguments {
-            let folded = match range_from_ast(argument, names) {
-                Some(range) => self
-                    .fold_range(range, &mut fold, pass, depth)
-                    .map(|_is_literal| ()),
-                None => self.fold_array_family(argument, &mut fold, at, pass)?,
+        for (index, argument) in arguments.iter().enumerate() {
+            let folded = if let Some(range) = range_from_ast(argument, names) {
+                self.fold_range_argument(range, &mut fold, at, pass)
+            } else {
+                let slot = ArgumentSlot {
+                    func,
+                    index,
+                    argument,
+                };
+                self.fold_argument_family(slot, &mut fold, at, pass)?
             };
             if let Err(error) = folded {
                 return Some(Value::Error(error));
@@ -1428,7 +1442,7 @@ impl CellStore {
         matrix.try_each(&mut |value| match value {
             Value::Error(error) if !keeps_errors => Err(error),
             Value::Error(_) | Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
-                values.push_range(value)
+                values.push_cell(value)
             }
         })?;
 
@@ -1473,7 +1487,7 @@ impl CellStore {
         if is_past_edge {
             values.reserve(total)?;
             for _ in 0..total {
-                values.push_range(Value::Blank)?;
+                values.push_cell(Value::Blank)?;
             }
             return Ok(extent);
         }
@@ -1500,7 +1514,7 @@ impl CellStore {
             if let (Value::Error(error), false) = (&value, values.keeps_errors()) {
                 return Err(*error);
             }
-            values.push_range(value)
+            values.push_cell(value)
         };
         for row in row_start..row_start + rows {
             for column in col_start..col_start + columns {

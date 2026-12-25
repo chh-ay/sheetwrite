@@ -16,7 +16,7 @@ use crate::types::{
     MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT,
 };
 
-use super::argument::ArgumentList;
+use super::argument::{ArgumentList, ValueSource};
 use super::near_zero;
 use super::read_size::ReadSize;
 use super::shape::Extent;
@@ -99,16 +99,16 @@ impl Default for FuncAccumulator {
 }
 
 impl ArgumentList for FuncAccumulator {
-    fn push_value(&mut self, value: Value, from_cell: bool) -> FormulaResult<()> {
+    fn push_value(&mut self, value: Value, source: ValueSource) -> FormulaResult<()> {
         if let (Value::Error(error), false) = (&value, self.keeps_errors()) {
             return Err(*error);
         }
 
-        self.push(value, from_cell)
-    }
-
-    fn push_array_value(&mut self, value: Value) -> FormulaResult<()> {
-        self.push_value(self.array_values.read(value), true)
+        match source {
+            ValueSource::Typed => self.push_scalar(value),
+            ValueSource::Cell => self.push_cell(value),
+            ValueSource::Array => self.push_cell(self.array_values.read(value)),
+        }
     }
 
     fn push_area(
@@ -201,7 +201,7 @@ impl FuncAccumulator {
         self.push(value, false)
     }
 
-    pub(super) fn push_range(&mut self, value: Value) -> Result<(), FormulaError> {
+    pub(super) fn push_cell(&mut self, value: Value) -> Result<(), FormulaError> {
         self.push(value, true)
     }
 
@@ -303,12 +303,15 @@ impl FuncAccumulator {
 
 /// Whether the list function `func` counts the empty value that `argument`
 /// gives as 0: `+A1` and `IFERROR(A1,1)` make a value of an empty A1. LET can
-/// give an argument left empty, which stays that, and SUMPRODUCT refuses both.
+/// give an argument left empty, which stays that. SUMPRODUCT and MODE.SNGL
+/// refuse both.
 #[cold]
 pub(super) fn counts_empty_value(func: Func, argument: &Ast) -> bool {
     let is_calculated = matches!(argument, Ast::Pos(..))
         || matches!(argument, Ast::Func(called, ..) if *called != Func::Let);
-    is_calculated && func != Func::SumProduct && treats_cell_as_reference(func)
+    is_calculated
+        && !matches!(func, Func::SumProduct | Func::ModeSngl)
+        && treats_cell_as_reference(func)
 }
 
 /// Whether the argument at `index`, written empty as in `=ROUND(2.5,)`, counts
@@ -801,6 +804,11 @@ impl ReductionFold {
     /// say. Every other reduction returns the first error it reads.
     pub(super) const fn counts_errors(&self) -> bool {
         matches!(self.kind, ReductionKind::Count | ReductionKind::CountA)
+    }
+
+    /// COUNTA counts an array's empty values, too, and leaves out only empty cells.
+    pub(super) const fn counts_every_value(&self) -> bool {
+        matches!(self.kind, ReductionKind::CountA)
     }
 
     #[inline(never)]

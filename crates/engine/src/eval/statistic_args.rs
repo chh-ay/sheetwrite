@@ -15,7 +15,7 @@ use crate::types::{
 };
 
 use super::areas::has_areas;
-use super::argument::{ArgumentList, ArgumentSlot};
+use super::argument::{ArgumentList, ArgumentSlot, ValueSource};
 use super::array::ast_produces_array;
 use super::functions::{treats_cell_as_reference, FuncAccumulator};
 use super::matrix::argument_range;
@@ -348,13 +348,14 @@ struct PassedList<'list, 'store> {
 }
 
 impl ArgumentList for PassedList<'_, '_> {
-    fn push_value(&mut self, value: Value, from_cell: bool) -> Result<(), FormulaError> {
+    fn push_value(&mut self, value: Value, source: ValueSource) -> Result<(), FormulaError> {
         if let Value::Error(error) = value {
-            return Err(error);
+            self.reader.values.push_error(error)?;
+        } else {
+            let from_range = source != ValueSource::Typed;
+            self.reader.values.push_value(&value, from_range);
         }
-
         self.reader.values.count_cells(1)?;
-        self.reader.values.push_value(&value, from_cell);
         self.first.get_or_insert(value);
         Ok(())
     }
@@ -495,21 +496,6 @@ impl Reader<'_> {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Value, FormulaError> {
-        if ast_produces_array(argument, pass.shapes(self.store.name_scope(self.sheet))) {
-            if let Some(result) =
-                self.store
-                    .eval_dynamic_array(argument, self.sheet, pass, depth + 1)
-            {
-                let matrix = match result {
-                    Ok(matrix) => matrix,
-                    Err(error) => return self.lone_error(error),
-                };
-                matrix.validate_copies(2)?;
-                self.push_matrix_values(matrix.written_out().into_iter())?;
-                return Ok(matrix.value(0, 0));
-            }
-        }
-
         let at = EvalAt::new(self.sheet, depth + 1);
         let slot = ArgumentSlot {
             func: self.func,
@@ -523,6 +509,21 @@ impl Reader<'_> {
         };
         if let Some(pushed) = store.push_passed_argument(slot, at, pass, &mut list) {
             return pushed.map(|_| list.first.unwrap_or(Value::Blank));
+        }
+
+        if ast_produces_array(argument, pass.shapes(self.store.name_scope(self.sheet))) {
+            if let Some(result) =
+                self.store
+                    .eval_dynamic_array(argument, self.sheet, pass, depth + 1)
+            {
+                let matrix = match result {
+                    Ok(matrix) => matrix,
+                    Err(error) => return self.lone_error(error),
+                };
+                matrix.validate_copies(2)?;
+                self.push_matrix_values(matrix.written_out().into_iter())?;
+                return Ok(matrix.value(0, 0));
+            }
         }
 
         let value = self.store.eval_ast(argument, self.sheet, pass, depth + 1);
