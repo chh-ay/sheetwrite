@@ -125,7 +125,7 @@ impl CellStore {
         self.finish_move(status, undo)
     }
 
-    fn area_before(
+    pub(super) fn area_before(
         &self,
         sheet_id: &SheetId,
         sheet: SheetHandle,
@@ -141,7 +141,11 @@ impl CellStore {
         })
     }
 
-    fn sheet_with(&self, sheet_id: &SheetId, area: Area) -> Result<SheetHandle, ChangeRefusal> {
+    pub(super) fn sheet_with(
+        &self,
+        sheet_id: &SheetId,
+        area: Area,
+    ) -> Result<SheetHandle, ChangeRefusal> {
         self.check_inside(sheet_id, area)?;
         self.tabs
             .with_id(sheet_id)
@@ -149,7 +153,7 @@ impl CellStore {
     }
 
     /// Adds the objects that the move back doesn't restore, or says why nothing moved.
-    fn finish_move(
+    pub(super) fn finish_move(
         &mut self,
         status: u32,
         mut undo: Vec<Change>,

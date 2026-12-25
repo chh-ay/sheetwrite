@@ -1,0 +1,125 @@
+//! Cells that are pushed aside or pulled up, as Excel's Insert and Delete with Shift
+//! cells do.
+
+use sheetwrite_base::{Area, Axis, CellPos, LineShift, Lines, PartShift, Shift};
+use sheetwrite_document::{Change, ChangeRefusal, MadeBy, ObjectChanges, SheetArea, SheetId};
+
+use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::sheet_handle::SheetHandle;
+use crate::store::edits::undo_record::cell_at;
+use crate::store::CellStore;
+
+impl CellStore {
+    pub(super) fn make_part_shift(
+        &mut self,
+        sheet_id: &SheetId,
+        part: PartShift,
+        made_by: MadeBy,
+    ) -> Result<Vec<Change>, ChangeRefusal> {
+        let (LineShift::Insert(lines) | LineShift::Remove(lines)) = part.shift() else {
+            return Err(ChangeRefusal::NotMadeHere);
+        };
+        let axis = lines.axis();
+        let across = Area::new(CellPos::A1, CellPos::A1).with_lines(part.across());
+        let edited = across.with_lines(lines);
+        let sheet = self.sheet_with(sheet_id, edited)?;
+        let outside = || {
+            ChangeRefusal::OutsideSheet(SheetArea {
+                sheet_id: sheet_id.clone(),
+                area: edited,
+            })
+        };
+
+        let last = self.last_line(sheet, axis);
+        let last_used = |first| {
+            let left = Lines::between(axis, first, last)?;
+            self.last_used_line(sheet, across.with_lines(left), axis)
+        };
+        // Whoever plans an insert refuses to push content off the sheet. Here it is
+        // decided already, perhaps by someone who saw none there.
+        let (moved, to, lost) = if matches!(part.shift(), LineShift::Insert(_)) {
+            let first = lines.first();
+            let end = last.checked_sub(lines.count()).ok_or_else(outside)?;
+            // One blank line still takes the references to the cells after it along.
+            let last_moved = last_used(first).unwrap_or(first).min(end);
+            (
+                Lines::between(axis, first, last_moved),
+                lines.last() + 1,
+                Lines::between(axis, end + 1, last),
+            )
+        } else {
+            let first = lines.last() + 1;
+            // At least as many as are removed, so that they cover them.
+            let last_moved = last_used(first)
+                .unwrap_or(first)
+                .max(lines.last() + lines.count());
+            (
+                Lines::between(axis, first, last_moved.min(last)),
+                lines.first(),
+                Some(lines),
+            )
+        };
+        let block = across.with_lines(moved.ok_or_else(outside)?);
+        let landing = Lines::new(axis, to, 1).ok_or_else(outside)?;
+
+        let edit = self
+            .cell_move(
+                sheet,
+                block,
+                sheet,
+                across.with_lines(landing).first(),
+                true,
+            )
+            .ok_or(ChangeRefusal::NotMadeHere)?;
+
+        let lost_cells = lost.map(|gone| across.with_lines(gone));
+        let mut undo = vec![Change::Shift {
+            sheet: sheet_id.clone(),
+            shift: Shift::Part(part).reversed(),
+        }];
+        if let Some(area) = lost_cells {
+            undo.push(self.area_before(sheet_id, sheet, area)?);
+        }
+        let losses = self.losses_beside(&edit, &|on_sheet, at_row, at_column| {
+            on_sheet == sheet
+                && cell_at(at_row, at_column)
+                    .zip(lost_cells)
+                    .is_some_and(|(at, area)| area.contains(at))
+        });
+        undo.extend(self.formulas_before(&losses)?);
+
+        let status = self.make_cell_move(&edit, &ObjectChanges::default(), made_by);
+        self.finish_move(status, undo)
+    }
+
+    fn last_line(&self, sheet: SheetHandle, axis: Axis) -> u32 {
+        let cells = &self.sheets[sheet].cells;
+        let count = match axis {
+            Axis::Row => cells.row_count(),
+            Axis::Column => cells.n_cols(),
+        };
+        u32_from_usize(count.max(1) - 1)
+    }
+
+    /// The last line with content or a style. Cells that aren't loaded can hold some.
+    fn last_used_line(&self, sheet: SheetHandle, area: Area, axis: Axis) -> Option<u32> {
+        let cells = &self.sheets[sheet].cells;
+        let [rows, columns] = [Axis::Row, Axis::Column].map(|one| {
+            let lines = area.lines(one);
+            usize_from_u32(lines.first())..usize_from_u32(lines.last()) + 1
+        });
+        if !cells.range_fully_loaded(rows.start, columns.start, rows.end - 1, columns.end - 1) {
+            return Some(area.lines(axis).last());
+        }
+
+        let mut used_columns = columns.rev().filter_map(|column| {
+            let used = cells.used_cells(column, rows.clone());
+            Some((column, used.last()?.0))
+        });
+        let last = match axis {
+            Axis::Row => used_columns.map(|(_, row)| row).max(),
+            Axis::Column => used_columns.next().map(|(column, _)| column),
+        };
+        last.map(u32_from_usize)
+    }
+}

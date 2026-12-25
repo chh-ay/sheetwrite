@@ -17,7 +17,7 @@ use crate::convert::usize_from_u32;
 use crate::graph::DirtyRect;
 use crate::permute::MovedColumn;
 use crate::sheet_handle::SheetHandle;
-use crate::store::lost_formulas::MoveLosses;
+use crate::store::lost_formulas::{CellFilter, MoveLosses};
 use crate::store::objects::{status_of_move, ObjectMove};
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{CellKey, FormulaEntry, KIND_FORMULA};
@@ -415,16 +415,18 @@ impl CellStore {
 }
 
 impl CellStore {
-    /// The formulas that the move back would leave different.
+    /// The formulas beside both blocks that the move back would leave different.
     pub(crate) fn losses_of(&self, edit: &CellMove) -> MoveLosses {
+        self.losses_beside(edit, &|sheet, row, column| edit.touches(sheet, row, column))
+    }
+
+    /// Without the cells that `is_saved` names.
+    pub(crate) fn losses_beside(&self, edit: &CellMove, is_saved: &CellFilter<'_>) -> MoveLosses {
         let back = edit.reversed();
-        self.losses_there_and_back(
-            &|sheet, row, column| edit.touches(sheet, row, column),
-            &|ast, sheet| {
-                move_cell_refs(ast, sheet, edit);
-                move_cell_refs(ast, sheet, &back);
-            },
-        )
+        self.losses_there_and_back(is_saved, &|ast, sheet| {
+            move_cell_refs(ast, sheet, edit);
+            move_cell_refs(ast, sheet, &back);
+        })
     }
 
     /// The move of a block, when both blocks lie on live sheets; a shift
