@@ -575,6 +575,7 @@ pub use tabs::Tab;
 pub use tabs::TabChange;
 pub use tabs::TabRefusal;
 pub use tabs::Tabs;
+pub use text_rules::is_within;
 pub use undo_steps::kept_cells::FormulaFollow;
 pub use undo_steps::kept_cells::KeptCells;
 pub use undo_steps::kept_cells::KeptContent;
