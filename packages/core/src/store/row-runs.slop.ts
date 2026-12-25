@@ -64,6 +64,52 @@ export function readRowRuns(
   }));
 }
 
+function isAlike(one: RowRun, other: RowRun): boolean {
+  return (
+    one.height === other.height &&
+    one.depth === other.depth &&
+    one.hidden === other.hidden &&
+    one.belowCollapsed === other.belowCollapsed
+  );
+}
+
+/** `runs` with those from `first` to `last` replaced by `inside`. */
+export function withRunsReplaced(
+  runs: readonly RowRun[],
+  first: number,
+  last: number,
+  inside: readonly RowRun[],
+): RowRun[] {
+  const start = countBefore(runs, (run) => run.last < first);
+  const end = countBefore(runs, (run) => run.first <= last);
+  const [above, below] = [runs[start], runs[end - 1]];
+
+  const pieces: RowRun[] = [];
+  const add = (run: RowRun): void => {
+    const before = pieces.at(-1);
+    if (before && before.last + 1 === run.first && isAlike(before, run))
+      pieces[pieces.length - 1] = { ...before, last: run.last };
+    else pieces.push(run);
+  };
+  if (above && above.first < first) add({ ...above, last: first - 1 });
+  for (const run of inside) add(run);
+  if (below && below.last > last) add({ ...below, first: last + 1 });
+
+  return runs.slice(0, start).concat(pieces, runs.slice(end));
+}
+
+/** How many runs at the start fit `is_before`, which is false from some run on. */
+function countBefore(runs: readonly RowRun[], is_before: (run: RowRun) => boolean): number {
+  let [low, high] = [0, runs.length];
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (is_before(runs[middle]!)) low = middle + 1;
+    else high = middle;
+  }
+
+  return low;
+}
+
 /** The groups that the depths of the rows make, outer ones first. */
 export function groupsOf(runs: readonly RowRun[]): RowGroup[] {
   const groups: RowGroup[] = [];

@@ -6,6 +6,7 @@ import {
   hiddenByHand,
   type RowPatchRun,
   type RowRun,
+  withRunsReplaced,
 } from "../src/store/row-runs.slop.js";
 import type { RowGroup } from "../src/types/document.js";
 
@@ -85,5 +86,49 @@ describe("groups of rows", () => {
       { first: 6, last: 8 },
       { first: 12, last: 12 },
     ]);
+  });
+});
+
+describe("runs of rows", () => {
+  it("are the same when only a part is read again", () => {
+    let state = 7;
+    const below = (end: number): number => {
+      state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+      return Math.floor((state / 2 ** 32) * end);
+    };
+    /** Heights of 30 rows; 0 is the default, which is in no run. */
+    const runs_of = (heights: readonly number[], first = 0, last = 29): RowRun[] => {
+      const runs: RowRun[] = [];
+      for (let row = first; row <= last; row++) {
+        const height = heights[row]!;
+        const before = runs.at(-1);
+        if (height === 0) continue;
+        if (before?.last === row - 1 && before.height === height)
+          runs[runs.length - 1] = { ...before, last: row };
+        else
+          runs.push({
+            first: row,
+            last: row,
+            height,
+            depth: 0,
+            hidden: false,
+            belowCollapsed: false,
+          });
+      }
+      return runs;
+    };
+
+    for (let round = 0; round < 500; round++) {
+      const heights = Array.from({ length: 30 }, () => below(3));
+      const before = runs_of(heights);
+      const first = below(30);
+      const last = first + below(30 - first);
+      heights.fill(below(3), first, last + 1);
+
+      const from = Math.max(0, first - 1);
+      const to = Math.min(29, last + 1);
+      const after = withRunsReplaced(before, from, to, runs_of(heights, from, to));
+      expect(after).toEqual(runs_of(heights));
+    }
   });
 });

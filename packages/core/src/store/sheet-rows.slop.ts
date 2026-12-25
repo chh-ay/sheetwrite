@@ -20,6 +20,7 @@ import {
   type RowRun,
   type RowSpan,
   readRowRuns,
+  withRunsReplaced,
 } from "./row-runs.slop.js";
 import type { SheetRegistry } from "./sheet-registry.js";
 
@@ -165,6 +166,8 @@ export class SheetRows {
   private readonly waiting = new Map<SheetId, Map<number, RowPatchRun["settings"]>>();
   /** Kept while only single rows change. */
   private readonly collapsed = new Map<SheetId, readonly RowGroup[]>();
+  /** Kept through changes, as reading them all takes long on a sheet with many. */
+  private readonly all_runs = new Map<SheetId, readonly RowRun[]>();
 
   constructor(
     private readonly wasm: () => CellStore,
@@ -193,12 +196,16 @@ export class SheetRows {
     return this.setFrozen(sheet.id, rows_frozen, columns_frozen);
   }
 
-  /** The runs of rows with settings from `first` to `last`. */
-  runs(sheet: SheetId, first = 0, last = LAST_ROW): RowRun[] {
+  /** The runs of all rows with settings. */
+  runs(sheet: SheetId): readonly RowRun[] {
     this.flush(sheet);
-    const handle = this.sheets.handles.get(sheet);
+    let all = this.all_runs.get(sheet);
+    if (!all) {
+      all = this.read_runs(sheet, 0, LAST_ROW);
+      this.all_runs.set(sheet, all);
+    }
 
-    return handle === undefined ? [] : readRowRuns(this.wasm(), handle, first, last);
+    return all;
   }
 
   /** How many rows and columns stay in sight. */
@@ -215,7 +222,9 @@ export class SheetRows {
 
   /** The settings of one row; undefined for a row without any. */
   row(sheet: SheetId, row: number): RowRun | undefined {
-    return this.runs(sheet, row, row)[0];
+    this.flush(sheet);
+
+    return this.read_runs(sheet, row, row)[0];
   }
 
   /** A row in a collapsed group stays hidden with it. */
@@ -266,6 +275,7 @@ export class SheetRows {
   forget(sheet: SheetId): void {
     this.views.delete(sheet);
     this.collapsed.delete(sheet);
+    this.all_runs.delete(sheet);
   }
 
   removeSheet(sheet: SheetId): void {
@@ -293,12 +303,35 @@ export class SheetRows {
     this.views.delete(sheet);
   }
 
+  private read_runs(sheet: SheetId, first: number, last: number): RowRun[] {
+    const handle = this.sheets.handles.get(sheet);
+
+    return handle === undefined ? [] : readRowRuns(this.wasm(), handle, first, last);
+  }
+
+  /** `known` after changes, which all lie between the first and the last of `rows`. */
+  private with_changed(
+    sheet: SheetId,
+    known: readonly RowRun[],
+    rows: readonly RowPatchRun[],
+  ): readonly RowRun[] {
+    if (rows.length === 0) return known;
+
+    const first = Math.max(0, rows[0]!.firstIndex - 1);
+    const last = Math.min(LAST_ROW, rows.at(-1)!.lastIndex + 1);
+
+    return withRunsReplaced(known, first, last, this.read_runs(sheet, first, last));
+  }
+
   private change(sheet: SheetId, put: SettingsPut): boolean {
     const changes: SettingsChange[] = [{ type: "settings", sheetId: sheet, put }];
     const answer: object = JSON.parse(
       this.wasm().changeObjects(JSON.stringify(changes), this.by_peer()),
     );
+    const known = this.all_runs.get(sheet);
     this.forget(sheet);
+    if (known)
+      this.all_runs.set(sheet, this.with_changed(sheet, known, "rows" in put ? put.rows : []));
 
     return !("refused" in answer);
   }
