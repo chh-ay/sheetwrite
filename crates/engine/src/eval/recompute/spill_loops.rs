@@ -96,7 +96,7 @@ impl CellStore {
     /// Every formula of the pass on the loop that `chain` closes. Written references
     /// only say who can't have a result yet, because it may rest on the loop.
     fn whole_loop(
-        &mut self,
+        &self,
         chain: &[FormulaId],
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
@@ -221,8 +221,11 @@ impl CellStore {
             late.retain(|known| !formulas.contains(&known.spill));
         }
         let all = &spill_pass.spills.ids;
-        let spills = formulas.iter().copied().filter(|&id| all.contains(id));
-        let spills: Vec<_> = spills.collect();
+        let spills: Vec<_> = formulas
+            .iter()
+            .copied()
+            .filter(|&id| all.contains(id))
+            .collect();
         let has_array = spills.iter().any(|&id| self.has_array(id, results));
         OpenLoop {
             formulas,
@@ -331,32 +334,8 @@ impl CellStore {
         results: &mut FormulaResults,
     ) -> bool {
         loop {
-            for &id in &open.formulas {
-                results.unsettle(id);
-                let start = if !open.has_array {
-                    self.shown_before(id, results)
-                } else if open.spills.contains(&id) {
-                    self.empty_spill(id, results.spill_pass());
-                    Value::Blank
-                } else {
-                    Value::Number(0.0)
-                };
-                results.spill_pass().loops.close(id);
-                self.settle_result(id, start, results);
-            }
-
-            // Excel makes as many sweeps for a loop with a spill, but goes on from what
-            // typing its formulas had shown. This one starts from empty cells, one sweep
-            // before that.
-            let locations = open
-                .formulas
-                .iter()
-                .map(|&id| self.formula_slots.location(id));
-            let members: Vec<AbsCellKey> = locations.flatten().collect();
-            let sweeps = limits.max_iterations() + u32::from(open.has_array);
-            let count = members.len();
-            let swept = self.sweep_loop(members, sweeps, affected, results);
-            if swept.len() == count || !results.unfinished.is_run_complete() {
+            let swept = self.sweep_from_start(open, limits, affected, results);
+            if swept.len() == open.formulas.len() || !results.unfinished.is_run_complete() {
                 break;
             }
             // What a formula reads can change with the values. One that joins has the
@@ -364,6 +343,7 @@ impl CellStore {
             let formulas = self.formula_ids(&swept).collect();
             *open = self.joined_loop(formulas, results);
         }
+
         let is_settled = results.unfinished.is_run_complete();
         for &id in &open.formulas {
             self.note_result_change(id, results.spill_pass());
@@ -373,6 +353,41 @@ impl CellStore {
             }
         }
         is_settled
+    }
+
+    /// Gives the formulas of `open` the values that they start from, and sweeps them.
+    /// Returns all members.
+    fn sweep_from_start(
+        &mut self,
+        open: &OpenLoop,
+        limits: IterationLimits,
+        affected: &mut FormulaWork,
+        results: &mut FormulaResults,
+    ) -> Vec<AbsCellKey> {
+        for &id in &open.formulas {
+            results.unsettle(id);
+            let start = if !open.has_array {
+                self.shown_before(id, results)
+            } else if open.spills.contains(&id) {
+                self.empty_spill(id, results.spill_pass());
+                Value::Blank
+            } else {
+                Value::Number(0.0)
+            };
+            results.spill_pass().loops.close(id);
+            self.settle_result(id, start, results);
+        }
+
+        // Excel makes as many sweeps for a loop with a spill, but goes on from what
+        // typing its formulas had shown. This one starts from empty cells, one sweep
+        // before that.
+        let locations = open
+            .formulas
+            .iter()
+            .map(|&id| self.formula_slots.location(id));
+        let members: Vec<AbsCellKey> = locations.flatten().collect();
+        let sweeps = limits.max_iterations() + u32::from(open.has_array);
+        self.sweep_loop(members, sweeps, affected, results)
     }
 
     /// What `id` showed before the pass.

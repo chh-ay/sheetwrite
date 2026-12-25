@@ -18,11 +18,14 @@ use crate::sheet_handle::SheetHandle;
 use crate::spill::VacatedSpill;
 use crate::types::{AbsCellKey, CellRange, FormulaEntry};
 
+/// A formula with the key of its cell; the first cell is the greatest.
+pub(super) type ByCell = Reverse<(u128, FormulaId)>;
+
 #[derive(Default)]
 pub(crate) struct SpillPass {
     pub(in crate::eval) spills: PassSpills,
     /// The spills that have to run again, the first by cell on top.
-    pub(super) queue: BinaryHeap<Reverse<(u128, FormulaId)>>,
+    pub(super) queue: BinaryHeap<ByCell>,
     /// Whether every spill has its result.
     pub(super) is_done: bool,
     /// The spill an anchor held before its new one, reused by every anchor.

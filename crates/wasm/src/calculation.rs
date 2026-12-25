@@ -59,7 +59,7 @@ impl CellStore {
     /// one run per loop: its cell count, then each cell's sheet, row and
     /// column, in row-major order. Empty when no formula shows one.
     #[wasm_bindgen(js_name = circularReferences)]
-    pub fn circular_references(&mut self) -> Vec<u32> {
+    pub fn circular_references(&self) -> Vec<u32> {
         self.0.circular_references()
     }
 

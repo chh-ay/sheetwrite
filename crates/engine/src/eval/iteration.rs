@@ -275,7 +275,7 @@ impl CellStore {
     /// The circular references among the formulas that show one, as one
     /// run per loop: its cell count, then each cell's sheet, row and column,
     /// in row-major order. A formula that only reads a loop is in none of them.
-    pub(crate) fn circular_loops(&mut self) -> Vec<u32> {
+    pub(crate) fn circular_loops(&self) -> Vec<u32> {
         let mut runs = Vec::new();
         let mut push = |mut cells: Vec<AbsCellKey>| {
             sort_cells_row_major(&mut cells);
@@ -343,12 +343,12 @@ impl CellStore {
             wanted.is_some_and(|area| self.reads_written(id, area))
         };
         let in_loop: FxHashSet<FormulaId> = loops.iter().flatten().copied().collect();
-        let alone = roots
+        let refused = roots
             .into_iter()
             .filter(|&id| !in_loop.contains(&id) && reads_itself(id))
             .map(|id| vec![id]);
-        let alone: Vec<_> = alone.collect();
-        for members in loops.into_iter().chain(alone) {
+        let of_one: Vec<_> = refused.collect();
+        for members in loops.into_iter().chain(of_one) {
             let cells = members
                 .iter()
                 .filter_map(|&id| self.formula_slots.location(id));

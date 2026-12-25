@@ -5,6 +5,7 @@
 //! runs once while none of them has a result, and reads the others as at the start
 //! of the loop, see [`LoopStart`]. What it reads after that counts. So the members follow from the sheet, not from the order of typing.
 
+use super::reference::RuntimeReads;
 use super::unfinished::LoopStart;
 use super::EvalPass;
 use crate::formula_slots::{FormulaId, FormulaMap, FormulaResults, FormulaWork};
@@ -64,20 +65,20 @@ impl CellStore {
         let running = std::mem::take(&mut results.unfinished);
         results.unfinished.start_search(start);
 
-        let anchor = self.pending_anchor(id, results);
+        let spill = self.pending_anchor(id, results);
         let mut pass = EvalPass { affected, results };
-        if let Some(anchor) = anchor {
-            // Only what it read counts, also when it gives an error.
-            drop(self.eval_anchor_formula(anchor, &mut pass));
+        // Only what it read counts, whatever it gives.
+        if let Some(anchor) = spill {
+            let _matrix = self.eval_anchor_formula(anchor, &mut pass);
         } else {
-            self.eval_formula_body(id, &mut pass);
+            let _value = self.eval_formula_body(id, &mut pass);
         }
 
         let mut search = std::mem::replace(&mut results.unfinished, running);
         let entry = results
             .spill_pass()
             .chosen
-            .get_or_insert(id, Default::default());
+            .get_or_insert(id, RuntimeReads::default());
         *entry = chosen.unwrap_or_default();
         search.take_missing()
     }
@@ -86,55 +87,86 @@ impl CellStore {
 /// The circles in a graph, given by the nodes that each node reads: its strongly
 /// connected components, by Tarjan's algorithm, without the nodes in no circle.
 fn circles(reads: &[Vec<usize>]) -> Vec<Vec<usize>> {
-    const NEW: usize = usize::MAX;
-    let mut found = Vec::new();
-    let mut order = vec![NEW; reads.len()];
-    let mut lowest = order.clone();
-    let mut open = Vec::new();
-    let mut is_closed = vec![false; reads.len()];
-    let mut count = 0;
-
+    let mut search = CircleSearch {
+        reads,
+        order: vec![NOT_MET; reads.len()],
+        lowest: vec![NOT_MET; reads.len()],
+        is_closed: vec![false; reads.len()],
+        open: Vec::new(),
+        count: 0,
+        found: Vec::new(),
+    };
     for root in 0..reads.len() {
-        let mut path = Vec::new();
-        if order[root] == NEW {
-            path.push((root, 0));
+        if search.order[root] == NOT_MET {
+            search.walk_from(root);
         }
-        while let Some((node, next)) = path.last_mut() {
-            let node = *node;
-            if *next == 0 {
-                order[node] = count;
-                lowest[node] = count;
-                count += 1;
-                open.push(node);
-            }
-            if let Some(&read) = reads[node].get(*next) {
-                *next += 1;
-                if order[read] == NEW {
-                    path.push((read, 0));
-                } else if !is_closed[read] {
-                    lowest[node] = lowest[node].min(order[read]);
-                } else {
-                    // That circle is complete already.
-                }
-                continue;
-            }
+    }
+    search.found
+}
 
-            path.pop();
-            if let Some(&(parent, _)) = path.last() {
-                lowest[parent] = lowest[parent].min(lowest[node]);
-            }
-            if lowest[node] != order[node] {
+const NOT_MET: usize = usize::MAX;
+
+struct CircleSearch<'a> {
+    reads: &'a [Vec<usize>],
+    /// When each node was met.
+    order: Vec<usize>,
+    /// The earliest open node that each one leads to.
+    lowest: Vec<usize>,
+    is_closed: Vec<bool>,
+    /// Met, but their circle isn't complete yet.
+    open: Vec<usize>,
+    count: usize,
+    found: Vec<Vec<usize>>,
+}
+
+impl CircleSearch<'_> {
+    fn walk_from(&mut self, root: usize) {
+        self.meet(root);
+        // Each node with the place of the read that comes next.
+        let mut path = vec![(root, 0)];
+        while let Some((node, next)) = path.pop() {
+            if let Some(&read) = self.reads[node].get(next) {
+                path.push((node, next + 1));
+                self.follow(node, read, &mut path);
                 continue;
             }
-            let start = open.iter().rposition(|&other| other == node).unwrap_or(0);
-            let members = open.split_off(start);
-            for &member in &members {
-                is_closed[member] = true;
-            }
-            if members.len() > 1 || reads[node].contains(&node) {
-                found.push(members);
+            self.leave(node);
+            if let Some(&(reader, _)) = path.last() {
+                self.lowest[reader] = self.lowest[reader].min(self.lowest[node]);
             }
         }
     }
-    found
+
+    fn follow(&mut self, node: usize, read: usize, path: &mut Vec<(usize, usize)>) {
+        if self.order[read] == NOT_MET {
+            self.meet(read);
+            path.push((read, 0));
+            return;
+        }
+        if !self.is_closed[read] {
+            self.lowest[node] = self.lowest[node].min(self.order[read]);
+        }
+    }
+
+    fn meet(&mut self, node: usize) {
+        self.order[node] = self.count;
+        self.lowest[node] = self.count;
+        self.count += 1;
+        self.open.push(node);
+    }
+
+    /// Closes the circle of `node` when it was the first one met of it.
+    fn leave(&mut self, node: usize) {
+        if self.lowest[node] != self.order[node] {
+            return;
+        }
+        let first = self.open.iter().rposition(|&other| other == node);
+        let members = self.open.split_off(first.unwrap_or(0));
+        for &member in &members {
+            self.is_closed[member] = true;
+        }
+        if members.len() > 1 || self.reads[node].contains(&node) {
+            self.found.push(members);
+        }
+    }
 }

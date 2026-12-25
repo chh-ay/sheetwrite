@@ -8,7 +8,10 @@
 
 use super::custom::CustomArgument;
 use super::recompute::{PendingAnchor, SpillResult};
-use super::{iteration, EvalPass};
+use super::{
+    cached_formula_value, formula_error_with_entry, iteration, literal_cell_value, not_loaded,
+    EvalPass, FormulaError, KIND_ERROR,
+};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaWork};
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
@@ -287,6 +290,69 @@ impl CellStore {
 }
 
 impl CellStore {
+    /// [`Self::eval_at`] for a cell that holds a formula. Apart, so that the read
+    /// of a plain value stays short.
+    #[inline(never)]
+    pub(super) fn formula_cell_value(
+        &self,
+        sheet: SheetHandle,
+        data: &SheetData,
+        (row, column): (usize, usize),
+        pass: &mut EvalPass<'_>,
+    ) -> EvalResult {
+        let i = data.cells.index(row, column);
+        // A `KIND_FORMULA` cell without a formula entry keeps its last number.
+        let Some(key) = cell_key(row, column) else {
+            return Value::number(data.cells.num_at(i));
+        };
+        let Some(id) = data.formulas.id(key) else {
+            return match data.cells.calculated_error_at(i) {
+                Some(error) => Value::Error(error),
+                None => Value::number(data.cells.num_at(i)),
+            };
+        };
+        if !pass.affected.contains(id) {
+            let error = formula_error_with_entry(data, key, self.formula_slots.get(id));
+            if let Some(shown) = error {
+                not_loaded::read_error(shown);
+            }
+
+            let value = cached_formula_value(data, &self.strings, i, error);
+            pass.results.unfinished.met_loop |= value == Value::Error(FormulaError::Circular);
+            return value;
+        }
+
+        if pass.results.unfinished.is_watched() {
+            let cell = AbsCellKey::from_local(sheet, key);
+            pass.results.unfinished.note_watched_read(cell);
+        }
+        // A formula this pass settled has its result in its cell already;
+        // iteration still records the read.
+        if !pass.results.is_settled(id) {
+            return self.read_unfinished(id, AbsCellKey::from_local(sheet, key), pass);
+        }
+        if self.circular.keeps_values() && self.circular.formulas().contains(id) {
+            pass.results.unfinished.met_loop = true;
+        }
+        if self.circular.is_iterating() && pass.results.unfinished.is_run_complete() {
+            iteration::record_iteration_read(AbsCellKey::from_local(sheet, key));
+        }
+        // This pass wrote the whole result, errors included, to the
+        // calculated slot, so no source-error lookup is needed.
+        match data.cells.calculated_cell_at(i) {
+            Some((kind, payload)) => {
+                if kind == KIND_ERROR {
+                    let error = FormulaError::from_calculated_or_value_error(payload);
+                    pass.results.unfinished.met_loop |= error == FormulaError::Circular;
+                    not_loaded::read_error(error);
+                }
+
+                literal_cell_value(&self.strings, kind, payload)
+            }
+            None => Value::number(data.cells.num_at(i)),
+        }
+    }
+
     /// What the running formula gets for formula `id`, which has no result.
     #[cold]
     #[inline(never)]
@@ -313,7 +379,7 @@ impl CellStore {
         }
         if let Some(result) = results.pulled(id) {
             if let Value::Error(error) = result {
-                super::not_loaded::read_error(*error);
+                not_loaded::read_error(*error);
             }
 
             return result.clone();
