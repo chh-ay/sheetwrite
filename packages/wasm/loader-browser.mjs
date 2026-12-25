@@ -30,7 +30,24 @@ let handed_over;
 async function compile_family(name) {
   const compiled = handed_over?.[name];
   if (compiled !== undefined) return compiled;
-  const response = await fetch(FAMILY_URLS[name]());
+  const url = FAMILY_URLS[name]();
+  try {
+    return await fetch_family(name, url);
+  } catch (error) {
+    throw file_error(url, error);
+  }
+}
+
+/** The browser's own errors, such as "Failed to fetch", don't say which file it was. @param {unknown} url @param {unknown} cause */
+function file_error(url, cause) {
+  const reason = cause instanceof Error ? cause.message : String(cause);
+  if (reason.includes(String(url))) return cause;
+  return new Error(`Sheetwrite: ${url} didn't load: ${reason}`, { cause });
+}
+
+/** @param {string} name @param {URL | string} url */
+async function fetch_family(name, url) {
+  const response = await fetch(url);
   const type = response.headers.get("Content-Type");
   // Many servers answer a missing file with the app's own page and status 200.
   if (!response.ok || type?.startsWith("text/html")) {
@@ -90,7 +107,14 @@ async function initialize_from(initialize, source) {
     }
   }
 
-  await initialize(given === undefined ? undefined : { module_or_path: given });
+  try {
+    await initialize(given === undefined ? undefined : { module_or_path: given });
+  } catch (error) {
+    const url = source ?? engineUrl();
+    if (typeof url === "string" || url instanceof URL) throw file_error(url, error);
+    if (url instanceof Request) throw file_error(url.url, error);
+    throw error;
+  }
 }
 
 const loader = createLoader(async (source) => {

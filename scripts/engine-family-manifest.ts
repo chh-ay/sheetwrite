@@ -195,12 +195,38 @@ function common_owner(families: Set<string>, rules: FamilyRules): string | undef
 }
 
 /**
- * The manifest of the engine whose call graph is `dot`. `recorded` has the {@link readableName}s
- * of the functions that recorded jobs ran.
+ * Fails when engine code calls into a module that may be missing and that it can't ask for.
+ * Only the host enters such a module, through its exports, after it has loaded it. Otherwise
+ * an edit could stop halfway.
+ */
+function check_calls_into_unasked(
+  graph: CallGraph,
+  rules: FamilyRules,
+  asked: ReadonlySet<string>,
+  owner_of: (name: string) => string | undefined,
+): void {
+  for (const [caller, callees] of graph.callees) {
+    const from = owner_of(caller);
+    for (const callee of callees) {
+      const into = owner_of(callee);
+      if (into === undefined || into === from || asked.has(into)) continue;
+      if (from !== undefined && rules[from]?.requires?.includes(into)) continue;
+      throw new Error(
+        `${readableName(caller)} (${from ?? "primary"}) calls ${readableName(callee)} in the module ${into}, which the engine can't ask for. Leave it in the primary, or add ${into} to families.rs and ask before the call.`,
+      );
+    }
+  }
+}
+
+/**
+ * The manifest of the engine whose call graph is `dot`. `asked` are the families that the engine
+ * asks for before it calls them. `recorded` has the {@link readableName}s of the functions that
+ * recorded jobs ran.
  */
 export function familyManifest(
   dot: string,
   rules: FamilyRules,
+  asked: ReadonlySet<string>,
   recorded: ReadonlySet<string>,
 ): FamilyManifest {
   const graph = parse_call_graph(dot);
@@ -242,6 +268,10 @@ export function familyManifest(
   // module that computes nothing.
   const empty = Object.keys(rules).filter((family) => !manifest.families.has(family));
   if (empty.length > 0) throw new Error(`no functions match the families ${empty.join(", ")}`);
+  const owners = new Map(
+    [...manifest.families].flatMap(([family, names]) => names.map((name) => [name, family])),
+  );
+  check_calls_into_unasked(graph, rules, asked, (name) => owners.get(name));
   copy_primary_callees(graph, rules, primary, manifest);
 
   const rest = [...primary].filter(

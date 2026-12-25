@@ -4,6 +4,7 @@ pub(crate) mod shared;
 pub(crate) mod shifted;
 
 use crate::areas::Areas;
+use crate::defined_name::{DefinedName, NameTarget};
 use crate::formula::FormulaChange;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::images::ImageId;
@@ -165,6 +166,7 @@ resident_objects! {
     Merge,
     ProtectedRange,
     SpillHolder,
+    DefinedName,
 }
 
 impl From<OnDemandObject> for DocumentObject {
@@ -198,6 +200,7 @@ impl DocumentObject {
         match self {
             Self::OnDemand(_) => true,
             Self::ProtectedRange(range) => range.locked_when.is_some(),
+            Self::DefinedName(name) => matches!(name.target, NameTarget::Formula(_)),
             Self::Note(_) | Self::Link(_) | Self::Merge(_) | Self::SpillHolder(_) => false,
         }
     }

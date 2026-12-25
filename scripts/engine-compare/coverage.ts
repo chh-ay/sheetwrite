@@ -32,7 +32,6 @@ const STEP_OPS: Record<Exclude<StepOp, "part">, true> = {
   model: true,
   links: true,
   hide: true,
-  blockers: true,
   iterate: true,
   undo: true,
   redo: true,

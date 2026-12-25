@@ -19,6 +19,7 @@ use crate::types::{
     KIND_NUMBER, KIND_STRING,
 };
 
+use super::almost_whole::position_from;
 use super::analysis::{lookup_pattern_end_family, lookup_pattern_family, LookupPattern};
 use super::argument::{Argument, Reference};
 use super::criteria::{sum_range_extent, WildcardPattern};
@@ -50,34 +51,6 @@ pub(super) fn integer_arg(value: &Value) -> Result<i32, FormulaError> {
         return Err(FormulaError::Value);
     }
     Ok(number as i32)
-}
-
-/// How far below a whole number Excel still takes a position as that number.
-const SHORT_OF_WHOLE: f64 = 1.0 / 4_194_304.0;
-/// The same for zero.
-const SHORT_OF_ZERO: f64 = 1.0 / 8_388_608.0;
-
-/// The position or size that INDEX, VLOOKUP, HLOOKUP and SEQUENCE read
-/// ([`almost_whole`]). CHOOSE and OFFSET cut exactly, with [`integer_arg`].
-pub(super) fn position_arg(value: &Value) -> Result<i32, FormulaError> {
-    integer_arg(&Value::Number(almost_whole(number_from_value(value)?)))
-}
-
-/// `number` rounded down, so -0.5 is -1, but a sum such as 2.9999999 is 3.
-/// DATE and TIME read their parts this way too.
-pub(super) fn almost_whole(number: f64) -> f64 {
-    let below = number.floor();
-    let above = below + 1.0;
-    let forgiven = if above == 0.0 {
-        SHORT_OF_ZERO
-    } else {
-        SHORT_OF_WHOLE
-    };
-    if above - number < forgiven {
-        above
-    } else {
-        below
-    }
 }
 
 /// A 1-based position, rounded down, as a 0-based index.
@@ -641,7 +614,7 @@ impl CellStore {
                 }
 
                 let lookup = self.table_lookup(func, arguments, at, pass)?;
-                let number = position_arg(&scalar(&arguments[2], pass))?;
+                let number = position_from(&scalar(&arguments[2], pass))?;
                 let found = self.search_table(&lookup, arguments.get(3), at, pass)?;
                 lookup.value(self, number, found)
             }
@@ -740,10 +713,10 @@ impl CellStore {
         let lookup = self.table_lookup(call.func, call.args, at, pass)?;
         let found = self.search_table(&lookup, call.args.get(3), at, pass)?;
         let values = numbers
-            .values
-            .iter()
+            .written_out()
+            .into_iter()
             .map(|number| {
-                let whole = position_arg(number).ok().ok_or(FormulaError::Ref)?;
+                let whole = position_from(&number).ok().ok_or(FormulaError::Ref)?;
                 lookup.value(self, whole, found)
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -829,7 +802,7 @@ impl CellStore {
             .rows
             .clone()
             .flat_map(|row| block.columns.clone().map(move |column| (row, column)))
-            .filter_map(|(row, column)| source.get(row, column).cloned())
+            .filter_map(|(row, column)| source.get(row, column))
             .collect();
         Ok(EvalMatrix::new(
             block.rows.len(),
@@ -1028,14 +1001,14 @@ impl CellStore {
             }
         }
 
-        let mut matrix = self.argument_matrix(evaluated, at, pass)?;
+        let matrix = self.argument_matrix(evaluated, at, pass)?;
         let is_plain_value = reference.is_none()
             && (matrix.rows, matrix.columns) == (1, 1)
             && self.gives_one_value(ast, at, pass);
 
         let rows = matrix.rows;
         let columns = matrix.columns;
-        let values = std::mem::take(&mut matrix.values);
+        let values = matrix.written_out();
         let computed = WrittenShape {
             rows,
             columns,
@@ -1406,7 +1379,7 @@ impl CellStore {
 
         let cell = CellRange::new(read.sheet, row, column, row, column);
         let matrix = self.eval_range_matrix(cell, pass, at.depth)?;
-        matrix.values.first().cloned().ok_or(FormulaError::Na)
+        Ok(matrix.value(0, 0))
     }
 }
 

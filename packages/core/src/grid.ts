@@ -115,6 +115,7 @@ import {
   registerSelectedSlicer,
   registerTableCommands,
 } from "./grid-dialogs.js";
+import { HeldInput } from "./held-input.js";
 import type { StepNumber } from "./history.js";
 import { announceDataProblem, tellOpenedAboveLimit } from "./host-data.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
@@ -199,6 +200,7 @@ import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
 import { addedSheetId, storeEngine, storeGeneration } from "./store/engine-registry.js";
+import { shownObject } from "./store/object-lists.js";
 import type { SortRangePlan } from "./store/permute-rows.js";
 import {
   addRowGroup,
@@ -830,10 +832,8 @@ export class GridImpl implements Grid {
   private readonly dialog_host: DialogSurface;
   /** Built on first use by `cell_commands()`, whose doc says what uses it. */
   private cell_commands_host: CellCommandsHost | null = null;
-  /** Find, dialogs, panels and the dashboard builder whose code is loading on first use. */
-  private command_loads = 0;
-  /** Keys pressed on the grid while they load, in order. */
-  private readonly held_keys: KeyboardEvent[] = [];
+  /** Input during the start, and while code loads for Find, dialogs, panels and dashboards. */
+  readonly heldInput: HeldInput;
   /** The note popover, made once its code is here (see lazy-ui.ts). */
   private notes: NotePopover | null = null;
   /** What the note popover is made with, but its theme, which is the current one then. */
@@ -1046,6 +1046,11 @@ export class GridImpl implements Grid {
       opts.transactionResourceLimits,
     );
     this.host = host;
+    this.heldInput = new HeldInput({
+      element: host,
+      actOnKey: (key) => this.interactions.actOnKey(key),
+      showWait: () => this.progress({ message: "Still loading. Your input waits." }),
+    });
     this.presentation = opts.presentation ?? "spreadsheet";
     this.hyperlink_activation =
       opts.hyperlinkActivation === undefined
@@ -1563,7 +1568,7 @@ export class GridImpl implements Grid {
         this.config?.generateGetPivotData === false
           ? null
           : (pivotUiOf(this)?.reference(cell, from) ?? null),
-      holdKey: (key) => this.command_loads > 0 && this.held_keys.push(key) > 0,
+      heldInput: this.heldInput,
       autoComplete: () => this.config?.autoComplete !== false,
       store: this.store,
       loadable: this.loadable,
@@ -4633,31 +4638,20 @@ export class GridImpl implements Grid {
       throw error;
     },
   ): void {
-    this.command_loads++;
+    this.heldInput.loadStarted();
     void load.then(
       (module) => {
         try {
           run(module);
         } finally {
-          this.release_keys();
+          this.heldInput.loadEnded();
         }
       },
       (error: unknown) => {
-        this.release_keys();
+        this.heldInput.loadEnded();
         failed(error);
       },
     );
-  }
-
-  /** Acts on a key that was pressed on the grid before it could act on it. */
-  replayKey(event: KeyboardEvent): void {
-    this.interactions.replayKey(event);
-  }
-
-  /** Once no command's code is loading, the keys pressed meanwhile act, in order. */
-  private release_keys(): void {
-    if (--this.command_loads > 0) return;
-    for (const key of this.held_keys.splice(0)) this.interactions.replayKey(key);
   }
 
   /** Data › Data Validation; the command and its dialog load the first time it opens. */
@@ -5795,11 +5789,7 @@ export class GridImpl implements Grid {
   }
 
   private note_at(addr: CellAddress): CellNote | null {
-    return (
-      this.sheet_by_id(addr.sheet)?.notes?.find(
-        (note) => note.addr.row === addr.row && note.addr.col === addr.col,
-      ) ?? null
-    );
+    return shownObject(this.sheet_by_id(addr.sheet), "note", cellA1(addr.row, addr.col)) ?? null;
   }
 
   private materialize_virtual_columns(patches: DocumentOp[]): DocumentOp[] {
@@ -6977,6 +6967,11 @@ export class GridImpl implements Grid {
    * the error reach the host.
    */
   private run_keyboard_clipboard(action: Promise<unknown>): void {
+    const is_done = action.then(
+      (outcome) => outcome !== "blocked" && outcome !== "unsupported",
+      () => false,
+    );
+    this.heldInput.clipboardStarted(is_done);
     void action.then(undefined, (error: unknown) => {
       if (this.lifetime.closed) return;
       this.action_feedback.show(`The command did not finish: ${errorDetail(error)}`);
@@ -7142,6 +7137,7 @@ export class GridImpl implements Grid {
     const cleanup = (operation: () => void): void => failures.run(operation);
 
     cleanup(() => this.lifetime.close());
+    cleanup(() => this.heldInput.close());
     cleanup(() => this.datasource_controller.destroy());
     cleanup(() => this.mutation_revisions.clear());
     cleanup(() => this.read_windows.destroy());

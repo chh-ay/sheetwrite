@@ -1,77 +1,8 @@
-import { fileURLToPath } from "node:url";
-
 import type { Page } from "@playwright/test";
 
-import type {
-  CellScalar,
-  CellValue,
-  ColumnCellStyle,
-  CreateGridOptions,
-  Grid,
-} from "../../packages/core/src/index.js";
+import type { CellScalar, CellValue } from "../../packages/core/src/index.js";
 import { expect, test } from "./fixtures.js";
-
-const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-const ORIGIN = "http://grid-start.test";
-
-declare global {
-  interface Window {
-    drawn: string[];
-    start(options: CreateGridOptions): void;
-    run: {
-      state: "starting" | "started" | "failed";
-      error: { name: string; code: string } | null;
-      changes: (number | string)[];
-      grid: Grid | null;
-      abort: AbortController;
-    };
-  }
-}
-
-type CellInput = CellScalar | CellValue;
-
-/** The engine's second file and the code of the sheet tabs: values wait for neither. */
-const LATE_FILES = /\/families\/rest\.wasm$|sheet-tabs/;
-
-/** Opens the page with {@link LATE_FILES} held back until the returned function is called. */
-async function open(page: Page): Promise<() => void> {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  await page.route(`${ORIGIN}/**`, async (route) => {
-    const { pathname } = new URL(route.request().url());
-    if (LATE_FILES.test(pathname)) await promise;
-    await route.fulfill({ path: `${ROOT}${pathname.slice(1)}` });
-  });
-  await page.goto(`${ORIGIN}/test/browser/grid-start/index.html`);
-  await page.locator("html[data-loaded]").waitFor();
-  return resolve;
-}
-
-function sales(cellStyle?: ColumnCellStyle, last: CellInput = 9): CreateGridOptions {
-  return {
-    workbook: {
-      activeSheet: "sales",
-      sheets: [
-        {
-          id: "sales",
-          name: "Sales",
-          rowCount: 20,
-          columns: [
-            { key: "product", header: "Product", width: 160 },
-            { key: "amount", header: "Amount", width: 100, cellStyle },
-          ],
-        },
-      ],
-    },
-    data: {
-      rowCount: 3,
-      columns: { product: ["Notebook", "Pen", "Folder"], amount: [12, 4, last] },
-    },
-  };
-}
-
-const start = (page: Page, options: CreateGridOptions) =>
-  page.evaluate((given) => window.start(given as CreateGridOptions), options as unknown);
-const state = (page: Page) => page.evaluate(() => window.run.state);
+import { canvas, open, ORIGIN, sales, start, state } from "./grid-start/page.js";
 const amounts = (page: Page) =>
   page.evaluate(() =>
     [0, 1, 2].map(
@@ -79,7 +10,6 @@ const amounts = (page: Page) =>
     ),
   );
 const host = (page: Page) => page.locator("#host");
-const canvas = (page: Page) => page.locator("#host canvas").first();
 
 test("the first grid shows before all of the engine is there, and does then what was typed @portability", async ({
   page,
@@ -97,6 +27,11 @@ test("the first grid shows before all of the engine is there, and does then what
   await page.keyboard.type("80");
   await page.keyboard.press("Enter");
   expect(await page.evaluate(() => window.run.changes)).toEqual([]);
+  await expect(page.getByText("Still loading. Your input waits.").first()).toBeVisible();
+  const reload_goes_on = await host(page).evaluate((element) =>
+    element.dispatchEvent(new KeyboardEvent("keydown", { key: "F5", cancelable: true })),
+  );
+  expect(reload_goes_on).toBe(true);
 
   release();
   await expect.poll(() => state(page)).toBe("started");
@@ -105,6 +40,98 @@ test("the first grid shows before all of the engine is there, and does then what
   const changes = await page.evaluate(() => window.run.changes);
   expect(changes.filter((change) => typeof change === "number")).toEqual([1, 1]);
   expect(changes).toContain("selection while starting");
+});
+
+/** Presses keys and drags over the amounts, `from` to `to`; both grids get the same. */
+const INPUT: Readonly<Record<string, (string | { from: number; to: number })[]>> = {
+  "Backspace while typing": ["1", "2", "3", "Backspace", "4", "Enter"],
+  "Backspace after F2": ["F2", "Backspace", "9", "Enter"],
+  "Delete after two drags": [{ from: 2, to: 1 }, { from: 0, to: 2 }, "Delete"],
+  "undo after Enter": ["5", "Enter", "ControlOrMeta+z"],
+};
+
+for (const [name, steps] of Object.entries(INPUT)) {
+  test(`${name}: the same as on a ready grid @portability`, async ({ page, context }) => {
+    const act = async (target: Page): Promise<void> => {
+      const box = await canvas(target).boundingBox();
+      const at = (row: number) => [(box?.x ?? 0) + 260, (box?.y ?? 0) + 36 + 24 * row] as const;
+      await target.mouse.click(...at(0));
+      for (const step of steps) {
+        if (typeof step === "string") {
+          await target.keyboard.press(step);
+          continue;
+        }
+        await target.mouse.move(...at(step.from));
+        await target.mouse.down();
+        await target.mouse.move(...at(step.to), { steps: 3 });
+        await target.mouse.up();
+      }
+    };
+
+    const release = await open(page);
+    await start(page, sales());
+    await expect(canvas(page)).toBeVisible();
+    await act(page);
+    expect(await state(page)).toBe("starting");
+    release();
+
+    const ready = await context.newPage();
+    (await open(ready))();
+    await start(ready, sales());
+    await expect.poll(() => state(ready)).toBe("started");
+    await act(ready);
+    const expected = await amounts(ready);
+    await expect.poll(() => state(page)).toBe("started");
+    await expect.poll(() => amounts(page)).toEqual(expected);
+  });
+}
+
+test("a copy that waited is what the paste after it brings, and a refused one brings nothing", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: ORIGIN });
+  for (const [is_refused, third] of [
+    [false, 12],
+    [true, 9],
+  ] as const) {
+    const release = await open(page);
+    await page.evaluate(async (refuses) => {
+      await navigator.clipboard.writeText("copied before");
+      const refuse = () => Promise.reject(new DOMException("no", "NotAllowedError"));
+      if (refuses) Object.assign(navigator.clipboard, { write: refuse, writeText: refuse });
+    }, is_refused);
+    await start(page, sales());
+    const box = await canvas(page).boundingBox();
+    await page.mouse.click((box?.x ?? 0) + 260, (box?.y ?? 0) + 36);
+    for (const key of ["c", "ArrowDown", "ArrowDown", "v"]) {
+      await page.keyboard.press(key.length === 1 ? `ControlOrMeta+${key}` : key);
+    }
+    release();
+    await expect.poll(() => state(page)).toBe("started");
+    await expect.poll(() => amounts(page)).toEqual([12, 4, third]);
+  }
+});
+
+test("grids that start together all show, whatever their formulas @portability", async ({
+  page,
+}) => {
+  const release = await open(page);
+  const formula = { kind: "formula", src: '=SUMPRODUCT((A1:A2="Pen")*B1:B2)' } as const;
+  const sheets = [sales(undefined, formula), sales(), sales(undefined, formula)];
+  const texts = page.evaluate(async (all) => {
+    const grids = (all as Parameters<typeof window.core.createGrid>[1][]).map((options) => {
+      const element = document.createElement("div");
+      element.style.height = "200px";
+      document.body.append(element);
+      return window.core.createGrid(element, options);
+    });
+    const made = await Promise.all(grids);
+    return made.map((grid) => grid.getCellText({ sheet: "sales", row: 2, col: 1 }));
+  }, sheets as unknown[]);
+  await expect(page.locator("canvas").nth(2)).toBeVisible();
+  release();
+  expect(await texts).toEqual(["4", "9", "4"]);
 });
 
 test("a workbook that needs the second file at once starts again, unseen @portability", async ({
@@ -127,25 +154,9 @@ test("a workbook that needs the second file at once starts again, unseen @portab
   expect(errors).toEqual([]);
 });
 
-/** A formula over ranges, whose code is in the second file, with the wrong result that a file saved. */
-const OVER_RANGES = '=SUMPRODUCT((A1:A2="Pen")*B1:B2)';
 const drawn = (page: Page) => page.evaluate(() => window.drawn);
 
-test("a formula that needs the second file doesn't hold back the other cells @portability", async ({
-  page,
-}) => {
-  const release = await open(page);
-  await start(page, sales(undefined, { kind: "formula", src: OVER_RANGES }));
-  await expect.poll(() => drawn(page)).toContain("Notebook");
-  expect(await drawn(page)).toContain("12");
-  expect(await state(page)).toBe("starting");
-
-  release();
-  await expect.poll(() => state(page)).toBe("started");
-  expect(await amounts(page)).toEqual([12, 4, 4]);
-});
-
-test("no cell shows a number that was calculated without such a formula's result", async ({
+test("a formula that needs the second file holds back only what depends on it @portability", async ({
   page,
 }) => {
   const release = await open(page);

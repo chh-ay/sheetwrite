@@ -1,5 +1,6 @@
 pub(crate) mod builder;
 pub(crate) mod bytes;
+mod selected;
 mod texts;
 
 use std::num::NonZeroU32;

@@ -19,7 +19,10 @@
   <body>
     <div id="host" class="mine" style="height: 360px"><p>Loading sales</p></div>
     <script type="module">
+      import * as core from "@sheetwrite/core";
       import { createGridController } from "@sheetwrite/core/adapter";
+
+      window.core = core;
 
       /** Every text that a grid has drawn. */
       window.drawn = [];

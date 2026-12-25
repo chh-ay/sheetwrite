@@ -14,7 +14,6 @@ use crate::dashboard_item::DashboardItem;
 use crate::data_model::{
     CalculatedColumn, DateTable, Hierarchy, Measure, Relationship, StoredTable,
 };
-use crate::defined_name::DefinedName;
 use crate::formula::FormulaChange;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::images::ImageId;
@@ -190,7 +189,8 @@ macro_rules! on_demand_objects {
                 | ObjectType::Link
                 | ObjectType::Merge
                 | ObjectType::ProtectedRange
-                | ObjectType::SpillHolder => return None,
+                | ObjectType::SpillHolder
+                | ObjectType::DefinedName => return None,
             };
 
             Some(BoxedOnDemandObject::new(object))
@@ -202,7 +202,6 @@ on_demand_objects! {
     ValidationRule(Box<ValidationRule>),
     ConditionalFormat(Box<ConditionalFormat>),
     Table(Box<Table>),
-    DefinedName(Box<DefinedName>),
     NamedView(NamedView),
     Picture(Box<Picture>),
     SparklineGroup(Box<SparklineGroup>),

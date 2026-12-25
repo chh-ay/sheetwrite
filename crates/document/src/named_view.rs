@@ -6,7 +6,7 @@ use crate::ids::{ObjectId, ObjectScope};
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::{checked_list, one_of, record};
 use crate::short_text::ShortText;
-use crate::sort_keys::{column_after_shift, insert_by_column, SortBy, SortKeys, KEYS_MAX};
+use crate::sort_keys::{column_after_shift, insert_by_column, SortKeys, TableSortKeys};
 use crate::sorted_positions::are_different;
 use crate::tabs::Tabs;
 
@@ -80,21 +80,6 @@ record! {
     }
 }
 
-checked_list! {
-    /// The first key decides, the next ones order what it leaves equal.
-    #[derive(Default)]
-    TableSortKeys of TableSortKey, up to KEYS_MAX, if are_different_keys
-}
-
-record! {
-    TableSortKey {
-        column_id: ColumnId = "columnId",
-        by: SortBy = "by",
-        /// Largest first, or the cells with the colour last.
-        is_descending: bool = "isDescending",
-    }
-}
-
 fn filter_different_cells(filters: &[ViewFilter]) -> bool {
     let table_of = |position: usize| match filters.get(position) {
         Some(ViewFilter::Table(filter)) => Some(&filter.table_id),
@@ -115,15 +100,6 @@ fn have_own_columns(conditions: &[TableCondition]) -> bool {
 
     are_different(conditions.len(), &|one, other| {
         column_of(one).cmp(&column_of(other))
-    })
-}
-
-/// Colours of one column can each have a key; values only one.
-fn are_different_keys(keys: &[TableSortKey]) -> bool {
-    keys.iter().enumerate().all(|(index, key)| {
-        keys[..index]
-            .iter()
-            .all(|before| (&before.column_id, &before.by) != (&key.column_id, &key.by))
     })
 }
 

@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use super::super::regex_patterns::{build_regex, ExtraSteps};
 
+use super::super::almost_whole::{almost_whole, almost_whole_places};
 use super::super::calc_reason::CalcReason;
 use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_CELLS};
@@ -93,13 +94,14 @@ impl Context<'_, '_> {
         arguments: &[Ast],
         index: usize,
         default: i64,
+        to_whole: fn(f64) -> f64,
     ) -> Result<i64, FormulaError> {
         let number =
             number_from_value(&self.scalar(arguments, index, Value::number(default as f64)))?;
         if number < i64::MIN as f64 || number >= i64::MAX as f64 {
             return Err(FormulaError::Value);
         }
-        Ok(number.trunc() as i64)
+        Ok(to_whole(number) as i64)
     }
 
     fn boolean(
@@ -160,8 +162,8 @@ impl Context<'_, '_> {
         let matrix = self.matrix(ast)?;
         let mut delimiters = Vec::new();
         let mut bytes = 0usize;
-        for value in &matrix.values {
-            let delimiter = text_from_value(value)?.into_owned();
+        for value in matrix.written_out() {
+            let delimiter = text_from_value(&value)?.into_owned();
             bytes = bytes
                 .checked_add(delimiter.len())
                 .ok_or(FormulaError::Num)?;
@@ -333,7 +335,7 @@ fn before_after(
     let text = context.text(arguments, 0, "")?;
     let delimiter = context.any_delimiter(arguments)?;
     let delimiters = delimiter.as_slice();
-    let instance = context.integer(arguments, 2, 1)?;
+    let instance = context.integer(arguments, 2, 1, almost_whole)?;
     let insensitive = mode(context, arguments, 3)?;
     let match_end = mode(context, arguments, 4)?;
     if text.is_empty() {
@@ -443,9 +445,12 @@ fn fixed(
     // DOLLAR reads decimals left empty, as in DOLLAR(1,), as 0; FIXED as 2.
     let empty_decimals = matches!(arguments.get(1), Some(Ast::Missing));
     let default_decimals = if dollar && empty_decimals { 0.0 } else { 2.0 };
-    let requested =
-        number_from_value(&context.scalar(arguments, 1, Value::number(default_decimals)))?;
-    if requested.trunc() > f64_from_i64(MAX_DECIMALS) {
+    let requested = almost_whole_places(number_from_value(&context.scalar(
+        arguments,
+        1,
+        Value::number(default_decimals),
+    ))?);
+    if requested > f64_from_i64(MAX_DECIMALS) {
         return Err(FormulaError::Value);
     }
     let decimals = excel_integer(requested.max(f64_from_i64(MIN_DECIMALS)))?;
@@ -540,11 +545,7 @@ fn to_text(
             if column != 0 {
                 output.push_str(column_separator);
             }
-            serialize(
-                &mut output,
-                &matrix.values[row * matrix.columns + column],
-                strict,
-            )?;
+            serialize(&mut output, &matrix.value(row, column), strict)?;
             // Past this many bytes the text is past Excel's limit already.
             if output.len() > MAX_TEXT_BYTES {
                 return Err(FormulaError::Calc);
@@ -579,10 +580,10 @@ fn array_to_text_source(
     );
     let matrix = context.matrix(source)?;
     if is_single_value {
-        match matrix.values.first() {
-            Some(Value::Error(error)) => return Err(*error),
-            Some(Value::Blank) => return Err(FormulaError::Value),
-            Some(Value::Number(_) | Value::Text(_) | Value::Bool(_)) | None => {}
+        match matrix.value(0, 0) {
+            Value::Error(error) => return Err(error),
+            Value::Blank => return Err(FormulaError::Value),
+            Value::Number(_) | Value::Text(_) | Value::Bool(_) => {}
         }
     }
     Ok(matrix)
@@ -783,7 +784,7 @@ fn regex_scalar(
     }
 
     let replacement = context.text(arguments, 2, "")?;
-    let occurrence = context.integer(arguments, 3, 0)?;
+    let occurrence = context.integer(arguments, 3, 0, f64::trunc)?;
     let selected = if occurrence < 0 {
         let count = with_search(context, &program, &text, Detail::Place, |search| {
             let mut count = 0;

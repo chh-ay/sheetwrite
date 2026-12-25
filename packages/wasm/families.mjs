@@ -45,6 +45,7 @@ const EVALUATOR_STACK_BYTES = 1024 * 1024;
 /** @type {Readonly<Record<string, number>>} */
 const DEEPER_STACKS = {
   rest: EVALUATOR_STACK_BYTES,
+  array: DEEP_STACK_BYTES,
   lambda: DEEP_STACK_BYTES,
   dax: DEEP_STACK_BYTES,
   pivot: DEEP_STACK_BYTES,

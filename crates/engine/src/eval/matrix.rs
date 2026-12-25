@@ -6,9 +6,11 @@ use crate::formula_slots::{FormulaResults, FormulaWork};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
-use crate::types::{CellKey, CellRange, FormulaError, Value};
+use crate::types::{CellKey, CellRange, FormulaError, FormulaResult, Value};
 
+use super::cells::{Cells, EachValue};
 use super::place::{placed_cell, placed_range};
+use super::shape::Extent;
 use super::{range_view, EvalPass};
 
 use super::preview_limits;
@@ -45,46 +47,113 @@ pub(super) const SPILL_MAX_CELLS: usize = SPILL_MAX_ROWS;
 pub(super) const SPILL_MAX_BYTES: usize = 64 * 1024 * 1024;
 pub(super) const SPILL_MAX_RECOMPUTE_CELLS: usize = 2_000_000;
 
-#[derive(Debug)]
 pub(super) struct EvalMatrix {
     pub(super) rows: usize,
     pub(super) columns: usize,
-    pub(super) values: Vec<Value>,
+    cells: Cells<'static>,
     accounted_bytes: u64,
 }
 
 impl EvalMatrix {
+    /// An array from its `values`, row by row.
     pub(super) fn new(rows: usize, columns: usize, values: Vec<Value>) -> Self {
+        Self::from(Cells::from_rows(Extent { rows, columns }, values))
+    }
+
+    pub(super) const fn cells(&self) -> &Cells<'static> {
+        &self.cells
+    }
+
+    pub(super) const fn cell_count(&self) -> usize {
+        self.rows.saturating_mul(self.columns)
+    }
+
+    /// The value at `row` and `column`, which must lie in the array.
+    pub(super) fn value(&self, row: usize, column: usize) -> Value {
+        self.cells.value(row, column)
+    }
+
+    /// The value at `index`, counted row by row.
+    pub(super) fn value_at(&self, index: usize) -> Value {
+        self.value(index.div_euclid(self.columns), index % self.columns)
+    }
+
+    /// The values of `row`, or none when the array has fewer rows.
+    pub(super) fn row(&self, row: usize) -> Vec<Value> {
+        if row >= self.rows {
+            return Vec::new();
+        }
+
+        (0..self.columns)
+            .map(|column| self.value(row, column))
+            .collect()
+    }
+
+    /// The error that the whole array is, when it is one cell with an error.
+    pub(super) fn lone_error(&self) -> Option<FormulaError> {
+        match self.value(0, 0) {
+            Value::Error(error) if self.cell_count() == 1 => Some(error),
+            Value::Error(_) | Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
+                None
+            }
+        }
+    }
+
+    /// [`Cells::written_out`].
+    pub(super) fn written_out(&self) -> Vec<Value> {
+        self.cells.written_out()
+    }
+
+    /// [`Cells::try_each`].
+    pub(super) fn try_each(&self, each: &mut EachValue<'_>) -> FormulaResult<()> {
+        self.cells.try_each(each)
+    }
+}
+
+impl From<Cells<'static>> for EvalMatrix {
+    fn from(cells: Cells<'static>) -> Self {
+        let Extent { rows, columns } = cells.size();
         // A path that skipped the shape check still cannot hand an oversized
         // array to a preview: the refusal is sticky, so the preview fails.
-        let _refused = preview_limits::array(values.len());
-        MATRIX_CELLS_BUILT.set(MATRIX_CELLS_BUILT.get().wrapping_add(values.len()));
-        let bytes =
-            u64::try_from(values.capacity().saturating_mul(size_of::<Value>())).unwrap_or(u64::MAX);
+        let held_cells = cells.held_cells();
+        let _refused = preview_limits::array(held_cells);
+        MATRIX_CELLS_BUILT.set(MATRIX_CELLS_BUILT.get().wrapping_add(held_cells));
+
+        let held_bytes = if cells.short_values().is_some() {
+            held_cells * size_of::<Value>()
+        } else {
+            cells.held_bytes()
+        };
+        let bytes = u64::try_from(held_bytes).unwrap_or(u64::MAX);
         MATRIX_RESOURCE_STATS.with(|stats| {
             let [live, peak, allocations] = stats.get();
             let current = live.saturating_add(bytes);
             stats.set([current, peak.max(current), allocations.saturating_add(1)]);
         });
+
         Self {
             rows,
             columns,
-            values,
+            cells,
             accounted_bytes: bytes,
         }
     }
+}
 
-    pub(super) fn into_first(mut self) -> Value {
-        std::mem::take(&mut self.values)
-            .into_iter()
-            .next()
-            .unwrap_or(Value::Blank)
+impl EvalMatrix {
+    /// The values of a short array, to be overwritten.
+    pub(super) const fn short_values_mut(&mut self) -> Option<&mut [Value]> {
+        self.cells.short_values_mut()
     }
 
-    pub(super) fn into_node(mut self) -> Ast {
+    pub(super) fn into_first(self) -> Value {
+        self.value(0, 0)
+    }
+
+    pub(super) fn into_node(self) -> Ast {
         Ast::Array(Box::new(ArrayLiteral {
             columns: u32_from_usize(self.columns),
-            values: std::mem::take(&mut self.values).into(),
+            values: self.written_out().into(),
         }))
     }
 }
@@ -117,6 +186,15 @@ impl EvalMatrix {
         Ok(cells)
     }
 
+    /// Whether an array may hold `cells` different values. Rows that repeat
+    /// count once.
+    pub(super) fn validate_held(cells: usize) -> Result<(), FormulaError> {
+        if cells.saturating_mul(size_of::<Value>()) > SPILL_MAX_BYTES {
+            return Err(FormulaError::Num);
+        }
+        preview_limits::array(cells)
+    }
+
     /// The cell count of a reference read in place, checked against the
     /// array shape limit. Nothing is allocated, so a preview's smaller array
     /// limit does not apply.
@@ -133,13 +211,16 @@ impl EvalMatrix {
         value_buffers: usize,
         extra_bytes: usize,
     ) -> Result<usize, FormulaError> {
-        if rows == 0 || columns == 0 || rows > SPILL_MAX_ROWS || columns > SPILL_MAX_COLS {
+        // A row may be wider than a sheet, as TOROW of a whole column: only a
+        // spill needs the sheet's width, and gives `#SPILL!` without it.
+        if rows == 0 || columns == 0 {
             return Err(FormulaError::Num);
         }
         let cells = rows
             .checked_mul(columns)
             .filter(|cells| *cells <= SPILL_MAX_CELLS)
             .ok_or(FormulaError::Num)?;
+
         let value_bytes = cells
             .checked_mul(size_of::<Value>())
             .and_then(|bytes| bytes.checked_mul(value_buffers))
@@ -151,21 +232,17 @@ impl EvalMatrix {
         Ok(cells)
     }
 
+    /// Whether one or two copies of the array stay within the byte limit. A
+    /// short array's always do, even with the longest texts.
     pub(super) fn validate_copies(&self, copies: usize) -> Result<(), FormulaError> {
-        let base = self
-            .values
-            .capacity()
-            .checked_mul(size_of::<Value>())
-            .ok_or(FormulaError::Num)?;
-        let bytes = self.values.iter().try_fold(base, |total, value| {
-            let payload = match value {
-                Value::Text(text) => text.len(),
-                Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => 0,
-            };
-            total.checked_add(payload)
-        });
-        if bytes
-            .and_then(|total| total.checked_mul(copies))
+        debug_assert!(copies <= 2, "short arrays aren't measured");
+        if self.cells.short_values().is_some() {
+            return Ok(());
+        }
+
+        if self
+            .bytes()
+            .checked_mul(copies)
             .is_none_or(|needed| needed > SPILL_MAX_BYTES)
         {
             return Err(FormulaError::Num);
@@ -173,10 +250,13 @@ impl EvalMatrix {
         Ok(())
     }
 
-    pub(super) fn get(&self, row: usize, column: usize) -> Option<&Value> {
-        (row < self.rows && column < self.columns)
-            .then(|| self.values.get(row * self.columns + column))
-            .flatten()
+    /// The memory that the array holds, with its texts.
+    pub(super) fn bytes(&self) -> usize {
+        self.cells.held_bytes() + self.cells.text_bytes()
+    }
+
+    pub(super) fn get(&self, row: usize, column: usize) -> Option<Value> {
+        (row < self.rows && column < self.columns).then(|| self.value(row, column))
     }
 }
 
@@ -503,7 +583,7 @@ impl CellStore {
         if calculation.waits() {
             return Err(FormulaError::Loading);
         }
-        matrix.map(|mut found| std::mem::take(&mut found.values))
+        matrix.map(|found| found.written_out())
     }
 
     pub(super) fn eval_matrix_arg(
@@ -528,14 +608,45 @@ impl CellStore {
         self.eval_range_matrix(range, pass, depth)
     }
 
-    /// The values of a written range, up to the sheet's used extent.
+    /// The array that a range gives, with empty rows and columns where its sheet
+    /// stores no cell; see [`Self::array_size`].
     pub(super) fn eval_range_matrix(
         &self,
         range: CellRange,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
-        range_view::RangeView::new(self, range, depth)?.materialize(pass)
+        let view = range_view::RangeView::clipped(self, range, depth)?;
+        let (rows, columns) = view.shape();
+        let size = self.written_size(range, Extent { rows, columns });
+        view.materialize(size, pass)
+    }
+
+    /// [`Self::eval_matrix_arg`] for a reader that skips empty cells at the end
+    /// of a range.
+    pub(super) fn stored_matrix_arg(
+        &self,
+        ast: &Ast,
+        sheet: SheetHandle,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Result<EvalMatrix, FormulaError> {
+        match range_from_ast(ast, self.name_scope(sheet)) {
+            Some(range) => self.stored_range_matrix(range, pass, depth),
+            None => self.eval_matrix_arg(ast, sheet, pass, depth),
+        }
+    }
+
+    /// The part of a range that its sheet stores.
+    pub(super) fn stored_range_matrix(
+        &self,
+        range: CellRange,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Result<EvalMatrix, FormulaError> {
+        let view = range_view::RangeView::new(self, range, depth)?;
+        let (rows, columns) = view.shape();
+        view.materialize(Extent { rows, columns }, pass)
     }
 }
 

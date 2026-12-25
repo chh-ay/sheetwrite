@@ -1,82 +1,124 @@
-/** Holds what a person does with a grid that shows already but can't be edited yet. */
+/** Presses on a grid that shows already but can't be edited yet; its keys wait in the grid itself. */
 
-const POINTER_EVENTS = ["pointerdown", "pointerup", "click", "dblclick", "contextmenu"] as const;
+import type { GridImpl } from "./grid.js";
+
+const POINTER_EVENTS = [
+  "pointerdown",
+  "pointermove",
+  "pointerup",
+  "pointercancel",
+  "click",
+  "dblclick",
+  "contextmenu",
+] as const;
 
 interface HeldPointer {
   readonly event: PointerEvent | MouseEvent;
-  readonly target: EventTarget | null;
+  readonly is_on_cells: boolean;
   /** Where the sheet stood, because scrolling goes on meanwhile. */
   readonly scrollLeft: number;
   readonly scrollTop: number;
 }
 
-/** What a grid does with the input that waited. */
-interface InputReceiver {
-  replayKey(event: KeyboardEvent): void;
-}
-
-/** Keys and clicks on one grid, in order, until {@link release} or {@link drop}. */
 export class EarlyInput {
-  private readonly held: (KeyboardEvent | HeldPointer)[] = [];
   private readonly listeners = new AbortController();
+  private grid: GridImpl | undefined;
+  /** The pointer that is down on the cells. */
+  private pressed: number | undefined;
+  /** A captured press gives its click the host as target. */
+  private pressed_cells = false;
+  /** Stands for all moves since the last other event; `held` is the latest of them. */
+  private last_move: { held: HeldPointer } | undefined;
 
-  /** `scroller` finds the element that scrolls the sheet; another start of the grid makes a new one. */
-  constructor(
-    private readonly host: HTMLElement,
-    private readonly scroller: () => Element | null,
-  ) {
-    const options = { capture: true, signal: this.listeners.signal };
-    host.addEventListener("keydown", this.hold_key, options);
-    for (const type of POINTER_EVENTS) host.addEventListener(type, this.hold_pointer, options);
-  }
-
-  private readonly hold_key = (event: KeyboardEvent): void => {
-    event.stopImmediatePropagation();
-    event.preventDefault();
-    this.held.push(event);
-  };
-
-  private readonly hold_pointer = (event: PointerEvent | MouseEvent): void => {
-    event.stopImmediatePropagation();
-    // The press may still move the focus to the grid, so that the next keys come here.
-    if (!event.type.startsWith("pointer")) event.preventDefault();
-    const { scrollLeft = 0, scrollTop = 0 } = this.scroller() ?? {};
-    this.held.push({ event, target: event.target, scrollLeft, scrollTop });
-  };
-
-  /** Forgets everything, for a grid that didn't start. */
-  drop(): void {
-    this.listeners.abort();
-    this.held.length = 0;
-  }
-
-  /** Lets `grid` do what waited, in order, and everything from now on at once. */
-  release(grid: InputReceiver): void {
-    this.listeners.abort();
-    for (const input of this.held.splice(0)) {
-      if (input instanceof KeyboardEvent) grid.replayKey(input);
-      else this.replay_pointer(input);
+  constructor(private readonly host: HTMLElement) {
+    for (const type of POINTER_EVENTS) {
+      host.addEventListener(type, this.hold_pointer, {
+        capture: true,
+        signal: this.listeners.signal,
+      });
     }
   }
 
-  /** Acts on the cell that was under the pointer then, wherever the sheet stands now. */
-  private replay_pointer({ event, target, scrollLeft, scrollTop }: HeldPointer): void {
-    const now = this.scroller();
-    const is_on_cells = now !== null && target instanceof Node && now.contains(target);
-    const x = event.clientX + (is_on_cells ? scrollLeft - now.scrollLeft : 0);
-    const y = event.clientY + (is_on_cells ? scrollTop - now.scrollTop : 0);
+  /** Input waits in `grid` from now on, behind what waited in the one before it. */
+  attach(grid: GridImpl): void {
+    grid.heldInput.start(this.grid?.heldInput);
+    this.grid = grid;
+  }
 
+  private readonly hold_pointer = (event: PointerEvent | MouseEvent): void => {
+    const waiting = this.grid?.heldInput;
+    if (!waiting || waiting.isActing) return;
+    const { type, target } = event;
+    const pointer = event instanceof PointerEvent ? event.pointerId : undefined;
+    // Without a press, a move changes only the cursor.
+    if (type === "pointermove" && pointer !== this.pressed) return;
+    event.stopImmediatePropagation();
+    // The press may still move the focus to the grid, so that the next keys come here.
+    if (!type.startsWith("pointer")) event.preventDefault();
+
+    const scroller = this.scroller();
+    const { scrollLeft = 0, scrollTop = 0 } = scroller ?? {};
+    const is_on_cells =
+      (target === this.host && this.pressed_cells) ||
+      (scroller !== null && target instanceof Node && scroller.contains(target));
+    const held: HeldPointer = { event, is_on_cells, scrollLeft, scrollTop };
+
+    if (type === "pointermove") {
+      if (this.last_move) {
+        this.last_move.held = held;
+        return;
+      }
+      const move = { held };
+      this.last_move = move;
+      waiting.hold(() => {
+        if (this.last_move === move) this.last_move = undefined;
+        this.replay(move.held, target);
+      });
+      return;
+    }
+    this.last_move = undefined;
+    if (type === "pointerdown") {
+      this.pressed_cells = is_on_cells;
+      if (is_on_cells && pointer !== undefined) {
+        this.pressed = pointer;
+        this.host.setPointerCapture(pointer);
+      }
+    } else if (type === "pointerup" || type === "pointercancel") {
+      this.pressed = undefined;
+    }
+    waiting.hold(() => this.replay(held, target));
+  };
+
+  private scroller(): Element | null {
+    return this.host.querySelector(".sheetwrite-scroller");
+  }
+
+  drop(): void {
+    this.listeners.abort();
+  }
+
+  /** Lets `grid` do what waited; new input goes on waiting behind it until that is done. */
+  async release(grid: GridImpl): Promise<void> {
+    if (grid !== this.grid) this.attach(grid);
+    await grid.heldInput.release();
+    this.listeners.abort();
+  }
+
+  private replay(held: HeldPointer, target: EventTarget | null): void {
+    const { event, is_on_cells, scrollLeft, scrollTop } = held;
+    const { clientX, clientY } = event;
+    const cells = is_on_cells ? this.scroller() : null;
     // A second start of the grid has replaced the element that was pressed.
-    const place =
+    const other =
       target instanceof Node && target.isConnected
         ? target
-        : (this.host.ownerDocument.elementFromPoint(event.clientX, event.clientY) ?? this.host);
+        : this.host.ownerDocument.elementFromPoint(clientX, clientY);
     const init: PointerEventInit = {
       bubbles: true,
       cancelable: true,
       composed: true,
-      clientX: x,
-      clientY: y,
+      clientX,
+      clientY,
       button: event.button,
       buttons: event.buttons,
       detail: event.detail,
@@ -85,13 +127,16 @@ export class EarlyInput {
       shiftKey: event.shiftKey,
       altKey: event.altKey,
     };
-    if (event instanceof PointerEvent) {
-      const { pointerId, pointerType, isPrimary } = event;
-      place.dispatchEvent(
-        new PointerEvent(event.type, { ...init, pointerId, pointerType, isPrimary }),
-      );
-    } else {
-      place.dispatchEvent(new MouseEvent(event.type, init));
-    }
+    const { pointerId, pointerType, isPrimary } =
+      event instanceof PointerEvent ? event : new PointerEvent(event.type);
+    // The sheet stands for a moment as it did then, so that the same cell is under the pointer.
+    const { scrollLeft: left = 0, scrollTop: top = 0 } = cells ?? {};
+    cells?.scrollTo({ left: scrollLeft, top: scrollTop, behavior: "instant" });
+    (cells ?? other ?? this.host).dispatchEvent(
+      event instanceof PointerEvent
+        ? new PointerEvent(event.type, { ...init, pointerId, pointerType, isPrimary })
+        : new MouseEvent(event.type, init),
+    );
+    cells?.scrollTo({ left, top, behavior: "instant" });
   }
 }

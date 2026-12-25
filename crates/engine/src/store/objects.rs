@@ -1,6 +1,8 @@
 //! Notes, links, merges and the other objects of the workbook. The document
 //! holds them; the engine tells it when cells move, before it moves them.
 
+mod merges_in_spills;
+
 use super::object_formulas::ObjectFormulas;
 use super::*;
 use crate::families::{is_loaded, request, Module};
@@ -23,6 +25,9 @@ pub(crate) struct WorkbookObjects {
     /// The frozen rows and columns by sheet handle.
     frozen: Vec<(u32, u32)>,
     last_move: LastMove,
+    /// Where merges came or went since the last calculation. The spills there run
+    /// again.
+    pub(in crate::store) moved_merges: Vec<(SheetId, DirtyRect)>,
 }
 
 fn on_demand_code() -> OnDemandCode {
@@ -99,6 +104,11 @@ impl CellStore {
         (marked, without_formula)
     }
 
+    fn objects_changed(&mut self, undo: &ObjectChanges) {
+        self.spill_holders_changed(undo);
+        self.objects.note_merges(undo);
+    }
+
     /// Has the spills run again that new or removed marks can move, given what `undo`
     /// says of them.
     #[inline(never)]
@@ -135,7 +145,7 @@ impl CellStore {
 
         match changed {
             Ok(undo) => {
-                self.spill_holders_changed(&undo);
+                self.objects_changed(&undo);
                 change_answer(&undo)
             }
             Err(error) => {
@@ -236,6 +246,38 @@ impl CellStore {
         cells: ObjectMove<'_>,
     ) -> bool {
         self.objects.follow(&self.tabs, sheets, cells)
+    }
+
+    /// Changes objects together, or none of them. Returns what undoes it.
+    pub(crate) fn change_document_objects(
+        &mut self,
+        changes: ObjectChanges,
+    ) -> Result<ObjectChanges, DocumentRefusal> {
+        let undo = self.objects.document.change(changes.into())?.objects;
+        self.objects_changed(&undo);
+        Ok(undo)
+    }
+
+    /// The objects that moving the cells back doesn't restore after the last move;
+    /// `None` when it restores all.
+    pub(crate) fn take_objects_back(&mut self) -> Option<ObjectChanges> {
+        match std::mem::take(&mut self.objects.last_move) {
+            LastMove::Moved(moved) => {
+                let objects = moved.not_restored_by_moving_back;
+                (!objects.is_empty()).then_some(objects)
+            }
+            LastMove::Untouched | LastMove::Refused(_) => None,
+        }
+    }
+
+    /// Why an object refused the last move, if one did.
+    pub(crate) fn take_objects_refusal(&mut self) -> Option<DocumentRefusal> {
+        match std::mem::take(&mut self.objects.last_move) {
+            LastMove::Refused(ChangeError::Refused(refusal)) => Some(refusal),
+            LastMove::Refused(ChangeError::Unreadable(_))
+            | LastMove::Untouched
+            | LastMove::Moved(_) => None,
+        }
     }
 
     /// Puts the objects back when their cells couldn't move after all.
@@ -401,6 +443,8 @@ impl WorkbookObjects {
             // A sheet without an id has no objects.
             None => true,
             Some(Ok(outcome)) => {
+                self.note_merges(&outcome.previous);
+                self.note_shifted_merges(&outcome);
                 self.last_move = LastMove::Moved(outcome);
                 true
             }

@@ -19,6 +19,7 @@ use paged::{PagedCell, PagedStorage};
 mod dense_or_pages;
 mod filled;
 mod paged;
+mod replaced_results;
 mod run;
 mod structural;
 mod transfer;
@@ -311,6 +312,8 @@ pub(crate) struct CellStorage {
     /// Dense slots with the CALCULATED bit. At zero, `invalidate_derived`
     /// skips its scan, so a literal-only sheet invalidates in constant time.
     dense_calculated_cells: usize,
+    /// `None` unless an edit may be taken back.
+    replaced_results: Option<Box<replaced_results::ReplacedResults>>,
 }
 
 /// The value revision: it changes with every call that can change a value
@@ -400,6 +403,7 @@ impl CellStorage {
             style,
             paged: None,
             dense_calculated_cells: 0,
+            replaced_results: None,
         })
     }
 
@@ -414,6 +418,7 @@ impl CellStorage {
             style: Vec::new(),
             paged: None,
             dense_calculated_cells: 0,
+            replaced_results: None,
         }
     }
 
@@ -429,6 +434,7 @@ impl CellStorage {
             style: Vec::new(),
             paged: Some(Box::new(PagedStorage::new_local(local_chunk_rows(n_cols))?)),
             dense_calculated_cells: 0,
+            replaced_results: None,
         })
     }
 
@@ -458,6 +464,7 @@ impl CellStorage {
                 shape.max_dirty_cells,
             )?)),
             dense_calculated_cells: 0,
+            replaced_results: None,
         })
     }
 
@@ -641,6 +648,7 @@ impl CellStorage {
 
     pub(crate) fn set_derived(&mut self, index: usize, kind: u8, payload: u64) -> bool {
         self.changed();
+        self.note_result(index);
         let row_count = self.row_count;
 
         if let Some(paged) = &mut self.paged {
@@ -857,11 +865,11 @@ impl CellStorage {
     }
 
     /// A calculated slot may exist only over an empty or formula source, so every
-    /// source replacement removes it.
+    /// source replacement removes it. An edit that may be taken back has noted the
+    /// result before its writes.
     #[inline]
     fn remove_source_calculation(&mut self, row: usize, column: usize) {
-        self.changed();
-        self.remove_calculated(self.index(row, column));
+        self.drop_calculated(self.index(row, column));
     }
 
     pub(crate) fn is_loaded(&self, row: usize, column: usize) -> bool {
@@ -1168,6 +1176,11 @@ impl CellStorage {
     }
 
     pub(crate) fn remove_calculated(&mut self, index: usize) {
+        self.note_result(index);
+        self.drop_calculated(index);
+    }
+
+    fn drop_calculated(&mut self, index: usize) {
         self.changed();
         let row_count = self.row_count;
 

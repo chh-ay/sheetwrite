@@ -42,6 +42,7 @@ import {
   FILL_HANDLE_TOUCH_HIT_RADIUS,
   TAP_SLOP,
 } from "./grid-constants.js";
+import type { HeldInput } from "./held-input.js";
 import { isMac, type Keymap } from "./keymap.js";
 import { type LazyModule, lazyModule } from "./lazy-module.js";
 import { contextMenuModule, customEditorModule, validationEditorModule } from "./lazy-ui.js";
@@ -67,6 +68,7 @@ import type {
   CellEditorRect,
   DatePickerOptions,
   CellMode,
+  ContextMenuContext,
   ContextMenuItem,
   Grid,
   GridConfig,
@@ -191,8 +193,7 @@ export interface InteractionDependencies {
   keyCommand: (command: CellCommand | SheetKey) => void;
   /** Run a built-in key that also works during an edit; false when `event` is none. */
   editKey: (event: KeyboardEvent) => boolean;
-  /** Hold a key pressed while lazily loaded UI's code loads; false when none loads. */
-  holdKey: (e: KeyboardEvent) => boolean;
+  heldInput: HeldInput;
   /** Whether the host leaves AutoComplete on (`GridConfig.autoComplete`), read per edit. */
   autoComplete: () => boolean;
   store: Store;
@@ -2039,43 +2040,26 @@ export class InteractionSessions {
     this.attach_drag(e, move, up, cancel);
   }
 
-  /** Runs a host command bound to this key combination; true when one ran. */
-  private run_custom_shortcut(e: KeyboardEvent, editing: boolean): boolean {
+  private focus_context(): ContextMenuContext {
     const focus_cell = this.deps.selection().focusCell;
-    return this.deps.keymap().runCustom(
-      e,
-      {
-        cell: focus_cell ? { sheet: this.deps.activeSheet(), ...focus_cell } : null,
-        clientX: 0,
-        clientY: 0,
-      },
-      this.deps.grid,
-      editing,
-    );
+    return {
+      cell: focus_cell ? { sheet: this.deps.activeSheet(), ...focus_cell } : null,
+      clientX: 0,
+      clientY: 0,
+    };
   }
 
-  /**
-   * Act on a key that waited while a command's code loaded, where the focus
-   * is now: on the grid as usual, as text in a field the command focused, or
-   * at the element that has the focus.
-   */
-  replayKey(e: KeyboardEvent): void {
-    const target = document.activeElement;
-    // Nothing focused, or the grid: the key acts on the grid, which it was pressed on.
-    if (!target || target === this.deps.host || target === document.body) {
-      this.on_key_down(e);
-    } else if (
-      (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) &&
-      e.key.length === 1 &&
-      !e.ctrlKey &&
-      !e.metaKey &&
-      !e.altKey
-    ) {
-      target.setRangeText(e.key, target.selectionStart ?? 0, target.selectionEnd ?? 0, "end");
-      target.dispatchEvent(new Event("input", { bubbles: true }));
-    } else {
-      target.dispatchEvent(new KeyboardEvent("keydown", e));
-    }
+  /** Runs a host command bound to this key combination; true when one ran. */
+  private run_custom_shortcut(e: KeyboardEvent, editing: boolean): boolean {
+    return this.deps.keymap().runCustom(e, this.focus_context(), this.deps.grid, editing);
+  }
+
+  /** Whether the grid would act on this key. */
+  private takes_key(e: KeyboardEvent): boolean {
+    if (Object.hasOwn(MODIFIER_KEYS, e.key)) return false;
+    const keymap = this.deps.keymap();
+    if (keymap.action(e) !== null || keymap.hasCustom(e, this.focus_context())) return true;
+    return this.deps.heldInput.takesKey(e, this.deps.keyboard() !== false);
   }
 
   /**
@@ -2134,6 +2118,26 @@ export class InteractionSessions {
   }
 
   private readonly on_key_down = (e: KeyboardEvent): void => {
+    if (this.deps.heldInput.isWaiting && !this.isEditing && !this.is_in_field(e)) {
+      if (!this.takes_key(e)) return;
+      e.preventDefault();
+      this.deps.heldInput.hold(e);
+      return;
+    }
+    this.actOnKey(e);
+  };
+
+  /** Whether the key went to an editable widget inside the host, such as the find bar. */
+  private is_in_field({ target }: KeyboardEvent): boolean {
+    return (
+      target !== this.deps.host &&
+      (target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        (target instanceof HTMLElement && target.isContentEditable))
+    );
+  }
+
+  actOnKey(e: KeyboardEvent): void {
     // A key cancels a menu whose code is still loading.
     this.menu_request++;
     // The inline editor keeps its keys and forwards host shortcuts itself.
@@ -2142,18 +2146,7 @@ export class InteractionSessions {
     // toolbar fields) belong to that widget. Without this guard the grid's
     // type-to-edit default steals focus mid-keystroke and Backspace becomes a
     // destructive clearSelection().
-    const target = e.target;
-    const in_editable_widget =
-      target !== this.deps.host &&
-      (target instanceof HTMLInputElement ||
-        target instanceof HTMLTextAreaElement ||
-        (target instanceof HTMLElement && target.isContentEditable));
-    if (in_editable_widget) return;
-    // A key pressed while a command loads its code acts after that command.
-    if (this.deps.holdKey(e)) {
-      e.preventDefault();
-      return;
-    }
+    if (this.is_in_field(e)) return;
     if (this.deps.rowSelection()?.keyDown(e)) return;
     if (this.leave_grid_key(e)) return;
 
@@ -2437,7 +2430,7 @@ export class InteractionSessions {
     }
 
     e.preventDefault();
-  };
+  }
 
   /**
    * Enter and Tab: move the active cell one step. Inside a selection of

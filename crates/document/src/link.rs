@@ -78,11 +78,12 @@ fn holds_encoded_control_character(address: &str) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LinkTarget {
     Web(WebAddress),
-    /// Unlike Excel's, it follows its cells.
+    /// It keeps its address when rows, columns or cells move, as in Excel, and then
+    /// points to other cells. Following the cells is a possible later improvement.
     Cells(SheetArea),
     /// A defined name, as it was typed.
     Name(ShortText),
-    /// Its cells were deleted. The link stays, and is reported as a problem.
+    /// Its sheet was removed. The link stays, and is reported as a problem.
     Broken,
 }
 
@@ -193,29 +194,9 @@ impl FollowsCells for Link {
     }
 
     fn after_move(&self, scope: &ObjectScope, moved: &MovedCells<'_>) -> AfterMove<Self> {
-        let target = match &self.target {
-            LinkTarget::Cells(cells) => moved
-                .follow_reference(cells)
-                .map_or(LinkTarget::Broken, LinkTarget::Cells),
-            LinkTarget::Web(_) | LinkTarget::Name(_) | LinkTarget::Broken => self.target.clone(),
-        };
-
-        let is_same_target = target == self.target;
-        let with_areas = |areas| Self {
-            target: target.clone(),
-            ..self.with_areas(areas)
-        };
-
-        match moved.follow_areas(scope, &self.areas) {
-            AfterMove::Same if is_same_target => AfterMove::Same,
-            AfterMove::Same => AfterMove::Changed {
-                on_own_sheet: Some(with_areas(self.areas.clone())),
-                on_target_sheet: None,
-            },
-            changed @ (AfterMove::Changed { .. } | AfterMove::Refused(_)) => {
-                changed.map(with_areas)
-            }
-        }
+        moved
+            .follow_areas(scope, &self.areas)
+            .map(|areas| self.with_areas(areas))
     }
 }
 

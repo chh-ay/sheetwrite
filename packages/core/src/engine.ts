@@ -43,8 +43,8 @@ let initialization: Promise<void> | undefined;
 let selected_source: EngineSource | undefined;
 /** Loads the rest of the running engine's code; undefined once all of it is there. */
 let load_rest: (() => Promise<void>) | undefined;
-/** The generation that stopped because a call needed code that wasn't there yet. */
-let missed_generation: number | undefined;
+/** The generations that stopped because a call needed code that wasn't there yet. */
+const missed_generations = new Set<number>();
 
 /**
  * Counts engine stops. A store or grid keeps the value from its construction;
@@ -179,6 +179,27 @@ export function isEngineLoaded(): boolean {
   return engine_instance !== undefined;
 }
 
+/** Whether {@link onIncompleteEngine} makes something now. */
+let is_early = false;
+
+/** Makes something that may need code which isn't there yet; the caller watches over the engine. */
+export function onIncompleteEngine<T>(make: () => T): T {
+  is_early = true;
+  try {
+    return make();
+  } finally {
+    is_early = false;
+  }
+}
+
+/**
+ * Whether a store can be made. While a page's first grid starts, the engine
+ * runs with half of its code: an app's store has to wait for the rest.
+ */
+export function isEngineUsable(): boolean {
+  return engine_instance !== undefined && (is_early || load_rest === undefined);
+}
+
 /** Whether the engine runs and all of its code is there, so any call can be made. */
 export function isEngineComplete(): boolean {
   return engine_instance !== undefined && load_rest === undefined;
@@ -220,7 +241,7 @@ export function stopEngine(cause: unknown, owner: number): SheetwriteError {
   const failure = engineFailedError(cause);
   if (owner !== generation || !engine_instance) return failure;
 
-  if (engine_instance.hasMissedCode()) missed_generation = generation;
+  if (engine_instance.hasMissedCode()) missed_generations.add(generation);
   stopped_module = engine_instance.getModule();
   engine_instance = undefined;
   generation += 1;
@@ -279,7 +300,7 @@ export function onEngineFailure(listener: FailureListener): () => void {
  */
 export function endIncompleteEngine(owner: number): boolean {
   if (owner === generation && engine_instance?.hasMissedCode()) stopEngine(undefined, owner);
-  return missed_generation === owner;
+  return missed_generations.has(owner);
 }
 
 /** Resolves when the running engine has all of its code; a failed load can be tried again. */

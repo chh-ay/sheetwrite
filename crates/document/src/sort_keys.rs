@@ -1,5 +1,6 @@
 use sheetwrite_base::{Area, Axis, Col, LineShift};
 
+use crate::column_id::ColumnId;
 use crate::filter::FilterColor;
 use crate::record::{checked_list, checked_text, one_of, record};
 use crate::text_rules::is_within;
@@ -55,6 +56,43 @@ checked_text! {
 
 fn is_list_entry(text: &str) -> bool {
     !text.is_empty() && is_within(text, 255)
+}
+
+checked_list! {
+    /// The keys of a table. The first one decides, the next ones order what it
+    /// leaves equal.
+    #[derive(Default)]
+    TableSortKeys of TableSortKey, up to KEYS_MAX, if are_different_in_table
+}
+
+record! {
+    TableSortKey {
+        column_id: ColumnId = "columnId",
+        by: SortBy = "by",
+        /// Largest first, or the cells with the colour last.
+        is_descending: bool = "isDescending",
+    }
+}
+
+fn are_different_in_table(keys: &[TableSortKey]) -> bool {
+    keys.iter().enumerate().all(|(index, key)| {
+        keys[..index]
+            .iter()
+            .all(|before| (&before.column_id, &before.by) != (&key.column_id, &key.by))
+    })
+}
+
+impl TableSortKeys {
+    /// `None` when no key is left.
+    pub(crate) fn without_columns(&self, gone: &[ColumnId]) -> Option<Self> {
+        let keys = self.as_slice().iter();
+        let left: Vec<_> = keys
+            .filter(|key| !gone.contains(&key.column_id))
+            .cloned()
+            .collect();
+
+        (!left.is_empty()).then_some(Self(left))
+    }
 }
 
 /// Colours of one column can each have a key; values only one.

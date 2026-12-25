@@ -418,6 +418,14 @@ export class Keymap {
     return null;
   }
 
+  /** Whether a host's command has this shortcut, without asking the host if it applies now. */
+  hasCustom(event: KeyboardEvent, context: ContextMenuContext): boolean {
+    const bindings =
+      typeof this.menu === "function" ? this.resolve_custom(context) : this.static_custom;
+    const key = event.key.toLowerCase();
+    return bindings.some(({ shortcut }) => matches_shortcut(event, key, shortcut));
+  }
+
   runCustom(
     event: KeyboardEvent,
     context: ContextMenuContext,
