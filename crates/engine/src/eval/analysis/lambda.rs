@@ -382,6 +382,7 @@ impl<'a> Shapes<'a> {
                 Kind::Scalar
             });
         };
+
         let created = Shapes {
             frame: Some(frame),
             call: *link,
@@ -1315,6 +1316,7 @@ fn by_line(
         };
         array.value(row, column)
     };
+
     let mut line = line_at(0);
     let mut call = context.open(callee, 1)?;
     for index in 0..count {
