@@ -8,6 +8,26 @@ const _: () = assert!(
     "usize must hold every u32 for usize_from_u32 to be lossless"
 );
 
+/// A number that our own code keeps small enough; `why` says how. As `expect`,
+/// but without the code that prints the error, 1 KB of the engine.
+#[inline(always)]
+pub fn fits<Number, Error>(converted: Result<Number, Error>, why: &str) -> Number {
+    #[cold]
+    #[inline(never)]
+    fn stop(why: &str) -> ! {
+        unreachable!("{why}")
+    }
+
+    converted.unwrap_or_else(|_| stop(why))
+}
+
+/// A finite number of our own, without its fraction; `why` says why it fits.
+#[must_use]
+pub fn whole_number<Number: TryFrom<i64>>(number: f64, why: &str) -> Number {
+    let whole = fits(excel_integer(number), why);
+    fits(Number::try_from(whole), why)
+}
+
 #[inline(always)]
 #[must_use]
 pub const fn usize_from_u32(value: u32) -> usize {
@@ -19,16 +39,11 @@ pub const fn usize_from_u32(value: u32) -> usize {
     index
 }
 
-/// For lengths and indexes, which all stay below `u32::MAX`. A larger one is a
-/// bug: it stops a debug build and saturates in release.
+/// For lengths and indexes of our own. In WebAssembly each of them fits.
 #[inline(always)]
 #[must_use]
 pub fn u32_from_usize(value: usize) -> u32 {
-    debug_assert!(
-        u32::try_from(value).is_ok(),
-        "u32_from_usize: {value} does not fit in u32"
-    );
-    u32::try_from(value).unwrap_or(u32::MAX)
+    fits(u32::try_from(value), "lengths and indexes stay below 2^32")
 }
 
 #[inline(always)]
@@ -43,27 +58,20 @@ pub const fn u32_halves(value: u64) -> (u32, u32) {
     halves
 }
 
-/// For counts far below `u16::MAX`. A larger one is a bug: it stops a debug
-/// build and saturates in release.
+/// For counts of our own that a limit keeps below 65,536.
 #[inline(always)]
 #[must_use]
 pub fn u16_from_usize(value: usize) -> u16 {
-    debug_assert!(
-        u16::try_from(value).is_ok(),
-        "u16_from_usize: {value} does not fit in u16"
-    );
-    u16::try_from(value).unwrap_or(u16::MAX)
+    fits(u16::try_from(value), SMALL_COUNT)
 }
 
 #[inline(always)]
 #[must_use]
 pub fn u16_from_u32(value: u32) -> u16 {
-    debug_assert!(
-        u16::try_from(value).is_ok(),
-        "u16_from_u32: {value} does not fit in u16"
-    );
-    u16::try_from(value).unwrap_or(u16::MAX)
+    fits(u16::try_from(value), SMALL_COUNT)
 }
+
+const SMALL_COUNT: &str = "a limit keeps this count below 65,536";
 
 #[inline(always)]
 #[must_use]
@@ -105,7 +113,7 @@ pub const fn f64_from_u64(value: u64) -> f64 {
 
 #[must_use]
 pub fn u64_from_usize(value: usize) -> u64 {
-    u64::try_from(value).unwrap_or(u64::MAX)
+    fits(u64::try_from(value), "usize has at most 64 bits")
 }
 
 /// Narrows a size in a file to a length in memory, saturating.
@@ -147,29 +155,10 @@ pub const fn flush_subnormal(number: f64) -> f64 {
     }
 }
 
-/// The divisor must not be zero.
-#[inline(always)]
-#[must_use]
-pub const fn div_floor(dividend: usize, divisor: usize) -> usize {
-    debug_assert!(divisor != 0, "div_floor: the divisor must not be zero");
-    dividend.div_euclid(divisor)
-}
-
-/// The divisor must not be zero.
-#[inline(always)]
-#[must_use]
-pub const fn rem_floor(dividend: usize, divisor: usize) -> usize {
-    debug_assert!(divisor != 0, "rem_floor: the divisor must not be zero");
-    dividend.rem_euclid(divisor)
-}
-
 /// Signed division rounded down, for a `dividend` that cannot be negative. `/` already rounds
-/// down on these operands, so dates skip the sign fix-up that `div_euclid` adds.
+/// down on these operands, so dates skip the sign fix-up of `div_euclid`,
+/// which made formatting them about 9% slower.
 #[inline(always)]
-#[expect(
-    clippy::integer_division,
-    reason = "the dividend is non-negative and the divisor positive, so `/` rounds down; date formatting measured about 9% slower on the Linux gate with `div_euclid`"
-)]
 #[must_use]
 pub const fn div_floor_nonnegative(dividend: i64, divisor: i64) -> i64 {
     debug_assert!(

@@ -145,8 +145,6 @@ fn number_token(source: &str, index: &mut usize) -> Result<f64, String> {
             saw_decimal = true;
         } else if !byte.is_ascii_digit() {
             break;
-        } else {
-            // A digit: the number goes on.
         }
         *index += 1;
     }

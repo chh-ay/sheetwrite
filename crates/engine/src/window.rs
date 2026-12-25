@@ -6,6 +6,7 @@ use sheetwrite_document::{is_within, Formula};
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::convert::u32_from_usize;
 use crate::eval::statistics::percentile;
 use crate::eval::ConditionalPlace;
 use crate::formula_slots::{FormulaResults, FormulaStore};
@@ -544,6 +545,7 @@ fn cond_pred(
 }
 
 impl CellStore {
+    /// An entry missing from `nums` or `flags` reads as 0.
     #[expect(
         clippy::too_many_arguments,
         reason = "takes its JavaScript export's flat arguments"
@@ -626,11 +628,11 @@ fn next_areas(input: &mut impl Iterator<Item = u32>) -> Box<[[u32; 4]]> {
     let count = input.next().unwrap_or_default() as usize;
     let mut areas = Vec::with_capacity(count.min(SHEET_COLS as usize));
     for _ in 0..count {
-        let mut area = [0; 4];
-        for value in &mut area {
-            *value = input.next().unwrap_or_default();
-        }
-        let [r0, c0, r1, c1] = area;
+        let (Some(r0), Some(c0), Some(r1), Some(c1)) =
+            (input.next(), input.next(), input.next(), input.next())
+        else {
+            break;
+        };
         areas.push([r0.min(r1), c0.min(c1), r0.max(r1), c0.max(c1)]);
     }
     areas.into_boxed_slice()
@@ -721,7 +723,7 @@ impl CellStore {
         }
 
         let window_rows = WindowRows {
-            at: |ri: usize| rows.get(ri).copied().unwrap_or(u32::MAX),
+            at: |ri: usize| rows[ri],
             first: rows.iter().copied().min().unwrap_or_default(),
             last: rows.iter().copied().max().unwrap_or_default(),
         };
@@ -934,9 +936,7 @@ impl WindowCells {
     }
 
     fn set_kind(&mut self, slot: usize, kind: u8) {
-        if let Some(kind_byte) = self.packed.get_mut(WINDOW_PACKED_HEADER_BYTES + slot) {
-            *kind_byte = kind;
-        }
+        self.packed[WINDOW_PACKED_HEADER_BYTES + slot] = kind;
     }
 
     /// Show an error's sentinel in the cell at `slot`, of its kind (`SheetData::stored_error`).
@@ -950,37 +950,31 @@ impl WindowCells {
     #[inline(always)]
     fn write<const N: usize>(&mut self, section_start: usize, slot: usize, bytes: [u8; N]) {
         let at = section_start + slot * N;
-        if let Some(value_bytes) = self.packed.get_mut(at..at + N) {
-            value_bytes.copy_from_slice(&bytes);
-        }
+        self.packed[at..at + N].copy_from_slice(&bytes);
     }
 
     /// The `N`-byte value of the cell at `slot` in the section at `section_start`.
-    fn read<const N: usize>(&self, section_start: usize, slot: usize) -> Option<[u8; N]> {
+    fn read<const N: usize>(&self, section_start: usize, slot: usize) -> [u8; N] {
         let at = section_start + slot * N;
-        self.packed.get(at..at + N)?.try_into().ok()
+        let mut bytes = [0; N];
+        bytes.copy_from_slice(&self.packed[at..at + N]);
+        bytes
     }
 
     fn kind(&self, slot: usize) -> u8 {
-        self.packed
-            .get(WINDOW_PACKED_HEADER_BYTES + slot)
-            .copied()
-            .unwrap_or(KIND_EMPTY)
+        self.packed[WINDOW_PACKED_HEADER_BYTES + slot]
     }
 
     fn number(&self, slot: usize) -> f64 {
-        self.read(self.numbers_start, slot)
-            .map_or(0.0, f64::from_le_bytes)
+        f64::from_le_bytes(self.read(self.numbers_start, slot))
     }
 
     fn pool_string_id(&self, slot: usize) -> u32 {
-        self.read(self.string_ids_start, slot)
-            .map_or(NO_STRING, u32::from_le_bytes)
+        u32::from_le_bytes(self.read(self.string_ids_start, slot))
     }
 
     fn local_string_id(&self, slot: usize) -> i32 {
-        self.read(self.string_index_start, slot)
-            .map_or(-1, i32::from_le_bytes)
+        i32::from_le_bytes(self.read(self.string_index_start, slot))
     }
 
     /// The packed window with the conditional section of `cond` and the
@@ -1239,12 +1233,12 @@ fn cell_text<'a>(
     local_strings: &'a [String],
 ) -> Option<&'a str> {
     if pool_id != NO_STRING {
-        pool.get(pool_id)
-    } else if local_id >= 0 {
-        local_strings.get(local_id as usize).map(String::as_str)
-    } else {
-        None
+        return pool.get(pool_id);
     }
+
+    // A cell without a window-local string has -1.
+    let local = usize::try_from(local_id).ok()?;
+    Some(&local_strings[local])
 }
 
 const WINDOW_PACKED_MAGIC: u32 = 0x3157_4e53;
@@ -1265,9 +1259,10 @@ pub struct WindowView {
 
 impl WindowView {
     fn new(string_pool_epoch: u32, mut cells: WindowCells, cond: CondWindow) -> Self {
-        let n_rows = cells.n_rows.try_into().unwrap_or_default();
-        let n_cols = cells.n_cols.try_into().unwrap_or_default();
+        let n_rows = u32_from_usize(cells.n_rows);
+        let n_cols = u32_from_usize(cells.n_cols);
         let strings = std::mem::take(&mut cells.strings);
+        // The host refuses a window without a header.
         let packed = cells.into_packed(&cond, strings.len()).unwrap_or_default();
         Self {
             string_pool_epoch,

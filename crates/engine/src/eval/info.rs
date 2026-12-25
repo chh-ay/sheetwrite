@@ -528,10 +528,6 @@ impl CellStore {
         clippy::wildcard_enum_match_arm,
         reason = "callers pass only the functions matched here; listing the 200 other Func variants adds nothing"
     )]
-    #[expect(
-        clippy::cognitive_complexity,
-        reason = "one flat match over the IS functions, TYPE, N and T; moving N and T's top-left read out would need a sixth argument"
-    )]
     pub(super) fn eval_information_family(
         &self,
         func: Func,

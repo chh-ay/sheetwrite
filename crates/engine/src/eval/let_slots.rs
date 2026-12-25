@@ -195,28 +195,31 @@ type Binding = (String, u32);
 /// Each binding's expression sees the bindings before it, the result expression all of them.
 fn resolve_scope(arguments: &mut [Ast], bindings: &mut Vec<Binding>, next: &mut u32) {
     let outer = bindings.len();
-    let last = arguments.len() - 1;
-    for pair in arguments[..last].chunks_mut(2) {
-        let [name, expression] = pair else {
-            continue;
-        };
-        resolve_uses(expression, bindings, next);
+    let (pairs, result) = arguments.as_chunks_mut::<2>();
+    for [name, expression] in pairs {
+        // The names of a LET in a binding that nothing uses are not checked.
+        // That LET is never evaluated.
         let Ast::Name(text) = name else {
             continue;
         };
-        debug_assert!(
-            valid_let_name(text),
-            "LET names reach slot assignment only after validation"
-        );
+        if !valid_let_name(text) {
+            continue;
+        }
+
+        // Numbered before the LETs inside its expression, because slot zero
+        // marks the outermost LET.
         let slot = *next;
         *next += 1;
+        resolve_uses(expression, bindings, next);
         bindings.push((text.to_string(), slot));
         *name = Ast::LetName {
             slot,
             name: std::mem::take(text),
         };
     }
-    resolve_uses(&mut arguments[last], bindings, next);
+    for expression in result {
+        resolve_uses(expression, bindings, next);
+    }
     bindings.truncate(outer);
 }
 
@@ -357,7 +360,7 @@ impl LetFrame {
             .iter()
             .rposition(|(waiting, kept)| *waiting == index && kept.owner == owner)
         {
-            return self.waiting.get_mut(position).map(|(_, kept)| kept);
+            return Some(&mut self.waiting[position].1);
         }
 
         let current = self.expanded.get_mut(index)?;
@@ -405,6 +408,7 @@ impl LetFrame {
     }
 
     pub(crate) fn bind(&mut self, slot: u32, expression: &Ast) {
+        // Outside its outermost LET, a nested one's names give `#NAME?`.
         let Some(base) = self.resolved_base else {
             return;
         };
@@ -422,13 +426,12 @@ impl LetFrame {
         self.values.get(index).cloned().flatten()
     }
 
+    /// Keeps the value of the expression that [`Self::binding`] gave for `slot`.
     pub(crate) fn remember_resolved(&mut self, slot: u32, value: EvalResult) {
-        let Some(base) = self.resolved_base else {
-            return;
-        };
-        if let Some(entry) = self.values.get_mut(base + usize_from_u32(slot)) {
-            *entry = Some(value);
-        }
+        let base = self
+            .resolved_base
+            .expect("the LET that bound this slot is still being evaluated");
+        self.values[base + usize_from_u32(slot)] = Some(value);
     }
 
     /// The binding expression of resolved `slot`.
@@ -511,9 +514,9 @@ impl CellStore {
             return Value::Error(FormulaError::Name);
         };
         let value = self.eval_ast(expression, sheet, pass, depth);
-        if let Some(frame) = pass.results.existing_let_frame_mut() {
-            frame.remember_resolved(slot, value.clone());
-        }
+        pass.results
+            .let_frame_mut()
+            .remember_resolved(slot, value.clone());
         value
     }
 
@@ -651,6 +654,7 @@ mod tests {
         "=LET(x,2,LET(x,3,x*2))",
         "=LET(x,2,LET(x,3,x)+x)",
         "=LET(x,2,LET(y,3,x*y))",
+        "=LET(a,SUM(LET(b,1,b)),a+a)",
         "=LET(x,1,LET(x,x+1,x))+x",
         "=LET(x,x+1,x)+x",
         "=LET(x,2,y,1/0,x+y)",

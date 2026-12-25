@@ -9,7 +9,7 @@ use sheetwrite_base::{Axis, LineMove, LineShift, Lines};
 
 use super::CellStore;
 use crate::cells::CellStorage;
-use crate::convert::usize_from_u32;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 
 /// The steps arrive as numbers: a kind, a sheet and what the kind needs.
@@ -108,14 +108,13 @@ impl CellStore {
 
     fn planned_sheet(&self, sheet: SheetHandle) -> PlannedSheet {
         let cells = self.sheets.get(sheet.index()).map(|data| &data.cells);
-        let count = |lines: usize| u32::try_from(lines).unwrap_or(u32::MAX);
         let unsaved_count = cells
             .and_then(CellStorage::paged_stats)
             .map_or(0, |stats| stats.dirty_cells);
 
         PlannedSheet {
-            row_count: cells.map_or(0, |own| count(own.row_count())),
-            column_count: cells.map_or(0, |own| count(own.n_cols())),
+            row_count: cells.map_or(0, |own| u32_from_usize(own.row_count())),
+            column_count: cells.map_or(0, |own| u32_from_usize(own.n_cols())),
             held_by: cells.map(|_| sheet),
             unsaved_count,
             unsaved: FxHashSet::default(),

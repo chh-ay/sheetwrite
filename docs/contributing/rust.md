@@ -207,11 +207,21 @@ docs build of a release, save new entries; pull requests only restore them.
 
 What the lint set asks for, and how to satisfy it here.
 
-- **No `unwrap`, `expect` or `panic!` outside tests.** A panic in WASM kills
-  the module and loses the workbook state in it. Return a `Result` or a
-  `FormulaError`, or write the code so the failure can't happen: `let ... else`
-  with an early return, `get(..)` instead of indexing when the index isn't
-  proven. Tests may unwrap.
+- **Never write code only to please a lint.** Write what you would write without
+  it. If a lint then complains, either the code is wrong or the lint is; change
+  the one that is wrong.
+- **What can go wrong is handled; what can't says why.** Whatever depends on a
+  file, on typed text, on a formula's arguments, on a size that a user can
+  choose or on the app's data returns a `Result`, a `FormulaError` or an
+  `Option`. A panic there would stop the whole engine. What only our own code
+  decides is a plain index, or `expect` with the reason: "the header row was
+  read above", not "header missing". Never turn it into a quiet
+  `unwrap_or_default()`: that hides our mistake behind a wrong result. `unwrap`
+  and `panic!` are for tests.
+- **An error whose cause says nothing is `map_err(|_| OurError)`.** Where one of
+  our errors always comes from the same foreign one, write `From` and use `?`. A
+  result that nobody needs is `_ = call();`. To release a variable early, write
+  `drop(value)`: `_ = value` keeps it until the end of the block.
 - **`unsafe` is denied.** A site that stays needs a measured reason: the safe
   version was slower on the formula gate or in instruction counts, on Linux
   and on the Mac. It carries a narrow `#[expect(unsafe_code, reason = "...")]`
@@ -232,20 +242,16 @@ What the lint set asks for, and how to satisfy it here.
   older casts, so `as` and the lossy cast lints are `warn` and the baseline
   holds their count, which only goes down. Its functions name
   their rule: `usize_from_u32` widens losslessly (a compile-time assertion
-  proves `usize` holds every `u32`), `u32_from_usize` stops debug builds on a
-  value that does not fit and saturates in release, `f64_from_usize` widens a
+  proves `usize` holds every `u32`), `u32_from_usize` narrows a length or index
+  of our own and stops when it doesn't fit, `f64_from_usize` widens a
   count, and `excel_integer` applies Excel's rule for whole-number arguments:
   drop the fraction toward zero, and `#NUM!` outside `i64`. Lossless widening
   between integer types uses `From`; a fallible narrowing that the caller can
   handle uses `TryFrom`.
-- **Integer division names its rounding.** Integer `/` is counted in the
-  baseline and `%` is denied; Clippy lets a remainder compared with zero
-  through (`year % 4 == 0`), where the sign rule cannot matter. Use
-  `div_floor` and `rem_floor` from `number_conversion`, or `div_ceil` from the
-  standard library; add a helper there when a new rounding is needed.
-  Floating-point division is unaffected.
-- **`else if` ends in `else`.** The last `else` handles or asserts the case
-  that every branch above it left.
+- **Division of signed integers names its rounding.** `/` and `%` round toward
+  zero, so `-1 / 2` is 0. Where a number can be negative, use `div_euclid` and
+  `rem_euclid`; `%` on signed numbers is denied for that reason. Unsigned
+  numbers take plain `/` and `%`.
 - **Names are words.** No one-letter names except `i`, `j` and `k` as
   counters in sort and matrix code, and no abbreviations from the list in
   `.clippy.toml` (`idx`, `buf`, `val`, `len`, ...). Blocks nest at most four
@@ -277,8 +283,10 @@ What the lint set asks for, and how to satisfy it here.
   its module has a doc comment that says what it is for and what it expects,
   unless its name says both: a variant `Lt` or a field `name` needs none.
   `missing_docs` is off for that reason. See [Comments](#comments).
-- **Short functions, few arguments.** At most 75 lines, five arguments and a
-  cognitive complexity of 15. Group arguments that travel together into a
+- **Short functions, few arguments.** At most 75 lines, and seven arguments as
+  a last resort. Two values of one type side by side are easily swapped: a
+  position is a `CellPos`, a rectangle an `Area`. Never pack them into an array
+  or a tuple to have fewer. Group arguments that travel together into a
   struct (`EvalPass` is one). For a hot function, splitting can change what
   LLVM and wasm-opt inline and grow the binary; if a split costs speed or
   size, keep the function whole with

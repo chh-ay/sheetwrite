@@ -294,11 +294,12 @@ fn write_lambda(definition: &LambdaDefinition, out: &mut String, names: &Written
 /// callee, as `callee(arg,...)`.
 #[inline]
 fn write_lambda_call(arguments: &[Ast], out: &mut String, names: &WrittenNames<'_>) {
-    if let Some(callee) = arguments.first() {
-        write_ast_with_names(callee, out, names);
-    }
+    let (callee, passed) = arguments
+        .split_first()
+        .expect("whoever makes such a call puts the callee first");
+    write_ast_with_names(callee, out, names);
     out.push('(');
-    write_arguments(arguments.get(1..).unwrap_or_default(), out, names);
+    write_arguments(passed, out, names);
     out.push(')');
 }
 
@@ -380,7 +381,7 @@ fn write_trim_ref(edges: TrimEdges, range: &[Ast], out: &mut String, names: &Wri
     write_arguments(range, out, names);
     // The range's own `:` is the last one: a sheet name before it can hold
     // `:` only inside quotes.
-    if let Some(colon) = out.get(start..).and_then(|written| written.rfind(':')) {
+    if let Some(colon) = out[start..].rfind(':') {
         let at = start + colon;
         out.replace_range(at..=at, edges.operator());
     }

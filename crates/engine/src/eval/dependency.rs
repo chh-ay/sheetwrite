@@ -5,7 +5,6 @@ use std::cmp::Ordering;
 
 use crate::formula_slots::{FormulaBits, FormulaId, FormulaResults, FormulaStore, FormulaWork};
 use crate::sheet_handle::SheetHandle;
-use rustc_hash::FxHashSet;
 
 use crate::graph::{offset_or_search, DirtyRect, DirtySeeds, FORMULA_INDEX_PAGE_ROWS};
 use crate::memory::MemoryOwnerStats;
@@ -23,7 +22,6 @@ mod spill_edges;
 pub(super) use circular::circular_components;
 pub(crate) use dirty_walk::always_calculated_formulas;
 pub(super) use dirty_walk::collect_affected_formulas;
-pub(crate) use dirty_walk::direct_readers;
 pub(crate) use dirty_walk::visit_direct_readers;
 use node_states::NodeStates;
 pub(super) use order::order_formulas;

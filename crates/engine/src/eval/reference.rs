@@ -722,13 +722,11 @@ fn r1c1_axis(text: &str, origin: u32, limit: usize) -> Result<u32, FormulaError>
         .strip_prefix('[')
         .and_then(|value| value.strip_suffix(']'))
     {
-        #[expect(clippy::map_err_ignore, reason = "a non-numeric R1C1 offset is #REF!")]
         let offset = relative.parse::<i64>().map_err(|_| FormulaError::Ref)?;
         i64::from(origin)
             .checked_add(offset)
             .ok_or(FormulaError::Ref)?
     } else {
-        #[expect(clippy::map_err_ignore, reason = "a non-numeric R1C1 index is #REF!")]
         let position = text.parse::<i64>().map_err(|_| FormulaError::Ref)?;
         position.checked_sub(1).ok_or(FormulaError::Ref)?
     };
@@ -853,7 +851,7 @@ impl CellStore {
             |ast: &Ast, pass: &mut EvalPass<'_>| self.eval_ast(ast, sheet, pass, depth + 1);
         let index = |ast: &Ast, pass: &mut EvalPass<'_>| {
             let position = position_from(&scalar(ast, pass))?;
-            usize::try_from(position - 1).map_err(|_not_positive| FormulaError::Value)
+            usize::try_from(position - 1).map_err(|_| FormulaError::Value)
         };
         let row = index(&arguments[0], pass)?;
         let column = index(&arguments[1], pass)?;

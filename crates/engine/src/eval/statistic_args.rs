@@ -120,10 +120,7 @@ impl OrderedRanges {
         if self.slots.len() != groups {
             self.slots.resize(groups, 0);
         }
-        let Some(slot) = self.slots.get_mut(group) else {
-            return;
-        };
-        *slot = self.entries.len() as u32;
+        self.slots[group] = self.entries.len() as u32;
         self.entries.push((group as u32, range));
     }
 }
@@ -161,11 +158,11 @@ impl StatisticArgs {
     pub(super) fn from_accumulator(values: &FuncAccumulator, statistic: NumberStatistic) -> Self {
         let mut arguments = Self::new(statistic);
         for index in 0..values.arg_count() {
-            let entries = values.arg(index).unwrap_or_default();
+            let entries = values
+                .arg(index)
+                .expect("the index is below the argument count");
             arguments.start_arg();
-            if let Some(argument) = &mut arguments.current {
-                argument.cells = entries.len();
-            }
+            arguments.open_arg().cells = entries.len();
             for entry in entries {
                 arguments.push_value(&entry.value, entry.from_range);
             }
@@ -187,6 +184,12 @@ impl StatisticArgs {
         });
     }
 
+    const fn open_arg(&mut self) -> &mut Arg {
+        self.current
+            .as_mut()
+            .expect("`start_arg` comes before the cells of each argument")
+    }
+
     /// Applies the accumulator's limit per call.
     const fn count_cells(&mut self, cells: usize) -> Result<(), FormulaError> {
         let total = self.total_cells.saturating_add(cells);
@@ -194,9 +197,7 @@ impl StatisticArgs {
             return Err(FormulaError::Num);
         }
         self.total_cells = total;
-        if let Some(argument) = &mut self.current {
-            argument.cells += cells;
-        }
+        self.open_arg().cells += cells;
         Ok(())
     }
 
@@ -209,9 +210,7 @@ impl StatisticArgs {
     }
 
     fn defer(&mut self, error: FormulaError) {
-        if let Some(argument) = &mut self.current {
-            argument.deferred.get_or_insert(error);
-        }
+        self.open_arg().deferred.get_or_insert(error);
     }
 
     /// Takes a value that is not an error.
@@ -236,9 +235,10 @@ impl StatisticArgs {
     }
 
     fn finish_arg(&mut self, first: Value) {
-        let Some(mut argument) = self.current.take() else {
-            return;
-        };
+        let mut argument = self
+            .current
+            .take()
+            .expect("`start_arg` comes before `finish_arg`");
         argument.end = match &self.cells {
             Cells::Numbers(numbers) => numbers.len(),
             Cells::Paired(cells) => cells.len(),
@@ -270,20 +270,21 @@ impl StatisticArgs {
     }
 
     fn start(&self, index: usize) -> usize {
-        index
-            .checked_sub(1)
-            .and_then(|previous| self.args.get(previous))
-            .map_or(0, |previous| previous.end)
+        match index {
+            0 => 0,
+            later => self.args[later - 1].end,
+        }
     }
 
     /// Returns the numbers once their cell count is checked against `max_cells` and none of them
-    /// gives an error. A statistic may reorder them: it reads them once.
+    /// gives an error. A statistic may reorder them: it reads them once. It checks its argument
+    /// count before it asks for one of them.
     fn numbers_of(
         &mut self,
         arguments: std::ops::Range<usize>,
         max_cells: usize,
     ) -> Result<&mut [f64], FormulaError> {
-        let selected = self.args.get(arguments.clone()).unwrap_or_default();
+        let selected = &self.args[arguments.clone()];
         if selected
             .iter()
             .map(|argument| argument.cells)
@@ -300,7 +301,7 @@ impl StatisticArgs {
         let Cells::Numbers(numbers) = &mut self.cells else {
             return Err(FormulaError::Value);
         };
-        Ok(numbers.get_mut(start..end).unwrap_or_default())
+        Ok(&mut numbers[start..end])
     }
 
     pub(super) fn numbers(
@@ -326,9 +327,7 @@ impl StatisticArgs {
         let Cells::Paired(cells) = &self.cells else {
             return &[];
         };
-        let start = self.start(index);
-        let end = self.args.get(index).map_or(start, |argument| argument.end);
-        cells.get(start..end).unwrap_or_default()
+        &cells[self.start(index)..self.args[index].end]
     }
 }
 

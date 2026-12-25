@@ -2,7 +2,7 @@
 //! leaves the points of one date decides the last digits of their sum.
 
 use super::super::sorted_positions;
-use crate::convert::{div_floor, usize_from_u32};
+use crate::convert::usize_from_u32;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Point {
@@ -67,7 +67,7 @@ fn sort_by_selection(points: &mut [Point]) {
 /// the order they end up in.
 fn partition(points: &mut [Point]) -> Split {
     let count = points.len();
-    let middle = div_floor(count, 2);
+    let middle = count / 2;
     let last = count - 1;
     let pivot = median_date_to_middle(points, middle, last);
     let mut left = 0;

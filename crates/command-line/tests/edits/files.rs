@@ -13,7 +13,7 @@ fn scratch(file_name: &str) -> String {
 /// A path where no file is yet.
 pub(crate) fn new_path(file_name: &str) -> String {
     let path = scratch(file_name);
-    let _may_be_absent = fs::remove_file(&path);
+    _ = fs::remove_file(&path);
     path
 }
 

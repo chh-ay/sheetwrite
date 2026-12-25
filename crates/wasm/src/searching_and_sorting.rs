@@ -25,21 +25,6 @@ pub fn text_ranks(texts: Vec<String>) -> Vec<u32> {
 
 #[wasm_bindgen]
 impl CellStore {
-    /// `[contains cache constructions, owned distinct strings]`.
-    /// @enginePublic Benchmarks check contains-cache construction and owned distinct strings.
-    #[wasm_bindgen(js_name = queryResourceStats)]
-    pub fn query_resource_stats(&self) -> Vec<f64> {
-        self.0.query_resource_stats()
-    }
-
-    /// Zeroes the counters that `queryResourceStats` reports.
-    ///
-    /// @enginePublic Reset the resource counters before each benchmark probe.
-    #[wasm_bindgen(js_name = resetQueryResourceStats)]
-    pub fn reset_query_resource_stats(&self) {
-        self.0.reset_query_resource_stats()
-    }
-
     /// Data-row indices whose column text contains `needle` (case-insensitive).
     #[wasm_bindgen(js_name = filterRows)]
     pub fn filter_rows(&self, sheet: u32, column: usize, needle: &str) -> Vec<u32> {
@@ -54,10 +39,6 @@ impl CellStore {
     /// part. Equal rows keep their order. Empty when the sheet or a column
     /// does not exist.
     #[wasm_bindgen(js_name = sortRowsMulti)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
-    )]
     pub fn sort_rows_multi(
         &self,
         sheet: u32,
@@ -180,10 +161,6 @@ impl CellStore {
     /// - otherwise → the next non-empty cell in that direction;
     /// - nothing ahead → the sheet edge.
     #[wasm_bindgen(js_name = dataEdge)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the cell and direction as numbers, without building an object per keypress"
-    )]
     pub fn data_edge(&self, sheet: u32, row: usize, column: usize, d_row: i32, d_col: i32) -> u32 {
         self.0.data_edge(sheet, row, column, d_row, d_col)
     }
@@ -194,10 +171,6 @@ impl CellStore {
     /// `dataEdge` does on the data row at `row`. 0 when the sheet, the
     /// position or the column does not exist.
     #[wasm_bindgen(js_name = dataEdgeOrdered)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the order, cell and direction as plain arguments, without building an object per keypress"
-    )]
     pub fn data_edge_ordered(
         &self,
         sheet: u32,
@@ -219,7 +192,6 @@ impl CellStore {
     /// runs top-to-bottom, left-to-right.
     #[wasm_bindgen(js_name = search)]
     #[expect(
-        clippy::too_many_arguments,
         clippy::fn_params_excessive_bools,
         reason = "a WebAssembly export: JavaScript passes the sheet, columns, query and three flags as plain arguments, without building an object per call"
     )]

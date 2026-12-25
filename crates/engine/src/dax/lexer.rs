@@ -79,7 +79,7 @@ struct Lexer<'a> {
 
 impl Lexer<'_> {
     fn rest(&self) -> &str {
-        self.text.get(self.position..).unwrap_or_default()
+        &self.text[self.position..]
     }
 
     fn peek(&self) -> Option<char> {
@@ -194,7 +194,7 @@ impl Lexer<'_> {
                 end = rest.len() - signed.len() + digits;
             }
         }
-        let number = rest[..end].parse().map_err(|_ignored| DaxError::Syntax)?;
+        let number = rest[..end].parse().map_err(|_| DaxError::Syntax)?;
         self.position += end;
         Ok(number)
     }

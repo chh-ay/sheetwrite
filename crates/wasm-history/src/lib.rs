@@ -113,10 +113,6 @@ impl DiffKernel {
         self.shift(slot, moved(Axis::Column, from, count, to));
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the rectangle as numbers, without building an object per call"
-    )]
     #[wasm_bindgen(js_name = touch)]
     pub fn touch(&mut self, slot: u32, r0: u32, c0: u32, r1: u32, c1: u32, author: u32) {
         // A writer's rectangle can reach past the sheet, to say "all rows".

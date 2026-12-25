@@ -42,6 +42,9 @@ fn argument_errors_and_lazy_branches_in_every_family() {
             ("=MOD(1,\"x\")", "#VALUE!"),
             ("=POWER(\"x\",2)", "#VALUE!"),
             ("=POW(2,3)", "#NAME?"),
+            // The names that the engine gives a call of a call.
+            ("=$LAMBDA_CALL(LAMBDA(x,x),5)", "#NAME?"),
+            ("=LAMBDA(x,x)(5)", "5"),
             ("=POWER(2,\"x\")", "#VALUE!"),
             ("=FLOOR(\"x\",1)", "#VALUE!"),
             ("=FLOOR(1,\"x\")", "#VALUE!"),

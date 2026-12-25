@@ -200,6 +200,7 @@ impl Export {
                 self.push_number(payload_num(payload), style, at_column);
             }
             KIND_STRING => {
+                // Text that the pool doesn't have shows as empty.
                 let text = store
                     .strings
                     .get(payload_str_id(payload))
@@ -220,12 +221,15 @@ impl Export {
         }
     }
 
+    /// `None` for General. Any other place is in the table: `FindFormats::new` refuses the rest.
+    fn code_place(&self, style: u32, column: usize) -> Option<usize> {
+        let index = self.formats.code_index(style, column)?;
+        index.checked_sub(1).map(usize_from_u32)
+    }
+
     fn code(&self, style: u32, column: usize) -> Option<&str> {
-        let code = self.formats.code_index(style, column)?.checked_sub(1)?;
-        self.formats
-            .codes()
-            .get(usize_from_u32(code))
-            .map(String::as_str)
+        let place = self.code_place(style, column)?;
+        Some(&self.formats.codes()[place])
     }
 
     fn push_blank(&mut self) {
@@ -248,12 +252,8 @@ impl Export {
         }
 
         let form = self
-            .formats
-            .code_index(style, column)
-            .and_then(|index| index.checked_sub(1))
-            .and_then(|code| self.forms.get(usize_from_u32(code)))
-            .copied()
-            .unwrap_or(NumberForm::Decimal);
+            .code_place(style, column)
+            .map_or(NumberForm::Decimal, |place| self.forms[place]);
         self.text.clear();
         push_number(&mut self.text, number, form);
         self.writer.field(&self.text, Quotes::WhereNeeded);

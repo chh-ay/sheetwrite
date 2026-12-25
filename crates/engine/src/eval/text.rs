@@ -457,7 +457,7 @@ fn replace(values: &FuncAccumulator) -> Value {
         Err(error) => return Value::Error(error),
     };
     let count = match position_arg(values, 2, None)
-        .and_then(|count| usize::try_from(count).map_err(|_negative| FormulaError::Value))
+        .and_then(|count| usize::try_from(count).map_err(|_| FormulaError::Value))
     {
         Ok(value) => value,
         Err(error) => return Value::Error(error),
@@ -811,8 +811,6 @@ pub(super) fn parse_number(
             normalized.push(character);
         } else if inner_spaces == InnerSpaces::Reject {
             return Err(FormulaError::Value);
-        } else {
-            // A space inside the number, which this caller allows.
         }
     }
     let value = normalized

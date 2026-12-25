@@ -125,7 +125,7 @@ const fn boolean_bit(value: bool) -> u8 {
 
 /// [`CellStore::filter_rows_multi`] says what each kind keeps.
 const FILTER_VALUES: u8 = 0;
-pub(super) const FILTER_CONTAINS: u8 = 1;
+const FILTER_CONTAINS: u8 = 1;
 const FILTER_COMPARE: u8 = 2;
 const FILTER_EMPTY: u8 = 3;
 const FILTER_NON_EMPTY: u8 = 4;
@@ -143,7 +143,8 @@ pub(super) struct FilterInput<'a> {
 }
 
 impl<'a> FilterInput<'a> {
-    /// Returns `None` when a custom filter's criterion does not parse.
+    /// Returns `None` when a custom filter's criterion does not parse, or when a filter's values
+    /// are missing. An entry missing from `flags`, `nums` or the counts reads as 0.
     pub(super) fn rules(&self, strings: &StringStorage) -> Option<Vec<FilterRule<'a>>> {
         let mut rules = Vec::with_capacity(self.kinds.len());
         let (mut num_offset, mut text_offset) = (0usize, 0usize);
@@ -152,12 +153,10 @@ impl<'a> FilterInput<'a> {
             let text_count = self.text_counts.get(i).copied().unwrap_or_default() as usize;
             let numbers = self
                 .value_nums
-                .get(num_offset..num_offset.saturating_add(num_count))
-                .unwrap_or_default();
+                .get(num_offset..num_offset.saturating_add(num_count))?;
             let texts = self
                 .value_texts
-                .get(text_offset..text_offset.saturating_add(text_count))
-                .unwrap_or_default();
+                .get(text_offset..text_offset.saturating_add(text_count))?;
             let flag = self.flags.get(i).copied().unwrap_or_default();
             rules.push(match kind {
                 FILTER_VALUES => FilterRule::Values {
@@ -167,11 +166,7 @@ impl<'a> FilterInput<'a> {
                     texts,
                 },
                 FILTER_CONTAINS => {
-                    let needle = self
-                        .value_texts
-                        .get(text_offset)
-                        .map(String::as_str)
-                        .unwrap_or_default();
+                    let needle = self.value_texts.get(text_offset)?;
                     let case_insensitive = flag == 0;
                     FilterRule::Contains {
                         needle: contains_needle(needle, case_insensitive),
@@ -391,11 +386,7 @@ pub(super) fn filter_column(
 
     let RawCells { kinds, payloads } = dense.raw_slices();
     keep_rows(row_count, rows, |row| {
-        let literal = match (kinds.get(row), payloads.get(row)) {
-            (Some(&raw), Some(&payload)) => rule.keeps_literal(&store.strings, raw, payload),
-            _ => None,
-        };
-        match literal {
+        match rule.keeps_literal(&store.strings, kinds[row], payloads[row]) {
             Some(kept) => kept,
             None => rule.keeps(cell(row)),
         }

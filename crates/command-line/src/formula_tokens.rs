@@ -39,7 +39,7 @@ impl<'a> FormulaTokens<'a> {
         {
             let start = at.byte_of(formula, start_unit);
             let end = at.byte_of(formula, end_unit);
-            texts.extend(formula.get(start..end));
+            texts.push(&formula[start..end]);
         }
 
         Self(texts)
@@ -87,7 +87,7 @@ impl<'a> FormulaTokens<'a> {
         positions
             .filter(|position| self.is_name(*position) && self.at(position + 1) == Some("("))
             .filter(|position| !self.is_variable(*position, local_names))
-            .filter_map(|position| self.at(position))
+            .map(|position| self.0[position])
     }
 
     /// The sheets it names, spelled as in the formula, without the `Data` of a linked `[1]Data!A1`.
@@ -100,7 +100,7 @@ impl<'a> FormulaTokens<'a> {
         positions
             .filter(|position| self.at(position + 1) == Some("!"))
             .filter(move |position| !is_linked(*position))
-            .filter_map(|position| self.at(position))
+            .map(|position| self.0[position])
     }
 
     /// The linked workbooks it names inside quotes, `[1]` for `'[1]My data'!A1`. Without quotes
@@ -108,9 +108,10 @@ impl<'a> FormulaTokens<'a> {
     pub(crate) fn quoted_workbooks(&self) -> impl Iterator<Item = &'a str> + '_ {
         self.0.iter().filter_map(|token| {
             let sheet = token.strip_prefix('\'')?;
-            let start = sheet.find('[')?;
-            let end = sheet.find(']')?;
-            sheet.get(start..=end)
+            // A folder in front of the workbook can have a `]` in its name.
+            let linked = &sheet[sheet.find('[')?..];
+            let end = linked.find(']')?;
+            Some(&linked[..=end])
         })
     }
 
@@ -151,11 +152,9 @@ impl<'a> FormulaTokens<'a> {
             .filter(|position| !self.is_column_of_table(*position))
             .filter(|position| !self.is_optional_parameter(*position))
             .filter(|position| !self.is_variable(*position, local_names))
-            .filter_map(|position| {
-                Some(BareName {
-                    name: self.at(position)?,
-                    given_to: self.function_around(position),
-                })
+            .map(|position| BareName {
+                name: self.0[position],
+                given_to: self.function_around(position),
             })
             .filter(|BareName { name, .. }| {
                 !name.eq_ignore_ascii_case("TRUE") && !name.eq_ignore_ascii_case("FALSE")
@@ -256,8 +255,7 @@ struct Utf16Position {
 impl Utf16Position {
     /// The byte of `unit`, which must not lie before the last one asked for.
     fn byte_of(&mut self, text: &str, unit: u32) -> usize {
-        let rest = text.get(self.byte..).unwrap_or_default();
-        for character in rest.chars() {
+        for character in text[self.byte..].chars() {
             if self.unit >= unit {
                 break;
             }

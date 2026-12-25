@@ -8,7 +8,7 @@ use sheetwrite_document::{is_within, Formula};
 
 use crate::calc::{Ast, NameUse};
 use crate::cells::{encode_num, encode_str_id};
-use crate::convert::usize_from_u32;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_slots::{FormulaResults, FormulaWork};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::shapes;
@@ -140,8 +140,8 @@ impl FormulaPreview {
             kind,
             number,
             text,
-            rows: u32::try_from(rows).unwrap_or(u32::MAX),
-            columns: u32::try_from(columns).unwrap_or(u32::MAX),
+            rows: u32_from_usize(rows),
+            columns: u32_from_usize(columns),
         }
     }
 }
@@ -191,10 +191,6 @@ pub(crate) enum TrialValue<'a> {
 }
 
 impl CellStore {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     #[must_use]
     pub fn preview_formula_with_fields(
         &mut self,
@@ -247,9 +243,9 @@ impl CellStore {
             return FormulaPreview::unavailable(FormulaPreviewStatus::Loading);
         };
         let preview = self.preview_formula(sheet, row, column, source);
-        if let Some(data) = self.sheets.get_mut(sheet.index()) {
-            data.cells.restore_dense_slot(cell_row, cell_col, saved);
-        }
+        self.sheets[sheet]
+            .cells
+            .restore_dense_slot(cell_row, cell_col, saved);
         preview
     }
 }

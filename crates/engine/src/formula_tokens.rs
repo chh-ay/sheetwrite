@@ -8,6 +8,7 @@
 //! JavaScript string and of the caret in a text field.
 
 use crate::calc::{first_parse_error, lex_token, names_used_only_locally, parse, Tok};
+use crate::convert::u32_from_usize;
 
 /// The `u32` fields per token; [`formula_tokens`] lists them.
 const TOKEN_FIELDS: usize = 4;
@@ -87,7 +88,7 @@ pub(crate) fn lex_tolerant(source: &str) -> Vec<Spanned<'_>> {
             Err(message) => {
                 // An unknown character is not consumed: skip that one character.
                 if index == start {
-                    index += source[start..].chars().next().map_or(1, char::len_utf8);
+                    index = source.ceil_char_boundary(start + 1);
                 }
                 Err(message)
             }
@@ -163,7 +164,7 @@ impl<'a> Utf16Offsets<'a> {
     fn at(&mut self, byte: usize) -> u32 {
         self.unit += self.source[self.byte..byte].encode_utf16().count();
         self.byte = byte;
-        u32::try_from(self.unit).unwrap_or(u32::MAX)
+        u32_from_usize(self.unit)
     }
 }
 

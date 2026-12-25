@@ -139,7 +139,7 @@ impl From<Cells<'static>> for EvalMatrix {
         // A path that skipped the shape check still cannot hand an oversized
         // array to a preview: the refusal is sticky, so the preview fails.
         let held_cells = cells.held_cells();
-        let _refused = preview_limits::array(held_cells);
+        _ = preview_limits::array(held_cells);
         MATRIX_CELLS_BUILT.set(MATRIX_CELLS_BUILT.get().wrapping_add(held_cells));
 
         let held_bytes = if cells.short_values().is_some() {

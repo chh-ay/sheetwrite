@@ -10,7 +10,6 @@ pub(crate) use saved_formulas::SavedFormula;
 use saved_formulas::SavedFormulas;
 
 use crate::calc::{for_each_table_ref, unresolved_sheet_names, Ast, TableRows};
-use crate::convert::{div_floor, rem_floor};
 use crate::memory::{StoreMemoryStats, FORMULAS};
 use crate::sheet_handle::SheetHandle;
 use crate::types::{
@@ -91,8 +90,8 @@ impl FormulaBits {
     pub(crate) fn contains(&self, id: FormulaId) -> bool {
         let index = id.index();
         self.words
-            .get(div_floor(index, BITS_PER_WORD))
-            .is_some_and(|word| word & (1u64 << rem_floor(index, BITS_PER_WORD)) != 0)
+            .get(index / BITS_PER_WORD)
+            .is_some_and(|word| word & (1u64 << (index % BITS_PER_WORD)) != 0)
     }
 
     /// Return whether this id is new, so a worklist can reject duplicates.
@@ -1131,11 +1130,10 @@ impl FormulaResults {
         self.forget_settled(id);
         if self.pulled_bits.insert(id) {
             self.pulled.push((id, value));
-        } else if let Some(current) = self.pulled_mut(id) {
-            *current = value;
         } else {
-            // Unreached: `pulled_bits` and `pulled` hold the same ids, so a
-            // set bit always finds its entry.
+            *self
+                .pulled_mut(id)
+                .expect("`pulled_bits` and `pulled` hold the same ids") = value;
         }
     }
 

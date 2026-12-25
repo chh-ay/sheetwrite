@@ -110,7 +110,7 @@ impl SaveTarget {
         let result = self.put_in_place(workbook, &beside);
         if result.is_err() {
             // The first failure is the one to report. A file left over harms nothing.
-            let _left_over = fs::remove_file(&beside);
+            _ = fs::remove_file(&beside);
         }
 
         result

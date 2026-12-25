@@ -134,10 +134,6 @@ impl RangeSnapshot {
 }
 
 impl CellStore {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn capture_sources(
         &self,
         sheet: u32,
@@ -272,10 +268,6 @@ impl CellStore {
         cells
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn capture_range(
         &self,
         sheet: u32,

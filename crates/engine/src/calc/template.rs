@@ -450,7 +450,7 @@ fn shape_hash(body: &str) -> u64 {
         if holds_digit {
             hasher.write_u8(REFERENCE);
         } else {
-            hasher.write(bytes.get(start..index).unwrap_or_default());
+            hasher.write(&bytes[start..index]);
         }
     }
     hasher.finish()
@@ -467,11 +467,7 @@ impl Templates {
         hash: &mut Option<u64>,
         resolve: &SheetResolver<'_>,
     ) -> Lookup {
-        let repeated = self.repeating
-            && self
-                .kept
-                .get(self.last)
-                .is_some_and(|template| template.values_in(body, &mut self.values));
+        let repeated = self.repeating && self.kept[self.last].values_in(body, &mut self.values);
         let index = if repeated {
             self.last
         } else {
@@ -525,9 +521,7 @@ impl Templates {
             }
         };
         self.last = index;
-        let Some(template) = self.kept.get_mut(index) else {
-            return;
-        };
+        let template = &mut self.kept[index];
         template.hash = hash;
         template.text.clear();
         template.text.push_str(body);
@@ -563,7 +557,7 @@ impl Template {
             };
             values.push(value);
         }
-        text.get(text_at..) == body.as_bytes().get(body_at..)
+        text[text_at..] == body.as_bytes()[body_at..]
     }
 }
 
@@ -625,7 +619,7 @@ fn same_then_cell(
     if body.as_bytes().get(*body_at..start)? != between {
         return None;
     }
-    let rest = body.as_bytes().get(start..)?;
+    let rest = &body.as_bytes()[start..];
     let length = rest
         .iter()
         .position(|&byte| {

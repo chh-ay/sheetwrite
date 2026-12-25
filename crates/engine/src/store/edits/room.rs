@@ -160,7 +160,9 @@ impl CellStore {
             let storage = &mut self.sheets[sheet].cells;
             let has_room = match cells {
                 EditedCells::Places(places) => storage.prepare_dirty_cells(places, revision),
-                EditedCells::Area(area) => storage.prepare_dirty_rect(rect_of(area), revision),
+                EditedCells::Area(area) => {
+                    storage.prepare_dirty_rect(DirtyRect::of(area), revision)
+                }
                 EditedCells::Cleared(area) => {
                     let [r0, c0, r1, c1] = corners(area);
                     storage.prepare_dirty_writes(
@@ -196,14 +198,4 @@ pub(super) fn corners(area: Area) -> [usize; 4] {
         last.col.index(),
     ]
     .map(usize_from_u32)
-}
-
-pub(super) const fn rect_of(area: Area) -> DirtyRect {
-    let (first, last) = (area.first(), area.last());
-    DirtyRect {
-        row_start: first.row.index(),
-        col_start: first.col.index(),
-        row_end: last.row.index(),
-        col_end: last.col.index(),
-    }
 }

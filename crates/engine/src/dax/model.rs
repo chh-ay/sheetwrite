@@ -344,17 +344,12 @@ impl<'s> Model<'s> {
         }
     }
 
-    fn stored_column(&self, table: u32, column: u32) -> Option<&'s StoredColumn> {
-        self.store
-            .stored_table_list()
-            .get(usize_from_u32(table))?
-            .columns
-            .get(usize_from_u32(column))
+    fn stored_column(&self, table: u32, column: u32) -> &'s StoredColumn {
+        &self.store.stored_table_list()[usize_from_u32(table)].columns[usize_from_u32(column)]
     }
 
     fn stored_value(&self, table: u32, column: u32, row: u32) -> Value {
-        self.stored_column(table, column)
-            .map_or(Value::Blank, |found| found.value(row))
+        self.stored_column(table, column).value(row)
     }
 
     /// This is out of line, so the reads of worksheet columns, which scans repeat for every row,
@@ -413,33 +408,19 @@ impl<'s> Model<'s> {
     /// does in Excel's data model.
     fn calculated_column_values(&self, index: u32) -> Rc<[Value]> {
         let position = usize_from_u32(index);
-        let state = self
-            .calculated_values
-            .borrow()
-            .get(position)
-            .map(|state| match state {
-                CalculatedValues::Done(values) => Ok(Rc::clone(values)),
-                CalculatedValues::Computing => Err(true),
-                CalculatedValues::Pending => Err(false),
-            });
-        let rows = self.table(self.calculated[position].table).rows;
-        match state {
-            Some(Ok(values)) => return values,
-            Some(Err(true)) | None => {
+        let column = &self.calculated[position];
+        match &self.calculated_values.borrow()[position] {
+            CalculatedValues::Done(values) => return Rc::clone(values),
+            CalculatedValues::Computing => {
+                let rows = self.table(column.table).rows;
                 return repeated(Value::Error(FormulaError::Value), rows);
             }
-            Some(Err(false)) => {}
+            CalculatedValues::Pending => {}
         }
-        self.set_calculated(position, CalculatedValues::Computing);
-        let values = super::calculated::column_values(self, &self.calculated[position]);
-        self.set_calculated(position, CalculatedValues::Done(Rc::clone(&values)));
+        self.calculated_values.borrow_mut()[position] = CalculatedValues::Computing;
+        let values = super::calculated::column_values(self, column);
+        self.calculated_values.borrow_mut()[position] = CalculatedValues::Done(Rc::clone(&values));
         values
-    }
-
-    fn set_calculated(&self, position: usize, state: CalculatedValues) {
-        if let Some(slot) = self.calculated_values.borrow_mut().get_mut(position) {
-            *slot = state;
-        }
     }
 
     /// Whether some relationship into `table`, active or not, has a many-side key that matches no
@@ -454,15 +435,18 @@ impl<'s> Model<'s> {
         })
     }
 
-    /// Returns `Ok(None)` for a blank or unmatched key, which relates to the one side's blank row,
-    /// and the key's error for an error key.
+    /// Returns `Ok(None)` for the blank row and for a blank or unmatched key, which relate to the
+    /// one side's blank row, and the key's error for an error key.
     pub(crate) fn related_row(
         &self,
         relationship: usize,
         row: u32,
     ) -> Result<Option<u32>, FormulaError> {
         let map = self.map(relationship)?;
-        match map.get(usize_from_u32(row)).copied().unwrap_or(NO_MATCH) {
+        if row == BLANK_ROW {
+            return Ok(None);
+        }
+        match map[usize_from_u32(row)] {
             NO_MATCH | BLANK_KEY => Ok(None),
             KEY_ERROR => match self.value(self.relationships[relationship].many, row) {
                 Value::Error(error) => Err(error),
@@ -473,7 +457,7 @@ impl<'s> Model<'s> {
     }
 
     fn map(&self, relationship: usize) -> RelationshipMap {
-        if let Some(Some(map)) = self.maps.borrow().get(relationship) {
+        if let Some(map) = &self.maps.borrow()[relationship] {
             return map.clone();
         }
         let map = self
@@ -481,9 +465,7 @@ impl<'s> Model<'s> {
             .relationship_rows(&self.relationships[relationship].definition)
             .map(|rows| Rc::from(rows.rows))
             .map_err(crate::store::model_error);
-        if let Some(slot) = self.maps.borrow_mut().get_mut(relationship) {
-            *slot = Some(map.clone());
-        }
+        self.maps.borrow_mut()[relationship] = Some(map.clone());
         map
     }
 
@@ -532,11 +514,7 @@ impl<'s> Model<'s> {
         if activation == Activation::MODEL {
             return self.relationships[relationship].active;
         }
-        self.activations
-            .borrow()
-            .get(usize_from_u32(activation.0) - 1)
-            .and_then(|set| set.active.get(relationship).copied())
-            .unwrap_or(false)
+        self.activations.borrow()[usize_from_u32(activation.0) - 1].active[relationship]
     }
 
     /// Follows relationships from the many side to the one side. The route is empty when the tables
@@ -607,7 +585,7 @@ impl<'s> Model<'s> {
             step = reached
                 .iter()
                 .position(|entry| entry.table == parent)
-                .unwrap_or(0);
+                .expect("the search reached this table from its parent");
         }
         steps.reverse();
         Route {
@@ -628,10 +606,9 @@ impl<'s> Model<'s> {
     }
 }
 
-/// A stored table's column is `None` once the store no longer has it.
 pub(crate) enum ColumnRead<'s> {
     Sheet(ColumnCells<'s>),
-    Stored(Option<&'s StoredColumn>),
+    Stored(&'s StoredColumn),
     Calculated(Rc<[Value]>),
 }
 
@@ -640,12 +617,13 @@ impl ColumnRead<'_> {
     pub(crate) fn value(&self, row: u32) -> Value {
         match self {
             Self::Sheet(cells) => cells.value(row),
-            Self::Stored(column) => column.map_or(Value::Blank, |found| found.value(row)),
+            Self::Stored(column) => column.value(row),
             Self::Calculated(values) => computed_value(values, row),
         }
     }
 }
 
+/// The blank row, which comes after the values, is BLANK.
 fn computed_value(values: &[Value], row: u32) -> Value {
     values
         .get(usize_from_u32(row))

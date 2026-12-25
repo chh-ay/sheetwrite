@@ -5,7 +5,7 @@ use std::hash::{BuildHasher, Hash};
 
 use rustc_hash::{FxBuildHasher, FxHashSet};
 
-use crate::convert::{div_floor, f64_from_usize};
+use crate::convert::f64_from_usize;
 use crate::dax::filter::ValueKey;
 use crate::eval::analysis::grouping::key_part;
 use crate::types::Value;
@@ -15,7 +15,7 @@ const ROWS: usize = 100_000;
 /// A row of 1, 2, 4, 8 and 16, another one for each `row`.
 fn codes(row: usize) -> [Value; 8] {
     let powers = [1, 5, 25, 125, 625, 3_125, 15_625, 78_125];
-    powers.map(|power| Value::Number(f64_from_usize(1 << (div_floor(row, power) % 5))))
+    powers.map(|power| Value::Number(f64_from_usize(1 << ((row / power) % 5))))
 }
 
 fn hash_count<Key: Hash>(key_of: impl Fn(&Value) -> Key) -> usize {

@@ -6,7 +6,7 @@
 //! flushed to zero.
 
 use super::super::distributions::normal_inverse;
-use crate::convert::{div_floor, excel_integer, f64_from_usize, rem_floor};
+use crate::convert::{f64_from_usize, fits, whole_number};
 use crate::types::FormulaResult;
 
 #[derive(Clone, Copy, Debug)]
@@ -159,9 +159,7 @@ struct State {
 impl State {
     /// Returns the one-step forecast.
     fn update(&mut self, value: f64, phase: usize, weights: Weights) -> f64 {
-        let Some(season) = self.seasons.get_mut(phase) else {
-            return f64::NAN;
-        };
+        let season = &mut self.seasons[phase];
         let forecast = (self.level + self.trend) + *season;
         let error = value - forecast;
         self.level += product(weights.level, error) + self.trend;
@@ -177,11 +175,7 @@ impl State {
         let latest = steps + period - 1;
         let mut sum = 0.0;
         for back in 0..period {
-            sum += self
-                .seasons
-                .get(rem_floor(latest - back, period))
-                .copied()
-                .unwrap_or(0.0);
+            sum += self.seasons[(latest - back) % period];
         }
         let mean = quotient(sum, f64_from_usize(period));
         for season in &mut self.seasons {
@@ -241,18 +235,13 @@ impl Fit {
         let mut forecasts = Vec::with_capacity(series.len());
         let mut trends = Vec::with_capacity(series.len());
         for (index, &value) in series.iter().enumerate() {
-            forecasts.push(state.update(value, rem_floor(index, period), weights));
+            forecasts.push(state.update(value, index % period, weights));
             trends.push(state.trend);
         }
         let unsteady = late_trend_is_unsteady(&trends);
         if unsteady {
-            let last = series.last().copied().unwrap_or(0.0);
-            let last_season = state
-                .seasons
-                .get(rem_floor(series.len().saturating_sub(1), period))
-                .copied()
-                .unwrap_or(0.0);
-            state.level = last - last_season;
+            let last = series.len() - 1;
+            state.level = series[last] - state.seasons[last % period];
             state.trend = start.trend;
         }
         let shown_trend = if unsteady {
@@ -299,18 +288,17 @@ impl Fit {
     }
 
     fn whole_forecast(&self, horizon: f64) -> f64 {
-        let steps = excel_integer(horizon).unwrap_or(0);
-        let count = i64::try_from(self.forecasts.len()).unwrap_or(i64::MAX);
-        let period = i64::try_from(self.period).unwrap_or(1).max(1);
-        let phase = count
-            .saturating_add(steps)
-            .saturating_sub(1)
-            .rem_euclid(period);
-        let season = usize::try_from(phase)
-            .ok()
-            .and_then(|index| self.state.seasons.get(index))
-            .copied()
-            .unwrap_or(0.0);
+        let steps: i64 = whole_number(horizon, "the caller keeps the horizon below 2^31");
+        let period = fits(
+            i64::try_from(self.period),
+            "a period is at most 8,784 points",
+        );
+        let steps_past_period = fits(
+            usize::try_from(steps.rem_euclid(period)),
+            "the remainder of a positive period is not negative",
+        );
+        let last = self.forecasts.len() - 1;
+        let season = self.state.seasons[(last + steps_past_period) % self.period];
         let result = (self.state.level + product(horizon, self.state.trend)) + season;
         let magnitude = result.abs();
         let start = self.start_trend.abs();
@@ -405,12 +393,10 @@ impl Fit {
         let size = f64_from_usize(count - window);
         let mae = quotient(absolute, size);
         let mut changes = 0.0;
-        for pair in series.get(..training).unwrap_or_default().windows(2) {
-            if let [earlier, later] = pair {
-                changes += (later - earlier).abs();
-            }
+        for pair in series[..training].windows(2) {
+            changes += (pair[1] - pair[0]).abs();
         }
-        let naive = quotient(changes, f64_from_usize(training.saturating_sub(1)));
+        let naive = quotient(changes, f64_from_usize(training - 1));
         Accuracy {
             mase: if naive == 0.0 || naive.is_nan() {
                 0.0
@@ -424,6 +410,14 @@ impl Fit {
     }
 }
 
+/// The whole points in a `share`, from 0 to 1, of `count` points.
+fn share_of(count: usize, share: f64) -> usize {
+    whole_number(
+        share * f64_from_usize(count),
+        "a share of a count is between 0 and the count",
+    )
+}
+
 /// The points held out to score candidate weights in a series of `count`
 /// points with `period` seasons: none up to 10 points; otherwise a fifth
 /// (rounded up), at least two periods and 10 points, at most `⌊0.4·count⌋`.
@@ -431,28 +425,23 @@ fn holdout_size(count: usize, period: usize) -> usize {
     if count <= SHORT_SERIES {
         return 0;
     }
-    let length = f64_from_usize(count);
-    let training = excel_integer((TRAINING_SHARE * length).floor()).unwrap_or(0);
-    let mut holdout = count
-        .saturating_sub(usize::try_from(training).unwrap_or(0))
-        .max(2 * period);
+    let mut holdout = (count - share_of(count, TRAINING_SHARE)).max(2 * period);
     if holdout <= SHORTEST_HOLDOUT {
         holdout = SHORTEST_HOLDOUT;
     }
-    let longest =
-        usize::try_from(excel_integer((TRAINING_FLOOR * length).floor()).unwrap_or(0)).unwrap_or(0);
-    holdout.min(longest)
+    holdout.min(share_of(count, TRAINING_FLOOR))
 }
 
 /// Looks at the trend after the middle of the series, or after the first point for a short one.
-/// When it is unsteady, Excel forecasts from the last point along the starting trend.
+/// When it is unsteady, Excel forecasts from the last point along the starting trend. `trends` is
+/// not empty.
 fn late_trend_is_unsteady(trends: &[f64]) -> bool {
     let count = trends.len();
     let (late, divisor) = if count > SHORT_SERIES {
-        let half = div_floor(count, 2);
-        (trends.get(half + 1..).unwrap_or_default(), half)
+        let half = count / 2;
+        (&trends[half + 1..], half)
     } else {
-        (trends.get(1..).unwrap_or_default(), count)
+        (&trends[1..], count)
     };
     let mut sum = 0.0;
     let mut squares = 0.0;
@@ -510,11 +499,10 @@ fn padded(series: &[f64], period: usize, seasonal: bool) -> Vec<f64> {
     if 7 * period < 2 * count {
         return padded;
     }
-    let mut extension = div_floor(7 * period - 2 * count + 1, 2);
+    let mut extension = (7 * period - 2 * count).div_ceil(2);
     let slope_per_step = if period > count {
-        let last = series.last().copied().unwrap_or(0.0);
-        padded.resize(period, last);
-        extension = extension.saturating_sub(period - count);
+        padded.resize(period, series[count - 1]);
+        extension -= period - count;
         0.0
     } else if seasonal {
         let mut total = 0.0;
@@ -535,8 +523,8 @@ fn padded(series: &[f64], period: usize, seasonal: bool) -> Vec<f64> {
     };
     let base = padded.len();
     for offset in 0..extension {
-        let anchor = rem_floor(base + offset, period);
-        let value = padded.get(anchor).copied().unwrap_or(0.0);
+        let anchor = (base + offset) % period;
+        let value = padded[anchor];
         padded.push(value + product(f64_from_usize(base + offset - anchor), slope_per_step));
     }
     padded
@@ -547,7 +535,7 @@ fn padded(series: &[f64], period: usize, seasonal: bool) -> Vec<f64> {
 fn trend_start(padded: &[f64]) -> State {
     let trend = slope(padded);
     State {
-        level: padded.first().copied().unwrap_or(0.0) - trend,
+        level: padded[0] - trend,
         trend,
         seasons: vec![0.0; NO_SEASON_PERIOD],
     }
@@ -556,25 +544,23 @@ fn trend_start(padded: &[f64]) -> State {
 /// The seasonal model's start, from at most five seasons: each season is
 /// the mean of its points less the moving average of the two periods after
 /// them, the seasons are centered, and the trend is the least-squares slope
-/// of the series less its seasons.
+/// of the series less its seasons. `padded` has at least `3.5·period` points.
 fn seasonal_start(padded: &[f64], period: usize) -> State {
-    let used = padded
-        .get(..padded.len().min(START_SEASONS * period))
-        .unwrap_or_default();
+    let used = &padded[..padded.len().min(START_SEASONS * period)];
     let window = 2 * period;
     let window_size = f64_from_usize(window);
     let mut running = 0.0;
     for value in used.iter().take(window) {
         running += value;
     }
-    let mut averages = Vec::with_capacity(used.len().saturating_sub(window));
+    let mut averages = Vec::with_capacity(used.len() - window);
     for end in window..used.len() {
         averages.push(quotient(running, window_size));
-        running -= used.get(end - window).copied().unwrap_or(0.0);
-        running += used.get(end).copied().unwrap_or(0.0);
+        running -= used[end - window];
+        running += used[end];
     }
-    let offset = div_floor(period, 2).saturating_sub(1);
-    let half = period - div_floor(period, 2);
+    let offset = period / 2 - 1;
+    let half = period - period / 2;
     // Slot `period + 1 - phase` of Excel's state vector holds the season of
     // `phase`; slot `half + 2 - p` (wrapping by the period) gets raw season p.
     let mut slots = vec![0.0; period];
@@ -582,7 +568,7 @@ fn seasonal_start(padded: &[f64], period: usize) -> State {
         let mut sum = 0.0;
         let mut count = 0.0;
         for (start, average) in averages.iter().enumerate().skip(raw_phase).step_by(period) {
-            sum += used.get(start + offset).copied().unwrap_or(0.0);
+            sum += used[start + offset];
             sum -= average;
             count += 1.0;
         }
@@ -591,11 +577,9 @@ fn seasonal_start(padded: &[f64], period: usize) -> State {
         } else {
             half + 2 + period - raw_phase
         };
-        if let Some(entry) = slots.get_mut(period + 1 - slot) {
-            *entry = quotient(sum, count);
-        }
+        slots[period + 1 - slot] = quotient(sum, count);
     }
-    let mut level = padded.first().copied().unwrap_or(0.0) - slots.first().copied().unwrap_or(0.0);
+    let mut level = padded[0] - slots[0];
     let mut sum = 0.0;
     for season in slots.iter().rev() {
         sum += season;
@@ -631,12 +615,11 @@ fn choose_weights(padded: &[f64], start: &State, period: usize, candidates: &[We
         let mut squares = 0.0;
         let mut passed = false;
         for (index, &value) in padded.iter().enumerate() {
-            let phase = rem_floor(index, period);
+            let phase = index % period;
             let error = if index < training {
                 value - state.update(value, phase, candidate)
             } else {
-                let season = state.seasons.get(phase).copied().unwrap_or(0.0);
-                let error = value - ((state.level + state.trend) + season);
+                let error = value - ((state.level + state.trend) + state.seasons[phase]);
                 state.level += state.trend;
                 error
             };
@@ -657,5 +640,6 @@ fn choose_weights(padded: &[f64], start: &State, period: usize, candidates: &[We
             }
         }
     }
-    best.map_or(candidates[0], |(_, chosen)| chosen)
+    let (_, chosen) = best.expect("the first candidate has no score to pass, so it is kept");
+    chosen
 }

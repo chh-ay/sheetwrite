@@ -252,25 +252,9 @@ impl DirtyWalk<'_> {
     }
 }
 
-/// Formulas that read any of `cells` directly, by cell or by range. Unlike
-/// [`collect_affected_formulas`], this does not follow dependents further.
-pub(crate) fn direct_readers(
-    index: &DepIndex,
-    sheet: SheetHandle,
-    cells: &[(u32, u32)],
-) -> FxHashSet<FormulaId> {
-    let key = |&cell: &(u32, u32)| (AbsCellKey::from_local(sheet, cell), 0);
-    let keys: Vec<_> = cells.iter().map(key).collect();
-    let mut readers = FxHashSet::default();
-    visit_direct_readers(index, &keys, &mut |id, _| {
-        readers.insert(id);
-    });
-    readers
-}
-
 /// Calls `visit` for each formula that reads one of `cells` directly, with the
 /// number beside that cell. The readers of a range come once, for the first
-/// cell in it.
+/// cell in it. Unlike [`collect_affected_formulas`], it doesn't follow them further.
 pub(crate) fn visit_direct_readers(
     index: &DepIndex,
     cells: &[(AbsCellKey, u32)],

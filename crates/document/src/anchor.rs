@@ -3,6 +3,8 @@
 
 use sheetwrite_base::{Axis, CellPos, Col, Cut, LineShift, Lines, Row};
 
+use sheetwrite_base::number_conversion::fits;
+
 use crate::emu::Emu;
 use crate::record::{one_of, record, Fields, Input, ObjectWriter, Record};
 
@@ -68,7 +70,7 @@ impl Corner {
     }
 
     /// A place past the end of the sheet becomes its last line.
-    fn with_place(mut self, axis: Axis, place: Place) -> Self {
+    const fn with_place(mut self, axis: Axis, place: Place) -> Self {
         let last_line = (axis.length() - 1, Emu::ZERO);
         let (line, offset) = if place.0 > last_line.0 {
             last_line
@@ -78,11 +80,11 @@ impl Corner {
 
         match axis {
             Axis::Row => {
-                self.cell.row = Row::new(line).unwrap_or(self.cell.row);
+                self.cell.row = Row::new(line).expect("the line is at most the last one");
                 self.y_offset = offset;
             }
             Axis::Column => {
-                self.cell.col = Col::new(line).unwrap_or(self.cell.col);
+                self.cell.col = Col::new(line).expect("the line is at most the last one");
                 self.x_offset = offset;
             }
         }
@@ -237,9 +239,13 @@ impl AnchorAtCell {
 
         let distance = start.1.get() + length.get();
         let line = u64::from(start.0) + distance.div_euclid(usual);
-        let end = Emu::new(distance % usual).unwrap_or_default();
+        let end_line = fits(
+            u32::try_from(line),
+            "two of the longest lengths are 287 million rows",
+        );
+        let end = Emu::new(distance % usual).expect("a usual line is far below the longest length");
 
-        [start, (u32::try_from(line).unwrap_or(u32::MAX), end)]
+        [start, (end_line, end)]
     }
 
     fn after_shift(&self, shift: LineShift) -> Self {

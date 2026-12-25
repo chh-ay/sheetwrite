@@ -2,6 +2,7 @@
 //! dropdown shows.
 
 use super::*;
+use crate::convert::u32_from_usize;
 
 #[derive(Hash, Eq, PartialEq)]
 enum DistinctKey<'a> {
@@ -32,9 +33,7 @@ impl PoolIdStamps {
         if word >= self.words.len() {
             self.grow_to(word);
         }
-        let Some(bits) = self.words.get_mut(word) else {
-            return false;
-        };
+        let bits = &mut self.words[word];
         let mask = 1u64 << (index % STAMP_WORD_BITS);
         let fresh = *bits & mask == 0;
         *bits |= mask;
@@ -78,14 +77,14 @@ impl PoolIdSlots {
         if index >= self.slots.len() {
             self.grow_to(index);
         }
-        let stored = self.slots.get_mut(index)?;
+        let stored = &mut self.slots[index];
         if *stored != 0 {
             return Some(*stored as usize - 1);
         }
         if full {
             return None;
         }
-        *stored = u32::try_from(next + 1).ok()?;
+        *stored = u32_from_usize(next + 1);
         Some(next)
     }
 
@@ -130,7 +129,7 @@ impl CellStore {
             values: limit,
             counted,
         };
-        let out = match rows {
+        match rows {
             Some(listed) => {
                 let in_range = listed
                     .iter()
@@ -140,13 +139,7 @@ impl CellStore {
             }
             None => distinct_dense(self, data, column, range.clone(), reach)
                 .unwrap_or_else(|| distinct_over(self, data, column, range, reach)),
-        };
-        QUERY_STATS.with(|stats| {
-            let mut current = stats.get();
-            current[1] = current[1].saturating_add(out.text_lengths.len() as u64);
-            stats.set(current);
-        });
-        out
+        }
     }
 }
 
@@ -280,9 +273,11 @@ impl<'a> DistinctScan<'a> {
         Some(self.meet(index, kind, met))
     }
 
+    /// A scan that only lists keeps no counts.
     #[inline]
     fn count_again(&mut self, slot: usize) {
-        if let Some(rows_holding) = self.out.counts.get_mut(slot) {
+        if self.reach.counted {
+            let rows_holding = &mut self.out.counts[slot];
             *rows_holding = rows_holding.saturating_add(1);
         }
     }
@@ -312,18 +307,20 @@ fn met_at<'a>(
     let met = match kind {
         CLASS_NUMBER => Met::Key(DistinctKey::Number(
             numeric_cell_value(data, index, slots)
-                .unwrap_or_default()
+                .expect("resolved_kind found a number in the cell")
                 .to_bits(),
         )),
         CLASS_TEXT if pooled => match data.cells.str_id_at(index) {
             NO_STRING => return None,
             id => Met::Id(id),
         },
+        // Text that the pool doesn't have shows as empty.
         CLASS_TEXT => Met::Key(DistinctKey::Text(
             resolved_text(data, &store.strings, index, slots).unwrap_or_default(),
         )),
         CLASS_BOOL => Met::Key(DistinctKey::Bool(
-            boolean_cell_value(data, index, slots).unwrap_or_default(),
+            boolean_cell_value(data, index, slots)
+                .expect("resolved_kind found a logical value in the cell"),
         )),
         _ => Met::Key(DistinctKey::Blank),
     };
@@ -391,10 +388,7 @@ fn distinct_dense(
         let listed = if kind == KIND_STRING && payload_is_str(payload) {
             let id = payload_str_id(payload);
             let passed = if scan.has_met(id) {
-                scan.pass_met_text(
-                    kinds.get(offset..).unwrap_or_default(),
-                    payloads.get(offset..).unwrap_or_default(),
-                )
+                scan.pass_met_text(&kinds[offset..], &payloads[offset..])
             } else {
                 0
             };
@@ -464,16 +458,12 @@ fn count_listed_text_run(
         if kind != KIND_STRING || !payload_is_str(payload) {
             return offset;
         }
-        let stored = slots
-            .get(payload_str_id(payload) as usize)
-            .copied()
-            .unwrap_or_default();
-        let Some(rows_holding) = (stored as usize)
-            .checked_sub(1)
-            .and_then(|slot| counts.get_mut(slot))
-        else {
+        // `slots` ends at the highest id met so far, or later.
+        let stored = slots.get(usize_from_u32(payload_str_id(payload)));
+        let Some(slot) = stored.and_then(|&slot| usize_from_u32(slot).checked_sub(1)) else {
             return offset;
         };
+        let rows_holding = &mut counts[slot];
         *rows_holding = rows_holding.saturating_add(1);
     }
     kinds.len()
@@ -488,16 +478,15 @@ fn push_entry(
 ) {
     out.kinds.push(kind);
     match kind {
-        1 => out
-            .numbers
-            .push(numeric_cell_value(data, index, &store.formula_slots).unwrap_or_default()),
-        3 => out.numbers.push(
-            if boolean_cell_value(data, index, &store.formula_slots).unwrap_or_default() {
-                1.0
-            } else {
-                0.0
-            },
+        1 => out.numbers.push(
+            numeric_cell_value(data, index, &store.formula_slots)
+                .expect("resolved_kind found a number in the cell"),
         ),
+        3 => {
+            let is_true = boolean_cell_value(data, index, &store.formula_slots)
+                .expect("resolved_kind found a logical value in the cell");
+            out.numbers.push(if is_true { 1.0 } else { 0.0 });
+        }
         2 => out.push_text(
             resolved_text(data, &store.strings, index, &store.formula_slots).unwrap_or_default(),
         ),
@@ -527,8 +516,7 @@ impl DistinctColumn {
             text.encode_utf16().count()
         };
         self.text.push_str(text);
-        self.text_lengths
-            .push(u32::try_from(units).unwrap_or(u32::MAX));
+        self.text_lengths.push(u32_from_usize(units));
     }
 }
 

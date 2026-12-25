@@ -2,7 +2,6 @@ use std::cell::Cell;
 
 use crate::calc::Func;
 use crate::clock::local_milliseconds;
-use crate::convert::div_floor;
 use crate::convert::{div_floor_nonnegative, excel_integer, f64_from_i64, rem_floor_nonnegative};
 use crate::families::{is_resident, Module};
 use crate::types::FormulaError;
@@ -322,7 +321,7 @@ fn text_part<'s>(
             return (if is_before_noon { b"AM" } else { b"PM" }, meridiem);
         }
         b'a' if meridiem > 0 => {
-            let split = index + div_floor(meridiem, 2);
+            let split = index + (meridiem / 2);
             if is_before_noon {
                 (index..split, meridiem)
             } else {

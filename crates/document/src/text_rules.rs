@@ -1,3 +1,7 @@
+/// Excel's longest formula, and so the longest list of areas. Everybody else takes
+/// it from `Formula::UNITS_MAX`; `Formula` rests on addresses, which need it too.
+pub(crate) const FORMULA_UNITS_MAX: usize = 8_192;
+
 /// Lengths count UTF-16 units, as Excel does.
 #[inline]
 #[must_use]

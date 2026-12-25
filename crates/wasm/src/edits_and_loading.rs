@@ -65,10 +65,6 @@ impl CellStore {
     /// `sheet` is loaded. True for a sheet that is not paged; false when the
     /// sheet does not exist.
     #[wasm_bindgen(js_name = rangeFullyLoaded)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the sheet and rectangle as numbers, without building an object per call"
-    )]
     pub fn range_fully_loaded(
         &self,
         sheet: u32,
@@ -97,10 +93,6 @@ impl CellStore {
     /// Marks the cells in rows `start_row..end_row` and columns
     /// `start_col..end_col` of a paged `sheet` clean, keeping their values.
     #[wasm_bindgen(js_name = markRangeClean)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the sheet and rectangle as numbers, without building an object per call"
-    )]
     pub fn mark_range_clean(
         &mut self,
         sheet: u32,
@@ -124,10 +116,6 @@ impl CellStore {
     /// Replaces transient read protection without changing viewport pins.
     /// Nonempty `rows` are backing row IDs; otherwise `[start_row, end_row)` is used.
     #[wasm_bindgen(js_name = pinReadWindow)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the sheet, row band and pinned cells as plain arguments, without building an object per call"
-    )]
     pub fn pin_read_window(
         &mut self,
         sheet: u32,
@@ -223,10 +211,6 @@ impl CellStore {
     /// Whether a source rectangle can replace its spill cells without cutting
     /// an installed spill away from its anchor. No owner window crosses WASM.
     #[wasm_bindgen(js_name = admitSourceRange)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the sheet and rectangle as numbers, without building an object per call"
-    )]
     pub fn admit_source_range(
         &self,
         sheet: u32,
@@ -272,10 +256,6 @@ impl CellStore {
 
     /// Undoes the loaded state a rolled-back write gave cells no page had brought.
     #[wasm_bindgen(js_name = unloadRange)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the rectangle as numbers"
-    )]
     pub fn unload_range(&mut self, sheet: u32, r0: usize, c0: usize, r1: usize, c1: usize) {
         self.0
             .store_for_old_calls()

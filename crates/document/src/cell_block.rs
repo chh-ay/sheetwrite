@@ -5,7 +5,7 @@ mod texts;
 
 use std::num::NonZeroU32;
 
-use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
+use sheetwrite_base::number_conversion::{fits, u32_from_usize, usize_from_u32};
 use sheetwrite_base::{CellError, CellKind};
 
 use texts::Texts;
@@ -191,12 +191,9 @@ impl Content {
             + self.texts.byte_length()
     }
 
-    /// Everything kept can be decoded. If it couldn't, the cell would count as
-    /// not loaded, which never overwrites anything.
     fn kept(&self, stored: Stored) -> BlockCell<'_> {
-        let cell = self.decode(stored);
-        debug_assert!(cell.is_some(), "a block keeps only what a cell can hold");
-        cell.unwrap_or(BlockCell::NotLoaded)
+        self.decode(stored)
+            .expect("the builder and the reader keep only what a cell can hold")
     }
 }
 
@@ -279,8 +276,8 @@ impl<'a> BlockContent<'a> {
         let position = position_in(self.size, at)?;
 
         Some(self.content.kept(Stored {
-            kind: *self.content.kinds.get(position)?,
-            payload: *self.content.payloads.get(position)?,
+            kind: self.content.kinds[position],
+            payload: self.content.payloads[position],
         }))
     }
 
@@ -299,7 +296,11 @@ impl<'a> BlockContent<'a> {
         self.stored().map(|Stored { kind, payload }| match kind {
             BlockKind::Loaded(CellKind::Number) => f64::from_bits(payload),
             BlockKind::Loaded(CellKind::Bool | CellKind::Error) => {
-                u32::try_from(payload).map_or(0.0, f64::from)
+                let small = u32::try_from(payload);
+                f64::from(fits(
+                    small,
+                    "a block keeps only 0, 1 and the slots of errors here",
+                ))
             }
             BlockKind::Loaded(CellKind::Empty | CellKind::String | CellKind::Formula)
             | BlockKind::NotLoaded => 0.0,
@@ -310,11 +311,14 @@ impl<'a> BlockContent<'a> {
     /// others.
     pub fn texts(self) -> impl Iterator<Item = &'a str> + 'a {
         self.stored().map(move |stored| {
-            let text = (stored.kind == BlockKind::Loaded(CellKind::String))
-                .then(|| u32::try_from(stored.payload).ok())
-                .flatten();
-            text.and_then(|index| self.content.texts.get(index))
-                .unwrap_or_default()
+            if stored.kind != BlockKind::Loaded(CellKind::String) {
+                return "";
+            }
+
+            let index = u32::try_from(stored.payload).ok();
+            index
+                .and_then(|place| self.content.texts.get(place))
+                .expect("a block keeps only cells whose text it has")
         })
     }
 
@@ -327,11 +331,11 @@ impl<'a> BlockContent<'a> {
                     return None;
                 }
 
-                let formula = self
-                    .content
-                    .formulas
-                    .get(usize::try_from(stored.payload).ok()?)?;
                 let content = self.content;
+                let index = usize::try_from(stored.payload).ok();
+                let formula = index
+                    .and_then(|place| content.formulas.get(place))
+                    .expect("a block keeps only cells whose formula it has");
                 Some((position, BlockFormula { content, formula }))
             })
     }
@@ -369,7 +373,7 @@ impl<'a> BlockStyles<'a> {
     /// `None` outside the block.
     #[must_use]
     pub fn style(self, at: CellOffset) -> Option<u32> {
-        self.styles.get(position_in(self.size, at)?).copied()
+        Some(self.styles[position_in(self.size, at)?])
     }
 
     /// The styles of each column, from the top down.
@@ -426,8 +430,7 @@ impl<'a> BlockFormula<'a> {
     #[must_use]
     pub fn text(&self) -> &'a str {
         let text = self.content.texts.get(self.formula.text);
-        debug_assert!(text.is_some(), "a block keeps only formulas with a text");
-        text.unwrap_or_default()
+        text.expect("a block keeps only formulas whose text it has")
     }
 
     /// Of two overlapping spills the older one holds the cells, which the

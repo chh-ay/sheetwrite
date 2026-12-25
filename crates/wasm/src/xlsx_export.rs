@@ -299,7 +299,6 @@ impl XlsxExport {
     #[wasm_bindgen(js_name = addSheet)]
     #[expect(
         clippy::needless_pass_by_value,
-        clippy::too_many_arguments,
         reason = "a WebAssembly export: JavaScript passes plain arguments, and a list of texts comes as a `Vec`"
     )]
     pub fn add_sheet(
@@ -346,7 +345,6 @@ impl XlsxExport {
     #[wasm_bindgen(js_name = startSheet)]
     #[expect(
         clippy::needless_pass_by_value,
-        clippy::too_many_arguments,
         reason = "a WebAssembly export: JavaScript passes plain arguments, and a list of texts comes as a `Vec`"
     )]
     pub fn start_sheet(
@@ -485,7 +483,6 @@ impl XlsxExport {
     #[wasm_bindgen(js_name = addPart)]
     #[expect(
         clippy::needless_pass_by_value,
-        clippy::too_many_arguments,
         reason = "a WebAssembly export: a list of texts comes as a `Vec`"
     )]
     pub fn add_part(
@@ -517,7 +514,6 @@ impl XlsxExport {
     #[wasm_bindgen(js_name = copyPart)]
     #[expect(
         clippy::needless_pass_by_value,
-        clippy::too_many_arguments,
         reason = "a WebAssembly export: a list of texts comes as a `Vec`"
     )]
     pub fn copy_part(

@@ -1,7 +1,7 @@
 //! A file's bytes to records. The first text is held back as a sample until
 //! the delimiter is known.
 
-use crate::dialect::{detect, separator_line, DelimiterSource};
+use crate::dialect::{detect, is_delimiter, separator_line, DelimiterSource};
 use crate::encoding::{Decoder, Encoding, EncodingSource, TextSink};
 use crate::problem::{Limits, ProblemKind, Problems, ReadError};
 use crate::scanner::{QuotedBreak, RecordSink, Scanner, Stop};
@@ -11,7 +11,7 @@ pub struct ReadOptions {
     /// `None` finds it; a byte order mark always wins.
     pub encoding: Option<Encoding>,
 
-    /// An [`is_delimiter`](crate::is_delimiter) byte; `None` finds it.
+    /// An [`is_delimiter`](crate::is_delimiter) byte; `None` or any other byte finds it.
     pub delimiter: Option<u8>,
     pub separator_line: SeparatorLine,
     pub quoted_break: QuotedBreak,
@@ -55,6 +55,7 @@ impl Sample<'_> {
     }
 }
 
+/// `delimiter` must be an [`is_delimiter`](crate::is_delimiter) byte.
 pub fn read_text<S: RecordSink>(
     text: &str,
     delimiter: u8,
@@ -127,6 +128,7 @@ impl Reader {
         text_sink.start_reading(true)?;
         match text_sink.body {
             Body::Reading(scanner) => scanner.finish(text_sink.sink),
+            // Not reached: the reading has started above.
             Body::Sampling(_) => Ok(()),
         }
     }
@@ -168,7 +170,7 @@ impl<S: FileSink> TextSink for BodySink<'_, S> {
             Body::Sampling(head) => head,
         };
 
-        let room = SAMPLE_BYTES.saturating_sub(head.text.len());
+        let room = SAMPLE_BYTES - head.text.len();
         if text.len() < room {
             head.text.push_str(text);
             return Ok(());
@@ -203,11 +205,11 @@ impl<S: FileSink> BodySink<'_, S> {
         };
 
         let skipped = line.map_or(0, |(_, length)| length);
-        let records = text.get(skipped..).unwrap_or_default();
+        let records = &text[skipped..];
         let (delimiter, delimiter_source) = match (self.options.delimiter, line) {
-            (Some(given), _) => (given, DelimiterSource::Given),
-            (None, Some((named, _))) => (named, DelimiterSource::SeparatorLine),
-            (None, None) => detect(records, is_whole, self.options.limits),
+            (Some(given), _) if is_delimiter(given) => (given, DelimiterSource::Given),
+            (_, Some((named, _))) => (named, DelimiterSource::SeparatorLine),
+            (_, None) => detect(records, is_whole, self.options.limits),
         };
 
         self.sink
@@ -222,24 +224,27 @@ impl<S: FileSink> BodySink<'_, S> {
             })
             .map_err(ReadError::Refused)?;
 
-        // Before the scan, which can end at a limit: its rows and problems count.
-        *self.body = Body::Reading(Scanner::new(
-            delimiter,
-            self.options.quoted_break,
-            self.options.limits,
-        ));
+        let mut scanner = Scanner::new(delimiter, self.options.quoted_break, self.options.limits);
+        let scanned = scan_head(&mut scanner, &Head { text, invalid }, skipped, self.sink);
 
-        let Body::Reading(scanner) = &mut *self.body else {
-            return Ok(());
-        };
-
-        let mut start = skipped;
-        for offset in invalid.into_iter().filter(|&offset| offset >= skipped) {
-            scanner.scan(text.get(start..offset).unwrap_or_default(), self.sink)?;
-            scanner.note(ProblemKind::InvalidCharacter);
-            start = offset;
-        }
-
-        scanner.scan(text.get(start..).unwrap_or_default(), self.sink)
+        // Also after a scan that ended at a limit: its rows and problems count.
+        *self.body = Body::Reading(scanner);
+        scanned
     }
+}
+
+fn scan_head<S: FileSink>(
+    scanner: &mut Scanner,
+    Head { text, invalid }: &Head,
+    skipped: usize,
+    sink: &mut S,
+) -> Result<(), Stop<S>> {
+    let mut start = skipped;
+    for &offset in invalid.iter().filter(|&&offset| offset >= skipped) {
+        scanner.scan(&text[start..offset], sink)?;
+        scanner.note(ProblemKind::InvalidCharacter);
+        start = offset;
+    }
+
+    scanner.scan(&text[start..], sink)
 }

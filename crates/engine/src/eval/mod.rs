@@ -120,9 +120,7 @@ pub(crate) use array::{
 use clipped_range::ClippedRange;
 pub(crate) use criteria::{sum_range_extent, Criterion};
 pub(crate) use date::excel_date_parts;
-pub(crate) use dependency::{
-    always_calculated_formulas, build_dep_index, direct_readers, DepIndex,
-};
+pub(crate) use dependency::{always_calculated_formulas, build_dep_index, DepIndex};
 use dependency::{collect_affected_formulas, order_formulas, OrderInputs};
 use functions::{
     apply_func_inline, counts_empty_value, empty_is_left_out, refuses_logical_value,
@@ -1051,11 +1049,6 @@ impl CellStore {
     /// finishes itself, such as `IF` and `SUM` over one range.
     #[inline(never)]
     #[expect(
-        clippy::too_many_arguments,
-        reason = "forwards the arguments of `eval_func_family` unchanged"
-    )]
-    #[expect(
-        clippy::cognitive_complexity,
         clippy::too_many_lines,
         reason = "the argument loop `eval_func_family` held, moved out of line whole; helpers per argument kind would add a call per argument"
     )]

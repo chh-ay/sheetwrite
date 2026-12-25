@@ -34,10 +34,6 @@ impl CellStore {
         Ok(sheet.raw())
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     /// Fails when the chunk size isn't supported.
     pub fn new_paged_sheet(
         &mut self,
@@ -293,6 +289,7 @@ impl CellStore {
         })
     }
 
+    /// 0 for a sheet that doesn't exist.
     pub fn row_count(&self, sheet: u32) -> usize {
         let handle = SheetHandle::from_raw(sheet);
         self.sheets
@@ -300,6 +297,7 @@ impl CellStore {
             .map_or(0, |data| data.cells.row_count())
     }
 
+    /// 0 for a sheet that doesn't exist.
     pub fn col_count(&self, sheet: u32) -> usize {
         let handle = SheetHandle::from_raw(sheet);
         self.sheets
@@ -377,7 +375,7 @@ impl CellStore {
             let cell_count = cells.row_count().saturating_mul(cells.n_cols());
             if self.dense_cells_fit(Some(sheet), cell_count) {
                 // Without memory for it, the sheet stays in its pages.
-                let _moved = self.sheets[sheet].cells.convert_to_dense();
+                _ = self.sheets[sheet].cells.convert_to_dense();
             }
         }
     }

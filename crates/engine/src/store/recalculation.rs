@@ -1,6 +1,6 @@
 use super::CellStore;
 use crate::cells::CellStorage;
-use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::convert::{fits, u32_from_usize, usize_from_u32};
 use crate::graph::{DirtyRect, DirtySeeds};
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
@@ -105,6 +105,11 @@ impl Recalculation {
         }
     }
 
+    fn rect_count(&self) -> i32 {
+        let count = self.rects.len().div_euclid(RECT_WIDTH);
+        fits(i32::try_from(count), "`rect` keeps at most MAX_RECTS")
+    }
+
     fn reset(&mut self) {
         self.rects.clear();
         self.overflow = false;
@@ -146,9 +151,7 @@ impl CellStore {
         self.recalculation
             .as_deref()
             .filter(|changes| !changes.overflow)
-            .map_or(-1, |changes| {
-                i32::try_from(changes.rects.len().div_euclid(RECT_WIDTH)).unwrap_or(i32::MAX)
-            })
+            .map_or(-1, Recalculation::rect_count)
     }
 
     pub fn recalculated_rects(&mut self) -> Vec<u32> {

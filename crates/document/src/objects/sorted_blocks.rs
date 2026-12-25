@@ -71,9 +71,9 @@ impl<T> SortedBlocks<T> {
     /// The items from the first one on that isn't before.
     pub(super) fn from(&self, is_before: &IsBefore<'_, T>) -> impl Iterator<Item = &T> {
         let (at, offset) = self.first_not(is_before);
-        let (own, later) = match self.blocks.get(at..) {
-            Some([own, later @ ..]) => (own.get(offset..).unwrap_or_default(), later),
-            _ => (&[][..], &[][..]),
+        let (own, later) = match &self.blocks[at..] {
+            [own, later @ ..] => (&own[offset..], later),
+            [] => (&[][..], &[][..]),
         };
 
         own.iter().chain(later.iter().flatten())

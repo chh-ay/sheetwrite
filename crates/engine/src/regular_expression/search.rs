@@ -102,6 +102,7 @@ impl<'p, 't> Search<'p, 't> {
         let mut is_found = self.find(self.from)?;
         if is_found && self.last_end == Some(self.found_end()) && self.is_found_empty() {
             let character = self.text[self.from..].chars().next();
+            // One past the end of the text no match can start.
             self.from += character.map_or(1, char::len_utf8);
             is_found = self.find(self.from)?;
         }
@@ -118,12 +119,13 @@ impl<'p, 't> Search<'p, 't> {
         }))
     }
 
+    /// Only for a search that reports places, as [`Self::is_found_empty`].
     fn found_end(&self) -> usize {
-        self.found.get(1).map_or(0, |&end| end as usize)
+        self.found[1] as usize
     }
 
     fn is_found_empty(&self) -> bool {
-        self.found.first() == self.found.get(1)
+        self.found[0] == self.found[1]
     }
 
     fn find(&mut self, from: usize) -> Result<bool, TooManySteps> {
@@ -449,6 +451,7 @@ impl Threads {
         reason = "a cell holds 32,767 characters, far below u32::MAX bytes"
     )]
     fn mark(&mut self, mark: usize, at: usize) {
+        // A search that reports less than the groups keeps no marks for them.
         if let Some(place) = self.marks.get_mut(mark) {
             let earlier = std::mem::replace(place, at as u32);
             self.waiting.push(Waiting::Mark {

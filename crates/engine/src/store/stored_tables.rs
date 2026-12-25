@@ -156,10 +156,6 @@ impl CellStore {
         self.stored_tables_changed();
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn set_stored_text_column(
         &mut self,
         table: &str,
@@ -190,10 +186,6 @@ impl CellStore {
         )
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn set_stored_number_column(
         &mut self,
         table: &str,
@@ -214,10 +206,6 @@ impl CellStore {
             )
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn set_stored_arithmetic_column(
         &mut self,
         table: &str,

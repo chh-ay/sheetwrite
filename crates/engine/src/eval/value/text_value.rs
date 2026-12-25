@@ -9,7 +9,7 @@ use std::borrow::Cow;
 
 use sheetwrite_base::ExcelDecimal;
 
-use crate::convert::flush_subnormal;
+use crate::convert::{fits, flush_subnormal};
 
 use super::super::date::{exact_date, excel_date_parts, host_clock_serial};
 use super::text_entry::{Entry, EntryFormat};
@@ -99,7 +99,7 @@ impl ShortDecimal {
             return None;
         }
 
-        let number = self.value / POWERS_OF_TEN.get(self.decimals.unwrap_or(0))?;
+        let number = self.value / POWERS_OF_TEN[self.decimals.unwrap_or(0)];
         // Text has no negative zero.
         Some(if is_negative && number != 0.0 {
             -number
@@ -173,20 +173,20 @@ pub(super) fn short_amount(text: &str) -> Option<Entry> {
 /// `09:30:15`: the same as [`date_and_time`] gives, or `None` for any other text.
 pub(super) fn iso_date_and_time(text: &str, between: u8) -> Option<Entry> {
     let bytes = text.as_bytes();
-    let digits = |from: usize, count: usize| {
-        let part = bytes.get(from..from + count)?;
-        part.iter().try_fold(0u32, |value, byte| {
-            byte.is_ascii_digit()
-                .then(|| value * 10 + u32::from(byte - b'0'))
-        })
-    };
-    let has = |at: usize, sign: u8| bytes.get(at) == Some(&sign);
-
     let has_time = match bytes.len() {
         10 => false,
         16 | 19 => true,
         _ => return None,
     };
+
+    let digits = |from: usize, count: usize| {
+        let part = &bytes[from..from + count];
+        part.iter().try_fold(0u32, |value, byte| {
+            byte.is_ascii_digit()
+                .then(|| value * 10 + u32::from(byte - b'0'))
+        })
+    };
+    let has = |at: usize, sign: u8| bytes[at] == sign;
     if !has(4, b'-') || !has(7, b'-') {
         return None;
     }
@@ -543,7 +543,7 @@ fn tokens(text: &str, list: &mut [Placed; TOKEN_LIMIT]) -> Option<usize> {
         let (token, length) = match first {
             b' ' => {
                 spaced = true;
-                rest = rest.get(1..)?;
+                rest = &rest[1..];
                 continue;
             }
             b'0'..=b'9' => {
@@ -566,7 +566,7 @@ fn tokens(text: &str, list: &mut [Placed; TOKEN_LIMIT]) -> Option<usize> {
         };
         count += 1;
         spaced = false;
-        rest = rest.get(length..)?;
+        rest = &rest[length..];
     }
     Some(count)
 }
@@ -581,6 +581,7 @@ fn number_digits(text: &str) -> (Digits, usize) {
     {
         value = value * 10 + u32::from(digit - b'0');
     }
+    // Every limit on the count is far below 255, so a longer run may stop there.
     let count = u8::try_from(length).unwrap_or(u8::MAX);
     (Digits { value, count }, length)
 }
@@ -616,18 +617,18 @@ pub(super) fn starts_with_date_word(text: &str) -> bool {
 
 fn word_token(text: &str) -> Option<(Token, usize)> {
     let length = text.bytes().take_while(u8::is_ascii_alphabetic).count();
-    let word = text.get(..length)?;
+    let word = &text[..length];
     let is = |name: &str| word.eq_ignore_ascii_case(name);
     let token = if is("am") || is("a") {
         Token::Meridiem(Meridiem::Am)
     } else if is("pm") || is("p") {
         Token::Meridiem(Meridiem::Pm)
     } else if length >= MONTH_LETTERS_MIN {
-        let first = word.as_bytes().first()?.to_ascii_lowercase();
+        let first = word.as_bytes()[0].to_ascii_lowercase();
         let month = MONTH_NAMES.iter().position(|name| {
             name.as_bytes().first() == Some(&first) && name.get(..length).is_some_and(is)
         })?;
-        Token::Month(u8::try_from(month + 1).ok()?)
+        Token::Month(fits(u8::try_from(month + 1), "a year has 12 months"))
     } else {
         return None;
     };
@@ -638,14 +639,15 @@ fn word_token(text: &str) -> Option<(Token, usize)> {
 pub(super) fn date_and_time(text: &str, order: DateOrder) -> Option<Entry> {
     let mut list = [NO_TOKEN; TOKEN_LIMIT];
     let count = tokens(text, &mut list)?;
-    let placed = list.get(..count)?;
+    let placed = &list[..count];
     let Some(start) = time_start(placed) else {
         return date(placed, order);
     };
     let (time, end) = time_of_day(placed, start)?;
-    let day = match (placed.get(..start)?, placed.get(end..)?) {
+    let day = match (&placed[..start], &placed[end..]) {
         ([], []) => return Some(time),
         (date_tokens, []) | ([], date_tokens) => date(date_tokens, order)?,
+        // The date stands before the time or after it, not around it.
         _ => return None,
     };
     Some(Entry {
@@ -687,7 +689,7 @@ struct Clock {
 fn time_of_day(placed: &[Placed], start: usize) -> Option<(Entry, usize)> {
     let mut clock = Clock::default();
     let mut index = start;
-    clock.parts[0] = Some(placed.get(index)?.number()?);
+    clock.parts[0] = Some(placed[index].number()?);
     clock.part_count = 1;
     index += 1;
     while clock.part_count < clock.parts.len()
@@ -696,7 +698,7 @@ fn time_of_day(placed: &[Placed], start: usize) -> Option<(Entry, usize)> {
         index += 1;
         match placed.get(index) {
             Some(item) if matches!(item.token, Token::Number) => {
-                *clock.parts.get_mut(clock.part_count)? = Some(item.digits);
+                clock.parts[clock.part_count] = Some(item.digits);
                 index += 1;
             }
             // Only the last part may be left out: `1:` is a time, `1::2` is text.
@@ -941,7 +943,7 @@ fn named_date(placed: &[Placed]) -> Option<Entry> {
             format: EntryFormat::DayMonthYear,
         })
     };
-    match *items.get(..count)? {
+    match items[..count] {
         [day, Placed {
             token: Token::Month(month),
             ..

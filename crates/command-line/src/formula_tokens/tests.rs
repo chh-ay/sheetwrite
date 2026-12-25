@@ -99,13 +99,23 @@ fn a_formula_says_which_cells_it_reads() {
 
 #[test]
 fn a_formula_says_which_workbooks_it_links_to_in_quotes() {
-    let tokens = FormulaTokens::of("='[1]My data'!A1+'C:\\[Old.xlsx]A'!B2+'plain'!C3+[2]Data!D4");
+    let tokens = FormulaTokens::of(
+        "='[1]My data'!A1+'C:\\[Old.xlsx]A'!B2+'plain'!C3+[2]Data!D4+'C:\\a]b\\[New.xlsx]A'!E5",
+    );
 
     let found: Vec<_> = tokens.quoted_workbooks().collect();
     let sheets: Vec<_> = tokens.sheet_names().collect();
 
-    assert_eq!(found, ["[1]", "[Old.xlsx]"]);
-    assert_eq!(sheets, ["'[1]My data'", "'C:\\[Old.xlsx]A'", "'plain'"]);
+    assert_eq!(found, ["[1]", "[Old.xlsx]", "[New.xlsx]"]);
+    assert_eq!(
+        sheets,
+        [
+            "'[1]My data'",
+            "'C:\\[Old.xlsx]A'",
+            "'plain'",
+            "'C:\\a]b\\[New.xlsx]A'"
+        ]
+    );
 }
 
 #[test]

@@ -2,7 +2,7 @@
 //! cache-local scans of the column-major cell storage.
 
 use std::borrow::Cow;
-use std::cell::{Cell, OnceCell};
+use std::cell::OnceCell;
 use std::cmp::Ordering;
 use std::ops::Range;
 
@@ -38,26 +38,14 @@ use cell_reads::{
     FormulaShows, CLASS_BOOL, CLASS_EMPTY, CLASS_NUMBER, CLASS_TEXT,
 };
 use distinct::PoolIdStamps;
-use filter::{filter_column, keep_all_rows, FilterCell, FilterInput, FILTER_CONTAINS};
+use filter::{filter_column, keep_all_rows, FilterCell, FilterInput};
 use find::{cell_matches_text, literal_matches_text, MatchCache, TextNeedle};
 use sort_keys::{ComparableCell, CustomList, SortKeyBuilder, SortKeys};
-
-thread_local! {
-    static QUERY_STATS: Cell<[u64; 2]> = const { Cell::new([0, 0]) };
-}
 
 const FILTER_CASE_INSENSITIVE: bool = true;
 const FILTER_WHOLE_CELL: bool = false;
 
 impl CellStore {
-    pub fn query_resource_stats(&self) -> Vec<f64> {
-        QUERY_STATS.with(|stats| stats.get().into_iter().map(|value| value as f64).collect())
-    }
-
-    pub fn reset_query_resource_stats(&self) {
-        QUERY_STATS.with(|stats| stats.set([0, 0]));
-    }
-
     pub fn filter_rows(&self, sheet: u32, column: usize, needle: &str) -> Vec<u32> {
         let handle = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(handle.index()) else {
@@ -125,9 +113,7 @@ impl CellStore {
         let mut cache = MatchCache::new();
         let RawCells { kinds, payloads } = dense.raw_slices();
         Some(keep_all_rows(kinds.len(), |row| {
-            let (Some(&raw), Some(&payload)) = (kinds.get(row), payloads.get(row)) else {
-                return false;
-            };
+            let (raw, payload) = (kinds[row], payloads[row]);
             // Only formula and calculated slots need the general cell match.
             match literal_matches_text(&self.strings, raw, payload, needle, &mut cache) {
                 Some(matched) => matched,
@@ -219,7 +205,8 @@ impl CellStore {
     }
 }
 
-/// Key `k` takes the next `lengths[k]` of `entries`; a length of 0 gives it no list.
+/// Key `k` takes the next `lengths[k]` of `entries`; a length of 0, or of more than are left,
+/// gives it no list.
 fn custom_lists(lengths: &[u32], entries: &[String]) -> Vec<Option<CustomList>> {
     let mut start = 0;
     lengths
@@ -235,7 +222,8 @@ fn custom_lists(lengths: &[u32], entries: &[String]) -> Vec<Option<CustomList>> 
 
 /// This sorts by the first key, then each run of positions that tie on every key so far by the next
 /// one, with the position's place in its run as the tie-break. That is the order of a stable sort
-/// by all keys, and most rows never compare a second key.
+/// by all keys, and most rows never compare a second key. A key without an entry in `ascending`
+/// sorts ascending.
 fn sort_positions_by_keys(
     ranked: &SortKeys,
     rows: &[u32],
@@ -391,10 +379,6 @@ fn run_covering<'cache, 'data>(
 }
 
 impl CellStore {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn sort_rows_multi(
         &self,
         sheet: u32,
@@ -469,19 +453,6 @@ impl CellStore {
         {
             return Vec::new();
         }
-        QUERY_STATS.with(|stats| {
-            let mut current = stats.get();
-            #[expect(
-                clippy::naive_bytecount,
-                reason = "one count per query for its statistics; not worth the `bytecount` dependency"
-            )]
-            let caches = kinds
-                .iter()
-                .filter(|&&kind| kind == FILTER_CONTAINS)
-                .count();
-            current[0] = current[0].saturating_add(caches as u64);
-            stats.set(current);
-        });
         let input = FilterInput {
             kinds,
             flags,

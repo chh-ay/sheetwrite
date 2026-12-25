@@ -190,6 +190,18 @@ fn recalc_lists_the_results_that_change_but_not_those_that_follow_the_clock() {
 }
 
 #[test]
+fn the_clock_can_stand_at_excels_last_day() {
+    let path = one_sheet(
+        "last-day.xlsx",
+        "<row r=\"1\"><c r=\"A1\"><f>TODAY()</f></c></row>",
+    );
+
+    let (_, report) = run_for_json(&["recalc", &path, "--now", "9999-12-31"]);
+
+    assert_eq!(report["changes"][0]["calculated"], json!(2_958_465));
+}
+
+#[test]
 fn the_seed_decides_the_random_numbers() {
     let path = one_sheet(
         "random.xlsx",

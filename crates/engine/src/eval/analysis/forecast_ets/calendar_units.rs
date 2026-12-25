@@ -2,7 +2,7 @@
 //! decides from the lengths of the gaps alone, whatever month the timeline
 //! starts in, and takes days for gaps no calendar would repeat.
 
-use crate::convert::{div_floor, excel_integer, f64_from_i64};
+use crate::convert::{excel_integer, f64_from_i64};
 use crate::eval::date::{date_parts, date_serial};
 use crate::types::{FormulaError, FormulaResult};
 
@@ -116,8 +116,8 @@ fn repeats_the_longest(gaps: &[f64], months: i64) -> bool {
 }
 
 fn median(gaps: &[f64]) -> Option<f64> {
-    let upper = gaps.get(div_floor(gaps.len(), 2))?;
-    let lower = gaps.get(div_floor(gaps.len().checked_sub(1)?, 2))?;
+    let upper = gaps.get(gaps.len() / 2)?;
+    let lower = gaps.get(gaps.len().checked_sub(1)? / 2)?;
 
     Some((lower + upper) / 2.0)
 }

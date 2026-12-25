@@ -291,10 +291,8 @@ impl NumberTexts {
     ) {
         self.start_over_when_stale(store, Some(formats));
         self.order_columns(Some(formats));
-        let rows = store
-            .sheets
-            .get(self.sheet.index())
-            .map_or(0, |data| data.cells.row_count());
+        // The search that needs the texts has found the sheet.
+        let rows = store.sheets[self.sheet].cells.row_count();
         if rows == 0 {
             return;
         }

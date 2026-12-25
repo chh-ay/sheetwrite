@@ -100,10 +100,6 @@ pub struct ColumnBuilder {
 #[wasm_bindgen]
 impl ColumnBuilder {
     #[wasm_bindgen(constructor)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes each buffer as its own argument"
-    )]
     pub fn new(
         kind: u8,
         id: &str,

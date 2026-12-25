@@ -922,8 +922,6 @@ pub(crate) fn evaluate_matrix(
     } else if show_headers {
         let start = rows.width;
         fill_value_names(&mut output[start..start + values.columns], &value_name);
-    } else {
-        // No column axis and no header row: the output starts with the rows.
     }
     for (position, &row_group) in rows.order.iter().enumerate() {
         let offset = (position + header_rows) * output_cols;

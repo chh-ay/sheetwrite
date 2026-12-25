@@ -192,9 +192,7 @@ impl EarlierLines<'_> {
         }
 
         let is_shortened = places.len() < count;
-        let row_count = u32::try_from(places.len())
-            .ok()
-            .ok_or(BlockError::TooLarge)?;
+        let row_count = u32::try_from(places.len()).map_err(|_| BlockError::TooLarge)?;
         let size = BlockSize::new(row_count, 1).ok_or(BlockError::TooLarge)?;
         let block = cells
             .block()

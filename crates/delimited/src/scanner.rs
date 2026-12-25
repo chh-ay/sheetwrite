@@ -104,7 +104,7 @@ impl Scanner {
                 State::FieldStart if first == QUOTE => {
                     self.state = State::Quoted;
                     self.quote_opened_at = self.place;
-                    after(rest, 1)
+                    after_first(rest)
                 }
                 State::FieldStart | State::Unquoted | State::AfterClosingQuote => {
                     self.scan_unquoted(rest, sink)?
@@ -211,12 +211,12 @@ impl Scanner {
                 },
                 sink,
             )?;
-            return self.end_terminated(after(rest, 1), sink);
+            return self.end_terminated(after_first(rest), sink);
         }
 
         self.extend_partial(quoted)?;
         self.state = State::QuoteInQuotes;
-        Ok(after(rest, 1))
+        Ok(after_first(rest))
     }
 
     fn scan_after_quote<'a, E>(
@@ -227,7 +227,7 @@ impl Scanner {
         if first == QUOTE {
             self.extend_partial("\"")?;
             self.state = State::Quoted;
-            return Ok(after(text, 1));
+            return Ok(after_first(text));
         }
 
         if !self.ends_field(first) {
@@ -249,7 +249,7 @@ impl Scanner {
         sink: &mut S,
     ) -> Result<&'a str, Stop<S>> {
         if text.starts_with(char::from(self.delimiter)) {
-            return Ok(after(text, 1));
+            return Ok(after_first(text));
         }
 
         self.end_line(text, sink)
@@ -263,7 +263,7 @@ impl Scanner {
     ) -> Result<&'a str, Stop<S>> {
         self.end_record(sink)?;
         let Some(rest) = text.strip_prefix('\r') else {
-            return Ok(after(text, 1));
+            return Ok(after_first(text));
         };
 
         if rest.is_empty() {
@@ -354,8 +354,9 @@ impl Scanner {
     }
 }
 
-fn after(text: &str, count: usize) -> &str {
-    text.get(count..).unwrap_or_default()
+/// `text` starts with a quote, a delimiter or a line end, which are one byte each.
+fn after_first(text: &str) -> &str {
+    &text[1..]
 }
 
 fn field_end(bytes: &[u8], delimiter: u8) -> Option<usize> {

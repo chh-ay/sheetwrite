@@ -15,6 +15,7 @@ use crate::sheet_handle::SheetHandle;
 use crate::transfer::Writer;
 use crate::transfer::{Reader, TransferResult};
 use crate::types::{AbsCellKey, CellKey, FormulaEntry};
+use sheetwrite_base::Area;
 
 /// A dirty list inflated by one giant paste is dropped instead of cleared, so
 /// later single-cell transactions do not keep its memory.
@@ -41,6 +42,17 @@ pub(crate) struct DirtyRect {
 }
 
 impl DirtyRect {
+    pub(crate) const fn of(area: Area) -> Self {
+        let (first, last) = (area.first(), area.last());
+
+        Self {
+            row_start: first.row.index(),
+            col_start: first.col.index(),
+            row_end: last.row.index(),
+            col_end: last.col.index(),
+        }
+    }
+
     pub(crate) fn new(
         row_start: usize,
         col_start: usize,
@@ -138,8 +150,7 @@ impl DirtyCells {
             return;
         }
 
-        let prefix = self.cells.get(..self.sorted_len).unwrap_or_default();
-        if prefix.binary_search(&key).is_ok() {
+        if self.cells[..self.sorted_len].binary_search(&key).is_ok() {
             return;
         }
 
@@ -315,6 +326,15 @@ impl Iterator for FormulaAddresses<'_> {
     }
 }
 
+/// The entry of a formula that a sheet's index lists. Whatever empties a slot
+/// also takes its id out of the index.
+#[inline]
+fn indexed_entry(slots: &FormulaStore, id: FormulaId) -> &FormulaEntry {
+    slots
+        .get(id)
+        .expect("a formula leaves the index together with its entry")
+}
+
 struct FormulaEntries<'a> {
     addresses: FormulaAddresses<'a>,
     slots: &'a FormulaStore,
@@ -325,7 +345,7 @@ impl<'a> Iterator for FormulaEntries<'a> {
 
     fn next(&mut self) -> Option<Self::Item> {
         let (key, id) = self.addresses.next()?;
-        Some((key, self.slots.get(id)?))
+        Some((key, indexed_entry(self.slots, id)))
     }
 }
 
@@ -368,18 +388,19 @@ impl SheetFormulas {
             .columns
             .binary_search_by_key(&column, |entry| entry.column)
             .ok()?;
-        let pages = &self.columns.get(column_slot)?.pages;
+        // A column stays in the index only while it has a page.
+        let pages = &self.columns[column_slot].pages;
         let band = row.div_euclid(FORMULA_INDEX_PAGE_ROWS);
-        let first_band = pages.first()?.band;
+        let first_band = pages[0].band;
         let page = offset_or_search(pages, band, band.wrapping_sub(first_band), |page| page.band)?;
-        let cells = &pages.get(page)?.cells;
+        let cells = &pages[page].cells;
         let offset = offset_or_search(
             cells,
             row,
             row % FORMULA_INDEX_PAGE_ROWS,
             |&(cell_row, _)| cell_row,
         )?;
-        cells.get(offset).map(|&(_, id)| id)
+        Some(cells[offset].1)
     }
 
     /// The formula entry at `key`. The workbook's `slots` own the entries;
@@ -390,7 +411,7 @@ impl SheetFormulas {
         key: CellKey,
         slots: &'a FormulaStore,
     ) -> Option<&'a FormulaEntry> {
-        slots.get(self.id(key)?)
+        Some(indexed_entry(slots, self.id(key)?))
     }
 
     /// Whether a formula is at `key`, without borrowing its entry.
@@ -428,7 +449,7 @@ impl SheetFormulas {
             .filter(move |(_, page)| bands.contains(&page.band))
             .flat_map(|(column, page)| page.cells.iter().map(move |&(row, id)| ((row, column), id)))
             .filter(move |&(key, _)| rect.contains(key))
-            .filter_map(|(key, id)| Some((key, slots.get(id)?)))
+            .map(move |(key, id)| (key, indexed_entry(slots, id)))
     }
 
     /// The id of every formula of the sheet, without building its address.
@@ -487,9 +508,6 @@ impl SheetFormulas {
         let column = match insert_position(&self.columns, key.1, |column| column.column) {
             Ok(column) => column,
             Err(column) => {
-                if self.columns.get(column..).is_none() {
-                    return false;
-                }
                 if self.columns.capacity() == 0 {
                     self.columns.reserve_exact(FORMULA_INDEX_INITIAL_CAPACITY);
                 }
@@ -503,26 +521,17 @@ impl SheetFormulas {
                 column
             }
         };
-        let Some(formula_column) = self.columns.get_mut(column) else {
-            return false;
-        };
-        let pages = &mut formula_column.pages;
+        let pages = &mut self.columns[column].pages;
         let band = key.0.div_euclid(FORMULA_INDEX_PAGE_ROWS);
         let page = match insert_position(pages, band, |page| page.band) {
             Ok(page) => page,
             Err(page) => {
-                if pages.get(page..).is_none() {
-                    return false;
-                }
-
                 // A full page before this band means a dense column: reserve
                 // the whole band once instead of growing it from one cell.
-                let dense = page
-                    .checked_sub(1)
-                    .and_then(|previous| pages.get(previous))
-                    .is_some_and(|previous| {
-                        previous.band + 1 == band && previous.cells.len() == FULL_PAGE_CELLS
-                    });
+                let dense = pages[..page].last().is_some_and(|previous| {
+                    previous.band + 1 == band && previous.cells.len() == FULL_PAGE_CELLS
+                });
+
                 let capacity = if dense {
                     FULL_PAGE_CELLS
                 } else {
@@ -538,16 +547,10 @@ impl SheetFormulas {
                 page
             }
         };
-        let Some(formula_page) = pages.get_mut(page) else {
-            return false;
-        };
-        let cells = &mut formula_page.cells;
+        let cells = &mut pages[page].cells;
         let Err(offset) = insert_position(cells, key.0, |&(row, _)| row) else {
             return false;
         };
-        if cells.get(offset..).is_none() {
-            return false;
-        }
         cells.insert(offset, (key.0, id));
         self.count += 1;
         true
@@ -601,7 +604,8 @@ impl SheetFormulas {
         Replacement { previous, changed }
     }
 
-    /// Drops `id` from the address index at `key` and retires its slot.
+    /// Drops `id`, which the address index holds at `key`, from the index and
+    /// retires its slot.
     fn remove_id(
         &mut self,
         key: CellKey,
@@ -611,13 +615,16 @@ impl SheetFormulas {
         let column = self
             .columns
             .binary_search_by_key(&key.1, |column| column.column)
-            .ok()?;
-        let pages = &mut self.columns.get_mut(column)?.pages;
+            .expect("the caller found the formula in this column");
+        let pages = &mut self.columns[column].pages;
         let band = key.0.div_euclid(FORMULA_INDEX_PAGE_ROWS);
-        let page = pages.binary_search_by_key(&band, |page| page.band).ok()?;
-        let cells = &mut pages.get_mut(page)?.cells;
-        let offset = cells.binary_search_by_key(&key.0, |&(row, _)| row).ok()?;
-        cells.get(offset)?;
+        let page = pages
+            .binary_search_by_key(&band, |page| page.band)
+            .expect("the caller found the formula in this band");
+        let cells = &mut pages[page].cells;
+        let offset = cells
+            .binary_search_by_key(&key.0, |&(row, _)| row)
+            .expect("the caller found the formula in this row");
         self.volatile_count -= usize::from(slots.is_volatile(id));
         self.subtotal_count -= usize::from(slots.is_subtotal(id));
         cells.remove(offset);
@@ -645,11 +652,11 @@ impl SheetFormulas {
         for id in self.ids() {
             let cell = slots
                 .location(id)
-                .map(|at| (at.row, at.column))
-                .unwrap_or_default();
-            let Some(entry) = slots.get_mut(id) else {
-                continue;
-            };
+                .expect("a formula has a location as long as it is in the index")
+                .local();
+            let entry = slots
+                .get_mut(id)
+                .expect("a formula leaves the index together with its entry");
             {
                 let _origin = entry.uses_names().then(|| FormulaOriginGuard::push(cell));
                 rewrite(cell, entry);
@@ -683,12 +690,12 @@ impl SheetFormulas {
                 .map(move |(row, id)| ((row, at), id))
         });
         for (key, id) in cells {
-            let Some(previous) = slots.location(id) else {
-                continue;
-            };
-            let Some(entry) = slots.get_mut(id) else {
-                continue;
-            };
+            let previous = slots
+                .location(id)
+                .expect("a formula has a location as long as it is in the index");
+            let entry = slots
+                .get_mut(id)
+                .expect("only this loop retires the ids taken from the index");
             // Two formulas meet at one address only when a shift saturates at
             // the last row or column; the later one is retired with the
             // moved-out ones.
@@ -828,15 +835,11 @@ impl SheetFormulas {
         }
 
         // Bounded conservative coalescing avoids replacing local edits with All.
-        // The buffer is full, so a nearest rectangle exists.
-        if let Some(nearest) = ranges
-            .iter()
-            .enumerate()
-            .min_by_key(|(_, range)| range.union(rect).area() - range.area())
-            .map(|(index, _)| index)
-        {
-            ranges[nearest] = ranges[nearest].union(rect);
-        }
+        let nearest = ranges
+            .iter_mut()
+            .min_by_key(|range| range.union(rect).area() - range.area())
+            .expect("the buffer is full");
+        *nearest = nearest.union(rect);
     }
 
     /// Marks every formula of the sheet dirty. Structural rewrites use it,

@@ -12,7 +12,7 @@ use std::rc::Rc;
 use super::argument::{Argument, Reference};
 use super::functions::module_of;
 use crate::calc::{Ast, Func, LAMBDA_CALL, SHEET_ROWS};
-use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::convert::{u32_from_usize, usize_from_u32, usize_from_u64};
 use crate::families::{is_resident, Module};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -76,9 +76,7 @@ impl Cut {
             return Ok(0..size);
         };
 
-        let counted = usize::try_from(count.unsigned_abs())
-            .unwrap_or(usize::MAX)
-            .min(size);
+        let counted = usize_from_u64(count.unsigned_abs()).min(size);
         let kept = match (self, count >= 0) {
             (Self::Take, true) => 0..counted,
             (Self::Take, false) => size - counted..size,
@@ -723,7 +721,9 @@ impl CellStore {
         } else {
             let key_of = |item: usize, key: &SortKey| {
                 let (row, column) = position(item, key.line);
-                reader.value(row, column).unwrap_or(Value::Blank)
+                reader
+                    .value(row, column)
+                    .expect("the items and the checked sort keys are lines of the array")
             };
             for item in (0..item_count).map(first_line) {
                 key_values.extend(sort_keys.iter().map(|key| key_of(item, key)));
@@ -795,7 +795,9 @@ impl CellStore {
         let value_of = |place: usize| {
             let (item, line) = (place.div_euclid(width), place % width);
             let (row, column) = if by_col { (line, item) } else { (item, line) };
-            reader.value(first_row(row), column).unwrap_or(Value::Blank)
+            reader
+                .value(first_row(row), column)
+                .expect("the places count only cells of the array")
         };
         if let (ValueRows::Matrix(matrix), None, false) = (&array, &groups, by_col) {
             matrix.try_each(&mut |value| {
@@ -1235,7 +1237,7 @@ mod tests {
     #[test]
     fn different_rows_of_ordinary_numbers_rarely_share_a_hash() {
         use super::items::hash_item_value;
-        use crate::convert::{div_floor, f64_from_usize};
+        use crate::convert::f64_from_usize;
         use crate::types::Value;
         use rustc_hash::{FxHashSet, FxHasher};
         use std::hash::Hasher;
@@ -1246,10 +1248,10 @@ mod tests {
         let kinds: [(&str, Cell); 5] = [
             ("0 and 1", |row, column| f64_from_usize((row >> column) & 1)),
             ("1, 2, 4, 8 and 16", |row, column| {
-                f64_from_usize(1 << (div_floor(row, 5usize.pow(column)) % 5))
+                f64_from_usize(1 << ((row / 5usize.pow(column)) % 5))
             }),
             ("multiples of 1,000", |row, column| {
-                1000.0 * f64_from_usize(div_floor(row, 5usize.pow(column)) % 5)
+                1000.0 * f64_from_usize((row / 5usize.pow(column)) % 5)
             }),
             ("dates in a row", |row, column| {
                 45_000.0 + f64_from_usize(row) + f64::from(column)

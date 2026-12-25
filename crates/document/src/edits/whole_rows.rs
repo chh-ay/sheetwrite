@@ -102,8 +102,6 @@ pub fn check_sort(
                 problems.extend(refused.into_iter().map(|cells| cells.problem));
             } else if !closed.is_empty() {
                 problems.extend(on_sheet.unsorted_by(area));
-            } else {
-                // Without a locked row, any order will do.
             }
         }
     }

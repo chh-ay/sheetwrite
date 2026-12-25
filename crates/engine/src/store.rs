@@ -80,9 +80,6 @@ pub(crate) mod pivot_output;
 pub(crate) mod pivot_tests;
 pub(crate) mod pivots;
 pub(crate) mod planned_unsaved_cells;
-mod precedents;
-#[cfg(test)]
-mod precedents_tests;
 pub(crate) mod range_transfer;
 mod recalculation;
 #[cfg(test)]
@@ -317,10 +314,6 @@ impl CellStore {
         self.sheets[sheet].cells.unsaved_places().collect()
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn range_fully_loaded(
         &self,
         sheet: u32,
@@ -360,10 +353,6 @@ impl CellStore {
         })
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn mark_range_clean(
         &mut self,
         sheet: u32,
@@ -389,10 +378,6 @@ impl CellStore {
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn pin_read_window(
         &mut self,
         sheet: u32,
@@ -451,10 +436,6 @@ impl CellStore {
         self.edit.begin_peer_edit();
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn set_number(&mut self, sheet: u32, row: usize, column: usize, value: f64, style: u32) {
         let handle = SheetHandle::from_raw(sheet);
         let revision = self.edit.next_cell_revision();
@@ -471,10 +452,6 @@ impl CellStore {
         });
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn set_bool(&mut self, sheet: u32, row: usize, column: usize, value: bool, style: u32) {
         let handle = SheetHandle::from_raw(sheet);
         let revision = self.edit.next_cell_revision();
@@ -491,10 +468,6 @@ impl CellStore {
         });
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn set_error(
         &mut self,
         sheet: u32,
@@ -522,10 +495,6 @@ impl CellStore {
         true
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn set_string(&mut self, sheet: u32, row: usize, column: usize, value: &str, style: u32) {
         let handle = SheetHandle::from_raw(sheet);
         if cell_key(row, column).is_none() {
@@ -652,10 +621,6 @@ impl CellStore {
         true
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn range_style_ids(
         &self,
         sheet: u32,
@@ -834,10 +799,6 @@ impl CellStore {
         true
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn set_formula(
         &mut self,
         sheet: u32,
@@ -937,10 +898,6 @@ impl CellStore {
         self.recalculated_rect_count()
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn admit_source_range(
         &self,
         sheet: u32,

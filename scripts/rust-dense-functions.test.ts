@@ -19,8 +19,11 @@ describe("long functions without a blank line", () => {
     expect(denseFunctions(`fn spaced() {\n${steps(12)}\n\n${steps(12)}\n}`)).toEqual([]);
   });
 
-  it("leaves out one expression, but not the steps inside it", () => {
+  it("leaves out one expression, but not the steps of a closure in it", () => {
     expect(denseFunctions(`fn table() {\n    check(&[\n${rows(30)}\n    ]);\n}`)).toEqual([]);
+    expect(
+      denseFunctions(`fn arms() {\n    match kind {\n${steps(30, "        ")}\n    }\n}`),
+    ).toEqual([]);
     expect(
       denseFunctions(`fn closure() {\n    with(|x| {\n${steps(30, "        ")}\n    })\n}`),
     ).toMatchObject([{ name: "closure" }]);

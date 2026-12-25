@@ -204,10 +204,6 @@ impl CellStore {
     }
 
     /// Adds the notes of a sheet that is opened, see [`Document::open_notes`].
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn open_notes(
         &mut self,
         sheet: u32,

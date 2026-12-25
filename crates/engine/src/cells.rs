@@ -244,7 +244,6 @@ fn write_paged_block(
 }
 
 /// `cell_count` copies of `fill`, or the message naming the cell buffer that could not be allocated.
-#[expect(clippy::map_err_ignore, reason = "the buffer name is the useful part")]
 fn dense_buffer<T: Copy>(cell_count: usize, fill: T, buffer: &str) -> Result<Vec<T>, String> {
     let mut values = Vec::new();
     values

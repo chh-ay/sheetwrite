@@ -399,8 +399,6 @@ impl<'t, 's> TokenView<'t, 's> {
             } else if matches!(tok, Tok::Comma) {
                 arguments.push((first, at));
                 first = at + 1;
-            } else {
-                // A token inside the current argument.
             }
             at += 1;
         }
@@ -768,8 +766,6 @@ fn changed_singles_in(
         } else if let Some((_, operand_end)) = view.bytes(index + 1, end) {
             add_edit(&mut edits, (token.start, token.end, "_xlfn.SINGLE("));
             add_edit(&mut edits, (operand_end, operand_end, ")"));
-        } else {
-            // An operand with no source text stays as written.
         }
     }
     replaced(source, &edits)
@@ -946,7 +942,7 @@ fn changed_formula_batch(
             let Some(slot) = changed_indices.get_mut(formulas.len()) else {
                 return Err("XLSX changed formula indices are shorter than the batch");
             };
-            *slot = u32::try_from(index).ok().ok_or(TOO_MANY_SOURCES)?;
+            *slot = u32::try_from(index).map_err(|_| TOO_MANY_SOURCES)?;
             formulas.push(converted);
         }
     }
@@ -958,7 +954,6 @@ fn changed_formula_batch(
 
 #[expect(
     clippy::fn_params_excessive_bools,
-    clippy::too_many_arguments,
     reason = "takes its JavaScript export's flat arguments"
 )]
 pub fn convert_xlsx_formulas(
@@ -1216,7 +1211,7 @@ fn export_formula_batch(
             let Some(slot) = changed_indices.get_mut(formulas.len()) else {
                 return Err("XLSX export formula buffers are shorter than the batch");
             };
-            *slot = u32::try_from(index).ok().ok_or(TOO_MANY_SOURCES)?;
+            *slot = u32::try_from(index).map_err(|_| TOO_MANY_SOURCES)?;
             formulas.push(converted);
         }
     }
@@ -1237,7 +1232,7 @@ fn array_formula_batch(joined: &str, ends: &[u32]) -> Result<Vec<u32>, &'static 
     for (index, &end) in ends.iter().enumerate() {
         let source = batch_source(joined, &mut previous, end, ascii)?;
         if is_dynamic_array(source, shapes) {
-            arrays.push(u32::try_from(index).ok().ok_or(TOO_MANY_SOURCES)?);
+            arrays.push(u32::try_from(index).map_err(|_| TOO_MANY_SOURCES)?);
         }
     }
     if previous.0 != joined.len() {
@@ -1250,10 +1245,6 @@ pub fn xlsx_array_formulas(joined: &str, ends: &[u32]) -> Result<Vec<u32>, &'sta
     array_formula_batch(joined, ends)
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "takes its JavaScript export's flat arguments"
-)]
 pub fn export_xlsx_formulas(
     joined: &str,
     ends: &[u32],

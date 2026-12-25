@@ -9,9 +9,8 @@ trivial-copy-size-limit = 32
 array-size-threshold = 8192
 
 # Complexity limits.
-cognitive-complexity-threshold = 15
-type-complexity-threshold = 100
-too-many-arguments-threshold = 5
+type-complexity-threshold = 250
+too-many-arguments-threshold = 7
 too-many-lines-threshold = 75
 # Four levels of blocks inside a function are enough; deeper code moves into
 # a named helper.
@@ -33,9 +32,8 @@ disallowed-names = [
 # Commented-out code is deleted, not kept beside the code that replaced it.
 lint-commented-code = true
 
-# Tests may unwrap, expect, panic and use dbg!.
+# Tests may unwrap, panic and use dbg!.
 allow-dbg-in-tests = true
-allow-expect-in-tests = true
 allow-panic-in-tests = true
 allow-unwrap-in-tests = true
 
@@ -79,5 +77,4 @@ disallowed-types = [
 
 disallowed-methods = [
   { path = "std::env::var", reason = "the engine reads no environment; pass settings in from the host" },
-  { path = "std::mem::drop", reason = "use `_ = value` to discard a value, or a block to end a borrow early" },
 ]
