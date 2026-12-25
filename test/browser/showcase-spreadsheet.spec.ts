@@ -921,6 +921,14 @@ test("the cell editor and the formula bar: result preview, one shared draft, mul
   const typed_end = (typed?.y ?? 0) + (typed?.height ?? 0);
   expect(Math.abs(typed_end - last_row.y - last_row.height)).toBeLessThanOrEqual(1);
   expect((filtered?.y ?? 0) + (filtered?.height ?? 0)).toBeLessThanOrEqual(last_row.y + 1);
+
+  // So does the help of a formula.
+  await page.keyboard.press("Escape");
+  await expect(grid_host).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.type("=SUM(");
+  const help = await settled_box(page, page.locator(".sheetwrite-formula-guide"));
+  expect((help?.y ?? 0) + (help?.height ?? 0)).toBeLessThanOrEqual(last_row.y + 1);
 });
 
 test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide, merge, Paste Special, Find, shortcuts @portability", async ({

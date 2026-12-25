@@ -5,7 +5,7 @@
 import { h } from "./dom.js";
 import type { EditNavigate, EditRect } from "./editor.js";
 import { listStep } from "./list-step.js";
-import { topAtCell } from "./menu-surface.js";
+import { positionAtCell } from "./menu-surface.js";
 import type { Theme } from "./types/render.js";
 import { seedWidgetTheme } from "./widget-theme.js";
 
@@ -131,10 +131,11 @@ export class EntryList {
 
   /** Put the list under the cell at `rect`, or over it near the grid's lower edge. */
   position(rect: EditRect): void {
-    const { offsetHeight: height, style } = this.element;
-    style.left = `${rect.x}px`;
-    style.top = `${topAtCell(rect.y + rect.h, rect.y, height, this.host.clientHeight)}px`;
+    const { style } = this.element;
     style.minWidth = `${Math.max(120, rect.w)}px`;
+    const { left, top } = positionAtCell(this.host, this.element, rect);
+    style.left = `${left}px`;
+    style.top = `${top}px`;
   }
 
   remove(): void {

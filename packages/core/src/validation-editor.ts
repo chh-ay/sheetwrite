@@ -1,7 +1,7 @@
 import { h } from "./dom.js";
 import type { EditNavigate, EditRect } from "./editor.js";
 import { listStep } from "./list-step.js";
-import { topAtCell } from "./menu-surface.js";
+import { positionAtCell } from "./menu-surface.js";
 import type { CellScalar } from "./types/cell.js";
 import type { DataValidationRule } from "./types/document.js";
 import type { Theme } from "./types/render.js";
@@ -31,6 +31,9 @@ function validation_label(value: CellScalar): string {
   if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
   return String(value);
 }
+
+/** Space between the cell and its list. */
+const LIST_GAP = 4;
 
 let list_count = 0;
 
@@ -86,17 +89,21 @@ export class ValidationEditor {
     const root = this.root;
     if (!root) return;
     this.rect = rect;
-    root.style.left = `${rect.x}px`;
-    root.style.minWidth = `${Math.max(120, rect.w)}px`;
-    let [below, above] = [rect.y + rect.h, rect.y];
-    // The box of a list in use covers the cell; a checkbox or a list alone sits beside it.
-    if (this.input && !this.idle) {
-      this.input.style.height = `${rect.h}px`;
-      [below, above] = [above, below];
+    const { listbox, input } = this;
+    if (listbox === null || input === null) {
+      const { left, top } = positionAtCell(this.host, root, rect);
+      root.style.left = `${left}px`;
+      root.style.top = `${top}px`;
+      return;
     }
-    const top = topAtCell(below, above, root.offsetHeight, this.host.clientHeight);
-    root.toggleAttribute("data-above", top === above - root.offsetHeight);
-    root.style.top = `${top}px`;
+    // The box lies over the cell, and the list under or over it.
+    root.style.left = `${rect.x}px`;
+    root.style.top = `${rect.y}px`;
+    root.style.minWidth = `${Math.max(120, rect.w)}px`;
+    input.style.height = this.idle ? "" : `${rect.h}px`;
+    const { left, top } = positionAtCell(this.host, listbox, rect, LIST_GAP);
+    listbox.style.left = `${left - rect.x}px`;
+    listbox.style.top = `${top - rect.y}px`;
   }
 
   cancel(notify = true): void {
