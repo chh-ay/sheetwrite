@@ -41,7 +41,10 @@ fn started_sheet() -> SheetWriter<Vec<u8>> {
         [1, 2]
     );
     let workbook = NewWorkbook {
-        sheets: vec![NewSheet::new("Sheet1")],
+        sheets: vec![NewSheet {
+            name: "Sheet1".to_owned(),
+            ..NewSheet::default()
+        }],
         formats,
         ..NewWorkbook::default()
     };

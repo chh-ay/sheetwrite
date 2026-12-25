@@ -43,6 +43,9 @@ import {
   xmlChildren,
 } from "./xml.js";
 
+/** What Excel shows for the first two fills of a file, whatever the file has there. */
+const RESERVED_FILLS: readonly Style["fill"][] = [undefined, { pattern: { style: "gray125" } }];
+
 /** The last built-in number format that has a code in English (US). */
 const LAST_BUILT_IN_FORMAT = 49;
 
@@ -1078,7 +1081,10 @@ export class ParsedStyles {
             ...own_typeface(font, normal_font),
             ...imported_font(font, color),
           }),
-          fill: fill_id > 1 ? imported_fill(fill, theme, context, color_warnings, part) : undefined,
+          fill:
+            fill_id < RESERVED_FILLS.length
+              ? RESERVED_FILLS[fill_id]
+              : imported_fill(fill, theme, context, color_warnings, part),
           borders: imported_borders(border, theme, context, color_warnings, part),
           alignment: without_defaults(imported_alignment(xmlChild(xf, "alignment"))),
           protection: without_default_protection(imported_protection(xmlChild(xf, "protection"))),
