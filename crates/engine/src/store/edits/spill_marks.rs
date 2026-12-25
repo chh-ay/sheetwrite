@@ -7,7 +7,7 @@ use sheetwrite_document::{
 };
 
 use super::undo_record::cell_at;
-use crate::sheet_handle::SheetHandle;
+use crate::eval::SpillHolderChange;
 use crate::store::CellStore;
 
 const MARK: ObjectType = ObjectType::SpillHolder;
@@ -16,10 +16,10 @@ impl CellStore {
     /// The marks that a calculated own edit still has to add or remove.
     pub(super) fn marks_of_own_edit(&self) -> Option<ObjectChanges> {
         let mut list = Vec::new();
-        for &[sheet, row, column, is_needed] in self.missing_spill_holder_changes().as_chunks().0 {
-            let sheet_id = self.tabs.id(SheetHandle::from_raw(sheet))?;
-            let (scope, cell) = (ObjectScope::Sheet(sheet_id.clone()), cell_at(row, column)?);
-            if is_needed == 1 {
+        for SpillHolderChange { cell: key, holds } in self.missing_spill_holder_changes() {
+            let scope = ObjectScope::Sheet(self.tabs.id(key.sheet)?.clone());
+            let cell = cell_at(key.row, key.column)?;
+            if holds {
                 let id = self.unused_mark_id(&scope, cell)?;
                 let object = DocumentObject::SpillHolder(SpillHolder { id, cell });
                 list.push(ObjectChange::Put { scope, object });

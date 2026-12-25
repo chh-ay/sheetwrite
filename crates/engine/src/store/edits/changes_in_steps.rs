@@ -7,7 +7,7 @@ use super::carried_along::CarriedAlong;
 use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
 use super::structural_changes::{is_structural, make_next, moves_cells};
-use crate::eval::RandomSource;
+use crate::eval::{RandomSource, SpillHolderChange};
 use crate::formula_slots::{ChangedFormulas, FormulaId};
 use crate::graph::{DirtyRect, DirtyState};
 use crate::store::CellStore;
@@ -55,7 +55,7 @@ struct BeforeSteps {
     spill_loops: Vec<Vec<AbsCellKey>>,
     circular_revision: u32,
     random_state: u64,
-    spill_holder_changes: Vec<u32>,
+    spill_holder_changes: Vec<SpillHolderChange>,
     moved_merges: Vec<(SheetId, DirtyRect)>,
 }
 

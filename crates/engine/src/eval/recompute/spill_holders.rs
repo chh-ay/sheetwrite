@@ -36,12 +36,11 @@ fn need_later_holders(data: &SheetData, blocked: SpillRange, needed: &mut Formul
     }
 }
 
-/// Out of line, so its callers share one copy.
-#[inline(never)]
-fn push_change(changes: &mut Vec<u32>, holder: Option<AbsCellKey>, holds: u32) {
-    if let Some(key) = holder {
-        changes.extend_from_slice(&[key.sheet.raw(), key.row, key.column, holds]);
-    }
+/// A mark that has to be set, or removed, so that everyone sees the same spills.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SpillHolderChange {
+    pub(crate) cell: AbsCellKey,
+    pub(crate) holds: bool,
 }
 
 impl CellStore {
@@ -73,12 +72,16 @@ impl CellStore {
     /// its spills, four numbers each: sheet, row, column, and 1 to set it or 0.
     pub fn take_spill_holder_changes(&mut self) -> Option<Vec<u32>> {
         let changes = std::mem::take(&mut self.spill_holder_changes);
-        (!changes.is_empty()).then_some(changes)
+        let numbers = changes
+            .iter()
+            .flat_map(|&SpillHolderChange { cell, holds }| {
+                [cell.sheet.raw(), cell.row, cell.column, u32::from(holds)]
+            });
+        (!changes.is_empty()).then(|| numbers.collect())
     }
 
-    /// A spill needs a mark when it holds cells that an earlier one wants. The numbers
-    /// are those of [`Self::take_spill_holder_changes`].
-    pub(crate) fn missing_spill_holder_changes(&self) -> Vec<u32> {
+    /// A spill needs a mark when it holds cells that an earlier one wants.
+    pub(crate) fn missing_spill_holder_changes(&self) -> Vec<SpillHolderChange> {
         let (marked, without_formula) = self.spill_holders();
         let mut needed = FormulaBits::default();
         for data in &self.sheets {
@@ -88,14 +91,13 @@ impl CellStore {
         }
 
         let mut changes = Vec::new();
-        for (ids, others, holds) in [(&needed, &marked, 1), (&marked, &needed, 0)] {
-            for id in ids.ids().filter(|&id| !others.contains(id)) {
-                push_change(&mut changes, self.formula_slots.location(id), holds);
-            }
+        for (ids, others, holds) in [(&needed, &marked, true), (&marked, &needed, false)] {
+            let missing = ids.ids().filter(|&id| !others.contains(id));
+            let cells = missing.filter_map(|id| self.formula_slots.location(id));
+            changes.extend(cells.map(|cell| SpillHolderChange { cell, holds }));
         }
-        for key in without_formula {
-            push_change(&mut changes, Some(key), 0);
-        }
+        let left = without_formula.into_iter();
+        changes.extend(left.map(|cell| SpillHolderChange { cell, holds: false }));
         changes
     }
 
