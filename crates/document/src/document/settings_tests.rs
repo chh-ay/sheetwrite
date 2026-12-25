@@ -1,8 +1,10 @@
-use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, Lines, Shift};
+use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineShift, Lines, Shift};
 
 use super::tests::{area, cell, changes, id, link, note, on_sheet, pivot, put_on, Random};
 use super::{Document, DocumentChanges, DocumentRefusal};
 use crate::areas::Areas;
+use crate::change::after_earlier_lines::{AfterEarlier, EarlierLines};
+use crate::change::Change;
 use crate::filter::{DynamicFilter, FilterCondition};
 use crate::formula::a1_text::A1Text;
 use crate::frozen_panes::{FrozenColumnCount, FrozenPanes, FrozenRowCount};
@@ -453,4 +455,89 @@ fn undoing_a_move_restores_the_settings() {
     }
 
     assert!(kept_count > 300, "{kept_count}");
+}
+
+/// What is left of a change of settings on "s1" after somebody else's edit of lines
+/// there, and whether a part is gone.
+fn after_earlier(change: SettingsChange, edit: LineShift) -> Option<(DocumentChanges, bool)> {
+    let earlier = EarlierLines {
+        sheet_id: &sheet("s1"),
+        edit,
+        formulas: &A1Text,
+    };
+    let after = Change::Document(settings_change("s1", change)).after(earlier);
+    let AfterEarlier::Left {
+        changes,
+        is_shortened,
+    } = after.unwrap()
+    else {
+        return None;
+    };
+    let [Change::Document(left)] = &*changes else {
+        panic!("{changes:?}");
+    };
+
+    Some((left.clone(), is_shortened))
+}
+
+#[test]
+fn a_waiting_height_goes_with_its_row() {
+    let hide = |first, last| {
+        let patch = RowPatch {
+            is_hidden: Some(true),
+            ..RowPatch::default()
+        };
+        let lines = Lines::between(Axis::Row, first, last).unwrap();
+        SettingsChange::Rows(LineRuns::new([(lines, patch)]).unwrap())
+    };
+    let second = Lines::new(Axis::Row, 1, 1).unwrap();
+    let left = |change, edit| {
+        let (after, is_shortened) = after_earlier(change, edit)?;
+        Some((after.settings[0].1.clone(), is_shortened))
+    };
+
+    let (insert, remove) = (LineShift::Insert(second), LineShift::Remove(second));
+    assert_eq!(left(hide(4, 4), insert), Some((hide(5, 5), false)));
+    assert_eq!(left(hide(4, 4), remove), Some((hide(3, 3), false)));
+    assert_eq!(left(hide(0, 4), remove), Some((hide(0, 3), true)));
+    assert_eq!(left(hide(1, 1), remove), None);
+}
+
+/// Everybody ends up with the same sheet, whoever's edit the server took first.
+#[test]
+fn a_waiting_change_does_what_it_would_have_done_before_the_lines() {
+    let mut random = Random(29);
+    let own = sheet("s1");
+    let mut compared_count = 0;
+    for round in 0..4_000 {
+        let mut first = two_sheets();
+        for _ in 0..random.below(5) {
+            first
+                .change(settings_change("s1", random.settings()))
+                .unwrap();
+        }
+
+        let Shift::Lines(edit) = random.shift() else {
+            continue;
+        };
+        let change = random.settings();
+        let Some((left, _)) = after_earlier(change.clone(), edit) else {
+            continue;
+        };
+
+        let moved = MovedCells::on_sheet(&own, Shift::Lines(edit));
+        let mut second = first.clone();
+        first.change(settings_change("s1", change.clone())).unwrap();
+        first
+            .move_cells(&moved, ObjectChanges::default(), &A1Text)
+            .unwrap();
+        second
+            .move_cells(&moved, ObjectChanges::default(), &A1Text)
+            .unwrap();
+        second.change(left).unwrap();
+        assert_eq!(first, second, "round {round}: {change:?}, {edit:?}");
+        compared_count += 1;
+    }
+
+    assert!(compared_count > 1_500, "{compared_count}");
 }
