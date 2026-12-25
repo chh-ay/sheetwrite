@@ -1,22 +1,22 @@
-//! Unpivot expands selected cells into typed attribute/value lanes, omitting only nulls.
+//! Unpivot turns the cells of some columns into rows of a name and a value, omitting only nulls.
+
+use sheetwrite_document::{NewQueryColumn, QueryColumn, QueryColumnType, QueryUnpivot};
 
 use crate::budget::OutputBudget;
 use crate::buffers::{at, at_mut, flat_index, row_index};
 use crate::column::{validate_names, Batch, Column, Value};
 use crate::keys::indexes;
-use crate::plan::{ColumnSpec, ColumnType, Diagnostic, Limits, OutputColumn};
+use crate::limits::{Diagnostic, Limits};
 
 const UNPIVOT_OUTPUT_COLUMNS: usize = 2;
 
 /// Count expansion before allocation; errors remain mixed values rather than nulls.
 pub(crate) fn unpivot(
     batch: &Batch,
-    ids: &[String],
-    attribute: &OutputColumn,
-    value: &OutputColumn,
+    step: &QueryUnpivot,
     limits: &Limits,
 ) -> Result<Batch, Diagnostic> {
-    let picked = indexes(batch, ids)?;
+    let picked = indexes(batch, &step.column_ids)?;
     let kept: Vec<u32> = (0..flat_index(batch.columns.len())?)
         .filter(|column| !picked.contains(column))
         .collect();
@@ -39,16 +39,8 @@ pub(crate) fn unpivot(
             ))
         })
         .collect::<Result<_, Diagnostic>>()?;
-    columns.push(Column::new(ColumnSpec {
-        id: attribute.id.clone(),
-        name: attribute.name.clone(),
-        column_type: ColumnType::Text,
-    }));
-    columns.push(Column::new(ColumnSpec {
-        id: value.id.clone(),
-        name: value.name.clone(),
-        column_type: ColumnType::Mixed,
-    }));
+    columns.push(new_column(&step.name_column, QueryColumnType::Text));
+    columns.push(new_column(&step.value_column, QueryColumnType::Mixed));
     validate_names(&columns)?;
 
     let mut budget = OutputBudget::new(limits);
@@ -74,4 +66,12 @@ pub(crate) fn unpivot(
     }
 
     Batch::new(columns, rows, limits)
+}
+
+fn new_column(column: &NewQueryColumn, column_type: QueryColumnType) -> Column {
+    Column::new(QueryColumn {
+        id: column.id.clone(),
+        name: column.name.clone(),
+        column_type,
+    })
 }

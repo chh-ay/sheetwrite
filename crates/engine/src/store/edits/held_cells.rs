@@ -1,5 +1,7 @@
 use sheetwrite_base::{Area, CellError, CellPos};
-use sheetwrite_document::{BlockCell, CellBlock, CellOffset, SheetArea, SheetId};
+use sheetwrite_document::{
+    BlockCell, CellBlock, CellOffset, DocumentObject, Link, ObjectType, SheetArea, SheetId,
+};
 
 use crate::cell_area::area_between;
 use crate::cells::{payload_num, payload_str_id};
@@ -29,6 +31,14 @@ fn places_of(area: Area) -> [usize; 4] {
         last.col.index(),
     ]
     .map(usize_from_u32)
+}
+
+const fn link(object: &DocumentObject) -> Option<&Link> {
+    if let DocumentObject::Link(own) = object {
+        Some(own)
+    } else {
+        None
+    }
 }
 
 impl CellStore {
@@ -70,6 +80,23 @@ impl CellStore {
             }
         }
         found.and_then(|at| area_between(at, at)).map(Area::first)
+    }
+
+    /// Blank, and without a sparkline, a note, a link or a merge that has all its cells there.
+    pub(super) fn has_nothing(&self, area: &SheetArea) -> bool {
+        let is_there = |own: Area| area.area.covers(own);
+        let on_cells = |kind| self.objects_on(&area.sheet_id, kind, &[area.area]);
+        let mut placed = [ObjectType::Note, ObjectType::Merge]
+            .into_iter()
+            .flat_map(on_cells)
+            .filter_map(DocumentObject::only_place);
+        let mut linked = on_cells(ObjectType::Link).into_iter().filter_map(link);
+
+        self.first_cell_not_loaded(area).is_none()
+            && self.first_content(area).is_none()
+            && on_cells(ObjectType::SparklineGroup).is_empty()
+            && !placed.any(is_there)
+            && !linked.any(|own| own.areas.as_slice().iter().copied().any(is_there))
     }
 
     pub(super) fn holds_block(&self, area: &SheetArea, block: &CellBlock) -> bool {

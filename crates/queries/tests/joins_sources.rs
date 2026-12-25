@@ -2,68 +2,69 @@
 
 mod support;
 
-use sheetwrite_queries::{
-    execute, parse_source, ColumnType, JoinKind, Limits, SourceSpec, Step, Value,
-};
-use support::{column, json_batch, owned_pairs, select};
+use sheetwrite_document::{from_json, ObjectId, QuerySource, QuerySteps};
+use sheetwrite_queries::{execute, parse_source, Batch, Limits, Value};
+use support::{columns_json, json_batch, json_source, steps, Columns};
 
-fn join(input: &str, keys: &[(&str, &str)], join: JoinKind) -> Step {
-    Step::Join {
-        input: input.to_owned(),
-        keys: owned_pairs(keys),
-        join,
-    }
+fn join(kind: &str, keys: &[(&str, &str)]) -> QuerySteps {
+    let pairs: Vec<String> = keys
+        .iter()
+        .map(|(left, right)| format!(r#"{{"leftColumnId":"{left}","rightColumnId":"{right}"}}"#))
+        .collect();
+    let list = pairs.join(",");
+    steps(&format!(
+        r#"{{"join":{{"queryId":"right","kind":"{kind}","keys":[{list}]}}}}"#
+    ))
+}
+
+#[expect(clippy::unwrap_used, reason = "a test helper: the id is not empty")]
+fn right_input(batch: Batch) -> [(ObjectId, Batch); 1] {
+    [(ObjectId::new("right").unwrap(), batch)]
 }
 
 #[test]
 fn all_join_kinds_match_null_and_duplicate_composite_keys() {
-    let left_json =
-        br#"[{"Key":null,"N":0},{"Key":"a","N":1},{"Key":"a","N":1},{"Key":"z","N":2}]"#;
-    let right_json = br#"[{"RightKey":null,"RightN":0},{"RightKey":"a","RightN":1},{"RightKey":"a","RightN":1},{"RightKey":"a","RightN":3}]"#;
+    let left_json = r#"[{"Key":null,"N":0},{"Key":"a","N":1},{"Key":"a","N":1},{"Key":"z","N":2}]"#;
+    let right_json = r#"[{"RightKey":null,"RightN":0},{"RightKey":"a","RightN":1},{"RightKey":"a","RightN":1},{"RightKey":"a","RightN":3}]"#;
 
     for (kind, rows, width) in [
-        (JoinKind::Inner, 5, 4),
-        (JoinKind::Left, 6, 4),
-        (JoinKind::Right, 6, 4),
-        (JoinKind::Full, 7, 4),
-        (JoinKind::LeftSemi, 3, 2),
-        (JoinKind::RightSemi, 3, 2),
-        (JoinKind::LeftAnti, 1, 2),
-        (JoinKind::RightAnti, 1, 2),
+        ("inner", 5, 4),
+        ("left", 6, 4),
+        ("right", 6, 4),
+        ("full", 7, 4),
+        ("leftSemi", 3, 2),
+        ("rightSemi", 3, 2),
+        ("leftAnti", 1, 2),
+        ("rightAnti", 1, 2),
     ] {
-        let plan = [join("right", &[("key", "rk"), ("n", "rn")], kind)];
         let right = json_batch(
             right_json,
-            vec![
-                column("rk", "RightKey", ColumnType::Text),
-                column("rn", "RightN", ColumnType::Number),
-            ],
+            &[("rk", "RightKey", "text"), ("rn", "RightN", "number")],
         );
-        let left = json_batch(
-            left_json,
-            vec![
-                column("key", "Key", ColumnType::Text),
-                column("n", "N", ColumnType::Number),
-            ],
-        );
-        let inputs = vec![("right".to_owned(), right)];
-        let output = execute(left, &plan, &inputs, &Limits::default()).unwrap();
+        let left = json_batch(left_json, &[("key", "Key", "text"), ("n", "N", "number")]);
+        let output = execute(
+            left,
+            &join(kind, &[("key", "rk"), ("n", "rn")]),
+            &right_input(right),
+            &Limits::default(),
+        )
+        .unwrap();
 
         assert_eq!(
             (output.row_count(), output.columns().len()),
             (rows, width),
-            "{kind:?}"
+            "{kind}"
         );
 
-        if matches!(kind, JoinKind::Inner | JoinKind::Full) {
+        if matches!(kind, "inner" | "full") {
             assert_eq!(output.value(0, 0).unwrap(), Value::Null);
         }
 
-        if kind == JoinKind::LeftAnti {
+        if kind == "leftAnti" {
             assert_eq!(output.value(0, 0).unwrap(), Value::Text("z"));
         }
 
-        if kind == JoinKind::RightAnti {
+        if kind == "rightAnti" {
             assert_eq!(output.value(1, 0).unwrap(), Value::Number(3.0));
         }
     }
@@ -71,31 +72,27 @@ fn all_join_kinds_match_null_and_duplicate_composite_keys() {
 
 #[test]
 fn join_growth_and_error_keys_fail_before_output() {
-    let plan = [join("right", &[("key", "right")], JoinKind::Inner)];
+    const KEY: Columns<'_> = &[("key", "Key", "number")];
+
+    let inner = join("inner", &[("key", "right")]);
     let right = json_batch(
-        br#"[{"Right":1},{"Right":1}]"#,
-        vec![column("right", "Right", ColumnType::Number)],
+        r#"[{"Right":1},{"Right":1}]"#,
+        &[("right", "Right", "number")],
     );
-    let inputs = vec![("right".to_owned(), right)];
+    let inputs = right_input(right);
     let limits = Limits {
         max_rows: 2,
         ..Limits::default()
     };
-    let left = json_batch(
-        br#"[{"Key":1},{"Key":1}]"#,
-        vec![column("key", "Key", ColumnType::Number)],
-    );
+    let left = json_batch(r#"[{"Key":1},{"Key":1}]"#, KEY);
 
     assert_eq!(
-        execute(left, &plan, &inputs, &limits).unwrap_err().code,
+        execute(left, &inner, &inputs, &limits).unwrap_err().code,
         "limit"
     );
 
-    let left = json_batch(
-        br#"[{"Key":"bad"}]"#,
-        vec![column("key", "Key", ColumnType::Number)],
-    );
-    let error = execute(left, &plan, &inputs, &Limits::default()).unwrap_err();
+    let with_error = json_batch(r#"[{"Key":"bad"}]"#, KEY);
+    let error = execute(with_error, &inner, &inputs, &Limits::default()).unwrap_err();
 
     assert_eq!(
         (error.code.as_str(), error.step, error.row),
@@ -111,40 +108,33 @@ fn join_byte_budget_counts_text_across_all_output_columns() {
     };
     let text = "x".repeat(64);
     let bytes = format!(r#"[{{"Key":1,"A":"{text}","B":"{text}"}}]"#);
-    let spec = SourceSpec::Json {
-        columns: vec![
-            column("key", "Key", ColumnType::Number),
-            column("a", "A", ColumnType::Text),
-            column("b", "B", ColumnType::Text),
-        ],
-        path: Vec::new(),
-    };
-    let left = parse_source(bytes.as_bytes(), &spec, &limits).unwrap();
+    let source = json_source(&[
+        ("key", "Key", "number"),
+        ("a", "A", "text"),
+        ("b", "B", "text"),
+    ]);
+    let left = parse_source(bytes.as_bytes(), &source, &limits).unwrap();
     let right = json_batch(
-        br#"[{"Right":1},{"Right":1}]"#,
-        vec![column("right", "Right", ColumnType::Number)],
+        r#"[{"Right":1},{"Right":1}]"#,
+        &[("right", "Right", "number")],
     );
-    let plan = [join("right", &[("key", "right")], JoinKind::Inner)];
 
-    let error = execute(left, &plan, &[("right".to_owned(), right)], &limits).unwrap_err();
+    let inner = join("inner", &[("key", "right")]);
+    let error = execute(left, &inner, &right_input(right), &limits).unwrap_err();
 
     assert_eq!(error.code, "limit");
 }
 
 #[test]
 fn csv_quoting_json_path_dates_and_missing_fields_follow_schema() {
-    let csv_schema = SourceSpec::Csv {
-        columns: vec![
-            column("name", "Name", ColumnType::Text),
-            column("number", "Value", ColumnType::Number),
-        ],
-        delimiter: b',',
-        headers: true,
-        empty_is_null: true,
-    };
+    let csv_columns = columns_json(&[("name", "Name", "text"), ("number", "Value", "number")]);
+    let csv_source: QuerySource = from_json(&format!(
+        r#"{{"csv":{{"sourceId":"s","columns":{csv_columns}}}}}"#
+    ))
+    .unwrap();
     let csv = parse_source(
         b"Name,Value\r\n\"a,b\",2\r\n\"line\nnext\",\r\n",
-        &csv_schema,
+        &csv_source,
         &Limits::default(),
     )
     .unwrap();
@@ -153,18 +143,17 @@ fn csv_quoting_json_path_dates_and_missing_fields_follow_schema() {
     assert_eq!(csv.value(0, 1).unwrap(), Value::Text("line\nnext"));
     assert_eq!(csv.value(1, 1).unwrap(), Value::Null);
 
-    let json_schema = SourceSpec::Json {
-        columns: vec![
-            column("date", "Date", ColumnType::Date),
-            column("time", "Time", ColumnType::DateTime),
-        ],
-        path: vec![String::from("result"), String::from("records")],
-    };
+    let json_columns = columns_json(&[("date", "Date", "date"), ("time", "Time", "dateTime")]);
+    let nested: QuerySource = from_json(&format!(
+        r#"{{"json":{{"sourceId":"s","columns":{json_columns},"path":["result","records"]}}}}"#
+    ))
+    .unwrap();
     let json = parse_source(
         br#"{"ignored":[1,2],"result":{"records":[{"Date":"1970-01-02","Time":"1970-01-01T00:00:00.000001"},{}]}}"#,
-        &json_schema,
+        &nested,
         &Limits::default(),
-    ).unwrap();
+    )
+    .unwrap();
 
     assert_eq!(json.value(0, 0).unwrap(), Value::Date(1));
     assert_eq!(json.value(1, 0).unwrap(), Value::DateTime(1));
@@ -173,46 +162,51 @@ fn csv_quoting_json_path_dates_and_missing_fields_follow_schema() {
 
 #[test]
 fn malformed_sources_and_duplicate_definitions_are_rejected() {
-    let schema = SourceSpec::Json {
-        columns: vec![column("key", "Key", ColumnType::Text)],
-        path: Vec::new(),
-    };
+    let source = json_source(&[("key", "Key", "text")]);
 
     for bytes in [
         br#"[{"Key":"a","Key":"b"}]"#.as_slice(),
-        br#"[] trailing"#.as_slice(),
-        br#"[null]"#.as_slice(),
+        br"[] trailing".as_slice(),
+        br"[null]".as_slice(),
     ] {
-        assert!(parse_source(bytes, &schema, &Limits::default()).is_err());
+        assert!(parse_source(bytes, &source, &Limits::default()).is_err());
     }
 
-    let batch = parse_source(br#"[{"Key":"a"}]"#, &schema, &Limits::default()).unwrap();
-    let plan = [select(&["key", "key"])];
+    let batch = parse_source(br#"[{"Key":"a"}]"#, &source, &Limits::default()).unwrap();
+    let twice = steps(r#"{"select":["key","key"]}"#);
 
     assert_eq!(
-        execute(batch, &plan, &[], &Limits::default())
+        execute(batch, &twice, &[], &Limits::default())
             .unwrap_err()
             .code,
         "duplicate-column"
     );
 
-    // Output columns become Excel table headers, which must differ in more than letter case
-    // in every alphabet, and in more than Unicode form ("Ä" as one character or as "A" and a
-    // combining diaeresis), as core's NFC header key compares them.
-    for (first, second) in [("Ä", "ä"), ("\u{00C4}", "A\u{0308}")] {
-        let cased = SourceSpec::Json {
-            columns: vec![
-                column("first", first, ColumnType::Text),
-                column("second", second, ColumnType::Text),
-            ],
-            path: Vec::new(),
-        };
-        assert_eq!(
-            parse_source(b"[]", &cased, &Limits::default())
-                .unwrap_err()
-                .code,
-            "duplicate-column",
-            "{first:?} and {second:?}"
-        );
-    }
+    // Output columns become the headers of a table, which are the same without case.
+    let cased = json_source(&[("first", "Ä", "text"), ("second", "ä", "text")]);
+    assert_eq!(
+        parse_source(b"[]", &cased, &Limits::default())
+            .unwrap_err()
+            .code,
+        "duplicate-column"
+    );
+}
+
+/// A file from a Mac can store `é` as a letter and an accent.
+#[test]
+fn a_column_spelled_with_another_e_acute_is_reported_as_missing() {
+    let (one_character, letter_and_accent) = ("Caf\u{e9}", "Cafe\u{301}");
+    let columns = columns_json(&[("cafe", one_character, "text")]);
+    let source: QuerySource = from_json(&format!(
+        r#"{{"csv":{{"sourceId":"s","columns":{columns}}}}}"#
+    ))
+    .unwrap();
+
+    let file = format!("{letter_and_accent}\nx\n");
+    let issue = parse_source(file.as_bytes(), &source, &Limits::default()).unwrap_err();
+
+    assert_eq!(
+        (issue.code.as_str(), issue.column.as_deref()),
+        ("column", Some("cafe"))
+    );
 }

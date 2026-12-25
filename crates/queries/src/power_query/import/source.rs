@@ -1,23 +1,92 @@
-use super::arguments::{conversions, identifier, name_or_names, names, text, Conversion};
-use super::{column_pairs, refuse, Outcome, COLUMN_COUNT_MAX, NUMBER_TYPE_LOSS};
-use crate::name_key::NameIndex;
-use crate::plan::ColumnType;
-use crate::power_query::syntax::{Expr, Kind};
-use crate::power_query::{
-    QuerySourceKind, HOST_SOURCE_MESSAGE, HOST_SOURCE_REASON, UTF8_CODE_PAGE,
+use sheetwrite_base::number_conversion::usize_from_u32;
+use sheetwrite_document::{
+    CsvSource, Delimiter, HostSource, JsonSource, PublicLocator, QueryColumnType, QueryColumns,
+    QuerySource, RecordPath, SourceId,
 };
 
-const DEFAULT_DELIMITER: u8 = b',';
+use super::arguments::{conversions, identifier, name_or_names, names, text, Conversion};
+use super::{column_pairs, refuse, Outcome, COLUMN_COUNT_MAX, NUMBER_TYPE_LOSS};
+use crate::name_index::NameIndex;
+use crate::power_query::syntax::{Expr, Kind};
+use crate::power_query::{HOST_SOURCE_MESSAGE, HOST_SOURCE_REASON, UTF8_CODE_PAGE};
 
-pub(super) type DeclaredColumn = (String, ColumnType);
+pub(super) type DeclaredColumn = (String, QueryColumnType);
 
-pub(super) struct TypedSource {
-    pub kind: QuerySourceKind,
-    pub source_id: String,
-    pub locator: Option<String>,
+pub(super) struct TypedSource<'a> {
+    pub origin: Origin<'a>,
     pub columns: Vec<DeclaredColumn>,
     pub binding_count: usize,
     pub loss: Option<&'static str>,
+}
+
+/// A source without its columns, which have no ids yet.
+pub(super) enum Origin<'a> {
+    Csv {
+        locator: &'a str,
+        delimiter: Delimiter,
+        has_no_header_row: bool,
+        keeps_empty_text: bool,
+    },
+    Json {
+        locator: &'a str,
+        path: Vec<&'a str>,
+    },
+    Host {
+        source_id: &'a str,
+    },
+}
+
+impl Origin<'_> {
+    /// A file is called by its address, as the M names it in no other way.
+    pub(super) fn with_columns(self, columns: QueryColumns) -> Outcome<QuerySource> {
+        const FUNCTION: &str = "Web.Contents";
+
+        let web = |address: &str| {
+            SourceId::new(address)
+                .zip(PublicLocator::new(address))
+                .map_or_else(|| refuse("source", FUNCTION), Ok)
+        };
+
+        Ok(match self {
+            Self::Csv {
+                locator,
+                delimiter,
+                has_no_header_row,
+                keeps_empty_text,
+            } => {
+                let (source_id, address) = web(locator)?;
+                QuerySource::Csv(CsvSource {
+                    source_id,
+                    locator: Some(address),
+                    columns,
+                    delimiter,
+                    has_no_header_row,
+                    keeps_empty_text,
+                })
+            }
+            Self::Json { locator, path } => {
+                let (source_id, address) = web(locator)?;
+                let Some(members) = RecordPath::new(owned(&path)) else {
+                    return refuse("limit", "Json.Document");
+                };
+                QuerySource::Json(JsonSource {
+                    source_id,
+                    locator: Some(address),
+                    columns,
+                    path: members,
+                })
+            }
+            Self::Host { source_id } => {
+                let Some(id) = SourceId::new(source_id) else {
+                    return refuse("source", source_id);
+                };
+                QuerySource::Host(HostSource {
+                    source_id: id,
+                    columns,
+                })
+            }
+        })
+    }
 }
 
 enum Table<'a> {
@@ -39,7 +108,7 @@ enum Table<'a> {
 
 struct CsvTable<'a> {
     locator: &'a str,
-    delimiter: u8,
+    delimiter: Delimiter,
     width: Option<usize>,
     header: Header<'a>,
     blanks: Option<Vec<&'a str>>,
@@ -55,7 +124,7 @@ enum Header<'a> {
     Selected(Vec<&'a str>),
 }
 
-pub(super) fn typed_source(bindings: &[(String, Expr)]) -> Outcome<TypedSource> {
+pub(super) fn typed_source(bindings: &[(String, Expr)]) -> Outcome<TypedSource<'_>> {
     let Some(((first_name, first), following)) = bindings.split_first() else {
         return refuse("source", "let");
     };
@@ -183,7 +252,7 @@ fn csv_document(arguments: &[Expr]) -> Outcome<CsvTable<'_>> {
     };
     let mut table = CsvTable {
         locator: web_locator(contents)?,
-        delimiter: DEFAULT_DELIMITER,
+        delimiter: Delimiter::COMMA,
         width: None,
         header: Header::Numbered,
         blanks: None,
@@ -208,11 +277,14 @@ impl<'a> CsvTable<'a> {
     fn set_option(&mut self, name: &str, value: &Expr) -> bool {
         match name {
             "Delimiter" => {
-                let Some([delimiter]) = text(value).map(str::as_bytes) else {
+                let Some([character]) = text(value).map(str::as_bytes) else {
                     return false;
                 };
-                self.delimiter = *delimiter;
-                sheetwrite_delimited::is_delimiter(*delimiter)
+                let Some(delimiter) = Delimiter::new(*character) else {
+                    return false;
+                };
+                self.delimiter = delimiter;
+                true
             }
             "Columns" => {
                 self.width = if let Kind::Number(count) = value.read() {
@@ -220,7 +292,7 @@ impl<'a> CsvTable<'a> {
                 } else {
                     None
                 }
-                .map(usize::from);
+                .map(usize_from_u32);
                 self.width.is_some()
             }
             "Encoding" => {
@@ -295,16 +367,16 @@ impl<'a> CsvTable<'a> {
         }
     }
 
-    /// The plan turns the empty texts of every column to null or of none, so the replacement
-    /// must name them all.
-    fn empty_is_null(&self, columns: &[String]) -> Outcome<bool> {
+    /// A source keeps the empty texts of every column or of none, so a replacement must name
+    /// them all.
+    fn keeps_empty_text(&self, columns: &[String]) -> Outcome<bool> {
         let Some(blanks) = &self.blanks else {
-            return Ok(false);
+            return Ok(true);
         };
 
         let replaced = NameIndex::new(blanks);
         if columns.iter().all(|column| replaced.contains(column)) {
-            Ok(true)
+            Ok(false)
         } else {
             refuse("argument", "Table.ReplaceValue")
         }
@@ -400,37 +472,37 @@ impl<'a> Table<'a> {
     }
 
     /// A source that does not say its columns has the listed ones.
-    fn typed(self, conversions: Vec<Conversion<'_>>, binding_count: usize) -> Outcome<TypedSource> {
+    fn typed(
+        self,
+        conversions: Vec<Conversion<'_>>,
+        binding_count: usize,
+    ) -> Outcome<TypedSource<'a>> {
         let listed: Vec<&str> = conversions.iter().map(|entry| entry.0).collect();
         let loss = conversions
             .iter()
             .any(|entry| !entry.1.is_exact)
             .then_some(NUMBER_TYPE_LOSS);
-        let (names, kind, source_id, locator) = match self {
+        let (names, origin) = match self {
             Table::Csv(table) => {
                 let names = table.column_names(&listed)?;
-                let kind = QuerySourceKind::Csv {
+                let origin = Origin::Csv {
+                    locator: table.locator,
                     delimiter: table.delimiter,
-                    headers: matches!(table.header, Header::Promoted | Header::Selected(_)),
-                    empty_is_null: table.empty_is_null(&names)?,
+                    has_no_header_row: matches!(table.header, Header::Numbered | Header::Named(_)),
+                    keeps_empty_text: table.keeps_empty_text(&names)?,
                 };
-                (names, kind, table.locator, Some(table.locator))
+                (names, origin)
             }
             Table::Records {
                 locator,
                 path,
                 names,
-            } => {
-                let kind = QuerySourceKind::Json { path: owned(&path) };
-                (owned(&names), kind, locator, Some(locator))
-            }
-            Table::Host { source_id } => (owned(&listed), QuerySourceKind::Host, source_id, None),
+            } => (owned(&names), Origin::Json { locator, path }),
+            Table::Host { source_id } => (owned(&listed), Origin::Host { source_id }),
             Table::Json { .. } => return refuse("schema", "Table.TransformColumnTypes"),
         };
         Ok(TypedSource {
-            kind,
-            source_id: source_id.to_owned(),
-            locator: locator.map(str::to_owned),
+            origin,
             columns: typed_columns(names, conversions)?,
             binding_count,
             loss,
@@ -471,7 +543,7 @@ fn typed_columns(
     names: Vec<String>,
     conversions: Vec<Conversion<'_>>,
 ) -> Outcome<Vec<DeclaredColumn>> {
-    let mut types = vec![ColumnType::Mixed; names.len()];
+    let mut types = vec![QueryColumnType::Mixed; names.len()];
     let known: Vec<&str> = names.iter().map(String::as_str).collect();
     let index = NameIndex::new(&known);
     for (name, mapping) in conversions {

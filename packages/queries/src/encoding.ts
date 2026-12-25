@@ -23,54 +23,6 @@ export function checkedU32(value: number): number {
   return value;
 }
 
-/** Host strings cross the seam as one UTF-8 buffer and one u32 offset buffer. */
-export function packStrings(values: readonly string[]): {
-  bytes: Uint8Array;
-  offsets: Uint32Array;
-} {
-  const encoder = new TextEncoder();
-  const chunks = values.map((value) => encoder.encode(value));
-  const offsets = new Uint32Array(chunks.length + 1);
-  let total = 0;
-
-  for (const [index, chunk] of chunks.entries()) {
-    total = checkedU32(total + chunk.length);
-    offsets[index + 1] = total;
-  }
-
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.length;
-  }
-
-  return { bytes, offsets };
-}
-
-/**
- * Splits a packed UTF-8 buffer at its u32 offsets. The decoder is fatal, so
- * invalid UTF-8 from the engine throws instead of becoming replacement
- * characters. Row text does not pass through here; it stays packed in its
- * column.
- */
-export function unpackStrings(bytes: Uint8Array, offsets: Uint32Array): string[] {
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  const strings: string[] = [];
-
-  for (let index = 0; index + 1 < offsets.length; index += 1) {
-    const start = offsets[index];
-    const end = offsets[index + 1];
-    if (start === undefined || end === undefined || start > end || end > bytes.length) {
-      throw new Error("Query engine returned invalid string offsets");
-    }
-
-    strings.push(decoder.decode(bytes.subarray(start, end)));
-  }
-
-  return strings;
-}
-
 /** The wire code of a column type. Codes 1 to 5 equal the mixed-column row tags; 7 marks a mixed column. */
 export function encodeType(type: QueryColumnType): number {
   return COLUMN_TYPE_CODES[type];

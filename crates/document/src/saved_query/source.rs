@@ -3,9 +3,10 @@ use crate::column_id::{is_a_name, ColumnId, ColumnName};
 use crate::record::{
     checked_list, checked_text, choice, one_of, record, write_list, write_string, Input, Record,
 };
+use sheetwrite_base::number_conversion::usize_from_u32;
+use sheetwrite_base::Axis;
 
-/// As many as a sheet has.
-pub(super) const COLUMN_COUNT_MAX: usize = 16_384;
+pub(super) const COLUMN_COUNT_MAX: usize = usize_from_u32(Axis::Column.length());
 const PATH_LENGTH_MAX: usize = 64;
 
 checked_text! {
@@ -156,5 +157,16 @@ one_of! {
         Csv(CsvSource) = "csv",
         Json(JsonSource) = "json",
         Host(HostSource) = "host",
+    }
+}
+
+impl QuerySource {
+    #[must_use]
+    pub const fn columns(&self) -> &QueryColumns {
+        match self {
+            Self::Csv(source) => &source.columns,
+            Self::Json(source) => &source.columns,
+            Self::Host(source) => &source.columns,
+        }
     }
 }

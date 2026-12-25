@@ -3,7 +3,7 @@
 use sheetwrite_base::Area;
 
 use crate::document::without_cells::{without_cells, WithoutCells};
-use crate::edits::allowed_change::{AllowedChange, EditedObject, OpenCells};
+use crate::edits::allowed_change::{AllowedChange, AskedCells, EditedObject};
 use crate::edits::plan::Planner;
 use crate::edits::problems::object_problem;
 use crate::edits::target::Refusal;
@@ -18,7 +18,7 @@ impl Planner<'_> {
     /// Returns whether one had them.
     pub(super) fn take_cells(
         &mut self,
-        taken: &[&OpenCells],
+        taken: &[AskedCells<'_>],
         object_type: ObjectType,
         keeps_them: impl Fn(&DocumentObject) -> bool,
     ) -> Result<bool, Refusal> {
@@ -27,7 +27,7 @@ impl Planner<'_> {
         };
         let sheet_id = &first.cells().sheet_id;
         let scope = ObjectScope::Sheet(sheet_id.clone());
-        let areas: Vec<Area> = taken.iter().map(|cells| cells.area()).collect();
+        let areas: Vec<Area> = taken.iter().map(|cells| cells.cells().area).collect();
         let mut has_taken = false;
 
         for before in self.workbook.objects_on(sheet_id, object_type, &areas) {

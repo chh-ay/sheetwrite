@@ -2,12 +2,14 @@
 
 These rules cover the Rust crates: what they all share (`crates/base`), what a
 workbook contains (`crates/document`), the CSV and TSV reader and writer
-(`crates/delimited`), the engine (`crates/engine`), its JavaScript exports
-(`crates/wasm`), the version-history kernel (`crates/history`), the query steps
-(`crates/queries`), Excel files (`crates/xlsx`) and the `sheetwrite` program
-(`crates/command-line`). All but the program compile to WebAssembly and run on
-one thread inside a page or a Node process. The engine also builds and tests as
-a plain Rust library, without any JavaScript dependency. It is the reason people pick
+(`crates/delimited`), the engine (`crates/engine`), comparing two versions
+(`crates/history`), the query steps (`crates/queries`), Excel files
+(`crates/xlsx`) and the `sheetwrite` program (`crates/command-line`). Three more
+crates make the WebAssembly modules that a page or a Node process loads, one
+each for the engine, the comparison and the queries: `crates/wasm`,
+`crates/wasm-history` and `crates/wasm-queries`. Only these three know
+JavaScript; all others build and test as plain Rust libraries. The modules run
+on one thread. The engine is the reason people pick
 Sheetwrite, so speed, code size and predictable failure come before
 convenience. The decision behind them is on #325.
 
@@ -291,7 +293,7 @@ Every change to code on an evaluation, load or edit path follows these. No WASM
 function may exceed 75,000 bytes (JavaScriptCore stops optimizing functions near
 100,000). Each engine module and the first load have a Brotli budget in
 `scripts/size-budgets.json`: the size CI measured on develop when the budgets
-were last set, plus a fixed headroom of 4,096 bytes. Pull requests share the
+were last set, plus a fixed headroom of 8,192 bytes. Pull requests share the
 headroom. A pull request leaves the budgets alone and states its Brotli change
 per module in its description. After each merge batch that used headroom, one
 pull request sets every budget to develop's measured size plus the headroom

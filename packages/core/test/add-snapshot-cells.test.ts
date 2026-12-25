@@ -56,8 +56,8 @@ it("saves the results of circular formulas and of those that read one", async ()
     cells,
     sheets: ["loop"],
     styles: [undefined],
-    onProblem: (problem) => {
-      throw new Error(`${problem.kind} ${problem.name}`);
+    onProblems: (problems) => {
+      expect(problems.flat()).toEqual([]);
     },
   });
 

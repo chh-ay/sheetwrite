@@ -1,15 +1,19 @@
-//! Checked flat buffers shared by typed columns and the WASM transfer format.
+//! Checked flat buffers of the typed columns.
 
 use std::num::TryFromIntError;
-use std::str::Utf8Error;
 use std::string::FromUtf8Error;
 
-use crate::plan::Diagnostic;
+use crate::limits::Diagnostic;
 
 const BITS_PER_BYTE: usize = 8;
 const MAX_TEXT_BYTES: usize = 64 * 1024 * 1024;
 
-pub(crate) type TextParts = (Vec<u8>, Vec<u32>);
+/// Texts one after the other: text `i` is `bytes[offsets[i]..offsets[i + 1]]`, in UTF-8.
+#[derive(Debug)]
+pub struct TextParts {
+    pub bytes: Vec<u8>,
+    pub offsets: Vec<u32>,
+}
 
 impl From<TryFromIntError> for Diagnostic {
     fn from(_: TryFromIntError) -> Self {
@@ -19,12 +23,6 @@ impl From<TryFromIntError> for Diagnostic {
 
 impl From<FromUtf8Error> for Diagnostic {
     fn from(_: FromUtf8Error) -> Self {
-        Self::new("utf8")
-    }
-}
-
-impl From<Utf8Error> for Diagnostic {
-    fn from(_: Utf8Error) -> Self {
         Self::new("utf8")
     }
 }
@@ -48,12 +46,6 @@ pub(crate) fn flat_index(index: usize) -> Result<u32, Diagnostic> {
     Ok(u32::try_from(index)?)
 }
 
-/// A length or index for the host, saturated at `u32::MAX` instead of wrapping. The engine's
-/// own decoders reject `u32::MAX` as a count, string index or text offset.
-pub(crate) fn saturating_u32(value: usize) -> u32 {
-    u32::try_from(value).unwrap_or(u32::MAX)
-}
-
 /// A packed row mask: bit i is row i, with low bits first in each byte.
 #[derive(Debug, Default)]
 pub(crate) struct Bits {
@@ -62,7 +54,7 @@ pub(crate) struct Bits {
 }
 
 impl Bits {
-    /// Adopts a host mask only when its length and unused high bits are canonical.
+    /// `None` of the bits past the last row may be set.
     pub(crate) fn from_bytes(bytes: Vec<u8>, row_count: usize) -> Result<Self, Diagnostic> {
         if bytes.len() != row_count.div_ceil(BITS_PER_BYTE) {
             return Err(Diagnostic::new("shape"));
@@ -129,7 +121,8 @@ impl Default for Texts {
 }
 
 impl Texts {
-    pub(crate) fn from_parts(bytes: Vec<u8>, offsets: Vec<u32>) -> Result<Self, Diagnostic> {
+    pub(crate) fn from_parts(parts: TextParts) -> Result<Self, Diagnostic> {
+        let TextParts { bytes, offsets } = parts;
         if bytes.len() > MAX_TEXT_BYTES {
             return Err(Diagnostic::limit());
         }
@@ -142,8 +135,8 @@ impl Texts {
         }
 
         let mut previous = 0;
-        for &host_offset in &offsets {
-            let offset = row_index(host_offset)?;
+        for &given in &offsets {
+            let offset = row_index(given)?;
             if offset < previous || !text.is_char_boundary(offset) {
                 return Err(Diagnostic::new("shape"));
             }
@@ -186,6 +179,9 @@ impl Texts {
     }
 
     pub(crate) fn into_parts(self) -> TextParts {
-        (self.bytes.into_bytes(), self.offsets)
+        TextParts {
+            bytes: self.bytes.into_bytes(),
+            offsets: self.offsets,
+        }
     }
 }
