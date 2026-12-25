@@ -180,8 +180,8 @@ fn problems_of_others(others: &[SheetArea], workbook: &impl UndoableWorkbook) ->
 fn list_moves(moved: &Change, workbook: &impl UndoableWorkbook, list: &mut PlannedList) {
     let named = |sheet_id: &SheetId, area| reference(&on_sheet(sheet_id, area), workbook);
     let shifted = |sheet_id: &SheetId, edit: LineShift, cells: Option<Area>| {
-        let parts = cells.map_or_else(Vec::new, |area| edit.split(area));
-        let moves = parts.into_iter().filter(|(before, after)| before != after);
+        let parts = cells.into_iter().flat_map(|area| edit.split(area));
+        let moves = parts.filter(|(before, after)| before != after);
         let places = moves.map(|(before, after)| NewPlace {
             source: named(sheet_id, before),
             target: named(sheet_id, after),

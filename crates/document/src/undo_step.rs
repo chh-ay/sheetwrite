@@ -270,7 +270,7 @@ fn place_after(change: &Change, place: SheetArea) -> Vec<SheetArea> {
             return vec![place];
         }
 
-        let parts = edit.split(place.area).into_iter();
+        let parts = edit.split(place.area);
         return parts.map(|(_, area)| on_sheet(sheet, area)).collect();
     }
 

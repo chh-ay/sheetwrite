@@ -3,7 +3,6 @@
 mod moves;
 mod undo;
 
-pub(super) use moves::lines_past_the_end;
 pub(super) use moves::Judged;
 pub(super) use undo::count_of_first_part;
 pub(super) use undo::NotUndone;

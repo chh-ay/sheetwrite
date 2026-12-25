@@ -75,7 +75,7 @@ impl CellStore {
             })
     }
 
-    /// Blank, and without a note, a link or a merge that has all its cells there.
+    /// Blank, and without a sparkline, a note, a link or a merge that has all its cells there.
     pub(super) fn has_nothing(&self, area: &SheetArea) -> bool {
         let is_there = |own: Area| area.area.covers(own);
         let on_cells = |kind| self.objects_on(&area.sheet_id, kind, &[area.area]);
@@ -86,6 +86,7 @@ impl CellStore {
         let mut linked = on_cells(ObjectType::Link).into_iter().filter_map(link);
 
         self.is_area_blank(area)
+            && on_cells(ObjectType::SparklineGroup).is_empty()
             && !placed.any(is_there)
             && !linked.any(|own| own.areas.as_slice().iter().copied().any(is_there))
     }

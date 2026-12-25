@@ -10,7 +10,6 @@ use sheetwrite_document::{
 
 use super::changes_in_steps::WholeEdit;
 use super::open_workbook::{MadeEdit, OpenWorkbook};
-use crate::query::find::formats::tests::packed_locale;
 use crate::shown_numbers::NumberFormatter;
 use crate::store::pivot_tests::{fixture, PivotPayload, SUM};
 use crate::store::CellStore;
@@ -72,10 +71,8 @@ fn open<T>(
     then: impl FnOnce(OpenWorkbook<'_>) -> T,
 ) -> (T, Option<MadeEdit>) {
     let permissions = Permissions::new(Vec::new()).unwrap();
-    let mut numbers = NumberFormatter::default();
-    assert!(numbers.set_locales(&packed_locale()));
     let read_typing = |text: &str, is_text_cell: bool, locale: &str| {
-        numbers.typed_input(text, is_text_cell, locale)
+        NumberFormatter::default().typed_input(text, is_text_cell, locale)
     };
     let mut made = None;
     let answer = then(OpenWorkbook::new(
@@ -303,6 +300,35 @@ fn a_typed_text_and_a_format_start_from_what_the_cell_shows() {
     let cleared = apply(&mut store, both).0;
     assert_eq!(cleared.status, EditStatus::Changed);
     assert!(codes(&cleared).is_empty());
+}
+
+/// B is German, whose signs the engine knows, and C is Italian.
+#[test]
+fn a_text_typed_in_an_unknown_language_is_refused_with_a_way_out() {
+    let mut store = store();
+    let columns = r#"[
+        {"firstIndex":1,"lastIndex":1,"settings":{"numberLocale":"de-DE"}},
+        {"firstIndex":2,"lastIndex":2,"settings":{"numberLocale":"it-IT"}}
+    ]"#;
+    let settings = SettingsChange::Columns(from_json(columns).unwrap());
+    let of_sheet = DocumentChanges {
+        settings: vec![(SheetId::new("s1").unwrap(), settings)],
+        ..DocumentChanges::default()
+    };
+    store.make_confirmed(&[Change::Document(of_sheet)]).unwrap();
+
+    let typed =
+        |target: &str| format!(r#"[{{"action":"enterText","target":"{target}","text":"1,5"}}]"#);
+    apply(&mut store, &typed("Data!B2"));
+    assert_eq!(store.get_cell(0, 1, 1).num(), 1.5);
+
+    let (refused, made) = apply(&mut store, &typed("Data!C2"));
+    assert!(made.is_none());
+    let [problem] = refused.problems.as_slice() else {
+        panic!("{:?}", refused.problems);
+    };
+    assert!(problem.message.contains("\"it-IT\""), "{}", problem.message);
+    assert!(problem.hint.contains("number locale"), "{}", problem.hint);
 }
 
 /// Row 3 is locked and becomes row 4.

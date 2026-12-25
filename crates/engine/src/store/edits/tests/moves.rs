@@ -127,6 +127,11 @@ fn cells_come_and_go_and_move_with_the_formulas_that_read_them() {
         assert_eq!(store.formula_source(0, 0, 7).unwrap(), "=A4", "undo {edit}");
         assert_eq!(store.get_cell(0, 4, 0).num().to_bits(), 5.0f64.to_bits());
     }
+
+    // Nothing is left to push below the last row.
+    let last_cell = r#"[{"action":"insertCells","target":"Data!A12","shift":"down"}]"#;
+    let result = apply(&mut numbered(), last_cell).0;
+    assert_eq!(result.status, EditStatus::Unchanged);
 }
 
 #[test]
@@ -325,6 +330,14 @@ fn on_a_sheet_of_full_size_only_blank_rows_fall_off_the_end() {
         "Data!A1048575:B1048576".to_owned(),
     )];
     assert_eq!(codes(&apply(&mut filled, insert).0), refused);
+
+    let mut unloaded = CellStore::new();
+    let sheet = unloaded.new_paged_sheet(2, rows, 0, 1 << 20, 0).unwrap();
+    unloaded.set_sheet_name(sheet, "s1", "Data");
+    let result = apply(&mut unloaded, insert).0;
+    let [(ProblemCode::NotLoaded, _)] = codes(&result)[..] else {
+        panic!("{:?}", codes(&result));
+    };
 }
 
 #[test]
@@ -346,6 +359,11 @@ fn moves_that_cannot_be_made_say_why_and_change_nothing() {
         // The note in H12 would leave the sheet.
         (
             r#"{"action":"insertCells","target":"Data!H3","shift":"down"}"#,
+            ProblemCode::OutsideSheet,
+        ),
+        // As would the sparkline in G12.
+        (
+            r#"{"action":"insertCells","target":"Data!G3","shift":"down"}"#,
             ProblemCode::OutsideSheet,
         ),
         (
@@ -382,6 +400,10 @@ fn moves_that_cannot_be_made_say_why_and_change_nothing() {
             &[
                 ("note", r#"{"id":"n1","cell":"H12","text":"last"}"#),
                 ("merge", r#"{"id":"m1","area":"D5:D6"}"#),
+                (
+                    "sparklineGroup",
+                    r#"{"id":"g1","sparklineType":"line","sparklines":[{"cell":"G12","source":{"name":"Totals"}}]}"#,
+                ),
             ],
         );
         let before = whole_store(&store);

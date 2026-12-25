@@ -18,11 +18,6 @@ use crate::report::{
 use crate::saved_workbook::SaveTarget;
 use crate::workbook_file::WorkbookFile;
 
-/// The names by which the reader lists what it doesn't read.
-const SHEET_PROTECTION: &str = "sheet protection";
-const UNCHECKED_CONTENT: [&str; 3] = ["data validation rules", "merged cells", "protected ranges"];
-const PIVOT_TABLES: &str = "pivot tables";
-
 const PROBLEMS_LISTED_MAX: usize = 1_000;
 
 /// What a list of edits does to the workbook.
@@ -154,10 +149,8 @@ fn protected_sheets(workbook: &WorkbookFile) -> Vec<Problem> {
     let mut problems = Vec::new();
     for sheet in &workbook.sheets {
         let has_edits = sheet.changed_cells().next().is_some();
-        let is_protected = sheet
-            .skipped
-            .iter()
-            .any(|content| content.name == SHEET_PROTECTION);
+        let mut codes = sheet.problems.iter().map(|problem| problem.code);
+        let is_protected = codes.any(|code| code == ProblemCode::SheetProtectionNotRead);
         if has_edits && is_protected {
             let message = format!("The sheet {} is protected.", sheet.name);
             let problem = Problem::new(ProblemCode::Protected, message);
@@ -176,20 +169,18 @@ fn unchecked_content(workbook: &WorkbookFile) -> Vec<Problem> {
             continue;
         }
 
-        let names = sheet.skipped.iter().map(|content| &*content.name);
-        for name in names.filter(|name| UNCHECKED_CONTENT.contains(name)) {
+        let unread = sheet.problems.iter();
+        for rules in unread.filter(|problem| problem.code == ProblemCode::EditRulesNotRead) {
             let message = format!(
-                "The sheet {} has {name}, and the edits were not checked against them.",
-                sheet.name
+                "{} The edits on the sheet {} were not checked against this.",
+                rules.message, sheet.name
             );
             problems.push(Problem::new(ProblemCode::NotChecked, message));
         }
     }
 
-    let has_pivots = workbook
-        .skipped
-        .iter()
-        .any(|content| content.name == PIVOT_TABLES);
+    let mut codes = workbook.problems.iter().map(|problem| problem.code);
+    let has_pivots = codes.any(|code| code == ProblemCode::PivotTableNotRead);
     if has_pivots && workbook.has_edits() {
         let message = "Pivot tables keep their own copy of the cells, which stays as it was.";
         let problem = Problem::new(ProblemCode::NotChecked, message);

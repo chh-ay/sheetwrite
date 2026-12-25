@@ -14,7 +14,7 @@ use crate::edits::closed_cells::{
     closed_cells, closed_ranges, lock_references, locked_on_sheet, refused_content,
     refused_on_sheet, ClosedBy,
 };
-use crate::edits::problems::{fixed_problem, refused_by_reason};
+use crate::edits::problems::{fixed_problem, not_loaded_problem, refused_by_reason};
 use crate::edits::target::Target;
 use crate::edits::workbook::{CalculatedCells, EditedSheet, EditedWorkbook, ProtectedWorkbook};
 use crate::formula::EndFromCell;
@@ -119,7 +119,7 @@ fn none_or(problems: Vec<Problem>) -> Judged<()> {
 
 /// The last lines of a sheet that has as many as Excel allows, when an insert needs their
 /// place.
-pub(in crate::edits) fn lines_past_the_end(sheet: &EditedSheet, shift: LineShift) -> Option<Lines> {
+fn lines_past_the_end(sheet: &EditedSheet, shift: LineShift) -> Option<Lines> {
     let LineShift::Insert(inserted) = shift else {
         return None;
     };
@@ -143,6 +143,23 @@ pub(super) fn shift_problems(
     }
 }
 
+/// Only blank cells may be pushed off the end of the sheet.
+fn lost_cells(lost: &Target<'_>, workbook: &dyn EditedWorkbook) -> Option<Problem> {
+    let cells = lost.sheet_area(lost.area);
+    if let Some(unknown) = workbook.cells_not_loaded(&cells) {
+        return Some(not_loaded_problem(lost.reference(unknown)));
+    }
+    if workbook.has_nothing(&cells) {
+        return None;
+    }
+
+    let reference = lost.reference(lost.area);
+    let message = format!("{reference} isn't blank and would leave the sheet.");
+    let problem = Problem::new(ProblemCode::OutsideSheet, message)
+        .with_hint("Clear these cells first, or insert fewer.");
+    Some(problem.at(reference))
+}
+
 fn line_problems(
     sheet: &EditedSheet,
     shift: LineShift,
@@ -152,11 +169,17 @@ fn line_problems(
     let on_sheet = |action| refused_on_sheet(sheet, action, workbook).into_iter();
     let mut problems: Vec<Problem> = match shift {
         // As in Excel: closed cells move along and stay closed.
-        LineShift::Insert(lines) => on_sheet(match lines.axis() {
-            Axis::Row => SheetAction::InsertRows,
-            Axis::Column => SheetAction::InsertColumns,
-        })
-        .collect(),
+        LineShift::Insert(lines) => {
+            let action = match lines.axis() {
+                Axis::Row => SheetAction::InsertRows,
+                Axis::Column => SheetAction::InsertColumns,
+            };
+            let lost = lines_past_the_end(sheet, shift).and_then(|last| {
+                let area = sheet.cells.with_lines(last);
+                lost_cells(&Target { sheet, area }, workbook)
+            });
+            on_sheet(action).chain(lost).collect()
+        }
         LineShift::Remove(lines) => {
             let action = match lines.axis() {
                 Axis::Row => SheetAction::DeleteRows,
@@ -198,8 +221,11 @@ fn push_problems(
         closed.chain(pivot_problem(&target, workbook))
     });
 
+    let lost = cells_pushed_off(sheet.cells, part)
+        .and_then(|area| lost_cells(&Target { sheet, area }, workbook));
+
     let on_sheet = refused_on_sheet(sheet, SheetAction::PushCells, workbook);
-    on_sheet.into_iter().chain(held).collect()
+    on_sheet.into_iter().chain(held).chain(lost).collect()
 }
 
 fn closed_problems(
@@ -217,8 +243,8 @@ fn closed_problems(
 fn tears_pivot(shift: LineShift, pivot: Area) -> bool {
     let is_taken_along = matches!(shift, LineShift::Move(moved)
         if moved.from().intersection(pivot.lines(shift.axis())).is_some());
-    let parts = shift.split(pivot);
-    let is_whole = matches!(parts.as_slice(), [(part, _)] if *part == pivot);
+    let mut parts = shift.split(pivot);
+    let is_whole = parts.next().is_some_and(|(part, _)| part == pivot) && parts.next().is_none();
 
     is_taken_along || !is_whole
 }
@@ -228,6 +254,18 @@ fn tears_pivot(shift: LineShift, pivot: Area) -> bool {
 fn pivot_problem(target: &Target<'_>, workbook: &dyn EditedWorkbook) -> Option<Problem> {
     let pivot = workbook.fixed_cells(&target.sheet.sheet_id, &[target.area], false)?;
     Some(fixed_problem(pivot, target.sheet))
+}
+
+fn cells_pushed_off(whole_sheet: Area, part: PartShift) -> Option<Area> {
+    let LineShift::Insert(inserted) = part.shift() else {
+        return None;
+    };
+    let axis = inserted.axis();
+    let last = whole_sheet.lines(axis).last();
+    let first = (last + 1).saturating_sub(inserted.count());
+
+    let lines = Lines::between(axis, first.max(inserted.first()), last)?;
+    Some(whole_sheet.with_lines(lines).with_lines(part.across()))
 }
 
 /// Whole lines take their locks along, but only a lock can move with them: not a range
