@@ -76,7 +76,7 @@ class CellStore
     filterRowsMulti: (sheet: number, columns: Uint32Array | number[], kinds: Uint8Array | number[], flags: Uint8Array | number[], nums: Float64Array | number[], num_counts: Uint32Array | number[], text_counts: Uint32Array | number[], value_nums: Float64Array | number[], value_texts: string[]) => Uint32Array;
     findTextsBuild: (cells: number) => boolean;
     findTextsEnd: () => void;
-    findTextsFormats: (sheet: number, locales: string[], codes: string[], style_codes: Uint32Array | number[], column_codes: Uint32Array | number[], column_tags: Uint32Array | number[], formulas: boolean) => boolean;
+    findTextsFormats: (sheet: number, locales: string[], tags: string[], codes: string[], style_codes: Uint32Array | number[], column_codes: Uint32Array | number[], column_tags: Uint32Array | number[], formulas: boolean) => boolean;
     findTextsStart: (sheet: number) => void;
     forgetUnsavedCells: () => void;
     formulaMatrixResourceStats: () => Float64Array;
@@ -197,7 +197,7 @@ class CsvExport
     problems: () => Uint32Array;
     rows: (store: CellStore, sheet: number, rows: Uint32Array | number[]) => number;
     take: () => Uint8Array;
-    static create: (sheet: number, delimiter: number, encoding: number, has_line_feed_only: boolean, has_mark: boolean, content: number, prefix_formula_like_text: boolean, columns: Uint32Array | number[], locales: string[], codes: string[], style_codes: Uint32Array | number[], column_codes: Uint32Array | number[], column_tags: Uint32Array | number[]) => CsvExport | undefined
+    static create: (sheet: number, delimiter: number, encoding: number, has_line_feed_only: boolean, has_mark: boolean, content: number, prefix_formula_like_text: boolean, columns: Uint32Array | number[], locales: string[], tags: string[], codes: string[], style_codes: Uint32Array | number[], column_codes: Uint32Array | number[], column_tags: Uint32Array | number[]) => CsvExport | undefined
   }
 
 class CsvImport
@@ -448,7 +448,7 @@ interface InitOutput
       number];
     readonly cellstore_findTextsBuild: (a: number, b: number) => number;
     readonly cellstore_findTextsEnd: (a: number) => void;
-    readonly cellstore_findTextsFormats: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => number;
+    readonly cellstore_findTextsFormats: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => number;
     readonly cellstore_findTextsStart: (a: number, b: number) => void;
     readonly cellstore_forgetUnsavedCells: (a: number) => void;
     readonly cellstore_formulaMatrixResourceStats: (a: number) => [number,
@@ -610,7 +610,7 @@ interface InitOutput
       number];
     readonly csvUsedSize: (a: number, b: number, c: number, d: number, e: number, f: number) => [number,
       number];
-    readonly csvexport_create: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number) => number;
+    readonly csvexport_create: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number) => number;
     readonly csvexport_names: (a: number, b: number, c: number) => void;
     readonly csvexport_problems: (a: number) => [number,
       number];
@@ -718,6 +718,8 @@ interface InitOutput
     readonly movelosses_names: (a: number) => [number,
       number];
     readonly numberformatter_entryFormats: (a: number, b: number, c: number) => [number,
+      number,
+      number,
       number];
     readonly numberformatter_new: () => number;
     readonly numberformatter_readColumn: (a: number, b: number, c: number, d: number, e: number, f: number) => [number,
@@ -728,8 +730,11 @@ interface InitOutput
       number,
       number,
       number];
-    readonly numberformatter_setLocales: (a: number, b: number, c: number) => number;
+    readonly numberformatter_setLocales: (a: number, b: number, c: number) => [number,
+      number];
     readonly numberformatter_showNumbers: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number,
+      number,
+      number,
       number];
     readonly numberformatter_showText: (a: number, b: number, c: number, d: number, e: number) => [number,
       number];
@@ -947,7 +952,7 @@ class NumberFormatter
     free: () => void;
     readColumn: (text: string, spans: Uint32Array | number[], holds_dates: boolean) => Float64Array;
     readEntries: (text: string, spans: Uint32Array | number[], locale: string) => Float64Array;
-    setLocales: (packed: string[]) => boolean;
+    setLocales: (packed: string[]) => void;
     showNumbers: (numbers: Float64Array | number[], indices: Uint32Array | number[], formats: string[], places: Uint8Array | number[]) => Uint8Array;
     showText: (text: string, code: string) => string
   }
