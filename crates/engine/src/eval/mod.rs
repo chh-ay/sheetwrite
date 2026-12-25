@@ -434,7 +434,7 @@ impl CellStore {
         // payload directly instead of resolving the overlay a second time.
         let (kind, payload) = if source_kind == KIND_EMPTY {
             match data.cells.calculated_cell_at(i) {
-                Some(_) if self.waits_for_filler(sheet, (row, column), pass) => (KIND_EMPTY, 0),
+                Some(_) if self.waits_for_filler(sheet, row, column, pass) => (KIND_EMPTY, 0),
                 filled => filled.unwrap_or((KIND_EMPTY, 0)),
             }
         } else {
@@ -450,7 +450,7 @@ impl CellStore {
             return literal_cell_value(&self.strings, kind, payload);
         }
 
-        self.formula_cell_value(sheet, data, (row, column), pass)
+        self.formula_cell_value(sheet, data, row, column, pass)
     }
 
     /// Evaluates a formula without consulting or filling its pass result.

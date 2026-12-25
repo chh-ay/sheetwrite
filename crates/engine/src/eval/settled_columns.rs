@@ -356,7 +356,7 @@ impl CellStore {
         let (source_kind, source_payload) = data.cells.source_at(index);
         if source_kind == KIND_EMPTY {
             let filled = data.cells.calculated_cell_at(index);
-            if filled.is_some() && Self::open_filler(data, (row, column), pass).is_some() {
+            if filled.is_some() && Self::open_filler(data, row, column, pass).is_some() {
                 return None;
             }
             return Some(filled.unwrap_or((KIND_EMPTY, 0)));

@@ -3,9 +3,9 @@
 use crate::formula_slots::{FormulaBits, FormulaId, FormulaMap};
 use crate::types::{CellRange, Value};
 
-/// Nothing of it is forgotten while a pass iterates, also when the cells of the spills
-/// change, so the pass ends: loops only grow together, and those that open others
-/// without a way back form no circle.
+/// What [`Self::join`] put together stays together, also when the cells of the spills
+/// change, so the pass ends: such loops only grow, and those that open others without
+/// a way back form no circle.
 #[derive(Default)]
 pub(crate) struct PassLoops {
     /// Spills in a loop that started again from empty cells.
@@ -15,15 +15,13 @@ pub(crate) struct PassLoops {
     /// Formulas whose result stays until a spill outside their loop changes what
     /// they read.
     closed: FormulaBits,
-    /// Formulas beside a loop that get their result before it ends.
-    went_first: FormulaBits,
     /// What the formulas of loops that iterate showed before the pass.
     starts: FormulaMap<Option<Value>>,
 
-    /// The loop of each formula that was in one.
+    /// The loops that [`Self::join`] made: of each formula, and their members.
     loop_of: FormulaMap<usize>,
     members: Vec<Vec<FormulaId>>,
-    /// Which of the settled loops, counted up, each formula was in last.
+    /// Which of the settled loops, counted up, each formula is in; 0 for none.
     settled_in: FormulaMap<usize>,
     settled_count: usize,
     /// Settled loops that ran again: the formula in the loop, and the spill outside
@@ -40,20 +38,6 @@ impl PassLoops {
 
     pub(super) fn has_restarted(&self, id: FormulaId) -> bool {
         self.restarted.contains(id)
-    }
-
-    /// Records that a loop waits for `id`, which it reads. `false` when one did since
-    /// `id` was last sent back, so an ending is put off only so often.
-    pub(super) fn let_go_first(&mut self, id: FormulaId) -> bool {
-        self.went_first.insert(id)
-    }
-
-    pub(in crate::eval) fn went_first(&self, id: FormulaId) -> bool {
-        self.went_first.contains(id)
-    }
-
-    pub(super) fn send_back(&mut self, id: FormulaId) {
-        self.went_first.remove(id);
     }
 
     pub(super) fn want(&mut self, id: FormulaId, area: CellRange) {
@@ -112,6 +96,7 @@ impl PassLoops {
     pub(super) fn are_joined(&self, formulas: &[FormulaId]) -> bool {
         formulas.iter().any(|&id| self.loop_of.get(id).is_some())
     }
+
     /// Records that `formulas` were settled together. One that still ran wasn't,
     /// although it is in their loop.
     pub(super) fn note_settled(&mut self, formulas: &[FormulaId]) {

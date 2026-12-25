@@ -322,9 +322,7 @@ impl OwnerRuns {
     /// rows are cut from whatever covered them and the new run is inserted.
     fn insert_run(&mut self, column: u32, run: OwnedRun) {
         let (row_start, row_end) = (run.row_start, run.row_end);
-        let Some(spill_column) = runs_mut(&mut self.columns, column) else {
-            return;
-        };
+        let spill_column = runs_or_new(&mut self.columns, column);
         let at = spill_column.first_reaching(row_start);
         if let Some(slot) = spill_column.runs.get_mut(at) {
             if !slot.is_live() && slot.row_start == row_start && slot.row_end == row_end {
@@ -336,9 +334,7 @@ impl OwnerRuns {
         }
 
         self.cut(column, row_start, row_end);
-        let Some(spill_column) = runs_mut(&mut self.columns, column) else {
-            return;
-        };
+        let spill_column = runs_or_new(&mut self.columns, column);
         let at = spill_column.first_reaching(row_start);
         spill_column.runs.insert(at, run);
         self.owned_cells += run.rows();
@@ -1221,6 +1217,21 @@ impl SpillState {
     }
 }
 
+/// The runs of `column`, which gets an empty list when it has none.
+fn runs_or_new(columns: &mut Vec<ColumnRuns>, column: u32) -> &mut ColumnRuns {
+    let at = columns
+        .binary_search_by_key(&column, |spill_column| spill_column.column)
+        .unwrap_or_else(|at| {
+            let new = ColumnRuns {
+                column,
+                runs: Vec::new(),
+                last_found: std::cell::Cell::new(0),
+            };
+            columns.insert(at, new);
+            at
+        });
+    &mut columns[at]
+}
 fn runs_mut(columns: &mut [ColumnRuns], column: u32) -> Option<&mut ColumnRuns> {
     let at = columns
         .binary_search_by_key(&column, |spill_column| spill_column.column)

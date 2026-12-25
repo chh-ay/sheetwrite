@@ -3,10 +3,12 @@
 //! A loop can be left over from an earlier state of the workbook. So its spills
 //! start once more from empty cells, which no earlier state can influence. If
 //! the loop closes again, it belongs to the sheet. As in Excel, its formulas
-//! that don't spill then show 0 for the rest of the pass, and its spills run
-//! again with that 0. Spills that form a loop on their own show 0 themselves.
+//! that don't spill then show 0, and its spills run again with that 0. Spills that
+//! form a loop on their own show 0 themselves. That holds until a spill outside
+//! the loop changes what one of the formulas read: then all of them run again.
 
 use super::spill_order::cells_of;
+use crate::eval::loop_members::OpenReads;
 use crate::eval::unfinished::{LoopStart, NeededFirst};
 use crate::eval::*;
 use crate::store::circular::SpillLoop;
@@ -23,9 +25,9 @@ struct OpenLoop {
 }
 
 impl CellStore {
-    /// Has all formulas of a known loop run again when one of them does, or when a
-    /// dirty cell of the `seeds` sheets lies where one of its spills wants to be. So
-    /// what they show doesn't depend on what they showed before.
+    /// Has all formulas of a known loop run again when one of them does or is gone, or
+    /// when a dirty cell of the `seeds` sheets lies where one of its spills wants to be.
+    /// So what they show doesn't depend on what they showed before.
     pub(super) fn select_known_loops(&mut self, seeds: &[SheetHandle], affected: &mut FormulaWork) {
         if self.circular.spill_loops().is_empty() {
             return;
@@ -35,8 +37,9 @@ impl CellStore {
                 let mut dirty = areas.iter().filter(|area| seeds.contains(&area.sheet));
                 dirty.any(|&area| self.has_dirty_cell(area))
             });
-            if is_met || known.formulas.iter().any(|&id| affected.contains(id)) {
-                let live = |id: &FormulaId| self.formula_slots.get(*id).is_some();
+            let live = |id: &FormulaId| self.formula_slots.get(*id).is_some();
+            let mut formulas = known.formulas.iter();
+            if is_met || formulas.any(|id| affected.contains(*id) || !live(id)) {
                 let selected = affected.len();
                 affected.extend(known.formulas.into_iter().filter(live));
                 self.select_readers(selected, selected, affected);
@@ -108,8 +111,8 @@ impl CellStore {
         let mut from = 0;
         while let Some(id) = open.id_at(from) {
             from += 1;
-            // Nothing has a result that rests on a formula without one.
-            if from > chain.len() && !results.has(id) {
+            // Nothing has a result that rests on a formula that never had one.
+            if from > chain.len() && !results.has(id) && !results.spill_pass().has_run(id) {
                 continue;
             }
             let cells: Vec<_> = self
@@ -137,24 +140,56 @@ impl CellStore {
             }
         }
 
-        // They may rest on the loop.
-        for id in open.ids() {
-            if results.has(id) && !results.spill_pass().loops.went_first(id) {
-                self.take_back(id, affected, results);
+        // Set aside for the search, which finds those that do rest on the loop.
+        let mut resting = FormulaWork::default();
+        for id in open.ids().skip(chain.len()) {
+            if results.is_settled(id) && matches!(start, LoopStart::Empty) {
+                results.unsettle(id);
+                resting.insert(id);
             }
         }
+        for id in open.ids().filter(|&id| results.has(id)).collect::<Vec<_>>() {
+            self.take_back(id, affected, results);
+        }
 
-        let reads = self.open_reads(chain, start, affected, results);
+        let reads = loop {
+            let roots: Vec<_> = chain.iter().copied().chain(resting.ids()).collect();
+            let reads = OpenReads::from_roots(&roots, |id| {
+                let late = Self::late_areas(id, results);
+                let marked = self.mark_empty_cells(&late);
+                let reads = self.reads_without_result(id, start, late, affected, results);
+                self.unmark(marked);
+                reads
+            });
+            let apart = reads.apart_from_open(&resting);
+            if apart.is_empty() {
+                break reads;
+            }
+            let mut left = FormulaWork::default();
+            left.extend(resting.ids().filter(|&id| !apart.contains(id)));
+            resting = left;
+            for id in apart.ids() {
+                results.settle(id);
+            }
+        };
+        for id in resting.ids() {
+            self.take_back(id, affected, results);
+        }
+
         let of_chain = |members: &&Vec<FormulaId>| members.iter().any(|id| chain.contains(id));
         let mut found = FormulaWork::default();
         found.extend(reads.loops().iter().filter(of_chain).flatten().copied());
-        if found.len() == 0 {
+        if found.is_empty() {
             // It closed only through what its spills held before.
             found.extend(chain.iter().copied());
         }
 
-        let mut beside: Vec<_> = reads.beside(&found).collect();
-        beside.retain(|&id| results.spill_pass().loops.let_go_first(id));
+        // A formula beside the loop has its result before the loop ends. It stays
+        // then, because it leads to no member, so each one is asked for only once.
+        let beside: Vec<_> = reads
+            .beside(&found)
+            .filter(|&id| matches!(start, LoopStart::Empty) && results.can_go_first(id))
+            .collect();
         if beside.is_empty() {
             Ok(self.in_rows(&found))
         } else {
@@ -180,7 +215,7 @@ impl CellStore {
             if let Some(area) = self.result_cells(id) {
                 spill_pass.loops.want(id, area);
             }
-            came_back &= !spill_pass.loops.restart(id);
+            came_back &= !open.has_array || !spill_pass.loops.restart(id);
         }
 
         // Without an array, a loop that iterates goes on from what it showed.
@@ -267,6 +302,7 @@ impl CellStore {
         }
         self.take_back(id, affected, results);
     }
+
     fn run_loop_again(
         &self,
         formulas: &[FormulaId],
@@ -350,9 +386,10 @@ impl CellStore {
 
     /// Gives the formulas of a loop that don't spill the 0 that Excel shows
     /// there. Its spills read it as that number. A loop of spills alone has
-    /// none, so there the spills show 0.
+    /// none, so there the spills show 0. In a loop without a spill, all show it, and
+    /// so does what reads them.
     fn show_loop(&mut self, open: &OpenLoop, results: &mut FormulaResults) {
-        let is_alone = open.spills.len() == open.formulas.len();
+        let is_alone = !open.has_array || open.spills.len() == open.formulas.len();
         let is_iterating = self.circular.is_iterating();
         let shown = if is_alone && !is_iterating {
             Value::Error(FormulaError::Circular)

@@ -15,8 +15,10 @@
 //!
 //! When the spill waits for the formula in turn, they are in a loop. Its formulas
 //! start once from empty cells and forget their pairs with each other, each of them
-//! only once. When the loop closes again, what at least one of them shows is fixed
-//! for the pass. Only a loop that iterates can open again; see `PassLoops`.
+//! only once. When the loop closes again, its formulas keep what they show until a
+//! spill outside it changes what one of them read. If that spill waits for the loop
+//! in turn, they become one loop for the rest of the pass. So a loop opens again
+//! only for a spill that isn't in it, and such loops only grow; see `PassLoops`.
 
 use std::cmp::Reverse;
 
@@ -82,30 +84,42 @@ impl CellStore {
     }
 
     /// Has the next run of `id` record which of the cells it reads that a spill
-    /// changed too late for an earlier run. Returns the empty ones among them,
-    /// which hold a calculated blank meanwhile: reads of many cells at once leave
-    /// calculated ones to the read of a single cell.
+    /// changed too late for an earlier run. Returns what [`Self::end_watch`] needs.
     #[inline(always)]
     pub(in crate::eval) fn watch(
         &mut self,
         id: FormulaId,
         results: &mut FormulaResults,
     ) -> Vec<AbsCellKey> {
-        let Some(late) = results
-            .spill_pass
-            .as_deref()
-            .and_then(|spill_pass| spill_pass.late.get(id))
-        else {
-            return Vec::new();
-        };
+        let watched = Self::late_areas(id, results);
+        let marked = self.mark_empty_cells(&watched);
+        if !watched.is_empty() {
+            results.unfinished.start_watching(watched);
+        }
+        marked
+    }
 
+    /// The cells that spills changed too late for an earlier run of `id`.
+    #[inline(always)]
+    pub(super) fn late_areas(
+        id: FormulaId,
+        results: &FormulaResults,
+    ) -> Vec<(CellRange, FormulaId)> {
+        let spill_pass = results.spill_pass.as_deref();
+        let late = spill_pass.and_then(|spill_pass| spill_pass.late.get(id));
         let changed = late
-            .iter()
+            .into_iter()
+            .flatten()
             .filter_map(|known| Some((known.area?, known.spill)));
-        let watched: Vec<_> = changed.collect();
+        changed.collect()
+    }
 
+    /// Puts a calculated blank into the empty cells of `areas`, and returns them:
+    /// reads of many cells at once leave calculated ones to the read of a single
+    /// cell. [`Self::unmark`] ends it.
+    pub(super) fn mark_empty_cells(&mut self, areas: &[(CellRange, FormulaId)]) -> Vec<AbsCellKey> {
         let mut marked = Vec::new();
-        for cell in watched.iter().flat_map(|&(area, _)| cells_of(area)) {
+        for cell in areas.iter().flat_map(|&(area, _)| cells_of(area)) {
             let cells = &mut self.sheets[cell.sheet].cells;
             let (row, column) = (cell.row as usize, cell.column as usize);
             if !cells.contains_cell(row, column) {
@@ -119,9 +133,15 @@ impl CellStore {
                 marked.push(cell);
             }
         }
-
-        results.unfinished.start_watching(watched);
         marked
+    }
+
+    pub(super) fn unmark(&mut self, marked: Vec<AbsCellKey>) {
+        for cell in marked {
+            let cells = &mut self.sheets[cell.sheet].cells;
+            let index = cells.index(cell.row as usize, cell.column as usize);
+            cells.remove_calculated(index);
+        }
     }
 
     /// Ends [`Self::watch`].
@@ -135,11 +155,7 @@ impl CellStore {
         if !results.unfinished.is_watched() {
             return;
         }
-        for cell in marked {
-            let cells = &mut self.sheets[cell.sheet].cells;
-            let index = cells.index(cell.row as usize, cell.column as usize);
-            cells.remove_calculated(index);
-        }
+        self.unmark(marked);
         let read = results.unfinished.end_watching();
         results.spill_pass().note_read_spills(id, &read);
     }
@@ -385,7 +401,7 @@ impl CellStore {
         if let Some(chain) = taking_turns.filter(|chain| !chain.iter().any(is_running)) {
             let chain = self.join_turns(chain, affected, results);
             if let Err(NeededFirst(beside)) = self.break_loop(&chain, affected, results) {
-                results.run_first(beside);
+                results.run_first(None, beside);
             }
         }
     }
@@ -476,7 +492,6 @@ impl CellStore {
         }
         results.unsettle(id);
         let spill_pass = results.spill_pass();
-        spill_pass.loops.send_back(id);
         if spill_pass.spills.ids.contains(id) {
             spill_pass.queue.push(Reverse((self.key_of(id), id)));
         }

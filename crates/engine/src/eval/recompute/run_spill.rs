@@ -9,6 +9,7 @@ use crate::eval::info::reads_own_value;
 use crate::eval::matrix::{SPILL_MAX_CELLS, SPILL_MAX_COLS};
 use crate::eval::place::FormulaOriginGuard;
 use crate::eval::*;
+use crate::spill::SpillState;
 use crate::types::CellKey;
 
 pub(in crate::eval) type SpillResult = Result<EvalMatrix, FormulaError>;
@@ -378,15 +379,17 @@ impl CellStore {
                 .loops
                 .want(anchor.id, spill_cells(key.sheet, range));
         }
-        // As in Excel, a spill over cells it reads is a circular reference, also
-        // when something is in its way. Cells that OFFSET or INDIRECT chose are
-        // none: it runs without its own.
-        let obstacle = if self.reads_written(anchor.id, spill_cells(key.sheet, range)) {
-            Some(FormulaError::Circular)
-        } else if self.spill_meets_table(key.sheet, range)
+        // As in Excel, a spill over cells it reads is a circular reference, unless
+        // something other than a spill keeps it out of them. Cells that OFFSET or
+        // INDIRECT chose are none: it runs without its own.
+        let data = &self.sheets[key.sheet];
+        let is_free = SpillState::is_blocked_by_spills_only(range, &data.cells, &data.formulas);
+        let obstacle = if self.spill_meets_table(key.sheet, range)
             || self.spill_meets_merge(key.sheet, range)
         {
             Some(FormulaError::Spill)
+        } else if is_free && self.reads_written(anchor.id, spill_cells(key.sheet, range)) {
+            Some(FormulaError::Circular)
         } else {
             None
         };

@@ -35,6 +35,9 @@ struct Unfinished {
     is_started: bool,
     /// Read after a placeholder, so perhaps not read at all.
     is_guess: bool,
+    /// A loop waits for it, and it reads nothing of the loop. So it lets no spill run
+    /// before it: that could be a spill of the loop.
+    goes_first: bool,
     /// How many results waited to be written when it started.
     pulled_before: usize,
     host_calls: Vec<HostCall>,
@@ -79,8 +82,8 @@ pub(crate) struct UnfinishedFormulas {
     search: Option<LoopStart>,
     /// Whether the running formula read one that shows a loop, so it shows it too.
     pub(super) met_loop: bool,
-    /// What the running formula asked the host, in this run and the ones
-    /// before it, and how many of these calls this run has made.
+    /// The calls to an app's own functions that the running formula made, in this run
+    /// and the ones before it, and how many of these calls this run has made.
     host_calls: Vec<HostCall>,
     calls_made: usize,
 }
@@ -150,6 +153,7 @@ impl UnfinishedFormulas {
             id,
             is_started: false,
             is_guess,
+            goes_first: false,
             pulled_before: 0,
             host_calls: Vec::new(),
         });
@@ -174,7 +178,7 @@ impl UnfinishedFormulas {
     }
 
     /// Runs `call`, unless an earlier run of the formula made the same call at
-    /// this place. A run that already lacks a value asks the host nothing.
+    /// this place. A run that already lacks a value calls none of the app's functions.
     pub(super) fn call_host(
         &mut self,
         name: &str,
@@ -204,16 +208,29 @@ impl UnfinishedFormulas {
 }
 
 impl FormulaResults {
-    /// Has `formulas` run before what is on the stack, the last one first. One that is
-    /// on it already waited for a loop on a guess, which is dropped.
-    pub(super) fn run_first(&mut self, formulas: impl IntoIterator<Item = FormulaId>) {
+    /// Whether `id` can run before a loop that reads it ends: it doesn't wait for the
+    /// loop, or only on a guess.
+    pub(super) fn can_go_first(&self, id: FormulaId) -> bool {
+        !self.visiting.contains(id) || self.unfinished.guess_after(id).is_some()
+    }
+
+    /// Has `formulas` run before what is on the stack, and then `head`, the start of
+    /// the loop that they are beside. One that is on the stack already waited for the
+    /// loop on a guess, which is dropped.
+    pub(super) fn run_first(&mut self, head: Option<FormulaId>, formulas: Vec<FormulaId>) {
+        if let Some(id) = head {
+            self.unfinished.push(id, false);
+        }
         for id in formulas {
             if self.visiting.contains(id) {
                 let guess = self.unfinished.guess_after(id);
                 let known = self.unfinished.refuted_guess;
                 self.unfinished.refuted_guess = known.into_iter().chain(guess).min();
-            } else {
-                self.unfinished.push(id, false);
+                continue;
+            }
+            self.unfinished.push(id, false);
+            if let Some(entry) = self.unfinished.stack.last_mut() {
+                entry.goes_first = true;
             }
         }
     }
@@ -224,7 +241,8 @@ impl CellStore {
     #[inline]
     pub(super) fn open_filler(
         data: &SheetData,
-        (row, column): (usize, usize),
+        row: usize,
+        column: usize,
         pass: &EvalPass<'_>,
     ) -> Option<FormulaId> {
         pass.results.spill_pass.as_ref()?;
@@ -240,24 +258,26 @@ impl CellStore {
     pub(super) fn waits_for_filler(
         &self,
         sheet: SheetHandle,
-        cell: (usize, usize),
+        row: usize,
+        column: usize,
         pass: &mut EvalPass<'_>,
     ) -> bool {
-        pass.results.spill_pass.is_some() && self.wait_for_filler(sheet, cell, pass)
+        pass.results.spill_pass.is_some() && self.wait_for_filler(sheet, row, column, pass)
     }
 
     #[inline(never)]
     fn wait_for_filler(
         &self,
         sheet: SheetHandle,
-        (row, column): (usize, usize),
+        row: usize,
+        column: usize,
         pass: &mut EvalPass<'_>,
     ) -> bool {
         let Some(local) = cell_key(row, column) else {
             return false;
         };
         let cell = AbsCellKey::from_local(sheet, local);
-        let filler = Self::open_filler(&self.sheets[sheet], (row, column), pass);
+        let filler = Self::open_filler(&self.sheets[sheet], row, column, pass);
         let results = &mut *pass.results;
         let mut watched = results.unfinished.watched.iter();
         let late = watched.find(|&&(area, spill)| {
@@ -316,7 +336,8 @@ impl CellStore {
         &self,
         sheet: SheetHandle,
         data: &SheetData,
-        (row, column): (usize, usize),
+        row: usize,
+        column: usize,
         pass: &mut EvalPass<'_>,
     ) -> EvalResult {
         let i = data.cells.index(row, column);
@@ -451,8 +472,8 @@ impl CellStore {
     }
 
     /// Where the loop starts on the stack that the running formula closes by
-    /// reading `id`, when a formula of it reads another only through the cells of a
-    /// spill. Otherwise the whole loop shows 0.
+    /// reading `id`, in a pass with spills. While loops iterate, only if a spill is in
+    /// it.
     #[inline(never)]
     fn spill_loop_from(&self, id: FormulaId, results: &FormulaResults) -> Option<usize> {
         results.spill_pass.as_deref()?;
@@ -466,21 +487,12 @@ impl CellStore {
         if start < unfinished.floor {
             return None;
         }
-        let chain: Vec<&Unfinished> = unfinished.stack[start..]
-            .iter()
-            .filter(|entry| entry.is_started)
-            .collect();
-
-        let is_iterating = self.circular.is_iterating();
-        // While a loop iterates, a single value can become an array.
-        let mut spills = chain.iter().map(|entry| {
-            if is_iterating {
-                self.pending_anchor(entry.id, results).is_some()
-            } else {
-                self.has_array(entry.id, results)
-            }
-        });
-        spills.any(|is_spill| is_spill).then_some(start)
+        // Without iteration, the search for the members finds a spill beside the chain.
+        let mut chain = unfinished.stack[start..].iter();
+        let is_through_spill = !self.circular.is_iterating()
+            || chain
+                .any(|entry| entry.is_started && self.pending_anchor(entry.id, results).is_some());
+        is_through_spill.then_some(start)
     }
 
     /// Puts the reader of `cell`, which has a result, into the loop that `cell`
@@ -542,6 +554,7 @@ impl CellStore {
             id: reader,
             is_started: true,
             is_guess: false,
+            goes_first: false,
             pulled_before,
             host_calls: std::mem::take(&mut unfinished.host_calls),
         });
@@ -649,12 +662,11 @@ impl CellStore {
     /// Puts the spills on the stack that `id` waits for or lets go first. Whether
     /// there are any, or one waits for `id`.
     fn let_spills_go_first(&self, id: FormulaId, results: &mut FormulaResults) -> bool {
-        let mut before = self.spills_before(id, results);
-        let spills = results.spill_pass.as_deref();
-        if spills.is_some_and(|pass| pass.loops.went_first(id)) {
-            // Its run shows what it reads.
-            before.possible.clear();
+        let entry = results.unfinished.stack.last();
+        if entry.is_some_and(|entry| entry.goes_first) {
+            return false;
         }
+        let before = self.spills_before(id, results);
         let mut known = before.known.iter();
         if let Some(&spill) = known.find(|&&spill| results.visiting.contains(spill)) {
             return self.meets_waiting(spill, results);
@@ -685,8 +697,7 @@ impl CellStore {
             if let Err(NeededFirst(beside)) = self.break_loop(&chain, affected, results) {
                 // It closes the loop again after them. If it was a guess, the formula
                 // below asks again when it does read it.
-                let again = (!is_guess).then_some(chain[0]);
-                results.run_first(again.into_iter().chain(beside));
+                results.run_first((!is_guess).then_some(chain[0]), beside);
             }
         }
 

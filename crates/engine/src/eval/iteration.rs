@@ -274,62 +274,46 @@ impl CellStore {
     /// run per loop: its cell count, then each cell's sheet, row and column,
     /// in row-major order. A formula that only reads a loop is in none of them.
     pub(crate) fn circular_loops(&self) -> Vec<u32> {
-        let mut runs = Vec::new();
-        let mut push = |mut cells: Vec<AbsCellKey>| {
-            sort_cells_row_major(&mut cells);
-            runs.push(u32::try_from(cells.len()).unwrap_or(u32::MAX));
-            for cell in cells {
-                runs.extend([cell.sheet.raw(), cell.row, cell.column]);
-            }
-        };
-
         // One that iterates is no circular reference; its formulas hold a value.
         let shows_0 = |formulas: &&Vec<FormulaId>| {
             let mut ids = formulas.iter();
             !self.circular.is_iterating() || ids.any(|&id| self.circular.formulas().contains(id))
         };
-        let listed = self
-            .circular
-            .spill_loops()
-            .iter()
-            .map(|known| &known.formulas);
-        let mut through_spills: Vec<_> = listed.filter(shows_0).collect();
-        // They are kept in the order in which they were found.
-        sort_by_key96(&mut through_spills, |formulas| {
-            let cells = formulas
-                .iter()
-                .filter_map(|&id| self.formula_slots.location(id));
-            let keys = cells.map(|cell| key96(cell.sheet.raw(), cell.row, cell.column));
-            keys.min().unwrap_or_default()
-        });
-        for formulas in &through_spills {
-            let cells = formulas
-                .iter()
-                .filter_map(|&id| self.formula_slots.location(id));
-            push(cells.collect());
-        }
-        let is_listed: FxHashSet<FormulaId> =
-            through_spills.iter().copied().flatten().copied().collect();
-        if self.circular.formulas().is_empty() {
-            return runs;
-        }
+        let known = self.circular.spill_loops().iter();
+        let mut loops: Vec<Vec<FormulaId>> = known
+            .map(|known| &known.formulas)
+            .filter(shows_0)
+            .cloned()
+            .collect();
 
         // Removed formulas leave the set before their ids are freed.
-        let mut cyclic: Vec<AbsCellKey> = self
-            .circular
-            .formulas()
-            .ids()
-            .filter(|id| !is_listed.contains(id))
-            .filter_map(|id| self.formula_slots.location(id))
-            .collect();
-        sort_cells_row_major(&mut cyclic);
-        let mut formulas = FormulaWork::default();
-        formulas.extend(self.formula_ids(&cyclic));
-        for members in self.loops_among(&formulas) {
+        let is_listed: FxHashSet<FormulaId> = loops.iter().flatten().copied().collect();
+        let circular = self.circular.formulas().ids();
+        let mut others = FormulaWork::default();
+        others.extend(circular.filter(|id| !is_listed.contains(id)));
+        if !others.is_empty() {
+            loops.extend(self.loops_among(&others));
+        }
+
+        let cells_of = |members: Vec<FormulaId>| {
             let cells = members
                 .iter()
                 .filter_map(|&id| self.formula_slots.location(id));
-            push(cells.collect());
+            let mut cells: Vec<AbsCellKey> = cells.collect();
+            sort_cells_row_major(&mut cells);
+            cells
+        };
+        let mut loops: Vec<Vec<AbsCellKey>> = loops.into_iter().map(cells_of).collect();
+        sort_by_key96(&mut loops, |cells| {
+            let first = cells.first();
+            first.map_or(0, |cell| key96(cell.sheet.raw(), cell.row, cell.column))
+        });
+        let mut runs = Vec::new();
+        for cells in loops {
+            runs.push(u32::try_from(cells.len()).unwrap_or(u32::MAX));
+            for cell in cells {
+                runs.extend([cell.sheet.raw(), cell.row, cell.column]);
+            }
         }
         runs
     }

@@ -14,6 +14,7 @@ use super::unfinished::LoopStart;
 use super::EvalPass;
 use crate::formula_slots::{FormulaId, FormulaMap, FormulaResults, FormulaWork};
 use crate::store::CellStore;
+use crate::types::CellRange;
 
 /// Formulas without a result, and which of them each one reads.
 pub(super) struct OpenReads {
@@ -22,11 +23,66 @@ pub(super) struct OpenReads {
 }
 
 impl OpenReads {
+    /// What `roots` lead to, where `run` gives the formulas without a result that one
+    /// reads.
+    pub(super) fn from_roots(
+        roots: &[FormulaId],
+        mut run: impl FnMut(FormulaId) -> FormulaWork,
+    ) -> Self {
+        let mut met = FormulaWork::default();
+        let mut places = FormulaMap::default();
+        for &id in roots {
+            if met.insert(id) {
+                places.get_or_insert(id, met.len() - 1);
+            }
+        }
+
+        let mut reads = Vec::new();
+        while let Some(id) = met.id_at(reads.len()) {
+            let mut places_read = Vec::new();
+            for read in run(id).ids() {
+                met.insert(read);
+                places_read.push(*places.get_or_insert(read, met.len() - 1));
+            }
+            reads.push(places_read);
+        }
+        Self {
+            formulas: met.ids().collect(),
+            reads,
+        }
+    }
+
     pub(super) fn loops(&self) -> Vec<Vec<FormulaId>> {
         circles(&self.reads)
             .into_iter()
             .map(|places| places.into_iter().map(|at| self.formulas[at]).collect())
             .collect()
+    }
+
+    /// Those of `resting` that lead to nothing else here.
+    pub(super) fn apart_from_open(&self, resting: &FormulaWork) -> FormulaWork {
+        let mut readers = vec![Vec::new(); self.formulas.len()];
+        for (reader, reads) in self.reads.iter().enumerate() {
+            for &read in reads {
+                readers[read].push(reader);
+            }
+        }
+
+        let is_open = |&at: &usize| !resting.contains(self.formulas[at]);
+        let mut open: Vec<usize> = (0..self.formulas.len()).filter(is_open).collect();
+        let mut leads_there = FormulaWork::default();
+        while let Some(at) = open.pop() {
+            for &reader in &readers[at] {
+                if resting.contains(self.formulas[reader])
+                    && leads_there.insert(self.formulas[reader])
+                {
+                    open.push(reader);
+                }
+            }
+        }
+        let mut apart = FormulaWork::default();
+        apart.extend(resting.ids().filter(|&id| !leads_there.contains(id)));
+        apart
     }
 
     /// What `members` read that isn't one of them.
@@ -48,7 +104,9 @@ impl CellStore {
         results.spill_pass().spills = self.spills_of(formulas);
         let roots: Vec<FormulaId> = formulas.ids().collect();
         let draws = self.random.replace_state(0);
-        let reads = self.open_reads(&roots, LoopStart::Empty, formulas, &mut results);
+        let reads = OpenReads::from_roots(&roots, |id| {
+            self.reads_without_result(id, LoopStart::Empty, Vec::new(), formulas, &mut results)
+        });
         let mut loops = reads.loops();
         self.random.replace_state(draws);
 
@@ -70,66 +128,30 @@ impl CellStore {
         wanted.is_some_and(|area| self.reads_written(id, area))
     }
 
-    /// What `roots` lead to by what they read, among the formulas of the pass
-    /// without a result.
-    pub(super) fn open_reads(
-        &self,
-        roots: &[FormulaId],
-        start: LoopStart,
-        affected: &FormulaWork,
-        results: &mut FormulaResults,
-    ) -> OpenReads {
-        let mut met: Vec<FormulaId> = Vec::new();
-        let mut places = FormulaMap::default();
-        let mut place_of = |id: FormulaId, met: &mut Vec<FormulaId>| {
-            let place = *places.get_or_insert(id, met.len());
-            if place == met.len() {
-                met.push(id);
-            }
-            place
-        };
-        for &id in roots {
-            place_of(id, &mut met);
-        }
-
-        let mut reads = Vec::new();
-        while let Some(&id) = met.get(reads.len()) {
-            let mut places_read = Vec::new();
-            for read in self
-                .reads_without_result(id, start, affected, results)
-                .ids()
-            {
-                places_read.push(place_of(read, &mut met));
-            }
-            reads.push(places_read);
-        }
-
-        OpenReads {
-            formulas: met,
-            reads,
-        }
-    }
-
     /// The formulas without a result that `id` reads. The run leaves nothing behind:
-    /// it asks the host nothing, and what OFFSET and INDIRECT chose is put back.
-    fn reads_without_result(
+    /// it calls none of the app's functions, and what OFFSET and INDIRECT chose is put
+    /// back. A read in one of the `watched` areas counts as one of the spill beside it,
+    /// although that has given up its cells.
+    pub(super) fn reads_without_result(
         &self,
         id: FormulaId,
         start: LoopStart,
+        watched: Vec<(CellRange, FormulaId)>,
         affected: &FormulaWork,
         results: &mut FormulaResults,
     ) -> FormulaWork {
         let chosen = results.spill_pass().chosen.get(id).cloned();
         let running = std::mem::take(&mut results.unfinished);
         results.unfinished.start_search(start);
+        results.unfinished.start_watching(watched);
 
         let spill = self.pending_anchor(id, results);
         let mut pass = EvalPass { affected, results };
         // Only what it read counts, whatever it gives.
         if let Some(anchor) = spill {
-            let _matrix = self.eval_anchor_formula(anchor, &mut pass);
+            _ = self.eval_anchor_formula(anchor, &mut pass);
         } else {
-            let _value = self.eval_formula_body(id, &mut pass);
+            _ = self.eval_formula_body(id, &mut pass);
         }
 
         let mut search = std::mem::replace(&mut results.unfinished, running);
@@ -218,8 +240,13 @@ impl CircleSearch<'_> {
         if self.lowest[node] != self.order[node] {
             return;
         }
-        let first = self.open.iter().rposition(|&other| other == node);
-        let members = self.open.split_off(first.unwrap_or(0));
+        let mut members = Vec::new();
+        while let Some(member) = self.open.pop() {
+            members.push(member);
+            if member == node {
+                break;
+            }
+        }
         for &member in &members {
             self.is_closed[member] = true;
         }
