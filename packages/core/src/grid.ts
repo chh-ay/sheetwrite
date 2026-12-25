@@ -132,6 +132,7 @@ import {
   sheetTabsModule,
   tabsShowAtOnce,
 } from "./lazy-ui.js";
+import { LostMerges } from "./lost-merges.js";
 import { type MergeWarning, mergeSelection } from "./merge-command.js";
 import type { MoveGrips } from "./move-grips.js";
 import { type MoveLinesHost, moveSelected } from "./move-lines.js";
@@ -862,6 +863,10 @@ export class GridImpl implements Grid {
   /** What the note popover is made with, but its theme, which is the current one then. */
   private readonly note_options: Omit<NotePopoverDependencies, "theme">;
   private readonly action_feedback: ActionFeedback;
+  private readonly lost_merges = new LostMerges(
+    () => this.store,
+    (message) => void this.notify({ message }),
+  );
   /** A skeleton `renderGridSkeleton` put in the host; it covers it until the first frame. */
   private skeleton: HTMLElement | null;
   /** The renderer has drawn the grid's first frame. */
@@ -5134,7 +5139,9 @@ export class GridImpl implements Grid {
     operations: readonly DocumentOp[],
     options: RemoteOperationOptions = {},
   ): ApplyTransactionResult {
-    return this.document.applyRemoteOperations(operations, options);
+    return this.lost_merges.watch(operations, options.localReplay === true, () =>
+      this.document.applyRemoteOperations(operations, options),
+    );
   }
 
   setZoom(zoom: number): void {

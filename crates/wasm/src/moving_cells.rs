@@ -56,19 +56,9 @@ impl CellStore {
         to_row: usize,
         to_col: usize,
         shift: bool,
-        made_by_peer: bool,
     ) -> u32 {
-        self.0.move_cells_made_by(
-            sheet,
-            row,
-            column,
-            rows,
-            columns,
-            to_sheet,
-            to_row,
-            to_col,
-            shift,
-            edit_made_by(made_by_peer),
+        self.0.move_cells(
+            sheet, row, column, rows, columns, to_sheet, to_row, to_col, shift,
         )
     }
 

@@ -556,12 +556,14 @@ const REFUSED_IN_TABLE =
 const REFUSED_OWNED = "This operation would move part of a table or PivotTable.";
 const REFUSED_HEADER = "A table's header row can't be deleted without the rest of the table.";
 const REFUSED_MERGE = "We can't do that to a merged cell.";
+const REFUSED_MERGE_IN_TABLE = "Cells in a table can't be merged.";
 const REFUSED_ENGINE = "The engine refused this operation.";
 
 /** By the code of `crates/document/src/object/refusal.rs`; any other object is a merge. */
 const REFUSED_BY_TABLE: Readonly<Record<string, string>> = {
   "tears-table": REFUSED_IN_TABLE,
   "overlaps-table": REFUSED_IN_TABLE,
+  "overlaps-merge": REFUSED_MERGE_IN_TABLE,
   "removes-table-header": REFUSED_HEADER,
   "removes-table-rows": "A table keeps at least one row under its header.",
 };
@@ -736,7 +738,11 @@ export class StoreDataEngine {
     this.sheets = new SheetRegistry(workbook);
     this.storage_options = options;
     this.wasm = new (getEngine().CellStore)();
-    this.objects = new SheetObjects(() => this.wasm, this.sheets);
+    this.objects = new SheetObjects(
+      () => this.wasm,
+      this.sheets,
+      () => this.by_peer,
+    );
     this.filled = new FilledCells(
       () => this.wasm,
       (style) => this.styles.formatsPlainCells(style),
@@ -826,6 +832,7 @@ export class StoreDataEngine {
             );
           }
         }
+        if (sheet.tables?.length) this.objects.readMergesAgain(sheet);
       }
 
       const named_ranges = workbook.namedRanges ?? [];
@@ -1375,6 +1382,7 @@ export class StoreDataEngine {
       table.totalsRow,
       table.columns.map((column) => column.id),
       table.columns.map((column) => column.name),
+      this.by_peer,
     );
   }
 
@@ -4255,8 +4263,10 @@ export class StoreDataEngine {
         const sheet = this.sheets.sheetMeta(patch.sheet);
         const merge = normalizeMerge(patch.merge);
         if (!validMerge(sheet, merge)) return false;
-        if (mergeCrossesFreeze(sheet, merge) || !this.objects.addMerge(patch.sheet, merge)) {
-          return this.refuse(REFUSED_MERGE);
+        if (mergeCrossesFreeze(sheet, merge)) return this.refuse(REFUSED_MERGE);
+        if (!this.objects.addMerge(patch.sheet, merge)) {
+          const is_in_table = this.objects.refusal === "overlaps-table";
+          return this.refuse(is_in_table ? REFUSED_MERGE_IN_TABLE : REFUSED_MERGE);
         }
 
         return true;
@@ -4354,6 +4364,7 @@ export class StoreDataEngine {
         const table = structuredClone(patch.table);
         dropInactiveTableFilters(table);
         if (!this.sync_table(table)) return false;
+        if (this.by_peer) this.objects.readMergesAgain(sheet);
         sheet.tables = [...(sheet.tables ?? []), table];
         if (tableHidesRows(table)) this.view.filtersChanged(sheet.id);
         return true;
@@ -4403,6 +4414,7 @@ export class StoreDataEngine {
         if (next.sortState === undefined) delete next.sortState;
         dropInactiveTableFilters(next);
         if (!this.sync_table(next)) return false;
+        if (this.by_peer) this.objects.readMergesAgain(sheet);
         const next_tables = [...tables];
         next_tables[index] = next;
         sheet.tables = next_tables;
@@ -4808,7 +4820,7 @@ export class StoreDataEngine {
     this.note_range_mutation_ffi(rows);
     const handle = this.sheets.handleOf(patch.sheet);
     // An undo moves a row out of the table again that was moved into it.
-    const by_peer = !this.own_edit || this.is_replay;
+    const by_peer = this.by_peer;
     const status =
       axis === "row"
         ? this.wasm.moveRows(handle, patch.from, patch.count, patch.to, by_peer)
@@ -4879,7 +4891,7 @@ export class StoreDataEngine {
       bounds.start.col,
       cols,
       order,
-      !this.own_edit || this.is_replay,
+      this.by_peer,
     );
     if (status !== 0) return this.refuse_move(status);
 
@@ -4986,6 +4998,11 @@ export class StoreDataEngine {
       for (const block of before) this.push_permuted_changes(block.bounds, block.cells, changes);
     }
     return true;
+  }
+
+  /** Whether the edit that applies is in someone else's document already, or an undo. */
+  private get by_peer(): boolean {
+    return !this.own_edit || this.is_replay;
   }
 
   /** Refuse the operation being applied: see {@link StoreDataEngineEffects.refused}. */
@@ -5252,6 +5269,7 @@ export class StoreDataEngine {
     for (const table of sheet.tables ?? []) {
       if (!this.sync_table(table)) return false;
     }
+    if (sheet.tables?.length) this.objects.readMergesAgain(sheet);
 
     for (const block of snapshot.cells) {
       if (
