@@ -1,172 +1,124 @@
 ---
 title: Sheetwrite 0.9.0
-description: "Sheetwrite 0.9.0: workbooks that could not be opened again now open, undo that keeps your work, more formulas with Excel's results, CSV files, and Insert Function."
+description: "Sheetwrite 0.9.0: far more formulas with Excel's results, cell formats as in Excel, CSV files, Insert Function, undo that keeps every step, and workbooks that open again."
 ---
 
-Sheetwrite 0.9.0 fixes faults that could lose work, gives Excel's results in many more formulas,
-opens large and long workbooks that failed before, and adds CSV files, Insert Function and rows
-and columns that you can drag. It has breaking changes: read the
-[upgrade guide](/docs/start/upgrade-to-0-9-0/) before you upgrade. Some
-[formula results change](#results-that-changed). All nine packages release as 0.9.0.
+Sheetwrite 0.9.0 is one big switch. Its engine now holds the cells, the formats and the objects of a
+workbook, and follows Excel's rules in many more places. Two things to know before you start:
+
+- **Apps write their code for 0.9.0 again.** Names, options and results have changed in many places.
+  The docs describe 0.9.0 only.
+- **0.9.0 opens nothing that 0.8 or older saved.** People
+  [bring their work along as Excel files](#bring-workbooks-from-08).
 
 ## Highlights
 
 <Highlights pictures={[null, null, null, null, null]}>
 
-- **Saved work stays.** Some workbooks that 0.8.1 saved could not be opened again. They open now,
-  and undo brings back what it took. See [faults of 0.8.1](#faults-of-081-that-are-fixed).
-- **Files that did not open.** Excel files with a hidden column of width 0, with overlapping merges
-  or with a formula that nobody can read open now.
-- **More formulas right.** Long running balances, lists as criteria, text that looks like a number,
-  errors in lists and dates in your time zone give Excel's results.
-- **New for people who type.** Insert Function asks for each argument, rows and columns can be
-  dragged, and the formula bar has Cancel and Enter.
+- **Excel's results.** Of 370,418 formulas that were recorded in Excel, 93.9% give Excel's result. In
+  0.8.1 it was 80.1%. See [formulas](#formulas).
+- **Excel's cell formats.** A format has Excel's properties, and an Excel file keeps them when it is
+  opened and saved.
+- **Undo that keeps every step.** It works after other people have inserted, deleted or moved rows,
+  too.
+- **Insert Function** explains each argument, and rows and columns can be dragged.
 - **CSV files.** Open one with a preview, and correct what was guessed. Export a sheet, a view or a
   range.
 
 </Highlights>
 
-## Faults of 0.8.1 that are fixed
+## Bring workbooks from 0.8
 
-Each of these was repeated with the published 0.8.1. They are the best reasons to upgrade.
+1. Before you switch, let 0.8 send all edits that aren't saved yet. 0.9.0 doesn't read them.
+2. With 0.8, save each workbook as an Excel file (`.xlsx`).
+3. Open that file with 0.9.0.
 
-### Lost work
+Values, formulas, formats, links, protected ranges and dashboards come along. The format of column
+headers doesn't, and a warning names those columns. The version history stays behind.
 
-- **A workbook that could not be opened again.** Three ways led there, without a warning when it
-  was saved:
-  - A row or column that was part of a merged cell was moved.
-  - Rows of a table were deleted until its header or its totals row was gone.
-  - The workbook had grown large: 8,000,000 numbers were enough.
+**Do this while 0.8 can still open the workbook.** It could save a workbook that it then refused to
+open, see [faults of 0.8.1](#faults-of-081-that-are-fixed). 0.9.0 can't open such a saved workbook
+either. If it is still open in a page, save it as an Excel file there.
 
-  All three now open, also when 0.8.1 has saved them.
-- **Undo that lost or changed values.**
-  - After typing into a row and deleting it, the second undo skipped a step and undid the one
-    before.
-  - One edit that deleted a row and wrote below it was undone in the wrong row, so a value was
-    overwritten.
-  - `=SUM(A2:A8)` stayed `=SUM(A2:A7)` after its last row was deleted and brought back.
-- **Undo beside other people.** You typed in a cell, someone else typed over it, and your undo
-  replaced their value. Now it stays. A formula that undo brings back also follows the rows that
-  others have inserted since; before, it read the wrong cell.
+A workbook, an edit or a version from 0.8 is refused with a message that says what to do.
 
-### A page that stopped
+## Formulas
 
-- A formula with thousands of terms, such as `=1+1+1+…` with 4,096 of them, stopped the engine. The
-  workbook could not be used any more.
-- 600 names that each use the one defined after it took half a minute to open. They open at once.
-- A defined name with a `LAMBDA` that calls itself twice and uses `OFFSET` kept the page busy for more than
-  45 seconds; `Fib(15)` is now there at once.
+**How close to Excel:** about 377,000 formulas were recorded in Excel, many of them chosen to find
+differences. Most of them ran in both versions:
 
-### Wrong values without an error
+| 370,418 formulas, commit `bf4a5b561` | 0.8.1 | 0.9.0 |
+| --- | ---: | ---: |
+| Excel's result | 80.1% | 93.9% |
+| Another value than Excel, without an error | 10.4% | 1.7% |
 
-- **Rules that ask for the date marked nothing.** A conditional format such as `=A1<TODAY()` for
-  overdue dates, and the rules Yesterday, Today and Last 7 days, worked only when some cell also had
-  a formula with `TODAY()` or `NOW()`. If you have to stay on 0.8.1 for now, put `=TODAY()` into any
-  cell.
-- **A cell beside spilled arrays could show an old value** until the workbook was opened again. With
-  `=UNIQUE(A:A)` in C2, `=SEQUENCE(5)` in A5 and then `=SEQUENCE(3)` in A3, C2 still listed values
-  that were no longer there.
-- `=SUM(SUMIFS(B1:B9,A1:A9,{4,6}))` added up only the rows that match 4.
-- `=SUM(COUNTIF(A1:A9,{4,6}))` from an older Excel file was opened as
-  `=SUM(COUNTIF(A1:A9,@{4,6}))` and counted only the 4s. **Workbooks that 0.8.1 imported keep the
-  wrong `@`:** import the file again, or delete the `@`.
-- `LET` inside a `LAMBDA` could keep the values of the first call.
-- An amount such as `59,00` in your data became 5,900 in a currency column. It now stays text, and
-  the grid reports it.
-- A number could show in one way and be found in another. With `0%` in the `cellStyle` of its
-  column, a cell showed `50%`, but Find only found it as `0.5`.
+91 of these formulas were right in 0.8.1 and are wrong now. In two large real workbooks with
+1,132,291 formulas, 985 differ from the result that Excel saved (commit `317f60f57`).
 
-### Excel files that did not open
+### Results as in Excel
 
-- A hidden column of width 0, which is how Excel often saves one.
-- Merged cells that overlap. The first merge stays, and a warning names the others.
-- A formula that nobody can read, such as `=ROW( ,1)`. The cell keeps its saved value.
+Each of these gave another result in 0.8.1. **They can change numbers in your workbooks:**
 
-## Results that changed
+| Formula | Result |
+| --- | --- |
+| `=0.1+0.2=0.3` | TRUE |
+| `=0.5-0.4-0.1` | 0 |
+| `=INT(100*1.15)` | 115 |
+| `=ROUND(1.23456,3-0.0000001)` | 1.235 |
+| `=0^0` | `#NUM!` |
+| `=(-8)^(1/3)` | -2 |
+| `=AVERAGE(5,)` | 2.5, because an empty argument counts as 0 |
+| `=COUNTIF(A1:A3,10)` over 10, the text "10" and 5 | 2 |
+| `=SUM(SUMIFS(B1:B4,A1:A4,{4,6}))` | the rows with 4 and those with 6 |
+| `=MATCH(5,A1:A4,0)` over 1, `#N/A`, 5 and 7 | 3 |
+| `=XLOOKUP(6,A1:A3,B1:D3)` | the whole row |
+| `=A50` on a sheet with 40 rows | 0 |
+| `=TEXT("7","00")` | 07 |
+| `=SORT({"zebra";"Ärger";"azur"})` | Ärger, azur, zebra |
+| `=MAP({1,0,2},LAMBDA(x,1/x))` | 1, `#DIV/0!`, 0.5 |
+| `=TODAY()`, `=NOW()` | your local time, not UTC |
 
-These formulas give another result than in 0.8.1, because they now follow Excel. **They can change
-numbers in your workbooks.** Each row was calculated with both versions.
+### Whole columns and long ranges
 
-### Counting, sums and lookups
+- `ROW` and `COLUMN` of a range give every row or column. `=MAX(IF(A:A<>"",ROW(A:A)))` finds the last
+  filled row. `=ROW(A1:A3)` fills three cells; write `=ROW()` for one number.
+- `UNIQUE`, `SORT`, `FILTER` and lookups with a list take whole columns.
+- A range counts its empty cells past the sheet's last row, so `=COUNTBLANK(A1:A60)` with one filled
+  cell is 59, however short the sheet is.
+- A running balance can be as long as the sheet.
 
-| Formula | Cells | 0.8.1 | 0.9.0 |
-| --- | --- | --- | --- |
-| `=SUM(SUMIFS(B1:B4,A1:A4,{4,6}))` | A: 4, 6, 4, 5; B: 1, 10, 100, 1000 | 101 | 111 |
-| `=COUNTIF(A1:A3,10)` | 10, the text "10", 5 | 1 | 2 |
-| `=COUNTIF(A1:A3,"=")` | 1, an empty cell, empty text | 2 | 1 |
-| `=COUNTBLANK(A1:A60)` | a sheet of 40 rows, one filled | 39 | 59 |
-| `=A50` | a sheet of 40 rows | `#REF!` | 0 |
-| `=MATCH(5,A1:A4,0)` | 1, `#N/A`, 5, 7 | `#N/A` | 3 |
-| `=MATCH(0,A1:A3,0)` | 3, an empty cell, 0 | 2 | 3 |
-| `=MATCH(5,A1:A6,1)` | 4, 6, 4, 8, 5, 7, not sorted | 1 | 5 |
-| `=COUNT("5",TRUE)` | | 0 | 2 |
-| `=LARGE({1,2,3},1.5)` | | 3 | 2 |
-| `=MODE.SNGL(3,3,2,2)` | | 2 | 3 |
+### Loans and bonds
 
-### Numbers and empty arguments
+The finance functions calculate the way Excel does. So `RATE` and `YIELD` show `#NUM!` where Excel
+does, **also in some cases where 0.8 showed a number:**
 
-| Formula | 0.8.1 | 0.9.0 |
-| --- | --- | --- |
-| `=0.1+0.2=0.3` | FALSE | TRUE |
-| `=AVERAGE(5,)` | 5 | 2.5 |
-| `=COUNT(5,)` | 1 | 2 |
-| `=LEFT("abcd",)` | a | empty text |
-| `=ROUND(2.567,)` | `#VALUE!` | 3 |
-| `=0^0` | 1 | `#NUM!` |
-| `=(-8)^(1/3)` | `#NUM!` | -2 |
-| `=GCD(TRUE,4)` | 1 | `#VALUE!` |
-| `=OR(3,4,"abc")` | `#VALUE!` | TRUE |
+- `=RATE(1825,-7,10000)`, a loan with 1,825 daily payments, is `#NUM!`. Excel gives up its search for
+  the rate there. A first guess of 0.01 helps: `=RATE(1825,-7,10000,0,0,0.01)`. Keep the default for
+  monthly and yearly payments.
+- `=YIELD(44000,45000,15,95,100,2)`, a bond with a coupon of 1,500%, is `#NUM!`. Ordinary bonds keep
+  their yields.
+- `PMT`, `IPMT` and `PPMT` show `#NUM!` at a rate of -100% or below.
 
-An argument that is left empty counts as an empty value: 0, empty text or FALSE.
+### Spilled arrays
 
-### Dates
+- Data validation and protected ranges no longer stop an array from spilling. Filled cells, merged
+  cells, tables and other arrays do, as in Excel.
+- When two arrays want the same cell, the one that held it first keeps it. The workbook remembers
+  that when it is saved.
 
-| Formula | 0.8.1 | 0.9.0 |
-| --- | --- | --- |
-| `=TODAY()`, `=NOW()` | the date and time in UTC | your local time |
-| `=YEARFRAC(45000,44000)` | -2.74 | 2.74 |
-| `=WORKDAY(45000,-0.5)` | 45000 | 44999 |
-| `=NETWORKDAYS(45000,45010,TRUE)` | 8 | `#VALUE!` |
-| `=EDATE(TRUE,1)` | 32 | `#VALUE!` |
-| `=HOUR(0.99999999)` | 23 | 0 |
-| `=TIME(1,-30,0)` | `#NUM!` | 0:30 |
+## Cell formats
 
-### Text and sorting
-
-| Formula | 0.8.1 | 0.9.0 |
-| --- | --- | --- |
-| `=TEXT("7","00")` | 7 | 07 |
-| `=TEXT(12.3,".0")` | .3 | 12.3 |
-| `=TEXT(1.5,"[h]")` | empty text | 36 |
-| `=TEXT(1/3,"General")` | 0.333333333333333 | 0.333333333 |
-| `=TEXT(5,"0 kg")` | 5 | `#VALUE!`: write `"0 ""kg"""` |
-| `="straße"="strasse"` | FALSE | TRUE |
-| `=SORT({"zebra";"Ärger";"azur"})` | azur, zebra, Ärger | Ärger, azur, zebra |
-| `=ADDRESS(1,1,,,"Sales")` | `'Sales'!$A$1` | `Sales!$A$1` |
-
-`UNIQUE`, `GROUPBY` and `COUNTIF` can now count texts together that they kept apart, such as
-`straße` and `strasse`. `EXACT` still tells them apart.
-
-### Arrays
-
-| Formula | 0.8.1 | 0.9.0 |
-| --- | --- | --- |
-| `=MAP({1,0,2},LAMBDA(x,1/x))` | `#DIV/0!` | 1, `#DIV/0!`, 0.5 |
-| `=LET(k,1,MAP({1,2,3},LAMBDA(n,LET(s,n*2,s+s))))` | 4, 4, 4 | 4, 8, 12 |
-| `=INDEX(A1:B3,{1;3},2)` | the first value only | both values |
-| `=XLOOKUP(6,A1:A3,B1:D3)` | `#VALUE!` | the whole row |
-| `=REGEXEXTRACT("a1b2","[0-9]",1)` | one below the other | side by side |
-| `=SEQUENCE(0)` | `#VALUE!` | `#CALC!` |
-
-### Formulas that worked in fewer cases
-
-- **Long chains.** In a running balance, `=B1+A2` copied down, every row past 256 showed `#NUM!`. A
-  chain can now be as long as the sheet.
-- **More arguments:** a negative height or width in `OFFSET`, optional parameters of a `LAMBDA`,
-  a regular expression in `XLOOKUP`, several weekends in `WORKDAY.INTL`, and arrays whose size only
-  the calculation tells, as in `=SORT(IF(D1>0,A1:A4,0))`.
-- **Last digits.** `FORECAST`, `SLOPE`, `CORREL` and their relatives match Excel to the last digit,
-  and so do bonds, day counts and depreciation in the cases recorded in Excel.
+- **Excel's properties:** theme colors with their tint, all 13 border styles, superscript, the
+  reading order, and whether a cell is locked or hides its formula. Excel files keep them when they
+  are opened and saved.
+- **Off stays off.** In a bold column, the Bold button can turn bold off for one cell. In 0.8.1 the
+  cell stayed bold. The same goes for italic, underline, strikethrough and wrap.
+- **A cell shows one format:** its own, else its column's, else the workbook's. It never mixes them.
+- **Text stands at the bottom of its cell,** as in Excel. It was in the middle.
+- **The number format decides how an entry is read.** In the Text format, `007` stays text; elsewhere
+  it is 7. `$4.50` gets a currency format, and `0x10` stays text.
+- **A theme colors everything in the grid,** also the cell editor, the date picker, the freeze bars
+  and the charts.
 
 ## In the grid
 
@@ -176,100 +128,123 @@ An argument that is left empty counts as an empty value: 0, empty text or FALSE.
   Alt+Shift+Up or Down move them, too.
 - **The formula bar** has Cancel, Enter and Insert Function, and opens to several lines. The name
   box lists the names and tables of the workbook, and can be made wider.
-- **Typing reads as in Excel.** `$4.50` gets a currency format, and `0x10` stays text. Only the
-  number format decides how an entry is read: `007` stays text in the Text format `@`, and is 7 in
-  other cells.
-- **Pasted plain text keeps the look of the cells.** 0.8.1 cleared their font, fill and number
-  format, and `007` became 7 in a Text cell, too. Now the text lands as if you had typed it.
-- **A refused edit says why.** Typing into a protected cell, a note on one, or Fill Down over
-  hundreds of thousands of rows changed nothing in 0.8.1 and showed nothing. Now a notice tells the
-  reason, such as "A5:A10 is protected, so nothing was changed."
+- **Pasted plain text keeps the look of the cells,** and lands as if you had typed it.
+- **A refused edit says why.** A notice tells the reason, such as "A5:A10 is protected, so nothing
+  was changed."
 - **Filters wait.** A row that you edit no longer disappears from a filtered sheet. **Data ›
   Reapply** filters again.
+- **Rows of a table and merged cells** follow Excel's rules when they are moved or deleted.
 - **On a touch screen,** a tap anywhere on a row number or column letter selects it.
-- **Week numbers** in the date picker, with `datePicker: { weekNumbers: "iso" }`.
+- **Week numbers** can show in the date picker.
+- **A page scrolls on** when the pointer is over a chart that can't scroll any further.
 
-## CSV files
+## Files
 
-**File › Import CSV** shows the first rows with the type of each column and lets you correct the
-encoding, the delimiter and the language. `openCsv`, `previewCsv` and `exportCsv` do the same in
-code, and list what was guessed or did not fit, each with its cell. Identifiers such as `00123` and
-numbers of 16 digits or more stay text. See [CSV and TSV](/docs/import-export/csv-and-tsv/).
-
-## Excel files
-
-- **PivotCharts made in Excel** open as charts over their pivot, can be edited and are saved as
+- **CSV files.** **File › Import CSV** shows the first rows with the type of each column and lets you
+  correct the encoding, the delimiter and the language. A report lists what was guessed or did not
+  fit, each with its cell. See [CSV and TSV](/docs/import-export/csv-and-tsv/).
+- **PivotCharts made in Excel** open as charts over their pivot, can be edited, and are saved as
   PivotCharts again.
-- **Large files:** **File › Open** no longer refuses a file because its cells would take more than
-  512 MB as JSON text, and cells of a workbook with charts or pivot tables stay in the engine.
+- **Large files:** cells of a workbook with charts or pivot tables stay in the engine, and a file
+  can have 25,000,000 filled cells.
 - **While a file is saved,** the page keeps reacting and you can go on editing. The file has the
   workbook as it was when the export started.
-- **A cell without a format of its own** no longer takes the fill or font of its column, as in
-  Excel. Black text could be unreadable in a black column.
-- **Table references** such as `=SUM(Sales[[Q1]:[Q4]])` and `[[#Headers],[Price]]` calculate, and
-  files spell them as Excel does.
-- **Formulas in tables:** a formula in a table with more than one result shows `#SPILL!`, as in
-  Excel. Excel refused files in which it spilled.
-- **Power Query:** what a saved query can't hold is named, instead of being left out. Before, such a
-  query could give other rows than Excel.
-
-## Pivot tables
-
-- "(blank)" and Top 10 items follow Excel's order, and an edited pivot shows the same as a new one.
-- A pivot table with a report filter and no row field no longer stops the engine.
-- The export collapses only the items that are collapsed.
+- **Formulas from an older Excel** show `@` where Excel shows it. Formulas over a name for several
+  cells, such as `=SUM(Prices*2)`, keep their result when Excel opens the file.
+- **Table references** such as `=SUM(Sales[[Q1]:[Q4]])` calculate, and files spell them as Excel does.
+- **A link keeps its target's address** when rows or columns are inserted or deleted, as in Excel.
+- **Power Query:** what a saved query can't hold is named, not left out.
 
 ## People working together
 
-- Undo follows rows and columns that others insert, delete or move, for cells, notes, merges, row
-  heights, filters and rules.
-- When two arrays want the same cell, the one that held it first keeps it, on every screen and after
-  the workbook is opened again.
-- `flush()` says whether every edit is saved, and why not.
+- Undo and redo follow the rows and columns that others insert, delete or move. They leave a cell
+  alone when someone else has written in it since.
+- Everyone sees the same array when two arrays want the same cells. An edit that is possible only in
+  part tells everyone exactly what it changed. In 0.8.1 each copy of a workbook could choose another
+  array, so two people could see different values.
+- Formulas wait for rows that are still loading, and an edit over such rows is refused. In 0.8.1 its
+  undo wrote blanks over the values of your server.
+
+## Faults of 0.8.1 that are fixed
+
+Each of these was repeated with the published 0.8.1 and is gone in commit `bf4a5b561`.
+
+- **A saved workbook could not be opened again,** and saving gave no warning. 8,000,000 numbers were
+  enough, or a table whose header row had been deleted.
+- **Undo lost or changed values.** After typing into a row and deleting it, the second undo skipped a
+  step. One edit that deleted a row and wrote below it was undone in the wrong row.
+- **Rules that ask for the date marked nothing.** `=A1<TODAY()` for overdue dates worked only when
+  some cell also had a formula with `TODAY()` or `NOW()`. On 0.8.1, put `=TODAY()` into any cell.
+- **A running balance showed `#NUM!`** in the rows past 256.
+- **A cell beside spilled arrays could show an old value** until the workbook was opened again.
+- **A long formula stopped the engine.** `=1+1+1+…` with 4,096 terms was enough.
+- **Excel files did not open** when they had a hidden column of width 0, merged cells that overlap,
+  or a formula that nobody can read, such as `=ROW( ,1)`.
+
+## Known faults
+
+Both are in 0.8.1 and still in commit `bf4a5b561`.
+
+- **Two people can keep different numbers in the same cell** after one of them was offline.
+  `sync.recoverConflict()` can answer `recovered` although both changed that cell, and nothing shows
+  it. The way around it is not to call `recoverConflict()`. After a `conflict` event:
+  1. Keep the waiting changes, from `sync.pendingCommits()`.
+  2. Load the document from your server, and open it in a new grid with a new `SyncCoordinator`.
+  3. If you use `pendingStorage`, remove the old entries, or the changes are sent twice.
+  4. Make the waiting changes again, and call `flush()`.
+
+  The change that arrives last then wins for everyone. This suits changed values. If someone has
+  inserted, deleted or moved rows or columns meanwhile,
+  [check the changes first](/docs/features/collaboration/#conflict-and-snapshot-reload).
+- **After a lost answer and a reload, nothing more is saved.** `flush()` fails each time, and the
+  edits stay in the browser. Load the document from your server, pass it to
+  `sync.resumeAfterReload()`, and call `flush()` again.
 
 ## Size and speed
 
+All numbers here are open until the final build of 0.9.0. Each one names what was measured.
+
 ### Slower or larger than 0.8.1
 
-- **The first download of the engine is 33% larger:** 601,648 bytes instead of 452,074, compressed
-  with Brotli. Without the [start script](/docs/start/first-load/), the first values come later than
-  in 0.8.1: 1,943 ms instead of 1,691. With it they come sooner, at 1,581 ms.
-- Times on one Linux computer, in ms:
+- **The engine is 45% larger to download:** 638,182 bytes instead of 440,175. That is the first
+  engine file, compressed with Brotli, at commit `bf4a5b561`.
+- **Pages from the cache start later:** 811 ms instead of 734 until a plain sheet shows its values,
+  and 1,893 ms instead of 1,739 for formula results. Medians of 9 visits with a slowed-down
+  processor, at commit `317f60f57`.
+- **Some calculations take longer.** One Linux computer, commit `317f60f57`, against 0.8.1:
 
-| | 0.8.1 | 0.9.0 |
+| Measured | Longer by |
+| --- | ---: |
+| A running balance over 20,000 rows | 82% |
+| 160,000 arrays that are blocked, `#SPILL!`, change their size | 69% |
+| 2,000 `SUMIFS` that look for empty text in 5,000 rows | 34% |
+| Saving 20,000 array formulas over a name as an Excel file | 21% |
+| Moving 1,000 of 100,000 rows with formulas | 15% |
+| 100,000 formulas such as `=A1*$D$1+B1` | 11% |
+| Typing 200 numbers beside 100,000 formulas | 9% |
+| 2,000 formulas such as `=SUM(-A1:A40)` | 7% |
+| 10,000 formulas that use one name | 5% |
+| 10,000 lookups in 1,000 rows | 4% |
+
+- **Array formulas over 1 to 5 cells** take up to 36% longer, 0.1 to 0.3 millionths of a second each.
+  That compares commit `8b90c9b5f` with the older commit `4ba0d1b42`, not with 0.8.1.
+
+### Faster than 0.8.1
+
+- **A first visit** shows its values after 1,697 ms instead of 1,820, with the
+  [start script](/docs/start/first-load/) in the page. Medians of 9 visits on "Fast 4G" with a
+  slowed-down processor, at commit `317f60f57`. The engine has grown since.
+- **`COUNTIF` over 1,000,000 numbers** takes 0.90 ms instead of 1.58. One Linux computer, commit
+  `c06e0edcb`.
+
+One laptop that other programs were using too, at commit `bf4a5b561`, so only the order of size
+counts:
+
+| Measured | 0.8.1 | 0.9.0 |
 | --- | ---: | ---: |
-| 160,000 arrays that are blocked, `#SPILL!` | 180 | 305 |
-| Reading texts such as `59,00` | 21.2 | 61.6 |
-| `COUNTIF` | 16.4 | 19.7 |
-| Moving rows that hold formulas | 86.6 | 97.5 |
-| Typing beside 100,000 formulas | 0.119 | 0.127 |
-| 100,000 simple formulas | 11.7 | 12.9 |
-
-- Exporting a `WorkbookSnapshot` takes longer. Pass the open store to `toXlsxWorkbook` instead.
-
-### Faster
-
-| | 0.8.1 | 0.9.0 |
-| --- | ---: | ---: |
-| `XLOOKUP` in 100,000 texts | 125.5 | 24.3 |
-| `MATCH` in 100,000 texts | 121.4 | 54.0 |
-| An edit that 3,200 arrays read | 753 | 17.8 |
-
-Three more, measured on a laptop, so only the order of size counts:
-
-- An Excel file with a full first row and one cell in row 1,200 opens in under a second instead of
-  13, with 200 MB of memory instead of 1 GB.
-- Saving an open workbook with 600,000 cells as XLSX takes about half as long.
-- An Excel file with 60 charts and 40 wide sheets opens in 0.2 seconds instead of 0.7. The more
-  charts and columns, the larger the difference.
-
-### Larger workbooks
-
-One limit replaces three: a workbook can have 25,000,000 cells that hold something. Empty cells no
-longer count, so many large and mostly empty sheets open now.
-
-## Breaking changes
-
-The [upgrade guide](/docs/start/upgrade-to-0-9-0/) lists each change with the old and the new code,
-what you see if you miss it, and what to search for in your own code. Start with the
-[changes that TypeScript can't catch](/docs/start/upgrade-to-0-9-0/#upgrade-in-three-steps).
+| Hiding 5,000 of 200,000 rows | 15 s | 0.01 s |
+| Opening 600 names that each use the next one | 23 s | 0.002 s |
+| 4,000 lookups in a list of 4,000 formulas, after an edit | 330 ms | 1 ms |
+| Opening an Excel file with a full first row and one cell in row 1,200 | 5.2 s | 0.1 s |
+| Memory for that file | 1,020 MB | 220 MB |
+| Opening an Excel file with 60 charts and 40 wide sheets | 570 ms | 140 ms |
