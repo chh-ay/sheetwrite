@@ -161,8 +161,8 @@
 }
 
 .futures-flag:focus-visible span {
-  outline: var(--sw-focus-width) solid var(--sw-focus);
-  outline-offset: calc(2 * var(--sw-hairline));
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: var(--sw-focus-offset);
 }
 
 .futures-run {
