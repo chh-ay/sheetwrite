@@ -1378,7 +1378,7 @@ export interface GridEvents {
   "engine-failed": EngineFailedEvent;
   /**
    * Emitted after the grid restarted by itself, when the workbook doesn't have
-   * all changes: one of them stopped the new engine too, so `notMade` holds it
+   * all changes: one of them can't be made again, so `notMade` holds it
    * and every change after it, in their order.
    */
   "engine-restarted": { notMade: readonly Transaction[] };

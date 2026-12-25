@@ -2022,6 +2022,8 @@ export class GridImpl implements Grid {
   private async restart_after_stop(stopped: Transaction | null, read_only: boolean): Promise<void> {
     const store = this.loadable;
     // Without a change, the same picture or calculation would stop the next engine too.
+    // Two grids of a page share the engine. When a picture of one stops the new engine as well,
+    // the other can't tell that it wasn't its own and gives up too, if it wasn't edited in between.
     const stops_again = stopped === null && this.restarted_at === this.store_epoch;
     if (!store?.isKept) {
       this.say_stopped();
@@ -2090,7 +2092,7 @@ export class GridImpl implements Grid {
    */
   private keep_document(): void {
     const store = this.loadable;
-    const is_done = !store || (store.isKept && !store.isKeptLong);
+    const is_done = !store || (store.isKept && !store.isKeptOutdated);
     if (is_done || this.read_only || this.keep_timer !== undefined) return;
 
     this.keep_timer = window.setTimeout(() => {

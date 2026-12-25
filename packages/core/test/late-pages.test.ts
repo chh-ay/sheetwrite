@@ -1,5 +1,6 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
 
+import { loadEngineFamilies } from "../src/engine.js";
 import { buildGrid } from "../src/grid-start.js";
 import {
   type DataSource,
@@ -9,6 +10,7 @@ import {
   SheetwriteStore,
 } from "../src/index.js";
 import { encodeRowOrder, ROW_ORDER_ENCODING } from "../src/row-order.js";
+import { StoreDataEngine } from "../src/store/data-engine.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { transactionStorageRevision } from "../src/transaction-admission.js";
 import type { Range, Workbook } from "../src/types.js";
@@ -151,6 +153,7 @@ function open_grid(mode: "paged" | "dense") {
   };
 
   return {
+    grid,
     server,
     store,
     answer,
@@ -263,6 +266,34 @@ describe.each(["paged", "dense"] as const)("pages that arrive late in a %s sheet
 
     expect(shown_cells(store)).toEqual(shown_cells(server));
   });
+
+  it.each(saved_edits)(
+    "come again after a restart of the engine, with %s",
+    async (_name, patch) => {
+      const { grid, server, store, answer, answer_until_quiet, edit } = open_grid(mode);
+      await loadEngineFamilies(["memory"]);
+      await store.keepDocument();
+      await answer();
+      edit(patch);
+      // As the grid does at the next quiet moment.
+      if (store.isKeptOutdated) await store.keepDocument();
+
+      const { promise: restarted, resolve } = Promise.withResolvers<string>();
+      grid.notify = ({ message }) => {
+        resolve(message);
+        return { dismiss() {} };
+      };
+      spyOn(StoreDataEngine.prototype, "applyPatches").mockImplementationOnce(() => {
+        throw new WebAssembly.RuntimeError("unreachable");
+      });
+      expect(() => grid.applyTransaction({ patches: [patch] })).toThrow();
+      expect(await restarted).toContain("The last change wasn't made");
+      expect(wrong_cells(store, server)).toEqual([]);
+      await answer_until_quiet();
+
+      expect(shown_cells(store)).toEqual(shown_cells(server));
+    },
+  );
 
   it.each(edits_of_others)(
     "never show an old value, and bring the format, when someone %s",

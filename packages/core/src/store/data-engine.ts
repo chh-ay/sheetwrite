@@ -268,6 +268,7 @@ import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
 import { fillFromCsv, fillFromXlsx } from "./file-cells.js";
 import { expectedFilledCells, FilledCells, filledCellsOf } from "./filled-cells.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
+import type { KeptDocument } from "./kept-document.js";
 import { followLines, lineMove, type MoveLinesOperation } from "./line-items.js";
 import { ListDrafts } from "./list-drafts.js";
 import { dateKeyLines, modelRecords, relationshipStatusOf } from "./model-records.js";
@@ -313,7 +314,7 @@ import {
 } from "./ranges.js";
 import { endOfSets, type SetRun, setRunAt } from "./set-runs.js";
 import { type MovedRestores, NO_RESTORES, SheetObjects } from "./sheet-objects.js";
-import { SheetRegistry, type SheetHandles } from "./sheet-registry.js";
+import { SheetRegistry } from "./sheet-registry.js";
 import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
 import { spillHolderOperations } from "./spill-holders.js";
@@ -5845,7 +5846,7 @@ export class StoreDataEngine {
   documentWithoutCells(id: string | undefined, version: number | undefined): WorkbookSnapshot {
     return this.withoutCells(
       () => false,
-      () => this.exportSnapshot(id, version),
+      () => this.snapshot_codec.encode(id, version),
     );
   }
 
@@ -5860,12 +5861,17 @@ export class StoreDataEngine {
 
   /**
    * Takes all pieces of {@link cellsPiece} into a store made for their document.
-   * `stopped` wrote them, when its sheets had these `handles`.
+   * `stopped` wrote them, when its sheets had these `handles` and it knew these cells.
    */
-  restoreCells(cells: Uint8Array, handles: SheetHandles, stopped: StoreDataEngine): void {
+  restoreCells(
+    cells: Uint8Array,
+    { handles, known }: KeptDocument,
+    stopped: StoreDataEngine,
+  ): void {
     this.sheets.takeHandles(handles);
     this.styles.clear();
     this.prepare_state(getEngine(), cells).commit();
+    this.loads.takeKnown(known);
     this.objects.continueAfter(stopped.objects);
     this.snapshot_authoritative = true;
   }

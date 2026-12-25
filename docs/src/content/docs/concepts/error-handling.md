@@ -171,8 +171,8 @@ the engine: a copy from soon after the start, and every finished change since.
 From these a new engine makes the workbook again.
 
 - Every finished change is there, saved or not. The selection stays.
-- The change that was being made isn't there. A message says so, shows what was typed, and offers to copy it.
-- If a finished change stops the new engine too, that change and all after it are left out. The message says so, and `engine-restarted` gives them as `notMade`.
+- The change that was being made isn't there. A message names it, for example “12.5” in B3 or Clear in A1:A4, and offers to copy a lost text.
+- If a finished change can't be made again, that change and all after it are left out. The message says so, and `engine-restarted` gives them as `notMade`.
 - Undo starts anew.
 
 A read-only grid has nothing to lose, so it doesn't keep a copy. It shows its
@@ -184,6 +184,7 @@ In your code:
 
 - The call that stopped the engine throws a `SheetwriteError` with code `engine-failed` and operation `engine`. Its `cause` is the trap.
 - Every grid on that engine emits `engine-failed`, with the unfinished change as `change`. Until the restart is done, it is read-only.
+- A stop is always a mistake in Sheetwrite, never in your app. Please [report it](https://github.com/chh-ay/sheetwrite/issues/new/choose) with the text of `event.error.cause`, which names the place in the engine.
 - A store without a grid throws `engine-failed` from `applyTransaction`, `recalculateVolatile` and `loadPage`. `isSheetwriteReady()` returns `false` until `await initSheetwrite()`.
 
 One grid can also stop alone, when an edit is refused and Sheetwrite can't take

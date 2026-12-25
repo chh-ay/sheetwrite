@@ -95,12 +95,15 @@ function expect_engine_failed(error: unknown): SheetwriteError {
 }
 
 /** Stop the running engine through a trap in `store`'s next edit. */
-function stop_through(store: { applyTransaction: SheetwriteStore["applyTransaction"] }): unknown {
+function stop_through(
+  store: { applyTransaction: SheetwriteStore["applyTransaction"] },
+  patch = set_text("lost"),
+): unknown {
   const apply_patches = spyOn(StoreDataEngine.prototype, "applyPatches").mockImplementation(
     trap_and_poison,
   );
   try {
-    return caught(() => store.applyTransaction({ patches: [set_text("lost")] }));
+    return caught(() => store.applyTransaction({ patches: [patch] }));
   } finally {
     apply_patches.mockRestore();
   }
@@ -139,15 +142,15 @@ const STOPS: [string, Error][] = [
   ],
 ];
 
-/** From now on every change that holds `text` stops the engine, also when it's made again. */
-function stop_at_every(text: string, by: Error = STOPS[0]![1]): void {
+/** From now on every change that holds `text` fails with `by`, which stops the engine unless it `goes_on`. */
+function fail_at_every(text: string, by: Error = STOPS[0]![1], goes_on = false): void {
   const { applyPatches: apply_patches } = StoreDataEngine.prototype;
   spyOn(StoreDataEngine.prototype, "applyPatches").mockImplementation(function (
     this: StoreDataEngine,
     ...given
   ) {
     if (!JSON.stringify(given[0]).includes(text)) return Reflect.apply(apply_patches, this, given);
-    poison(this);
+    if (!goes_on) poison(this);
     throw by;
   });
 }
@@ -187,7 +190,7 @@ describe("restart after an engine failure", () => {
     const notice = notice_with(grid, "had to restart");
     stop_through(grid);
 
-    expect(await notice).toContain("“lost”");
+    expect(await notice).toContain("The last change wasn't made: “lost” in A1.");
     expect(failures[0]?.change?.patches).toEqual([set_text("lost")]);
     expect(text_at(grid, 0)).toBe("kept");
     expect(grid.getSelection()).toMatchObject({ kind: "range", range });
@@ -196,7 +199,11 @@ describe("restart after an engine failure", () => {
     grid.destroy();
   });
 
-  it.each(STOPS)("leaves out a change that stops the new engine too, by %s", async (_, by) => {
+  const FAILURES: [string, Error, boolean][] = [
+    ...STOPS.map(([name, by]): [string, Error, boolean] => [name, by, false]),
+    ["a refusal", new Error("refused"), true],
+  ];
+  it.each(FAILURES)("leaves out a change that fails again, by %s", async (_, by, goes_on) => {
     const { grid } = await mount_kept_grid();
     for (const text of ["first", "bad", "third"]) {
       grid.applyTransaction({ patches: [set_text(text)] });
@@ -206,13 +213,54 @@ describe("restart after an engine failure", () => {
 
     const notice = notice_with(grid, "had to restart");
     stop_through(grid);
-    stop_at_every("bad", by);
+    fail_at_every("bad", by, goes_on);
     await notice;
 
     expect(restarts.map(({ notMade }) => notMade.map(({ patches }) => patches))).toEqual([
       [[set_text("bad")], [set_text("third")]],
     ]);
     expect(text_at(grid, 0)).toBe("first");
+    grid.destroy();
+  });
+
+  const cells = { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 3, col: 0 } };
+  const NAMED: [string, DocumentOp][] = [
+    ["Clear in A1:A4", { op: "clearRange", range: cells }],
+    ["Rename Sheet", { op: "renameSheet", sheet: "s1", name: "Costs" }],
+    ["“why” in A2", { op: "setNote", addr: { sheet: "s1", row: 1, col: 0 }, text: "why" }],
+  ];
+  it.each(NAMED)("says which change is missing: %s", async (name, patch) => {
+    const { grid } = await mount_kept_grid();
+
+    const notice = notice_with(grid, "had to restart");
+    stop_through(grid.store as SheetwriteStore, patch);
+
+    expect(await notice).toContain(`The last change wasn't made: ${name}.`);
+    grid.destroy();
+  });
+
+  it("shows two messages only when they say different things", async () => {
+    const { grid } = await mount_kept_grid();
+    const { notify } = grid;
+    const shown: string[] = [];
+    for (const text of ["lost", "lost", "also lost"]) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      grid.notify = (options) => {
+        const notice = Reflect.apply(notify, grid, [options]);
+        shown.push(options.message);
+        resolve();
+        return {
+          dismiss: () => {
+            shown.splice(shown.indexOf(options.message), 1);
+            notice.dismiss();
+          },
+        };
+      };
+      stop_through(grid, set_text(text));
+      await promise;
+    }
+
+    expect(shown.map((message) => /“.*”/.exec(message)?.[0])).toEqual(["“lost”", "“also lost”"]);
     grid.destroy();
   });
 
@@ -231,7 +279,7 @@ describe("restart after an engine failure", () => {
 
     const notice = notice_with(grid, "had to restart");
     stop_through(grid);
-    stop_at_every("bad");
+    fail_at_every("bad");
     await notice;
     mock.restore();
     await sync.applyVersionedOperation({

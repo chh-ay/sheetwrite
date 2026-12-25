@@ -1,6 +1,8 @@
+import { cellsReadToApply } from "../operation-facts.js";
 import type { WorkbookSnapshot } from "../types/document.js";
 import type { Transaction } from "../types/transaction.js";
 import type { SheetHandles } from "./sheet-registry.js";
+import type { KnownCells } from "./unloaded-cells.js";
 
 /** The document is copied anew when the changes since hold more operations than this. */
 const OPERATIONS_MAX = 20_000;
@@ -13,27 +15,35 @@ const OPERATIONS_MAX = 20_000;
 export class KeptDocument {
   readonly changes: Transaction[] = [];
   private operations = 0;
+  private lacks_read_cells = false;
   private is_packed = false;
 
   /**
    * `snapshot` is everything but the cells. `cells` holds those as the engine
    * writes them itself, with what it knows of them, and names the sheets by
-   * their `handles`.
+   * their `handles`. Of the rows that come from a server, it holds the `known`.
    */
   constructor(
     readonly snapshot: WorkbookSnapshot,
     readonly handles: SheetHandles,
+    readonly known: KnownCells,
     private cells: Blob,
+    /** How often a store had loaded rows by then. */
+    private readonly loads: number,
   ) {}
 
-  get isLong(): boolean {
-    return this.operations > OPERATIONS_MAX;
+  /** Whether the document should be copied anew at the next quiet moment. */
+  get isOutdated(): boolean {
+    return this.lacks_read_cells || this.operations > OPERATIONS_MAX;
   }
 
-  /** Takes a change that was made completely, its calculation included. */
-  add(change: Transaction): void {
+  /** Takes a change that was made completely, its calculation included, after `loads` loads. */
+  add(change: Transaction, loads: number): void {
     this.changes.push(change);
     this.operations += change.patches.length;
+    // A cut or a sort needs its rows, which can have come after the copy.
+    this.lacks_read_cells ||=
+      loads !== this.loads && change.patches.some((patch) => cellsReadToApply(patch).length > 0);
   }
 
   /** Takes out and returns the changes from `end` on. */

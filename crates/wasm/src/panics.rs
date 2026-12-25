@@ -8,6 +8,7 @@ use wasm_bindgen::prelude::*;
 
 static FIRST_PANIC: OnceLock<String> = OnceLock::new();
 
+/// @enginePublic The module calls this itself when it starts.
 #[wasm_bindgen(start)]
 fn remember_panics() {
     std::panic::set_hook(Box::new(|panic| {

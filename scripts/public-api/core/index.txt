@@ -5172,7 +5172,7 @@ class SheetwriteStore
     hiddenRows: (sheet: SheetId) => number[];
     hideRows: (sheet: SheetId, rows: readonly number[]) => ApplyTransactionResult;
     isKept: boolean;
-    isKeptLong: boolean;
+    isKeptOutdated: boolean;
     isPaged: (sheet: SheetId) => boolean;
     isRangeFullyLoaded: (input: Range) => boolean;
     keepDocument: () => Promise<void>;

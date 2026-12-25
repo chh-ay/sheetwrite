@@ -368,7 +368,7 @@ export class SheetwriteStore implements Store {
 
   /**
    * Keeps the document outside the engine from now on, so that {@link restart}
-   * loses nothing. Call it again when `isKeptLong`, which starts the list of
+   * loses nothing. Call it again when `isKeptOutdated`, which starts the list of
    * changes anew. It needs the engine family `memory`, and works in short turns.
    * When something changes between two of them, it gives up, and what was kept
    * before stays.
@@ -384,6 +384,7 @@ export class SheetwriteStore implements Store {
     try {
       const snapshot = this.engine.documentWithoutCells(this.document_id, this.document_version);
       const handles = this.engine.sheets.copyHandles();
+      const known = this.engine.loads.copyKnown();
       for (;;) {
         const piece = this.engine.cellsPiece(pieces.length);
         if (!piece) break;
@@ -394,7 +395,7 @@ export class SheetwriteStore implements Store {
         const runs = this.generation === engineGeneration() && !this.data_engine.isDisposed;
         if (!runs || this.moment !== moment) return;
       }
-      this.kept = new KeptDocument(snapshot, handles, new Blob(pieces));
+      this.kept = new KeptDocument(snapshot, handles, known, new Blob(pieces), this.load_count);
     } catch (error) {
       throw this.stop_on_trap(error);
     }
@@ -413,8 +414,8 @@ export class SheetwriteStore implements Store {
   }
 
   /** @internal */
-  get isKeptLong(): boolean {
-    return this.kept?.isLong === true;
+  get isKeptOutdated(): boolean {
+    return this.kept?.isOutdated === true;
   }
 
   /** @internal Every change since the document was kept; still there when the engine stopped. */
@@ -429,8 +430,8 @@ export class SheetwriteStore implements Store {
 
   /**
    * Makes the workbook again in the running engine after its own one stopped.
-   * Gives the changes that aren't in it: none, or, when one of them stops the
-   * new engine too, that one and all after it. Those can't be made without it,
+   * Gives the changes that aren't in it: none, or, when one of them can't be
+   * made again, that one and all after it. Those can't be made without it,
    * because they may name cells by where it put them.
    *
    * @internal
@@ -444,7 +445,6 @@ export class SheetwriteStore implements Store {
       await loadEngine();
       const made = this.made_again(kept, cells, end);
       if (typeof made === "number") {
-        // The engine stopped at this change, so another one starts without it.
         end = made;
         continue;
       }
@@ -456,31 +456,32 @@ export class SheetwriteStore implements Store {
     }
   }
 
-  /** A store with the first `end` changes, or the position of the one that stopped the engine. */
-  private made_again(
-    { snapshot, handles, changes }: KeptDocument,
-    cells: Uint8Array,
-    end: number,
-  ): SheetwriteStore | number {
+  /** A store with the first `end` changes, or the position of the first that can't be made again. */
+  private made_again(kept: KeptDocument, cells: Uint8Array, end: number): SheetwriteStore | number {
+    const { snapshot, changes } = kept;
     const store = new SheetwriteStore(workbookOf(snapshot), undefined, this.options);
     store.document_id = snapshot.documentId;
     store.document_version = snapshot.version;
-    store.data_engine.restoreCells(cells, handles, this.data_engine);
+    store.data_engine.restoreCells(cells, kept, this.data_engine);
     store.load_stored_tables();
 
     for (let index = 0; index < end; index++) {
-      try {
-        store.applyTransaction(
-          { patches: changes[index]!.patches },
-          { source: "remote", localReplay: true },
-        );
-      } catch (error) {
-        if (!isEngineTrap(error) && store.generation === engineGeneration()) throw error;
-        forgetLiveStoreEngine(store);
-        return index;
-      }
+      if (store.makes_again(changes[index]!)) continue;
+      if (store.generation === engineGeneration()) store.dispose();
+      else forgetLiveStoreEngine(store);
+      return index;
     }
     return store;
+  }
+
+  /** False when the change is refused or stops the engine, whatever the reason. */
+  private makes_again({ patches }: Transaction): boolean {
+    try {
+      const options = { source: "remote", localReplay: true } as const;
+      return this.applyTransaction({ patches }, options).status === "applied";
+    } catch {
+      return false;
+    }
   }
 
   /** Replace only after a separate store has validated and hydrated every sheet. */
@@ -1414,7 +1415,7 @@ export class SheetwriteStore implements Store {
     setTransactionStorageRevision(transaction, effects.storageRevision);
     // The change is made; what stops the engine from here on isn't its fault.
     this.unfinished = null;
-    this.kept?.add(transaction);
+    this.kept?.add(transaction, this.load_count);
     // A formula of this commit may call a family that is not loaded yet.
     requestMissingCode(this.workbook.sheets);
 
