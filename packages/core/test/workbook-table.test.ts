@@ -176,6 +176,24 @@ describe("canonical workbook tables", () => {
     expect(validateWorkbookSnapshot(snapshot([candidate])).ok).toBe(false);
   });
 
+  it("takes a whole edit back when a later table has a taken name", () => {
+    const store = new SheetwriteStore(workbook([table()]));
+    const start = store.exportSnapshot();
+    const value = { kind: "literal", value: 1 } as const;
+    const patches: DocumentOp[] = [
+      { op: "set", addr: { sheet: "summary", row: 0, col: 0 }, value },
+      {
+        op: "addTable",
+        table: { ...table(), id: "new", range: { ...table().range, sheet: "summary" } },
+      },
+    ];
+
+    expect(store.applyTransaction({ patches }).status).toBe("rejected");
+
+    expect(store.exportSnapshot()).toEqual(start);
+    store.dispose();
+  });
+
   it("leaves no trace of a sheet that is refused for its table", () => {
     const store = new SheetwriteStore(workbook([table()]));
     const at = { sheet: "summary", row: 0, col: 0 };
