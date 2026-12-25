@@ -181,17 +181,22 @@ impl CallFrame {
         self.slots.append(slots);
     }
 
-    /// Gives the last call, whose arguments were cleared, those of the next element, and leaves out
-    /// the rest of its `parameters`. It counts as a new call, so nothing that `LET` kept for the
-    /// element before is found again.
-    fn next_arguments(&mut self, arguments: impl IntoIterator<Item = Slot>, parameters: usize) {
+    /// Gives the last call, whose arguments were cleared, those of the next element. It counts as a
+    /// new call, so nothing that `LET` kept for the element before is found again.
+    fn next_arguments(&mut self, arguments: impl IntoIterator<Item = Slot>) {
         self.last_id = self.last_id.next();
         if let Some(call) = self.calls.last_mut() {
             call.id = self.last_id;
         }
-        let base = self.slots.len();
         self.slots.extend(arguments);
-        self.slots.resize_with(base + parameters, || Slot::Missing);
+    }
+
+    /// Fills the last call up to the `parameters` of its LAMBDA.
+    fn add_left_out(&mut self, parameters: usize) {
+        if let Some(call) = self.calls.last() {
+            let end = call.base as usize + parameters;
+            self.slots.resize_with(end, || Slot::Missing);
+        }
     }
 
     /// Which arguments of the last call are arrays, one bit each after a leading 1. `None` with a
@@ -644,7 +649,8 @@ impl OpenCall<'_, '_, '_> {
         self.context.charge_call()?;
         let LambdaDefinition { parameters, body } = &*self.callee.definition;
         let frame = self.context.pass.results.call_frame_mut();
-        frame.next_arguments(arguments, parameters.len());
+        frame.next_arguments(arguments);
+        frame.add_left_out(parameters.len());
 
         let kinds = frame.argument_kinds();
         let is_array = match self.known_shape {
@@ -938,6 +944,8 @@ impl<'a, 'p> Context<'a, 'p> {
     fn enter_call(&mut self, callee: &Callee, slots: &mut Vec<Slot>) -> Result<(), FormulaError> {
         self.charge_call()?;
         self.push_call(callee.link, slots);
+        let frame = self.pass.results.call_frame_mut();
+        frame.add_left_out(callee.definition.parameters.len());
         self.move_let_base(callee.let_base);
         Ok(())
     }
@@ -990,7 +998,6 @@ impl<'a, 'p> Context<'a, 'p> {
             .iter()
             .map(|argument| self.bind(argument))
             .collect::<Result<Vec<_>, _>>()?;
-        add_left_out(&mut slots, &callee.definition);
         self.enter_call(&callee, &mut slots)?;
         Ok(callee)
     }
@@ -1373,12 +1380,6 @@ impl Context<'_, '_> {
     }
 }
 
-fn add_left_out(slots: &mut Vec<Slot>, definition: &LambdaDefinition) {
-    while slots.len() < definition.parameters.len() {
-        slots.push(Slot::Missing);
-    }
-}
-
 /// GROUPBY and PIVOTBY call a LAMBDA aggregation through this.
 pub(in crate::eval) fn call_with_slots(
     mut context: Context<'_, '_>,
@@ -1391,7 +1392,6 @@ pub(in crate::eval) fn call_with_slots(
         if !callee.definition.accepts(slots.len()) {
             return Err(FormulaError::Value);
         }
-        add_left_out(&mut slots, &callee.definition);
         context.enter_call(&callee, &mut slots)?;
         let value = context.aggregation_value(&callee.definition.body);
         context.leave_call();
