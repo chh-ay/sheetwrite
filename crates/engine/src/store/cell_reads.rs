@@ -1,6 +1,3 @@
-//! What a cell read returns across the boundary: one cell's value and style,
-//! one cell's style alone, or a batch of cells with their text stored once.
-
 use sheetwrite_document::BlockCell;
 
 use super::CellStore;
@@ -23,8 +20,8 @@ impl CellStore {
         data.cells.style_at(data.cells.index(row, column))
     }
 
-    /// The value that the cell shows, its own or a formula's. [`Self::get_cell`] gives an error as
-    /// its text, as JavaScript reads it; here the two are told apart.
+    /// [`Self::get_cell`] gives an error as its text, as JavaScript reads it; here the two are told
+    /// apart.
     #[must_use]
     pub fn shown_value(&self, sheet: u32, row: usize, column: usize) -> BlockCell<'_> {
         let handle = SheetHandle::from_raw(sheet);
@@ -52,7 +49,6 @@ impl CellStore {
     }
 }
 
-/// Result of a single-cell read.
 #[derive(Debug)]
 pub struct CellOut {
     pub(super) kind: u8,
@@ -94,11 +90,8 @@ impl CellOut {
     }
 }
 
-/// Resolved values of a sparse coordinate batch, one entry per requested cell.
-///
-/// Every list holds one entry per cell, in the requested order. Text is stored
-/// once: `text_index` names the cell's entry in `strings`, or `-1` when the cell
-/// has no text, exactly like [`CellOut::string`] reports it.
+/// Every list holds one entry per cell, in the requested order. Text is stored once: `text_index`
+/// names the cell's entry in `strings`, or `-1` when it has no text.
 pub struct CellSnapshot {
     pub(super) kinds: Vec<u8>,
     pub(super) numbers: Vec<f64>,
@@ -107,7 +100,6 @@ pub struct CellSnapshot {
     pub(super) strings: Vec<String>,
 }
 
-/// A summary: the lists hold one entry per requested cell.
 impl std::fmt::Debug for CellSnapshot {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter

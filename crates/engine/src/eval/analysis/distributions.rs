@@ -58,8 +58,6 @@ const CONTINUED_FRACTION_FLOOR: f64 = 1e-300;
 const MAX_DEGREES: f64 = 1e10;
 const LOG_SQRT_TWO_PI: f64 = 0.9189385332046727;
 const HALF: f64 = 0.5;
-/// The relative rounding error of a continued-fraction cumulative
-/// probability.
 const CUMULATIVE_TOLERANCE: f64 = 64.0 * f64::EPSILON;
 
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
@@ -80,7 +78,6 @@ const fn tail(is_right: bool, right: f64, left: f64) -> f64 {
     }
 }
 
-/// The fewest and most arguments `function` takes.
 const fn arity(function: Function) -> (usize, usize) {
     match function {
         Function::BETA_DIST => (4, 6),
@@ -123,8 +120,6 @@ const fn arity(function: Function) -> (usize, usize) {
     }
 }
 
-/// `function` of the first argument `input` and the rest of `values`, by the
-/// distribution family it belongs to.
 fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     let (minimum, maximum) = arity(function);
     require_arity(values, minimum, maximum)?;
@@ -173,8 +168,6 @@ fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64>
     }
 }
 
-/// NORM.DIST, NORM.INV, LOGNORM.DIST, LOGNORM.INV and STANDARDIZE, of a mean
-/// and a standard deviation.
 fn normal(function: Function, input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let mean = number_arg(values, 1, None)?;
     let deviation = number_arg(values, 2, None)?;
@@ -197,7 +190,6 @@ fn normal(function: Function, input: f64, values: &FuncAccumulator) -> FormulaRe
     }
 }
 
-/// Student's t distribution: T.DIST, T.DIST.2T, T.DIST.RT, T.INV and T.INV.2T.
 fn student(function: Function, input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let degrees = degrees_arg(values, 1)?;
     if function == Function::T_INV {
@@ -223,8 +215,6 @@ fn student(function: Function, input: f64, values: &FuncAccumulator) -> FormulaR
     }
 }
 
-/// The chi-squared distribution: CHISQ.DIST, CHISQ.DIST.RT, CHISQ.INV and
-/// CHISQ.INV.RT.
 fn chi_square(function: Function, input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let shape = degrees_arg(values, 1)? * HALF;
     let is_right = matches!(function, Function::CHISQ_DIST_RT | Function::CHISQ_INV_RT);
@@ -240,7 +230,6 @@ fn chi_square(function: Function, input: f64, values: &FuncAccumulator) -> Formu
     }
 }
 
-/// The F distribution: F.DIST, F.DIST.RT, F.INV and F.INV.RT.
 fn fisher_snedecor(function: Function, input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let numerator = degrees_arg(values, 1)?;
     let denominator = degrees_arg(values, 2)?;
@@ -268,7 +257,6 @@ fn fisher_snedecor(function: Function, input: f64, values: &FuncAccumulator) -> 
     }
 }
 
-/// GAMMA.DIST and GAMMA.INV, of a shape and a scale.
 fn gamma_family(function: Function, input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let shape = number_arg(values, 1, None)?;
     let scale = number_arg(values, 2, None)?;
@@ -285,7 +273,6 @@ fn gamma_family(function: Function, input: f64, values: &FuncAccumulator) -> For
     }
 }
 
-/// BETA.DIST and BETA.INV, of alpha, beta and optional bounds.
 fn beta_family(function: Function, input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let alpha = number_arg(values, 1, None)?;
     let beta = number_arg(values, 2, None)?;
@@ -310,7 +297,6 @@ fn beta_family(function: Function, input: f64, values: &FuncAccumulator) -> Form
     }
 }
 
-/// BINOM.DIST of `input` successes.
 fn binomial(input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let successes = input.trunc();
     let trials = number_arg(values, 1, None)?.trunc();
@@ -356,7 +342,6 @@ fn poisson(input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     }
 }
 
-/// EXPON.DIST at `input`.
 fn exponential(input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let rate = number_arg(values, 1, None)?;
     ensure(input >= 0.0 && rate > 0.0)?;
@@ -367,7 +352,6 @@ fn exponential(input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     }
 }
 
-/// WEIBULL.DIST at `input`.
 fn weibull(input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let shape = number_arg(values, 1, None)?;
     let scale = number_arg(values, 2, None)?;
@@ -383,8 +367,7 @@ fn weibull(input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     }
 }
 
-/// CONFIDENCE.NORM and CONFIDENCE.T at significance `input`. Excel takes
-/// CONFIDENCE.NORM's critical value as the quantile of `1 - input/2`.
+/// Excel takes CONFIDENCE.NORM's critical value as the quantile of `1 - input/2`.
 fn confidence(function: Function, input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let deviation = number_arg(values, 1, None)?;
     let size = number_arg(values, 2, None)?.trunc();
@@ -604,9 +587,8 @@ pub(super) fn normal_cdf(input: f64) -> FormulaResult<f64> {
     Ok(if input < 0.0 { tail } else { 1.0 - tail })
 }
 
-/// The rational approximations of Wichura's algorithm AS 241 (Applied
-/// Statistics 37, 1988) for the standard normal quantile, highest power
-/// first.
+/// Wichura's algorithm AS 241 (Applied Statistics 37, 1988) for the standard normal quantile,
+/// highest power first.
 const CENTRAL_NUMERATOR: [f64; 8] = [
     2509.0809287301227,
     33430.57558358813,
@@ -668,8 +650,7 @@ const FAR_DENOMINATOR: [f64; 8] = [
     1.0,
 ];
 
-/// AS 241's split points: the central region `|p - ½| ≤ 0.425`, its
-/// shifted square, and the tail variable's shifts.
+/// AS 241's split points.
 const CENTRAL_HALF_WIDTH: f64 = 0.425;
 const CENTRAL_SHIFT: f64 = 0.180625;
 const NEAR_TAIL_SHIFT: f64 = 1.6;
@@ -818,8 +799,6 @@ fn gamma_inverse(probability: f64, shape: f64, scale: f64, is_right: bool) -> Fo
     } else {
         1.0 - probability
     };
-    // The shape does not change during bracketing and bisection, so its log-gamma is
-    // computed once here.
     let log_shape = log_gamma(shape);
     Ok(scale
         * positive_inverse(
@@ -907,12 +886,10 @@ fn bisect(
     Err(FormulaError::Num)
 }
 
-/// The natural logarithm of the binomial coefficient `C(total, chosen)`.
 fn log_choose(total: f64, chosen: f64) -> f64 {
     log_gamma(total + 1.0) - log_gamma(chosen + 1.0) - log_gamma(total - chosen + 1.0)
 }
 
-/// The binomial cumulative probability of at most `successes` successes.
 fn binomial_cumulative(successes: f64, trials: f64, probability: f64) -> FormulaResult<f64> {
     if successes >= trials {
         return Ok(1.0);
@@ -921,16 +898,10 @@ fn binomial_cumulative(successes: f64, trials: f64, probability: f64) -> Formula
     beta_probability(1.0 - probability, trials - successes, successes + 1.0)
 }
 
-/// The smallest number of successes whose binomial cumulative probability is
-/// at least `criterion`. Arguments must already be truncated and validated.
-///
-/// The cumulative probability rises with the count, so a bisection over the
-/// counts needs about log2(`trials`) steps. Past 2^53 not every whole number
-/// is a double, so the search runs over the doubles there: each step keeps
-/// the midpoint below `upper` and moves `lower` to the next double, and the
-/// interval shrinks every time. A cumulative probability within rounding
-/// error of `criterion` meets it, so exact cases such as 1/16 for no
-/// successes in 4 fair trials stop there.
+/// Arguments must already be truncated and validated. This bisects over the counts; past 2^53 not
+/// every whole number is a double, so it runs over the doubles there. A cumulative probability
+/// within rounding error of `criterion` meets it, so exact cases such as 1/16 for no successes in 4
+/// fair trials stop there.
 #[expect(
     clippy::while_float,
     reason = "a bisection: every step moves `upper` down or `lower` to the next double, so it ends"
@@ -958,8 +929,7 @@ pub(super) fn binomial_inverse(
     Ok(lower)
 }
 
-/// The count after `count`, a whole number at least zero: `count + 1` while
-/// that is a double, else the next double up.
+/// `count + 1` while that is a double, else the next double up.
 fn next_count(count: f64) -> f64 {
     let next = count + 1.0;
     if next > count {
@@ -969,9 +939,7 @@ fn next_count(count: f64) -> f64 {
     }
 }
 
-/// The negative binomial probability of exactly `failures` failures before
-/// the `successes`-th success. Arguments must already be truncated and
-/// validated.
+/// Arguments must already be truncated and validated.
 pub(super) fn negative_binomial_mass(failures: f64, successes: f64, probability: f64) -> f64 {
     if probability == 0.0 {
         return 0.0;

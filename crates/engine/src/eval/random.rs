@@ -1,5 +1,3 @@
-//! RAND and RANDBETWEEN, and the generator behind them.
-
 use std::cell::Cell;
 use std::ops::RangeInclusive;
 
@@ -15,15 +13,13 @@ const GOLDEN_GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;
 const MIX_MULTIPLIER_1: u64 = 0xBF58_476D_1CE4_E5B9;
 const MIX_MULTIPLIER_2: u64 = 0x94D0_49BB_1331_11EB;
 
-/// A unit draw keeps the top 53 bits, the binary64 significand width, so
-/// every result is an exact multiple of 2^-53 and strictly below 1.
+/// The binary64 significand width, so every result is an exact multiple of 2^-53 and strictly below
+/// 1.
 const UNIT_BITS: u32 = 53;
 const UNIT_SCALE: f64 = 1.0 / (1u64 << UNIT_BITS) as f64;
 
-/// `SplitMix64`: one word of state, a handful of integer operations per draw,
-/// and a full 2^64 period. Any seed is valid, including zero, because the
-/// state advances by an odd constant before mixing. It is not a
-/// cryptographic generator; spreadsheet RAND makes no such promise.
+/// One word of state and a full 2^64 period. Any seed is valid, including zero, because the state
+/// advances by an odd constant before mixing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SplitMix64 {
     state: u64,
@@ -46,14 +42,12 @@ impl SplitMix64 {
         mixed ^ (mixed >> 31)
     }
 
-    /// A uniform draw in `[0, 1)`.
     pub(crate) fn next_unit(&mut self) -> f64 {
         (self.next_u64() >> (u64::BITS - UNIT_BITS)) as f64 * UNIT_SCALE
     }
 }
 
-/// The store's generator. Evaluation borrows the store immutably, so the
-/// state lives in a `Cell`; a draw is a copy, an advance and a write back.
+/// Evaluation borrows the store immutably, so the state lives in a `Cell`.
 pub(crate) struct RandomSource(Cell<SplitMix64>);
 
 impl RandomSource {
@@ -67,7 +61,6 @@ impl RandomSource {
         self.0.get().state()
     }
 
-    /// A seed for a sequence of its own.
     pub(super) fn next_seed(&self) -> u64 {
         let mut generator = self.0.get();
         let seed = generator.next_u64();
@@ -75,7 +68,7 @@ impl RandomSource {
         seed
     }
 
-    /// Goes on from `state`, and returns where the sequence was.
+    /// Returns where the sequence was.
     pub(super) const fn replace_state(&self, state: u64) -> u64 {
         self.0.replace(SplitMix64::new(state)).state()
     }
@@ -99,9 +92,8 @@ fn integer_bounds(bottom: f64, top: f64) -> FormulaResult<RangeInclusive<f64>> {
     Ok(low..=high)
 }
 
-/// An integer drawn uniformly from `bottom..=top`. An interval wider than
-/// binary64 can count is `#NUM!`; the `min` guards the one case where rounding
-/// the scaled draw reaches `top + 1` on a huge interval.
+/// An interval wider than binary64 can count is `#NUM!`; the `min` guards the one case where
+/// rounding the scaled draw reaches `top + 1`.
 pub(super) fn draw_between(unit: f64, bottom: f64, top: f64) -> Result<f64, FormulaError> {
     let span = top - bottom + 1.0;
     if !span.is_finite() {
@@ -112,8 +104,7 @@ pub(super) fn draw_between(unit: f64, bottom: f64, top: f64) -> Result<f64, Form
 }
 
 impl CellStore {
-    /// `RAND()` and `RANDBETWEEN(bottom, top)`. Arguments evaluate before the
-    /// draw, so an argument error leaves the sequence untouched.
+    /// Arguments evaluate before the draw, so an argument error leaves the sequence untouched.
     pub(super) fn eval_random_func(
         &self,
         between: bool,

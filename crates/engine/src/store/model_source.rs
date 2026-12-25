@@ -1,9 +1,6 @@
-//! A pivot source that reads a lookup-flattened model without copying columns.
-//!
-//! Relationships are followed from the many side to the one side. Each hop
-//! that a field uses builds a sorted key index once and maps every parent row
-//! through it. The index is freed once its map is built, and the maps live
-//! only as long as the source; nothing is kept between recomputes.
+//! This reads a lookup-flattened model without copying columns. Relationships are followed from the
+//! many side to the one side: each hop that a field uses builds a sorted key index, maps every
+//! parent row through it and frees it. The maps live only as long as the source.
 
 use std::rc::Rc;
 
@@ -24,17 +21,15 @@ use crate::pivot::PivotDefinition;
 use crate::tables::Table;
 use crate::types::{FormulaError, Value};
 
-/// One many-to-one step from the table of route `parent`: for each of its
-/// rows, the matched row of this route's table or a marker. Built in one
-/// pass over the parent's keys, so reads index a flat array in row order.
+/// A hop holds, for each row of the table of route `parent`, the matched row of this route's table
+/// or a marker. It is built in one pass over the parent's keys, so reads index a flat array in row
+/// order.
 struct Hop {
     parent: usize,
     from: KeyColumn,
     rows: Vec<u32>,
 }
 
-/// Where a model field's values are: the cells of a table column, or the
-/// values of a calculated column, one per data row of its table.
 #[derive(Debug)]
 pub(super) enum FieldColumn {
     Cells(KeyColumn),
@@ -56,40 +51,30 @@ impl FieldColumn {
 struct Field<'a> {
     column: FieldColumn,
     name: &'a str,
-    /// Route of the field's table; route 0 is the base table.
     route: usize,
-    /// The data rows of the field's table.
     rows: u32,
 }
 
-/// Settled values of a model pivot's fields, one row per base row, then
-/// one row per item combination of [`ModelItems`]. An unmatched or blank
-/// key gives a blank field; a many-side key error gives that error, as a
-/// lookup-flattened column would.
+/// There is one row per base row, then one per item combination. An unmatched or blank key gives a
+/// blank field; a many-side key error gives that error, as a lookup-flattened column would.
 pub(super) struct ModelSource<'a> {
     store: &'a CellStore,
     base: &'a str,
     routes: Vec<Route<'a>>,
     fields: Vec<Field<'a>>,
-    /// The hop into each route's table; `None` for the base table and for
-    /// tables that no field reads.
+    /// The base table and tables that no field reads have none.
     hops: Vec<Option<Hop>>,
-    /// Every table rectangle the source reads, base table first.
     pub(super) dependencies: Box<[SourceRect]>,
-    /// The base table's data rows; rows from here on are item combinations.
     base_rows: usize,
-    /// The number of item combinations after the base rows.
     item_rows: usize,
-    /// The item combinations, once listed (see [`Self::list_items`]).
+    /// They are there once listed (see [`Self::list_items`]).
     items: Option<ModelItems>,
-    /// Whether a field is a calculated column, whose values any edit of
-    /// any table may change.
+    /// Any edit of any table may change a calculated column.
     pub(super) reads_calculated: bool,
 }
 
 impl<'a> ModelSource<'a> {
-    /// The source over `base` with `columns` as its fields, without item
-    /// combinations until [`Self::list_items`] or [`Self::keep_item_rows`].
+    /// The source has no item combinations until [`Self::list_items`] or [`Self::keep_item_rows`].
     pub(super) fn build(
         store: &'a CellStore,
         base: &'a str,
@@ -159,8 +144,8 @@ impl<'a> ModelSource<'a> {
         })
     }
 
-    /// Lists the item combinations Excel lists for `definition`, which the
-    /// base rows may not reach (see `model_items`).
+    /// Lists the combinations that Excel lists for `definition`, which the base rows may not reach
+    /// (see `model_items`).
     pub(super) fn list_items(&mut self, definition: &PivotDefinition) {
         let item_fields: Vec<ItemField<'_>> = self
             .fields
@@ -193,16 +178,14 @@ impl<'a> ModelSource<'a> {
         self.items = items;
     }
 
-    /// Takes the `rows` item combinations a cache already holds, without
-    /// their values: the cache reads none of them while they stay.
+    /// Keeps the rows without their values: the cache reads none of them while they stay.
     pub(super) const fn keep_item_rows(&mut self, rows: usize) {
         self.item_rows = rows;
     }
 
-    /// Whether an edit of base rows can change the item combinations only
-    /// by moving a row to other items. A key of a relationship into a
-    /// field's table that this source does not follow, such as an inactive
-    /// one, decides that table's blank item without moving any row.
+    /// Whether an edit of base rows can change the item combinations only by moving a row to other
+    /// items. A key of a relationship that this source does not follow, such as an inactive one,
+    /// decides a table's blank item without moving any row.
     pub(super) fn items_follow_rows(&self) -> bool {
         let relationships = self
             .store
@@ -232,7 +215,6 @@ impl<'a> ModelSource<'a> {
             .all(followed)
     }
 
-    /// The source rows after the base rows: one per item combination.
     pub(super) const fn item_rows(&self) -> usize {
         self.item_rows
     }
@@ -263,8 +245,7 @@ impl<'a> ModelSource<'a> {
         }
     }
 
-    /// The row of route `route`'s table that base row `row` reaches, or the
-    /// value the field shows instead: blank for no match, or the key error.
+    /// The error is the value the field shows instead: blank for no match, or the key error.
     fn row_in(&self, route: usize, row: u32) -> Result<u32, Value> {
         let Some(hop) = &self.hops[route] else {
             return Ok(row);
@@ -278,13 +259,11 @@ impl<'a> ModelSource<'a> {
         }
     }
 }
-/// The data rows of `table`, without its header and totals rows.
 fn data_rows(table: &Table) -> u32 {
     let first_row = table.row_start + u32::from(table.header_row);
     (table.row_end + 1 - u32::from(table.totals_row)).saturating_sub(first_row)
 }
 
-/// The data rows of the workbook table or stored table with ID `id`.
 fn model_table_rows(store: &CellStore, id: &str) -> Option<u32> {
     store
         .table_by_id(id)
@@ -292,9 +271,7 @@ fn model_table_rows(store: &CellStore, id: &str) -> Option<u32> {
         .or_else(|| store.stored_table(id).map(|(_, table)| table.rows))
 }
 
-/// The field `column` names, reached by route `route`: a column of its
-/// table, workbook or stored, or else a calculated column of the model on
-/// that table.
+/// The field is a column of a workbook or stored table, or else a calculated column of the model.
 fn model_field<'a>(
     store: &'a CellStore,
     column: &ColumnRef,
@@ -339,9 +316,7 @@ fn model_field<'a>(
     })
 }
 
-/// The values of the calculated column `column` names, one per data row of
-/// its table: `#GETTING_DATA` while the DAX family loads, whose arrival
-/// recomputes model pivots.
+/// Gives `#GETTING_DATA` while the DAX family loads, whose arrival recomputes model pivots.
 fn calculated_values(store: &CellStore, column: &ColumnRef, rows: u32) -> Rc<[Value]> {
     if !is_resident(Module::Dax) {
         return repeated(Value::Error(FormulaError::Loading), rows);
@@ -349,8 +324,6 @@ fn calculated_values(store: &CellStore, column: &ColumnRef, rows: u32) -> Rc<[Va
     calculated_values_family(store, column, rows)
 }
 
-/// The DAX family's body of [`calculated_values`]: the column computed in
-/// a model of the whole workbook, as a measure reads it.
 #[inline(never)]
 fn calculated_values_family(store: &CellStore, column: &ColumnRef, rows: u32) -> Rc<[Value]> {
     let relationships = store
@@ -365,11 +338,9 @@ fn calculated_values_family(store: &CellStore, column: &ColumnRef, rows: u32) ->
 }
 
 impl CellStore {
-    /// The values of calculated column `position`, counted among the
-    /// calculated columns in the order `setRelationships` received them,
-    /// one per data row of its table: what the XLSX export writes into
-    /// Excel's model. No cells for another position; `#GETTING_DATA` in
-    /// each row while the DAX family loads.
+    /// The XLSX export writes these values into Excel's model. `position` counts the calculated
+    /// columns in the order `setRelationships` received them. Another position has no cells; each
+    /// row is `#GETTING_DATA` while the DAX family loads.
     pub(super) fn calculated_column_output(&self, position: usize) -> PivotOutput {
         let mut output = PivotOutput::default();
         let Some(record) = self
@@ -396,8 +367,7 @@ impl CellStore {
     }
 }
 
-/// An item's identity among a column's values: equal values list once,
-/// 0 and -0 as one.
+/// Equal values list once, 0 and -0 as one.
 #[derive(Hash, Eq, PartialEq)]
 enum ItemKey {
     Blank,
@@ -407,10 +377,8 @@ enum ItemKey {
     Error(FormulaError),
 }
 
-/// The distinct values of the model column `column` names, down the rows of
-/// its own table, workbook or stored, or of a calculated column, first seen
-/// first, at most `limit`: the items a filter on a model field lists. No
-/// cells for a column the model does not hold.
+/// A filter on a model field lists these items: first seen first, at most `limit`. A column the
+/// model does not hold has none.
 pub(super) fn model_column_items(
     store: &CellStore,
     column: &ColumnRef,
@@ -441,8 +409,6 @@ pub(super) fn model_column_items(
     output
 }
 
-/// The error value a pivot or measure shows for a relationship whose keys
-/// do not resolve.
 pub(crate) const fn model_error(error: RelationshipError) -> FormulaError {
     match error {
         RelationshipError::MissingTable | RelationshipError::MissingColumn => FormulaError::Ref,
@@ -450,13 +416,12 @@ pub(crate) const fn model_error(error: RelationshipError) -> FormulaError {
     }
 }
 
-/// One table reachable from a base table: its ID, the route it is reached
-/// from, and the relationship of that last hop (`None` for the base).
+/// A table's ID, the route it is reached from, and the relationship of that last hop (`None` for
+/// the base).
 pub(super) type Route<'a> = (&'a str, usize, Option<&'a Relationship>);
 
-/// Breadth-first over active many-to-one relationships from `base`. Each
-/// reachable table gets one route, the first the search finds, even where
-/// two paths lead to it. Route 0 is `base`.
+/// Searches breadth-first over active many-to-one relationships. Each reachable table gets one
+/// route, the first the search finds, even where two paths lead to it.
 pub(super) fn model_routes<'a>(store: &'a CellStore, base: &'a str) -> Vec<Route<'a>> {
     let relationships = store
         .relationships

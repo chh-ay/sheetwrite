@@ -1,5 +1,3 @@
-//! What an undo step writes, as an operation that other people receive too.
-
 use std::borrow::Cow;
 
 use rustc_hash::FxHashMap;
@@ -31,7 +29,6 @@ enum HeldStyles<'h> {
     None,
     Block(BlockStyles<'h>),
     Runs {
-        /// How many cells there are up to the end of each run.
         ends: Vec<u64>,
         runs: &'h [StyleRun],
         row_count: u64,
@@ -44,9 +41,8 @@ struct CopiedCells<'b> {
 }
 
 impl CellStore {
-    /// The cells of one piece, with contents and styles. A part that the step
-    /// doesn't hold is read from the sheet now, because an operation has both.
-    /// `None` when the sheet doesn't exist.
+    /// The cells have contents and styles. A part that the step doesn't hold is read from the sheet
+    /// now, because an operation has both. Returns `None` when the sheet doesn't exist.
     pub fn cells_to_send(
         &self,
         kept: &KeptCells,

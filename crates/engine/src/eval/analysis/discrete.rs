@@ -1,7 +1,3 @@
-//! Discrete distributions: `BINOM.DIST.RANGE`, `BINOM.INV`, `HYPGEOM.DIST`
-//! and `NEGBINOM.DIST`. The Excel 2007 names `HYPGEOMDIST` and
-//! `NEGBINOMDIST` use the same code without the `cumulative` argument.
-
 use super::super::functions::{ensure, require_arity, FuncAccumulator};
 use super::arguments::{bool_arg, number_arg};
 use super::distributions::{
@@ -32,8 +28,6 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
     }
 }
 
-/// `BINOM.DIST.RANGE(trials, probability_s, number_s, [number_s2])`: the
-/// probability of `number_s` successes, or of `number_s` to `number_s2`.
 fn binomial_range(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 3, 4)?;
 
@@ -70,7 +64,6 @@ fn binomial_mass(successes: f64, trials: f64, probability: f64) -> f64 {
     .exp()
 }
 
-/// P(X <= successes), through the regularized incomplete beta function.
 fn binomial_at_most(successes: f64, trials: f64, probability: f64) -> FormulaResult<f64> {
     if successes < 0.0 {
         return Ok(0.0);
@@ -83,9 +76,7 @@ fn binomial_at_most(successes: f64, trials: f64, probability: f64) -> FormulaRes
     beta_probability(1.0 - probability, trials - successes, successes + 1.0)
 }
 
-/// `BINOM.INV(trials, probability_s, alpha)` and `CRITBINOM`. Both the
-/// probability and alpha must be strictly between 0 and 1 (verified in Excel
-/// 16.0.20625).
+/// Both the probability and alpha must be strictly between 0 and 1 (verified in Excel 16.0.20625).
 pub(super) fn binomial_inverse_arguments(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 3, 3)?;
 
@@ -99,10 +90,8 @@ pub(super) fn binomial_inverse_arguments(values: &FuncAccumulator) -> FormulaRes
     binomial_inverse(trials, probability, alpha)
 }
 
-/// `HYPGEOM.DIST(sample_s, number_sample, population_s, number_pop,
-/// cumulative)`, and `HYPGEOMDIST` without `cumulative`. All counts are
-/// rounded down, so -0.002 is out of range. Excel gives 0 or 1 for more
-/// successes than the sample can hold, and refuses counts from 2^31 - 1 on.
+/// All counts are rounded down, so -0.002 is out of range. Excel gives 0 or 1 for more successes
+/// than the sample can hold, and refuses counts from 2^31 - 1 on.
 pub(super) fn hypergeometric(values: &FuncAccumulator, has_cumulative: bool) -> FormulaResult<f64> {
     const COUNT_LIMIT: f64 = 2_147_483_647.0;
     let arity = if has_cumulative { 5 } else { 4 };
@@ -133,10 +122,7 @@ pub(super) fn hypergeometric(values: &FuncAccumulator, has_cumulative: bool) -> 
     })
 }
 
-/// `NEGBINOM.DIST(number_f, number_s, probability_s, cumulative)`, and
-/// `NEGBINOMDIST` without `cumulative`. The cumulative probability of at
-/// most `number_f` failures is the regularized incomplete beta function
-/// `I_p(number_s, number_f + 1)`.
+/// The cumulative probability of at most `number_f` failures is `I_p(number_s, number_f + 1)`.
 pub(super) fn negative_binomial(
     values: &FuncAccumulator,
     has_cumulative: bool,

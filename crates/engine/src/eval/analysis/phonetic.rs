@@ -1,8 +1,5 @@
-//! PHONETIC, which reads the furigana Japanese editions of Excel store with
-//! a cell's text. Cells hold no furigana, and Excel without it returns
-//! `#N/A` for every reference, whatever the cells hold; a 3-D reference is
-//! `#VALUE!`. Excel refuses an argument that is not a reference when the
-//! formula is entered.
+//! Cells hold no furigana, and Excel without it returns `#N/A` for every reference; a 3-D reference
+//! is `#VALUE!`. Excel refuses an argument that is not a reference when the formula is entered.
 
 use crate::calc::Ast;
 use crate::store::CellStore;

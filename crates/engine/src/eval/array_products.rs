@@ -115,10 +115,10 @@ fn products_total(arrays: &[EvalMatrix]) -> Option<f64> {
             .iter()
             .map(|array| array.cells().run_from(row))
             .collect();
-        let count = runs.as_slice().iter().map(|run| run.count).min()?;
+        let count = runs.iter().map(|run| run.count).min()?;
         // `1E200*1E200*0` is #NUM!, so an empty row settles it only before two
         // numbers were multiplied.
-        let mut deciding = runs.as_slice().iter().take(2);
+        let mut deciding = runs.iter().take(2);
         if !deciding.any(|run| matches!(run.rows, Rows::Empty)) {
             total = add_products(
                 total,

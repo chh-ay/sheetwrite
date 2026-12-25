@@ -1,5 +1,3 @@
-//! Bounded commit output for chart tracking, collected from existing pass work.
-
 use super::CellStore;
 use crate::cells::CellStorage;
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -8,23 +6,21 @@ use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::types::KIND_EMPTY;
 
-/// At most 80 KiB of rectangle coordinates; overflow requests a conservative refresh.
+/// These are 80 KiB of coordinates; past them a conservative refresh is requested.
 const MAX_RECTS: usize = 4096;
 const RECT_WIDTH: usize = 5;
-/// Seed rectangles up to this many cells are checked cell by cell; larger
-/// block writes are reported whole, since checking them would cost a scan.
+/// Larger block writes are reported whole, since checking them would cost a scan.
 const CHECKED_SEED_CELLS: u64 = 64;
 
-/// Reused flat half-open rectangles. Only stores with an attached tracker allocate it.
+/// Only stores with an attached tracker allocate it.
 #[derive(Default)]
 pub(crate) struct Recalculation {
     rects: Vec<u32>,
     overflow: bool,
 }
 
-/// Merges `rect` into `last` when both are on one sheet and share a column
-/// span with touching or overlapping rows, or a row span with touching or
-/// overlapping columns. Whether it did.
+/// Two rectangles merge when both are on one sheet and share a column span with touching or
+/// overlapping rows, or a row span with touching or overlapping columns. Returns whether they did.
 fn merge_rect(last: &mut [u32; RECT_WIDTH], rect: &[u32; RECT_WIDTH]) -> bool {
     if last[0] != rect[0] {
         return false;
@@ -43,16 +39,13 @@ fn merge_rect(last: &mut [u32; RECT_WIDTH], rect: &[u32; RECT_WIDTH]) -> bool {
 }
 
 impl Recalculation {
-    /// Add one recomputed formula or changed spill/pivot cell.
     pub(crate) fn cell(&mut self, sheet: SheetHandle, row: u32, column: u32) {
         self.rect([sheet.raw(), row, row + 1, column, column + 1]);
     }
 
-    /// Add a `[sheet, row_start, row_end, col_start, col_end]` half-open
-    /// rectangle. It merges into the last rectangle when the two share a
-    /// column span and their rows touch or overlap, or share a row span and
-    /// their columns touch or overlap. Earlier rectangles are not scanned. A
-    /// full report clears itself and marks overflow.
+    /// `rect` is `[sheet, row_start, row_end, col_start, col_end]`, half-open. It merges into the
+    /// last rectangle where it can; earlier ones are not scanned. A full report clears itself and
+    /// marks overflow.
     pub(crate) fn rect(&mut self, rect: [u32; RECT_WIDTH]) {
         if self.overflow {
             return;
@@ -69,11 +62,9 @@ impl Recalculation {
         }
     }
 
-    /// Report the sheet's dirty seeds before the pass clears them. A source
-    /// write that cuts a spill marks the vacated cells dirty here, and they can
-    /// lie outside the written rectangle. A seed that now holds a source value
-    /// is a direct edit, which core matches itself, so only seeds that may be
-    /// empty are reported: an unrelated literal edit then reports nothing.
+    /// Call this before the pass clears them. A write that cuts a spill marks the vacated cells
+    /// dirty, and they can lie outside the written rectangle. A seed that now holds a source value
+    /// is a direct edit, which core matches itself, so only seeds that may be empty are reported.
     pub(crate) fn dirty_seeds(&mut self, sheet: SheetHandle, data: &SheetData) {
         match data.formulas.dirty_seeds() {
             DirtySeeds::All => self.rect([
@@ -119,7 +110,6 @@ impl Recalculation {
         self.overflow = false;
     }
 
-    /// Logical and retained collector bytes, including its boxed header.
     pub(crate) const fn bytes(&self) -> (usize, usize) {
         let header = size_of::<Self>();
         (
@@ -129,8 +119,7 @@ impl Recalculation {
     }
 }
 
-/// Whether the inclusive seed `rect` may hold a cell a cut spill vacated: a
-/// large rectangle always may; a small one only when a cell has no source.
+/// A large rectangle always may; a small one only when a cell has no source.
 fn may_be_vacated(cells: &CellStorage, rect: DirtyRect) -> bool {
     let rows = u64::from(rect.row_end - rect.row_start) + 1;
     let columns = u64::from(rect.col_end - rect.col_start) + 1;
@@ -177,14 +166,12 @@ impl CellStore {
 }
 
 impl CellStore {
-    /// Start the next tracked mutation without discarding its reusable capacity.
     pub(crate) fn reset_recalculation(&mut self) {
         if let Some(changes) = self.recalculation.as_deref_mut() {
             changes.reset();
         }
     }
 
-    /// Append the pass's existing changed list, with no work when tracking is off.
     pub(crate) fn record_recalculated_cells(&mut self, sheet: SheetHandle, cells: &[(u32, u32)]) {
         if let Some(changes) = self.recalculation.as_deref_mut() {
             for &(row, column) in cells {

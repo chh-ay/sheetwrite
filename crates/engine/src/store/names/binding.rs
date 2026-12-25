@@ -1,17 +1,11 @@
-//! Binds the names in formulas: those of cells, and those of the names
-//! themselves after some of them changed.
-
 use super::*;
 use crate::calc::DetachedRef;
 
 impl CellStore {
-    /// Bind the defined names of a formula on `formula_sheet`: each name
-    /// becomes its table id, the name of a workbook table becomes a reference
-    /// to that table, and a call of a name that holds a formula becomes a
-    /// call of that formula's value. LET and LAMBDA names stay, and so does a
-    /// name on a sheet that the workbook misses. Each use's shape is left clear
-    /// for [`shapes::mark`].
-    /// `reads_tables` is set when a name stands for a table.
+    /// The name of a workbook table becomes a reference to that table, and a call of a name that
+    /// holds a formula a call of that formula's value. LET and LAMBDA names stay, and so does a
+    /// name on a sheet that the workbook misses. Each use's shape is left clear for
+    /// [`shapes::mark`]. `reads_tables` is set when a name stands for a table.
     pub(in crate::store) fn bind_formula_names(
         &self,
         ast: Ast,
@@ -37,9 +31,8 @@ impl CellStore {
         })
     }
 
-    /// Bind the names of `ast`, a name's formula, that a sheet of the workbook
-    /// or a linked workbook qualifies (`Sheet2!Rate`), so they follow that sheet
-    /// as its cells do. The other names stay as written.
+    /// Binds the names that a sheet or a linked workbook qualifies (`Sheet2!Rate`), so they follow
+    /// that sheet as its cells do. The other names stay as written.
     pub(super) fn bind_qualified_names(&self, ast: Ast) -> Ast {
         bind_defined_names(ast, &mut |written| {
             let used = self.name_on_sheet(written.on_sheet?, written.name)?;
@@ -47,8 +40,7 @@ impl CellStore {
         })
     }
 
-    /// The use of `name` that `reference` writes: on a sheet of this workbook,
-    /// or in a linked workbook that defines it. `None` while there is neither.
+    /// Returns `None` while neither a sheet of this workbook nor a linked workbook has it.
     fn name_on_sheet(&self, reference: &DetachedRef, name: &str) -> Option<NameUse> {
         let names = &self.bindings.names;
         let sheet_name = &reference.sheet.name;
@@ -66,13 +58,10 @@ impl CellStore {
         Some(NameUse::unqualified(id))
     }
 
-    /// After the names in `changed` changed, give the formulas that use one, or
-    /// a name whose formula uses one, their reads and flags again from their
-    /// trees, which hold only the names' ids; the dependency index patches
-    /// their reads and they recalculate. A formula whose tree a change does
-    /// alter is parsed again from its text: one that calls a changed name or
-    /// holds one unbound, one that reads a name a new table took, and one that
-    /// reads a changed name and has a LET, whose tree is resolved in place.
+    /// Gives the formulas that use a changed name, also through other names, their reads and flags
+    /// again. Trees hold only the names' ids, so few are parsed again: a formula that calls a
+    /// changed name or holds one unbound, one that reads a name a new table took, and one with a
+    /// LET, whose tree is resolved in place.
     pub(in crate::store) fn rebind_name_users(&mut self, changed: &[NameId]) {
         if changed.is_empty() {
             return;
@@ -115,9 +104,8 @@ impl CellStore {
         }
     }
 
-    /// The entry of the formula `formula` at `at` with its names bound
-    /// again: parsed again from its text when `parse_again`, else its tree
-    /// rebound in place.
+    /// The formula is parsed again from its text when `parse_again`, else its tree is rebound in
+    /// place.
     pub(in crate::store) fn rebound_entry(
         &mut self,
         formula: FormulaId,
@@ -137,18 +125,15 @@ impl CellStore {
         })
     }
 
-    /// Bind the formulas of every name, as [`Self::bind_names`] does.
     pub(in crate::store) fn bind_all_names(&mut self) {
         let table = self.bindings.names.settled();
         let all: Vec<NameId> = table.entries_with_ids().map(|(id, _)| id).collect();
         self.bind_names(&all);
     }
 
-    /// Bind the formulas of the names in `changed`, and of those that use one,
-    /// again. A formula whose reads would pass [`EXPANSION_NODE_LIMIT`] nodes,
-    /// counting each name it uses at that name's size, becomes `#NUM!`. Then
-    /// the shapes of the names in each formula are marked
-    /// ([`Self::mark_definition_shapes`]). Returns all of these names.
+    /// Binds the names that use one of them too. A formula whose reads would pass
+    /// [`EXPANSION_NODE_LIMIT`] nodes becomes `#NUM!`. Then the shapes of the names in each formula
+    /// are marked ([`Self::mark_definition_shapes`]). Returns all of these names.
     pub(super) fn bind_names(&mut self, changed: &[NameId]) -> FxHashSet<NameId> {
         // A name in `changed` can use names it isn't linked with yet. It is
         // reached all the same, and only its own links can be out of date.
@@ -171,8 +156,6 @@ impl CellStore {
         reached
     }
 
-    /// The formulas of `names` from their text's trees: the names in them as
-    /// ids, and the calls of names that hold a formula now as calls of it.
     fn bound_formulas(&self, names: &FxHashSet<NameId>) -> Vec<(FormulaPosition, Ast)> {
         let mut bound = Vec::new();
         for &id in names {
