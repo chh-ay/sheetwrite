@@ -136,6 +136,13 @@ pub(super) trait ArgumentList {
         store: &CellStore,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<Extent>;
+
+    /// Adds the values of an array, or the one value it holds.
+    fn push_matrix(&mut self, matrix: &EvalMatrix) -> FormulaResult<Extent> {
+        let source = matrix.source();
+        matrix.try_each(&mut |value| self.push_value(value, source))?;
+        Ok(matrix.cells().size())
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -290,12 +297,7 @@ impl CellStore {
             Argument::Value(value) => list
                 .push_value(value, ValueSource::Typed)
                 .map(|()| Extent::CELL),
-            Argument::Array(matrix) => matrix
-                .try_each(&mut |value| list.push_value(value, ValueSource::Array))
-                .map(|()| Extent {
-                    rows: matrix.rows,
-                    columns: matrix.columns,
-                }),
+            Argument::Array(matrix) => list.push_matrix(&matrix),
             Argument::Reference(Reference::Range(area)) => {
                 list.push_area(area, at.depth, self, pass)
             }

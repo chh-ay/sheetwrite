@@ -521,7 +521,11 @@ impl Reader<'_> {
                     Err(error) => return self.lone_error(error),
                 };
                 matrix.validate_copies(2)?;
-                self.push_matrix_values(matrix.written_out().into_iter())?;
+                PassedList {
+                    reader: self,
+                    first: None,
+                }
+                .push_matrix(&matrix)?;
                 return Ok(matrix.value(0, 0));
             }
         }

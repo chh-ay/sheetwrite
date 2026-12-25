@@ -8,6 +8,7 @@ use super::argument::{ArgumentList, ArgumentSlot, ValueSource};
 use super::cells::{Cells, ColumnRows, Rows, Run};
 use super::clipped_range::ClippedRange;
 use super::functions::{treats_cell_as_reference, ReductionFold};
+use super::matrix::EvalMatrix;
 use super::preview_limits::{self, RangeRead};
 use super::range_reader::RangeReader;
 use super::shape::Extent;
@@ -40,28 +41,35 @@ impl CellStore {
             return Some(pushed.map(|_| ()));
         }
 
-        let fold = &mut mixed.fold;
-        let found = self.eval_dynamic_array(slot.argument, at.sheet, pass, at.depth)?;
+        let found = self.eval_rows(slot.argument, at.sheet, pass, at.depth)?;
+        let mut push = |matrix: &EvalMatrix| {
+            matrix.validate_copies(2)?;
+            if matrix.source() == ValueSource::Typed {
+                mixed.push_matrix(matrix).map(|_| ())
+            } else if mixed.fold.counts_every_value() {
+                let zero = Value::Number(0.0);
+                mixed.fold.push_repeated(&zero, matrix.cell_count())
+            } else {
+                mixed.fold.push_cells(matrix.cells())
+            }
+        };
         Some(match found {
-            Ok(matrix) => matrix.validate_copies(2).and_then(|()| {
-                if fold.counts_every_value() {
-                    fold.push_repeated(&Value::Number(0.0), matrix.cell_count())
-                } else {
-                    fold.push_cells(matrix.cells())
-                }
-            }),
+            Ok(rows) => match rows.whole_matrix() {
+                Some(matrix) => push(matrix),
+                None => push(&rows.into_matrix()),
+            },
 
             // An array that fails as a whole is one error, given directly.
             // `#NUM!` can also be a size that the engine refuses, which the
             // counting functions must not count.
             Err(error)
-                if fold.counts_errors()
+                if mixed.fold.counts_errors()
                     && !matches!(
                         error,
                         FormulaError::Loading | FormulaError::Circular | FormulaError::Num
                     ) =>
             {
-                fold.push(&Value::Error(error))
+                mixed.fold.push(&Value::Error(error))
             }
             Err(error) => Err(error),
         })

@@ -112,7 +112,7 @@ use crate::types::{
 };
 
 use areas::has_areas;
-use argument::{ArgumentList as _, ArgumentSlot, ValueSource};
+use argument::{ArgumentList as _, ArgumentSlot};
 pub(crate) use array::{
     ast_produces_array, call_shape, gives_several, node_shape, produces_array_with, written_extent,
     Shapes,
@@ -1090,17 +1090,9 @@ impl CellStore {
 
                 // An array parameter's values go straight into the accumulator.
                 let frame = pass.results.call_frame();
-                let source = if analysis::lambda::parameter_reference(frame, argument).is_some() {
-                    ValueSource::Cell
-                } else {
-                    ValueSource::Array
-                };
-                if let Some(read) =
-                    analysis::lambda::read_parameter_values(frame, argument, &mut |value| {
-                        values.push_value(value, source)
-                    })
+                if let Some(pushed) = analysis::lambda::push_parameter(frame, argument, &mut values)
                 {
-                    let finished = read.and_then(|extent| {
+                    let finished = pushed.and_then(|extent| {
                         values.finish_arg_with_missing(extent.rows, extent.columns, false)
                     });
                     if let Err(error) = finished {
@@ -1139,25 +1131,10 @@ impl CellStore {
                             if let Err(error) = matrix.validate_copies(2) {
                                 break 'collect Err(error);
                             }
-                            let shape = Extent {
-                                rows: matrix.rows,
-                                columns: matrix.columns,
-                            };
-                            // One calculated error counts as given directly, not as read
-                            // from a cell.
-                            let is_one = matrix.cell_count() == 1;
-                            let pushed = matrix.try_each(&mut |value| {
-                                let source = if is_one && matches!(value, Value::Error(_)) {
-                                    ValueSource::Typed
-                                } else {
-                                    ValueSource::Array
-                                };
-                                values.push_value(value, source)
-                            });
-                            if let Err(error) = pushed {
-                                break 'collect Err(error);
+                            match values.push_matrix(&matrix) {
+                                Ok(shape) => shape,
+                                Err(error) => break 'collect Err(error),
                             }
-                            shape
                         }
                         // An array that fails as a whole is one error, given directly.
                         // `#NUM!` can also be a size that the engine refuses, which

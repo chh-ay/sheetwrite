@@ -767,7 +767,7 @@ enum RowSet {
 /// The values under picked rows: a matrix a function computed, or values
 /// shared with the formula tree (an array constant).
 enum BaseValues {
-    Computed(EvalMatrix),
+    Computed(Rc<EvalMatrix>),
     Shared(Rc<[Value]>),
 }
 
@@ -781,6 +781,16 @@ pub(super) struct BaseRows {
 }
 
 impl BaseRows {
+    fn every_row(matrix: Rc<EvalMatrix>) -> Box<Self> {
+        let Extent { rows, columns } = matrix.cells().size();
+        Box::new(Self {
+            values: BaseValues::Computed(matrix),
+            rows: RowSet::Span { start: 0 },
+            len: rows,
+            columns,
+        })
+    }
+
     /// The base row of output row `row`, which must be below `len`.
     fn base_row(&self, row: usize) -> usize {
         match &self.rows {
@@ -875,8 +885,13 @@ impl ValueRows {
         Self::Matrix(matrix)
     }
 
+    /// Every row of a matrix that others read, too.
+    pub(super) fn shared(matrix: Rc<EvalMatrix>) -> Self {
+        Self::Rows(BaseRows::every_row(matrix))
+    }
+
     /// Every row of `values`, shared with the formula tree, `columns` per row.
-    pub(super) fn shared(rows: usize, columns: usize, values: Rc<[Value]>) -> Self {
+    pub(super) fn constant(rows: usize, columns: usize, values: Rc<[Value]>) -> Self {
         Self::Rows(Box::new(BaseRows {
             values: BaseValues::Shared(values),
             rows: RowSet::Span { start: 0 },
@@ -889,6 +904,21 @@ impl ValueRows {
         match self {
             Self::Matrix(matrix) => (matrix.rows, matrix.columns),
             Self::Rows(base) => (base.len, base.columns),
+        }
+    }
+
+    /// The matrix whose rows these all are, in its order.
+    pub(super) fn whole_matrix(&self) -> Option<&EvalMatrix> {
+        match self {
+            Self::Matrix(matrix) => Some(matrix),
+            Self::Rows(base) => match (&base.values, &base.rows) {
+                (BaseValues::Computed(matrix), RowSet::Span { start: 0 })
+                    if base.len == matrix.rows =>
+                {
+                    Some(matrix)
+                }
+                _ => None,
+            },
         }
     }
 
@@ -924,16 +954,7 @@ impl ValueRows {
     /// This array's rows over their base, boxed once.
     fn into_base(self) -> Box<BaseRows> {
         match self {
-            Self::Matrix(matrix) => {
-                let row_count = matrix.rows;
-                let columns = matrix.columns;
-                Box::new(BaseRows {
-                    values: BaseValues::Computed(matrix),
-                    rows: RowSet::Span { start: 0 },
-                    len: row_count,
-                    columns,
-                })
-            }
+            Self::Matrix(matrix) => BaseRows::every_row(Rc::new(matrix)),
             Self::Rows(base) => base,
         }
     }

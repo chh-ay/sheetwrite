@@ -321,19 +321,12 @@ impl CellStore {
             // An array argument shares its values with the call frame, so a
             // row step over it copies none.
             Ast::Parameter { depth, index, .. } => {
-                let frame = pass.results.call_frame();
-                if let Some(super::analysis::lambda::Slot::Array {
-                    rows,
-                    columns,
-                    values,
-                    ..
-                }) = frame.and_then(|call_frame| call_frame.slot(*depth, *index))
-                {
-                    return Some(T::shared(*rows, *columns, values));
+                use super::analysis::lambda::Slot;
+                match pass.results.call_frame()?.slot(*depth, *index)? {
+                    Slot::Array { matrix, .. } => return Some(T::shared(Rc::clone(matrix))),
+                    Slot::OneCell(value, _) => Ok(EvalMatrix::one_value(value.clone())),
+                    Slot::Value(..) | Slot::Closure { .. } | Slot::Missing => return None,
                 }
-                Ok(super::analysis::lambda::parameter_matrix(
-                    frame, *depth, *index,
-                )?)
             }
             Ast::UnknownFunc(call) if call.name == LAMBDA_CALL => {
                 let arguments = &call.args;
@@ -378,7 +371,7 @@ impl CellStore {
                 let (rows, columns) = (array.rows(), array.columns());
                 return Some(
                     EvalMatrix::validate_shape(rows, columns, 1, 0)
-                        .and_then(|_| T::shared(rows, columns, &array.values)),
+                        .and_then(|_| T::constant(rows, columns, &array.values)),
                 );
             }
             Ast::LetSlot {
@@ -1093,8 +1086,10 @@ pub(super) trait ArrayResult: Sized {
     fn computed(matrix: EvalMatrix) -> Result<Self, FormulaError>;
     /// The rows a row step kept.
     fn rows(rows: ValueRows) -> Result<Self, FormulaError>;
-    /// `values` of an array constant or a LAMBDA array argument, `columns` per row.
-    fn shared(rows: usize, columns: usize, values: &Rc<[Value]>) -> Result<Self, FormulaError>;
+    /// The array of a LET name or a LAMBDA argument.
+    fn shared(matrix: Rc<EvalMatrix>) -> Result<Self, FormulaError>;
+    /// `values` of an array constant, `columns` per row.
+    fn constant(rows: usize, columns: usize, values: &Rc<[Value]>) -> Result<Self, FormulaError>;
 }
 
 impl CellStore {
@@ -1129,7 +1124,11 @@ impl ArrayResult for EvalMatrix {
         Self::computed(rows.into_matrix())
     }
 
-    fn shared(rows: usize, columns: usize, values: &Rc<[Value]>) -> Result<Self, FormulaError> {
+    fn shared(matrix: Rc<Self>) -> Result<Self, FormulaError> {
+        Self::computed(Self::unshared(matrix))
+    }
+
+    fn constant(rows: usize, columns: usize, values: &Rc<[Value]>) -> Result<Self, FormulaError> {
         Self::computed(Self::new(rows, columns, values.to_vec()))
     }
 }
@@ -1153,9 +1152,13 @@ impl ArrayResult for ValueRows {
         Ok(rows)
     }
 
-    /// Shared with the formula tree or the call frame, so nothing is copied or counted.
-    fn shared(rows: usize, columns: usize, values: &Rc<[Value]>) -> Result<Self, FormulaError> {
-        Ok(Self::shared(rows, columns, Rc::clone(values)))
+    /// Nothing is copied or counted, here and for a constant.
+    fn shared(matrix: Rc<EvalMatrix>) -> Result<Self, FormulaError> {
+        Ok(Self::shared(matrix))
+    }
+
+    fn constant(rows: usize, columns: usize, values: &Rc<[Value]>) -> Result<Self, FormulaError> {
+        Ok(Self::constant(rows, columns, Rc::clone(values)))
     }
 }
 
