@@ -162,16 +162,17 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read(|store| {
             let handle = store.sheet_called(typed_name)?;
             let cells = &store.sheets.get(handle.index())?.cells;
+            let is_fixed = cells.is_datasource_paged();
+            // A sheet still has all of its blank cells when every stored one was deleted.
+            let count_min = usize::from(!is_fixed);
+            let count = |stored: usize| u32_from_usize(stored.max(count_min));
             let sheet = EditedSheet::new(
                 store.tabs.id(handle)?.clone(),
                 store.tabs.names()[handle].clone(),
-                BlockSize::new(
-                    u32_from_usize(cells.row_count()),
-                    u32_from_usize(cells.n_cols()),
-                )?,
+                BlockSize::new(count(cells.row_count()), count(cells.n_cols()))?,
             )?;
 
-            Some(if cells.is_datasource_paged() {
+            Some(if is_fixed {
                 sheet.of_fixed_size()
             } else {
                 sheet

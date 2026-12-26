@@ -144,6 +144,26 @@ fn an_edit_does_the_same_however_many_cells_the_sheet_stores() {
 }
 
 #[test]
+fn a_sheet_whose_stored_cells_are_all_deleted_goes_on() {
+    let write = r#"{"action":"enterText","target":"Data!B2","text":"5"}"#;
+    let insert = r#"{"action":"insertCells","target":"Data!1:1"}"#;
+    for target in ["A:H", "1:12", "A:Z"] {
+        let delete = format!(r#"{{"action":"deleteCells","target":"Data!{target}"}}"#);
+        for lists in [
+            vec![format!("[{delete}]"), format!("[{write},{insert}]")],
+            vec![format!("[{delete},{write},{insert}]")],
+        ] {
+            let mut store = sheet_of(SMALL);
+            for list in &lists {
+                let result = apply(&mut store, list).0;
+                assert_eq!(result.status, EditStatus::Changed, "{list}: {result:?}");
+            }
+            assert_eq!(store.get_cell(0, 2, 1).num(), 5.0, "{lists:?}");
+        }
+    }
+}
+
+#[test]
 fn a_refused_edit_leaves_the_size_of_the_sheet() {
     for far in ["A60", "Z3", "A1048576"] {
         let mut store = sheet_of(SMALL);
