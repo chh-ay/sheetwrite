@@ -136,7 +136,10 @@ impl CellStore {
     }
 
     pub(super) fn plan_of_document(&self, id: &str) -> Result<PivotPlan, FormulaError> {
-        let pivot = self.pivot_of_document(id).ok_or(FormulaError::Ref)?;
+        self.plan_of(self.pivot_of_document(id).ok_or(FormulaError::Ref)?)
+    }
+
+    pub(super) fn plan_of(&self, pivot: &DocumentPivot) -> Result<PivotPlan, FormulaError> {
         match &pivot.source {
             PivotSource::Cells(cells) => self.plan_over_cells(pivot, cells),
             PivotSource::Table(table) => self.plan_over_table(pivot, table),

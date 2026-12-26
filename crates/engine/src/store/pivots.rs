@@ -11,6 +11,7 @@ mod answers;
 mod built_from;
 mod changed_rows;
 mod from_document;
+mod memory;
 mod moved;
 mod output;
 mod payload;
@@ -22,6 +23,7 @@ pub(super) mod source;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub use memory::{PivotMemory, SlicerItem};
 pub use questions::PivotFields;
 pub use questions::PivotOutput;
 pub(super) use questions::STATUS_STRIDE;
@@ -34,7 +36,7 @@ use sheetwrite_document::ModelColumn;
 
 use self::answers::AnswersOnDemand;
 use self::built_from::{BuiltFrom, PivotPlan};
-use self::changed_rows::Pending;
+use self::changed_rows::{Pending, RecentRows};
 use self::payload::{decode_definitions, SentPivot};
 use self::settle::Footprint;
 use self::shown::PivotsBeforeEdit;
@@ -80,6 +82,7 @@ pub(super) struct Pivot {
     attempt: Option<SpillRange>,
     /// The output has to be placed again, though it may be the same.
     readmit: bool,
+    recent: RecentRows,
 }
 
 /// What a pivot shows, wherever that is seen. It knows no cell of its own.
@@ -102,7 +105,7 @@ struct PivotCalculation {
 // The registry's `Vec<Pivot>` keeps spare slots, so every byte here is retained several times over.
 // Native test builds carry test-only fields.
 #[cfg(target_arch = "wasm32")]
-assert_size!(Pivot, 824);
+assert_size!(Pivot, 848);
 
 impl Pivot {
     fn new(saved: SheetPivot, plan: Rc<PivotPlan>) -> Self {
@@ -113,6 +116,7 @@ impl Pivot {
             answers: None,
             attempt: None,
             readmit: false,
+            recent: RecentRows::from_now(),
         }
     }
 

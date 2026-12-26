@@ -82,7 +82,7 @@ impl SourcePlace {
 }
 
 #[derive(Debug)]
-struct ModelInputs {
+pub(super) struct ModelInputs {
     revision: u64,
     stored_table_arrivals: u64,
     /// The formats of cells say which keys are dates. Reading them takes long, so it's only done
@@ -96,13 +96,13 @@ struct ModelInputs {
 }
 
 /// What a calculation has to do again.
-enum OutOfDate {
+pub(super) enum OutOfDate {
     RowFilters,
     Everything,
 }
 
 impl PivotCalculation {
-    fn filter_again(&mut self) {
+    pub(super) fn filter_again(&mut self) {
         self.pending.refilter = true;
         self.built_from = Rc::new(BuiltFrom {
             plan: Rc::clone(&self.plan),
@@ -147,7 +147,7 @@ impl CellStore {
     }
 
     /// `None` when nothing but cells has changed since.
-    fn out_of_date(
+    pub(super) fn out_of_date(
         &self,
         calculation: &PivotCalculation,
         model: &OnceCell<Rc<ModelInputs>>,
@@ -173,7 +173,7 @@ impl CellStore {
     }
 
     /// `failure` says why there is no newer plan.
-    fn begin_anew(
+    pub(super) fn begin_anew(
         &self,
         calculation: &mut PivotCalculation,
         failure: Option<FormulaError>,

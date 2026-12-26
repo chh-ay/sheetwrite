@@ -1,11 +1,12 @@
 //! Pivots that the document has, beside the same ones that `setPivots` sends.
 
 use sheetwrite_document::{
-    Change, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType,
+    Change, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType, SheetId,
 };
 
 use super::*;
 use crate::pivot::PivotChartItem;
+use crate::store::pivots::PivotMemory;
 use crate::types::Value;
 
 /// The fixture with named sheets, before any pivot.
@@ -201,6 +202,93 @@ fn a_chart_draws_the_items_of_a_pivot_without_its_totals() {
             .collect();
         assert_eq!(shown_series, wanted, "{axes}");
     }
+}
+
+fn put_on_output(store: &mut CellStore, object_type: &str, field: &str, more: &str) -> ObjectKey {
+    let anchor =
+        r#"{"fixed":{"fromLeftInEmu":0,"fromTopInEmu":0,"size":{"widthInEmu":1,"heightInEmu":1}}}"#;
+    let json = format!(
+        r#"[{{"type":"{object_type}","sheetId":"output","put":{{"id":"{object_type}","name":"{object_type}","anchor":{anchor},"layer":0,"connections":[{{"pivotId":"pivot","fieldId":"{field}"}}]{more}}}}}]"#
+    );
+    let answer = store.change_objects(&json);
+    assert!(answer.contains(r#""changed""#), "{answer}");
+    ObjectKey {
+        scope: ObjectScope::Sheet(SheetId::new("output").unwrap()),
+        object_type: if object_type == "slicer" {
+            ObjectType::Slicer
+        } else {
+            ObjectType::Timeline
+        },
+        id: ObjectId::new(object_type).unwrap(),
+    }
+}
+
+/// The filters keep the sales 1 and 2, in the quarters 1 and 2, and of the quarters only 1.
+#[test]
+fn a_slicer_shows_its_items_and_which_have_rows() {
+    let (mut store, source, _) = named_fixture();
+    let of_sales = r#"{"fieldId":"sales","keptItems":[1,2]}"#;
+    put(
+        &mut store,
+        "A1",
+        &format!(r#"{of_sales},{{"fieldId":"quarter","keptItems":[1]}}"#),
+    );
+    let slicer = put_on_output(&mut store, "slicer", "quarter", "");
+    let mut memory = PivotMemory::default();
+    // Each item, whether it is kept, and whether it has rows.
+    let mut items = |store: &CellStore| -> Vec<(Value, bool, bool)> {
+        let shown = store.slicer_items(&slicer, &mut memory).unwrap();
+        let parts = shown.into_iter();
+        parts
+            .map(|one| (one.item, one.is_kept, one.has_rows))
+            .collect()
+    };
+    let quarter = Value::number;
+
+    let at_first = [
+        (quarter(0.0), false, false),
+        (quarter(1.0), true, true),
+        (quarter(2.0), false, true),
+    ];
+    assert_eq!(items(&store), at_first);
+
+    // A typed number gives the first quarter a row.
+    store.set_number(source, 6, SALES, 1.0, 0);
+    store.recompute(source);
+    assert_eq!(items(&store)[0], (quarter(0.0), false, true));
+
+    // Without a filter on its own field everything is kept.
+    put(&mut store, "A1", of_sales);
+    assert!(items(&store).iter().all(|(_, is_kept, _)| *is_kept));
+
+    put_on_output(&mut store, "slicer", "quarter", r#","descending":true"#);
+    assert_eq!(items(&store)[0].0, quarter(2.0));
+
+    // Without its pivot it has nothing to show.
+    store.change_objects(r#"[{"type":"pivot","remove":"pivot"}]"#);
+    assert_eq!(
+        store.slicer_items(&slicer, &mut PivotMemory::default()),
+        None
+    );
+}
+
+#[test]
+fn a_timeline_knows_the_first_and_last_day_of_its_field() {
+    let (mut store, source, _) = named_fixture();
+    put(&mut store, "A1", r#"{"fieldId":"region","keptItems":[1]}"#);
+    let timeline = put_on_output(&mut store, "timeline", "sales", "");
+    let mut memory = PivotMemory::default();
+    assert_eq!(
+        store.timeline_days(&timeline, &mut memory),
+        Some((1.0, 12.0))
+    );
+
+    store.set_number(source, 6, SALES, 40.0, 0);
+    store.recompute(source);
+    assert_eq!(
+        store.timeline_days(&timeline, &mut memory),
+        Some((1.0, 40.0))
+    );
 }
 
 #[test]

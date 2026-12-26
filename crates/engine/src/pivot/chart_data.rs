@@ -1,10 +1,12 @@
 //! What a chart draws of a pivot. As in Excel's pivot chart, the row items are the points, and each
 //! column item with each value is a series. Totals are no points.
 
+use super::axis::ROOT;
 use super::cache::PivotCache;
+use super::group_pair::GroupPair;
 use super::layout::lines::{Line, LineKind, ROOT_LEVEL};
-use super::layout::PivotLayout;
-use crate::types::Value;
+use super::layout::{LayoutFor, PivotLayout};
+use crate::types::{FormulaError, Value};
 
 /// The same limits as `MAX_CHART_POINTS` and `MAX_CHART_SERIES` of a chart over cells.
 const POINTS_MAX: usize = 10_000;
@@ -73,6 +75,24 @@ impl PivotCache {
             series: series.collect(),
             is_cut,
         }
+    }
+
+    /// Every item of the rows, without totals.
+    pub(crate) fn row_items(&self) -> Result<Vec<PivotChartItem>, FormulaError> {
+        let layout = self.layout(LayoutFor::Chart)?;
+        let lines = drawn_lines(&layout, &layout.row_lines, |_| true).into_iter();
+        Ok(lines
+            .map(|(_, line)| self.chart_item(&layout, true, line))
+            .collect())
+    }
+
+    /// Of all rows, for the value at `slot`.
+    pub(crate) fn grand_value(&self, slot: usize) -> Value {
+        let everything = GroupPair {
+            row: ROOT,
+            column: ROOT,
+        };
+        self.slot_value(slot, everything)
     }
 
     fn chart_item(&self, layout: &PivotLayout, on_rows: bool, line: Line) -> PivotChartItem {

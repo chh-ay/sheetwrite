@@ -61,6 +61,12 @@ impl CellStore {
 }
 
 impl CellStore {
+    /// Of the document.
+    pub(super) fn pivot_in_cells(&self, id: &str) -> Option<&Pivot> {
+        let mut pivots = self.pivots.as_deref()?.sheets.values().flatten();
+        pivots.find(|pivot| pivot.saved.is_of_document && pivot.saved.id == id)
+    }
+
     /// What a chart draws of the pivot `id` of the document, without a calculation of its own.
     /// `None` when there is no such pivot, or when it shows an error or nothing yet. `plotted`
     /// tells which of its values the chart draws, by their place.
@@ -70,8 +76,7 @@ impl CellStore {
         id: &str,
         plotted: impl Fn(usize) -> bool,
     ) -> Option<PivotChartData> {
-        let mut pivots = self.pivots.as_deref()?.sheets.values().flatten();
-        let pivot = pivots.find(|pivot| pivot.saved.is_of_document && pivot.saved.id == id)?;
+        let pivot = self.pivot_in_cells(id)?;
         let (cache, _) = self.answers_of(pivot)?;
 
         let source = &pivot.calculation.built_from.plan.source;

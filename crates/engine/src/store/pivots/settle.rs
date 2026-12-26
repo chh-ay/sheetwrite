@@ -86,6 +86,7 @@ impl CellStore {
             // A stale cache rebuilds at the pivot's next source change.
             if pivot.is_waiting() {
                 pivot.wait_for_nothing();
+                pivot.recent.forget();
                 pivot.calculation.cache = None;
             }
         }
@@ -190,6 +191,7 @@ impl CellStore {
         footprint: &mut Footprint,
     ) -> bool {
         pivot.wait_for_nothing();
+        pivot.recent.forget();
         pivot.calculation.cache = None;
         footprint.attempt = SpillRange::new(pivot.saved.anchor, 1, 1);
         self.show_pivot_error(owner, pivot, FormulaError::Spill, None)
@@ -221,6 +223,7 @@ impl CellStore {
         index: usize,
     ) -> bool {
         let readmit = pivot.readmit;
+        pivot.recent.note(&pivot.calculation.pending);
         let refreshed = refresh_cache(self.model_rows(), &mut pivot.calculation);
         pivot.answers = None;
         pivot.wait_for_nothing();

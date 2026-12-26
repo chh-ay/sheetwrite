@@ -4,6 +4,7 @@ use super::output::attempt_cut;
 use super::shown::note_pivot;
 use super::source::SourceRect;
 use super::Pivot;
+use crate::cells::values_revision;
 use crate::formula_slots::{FormulaStore, FormulaWork};
 use crate::graph::DirtySeeds;
 use crate::sheet::SheetData;
@@ -31,6 +32,58 @@ impl Pending {
         self.headers = false;
         self.refilter = false;
         self.rows.clear();
+    }
+}
+
+/// The source rows that the last calculations of a pivot have changed. A reader that keeps a
+/// calculation of the same source brings it up to date with them.
+pub(super) struct RecentRows {
+    /// Everything since then is in `rows`. A revision of all values, as in `rows`.
+    known_since: u64,
+    /// Each row once, with its last change.
+    rows: Vec<(u64, u32)>,
+}
+
+impl RecentRows {
+    /// For more rows a reader calculates anew, which takes some milliseconds. Every pivot pays for
+    /// the list, also one that no reader asks about.
+    const COUNT_MAX: usize = 256;
+
+    pub(super) fn from_now() -> Self {
+        Self {
+            known_since: values_revision(),
+            rows: Vec::new(),
+        }
+    }
+
+    /// Call this whenever pending work is cleared without [`Self::note`].
+    pub(super) fn forget(&mut self) {
+        self.rows.clear();
+        self.known_since = values_revision();
+    }
+
+    pub(super) fn note(&mut self, pending: &Pending) {
+        if pending.rebuild || pending.headers || pending.rows.len() > Self::COUNT_MAX {
+            self.forget();
+            return;
+        }
+
+        let now = values_revision();
+        for &row in &pending.rows {
+            match self.rows.iter_mut().find(|(_, known)| *known == row) {
+                Some((changed_at, _)) => *changed_at = now,
+                None => self.rows.push((now, row)),
+            }
+        }
+        if self.rows.len() > Self::COUNT_MAX {
+            self.forget();
+        }
+    }
+
+    /// `None` when that is too long ago.
+    pub(super) fn since(&self, revision: u64) -> Option<impl Iterator<Item = u32> + '_> {
+        let later = self.rows.iter().filter(move |(at, _)| *at > revision);
+        (revision >= self.known_since).then(|| later.map(|&(_, row)| row))
     }
 }
 

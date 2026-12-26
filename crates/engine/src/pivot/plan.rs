@@ -188,6 +188,14 @@ impl PivotDefinition {
             .max()
     }
 
+    /// The rows go by their items alone, whatever order the pivot has.
+    pub(crate) fn sort_items(&mut self, is_descending: bool) {
+        self.row_descending.fill(is_descending);
+        self.value_sorts.clear();
+        self.options.item_orders.clear();
+        self.options.collapsed.clear();
+    }
+
     /// [`PivotCache::update`] takes new row filters alone.
     pub(crate) fn same_but_row_filters(&self, other: &Self) -> bool {
         // The fields are named one by one, so a new field must say which side it is on.

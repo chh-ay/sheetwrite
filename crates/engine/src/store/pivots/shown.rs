@@ -66,6 +66,7 @@ impl Pivot {
             answers: _, // compared by themselves
             attempt,
             readmit: _, // counted in what waits
+            recent: _,  // says only what a reader need not read again
         } = self;
         let super::PivotCalculation {
             plan,
@@ -179,6 +180,7 @@ impl PivotRegistry {
             pivot.calculation.cache = None;
             pivot.answers = Some(Box::default());
             pivot.wait_for_nothing();
+            pivot.recent.forget();
             pivot.calculation.pending.rebuild = before.was_waiting;
         }
     }
