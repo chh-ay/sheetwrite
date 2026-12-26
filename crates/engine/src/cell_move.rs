@@ -343,14 +343,23 @@ impl CellStore {
         ) else {
             return BLOCK_INVALID;
         };
-        self.make_cell_move(&edit, &ObjectChanges::default(), MadeBy::ThisPerson)
+        let no_changes = ObjectChanges::default();
+        let objects = match edit.follows {
+            Shift::Cut(cut) => ObjectMove::Cut(cut, &no_changes),
+            // The grid's document says how large the sheet is, and nothing in it goes past that.
+            Shift::Part(part) => match self.last_stored_cell(sheet) {
+                Some(last_cell) => ObjectMove::ShiftPart(part, last_cell),
+                None => return BLOCK_INVALID,
+            },
+            shift @ Shift::Lines(_) => ObjectMove::Shift(shift),
+        };
+        self.make_cell_move(&edit, objects, MadeBy::ThisPerson)
     }
 
-    /// `objects` change together with a cut, see [`ObjectMove::Cut`].
     pub(crate) fn make_cell_move(
         &mut self,
         edit: &CellMove,
-        objects: &ObjectChanges,
+        objects: ObjectMove<'_>,
         made_by: MadeBy,
     ) -> u32 {
         if edit.from == edit.to {
@@ -363,22 +372,16 @@ impl CellStore {
         }
 
         let sheets = [edit.from.sheet, edit.to.sheet];
-        let cells = match edit.follows {
-            Shift::Cut(cut) => ObjectMove::Cut(cut, objects),
-            Shift::Part(part) => match self.last_cell(edit.from.sheet.raw()) {
-                Some(last_cell) => ObjectMove::ShiftPart(part, last_cell),
-                None => return BLOCK_INVALID,
-            },
-            shift @ Shift::Lines(_) => ObjectMove::Shift(shift),
-        };
-        status_of_move(self.move_with_objects(sheets, cells, made_by, |store, _| {
-            store.move_cell_references(edit);
-            let written =
-                store.move_block_cells(edit, revision) && store.clear_shift_gap(edit, revision);
-            store.graph.invalidate();
+        status_of_move(
+            self.move_with_objects(sheets, objects, made_by, |store, _| {
+                store.move_cell_references(edit);
+                let written =
+                    store.move_block_cells(edit, revision) && store.clear_shift_gap(edit, revision);
+                store.graph.invalidate();
 
-            written.then_some(())
-        }))
+                written.then_some(())
+            }),
+        )
     }
 
     #[expect(

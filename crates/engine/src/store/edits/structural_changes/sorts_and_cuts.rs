@@ -11,6 +11,7 @@ use crate::store::blocks::BLOCK_OK;
 use crate::store::edits::made_changes::no_memory;
 use crate::store::edits::room::corners;
 use crate::store::edits::undo_record::cell_at;
+use crate::store::objects::ObjectMove;
 use crate::store::CellStore;
 
 impl CellStore {
@@ -137,7 +138,7 @@ impl CellStore {
                 false,
             )
             .ok_or(ChangeRefusal::NotMadeHere)?;
-        let status = self.make_cell_move(&edit, objects, made_by);
+        let status = self.make_cell_move(&edit, ObjectMove::Cut(cut, objects), made_by);
         self.finish_move(status, undo)
     }
 

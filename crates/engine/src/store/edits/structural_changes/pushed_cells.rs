@@ -2,12 +2,13 @@
 //! cells do.
 
 use sheetwrite_base::{Area, Axis, CellPos, LineShift, Lines, PartShift, Shift};
-use sheetwrite_document::{Change, ChangeRefusal, MadeBy, ObjectChanges, SheetArea, SheetId};
+use sheetwrite_document::{Change, ChangeRefusal, MadeBy, SheetArea, SheetId};
 
 use super::sorts_and_cuts::first_of;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::edits::undo_record::cell_at;
+use crate::store::objects::ObjectMove;
 use crate::store::CellStore;
 
 impl CellStore {
@@ -92,7 +93,9 @@ impl CellStore {
         });
         undo.extend(self.formulas_before(&losses)?);
 
-        let status = self.make_cell_move(&edit, &ObjectChanges::default(), made_by);
+        let last_cell = self.last_cell(sheet).ok_or(ChangeRefusal::NotMadeHere)?;
+        let objects = ObjectMove::ShiftPart(part, last_cell);
+        let status = self.make_cell_move(&edit, objects, made_by);
         self.finish_move(status, undo)
     }
 

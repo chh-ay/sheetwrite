@@ -283,25 +283,25 @@ impl CellStore {
             .collect()
     }
 
-    /// The last one that the sheet can have: Excel's, or that of its data source. `None` for a
-    /// sheet without cells.
-    pub(crate) fn last_cell(&self, sheet: u32) -> Option<CellPos> {
-        let handle = SheetHandle::from_raw(sheet);
-        let cells = &self.sheets.get(handle.index())?.cells;
-        let count = |axis: Axis| {
-            if !cells.is_datasource_paged() {
-                return Some(axis.length());
-            }
-            let stored = match axis {
-                Axis::Row => cells.row_count(),
-                Axis::Column => cells.n_cols(),
-            };
-            u32::try_from(stored).ok()
-        };
+    /// The last one that the sheet can have: Excel's, or that of its data source.
+    pub(crate) fn last_cell(&self, sheet: SheetHandle) -> Option<CellPos> {
+        if self.sheets[sheet].cells.is_datasource_paged() {
+            return self.last_stored_cell(sheet.raw());
+        }
 
         Some(CellPos {
-            row: Row::new(count(Axis::Row)?.checked_sub(1)?)?,
-            col: Col::new(count(Axis::Column)?.checked_sub(1)?)?,
+            row: Row::new(Axis::Row.length() - 1)?,
+            col: Col::new(Axis::Column.length() - 1)?,
+        })
+    }
+
+    /// `None` for a sheet without cells.
+    pub(crate) fn last_stored_cell(&self, sheet: u32) -> Option<CellPos> {
+        let last = |count: usize| u32::try_from(count.checked_sub(1)?).ok();
+
+        Some(CellPos {
+            row: Row::new(last(self.row_count(sheet))?)?,
+            col: Col::new(last(self.col_count(sheet))?)?,
         })
     }
 
