@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use sheetwrite_base::{Area, Axis, CellPos, LineMove, LineShift, Lines, Shift};
 use sheetwrite_document::{
     BlockParts, CellChange, ChangeRefusal, DocumentChanges, EditPart, InPlaceChange, MadeBy,
-    MoveChange, MovePart, NoRoom, ObjectChanges, SheetArea, SheetId,
+    MoveChange, MovePart, NoRoom, ObjectChanges, SheetId,
 };
 
 use crate::cell_area::area_between;
@@ -299,9 +299,9 @@ impl CellStore {
         Ok(undo)
     }
 
-    /// Lines can be inserted at `first`, at most right behind the last one.
+    /// Gives the sheet the lines before `first`, where others are inserted.
     fn check_lines(
-        &self,
+        &mut self,
         sheet_id: &SheetId,
         sheet: SheetHandle,
         axis: Axis,
@@ -316,10 +316,10 @@ impl CellStore {
         self.area_of_lines(sheet_id, sheet, before).map(|_| ())
     }
 
-    /// The cells of whole lines, when the sheet has all of them. `None` for the rows of a
+    /// The cells of whole lines, for which the sheet makes room. `None` for the rows of a
     /// sheet without columns, or the other way round: they can be removed, too.
     fn area_of_lines(
-        &self,
+        &mut self,
         sheet_id: &SheetId,
         sheet: SheetHandle,
         lines: Lines,
@@ -337,14 +337,10 @@ impl CellStore {
         let area = area_between(corners.0, corners.1)
             .ok_or(ChangeRefusal::Fault("the cells of whole lines"))?;
 
-        if usize_from_u32(lines.last()) < length {
-            Ok((across > 0).then_some(area))
-        } else {
-            Err(ChangeRefusal::OutsideSheet(SheetArea {
-                sheet_id: sheet_id.clone(),
-                area,
-            }))
+        if usize_from_u32(lines.last()) >= length {
+            self.sheet_with(sheet_id, area)?;
         }
+        Ok((across > 0).then_some(area))
     }
 
     /// Called when a move changed nothing.

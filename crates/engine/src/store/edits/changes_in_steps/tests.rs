@@ -1,9 +1,7 @@
-use sheetwrite_document::{CellChange, Change};
-
 use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::edits::confirmed_changes::changes_of;
 use crate::store::edits::made_changes::tests::{
-    area, block, cells, load_all, random_change, seen, store, Content, Random, ROWS,
+    block, cells, load_all, random_change, seen, store, Content, Random, LAST_COLUMN, LAST_ROW,
 };
 use crate::store::edits::whole_store::whole_store;
 use crate::store::CellStore;
@@ -43,14 +41,15 @@ fn a_refused_step_leaves_the_ones_before_it() {
     let mut random = Random(3);
     let mut by_cell = self::store(None);
     let good = random_change(&mut random, &mut by_cell);
-    let outside = Change::Cells(CellChange::ClearCells(area((ROWS, 0), (ROWS, 0))));
+    let number = block(1, 1, &[Content::Number(1.0)], None);
+    let too_far = cells((LAST_ROW, LAST_COLUMN), number);
 
     let mut alone = self::store(None);
     alone.make_own(std::slice::from_ref(&good)).unwrap();
 
     let mut steps = store.changes_in_steps(WholeEdit::MadeBefore);
     steps.make_own(&[good]).unwrap();
-    assert!(steps.make_own(&[outside]).is_err());
+    assert!(steps.make_own(&[too_far]).is_err());
     steps.finish().unwrap();
     assert_eq!(seen(&store), seen(&alone));
 }

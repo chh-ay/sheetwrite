@@ -13,9 +13,15 @@ use crate::mixed::Mixed;
 use crate::name_index::NameIndex;
 
 mod parts;
+mod rows;
 pub use parts::ColumnParts;
 pub use parts::ColumnValues;
 pub use parts::MixedParts;
+pub(crate) use rows::Rows;
+pub(crate) use rows::SelectedBatch;
+
+/// The error of a value that does not convert to the type of its column.
+pub(crate) const CONVERSION_ERROR: Value<'static> = Value::Error("conversion");
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Value<'a> {
@@ -42,6 +48,20 @@ impl Value<'_> {
             Self::Text(_) => Some(QueryColumnType::Text),
             Self::Date(_) => Some(QueryColumnType::Date),
             Self::DateTime(_) => Some(QueryColumnType::DateTime),
+        }
+    }
+
+    /// No column holds a number that is not finite.
+    pub(crate) const fn or_conversion_error(self) -> Self {
+        match self {
+            Self::Number(number) if !number.is_finite() => CONVERSION_ERROR,
+            Self::Null
+            | Self::Error(_)
+            | Self::Number(_)
+            | Self::Logical(_)
+            | Self::Text(_)
+            | Self::Date(_)
+            | Self::DateTime(_) => self,
         }
     }
 }
@@ -120,12 +140,7 @@ impl Column {
             return Err(Diagnostic::new("type"));
         }
 
-        let stored = if matches!(value, Value::Number(number) if !number.is_finite()) {
-            Value::Error("conversion")
-        } else {
-            value
-        };
-
+        let stored = value.or_conversion_error();
         let error_index = if let Value::Error(code) = stored {
             let index = self.intern_error(code)?;
             Some(index)
@@ -215,12 +230,11 @@ impl Column {
     }
 }
 
-/// Columns have equal physical lengths; selection entries are checked physical row ids.
+/// Columns of equal length, with different ids and names.
 #[derive(Debug, Default)]
 pub struct Batch {
     pub(crate) columns: Vec<Column>,
     pub(crate) rows: usize,
-    pub(crate) selection: Option<Vec<u32>>,
 }
 
 impl Batch {
@@ -231,77 +245,46 @@ impl Batch {
         }
 
         validate_names(&columns)?;
-        Ok(Self {
-            columns,
-            rows,
-            selection: None,
-        })
+        Ok(Self { columns, rows })
     }
 
-    pub fn row_count(&self) -> usize {
-        self.selection.as_ref().map_or(self.rows, Vec::len)
+    #[must_use]
+    pub const fn row_count(&self) -> usize {
+        self.rows
     }
 
-    /// Ordered physical columns; use `value` to apply the logical row selection.
     #[must_use]
     pub fn columns(&self) -> &[Column] {
         &self.columns
     }
 
-    /// The columns of a batch without a row selection, which is what a run gives.
     #[must_use]
     pub fn into_columns(self) -> Vec<Column> {
-        debug_assert!(self.selection.is_none(), "a run applies its selection");
         self.columns
     }
 
     pub fn value(&self, column: usize, row: usize) -> Result<Value<'_>, Diagnostic> {
-        let physical = if let Some(rows) = &self.selection {
-            row_index(*at(rows, row)?)?
-        } else {
-            row
-        };
-
-        at(&self.columns, column)?.value(physical)
+        at(&self.columns, column)?.value(row)
     }
 
-    pub fn column_index(&self, id: &ColumnId) -> Result<usize, Diagnostic> {
-        self.columns
-            .iter()
-            .position(|column| column.id() == id)
-            .ok_or_else(|| Diagnostic::column(id.as_str()))
+    pub(crate) fn all_rows(&self) -> Rows<'_> {
+        Rows {
+            columns: &self.columns,
+            count: self.rows,
+            selected: None,
+        }
     }
 
-    /// Returned views obey the byte ceiling even when no step had to allocate new columns.
+    /// A result obeys the byte ceiling even when no step built a new column.
     pub(crate) fn validate_budget(&self, limits: &Limits) -> Result<(), Diagnostic> {
         let mut budget = OutputBudget::new(limits);
-        for (index, column) in self.columns.iter().enumerate() {
-            for row in 0..self.row_count() {
-                budget.admit(column.column_type(), self.value(index, row)?)?;
+        for column in &self.columns {
+            for row in 0..self.rows {
+                budget.admit(column.column_type(), column.value(row)?)?;
             }
         }
 
         Ok(())
-    }
-
-    pub fn materialize(self, limits: &Limits) -> Result<Self, Diagnostic> {
-        if self.selection.is_none() {
-            return Ok(self);
-        }
-
-        let mut columns: Vec<Column> = self
-            .columns
-            .iter()
-            .map(|column| Column::new(column.spec.clone()))
-            .collect();
-        let mut budget = OutputBudget::new(limits);
-        for (index, column) in columns.iter_mut().enumerate() {
-            for row in 0..self.row_count() {
-                budget.push(column, self.value(index, row)?)?;
-            }
-        }
-
-        Self::new(columns, self.row_count(), limits)
     }
 }
 

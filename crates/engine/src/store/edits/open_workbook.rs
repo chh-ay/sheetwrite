@@ -3,15 +3,15 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 
-use sheetwrite_base::{Area, CellPos, Lines};
+use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, AllowedUndo, AlreadyClosed, BlockSize, CalculatedCells, CellBlock,
     ChangeRefusal, CopiedCells, CopiedStyles, DocumentObject, EditPart, EditableWorkbook,
     EditedSheet, EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState,
-    MadeBy, MoveChange, NoOrder, NoTyping, ObjectScope, ObjectType, OnDemandObject, Permissions,
-    ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SeriesCells,
-    SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells,
-    UndoList, UndoPart, UndoableWorkbook, ValidationRule,
+    MadeBy, MoveChange, NoCells, NoOrder, NoTyping, ObjectScope, ObjectType, OnDemandObject,
+    Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue,
+    SeriesCells, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell,
+    TypedCells, UndoList, UndoPart, UndoableWorkbook, ValidationRule,
 };
 
 use crate::calc::parse;
@@ -154,6 +154,16 @@ impl ProtectedWorkbook for OpenWorkbook<'_> {
         self.read(|store| store.is_same_across_row(formula))
     }
 
+    fn first_blank_line(&self, axis: Axis) -> u32 {
+        self.read(|store| {
+            let counts = store.sheets.iter().map(|sheet| match axis {
+                Axis::Row => sheet.cells.row_count(),
+                Axis::Column => sheet.cells.n_cols(),
+            });
+            u32_from_usize(counts.max().unwrap_or(0))
+        })
+    }
+
     fn lock_states(
         &self,
         sheet_id: &SheetId,
@@ -175,8 +185,11 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read(CellStore::local_revision)
     }
 
-    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
-        self.read(|store| store.edited_sheet(store.sheet_called(typed_name)?))
+    fn sheet(&self, typed_name: &str) -> Result<EditedSheet, NoCells> {
+        self.read(|store| {
+            let handle = store.sheet_called(typed_name).ok_or(NoCells::NoSuchSheet)?;
+            store.edited_sheet(handle)
+        })
     }
 
     fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
@@ -427,7 +440,7 @@ impl EditableWorkbook for OpenWorkbook<'_> {
 
 impl UndoableWorkbook for OpenWorkbook<'_> {
     fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet> {
-        self.read(|store| store.edited_sheet(store.tabs.with_id(sheet_id)?))
+        self.read(|store| store.edited_sheet(store.tabs.with_id(sheet_id)?).ok())
     }
 
     fn make_undo(&mut self, part: AllowedUndo) -> Result<(), ChangeRefusal> {
@@ -468,17 +481,25 @@ impl CellStore {
         self.edit.commit_count
     }
 
-    fn edited_sheet(&self, handle: SheetHandle) -> Option<EditedSheet> {
-        let cells = &self.sheets.get(handle.index())?.cells;
-
-        EditedSheet::new(
-            self.tabs.id(handle)?.clone(),
+    fn edited_sheet(&self, handle: SheetHandle) -> Result<EditedSheet, NoCells> {
+        let cells = &self.sheets[handle].cells;
+        let is_fixed = cells.is_datasource_paged();
+        // A sheet still has all of its blank cells when every stored one was deleted.
+        let count_min = usize::from(!is_fixed);
+        let count = |stored: usize| u32_from_usize(stored.max(count_min));
+        let sheet = EditedSheet::new(
+            self.tabs.id(handle).ok_or(NoCells::NoSuchSheet)?.clone(),
             self.tabs.names()[handle].clone(),
-            BlockSize::new(
-                u32_from_usize(cells.row_count()),
-                u32_from_usize(cells.n_cols()),
-            )?,
+            BlockSize::new(count(cells.row_count()), count(cells.n_cols()))
+                .ok_or(NoCells::EmptySheet)?,
         )
+        .ok_or(NoCells::NoSuchSheet)?;
+
+        Ok(if is_fixed {
+            sheet.of_fixed_size()
+        } else {
+            sheet
+        })
     }
 
     pub(super) fn objects_on(

@@ -239,13 +239,143 @@ fn a_redo_asks_the_locks_for_a_value_in_an_inserted_row() {
     assert_eq!(shown(&workbook), ["1", "", "2", ""]);
 }
 
-fn remove_row_as_other(workbook: &mut Workbook, row: u32) {
+fn change_row_as_other(workbook: &mut Workbook, row: u32, edit: fn(Lines) -> LineShift) {
     let lines = Lines::new(Axis::Row, row, 1).unwrap();
-    let remove = Change::Move(MoveChange::Shift {
+    let shift = Change::Move(MoveChange::Shift {
         sheet: SheetId::new("s1").unwrap(),
-        shift: Shift::Lines(LineShift::Remove(lines)),
+        shift: Shift::Lines(edit(lines)),
     });
-    workbook.make_confirmed(vec![remove]).unwrap();
+    workbook.make_confirmed(vec![shift]).unwrap();
+}
+
+fn remove_row_as_other(workbook: &mut Workbook, row: u32) {
+    change_row_as_other(workbook, row, LineShift::Remove);
+}
+
+const NOTE_IN_ROW_2: &str = r#"{"id":"n9","cell":"B2","text":"theirs"}"#;
+
+/// I write into A2 and insert a row above, so the first step stands beneath a move.
+fn with_a_step_beneath_a_move() -> Workbook {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A2", "[[1]]");
+    make(&mut workbook, INSERT_ROW_1);
+    workbook
+}
+
+#[test]
+fn a_step_beneath_a_move_finds_what_somebody_else_did_later() {
+    let options = UndoOptions::default();
+
+    let mut workbook = with_a_step_beneath_a_move();
+    write_as_other(&mut workbook, (2, 0), Content::Number(9.0));
+    workbook.undo(&options);
+    let theirs = workbook.undo(&options);
+    assert_eq!(codes(&theirs), [ProblemCode::ChangedByOther]);
+    assert_eq!(shown(&workbook), ["", "", "9", ""]);
+
+    let mut workbook = with_a_step_beneath_a_move();
+    remove_row_as_other(&mut workbook, 1);
+    workbook.undo(&options);
+    assert_eq!(shown(&workbook), ["1", "", "", ""]);
+    workbook.undo(&options);
+    assert_eq!(shown(&workbook), ["", "", "", ""]);
+
+    let mut workbook = empty();
+    make(&mut workbook, INSERT_ROW_1);
+    make(&mut workbook, INSERT_ROW_1);
+    put_as_other(&mut workbook, "note", NOTE_IN_ROW_2);
+    assert_eq!(workbook.undo(&options).status, EditStatus::Changed);
+    let theirs = workbook.undo(&options);
+    assert_eq!(codes(&theirs), [ProblemCode::ChangedByOther]);
+}
+
+#[test]
+fn somebody_elses_note_holds_my_row_after_it_has_moved() {
+    let mut workbook = empty();
+    make(&mut workbook, INSERT_ROW_1);
+    put_as_other(
+        &mut workbook,
+        "note",
+        r#"{"id":"n9","cell":"B1","text":"theirs"}"#,
+    );
+    change_row_as_other(&mut workbook, 0, LineShift::Insert);
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(codes(&undone), [ProblemCode::ChangedByOther]);
+}
+
+#[test]
+fn a_joined_edit_is_taken_back_first() {
+    let mut workbook = empty();
+    let first = write(&mut workbook, "Data!A1", "[[1]]");
+    complete(&mut workbook, &first, "A1");
+
+    workbook.undo(&UndoOptions::default());
+
+    assert_eq!(shown(&workbook), ["", "", "", ""]);
+}
+
+#[test]
+fn a_value_that_somebody_else_wrote_over_mine_stays_when_the_edit_moved_it() {
+    let mut workbook = empty();
+    let write_and_insert =
+        format!(r#"{{"action":"writeCells","target":"Data!A2","values":[[1]]}},{INSERT_ROW_1}"#);
+    make(&mut workbook, &write_and_insert);
+    write_as_other(&mut workbook, (2, 0), Content::Number(9.0));
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(codes(&undone), [ProblemCode::ChangedByOther]);
+    assert_eq!(shown(&workbook), ["", "", "9", ""]);
+}
+
+#[test]
+fn a_cut_stays_when_somebody_else_wrote_into_its_cells() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1", "[[1]]");
+    make(
+        &mut workbook,
+        r#"{"action":"moveCells","source":"Data!A1","startCell":"Data!B1"}"#,
+    );
+    write_as_other(&mut workbook, (0, 1), Content::Number(9.0));
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(codes(&undone), [ProblemCode::ChangedByOther]);
+    assert_eq!(shown(&workbook), ["", "9", "", ""]);
+}
+
+/// I never wrote the formula's new text, so nobody has to hear that it stays away.
+#[test]
+fn a_formula_that_followed_my_rows_is_not_named() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1", r#"{"formula":"=A3"}"#);
+    make(
+        &mut workbook,
+        r#"{"action":"deleteCells","target":"Data!3:3"}"#,
+    );
+    write_as_other(&mut workbook, (0, 0), Content::Number(9.0));
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+    assert_eq!(codes(&undone), []);
+    assert_eq!(shown(&workbook), ["9", "", "", ""]);
+}
+
+#[test]
+fn a_row_that_my_edit_closed_opens_again_after_it_has_moved() {
+    let mut workbook = empty();
+    protect(&mut workbook, ROWS_THAT_ARE_DONE);
+    write(&mut workbook, "Data!A1:B1", r#"[[1,"Done"]]"#);
+    change_row_as_other(&mut workbook, 0, LineShift::Insert);
+    assert_eq!(shown(&workbook), ["", "", "1", "Done"]);
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+    assert_eq!(shown(&workbook), ["", "", "", ""]);
 }
 
 /// The second edit deletes the very row that holds their value. The undo brings it back.

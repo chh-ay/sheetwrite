@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use sheetwrite_base::{Area, CellError, CellPos, Lines};
+use sheetwrite_base::{Area, Axis, CellError, CellPos, LineShift, Lines, PartShift};
 
 use crate::block_area::area_of_block;
 use crate::cell_block::{BlockSize, CellBlock};
@@ -24,25 +24,59 @@ use crate::style_runs::StyleRuns;
 use crate::table::Table;
 use crate::validation_rule::ValidationRule;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoCells {
+    NoSuchSheet,
+    /// The data source of the sheet has no rows or no columns.
+    EmptySheet,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditedSheet {
     pub sheet_id: SheetId,
     /// As its tab shows it.
     pub name: String,
-    /// From A1 to its last cell.
-    pub cells: Area,
+    /// All cells that it can have: Excel's, or those of its data source.
+    pub whole: Area,
+    /// From A1 to its last stored cell. The ones behind it are blank, and an edit there makes
+    /// the sheet larger.
+    pub stored: Area,
 }
 
 impl EditedSheet {
     /// `None` for a sheet larger than Excel's.
     #[must_use]
     pub fn new(sheet_id: SheetId, name: String, size: BlockSize) -> Option<Self> {
-        let cells = area_of_block(CellPos::A1, size)?;
+        let excel_size = BlockSize::new(Axis::Row.length(), Axis::Column.length())?;
         Some(Self {
             sheet_id,
             name,
-            cells,
+            whole: area_of_block(CellPos::A1, excel_size)?,
+            stored: area_of_block(CellPos::A1, size)?,
         })
+    }
+
+    /// The sheet that has only its stored cells, as one with a data source.
+    #[must_use]
+    pub fn of_fixed_size(self) -> Self {
+        Self {
+            whole: self.stored,
+            ..self
+        }
+    }
+
+    /// The stored cells, and behind them as many lines as cells that are pushed or pulled
+    /// can need.
+    pub(crate) fn cells_for(&self, part: PartShift) -> Area {
+        let axis = part.shift().axis();
+        let stored = self.stored.lines(axis).last();
+        let last = match part.shift() {
+            LineShift::Insert(lines) => stored.max(lines.last()) + lines.count(),
+            LineShift::Remove(lines) => stored.max(lines.last() + lines.count()),
+            LineShift::Move(_) => stored,
+        };
+        let end = last.min(self.whole.lines(axis).last());
+        Lines::between(axis, 0, end).map_or(self.stored, |all| self.stored.with_lines(all))
     }
 }
 
@@ -175,6 +209,13 @@ pub trait ProtectedWorkbook {
     /// for any formula, and slower.
     fn is_same_across_row(&self, formula: &Formula) -> bool;
 
+    /// The index of the first row or column behind the stored cells of every sheet. All cells
+    /// from there on are blank. The length of the axis when there is no such line.
+    ///
+    /// One of these lines can speak for the others only about a formula that
+    /// [`Self::names_all_it_reads`]: `=ROW()>1000` doesn't, and it differs between blank rows.
+    fn first_blank_line(&self, axis: Axis) -> u32;
+
     /// What the formula of a lock, written for `written_at`, says about each cell
     /// of the area, down each column and then from left to right.
     fn lock_states(
@@ -191,7 +232,11 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     fn local_revision(&self) -> u32;
 
     /// By the name as someone typed it, in capital or small letters.
-    fn sheet(&self, typed_name: &str) -> Option<EditedSheet>;
+    ///
+    /// # Errors
+    ///
+    /// Why there are no cells to edit.
+    fn sheet(&self, typed_name: &str) -> Result<EditedSheet, NoCells>;
 
     /// Those with a cell in one of the areas.
     fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule>;

@@ -42,7 +42,8 @@ impl AllowedChange {
         none_or(refused_shift(sheet, shift, workbook, asked))?;
 
         let past_the_end = match shift {
-            Shift::Lines(lines) => lines_past_the_end(sheet, lines),
+            // Blank lines that aren't stored fall off by themselves.
+            Shift::Lines(lines) => lines_past_the_end(sheet.stored, lines),
             Shift::Part(_) | Shift::Cut(_) => None,
         };
         let fallen_off = past_the_end.map(|lines| Shift::Lines(LineShift::Remove(lines)));
@@ -126,14 +127,13 @@ fn none_or(refused: Vec<RefusedCells>) -> Judged<()> {
     }
 }
 
-/// The last lines of a sheet that has as many as Excel allows, when an insert needs their
-/// place.
-fn lines_past_the_end(sheet: &EditedSheet, shift: LineShift) -> Option<Lines> {
+/// The last lines of `cells` that an insert pushes past Excel's last line.
+fn lines_past_the_end(cells: Area, shift: LineShift) -> Option<Lines> {
     let LineShift::Insert(inserted) = shift else {
         return None;
     };
     let axis = inserted.axis();
-    let own = sheet.cells.lines(axis);
+    let own = cells.lines(axis);
     let first_without_place = axis.length().checked_sub(inserted.count())?;
 
     Lines::between(axis, first_without_place, own.last())
@@ -188,17 +188,18 @@ fn refused_lines(
     match shift {
         // As in Excel: closed cells move along and stay closed.
         LineShift::Insert(_) => {
-            refused.extend(lines_past_the_end(sheet, shift).and_then(|last| {
-                let area = sheet.cells.with_lines(last);
+            // Also where nothing is stored: a note can lie on any cell.
+            refused.extend(lines_past_the_end(sheet.whole, shift).and_then(|last| {
+                let area = sheet.whole.with_lines(last);
                 lost_cells(&Target { sheet, area }, workbook)
             }));
         }
         LineShift::Remove(lines) => {
-            let area = sheet.cells.with_lines(lines);
+            let area = sheet.whole.with_lines(lines);
             refused.extend(refused_content(&Target { sheet, area }, workbook, asked));
         }
         LineShift::Move(moved) => {
-            let taken = sheet.cells.with_lines(moved.from());
+            let taken = sheet.whole.with_lines(moved.from());
             refused.extend(lost_locks(sheet, taken, workbook, asked));
         }
     }
@@ -229,14 +230,14 @@ fn refused_push(
 ) -> Vec<RefusedCells> {
     let on_sheet = refused_on_sheet(sheet, SheetAction::PushCells, workbook, asked);
     let mut refused: Vec<_> = on_sheet.into_iter().collect();
-    // Behind the end of the sheet there is nothing to push.
-    if let Some(area) = cells_not_left_alone(sheet.cells, part) {
+    // Also where nothing is stored: a closed cell can be blank, and a note can lie on any cell.
+    if let Some(area) = cells_not_left_alone(sheet.whole, part) {
         let target = Target { sheet, area };
         refused.extend(refused_content(&target, workbook, asked));
         refused.extend(refused_pivots(&target, workbook, asked));
     }
 
-    let off = cells_pushed_off(sheet.cells, part);
+    let off = cells_pushed_off(sheet.whole, part);
     refused.extend(off.and_then(|area| lost_cells(&Target { sheet, area }, workbook)));
     refused
 }
@@ -335,7 +336,7 @@ pub(super) fn refused_cut(
         refused.extend(refused_pivots(cells, workbook, asked));
 
         // Also ranges beside the cells: their locks can read these cells.
-        for range in &workbook.protected_ranges(&sheet.sheet_id, &[sheet.cells]) {
+        for range in &workbook.protected_ranges(&sheet.sheet_id, &[sheet.whole]) {
             let closer = Closer::PartOfRange(range.id.clone());
             let since = asked.closed_since(&closer, &sheet.sheet_id, vec![area]);
             if since.is_empty() {

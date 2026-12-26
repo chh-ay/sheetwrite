@@ -150,6 +150,7 @@ describe("Sheetwrite's own data with entries that can't be read", () => {
     expect(messages(warnings)).toEqual([
       expect.stringContaining('Orders: protected range "Lock 3" (A4:A4, C9:D10)'),
     ]);
+    expect(warnings[0]?.lost).toContain('"Lock 3" (A4:A4, C9:D10)');
   });
 
   it("counts the entries that it doesn't name", () => {

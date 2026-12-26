@@ -171,7 +171,7 @@ impl Planner<'_> {
         let pasted_to = pasted_area(address, copied.size)?;
         let target = Target {
             sheet: &sheet,
-            area: without_unused_lines(pasted_to, copied.with_room(sheet.cells)),
+            area: without_unused_lines(pasted_to, copied.with_room(sheet.stored)),
         };
         let pasted = Pasted {
             action: EditAction::CopyCells,
@@ -251,7 +251,7 @@ impl Planner<'_> {
         for &area in address.areas() {
             let target = Target {
                 sheet: &sheet,
-                area: without_unused_lines(area, sheet.cells),
+                area: without_unused_lines(area, sheet.stored),
             };
             let series = match copied.pieces.as_slice() {
                 [piece] if rule.kind != FillKind::Copy && taken.content.is_some() => {
@@ -354,7 +354,7 @@ impl Planner<'_> {
         for named in areas {
             let from = Target {
                 sheet: &sheet,
-                area: without_unused_lines(named, sheet.cells),
+                area: without_unused_lines(named, sheet.stored),
             };
             check_inside(&from)?;
             let cells = from.sheet_area(from.area);

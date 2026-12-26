@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 
 use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, PartShift, Shift};
 
-use super::{fault, invalid, Planner};
+use super::{fault, invalid, without_unused_lines, Planner};
 use crate::address::A1Reference;
 use crate::block_area::cells_that_shift;
 use crate::edits::allowed_change::{AllowedChange, Judged};
@@ -136,14 +136,14 @@ impl Planner<'_> {
     }
 
     fn shift_lines(&mut self, sheet: &EditedSheet, shift: LineShift) {
-        self.keep_shift(sheet, Shift::Lines(shift), shift.split(sheet.cells));
+        self.keep_shift(sheet, Shift::Lines(shift), shift.split(sheet.stored));
     }
 
     /// Excel's Shift cells: the cells up to the end of the sheet go along.
     fn shift_part(&mut self, target: &Target<'_>, part: PartShift) -> Result<(), Refusal> {
         self.check_size(target)?;
         let axis = part.shift().axis();
-        let last = target.sheet.cells.lines(axis).last();
+        let last = target.sheet.cells_for(part).lines(axis).last();
         let from_here = Lines::between(axis, target.area.lines(axis).first(), last)
             .ok_or_else(|| fault("the cells that a shift moves"))?;
         self.check_loaded(
@@ -163,7 +163,7 @@ impl Planner<'_> {
 
     fn push_cells(&mut self, target: &Target<'_>, part: PartShift) {
         let shift = Shift::Part(part);
-        if let Some(pushed) = cells_that_shift(target.sheet.cells, part) {
+        if let Some(pushed) = cells_that_shift(target.sheet.cells_for(part), part) {
             self.keep_shift(target.sheet, shift, part.shift().split(pushed));
             return;
         }
@@ -177,7 +177,7 @@ impl Planner<'_> {
     }
 
     fn pull_cells(&mut self, target: &Target<'_>, part: PartShift) -> Result<(), Refusal> {
-        if let Some(behind) = cells_that_shift(target.sheet.cells, part) {
+        if let Some(behind) = cells_that_shift(target.sheet.cells_for(part), part) {
             self.keep_shift(target.sheet, Shift::Part(part), part.shift().split(behind));
             return Ok(());
         }
@@ -235,11 +235,9 @@ impl Planner<'_> {
 
     /// Of the place, only the first cell counts.
     fn cut(&mut self, from: &Target<'_>, to: &Target<'_>) -> Result<(), Refusal> {
-        // Whole rows and columns end where the sheet does.
-        let inside = from.sheet.cells.intersection(from.area);
         let source = Target {
             sheet: from.sheet,
-            area: inside.unwrap_or(from.area),
+            area: without_unused_lines(from.area, from.sheet.stored),
         };
         self.check_size(&source)?;
         let Some(cut) = Cut::new(source.area, to.area.first()) else {
@@ -300,7 +298,7 @@ impl Planner<'_> {
         };
         let moved = LineMove::new(from, to).ok_or_else(|| fault("the new place of moved lines"))?;
         let shift = LineShift::Move(moved);
-        self.keep_shift(sheet, Shift::Lines(shift), shift.split(sheet.cells));
+        self.keep_shift(sheet, Shift::Lines(shift), shift.split(sheet.stored));
         Ok(())
     }
 
@@ -318,7 +316,7 @@ impl Planner<'_> {
                 address,
             ));
         };
-        let all = sheet.cells.intersection(named).unwrap_or(named);
+        let all = without_unused_lines(named, sheet.stored);
         let rows = all.lines(Axis::Row);
         let first = rows.first() + u32::from(has_header_row);
         let Some(data) = Lines::between(Axis::Row, first, rows.last()) else {

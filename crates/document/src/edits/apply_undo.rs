@@ -233,7 +233,7 @@ fn list_made(
 const fn can_work_later(refusal: &ChangeRefusal) -> bool {
     match refusal {
         ChangeRefusal::NotLoaded(_) | ChangeRefusal::NoRoom(NoRoom::UnsavedCells { .. }) => true,
-        ChangeRefusal::NoRoom(NoRoom::Formulas | NoRoom::Memory)
+        ChangeRefusal::NoRoom(NoRoom::Formulas | NoRoom::FarCell | NoRoom::Memory)
         | ChangeRefusal::NoSuchSheet(_)
         | ChangeRefusal::OutsideSheet(_)
         | ChangeRefusal::Document(_)
@@ -280,13 +280,16 @@ fn list_moves(
             target: named(target, cut.target()),
         }]
     };
-    let cells_of = |sheet_id| workbook.sheet_with_id(sheet_id).map(|sheet| sheet.cells);
 
     match moved {
         MoveChange::Shift { sheet, shift } => list.add_moves(match *shift {
-            Shift::Lines(edit) => shifted(sheet, edit, cells_of(sheet)),
+            Shift::Lines(edit) => {
+                let found = workbook.sheet_with_id(sheet);
+                shifted(sheet, edit, found.map(|own| own.stored))
+            }
             Shift::Part(part) => {
-                let pushed = cells_of(sheet).and_then(|cells| cells_that_shift(cells, part));
+                let found = workbook.sheet_with_id(sheet);
+                let pushed = found.and_then(|own| cells_that_shift(own.cells_for(part), part));
                 shifted(sheet, part.shift(), pushed)
             }
             Shift::Cut(cut) => cut_from_to(sheet, sheet, cut),
