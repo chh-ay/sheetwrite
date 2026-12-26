@@ -15,6 +15,12 @@ const MOUNTS: Readonly<Record<StackAppId, () => Promise<{ mount: MountStackApp }
   weather: () => import("./weather/mount.js"),
   bakery: () => import("./bakery/mount.js"),
   flats: () => import("./flats/mount.js"),
+  league: () => import("./league/mount.js"),
+  flowers: () => import("./flowers/mount.js"),
+  signups: () => import("./signups/mount.js"),
+  ice: () => import("./ice/mount.js"),
+  lisbon: () => import("./lisbon/mount.js"),
+  shopping: () => import("./shopping/mount.js"),
 };
 
 const PHONE = "(max-width: 43.999rem)";
