@@ -913,6 +913,8 @@ export interface XlsxSourceModelTable {
    * model is written with the model's name.
    */
   readonly worksheetTable?: string;
+  /** The name of `worksheetTable` at import. After a rename, formulas are compared under this name. */
+  readonly worksheetTableName?: string;
 }
 
 /** One active relationship of a kept Excel data model, by model table and column names. */
@@ -930,7 +932,7 @@ export interface XlsxSourceDefinedName {
   readonly formula: string;
   /**
    * ID of the worksheet table that the formula names, from which Excel's data model loads its
-   * rows. The formula follows a rename, and without the table the model no longer fits.
+   * rows. The formula follows a rename.
    */
   readonly worksheetTable?: string;
 }

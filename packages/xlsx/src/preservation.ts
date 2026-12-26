@@ -212,7 +212,7 @@ const X15_NS = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
  * don't matter: Excel leaves its model as it is too, until the next Refresh All.
  */
 function kept_model_fresh(model: XlsxSourceDataModel, snapshot: WorkbookSnapshot): boolean {
-  return model.digest === modelDigest(snapshot);
+  return model.digest === modelDigest(snapshot, model.tables);
 }
 
 function worksheet_tables(snapshot: WorkbookSnapshot): ReadonlyMap<string, WorkbookTable> {
@@ -249,22 +249,6 @@ function model_loss(
       code: "model-loss",
       message: `The table ${table.name} isn't in the saved file. Only Excel's data model had it, and after a change to the data model it can't be written again.`,
       lost: `Data Model table from Excel: ${table.name}`,
-      part: graph.target,
-    });
-  }
-  // The model writer writes the part again, or reports what it loses.
-  const data_model = snapshot.workbook.dataModel;
-  const writes_model =
-    stored.size > 0 ||
-    (data_model?.relationships.length ?? 0) > 0 ||
-    (data_model?.measures?.length ?? 0) > 0 ||
-    snapshot.sheets.some((sheet) => sheet.pivots?.some((pivot) => "model" in pivot.source));
-  if (model_only.length === 0 && !writes_model) {
-    emitWarning(context, {
-      code: "model-loss",
-      message:
-        "The saved file has no data model for Excel any more, because the data model was changed and has no relationship and no measure left.",
-      lost: "Excel's data model",
       part: graph.target,
     });
   }
@@ -1009,13 +993,24 @@ function is_model_connection(connection: XmlElement): boolean {
 
 /**
  * `snapshot` for a file that gets no data model: without the kept connections to the model and the
- * kept pivots over it. Excel refuses a file with connections to a model that isn't there.
+ * kept pivots over it, with a warning when the opened file had a model. Excel refuses a file with
+ * connections to a model that isn't there.
  */
 export function withoutModelConnections(
   snapshot: WorkbookSnapshot,
   context: XlsxCodecContext,
 ): WorkbookSnapshot {
   const source = snapshot.workbook.xlsxSource;
+  const model = source?.graphs.find((entry) => entry.dataModel);
+  if (model) {
+    emitWarning(context, {
+      code: "model-loss",
+      message:
+        "The saved file has no data model for Excel any more. In Excel, nothing that uses it can be refreshed.",
+      lost: "Excel's data model",
+      part: model.target,
+    });
+  }
   const graph = source?.graphs.find((entry) => relationship_kind(entry.type) === "connections");
   const part = source?.parts.find((entry) => entry.name === graph?.target);
   const root = parsed_part(part, context);

@@ -14,6 +14,7 @@
  */
 
 import { readBackupFiles } from "./backup-read.js";
+import type { ModelColumnType } from "./item-data.js";
 import type { ExcelMeasure } from "./measure-import.js";
 
 /** A relationship of Excel's model, by model table and column names. */
@@ -126,6 +127,52 @@ function hierarchies(
     }
   }
   return found;
+}
+
+const COLUMN_TYPES: Readonly<Record<string, ModelColumnType>> = {
+  BigInt: "wholeNumber",
+  Integer: "wholeNumber",
+  Double: "decimalNumber",
+  Currency: "decimalNumber",
+  Date: "date",
+  Boolean: "boolean",
+};
+
+/** A column of Excel's model, by its name. */
+export interface ExcelColumn {
+  readonly name: string;
+  readonly type: ModelColumnType;
+}
+
+/**
+ * The columns of each table of the data model in `part`, by table name, or undefined when its
+ * table definitions cannot be read. `maxBytes` bounds the definitions' size.
+ */
+export function readExcelColumns(
+  part: Uint8Array,
+  maxBytes: number,
+): ReadonlyMap<string, readonly ExcelColumn[]> | undefined {
+  const dimensions = readBackupFiles(part, (path) => DIMENSION.test(path), maxBytes);
+  if (dimensions === undefined) return undefined;
+  const tables = new Map<string, ExcelColumn[]>();
+  for (const file of dimensions) {
+    const xml = DECODER.decode(file);
+    const table = /<Dimension>\s*<Name>([^<]*)<\/Name>/u.exec(xml)?.[1];
+    if (table === undefined) continue;
+    const columns: ExcelColumn[] = [];
+    for (const [, body = ""] of xml.matchAll(/<Attribute>([\s\S]*?)<\/Attribute>/gu)) {
+      const name = /^\s*<Name>([^<]*)<\/Name>/u.exec(body)?.[1];
+      const stored = /<DataType>([^<]*)<\/DataType>/u.exec(body)?.[1];
+      if (name === undefined || stored === undefined) continue;
+      if (/<Type(?: [^>]*)?>RowNumber<\/Type>/u.test(body)) continue;
+      const type =
+        /<(?:\w+:)?InferredDatatype>([^<]*)<\/(?:\w+:)?InferredDatatype>/u.exec(body)?.[1] ??
+        stored;
+      columns.push({ name: unescape_xml(name), type: COLUMN_TYPES[type] ?? "text" });
+    }
+    tables.set(unescape_xml(table), columns);
+  }
+  return tables;
 }
 
 /**

@@ -11,6 +11,7 @@
 
 import { readBackupFile } from "./backup-read.js";
 import { DAX_FUNCTIONS } from "./dax-functions.js";
+import { DAX_PIECES, daxTable } from "./dax-pieces.js";
 
 /** A measure of Excel's data model, by Excel's names. */
 export interface ExcelMeasure {
@@ -73,13 +74,6 @@ export function readExcelMeasures(part: Uint8Array, maxBytes: number): ExcelMeas
 }
 
 /**
- * A DAX string, comment, bracketed column or measure name, quoted table
- * name, or name with the `(` or `[` after it; or other DAX text.
- */
-const DAX_PIECES =
-  /"(?:[^"]|"")*"|--[^\n]*|\/\/[^\n]*|\/\*[\s\S]*?\*\/|\[(?:[^\]]|\]\])*\]|'((?:[^']|'')+)'|([A-Za-z_][\w.]*)(?=(?:\s*([([]))?)|[^"'\-/A-Za-z_[]+|[\s\S]/gu;
-
-/**
  * The Sheetwrite formula of a measure of Excel's model, `=` and its DAX with
  * each model table named by its worksheet table (`tables`, by lower-case
  * model table name), or why the measure language cannot evaluate it.
@@ -103,9 +97,7 @@ export function measureFormula(
       if (sheet_table === undefined) {
         return { reason: `it names ${table_name}, which is not a worksheet table` };
       }
-      formula += /^[A-Za-z_][\w.]*$/u.test(sheet_table)
-        ? sheet_table
-        : `'${sheet_table.replaceAll("'", "''")}'`;
+      formula += daxTable(sheet_table);
       continue;
     }
     if (name !== undefined && opener === "(" && DAX_FUNCTIONS[name.toUpperCase()] !== true) {

@@ -1,5 +1,11 @@
-import type { ExternalLink, SavedQuery, WorkbookSnapshot } from "@sheetwrite/core";
+import type {
+  ExternalLink,
+  SavedQuery,
+  WorkbookSnapshot,
+  XlsxSourceModelTable,
+} from "@sheetwrite/core";
 
+import { withDaxTables } from "./model/dax-pieces.js";
 import { emitWarning, type XlsxCodecContext } from "./resources.js";
 
 // Stale-part checks run on every export, so they stay outside the lazily
@@ -47,9 +53,26 @@ export function queriesDigest(queries: readonly SavedQuery[] | undefined): strin
 
 /**
  * Digest of what a kept Excel data model part must match: the data model, the
- * saved queries, and the pivots over the model with the columns they name.
+ * saved queries, and the pivots over the model with the columns they name. A renamed worksheet
+ * table changes the formulas that name it, but not Excel's model, so they count with the names
+ * at import, which `tables` has.
  */
-export function modelDigest(snapshot: WorkbookSnapshot): string {
+export function modelDigest(
+  snapshot: WorkbookSnapshot,
+  tables: readonly XlsxSourceModelTable[],
+): string {
+  const now = new Map(
+    snapshot.sheets.flatMap((sheet) => (sheet.tables ?? []).map((table) => [table.id, table.name])),
+  );
+  const names = new Map(
+    tables.flatMap(({ worksheetTable: id, worksheetTableName: name }) => {
+      const current = now.get(id ?? "");
+      return current === undefined || name === undefined ? [] : [[current.toLowerCase(), name]];
+    }),
+  );
+  const as_imported = <Entry extends { readonly formula: string }>(entries?: readonly Entry[]) =>
+    entries?.map((entry) => ({ ...entry, formula: withDaxTables(entry.formula, names) }));
+  const model = snapshot.workbook.dataModel;
   const pivots = snapshot.sheets.flatMap((sheet) =>
     (sheet.pivots ?? []).filter((pivot) => "model" in pivot.source),
   );
@@ -59,7 +82,13 @@ export function modelDigest(snapshot: WorkbookSnapshot): string {
   return textDigest(
     JSON.stringify(
       canonical([
-        snapshot.workbook.dataModel ?? null,
+        model
+          ? {
+              ...model,
+              measures: as_imported(model.measures),
+              calculatedColumns: as_imported(model.calculatedColumns),
+            }
+          : null,
         snapshot.workbook.queries ?? [],
         pivots,
         ...(pivots.length > 0 ? [columns] : []),

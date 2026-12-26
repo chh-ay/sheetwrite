@@ -119,7 +119,9 @@ export async function keepExcelModel(
         name,
         connection: field("connection"),
         ...(model_only.has(name) ? { modelOnly: true } : {}),
-        ...(worksheet_table === undefined ? {} : { worksheetTable: worksheet_table.id }),
+        ...(worksheet_table === undefined
+          ? {}
+          : { worksheetTable: worksheet_table.id, worksheetTableName: worksheet_table.name }),
       },
     ];
   });
@@ -159,7 +161,7 @@ export async function keepExcelModel(
         type: relationship.type,
         target,
         dataModel: {
-          digest: modelDigest(snapshot),
+          digest: modelDigest(snapshot, kept_tables),
           tables: kept_tables,
           relationships,
           names,

@@ -41,6 +41,7 @@ import { numberFormatDateKind, shownNumberFormat } from "@sheetwrite/core/codec"
 
 import { elementXml } from "../chart-xml.js";
 import { RELATIONSHIPS_NS } from "../format.js";
+import { retainedPartBytes } from "../preservation.js";
 import {
   type QueryConnection,
   queryConnectionDescription,
@@ -54,6 +55,7 @@ import type { WorkbookWriteHook } from "../writer.js";
 import { escapeXml, type XmlElement, xmlAttribute } from "../xml.js";
 import { DAX_FUNCTIONS } from "./dax-functions.js";
 import {
+  heldValues,
   type Model,
   type ModelColumn,
   type ModelColumnType,
@@ -66,6 +68,7 @@ import {
 import { modelNamesFormula, type PivotFormulaTarget } from "./model-formula.js";
 import { type ModelPivotPlan, planModelPivots } from "./model-pivot-plan.js";
 import { type ModelPivotParts, modelPivotParts } from "./model-pivot.js";
+import { type ExcelColumn, readExcelColumns } from "./relationship-import.js";
 import {
   keptQueryConnections,
   type RetainedModelConnections,
@@ -127,7 +130,7 @@ class SheetValues {
         if (cell.style) this.styles.set(key, cell.style);
         const value = cell.value;
         if (value.kind === "literal") this.literals.set(key, value.value);
-        else if (value.kind === "error") throw new ModelRefusal(`table cell ${key} holds an error`);
+        else if (value.kind === "error") this.literals.set(key, value.error);
       }
     }
     for (const formula of content.formulaValues?.get(sheet.id) ?? []) {
@@ -175,16 +178,17 @@ function model_column(name: string, raw: readonly CellScalar[], dated: boolean):
   // Excel loads an empty string as a blank.
   const values = raw.map((value) => (value === "" ? null : value));
   const type = column_type(values, dated);
-  if (type !== "text") return { name, type, values };
-  return {
-    name,
-    type,
-    values: values.map((value) => {
-      if (value === null) return null;
-      if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
-      return String(value);
-    }),
-  };
+  return { name, type, values: typed_values(values, type) };
+}
+
+/** `values` as a column of `type` holds them: a text column has no number and no boolean. */
+function typed_values(values: readonly CellScalar[], type: ModelColumnType): readonly CellScalar[] {
+  if (type !== "text") return values;
+  return values.map((value) => {
+    if (value === null || value === "") return null;
+    if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
+    return String(value);
+  });
 }
 
 /** Characters Excel's model file names cannot hold. */
@@ -853,36 +857,95 @@ function written_pivots(
   };
 }
 
+/** The values of `column` in a worksheet table or a stored one, by which a filter knows that it keeps all. */
+function filter_values(
+  column: ExcelColumn,
+  id: string,
+  source: SourceTable | undefined,
+  written: StoredWrite | string | undefined,
+  content: XlsxWorkbookExportContext,
+): readonly CellScalar[] {
+  if (written !== undefined && typeof written !== "string") {
+    const stored = written.columns.find((candidate) => candidate.id === id);
+    if (stored) return heldValues(stored);
+  }
+  const index = source?.table.columns.findIndex((candidate) => candidate.id === id) ?? -1;
+  if (source === undefined || index < 0) return content.calculatedColumns?.get(id) ?? [];
+  const { range, totalsRow } = source.table;
+  const values = new SheetValues(source.sheet, content);
+  const raw: CellScalar[] = [];
+  for (let row = range.start.row + 1; row <= range.end.row - (totalsRow ? 1 : 0); row += 1) {
+    raw.push(values.value(row, range.start.col + index));
+  }
+  return typed_values(raw, column.type);
+}
+
 /**
- * The workbook with a data model of names alone, as a pivot needs no more of a model that Excel
- * wrote: no formula that only Excel can read, and no calculated column without values.
+ * The names and types of Excel's own model, with the IDs by which the workbook's pivots name its
+ * tables and columns. No cell counts here: Excel looks at them at the next Refresh All.
  */
-function without_formulas(
+function model_of_names(
+  kept: XlsxSourceDataModel,
+  excel_columns: ReadonlyMap<string, readonly ExcelColumn[]>,
   snapshot: WorkbookSnapshot,
   content: XlsxWorkbookExportContext,
-): [WorkbookSnapshot, XlsxWorkbookExportContext] {
-  const model = snapshot.workbook.dataModel;
-  if (model === undefined) return [snapshot, content];
-
-  const rows = new Map((model.storedTables ?? []).map((table) => [table.id, table.rows]));
-  for (const { range, id, totalsRow } of snapshot.sheets.flatMap((sheet) => sheet.tables ?? [])) {
-    rows.set(id, range.end.row - range.start.row - (totalsRow ? 1 : 0));
-  }
-  const blanks = (model.calculatedColumns ?? []).map(({ id, table }): [string, null[]] => [
-    id,
-    new Array<null>(rows.get(table) ?? 0).fill(null),
-  ]);
-  const named = <Entry extends { readonly formula: string }>(entries?: readonly Entry[]) =>
-    entries?.map((entry) => ({ ...entry, formula: "=0" }));
-  const dataModel: DataModel = {
-    ...model,
-    measures: named(model.measures),
-    calculatedColumns: named(model.calculatedColumns),
-  };
-  return [
-    { ...snapshot, workbook: { ...snapshot.workbook, dataModel } },
-    { ...content, calculatedColumns: new Map([...blanks, ...(content.calculatedColumns ?? [])]) },
-  ];
+  stored: StoredWrites,
+): Pick<BuiltModel, "model" | "positions"> {
+  const data_model = snapshot.workbook.dataModel;
+  const sources = new Map(
+    snapshot.sheets.flatMap((sheet) =>
+      (sheet.tables ?? []).map((table): [string, SourceTable] => [table.id, { table, sheet }]),
+    ),
+  );
+  const filtered = new Set(
+    snapshot.sheets.flatMap((sheet) =>
+      (sheet.pivots ?? []).flatMap(({ source, filters }) =>
+        "model" in source
+          ? (filters ?? []).map(
+              ({ field }) =>
+                `${source.model.fields[field]?.table} ${source.model.fields[field]?.column}`,
+            )
+          : [],
+      ),
+    ),
+  );
+  const positions = new Map<string, number>();
+  const names = [...excel_columns.keys()];
+  const tables = names.map((name, position): ModelTable => {
+    const listed = kept.tables.find((table) => table.name === name);
+    const stored_table = data_model?.storedTables?.find(
+      (table) => table.source.table === (listed?.id ?? name),
+    );
+    const id = listed?.worksheetTable ?? stored_table?.id;
+    if (id !== undefined) positions.set(id, position);
+    const source = sources.get(id ?? "");
+    const ids = new Map(
+      [
+        ...(source?.table.columns ?? stored_table?.columns ?? []),
+        ...(data_model?.calculatedColumns ?? []).filter((column) => column.table === id),
+      ].map((column) => [column.name.toLowerCase(), column.id]),
+    );
+    const columns = (excel_columns.get(name) ?? []).map((column): ModelColumn => {
+      const column_id = ids.get(column.name.toLowerCase());
+      if (id === undefined || column_id === undefined) return { ...column, values: [] };
+      const values = filtered.has(`${id} ${column_id}`)
+        ? filter_values(column, column_id, source, stored.get(id), content)
+        : [];
+      return { ...column, id: column_id, values };
+    });
+    return { name, columns };
+  });
+  const measures = (data_model?.measures ?? []).flatMap(({ name, table }): ModelMeasure[] => {
+    const position = positions.get(table);
+    return position === undefined ? [] : [{ name, table: position, expression: "" }];
+  });
+  // The workbook part lists the active relationships only, and no other leads a pivot anywhere.
+  const relationships = kept.relationships.flatMap((entry): ModelRelationship[] => {
+    const [from, to] = [names.indexOf(entry.fromTable), names.indexOf(entry.toTable)];
+    if (from < 0 || to < 0) return [];
+    return [{ id: "", fromTable: from, fromColumn: 0, toTable: to, toColumn: 0, active: true }];
+  });
+  return { model: { databaseId: "", tables, relationships, measures }, positions };
 }
 
 /**
@@ -900,22 +963,17 @@ export function slop_pivots_over_kept_model(
 ): WorkbookWriteHook {
   const retained = retainedModelConnections(snapshot, context);
   if (retained === undefined || retained === "other") return preserved;
-  const [names_only, values] = without_formulas(snapshot, content);
-  const built = build_model(names_only, values, retained.tableNames, stored);
-  if (built instanceof ModelRefusal) return preserved;
-
-  const names = new Map(
-    kept.tables.flatMap(({ worksheetTable: id, name }) => (id === undefined ? [] : [[id, name]])),
-  );
-  const tables = built.model.tables.map((table, index) => {
-    const id = built.sources[index]?.table.id;
-    return { ...table, name: names.get(id ?? "") ?? table.name };
-  });
+  const part = snapshot.workbook.xlsxSource?.graphs.find((graph) => graph.dataModel)?.target;
+  const bytes =
+    snapshot.workbook.xlsxSource && retainedPartBytes(snapshot.workbook.xlsxSource, part ?? "");
+  const columns = bytes && readExcelColumns(bytes, context.limits.maxEntryUncompressedBytes);
+  if (columns === undefined) return preserved;
+  const { model: names, positions } = model_of_names(kept, columns, snapshot, content, stored);
   const { model: _model, ...pivots } = written_pivots(
     snapshot,
     content,
-    { ...built.model, tables },
-    built.positions,
+    names,
+    positions,
     retained.modelConnectionId,
   );
   return { ...preserved, ...pivots };

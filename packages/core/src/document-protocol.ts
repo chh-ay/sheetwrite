@@ -2913,6 +2913,7 @@ const KEPT_MODEL_LISTS = {
     connection: "id",
     modelOnly: "boolean?",
     worksheetTable: "string?",
+    worksheetTableName: "string?",
   }),
   relationships: fieldRules({ fromTable: "id", fromColumn: "id", toTable: "id", toColumn: "id" }),
   names: fieldRules({ name: "id", formula: "id", worksheetTable: "string?" }),

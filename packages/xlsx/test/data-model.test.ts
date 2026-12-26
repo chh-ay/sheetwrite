@@ -1223,12 +1223,23 @@ it.each([
 );
 
 it("keeps Excel's data model when a table that it loads gets another name", async () => {
-  const file = await file_with_model(undefined);
-  const rename = (snapshot: WorkbookSnapshot) => {
+  const count = {
+    id: "count",
+    name: "Count",
+    table: "customers",
+    formula: "=COUNTA(Customers[ID])",
+  };
+  const file = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    authored({ relationships: [orders_to_customers], measures: [count] }),
+  );
+  const { saved: renamed, warnings } = await saved_after(file, (snapshot) => {
     const table = sheetAt(snapshot, 0).tables?.find((one) => one.name === "Customers");
     if (table) table.name = "Buyers";
-  };
-  const { saved: renamed } = await saved_after(file, rename);
+    // The store renames the table in formulas, too.
+    const [measure] = snapshot.workbook.dataModel?.measures ?? [];
+    if (measure) measure.formula = "=COUNTA('Buyers'[ID])";
+  });
+  expect(warnings).toEqual([]);
   expect(unzipSync(renamed)[MODEL_PART]).toEqual(unzipSync(file)[MODEL_PART]);
   // The connection finds the table by this hidden name.
   expect(partText(renamed, "xl/workbook.xml")).toContain(
@@ -1254,8 +1265,12 @@ it("writes a pivot over Excel's data model without touching the model, with the 
     const data = sheetAt(snapshot, 0);
     const customers = data.tables?.find((one) => one.name === "Customers");
     if (customers) customers.name = "Buyers";
-    const [column] = data.columns;
-    if (column) column.width = 240;
+    // Text among the amounts and the same key twice: Excel looks at cells at the next Refresh All.
+    for (const cell of data.cells.flatMap((block) => block.cells)) {
+      if (cell.value.kind !== "literal") continue;
+      if (cell.value.value === 10) cell.value = { kind: "literal", value: "note" };
+      else if (cell.value.value === 2) cell.value = { kind: "literal", value: 1 };
+    }
   });
   expect(packageProblems(saved)).toEqual([]);
   expect(unzipSync(saved)[MODEL_PART]).toEqual(unzipSync(file)[MODEL_PART]);
@@ -1363,7 +1378,8 @@ it("writes no connection to Excel's data model when the model is over the limit 
 
   const parts = unzipSync(saved);
   expect([parts[MODEL_PART], parts["xl/connections.xml"]]).toEqual([undefined, undefined]);
-  expect(warnings).not.toEqual([]);
+  // The grid asks before it writes a file with a loss.
+  expect(warnings.map(({ lost }) => lost)).toContain("Excel's data model");
 });
 
 it("writes a pivot over Excel's data model beside a connection to another source", async () => {
@@ -1453,7 +1469,7 @@ it("writes back Excel's model of the tables queries load while the workbook is a
     warnings.flatMap((warning) =>
       warning.lost === undefined ? [] : [[warning.code, warning.lost.includes("Orders")]],
     ),
-  ).toEqual([["model-loss", true]]);
+  ).toContainEqual(["model-loss", true]);
 });
 
 it("reads a table only Excel's model holds as a read-only table that model pivots and measures calculate over, before and after a model edit", async () => {
