@@ -161,6 +161,7 @@ impl SectionParts {
     ) -> bool {
         let here = &code[start..];
         let rest = &code[pieces.at()..];
+
         match code.as_bytes()[start] {
             b'@' => self.text = true,
             // Not digits of a number: `ss.00`, and `h.0` writes its zero as it is.
@@ -191,6 +192,7 @@ impl SectionParts {
                 self.hour |= matches!(byte, b'h' | b'H');
             }
         }
+
         true
     }
 

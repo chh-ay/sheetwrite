@@ -5,6 +5,8 @@
 mod accepted;
 mod date_parts;
 mod pieces;
+#[cfg(test)]
+mod pieces_tests;
 mod tokens;
 
 pub use self::accepted::is_malformed;

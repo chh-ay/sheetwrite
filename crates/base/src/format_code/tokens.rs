@@ -136,6 +136,7 @@ pub fn parse_section(code: &str) -> Option<Section<'_>> {
     let mut pieces = Pieces::of(bytes);
     // From the slash of a fraction up to its denominator, with any text between.
     let mut awaits_denominator = false;
+
     while let Some((start, piece)) = pieces.next() {
         let token = match piece {
             // A `\` at the end of the code.
@@ -196,12 +197,14 @@ pub fn parse_section(code: &str) -> Option<Section<'_>> {
                 _ => Token::Literal(&code[start..pieces.at()]),
             },
         };
+
         if section.tokens.is_empty() {
             // Not before: a date's section ends above, without a token.
             section.tokens.reserve(code.len());
         }
         section.tokens.push(token);
     }
+
     settle_commas(&mut section);
     Some(section)
 }
