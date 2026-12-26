@@ -206,11 +206,12 @@ export function workbookActiveSheet(
 export function coverDefinedNames(
   namedRanges: WorkbookSnapshot["workbook"]["namedRanges"],
   sheets: SheetSnapshot[],
+  extend: typeof extendSheet,
 ): void {
   for (const named_range of namedRanges ?? []) {
     if (named_range.range === undefined) continue;
     const range = named_range.range;
     const sheet = sheets.find((candidate) => candidate.id === range.sheet);
-    if (sheet) extendSheet(sheet, named_range.range.end.row, named_range.range.end.col);
+    if (sheet) extend(sheet, named_range.range.end.row, named_range.range.end.col);
   }
 }

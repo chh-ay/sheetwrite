@@ -3,14 +3,13 @@
 use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
-    BlockCell, BlockError, BlockParts, BlockSize, CellBlock, CellOffset, Change, ChangeRefusal,
-    MadeBy, NoRoom, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
+    BlockCell, BlockCells, BlockError, BlockParts, CellBlock, CellChange, CellOffset, Change,
+    ChangeRefusal, NoRoom, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
 };
 
 use super::cells_before::parts_of;
 use super::held_cells::{cells_of, Place};
 use super::room::{NeededRoom, UnsavedLimit};
-use super::structural_changes::make_next;
 use crate::cell_area::area_between;
 use crate::cells::{encode_num, encode_str_id, StyledCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -25,9 +24,10 @@ use crate::types::{
 #[derive(Debug)]
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "`Workbook::undo` will read them, the next step")
+    expect(dead_code, reason = "`Workbook::arrive` will read what is sent")
 )]
 pub(crate) struct MadeChanges {
+    /// The last part first.
     pub undo: Undo,
     /// Marks of spills that a new edit needed, made already and in the undo. They are
     /// sent behind its changes.
@@ -49,9 +49,12 @@ struct CellWrite<'c> {
     cells: WrittenCells<'c>,
 }
 
+type PlacesOnSheet = (SheetHandle, Vec<Place>);
+
 enum WrittenCells<'c> {
     Block(Area, &'c CellBlock),
     Scattered(&'c ScatteredCells),
+    Followed(&'c ScatteredCells),
     /// Those of the area that aren't blank become blank.
     Cleared(Area),
     Styles(&'c StyleRuns),
@@ -64,18 +67,25 @@ impl CellStore {
     ///
     /// Why they can't be made.
     pub fn check_changes(&self, changes: &[Change]) -> Result<(), ChangeRefusal> {
-        self.checked(changes, UnsavedLimit::OfThisList)?;
+        let only_cells: Vec<_> = changes
+            .iter()
+            .map(|change| match change {
+                Change::Cells(cells) => Ok(cells),
+                Change::Move(_) | Change::Document(_) => Err(ChangeRefusal::NotMadeHere),
+            })
+            .collect::<Result<_, _>>()?;
+        self.checked(&only_cells, UnsavedLimit::OfThisList)?;
         Ok(())
     }
 
     pub(super) fn checked<'c>(
         &self,
-        changes: &'c [Change],
+        changes: &[&'c CellChange],
         limit: UnsavedLimit,
     ) -> Result<CheckedChanges<'c>, ChangeRefusal> {
         let writes: Vec<_> = changes
             .iter()
-            .map(|change| self.cell_write(change))
+            .map(|&change| self.cell_write(change))
             .collect::<Result<_, _>>()?;
         self.check_kept_content(&writes)?;
         let room = self
@@ -96,10 +106,10 @@ impl CellStore {
     pub(super) fn changes_back(
         &self,
         checked: &CheckedChanges<'_>,
-    ) -> Result<Vec<Change>, ChangeRefusal> {
+    ) -> Result<Vec<CellChange>, ChangeRefusal> {
         let mut undo = Vec::with_capacity(checked.writes.len());
         for write in &checked.writes {
-            undo.extend(self.change_back(write).map_err(no_memory)?);
+            undo.extend(self.change_back(write)?);
         }
 
         Ok(undo)
@@ -112,7 +122,7 @@ impl CellStore {
         revision: u64,
     ) -> Result<(), ChangeRefusal> {
         if !self.reserve_room(&checked.room, revision) {
-            return Err(NO_MEMORY);
+            return Err(ChangeRefusal::NoRoom(NoRoom::Memory));
         }
         for write in &checked.writes {
             self.write_cells(write);
@@ -121,36 +131,14 @@ impl CellStore {
         Ok(())
     }
 
-    /// Writes what [`Self::changes_back`] gave for changes that are made. It needs no
-    /// check: the cells held this before.
-    pub(super) fn write_back(&mut self, undo: &[Change]) {
-        let mut left = undo;
-        while let [_, after_first @ ..] = left {
-            let made = make_next(left, |part| self.write_part_back(part));
-            debug_assert!(made.is_ok(), "the change was made on this sheet: {made:?}");
-            left = made.map_or(after_first, |part| part.rest);
-        }
-    }
-
-    fn write_part_back(&mut self, part: &[Change]) -> Result<(), ChangeRefusal> {
-        if part.first().is_some_and(Change::is_structural) {
-            self.make_structural_part(part, MadeBy::Undo)?;
-        } else {
-            self.write_cells_back(part);
-        }
-        Ok(())
-    }
-
-    fn write_cells_back(&mut self, changes: &[Change]) {
-        for change in changes {
-            let checked = self.cell_write(change);
-            debug_assert!(checked.is_ok(), "the change was made on this sheet");
-            if let Ok(write) = checked {
-                // A move rewrites formulas on other sheets, whose results nobody noted.
-                self.note_results_in(&write);
-                self.write_cells(&write);
-            }
-        }
+    /// Writes what the cells held before. It needs no check.
+    pub(super) fn write_cells_back(&mut self, change: &CellChange) {
+        let Ok(write) = self.cell_write(change) else {
+            unreachable!("the change was made on this sheet")
+        };
+        // A move rewrites formulas on other sheets, whose results nobody noted.
+        self.note_results_in(&write);
+        self.write_cells(&write);
     }
 
     /// A write drops the result of a formula in its cells.
@@ -160,10 +148,45 @@ impl CellStore {
         }
     }
 
+    /// Cells that hold just what the server has once these changes are written. When it only
+    /// has the style, a cell that waits to be saved goes on waiting.
+    pub(super) fn cells_saved_by(&self, checked: &CheckedChanges<'_>) -> Vec<PlacesOnSheet> {
+        let waiting = |write: &&CellWrite<'_>| self.sheets[write.sheet].cells.has_unsaved_marks();
+        let writes = checked.writes.iter().filter(waiting);
+
+        let saved = writes.map(|write| {
+            let cells = &self.sheets[write.sheet].cells;
+            let is_saved = |&(row, column): &Place| {
+                !cells.is_unsaved(usize_from_u32(row), usize_from_u32(column))
+            };
+
+            let places = match write.cells {
+                WrittenCells::Block(area, block) if block.content().is_some() => {
+                    cells_of(area).collect()
+                }
+                WrittenCells::Block(area, _) => cells_of(area).filter(is_saved).collect(),
+                WrittenCells::Scattered(all) | WrittenCells::Followed(all) => {
+                    let places = all.places().iter().copied().map(place);
+                    let has_content = all.block().content().is_some();
+                    places.filter(|at| has_content || is_saved(at)).collect()
+                }
+                WrittenCells::Cleared(area) => self.filled_cells(write.sheet_id, area).collect(),
+                WrittenCells::Styles(styles) => {
+                    let places = styled_cells(styles).map(|(at, _)| at);
+                    places.filter(is_saved).collect()
+                }
+            };
+            (write.sheet, places)
+        });
+        saved.collect()
+    }
+
     fn note_results_in(&mut self, write: &CellWrite<'_>) {
         let places: Vec<Place> = match write.cells {
             WrittenCells::Block(area, _) | WrittenCells::Cleared(area) => cells_of(area).collect(),
-            WrittenCells::Scattered(cells) => cells.places().iter().copied().map(place).collect(),
+            WrittenCells::Scattered(cells) | WrittenCells::Followed(cells) => {
+                cells.places().iter().copied().map(place).collect()
+            }
             WrittenCells::Styles(_) => Vec::new(),
         };
 
@@ -185,34 +208,28 @@ impl CellStore {
         }
     }
 
-    fn cell_write<'c>(&self, change: &'c Change) -> Result<CellWrite<'c>, ChangeRefusal> {
+    fn cell_write<'c>(&self, change: &'c CellChange) -> Result<CellWrite<'c>, ChangeRefusal> {
         let (sheet_id, cells) = match change {
-            Change::Cells {
-                sheet,
-                first,
-                block,
-            } => {
-                let area = self.area_on_sheet(sheet, *first, block.size())?;
-                (sheet, WrittenCells::Block(area, block))
+            CellChange::Block { sheet, cells } => {
+                self.check_inside(sheet, cells.area())?;
+                (sheet, WrittenCells::Block(cells.area(), cells.block()))
             }
-            Change::ScatteredCells { sheet, cells } => {
-                for &place in cells.places() {
-                    self.check_inside(sheet, Area::new(place, place))?;
-                }
+            CellChange::ScatteredCells { sheet, cells } => {
+                self.check_scattered(sheet, cells)?;
                 (sheet, WrittenCells::Scattered(cells))
             }
-            Change::ClearCells(area) => {
+            CellChange::FollowedFormulas { sheet, cells } => {
+                self.check_scattered(sheet, cells)?;
+                (sheet, WrittenCells::Followed(cells))
+            }
+            CellChange::ClearCells(area) => {
                 self.check_inside(&area.sheet_id, area.area)?;
                 (&area.sheet_id, WrittenCells::Cleared(area.area))
             }
-            Change::Styles { sheet, styles } => {
+            CellChange::Styles { sheet, styles } => {
                 self.check_inside(sheet, styles.area())?;
                 (sheet, WrittenCells::Styles(styles))
             }
-            Change::Shift { .. }
-            | Change::CutToSheet { .. }
-            | Change::Permute(_)
-            | Change::Document(_) => return Err(ChangeRefusal::NotMadeHere),
         };
 
         let sheet = self
@@ -226,26 +243,13 @@ impl CellStore {
         })
     }
 
-    fn area_on_sheet(
+    fn check_scattered(
         &self,
         sheet_id: &SheetId,
-        first: CellPos,
-        size: BlockSize,
-    ) -> Result<Area, ChangeRefusal> {
-        let start = place(first);
-        let end = (
-            start.0.saturating_add(size.rows.get() - 1),
-            start.1.saturating_add(size.columns.get() - 1),
-        );
-
-        let area = area_between(start, end).ok_or_else(|| {
-            ChangeRefusal::OutsideSheet(SheetArea {
-                sheet_id: sheet_id.clone(),
-                area: Area::new(first, first),
-            })
-        })?;
-        self.check_inside(sheet_id, area)?;
-        Ok(area)
+        cells: &ScatteredCells,
+    ) -> Result<(), ChangeRefusal> {
+        let mut places = cells.places().iter();
+        places.try_for_each(|&at| self.check_inside(sheet_id, Area::new(at, at)))
     }
 
     pub(super) fn check_inside(&self, sheet_id: &SheetId, area: Area) -> Result<(), ChangeRefusal> {
@@ -279,15 +283,18 @@ impl CellStore {
                 WrittenCells::Block(area, block) if block.content().is_none() => {
                     cells_of(area).find(is_unknown)
                 }
-                WrittenCells::Scattered(all) if all.block().content().is_none() => {
+                WrittenCells::Scattered(all) | WrittenCells::Followed(all)
+                    if all.block().content().is_none() =>
+                {
                     all.places().iter().copied().map(place).find(is_unknown)
                 }
                 WrittenCells::Styles(styles) => {
                     styled_cells(styles).map(|(at, _)| at).find(is_unknown)
                 }
-                WrittenCells::Block(..) | WrittenCells::Scattered(_) | WrittenCells::Cleared(_) => {
-                    None
-                }
+                WrittenCells::Block(..)
+                | WrittenCells::Scattered(_)
+                | WrittenCells::Followed(_)
+                | WrittenCells::Cleared(_) => None,
             }?;
 
             Some(SheetArea {
@@ -313,7 +320,7 @@ impl CellStore {
                     self.add_written(&mut room, write.sheet_id, cells_of(area))?;
                     self.add_formulas(&mut room, block)?;
                 }
-                WrittenCells::Scattered(cells) => {
+                WrittenCells::Scattered(cells) | WrittenCells::Followed(cells) => {
                     let single_cells = cells.places().iter().map(|&at| Area::new(at, at));
                     room.reach(write.sheet, single_cells);
                     let places = cells.places().iter().copied().map(place);
@@ -334,19 +341,21 @@ impl CellStore {
     }
 
     /// `None` for a clear of cells that are blank already.
-    fn change_back(&self, write: &CellWrite<'_>) -> Result<Option<Change>, BlockError> {
+    fn change_back(&self, write: &CellWrite<'_>) -> Result<Option<CellChange>, BlockError> {
         let sheet = write.sheet_id.clone();
 
         let (places, parts) = match write.cells {
             WrittenCells::Block(area, block) => {
                 let before = self.block_before(write.sheet, area, parts_of(block))?;
-                return Ok(Some(Change::Cells {
-                    sheet,
-                    first: area.first(),
-                    block: Box::new(before),
-                }));
+                let cells = BlockCells::new(area, before).ok_or(BlockError::OutsideBlock)?;
+                return Ok(Some(CellChange::Block { sheet, cells }));
             }
             WrittenCells::Scattered(cells) => (cells.places().to_vec(), parts_of(cells.block())),
+            WrittenCells::Followed(cells) => {
+                let places = cells.places().to_vec();
+                let cells = self.scattered_before(write.sheet, places, BlockParts::Content)?;
+                return Ok(Some(CellChange::FollowedFormulas { sheet, cells }));
+            }
             WrittenCells::Cleared(area) => {
                 let filled = self.filled_cells(write.sheet_id, area);
                 let places = filled.filter_map(|at| area_between(at, at).map(Area::first));
@@ -358,7 +367,7 @@ impl CellStore {
                     .ok_or(BlockError::TooLarge)?;
                 let pairs = held.styles().zip(styles.styles());
                 let before = StyleRuns::new(styles.area(), pairs.map(|(old, new)| new.and(old)));
-                return Ok(Some(Change::Styles {
+                return Ok(Some(CellChange::Styles {
                     sheet,
                     styles: before.ok_or(BlockError::TooLarge)?,
                 }));
@@ -369,14 +378,16 @@ impl CellStore {
         }
 
         let cells = self.scattered_before(write.sheet, places, parts)?;
-        Ok(Some(Change::ScatteredCells { sheet, cells }))
+        Ok(Some(CellChange::ScatteredCells { sheet, cells }))
     }
 
     /// Needs reserved room, and then it can't fail.
     fn write_cells(&mut self, write: &CellWrite<'_>) {
         match write.cells {
             WrittenCells::Block(area, block) => self.write_block(write.sheet, area, block),
-            WrittenCells::Scattered(cells) => self.write_scattered(write.sheet, cells),
+            WrittenCells::Scattered(cells) | WrittenCells::Followed(cells) => {
+                self.write_scattered(write.sheet, cells);
+            }
             WrittenCells::Styles(styles) => {
                 let revision = self.edit.next_cell_revision();
                 let cells = &mut self.sheets[write.sheet].cells;
@@ -549,12 +560,6 @@ impl CellStore {
     }
 }
 
-const NO_MEMORY: ChangeRefusal = ChangeRefusal::NoRoom(NoRoom::Memory);
-
-pub(super) const fn no_memory(_: BlockError) -> ChangeRefusal {
-    NO_MEMORY
-}
-
 const fn place(at: CellPos) -> Place {
     (at.row.index(), at.col.index())
 }
@@ -571,4 +576,4 @@ fn is_not_loaded(block: &CellBlock, offset: CellOffset) -> bool {
 }
 
 #[cfg(test)]
-pub(in crate::store) mod tests;
+pub(crate) mod tests;

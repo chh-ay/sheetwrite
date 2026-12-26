@@ -1,7 +1,9 @@
 //! The order that a sort gives the rows of a range.
 
 use sheetwrite_base::{Area, Axis};
-use sheetwrite_document::{NoOrder, ObjectType, RowOrder, SheetArea, SortBy, SortKeys};
+use sheetwrite_document::{
+    ChangeRefusal, NoOrder, ObjectType, RowOrder, SheetArea, SortBy, SortKeys,
+};
 
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::store::CellStore;
@@ -20,7 +22,10 @@ impl CellStore {
             .filter_map(|merge| merge.only_place())
             .collect();
         let height = record_height(&merges, rows.area).ok_or(NoOrder::MergedCells)?;
-        let sheet = self.tabs.with_id(&rows.sheet_id).ok_or(NoOrder::NotHere)?;
+        let sheet = self
+            .tabs
+            .with_id(&rows.sheet_id)
+            .ok_or_else(|| NoOrder::Refused(ChangeRefusal::NoSuchSheet(rows.sheet_id.clone())))?;
 
         let lines = rows.area.lines(Axis::Row);
         let settings = self.objects.document().settings(&rows.sheet_id);
@@ -43,7 +48,9 @@ impl CellStore {
             }
         }
 
-        RowOrder::from_permutation(order).ok_or(NoOrder::NotHere)
+        RowOrder::from_permutation(order).ok_or(NoOrder::Refused(ChangeRefusal::Fault(
+            "the order of sorted rows",
+        )))
     }
 
     fn sorted_starts(&self, sheet: u32, starts: &[u32], keys: &SortKeys) -> Vec<u32> {

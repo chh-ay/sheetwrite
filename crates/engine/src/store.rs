@@ -5,40 +5,28 @@ use std::sync::Arc;
 
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
-use crate::calc::{
-    ast_contains_sheet_span, bind_sheet_refs, has_unresolved_local_cells, parse,
-    parse_bound_with_features, place_span, sheet_name_key, workbook_name_key, Ast, ParseFeatures,
-    ParsedFormula, StructuredRef, WrittenNames,
-};
+use crate::calc::{Ast, ParseFeatures, ParsedFormula, StructuredRef, WrittenNames, ast_contains_sheet_span, bind_sheet_refs, has_unresolved_local_cells, parse, parse_bound_with_features, place_span, sheet_name_key, workbook_name_key};
 use crate::cell_area::area_between;
 use crate::cell_move::CellMove;
-use crate::cells::{
-    encode_num, encode_str_id, payload_num, payload_str_id, DirtyRowWrite, PagedShape, SourceCell,
-    DEFAULT_MAX_PAGED_DIRTY_CELLS, DEFAULT_PAGE_CHUNK_ROWS,
-};
+use crate::cells::{DEFAULT_MAX_PAGED_DIRTY_CELLS, DEFAULT_PAGE_CHUNK_ROWS, DirtyRowWrite, PagedShape, SourceCell, encode_num, encode_str_id, payload_num, payload_str_id};
 use crate::clock::ChosenClock;
 use crate::eval::date::SharedTime;
 use crate::eval::{RandomSource, SpillHolderChange};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, SavedFormula};
 use crate::graph::{DirtyRect, FormulaGraph};
-use crate::sheet::{formula_error_at, SheetData};
+use crate::sheet::{SheetData, formula_error_at};
 use crate::sheet_handle::SheetHandle;
 use crate::sorting::sort_by_key96;
 use crate::tables::Table;
-use crate::types::{
-    cell_key, string_from_pool, AbsCellKey, CellKey, FormulaEntry, FormulaError, StringCollection,
-    StringStorage, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
-    NO_STRING,
-};
+use crate::types::{AbsCellKey, CellKey, FormulaEntry, FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, NO_STRING, StringCollection, StringStorage, cell_key, string_from_pool};
 use crate::window::ConditionalRules;
 use circular::Circular;
 use edit_state::{EditState, WriteMode};
 use edits::room::EditedCells;
-use edits::undo_record::UndoRecorder;
 use names::NameScope;
 use objects::WorkbookObjects;
 use sheetwrite_base::Area;
-use sheetwrite_document::{BlockParts, StyleTable};
+use sheetwrite_document::StyleTable;
 use storage_limits::StorageLimits;
 use tabs::Tabs;
 
@@ -139,8 +127,6 @@ pub struct CellStore {
     /// so readers with `&self` can take the index out and put it back.
     regex_patterns: std::cell::Cell<Option<Box<crate::eval::regex_patterns::PatternIndex>>>,
     pub(crate) edit: EditState,
-    /// `None` unless someone wants the undo of the edits.
-    undo_record: Option<Box<UndoRecorder>>,
     unsaved_before: unsaved_before::UnsavedBefore,
     /// Drops the formulas that ingest keeps for reuse with the store; held
     /// only for that.
@@ -199,7 +185,6 @@ impl CellStore {
             custom_functions: None,
             regex_patterns: std::cell::Cell::new(None),
             edit: EditState::default(),
-            undo_record: None,
             unsaved_before: Vec::new(),
             _formula_templates: crate::calc::FormulaTemplatesHold,
             bindings: names::Bindings::default(),
@@ -565,14 +550,11 @@ impl CellStore {
         let Some(area) = self.area_in_sheet(handle, (r0, c0), (r1, c1)) else {
             return false;
         };
-        let parts = match (contents, style) {
-            (true, true) => BlockParts::ContentAndStyles,
-            (true, false) => BlockParts::Content,
-            (false, true) => BlockParts::Styles,
-            (false, false) => return true,
-        };
+        if !contents && !style {
+            return true;
+        }
         if self
-            .prepare_edit(handle, EditedCells::Cleared(area), parts, mode)
+            .prepare_edit(handle, EditedCells::Cleared(area), mode)
             .is_err()
         {
             return false;
@@ -683,7 +665,7 @@ impl CellStore {
             .zip(new_ids.iter().copied())
             .collect();
         if self
-            .prepare_edit(handle, EditedCells::Cleared(area), BlockParts::Styles, mode)
+            .prepare_edit(handle, EditedCells::Cleared(area), mode)
             .is_err()
         {
             return false;
