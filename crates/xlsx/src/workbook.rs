@@ -3,6 +3,7 @@ mod changed;
 use std::io::{Read, Seek};
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use sheetwrite_base::Area;
 use sheetwrite_document::{FileProblems, Problem, Style};
 
 pub use self::changed::SheetChanges;
@@ -15,6 +16,7 @@ use crate::limits::Limits;
 use crate::linked_workbooks::LinkedWorkbook;
 use crate::package::relationships::{Relationship, Target};
 use crate::package::PackageReader;
+use crate::pivot_areas::{read_areas, PIVOT_TABLES};
 use crate::rich_errors::{RichErrors, RichValueKinds, RichValues};
 use crate::shared_strings::SharedStrings;
 use crate::sheet::{Shared, SheetReader};
@@ -202,6 +204,21 @@ impl<F: Read + Seek> WorkbookReader<F> {
     /// for a caller that shows a file without calculating it.
     pub const fn keep_filled_values(&mut self) {
         self.keeps_filled_values = true;
+    }
+
+    /// The cells of the pivot tables on the sheet at `index`, with their report filters.
+    pub fn pivot_areas(&mut self, index: usize) -> Result<Vec<Area>> {
+        let Some(sheet_part) = self.sheets.get(index).and_then(|sheet| sheet.part.clone()) else {
+            return Ok(Vec::new());
+        };
+
+        let mut areas = Vec::new();
+        for relationship in self.package.relationships(&sheet_part)? {
+            if let Some(part) = part_of(&relationship, PIVOT_TABLES) {
+                areas.extend(read_areas(self.package.xml(part)?)?);
+            }
+        }
+        Ok(areas)
     }
 
     /// Reads the cells of the sheet at `index` of [`Self::sheets`]. `None` if it has no cells.

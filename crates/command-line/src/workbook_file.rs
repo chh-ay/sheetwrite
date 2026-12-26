@@ -5,10 +5,12 @@ use std::path::Path;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
-use sheetwrite_base::{Area, CellPos, Col, Row};
+use sheetwrite_base::{Area, Axis, CellPos, Col, Lines, Row};
 use sheetwrite_document::{
-    A1Reference, BlockCell, BlockFormula, CellBlock, CellOffset, Problem, ProblemCode,
+    A1Reference, BlockCell, BlockFormula, CellBlock, CellOffset, ChangeRefusal, Problem,
+    ProblemCode, SheetArea,
 };
+use sheetwrite_engine::Workbook;
 use sheetwrite_xlsx::{
     DefinedName, Error, ErrorKind, Excess, Limits, PlacedBlock, RowSettings, Visibility,
     WorkbookReader,
@@ -18,6 +20,9 @@ use crate::arguments::FileArguments;
 use crate::cell_content::CellContent;
 use crate::formula_text::TypedFormulas;
 use crate::report::{ExitStatus, Failure};
+
+const PIECE_ROWS: u32 = 65_536;
+const PIECE_COLUMNS: u32 = 16;
 
 /// The place of a sheet, and a cell of it.
 pub(crate) type SheetCell = (usize, CellPos);
@@ -47,6 +52,8 @@ pub(crate) struct FileSheet {
     pub(crate) counts: CellCounts,
     /// The rows with the column names of its tables.
     pub(crate) table_headers: Vec<Area>,
+    /// The cells of its pivot tables.
+    pub(crate) pivot_areas: Vec<Area>,
     /// The areas that a formula of the sheet fills, by the file.
     pub(crate) filled_areas: Vec<FilledArea>,
     /// The blocks that start in the same column, from the top down. No two hold the same cell.
@@ -209,6 +216,7 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
             used_area_in_file: None,
             counts: CellCounts::default(),
             table_headers: table_headers_on(&workbook, index),
+            pivot_areas: workbook.pivot_areas(index)?,
             filled_areas: Vec::new(),
             block_columns: Vec::new(),
             changed: BTreeMap::new(),
@@ -299,7 +307,41 @@ fn not_calculated(code: ProblemCode, message: &str, count: usize) -> Option<Prob
     (count > 0).then(|| Problem::new(code, message).in_places(u32_from_usize(count)))
 }
 
+/// Whether the areas together hold every cell of `whole`.
+fn is_covered(whole: Area, areas: &[Area]) -> bool {
+    let mut left = vec![whole];
+    for area in areas {
+        let rest = left.into_iter().flat_map(|part| part.without(*area));
+        left = rest.collect();
+    }
+
+    left.is_empty()
+}
+
+/// The file has no ids that last, so a sheet's place in the list serves as one.
+pub(crate) fn id_of_sheet(index: usize) -> String {
+    format!("sheet-{index}")
+}
+
 impl WorkbookFile {
+    /// Takes over the cells of these areas from the edited workbook.
+    pub(crate) fn take_over(
+        &mut self,
+        edited: &Workbook,
+        areas: &[SheetArea],
+    ) -> Result<(), ChangeRefusal> {
+        for (index, sheet) in self.sheets.iter_mut().enumerate() {
+            let id = id_of_sheet(index);
+            let on_sheet = areas.iter().filter(|cells| cells.sheet_id.as_str() == id);
+            for cells in on_sheet.flat_map(pieces_of) {
+                sheet.take_over(cells.area, edited.typed_content(&cells)?);
+            }
+            sheet.finish_changes();
+        }
+
+        Ok(())
+    }
+
     pub(crate) fn has_edits(&self) -> bool {
         self.sheets.iter().any(|sheet| !sheet.changed.is_empty())
     }
@@ -310,15 +352,6 @@ pub(crate) struct FilledCell<'a> {
     pub(crate) at: CellPos,
     pub(crate) value: BlockCell<'a>,
     pub(crate) formula_at: CellPos,
-}
-
-/// What an edit does to the cells of one sheet.
-pub(crate) enum ChangedCells {
-    Written {
-        first: CellPos,
-        block: Box<CellBlock>,
-    },
-    Cleared(Area),
 }
 
 impl FileSheet {
@@ -430,23 +463,6 @@ impl FileSheet {
         Some(formula.text())
     }
 
-    /// Those of [`Self::cells`] in the area.
-    pub(crate) fn cells_in(&self, area: Area) -> impl Iterator<Item = (CellPos, BlockCell<'_>)> {
-        let of_file = self.blocks_over(area).flat_map(move |placed| {
-            let shared = area_of(placed).and_then(|own| own.intersection(area));
-            cells_of(placed.first, &placed.block, shared)
-        });
-        let changed = self.changed.range(area.first()..=area.last());
-        let of_edits = changed
-            .filter(move |(at, _)| area.contains(**at))
-            .map(|(at, cell)| (*at, self.changed_cell(cell)))
-            .filter(|(_, cell)| !matches!(cell, BlockCell::Blank));
-
-        of_file
-            .filter(|(at, _)| !self.changed.contains_key(at))
-            .chain(of_edits)
-    }
-
     pub(crate) fn is_changed(&self, at: CellPos) -> bool {
         self.changed.contains_key(&at)
     }
@@ -518,27 +534,42 @@ impl FileSheet {
         found.unwrap_or(BlockCell::Blank)
     }
 
-    /// The file itself stays as it is. After the last change comes
-    /// [`Self::finish_changes`].
-    pub(crate) fn change(&mut self, cells: ChangedCells) {
-        match cells {
-            ChangedCells::Written { first, block } => {
-                let written = self.written_blocks.len();
-                self.changed.extend(offsets_of(&block).filter_map(|offset| {
-                    let at = moved(first, offset.row, offset.column)?;
-                    let block = written;
-                    Some((at, ChangedCell::Written { block, offset }))
-                }));
-                self.written_blocks.push(*block);
+    /// Takes over what the cells of `area` hold after the edits, where that isn't what the file
+    /// has. After the last one comes [`Self::finish_changes`].
+    fn take_over(&mut self, area: Area, edited: CellBlock) {
+        let block = self.written_blocks.len();
+        let mut changed = Vec::new();
+        for offset in offsets_of(&edited) {
+            let Some(at) = moved(area.first(), offset.row, offset.column) else {
+                continue;
+            };
+            let content = edited.content().and_then(|cells| cells.cell(offset));
+            let cell = content.unwrap_or(BlockCell::Blank);
+            if self.cell_in_file(at).same_source(&cell) {
+                continue;
             }
-            ChangedCells::Cleared(area) => {
-                let cells = self.cells_in(area);
-                let cleared: Vec<CellPos> = cells.map(|(at, _)| at).collect();
-                for at in cleared {
-                    self.changed.insert(at, ChangedCell::Blank);
-                }
-            }
+
+            let now = if matches!(cell, BlockCell::Blank) {
+                ChangedCell::Blank
+            } else {
+                ChangedCell::Written { block, offset }
+            };
+            changed.push((at, now));
         }
+
+        if !changed.is_empty() {
+            self.changed.extend(changed);
+            self.written_blocks.push(edited);
+        }
+    }
+
+    /// The first array entered with Ctrl+Shift+Enter of which the areas hold only a part.
+    pub(crate) fn split_array(&self, areas: &[Area]) -> Option<Area> {
+        let mut arrays = self.filled_areas.iter().filter(|own| own.is_old_array);
+        let is_split = |own: &&FilledArea| {
+            areas.iter().any(|area| area.intersects(own.area)) && !is_covered(own.area, areas)
+        };
+        arrays.find(is_split).map(|own| own.area)
     }
 
     pub(crate) fn finish_changes(&mut self) {
@@ -595,6 +626,26 @@ impl FileSheet {
         self.counts = counts;
         self.used_area = used_area;
     }
+}
+
+/// A cleared area can be much larger than what it held, so its cells are read in parts.
+fn pieces_of(cells: &SheetArea) -> impl Iterator<Item = SheetArea> + '_ {
+    let rows = parts_of(cells.area.lines(Axis::Row), PIECE_ROWS);
+    rows.flat_map(move |of_rows| {
+        let columns = parts_of(cells.area.lines(Axis::Column), PIECE_COLUMNS);
+        columns.map(move |of_columns| SheetArea {
+            sheet_id: cells.sheet_id.clone(),
+            area: cells.area.with_lines(of_rows).with_lines(of_columns),
+        })
+    })
+}
+
+fn parts_of(lines: Lines, count_max: u32) -> impl Iterator<Item = Lines> {
+    let starts = (lines.first()..=lines.last()).step_by(usize_from_u32(count_max));
+    starts.filter_map(move |first| {
+        let count = count_max.min(lines.last() - first + 1);
+        Lines::new(lines.axis(), first, count)
+    })
 }
 
 fn area_of(placed: &PlacedBlock) -> Option<Area> {

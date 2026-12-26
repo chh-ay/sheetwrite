@@ -390,6 +390,7 @@ fn a_protected_sheet_is_changed_only_when_asked() {
             &format!("<sheetData>{ROWS}</sheetData><sheetProtection sheet=\"1\"/>"),
         )],
         table: None,
+        pivot: None,
     });
     let edits = write_edits(
         "protected.json",
@@ -420,9 +421,15 @@ fn the_column_names_of_a_table_stay() {
             "ref=\"B1:B2\"><tableColumns count=\"1\"><tableColumn id=\"1\" name=\"Price\"/>\
              </tableColumns>",
         ),
+        pivot: None,
     });
 
-    for (target, exit_code) in [("Data!B1", 4), ("Data!B2", 0), ("Data!C1", 0)] {
+    for (target, exit_code) in [
+        ("Data!B1", 4),
+        ("Data!A1:B1", 4),
+        ("Data!B2", 0),
+        ("Data!C1", 0),
+    ] {
         let edits = write_edits(
             "table-header.json",
             &json!([{"action": "writeCells", "target": target, "values": "New"}]),
@@ -789,5 +796,162 @@ fn a_result_that_no_edit_reaches_stays_and_is_named_when_ours_differs() {
             .map(|problem| problem["message"].as_str().unwrap())
             .collect();
         assert_eq!(found, [message]);
+    }
+}
+
+/// The answer of the engine names at most 1,000 places.
+#[test]
+fn every_one_of_many_scattered_cells_is_saved() {
+    let edits: Vec<_> = (1..=1_001)
+        .map(|index| {
+            let target = format!("Data!D{}", index * 2);
+            json!({"action": "writeCells", "target": target, "values": index})
+        })
+        .collect();
+
+    let (report, xml) = edit_and_save("scattered", ROWS, &json!(edits));
+
+    assert_eq!(report["writtenCount"], 1_001);
+    for index in 1..=1_001 {
+        let cell = format!("<c r=\"D{}\"><v>{index}</v></c>", index * 2);
+        assert!(xml.contains(&cell), "{cell}");
+    }
+}
+
+#[test]
+fn an_edit_of_more_than_content_is_refused_and_saves_nothing() {
+    for edit in [
+        json!({"action": "setCellStyle", "target": "Data!A1", "style": {"font": {"bold": true}}}),
+        json!({"action": "copyCells", "source": "Data!A1", "target": "Data!C1"}),
+        json!({"action": "clearCells", "target": "Data!A1", "parts": ["content", "styles"]}),
+        json!({"action": "insertCells", "target": "Data!1:1"}),
+        json!({"action": "deleteCells", "target": "Data!A:A"}),
+        json!({"action": "moveCells", "source": "Data!A1", "startCell": "Data!C1"}),
+        json!({"action": "sortRows", "target": "Data!A1:B2", "keys": [{"column": "A", "by": {"value": {}}}]}),
+        json!({"action": "enterText", "target": "Data!A1", "text": "5%"}),
+    ] {
+        let book = one_sheet("more-than-content.xlsx", ROWS);
+        // The first edit could be saved alone.
+        let list = json!([{"action": "writeCells", "target": "Data!A1", "values": 7}, edit]);
+        let edits = write_edits("more-than-content.json", &list);
+        let output = new_path("more-than-content-saved.xlsx");
+
+        let (exit_code, report) =
+            run_for_json(&["edit", &book, "--edits", &edits, "--output", &output]);
+
+        assert_eq!(
+            (exit_code, &report["problems"][0]["code"]),
+            (4, &json!("edit-not-supported")),
+            "{edit}: {report}"
+        );
+        assert!(!PathBuf::from(&output).exists(), "{edit}");
+    }
+}
+
+#[test]
+fn content_can_be_typed_and_copied() {
+    let (_, xml) = edit_and_save(
+        "typed-and-copied",
+        ROWS,
+        &json!([
+            {"action": "enterText", "target": "Data!A1", "text": "12"},
+            {"action": "copyCells", "source": "Data!B1", "target": "Data!C1", "parts": ["content"]},
+        ]),
+    );
+
+    for cell in [
+        "<c r=\"A1\"><v>12</v></c>",
+        "<f>A1+1</f><v>13</v>",
+        "<f>B1+1</f><v>14</v>",
+    ] {
+        assert!(xml.contains(cell), "{cell}: {xml}");
+    }
+}
+
+/// Excel changes all cells of an array entered with Ctrl+Shift+Enter, or none.
+#[test]
+fn a_whole_old_array_can_be_replaced() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><f t=\"array\" ref=\"A1:A2\">{1;2}</f><v>1</v></c></row>\
+                <row r=\"2\"><c r=\"A2\"><v>2</v></c></row>";
+    let (_, xml) = edit_and_save(
+        "whole-array",
+        rows,
+        &json!([{"action": "writeCells", "target": "Data!A1:A2", "values": [[5], [6]]}]),
+    );
+
+    assert!(!xml.contains("<f"), "{xml}");
+    assert!(xml.contains("<c r=\"A1\"><v>5</v></c>"), "{xml}");
+    assert!(xml.contains("<c r=\"A2\"><v>6</v></c>"), "{xml}");
+}
+
+#[test]
+fn a_cell_beside_a_spill_or_in_it_can_be_written() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><v>2</v></c>\
+                <c r=\"C1\" cm=\"1\"><f t=\"array\" ref=\"C1:C2\">_xlfn.SEQUENCE(A1)</f><v>1</v></c></row>\
+                <row r=\"2\"><c r=\"C2\"><v>2</v></c></row>";
+
+    for (target, first_shows) in [
+        ("Data!D1", json!(null)),
+        ("Data!C2", json!({"error": "#SPILL!"})),
+    ] {
+        let edits = json!([{"action": "writeCells", "target": target, "values": 9}]);
+        let (report, xml) = edit_and_save("beside-a-spill", rows, &edits);
+
+        assert_eq!(report["writtenCount"], 1, "{target}: {report}");
+        assert_eq!(
+            report["results"]["changes"][0]["calculated"], first_shows,
+            "{target}: {report}"
+        );
+        assert!(xml.contains("<v>9</v>"), "{target}: {xml}");
+        assert!(xml.contains("_xlfn.SEQUENCE(A1)"), "{target}: {xml}");
+    }
+}
+
+#[test]
+fn a_formula_fits_the_random_number_that_is_saved_beside_it() {
+    let (_, xml) = edit_and_save(
+        "random",
+        "<row r=\"1\"><c r=\"A1\"><f>RAND()</f><v>0.5</v></c></row>",
+        &json!([{"action": "writeCells", "target": "Data!B1", "values": {"formula": "=A1"}}]),
+    );
+
+    let results: Vec<&str> = xml
+        .split("<v>")
+        .skip(1)
+        .filter_map(|rest| rest.split("</v>").next())
+        .collect();
+    assert_eq!(results.len(), 2, "{xml}");
+    assert_eq!(results[0], results[1], "{xml}");
+}
+
+/// Excel doesn't let anybody write into a pivot table.
+#[test]
+fn a_write_into_a_pivot_table_is_refused() {
+    let book = write_workbook(&Written {
+        file_name: "pivot.xlsx",
+        after_sheets: "",
+        sheets: &[("Data", &format!("<sheetData>{ROWS}</sheetData>"))],
+        table: None,
+        pivot: Some("ref=\"D3:E6\" rowPageCount=\"1\" colPageCount=\"1\""),
+    });
+
+    for (target, exit_code) in [
+        ("Data!E5", 4),
+        ("Data!A6:D6", 4),
+        // A report filter above the pivot.
+        ("Data!E1", 4),
+        ("Data!D2", 0),
+        ("Data!F5", 0),
+    ] {
+        let edits = write_edits(
+            "pivot.json",
+            &json!([{"action": "writeCells", "target": target, "values": 5}]),
+        );
+        let (exit, report) = run_for_json(&["edit", book.to_str().unwrap(), "--edits", &edits]);
+
+        assert_eq!(exit, exit_code, "{target}: {report}");
+        if exit_code != 0 {
+            assert_eq!(report["problems"][0]["code"], "pivot-output", "{target}");
+        }
     }
 }

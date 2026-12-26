@@ -47,7 +47,8 @@ checked_list! {
 }
 
 impl ClearedParts {
-    pub(super) fn has(&self, part: ClearedPart) -> bool {
+    #[must_use]
+    pub fn has(&self, part: ClearedPart) -> bool {
         self.0.contains(&part)
     }
 }
