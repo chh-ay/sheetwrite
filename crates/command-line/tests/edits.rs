@@ -226,6 +226,11 @@ fn the_cells_that_arrays_fill_are_compared_and_reported() {
     );
 }
 
+fn changed_results(report: &Value) -> (&Value, &Value) {
+    let results = &report["results"];
+    (&results["changedCount"], &results["changes"])
+}
+
 /// Whoever names a new file opens it next.
 #[test]
 fn an_edit_that_changes_nothing_still_writes_the_named_file() {
@@ -242,6 +247,11 @@ fn an_edit_that_changes_nothing_still_writes_the_named_file() {
     assert_eq!(
         (exit_code, &report["status"], &report["savedTo"]),
         (0, &json!("unchanged"), &json!(output))
+    );
+    assert_eq!(
+        changed_results(&report),
+        (&json!(0), &json!([])),
+        "{report}"
     );
     assert_eq!(fs::read(&output).unwrap(), fs::read(&book).unwrap());
 }
@@ -982,6 +992,11 @@ fn edits_that_cancel_out_leave_the_file_as_it_is() {
         (0, &json!("unchanged")),
         "{report}"
     );
+    assert_eq!(
+        changed_results(&report),
+        (&json!(0), &json!([])),
+        "{report}"
+    );
     assert_eq!(fs::read(&output).unwrap(), fs::read(&book).unwrap());
 }
 
@@ -1006,7 +1021,7 @@ fn a_damaged_pivot_table_stops_no_command_but_an_edit_names_it() {
     let problems = report["problems"].as_array().unwrap();
     let is_named = |problem: &Value| {
         let message = problem["message"].as_str().unwrap();
-        problem["code"] == "not-checked" && message.contains("on the sheet Data is damaged")
+        problem["code"] == "not-checked" && message.contains("on the sheet Data can't be read")
     };
     assert!(problems.iter().any(is_named), "{report}");
 }

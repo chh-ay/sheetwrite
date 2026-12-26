@@ -118,6 +118,10 @@ impl<'a> Calculation<'a> {
             let earlier = store_before_edits(workbook, &start)?;
             check_room(&earlier)?;
             calculation.leave_unreached(workbook, earlier);
+        } else {
+            for formula in &mut calculation.formulas {
+                formula.kind = ResultKind::NotReached;
+            }
         }
         calculation.missing_zone = start.missing_zone.filter(|_| follows_zone);
 

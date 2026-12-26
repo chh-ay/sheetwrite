@@ -292,7 +292,7 @@ fn unchecked_content(workbook: &WorkbookFile) -> Vec<Problem> {
         }
         if sheet.pivot_areas.has_unread {
             let message = format!(
-                "A pivot table on the sheet {} is damaged. The edits can have changed its cells.",
+                "A pivot table on the sheet {} can't be read. The edits can have changed its cells.",
                 sheet.name
             );
             problems.push(Problem::new(ProblemCode::NotChecked, message));

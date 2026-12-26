@@ -23,37 +23,53 @@ const FILTER_COLUMNS: u32 = 3;
 pub struct PivotAreas {
     /// The body of each pivot table, and the report filters above it.
     pub areas: Vec<Area>,
-    /// A pivot table is damaged, so that nobody knows where it is.
+    /// The place of a pivot table, or of its filters, can't be read.
     pub has_unread: bool,
 }
 
-/// The cells of one pivot table: its body, and the report filters above it. None when the part
-/// names no place.
-pub(crate) fn read_areas(mut xml: XmlReader<impl Input>) -> Result<Vec<Area>> {
+impl PivotAreas {
+    const fn unread() -> Self {
+        Self {
+            areas: Vec::new(),
+            has_unread: true,
+        }
+    }
+}
+
+/// The place of one pivot table.
+pub(crate) fn read_areas(mut xml: XmlReader<impl Input>) -> Result<PivotAreas> {
     loop {
         match xml.next_token()? {
             Token::Start(tag) if tag.local_name() == b"location" => {
                 return Ok(areas_of(tag));
             }
-            Token::Finish => return Ok(Vec::new()),
+            Token::Finish => return Ok(PivotAreas::unread()),
             Token::Start(_) | Token::End | Token::Text(_) => {}
         }
     }
 }
 
-fn areas_of(location: StartTag<'_>) -> Vec<Area> {
+fn areas_of(location: StartTag<'_>) -> PivotAreas {
     let place = location.attribute(b"ref");
     let Some(body) = place.and_then(|text| parse_area(text.bytes())) else {
-        return Vec::new();
+        return PivotAreas::unread();
     };
 
     let count = |name: &[u8], default: u32| {
         let written = location.attribute(name);
-        let parsed = written.and_then(|text| parse_index(text.bytes()));
-        parsed.unwrap_or(default)
+        written.map_or(Some(default), |text| parse_index(text.bytes()))
     };
-    let filters = filters_above(body, count(b"rowPageCount", 0), count(b"colPageCount", 1));
-    [Some(body), filters].into_iter().flatten().collect()
+    let row_count = count(b"rowPageCount", 0);
+    let filters = row_count
+        .zip(count(b"colPageCount", 1))
+        .map(|(rows, columns)| filters_above(body, rows, columns));
+    PivotAreas {
+        areas: [Some(body), filters.flatten()]
+            .into_iter()
+            .flatten()
+            .collect(),
+        has_unread: filters.is_none(),
+    }
 }
 
 fn filters_above(body: Area, row_count: u32, column_count: u32) -> Option<Area> {

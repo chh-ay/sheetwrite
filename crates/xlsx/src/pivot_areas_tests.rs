@@ -16,6 +16,7 @@ fn a_pivot_covers_its_body_and_its_report_filters() {
         ),
         (r#"ref="A3:B6" rowPageCount="1""#, &["A3:B6", "A1:B1"]),
         (r#"ref="A3" rowPageCount="1" colPageCount="1""#, &["A3"]),
+        (r#"ref="A3:B6" rowPageCount="many""#, &["A3:B6"]),
         (r#"firstHeaderRow="1""#, &[]),
     ] {
         let part = format!("<pivotTableDefinition><location {location}/></pivotTableDefinition>");
@@ -25,6 +26,8 @@ fn a_pivot_covers_its_body_and_its_report_filters() {
             .iter()
             .map(|area| parse_area(area.as_bytes()).unwrap())
             .collect();
-        assert_eq!(read, areas, "{location}");
+        assert_eq!(read.areas, areas, "{location}");
+        let is_unread = location.contains("many") || expected.is_empty();
+        assert_eq!(read.has_unread, is_unread, "{location}");
     }
 }

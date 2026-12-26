@@ -205,8 +205,8 @@ impl<F: Read + Seek> WorkbookReader<F> {
         self.keeps_filled_values = true;
     }
 
-    /// Where the pivot tables on the sheet at `index` are. A damaged one is no error: nothing else
-    /// in the file depends on it.
+    /// Where the pivot tables on the sheet at `index` are. One that can't be read is no error:
+    /// nothing else in the file depends on it.
     pub fn pivot_areas(&mut self, index: usize) -> PivotAreas {
         let mut found = PivotAreas::default();
         let Some(sheet_part) = self.sheets.get(index).and_then(|sheet| sheet.part.clone()) else {
@@ -221,10 +221,13 @@ impl<F: Read + Seek> WorkbookReader<F> {
             let Some(part) = part_of(&relationship, PIVOT_TABLES) else {
                 continue;
             };
-            let read = self.package.xml(part).and_then(read_areas);
-            let areas = read.unwrap_or_default();
-            found.has_unread |= areas.is_empty();
-            found.areas.extend(areas);
+            match self.package.xml(part).and_then(read_areas) {
+                Ok(read) => {
+                    found.has_unread |= read.has_unread;
+                    found.areas.extend(read.areas);
+                }
+                Err(_) => found.has_unread = true,
+            }
         }
         found
     }
