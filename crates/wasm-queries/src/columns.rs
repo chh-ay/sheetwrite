@@ -1,5 +1,5 @@
 //! Columns come from JavaScript and go back buffer by buffer. Each buffer moves once: a second
-//! `take…` gives an empty one.
+//! `take…` gives an empty one. A buffer that the column's type doesn't have is an error.
 
 use std::mem;
 
@@ -10,91 +10,36 @@ use wasm_bindgen::prelude::*;
 use crate::thrown;
 
 /// The codes of the column types; those of a mixed column's rows are the same from 1 to 5.
-const TYPES: [(u8, QueryColumnType); 6] = [
-    (1, QueryColumnType::Number),
-    (2, QueryColumnType::Logical),
-    (3, QueryColumnType::Text),
-    (4, QueryColumnType::Date),
-    (5, QueryColumnType::DateTime),
-    (7, QueryColumnType::Mixed),
-];
-
-/// The values of a column. Only those of its type are filled, or all of them for a mixed one.
-#[derive(Debug, Default)]
-struct Buffers {
-    numbers: Vec<f64>,
-    logical: Vec<u8>,
-    text: Vec<u8>,
-    offsets: Vec<u32>,
-    dates: Vec<i32>,
-    date_times: Vec<i64>,
-    tags: Vec<u8>,
-    indexes: Vec<u32>,
+const fn type_code(column_type: QueryColumnType) -> u8 {
+    match column_type {
+        QueryColumnType::Number => 1,
+        QueryColumnType::Logical => 2,
+        QueryColumnType::Text => 3,
+        QueryColumnType::Date => 4,
+        QueryColumnType::DateTime => 5,
+        QueryColumnType::Mixed => 7,
+    }
 }
 
-impl Buffers {
-    fn into_values(self, column_type: QueryColumnType) -> ColumnValues {
-        let texts = TextParts {
-            bytes: self.text,
-            offsets: self.offsets,
-        };
+const TYPES: [QueryColumnType; 6] = [
+    QueryColumnType::Number,
+    QueryColumnType::Logical,
+    QueryColumnType::Text,
+    QueryColumnType::Date,
+    QueryColumnType::DateTime,
+    QueryColumnType::Mixed,
+];
 
-        match column_type {
-            QueryColumnType::Number => ColumnValues::Numbers(self.numbers),
-            QueryColumnType::Logical => ColumnValues::Logical(self.logical),
-            QueryColumnType::Text => ColumnValues::Texts(texts),
-            QueryColumnType::Date => ColumnValues::Dates(self.dates),
-            QueryColumnType::DateTime => ColumnValues::DateTimes(self.date_times),
-            QueryColumnType::Mixed => ColumnValues::Mixed(MixedParts {
-                tags: self.tags,
-                indexes: self.indexes,
-                numbers: self.numbers,
-                logical: self.logical,
-                texts,
-                dates: self.dates,
-                date_times: self.date_times,
-            }),
-        }
-    }
-
-    fn from_values(values: ColumnValues) -> Self {
-        let mut buffers = Self::default();
-        match values {
-            ColumnValues::Numbers(numbers) => buffers.numbers = numbers,
-            ColumnValues::Logical(bits) => buffers.logical = bits,
-            ColumnValues::Texts(texts) => {
-                buffers.text = texts.bytes;
-                buffers.offsets = texts.offsets;
-            }
-            ColumnValues::Dates(days) => buffers.dates = days,
-            ColumnValues::DateTimes(micros) => buffers.date_times = micros,
-            ColumnValues::Mixed(mixed) => {
-                buffers = Self {
-                    numbers: mixed.numbers,
-                    logical: mixed.logical,
-                    text: mixed.texts.bytes,
-                    offsets: mixed.texts.offsets,
-                    dates: mixed.dates,
-                    date_times: mixed.date_times,
-                    tags: mixed.tags,
-                    indexes: mixed.indexes,
-                }
-            }
-        }
-
-        buffers
-    }
+/// The buffer that a column has only for some types.
+fn of_type<T>(buffer: Option<&mut T>) -> Result<&mut T, JsValue> {
+    buffer.ok_or_else(|| thrown(Diagnostic::new("type")))
 }
 
 /// One column on its way in. `QueryBatch.addColumn` checks that everything fits together.
 #[wasm_bindgen]
 #[derive(Debug)]
 pub struct ColumnBuilder {
-    column: Column,
-    valid: Vec<u8>,
-    errors: Vec<(u32, u32)>,
-    error_codes: Vec<String>,
-    buffers: Buffers,
+    parts: ColumnParts,
 }
 
 #[wasm_bindgen]
@@ -113,7 +58,7 @@ impl ColumnBuilder {
         error_rows: Vec<u32>,
         error_codes: &[u32],
     ) -> Result<Self, JsValue> {
-        let Some(&(_, column_type)) = TYPES.iter().find(|(code, _)| *code == kind) else {
+        let Some(column_type) = TYPES.into_iter().find(|own| type_code(*own) == kind) else {
             return Err(thrown(Diagnostic::new("type")));
         };
         let names = ColumnId::new(id).zip(ColumnName::new(name));
@@ -125,66 +70,68 @@ impl ColumnBuilder {
         }
 
         Ok(Self {
-            column: Column {
-                id: column_id,
-                name: column_name,
-                column_type,
+            parts: ColumnParts {
+                column: Column {
+                    id: column_id,
+                    name: column_name,
+                    column_type,
+                },
+                values: ColumnValues::empty(column_type),
+                valid: validity,
+                errors: error_rows
+                    .into_iter()
+                    .zip(error_codes.iter().copied())
+                    .collect(),
+                error_codes: error_pool,
             },
-            valid: validity,
-            errors: error_rows
-                .into_iter()
-                .zip(error_codes.iter().copied())
-                .collect(),
-            error_codes: error_pool,
-            buffers: Buffers::default(),
         })
     }
 
     #[wasm_bindgen(js_name = setNumbers)]
-    pub fn set_numbers(&mut self, values: Vec<f64>) {
-        self.buffers.numbers = values;
+    pub fn set_numbers(&mut self, values: Vec<f64>) -> Result<(), JsValue> {
+        *of_type(self.parts.values.numbers_mut())? = values;
+        Ok(())
     }
 
     #[wasm_bindgen(js_name = setLogical)]
-    pub fn set_logical(&mut self, values: Vec<u8>) {
-        self.buffers.logical = values;
+    pub fn set_logical(&mut self, values: Vec<u8>) -> Result<(), JsValue> {
+        *of_type(self.parts.values.logical_mut())? = values;
+        Ok(())
     }
 
     #[wasm_bindgen(js_name = setText)]
-    pub fn set_text(&mut self, bytes: Vec<u8>, offsets: Vec<u32>) {
-        self.buffers.text = bytes;
-        self.buffers.offsets = offsets;
+    pub fn set_text(&mut self, bytes: Vec<u8>, offsets: Vec<u32>) -> Result<(), JsValue> {
+        *of_type(self.parts.values.texts_mut())? = TextParts { bytes, offsets };
+        Ok(())
     }
 
     /// Whole days since 1970-01-01, not the serial numbers of a sheet.
     #[wasm_bindgen(js_name = setDates)]
-    pub fn set_dates(&mut self, values: Vec<i32>) {
-        self.buffers.dates = values;
+    pub fn set_dates(&mut self, values: Vec<i32>) -> Result<(), JsValue> {
+        *of_type(self.parts.values.dates_mut())? = values;
+        Ok(())
     }
 
     /// Microseconds since 1970-01-01T00:00:00, without a time zone.
     #[wasm_bindgen(js_name = setDateTimes)]
-    pub fn set_date_times(&mut self, values: Vec<i64>) {
-        self.buffers.date_times = values;
+    pub fn set_date_times(&mut self, values: Vec<i64>) -> Result<(), JsValue> {
+        *of_type(self.parts.values.date_times_mut())? = values;
+        Ok(())
     }
 
     /// For each row its type, and the place of its value in the buffer of that type.
     #[wasm_bindgen(js_name = setMixed)]
-    pub fn set_mixed(&mut self, tags: Vec<u8>, indexes: Vec<u32>) {
-        self.buffers.tags = tags;
-        self.buffers.indexes = indexes;
+    pub fn set_mixed(&mut self, tags: Vec<u8>, indexes: Vec<u32>) -> Result<(), JsValue> {
+        let mixed = of_type(self.parts.values.mixed_mut())?;
+        mixed.tags = tags;
+        mixed.indexes = indexes;
+        Ok(())
     }
 }
 
 impl ColumnBuilder {
     pub(crate) fn into_parts(self) -> ColumnParts {
-        ColumnParts {
-            values: self.buffers.into_values(self.column.column_type),
-            column: self.column,
-            valid: self.valid,
-            errors: self.errors,
-            error_codes: self.error_codes,
-        }
+        self.parts
     }
 }
 
@@ -192,26 +139,22 @@ impl ColumnBuilder {
 #[wasm_bindgen]
 #[derive(Debug)]
 pub struct QueryColumn {
-    column: Column,
-    valid: Vec<u8>,
-    error_rows: Vec<u32>,
-    error_codes: Vec<u32>,
-    error_pool: Vec<String>,
-    buffers: Buffers,
+    parts: ColumnParts,
 }
 
 impl From<ColumnParts> for QueryColumn {
     fn from(parts: ColumnParts) -> Self {
-        let (error_rows, error_codes) = parts.errors.into_iter().unzip();
+        Self { parts }
+    }
+}
 
-        Self {
-            column: parts.column,
-            valid: parts.valid,
-            error_rows,
-            error_codes,
-            error_pool: parts.error_codes,
-            buffers: Buffers::from_values(parts.values),
-        }
+impl QueryColumn {
+    fn texts(&mut self) -> Result<&mut TextParts, JsValue> {
+        of_type(self.parts.values.texts_mut())
+    }
+
+    fn mixed(&mut self) -> Result<&mut MixedParts, JsValue> {
+        of_type(self.parts.values.mixed_mut())
     }
 }
 
@@ -219,84 +162,88 @@ impl From<ColumnParts> for QueryColumn {
 impl QueryColumn {
     #[wasm_bindgen(getter, js_name = columnType)]
     #[must_use]
+    #[expect(
+        clippy::missing_const_for_fn,
+        reason = "wasm-bindgen cannot export a const fn"
+    )]
     pub fn column_type(&self) -> u8 {
-        let own = self.column.column_type;
-        let found = TYPES.iter().find(|(_, column_type)| *column_type == own);
-        found.map_or(0, |(code, _)| *code)
+        type_code(self.parts.column.column_type)
     }
 
     #[wasm_bindgen(getter, js_name = id)]
     #[must_use]
     pub fn id(&self) -> String {
-        self.column.id.as_str().to_owned()
+        self.parts.column.id.as_str().to_owned()
     }
 
     #[wasm_bindgen(getter, js_name = name)]
     #[must_use]
     pub fn name(&self) -> String {
-        self.column.name.as_str().to_owned()
+        self.parts.column.name.as_str().to_owned()
     }
 
     #[wasm_bindgen(js_name = takeErrorPool)]
     pub fn take_error_pool(&mut self) -> Vec<String> {
-        mem::take(&mut self.error_pool)
+        mem::take(&mut self.parts.error_codes)
     }
 
     /// Bit i is set only when row i is neither null nor an error.
     #[wasm_bindgen(js_name = takeValidity)]
     pub fn take_validity(&mut self) -> Vec<u8> {
-        mem::take(&mut self.valid)
+        mem::take(&mut self.parts.valid)
     }
 
-    #[wasm_bindgen(js_name = takeErrorRows)]
-    pub fn take_error_rows(&mut self) -> Vec<u32> {
-        mem::take(&mut self.error_rows)
+    #[wasm_bindgen(js_name = errorRows)]
+    #[must_use]
+    pub fn error_rows(&self) -> Vec<u32> {
+        self.parts.errors.iter().map(|error| error.0).collect()
     }
 
     /// For each error row, the place of its code in the error pool.
-    #[wasm_bindgen(js_name = takeErrorCodes)]
-    pub fn take_error_codes(&mut self) -> Vec<u32> {
-        mem::take(&mut self.error_codes)
+    #[wasm_bindgen(js_name = errorCodes)]
+    #[must_use]
+    pub fn error_codes(&self) -> Vec<u32> {
+        self.parts.errors.iter().map(|error| error.1).collect()
     }
 
     #[wasm_bindgen(js_name = takeNumbers)]
-    pub fn take_numbers(&mut self) -> Vec<f64> {
-        mem::take(&mut self.buffers.numbers)
+    pub fn take_numbers(&mut self) -> Result<Vec<f64>, JsValue> {
+        of_type(self.parts.values.numbers_mut()).map(mem::take)
     }
 
     #[wasm_bindgen(js_name = takeLogical)]
-    pub fn take_logical(&mut self) -> Vec<u8> {
-        mem::take(&mut self.buffers.logical)
+    pub fn take_logical(&mut self) -> Result<Vec<u8>, JsValue> {
+        of_type(self.parts.values.logical_mut()).map(mem::take)
     }
 
     #[wasm_bindgen(js_name = takeText)]
-    pub fn take_text(&mut self) -> Vec<u8> {
-        mem::take(&mut self.buffers.text)
+    pub fn take_text(&mut self) -> Result<Vec<u8>, JsValue> {
+        self.texts().map(|texts| mem::take(&mut texts.bytes))
     }
 
     /// Where each text starts, and then the length of all of them.
     #[wasm_bindgen(js_name = takeOffsets)]
-    pub fn take_offsets(&mut self) -> Vec<u32> {
-        mem::take(&mut self.buffers.offsets)
+    pub fn take_offsets(&mut self) -> Result<Vec<u32>, JsValue> {
+        self.texts().map(|texts| mem::take(&mut texts.offsets))
     }
 
     #[wasm_bindgen(js_name = takeDates)]
-    pub fn take_dates(&mut self) -> Vec<i32> {
-        mem::take(&mut self.buffers.dates)
+    pub fn take_dates(&mut self) -> Result<Vec<i32>, JsValue> {
+        of_type(self.parts.values.dates_mut()).map(mem::take)
     }
 
     #[wasm_bindgen(js_name = takeDateTimes)]
-    pub fn take_date_times(&mut self) -> Vec<i64> {
-        mem::take(&mut self.buffers.date_times)
+    pub fn take_date_times(&mut self) -> Result<Vec<i64>, JsValue> {
+        of_type(self.parts.values.date_times_mut()).map(mem::take)
     }
 
     #[wasm_bindgen(js_name = takeTags)]
-    pub fn take_tags(&mut self) -> Vec<u8> {
-        mem::take(&mut self.buffers.tags)
+    pub fn take_tags(&mut self) -> Result<Vec<u8>, JsValue> {
+        self.mixed().map(|mixed| mem::take(&mut mixed.tags))
     }
 
     #[wasm_bindgen(js_name = takeIndexes)]
-    pub fn take_indexes(&mut self) -> Vec<u32> {
-        mem::take(&mut self.buffers.indexes)
+    pub fn take_indexes(&mut self) -> Result<Vec<u32>, JsValue> {
+        self.mixed().map(|mixed| mem::take(&mut mixed.indexes))
     }
 }
