@@ -1,4 +1,10 @@
-import { type CellAddress, type CellScalar, createGrid, type DocumentOp, type Grid } from "@sheetwrite/core";
+import {
+  type CellAddress,
+  type CellScalar,
+  createGrid,
+  type DocumentOp,
+  type Grid,
+} from "@sheetwrite/core";
 
 import type { SharedDocument, SharedSheetOptions } from "../../shared-sheet.js";
 import { siteColorScheme, siteGridTheme } from "../../site-grid-theme.js";

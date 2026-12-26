@@ -58,7 +58,12 @@ const DRAWINGS: Readonly<Record<string, ReactNode>> = {
   Bread: (
     <>
       <path d="M12 38q0-16 28-16t28 16q0 6-5 8v20H17V46q-5-2-5-8" fill="#c9873f" />
-      <path d="M26 30l6 8M38 28l6 8M50 30l6 8" stroke="#f2c98d" strokeLinecap="round" strokeWidth="4" />
+      <path
+        d="M26 30l6 8M38 28l6 8M50 30l6 8"
+        stroke="#f2c98d"
+        strokeLinecap="round"
+        strokeWidth="4"
+      />
     </>
   ),
   Apples: (
@@ -67,7 +72,13 @@ const DRAWINGS: Readonly<Record<string, ReactNode>> = {
         d="M40 26q-10-8-20 0q-10 10-2 28q8 16 22 12q14 4 22-12q8-18-2-28q-10-8-20 0"
         fill="#e2413b"
       />
-      <path d="M40 26q0-10 6-14" fill="none" stroke="#6b4020" strokeLinecap="round" strokeWidth="4" />
+      <path
+        d="M40 26q0-10 6-14"
+        fill="none"
+        stroke="#6b4020"
+        strokeLinecap="round"
+        strokeWidth="4"
+      />
       <path d="M46 16q10-6 14 2q-8 6-14-2" fill="#53a653" />
     </>
   ),
@@ -88,7 +99,13 @@ const DRAWINGS: Readonly<Record<string, ReactNode>> = {
         stroke="#d9a916"
         strokeWidth="2"
       />
-      <path d="M22 18q12 28 46 30" fill="none" stroke="#ffe98a" strokeLinecap="round" strokeWidth="7" />
+      <path
+        d="M22 18q12 28 46 30"
+        fill="none"
+        stroke="#ffe98a"
+        strokeLinecap="round"
+        strokeWidth="7"
+      />
       <path d="M15 23l6-9l7 5z" fill="#7a5a1a" />
     </>
   ),

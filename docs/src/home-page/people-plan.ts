@@ -1,13 +1,7 @@
 /** The plan that the two people share, and what a change to it says. */
-import {
-  type CellScalar,
-  type CellValue,
-  createGrid,
-  type DocumentOp,
-} from "@sheetwrite/core";
+import { type CellScalar, type CellValue, createGrid, type DocumentOp } from "@sheetwrite/core";
 
 import type { SharedDocument } from "../showcases/shared-sheet.js";
-
 import { entry, MIDDLE, pageGridTheme, QUIET } from "./page-sheet.js";
 
 export type PersonKey = "mine" | "hers";

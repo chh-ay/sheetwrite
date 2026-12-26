@@ -263,9 +263,7 @@ function state_in_words(
       : `Waiting: ${in_changes(of_hers)} from Ana, ${in_changes(for_her)} for her.`;
   }
   const is_equal =
-    is_idle &&
-    mine.sheet.version === hers.sheet.version &&
-    mine.sheet.unsentCount + of_hers === 0;
+    is_idle && mine.sheet.version === hers.sheet.version && mine.sheet.unsentCount + of_hers === 0;
   return is_equal ? "Both have it." : "On its way.";
 }
 
