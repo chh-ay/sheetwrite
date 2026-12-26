@@ -8,10 +8,17 @@ import type { CellStore } from "@sheetwrite/wasm";
 
 import { DocumentController } from "../src/document-controller.js";
 import { initSheetwrite, SheetwriteStore } from "../src/index.js";
+import { slopConditionalFormat } from "../src/store/conditional-formats.slop.js";
 import { storeEngine } from "../src/store/engine-registry.js";
 import { rangeOf } from "../src/store/object-changes.js";
-import { slopEditsOf, SlopObjects } from "../src/store/patches-to-edits.slop.js";
+import {
+  type SlopChangedObject,
+  slopEditsOf,
+  SlopHeld,
+} from "../src/store/patches-to-edits.slop.js";
+import { readRowRuns, type RowRun } from "../src/store/row-runs.slop.js";
 import { slopValidationRule } from "../src/store/validation-rules.slop.js";
+import type { ConditionalFormatPredicate, ConditionalFormatRule } from "../src/types/cell.js";
 import type { MergeRange, Range } from "../src/types/coordinates.js";
 import type { DataValidationCondition, DocumentOp, Sheet } from "../src/types/document.js";
 
@@ -36,11 +43,16 @@ interface Step {
   readonly was_applied: boolean;
   readonly status: string;
   readonly codes: readonly string[];
-  /** Whether a new merge lies over notes, links or other merges. */
-  readonly merges_objects?: boolean;
-  /** Whether content is cleared under a link. */
-  readonly clears_links?: boolean;
+  readonly traits: readonly Trait[];
 }
+
+type Trait =
+  | "clears links"
+  | "clears conditional formats"
+  | "merges objects"
+  | "merges across frozen lines"
+  | "moves rules"
+  | "sorts beside hidden or grouped rows";
 
 /** Each names what was recorded in Excel or decided. "The new way does it so" is no reason. */
 const KNOWN_DIFFERENCES: readonly { why: string; holds: (step: Step) => boolean }[] = [
@@ -71,12 +83,35 @@ const KNOWN_DIFFERENCES: readonly { why: string; holds: (step: Step) => boolean 
   },
   {
     why: "recorded in Excel: a merge takes in other merges, and covered cells lose notes and links",
-    holds: ({ kind, status, merges_objects }) =>
-      kind === "addMerge" && status === "changed" && merges_objects === true,
+    holds: ({ status, traits }) => status === "changed" && traits.includes("merges objects"),
+  },
+  {
+    why: "recorded in Excel: cells merge across frozen lines",
+    holds: ({ was_applied, status, traits }) =>
+      !was_applied && status === "changed" && traits.includes("merges across frozen lines"),
   },
   {
     why: "recorded in Excel: clearing the content of cells takes their links",
-    holds: ({ status, clears_links }) => status === "changed" && clears_links === true,
+    holds: ({ status, traits }) => status === "changed" && traits.includes("clears links"),
+  },
+  {
+    why: "recorded in Excel: clearing the format of cells takes their conditional formats",
+    holds: ({ status, traits }) =>
+      status === "changed" && traits.includes("clears conditional formats"),
+  },
+  {
+    why: "recorded in Excel: a sort leaves hidden rows and those of a group where they are",
+    holds: ({ status, traits }) =>
+      status === "changed" && traits.includes("sorts beside hidden or grouped rows"),
+  },
+  {
+    why: "decided: rules go with their cells, also in parts, and today a rule has one area",
+    holds: ({ status, traits }) => status === "changed" && traits.includes("moves rules"),
+  },
+  {
+    why: "decided: a conditional format changes how its cells look, so it asks their locks",
+    holds: ({ kind, was_applied, codes }) =>
+      kind === "setFormats" && was_applied && codes.includes("protected"),
   },
   {
     why: "recorded in Excel: a lock never decides about notes",
@@ -97,6 +132,23 @@ const KNOWN_DIFFERENCES: readonly { why: string; holds: (step: Step) => boolean 
     why: "asked on Dec 26, 2026: a person can't undo a lock of their own that has no permission",
     holds: ({ kind, was_applied, codes }) =>
       kind === "undo" && was_applied && codes.includes("protected"),
+  },
+  {
+    why: "recorded in Excel: closed cells don't keep their sheet's tab from changing",
+    holds: ({ kind, was_applied, status }) =>
+      /^(renameSheet|moveSheet|setSheetVisibility)$/.test(kind) &&
+      !was_applied &&
+      status === "changed",
+  },
+  {
+    why: "decided on Dec 25, 2026: a protected range doesn't stop heights, hiding or groups",
+    holds: ({ kind, was_applied, status }) =>
+      kind === "setRowMeta" && !was_applied && status === "changed",
+  },
+  {
+    why: "being built: undo of a step with settings of rows, sheets or tabs",
+    holds: ({ kind, was_applied, codes }) =>
+      /^(un|re)do$/.test(kind) && was_applied && codes.includes("edit-not-supported"),
   },
   {
     why: "being recorded in Excel: a sort over a spill that fills cells of one row",
@@ -145,7 +197,8 @@ function first_cells(below: Below): DocumentOp[] {
   return ["a", "b"].flatMap((sheet, at) =>
     Array.from({ length: rows * columns }, (_, place): DocumentOp => {
       const number = at * 1_000 + place + 1;
-      const src = `=SUM(A${1 + below(4)}:C${5 + below(6)})+${number}`;
+      const from = one_of(below, ["", "", "Data!", "'It''s 2'!"]);
+      const src = `=SUM(${from}A${1 + below(4)}:C${5 + below(6)})+${number}`;
       const value = one_of(below, [number, number, number, `t${number}`, null]);
       return {
         op: "set",
@@ -394,6 +447,79 @@ const KINDS: Record<string, Make> = {
     };
     return [{ op: "setValidationRule", sheet: sheet.id, rule }];
   },
+  setFormats: (below, sheet) => {
+    const thresholds = [{ type: "min" } as const, { type: "percent", value: 50 } as const];
+    const conditions: ConditionalFormatPredicate[] = [
+      { kind: "greaterThan", value: below(50) },
+      { kind: "equal", value: "text" },
+      { kind: "formula", source: "=A1>2" },
+      { kind: "top", rank: 3, percent: true },
+      { kind: "duplicates" },
+      { kind: "colorScale", points: thresholds.map((at) => ({ ...at, color: "#ff0000" })) },
+      { kind: "dataBar", min: { type: "autoMin" }, max: { type: "autoMax" }, color: "#00ff00" },
+      {
+        kind: "iconSet",
+        icons: "3Arrows",
+        thresholds: [...thresholds, { type: "percent", value: 70, operator: ">" }],
+        reverse: true,
+      },
+    ];
+    const added: ConditionalFormatRule = {
+      range: area(below, sheet),
+      when: one_of(below, conditions),
+      style: one_of(below, [{ font: { bold: true } }, { fill: { solid: "#00ffff" } }]),
+      ...one_of(below, [{}, { stopIfTrue: true }]),
+    };
+    const rules = [...(sheet.conditionalFormats ?? [])];
+    const at = below(rules.length + 1);
+    // One more, one instead of another, one less, or the same ones in another order.
+    const conditionalFormats = one_of(below, [
+      rules.toSpliced(at, 0, added),
+      rules.toSpliced(at, 0, added),
+      rules.toSpliced(at, 1, added),
+      rules.toSpliced(at, 1),
+      rules.toReversed(),
+    ]);
+    return [{ op: "setSheetMeta", sheet: sheet.id, patch: { conditionalFormats } }];
+  },
+  setRowMeta: (below, { id: sheet, rowCount }) => {
+    const row = below(rowCount - 2);
+    const meta = one_of(below, [
+      null,
+      { height: 31 },
+      { hidden: true },
+      { height: 40, hidden: true },
+    ]);
+    const count = 1 + below(2);
+    return Array.from({ length: count }, (_, at) => ({
+      op: "setRowMeta" as const,
+      sheet,
+      row: row + at,
+      meta,
+    }));
+  },
+  setGroups: (below, { id: sheet }) => {
+    const [start, gap] = [below(3), 2 + below(3)];
+    const groups = [
+      { start, end: start + below(2), collapsed: below(3) === 0 },
+      { start: start + gap + 1, end: start + gap + 2, collapsed: below(3) === 0 },
+    ];
+    return [{ op: "setSheetMeta", sheet, patch: { rowGroups: groups.slice(below(3)) } }];
+  },
+  freeze: (below, { id: sheet }) => [
+    { op: "setSheetMeta", sheet, patch: { frozenRows: below(4), frozenCols: below(3) } },
+  ],
+  setTabColor: (below, { id: sheet }) => {
+    const tabColor = one_of(below, [null, "#112233", "#445566"]);
+    return [{ op: "setSheetMeta", sheet, patch: { tabColor } }];
+  },
+  renameSheet: (below, { id: sheet }) => [
+    { op: "renameSheet", sheet, name: `Sheet ${sheet} ${below(1_000)}` },
+  ],
+  moveSheet: (below, { id: sheet }) => [{ op: "moveSheet", sheet, to: below(2) }],
+  setSheetVisibility: (below, { id: sheet }) => [
+    { op: "setSheetVisibility", sheet, visibility: one_of(below, ["visible", "hidden"] as const) },
+  ],
   removeValidationRule: (below, { id: sheet, validationRules = [] }) =>
     validationRules.length === 0
       ? []
@@ -417,9 +543,73 @@ const lies_over_objects = (area: MergeRange, sheet: Sheet) =>
   (sheet.notes ?? []).some(({ addr }) => meet(area, bounds({ start: addr, end: addr }))) ||
   (sheet.merges ?? []).some((other) => meet(area, other));
 
+const MOVING = /^(add|remove|move)(Rows|Columns)$|^moveCells$/;
+
+/** What a step meets, where the two ways differ on purpose. */
+function traits_of(patches: readonly DocumentOp[], sheet: Sheet, rows: readonly RowRun[]): Trait[] {
+  // A later patch of a step can meet what an earlier one has moved or set.
+  const meets = (at: number, area: Range, objects: readonly { ranges: readonly Range[] }[]) =>
+    at > 0
+      ? objects.length > 0
+      : objects.some(({ ranges }) => ranges.some((range) => meet(bounds(area), bounds(range))));
+  const links = (sheet.hyperlinks ?? []).concat(
+    patches.flatMap((patch) => (patch.op === "setHyperlink" ? [patch.hyperlink] : [])),
+  );
+  const formats = (sheet.conditionalFormats ?? []).concat(
+    patches.flatMap((patch) =>
+      patch.op === "setSheetMeta" ? (patch.patch.conditionalFormats ?? []) : [],
+    ),
+  );
+  const drawn = formats.map(({ range, ranges = [] }) => ({ ranges: [range, ...ranges] }));
+  const { frozenRows = 0, frozenCols = 0 } = sheet;
+
+  return patches.flatMap((patch, at): Trait[] => {
+    if (MOVING.test(patch.op)) {
+      return formats.length > 0 || sheet.validationRules?.length ? ["moves rules"] : [];
+    }
+
+    switch (patch.op) {
+      case "addMerge": {
+        const { r0, c0, r1, c1 } = patch.merge;
+        const crosses =
+          (r0 < frozenRows && r1 >= frozenRows) || (c0 < frozenCols && c1 >= frozenCols);
+        return [
+          ...(lies_over_objects(patch.merge, sheet) ? (["merges objects"] as const) : []),
+          ...(crosses ? (["merges across frozen lines"] as const) : []),
+        ];
+      }
+      case "clearRange":
+        return [
+          ...(patch.contents !== false && meets(at, patch.range, links)
+            ? (["clears links"] as const)
+            : []),
+          ...(patch.style !== false && meets(at, patch.range, drawn)
+            ? (["clears conditional formats"] as const)
+            : []),
+        ];
+      case "setRangeStyle":
+        return patch.style === null && meets(at, patch.range, drawn)
+          ? ["clears conditional formats"]
+          : [];
+      case "permuteRows":
+        return rows.some(({ depth, hidden }) => depth > 0 || hidden)
+          ? ["sorts beside hidden or grouped rows"]
+          : [];
+      default:
+        return [];
+    }
+  });
+}
+
 interface HeldRule {
   readonly areas: readonly string[];
   readonly id?: string;
+  readonly priority?: number;
+}
+
+interface Rules {
+  readonly validation: readonly HeldRule[];
+  readonly formats: readonly HeldRule[];
 }
 
 function without_defaults(_key: string, value: unknown): unknown {
@@ -433,7 +623,7 @@ function without_defaults(_key: string, value: unknown): unknown {
 function held(
   store: SheetwriteStore,
   sheets: readonly Sheet[],
-  rules_of: (sheet: Sheet) => readonly HeldRule[],
+  rules_of: (sheet: Sheet) => Rules,
 ): Map<string, string> {
   const { engine, wasm } = engine_of(store);
   const seen = new Map<string, string>();
@@ -444,7 +634,13 @@ function held(
 
   for (const shown of sheets) {
     const { id, rowCount, columns } = shown;
-    seen.set(`${id} rules`, ruled_cells(rules_of(shown)));
+    const { validation, formats } = rules_of(shown);
+    // Only their order counts.
+    const ranked = formats
+      .toSorted((one, other) => (one.priority ?? 0) - (other.priority ?? 0))
+      .map((format, priority) => ({ ...format, priority }));
+    seen.set(`${id} rules`, ruled_cells(validation));
+    seen.set(`${id} formats`, ruled_cells(ranked));
     const sheet = engine.sheets.handleOf(id);
     for (let row = 0; row < rowCount; row++) {
       for (let col = 0; col < columns.length; col++) {
@@ -455,6 +651,8 @@ function held(
         seen.set(`${id} ${row},${col}`, `${content} ${JSON.stringify(style, plain_order)}`);
       }
     }
+    seen.set(`${id} rows`, wasm.rowSettings(sheet, 0, rowCount - 1));
+    seen.set(`${id} frozen`, wasm.frozenPanes(sheet));
     for (const type of OBJECT_TYPES) {
       const objects: object[] = JSON.parse(wasm.sheetObjects(sheet, type) ?? "[]");
       const texts = objects.map((object) => JSON.stringify({ ...object, id: "" }, plain_order));
@@ -503,9 +701,14 @@ function run_story(seed: number, tally: Map<string, number>): string | undefined
   const patched = open_store();
   const edited = open_store();
   const { engine, wasm } = engine_of(edited);
-  const objects = new SlopObjects((sheet, type) =>
-    JSON.parse(wasm.sheetObjects(engine.sheets.handleOf(sheet), type) ?? "[]"),
-  );
+  const objects = new SlopHeld({
+    objects: (sheet, type) =>
+      JSON.parse(wasm.sheetObjects(engine.sheets.handleOf(sheet), type) ?? "[]"),
+    rowRuns: (sheet) => readRowRuns(wasm, engine.sheets.handleOf(sheet), 0, ROWS * 2),
+    // Both ways hold the same, or the story has ended.
+    conditionalFormats: (sheet) =>
+      patched.getWorkbook().sheets.find(({ id }) => id === sheet)?.conditionalFormats ?? [],
+  });
   let history_count = 0;
   const refusals: string[] = [];
   const controller = new DocumentController({
@@ -534,7 +737,8 @@ function run_story(seed: number, tally: Map<string, number>): string | undefined
       const count_before = history_count;
       controller[kind]();
       steps.push(kind);
-      return { kind, was_applied: history_count > count_before, ...read(wasm[kind](UNDO_OPTIONS)) };
+      const was_applied = history_count > count_before;
+      return { kind, was_applied, traits: [], ...read(wasm[kind](UNDO_OPTIONS)) };
     }
 
     const sheet = one_of(below, sheets);
@@ -554,21 +758,15 @@ function run_story(seed: number, tally: Map<string, number>): string | undefined
     if (read(wasm.check(list, EDIT_OPTIONS, blocks)).status === "unchanged") return undefined;
 
     steps.push(JSON.stringify(patches));
-    const merges_objects = patches.some(
-      (patch) => patch.op === "addMerge" && lies_over_objects(patch.merge, sheet),
-    );
-    // A later patch of a step can meet a link that an earlier one has moved or set.
-    const has_links = sheet.hyperlinks?.length || patches.some(({ op }) => op === "setHyperlink");
-    const clears_links = patches.some(
-      (patch, at) =>
-        patch.op === "clearRange" &&
-        patch.contents !== false &&
-        (at > 0 ? Boolean(has_links) : lies_over_links(bounds(patch.range), sheet)),
+    const traits = traits_of(
+      patches,
+      sheet,
+      readRowRuns(wasm, engine.sheets.handleOf(sheet.id), 0, ROWS * 2),
     );
     const { status } = controller.commit(patches, "api");
     const { changed, ...answer } = read(wasm.edit(list, EDIT_OPTIONS, blocks));
     objects.readAnswer(changed);
-    return { kind, was_applied: status === "applied", merges_objects, clears_links, ...answer };
+    return { kind, was_applied: status === "applied", traits, ...answer };
   };
 
   const tell = (what: string) =>
@@ -587,17 +785,23 @@ function run_story(seed: number, tally: Map<string, number>): string | undefined
       if (step.was_applied !== (step.status === "changed")) return tell(JSON.stringify(step));
 
       const { sheets } = patched.getWorkbook();
-      const now = held(edited, sheets, ({ id }) =>
-        JSON.parse(wasm.sheetObjects(engine.sheets.handleOf(id), "validationRule") ?? "[]"),
-      );
-      const before = held(patched, sheets, ({ validationRules = [] }) =>
-        validationRules.map(slopValidationRule),
-      );
+      const read_rules = (id: string, type: string) =>
+        JSON.parse(wasm.sheetObjects(engine.sheets.handleOf(id), type) ?? "[]");
+      const now = held(edited, sheets, ({ id }) => ({
+        validation: read_rules(id, "validationRule"),
+        formats: read_rules(id, "conditionalFormat"),
+      }));
+      const before = held(patched, sheets, ({ validationRules = [], conditionalFormats = [] }) => ({
+        validation: validationRules.map(slopValidationRule),
+        formats: conditionalFormats.map(slopConditionalFormat),
+      }));
       for (const [place, was] of before) {
         if (now.get(place) !== was) return tell(`${place}: ${was} | ${now.get(place)}`);
       }
       count("states");
-      if (sheets.some(({ id }) => before.get(`${id} rules`))) count("states with rules");
+      for (const kind of ["rules", "formats"]) {
+        if (sheets.some(({ id }) => before.get(`${id} ${kind}`))) count(`states with ${kind}`);
+      }
     }
     return undefined;
   } finally {
@@ -610,7 +814,7 @@ function run_story(seed: number, tally: Map<string, number>): string | undefined
 interface Answer {
   readonly status: string;
   readonly problems: readonly { readonly code: string }[];
-  readonly changedObjects: Parameters<SlopObjects["readAnswer"]>[0];
+  readonly changedObjects: readonly SlopChangedObject[];
 }
 
 function read(answer: string) {
@@ -633,7 +837,8 @@ test("edits end as today's patches do", () => {
   expect(different).toEqual([]);
   // A single story, run again for a failure, doesn't reach every kind.
   if (STORIES < 100) return;
-  for (const kind of [...Object.keys(KINDS), "undo", "redo", "states with rules"]) {
+  const others = ["undo", "redo", "states with rules", "states with formats"];
+  for (const kind of [...Object.keys(KINDS), ...others]) {
     expect(tally.get(kind) ?? 0, kind).toBeGreaterThan(0);
   }
 }, 600_000);

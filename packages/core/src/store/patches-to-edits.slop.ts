@@ -4,12 +4,21 @@
 import { packCellBlock } from "@sheetwrite/wasm";
 
 import { cellA1, colToA1, rangeA1 } from "../a1.js";
-import type { CellValue } from "../types/cell.js";
+import type { CellValue, ConditionalFormatRule } from "../types/cell.js";
 import type { CellAddress, Range, SheetId } from "../types/coordinates.js";
-import type { DocumentOp, PackedCellBlock, SnapshotCell, SortKey } from "../types/document.js";
+import type {
+  DocumentOp,
+  PackedCellBlock,
+  SheetSnapshot,
+  SheetVisibility,
+  SnapshotCell,
+  SortKey,
+} from "../types/document.js";
 import type { Style } from "../types/style.js";
+import { slopConditionalFormat } from "./conditional-formats.slop.js";
 import { linkObject, mergeArea, protectedRangeObject } from "./object-changes.js";
 import { normalizedRange } from "./ranges.js";
+import { groupPatches, groupsOf, type RowRun } from "./row-runs.slop.js";
 import { slopValidationRule } from "./validation-rules.slop.js";
 import {
   ERROR_SENTINELS,
@@ -44,8 +53,40 @@ export type SlopEdit =
     }
   | { action: "sortRows"; target: string; keys: SlopSortKey[]; hasHeaderRow: boolean }
   | { action: "mergeCells"; target: string }
+  | SlopRowLayout
+  | { action: "setColumnLayout"; target: string; widthInPixels?: number; hidden?: boolean }
+  | {
+      action: "addSheet";
+      sheetName: string;
+      kind?: SheetSnapshot["kind"];
+      settings: SlopSheetSettings;
+    }
+  | { action: "removeSheet"; sheetName: string }
+  | {
+      action: "updateSheetSettings";
+      sheetName: string;
+      settings: SlopSheetSettings & { name?: string };
+    }
   | SlopObjectEdit
   | { action: "removeObject"; sheetName?: string; type: SlopObjectType; id: string };
+
+interface SlopRowLayout {
+  action: "setRowLayout";
+  target: string;
+  /** `null` lets the rows fit their text again. */
+  heightInPixels?: number | null;
+  hidden?: boolean;
+  groupDepth?: number | null;
+}
+
+interface SlopSheetSettings {
+  tabIndex?: number;
+  visibility?: SheetVisibility;
+  /** `null` takes the color away. */
+  tabColor?: string | null;
+  frozenRowCount?: number;
+  frozenColumnCount?: number;
+}
 
 interface SlopObjectEdit {
   action: "setObject";
@@ -57,13 +98,29 @@ interface SlopObjectEdit {
   object: Record<string, unknown>;
 }
 
-export type SlopObjectType = "note" | "link" | "merge" | "protectedRange" | "validationRule";
+export type SlopObjectType =
+  | "conditionalFormat"
+  | "link"
+  | "merge"
+  | "note"
+  | "protectedRange"
+  | "validationRule";
 
 /** An object as the engine writes it. */
 export interface SlopHeldObject {
   readonly id: string;
   readonly cell?: string;
   readonly area?: string;
+  /** Of a conditional format. */
+  readonly priority?: number;
+}
+
+/** What a sheet holds now. */
+export interface SlopSheetReader {
+  objects(sheet: SheetId, type: SlopObjectType): readonly SlopHeldObject[];
+  rowRuns(sheet: SheetId): readonly RowRun[];
+  /** In the order of their priority. */
+  conditionalFormats(sheet: SheetId): readonly ConditionalFormatRule[];
 }
 
 interface SlopSortKey {
@@ -75,13 +132,14 @@ interface SlopSortKey {
 /** The work that brings the edit. */
 export type SlopSubject =
   | "charts"
-  | "columns and rows"
+  | "a copy of a sheet"
+  | "a sheet's filters"
+  | "calculation settings"
+  | "names and formats of columns"
   | "linked workbooks"
-  | "conditional formats"
   | "pictures"
   | "pivots, slicers and dashboards"
   | "saved queries"
-  | "sheets and settings"
   | "tables and names"
   | "the data model"
   | "the size of a sheet";
@@ -100,7 +158,7 @@ type Translation<Kind extends DocumentOp["op"]> = (
   sheets: SheetNames,
   /** Where a translation puts the blocks that its edits name. */
   blocks: Uint8Array[],
-  objects: SlopObjects,
+  objects: SlopHeld,
 ) => SlopEdits;
 
 const waits = (waitsFor: SlopSubject) => (): SlopEdits => ({ edits: [], waitsFor });
@@ -147,10 +205,18 @@ class SheetNames {
 }
 
 /** An object in the answer to an edit. */
-type SlopChangedObject = { readonly type: string; readonly sheetId?: SheetId } & (
+export type SlopChangedObject = { readonly type: string; readonly sheetId?: SheetId } & (
   | { readonly put: { readonly id: string } }
   | { readonly remove: string }
 );
+
+interface RowsInARow {
+  readonly sheet: SheetId;
+  readonly first: number;
+  last: number;
+  readonly hidden: boolean;
+  readonly edit: SlopRowLayout;
+}
 
 interface NewObject {
   readonly type: SlopObjectType;
@@ -162,20 +228,48 @@ interface NewObject {
 
 // Really wanted: nothing. The workbook gives each new object its id, and the grid reads it from the
 // answer. Until then an app chooses ids, and this keeps which one became which.
-export class SlopObjects {
+export class SlopHeld {
   private readonly ids = new Map<string, string>();
   private made: NewObject[] = [];
   private have_cells_moved = false;
+  private rows: RowsInARow | undefined;
 
-  /** `held` gives the objects of a type on a sheet as they are now. */
-  constructor(
-    private readonly held: (sheet: SheetId, type: SlopObjectType) => readonly SlopHeldObject[],
-  ) {}
+  constructor(readonly now: SlopSheetReader) {}
 
   /** A list starts from what the workbook holds now. */
   startList(): void {
     this.made = [];
     this.have_cells_moved = false;
+    this.rows = undefined;
+  }
+
+  /** Rows that follow each other and get the same become one edit, which this then lengthens. */
+  addRow({ sheet, row, meta }: PatchOf<"setRowMeta">, sheets: SheetNames): SlopEdits {
+    const { height, hidden = false } = meta ?? {};
+    const { rows } = this;
+    if (
+      rows?.sheet === sheet &&
+      rows.last === row - 1 &&
+      rows.edit.heightInPixels === (height ?? null) &&
+      rows.hidden === hidden
+    ) {
+      rows.last = row;
+      rows.edit.target = sheets.rows(sheet, rows.first, row - rows.first + 1);
+      return ready();
+    }
+
+    const edit: SlopRowLayout = {
+      action: "setRowLayout",
+      target: sheets.rows(sheet, row, 1),
+      heightInPixels: height ?? null,
+      hidden,
+    };
+    this.rows = { sheet, first: row, last: row, hidden, edit };
+    return ready(edit);
+  }
+
+  endRows(): void {
+    this.rows = undefined;
   }
 
   cellsMoved(): void {
@@ -184,21 +278,21 @@ export class SlopObjects {
 
   withId(sheet: SheetId, type: SlopObjectType, patch_id: string): string | undefined {
     const id = this.ids.get(`${type} ${sheet} ${patch_id}`) ?? patch_id;
-    return this.held(sheet, type).find((object) => object.id === id)?.id;
+    return this.now.objects(sheet, type).find((object) => object.id === id)?.id;
   }
 
   at(sheet: SheetId, type: "note" | "merge", place: string): string | undefined {
     if (this.have_cells_moved) {
       throw new Error("A list names a note or merge by its place after cells have moved");
     }
-    return this.held(sheet, type).find(({ cell, area }) => (cell ?? area) === place)?.id;
+    return this.now.objects(sheet, type).find(({ cell, area }) => (cell ?? area) === place)?.id;
   }
 
   willMake(sheet: SheetId, type: SlopObjectType, patch_id: string): void {
     if (this.made.some((one) => one.type === type && one.patch_id === patch_id)) {
       throw new Error("A list makes the same object twice");
     }
-    const ids_before = new Set(this.held(sheet, type).map(({ id }) => id));
+    const ids_before = new Set(this.now.objects(sheet, type).map(({ id }) => id));
     this.made.push({ type, sheet, patch_id, ids_before });
   }
 
@@ -378,6 +472,83 @@ function shifted_cells(range: Range, to: CellAddress, sheets: SheetNames): SlopE
   return ready({ action: "deleteCells", target, shift: is_down ? "up" : "left" });
 }
 
+/** A patch holds the whole list. A format that is in both lists keeps its object. */
+function changed_formats(
+  sheet: SheetId,
+  wanted: readonly ConditionalFormatRule[],
+  sheetName: string,
+  now: SlopSheetReader,
+): SlopEdit[] {
+  const type = "conditionalFormat";
+  const objects = now
+    .objects(sheet, type)
+    .toSorted((one, other) => (one.priority ?? 0) - (other.priority ?? 0));
+  const shown = now.conditionalFormats(sheet).map((rule) => JSON.stringify(rule));
+  const left = new Set(objects.keys());
+
+  // Formats that stay are found first, so that none of them is taken for a changed one.
+  const kept = wanted.map((rule) => {
+    const text = JSON.stringify(rule);
+    const at = [...left].find((place) => shown[place] === text);
+    if (at !== undefined) left.delete(at);
+    return at;
+  });
+  const edits = wanted.flatMap((rule, place): SlopEdit[] => {
+    const priority = place + 1;
+    const own = kept[place];
+    const at = own ?? (left.has(place) ? place : undefined);
+    const object = at === undefined ? undefined : objects[at];
+    if (object === undefined) {
+      return [
+        { action: "setObject", sheetName, type, object: slopConditionalFormat(rule, priority) },
+      ];
+    }
+    if (own !== undefined) {
+      return object.priority === priority
+        ? []
+        : [{ action: "setObject", sheetName, type, id: object.id, object: { priority } }];
+    }
+
+    left.delete(place);
+    const changed = slopConditionalFormat(rule, priority);
+    return [{ action: "setObject", sheetName, type, id: object.id, object: changed }];
+  });
+
+  const gone = [...left].flatMap((at): SlopEdit[] => {
+    const id = objects[at]?.id;
+    return id === undefined ? [] : [{ action: "removeObject", sheetName, type, id }];
+  });
+  return [...gone, ...edits];
+}
+
+function updated_sheet(
+  sheet: SheetId,
+  settings: SlopSheetSettings & { name?: string },
+  sheets: SheetNames,
+): SlopEdits {
+  return ready({ action: "updateSheetSettings", sheetName: sheets.nameOf(sheet), settings });
+}
+
+/** The parts of a snapshot that an own edit doesn't say, beside its tab and its size. */
+function is_blank({
+  id: _id,
+  name: _name,
+  order: _order,
+  kind: _kind,
+  visibility: _visibility,
+  tabColor: _color,
+  frozenRows: _rows,
+  frozenCols: _columns,
+  rowCount: _count,
+  columns,
+  ...content
+}: SheetSnapshot): boolean {
+  return (
+    Object.values(content).every((part) => !Array.isArray(part) || part.length === 0) &&
+    columns.every(({ numberFormat, cellStyle }) => !numberFormat && !cellStyle)
+  );
+}
+
 /** A patch holds a whole object, so a field that it leaves out goes. */
 function put_with_id(
   sheet: SheetId,
@@ -385,7 +556,7 @@ function put_with_id(
   { id: patch_id, ...fields }: { readonly id: string; readonly [field: string]: unknown },
   left_out: Record<string, null>,
   sheets: SheetNames,
-  objects: SlopObjects,
+  objects: SlopHeld,
 ): SlopEdits {
   const id = objects.withId(sheet, type, patch_id);
   const sheetName = sheets.nameOf(sheet);
@@ -526,7 +697,7 @@ const TRANSLATIONS: { readonly [Kind in DocumentOp["op"]]: Translation<Kind> } =
       ? { edits: [], waitsFor: "the size of a sheet" }
       : {
           edits: [{ action: "insertCells", target: sheets.columns(sheet, at, columns.length) }],
-          waitsFor: "columns and rows",
+          waitsFor: "names and formats of columns",
         },
 
   // Really wanted: deleteCells with whole columns. Nothing for `atEnd`.
@@ -554,32 +725,89 @@ const TRANSLATIONS: { readonly [Kind in DocumentOp["op"]]: Translation<Kind> } =
     ),
 
   // Really wanted: setRowLayout over all rows that it is about.
-  setRowMeta: waits("columns and rows"),
+  setRowMeta: (patch, sheets, _blocks, held) => held.addRow(patch, sheets),
   // Really wanted: setColumnLayout for width, hidden, locale and name; setCellStyle on the whole
   // column for its format; the grid's own options for header, renderer and editor.
-  setColumn: waits("columns and rows"),
+  setColumn: ({ sheet, col, patch }, sheets) => {
+    const { width, visible, ...others } = patch;
+    const target = sheets.columns(sheet, col, 1);
+    const layout = {
+      ...(width === undefined ? {} : { widthInPixels: width }),
+      ...("visible" in patch ? { hidden: visible === false } : {}),
+    };
+
+    return {
+      edits:
+        Object.keys(layout).length > 0 ? [{ action: "setColumnLayout", target, ...layout }] : [],
+      ...(Object.keys(others).length > 0 ? { waitsFor: "names and formats of columns" } : {}),
+    };
+  },
 
   // Really wanted: addSheet, and an edit that copies a sheet.
   addSheet: ({ sheet }, sheets) => {
-    sheets.set(sheet.id, sheet.name);
-    return { edits: [], waitsFor: "sheets and settings" };
+    const { id, name, order, kind, visibility, tabColor, frozenRows, frozenCols } = sheet;
+    sheets.set(id, name);
+    const settings = {
+      tabIndex: order,
+      ...(visibility === undefined ? {} : { visibility }),
+      ...(tabColor === undefined ? {} : { tabColor }),
+      ...(frozenRows ? { frozenRowCount: frozenRows } : {}),
+      ...(frozenCols ? { frozenColumnCount: frozenCols } : {}),
+    };
+    const edit = {
+      action: "addSheet",
+      sheetName: name,
+      ...(kind === undefined ? {} : { kind }),
+      settings,
+    } as const;
+
+    return is_blank(sheet) ? ready(edit) : { edits: [edit], waitsFor: "a copy of a sheet" };
   },
   // Really wanted: removeSheet.
-  removeSheet: waits("sheets and settings"),
+  removeSheet: ({ sheet }, sheets) =>
+    ready({ action: "removeSheet", sheetName: sheets.nameOf(sheet) }),
   // Really wanted: updateSheetSettings.
   renameSheet: ({ sheet, name }, sheets) => {
+    const edit = updated_sheet(sheet, { name }, sheets);
     sheets.set(sheet, name);
-    return { edits: [], waitsFor: "sheets and settings" };
+    return edit;
   },
   // Really wanted: updateSheetSettings.
-  moveSheet: waits("sheets and settings"),
+  moveSheet: ({ sheet, to }, sheets) => updated_sheet(sheet, { tabIndex: to }, sheets),
   // Really wanted: updateSheetSettings.
-  setSheetVisibility: waits("sheets and settings"),
+  setSheetVisibility: ({ sheet, visibility }, sheets) =>
+    updated_sheet(sheet, { visibility }, sheets),
   // Really wanted: updateSheetSettings for frozen lines, filters and the color of the tab;
   // setRowLayout for groups; setObject for conditional formats.
-  setSheetMeta: waits("sheets and settings"),
+  setSheetMeta: ({ sheet, patch }, sheets, _blocks, held) => {
+    const { frozenRows, frozenCols, tabColor, rowGroups, conditionalFormats, ...filters } = patch;
+    const settings = {
+      ...(frozenRows === undefined ? {} : { frozenRowCount: frozenRows }),
+      ...(frozenCols === undefined ? {} : { frozenColumnCount: frozenCols }),
+      ...(tabColor === undefined ? {} : { tabColor }),
+    };
+    const { edits } =
+      Object.keys(settings).length > 0 ? updated_sheet(sheet, settings, sheets) : ready();
+    if (rowGroups !== undefined) {
+      const before = groupsOf(held.now.rowRuns(sheet));
+      edits.push(
+        ...groupPatches(before, rowGroups).map(({ firstIndex, lastIndex, settings: rows }) => ({
+          action: "setRowLayout" as const,
+          target: sheets.rows(sheet, firstIndex, lastIndex - firstIndex + 1),
+          groupDepth: rows.groupDepth ?? null,
+          ...(rows.isHidden === undefined ? {} : { hidden: rows.isHidden }),
+        })),
+      );
+    }
+
+    if (conditionalFormats !== undefined) {
+      edits.push(...changed_formats(sheet, conditionalFormats, sheets.nameOf(sheet), held.now));
+    }
+
+    return Object.keys(filters).length > 0 ? { edits, waitsFor: "a sheet's filters" } : { edits };
+  },
   // Really wanted: updateWorkbookSettings.
-  setCalculation: waits("sheets and settings"),
+  setCalculation: waits("calculation settings"),
 
   // Really wanted: setObject with a linked workbook, setLinkedValues, breakLinks.
   setExternalLinks: waits("linked workbooks"),
@@ -712,7 +940,7 @@ function translated<Kind extends DocumentOp["op"]>(
   patch: PatchOf<Kind>,
   sheets: SheetNames,
   blocks: Uint8Array[],
-  objects: SlopObjects,
+  objects: SlopHeld,
 ): SlopEdits {
   return TRANSLATIONS[op](patch, sheets, blocks, objects);
 }
@@ -724,14 +952,15 @@ function translated<Kind extends DocumentOp["op"]>(
 export function slopEditsOf(
   patches: readonly DocumentOp[],
   sheets: readonly { readonly id: SheetId; readonly name: string }[],
-  objects: SlopObjects,
+  held: SlopHeld,
 ): { edits: SlopEdit[]; blocks: Uint8Array[]; waitsFor: SlopSubject[]; refused: string[] } {
   const names = new SheetNames(sheets);
   const blocks: Uint8Array[] = [];
-  objects.startList();
+  held.startList();
   const all = patches.map((patch) => {
-    const translation = translated(patch.op, patch, names, blocks, objects);
-    if (MOVES_CELLS[patch.op]) objects.cellsMoved();
+    if (patch.op !== "setRowMeta") held.endRows();
+    const translation = translated(patch.op, patch, names, blocks, held);
+    if (MOVES_CELLS[patch.op]) held.cellsMoved();
     return translation;
   });
 

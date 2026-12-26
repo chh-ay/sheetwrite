@@ -136,6 +136,74 @@ function slop_areas(rule: ConditionalFormatRule): string[] {
   return apart.map(mergeArea);
 }
 
+/** The condition with what it draws; the engine needs only the part above to say where. */
+function slop_drawn(when: ConditionalFormatPredicate): object {
+  switch (when.kind) {
+    case "colorScale":
+      return {
+        colorScale: when.points.map((point) => ({
+          at: slop_threshold(point),
+          color: point.color,
+        })),
+      };
+    case "dataBar": {
+      const has_lengths = when.minLength !== undefined || when.maxLength !== undefined;
+      return {
+        dataBar: {
+          min: slop_threshold(when.min),
+          max: slop_threshold(when.max),
+          color: when.color,
+          solid: when.gradient === false,
+          border: when.borderColor,
+          negativeColor: when.negativeColor,
+          negativeBorder: when.negativeBorderColor,
+          axisColor: when.axisColor,
+          axis: when.axisPosition === "automatic" ? undefined : when.axisPosition,
+          rightToLeft: when.direction === "rightToLeft",
+          lengths: has_lengths
+            ? { min: when.minLength ?? 0, max: when.maxLength ?? 100 }
+            : undefined,
+          hideValue: when.showValue === false,
+        },
+      };
+    }
+    case "iconSet":
+      return {
+        iconSet: {
+          set: when.icons,
+          bands: when.thresholds.map((threshold, at) => {
+            const icon = when.customIcons?.[at];
+            return {
+              from: slop_threshold(threshold),
+              excludeEqual: threshold.operator === ">",
+              icon:
+                icon === undefined
+                  ? undefined
+                  : icon === null
+                    ? { empty: true }
+                    : { set: icon.set, position: icon.index },
+            };
+          }),
+          reverse: when.reverse,
+          hideValue: when.showValue === false,
+        },
+      };
+    default:
+      return slop_condition(when);
+  }
+}
+
+/** A format as the workbook holds it, without its id. Lower priorities win. */
+export function slopConditionalFormat(rule: ConditionalFormatRule, priority: number) {
+  return {
+    areas: slop_areas(rule),
+    priority,
+    condition: slop_drawn(rule.when),
+    style: rule.style,
+    stop: rule.stopIfTrue === true,
+  };
+}
+
 /**
  * Replaces the conditional formats of a sheet in the engine. Returns whether it has them now:
  * it doesn't while their code is loading, which this has asked for.
