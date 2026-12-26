@@ -2,7 +2,9 @@
 
 mod support;
 
-use sheetwrite_document::{from_json, ObjectId, QuerySource, QuerySteps};
+use sheetwrite_document::document::ObjectId;
+use sheetwrite_document::query::{QuerySource, QuerySteps};
+use sheetwrite_document::record::from_json;
 use sheetwrite_queries::{execute, parse_source, Batch, Limits, Value};
 use support::{columns_json, json_batch, json_source, steps, Columns};
 

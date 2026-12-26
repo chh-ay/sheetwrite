@@ -11,11 +11,12 @@ mod sorts_and_cuts;
 use std::collections::BTreeMap;
 
 use sheetwrite_base::{Area, Axis, CellPos, LineMove, LineShift, Lines, Shift};
-use sheetwrite_document::{
-    BlockError, BlockParts, BlockSize, CellBlockBuilder, CellOffset, CellSource, Change,
-    ChangeRefusal, DocumentChanges, MadeBy, NewFormula, NoRoom, ObjectChanges, ScatteredCells,
-    SheetArea, SheetId,
+use sheetwrite_document::address::SheetArea;
+use sheetwrite_document::cells::{
+    BlockError, BlockParts, BlockSize, CellBlockBuilder, CellOffset, CellSource, NewFormula,
 };
+use sheetwrite_document::document::{DocumentChanges, ObjectChanges, SheetId};
+use sheetwrite_document::edit::{Change, ChangeRefusal, MadeBy, NoRoom, ScatteredCells};
 
 use super::made_changes::no_memory;
 use super::undo_record::cell_at;

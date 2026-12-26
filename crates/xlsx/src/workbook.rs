@@ -3,7 +3,8 @@ mod changed;
 use std::io::{Read, Seek};
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_document::{FileProblems, Problem, Style};
+use sheetwrite_document::problem::{FileProblems, Problem};
+use sheetwrite_document::style::Style;
 
 pub use self::changed::SheetChanges;
 use crate::date_system::DateSystem;

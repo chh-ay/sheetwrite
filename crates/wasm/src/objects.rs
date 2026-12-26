@@ -99,5 +99,5 @@ pub fn object_changes_after_edit(changes: &str, sheet_id: &str, edit: &[u32]) ->
 #[wasm_bindgen(js_name = mergesOnTables)]
 #[must_use]
 pub fn merges_on_tables(tables: &[u32], merges: &[u32]) -> Option<Vec<u32>> {
-    sheetwrite_document::positions_of_merges_on_tables(tables, merges)
+    sheetwrite_document::document::positions_of_merges_on_tables(tables, merges)
 }

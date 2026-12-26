@@ -1,7 +1,9 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
-use sheetwrite_document::{A1Reference, BlockCell, Problem, ProblemCode};
+use sheetwrite_document::address::A1Reference;
+use sheetwrite_document::cells::BlockCell;
+use sheetwrite_document::problem::{Problem, ProblemCode};
 use sheetwrite_engine::CellStore;
 
 use crate::arguments::CalculationArguments;

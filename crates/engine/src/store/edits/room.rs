@@ -2,7 +2,9 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::Area;
-use sheetwrite_document::{BlockParts, CellBlock, NoRoom, SheetId};
+use sheetwrite_document::cells::{BlockParts, CellBlock};
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::NoRoom;
 
 use super::held_cells::Place;
 use crate::cell_area::area_between;

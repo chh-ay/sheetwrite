@@ -1,7 +1,8 @@
 //! Information functions, and HYPERLINK, which returns its display value. FORMULATEXT, ISFORMULA,
 //! CELL and ISREF describe a referenced cell instead of computing with its value.
 
-use sheetwrite_document::{is_within, Formula};
+use sheetwrite_document::cells::Formula;
+use sheetwrite_document::record::is_within;
 
 use super::argument::Argument;
 use super::matrix::{add_text_bytes, optional_ast, range_from_ast, EvalMatrix};

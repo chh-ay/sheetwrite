@@ -1,5 +1,7 @@
 use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
-use sheetwrite_document::{Formula, FormulaReference, FormulaReferences, LockState, SheetId};
+use sheetwrite_document::cells::{Formula, FormulaReference, FormulaReferences};
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::LockState;
 
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;

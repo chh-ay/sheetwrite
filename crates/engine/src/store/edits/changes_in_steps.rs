@@ -3,7 +3,8 @@
 
 use std::iter::from_fn;
 
-use sheetwrite_document::{AllowedChange, Change, ChangeRefusal, MadeBy, SheetId, Undo};
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::{AllowedChange, Change, ChangeRefusal, MadeBy, Undo};
 
 use super::carried_along::CarriedAlong;
 use super::made_changes::MadeChanges;

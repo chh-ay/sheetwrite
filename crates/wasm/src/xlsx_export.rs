@@ -7,7 +7,10 @@ use std::rc::Rc;
 use js_sys::{Function, Reflect};
 use sheetwrite_base::number_conversion::excel_integer;
 use sheetwrite_base::{Axis, CellError, CellPos, Col, Lines, Row};
-use sheetwrite_document::{from_json, problems_answer, FileProblems, NumberFormat, Style};
+use sheetwrite_document::document::problems_answer;
+use sheetwrite_document::problem::FileProblems;
+use sheetwrite_document::record::from_json;
+use sheetwrite_document::style::{NumberFormat, Style};
 use sheetwrite_engine::files::xlsx::export::{
     written_value, DeflatedBytes, Error, ErrorKind, Excess, ExtraPart, HostSpelling, Limits,
     NewFormats, NewRelationship, NewSheet, NewWorkbook, Relationship, ReplacedCell, ReplacedValue,

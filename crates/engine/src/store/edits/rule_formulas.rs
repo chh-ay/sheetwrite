@@ -1,5 +1,6 @@
 use sheetwrite_base::{Area, CellError};
-use sheetwrite_document::{Formula, LockState};
+use sheetwrite_document::cells::Formula;
+use sheetwrite_document::edit::LockState;
 
 use crate::calc::{Ast, Func};
 use crate::formula_slots::FormulaResults;
@@ -13,20 +14,20 @@ use crate::window::{same_across_row, CoveredCell, FormulaRule};
 const ANY_SHEET: SheetHandle = SheetHandle::from_raw(0);
 
 impl CellStore {
-    /// See [`sheetwrite_document::EditedWorkbook::names_all_it_reads`].
+    /// See [`sheetwrite_document::edit::EditedWorkbook::names_all_it_reads`].
     pub(crate) fn names_all_it_reads(&self, formula: &Formula) -> bool {
         let entry = self.parse_formula_entry(formula.as_str(), ANY_SHEET, 0, 0);
         entry.ast.as_ref().is_some_and(names_all)
     }
 
-    /// See [`sheetwrite_document::EditedWorkbook::is_same_across_row`].
+    /// See [`sheetwrite_document::edit::EditedWorkbook::is_same_across_row`].
     pub(crate) fn is_same_across_row(&self, formula: &Formula) -> bool {
         let entry = self.parse_formula_entry(formula.as_str(), ANY_SHEET, 0, 0);
         entry.ast.as_ref().is_some_and(same_across_row)
     }
 
     /// Calculate first: a formula that waits looks like a blank cell, which could open a locked
-    /// one. See [`sheetwrite_document::EditedWorkbook::lock_states`].
+    /// one. See [`sheetwrite_document::edit::EditedWorkbook::lock_states`].
     pub(crate) fn lock_states(
         &self,
         sheet: SheetHandle,

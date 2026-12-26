@@ -8,9 +8,10 @@ use std::collections::BTreeSet;
 
 use rustc_hash::FxHashMap;
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
-use sheetwrite_document::{
-    Alignment, Borders, BuiltInFormat, CellProtection, FileProblems, Fill, Font, FormatCode,
-    NumberFormat, Pattern, PatternFill, Problem, ProblemCode, Style,
+use sheetwrite_document::problem::{FileProblems, Problem, ProblemCode};
+use sheetwrite_document::style::{
+    Alignment, Borders, BuiltInFormat, CellProtection, Fill, Font, FormatCode, NumberFormat,
+    Pattern, PatternFill, Style,
 };
 
 use self::alignment::parse_alignment;

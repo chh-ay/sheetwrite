@@ -4,7 +4,7 @@
 
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Area, Axis, CellPos, Col, LineMove, LineShift, Lines, Row};
-use sheetwrite_document::{BlockSize, CellBlock, CellOffset};
+use sheetwrite_document::cells::{BlockSize, CellBlock, CellOffset};
 use sheetwrite_history::{Change, Difference, Piece, Presence, Sheet, Window, Writer};
 use wasm_bindgen::prelude::*;
 

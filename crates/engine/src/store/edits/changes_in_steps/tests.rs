@@ -1,4 +1,4 @@
-use sheetwrite_document::Change;
+use sheetwrite_document::edit::Change;
 
 use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::edits::made_changes::tests::{

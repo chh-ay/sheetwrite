@@ -1,7 +1,7 @@
 //! What another writer adds to a workbook: elements around the cells and whole parts.
 
 use super::{cell, open, part, plain_sheet, write_sheet};
-use sheetwrite_document::Style;
+use sheetwrite_document::style::Style;
 
 use crate::package::relationships::{Relationship, Target};
 use crate::{

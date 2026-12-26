@@ -1,7 +1,7 @@
 use sheetwrite_base::{Area, CellError, CellPos};
-use sheetwrite_document::{
-    BlockCell, CellBlock, CellOffset, DocumentObject, Link, ObjectType, SheetArea, SheetId,
-};
+use sheetwrite_document::address::SheetArea;
+use sheetwrite_document::cells::{BlockCell, CellBlock, CellOffset, Link};
+use sheetwrite_document::document::{DocumentObject, ObjectType, SheetId};
 
 use crate::cell_area::area_between;
 use crate::cells::{payload_num, payload_str_id};

@@ -6,10 +6,9 @@
 use rustc_hash::FxHashMap;
 use sheetwrite_base::number_conversion::{f64_from_i64, u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Area, Axis};
-use sheetwrite_document::{
-    in_letters_of, BlockCell, CellInput, CellOffset, CopiedCells, CountedText, FillKind, FillLists,
-    FillRule, NumberFormat, StyleId, WORD_LISTS,
-};
+use sheetwrite_document::cells::{in_letters_of, BlockCell, CellOffset, CountedText, WORD_LISTS};
+use sheetwrite_document::edit::{CellInput, CopiedCells, FillKind, FillLists, FillRule};
+use sheetwrite_document::style::{NumberFormat, StyleId};
 
 use super::held_cells::cells_of;
 use crate::eval::day_count::{Date, MONTHS_PER_YEAR};

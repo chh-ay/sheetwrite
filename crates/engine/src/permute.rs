@@ -25,7 +25,7 @@ use crate::store::objects::{status_of_move, ObjectMove};
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
 use sheetwrite_base::{Area, Axis, LineMove, LineShift};
-use sheetwrite_document::MadeBy;
+use sheetwrite_document::edit::MadeBy;
 
 /// The cells of one moved column, read before any cell is written: their
 /// storage, and the sources of their formulas keyed by target cell.

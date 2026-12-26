@@ -2,10 +2,11 @@
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos};
-use sheetwrite_document::{
-    from_json, Change, DocumentChanges, DocumentObject, EditResult, EditStatus, ObjectType,
-    ProblemCode, SettingsChange, SheetId,
-};
+use sheetwrite_document::document::{DocumentChanges, DocumentObject, ObjectType, SheetId};
+use sheetwrite_document::edit::{Change, EditResult, EditStatus};
+use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_document::record::from_json;
+use sheetwrite_document::sheet::SettingsChange;
 
 use super::{apply, check, codes, put, store};
 use crate::store::edits::whole_store::whole_store;

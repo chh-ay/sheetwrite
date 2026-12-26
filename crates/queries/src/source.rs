@@ -1,4 +1,4 @@
-use sheetwrite_document::QuerySource;
+use sheetwrite_document::query::QuerySource;
 
 use crate::column::Batch;
 use crate::limits::{Diagnostic, Limits};

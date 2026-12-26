@@ -1,7 +1,8 @@
 //! Same-build instance migration; never exposed as the document persistence format.
 
 use super::*;
-use sheetwrite_document::{from_json, style_problem, to_json};
+use sheetwrite_document::record::{from_json, to_json};
+use sheetwrite_document::style::style_problem;
 
 use crate::calc::NamedRangeRef;
 use crate::transfer::Writer;
@@ -356,7 +357,7 @@ impl CellStore {
 mod tests {
     use super::*;
     use crate::tests::support::test_clock;
-    use sheetwrite_document::SheetId;
+    use sheetwrite_document::document::SheetId;
 
     #[test]
     fn pivot_memory_transfer_rebuilds_from_resent_definition_without_formula_sources() {

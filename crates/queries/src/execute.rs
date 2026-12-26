@@ -1,6 +1,7 @@
-use sheetwrite_document::{
-    ObjectId, QueryColumn, QueryColumnIds, QueryColumnType, QueryCondition, QueryRename,
-    QueryRenames, QueryStep, QuerySteps, QueryTypeChange,
+use sheetwrite_document::document::ObjectId;
+use sheetwrite_document::query::{
+    QueryColumn, QueryColumnIds, QueryColumnType, QueryCondition, QueryRename, QueryRenames,
+    QueryStep, QuerySteps, QueryTypeChange,
 };
 
 use crate::budget::OutputBudget;

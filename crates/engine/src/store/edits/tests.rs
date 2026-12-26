@@ -1,12 +1,17 @@
 //! The plan of edits on a real store.
 
 use sheetwrite_base::{Area, Axis, CellPos, Col, LineShift, Lines, Row, Shift};
-use sheetwrite_document::{
-    apply_edits, check_edits, edits_from_json, from_json, AllowedChange, CellInput, Change,
-    DocumentChanges, EditOptions, EditResult, EditStatus, EditableWorkbook, EditedWorkbook,
-    Formula, Permissions, ProblemCode, RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId,
+use sheetwrite_document::address::SheetArea;
+use sheetwrite_document::cells::Formula;
+use sheetwrite_document::document::{DocumentChanges, SheetId};
+use sheetwrite_document::edit::{
+    apply_edits, check_edits, edits_from_json, AllowedChange, CellInput, Change, EditOptions,
+    EditResult, EditStatus, EditableWorkbook, EditedWorkbook, Permissions, RuleAnswer, RuleValue,
     TriedCell, UndoList,
 };
+use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_document::record::from_json;
+use sheetwrite_document::sheet::SettingsChange;
 
 use super::open_workbook::{MadeEdit, OpenWorkbook};
 use crate::shown_numbers::NumberFormatter;

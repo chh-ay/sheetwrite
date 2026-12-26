@@ -6,7 +6,8 @@ mod written_cell;
 use std::fmt;
 
 use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Row};
-use sheetwrite_document::{BlockSize, FileProblems, Problem};
+use sheetwrite_document::cells::BlockSize;
+use sheetwrite_document::problem::{FileProblems, Problem};
 
 pub use self::changed_cells::CellChange;
 pub use self::changed_cells::NewContent;

@@ -4,7 +4,7 @@
 use rustc_hash::FxHashSet;
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis};
-use sheetwrite_document::SheetName;
+use sheetwrite_document::sheet::SheetName;
 
 use super::NewWorkbook;
 use crate::defined_names::DefinedName;

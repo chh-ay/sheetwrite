@@ -9,7 +9,7 @@ use crate::convert::usize_from_u32;
 use crate::eval::place::FormulaOriginGuard;
 use crate::tables::TableEdit;
 use sheetwrite_base::{Axis, LineMove, LineShift, Lines, Shift};
-use sheetwrite_document::MadeBy;
+use sheetwrite_document::edit::MadeBy;
 
 impl CellStore {
     pub fn add_rows(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {

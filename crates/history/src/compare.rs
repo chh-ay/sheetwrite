@@ -1,5 +1,7 @@
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_document::{BlockCell, BlockContent, BlockSize, BlockStyles, CellBlock, CellOffset};
+use sheetwrite_document::cells::{
+    BlockCell, BlockContent, BlockSize, BlockStyles, CellBlock, CellOffset,
+};
 
 /// What changed in a cell. It compares what was typed, not what was calculated: a
 /// formula with another result but the same text is no change.

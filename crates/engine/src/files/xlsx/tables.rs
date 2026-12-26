@@ -1,4 +1,5 @@
-use sheetwrite_document::{FileProblems, MadeBy, ProblemCode};
+use sheetwrite_document::edit::MadeBy;
+use sheetwrite_document::problem::{FileProblems, ProblemCode};
 use sheetwrite_xlsx::Table;
 
 use crate::convert::usize_from_u32;

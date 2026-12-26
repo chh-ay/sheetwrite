@@ -1,5 +1,6 @@
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_document::{Color, FileProblems, PaletteIndex, Rgb, ThemeColor, Tint};
+use sheetwrite_document::problem::FileProblems;
+use sheetwrite_document::style::{Color, PaletteIndex, Rgb, ThemeColor, Tint};
 
 use crate::error::Result;
 use crate::file_words::FileWord;

@@ -3,7 +3,8 @@
 
 use std::mem;
 
-use sheetwrite_document::{ColumnId, ColumnName, QueryColumn as Column, QueryColumnType};
+use sheetwrite_document::address::{ColumnId, ColumnName};
+use sheetwrite_document::query::{QueryColumn as Column, QueryColumnType};
 use sheetwrite_queries::{ColumnParts, ColumnValues, Diagnostic, MixedParts, TextParts};
 use wasm_bindgen::prelude::*;
 

@@ -8,7 +8,7 @@ use std::io::Write;
 
 use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
-use sheetwrite_document::{FileProblems, Loss, ProblemCode};
+use sheetwrite_document::problem::{FileProblems, Loss, ProblemCode};
 use sheetwrite_xlsx::{ErrorReason, SpillObstacle, WrittenFormula};
 
 pub use self::workbook_cells::WorkbookCells;

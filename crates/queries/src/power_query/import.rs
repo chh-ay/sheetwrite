@@ -15,9 +15,9 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use sheetwrite_base::Axis;
-use sheetwrite_document::{
-    ColumnId, ColumnName, ObjectId, QueryColumn, QueryColumns, QueryName, QuerySteps, SavedQuery,
-};
+use sheetwrite_document::address::{ColumnId, ColumnName};
+use sheetwrite_document::document::ObjectId;
+use sheetwrite_document::query::{QueryColumn, QueryColumns, QueryName, QuerySteps, SavedQuery};
 
 use super::parse::{parse_section, Member};
 use super::syntax::Kind;

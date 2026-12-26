@@ -1,4 +1,4 @@
-use sheetwrite_document::BlockCell;
+use sheetwrite_document::cells::BlockCell;
 
 use super::CellStore;
 use crate::cells::{payload_num, payload_str_id};

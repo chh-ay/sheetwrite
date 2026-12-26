@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use rustc_hash::FxHashSet;
-use sheetwrite_document::{FileProblems, ProblemCode};
+use sheetwrite_document::problem::{FileProblems, ProblemCode};
 use sheetwrite_xlsx::{LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook};
 
 use super::names::{fixed_range, insert_as, report_name, FixedRange};

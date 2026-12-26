@@ -1,10 +1,13 @@
 use std::rc::Rc;
 
 use sheetwrite_base::{Area, Axis, CellPos, Col, LineMove, LineShift, Lines, Row};
-use sheetwrite_document::{
-    BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset, CellSource, Change, KeptCells,
-    MadeBy, NewFormula, SheetArea, SheetId, StyleRuns,
+use sheetwrite_document::address::SheetArea;
+use sheetwrite_document::cells::{
+    BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset, CellSource, NewFormula,
 };
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::{Change, KeptCells, MadeBy};
+use sheetwrite_document::style::StyleRuns;
 
 use crate::store::CellStore;
 

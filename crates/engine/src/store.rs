@@ -112,7 +112,8 @@ use edit_state::{EditState, WriteMode};
 use edits::room::EditedCells;
 use edits::undo_record::UndoRecorder;
 use sheetwrite_base::Area;
-use sheetwrite_document::{BlockParts, StyleTable};
+use sheetwrite_document::cells::BlockParts;
+use sheetwrite_document::style::StyleTable;
 use storage_limits::StorageLimits;
 use tabs::Tabs;
 

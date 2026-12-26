@@ -1,6 +1,7 @@
 //! Exported M must read back to the same steps, and unsupported M must stay text.
 
-use sheetwrite_document::{from_json, to_json, SavedQuery};
+use sheetwrite_document::query::SavedQuery;
+use sheetwrite_document::record::{from_json, to_json};
 
 use super::{emit_section, import_section, Loss, SectionImport};
 

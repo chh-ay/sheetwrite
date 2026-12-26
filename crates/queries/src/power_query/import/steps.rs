@@ -2,13 +2,17 @@
 //! rows, so an imported query is one that can run. The columns of a step never depend on the
 //! rows.
 
-use sheetwrite_document::{
-    CellText, Chosen, ColumnId, ColumnName, FiniteNumber, NewQueryColumn, ObjectId, QueryAggregate,
-    QueryAggregates, QueryColumnIds, QueryColumnType, QueryComparison, QueryCondition,
-    QueryConditions, QueryGrouping, QueryJoin, QueryJoinKey, QueryJoinKeys, QueryJoinKind,
-    QueryOperator, QueryRename, QueryRenames, QueryStep, QuerySummary, QueryTextSearch,
-    QueryTypeChange, QueryUnpivot, ScalarValue,
+use sheetwrite_document::address::{ColumnId, ColumnName};
+use sheetwrite_document::cells::{CellText, ScalarValue};
+use sheetwrite_document::document::ObjectId;
+use sheetwrite_document::edit::Chosen;
+use sheetwrite_document::query::{
+    NewQueryColumn, QueryAggregate, QueryAggregates, QueryColumnIds, QueryColumnType,
+    QueryComparison, QueryCondition, QueryConditions, QueryGrouping, QueryJoin, QueryJoinKey,
+    QueryJoinKeys, QueryJoinKind, QueryOperator, QueryRename, QueryRenames, QueryStep,
+    QuerySummary, QueryTextSearch, QueryTypeChange, QueryUnpivot,
 };
+use sheetwrite_document::record::FiniteNumber;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 

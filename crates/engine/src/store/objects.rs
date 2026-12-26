@@ -11,13 +11,15 @@ use crate::formula_rewrite::{remove_formula_sheet, rename_formula_sheet, shift_f
 use crate::formula_slots::FormulaBits;
 use crate::tables::TableEdit;
 use sheetwrite_base::{CellPos, Cut, LineMove, LineShift, PartShift, Shift};
-use sheetwrite_document::{
-    change_answer, document_as_changes, from_json_with, move_answer, objects_answer,
-    refusal_answer, shifted_areas, to_json, ChangeError, Document, DocumentChanges, DocumentObject,
-    DocumentRefusal, MadeBy, MovedCells, MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal,
-    ObjectScope, ObjectType, OnDemandCode, RecordError, RowOrder, SheetId, SheetName,
-    SheetVisibility, SortedRows, Tab, TabChange,
+use sheetwrite_document::document::{
+    change_answer, document_as_changes, move_answer, objects_answer, refusal_answer, shifted_areas,
+    ChangeError, Document, DocumentChanges, DocumentObject, DocumentRefusal, MovedObjects,
+    ObjectChanges, ObjectKey, ObjectRefusal, ObjectScope, ObjectType, SheetId,
 };
+use sheetwrite_document::edit::{MadeBy, MovedCells};
+use sheetwrite_document::record::{from_json_with, to_json, OnDemandCode, RecordError};
+use sheetwrite_document::sheet::{SheetName, SheetVisibility, Tab, TabChange};
+use sheetwrite_document::table::{RowOrder, SortedRows};
 
 /// The host sends the names of sheets and the frozen rows and columns, until the
 /// document holds the tabs and settings that people see.
@@ -100,7 +102,7 @@ pub(crate) enum ObjectMove<'a> {
 }
 
 impl CellStore {
-    /// The formulas with a [`sheetwrite_document::SpillHolder`], and the cells that
+    /// The formulas with a [`sheetwrite_document::cells::SpillHolder`], and the cells that
     /// have one but no formula any more, each once.
     pub(crate) fn spill_holders(&self) -> (FormulaBits, Vec<AbsCellKey>) {
         let mut marked = FormulaBits::default();

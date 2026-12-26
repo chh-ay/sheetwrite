@@ -125,7 +125,7 @@ pub use query::distinct::DistinctColumn;
 pub use query::find::FindSession;
 pub use query::sort_keys::text_ranks;
 pub use sheet_handle::SheetHandle;
-pub use sheetwrite_document::MadeBy;
+pub use sheetwrite_document::edit::MadeBy;
 pub use shown_numbers::NumberFormat;
 pub use shown_numbers::NumberFormatter;
 pub use stack::set_family_stack;

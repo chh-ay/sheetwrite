@@ -1,7 +1,8 @@
 use std::rc::Rc;
 
 use rustc_hash::FxHashSet;
-use sheetwrite_document::{CellInput, Formula, RuleAnswer, RuleValue, TriedCell};
+use sheetwrite_document::cells::Formula;
+use sheetwrite_document::edit::{CellInput, RuleAnswer, RuleValue, TriedCell};
 
 use super::rule_formulas::{reads_single_cells, reads_whole_ranges};
 use crate::calc::{ArrayLiteral, Ast, Func};
@@ -22,7 +23,7 @@ use sheetwrite_base::CellError;
 const LIST_ENTRIES_MAX: usize = 32_767;
 
 impl CellStore {
-    /// See [`sheetwrite_document::EditedWorkbook::rule_values`].
+    /// See [`sheetwrite_document::edit::EditedWorkbook::rule_values`].
     pub(super) fn rule_values(
         &mut self,
         sheet: SheetHandle,
@@ -96,7 +97,7 @@ impl CellStore {
         Some(in_cell.result_at(self, sheet, place, results))
     }
 
-    /// See [`sheetwrite_document::EditedWorkbook::list_answers`].
+    /// See [`sheetwrite_document::edit::EditedWorkbook::list_answers`].
     pub(super) fn list_answers(
         &self,
         sheet: SheetHandle,

@@ -4,7 +4,8 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::Area;
-use sheetwrite_document::{A1Reference, AffectedFormulas, Problem, ProblemCode};
+use sheetwrite_document::address::A1Reference;
+use sheetwrite_document::problem::{AffectedFormulas, Problem, ProblemCode};
 use sheetwrite_engine::{check_formula_syntax, function_names, local_names};
 
 use crate::formula_tokens::{BareName, FirstArgument, FormulaTokens};

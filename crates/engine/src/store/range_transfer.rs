@@ -1,5 +1,5 @@
 use sheetwrite_base::CellKind;
-use sheetwrite_document::{BlockContent, BlockFormula, BlockSize, CellBlock};
+use sheetwrite_document::cells::{BlockContent, BlockFormula, BlockSize, CellBlock};
 
 use super::*;
 use crate::cells::StyledCell;

@@ -7,7 +7,7 @@ use crate::{
     Error, ErrorKind, Excess, FileFormula, FormulaText, Input, Limits, PackageFault, PackageReader,
     PackageWriter, Result, Target, Token, WorkbookReader, XmlFault, XmlReader, ZipFault,
 };
-use sheetwrite_document::Problem;
+use sheetwrite_document::problem::Problem;
 
 const HYPERLINK: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";

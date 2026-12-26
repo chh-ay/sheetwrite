@@ -1,4 +1,4 @@
-use sheetwrite_document::ObjectId;
+use sheetwrite_document::document::ObjectId;
 
 use super::super::{import_section, Loss, SectionImport};
 use crate::column::{Batch, Column, Value};

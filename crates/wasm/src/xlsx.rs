@@ -4,7 +4,9 @@ use std::io::Cursor;
 
 use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::{Area, CellPos, Col, Row};
-use sheetwrite_document::{problems_answer, to_json, FileProblems};
+use sheetwrite_document::document::problems_answer;
+use sheetwrite_document::problem::FileProblems;
+use sheetwrite_document::record::to_json;
 use sheetwrite_engine::files::xlsx::{
     FoundValue, ImportError, ImportOptions, Limits, LoadRefusal, LoadedWorkbook,
 };

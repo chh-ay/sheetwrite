@@ -4,7 +4,8 @@ use std::path::Path;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, CellPos, Col, Row};
-use sheetwrite_document::{BlockCell, CellOffset, FormatCode, NumberFormat, Style};
+use sheetwrite_document::cells::{BlockCell, CellOffset};
+use sheetwrite_document::style::{FormatCode, NumberFormat, Style};
 
 use super::shown;
 use crate::{

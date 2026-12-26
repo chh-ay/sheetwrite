@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use sheetwrite_document::CellInput;
+use sheetwrite_document::edit::CellInput;
 
 pub use super::text_value::DateOrder;
 use super::text_value::{

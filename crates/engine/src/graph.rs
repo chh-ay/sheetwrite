@@ -1054,7 +1054,7 @@ mod tests {
     use super::{DirtyCells, DirtyRect};
     use crate::store::CellStore;
     use crate::tests::support::test_clock;
-    use sheetwrite_document::MadeBy;
+    use sheetwrite_document::edit::MadeBy;
 
     /// Every occupied formula slot is the formula indexed at its location,
     /// and no sheet indexes more formulas than there are occupied slots.

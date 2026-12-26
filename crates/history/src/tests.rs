@@ -1,7 +1,7 @@
 use super::*;
 use crate::test_blocks::{block, Input};
 use sheetwrite_base::{LineMove, Lines};
-use sheetwrite_document::CellBlock;
+use sheetwrite_document::cells::CellBlock;
 
 fn rows(first: u32, count: u32) -> Lines {
     Lines::new(Axis::Row, first, count).unwrap()

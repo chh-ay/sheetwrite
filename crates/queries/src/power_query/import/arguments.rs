@@ -1,4 +1,4 @@
-use sheetwrite_document::QueryColumnType;
+use sheetwrite_document::query::QueryColumnType;
 
 use super::{refuse, Outcome};
 use crate::name_index::NameIndex;

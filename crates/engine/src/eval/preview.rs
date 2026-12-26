@@ -4,7 +4,8 @@
 //! RANDBETWEEN, RANDARRAY) and host functions; the limits of `preview_limits` keep a preview within
 //! its time budget.
 
-use sheetwrite_document::{is_within, Formula};
+use sheetwrite_document::cells::Formula;
+use sheetwrite_document::record::is_within;
 
 use crate::calc::{Ast, NameUse};
 use crate::cells::{encode_num, encode_str_id};

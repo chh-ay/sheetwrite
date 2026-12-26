@@ -2,7 +2,9 @@
 //! cells do.
 
 use sheetwrite_base::{Area, Axis, CellPos, LineShift, Lines, PartShift, Shift};
-use sheetwrite_document::{Change, ChangeRefusal, MadeBy, ObjectChanges, SheetArea, SheetId};
+use sheetwrite_document::address::SheetArea;
+use sheetwrite_document::document::{ObjectChanges, SheetId};
+use sheetwrite_document::edit::{Change, ChangeRefusal, MadeBy};
 
 use super::sorts_and_cuts::first_of;
 use crate::convert::{u32_from_usize, usize_from_u32};

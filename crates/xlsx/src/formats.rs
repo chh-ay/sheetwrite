@@ -3,7 +3,7 @@
 mod read;
 mod write;
 
-use sheetwrite_document::{
+use sheetwrite_document::style::{
     FontFamily, HorizontalAlignment, LineStyle, Pattern, ReadingOrder, RotationDegrees,
     TextPosition, TextRotation, ThemeColor, ThemeFont, Underline, VerticalAlignment,
 };

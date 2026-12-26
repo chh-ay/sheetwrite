@@ -1,6 +1,8 @@
 //! A workbook as everything outside the engine sees it.
 
-use sheetwrite_document::{apply_edits, check_edits, Edit, EditOptions, EditResult, Permissions};
+use sheetwrite_document::edit::{
+    apply_edits, check_edits, Edit, EditOptions, EditResult, Permissions,
+};
 
 use crate::shown_numbers::NumberFormatter;
 use crate::store::edits::open_workbook::OpenWorkbook;

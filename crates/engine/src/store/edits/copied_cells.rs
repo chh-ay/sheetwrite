@@ -1,8 +1,9 @@
 //! What a copy of cells takes along, and what a paste makes of the formats.
 
-use sheetwrite_document::{
-    CopiedCells, CopiedStyles, SheetArea, SheetId, Style, StyleId, StyleRuns,
-};
+use sheetwrite_document::address::SheetArea;
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::{CopiedCells, CopiedStyles};
+use sheetwrite_document::style::{Style, StyleId, StyleRuns};
 
 use super::held_cells::cells_of;
 use super::typing::columns_of;

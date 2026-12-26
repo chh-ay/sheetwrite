@@ -1,10 +1,11 @@
 //! Marks tell everyone which of two spills that want one cell holds it.
 
 use sheetwrite_base::Area;
-use sheetwrite_document::{
-    ChangeRefusal, DocumentObject, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope,
-    ObjectType, SpillHolder,
+use sheetwrite_document::cells::SpillHolder;
+use sheetwrite_document::document::{
+    DocumentObject, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType,
 };
+use sheetwrite_document::edit::ChangeRefusal;
 
 use super::undo_record::cell_at;
 use crate::eval::SpillHolderChange;

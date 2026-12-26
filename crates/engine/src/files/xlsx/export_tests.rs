@@ -2,7 +2,7 @@
 
 use std::io::Cursor;
 
-use sheetwrite_document::{FileProblems, ProblemCode};
+use sheetwrite_document::problem::{FileProblems, ProblemCode};
 use sheetwrite_xlsx::{Limits, NewSheet, NewWorkbook, PackageReader};
 
 use super::export::{
@@ -32,9 +32,9 @@ struct Exported {
 
 fn started_sheet() -> SheetWriter<Vec<u8>> {
     let mut formats = sheetwrite_xlsx::NewFormats::default();
-    let mut bold = sheetwrite_document::Style::default();
+    let mut bold = sheetwrite_document::style::Style::default();
     bold.font.bold = Some(true);
-    let mut italic = sheetwrite_document::Style::default();
+    let mut italic = sheetwrite_document::style::Style::default();
     italic.font.italic = Some(true);
     assert_eq!(
         [bold, italic].map(|format| formats.place_of(format)),

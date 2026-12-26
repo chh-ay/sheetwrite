@@ -2,7 +2,7 @@
 //!
 //! In Excel the spill that holds the cells keeps them, also after the workbook
 //! was saved and opened again. What ran first is not part of a workbook, so the
-//! workbook stores it: a [`SpillHolder`](sheetwrite_document::SpillHolder) marks a
+//! workbook stores it: a [`SpillHolder`](sheetwrite_document::cells::SpillHolder) marks a
 //! holder that would otherwise lose the cells. Everyone with the same formulas and
 //! marks then sees the same spills, whatever their engine calculated before.
 //!

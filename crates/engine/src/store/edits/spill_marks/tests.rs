@@ -1,5 +1,7 @@
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
-use sheetwrite_document::{from_json, Change, ObjectChanges, PassedEdit, SheetId, Undo};
+use sheetwrite_document::document::{ObjectChanges, SheetId};
+use sheetwrite_document::edit::{Change, PassedEdit, Undo};
+use sheetwrite_document::record::from_json;
 
 use crate::eval::RandomSource;
 use crate::store::edits::made_changes::tests::{block, cells, Content};

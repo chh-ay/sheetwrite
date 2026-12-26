@@ -4,7 +4,7 @@
 use crate::permute::PERMUTE_PARTIAL_SPILL;
 use crate::store::{CellStore, BLOCK_INVALID, BLOCK_OK};
 use crate::tests::support::{shown, write_number_column};
-use sheetwrite_document::MadeBy;
+use sheetwrite_document::edit::MadeBy;
 
 const ROWS: usize = 6;
 const COLS: usize = 4;

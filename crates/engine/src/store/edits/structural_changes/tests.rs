@@ -1,5 +1,6 @@
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
-use sheetwrite_document::{Change, ChangeRefusal, SheetId};
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::{Change, ChangeRefusal};
 
 use crate::store::edits::made_changes::tests::{store, COLUMNS, ROWS};
 use crate::store::pivot_tests::{fixture, install, SUM};

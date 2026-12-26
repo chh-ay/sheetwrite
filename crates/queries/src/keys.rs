@@ -1,6 +1,6 @@
 use std::cmp::Ordering;
 
-use sheetwrite_document::QueryColumnIds;
+use sheetwrite_document::query::QueryColumnIds;
 
 use crate::buffers::{at, flat_index, row_index};
 use crate::column::{compare, Batch, Value};

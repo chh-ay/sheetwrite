@@ -2,7 +2,8 @@
 //! including the conditional-format rules evaluated against it.
 
 use rustc_hash::FxHashMap;
-use sheetwrite_document::{is_within, Formula};
+use sheetwrite_document::cells::Formula;
+use sheetwrite_document::record::is_within;
 use std::cell::RefCell;
 use std::rc::Rc;
 

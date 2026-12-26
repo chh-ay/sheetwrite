@@ -14,7 +14,7 @@ mod syntax;
 pub use import::{import_section, SectionImport, Unsupported};
 pub use section_text::{emit_section, Section};
 
-use sheetwrite_document::QueryJoinKind;
+use sheetwrite_document::query::QueryJoinKind;
 
 /// Culture of every exported type conversion, so a refresh does not depend on the user's locale.
 const CULTURE: &str = "en-US";

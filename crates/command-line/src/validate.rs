@@ -3,7 +3,8 @@ use std::io::{self, Write};
 use serde::Serialize;
 use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::Area;
-use sheetwrite_document::{A1Reference, Problem, ProblemCode, ProblemSeverity};
+use sheetwrite_document::address::A1Reference;
+use sheetwrite_document::problem::{Problem, ProblemCode, ProblemSeverity};
 
 use crate::arguments::CalculationArguments;
 use crate::calculation::{CalculatedFormula, Calculation, ResultKind};

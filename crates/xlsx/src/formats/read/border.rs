@@ -1,4 +1,5 @@
-use sheetwrite_document::{Border, Borders, Color, DiagonalBorder, FileProblems};
+use sheetwrite_document::problem::FileProblems;
+use sheetwrite_document::style::{Border, Borders, Color, DiagonalBorder};
 
 use super::color::Palette;
 use super::flag;

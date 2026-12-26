@@ -1,4 +1,5 @@
-use sheetwrite_document::{is_within, CellText};
+use sheetwrite_document::cells::CellText;
+use sheetwrite_document::record::is_within;
 
 use crate::calc::Func;
 use crate::convert::excel_integer;

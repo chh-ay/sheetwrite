@@ -1,5 +1,5 @@
 use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineShift, Lines, Row, Shift};
-use sheetwrite_document::ObjectChanges;
+use sheetwrite_document::document::ObjectChanges;
 
 use crate::sheet_handle::SheetHandle;
 use crate::store::objects::ObjectMove;

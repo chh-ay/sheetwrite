@@ -11,7 +11,7 @@ use crate::spreadsheet::{check_root, has_flag, parse_error, read_text, relations
 use crate::subjects::LINKED_WORKBOOKS;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
-use sheetwrite_document::FileProblems;
+use sheetwrite_document::problem::FileProblems;
 
 /// Far more than a workbook has; each takes memory even without a name.
 const SHEETS_MAX: usize = 65_536;

@@ -9,7 +9,7 @@ use crate::{
     LinkedSheet, LinkedValue, LinkedWorkbook, PackageWriter, Result, SheetFault, Table,
     TableColumn, Target, TotalFunction, WorkbookReader,
 };
-use sheetwrite_document::ProblemCode;
+use sheetwrite_document::problem::ProblemCode;
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";

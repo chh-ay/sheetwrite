@@ -1,4 +1,4 @@
-use sheetwrite_document::Undo;
+use sheetwrite_document::edit::Undo;
 
 use crate::sheet_handle::SheetHandle;
 use crate::store::edits::made_changes::tests::{

@@ -8,7 +8,7 @@ use crate::problem::MACRO_NAME;
 use crate::spreadsheet::read_text;
 use crate::xml::reader::XmlReader;
 use crate::xml::tag::StartTag;
-use sheetwrite_document::FileProblems;
+use sheetwrite_document::problem::FileProblems;
 
 /// A name as the file has it. Excel's own begin with `_xlnm.`, such as `_xlnm.Print_Area`.
 #[derive(Debug, Clone, PartialEq, Eq)]

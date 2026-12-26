@@ -1,7 +1,8 @@
-use sheetwrite_document::{
-    Alignment, Border, Borders, BuiltInFormat, CellProtection, Color, FileProblems, Fill, Font,
-    FontName, FontSize, Gradient, GradientShape, Loss, NumberFormat, Pattern, PatternFill,
-    ProblemCode, Rgb, Style, CELL_FORMATS_MAX,
+use sheetwrite_document::problem::{FileProblems, Loss, ProblemCode};
+use sheetwrite_document::style::{
+    Alignment, Border, Borders, BuiltInFormat, CellProtection, Color, Fill, Font, FontName,
+    FontSize, Gradient, GradientShape, NumberFormat, Pattern, PatternFill, Rgb, Style,
+    CELL_FORMATS_MAX,
 };
 
 use super::{number_of_rotation, Use};

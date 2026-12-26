@@ -1,5 +1,6 @@
 use sheetwrite_base::{Axis, LineMove, LineShift, Lines};
-use sheetwrite_document::{Change, SheetId};
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::Change;
 
 use super::tests::{shift_on, with_a_pivot};
 use crate::store::edits::changes_in_steps::WholeEdit;

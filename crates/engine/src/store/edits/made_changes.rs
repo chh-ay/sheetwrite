@@ -2,10 +2,13 @@
 
 use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, CellPos};
-use sheetwrite_document::{
-    BlockCell, BlockError, BlockParts, BlockSize, CellBlock, CellOffset, Change, ChangeRefusal,
-    MadeBy, NoRoom, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
+use sheetwrite_document::address::SheetArea;
+use sheetwrite_document::cells::{
+    BlockCell, BlockError, BlockParts, BlockSize, CellBlock, CellOffset,
 };
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::{Change, ChangeRefusal, MadeBy, NoRoom, ScatteredCells, Undo};
+use sheetwrite_document::style::StyleRuns;
 
 use super::cells_before::parts_of;
 use super::held_cells::{cells_of, Place};

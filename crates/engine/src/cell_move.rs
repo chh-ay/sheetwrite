@@ -23,7 +23,8 @@ use crate::types::{cell_key, FormulaEntry, KIND_FORMULA};
 use sheetwrite_base::{
     Area, Axis, Carried, CellPos, Cut, CutAway, LineShift, Lines, PartShift, Shift,
 };
-use sheetwrite_document::{MadeBy, ObjectChanges};
+use sheetwrite_document::document::ObjectChanges;
+use sheetwrite_document::edit::MadeBy;
 
 /// One corner of a block: its sheet and its top-left cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

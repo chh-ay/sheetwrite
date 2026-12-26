@@ -2,7 +2,10 @@
 //! record until undo moves to the engine.
 
 use sheetwrite_base::{Area, CellPos};
-use sheetwrite_document::{BlockError, BlockParts, Change, NoRoom, SheetId, StyleRuns, Undo};
+use sheetwrite_document::cells::{BlockError, BlockParts};
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::{Change, NoRoom, Undo};
+use sheetwrite_document::style::StyleRuns;
 
 use super::held_cells::cells_of;
 use super::room::{corners, EditedCells};

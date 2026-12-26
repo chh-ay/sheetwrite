@@ -3,7 +3,8 @@
 use std::mem;
 
 use sheetwrite_base::number_conversion::u32_from_usize;
-use sheetwrite_document::{from_json, to_json, SavedQuery};
+use sheetwrite_document::query::SavedQuery;
+use sheetwrite_document::record::{from_json, to_json};
 use sheetwrite_queries::{emit_section, import_section, Diagnostic, Loss, Unsupported};
 use wasm_bindgen::prelude::*;
 

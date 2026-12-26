@@ -1,4 +1,4 @@
-use sheetwrite_document::{FileProblems, ProblemCode};
+use sheetwrite_document::problem::{FileProblems, ProblemCode};
 use sheetwrite_xlsx::DefinedName;
 
 use super::linked_workbooks::LinkedWorkbooks;

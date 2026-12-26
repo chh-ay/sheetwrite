@@ -1,9 +1,9 @@
 //! Rows in a new order, and cells that are cut and pasted.
 
 use sheetwrite_base::{Area, Axis, CellPos, Cut};
-use sheetwrite_document::{
-    BlockParts, Change, ChangeRefusal, MadeBy, ObjectChanges, RowSort, SheetId,
-};
+use sheetwrite_document::cells::BlockParts;
+use sheetwrite_document::document::{ObjectChanges, SheetId};
+use sheetwrite_document::edit::{Change, ChangeRefusal, MadeBy, RowSort};
 
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;

@@ -1,4 +1,5 @@
-use sheetwrite_document::{Alignment, FileProblems, Indent, RelativeIndent};
+use sheetwrite_document::problem::FileProblems;
+use sheetwrite_document::style::{Alignment, Indent, RelativeIndent};
 
 use crate::file_words::FileWord;
 use crate::formats::rotation_from_number;

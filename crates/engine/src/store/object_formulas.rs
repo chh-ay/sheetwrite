@@ -4,9 +4,10 @@ use super::*;
 use crate::calc::RefFlags;
 use crate::formula_rewrite::{rewrite_references, OnSheet, WrittenSheet};
 use sheetwrite_base::Axis;
-use sheetwrite_document::{
-    FormulaReference, FormulaReferences, ReferenceEnd, ReferenceLines, SheetId,
+use sheetwrite_document::cells::{
+    FormulaReference, FormulaReferences, ReferenceEnd, ReferenceLines,
 };
+use sheetwrite_document::document::SheetId;
 
 pub(super) struct ObjectFormulas<'a> {
     pub(super) tabs: &'a Tabs,

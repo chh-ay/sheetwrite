@@ -1,6 +1,6 @@
 //! What the reader keeps in another form than the file has it. What nothing reads is in `skipped`.
 
-use sheetwrite_document::{FileProblems, Loss, ProblemCode};
+use sheetwrite_document::problem::{FileProblems, Loss, ProblemCode};
 
 pub(crate) const RICH_TEXT: Loss<'static> = (
     ProblemCode::RichText,

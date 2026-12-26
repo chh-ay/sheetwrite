@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, CellPos};
-use sheetwrite_document::{A1Reference, BlockCell, Problem, ProblemCode};
+use sheetwrite_document::address::A1Reference;
+use sheetwrite_document::cells::BlockCell;
+use sheetwrite_document::problem::{Problem, ProblemCode};
 use sheetwrite_xlsx::{CellChange, Limits, NewContent, SheetChanges, WorkbookReader, WrittenValue};
 
 use crate::arguments::{FileArguments, SaveArguments};

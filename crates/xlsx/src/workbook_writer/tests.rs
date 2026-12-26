@@ -8,7 +8,7 @@ mod refusals;
 use std::io::Cursor;
 
 use sheetwrite_base::{Axis, CellError, CellPos, Lines};
-use sheetwrite_document::{Font, FontName, FontSize, Style};
+use sheetwrite_document::style::{Font, FontName, FontSize, Style};
 
 use crate::address::{parse_area, parse_cell};
 use crate::workbook_tests::kept_differently;

@@ -1,5 +1,6 @@
 use sheetwrite_base::{Area, CellError};
-use sheetwrite_document::{BlockCell, BlockFormula, Problem};
+use sheetwrite_document::cells::{BlockCell, BlockFormula};
+use sheetwrite_document::problem::Problem;
 use sheetwrite_xlsx::{Input, PlacedBlock, RowSettings, SheetReader, Table};
 
 use super::date_shift::DateShift;

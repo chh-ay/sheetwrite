@@ -1,7 +1,7 @@
 use std::io::Cursor;
 
 use sheetwrite_base::{Area, CellPos, Col, Row};
-use sheetwrite_document::{FileProblems, ProblemCode};
+use sheetwrite_document::problem::{FileProblems, ProblemCode};
 use sheetwrite_xlsx::{Limits, LinkedWorkbook};
 
 use super::linked_workbooks::LinkedWorkbooks;

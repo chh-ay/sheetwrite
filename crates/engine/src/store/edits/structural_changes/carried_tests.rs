@@ -2,7 +2,9 @@
 //! workbook as editing the lines first and then making what is left of it.
 
 use sheetwrite_base::{Axis, Cut, LineMove, LineShift, Lines, Shift};
-use sheetwrite_document::{Change, PassedEdit, RowOrder, RowSort, SheetId};
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::{Change, PassedEdit, RowSort};
+use sheetwrite_document::table::RowOrder;
 
 use super::tests::{everything, shift_on};
 use crate::store::edits::made_changes::tests::{area, at, block, cells, Content};

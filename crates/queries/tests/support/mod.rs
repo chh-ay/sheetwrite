@@ -4,7 +4,8 @@
     reason = "test helpers: a fixture that does not parse fails the test"
 )]
 
-use sheetwrite_document::{from_json, QuerySource, QuerySteps};
+use sheetwrite_document::query::{QuerySource, QuerySteps};
+use sheetwrite_document::record::from_json;
 use sheetwrite_queries::{parse_source, Batch, Limits};
 
 /// The id, name and type of each column.

@@ -1,7 +1,8 @@
 //! When an operation of a transaction is refused, the host takes the others back, and the same
 //! cells are unsaved again.
 
-use sheetwrite_document::{NoRoom, SheetId};
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::NoRoom;
 
 use super::CellStore;
 use crate::cells::UnsavedCell;

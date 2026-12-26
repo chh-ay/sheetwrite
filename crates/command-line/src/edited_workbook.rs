@@ -4,14 +4,21 @@ use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use sheetwrite_base::{Area, Axis, CellPos, Lines};
-use sheetwrite_document::{
-    AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, CellInput, Change,
-    ChangeRefusal, CopiedCells, CopiedStyles, EditOptions, EditableWorkbook, EditedSheet,
-    EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState, NoOrder,
-    NoTyping, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove,
-    RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table,
-    TriedCell, TypedCells, UndoList, ValidationRule,
+use sheetwrite_document::address::SheetArea;
+use sheetwrite_document::cells::{
+    BlockCell, BlockSize, CellBlock, Formula, FormulaReference, FormulaReferences,
 };
+use sheetwrite_document::document::{ObjectType, RowsToRemove, SheetId};
+use sheetwrite_document::edit::{
+    AllowedChange, CalculatedCells, CellInput, Change, ChangeRefusal, CopiedCells, CopiedStyles,
+    EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook, FillRule, LockState, NoOrder,
+    NoTyping, Permissions, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells,
+    UndoList,
+};
+use sheetwrite_document::rule::ValidationRule;
+use sheetwrite_document::sheet::{ProtectedRange, SheetProtection};
+use sheetwrite_document::style::{Style, StyleRuns};
+use sheetwrite_document::table::{RowOrder, SortKeys, Table};
 use sheetwrite_engine::check_formula_syntax;
 
 use crate::formula_text::moved_formula;

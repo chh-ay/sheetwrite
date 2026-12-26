@@ -6,7 +6,7 @@ use crate::calc::{SHEET_COLS, SHEET_ROWS};
 use crate::cells::CellStorage;
 use crate::convert::usize_from_u32;
 use sheetwrite_base::{CellPos, Col, Row};
-use sheetwrite_document::SheetId;
+use sheetwrite_document::document::SheetId;
 
 impl CellStore {
     /// Fails when the sheet is too large to hold.

@@ -1,7 +1,7 @@
 //! Reports what a file holds that nothing here reads. Anything unknown counts as able to change
 //! results, so a new kind of content can't make a recalculation wrong unnoticed.
 
-use sheetwrite_document::{FileProblems, Loss, ProblemCode};
+use sheetwrite_document::problem::{FileProblems, Loss, ProblemCode};
 
 use crate::date_system::DateSystem;
 use crate::error::Result;

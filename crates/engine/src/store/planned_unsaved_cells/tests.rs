@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use sheetwrite_document::MadeBy;
+use sheetwrite_document::edit::MadeBy;
 
 use super::*;
 use crate::store::edits::made_changes::tests::{index, Random};

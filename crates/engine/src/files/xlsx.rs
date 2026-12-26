@@ -28,7 +28,7 @@ use std::io::{Read, Seek};
 
 pub use crate::store::bulk_load::LoadRefusal;
 use sheetwrite_base::Area;
-use sheetwrite_document::{FileProblems, Loss, Problem, ProblemCode};
+use sheetwrite_document::problem::{FileProblems, Loss, Problem, ProblemCode};
 pub use sheetwrite_xlsx::Limits;
 use sheetwrite_xlsx::{DefinedName, RowSettings, Table, WorkbookReader};
 

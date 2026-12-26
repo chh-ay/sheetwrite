@@ -4,10 +4,13 @@
 mod from_document;
 
 use sheetwrite_base::{Axis, LineShift};
-use sheetwrite_document::{
-    ColumnId, DocumentObject, HeaderText, MadeBy, ObjectChange, ObjectChanges, ObjectId, ObjectKey,
-    ObjectScope, ObjectType, Table as TableInDocument, TableColumn as ColumnInDocument,
-    TableColumns, TableName,
+use sheetwrite_document::address::ColumnId;
+use sheetwrite_document::document::{
+    DocumentObject, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType,
+};
+use sheetwrite_document::edit::MadeBy;
+use sheetwrite_document::table::{
+    HeaderText, Table as TableInDocument, TableColumn as ColumnInDocument, TableColumns, TableName,
 };
 
 use super::lost_formulas::CellBefore;

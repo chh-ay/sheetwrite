@@ -1,6 +1,8 @@
-use sheetwrite_document::{
-    Color, FileProblems, Fill, FiniteNumber, Fraction, Gradient, GradientShape, GradientStop,
-    GradientStops, InnerRectangle, Pattern, PatternFill,
+use sheetwrite_document::problem::FileProblems;
+use sheetwrite_document::record::FiniteNumber;
+use sheetwrite_document::style::{
+    Color, Fill, Fraction, Gradient, GradientShape, GradientStop, GradientStops, InnerRectangle,
+    Pattern, PatternFill,
 };
 
 use super::color::Palette;

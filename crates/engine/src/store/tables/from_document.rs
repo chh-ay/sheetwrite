@@ -1,9 +1,10 @@
 //! The document holds the tables, and decides where they go when cells move. Here is
 //! what formulas need of them, which is read again when a table changes.
 
-use sheetwrite_document::{
-    DocumentObject, ObjectChanges, ObjectKey, ObjectScope, ObjectType, Table as TableInDocument,
+use sheetwrite_document::document::{
+    DocumentObject, ObjectChanges, ObjectKey, ObjectScope, ObjectType,
 };
+use sheetwrite_document::table::Table as TableInDocument;
 
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;

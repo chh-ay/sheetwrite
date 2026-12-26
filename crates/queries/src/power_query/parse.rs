@@ -11,7 +11,7 @@ use std::ops::Range;
 
 use super::syntax::{Expr, Junction, Kind};
 use sheetwrite_base::number_conversion::f64_from_u64;
-use sheetwrite_document::QueryOperator;
+use sheetwrite_document::query::QueryOperator;
 
 /// Keeps hostile text from exhausting the stack. An exported condition takes two levels per
 /// nesting, and a saved one is nested 48 times at most; the rest is for what stands around it.

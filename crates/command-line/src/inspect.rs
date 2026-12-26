@@ -3,7 +3,8 @@ use std::io::{self, Write};
 use serde::Serialize;
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos};
-use sheetwrite_document::{A1Reference, AffectedFormulas, Problem, ProblemCode};
+use sheetwrite_document::address::A1Reference;
+use sheetwrite_document::problem::{AffectedFormulas, Problem, ProblemCode};
 use sheetwrite_xlsx::Visibility;
 
 use crate::arguments::InspectArguments;

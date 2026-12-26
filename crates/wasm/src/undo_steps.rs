@@ -3,9 +3,11 @@
 use std::rc::Rc;
 
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
-use sheetwrite_document::{
+use sheetwrite_document::address::SheetArea;
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::{
     ActionId, AfterRefusal, Direction, NewStep, NextTry, OthersCells, OthersLines, Outcome,
-    Refusal, SheetArea, SheetId, StepId, StepLimits, StepPart, TakenStep,
+    Refusal, StepId, StepLimits, StepPart, TakenStep,
 };
 use wasm_bindgen::prelude::*;
 
@@ -17,7 +19,7 @@ use crate::formula_text::{areas_of, corners_of};
 /// Lists of parts are pairs of numbers: the action, and the bytes it holds.
 #[wasm_bindgen]
 #[derive(Debug)]
-pub struct UndoSteps(sheetwrite_document::UndoSteps);
+pub struct UndoSteps(sheetwrite_document::edit::UndoSteps);
 
 const fn direction(is_undo: bool) -> Direction {
     if is_undo {
@@ -67,7 +69,9 @@ impl UndoSteps {
     #[wasm_bindgen(constructor)]
     #[must_use]
     pub fn new() -> Self {
-        Self(sheetwrite_document::UndoSteps::new(StepLimits::default()))
+        Self(sheetwrite_document::edit::UndoSteps::new(
+            StepLimits::default(),
+        ))
     }
 
     /// All steps, for a new copy of this module; `fromMemoryState` reads them there.
@@ -80,7 +84,7 @@ impl UndoSteps {
     /// Throws when the bytes don't come from `exportMemoryState` of the same build.
     #[wasm_bindgen(js_name = fromMemoryState)]
     pub fn from_memory_state(bytes: &[u8]) -> Result<Self, JsError> {
-        sheetwrite_document::UndoSteps::from_bytes(bytes, StepLimits::default())
+        sheetwrite_document::edit::UndoSteps::from_bytes(bytes, StepLimits::default())
             .map(Self)
             .ok_or_else(|| JsError::new("invalid undo steps"))
     }

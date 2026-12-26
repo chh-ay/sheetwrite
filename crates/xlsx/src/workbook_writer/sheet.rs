@@ -7,7 +7,8 @@ use rustc_hash::FxHashSet;
 use sheetwrite_base::a1_notation::write_area;
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, CellPos, Row};
-use sheetwrite_document::{is_within, CellText};
+use sheetwrite_document::cells::CellText;
+use sheetwrite_document::record::is_within;
 
 use super::pieces::{Ids, SheetPieces};
 use super::tables::{NewTable, TableRow};

@@ -1,6 +1,7 @@
 //! Fills with a series, on a real store. The results are Excel's.
 
-use sheetwrite_document::{EditStatus, ProblemCode};
+use sheetwrite_document::edit::EditStatus;
+use sheetwrite_document::problem::ProblemCode;
 
 use super::{apply, codes, store};
 use crate::store::CellStore;

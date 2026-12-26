@@ -1,4 +1,5 @@
-use sheetwrite_document::{FileProblems, Font, FontName, FontSize, Underline};
+use sheetwrite_document::problem::FileProblems;
+use sheetwrite_document::style::{Font, FontName, FontSize, Underline};
 
 use super::color::Palette;
 use crate::error::Result;

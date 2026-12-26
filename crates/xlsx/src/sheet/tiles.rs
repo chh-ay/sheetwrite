@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use rustc_hash::FxHashMap;
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Axis, CellError, CellPos, Col};
-use sheetwrite_document::{
+use sheetwrite_document::cells::{
     BlockError, BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset, CellSource,
     NewFormula, TextId,
 };

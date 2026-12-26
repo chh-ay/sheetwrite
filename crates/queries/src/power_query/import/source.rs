@@ -1,5 +1,5 @@
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_document::{
+use sheetwrite_document::query::{
     CsvSource, Delimiter, HostSource, JsonSource, PublicLocator, QueryColumnType, QueryColumns,
     QuerySource, RecordPath, SourceId,
 };

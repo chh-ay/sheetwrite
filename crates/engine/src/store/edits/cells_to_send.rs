@@ -2,11 +2,12 @@ use std::borrow::Cow;
 
 use rustc_hash::FxHashMap;
 use sheetwrite_base::{Axis, Shift};
-use sheetwrite_document::{
+use sheetwrite_document::cells::{
     BlockCell, BlockError, BlockParts, BlockSize, BlockStyles, CellBlock, CellBlockBuilder,
-    CellOffset, CellSource, FormulaFollow, KeptCells, KeptContent, KeptPiece, NewFormula, StyleRun,
-    StyleRuns, TextId,
+    CellOffset, CellSource, NewFormula, TextId,
 };
+use sheetwrite_document::edit::{FormulaFollow, KeptCells, KeptContent, KeptPiece};
+use sheetwrite_document::style::{StyleRun, StyleRuns};
 
 use crate::formula_rewrite::{formula_after_shifts, rename_formula_sheet};
 use crate::sheet_handle::SheetHandle;

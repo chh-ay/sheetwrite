@@ -2,9 +2,8 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 
 use serde::Serialize;
-use sheetwrite_document::{
-    apply_edits, edits_from_json, Edit, EditOptions, EditStatus, Problem, ProblemCode,
-};
+use sheetwrite_document::edit::{apply_edits, edits_from_json, Edit, EditOptions, EditStatus};
+use sheetwrite_document::problem::{Problem, ProblemCode};
 
 use crate::arguments::EditArguments;
 use crate::calculation::Calculation;

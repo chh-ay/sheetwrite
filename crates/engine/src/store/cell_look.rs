@@ -1,10 +1,9 @@
 //! Which style a cell shows: its own, else that of its link on that of its column.
 
 use sheetwrite_base::{Area, Axis, CellPos, Col, Lines};
-use sheetwrite_document::{
-    Color, DocumentObject, Font, ObjectScope, ObjectType, Rgb, SheetArea, SheetId, Style, StyleId,
-    Tint, Underline,
-};
+use sheetwrite_document::address::SheetArea;
+use sheetwrite_document::document::{DocumentObject, ObjectScope, ObjectType, SheetId};
+use sheetwrite_document::style::{Color, Font, Rgb, Style, StyleId, Tint, Underline};
 
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::store::CellStore;

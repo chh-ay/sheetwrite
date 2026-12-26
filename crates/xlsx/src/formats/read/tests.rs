@@ -1,12 +1,13 @@
 use std::io::Cursor;
 
-use sheetwrite_document::{
-    Alignment, Border, Borders, BuiltInFormat, CellProtection, Color, DiagonalBorder, Fill,
-    FiniteNumber, Font, FontFamily, FontName, FontSize, FormatCode, Fraction, Gradient,
-    GradientShape, GradientStop, GradientStops, HorizontalAlignment, Indent, InnerRectangle,
-    LineStyle, NumberFormat, PaletteIndex, Pattern, PatternFill, ProblemCode, RelativeIndent, Rgb,
-    RotationDegrees, Style, TextPosition, TextRotation, ThemeColor, ThemeFont, Tint, Underline,
-    VerticalAlignment,
+use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_document::record::FiniteNumber;
+use sheetwrite_document::style::{
+    Alignment, Border, Borders, BuiltInFormat, CellProtection, Color, DiagonalBorder, Fill, Font,
+    FontFamily, FontName, FontSize, FormatCode, Fraction, Gradient, GradientShape, GradientStop,
+    GradientStops, HorizontalAlignment, Indent, InnerRectangle, LineStyle, NumberFormat,
+    PaletteIndex, Pattern, PatternFill, RelativeIndent, Rgb, RotationDegrees, Style, TextPosition,
+    TextRotation, ThemeColor, ThemeFont, Tint, Underline, VerticalAlignment,
 };
 
 use crate::workbook_tests::{kept_differently, write_styled_workbook, ONE_SHEET};

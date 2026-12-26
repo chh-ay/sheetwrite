@@ -9,7 +9,9 @@ use std::mem;
 
 use columns::{ColumnBuilder, QueryColumn};
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
-use sheetwrite_document::{from_json, ObjectId, QuerySource, QuerySteps, RecordError};
+use sheetwrite_document::document::ObjectId;
+use sheetwrite_document::query::{QuerySource, QuerySteps};
+use sheetwrite_document::record::{from_json, RecordError};
 use sheetwrite_queries::{Batch, Column, Diagnostic, Limits};
 use wasm_bindgen::prelude::*;
 

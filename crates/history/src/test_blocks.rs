@@ -1,6 +1,6 @@
 //! Blocks as the engine captures them, for the tests of the comparison.
 
-use sheetwrite_document::{
+use sheetwrite_document::cells::{
     BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset, CellSource, NewFormula,
 };
 

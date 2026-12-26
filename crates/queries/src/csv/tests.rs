@@ -1,6 +1,6 @@
-use sheetwrite_document::{
-    ColumnId, ColumnName, CsvSource, Delimiter, QueryColumn, QueryColumnType, QueryColumns,
-    SourceId,
+use sheetwrite_document::address::{ColumnId, ColumnName};
+use sheetwrite_document::query::{
+    CsvSource, Delimiter, QueryColumn, QueryColumnType, QueryColumns, SourceId,
 };
 
 use super::parse;

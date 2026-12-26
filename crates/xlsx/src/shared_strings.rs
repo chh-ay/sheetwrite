@@ -5,7 +5,7 @@ use crate::input::Input;
 use crate::problem::{PHONETIC_TEXT, RICH_TEXT};
 use crate::spreadsheet::{check_root, Rich};
 use crate::xml::reader::{Token, XmlReader};
-use sheetwrite_document::{FileProblems, Problem};
+use sheetwrite_document::problem::{FileProblems, Problem};
 
 #[derive(Debug, Default)]
 pub(crate) struct SharedStrings {

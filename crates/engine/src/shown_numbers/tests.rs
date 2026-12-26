@@ -1,4 +1,4 @@
-use sheetwrite_document::CellInput;
+use sheetwrite_document::edit::CellInput;
 
 use super::{NumberFormat, NumberFormatter};
 use crate::convert::{u32_from_usize, usize_from_u32};

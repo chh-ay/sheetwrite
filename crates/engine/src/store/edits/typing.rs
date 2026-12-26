@@ -5,9 +5,9 @@ use std::iter::repeat_n;
 use rustc_hash::FxHashMap;
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, Col};
-use sheetwrite_document::{
-    FormatCode, NoTyping, NumberFormat, SheetArea, Style, StyleId, StyleRuns, TypedCells,
-};
+use sheetwrite_document::address::SheetArea;
+use sheetwrite_document::edit::{NoTyping, TypedCells};
+use sheetwrite_document::style::{FormatCode, NumberFormat, Style, StyleId, StyleRuns};
 
 use crate::eval::text_entry::TypedInput;
 use crate::store::cell_look::AlikeCells;

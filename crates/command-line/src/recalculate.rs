@@ -2,7 +2,7 @@ use std::io::{self, Write};
 
 use serde::Serialize;
 use sheetwrite_base::Area;
-use sheetwrite_document::A1Reference;
+use sheetwrite_document::address::A1Reference;
 
 use crate::arguments::RecalculationArguments;
 use crate::calculation::{CalculatedFormula, Calculation, ResultKind};

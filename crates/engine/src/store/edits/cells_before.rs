@@ -2,10 +2,11 @@ use std::collections::hash_map::Entry;
 
 use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, Axis, CellError, CellPos};
-use sheetwrite_document::{
+use sheetwrite_document::cells::{
     BlockError, BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset, CellSource,
-    NewFormula, ScatteredCells, TextId,
+    NewFormula, TextId,
 };
+use sheetwrite_document::edit::ScatteredCells;
 
 use super::held_cells::{cells_of, Place};
 use crate::calc::WrittenNames;

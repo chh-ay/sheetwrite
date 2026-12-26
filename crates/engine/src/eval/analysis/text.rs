@@ -1,4 +1,4 @@
-use sheetwrite_document::CellText;
+use sheetwrite_document::cells::CellText;
 
 use crate::formula_slots::FormulaResults;
 use crate::sheet_handle::SheetHandle;

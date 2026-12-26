@@ -9,11 +9,14 @@
 //! the engine's order.
 
 use sheetwrite_base::name_key;
-use sheetwrite_document::{
-    ColumnId, CsvSource, ObjectId, PublicLocator, QueryColumnIds, QueryColumnType, QueryColumns,
-    QueryCondition, QueryConditions, QueryGrouping, QueryJoin, QueryJoinKind, QueryOperator,
-    QueryRename, QueryRenames, QuerySource, QueryStep, QuerySummary, QueryTypeChange, QueryUnpivot,
-    RecordPath, SavedQuery, ScalarValue, SourceId,
+use sheetwrite_document::address::ColumnId;
+use sheetwrite_document::cells::ScalarValue;
+use sheetwrite_document::document::ObjectId;
+use sheetwrite_document::query::{
+    CsvSource, PublicLocator, QueryColumnIds, QueryColumnType, QueryColumns, QueryCondition,
+    QueryConditions, QueryGrouping, QueryJoin, QueryJoinKind, QueryOperator, QueryRename,
+    QueryRenames, QuerySource, QueryStep, QuerySummary, QueryTypeChange, QueryUnpivot, RecordPath,
+    SavedQuery, SourceId,
 };
 
 use super::literal_text::{field, identifier, member_name, text};

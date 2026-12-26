@@ -2,7 +2,8 @@ use std::fmt::Write;
 use std::io::Cursor;
 
 use sheetwrite_base::{Axis, CellPos, Lines};
-use sheetwrite_document::{AffectedFormulas, BlockCell, CellOffset, Problem, ProblemCode};
+use sheetwrite_document::cells::{BlockCell, CellOffset};
+use sheetwrite_document::problem::{AffectedFormulas, Problem, ProblemCode};
 
 use crate::{
     ColumnSettings, ColumnWidth, DateSystem, Error, ErrorKind, FileFormula, FormulaKind,

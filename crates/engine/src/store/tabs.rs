@@ -3,7 +3,7 @@ use crate::calc::{is_external_sheet, sheet_name_key};
 use crate::sheet_handle::SheetHandle;
 use crate::transfer::{Reader, TransferResult, Writer};
 use rustc_hash::FxHashMap;
-use sheetwrite_document::SheetId;
+use sheetwrite_document::document::SheetId;
 use std::borrow::Cow;
 
 /// A removed sheet keeps its slot, so that handles stay valid; the sheets of linked workbooks have

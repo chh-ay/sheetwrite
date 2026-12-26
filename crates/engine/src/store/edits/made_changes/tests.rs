@@ -1,8 +1,10 @@
 use sheetwrite_base::{Area, CellPos, Col, Row};
-use sheetwrite_document::{
-    BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset, CellSource, Change,
-    ChangeRefusal, NewFormula, NoRoom, ScatteredCells, SheetArea, SheetId, Undo,
+use sheetwrite_document::address::SheetArea;
+use sheetwrite_document::cells::{
+    BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset, CellSource, NewFormula,
 };
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::{Change, ChangeRefusal, NoRoom, ScatteredCells, Undo};
 
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;

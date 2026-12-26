@@ -3,7 +3,8 @@ use sheetwrite_delimited::{
     ReadError, ReadOptions, Reader, RecordSink, Sample,
 };
 
-use sheetwrite_document::{is_within, CellText};
+use sheetwrite_document::cells::CellText;
+use sheetwrite_document::record::is_within;
 
 use super::column::{Column, ColumnRequest};
 use super::field::{convert, convert_typed, is_identifier, Convert, FieldValue};
