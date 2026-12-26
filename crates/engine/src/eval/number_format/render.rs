@@ -2,7 +2,6 @@
 
 use std::ops::Range;
 
-use super::tokens::{Section, Token};
 use super::{
     excel_fraction, round_decimal, shown_general, Decimal, Rounding, NUMERATOR_LIMIT,
     PERCENT_SCALE, THOUSANDS_SCALE,
@@ -10,6 +9,7 @@ use super::{
 use crate::convert::{i32_from_usize, u32_from_usize};
 use crate::eval::number_locale::Shown;
 use crate::types::FormulaError;
+use sheetwrite_base::format_code::{Section, Token};
 
 const GROUP_SIZE: usize = 3;
 /// Excel reads the fewest places that can group, `0,0`, as `0,000` before an exponent.
