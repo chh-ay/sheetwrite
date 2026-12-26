@@ -40,8 +40,8 @@ fn the_written_form_stays_and_doesnt_depend_on_the_given_order() {
         assert_eq!(to_json(&from_json::<T>(written).unwrap()), written);
     }
 
-    let [a, b] = [("a", true), ("b", false)];
-    check::<TableFilterColumns>(&filters(&[b, a]), &filters(&[a, b]));
+    let [hidden, shown] = [("a", true), ("b", false)];
+    check::<TableFilterColumns>(&filters(&[shown, hidden]), &filters(&[hidden, shown]));
     check::<ByIdPatch<TableFilterColumn>>(
         r#"[{"remove":"b"},{"put":{"columnId":"a","hidesButton":true}}]"#,
         r#"[{"put":{"columnId":"a","hidesButton":true}},{"remove":"b"}]"#,

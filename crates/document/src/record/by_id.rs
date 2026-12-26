@@ -281,14 +281,18 @@ impl<E: Keyed> Record for ById<E> {
 
     fn with_entries_of(&self, source: &Self, keys: &EntryKeys) -> Option<Self> {
         let index = KeyIndex::of(self);
-        let kept = self.0.iter();
-        let kept = kept.filter(|entry| keys.change_of(entry.key()).is_none());
-        let taken = source.0.iter();
-        let taken = taken.filter(|entry| match keys.change_of(entry.key()) {
-            Some(EntryChange::Adds) => true,
-            Some(EntryChange::Changes) => index.place(entry.key()).is_some(),
-            None => false,
-        });
+        let kept = self
+            .0
+            .iter()
+            .filter(|entry| keys.change_of(entry.key()).is_none());
+        let taken = source
+            .0
+            .iter()
+            .filter(|entry| match keys.change_of(entry.key()) {
+                Some(EntryChange::Adds) => true,
+                Some(EntryChange::Changes) => index.place(entry.key()).is_some(),
+                None => false,
+            });
 
         Self::new(kept.chain(taken).cloned().collect())
     }
