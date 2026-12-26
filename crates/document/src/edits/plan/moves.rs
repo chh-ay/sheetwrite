@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 
 use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, PartShift, Shift};
 
-use super::{invalid, not_possible, Planner};
+use super::{invalid, not_possible, without_unused_lines, Planner};
 use crate::address::A1Reference;
 use crate::edits::allowed_change::{AllowedChange, Judged};
 use crate::edits::edit::{DeleteShift, DestinationMode, EditAction, InsertShift};
@@ -137,14 +137,14 @@ impl Planner<'_> {
     }
 
     fn shift_lines(&mut self, sheet: &EditedSheet, shift: LineShift) {
-        self.keep_shift(sheet, Shift::Lines(shift), shift.split(sheet.cells));
+        self.keep_shift(sheet, Shift::Lines(shift), shift.split(sheet.stored));
     }
 
     /// Excel's Shift cells: the cells up to the end of the sheet go along.
     fn shift_part(&mut self, target: &Target<'_>, part: PartShift) -> Result<(), Refusal> {
         self.check_size(target)?;
         let axis = part.shift().axis();
-        let last = target.sheet.cells.lines(axis).last();
+        let last = target.sheet.cells_for(part).lines(axis).last();
         let from_here = Lines::between(axis, target.area.lines(axis).first(), last)
             .ok_or_else(|| not_possible(EditAction::MoveCells))?;
         self.check_loaded(
@@ -247,11 +247,9 @@ impl Planner<'_> {
 
     /// Of the place, only the first cell counts.
     fn cut(&mut self, from: &Target<'_>, to: &Target<'_>) -> Result<(), Refusal> {
-        // Whole rows and columns end where the sheet does.
-        let inside = from.sheet.cells.intersection(from.area);
         let source = Target {
             sheet: from.sheet,
-            area: inside.unwrap_or(from.area),
+            area: without_unused_lines(from.area, from.sheet.stored),
         };
         self.check_size(&source)?;
         let Some(cut) = Cut::new(source.area, to.area.first()) else {
@@ -312,7 +310,7 @@ impl Planner<'_> {
         };
         let moved = LineMove::new(from, to).ok_or_else(|| not_possible(EditAction::MoveCells))?;
         let shift = LineShift::Move(moved);
-        self.keep_shift(sheet, Shift::Lines(shift), shift.split(sheet.cells));
+        self.keep_shift(sheet, Shift::Lines(shift), shift.split(sheet.stored));
         Ok(())
     }
 
@@ -330,7 +328,7 @@ impl Planner<'_> {
                 address,
             ));
         };
-        let all = sheet.cells.intersection(named).unwrap_or(named);
+        let all = without_unused_lines(named, sheet.stored);
         let rows = all.lines(Axis::Row);
         let first = rows.first() + u32::from(has_header_row);
         let Some(data) = Lines::between(Axis::Row, first, rows.last()) else {

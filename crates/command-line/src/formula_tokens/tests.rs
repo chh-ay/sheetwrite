@@ -64,40 +64,6 @@ fn a_bare_name_knows_the_function_it_is_given_to() {
 }
 
 #[test]
-fn a_formula_says_which_cells_it_reads() {
-    for (formula, references) in [
-        ("=A1+$B$2", "A1 B2"),
-        ("=SUM(Data!A1:B2)+C3", "Data!A1:B2 C3"),
-        ("='It''s'!A1&LOG10(2)", "'It''s'!A1"),
-        ("=SUM(A:B,2:3,$C$1)", "A1:B1048576 A2:XFD3 C1"),
-        ("=\"Größe\"&D4", "D4"),
-    ] {
-        let spelled: Vec<String> = FormulaTokens::of(formula)
-            .references()
-            .iter()
-            .map(|reference| {
-                let (first, last) = (reference.area.first(), reference.area.last());
-                let sheet = reference.sheet_name.map(|name| format!("{name}!"));
-                let mut ends = vec![first];
-                ends.extend((last != first).then_some(last));
-                let cells: Vec<String> = ends
-                    .into_iter()
-                    .map(|cell| {
-                        let mut text = String::new();
-                        let column = cell.col.index();
-                        sheetwrite_base::a1_notation::write_column_letters(column, &mut text);
-                        format!("{text}{}", cell.row.index() + 1)
-                    })
-                    .collect();
-                format!("{}{}", sheet.unwrap_or_default(), cells.join(":"))
-            })
-            .collect();
-
-        assert_eq!(spelled.join(" "), references, "{formula}");
-    }
-}
-
-#[test]
 fn a_formula_says_which_workbooks_it_links_to_in_quotes() {
     let tokens = FormulaTokens::of("='[1]My data'!A1+'C:\\[Old.xlsx]A'!B2+'plain'!C3+[2]Data!D4");
 

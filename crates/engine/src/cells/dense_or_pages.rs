@@ -33,7 +33,7 @@ impl CellStorage {
         let rows = self.row_count;
         let mut live = Vec::new();
         for column in 0..self.n_cols {
-            let base = column * rows;
+            let base = self.column_start(column);
             live.clear();
             live.extend(
                 (0..rows).filter(|&row| {
@@ -55,6 +55,7 @@ impl CellStorage {
         self.payload = Vec::new();
         self.style = Vec::new();
         self.dense_calculated_cells = 0;
+        self.set_row_count(rows);
         self.paged = Some(Box::new(paged));
         Ok(())
     }

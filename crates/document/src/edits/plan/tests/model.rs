@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use sheetwrite_base::{Area, CellError, CellPos, Col, Lines, Row};
+use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Lines, Row};
 
 use super::super::{cells_of, offset_in};
 use crate::areas::Areas;
@@ -18,8 +18,8 @@ use crate::edits::edit::{edits_from_json, Edit, FillRule};
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
     area_of_block, CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook,
-    LockState, NoOrder, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells,
-    UndoList,
+    LockState, NoCells, NoOrder, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell,
+    TypedCells, UndoList,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
@@ -411,6 +411,14 @@ impl ProtectedWorkbook for Model {
                 .all(|one| one.columns.into_iter().all(is_fixed))
     }
 
+    fn first_blank_line(&self, axis: Axis) -> u32 {
+        match axis {
+            Axis::Row => self.size.rows,
+            Axis::Column => self.size.columns,
+        }
+        .get()
+    }
+
     fn lock_states(
         &self,
         sheet_id: &SheetId,
@@ -430,14 +438,17 @@ impl EditedWorkbook for Model {
         self.revision
     }
 
-    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
+    fn sheet(&self, typed_name: &str) -> Result<EditedSheet, NoCells> {
         let (id, name) = match typed_name.to_lowercase().as_str() {
             "data" => ("s1", "Data"),
             "other" => ("s2", "Other"),
-            _ => return None,
+            _ => return Err(NoCells::NoSuchSheet),
         };
 
-        EditedSheet::new(SheetId::new(id).unwrap(), name.to_owned(), self.size)
+        let sheet = EditedSheet::new(SheetId::new(id).unwrap(), name.to_owned(), self.size);
+        sheet
+            .map(EditedSheet::of_fixed_size)
+            .ok_or(NoCells::EmptySheet)
     }
 
     fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
@@ -696,6 +707,10 @@ impl ProtectedWorkbook for ModelInSteps<'_> {
         self.model.is_same_across_row(formula)
     }
 
+    fn first_blank_line(&self, axis: Axis) -> u32 {
+        self.model.first_blank_line(axis)
+    }
+
     fn lock_states(
         &self,
         sheet_id: &SheetId,
@@ -712,7 +727,7 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.local_revision()
     }
 
-    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
+    fn sheet(&self, typed_name: &str) -> Result<EditedSheet, NoCells> {
         self.model.sheet(typed_name)
     }
 
