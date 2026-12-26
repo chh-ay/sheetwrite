@@ -76,6 +76,8 @@ impl RowSettings {
             is_hidden: self.is_hidden,
             group_depth: depth.and_then(GroupDepth::new),
             has_collapsed_group: self.is_collapsed,
+            // Reported above.
+            format: None,
         }
     }
 
@@ -139,7 +141,10 @@ pub(crate) fn runs_of_document(
             is_hidden,
             group_depth,
             has_collapsed_group,
+            format,
         } = its;
+        assert!(format.is_none(), "a row's format isn't written yet");
+
         RowSettings {
             rows: lines,
             height: height.as_ref().map(|own| RowHeight {

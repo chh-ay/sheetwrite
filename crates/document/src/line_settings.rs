@@ -181,6 +181,9 @@ line_settings! {
         group_depth: Option<GroupDepth> = "groupDepth",
         /// The group next to this row, which the row sums up, is collapsed.
         has_collapsed_group: bool = "hasCollapsedGroup",
+        /// What cells without a format of their own look like, before that of their column.
+        /// `None` leaves them their column's, and an empty format is the plain one.
+        format: Option<Box<Style>> = "format",
     }
 }
 

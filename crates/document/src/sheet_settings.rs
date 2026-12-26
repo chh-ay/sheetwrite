@@ -58,13 +58,17 @@ impl SettingsChange {
     /// The lines whose cells look or read otherwise after the change.
     pub(crate) fn restyled_lines(&self) -> Vec<Lines> {
         match self {
+            Self::Rows(patches) => patches
+                .iter()
+                .filter(|(_, patch)| patch.format.is_some())
+                .map(|(lines, _)| lines)
+                .collect(),
             Self::Columns(patches) => patches
                 .iter()
                 .filter(|(_, patch)| patch.format.is_some() || patch.number_locale.is_some())
                 .map(|(lines, _)| lines)
                 .collect(),
-            Self::Rows(_)
-            | Self::LineDefaults(_)
+            Self::LineDefaults(_)
             | Self::View(_)
             | Self::Frozen(_)
             | Self::Filter(_)
