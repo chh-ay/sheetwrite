@@ -158,6 +158,10 @@ impl CellStore {
     /// For the cells of a block that moves within itself. `false` without memory, or
     /// when the sheet can't hold so many unsaved cells.
     fn reserve_block(&mut self, block: PermutedBlock, dirty_revision: Option<u64>) -> bool {
+        #[cfg(test)]
+        if crate::failing_step::fails_now("reserve_block") {
+            return false;
+        }
         let PermutedBlock {
             sheet,
             start_row,

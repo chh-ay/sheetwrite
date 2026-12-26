@@ -495,6 +495,10 @@ impl CellStore {
 
     /// Both blocks count together, so that the move changes every cell or none.
     fn reserve_blocks(&mut self, edit: &CellMove, dirty_revision: Option<u64>) -> bool {
+        #[cfg(test)]
+        if crate::failing_step::fails_now("reserve_blocks") {
+            return false;
+        }
         let Some(revision) = dirty_revision else {
             return true;
         };
@@ -508,7 +512,12 @@ impl CellStore {
         if edit.from == edit.to {
             return cells.prepare_dirty_rects(&[source, target], revision);
         }
-        cells.prepare_dirty_rects(&[source], revision)
+        let is_source_reserved = cells.prepare_dirty_rects(&[source], revision);
+        #[cfg(test)]
+        if crate::failing_step::fails_now("reserve_blocks, target") {
+            return false;
+        }
+        is_source_reserved
             && self.sheets[edit.to]
                 .cells
                 .prepare_dirty_rects(&[target], revision)

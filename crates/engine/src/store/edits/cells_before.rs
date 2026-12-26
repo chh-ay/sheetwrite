@@ -194,6 +194,10 @@ impl CellStore {
         parts: BlockParts,
         places: impl Iterator<Item = (CellOffset, Place)>,
     ) -> Result<CellBlock, BlockError> {
+        #[cfg(test)]
+        if crate::failing_step::fails_now("read_cells") {
+            return Err(BlockError::TooLarge);
+        }
         let mut before = BlockBefore {
             block: CellBlockBuilder::new(size, parts)?,
             known_texts: FxHashMap::default(),

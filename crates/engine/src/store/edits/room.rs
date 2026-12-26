@@ -136,6 +136,10 @@ impl CellStore {
     /// Once this succeeds, no write of the list can fail. It fails only without
     /// memory.
     pub(super) fn reserve_room(&mut self, room: &NeededRoom<'_>, revision: u64) -> bool {
+        #[cfg(test)]
+        if crate::failing_step::fails_now("reserve_room") {
+            return false;
+        }
         room.unsaved.iter().all(|(sheet_id, unsaved)| {
             let sheet = self.tabs.with_id(sheet_id);
             let data = sheet.and_then(|handle| self.sheets.get_mut(handle.index()));

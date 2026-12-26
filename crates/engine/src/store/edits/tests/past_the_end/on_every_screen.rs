@@ -12,7 +12,7 @@ const TABLE_ON_LAST_ROWS: &str = r#"{"id":"t1","name":"Sales","area":"K1048572:L
     "columns":[{"id":"c1","name":"Item"},{"id":"c2","name":"Count"}]}"#;
 
 /// Also the last cells of the sheet, which [`held`] leaves out.
-fn held_to_the_end(store: &CellStore) -> String {
+pub(super) fn held_to_the_end(store: &CellStore) -> String {
     let last_rows = (1_048_568..1_048_576).flat_map(|row| (0..20).map(move |column| (row, column)));
     let last_columns = (0..45).flat_map(|row| (16_376..16_384).map(move |column| (row, column)));
     let mut all = held(store);
@@ -25,7 +25,7 @@ fn held_to_the_end(store: &CellStore) -> String {
     all
 }
 
-fn screen(size: Size, objects: Objects<'_>, is_in_pages: bool) -> CellStore {
+pub(super) fn screen(size: Size, objects: Objects<'_>, is_in_pages: bool) -> CellStore {
     let mut store = sheet_of(size);
     if is_in_pages {
         store.convert_sheet_to_local_paged(SheetHandle::from_raw(0));

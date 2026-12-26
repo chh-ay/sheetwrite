@@ -195,6 +195,10 @@ impl SheetData {
 
     /// [`Self::shift_lines`] for lines without formulas at the sheet's end.
     pub(crate) fn shift_cells(&mut self, lines: Lines, inserted: bool) -> Result<(), String> {
+        #[cfg(test)]
+        if crate::failing_step::fails_now("shift_cells") {
+            return Err("no memory".to_owned());
+        }
         let (first, count) = (lines.first(), lines.count());
         let (start, size) = (usize_from_u32(first), usize_from_u32(count));
 

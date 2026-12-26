@@ -1,6 +1,7 @@
 //! Edits behind the last stored cell. How many cells a sheet stores is nothing that a user sees.
 
 mod on_every_screen;
+mod random_screens;
 
 use sheetwrite_base::{Area, Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{

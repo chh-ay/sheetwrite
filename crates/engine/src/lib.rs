@@ -52,6 +52,8 @@ mod data_model;
 mod dax;
 mod derived;
 mod eval;
+#[cfg(test)]
+mod failing_step;
 mod families;
 pub mod files;
 mod float_text;

@@ -230,6 +230,10 @@ impl CellStore {
     /// Returns `false`, changing nothing, when the new size passes Excel's
     /// sheet or the places a cell index can count, or the move to local pages fails.
     fn begin_structural_edit(&mut self, sheet: SheetHandle, rows: usize, columns: usize) -> bool {
+        #[cfg(test)]
+        if crate::failing_step::fails_now("begin_structural_edit") {
+            return false;
+        }
         if sheets::check_sheet_size(rows, columns).is_err() {
             return false;
         }
@@ -261,6 +265,10 @@ impl CellStore {
             return Ok(());
         }
 
+        #[cfg(test)]
+        if crate::failing_step::fails_now("grow_to_hold") {
+            return Err(NoRoom::Memory);
+        }
         let (rows, columns) = self.size_to_hold(sheet, (row, column))?;
         let cells_max = self.dense_cells_left(Some(sheet));
         let fits_dense = rows.saturating_mul(columns) <= cells_max;

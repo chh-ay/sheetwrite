@@ -9,17 +9,17 @@ use crate::types::KIND_NUMBER;
 
 const ROUNDS: u32 = 150;
 
-struct Random(u32);
+pub(super) struct Random(pub(super) u32);
 
 impl Random {
-    fn below(&mut self, limit: usize) -> usize {
+    pub(super) fn below(&mut self, limit: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 17;
         self.0 ^= self.0 << 5;
         usize::try_from(self.0).unwrap() % limit
     }
 
-    fn one_of<'t>(&mut self, texts: &[&'t str]) -> &'t str {
+    pub(super) fn one_of<'t>(&mut self, texts: &[&'t str]) -> &'t str {
         texts[self.below(texts.len())]
     }
 
@@ -49,7 +49,7 @@ impl Random {
         ])
     }
 
-    fn edit(&mut self, action: &str) -> String {
+    pub(super) fn edit(&mut self, action: &str) -> String {
         let (area, other, cell) = (self.area(), self.area(), self.cell());
         let style = self.style();
         let fields = match action {
@@ -112,7 +112,7 @@ impl Random {
 }
 
 /// The names of all kinds, as the answer to an unknown one gives them.
-fn all_actions() -> Vec<String> {
+pub(super) fn all_actions() -> Vec<String> {
     let problems = edits_from_json(r#"[{"action":"?"}]"#).unwrap_err();
     let hint = problems[0].hint.trim_end_matches('.');
     let (_, names) = hint.split_once(" are ").unwrap();

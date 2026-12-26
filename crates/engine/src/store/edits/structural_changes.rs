@@ -406,6 +406,8 @@ mod carried_tests;
 #[cfg(test)]
 mod exact_tests;
 #[cfg(test)]
+mod failing_step_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod with_objects_tests;

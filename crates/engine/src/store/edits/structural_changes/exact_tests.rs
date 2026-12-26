@@ -15,7 +15,7 @@ const OBJECTS: &str = r#"[
     {"type":"merge","sheetId":"s3","put":{"id":"m1","area":"D11:E12"}}
 ]"#;
 
-fn full_workbook() -> CellStore {
+pub(super) fn full_workbook() -> CellStore {
     let mut store = with_a_pivot();
     let sheet = store.add_sheet(8, 14);
     store.set_sheet_name(sheet, "s3", "Rest");
