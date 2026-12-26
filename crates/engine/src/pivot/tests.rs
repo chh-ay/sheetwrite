@@ -4,6 +4,7 @@ use super::cache::{PivotCache, MAX_PIVOT_GROUPS};
 use super::exact_sum::ExactSum;
 use super::filters::PivotFilter;
 use super::layout::options::{Form, OutputOptions};
+use super::layout::LayoutFor;
 use super::plan::{Aggregation, PivotDefinition, PivotValue};
 use super::source::PivotSource;
 use super::update::SourceChange;
@@ -72,7 +73,7 @@ fn singleton_edit_reads(rows: usize) -> usize {
         changed: false,
     };
     let cache = PivotCache::build(&definition(), &source).expect("valid pivot");
-    let layout = cache.layout().expect("bounded layout");
+    let layout = cache.layout(LayoutFor::Cells).expect("bounded layout");
 
     source.reads.set(0);
     source.changed = true;
@@ -119,7 +120,10 @@ fn pivot_bounds_reject_too_many_groups_and_cells() {
     let mut definition = definition();
     definition.columns = vec![0];
     let cache = PivotCache::build(&definition, &source).expect("groups fit");
-    assert!(matches!(cache.layout(), Err(FormulaError::Num)));
+    assert!(matches!(
+        cache.layout(LayoutFor::Cells),
+        Err(FormulaError::Num)
+    ));
 }
 
 /// The reference filter check: a scan of every value in `keep`.

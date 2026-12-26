@@ -7,6 +7,7 @@ use super::shown::note_pivot;
 use super::source::SourceRect;
 use super::{Pivot, PivotRegistry};
 use crate::families::{is_resident, AwaitedModules, Module};
+use crate::pivot::LayoutFor;
 use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
 use crate::store::model_layout::pivot_layout;
@@ -264,7 +265,7 @@ impl CellStore {
         }
 
         let source = &pivot.calculation.built_from.plan.source;
-        let laid_out = match pivot_layout(self.model_rows(), cache, source) {
+        let laid_out = match pivot_layout(self.model_rows(), cache, source, LayoutFor::Cells) {
             Ok(laid_out) => laid_out,
             Err(error) => return self.show_pivot_error(owner, pivot, error, None),
         };

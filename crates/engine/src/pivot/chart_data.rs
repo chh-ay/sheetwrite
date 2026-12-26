@@ -1,0 +1,115 @@
+//! What a chart draws of a pivot. As in Excel's pivot chart, the row items are the points, and each
+//! column item with each value is a series. Totals are no points.
+
+use super::cache::PivotCache;
+use super::layout::lines::{Line, LineKind, ROOT_LEVEL};
+use super::layout::PivotLayout;
+use crate::types::Value;
+
+/// The same limits as `MAX_CHART_POINTS` and `MAX_CHART_SERIES` of a chart over cells.
+const POINTS_MAX: usize = 10_000;
+const SERIES_MAX: usize = 32;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PivotChartData {
+    pub points: Vec<PivotChartItem>,
+    pub series: Vec<PivotSeries>,
+    /// There are more points or series than a chart draws.
+    pub is_cut: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PivotChartItem {
+    /// As shown, outermost first. A collapsed item has fewer than the others.
+    pub labels: Vec<Value>,
+    /// The items themselves, which a rename doesn't change.
+    pub items: Vec<Value>,
+    /// The place of the value among the pivot's values, on the axis that has them.
+    pub value: Option<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PivotSeries {
+    pub named_by: PivotChartItem,
+    /// One for each point; `None` where the pivot shows no number.
+    pub numbers: Vec<Option<f64>>,
+}
+
+impl PivotCache {
+    /// `layout` is one for a chart. `plotted` tells which values the chart draws, by their place;
+    /// `measure` gives a measure's value at an offset of the layout.
+    pub(crate) fn chart_data(
+        &self,
+        layout: &PivotLayout,
+        plotted: impl Fn(usize) -> bool,
+        measure: impl Fn(usize) -> Option<f64>,
+    ) -> PivotChartData {
+        let rows = drawn_lines(layout, &layout.row_lines, &plotted);
+        let columns = drawn_lines(layout, &layout.col_lines, &plotted);
+        let is_cut = rows.len() > POINTS_MAX || columns.len() > SERIES_MAX;
+        let points = &rows[..rows.len().min(POINTS_MAX)];
+
+        let number_at = |row: usize, column: usize| {
+            let offset = (layout.header_rows + row) * layout.columns + layout.label_cols + column;
+            match self.cell(layout, offset) {
+                Value::Number(number) => Some(number),
+                Value::Blank => measure(offset),
+                Value::Text(_) | Value::Bool(_) | Value::Error(_) => None,
+            }
+        };
+        let series = columns.iter().take(SERIES_MAX).map(|&(column, line)| {
+            let numbers = points.iter().map(|&(row, _)| number_at(row, column));
+            PivotSeries {
+                named_by: self.chart_item(layout, false, line),
+                numbers: numbers.collect(),
+            }
+        });
+
+        let items = points
+            .iter()
+            .map(|&(_, line)| self.chart_item(layout, true, line));
+        PivotChartData {
+            points: items.collect(),
+            series: series.collect(),
+            is_cut,
+        }
+    }
+
+    fn chart_item(&self, layout: &PivotLayout, on_rows: bool, line: Line) -> PivotChartItem {
+        let levels = if on_rows {
+            &layout.row_levels
+        } else {
+            &layout.col_levels
+        };
+        let shown = if line.level == ROOT_LEVEL {
+            0
+        } else {
+            usize::from(line.level) + 1
+        };
+
+        let labels = levels[..shown].iter();
+        let items = self.group_items(on_rows, line.group).into_iter();
+        PivotChartItem {
+            labels: labels
+                .map(|&level| self.level_label(on_rows, line, level))
+                .collect(),
+            items: items.map(|(_, item)| item.clone()).collect(),
+            value: line.slot(),
+        }
+    }
+}
+
+/// With each line's place on its axis.
+fn drawn_lines(
+    layout: &PivotLayout,
+    lines: &[Line],
+    plotted: impl Fn(usize) -> bool,
+) -> Vec<(usize, Line)> {
+    if layout.placeholder {
+        return Vec::new();
+    }
+    let placed = lines.iter().copied().enumerate();
+    placed
+        .filter(|(_, line)| line.kind == LineKind::Item && line.slot().is_none_or(&plotted))
+        .collect()
+}

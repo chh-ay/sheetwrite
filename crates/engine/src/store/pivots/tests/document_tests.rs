@@ -5,6 +5,8 @@ use sheetwrite_document::{
 };
 
 use super::*;
+use crate::pivot::PivotChartItem;
+use crate::types::Value;
 
 /// The fixture with named sheets, before any pivot.
 fn named_fixture() -> (CellStore, u32, u32) {
@@ -16,25 +18,34 @@ fn named_fixture() -> (CellStore, u32, u32) {
 
 /// The fixture pivot as the document has it: regions down, quarters across, the sum of sales.
 fn pivot_json(start: &str, filters: &str) -> String {
-    let column = |id: &str, column: &str| {
+    let axes = r#"{"reportFilters":[],"rows":["region"],"columns":["quarter"]}"#;
+    pivot_with(start, filters, "", axes)
+}
+
+/// `region` is what the field of regions has besides its source, after a comma.
+fn pivot_with(start: &str, filters: &str, region: &str, axes: &str) -> String {
+    let column = |id: &str, column: &str, more: &str| {
         format!(
-            r#"{{"id":"{id}","source":{{"sheetColumn":{{"sheetId":"source","column":"{column}"}}}}}}"#
+            r#"{{"id":"{id}","source":{{"sheetColumn":{{"sheetId":"source","column":"{column}"}}}}{more}}}"#
         )
     };
     let fields = [
-        column("quarter", "B"),
-        column("region", "A"),
-        column("sales", "C"),
+        column("quarter", "B", ""),
+        column("region", "A", region),
+        column("sales", "C", ""),
     ];
 
     format!(
-        r#"{{"id":"pivot","name":"P","source":{{"cells":{{"sheetId":"source","area":"A1:C13"}}}},"startCell":{{"sheetId":"output","cell":"{start}"}},"fields":[{}],"filters":[{filters}],"axes":{{"reportFilters":[],"rows":["region"],"columns":["quarter"]}},"values":[{{"id":"v","order":0,"source":{{"field":{{"fieldId":"sales","aggregation":"sum"}}}}}}]}}"#,
+        r#"{{"id":"pivot","name":"P","source":{{"cells":{{"sheetId":"source","area":"A1:C13"}}}},"startCell":{{"sheetId":"output","cell":"{start}"}},"fields":[{}],"filters":[{filters}],"axes":{axes},"values":[{{"id":"v","order":0,"source":{{"field":{{"fieldId":"sales","aggregation":"sum"}}}}}}]}}"#,
         fields.join(",")
     )
 }
 
 fn put(store: &mut CellStore, start: &str, filters: &str) {
-    let pivot = pivot_json(start, filters);
+    put_json(store, &pivot_json(start, filters));
+}
+
+fn put_json(store: &mut CellStore, pivot: &str) {
     let answer = store.change_objects(&format!(r#"[{{"type":"pivot","put":{pivot}}}]"#));
     assert!(answer.contains(r#""changed""#), "{answer}");
 }
@@ -139,6 +150,57 @@ fn a_changed_pivot_of_the_document_leaves_nothing_of_the_old_one() {
     assert!(answer.contains(r#""changed""#), "{answer}");
     assert!(is_blank(&grid(&store, output)));
     assert!(store.pivots.is_none());
+}
+
+/// As in Excel's pivot chart: no totals, though the pivot shows them, and a collapsed item is one
+/// point.
+#[test]
+fn a_chart_draws_the_items_of_a_pivot_without_its_totals() {
+    let across = r#"{"reportFilters":[],"rows":["region"],"columns":["quarter"]}"#;
+    let down = r#"{"reportFilters":[],"rows":["region","quarter"],"columns":[]}"#;
+    let collapsed = r#","collapsedItems":{"only":[0]}"#;
+    type Series<'a> = (&'a [f64], &'a [f64]);
+    let cases: [(&str, &str, &[&[f64]], &[Series<'_>]); 2] = [
+        (
+            across,
+            "",
+            &[&[0.0], &[1.0]],
+            &[
+                (&[0.0], &[18.0, 12.0]),
+                (&[1.0], &[14.0, 8.0]),
+                (&[2.0], &[10.0, 16.0]),
+            ],
+        ),
+        (
+            down,
+            collapsed,
+            &[&[0.0], &[1.0, 0.0], &[1.0, 1.0], &[1.0, 2.0]],
+            &[(&[], &[42.0, 12.0, 8.0, 16.0])],
+        ),
+    ];
+
+    for (axes, region, points, series) in cases {
+        let (mut store, _, _) = named_fixture();
+        put_json(&mut store, &pivot_with("A1", "", region, axes));
+        let drawn = store.pivot_chart_data("pivot", |_| true).unwrap();
+
+        let labels = |item: &PivotChartItem| item.labels.clone();
+        let numbers = |list: &[f64]| list.iter().copied().map(Value::number).collect::<Vec<_>>();
+        let shown_points: Vec<_> = drawn.points.iter().map(labels).collect();
+        let wanted: Vec<_> = points.iter().map(|point| numbers(point)).collect();
+        assert_eq!(shown_points, wanted, "{axes}");
+
+        let shown_series: Vec<_> = drawn
+            .series
+            .iter()
+            .map(|one| (labels(&one.named_by), one.numbers.clone()))
+            .collect();
+        let wanted: Vec<_> = series
+            .iter()
+            .map(|(name, values)| (numbers(name), values.iter().copied().map(Some).collect()))
+            .collect();
+        assert_eq!(shown_series, wanted, "{axes}");
+    }
 }
 
 #[test]

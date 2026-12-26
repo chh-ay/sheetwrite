@@ -276,10 +276,23 @@ const fn column_value_slots(values_on_rows: bool, values: u16, label_cols: usize
     }
 }
 
+/// The level of a line is a place in `levels`.
+struct LaidOutAxis {
+    levels: Vec<Level>,
+    lines: Vec<Line>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum LayoutFor {
+    Cells,
+    /// As Excel's pivot chart: without totals, subtotals and blank lines, whatever the pivot shows.
+    Chart,
+}
+
 impl PivotCache {
     /// Fails with `#NUM!` past [`MAX_PIVOT_OUTPUT_CELLS`].
-    pub(crate) fn layout(&self) -> Result<PivotLayout, FormulaError> {
-        self.layout_leaving_out(&[], &[])
+    pub(crate) fn layout(&self, layout_for: LayoutFor) -> Result<PivotLayout, FormulaError> {
+        self.layout_leaving_out(layout_for, &[], &[])
     }
 
     /// `rows` and `columns` flag groups by id: a model pivot's items whose every measure is BLANK,
@@ -287,6 +300,7 @@ impl PivotCache {
     /// kept, so a pivot costs no memory for them.
     pub(crate) fn layout_leaving_out(
         &self,
+        layout_for: LayoutFor,
         rows: &[bool],
         columns: &[bool],
     ) -> Result<PivotLayout, FormulaError> {
@@ -299,13 +313,15 @@ impl PivotCache {
         // column from the corner, or through a caption row when no label column holds the corner.
         let values_on_rows = options.values_on_rows && values > 1;
         let row_values = if values_on_rows { values } else { 0 };
-        let row_levels = axis_levels(definition.rows.len(), row_values, options.values_position);
         let (row_sort, col_sort) = (self.value_order(true), self.value_order(false));
         let row_siblings = (self.row_axis).siblings(&self.axis_order(true, &row_sort, rows));
         let col_siblings = (self.col_axis).siblings(&self.axis_order(false, &col_sort, columns));
         let has_rows = !definition.rows.is_empty();
         let has_columns = !definition.columns.is_empty();
-        let mut row_lines = self.walk_axis(true, &row_levels, row_values, &row_siblings);
+        let LaidOutAxis {
+            levels: row_levels,
+            lines: mut row_lines,
+        } = self.walk_axis(layout_for, true, row_values, &row_siblings);
         if !has_rows && values == 0 {
             // Excel shows the column labels alone, without a data row.
             row_lines.clear();
@@ -316,12 +332,10 @@ impl PivotCache {
         let label_cols = column_levels.len() + usize::from(names_value);
 
         let col_values = column_value_slots(values_on_rows, values, label_cols);
-        let col_levels = axis_levels(
-            definition.columns.len(),
-            col_values,
-            options.values_position,
-        );
-        let mut col_lines = self.walk_axis(false, &col_levels, col_values, &col_siblings);
+        let LaidOutAxis {
+            levels: col_levels,
+            lines: mut col_lines,
+        } = self.walk_axis(layout_for, false, col_values, &col_siblings);
         if !has_columns && values == 0 {
             col_lines.clear();
         }
@@ -414,11 +428,11 @@ impl PivotCache {
 
     fn walk_axis(
         &self,
+        layout_for: LayoutFor,
         on_rows: bool,
-        levels: &[Level],
         values: u16,
         siblings: &Siblings,
-    ) -> Vec<Line> {
+    ) -> LaidOutAxis {
         let definition = &self.definition;
         let options = &definition.options;
         let (axis, fields, totals) = if on_rows {
@@ -432,21 +446,26 @@ impl PivotCache {
         };
 
         // Columns lay out in tabular form, subtotals after their items.
-        let column_options: Vec<LevelOptions>;
-        let level_options = if on_rows {
+        let is_chart = layout_for == LayoutFor::Chart;
+        let own_levels = if on_rows {
             &options.row_levels
         } else {
-            column_options = options
-                .column_levels
-                .iter()
-                .map(|&level| LevelOptions {
-                    form: Form::Tabular,
-                    subtotal_top: false,
-                    blank_after: false,
-                    ..level
-                })
-                .collect();
-            &column_options
+            &options.column_levels
+        };
+        let is_tabular = is_chart || !on_rows;
+        let in_order = |&level: &LevelOptions| LevelOptions {
+            form: Form::Tabular,
+            subtotal: level.subtotal && !is_chart,
+            subtotal_top: false,
+            blank_after: false,
+            ..level
+        };
+        let tabular: Vec<LevelOptions>;
+        let level_options = if is_tabular {
+            tabular = own_levels.iter().map(in_order).collect();
+            &tabular
+        } else {
+            own_levels
         };
 
         let collapsed = fields
@@ -459,14 +478,15 @@ impl PivotCache {
             })
             .collect();
 
-        AxisWalk {
+        let levels = axis_levels(fields.len(), values, options.values_position);
+        let lines = AxisWalk {
             axis,
-            levels,
+            levels: &levels,
             options: level_options,
-            values_form: if on_rows {
-                options.values_form
-            } else {
+            values_form: if is_tabular {
                 Form::Tabular
+            } else {
+                options.values_form
             },
             values,
             collapsed,
@@ -474,7 +494,8 @@ impl PivotCache {
             lines: Vec::new(),
             carry: NO_CARRY,
         }
-        .walk_root(totals)
+        .walk_root(totals && !is_chart);
+        LaidOutAxis { levels, lines }
     }
 
     /// `row` is counted below the header rows. The grand total has depth 0, a group of the `n`th

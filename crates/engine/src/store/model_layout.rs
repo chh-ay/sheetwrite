@@ -6,7 +6,7 @@ use super::measures::{pivot_measure_cells, MeasureValue};
 use super::model_rows::ModelRows;
 use super::pivots::SourceRef;
 use crate::convert::usize_from_u32;
-use crate::pivot::{PivotCache, PivotLayout};
+use crate::pivot::{LayoutFor, PivotCache, PivotLayout};
 use crate::types::{FormulaError, Value};
 
 pub(super) struct LaidOutPivot {
@@ -20,14 +20,15 @@ pub(super) fn pivot_layout(
     model: ModelRows<'_>,
     cache: &PivotCache,
     source: &SourceRef,
+    layout_for: LayoutFor,
 ) -> Result<LaidOutPivot, FormulaError> {
     let SourceRef::Model { table, fields } = source else {
-        return cache.layout().map(|layout| LaidOutPivot {
+        return cache.layout(layout_for).map(|layout| LaidOutPivot {
             layout,
             measures: Vec::new(),
         });
     };
-    let layout = cache.layout()?;
+    let layout = cache.layout(layout_for)?;
     let mut measures = pivot_measure_cells(model, cache, &layout, table, fields);
     let measures_only =
         !cache.values().is_empty() && cache.values().iter().all(|value| value.measure.is_some());
@@ -39,7 +40,7 @@ pub(super) fn pivot_layout(
     };
     // The kept cells move to their offsets in the layout without the
     // items left out; the others go.
-    let kept = cache.layout_leaving_out(&rows, &columns)?;
+    let kept = cache.layout_leaving_out(layout_for, &rows, &columns)?;
     measures.retain_mut(|cell| {
         kept.value_offset(cell.groups, cell.slot)
             .is_some_and(|offset| {

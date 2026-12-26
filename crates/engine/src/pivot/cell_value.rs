@@ -311,7 +311,7 @@ impl PivotCache {
         }
     }
 
-    fn level_label(&self, on_rows: bool, line: Line, level: Level) -> Value {
+    pub(super) fn level_label(&self, on_rows: bool, line: Line, level: Level) -> Value {
         match level {
             Level::Values => line
                 .slot()

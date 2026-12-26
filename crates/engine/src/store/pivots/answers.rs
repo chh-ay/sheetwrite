@@ -3,13 +3,15 @@
 
 use std::cell::OnceCell;
 
+use rustc_hash::FxHashMap;
+
 use super::source::OpenSource;
 use super::{Pivot, PivotCalculation};
-use crate::pivot::{PivotCache, PivotDefinition, PivotLayout};
+use crate::pivot::{LayoutFor, PivotCache, PivotChartData, PivotDefinition, PivotLayout};
 use crate::store::model_layout::pivot_layout;
 use crate::store::model_rows::ModelRows;
 use crate::store::CellStore;
-use crate::types::FormulaError;
+use crate::types::{FormulaError, Value};
 
 /// An edit that is taken back throws the answers of the pivots it changed away. Saving them would
 /// cost every edit a copy, and most aren't taken back.
@@ -50,11 +52,40 @@ impl CellStore {
         }
 
         let cache = built_cache(&plan.definition, &source, rows).ok()?;
-        let laid_out = pivot_layout(rows, &cache, &plan.source).ok()?;
+        let laid_out = pivot_layout(rows, &cache, &plan.source, LayoutFor::Cells).ok()?;
         Some(BuiltAnswers {
             cache,
             layout: laid_out.layout,
         })
+    }
+}
+
+impl CellStore {
+    /// What a chart draws of the pivot `id` of the document, without a calculation of its own.
+    /// `None` when there is no such pivot, or when it shows an error or nothing yet. `plotted`
+    /// tells which of its values the chart draws, by their place.
+    #[must_use]
+    pub fn pivot_chart_data(
+        &self,
+        id: &str,
+        plotted: impl Fn(usize) -> bool,
+    ) -> Option<PivotChartData> {
+        let mut pivots = self.pivots.as_deref()?.sheets.values().flatten();
+        let pivot = pivots.find(|pivot| pivot.saved.is_of_document && pivot.saved.id == id)?;
+        let (cache, _) = self.answers_of(pivot)?;
+
+        let source = &pivot.calculation.built_from.plan.source;
+        let laid_out = pivot_layout(self.model_rows(), cache, source, LayoutFor::Chart).ok()?;
+        let measures: FxHashMap<usize, f64> = laid_out
+            .measures
+            .iter()
+            .filter_map(|cell| match cell.value {
+                Value::Number(number) => Some((cell.offset, number)),
+                Value::Blank | Value::Text(_) | Value::Bool(_) | Value::Error(_) => None,
+            })
+            .collect();
+        let measure = |offset: usize| measures.get(&offset).copied();
+        Some(cache.chart_data(&laid_out.layout, plotted, measure))
     }
 }
 
