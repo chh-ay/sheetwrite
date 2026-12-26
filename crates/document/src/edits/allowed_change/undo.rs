@@ -5,7 +5,6 @@ use sheetwrite_base::{Area, LineShift, Shift};
 use super::moves::{cut_problems, shift_problems, sort_problems};
 use super::AllowedChange;
 use crate::block_area::{area_of_block, cells_of_lines};
-use crate::cell_block::{BlockCell, CellOffset};
 use crate::change::after_earlier_lines::AfterEarlier;
 use crate::change::{on_sheet, Change, ChangeRefusal, NoRoom, WrittenCells};
 use crate::edits::apply::Permissions;
@@ -182,6 +181,7 @@ fn move_problems(
 
         Change::Cells { .. }
         | Change::ScatteredCells { .. }
+        | Change::FollowedFormulas { .. }
         | Change::ClearCells(_)
         | Change::Styles { .. }
         | Change::Document(_) => Vec::new(),
@@ -243,7 +243,10 @@ fn closed_of(
     given: &Permissions,
 ) -> Result<ClosedOfChange, ChangeRefusal> {
     let mut found = ClosedOfChange::default();
-    let Some(WrittenCells { sheet_id, areas }) = asked_cells(change, workbook) else {
+    // Nobody asked for the cells of a formula that only follows a move.
+    let asked =
+        (!matches!(change, Change::FollowedFormulas { .. })).then(|| change.written_cells());
+    let Some(WrittenCells { sheet_id, areas }) = asked.flatten() else {
         return Ok(found);
     };
 
@@ -295,31 +298,6 @@ fn filled_by_pivots(target: &Target<'_>, workbook: &dyn EditedWorkbook) -> Vec<R
         })
     });
     refused.collect()
-}
-
-/// Not a formula that gets another text because its references moved: the edit didn't ask
-/// for those cells either.
-fn asked_cells<'c>(
-    change: &'c Change,
-    workbook: &impl UndoableWorkbook,
-) -> Option<WrittenCells<'c>> {
-    let mut written = change.written_cells()?;
-    if let Change::ScatteredCells {
-        sheet: sheet_id,
-        cells,
-    } = change
-    {
-        let content = cells.block().content();
-        let places = (0..).zip(cells.places());
-        let asked = places.filter(|&(row, &at)| {
-            let offset = CellOffset { row, column: 0 };
-            let after = content.and_then(|own| own.cell(offset));
-            !matches!(after, Some(BlockCell::Formula(_))) || !workbook.has_formula(sheet_id, at)
-        });
-        written.areas = asked.map(|(_, &at)| Area::new(at, at)).collect();
-    }
-
-    Some(written)
 }
 
 /// The table remembers other keys of a sort, also when no row changes its place.
@@ -427,6 +405,7 @@ fn comes_with(moved: &Change, next: &Change) -> bool {
             })
         }
         Change::ScatteredCells { .. }
+        | Change::FollowedFormulas { .. }
         | Change::Shift { .. }
         | Change::CutToSheet { .. }
         | Change::Permute(_) => false,

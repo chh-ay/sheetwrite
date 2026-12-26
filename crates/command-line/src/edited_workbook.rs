@@ -302,6 +302,7 @@ impl EditableWorkbook for FileEdits<'_> {
                 | Change::CutToSheet { .. }
                 | Change::Permute { .. }
                 | Change::ScatteredCells { .. }
+                | Change::FollowedFormulas { .. }
                 | Change::Styles { .. }
                 | Change::Document(_) => return Err(ChangeRefusal::NotMadeHere),
             };

@@ -86,7 +86,7 @@ impl CellStore {
         let cells = self
             .scattered_before(sheet, places.collect(), BlockParts::Content)
             .map_err(no_memory)?;
-        Ok(Some(Change::ScatteredCells {
+        Ok(Some(Change::FollowedFormulas {
             sheet: sort.sheet_id().clone(),
             cells,
         }))

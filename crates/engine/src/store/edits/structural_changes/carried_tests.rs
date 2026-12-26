@@ -266,6 +266,7 @@ fn is_written_at(change: &Change, row: u32) -> bool {
         | Change::CutToSheet { .. }
         | Change::Permute(_)
         | Change::ScatteredCells { .. }
+        | Change::FollowedFormulas { .. }
         | Change::ClearCells(_)
         | Change::Styles { .. }
         | Change::Document(_) => false,

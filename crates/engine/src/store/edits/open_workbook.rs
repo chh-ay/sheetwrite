@@ -24,7 +24,6 @@ use crate::store::edits::room::rect_of;
 use crate::store::edits::typing::ReadTyping;
 use crate::store::pivots::STATUS_STRIDE;
 use crate::store::CellStore;
-use crate::types::AbsCellKey;
 
 /// The workbook while a list of edits is planned and made. Dropped before
 /// [`EditableWorkbook::finish`], it leaves everything as it was.
@@ -382,16 +381,6 @@ impl EditableWorkbook for OpenWorkbook<'_> {
 impl UndoableWorkbook for OpenWorkbook<'_> {
     fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet> {
         self.read(|store| store.edited_sheet(store.tabs.with_id(sheet_id)?))
-    }
-
-    fn has_formula(&self, sheet_id: &SheetId, at: CellPos) -> bool {
-        self.read(|store| {
-            let sheet = store.tabs.with_id(sheet_id);
-            sheet.is_some_and(|handle| {
-                let key = AbsCellKey::new(handle, at.row.index(), at.col.index());
-                store.formula_id(key).is_some()
-            })
-        })
     }
 
     fn on_trial<T>(

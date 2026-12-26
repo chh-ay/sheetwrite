@@ -54,7 +54,9 @@ pub(super) trait LeftCells {
                 first,
                 block,
             } => self.cells(sheet, *first, block),
-            Change::ScatteredCells { sheet, cells } => self.scattered_cells(sheet, cells),
+            Change::ScatteredCells { sheet, cells } | Change::FollowedFormulas { sheet, cells } => {
+                self.scattered_cells(change, sheet, cells)
+            }
             Change::ClearCells(area) => Ok(self.cleared_cells(area)),
             Change::Styles { sheet, styles } => self.styles(sheet, styles),
             Change::Shift { .. }
@@ -90,8 +92,10 @@ pub(super) trait LeftCells {
         Ok(AfterEarlier::of(changes, is_shortened(whole, &parts)))
     }
 
+    /// `change` says which kind it stays.
     fn scattered_cells(
         &self,
+        change: &Change,
         sheet: &SheetId,
         cells: &ScatteredCells,
     ) -> Result<AfterEarlier, BlockError> {
@@ -113,12 +117,24 @@ pub(super) trait LeftCells {
         let block = cells
             .block()
             .selected(size, &rows, &mut |text| self.formula(sheet, text))?;
-        let change = ScatteredCells::new(places, block).map(|left| Change::ScatteredCells {
-            sheet: sheet.clone(),
-            cells: left,
+        let left = ScatteredCells::new(places, block);
+
+        let rest = left.map(|own| {
+            let sheet_id = sheet.clone();
+            if matches!(change, Change::FollowedFormulas { .. }) {
+                Change::FollowedFormulas {
+                    sheet: sheet_id,
+                    cells: own,
+                }
+            } else {
+                Change::ScatteredCells {
+                    sheet: sheet_id,
+                    cells: own,
+                }
+            }
         });
 
-        Ok(AfterEarlier::of(change.into_iter().collect(), is_shortened))
+        Ok(AfterEarlier::of(rest.into_iter().collect(), is_shortened))
     }
 
     fn cleared_cells(&self, area: &SheetArea) -> AfterEarlier {

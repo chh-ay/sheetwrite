@@ -259,6 +259,7 @@ impl Model {
             | Change::CutToSheet { .. }
             | Change::Permute { .. }
             | Change::ScatteredCells { .. }
+            | Change::FollowedFormulas { .. }
             | Change::Document(_) => panic!("the plan of cell edits gave {change:?}"),
         }
     }

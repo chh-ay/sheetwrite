@@ -260,6 +260,7 @@ fn list_moves(moved: &Change, workbook: &impl UndoableWorkbook, list: &mut Plann
 
         Change::Cells { .. }
         | Change::ScatteredCells { .. }
+        | Change::FollowedFormulas { .. }
         | Change::ClearCells(_)
         | Change::Styles { .. }
         | Change::Document(_) => {}

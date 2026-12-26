@@ -83,6 +83,10 @@ impl OthersChange {
             return parts;
         }
 
+        if matches!(change, Change::FollowedFormulas { .. }) {
+            return Vec::new();
+        }
+
         let areas = change.touched_areas().into_iter();
         areas.map(Self::Cells).collect()
     }
