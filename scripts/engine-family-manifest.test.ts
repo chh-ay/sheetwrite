@@ -123,6 +123,16 @@ describe("familyManifest", () => {
     ]);
   });
 
+  it("leaves a function in the primary that also has an export outside the family", () => {
+    const rules: FamilyRules = { rows: { paths: [], entries: ["^rowtable_"] } };
+    const graph = call_graph({ exported: ["rowtable_count", "rowtable_read"] }, []);
+    const joined = ["rowtable_count", "syntaxerror_from"];
+    const exports = new Map(joined.map((name) => [name, joined]));
+
+    const { families } = familyManifest(graph, rules, new Set(["rows"]), exports);
+    expect(families.get("rows")).toEqual(["rowtable_read"]);
+  });
+
   it("copies the primary code a family's rules name into that family, and keeps the original", () => {
     const rules = { ...RULES, finance: { ...RULES.finance!, copies: ["^pow$"] } };
     const copying = familyManifest(GRAPH, rules, ASKED);
