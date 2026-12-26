@@ -1,4 +1,5 @@
 import type {
+  PivotDefinition,
   SheetId,
   SheetSnapshot,
   WorkbookSnapshot,
@@ -296,6 +297,21 @@ const PIVOT_TABLE_PART = /^xl\/pivotTables\/pivotTable\d+\.xml$/u;
 const PIVOT_CACHE_PART = /\/pivotCacheDefinition\d+\.xml$/u;
 const QUERY_TABLE_PART = /^xl\/queryTables\/queryTable\d+\.xml$/u;
 const MODEL_PART = /^xl\/model\/[^/]+\.data$/u;
+
+function model_pivot_lost(name: string): string {
+  return `PivotTable ${name} over Excel's data model`;
+}
+
+/** What a person loses with `pivot`, if it was a PivotTable over the data model in the opened file. */
+export function lostModelPivot(
+  snapshot: WorkbookSnapshot,
+  { id, name }: PivotDefinition,
+): string | undefined {
+  const graphs = snapshot.workbook.xlsxSource?.graphs ?? [];
+  return graphs.some(({ dataModel: kept }) => kept?.pivots.some((pivot) => pivot.id === id))
+    ? model_pivot_lost(name)
+    : undefined;
+}
 
 /** Report that the data model in `part` isn't in the saved file as Excel wrote it. */
 export function excelModelLost(context: XlsxCodecContext, part: string, reason: string): void {
@@ -1030,7 +1046,7 @@ export function withoutModelConnections(
       emitWarning(context, {
         code: "model-loss",
         message: `The pivot table ${name} no longer works in Excel, because the saved file has no data model.`,
-        lost: `PivotTable ${name} over Excel's data model`,
+        lost: model_pivot_lost(name),
       });
     }
   }

@@ -568,7 +568,7 @@ async function assemble_loaded(
   );
   if (model_tables && read_options.preserveOpaqueParts !== false) {
     const { keepExcelModel: keep_excel_model } = await import("./model/model-keep.js");
-    await keep_excel_model(loaded, snapshot, model_tables, context);
+    await keep_excel_model(loaded, snapshot, model_tables, read_pivots.tables, context);
   }
 
   return goes_to_store ? { snapshot, cells } : { snapshot };

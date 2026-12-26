@@ -76,6 +76,7 @@ import {
   samePivotItem,
 } from "./pivot-groups.js";
 import { markMissingPivotSources, pivotSourceExists } from "./pivot-source.js";
+import { lostModelPivot } from "./preservation.js";
 import { checkAbort, emitWarning, isAbort, type XlsxCodecContext } from "./resources.js";
 import type { StylesRegistry } from "./styles.js";
 import {
@@ -2691,6 +2692,7 @@ export function preparePivots(
       code: "unsupported-feature",
       message: `Pivot table ${pivot.name} was not written as a native pivot because ${reason}; ${output ? "its current values were written as cells and " : ""}it remains in Sheetwrite metadata`,
       sheet: sheet.name,
+      lost: lostModelPivot(snapshot, pivot),
     });
     if (output === undefined) return;
     const block = output_block(pivot, output);

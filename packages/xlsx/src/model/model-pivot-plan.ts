@@ -9,9 +9,9 @@ import type { CellScalar, PivotDefinition, WorkbookSnapshot } from "@sheetwrite/
 
 import {
   heldValues,
-  type Model,
   type ModelAggregation,
   type ModelImplicitMeasure,
+  type ModelNames,
 } from "./item-data.js";
 import type { ModelPivot, ModelPivotField, ModelPivotValue } from "./model-pivot.js";
 
@@ -68,7 +68,7 @@ class PivotResolver {
   private readonly taken = new Set<string>();
 
   constructor(
-    private readonly model: Model,
+    private readonly model: ModelNames,
     private readonly positions: ReadonlyMap<string, number>,
     private readonly measureNames: ReadonlyMap<string, string>,
   ) {
@@ -214,7 +214,7 @@ class PivotResolver {
 /** The model pivots of `snapshot` against `model`. */
 export function planModelPivots(
   snapshot: WorkbookSnapshot,
-  model: Model,
+  model: ModelNames,
   positions: ReadonlyMap<string, number>,
 ): ModelPivotPlan {
   const measure_names = new Map(

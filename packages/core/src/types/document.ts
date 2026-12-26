@@ -871,8 +871,8 @@ export interface XlsxSourceGraph {
   readonly links?: XlsxSourceLinks;
   /**
    * Excel's data model, on the graph of its model part. The part is written
-   * back byte for byte while the workbook's data model, its queries and its
-   * pivots over the model are as imported. Changed cells are no reason to
+   * back byte for byte while the workbook's data model, its queries, and the
+   * columns and summaries that its pivots need are as imported. Changed cells are no reason to
    * write it anew: Excel leaves it as it is too, until the next Refresh All.
    */
   readonly dataModel?: XlsxSourceDataModel;
@@ -888,7 +888,10 @@ export interface XlsxSourceGraph {
  * instead and reports the tables only Excel's model held (`model-loss`).
  */
 export interface XlsxSourceDataModel {
-  /** 64-bit hex digest of `workbook.dataModel` and `workbook.queries` at import. */
+  /**
+   * 64-bit hex digest, at import, of `workbook.dataModel`, `workbook.queries`, and the columns
+   * and summaries that the pivots over the model need.
+   */
   readonly digest: string;
   /** The model's tables, as the workbook lists them. */
   readonly tables: readonly XlsxSourceModelTable[];
@@ -896,6 +899,8 @@ export interface XlsxSourceDataModel {
   readonly relationships: readonly XlsxSourceModelRelationship[];
   /** The hidden names that name each worksheet table the model loads (`_xlcn.` names). */
   readonly names: readonly XlsxSourceDefinedName[];
+  /** The PivotTables over the model that the file held. */
+  readonly pivots: readonly { readonly id: string }[];
 }
 
 /** One table of a kept Excel data model. */

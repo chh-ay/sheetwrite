@@ -3,6 +3,7 @@ import type {
   XlsxWorkbookBackend,
   XlsxWorkbookExportContext,
   XlsxWorkbookOptions,
+  XlsxWorkbookWarning,
 } from "@sheetwrite/core";
 import {
   borrowEngine,
@@ -20,6 +21,7 @@ import {
 import { readCheckedWorkbook, readWorkbook } from "./reader.js";
 import {
   createCodecContext,
+  emitWarning,
   engineSnapshotLimits,
   type XlsxCodecContext,
   xlsxFailure,
@@ -76,10 +78,18 @@ async function write_hook(
 
   return (validated, content) => {
     const fresh = keptDataModelFresh(validated);
-    let preserved = fresh ? preparePreserved(validated, context, source_tracked) : undefined;
+    // If the file gets another model or none, the parts are prepared again, and only that counts.
+    const told: XlsxWorkbookWarning[] = [];
+    const onWarning = (warning: XlsxWorkbookWarning) => void told.push(warning);
+    const first = { ...context, options: { ...context.options, onWarning } };
+    let preserved = fresh ? preparePreserved(validated, first, source_tracked) : undefined;
     // Excel's own model part, kept from the file, holds what Sheetwrite's model cannot.
     const kept = preserved?.keptDataModel;
+    const tell = () => {
+      for (const warning of told) emitWarning(context, warning);
+    };
     if (preserved && kept && data_model && has_model_pivot(validated)) {
+      tell();
       const queried =
         power_query?.withPowerQuery(preserved, validated, context, undefined) ?? preserved;
       return data_model.slopPivotsOverKeptModel(queried, kept, validated, content, context, stored);
@@ -90,9 +100,8 @@ async function write_hook(
       ? undefined
       : data_model?.prepareDataModel(validated, content, context, stored);
     const source = kept || model ? validated : withoutModelConnections(validated, context);
-    if (!fresh || source !== validated) {
-      preserved = preparePreserved(source, context, source_tracked);
-    }
+    if (fresh && source === validated) tell();
+    else preserved = preparePreserved(source, context, source_tracked);
     const queried = power_query
       ? power_query.withPowerQuery(preserved, source, context, model?.queryTables)
       : preserved;

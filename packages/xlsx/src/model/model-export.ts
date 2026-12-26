@@ -54,7 +54,7 @@ import type { WorkbookWriteHook } from "../writer.js";
 import { escapeXml, type XmlElement, xmlAttribute } from "../xml.js";
 import { isOwnModel } from "./backup-read.js";
 import { DAX_FUNCTIONS } from "./dax-functions.js";
-import { DAX_NAME, daxTable, withDaxTables } from "./dax-pieces.js";
+import { DAX_PIECES, daxTable, withDaxTables } from "./dax-pieces.js";
 import {
   heldValues,
   type Model,
@@ -62,6 +62,7 @@ import {
   type ModelColumnType,
   type ModelHierarchy,
   type ModelMeasure,
+  type ModelNames,
   type ModelRelationship,
   type ModelTable,
   writeItemData,
@@ -414,27 +415,23 @@ function dax_expression(
   bracketed: BracketedNames,
 ): string {
   const expression = formula.replace(/^=/, "");
-  const tokens = new RegExp(
-    String.raw`'((?:[^']|'')+)'|(${DAX_NAME})\s*(\(|\[)?|\[((?:[^\]]|\]\])+)\]|"(?:[^"]|"")*"|\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?|[\-+*/^&=<>(),\s]+`,
-    "guy",
-  );
-  let position = 0;
   let previous_table = false;
-  for (let match = tokens.exec(expression); match !== null; match = tokens.exec(expression)) {
-    position = tokens.lastIndex;
-    const [, quoted_table, name, opener, bracketed_name] = match;
-    if (quoted_table !== undefined || (name !== undefined && opener === "[")) {
-      const table = (quoted_table ?? name ?? "").replaceAll("''", "'");
+  for (const [piece, quoted_table, name, opener] of expression.matchAll(DAX_PIECES)) {
+    if (/^\s$/.test(piece)) continue;
+    if (quoted_table !== undefined) {
+      const table = quoted_table.replaceAll("''", "'");
       if (!table_names.has(table.toLowerCase())) {
         throw new ModelRefusal(`${described} names ${table}, which is not a model table`);
       }
-      if (opener === "[") tokens.lastIndex -= 1;
       previous_table = true;
       continue;
     }
     if (name !== undefined) {
       // A bare name is a whole table, as in COUNTROWS(Sales); followed by `(` it is a function.
-      const is_table = opener === undefined && table_names.has(name.toLowerCase());
+      const is_table = opener !== "(" && table_names.has(name.toLowerCase());
+      if (opener === "[" && !is_table) {
+        throw new ModelRefusal(`${described} names ${name}, which is not a model table`);
+      }
       // DAX reads TRUE and FALSE without parentheses as well, and DATEADD's interval is a keyword.
       const is_constant =
         opener === undefined && /^(?:TRUE|FALSE|DAY|MONTH|QUARTER|YEAR)$/i.test(name);
@@ -445,19 +442,24 @@ function dax_expression(
       ) {
         throw new ModelRefusal(`${described} uses ${name}, which DAX does not have`);
       }
-    } else if (
-      bracketed_name !== undefined &&
-      !previous_table &&
-      !bracketed.names.has(bracketed_name.replaceAll("]]", "]").toLowerCase())
-    ) {
-      throw new ModelRefusal(
-        `${described} names [${bracketed_name}], which is not ${bracketed.described}`,
-      );
+      previous_table = opener === "[";
+      continue;
+    }
+    if (/^\[./.test(piece)) {
+      const bracketed_name = piece.slice(1, -1);
+      if (
+        !previous_table &&
+        !bracketed.names.has(bracketed_name.replaceAll("]]", "]").toLowerCase())
+      ) {
+        throw new ModelRefusal(
+          `${described} names [${bracketed_name}], which is not ${bracketed.described}`,
+        );
+      }
+    } else if (!/^(?:"[\s\S]*"|\d.*|[-+*/^&=<>(),])$/.test(piece)) {
+      // A comment, or a sign that DAX lacks.
+      throw new ModelRefusal(`${described} has a formula DAX cannot read`);
     }
     previous_table = false;
-  }
-  if (position !== expression.length) {
-    throw new ModelRefusal(`${described} has a formula DAX cannot read`);
   }
   // Sheetwrite leaves `Größe` without quotes, and Excel does not.
   return withDaxTables(expression, (table, piece) =>
@@ -808,7 +810,7 @@ function row_labels(
 function formula_targets(
   snapshot: WorkbookSnapshot,
   content: XlsxWorkbookExportContext,
-  model: Model,
+  model: ModelNames,
   plan: ModelPivotPlan,
 ): PivotFormulaTarget[] {
   const targets: PivotFormulaTarget[] = [];
@@ -840,15 +842,15 @@ function formula_targets(
  * The pivots over the model `loaded`, which name the model connection `connection_id`, the
  * formulas that name those pivots, and the model with the measures that only the pivots need.
  */
-function written_pivots(
+function written_pivots<Loaded extends ModelNames>(
   snapshot: WorkbookSnapshot,
   content: XlsxWorkbookExportContext,
-  loaded: Model,
+  loaded: Loaded,
   positions: ReadonlyMap<string, number>,
   connection_id: number,
-): Required<Pick<WorkbookWriteHook, "modelPivot" | "modelFormula">> & { readonly model: Model } {
+): Required<Pick<WorkbookWriteHook, "modelPivot" | "modelFormula">> & { readonly model: Loaded } {
   const pivot_plan = planModelPivots(snapshot, loaded, positions);
-  const model: Model = { ...loaded, implicitMeasures: pivot_plan.implicitMeasures };
+  const model = { ...loaded, implicitMeasures: pivot_plan.implicitMeasures };
   const outputs = new Map(
     (content.pivotOutputs ?? []).flatMap((entry) => entry.items.map((item) => [item.id, item])),
   );
@@ -871,7 +873,6 @@ function written_pivots(
 
 /** The values of `column` in a worksheet table or a stored one, by which a filter knows that it keeps all. */
 function filter_values(
-  column: ExcelColumn,
   id: string,
   source: SourceTable | undefined,
   written: StoredWrite | string | undefined,
@@ -885,11 +886,12 @@ function filter_values(
   if (source === undefined || index < 0) return content.calculatedColumns?.get(id) ?? [];
   const { range, totalsRow } = source.table;
   const values = new SheetValues(source.sheet, content);
-  const raw: CellScalar[] = [];
+  // Import lists the cells for a filter at (All), whatever type the column has in the model.
+  const listed: CellScalar[] = [];
   for (let row = range.start.row + 1; row <= range.end.row - (totalsRow ? 1 : 0); row += 1) {
-    raw.push(values.value(row, range.start.col + index));
+    listed.push(values.value(row, range.start.col + index));
   }
-  return typed_values(raw, column.type);
+  return listed;
 }
 
 /**
@@ -902,7 +904,7 @@ function model_of_names(
   snapshot: WorkbookSnapshot,
   content: XlsxWorkbookExportContext,
   stored: StoredWrites,
-): Pick<BuiltModel, "model" | "positions"> {
+): { readonly model: ModelNames; readonly positions: ReadonlyMap<string, number> } {
   const data_model = snapshot.workbook.dataModel;
   const sources = new Map(
     snapshot.sheets.flatMap((sheet) =>
@@ -941,23 +943,25 @@ function model_of_names(
       const column_id = ids.get(column.name.toLowerCase());
       if (id === undefined || column_id === undefined) return { ...column, values: [] };
       const values = filtered.has(`${id} ${column_id}`)
-        ? filter_values(column, column_id, source, stored.get(id), content)
+        ? filter_values(column_id, source, stored.get(id), content)
         : [];
       return { ...column, id: column_id, values };
     });
     return { name, columns };
   });
-  const measures = (data_model?.measures ?? []).flatMap(({ name, table }): ModelMeasure[] => {
-    const position = positions.get(table);
-    return position === undefined ? [] : [{ name, table: position, expression: "" }];
-  });
+  const measures = (data_model?.measures ?? []).flatMap(
+    ({ name, table }): ModelNames["measures"] => {
+      const position = positions.get(table);
+      return position === undefined ? [] : [{ name, table: position }];
+    },
+  );
   // The workbook part lists the active relationships only, and no other leads a pivot anywhere.
-  const relationships = kept.relationships.flatMap((entry): ModelRelationship[] => {
+  const relationships = kept.relationships.flatMap((entry): ModelNames["relationships"] => {
     const [from, to] = [names.indexOf(entry.fromTable), names.indexOf(entry.toTable)];
     if (from < 0 || to < 0) return [];
-    return [{ id: "", fromTable: from, fromColumn: 0, toTable: to, toColumn: 0, active: true }];
+    return [{ fromTable: from, toTable: to, active: true }];
   });
-  return { model: { databaseId: "", tables, relationships, measures }, positions };
+  return { model: { tables, relationships, measures }, positions };
 }
 
 /**

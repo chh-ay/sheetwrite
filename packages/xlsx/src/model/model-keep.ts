@@ -7,6 +7,7 @@ import type {
 
 import { dataModelElement, type ExcelModelTables, listedRelationships } from "../data-model.js";
 import { relationshipTypeMatches } from "../opc.js";
+import type { PivotReadResult } from "../pivot.js";
 import { admitPreserved } from "../preservation.js";
 import { modelDigest } from "../query-digest.js";
 import type { LoadedWorkbookPackage } from "../reader-package.js";
@@ -94,6 +95,7 @@ export async function keepExcelModel(
   loaded: LoadedWorkbookPackage,
   snapshot: WorkbookSnapshot,
   tables: ExcelModelTables,
+  pivotTables: PivotReadResult["tables"],
   context: XlsxCodecContext,
 ): Promise<void> {
   const { packageFile: package_file, workbookRoot: workbook_root } = loaded;
@@ -165,6 +167,9 @@ export async function keepExcelModel(
           tables: kept_tables,
           relationships,
           names,
+          pivots: [...pivotTables.values()].flatMap(({ pivot }) =>
+            "model" in pivot.source ? [{ id: pivot.id }] : [],
+          ),
         },
         parts: [target],
         dependencies: [],

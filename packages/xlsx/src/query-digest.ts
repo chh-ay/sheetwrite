@@ -52,8 +52,8 @@ export function queriesDigest(queries: readonly SavedQuery[] | undefined): strin
 }
 
 /**
- * Digest of what a kept Excel data model part must match: the data model, the
- * saved queries, and the pivots over the model with the columns they name. A renamed worksheet
+ * Digest of what a kept Excel data model part must match: the data model, the saved queries,
+ * and the columns and summaries that the pivots over the model need from it. A renamed worksheet
  * table changes the formulas that name it, but not Excel's model, so they count with the names
  * at import, which `tables` has.
  */
@@ -85,14 +85,21 @@ export function modelDigest(
   const as_imported = <Entry extends { readonly formula: string }>(entries?: readonly Entry[]) =>
     entries?.map((entry) => ({ ...entry, formula: withDaxTables(entry.formula, imported_name) }));
   const model = snapshot.workbook.dataModel;
-  const pivots = snapshot.sheets.flatMap((sheet) =>
+  const needs = snapshot.sheets.flatMap((sheet) =>
     (sheet.pivots ?? []).flatMap((pivot) => {
       if (!("model" in pivot.source)) return [];
-      const columns = pivot.source.model.fields.map(
-        (field) =>
-          now.get(field.table)?.columns.find((column) => column.id === field.column)?.name ?? null,
+      const { fields } = pivot.source.model;
+      const columns = fields.map(({ table, column }) => [
+        table,
+        column,
+        now.get(table)?.columns.find((candidate) => candidate.id === column)?.name,
+      ]);
+      const summaries = pivot.values.map((value) =>
+        "measure" in value
+          ? [value.measure]
+          : [fields[value.field]?.table, fields[value.field]?.column, value.aggregation],
       );
-      return [{ pivot, columns }];
+      return [...columns, ...summaries].map((need) => JSON.stringify(need));
     }),
   );
   return textDigest(
@@ -106,7 +113,7 @@ export function modelDigest(
             }
           : null,
         snapshot.workbook.queries ?? [],
-        pivots,
+        [...new Set(needs)].sort(),
       ]),
     ),
   );

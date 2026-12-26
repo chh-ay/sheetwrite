@@ -1572,32 +1572,177 @@ it.each([
   const measure = { id: "rows", name: "Rows", table: "orders", formula: "=COUNTROWS(Orders)" };
   expect(await lost_after([])).toEqual([]);
   expect(await lost_after([{ op: "setMeasure", measure }])).toEqual([replaced]);
-  expect(await lost_after([], 1000)).toContain(replaced);
-  expect(await lost_after([{ op: "setMeasure", measure }], 1000)).toContain(replaced);
+  expect(await lost_after([], 1000)).toEqual([replaced]);
+  expect(await lost_after([{ op: "setMeasure", measure }], 1000)).toEqual([replaced]);
   expect(await lost_after([{ op: "removeTable", sheet: "data", tableId: "customers" }])).toEqual(
     expect.arrayContaining(["Excel's data model", "PivotTable By region over Excel's data model"]),
   );
 });
 
-it("keeps a pivot over Excel's data model that Sheetwrite can't show when a number changes", async () => {
-  const written = await sheetwriteWorkbookBackend.toXlsxWorkbook(
-    authored({ relationships: [orders_to_customers] }, [by_region]),
+it("keeps Excel's data model when a pivot over it changes, unless it needs more from the model", async () => {
+  const file = by_excel(
+    await sheetwriteWorkbookBackend.toXlsxWorkbook(
+      authored({ relationships: [orders_to_customers] }, [by_region]),
+    ),
   );
-  const name = "xl/pivotTables/pivotTable1.xml";
+  const after = async (change: (pivot: PivotDefinition) => DocumentOp) => {
+    const store = SheetwriteStore.fromSnapshot(await fromXlsxWorkbook(file));
+    const pivot = sheetAt(store.exportSnapshot()).pivots?.[0];
+    if (!pivot) throw new Error("the pivot was not read");
+    expect(store.applyTransaction({ patches: [change(pivot)] }).status).toBe("applied");
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const saved = unzipSync(await toXlsxWorkbook(store, { onWarning: on_warning }));
+    store.dispose();
+    return {
+      model: Buffer.from(saved[MODEL_PART] ?? []).equals(
+        Buffer.from(unzipSync(file)[MODEL_PART] ?? []),
+      )
+        ? "Excel's"
+        : "ours",
+      pivot: "xl/pivotTables/pivotTable1.xml" in saved,
+      lost: warnings.flatMap(({ lost }) => lost ?? []),
+    };
+  };
+  const changed = (patch: Partial<PivotDefinition>) => (pivot: PivotDefinition) =>
+    ({ op: "setPivot", sheet: "data", pivot: { ...pivot, ...patch } }) as const;
+
+  const stays = { model: "Excel's", pivot: true, lost: [] };
+  for (const [edit, change] of Object.entries({
+    "a row above it": () => ({ op: "addRows", sheet: "data", at: 4, count: 1 }) as const,
+    "another place": changed({ anchor: { row: 7, col: 3 } }),
+    "another name": changed({ name: "Regions" }),
+    "another style": changed({ style: { name: "PivotStyleDark1" } }),
+    "no grand totals": changed({ rowTotals: false, columnTotals: false }),
+    "its fields on the other axis": changed({ rows: [], columns: [0] }),
+    "a filter": changed({ filters: [{ field: 0, values: ["East"] }] }),
+  })) {
+    expect({ edit, ...(await after(change)) }).toEqual({ edit, ...stays });
+  }
+
+  // Sheetwrite can't write these into an Excel pivot over the model yet.
+  const asks = { ...stays, pivot: false, lost: ["PivotTable By region over Excel's data model"] };
+  for (const [edit, change] of Object.entries({
+    sorted: changed({ sort: [{ axis: "rows", field: 0, descending: true }] }),
+    collapsed: changed({
+      rows: [0, 1],
+      subtotals: false,
+      collapsed: [{ field: 0, items: ["East"] }],
+    }),
+    "a number format of its own": changed({
+      values: [{ field: 1, aggregation: "SUM", numberFormat: "0.00" }],
+    }),
+  })) {
+    expect({ edit, ...(await after(change)) }).toEqual({ edit, ...asks });
+  }
+
+  expect(await after(changed({ values: [{ field: 1, aggregation: "MAX" }] }))).toEqual({
+    model: "ours",
+    pivot: true,
+    lost: ["What only Excel can put in its data model"],
+  });
+});
+
+it("keeps a report filter at (All) over numbers that Excel's data model holds as text", async () => {
+  const table_part = "xl/pivotTables/pivotTable1.xml";
+  const written = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    authored({ relationships: [orders_to_customers] }, [
+      {
+        ...by_region,
+        source: {
+          model: {
+            table: "orders",
+            fields: [
+              { table: "orders", column: "customer" },
+              { table: "orders", column: "amount" },
+              { table: "customers", column: "region" },
+            ],
+          },
+        },
+        filters: [{ field: 2, values: ["East", "West"] }],
+      },
+    ]),
+  );
   const file = editParts(withoutSidecar(written), {
-    [name]: (xml) => xml.replace("<pivotTableDefinition ", '<pivotTableDefinition tag="x" '),
+    "xl/worksheets/sheet1.xml": (xml) =>
+      xml.replace(/<c r="E([23])"[^>]*>.*?<\/c>/g, '<c r="E$1"><v>$1</v></c>'),
+  });
+  const { saved, warnings } = await saved_after(file, (snapshot) => {
+    expect(sheetAt(snapshot).pivots?.[0]?.filters).toEqual([{ field: 1, values: [2, 3] }]);
   });
 
-  const { saved, warnings } = await saved_after(file, (snapshot) => {
-    const cells = sheetAt(snapshot, 0).cells.flatMap((block) => block.cells);
-    const cell = cells.find(
-      ({ value }) => value.kind === "literal" && typeof value.value === "number",
-    );
-    if (cell) cell.value = { kind: "literal", value: 4711 };
-  });
-  expect(partText(saved, name)).toBe(partText(file, name));
+  expect(partText(file, table_part)).toContain("[Region].[All]");
+  expect(partText(file, table_part)).not.toContain("<members");
+  expect(partText(saved, table_part)).toBe(partText(file, table_part));
   expect(warnings.filter((warning) => warning.lost !== undefined)).toEqual([]);
 });
+
+it("writes numbers of a measure as DAX reads them, and no double minus, which starts a comment there", async () => {
+  const saved_with = async (formula: string) => {
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const saved = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+      authored({ relationships: [], measures: [{ id: "m", name: "M", table: "orders", formula }] }),
+      { onWarning: on_warning },
+    );
+    const part = unzipSync(saved)[MODEL_PART];
+    return {
+      dax: part && readExcelMeasures(part, 1 << 24)?.map(({ expression }) => expression),
+      told: warnings.some(({ message }) => message.includes("has a formula DAX cannot read")),
+    };
+  };
+
+  expect(await saved_with("=SUM(Orders[Amount])*1.5E3-1")).toEqual({
+    dax: ["SUM(Orders[Amount])*1.5E3-1"],
+    told: false,
+  });
+  expect(await saved_with("=SUM(Orders[Amount])--1")).toEqual({ dax: undefined, told: true });
+});
+
+it("asks before a pivot over the data model stays in the file only as cells", async () => {
+  const measured: PivotDefinition = { ...by_region, values: [{ measure: "total" }] };
+  const file = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    authored(
+      {
+        relationships: [orders_to_customers],
+        measures: [
+          { id: "total", name: "Total", table: "orders", formula: "=SUM(Orders[Amount])" },
+        ],
+      },
+      [measured],
+    ),
+  );
+  const { warnings } = await saved_after(file, ({ workbook }) => {
+    if (workbook.dataModel) workbook.dataModel.measures = [];
+  });
+  expect(warnings.flatMap(({ lost }) => lost ?? [])).toEqual([
+    "PivotTable By region over Excel's data model",
+  ]);
+});
+
+it.each([
+  ["an attribute that Sheetwrite doesn't know", "<pivotTableDefinition ", 'tag="x" '],
+  ["Excel's setting for new items", "<pivotHierarchy ", 'includeNewItemsInFilter="1" '],
+])(
+  "keeps a pivot over Excel's data model with %s as it is when a number changes",
+  async (_what, element, attribute) => {
+    const written = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+      authored({ relationships: [orders_to_customers] }, [by_region]),
+    );
+    const name = "xl/pivotTables/pivotTable1.xml";
+    const file = editParts(withoutSidecar(written), {
+      [name]: (xml) => xml.replace(element, `${element}${attribute}`),
+    });
+
+    const { saved, warnings } = await saved_after(file, (snapshot) => {
+      const cells = sheetAt(snapshot, 0).cells.flatMap((block) => block.cells);
+      const cell = cells.find(
+        ({ value }) => value.kind === "literal" && typeof value.value === "number",
+      );
+      if (cell) cell.value = { kind: "literal", value: 4711 };
+    });
+    expect(partText(saved, name)).toBe(partText(file, name));
+    expect(warnings.filter((warning) => warning.lost !== undefined)).toEqual([]);
+  },
+);
 
 it("writes back Excel's model of the tables queries load while the workbook is as opened, and reports a table only the model held once a change drops it", async () => {
   // A table a query loads only into the model ("Only Create Connection" and "Add to Data
