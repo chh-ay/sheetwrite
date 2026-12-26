@@ -3,7 +3,6 @@
 
 use std::cmp::Ordering;
 
-use rustc_hash::FxHashMap;
 use sheetwrite_base::{compare_texts, Axis, CellPos, Col, Row};
 use sheetwrite_document::{AverageCondition, RangeEnd, TopCondition};
 

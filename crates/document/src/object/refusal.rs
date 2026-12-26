@@ -35,6 +35,8 @@ pub enum ObjectRefusal {
     TooManyAreas(ObjectKey),
     /// The workbook can't hold one more of this type.
     TooMany(ObjectType),
+    /// A list of the object is full, because somebody else has added to it meanwhile.
+    TooManyEntries(ObjectKey),
     NameTaken(ObjectKey),
     RelatesTableToItself(ObjectKey),
     ColumnsAlreadyRelated(ObjectKey),
@@ -78,6 +80,7 @@ impl ObjectRefusal {
             Self::PartsCellsFromLock(_) => ProblemCode::PartsCellsFromLock,
             Self::TooManyAreas(_) => ProblemCode::TooManyAreas,
             Self::TooMany(_) => ProblemCode::TooManyObjects,
+            Self::TooManyEntries(_) => ProblemCode::TooManyEntries,
             Self::NameTaken(_) => ProblemCode::NameTaken,
             Self::RelatesTableToItself(_) => ProblemCode::RelatesTableToItself,
             Self::ColumnsAlreadyRelated(_) => ProblemCode::ColumnsAlreadyRelated,
@@ -118,6 +121,7 @@ impl ObjectRefusal {
             }
             Self::TooManyAreas(_) => "The object would be in more pieces than it can have.",
             Self::TooMany(_) => "The workbook can't hold one more of this type.",
+            Self::TooManyEntries(_) => "A list of the object can't hold one more entry.",
             Self::NameTaken(_) => "The name is taken.",
             Self::RelatesTableToItself(_) => "A table would be related to itself.",
             Self::ColumnsAlreadyRelated(_) => "These columns are related already.",
@@ -152,6 +156,7 @@ impl ObjectRefusal {
             | Self::FormulaUnreadable(key)
             | Self::PartsCellsFromLock(key)
             | Self::TooManyAreas(key)
+            | Self::TooManyEntries(key)
             | Self::NameTaken(key)
             | Self::RelatesTableToItself(key)
             | Self::ColumnsAlreadyRelated(key)

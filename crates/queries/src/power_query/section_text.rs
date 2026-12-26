@@ -221,7 +221,8 @@ impl Writer<'_> {
 
     fn step(&mut self, out: &mut String, input: &str, step: &QueryStep, index: usize) {
         match step {
-            QueryStep::Filter(condition) => {
+            QueryStep::Filter(kept) => {
+                let condition = kept.condition();
                 // A null condition drops the row, in M as in a run.
                 out.push_str("Table.SelectRows(");
                 out.push_str(input);
@@ -724,10 +725,10 @@ pub fn emit_section(queries: &[SavedQuery]) -> Section {
         };
         source_steps(&mut writer, &query.source, &mut bindings);
 
-        for (position, step) in query.steps.as_slice().iter().enumerate() {
+        for (position, entry) in query.steps.as_slice().iter().enumerate() {
             let input = bindings.last();
             let mut expression = String::new();
-            writer.step(&mut expression, &input, step, position);
+            writer.step(&mut expression, &input, &entry.step, position);
             bindings.push(&format!("Step {}", position + 1), expression);
         }
 

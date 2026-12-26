@@ -11,7 +11,7 @@ use crate::document::DocumentChanges;
 use crate::formula::FormulaReferences;
 use crate::ids::SheetId;
 use crate::object::change::ObjectKey;
-use crate::record::FieldSet;
+use crate::record::ChangedFields;
 use crate::sheet_area::SheetArea;
 use crate::undo_steps::others_cells::OthersCells;
 
@@ -45,7 +45,7 @@ pub enum OthersChange {
 #[derive(Clone, Debug)]
 pub struct FieldsOfObject {
     key: ObjectKey,
-    fields: FieldSet,
+    fields: ChangedFields,
 }
 
 /// What a step can still do beside other people.
@@ -89,7 +89,7 @@ impl OthersChange {
             parts.extend(patches.iter().map(|patch| {
                 Self::Fields(FieldsOfObject {
                     key: patch.key(),
-                    fields: patch.fields(),
+                    fields: patch.fields().clone(),
                 })
             }));
             if !tabs.is_empty() || !settings.is_empty() {
@@ -165,7 +165,7 @@ impl UndoStep {
                     for_step_before.push(OthersChange::Object(key));
                 }
                 OthersChange::Fields(changed) => {
-                    self.undo.leave_out_fields(&changed.key, changed.fields);
+                    self.undo.leave_out_fields(&changed.key, &changed.fields);
                     for_step_before.push(OthersChange::Fields(changed));
                 }
                 OthersChange::TabsOrSettings => return None,

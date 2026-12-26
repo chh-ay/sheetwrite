@@ -30,6 +30,7 @@ pub(crate) fn json_batch(text: &str, columns: Columns<'_>) -> Batch {
     parse_source(text.as_bytes(), &json_source(columns), &Limits::default()).unwrap()
 }
 
-pub(crate) fn steps(list: &str) -> QuerySteps {
-    from_json(&format!("[{list}]")).unwrap()
+pub(crate) fn steps<S: AsRef<str>>(list: &[S]) -> QuerySteps {
+    let steps = list.iter().map(|step| from_json(step.as_ref()).unwrap());
+    QuerySteps::in_this_order(steps.collect()).unwrap()
 }

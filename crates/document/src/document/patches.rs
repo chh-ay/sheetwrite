@@ -26,10 +26,13 @@ impl Document {
         for patch in patches {
             let key = patch.key();
             let is_put = patched.changes.get(&key).is_some();
-            let after = self
+            let before = self
                 .object_after(&patched.changes, &key)
-                .and_then(|object| patch.applied_to(object))
                 .ok_or_else(|| ObjectRefusal::NotFound(key.clone()))?;
+            // The key names the type, so only a list that is full can be in the way.
+            let after = patch
+                .applied_to(before)
+                .ok_or_else(|| ObjectRefusal::TooManyEntries(key.clone()))?;
 
             patched.changes.insert(key.clone(), Some(after.into()));
             if !is_put {

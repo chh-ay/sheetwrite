@@ -153,6 +153,26 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read(|store| store.edited_sheet(store.sheet_called(typed_name)?))
     }
 
+    fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet> {
+        self.read(|store| store.edited_sheet(store.tabs.with_id(sheet_id)?))
+    }
+
+    fn table_with_id(&self, table_id: &ObjectId) -> Option<(EditedSheet, Table)> {
+        self.read(|store| {
+            let sheets = SheetHandle::all(&store.sheets).filter(|&sheet| store.is_live(sheet));
+            let mut found = sheets.filter_map(|sheet| {
+                let key = ObjectKey {
+                    scope: ObjectScope::Sheet(store.tabs.id(sheet)?.clone()),
+                    object_type: ObjectType::Table,
+                    id: table_id.clone(),
+                };
+                let own = table(store.document().objects().object(&key)?)?;
+                Some((store.edited_sheet(sheet)?, own.clone()))
+            });
+            found.next()
+        })
+    }
+
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject> {
         self.read(|store| store.document().objects().object(key).cloned())
     }
@@ -400,10 +420,6 @@ impl EditableWorkbook for OpenWorkbook<'_> {
 }
 
 impl UndoableWorkbook for OpenWorkbook<'_> {
-    fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet> {
-        self.read(|store| store.edited_sheet(store.tabs.with_id(sheet_id)?))
-    }
-
     fn on_trial<T>(
         &mut self,
         changes: &[Change],

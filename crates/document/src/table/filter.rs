@@ -16,8 +16,7 @@ record! {
 by_id! {
     /// Only columns with a condition or without a button. One that the table
     /// doesn't have is without effect.
-    TableFilterColumns of TableFilterColumn, by column_id: ColumnId,
-    up to usize_from_u32(Axis::Column.length()),
+    TableFilterColumns of TableFilterColumn, by column_id: ColumnId, up to usize_from_u32(Axis::Column.length()),
     changed by TableFilterColumnChange in TableFilterPatch
 }
 

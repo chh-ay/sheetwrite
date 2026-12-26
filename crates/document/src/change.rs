@@ -15,7 +15,7 @@ use crate::ids::SheetId;
 use crate::object::change::ObjectKey;
 use crate::object::patch::ObjectPatch;
 use crate::object::shared::SharedObject;
-use crate::record::FieldSet;
+use crate::record::ChangedFields;
 use crate::sheet_area::SheetArea;
 use crate::style_runs::StyleRuns;
 
@@ -320,7 +320,7 @@ impl Undo {
 
     /// Somebody else has changed these fields of the object since. An object that this would
     /// remove stays, with what they changed.
-    pub(crate) fn leave_out_fields(&mut self, key: &ObjectKey, fields: FieldSet) {
+    pub(crate) fn leave_out_fields(&mut self, key: &ObjectKey, fields: &ChangedFields) {
         self.keep_objects(
             |own, object| own != key || object.is_some(),
             |patch| {

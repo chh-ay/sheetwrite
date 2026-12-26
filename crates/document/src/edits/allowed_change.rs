@@ -291,7 +291,7 @@ fn locks_of(object: &EditedObject) -> LocksOfObject {
         ObjectType::Table => its_cells(AskedLocks::Content, Some(SheetAction::ChangeTables)),
         ObjectType::ProtectedRange => LocksOfObject::ItsPermission,
         ObjectType::Note => LocksOfObject::Sheet(SheetAction::EditObjects),
-        ObjectType::DefinedName => LocksOfObject::None,
+        ObjectType::DefinedName | ObjectType::SavedQuery => LocksOfObject::None,
         ObjectType::SpillHolder
         | ObjectType::NamedView
         | ObjectType::Picture
@@ -306,7 +306,6 @@ fn locks_of(object: &EditedObject) -> LocksOfObject {
         | ObjectType::DateTable
         | ObjectType::Hierarchy
         | ObjectType::StoredTable
-        | ObjectType::SavedQuery
         | ObjectType::Pivot => LocksOfObject::Unknown,
     }
 }

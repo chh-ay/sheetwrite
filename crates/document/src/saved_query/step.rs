@@ -1,9 +1,9 @@
-use super::condition::QueryCondition;
+use super::condition::QueryFilter;
 use super::source::{QueryColumnType, COLUMN_COUNT_MAX};
 use crate::chosen::Chosen;
-use crate::column_id::{ColumnId, ColumnName};
+use crate::column_id::{is_a_name, ColumnId, ColumnName};
 use crate::ids::ObjectId;
-use crate::record::{checked_list, choice, one_of, record};
+use crate::record::{by_id, checked_list, checked_text, choice, one_of, record, ListOrder};
 
 const STEP_COUNT_MAX: usize = 256;
 
@@ -131,7 +131,7 @@ record! {
 one_of! {
     QueryStep {
         Select(QueryColumnIds) = "select",
-        Filter(QueryCondition) = "filter",
+        Filter(QueryFilter) = "filter",
         Rename(QueryRenames) = "rename",
         ChangeType(QueryTypeChange) = "changeType",
         Join(QueryJoin) = "join",
@@ -140,11 +140,37 @@ one_of! {
     }
 }
 
-checked_list! {
+checked_text! {
+    /// Its own in the query. It stays when steps are added, moved or removed.
+    QueryStepId: is_a_name
+}
+
+record! {
+    SavedQueryStep {
+        id: QueryStepId = "id",
+        order: ListOrder = "order",
+        step: QueryStep = "step",
+    }
+}
+
+by_id! {
     /// In the order they run. The query engine checks that the columns exist.
-    QuerySteps of QueryStep, up to STEP_COUNT_MAX, if |steps: &[QueryStep]| {
-        steps.iter().all(|step| {
-            !matches!(step, QueryStep::Filter(condition) if !condition.fits_in_a_file())
-        })
+    QuerySteps of SavedQueryStep, by id: QueryStepId, in order, up to STEP_COUNT_MAX,
+    changed by QueryStepChange in QueryStepsPatch
+}
+
+impl QuerySteps {
+    /// Of a query that is made as a whole. `None` for too many.
+    #[must_use]
+    pub fn in_this_order(steps: Vec<QueryStep>) -> Option<Self> {
+        let entries = (0..).zip(steps).map(|(index, step)| {
+            Some(SavedQueryStep {
+                id: QueryStepId::new(&(index + 1).to_string())?,
+                order: ListOrder::nth(index),
+                step,
+            })
+        });
+
+        Self::new(entries.collect::<Option<_>>()?)
     }
 }

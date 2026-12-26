@@ -199,7 +199,12 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// By the name as someone typed it, in capital or small letters.
     fn sheet(&self, typed_name: &str) -> Option<EditedSheet>;
 
+    fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet>;
+
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject>;
+
+    /// On whichever sheet it is.
+    fn table_with_id(&self, table_id: &ObjectId) -> Option<(EditedSheet, Table)>;
 
     /// Another one each time.
     fn new_object_id(&self) -> ObjectId;
@@ -368,8 +373,6 @@ pub trait EditableWorkbook: EditedWorkbook {
 
 /// A workbook in which edits are taken back.
 pub trait UndoableWorkbook: EditableWorkbook {
-    fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet>;
-
     /// Makes changes after those of earlier calls, asks, and takes them back. Nobody has
     /// asked their locks.
     ///
