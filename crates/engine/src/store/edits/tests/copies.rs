@@ -6,6 +6,7 @@ use sheetwrite_document::{
 };
 
 use super::{apply, check, codes, put, store};
+use crate::formula_rewrite::turned_formula;
 use crate::store::edits::whole_store::whole_store;
 use crate::store::CellStore;
 
@@ -227,6 +228,54 @@ fn an_operation_calculates_with_the_cell_it_meets() {
     let only_styles = r#","operation":"add","parts":["styles"]"#;
     let refused = apply(&mut store(), &copy("A1", "D1", only_styles)).0;
     assert_eq!(codes(&refused)[0].0, ProblemCode::InvalidEdit);
+}
+
+#[test]
+fn a_transposed_copy_turns_its_cells_and_references() {
+    // Copied from D1:E3 to H10, as Excel turns them.
+    for (formula, from, to, expected) in [
+        ("=A1", (0, 3), (9, 7), "=H7"),
+        ("=$A1", (0, 4), (10, 7), "=$A1"),
+        ("=A$1", (1, 3), (9, 8), "=A$1"),
+        ("=SUM(A1:B3)", (1, 4), (10, 8), "=SUM(H7:J8)"),
+        ("=Sheet2!A1", (2, 3), (9, 9), "=Sheet2!H7"),
+        ("=A:A", (2, 4), (10, 9), "=$H7:$XFD7"),
+        ("=A1", (0, 3), (0, 0), "=#REF!"),
+    ] {
+        assert_eq!(turned_formula(formula, from, to), expected, "{formula}");
+    }
+
+    let block = write("A1:C2", "[[1,2,3],[4,5,6]]");
+    let formula = write("A3", r#"{"formula":"=B1+1"}"#);
+    let turned = r#","transpose":true"#;
+    for (source, target, expected) in [
+        ("A1:C2", "D1", "D1:1; E1:4; D2:2; E2:5; D3:3; E3:6"),
+        (
+            "A1:B1",
+            "D1:E4",
+            "D1:1; E1:1; D2:2; E2:2; D3:1; E3:1; D4:2; E4:2",
+        ),
+        // Areas below each other lie beside each other.
+        ("A1:B1,A2:B2", "D1", "D1:1; E1:4; D2:2; E2:5"),
+        // B1 is one column right and two rows up: one row down and two columns left.
+        ("A3", "F1", "F1:1 =D2+1"),
+    ] {
+        let mut store = store();
+        apply(&mut store, &format!("[{block},{formula}]"));
+        store.recompute(0);
+        let (result, made) = apply(&mut store, &copy(source, target, turned));
+        assert_eq!(codes(&result), [], "{source} to {target}");
+        store.recompute(0);
+        assert_eq!(shown(&store, "D1:H12"), expected, "{source} to {target}");
+        store.make_undo(&made.unwrap().changes.undo).unwrap();
+        store.recompute(0);
+        assert_eq!(shown(&store, "D1:H12"), "", "undo {source} to {target}");
+    }
+
+    for target in ["A1", "B2", "A2:B4"] {
+        let refused = apply(&mut store(), &copy("A1:B2", target, turned)).0;
+        assert_eq!(codes(&refused)[0].0, ProblemCode::InvalidEdit, "{target}");
+    }
 }
 
 #[test]

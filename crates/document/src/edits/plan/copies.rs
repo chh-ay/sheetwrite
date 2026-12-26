@@ -23,7 +23,7 @@ use crate::edits::copied_parts::{
 use crate::edits::edit::{EditAction, FillKind, FillRule};
 use crate::edits::problems::not_loaded_problem;
 use crate::edits::target::{cells_of, sheet_of, Refusal, Target};
-use crate::edits::workbook::{area_of_block, CopiedCells};
+use crate::edits::workbook::{area_of_block, CopiedCells, Follows};
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::Choice;
@@ -61,6 +61,8 @@ struct Pasted<'c> {
     series: Vec<Option<CellInput<'static>>>,
     operation: Option<CopyOperation>,
     skips_blanks: bool,
+    /// Turned, each row of the target comes from a column of the source.
+    follows: Follows,
 }
 
 /// A cell of the target that gets new content.
@@ -127,9 +129,15 @@ impl Pasted<'_> {
             u32::try_from(distance.rem_euclid(i64::from(count.get()))).ok()
         };
         let Copied { pieces, axis, size } = self.copied;
+        let down = (at.row.index(), self.first.row.index());
+        let across = (at.col.index(), self.first.col.index());
+        let (rows, columns) = match self.follows {
+            Follows::Along => (down, across),
+            Follows::Turned => (across, down),
+        };
         let mut offset = CellOffset {
-            row: within(at.row.index(), self.first.row.index(), size.rows)?,
-            column: within(at.col.index(), self.first.col.index(), size.columns)?,
+            row: within(rows.0, rows.1, size.rows)?,
+            column: within(columns.0, columns.1, size.columns)?,
         };
 
         for piece in pieces {
@@ -196,6 +204,7 @@ impl Planner<'_> {
             parts,
             operation,
             skips_blanks,
+            is_transposed,
         } = options;
         let taken = parts.unwrap_or(CopiedParts::ALL);
         if operation.is_some() && taken.content.is_none() {
@@ -206,11 +215,27 @@ impl Planner<'_> {
 
         let sheet = sheet_of(self.workbook, address)?;
         let copied = self.copied(EditAction::CopyCells, source, taken)?;
-        let pasted_to = pasted_area(address, copied.size)?;
+        let size = if is_transposed {
+            BlockSize {
+                rows: copied.size.columns,
+                columns: copied.size.rows,
+            }
+        } else {
+            copied.size
+        };
+        let pasted_to = pasted_area(address, size)?;
         let target = Target {
             sheet: &sheet,
             area: without_unused_lines(pasted_to, copied.with_room(sheet.cells)),
         };
+        // As in Excel, also when both are the same square.
+        let is_on_source = is_transposed
+            && sheet_of(self.workbook, source)?.sheet_id == sheet.sheet_id
+            && source.areas().iter().any(|own| own.intersects(target.area));
+        if is_on_source {
+            let message = format!("{address} would overlap {source}, which is transposed.");
+            return Err(invalid(message, "Paste it beside the source.", address));
+        }
         let pasted = Pasted {
             action: EditAction::CopyCells,
             copied: &copied,
@@ -218,6 +243,11 @@ impl Planner<'_> {
             series: Vec::new(),
             operation,
             skips_blanks,
+            follows: if is_transposed {
+                Follows::Turned
+            } else {
+                Follows::Along
+            },
         };
         let is_all_there = self.paste_parts(&target, &pasted, taken)?;
 
@@ -310,6 +340,7 @@ impl Planner<'_> {
                 series,
                 operation: None,
                 skips_blanks: false,
+                follows: Follows::Along,
             };
             is_all_there &= self.paste_parts(&target, &pasted, taken)?;
         }
@@ -555,7 +586,8 @@ impl Planner<'_> {
             return Ok(input);
         };
 
-        let moved = self.formula(target, text, from, at)?.into_owned();
+        let moved = self.formula(target, text, from, at, pasted.follows)?;
+        let moved = moved.into_owned();
         self.count_formula_bytes(target, moved.len())?;
         Ok(CellInput::Formula(moved.into()))
     }

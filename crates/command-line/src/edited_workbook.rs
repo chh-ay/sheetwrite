@@ -7,10 +7,11 @@ use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, CellInput, Change,
     ChangeRefusal, CopiedCells, CopiedStyles, CopyOperation, EditOptions, EditableWorkbook,
-    EditedSheet, EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState,
-    NoOrder, NoTyping, ObjectType, Operands, Permissions, ProtectedRange, ProtectedWorkbook,
-    RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys,
-    Style, StyleRuns, Table, TriedCell, TypedCells, UndoList, ValidationRule,
+    EditedSheet, EditedWorkbook, FillRule, Follows, Formula, FormulaReference, FormulaReferences,
+    LockState, NoOrder, NoTyping, ObjectType, Operands, Permissions, ProtectedRange,
+    ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId,
+    SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
+    ValidationRule,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -275,7 +276,11 @@ impl EditedWorkbook for FileEdits<'_> {
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
+        follows: Follows,
     ) -> Result<Cow<'t, str>, String> {
+        if follows == Follows::Turned {
+            return Err("Formulas can't be transposed in a file.".to_owned());
+        }
         if let Some(fault) = check_formula_syntax(text) {
             return Err(fault.message());
         }

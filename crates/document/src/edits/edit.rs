@@ -220,9 +220,11 @@ impl Edit {
                     "parts",
                     "operation",
                     "skipBlanks",
+                    "transpose",
                 ];
                 let fields = Fields::open(input, &known);
                 let skips_blanks: Option<bool> = fields.field("skipBlanks");
+                let is_transposed: Option<bool> = fields.field("transpose");
                 Self::CopyCells {
                     source: fields.field("source"),
                     target: fields.field("target"),
@@ -230,6 +232,7 @@ impl Edit {
                         parts: read_copied_parts(&fields),
                         operation: fields.field("operation"),
                         skips_blanks: skips_blanks.unwrap_or(false),
+                        is_transposed: is_transposed.unwrap_or(false),
                     },
                 }
             }

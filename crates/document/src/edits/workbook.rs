@@ -143,6 +143,14 @@ pub enum NoOrder {
     NotHere,
 }
 
+/// How the references of a copied formula follow it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Follows {
+    Along,
+    /// With rows for columns, as in a transposed copy.
+    Turned,
+}
+
 /// Whether an edit goes into the list of what the user can undo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UndoList {
@@ -328,6 +336,7 @@ pub trait EditedWorkbook: ProtectedWorkbook {
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
+        follows: Follows,
     ) -> Result<Cow<'t, str>, String>;
 
     /// Asked once for all changes, because together they can need more room than

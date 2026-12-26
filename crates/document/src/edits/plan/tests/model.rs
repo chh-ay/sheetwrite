@@ -18,8 +18,8 @@ use crate::edits::edit::{edits_from_json, Edit, FillRule};
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
     area_of_block, CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook,
-    LockState, NoOrder, NoTyping, Operands, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell,
-    TypedCells, UndoList,
+    Follows, LockState, NoOrder, NoTyping, Operands, ProtectedWorkbook, RuleAnswer, RuleValue,
+    TriedCell, TypedCells, UndoList,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
@@ -645,6 +645,7 @@ impl EditedWorkbook for Model {
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
+        _follows: Follows,
     ) -> Result<Cow<'t, str>, String> {
         if text == "=(" {
             return Err("The formula ends too early.".to_owned());
@@ -856,8 +857,10 @@ impl EditedWorkbook for ModelInSteps<'_> {
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
+        follows: Follows,
     ) -> Result<Cow<'t, str>, String> {
-        self.model.formula_at(sheet_id, text, written_at, at)
+        self.model
+            .formula_at(sheet_id, text, written_at, at, follows)
     }
 
     fn check_changes(&self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {

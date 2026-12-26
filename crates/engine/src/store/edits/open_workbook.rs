@@ -7,7 +7,7 @@ use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, CellInput, ChangeRefusal, CopiedCells,
     CopiedStyles, CopyOperation, DocumentObject, EditableWorkbook, EditedSheet, EditedWorkbook,
-    FillRule, Formula, FormulaReference, FormulaReferences, LockState, NoOrder, NoTyping,
+    FillRule, Follows, Formula, FormulaReference, FormulaReferences, LockState, NoOrder, NoTyping,
     ObjectScope, ObjectType, OnDemandObject, Operands, Permissions, ProtectedRange,
     ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId,
     SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
@@ -17,7 +17,7 @@ use sheetwrite_document::{
 use crate::calc::parse;
 use crate::cell_area::area_between;
 use crate::convert::u32_from_usize;
-use crate::formula_rewrite::translate_formula;
+use crate::formula_rewrite::{translate_formula, turned_formula};
 use crate::sheet_handle::SheetHandle;
 use crate::store::edits::changes_in_steps::{ChangesInSteps, WholeEdit};
 use crate::store::edits::made_changes::MadeChanges;
@@ -366,7 +366,17 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
+        follows: Follows,
     ) -> Result<Cow<'t, str>, String> {
+        if follows == Follows::Turned {
+            let place = |cell: CellPos| (cell.row.index(), cell.col.index());
+            return Ok(Cow::Owned(turned_formula(
+                text,
+                place(written_at),
+                place(at),
+            )));
+        }
+
         if written_at == at {
             return match parse(text) {
                 Ok(_) => Ok(Cow::Borrowed(text)),

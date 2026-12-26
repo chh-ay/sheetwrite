@@ -29,7 +29,7 @@ use crate::edits::result::NewPlace;
 use crate::edits::target::{cells_of, sheet_of, Refusal, Target};
 use crate::edits::validation::{failing_cells, ActiveRule, NewContent};
 use crate::edits::value_problems::value_problems;
-use crate::edits::workbook::{area_of_block, EditableWorkbook, EditedSheet, TypedCells};
+use crate::edits::workbook::{area_of_block, EditableWorkbook, EditedSheet, Follows, TypedCells};
 use crate::ids::SheetId;
 use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
@@ -491,7 +491,7 @@ impl Planner<'_> {
         for at in cells_of(piece) {
             let own_text = match value {
                 CellInput::Formula(text) => {
-                    let moved = self.formula(target, text, written_at, at)?;
+                    let moved = self.formula(target, text, written_at, at, Follows::Along)?;
                     (moved != *text).then(|| moved.into_owned())
                 }
                 CellInput::Blank
@@ -575,10 +575,11 @@ impl Planner<'_> {
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
+        follows: Follows,
     ) -> Result<Cow<'t, str>, Refusal> {
         let sheet_id = &target.sheet.sheet_id;
         self.workbook
-            .formula_at(sheet_id, text, written_at, at)
+            .formula_at(sheet_id, text, written_at, at, follows)
             .map_err(|message| {
                 Box::new(
                     Problem::new(ProblemCode::FormulaSyntax, message)
@@ -597,7 +598,7 @@ impl Planner<'_> {
     ) -> Result<(), Refusal> {
         for at in cells_of(piece) {
             if let Some(BlockCell::Formula(formula)) = cell_of(block, target.area, at) {
-                self.formula(target, formula.text(), at, at)?;
+                self.formula(target, formula.text(), at, at, Follows::Along)?;
             }
         }
 

@@ -30,6 +30,8 @@ pub struct CopyOptions {
     pub operation: Option<CopyOperation>,
     /// A blank cell of the source leaves its target as it is, with its style.
     pub skips_blanks: bool,
+    /// Rows become columns.
+    pub is_transposed: bool,
 }
 
 /// What a paste takes over, as in Excel's Paste Special.

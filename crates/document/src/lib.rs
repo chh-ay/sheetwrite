@@ -257,6 +257,7 @@ pub use edits::workbook::CopiedCells;
 pub use edits::workbook::EditableWorkbook;
 pub use edits::workbook::EditedSheet;
 pub use edits::workbook::EditedWorkbook;
+pub use edits::workbook::Follows;
 pub use edits::workbook::LockState;
 pub use edits::workbook::NoOrder;
 pub use edits::workbook::NoTyping;

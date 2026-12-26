@@ -23,6 +23,38 @@ pub(crate) fn translate_relative_refs(ast: &mut Ast, row_delta: i64, col_delta: 
     }
 }
 
+/// Turn a reference as a transposed copy does: what lies two columns right of the formula
+/// at `from` (row, column) lies two rows below the one at `to`. As in Excel, a reference
+/// with a `$` stays as it is, and whole lines end where the sheet does.
+pub(crate) fn turn_reference(reference: &mut Ast, from: (u32, u32), to: (u32, u32)) {
+    let turn = Turn { from, to };
+    let is_inside =
+        if let Ast::Cell(row, column, flags) | Ast::AbsCell(_, row, column, flags) = reference {
+            turn.turn_cell(row, column, *flags)
+        } else if let Ast::Range(row_start, col_start, row_end, col_end, flags)
+        | Ast::AbsRange(_, row_start, col_start, row_end, col_end, flags) = reference
+        {
+            turn.turn_range(RangeCorners {
+                row_start,
+                col_start,
+                row_end,
+                col_end,
+                flags,
+            })
+        } else if let Ast::SheetSpan(span) = reference {
+            turn.turn_range(RangeCorners::of_span(span))
+        } else {
+            if let Ast::Detached(detached) = reference {
+                turn_reference(&mut detached.target, from, to);
+            }
+            true
+        };
+
+    if !is_inside {
+        *reference = Ast::InvalidRef;
+    }
+}
+
 /// One past the largest row and column that a relative axis of a reference
 /// in `ast` names, or 0 for an axis no reference leaves relative. Moving the
 /// references by a shift keeps them in the sheet, exactly as
@@ -259,6 +291,82 @@ impl Translation {
         }
         true
     }
+}
+
+/// How [`turn_reference`] turns references, with the row and column of the formula before
+/// and after.
+#[derive(Clone, Copy)]
+struct Turn {
+    from: (u32, u32),
+    to: (u32, u32),
+}
+
+impl Turn {
+    /// The new row and column, which can lie outside of the sheet.
+    fn place(self, row: u32, column: u32) -> (i64, i64) {
+        let distance = |place: u32, from: u32| i64::from(place) - i64::from(from);
+        (
+            i64::from(self.to.0) + distance(column, self.from.1),
+            i64::from(self.to.1) + distance(row, self.from.0),
+        )
+    }
+
+    /// As [`Translation::move_cell`].
+    fn turn_cell(self, row: &mut u32, column: &mut u32, flags: RefFlags) -> bool {
+        if flags.row_abs() || flags.col_abs() {
+            return true;
+        }
+
+        let turned = in_sheet(self.place(*row, *column));
+        if let Some(place) = turned {
+            (*row, *column) = place;
+        }
+        turned.is_some()
+    }
+
+    /// As [`Translation::move_range`].
+    fn turn_range(self, corners: RangeCorners<'_>) -> bool {
+        let RangeCorners {
+            row_start: r0,
+            col_start: c0,
+            row_end: r1,
+            col_end: c1,
+            flags,
+        } = corners;
+        let is_columns = *r0 == 0 && *r1 == SHEET_ROWS - 1;
+        let is_rows = *c0 == 0 && *c1 == SHEET_COLS - 1;
+        let has_dollar = |end: RefFlags| {
+            // Those of whole lines have none on the axis that they fill.
+            (end.row_abs() && !is_columns) || (end.col_abs() && !is_rows)
+        };
+        if has_dollar(flags.start) || has_dollar(flags.end) {
+            return true;
+        }
+
+        let (mut last_row, mut last_column) = self.place(*r1, *c1);
+        if is_columns {
+            last_column = last_column.min(i64::from(SHEET_COLS - 1));
+        }
+        if is_rows {
+            last_row = last_row.min(i64::from(SHEET_ROWS - 1));
+        }
+        let first = in_sheet(self.place(*r0, *c0));
+        let (Some(start), Some(end)) = (first, in_sheet((last_row, last_column))) else {
+            return false;
+        };
+
+        (*r0, *c0, *r1, *c1) = (start.0, start.1, end.0, end.1);
+        if is_columns || is_rows {
+            flags.start = RefFlags::new(is_rows, is_columns);
+            flags.end = flags.start;
+        }
+        true
+    }
+}
+
+fn in_sheet((row, column): (i64, i64)) -> Option<(u32, u32)> {
+    let within = |place: i64, count: u32| u32::try_from(place).ok().filter(|&line| line < count);
+    Some((within(row, SHEET_ROWS)?, within(column, SHEET_COLS)?))
 }
 
 /// Move the relative references in `ast` by `translation`. Returns false

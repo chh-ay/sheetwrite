@@ -9,8 +9,9 @@
 
 use crate::calc::{
     area, lex_token, parse_a1, read_brackets, same_name, sheet_name_key, sheet_name_needs_quotes,
-    translate_relative_refs, write_ast, write_ast_with_names, write_sheet_name, write_table_ref,
-    AreaEnd, AreaRef, Ast, CellRef, Func, NodeVisit, TableSpelling, Tok, WrittenNames, LAMBDA_CALL,
+    translate_relative_refs, turn_reference, write_ast, write_ast_with_names, write_sheet_name,
+    write_table_ref, AreaEnd, AreaRef, Ast, CellRef, Func, NodeVisit, TableSpelling, Tok,
+    WrittenNames, LAMBDA_CALL,
 };
 use crate::cell_area::{area_at, area_between};
 use crate::cell_move::{shifted_cells, BlockAt, CellMove, Fate};
@@ -23,6 +24,14 @@ use sheetwrite_base::{Axis, Carried, Cut, LineMove, LineShift, Lines, Shift};
 pub fn translate_formula(source: &str, row_delta: i32, col_delta: i32) -> String {
     rewrite_references(source, &mut |reference, _| {
         translate_relative_refs(reference, i64::from(row_delta), i64::from(col_delta));
+        WrittenSheet::AsBefore
+    })
+}
+
+/// The formula at `from` (row, column) as a transposed copy of it says it at `to`.
+pub(crate) fn turned_formula(source: &str, from: (u32, u32), to: (u32, u32)) -> String {
+    rewrite_references(source, &mut |reference, _| {
+        turn_reference(reference, from, to);
         WrittenSheet::AsBefore
     })
 }
