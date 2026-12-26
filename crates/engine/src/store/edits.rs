@@ -25,6 +25,6 @@ mod settings_tests;
 #[cfg(test)]
 mod sheet_tests;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 #[cfg(test)]
 mod whole_store;

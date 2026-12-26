@@ -6,7 +6,7 @@ use std::cell::OnceCell;
 use rustc_hash::FxHashMap;
 
 use super::source::OpenSource;
-use super::{Pivot, PivotCalculation};
+use super::{Pivot, PivotCalculation, SourceRef};
 use crate::pivot::{LayoutFor, PivotCache, PivotChartData, PivotDefinition, PivotLayout};
 use crate::store::model_layout::pivot_layout;
 use crate::store::model_rows::ModelRows;
@@ -88,7 +88,15 @@ impl CellStore {
     ) -> Option<PivotChartData> {
         let pivot = self.pivot_in_cells(id)?;
         let cache = self.cache_of(pivot)?;
-        let source = &pivot.calculation.built_from.plan.source;
+        self.chart_data_of(cache, &pivot.calculation.built_from.plan.source, plotted)
+    }
+
+    pub(super) fn chart_data_of(
+        &self,
+        cache: &PivotCache,
+        source: &SourceRef,
+        plotted: impl Fn(usize) -> bool,
+    ) -> Option<PivotChartData> {
         let laid_out = pivot_layout(self.model_rows(), cache, source, LayoutFor::Chart).ok()?;
         let measures: FxHashMap<usize, f64> = laid_out
             .measures

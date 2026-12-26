@@ -95,7 +95,10 @@ fn check(store: &mut CellStore, edits: &str) -> EditResult {
     result
 }
 
-pub(super) fn apply(store: &mut CellStore, edits: &str) -> (EditResult, Option<MadeEdit>) {
+pub(in crate::store) fn apply(
+    store: &mut CellStore,
+    edits: &str,
+) -> (EditResult, Option<MadeEdit>) {
     apply_with_ids(store, edits, &NewIds::new(1))
 }
 

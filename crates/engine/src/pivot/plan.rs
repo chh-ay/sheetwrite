@@ -105,6 +105,7 @@ impl Aggregation {
 /// One value field of a pivot. An optional caption replaces the generated "Sum of Field".
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PivotValue {
+    /// Means nothing for a measure.
     pub(crate) field: usize,
     pub(crate) aggregation: Aggregation,
     pub(crate) name: Option<String>,
@@ -176,7 +177,9 @@ impl PivotDefinition {
             .chain(
                 self.values
                     .iter()
-                    .filter(|value| value.calculated(CALC_FIELD_BASE).is_none())
+                    .filter(|value| {
+                        value.measure.is_none() && value.calculated(CALC_FIELD_BASE).is_none()
+                    })
                     .map(|value| &value.field),
             )
             .chain(self.filters.iter().map(|filter| &filter.field))

@@ -6,6 +6,7 @@
 use super::STATUS_STRIDE;
 use crate::store::*;
 
+mod dashboard_tests;
 mod document_tests;
 mod getpivotdata_tests;
 mod layout_tests;

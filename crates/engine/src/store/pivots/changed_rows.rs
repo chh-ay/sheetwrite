@@ -81,6 +81,12 @@ impl RecentRows {
         }
     }
 
+    /// Later changes of the source aren't in here yet.
+    pub(super) fn known_until(&self) -> u64 {
+        let noted = self.rows.iter().map(|&(at, _)| at);
+        noted.max().unwrap_or(0).max(self.known_since)
+    }
+
     /// `None` when that is too long ago.
     pub(super) fn since(&self, revision: u64) -> Option<impl Iterator<Item = u32> + '_> {
         let later = self.rows.iter().filter(move |(at, _)| *at > revision);
