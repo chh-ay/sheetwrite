@@ -222,9 +222,11 @@ impl FormulaResults {
         !self.visiting.contains(id) || self.unfinished.guess_after(id).is_some()
     }
 
-    /// Has `formulas` run before what is on the stack. One that is there already waits
-    /// on a guess, which is dropped.
-    pub(super) fn run_first(&mut self, formulas: Vec<FormulaId>) {
+    /// Has `formulas` run before what is on the stack, and then `head`, which closes the
+    /// loop again that they are beside. One that is on the stack already waits on a
+    /// guess, which is dropped.
+    pub(super) fn run_first(&mut self, head: FormulaId, formulas: Vec<FormulaId>) {
+        self.unfinished.push(head, false);
         for id in formulas {
             if self.visiting.contains(id) {
                 let guess = self.unfinished.guess_after(id);

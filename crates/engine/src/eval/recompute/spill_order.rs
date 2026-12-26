@@ -31,7 +31,7 @@ pub(in crate::eval) struct PassSpills {
     /// The cells that each will probably fill.
     pub(super) reach: GrowingRectangles<FormulaId>,
     pub(super) ids: FormulaBits,
-    /// Those whose cells only a run can tell.
+    /// Those whose size only a run can tell.
     pub(super) unsized_ids: Vec<FormulaId>,
     can_be_one_value: FormulaBits,
 }
@@ -198,11 +198,10 @@ impl CellStore {
             return;
         }
 
-        let expected = self.expected_range(id);
-        if expected.is_none() {
+        if bound.is_none_or(|bound| bound.known().is_none()) {
             spills.unsized_ids.push(id);
         }
-        let cells = expected.map_or_else(
+        let cells = self.expected_range(id).map_or_else(
             || CellRange::of_cell(key),
             |range| spill_cells(key.sheet, range),
         );
@@ -225,14 +224,28 @@ impl CellStore {
         })
     }
 
-    /// The cells of [`Self::expected_range`], unless a filled cell keeps the spill out.
+    /// The cells that the spill `id` fills whatever it reads, unless a filled cell keeps
+    /// it out. `None` when only its run can tell.
     pub(super) fn fillable_cells(&self, id: FormulaId) -> Option<CellRange> {
-        let sheet = self.formula_slots.location(id)?.sheet;
+        let key = self.formula_slots.location(id)?;
+        let ast = self.formula_slots.get(id)?.ast.as_ref()?;
+        let size = self.spill_bound(ast, key.sheet)?.known()?;
+        self.if_free(
+            key.sheet,
+            SpillRange::new(key.local(), size.rows, size.columns)?,
+        )
+    }
+
+    /// The cells of `range`, unless one of them is filled by something other than a
+    /// spill.
+    pub(in crate::eval) fn if_free(
+        &self,
+        sheet: SheetHandle,
+        range: SpillRange,
+    ) -> Option<CellRange> {
         let data = &self.sheets[sheet];
-        let range = self.expected_range(id).filter(|&range| {
-            SpillState::is_blocked_by_spills_only(range, &data.cells, &data.formulas)
-        })?;
-        Some(spill_cells(sheet, range))
+        SpillState::is_blocked_by_spills_only(range, &data.cells, &data.formulas)
+            .then(|| spill_cells(sheet, range))
     }
 
     /// The spills without a result that can fill a cell in `areas`, each with the cells
@@ -438,12 +451,11 @@ impl CellStore {
                 continue;
             }
             let own_group = self.group_with_known_loop(id, results);
+            self.join_pass(id, affected, results);
             let spill_pass = results.spill_pass();
             let waits = &mut spill_pass.waits;
-            if own_group.is_some() && waits.swept == own_group {
-                continue;
-            }
-            if waits.are_together(id, cause) {
+            let is_swept = own_group.is_some() && waits.swept == own_group;
+            if is_swept || waits.are_together(id, cause) {
                 if !waits.is_fixed(id) {
                     self.take_back(id, affected, results);
                     sent.append(&mut self.users_of(&[id], results.spill_pass()));

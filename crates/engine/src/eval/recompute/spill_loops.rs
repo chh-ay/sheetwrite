@@ -168,9 +168,7 @@ impl CellStore {
         let mut beside = Vec::new();
         if matches!(start, LoopStart::Empty) {
             for (member, read) in reads.beside(&found) {
-                if results.can_go_first(read)
-                    && results.spill_pass().waits.wait_for(member, read)
-                {
+                if results.can_go_first(read) && results.spill_pass().waits.wait_for(member, read) {
                     beside.push(read);
                 }
             }
@@ -351,7 +349,7 @@ impl CellStore {
                 for &id in chain {
                     self.take_back(id, affected, results);
                 }
-                results.run_first(beside);
+                results.run_first(chain[0], beside);
                 return;
             }
         };

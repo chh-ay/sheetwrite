@@ -140,7 +140,8 @@ impl CellStore {
         wanted.is_some_and(|area| self.reads_written(id, area))
     }
 
-    /// The cells that the spill `anchor` wants as the loop starts.
+    /// The cells that the spill `anchor` wants as the loop starts, unless a filled cell
+    /// keeps it out.
     pub(super) fn search_size(
         &self,
         anchor: PendingAnchor,
@@ -149,7 +150,7 @@ impl CellStore {
     ) -> Option<CellRange> {
         let array = self.search_run(anchor.id, start, Vec::new(), pass).array?;
         let range = SpillRange::new(anchor.key.local(), array.rows, array.columns)?;
-        Some(spill_cells(anchor.key.sheet, range))
+        self.if_free(anchor.key.sheet, range)
     }
 
     /// Runs `id` only to see what it reads. The run leaves nothing behind: it calls none
