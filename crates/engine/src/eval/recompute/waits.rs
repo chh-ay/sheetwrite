@@ -319,12 +319,12 @@ impl Waits {
     }
 
     /// Records that a loop has ended with the values that it shows.
-    pub(super) fn note_ended_loop(&mut self) {
+    pub(super) const fn note_ended_loop(&mut self) {
         self.runs = 0;
     }
 
     /// Records that a sweep was void, so its loop is found again.
-    pub(super) fn count_void_sweep(&mut self) {
+    pub(super) const fn count_void_sweep(&mut self) {
         self.runs += 1;
     }
 
