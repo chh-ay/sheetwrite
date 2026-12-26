@@ -216,6 +216,43 @@ fn copies_of_a_chart_have_their_own_parts_and_a_diagram_keeps_its_links() {
 }
 
 #[test]
+fn a_copied_line_joins_the_copy_of_its_shape() {
+    let numbers = |xml: &str, before: &str| -> Vec<String> {
+        let after = xml.split(before).skip(1);
+        after
+            .map(|rest| rest.split('"').next().unwrap().to_owned())
+            .collect()
+    };
+    let same = shape(2);
+    let line = connector(2);
+
+    // Shape and line, each with a copy, and then the copy of a line alone. The lines lie below.
+    for (has_copied_shape, shape_of_copy) in [(true, 3), (false, 2)] {
+        let mut kept_frames = vec![
+            kept("k1", 0, &line, None),
+            kept("k2", 1, &line, None),
+            kept("k3", 2, &same, Some(PNG)),
+        ];
+        if has_copied_shape {
+            kept_frames.push(kept("k4", 3, &same, Some(PNG)));
+        }
+        let drawn = DrawnObjects {
+            pictures: Vec::new(),
+            kept_frames,
+        };
+
+        let Saved { file, problems } = save(drawn, &[same.as_bytes(), line.as_bytes()]);
+
+        assert_eq!(problems, []);
+        let xml = part(&file, DRAWING);
+        // In the order of the layers.
+        let own = numbers(&xml, "<xdr:cNvPr id=\"");
+        let expected = [own[2].clone(), own[shape_of_copy].clone()];
+        assert_eq!(numbers(&xml, "<a:endCxn id=\""), expected, "{xml}");
+    }
+}
+
+#[test]
 fn a_connector_that_loses_an_end_is_reported() {
     let same = shape(2);
     for (end, expected) in [(2, vec![]), (7, vec![ProblemCode::ConnectorEnd])] {

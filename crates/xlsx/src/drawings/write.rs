@@ -24,6 +24,11 @@ const DIAGRAM: Loss<'static> = (
     ProblemCode::DrawingNotSaved,
     "A copied or moved diagram can't be saved beside one that is on the sheet already.",
 );
+const CONTROL: Loss<'static> = (
+    ProblemCode::DrawingNotSaved,
+    "A form control or an embedded object, such as a button, a check box or a list box, can't be \
+     saved yet. Only a hidden shape of it stays in the file.",
+);
 const CONNECTOR_END: Loss<'static> = (
     ProblemCode::ConnectorEnd,
     "A connector lost the object at one of its ends. It stays where it is.",
@@ -172,7 +177,7 @@ fn settle<'a>(
         .collect();
 
     let mut numbers = ShapeNumbers::of(checked.values());
-    let mut kept = FxHashMap::default();
+    let mut numbered = Vec::new();
     for (index, (place, content)) in frames.iter().enumerate() {
         let (FrameContent::Sealed(piece), Some(xml), Some(new_links)) =
             (content, checked.get(&index), links_by_frame.remove(&index))
@@ -185,7 +190,16 @@ fn settle<'a>(
             continue;
         }
 
-        let new_numbers = numbers.settle(xml);
+        for _ in 0..xml.control_count() {
+            problems.report(CONTROL, place.anchor.first_cell());
+        }
+        numbered.push((index, xml, numbers.settle(xml), new_links));
+    }
+
+    let mut kept = FxHashMap::default();
+    for (index, xml, own_numbers, new_links) in numbered {
+        // A line can end at a frame that comes after it.
+        let new_numbers = numbers.with_ends(xml, own_numbers);
         kept.insert(index, (xml.with_ids(&new_numbers, &new_links), new_links));
     }
     for _ in 0..numbers.lost_end_count(checked.values()) {
@@ -231,9 +245,18 @@ fn has_diagram(piece: &SealedPiece) -> bool {
 /// The numbers by which connectors find the shapes at their ends.
 struct ShapeNumbers {
     taken: FxHashSet<u32>,
-    /// Of kept frames only, settled so far.
-    kept: FxHashSet<u32>,
+    /// What each number of a kept frame became: in the first frame that has it, in the first copy
+    /// of that, and so on.
+    kept: FxHashMap<u32, Vec<u32>>,
     last_given: u32,
+}
+
+/// The numbers of one kept frame.
+struct OwnNumbers {
+    /// By those that the frame has.
+    new: FxHashMap<u32, u32>,
+    /// How many earlier frames have the same ones.
+    copy: usize,
 }
 
 impl ShapeNumbers {
@@ -245,7 +268,7 @@ impl ShapeNumbers {
         });
         Self {
             taken: numbers.collect(),
-            kept: FxHashSet::default(),
+            kept: FxHashMap::default(),
             // Excel's drawing itself is 1.
             last_given: 1,
         }
@@ -262,7 +285,7 @@ impl ShapeNumbers {
 
     /// New numbers for the shapes of a frame whose own ones an earlier frame has, as for a copy of
     /// a picture.
-    fn settle(&mut self, xml: &KeptElement<'_>) -> FxHashMap<u32, u32> {
+    fn settle(&mut self, xml: &KeptElement<'_>) -> OwnNumbers {
         let mut own = FxHashSet::default();
         own.extend(xml.ids().filter_map(|id| match id {
             // Excel gives 0 to what older programs show in place of a frame.
@@ -270,10 +293,31 @@ impl ShapeNumbers {
             IdInXml::Shape(_) | IdInXml::ConnectorEnd(_) | IdInXml::Link(_) => None,
         }));
 
-        let mut new_numbers = FxHashMap::default();
+        let mut settled = OwnNumbers {
+            new: FxHashMap::default(),
+            copy: 0,
+        };
         for number in own {
-            if !self.kept.insert(number) {
-                new_numbers.insert(number, self.next());
+            let copy = self.kept.get(&number).map_or(0, Vec::len);
+            let new = if copy == 0 { number } else { self.next() };
+            self.kept.entry(number).or_default().push(new);
+            settled.new.insert(number, new);
+            settled.copy = settled.copy.max(copy);
+        }
+        settled
+    }
+
+    /// A copy of a line joins the copies of the shapes at its ends. Where a shape wasn't copied
+    /// with it, the line stays at the shape itself.
+    fn with_ends(&self, xml: &KeptElement<'_>, own: OwnNumbers) -> FxHashMap<u32, u32> {
+        let mut new_numbers = own.new;
+        for id in xml.ids() {
+            let IdInXml::ConnectorEnd(end) = id else {
+                continue;
+            };
+            let of_copy = self.kept.get(end).and_then(|frames| frames.get(own.copy));
+            if let Some(new) = of_copy {
+                new_numbers.entry(*end).or_insert(*new);
             }
         }
         new_numbers
@@ -285,7 +329,7 @@ impl ShapeNumbers {
         frames: impl Iterator<Item = &'k KeptElement<'x>>,
     ) -> usize {
         let ids = frames.flat_map(KeptElement::ids);
-        ids.filter(|id| matches!(id, IdInXml::ConnectorEnd(number) if !self.kept.contains(number)))
+        ids.filter(|id| matches!(id, IdInXml::ConnectorEnd(end) if !self.kept.contains_key(end)))
             .count()
     }
 }

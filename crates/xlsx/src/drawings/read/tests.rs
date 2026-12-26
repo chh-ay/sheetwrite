@@ -8,7 +8,7 @@ use std::io::Cursor;
 use sheetwrite_base::Axis;
 use sheetwrite_document::{
     Anchor, ContentId, Contents, FileProblems, Images, KeptFrame, NewIds, OnDemandObject, Picture,
-    SheetId,
+    ProblemCode, SheetId,
 };
 
 use super::LinePlaces;
@@ -82,7 +82,10 @@ fn kept_frames(objects: &[OnDemandObject]) -> Vec<KeptFrame> {
     found
 }
 
-fn save(opened: &Opened, pictures: Vec<Picture>) -> Vec<u8> {
+/// What a save of `excel-drawings.xlsx` reports: the list box, of which only a shape stays.
+const LIST_BOX: &[ProblemCode] = &[ProblemCode::DrawingNotSaved];
+
+fn save(opened: &Opened, pictures: Vec<Picture>, lost: &[ProblemCode]) -> Vec<u8> {
     let drawn = DrawnObjects {
         pictures,
         kept_frames: kept_frames(&opened.objects),
@@ -106,7 +109,8 @@ fn save(opened: &Opened, pictures: Vec<Picture>) -> Vec<u8> {
     for _ in 0..2 {
         writer = writer.start_sheet().unwrap().finish().unwrap();
     }
-    assert_eq!(writer.problems().count(), 0);
+    let reported: Vec<_> = writer.problems().map(|problem| problem.code).collect();
+    assert_eq!(reported, lost);
     writer.finish().unwrap()
 }
 
@@ -145,7 +149,7 @@ fn a_drawing_from_excel_is_read_whole() {
 #[test]
 fn what_was_read_from_excel_is_saved_and_read_again() {
     let first = open(fixture("excel-drawings.xlsx"));
-    let file = save(&first, pictures(&first.objects));
+    let file = save(&first, pictures(&first.objects), LIST_BOX);
     let second = open(file.clone());
 
     let places = |opened: &Opened| -> Vec<_> {
@@ -240,7 +244,9 @@ fn every_drawing_in_the_repository_is_saved_with_all_its_parts() {
             .unwrap_or_else(|| panic!("{name} has a drawing"));
         assert_eq!(first.problems.as_slice(), [], "{name}");
 
-        let file = save(&first, pictures(&first.objects));
+        let has_list_box = name == "excel-drawings.xlsx";
+        let lost = if has_list_box { LIST_BOX } else { &[] };
+        let file = save(&first, pictures(&first.objects), lost);
 
         assert_eq!(parts_below(&before), parts_below(&file), "{name}");
         let second = open(file);
@@ -266,7 +272,7 @@ fn a_diagram_from_excel_keeps_its_parts_and_its_links() {
     assert_eq!(first.problems.as_slice(), []);
     assert_eq!(first.objects.len(), 7);
 
-    let file = save(&first, pictures(&first.objects));
+    let file = save(&first, pictures(&first.objects), &[]);
     let second = open(file.clone());
     assert_eq!(second.problems.as_slice(), []);
     assert_eq!(second.objects.len(), 7);
@@ -310,7 +316,7 @@ fn a_changed_picture_is_written_anew_and_the_rest_stays() {
         name: None,
         ..picture
     });
-    let file = save(&first, renamed.collect());
+    let file = save(&first, renamed.collect(), LIST_BOX);
 
     let second = open(file);
     let names: Vec<_> = pictures(&second.objects)

@@ -22,6 +22,8 @@ const RELATIONSHIP_NAMESPACES: [&str; 2] = [
 pub(crate) struct KeptElement<'x> {
     xml: &'x str,
     ids: Vec<PlacedId>,
+    /// Form controls and embedded objects, which are more than their shape.
+    control_count: usize,
 }
 
 /// The bytes that an id takes, and what it is.
@@ -58,15 +60,24 @@ impl<'x> KeptElement<'x> {
         let mut reader = XmlReader::new(bytes, part);
         let mut link_prefixes = Vec::new();
         let mut ids = Vec::new();
+        let mut control_count = 0;
 
         loop {
             let (in_tag, tag_bytes) = match reader.next_token()? {
                 Token::Start(tag) => {
                     add_link_prefixes(tag, &mut link_prefixes);
+                    // It names the control's shape in the older drawing of the sheet.
+                    control_count += usize::from(tag.local_name() == b"compatExt");
                     (ids_in(tag, &link_prefixes), tag.byte_count())
                 }
                 Token::End | Token::Text(_) => continue,
-                Token::Finish => return Ok(Self { xml, ids }),
+                Token::Finish => {
+                    return Ok(Self {
+                        xml,
+                        ids,
+                        control_count,
+                    })
+                }
             };
 
             let tag_start = usize_from_u64(reader.offset()) - tag_bytes;
@@ -75,6 +86,10 @@ impl<'x> KeptElement<'x> {
                 id,
             }));
         }
+    }
+
+    pub(crate) const fn control_count(&self) -> usize {
+        self.control_count
     }
 
     pub(crate) fn ids(&self) -> impl Iterator<Item = &IdInXml> {
