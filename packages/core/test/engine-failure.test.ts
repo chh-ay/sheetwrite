@@ -233,7 +233,7 @@ describe("restart after an engine failure", () => {
   const NAMED: [string, DocumentOp][] = [
     ["Clear in A1:A4", { op: "clearRange", range: cells }],
     [
-      "Sort",
+      "Sort in A1:A4",
       {
         op: "permuteRows",
         range: cells,
