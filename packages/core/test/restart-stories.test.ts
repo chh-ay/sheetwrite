@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, mock, spyOn } from "bun:test";
 
-import { loadEngineFamilies } from "../src/engine.js";
+import { engineGeneration, loadEngineFamilies } from "../src/engine.js";
 import { initSheetwrite } from "../src/grid.js";
 import { PageTurns } from "../src/page-turns.js";
 import { SheetwriteStore } from "../src/store.js";
@@ -207,9 +207,9 @@ it("rows and columns from an app's reactive state come back too", async () => {
 });
 
 it.each([
-  ["throws", new Error("refused")],
-  ["stops the engine", new WebAssembly.RuntimeError("unreachable")],
-])("a call that %s in the new engine costs only itself", async (_how, error) => {
+  ["throws", new Error("refused"), 0],
+  ["stops the engine", new WebAssembly.RuntimeError("unreachable"), 1],
+])("a call that %s in the new engine costs only itself", async (_how, error, more_stops) => {
   const { store } = openDocument();
   await store.keepDocument();
   expect(() => store.renameSheetFormulaIdentity("missing", "New")).toThrow();
@@ -224,8 +224,10 @@ it.each([
     throw error;
   });
   const report_error = spyOn(globalThis, "reportError").mockImplementation(() => {});
+  const generation = engineGeneration();
 
   expect(await store.restart(store.currentEpoch)).toEqual([]);
+  expect(engineGeneration() - generation).toBe(more_stops);
   expect([0, 1].map((row) => store.getCell(at("a", row, 0)).resolved)).toEqual([2, 2]);
   expect(report_error).toHaveBeenCalledTimes(1);
   store.dispose();

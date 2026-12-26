@@ -517,7 +517,8 @@ export class SheetwriteStore implements Store {
         try {
           steps[step]!.make(store.engine);
           step += 1;
-        } catch (error) {
+        } catch (cause) {
+          const error = store.stop_on_trap(cause);
           steps.splice(step, 1);
           // After a change that is left out, it can name a sheet that only that one had made.
           if (made <= end) reportError(error);
