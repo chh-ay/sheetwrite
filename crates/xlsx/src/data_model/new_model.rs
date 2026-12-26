@@ -10,8 +10,8 @@ use crate::error::{Error, ModelFault, Result};
 
 #[derive(Debug)]
 pub struct NewModel<'a> {
-    /// A GUID in lower case. It names the model's database.
-    pub id: &'a str,
+    /// Its GUID, a new one for each workbook. The ids of its objects count on from it.
+    pub id: u128,
     pub definitions: &'a Definitions,
     /// One for each of [`Definitions::tables`].
     pub tables: &'a [NewTable],
@@ -61,6 +61,9 @@ pub struct ColumnPlace {
     pub column: usize,
 }
 
+/// Behind the numbers of the other objects.
+const FIRST_RELATIONSHIP: u64 = 1 << 32;
+
 #[derive(Clone, Copy)]
 pub(super) struct PlaceNames<'a> {
     pub(super) table: &'a str,
@@ -68,7 +71,8 @@ pub(super) struct PlaceNames<'a> {
 }
 
 pub(super) struct PlacedModel<'a> {
-    pub(super) id: &'a str,
+    pub(super) id: String,
+    first_id: u128,
     pub(super) tables: Vec<PlacedTable<'a>>,
     pub(super) relationships: Vec<PlacedRelationship>,
     pub(super) measures: &'a [FormulaDefinition],
@@ -127,7 +131,7 @@ impl<'a> PlacedModel<'a> {
         }
 
         let mut relationships = Vec::with_capacity(model.definitions.relationships.len());
-        for (number, relationship) in (1_u32..).zip(&model.definitions.relationships) {
+        for (number, relationship) in (0_u64..).zip(&model.definitions.relationships) {
             let foreign_key = place_of(&tables, &relationship.foreign_key)?;
             let primary_key = place_of(&tables, &relationship.primary_key)?;
             tables[primary_key.table].columns[primary_key.column].role = Role::PrimaryKey;
@@ -137,7 +141,7 @@ impl<'a> PlacedModel<'a> {
             }
 
             relationships.push(PlacedRelationship {
-                id: format!("5e3e0000-0000-4000-9000-{number:012x}"),
+                id: guid(id_from(model.id, FIRST_RELATIONSHIP + number)),
                 foreign_key,
                 primary_key,
                 is_active: !relationship.is_inactive,
@@ -145,12 +149,17 @@ impl<'a> PlacedModel<'a> {
         }
 
         Ok(Self {
-            id: model.id,
+            id: guid(model.id),
+            first_id: model.id,
             tables,
             relationships,
             measures: &model.definitions.measures,
             pivot_measures: model.pivot_measures,
         })
+    }
+
+    pub(super) fn object_id(&self, number: u64) -> String {
+        guid(id_from(self.first_id, number)).to_uppercase()
     }
 
     pub(super) fn names_of(&self, place: ColumnPlace) -> PlaceNames<'a> {
@@ -160,6 +169,21 @@ impl<'a> PlacedModel<'a> {
             column: table.columns[place.column].name,
         }
     }
+}
+
+/// The ids of a model's objects count on from its own, so two workbooks never share one.
+fn id_from(model: u128, number: u64) -> u128 {
+    let counted = u128::from(u64::MAX >> 16);
+    (model & !counted) | u128::from(number)
+}
+
+fn guid(id: u128) -> String {
+    let digits = format!("{id:032x}");
+    let (first, rest) = digits.split_at(8);
+    let (second, rest) = rest.split_at(4);
+    let (third, rest) = rest.split_at(4);
+    let (fourth, last) = rest.split_at(4);
+    format!("{first}-{second}-{third}-{fourth}-{last}")
 }
 
 fn placed_table<'a>(

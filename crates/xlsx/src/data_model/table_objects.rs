@@ -171,7 +171,7 @@ pub(super) fn dimension_xml(
     let dimension = ServerObject {
         element: "Dimension",
         object_type: None,
-        parents: &[("DatabaseID", model.id)],
+        parents: &[("DatabaseID", &model.id)],
         id: table.name,
         name: table.name,
         version: 1,
@@ -416,7 +416,7 @@ pub(super) fn measure_group_xml(model: &PlacedModel<'_>, place: usize, object_id
     let group = ServerObject {
         element: "MeasureGroup",
         object_type: None,
-        parents: &[("DatabaseID", model.id), ("CubeID", "Model")],
+        parents: &[("DatabaseID", &model.id), ("CubeID", "Model")],
         id: table.name,
         name: table.name,
         version: 0,
@@ -613,7 +613,7 @@ pub(super) fn partition_xml(model: &PlacedModel<'_>, place: usize, object_id: &s
         element: "Partition",
         object_type: None,
         parents: &[
-            ("DatabaseID", model.id),
+            ("DatabaseID", &model.id),
             ("CubeID", "Model"),
             ("MeasureGroupID", table.name),
         ],

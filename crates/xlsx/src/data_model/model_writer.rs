@@ -42,7 +42,7 @@ impl NewModel<'_> {
     /// A definition names a table or a column that the model doesn't have, or `out` fails.
     pub fn write_to(&self, rows_of: &RowsOf<'_>, out: &mut impl Write) -> Result<()> {
         let model = PlacedModel::new(self)?;
-        let database_folder = format!("{}.0.db", self.id);
+        let database_folder = format!("{}.0.db", model.id);
         let mut writer = GroupWriter {
             model: &model,
             database_folder: database_folder.clone(),
@@ -64,11 +64,11 @@ impl NewModel<'_> {
         writer.add_view();
 
         let partitions = model.tables.iter().map(|table| NewPartition {
-            object_path: format!("LocalCube.{}.Model.{1}.{1}", self.id, table.name),
+            object_path: format!("LocalCube.{}.Model.{1}.{1}", model.id, table.name),
             name: table.name.to_owned(),
         });
         let backup = NewBackup {
-            database: self.id.to_owned(),
+            database: model.id.clone(),
             partitions: partitions.collect(),
             groups: writer.groups,
         };
@@ -79,8 +79,7 @@ impl NewModel<'_> {
 impl GroupWriter<'_> {
     /// Each object has an id of its own, which its definition repeats.
     fn new_id(&self) -> String {
-        let number = self.groups.len() + 1;
-        format!("5E3E0000-0000-4000-8000-{number:012X}")
+        self.model.object_id(u64_from_usize(self.groups.len()) + 1)
     }
 
     /// The group's name is its id, unless the caller gives it another one.
@@ -108,8 +107,7 @@ impl GroupWriter<'_> {
                 content: KEY_FILE.to_vec(),
             },
         ];
-        let id = self.model.id;
-        self.add(DATABASE, id, folder, files).name =
+        self.add(DATABASE, &self.model.id, folder, files).name =
             "Microsoft_SQLServer_AnalysisServices".to_owned();
     }
 

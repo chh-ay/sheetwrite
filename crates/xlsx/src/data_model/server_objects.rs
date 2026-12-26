@@ -108,7 +108,7 @@ pub(super) fn database_xml(model: &PlacedModel<'_>, object_id: &str) -> Vec<u8> 
         element: "Database",
         object_type: None,
         parents: &[],
-        id: model.id,
+        id: &model.id,
         name: "Microsoft_SQLServer_AnalysisServices",
         version: 0,
         object_id,
@@ -138,7 +138,7 @@ pub(super) fn cube_xml(model: &PlacedModel<'_>, object_id: &str) -> Vec<u8> {
     let cube = ServerObject {
         element: "Cube",
         object_type: None,
-        parents: &[("DatabaseID", model.id)],
+        parents: &[("DatabaseID", &model.id)],
         id: "Model",
         name: "Model",
         version: 0,
@@ -238,7 +238,7 @@ pub(super) fn script_xml(model: &PlacedModel<'_>, object_id: &str) -> Vec<u8> {
     let script = ServerObject {
         element: "MdxScript",
         object_type: None,
-        parents: &[("DatabaseID", model.id), ("CubeID", "Model")],
+        parents: &[("DatabaseID", &model.id), ("CubeID", "Model")],
         id: "MdxScript",
         name: "MdxScript",
         version: 0,
@@ -397,7 +397,7 @@ pub(super) fn data_source_xml(
     let source = ServerObject {
         element: "DataSource",
         object_type: Some("RelationalDataSource"),
-        parents: &[("DatabaseID", model.id)],
+        parents: &[("DatabaseID", &model.id)],
         id: &query.data_source,
         name: &query.connection,
         version: 0,
@@ -437,7 +437,7 @@ pub(super) fn view_xml(model: &PlacedModel<'_>, object_id: &str) -> Option<Vec<u
     let view = ServerObject {
         element: "DataSourceView",
         object_type: None,
-        parents: &[("DatabaseID", model.id)],
+        parents: &[("DatabaseID", &model.id)],
         id: "Sandbox",
         name: "Sandbox",
         version: 0,

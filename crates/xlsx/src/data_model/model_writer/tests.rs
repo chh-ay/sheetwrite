@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use sheetwrite_document::{PackedColumn, PackedValues, StoredColumnType};
@@ -121,7 +122,7 @@ fn a_written_model_reads_back_as_it_was() {
         },
     ];
     let model = NewModel {
-        id: "0a000000-0000-4000-8000-000000000000",
+        id: 0x0a00_0000_0000_4000_8000_0000_0000_0000,
         definitions: &known,
         tables: &tables,
         pivot_measures: &[PivotMeasure {
@@ -132,10 +133,12 @@ fn a_written_model_reads_back_as_it_was() {
     };
     let stored = [sales.as_slice(), &regions];
     let rows_of = |place: ColumnPlace| Cow::Borrowed(&stored[place.table][place.column]);
-    let mut part = Vec::new();
-    model.write_to(&rows_of, &mut part).unwrap();
-
-    let mut reader = ModelReader::open(part, &Limits::default()).unwrap();
+    let written = |model: &NewModel<'_>| {
+        let mut part = Vec::new();
+        model.write_to(&rows_of, &mut part).unwrap();
+        ModelReader::open(part, &Limits::default()).unwrap()
+    };
+    let mut reader = written(&model);
     let (read, left_out) = reader.definitions().unwrap();
     assert_eq!(read, known);
     assert!(left_out.is_empty(), "{left_out:?}");
@@ -154,6 +157,27 @@ fn a_written_model_reads_back_as_it_was() {
             }
         }
     }
+
+    let other = written(&NewModel {
+        id: 0x0b00_0000_0000_4000_8000_0000_0000_0000,
+        ..model
+    });
+    let mut shared = ids_of(&reader);
+    shared.retain(|id| ids_of(&other).contains(id));
+    let query_id = "0A000000-0000-4000-8000-000000000001".to_owned();
+    assert_eq!(shared, BTreeSet::from([query_id]));
+}
+
+fn ids_of(model: &ModelReader<Vec<u8>>) -> BTreeSet<String> {
+    let xml = (0..model.paths().count()).map(|index| model.file(index).unwrap());
+    let texts: Vec<String> = xml
+        .filter_map(|file| String::from_utf8(file).ok())
+        .collect();
+    let words = texts
+        .iter()
+        .flat_map(|text| text.split(['<', '>', '"', '$']));
+    let is_guid = |word: &&str| word.len() == 36 && word.matches('-').count() == 4;
+    words.filter(is_guid).map(str::to_uppercase).collect()
 }
 
 /// Rows: Asia/Hue, Europe/Bonn, Asia/Bonn, Asia/Hue, and one without a city.
