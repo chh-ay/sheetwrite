@@ -4,13 +4,13 @@ use sheetwrite_document::{
     PaletteIndex, ProblemCode, SheetSettings, SheetView, ViewLayout, WidthInDigits, ZoomPercent,
 };
 
-use super::UNKNOWN_SETTING;
 use crate::error::Result;
 use crate::file_words::FileWord;
 use crate::formats::Palette;
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index, parse_number};
 use crate::problem::known;
+use crate::problem::UNKNOWN_SETTING;
 use crate::spreadsheet::{has_flag, read_children};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;

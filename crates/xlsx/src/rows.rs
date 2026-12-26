@@ -6,7 +6,7 @@ use sheetwrite_document::{
 use crate::columns::OUTLINE_LEVEL_MAX;
 use crate::error::SheetFault;
 use crate::number::parse_number;
-use crate::sheet_settings::UNKNOWN_SETTING;
+use crate::problem::UNKNOWN_SETTING;
 use crate::spreadsheet::{has_flag, number_or_zero};
 use crate::xml::tag::StartTag;
 

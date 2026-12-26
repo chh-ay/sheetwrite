@@ -194,8 +194,6 @@ impl Planner<'_> {
             Edit::MergeCells { target } => self.merge_cells(&target),
             Edit::SetObject(object) => self.set_object(object),
             Edit::RemoveObject(object) => self.remove_object(object),
-            Edit::ClearCells { target, parts } => self.clear_parts(&target, parts.as_ref()),
-            Edit::MergeCells { target } => self.merge_cells(&target),
 
             Edit::InsertCells { target, shift } => {
                 self.insert_or_delete(&target, LinesEdit::insert(shift))

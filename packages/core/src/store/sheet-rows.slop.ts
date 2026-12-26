@@ -179,15 +179,8 @@ export class SheetRows {
   load(sheet: Sheet, saved: SavedRows): boolean {
     this.show(sheet);
 
-    const rows = new Set([...(saved.heights?.keys() ?? []), ...(saved.hidden ?? [])]);
-    for (const row of rows) {
-      const height = saved.heights?.get(row);
-      this.patch_row(sheet.id, row, {
-        ...(height === undefined ? {} : { height: heightPatch(height) }),
-        ...(saved.hidden?.has(row) ? { isHidden: true } : {}),
-      });
-    }
-    if (!this.flush(sheet.id)) return false;
+    const rows = runs_of_saved_rows(saved);
+    if (rows.length > 0 && !this.change(sheet.id, { rows })) return false;
     if (saved.groups?.length && !this.setGroups(sheet.id, saved.groups)) return false;
 
     const { frozenRows: rows_frozen = 0, frozenCols: columns_frozen = 0 } = saved;
@@ -374,6 +367,39 @@ export class SheetRows {
       });
     }
   }
+}
+
+/** A file can have settings for each of a million rows, mostly the same ones. */
+function runs_of_saved_rows({ heights, hidden }: SavedRows): RowPatchRun[] {
+  const only_hidden = [...(hidden ?? [])].filter((row) => !heights?.has(row));
+  const rows = Uint32Array.from([...(heights?.keys() ?? []), ...only_hidden]).sort();
+
+  const runs: RowPatchRun[] = [];
+  let [first, last, height, is_hidden] = [0, -1, undefined as number | undefined, false];
+  const end_run = (): void => {
+    if (last < first) return;
+    runs.push({
+      firstIndex: first,
+      lastIndex: last,
+      settings: {
+        ...(height === undefined ? {} : { height: heightPatch(height) }),
+        ...(is_hidden ? { isHidden: true } : {}),
+      },
+    });
+  };
+
+  for (const row of rows) {
+    const own_height = heights?.get(row);
+    const own_hidden = hidden?.has(row) ?? false;
+    if (row !== last + 1 || own_height !== height || own_hidden !== is_hidden) {
+      end_run();
+      [first, height, is_hidden] = [row, own_height, own_hidden];
+    }
+    last = row;
+  }
+  end_run();
+
+  return runs;
 }
 
 const unless_empty = <List extends { readonly size: number }>(list: List): List | undefined =>
