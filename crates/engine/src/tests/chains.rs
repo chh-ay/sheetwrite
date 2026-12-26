@@ -310,6 +310,37 @@ fn a_loop_that_a_blocked_spill_would_close_shows_what_excel_shows() {
     }
 }
 
+/// Several spills of each sheet want the same cells, so while the loops iterate, what
+/// they show also depends on who had the cells first.
+const CONTESTED_LOOPS: [&[TypedCell]; 4] = [
+    &[
+        (1, 0, "=SORT(D4:E5)"),
+        (0, 1, "=A3:A4+1"),
+        (2, 3, "=SEQUENCE(COUNTA(A2:C5))"),
+    ],
+    &[
+        (0, 1, "=EXPAND(E7,COUNTA(B1:D3),1,0)"),
+        (0, 2, "=TAKE(A2:A4,IF(B2>2,1,3))"),
+        (2, 1, "=TRANSPOSE(E5:E6)"),
+    ],
+    &[
+        (3, 4, "=HSTACK(B3:B4,B1:B5)"),
+        (0, 1, "=F5:F9+1"),
+        (1, 0, "=SEQUENCE(IF(ISERROR(F3#),2,1),IF(ISERROR(E7#),2,1))"),
+    ],
+    &[
+        (1, 0, "=TRANSPOSE(C4:C6)"),
+        (
+            2,
+            0,
+            "=INDIRECT(\"C\"&IF(ISERROR(E8#),2,1)&\":A\"&COUNTA(A2:C3))",
+        ),
+        (2, 3, "=SORT(A2:B3)"),
+        (3, 2, "=INDIRECT(\"A\"&COUNT(E1:E3)+1)"),
+        (3, 0, "=TRANSPOSE(C3:C5)"),
+    ],
+];
+
 const LOOP_SHEETS: [&[TypedCell]; 19] = [
     &[
         (3, 1, "=INDIRECT(\"E\"&IF(ISERROR(B8#),2,1))"),
@@ -460,28 +491,50 @@ fn a_loop_through_a_spill_ends_beside_one_that_iterates() {
     }
 }
 
+/// All that a sheet shows, and the cells of each loop, after `typed` was entered `count`
+/// cells at a time.
+fn loops_shown(typed: &[TypedCell], count: usize, iterates: bool) -> (Vec<String>, Vec<u32>) {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(8, 14);
+    assert!(store.set_iterative_calculation(iterates, 60, 0.0001));
+    for cells in typed.chunks(count) {
+        enter(&mut store, sheet, cells);
+    }
+
+    let cells = (0..14).flat_map(|row| (0..8).map(move |column| (row, column)));
+    let values = cells.map(|(row, column)| shown(&store, sheet, row, column));
+    (values.collect(), store.circular_references())
+}
+
+/// A group only says which formulas start again together, so one of all formulas
+/// changes nothing. And a pass that gives up still ends.
+#[test]
+fn groups_of_formulas_never_show() {
+    for formulas in LOOP_SHEETS.into_iter().chain(CONTESTED_LOOPS) {
+        let expected = loops_shown(formulas, formulas.len(), false);
+        eval::LOOP_TRIAL.set(eval::LoopTrial::OneGroup);
+        let in_one = loops_shown(formulas, formulas.len(), false);
+        eval::LOOP_TRIAL.set(eval::LoopTrial::GivesUp);
+        for iterates in [false, true] {
+            loops_shown(formulas, 1, iterates);
+        }
+        eval::LOOP_TRIAL.set(eval::LoopTrial::Off);
+        assert_eq!(in_one, expected, "{formulas:?}");
+    }
+}
+
 /// Loops through spills whose size follows from the loop.
 #[test]
 fn loops_through_spills_end_and_show_the_same_however_they_are_typed() {
-    let ways = LOOP_SHEETS
-        .iter()
-        .flat_map(|sheet| [(sheet, false), (sheet, true)]);
-    for (formulas, iterates) in ways {
+    let sheets = LOOP_SHEETS.into_iter().chain(CONTESTED_LOOPS);
+    for (formulas, iterates) in sheets.flat_map(|sheet| [(sheet, false), (sheet, true)]) {
         let backwards: Vec<TypedCell> = formulas.iter().rev().copied().collect();
         let [at_once, one_by_one, last_first] =
-            [(*formulas, formulas.len()), (*formulas, 1), (&backwards, 1)].map(|(typed, count)| {
-                let mut store = CellStore::new();
-                let sheet = store.add_sheet(8, 14);
-                assert!(store.set_iterative_calculation(iterates, 60, 0.0001));
-                for cells in typed.chunks(count) {
-                    enter(&mut store, sheet, cells);
-                }
-
-                let cells = (0..14).flat_map(|row| (0..8).map(move |column| (row, column)));
-                let values = cells.map(|(row, column)| shown(&store, sheet, row, column));
-                (values.collect::<Vec<_>>(), store.circular_references())
-            });
-        assert_eq!(at_once, one_by_one, "{iterates}, {formulas:?}");
+            [(formulas, formulas.len()), (formulas, 1), (&backwards, 1)]
+                .map(|(typed, count)| loops_shown(typed, count, iterates));
+        if !iterates || !CONTESTED_LOOPS.contains(&formulas) {
+            assert_eq!(at_once, one_by_one, "{iterates}, {formulas:?}");
+        }
         // While they iterate, a few loops still depend on what was typed first.
         if !iterates {
             assert_eq!(at_once, last_first, "last first, {formulas:?}");

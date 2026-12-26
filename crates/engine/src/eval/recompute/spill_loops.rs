@@ -362,8 +362,9 @@ impl CellStore {
             return;
         }
 
+        let known = self.swept_as_one(&formulas, results);
         if self.circular.is_iterating() {
-            formulas = self.swept_as_one(&formulas, results);
+            formulas = known;
         }
         let mut open = self.open_loop(formulas, results);
         let is_alone = open.has_array && open.spills.len() == open.formulas.len();
@@ -497,7 +498,7 @@ impl CellStore {
 
     /// Empties the cells of the spill `id`, its own among them, and keeps in mind which
     /// ones it wanted.
-    fn give_up_cells(&mut self, id: FormulaId, spill_pass: &mut SpillPass) {
+    pub(super) fn give_up_cells(&mut self, id: FormulaId, spill_pass: &mut SpillPass) {
         if let Some(area) = self.result_cells(id) {
             spill_pass.waits.want(id, area);
         }
@@ -511,20 +512,36 @@ impl CellStore {
     /// so does what reads them.
     fn show_loop(&mut self, open: &OpenLoop, results: &mut FormulaResults) {
         let is_alone = !open.has_array || open.spills.len() == open.formulas.len();
-        let is_iterating = self.circular.is_iterating();
-        let shown = if is_alone && !is_iterating {
+        let shown = if is_alone {
             Value::Error(FormulaError::Circular)
         } else {
             Value::Number(0.0)
         };
         let is_shown = |id: &&FormulaId| is_alone || !open.spills.contains(id);
         for &id in open.formulas.iter().filter(is_shown) {
-            results.spill_pass().waits.fix(id);
-            self.note_result_change(id, results.spill_pass());
-            self.settle_result(id, shown.clone(), results);
-            if is_iterating {
-                self.circular.insert(id);
-            }
+            self.show_in_loop(id, shown.clone(), results);
+        }
+    }
+
+    /// Has `id` keep `shown` for the rest of the pass. While loops iterate, one that
+    /// can't shows 0.
+    pub(super) fn show_in_loop(
+        &mut self,
+        id: FormulaId,
+        shown: Value,
+        results: &mut FormulaResults,
+    ) {
+        let is_iterating = self.circular.is_iterating();
+        let shown = if is_iterating {
+            Value::Number(0.0)
+        } else {
+            shown
+        };
+        results.spill_pass().waits.fix(id);
+        self.note_result_change(id, results.spill_pass());
+        self.settle_result(id, shown, results);
+        if is_iterating {
+            self.circular.insert(id);
         }
     }
 

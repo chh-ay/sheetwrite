@@ -56,6 +56,11 @@ impl CellStore {
             key96(cells.sheet.raw(), cells.row_start, cells.col_start)
         });
         results.spill_pass().spills = spills;
+        #[cfg(test)]
+        if LOOP_TRIAL.get() == LoopTrial::OneGroup {
+            let all: Vec<FormulaId> = affected.ids().collect();
+            results.spill_pass().waits.join(&all);
+        }
 
         let mut first_time = in_order.into_iter().map(|(_, id)| id);
         loop {
@@ -368,7 +373,33 @@ impl CellStore {
             if spill_pass.changed.is_empty() && spill_pass.again.is_empty() {
                 return;
             }
-            self.follow_changes(affected, results);
+            if spill_pass.waits.has_given_up {
+                self.show_rest_as_loop(affected, results);
+            } else {
+                self.follow_changes(affected, results);
+            }
+        }
+    }
+
+    /// Has the formulas show a loop that rest on the changes so far, instead of running
+    /// again.
+    #[cold]
+    #[inline(never)]
+    fn show_rest_as_loop(&mut self, affected: &mut FormulaWork, results: &mut FormulaResults) {
+        let spill_pass = results.spill_pass();
+        spill_pass.again.clear();
+        let changed = std::mem::take(&mut spill_pass.changed);
+        let cells: Vec<AbsCellKey> = changed.into_iter().map(|(cell, _)| cell).collect();
+        for id in self.readers_of(&cells, results.spill_pass()) {
+            let is_fixed = results.spill_pass().waits.is_fixed(id);
+            if is_fixed || !self.has_used(id, affected, results) {
+                continue;
+            }
+            self.join_pass(id, affected, results);
+            if results.spill_pass().spills.ids.contains(id) {
+                self.give_up_cells(id, results.spill_pass());
+            }
+            self.show_in_loop(id, Value::Error(FormulaError::Circular), results);
         }
     }
 
@@ -467,9 +498,12 @@ impl CellStore {
             if is_swept || waits.are_together(id, cause) {
                 let formulas = if !waits.is_fixed(id) {
                     vec![id]
-                } else if self.circular.is_iterating() && !is_swept {
-                    self.circular.take_spill_loop_of(id);
-                    waits.open_loop(id, cause)
+                } else if !is_swept {
+                    let opened = waits.open_loop(id, cause);
+                    if !opened.is_empty() {
+                        self.circular.take_spill_loop_of(id);
+                    }
+                    opened
                 } else {
                     continue;
                 };

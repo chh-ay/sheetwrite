@@ -10,26 +10,31 @@
 //! Being in a group never shows, neither in a value nor in the list of loops: a group
 //! only decides which formulas start again together.
 //!
-//! While loops iterate, a member of the group can still change what a fixed formula
-//! read. Then its loop runs again, and loops that do so in turns are swept as one.
+//! Another member of the group can still change what a fixed formula read. Then its
+//! loop runs again, and formulas that do this to each other in turns are one loop.
 //!
 //! **Why this ends.** Compare two moments of a pass by these numbers, the first that
 //! differs decides:
 //! 1. groups that can still be joined,
 //! 2. waits between groups that aren't known yet,
-//! 3. loops of a group that iterate and can still be joined, or sent back by a member
-//!    for the first time,
+//! 3. loops of a group that can still be joined, or sent back by a member for the
+//!    first time,
 //! 4. formulas of a group that aren't fixed,
 //! 5. waits within a group that aren't known yet.
 //!
 //! Every step in [`Waits`] lowers one of them, and only those after it can rise
 //! again: a group that starts again forgets what is fixed in it and its own waits.
 //! Between two steps, the known waits form no circle, so each formula of the pass
-//! runs at most once more. [`Waits::count_run`] checks that number.
+//! runs at most once more. [`Waits::count_run`] checks that number. If a mistake here
+//! made it wrong, the pass would still end: nothing runs again from then on, and what
+//! rests on an old value shows a loop.
 
 use crate::eval::range_union;
 use crate::formula_slots::{FormulaBits, FormulaId, FormulaMap};
 use crate::types::{CellRange, Value};
+
+/// So many times the runs that the proof allows, a pass goes on.
+const PATIENCE: usize = 10;
 
 struct Wait {
     other: FormulaId,
@@ -110,6 +115,8 @@ pub(crate) struct Waits {
 
     /// How many formulas got a result since the last step.
     runs: usize,
+    /// Whether nothing runs again in this pass.
+    pub(super) has_given_up: bool,
 }
 
 impl Waits {
@@ -221,6 +228,7 @@ impl Waits {
             let own = [sent];
             let group = self.group_of(sent).map(|group| self.members(group));
             for &member in group.unwrap_or(&own) {
+                seen.insert(member);
                 let causes = self.sent_by.get(member).into_iter().flatten();
                 let new = causes.copied().filter(|&next| seen.insert(next));
                 found.extend(new.map(|next| (next, at)));
@@ -263,8 +271,8 @@ impl Waits {
         &self.loops.members[at]
     }
 
-    /// Opens the loop of the fixed formula `id`, which iterates, because the member
-    /// `cause` of its group changed what `id` read. The second time, both are one loop.
+    /// Opens the loop of the fixed formula `id`, because the member `cause` of its group
+    /// changed what `id` read. The second time, both are one loop.
     /// Returns its formulas, or none if it is one already.
     pub(super) fn open_loop(&mut self, id: FormulaId, cause: FormulaId) -> Vec<FormulaId> {
         if self.loops.are_together(id, cause) {
@@ -315,6 +323,12 @@ impl Waits {
     /// all those of the pass, since the last step.
     pub(in crate::eval) fn count_run(&mut self, formulas: usize) -> bool {
         self.runs += usize::from(self.swept.is_none());
+        self.has_given_up |= self.runs > formulas.saturating_mul(PATIENCE);
+        #[cfg(test)]
+        if crate::eval::LOOP_TRIAL.get() == crate::eval::LoopTrial::GivesUp {
+            self.has_given_up |= self.has_groups();
+            return false;
+        }
         self.runs > formulas
     }
 

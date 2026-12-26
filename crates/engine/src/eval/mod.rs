@@ -175,6 +175,18 @@ thread_local! {
     /// Formula evaluations on this thread. Tests read it to count how often a
     /// formula ran, which no value can show.
     pub(crate) static FORMULA_EVALUATIONS: Cell<usize> = const { Cell::new(0) };
+    /// How the loops of the next passes on this thread are put to the test.
+    pub(crate) static LOOP_TRIAL: Cell<LoopTrial> = const { Cell::new(LoopTrial::Off) };
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum LoopTrial {
+    Off,
+    /// All formulas of a pass are one group from the start.
+    OneGroup,
+    /// A pass takes the first group for one that never ends.
+    GivesUp,
 }
 
 /// State shared by every evaluation in one recompute pass: the formulas the
