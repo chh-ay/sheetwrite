@@ -12,7 +12,7 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::analysis::lambda::{call_produces_array, parameter_reference};
-use super::argument::{Argument, Reference};
+use super::argument::{Argument, ArgumentSlot, Reference};
 use super::array::{ast_produces_array, call_shape, xlookup_returns_array, Shapes};
 use super::branches::{branches_are_lifted, returnable_arguments};
 use super::cells::{calculate_elements, Repeats, Source};
@@ -567,22 +567,21 @@ impl CellStore {
         Some(self.lookup_numbers(one_key, numbers, pass))
     }
 
-    /// The argument at `index`, which takes one value, evaluated once for every
+    /// The argument in `slot`, which takes one value, evaluated once for every
     /// element: its array, or its value. An array that fails as a whole is that
     /// error in every element. A list of references is its values, unless the
     /// function reads the cells behind it: one cell each where it refuses ranges.
     fn lifted_operand(
         &self,
-        argument: &Ast,
-        lifted_args: LiftedArgs,
-        index: usize,
+        slot: ArgumentSlot<'_>,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<LiftedOperand> {
-        let refuses_range = lifted_args.refuses_range(index);
-        let reads_cells = lifted_args.takes_reference(index);
+        let lifted_args = lifted_args(slot.func);
+        let refuses_range = lifted_args.refuses_range(slot.index);
+        let reads_cells = lifted_args.takes_reference(slot.index);
 
-        let values = match self.eval_argument(argument, at.deeper(), pass) {
+        let values = match self.eval_argument(slot.argument, at.deeper(), pass) {
             Argument::Value(value) => Operand::Scalar(value),
             Argument::Reference(cell @ Reference::Range(range)) if is_single_cell(range) => {
                 Operand::Scalar(self.eval_one_cell(&cell, at.depth + 1, pass))
@@ -653,7 +652,12 @@ impl CellStore {
             let operand = if matches!(argument, Ast::Missing) {
                 None
             } else if lifted_args.takes(index) {
-                Some(self.lifted_operand(argument, lifted_args, index, at, pass)?)
+                let slot = ArgumentSlot {
+                    func,
+                    index,
+                    argument,
+                };
+                Some(self.lifted_operand(slot, at, pass)?)
             } else if lifted_args.takes_reference(index) {
                 self.reference_operand(argument, at, pass)
             } else {
