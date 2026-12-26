@@ -13,12 +13,12 @@ mod patch;
 mod positions;
 mod shapes;
 
-pub(crate) use by_id::by_id;
-pub(crate) use by_id::merged;
-pub(crate) use by_id::sorted_by;
+pub use by_id::ById;
+pub use by_id::ByIdChange;
+pub use by_id::ByIdPatch;
+pub use by_id::Keyed;
 pub(crate) use choice::choice;
 pub(crate) use choice::Choice;
-pub(crate) use list_order::orders_with_one_at;
 pub use list_order::ListOrder;
 pub(crate) use numbers::decimal_number;
 pub(crate) use numbers::whole_number;

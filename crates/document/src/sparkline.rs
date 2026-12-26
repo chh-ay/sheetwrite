@@ -8,7 +8,7 @@ use crate::line_width::LineWidth;
 use crate::moved_cells::{AfterMove, FollowsCells, MoveRefusal, MovedCells, WithoutMissingSheets};
 use crate::record::{choice, record, write_list, Fields, Input, ObjectWriter, Record};
 use crate::sheet_area::SheetArea;
-use crate::sorted_positions::sorted_positions;
+use crate::sorted_positions::sorted_if_different;
 use crate::style::Color;
 use crate::tabs::Tabs;
 
@@ -34,30 +34,13 @@ impl Sparklines {
             return None;
         }
 
-        if are_in_order(&sparklines) {
-            return Some(Self(sparklines));
-        }
-
-        let cell_of = |position: usize| sparklines.get(position).map(|one| one.cell);
-        let by_cell = sorted_positions(sparklines.len(), &|one, other| {
-            cell_of(one).cmp(&cell_of(other))
-        });
-        let in_order: Vec<_> = by_cell
-            .into_iter()
-            .filter_map(|position| sparklines.get(position).cloned())
-            .collect();
-
-        are_in_order(&in_order).then_some(Self(in_order))
+        sorted_if_different(sparklines, |one, other| one.cell.cmp(&other.cell)).map(Self)
     }
 
     #[must_use]
     pub fn as_slice(&self) -> &[Sparkline] {
         &self.0
     }
-}
-
-fn are_in_order(sparklines: &[Sparkline]) -> bool {
-    sparklines.is_sorted_by(|one, next| one.cell < next.cell)
 }
 
 impl Record for Sparklines {

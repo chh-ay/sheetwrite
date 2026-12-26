@@ -49,7 +49,7 @@ impl EntryKeys {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FieldChange {
     Nothing,
-    /// Only in a list by key (see `by_id!`).
+    /// Only in a list by key, a [`super::ById`].
     Entries(EntryKeys),
     Whole,
 }

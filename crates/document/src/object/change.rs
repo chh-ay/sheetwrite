@@ -10,7 +10,7 @@ use crate::object::shared::SharedObject;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::record::{Fields, Input, ObjectWriter, Record};
-use crate::sorted_positions::sorted_positions;
+use crate::sorted_positions::sorted_if_different;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ObjectKey {
@@ -81,14 +81,7 @@ impl ObjectChanges {
             changes.push(entry);
         }
 
-        if !is_in_order(&changes) {
-            let order = sorted_positions(changes.len(), &|one, other| {
-                changes[one].0.cmp(&changes[other].0)
-            });
-            changes = order.into_iter().map(|at| changes[at].clone()).collect();
-        }
-
-        is_in_order(&changes).then_some(Self(changes))
+        sorted_if_different(changes, |(one, _), (other, _)| one.cmp(other)).map(Self)
     }
 
     #[must_use]
@@ -273,10 +266,6 @@ impl ObjectChanges {
 /// What becomes of an object in one of two lists of changes: `None` when it isn't
 /// in that list, `Some(None)` when it goes.
 pub(crate) type Change<'a> = Option<&'a Option<SharedObject>>;
-
-fn is_in_order(changes: &[ChangedObject]) -> bool {
-    changes.windows(2).all(|pair| pair[0].0 < pair[1].0)
-}
 
 /// `{"type":"note","sheetId":"s1","put":{…}}` or
 /// `{"type":"note","sheetId":"s1","remove":"n1"}`. Without a sheet, the object

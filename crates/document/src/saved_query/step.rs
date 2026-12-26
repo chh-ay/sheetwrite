@@ -3,9 +3,7 @@ use super::source::{QueryColumnType, COLUMN_COUNT_MAX};
 use crate::chosen::Chosen;
 use crate::column_id::{is_a_name, ColumnId, ColumnName};
 use crate::ids::ObjectId;
-use crate::record::{by_id, checked_list, checked_text, choice, one_of, record, ListOrder};
-
-const STEP_COUNT_MAX: usize = 256;
+use crate::record::{checked_list, checked_text, choice, one_of, record, ById, Keyed, ListOrder};
 
 checked_list! {
     QueryColumnIds of ColumnId, up to COLUMN_COUNT_MAX
@@ -153,10 +151,21 @@ record! {
     }
 }
 
-by_id! {
-    /// In the order they run. The query engine checks that the columns exist.
-    QuerySteps of SavedQueryStep, by id: QueryStepId, in order, up to STEP_COUNT_MAX,
-    changed by QueryStepChange in QueryStepsPatch
+/// In the order they run. The query engine checks that the columns exist.
+pub type QuerySteps = ById<SavedQueryStep>;
+
+impl Keyed for SavedQueryStep {
+    type Key = QueryStepId;
+
+    const COUNT_MAX: usize = 256;
+
+    fn key(&self) -> &QueryStepId {
+        &self.id
+    }
+
+    fn order(&self) -> Option<ListOrder> {
+        Some(self.order)
+    }
 }
 
 impl QuerySteps {

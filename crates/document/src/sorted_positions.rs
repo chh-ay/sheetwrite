@@ -46,6 +46,32 @@ fn merge(
     }
 }
 
+/// Equal ones stay in the order they had.
+pub(crate) fn sorted<T>(items: Vec<T>, compare: impl Fn(&T, &T) -> Ordering) -> Vec<T> {
+    if items.is_sorted_by(|one, next| compare(one, next).is_le()) {
+        return items;
+    }
+
+    let order = sorted_positions(items.len(), &|one, other| {
+        compare(&items[one], &items[other])
+    });
+    let mut waiting: Vec<_> = items.into_iter().map(Some).collect();
+    order
+        .into_iter()
+        .filter_map(|position| waiting[position].take())
+        .collect()
+}
+
+/// `None` when two of them are equal.
+pub(crate) fn sorted_if_different<T>(
+    items: Vec<T>,
+    compare: impl Fn(&T, &T) -> Ordering,
+) -> Option<Vec<T>> {
+    let in_order = sorted(items, &compare);
+    let are_different = in_order.is_sorted_by(|one, next| compare(one, next).is_lt());
+    are_different.then_some(in_order)
+}
+
 /// Whether no two of `count` things are equal.
 pub(crate) fn are_different(count: usize, compare: &dyn Fn(usize, usize) -> Ordering) -> bool {
     let positions = sorted_positions(count, compare);

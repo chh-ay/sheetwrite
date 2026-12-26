@@ -1,95 +1,137 @@
-//! With the filters of a table, by column.
+//! With the filters of a table, by column, and the steps of a query, which have an order.
 
-use crate::column_id::ColumnId;
-use crate::record::{from_json, to_json};
-use crate::table::{
-    TableFilterColumn, TableFilterColumnChange, TableFilterColumns, TableFilterPatch,
-};
+use super::{ById, ByIdPatch, Keyed};
+use crate::record::{from_json, to_json, Record};
+use crate::saved_query::{QuerySteps, SavedQueryStep};
+use crate::table::{TableFilterColumn, TableFilterColumns};
 
-fn id(text: &str) -> ColumnId {
-    ColumnId::new(text).unwrap()
-}
-
-/// Each column, and whether its button is hidden.
-fn filters(list: &[(&str, bool)]) -> Option<TableFilterColumns> {
-    let own = list
-        .iter()
-        .map(|&(column, hides_button)| TableFilterColumn {
-            column_id: id(column),
-            condition: None,
-            hides_button,
-        });
-    TableFilterColumns::new(own.collect())
-}
-
-fn patch(json: &str) -> TableFilterPatch {
+fn list<E: Keyed>(json: &str) -> ById<E> {
     from_json(json).unwrap()
 }
 
-#[test]
-fn a_list_is_sorted_by_key_and_refuses_a_key_twice() {
-    let json = r#"[{"columnId":"b","hidesButton":true},{"columnId":"a","hidesButton":true}]"#;
-    let read: TableFilterColumns = from_json(json).unwrap();
-    assert_eq!(Some(&read), filters(&[("a", true), ("b", true)]).as_ref());
-    assert_eq!(
-        to_json(&read),
-        r#"[{"columnId":"a","hidesButton":true},{"columnId":"b","hidesButton":true}]"#
-    );
-
-    assert_eq!(filters(&[("a", true), ("a", false)]), None);
+fn patch<E: Keyed>(json: &str) -> ByIdPatch<E> {
+    from_json(json).unwrap()
 }
 
-/// Two people filter two columns: both filters stay, in either order.
+/// Each column, and whether its button is hidden.
+fn filters(columns: &[(&str, bool)]) -> String {
+    let own = columns.iter().map(|(column, hides_button)| {
+        let hidden = if *hides_button {
+            r#","hidesButton":true"#
+        } else {
+            ""
+        };
+        format!(r#"{{"columnId":"{column}"{hidden}}}"#)
+    });
+    format!("[{}]", own.collect::<Vec<_>>().join(","))
+}
+
+fn step(id: &str, order: i64) -> String {
+    format!(
+        r#"{{"id":"{id}","order":{order},"step":{{"join":{{"queryId":"q","kind":"inner","keys":[]}}}}}}"#
+    )
+}
+
+/// Saved workbooks and the messages between people hold these texts.
+#[test]
+fn the_written_form_stays_and_doesnt_depend_on_the_given_order() {
+    fn check<T: Record>(given: &str, written: &str) {
+        assert_eq!(to_json(&from_json::<T>(given).unwrap()), written);
+        assert_eq!(to_json(&from_json::<T>(written).unwrap()), written);
+    }
+
+    let [a, b] = [("a", true), ("b", false)];
+    check::<TableFilterColumns>(&filters(&[b, a]), &filters(&[a, b]));
+    check::<ByIdPatch<TableFilterColumn>>(
+        r#"[{"remove":"b"},{"put":{"columnId":"a","hidesButton":true}}]"#,
+        r#"[{"put":{"columnId":"a","hidesButton":true}},{"remove":"b"}]"#,
+    );
+
+    let [one, two, three] = [step("9", 1), step("1", 2), step("2", 2)];
+    check::<QuerySteps>(
+        &format!("[{three},{two},{one}]"),
+        &format!("[{one},{two},{three}]"),
+    );
+    check::<ByIdPatch<SavedQueryStep>>(
+        &format!(r#"[{{"remove":"9"}},{{"put":{two}}}]"#),
+        &format!(r#"[{{"put":{two}}},{{"remove":"9"}}]"#),
+    );
+}
+
+#[test]
+fn a_key_twice_or_an_unclear_change_is_refused() {
+    let twice = format!("[{},{},{}]", step("1", 1), step("2", 2), step("1", 3));
+    assert!(from_json::<QuerySteps>(&twice).is_err());
+    assert!(from_json::<TableFilterColumns>(&filters(&[("a", true), ("a", false)])).is_err());
+
+    for unclear in [
+        r"[{}]",
+        r#"[{"put":{"columnId":"a"},"remove":"a"}]"#,
+        r#"[{"remove":"a"},{"put":{"columnId":"a"}}]"#,
+    ] {
+        let read = from_json::<ByIdPatch<TableFilterColumn>>(unclear);
+        assert!(read.is_err(), "{unclear}");
+    }
+}
+
+/// Two people filter two columns, or one moves a step while the other removes one: both
+/// changes stay, in either order.
 #[test]
 fn changes_of_different_entries_both_count_and_undo() {
-    let mine = patch(r#"[{"remove":"a"},{"put":{"columnId":"c","hidesButton":true}}]"#);
-    let yours = patch(r#"[{"put":{"columnId":"b","hidesButton":true}}]"#);
-    let start = filters(&[("a", true), ("b", false)]).unwrap();
+    fn check<E: Keyed>(before: &str, patches: [&str; 2], expected: &str) {
+        let [mine, yours] = patches.map(patch::<E>);
+        for order in [[&mine, &yours], [&yours, &mine]] {
+            let mut own = list(before);
+            let undo = order.map(|one| own.apply(one).unwrap());
+            assert_eq!(to_json(&own), expected);
 
-    for order in [[&mine, &yours], [&yours, &mine]] {
-        let mut list = start.clone();
-        let undo = order.map(|own| list.apply(own).unwrap());
-        assert_eq!(Some(&list), filters(&[("b", true), ("c", true)]).as_ref());
-
-        for own in undo.iter().rev() {
-            list.apply(own).unwrap();
+            for back in undo.iter().rev() {
+                own.apply(back).unwrap();
+            }
+            assert_eq!(to_json(&own), before);
         }
-        assert_eq!(list, start);
     }
+
+    check::<TableFilterColumn>(
+        &filters(&[("a", true), ("b", false)]),
+        [
+            r#"[{"remove":"a"},{"put":{"columnId":"c","hidesButton":true}}]"#,
+            r#"[{"put":{"columnId":"b","hidesButton":true}}]"#,
+        ],
+        &filters(&[("b", true), ("c", true)]),
+    );
+    let [first, second, third] = [step("3", 1), step("2", 2), step("1", 3)];
+    check::<SavedQueryStep>(
+        &format!("[{first},{second},{third}]"),
+        [
+            &format!(r#"[{{"put":{}}}]"#, step("3", 4)),
+            r#"[{"remove":"2"}]"#,
+        ],
+        &format!("[{third},{}]", step("3", 4)),
+    );
 }
 
 #[test]
 fn a_patch_that_changes_nothing_has_an_empty_undo() {
-    let mut list = filters(&[("a", true), ("b", false)]).unwrap();
-    let gone = vec![TableFilterColumnChange::Remove(id("x"))];
+    let mut own: TableFilterColumns = list(&filters(&[("a", true), ("b", false)]));
+    let same = patch(r#"[{"put":{"columnId":"a","hidesButton":true}},{"remove":"x"}]"#);
 
-    for same in [list.to_patch(), TableFilterPatch::new(gone).unwrap()] {
-        assert_eq!(list.apply(&same), Some(TableFilterPatch::default()));
-    }
-    assert_eq!(list.get(&id("a")).map(|own| own.hides_button), Some(true));
+    assert_eq!(own.apply(&same), Some(ByIdPatch::default()));
 }
 
 #[test]
 fn a_patch_with_too_many_entries_changes_nothing() {
-    let names: Vec<_> = (0..16_384).map(|number| format!("c{number}")).collect();
+    let names: Vec<_> = (0..TableFilterColumn::COUNT_MAX)
+        .map(|number| format!("c{number}"))
+        .collect();
     let full: Vec<_> = names.iter().map(|name| (name.as_str(), true)).collect();
-    let mut list = filters(&full).unwrap();
-    let before = list.clone();
+    let mut own: TableFilterColumns = list(&filters(&full));
+    let before = own.clone();
 
-    let one_more = patch(r#"[{"put":{"columnId":"x","hidesButton":true}}]"#);
-    assert_eq!(list.apply(&one_more), None);
-    assert_eq!(list, before);
-}
+    assert_eq!(own.apply(&patch(r#"[{"put":{"columnId":"x"}}]"#)), None);
+    assert_eq!(own, before);
 
-#[test]
-fn entries_take_new_keys_after_a_move() {
-    let list = filters(&[("a", true), ("b", true), ("c", false)]).unwrap();
-    let moved = list.with_new_keys(|key| match key.as_str() {
-        "a" => Some(id("d")),
-        "b" => None,
-        _ => Some(key.clone()),
-    });
-
-    assert_eq!(moved, filters(&[("c", false), ("d", true)]));
-    assert_eq!(list.with_new_keys(|_| Some(id("x"))), None);
+    // One goes for the new one.
+    let exchange = patch(r#"[{"put":{"columnId":"x"}},{"remove":"c0"}]"#);
+    assert!(own.apply(&exchange).is_some());
 }
