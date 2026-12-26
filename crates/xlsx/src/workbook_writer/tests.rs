@@ -66,7 +66,7 @@ pub(crate) fn write(workbook: NewWorkbook, cells: &[&[WrittenCell<'_>]]) -> Resu
     writer.finish()
 }
 
-fn write_sheet(sheet: &NewSheet, cells: &[WrittenCell<'_>]) -> Result<Vec<u8>> {
+pub(crate) fn write_sheet(sheet: &NewSheet, cells: &[WrittenCell<'_>]) -> Result<Vec<u8>> {
     write_with_tables(&[], sheet, cells)
 }
 

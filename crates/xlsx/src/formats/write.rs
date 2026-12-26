@@ -347,7 +347,7 @@ fn write_value_of(font: &mut Element<'_>, name: &'static str, value: Option<impl
     }
 }
 
-fn write_color(tag: OpenTag<'_>, color: Color) {
+pub(crate) fn write_color(tag: OpenTag<'_>, color: Color) {
     let (colored, tint) = match color {
         Color::Automatic => {
             tag.attribute("auto", true);

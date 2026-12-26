@@ -1,5 +1,7 @@
 use sheetwrite_base::{Axis, Lines, Row};
-use sheetwrite_document::{FileProblems, GroupDepth, HeightInPoints, HeightSource, LineRuns};
+use sheetwrite_document::{
+    FileProblems, GroupDepth, HeightInPoints, HeightSource, LineRuns, Loss, ProblemCode,
+};
 
 use crate::columns::OUTLINE_LEVEL_MAX;
 use crate::error::SheetFault;
@@ -7,6 +9,11 @@ use crate::number::parse_number;
 use crate::sheet_settings::UNKNOWN_SETTING;
 use crate::spreadsheet::{has_flag, number_or_zero};
 use crate::xml::tag::StartTag;
+
+const FORMATTED_ROW: Loss<'static> = (
+    ProblemCode::ContentNotRead,
+    "A row has a format of its own. Its empty cells don't show it here.",
+);
 
 /// What a sheet says about rows one below the other. Rows that it doesn't name are as the sheet's
 /// default has them.
@@ -58,8 +65,11 @@ impl RowSettings {
         })
     }
 
-    /// What the document keeps of it: all but the format of its blank cells.
     fn for_document(&self, problems: &mut FileProblems) -> sheetwrite_document::RowSettings {
+        if self.style.is_some_and(|style| style != 0) {
+            problems.report(FORMATTED_ROW, None);
+        }
+
         let depth = u8::try_from(self.outline_level).ok();
         sheetwrite_document::RowSettings {
             height: self.height.and_then(|own| own.for_document(problems)),
@@ -117,6 +127,32 @@ pub(crate) fn runs_for_document(
         .iter()
         .map(|run| (run.rows, run.for_document(problems)));
     LineRuns::new(runs).expect("the rows are in order")
+}
+
+/// For a sheet whose rows have no formats of their own.
+pub(crate) fn runs_of_document(
+    rows: &LineRuns<sheetwrite_document::RowSettings>,
+) -> Vec<RowSettings> {
+    let runs = rows.iter().map(|(lines, its)| {
+        let sheetwrite_document::RowSettings {
+            height,
+            is_hidden,
+            group_depth,
+            has_collapsed_group,
+        } = its;
+        RowSettings {
+            rows: lines,
+            height: height.as_ref().map(|own| RowHeight {
+                points: own.points.get(),
+                is_custom: own.source == HeightSource::Set,
+            }),
+            style: None,
+            is_hidden: *is_hidden,
+            outline_level: group_depth.map_or(0, |depth| u32::from(depth.get())),
+            is_collapsed: *has_collapsed_group,
+        }
+    });
+    runs.collect()
 }
 
 impl RowHeight {

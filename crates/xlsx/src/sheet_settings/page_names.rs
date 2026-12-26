@@ -1,5 +1,7 @@
-use sheetwrite_base::a1_notation::AreaEnd;
-use sheetwrite_base::{Area, Axis};
+use sheetwrite_base::a1_notation::{
+    sheet_name_needs_quotes, write_area, write_column_letters, write_sheet_name, AreaEnd,
+};
+use sheetwrite_base::{Area, Axis, Lines};
 use sheetwrite_document::{
     Areas, FileProblems, Loss, PageSetup, ProblemCode, TitleColumns, TitleRows,
 };
@@ -95,4 +97,71 @@ fn after_sheet_name(reference: &str) -> Option<&str> {
             None => return after_quote.strip_prefix('!'),
         }
     }
+}
+
+/// With a `$` before each letter and number: a name without them would move with the active cell.
+fn fixed_area(area: Area) -> String {
+    let mut plain = String::new();
+    write_area(area, &mut plain);
+
+    let mut fixed = String::with_capacity(plain.len() + 4);
+    let mut before = None;
+    for character in plain.chars() {
+        let kind = (character.is_ascii_alphabetic(), character.is_ascii_digit());
+        if before != Some(kind) && character != ':' {
+            fixed.push('$');
+        }
+        before = Some(kind);
+        fixed.push(character);
+    }
+    fixed
+}
+
+fn fixed_lines(lines: Lines) -> String {
+    let mut text = String::new();
+    for (separator, line) in [("$", lines.first()), (":$", lines.last())] {
+        text.push_str(separator);
+        match lines.axis() {
+            Axis::Row => text.push_str(&(line + 1).to_string()),
+            Axis::Column => write_column_letters(line, &mut text),
+        }
+    }
+    text
+}
+
+/// The names that a file needs for what the sheet at `place` prints.
+pub(crate) fn page_names(setup: &PageSetup, sheet_name: &str, place: usize) -> Vec<DefinedName> {
+    let mut prefix = String::new();
+    let is_quoted = sheet_name_needs_quotes(sheet_name);
+    write_sheet_name(sheet_name, is_quoted, &mut prefix);
+    prefix.push('!');
+
+    let name_of = |name: &str, references: &[String]| {
+        let with_sheet: Vec<_> = references
+            .iter()
+            .map(|reference| format!("{prefix}{reference}"))
+            .collect();
+        (!with_sheet.is_empty()).then(|| DefinedName {
+            name: name.to_owned(),
+            sheet: Some(place),
+            formula: with_sheet.join(","),
+            is_hidden: false,
+            comment: None,
+        })
+    };
+
+    let areas = setup.areas.iter().flat_map(|areas| areas.as_slice());
+    let printed: Vec<_> = areas.map(|area| fixed_area(*area)).collect();
+    let titles = [
+        setup.title_columns.map(TitleColumns::lines),
+        setup.title_rows.map(TitleRows::lines),
+    ];
+    let repeated: Vec<_> = titles.into_iter().flatten().map(fixed_lines).collect();
+    [
+        name_of(PRINT_AREA, &printed),
+        name_of(PRINT_TITLES, &repeated),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }

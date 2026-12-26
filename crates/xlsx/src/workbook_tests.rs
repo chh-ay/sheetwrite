@@ -3,7 +3,8 @@ use std::io::Cursor;
 
 use sheetwrite_base::{Axis, CellPos, Lines};
 use sheetwrite_document::{
-    from_json, AffectedFormulas, BlockCell, CellOffset, Problem, ProblemCode, SheetSettings,
+    from_json, AffectedFormulas, BlockCell, CellOffset, ColumnPatch, LineRuns, Problem,
+    ProblemCode, SheetSettings,
 };
 
 use crate::{
@@ -741,7 +742,18 @@ fn reads_columns_as_the_file_has_them() {
         {"firstIndex":1,"lastIndex":1,"settings":{"width":5,"isHidden":true}},
         {"firstIndex":3,"lastIndex":16383,"settings":{"widthFitsNumbers":true,"isHidden":true,
         "groupDepth":7,"hasCollapsedGroup":true}}]"#;
-    assert_eq!(read.unwrap().columns, from_json(expected).unwrap());
+    let mut columns = read.unwrap().columns;
+    assert!(columns.get(0).unwrap().format.is_some());
+    let formatted_only = columns.get(2).unwrap();
+    assert!(formatted_only.format.is_some() && formatted_only.width.is_none());
+
+    let plain = ColumnPatch {
+        format: Some(None),
+        ..ColumnPatch::default()
+    };
+    let all = Lines::between(Axis::Column, 0, 16_383).unwrap();
+    columns.change(&LineRuns::alike([all], plain));
+    assert_eq!(columns, from_json(expected).unwrap());
 }
 
 #[test]

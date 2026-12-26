@@ -224,7 +224,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
             rich_errors: &self.rich_errors,
             palette: &self.palette,
             date_system: self.date_system,
-            cell_format_count: self.styles.cell_format_count(),
+            styles: &self.styles,
             keeps_sheet_markup: self.keeps_sheet_markup,
         };
 
