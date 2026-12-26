@@ -327,14 +327,16 @@ fn locked_blank_cells_of_whole_lines_refuse_an_edit_behind_the_stored_ones() {
         for size in [SMALL, LARGE] {
             let mut store = sheet_of(size);
             put(&mut store, &[("protectedRange", locked)]);
+
             let result = apply(&mut store, &format!("[{edit}]")).0;
             assert_eq!(result.status, EditStatus::Refused, "{size:?} {edit}");
-            let expected = codes(&result);
+
+            let reasons = codes(&result);
             assert!(
-                expected
+                reasons
                     .iter()
                     .all(|(code, _)| *code == ProblemCode::Protected),
-                "{size:?} {edit}: {expected:?}"
+                "{size:?} {edit}: {reasons:?}"
             );
         }
     }
