@@ -1,5 +1,6 @@
 /**
- * Which top-level modules of a Rust crate name each other, read from the source.
+ * Which top-level modules of a Rust crate name each other, read from the source. A public module
+ * whose parts the whole crate may name (`pub(crate) mod`) is a folder: each part counts for itself.
  *
  * It follows the `mod` declarations from the crate root, so it reads the files the compiler
  * reads, and leaves out `#[cfg(test)]` items. A use is a path from `crate::`, `super::` or
@@ -19,7 +20,7 @@ export interface ModuleUse {
 }
 
 export interface CrateModules {
-  /** The crate's top-level modules, tests left out. */
+  /** The crate's top-level modules and the parts of its folders, tests left out. */
   modules: string[];
   uses: ModuleUse[];
 }
@@ -240,6 +241,11 @@ function from_root(module: readonly string[], segments: readonly string[]): stri
 class CrateReader {
   readonly paths: PathUse[] = [];
   readonly modules: string[] = [];
+  /** Such as `sheet::tabs`, for a part of the public module `sheet`. */
+  readonly parts = new Set<string>();
+  /** The part behind each name that a folder hands out, such as `sheet::Tab`. */
+  readonly handed_out = new Map<string, string>();
+  private readonly public_modules = new Set<string>();
 
   constructor(private readonly read: (file: string) => string | undefined) {}
 
@@ -311,6 +317,11 @@ class CrateReader {
     if (body !== ";" && body !== "{") return at + 1;
     const module = [...place.module, name];
     if (place.module.length === 0) this.modules.push(name);
+    const before = tokens[at - 1]?.text;
+    if (place.module.length === 0 && before === "pub") this.public_modules.add(name);
+    const is_for_crate = before === ")" && tokens[at - 2]?.text === "crate";
+    if (is_for_crate && module.length === 2 && this.public_modules.has(module[0] ?? ""))
+      this.parts.add(module.join("::"));
     if (body === ";") {
       this.readFile(this.module_file(place.file, module), module);
       return at + 3;
@@ -344,7 +355,12 @@ class CrateReader {
     name?: string,
   ): void {
     const target = from_root(module, segments);
-    if (target === undefined) return;
+    if (target === undefined) {
+      const part = `${module[0]}::${segments[0]}`;
+      if (module.length === 1 && name !== undefined && this.parts.has(part))
+        this.handed_out.set(`${module[0]}::${name}`, part);
+      return;
+    }
     this.paths.push({ module, target, name, file, line, path: segments.join("::") });
   }
 }
@@ -357,6 +373,10 @@ export function readCrateModules(
   const reader = new CrateReader(read);
   reader.readFile(rootFile, []);
   const modules = new Set(reader.modules);
+  const unit_of = ([first = "", second]: readonly string[]): string => {
+    const path = `${first}::${second}`;
+    return reader.parts.has(path) ? path : (reader.handed_out.get(path) ?? first);
+  };
   const reexports = new Map(
     reader.paths
       .filter(({ module, name }) => module.length === 0 && name !== undefined)
@@ -365,17 +385,17 @@ export function readCrateModules(
 
   const uses: ModuleUse[] = [];
   for (const { module, target, file, line, path } of reader.paths) {
-    const [from] = module;
-    if (from === undefined) continue;
+    if (module.length === 0) continue;
+    const from = unit_of(module);
     if (target.length === 0 || target[0] === "*") {
       throw new Error(
         `${file}:${line}: \`${path}\` takes everything the crate root names; name what it uses`,
       );
     }
     const [first = ""] = target;
-    const to = modules.has(first) ? first : reexports.get(first);
-    if (to !== undefined && modules.has(to) && to !== from)
+    const to = modules.has(first) ? unit_of(target) : reexports.get(first);
+    if (to !== undefined && to !== from && (modules.has(to) || reader.parts.has(to)))
       uses.push({ from, to, file, line, path });
   }
-  return { modules: [...modules], uses };
+  return { modules: [...modules, ...reader.parts], uses };
 }

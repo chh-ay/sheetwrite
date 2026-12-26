@@ -93,6 +93,25 @@ describe("readCrateModules", () => {
     ]);
   });
 
+  it("counts each part of a folder for itself, also when its name comes from the folder", () => {
+    const { modules, uses } = crate({
+      "src/lib.rs": "mod plain;\npub mod folder;",
+      "src/plain.rs": "use crate::folder::Low;\nuse crate::folder::high::High;",
+      "src/folder.rs": "pub(crate) mod high;\npub(crate) mod low;\nmod own;\npub use low::Low;",
+      "src/folder/high.rs": "use crate::folder::low::Low;",
+      "src/folder/low.rs": "",
+      "src/folder/own.rs": "use crate::plain::Plain;",
+    });
+
+    expect(modules).toEqual(["plain", "folder", "folder::high", "folder::low"]);
+    expect(uses.map(({ from, to }) => `${from} > ${to}`)).toEqual([
+      "plain > folder::low",
+      "plain > folder::high",
+      "folder::high > folder::low",
+      "folder > plain",
+    ]);
+  });
+
   it("refuses a use of everything the crate root names, which hides the module", () => {
     expect(() => alpha_uses("use crate::*;")).toThrow("src/alpha.rs:1");
   });
