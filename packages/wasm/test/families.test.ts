@@ -125,18 +125,25 @@ describe("a family that does not load", () => {
 
   it("counts as missing while the server has a file of another build", async () => {
     const { loader, foreign, asked, reports, ask, pass } = loader_without();
-    foreign.add("lambda");
+    foreign.add("lambda").add("array");
     await expect(loader.load(["lambda"])).rejects.toThrow("lambda.wasm is from another build");
 
+    // `array` needs `lambda`, so it is refused only after `lambda` arrives.
     await ask(["array"]);
     await pass(20_000);
     expect(reports).toEqual([["lambda"]]);
-    expect([loader.isResident("array"), loader.isResident("lambda")]).toEqual([false, false]);
+
+    foreign.delete("lambda");
+    await ask([], true);
+    await pass(20_000);
+    expect(reports).toEqual([["lambda"], ["array"]]);
+    expect([loader.isResident("array"), loader.isResident("lambda")]).toEqual([false, true]);
 
     foreign.clear();
     await ask([], true);
-    expect([loader.isResident("array"), loader.isResident("lambda")]).toEqual([true, true]);
-    expect(asked).toEqual({ array: 1, lambda: 7 });
+    expect(loader.isResident("array")).toBe(true);
+    expect(loader.hasFailed()).toBe(false);
+    expect(asked).toEqual({ array: 6, lambda: 7 });
   });
 
   it("is tried four more times and reported once, however many frames ask for it", async () => {

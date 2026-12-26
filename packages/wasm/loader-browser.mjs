@@ -25,7 +25,8 @@ let handed_over;
 /**
  * Fetches and compiles one family. It compiles while the bytes arrive when the server sends
  * them as `application/wasm`, which streaming compilation requires, and after they arrive
- * otherwise. A second try goes past the browser's cache, which may hold a file of another build.
+ * otherwise. A second try goes past the browser's cache, which may hold a file of another build;
+ * a file that the host handed over is used again.
  * @param {string} name @param {boolean} isRetry
  */
 async function compile_family(name, isRetry) {

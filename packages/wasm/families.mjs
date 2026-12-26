@@ -82,8 +82,8 @@ export function createFamilyLoader(source) {
   let tries = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let retry_timer;
-  /** Whether this outage was reported. */
-  let is_reported = false;
+  /** The families of this outage that were reported. @type {Set<string>} */
+  const reported = new Set();
   /** What {@link awaiting_listeners} were told last. */
   let is_awaiting = false;
 
@@ -164,6 +164,8 @@ export function createFamilyLoader(source) {
         continue;
       }
       compiled.set(name, module);
+      // A family that waited for this one may be refused only now, and then gets tries of its own.
+      tries = 0;
       awaited.delete(name);
       failed.delete(name);
       errors.delete(name);
@@ -236,9 +238,10 @@ export function createFamilyLoader(source) {
       retry_timer = setTimeout(try_again, RETRY_PAUSES_MS[tries]);
       retry_timer.unref?.();
       tries += 1;
-    } else if (!is_reported) {
-      is_reported = true;
-      for (const listener of [...failure_listeners]) listener([...failed.keys()], error);
+    } else if (!reported.has(name)) {
+      const names = [...failed.keys()];
+      for (const each of names) reported.add(each);
+      for (const listener of [...failure_listeners]) listener(names, error);
       tell_awaiting(false);
     }
   }
@@ -267,7 +270,7 @@ export function createFamilyLoader(source) {
     clearTimeout(retry_timer);
     retry_timer = undefined;
     tries = 0;
-    is_reported = false;
+    reported.clear();
     globalThis.removeEventListener?.("online", try_again_online);
   }
 
@@ -311,7 +314,7 @@ export function createFamilyLoader(source) {
       (name) => !compiled.has(name),
     );
     for (const name of wanted) awaited.add(name);
-    if (awaited.size > 0 && !is_reported) tell_awaiting(true);
+    if (awaited.size > 0 && reported.size === 0) tell_awaiting(true);
 
     const starting = wanted.filter((name) => !failed.has(name));
     if (retry && retry_timer === undefined) starting.push(...failed.keys());
@@ -344,7 +347,7 @@ export function createFamilyLoader(source) {
 
   /** Whether an outage was reported and lasts. */
   function has_failed() {
-    return is_reported;
+    return reported.size > 0;
   }
 
   /** Whether `name`'s module is installed in every live engine instance. @param {string} name */
