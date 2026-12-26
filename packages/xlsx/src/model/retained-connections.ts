@@ -31,6 +31,8 @@ export interface RetainedModelConnections {
   readonly tableNames: ReadonlySet<string>;
   /** The OLE DB connections through which workbook queries fill worksheet tables. */
   readonly queries: readonly XmlElement[];
+  /** Whether there are connections of another kind, such as an external source. */
+  readonly hasOthers: boolean;
 }
 
 /** The `x15:connection` extension of a connection, if it has one. */
@@ -61,9 +63,9 @@ export function keptQueryConnections(
 }
 
 /**
- * The retained connections when each of them belongs to the data model or
- * to a workbook query; `other` when one does not (an external source), and
- * undefined when the workbook keeps no connections part.
+ * The retained connections of the data model and of workbook queries; `other`
+ * when none is the model's, and undefined when the workbook keeps no
+ * connections part.
  */
 export function retainedModelConnections(
   snapshot: WorkbookSnapshot,
@@ -78,6 +80,7 @@ export function retainedModelConnections(
   let model_connection: number | undefined;
   const table_names = new Set<string>();
   const queries: XmlElement[] = [];
+  let has_others = false;
   for (const connection of xmlChildren(root, "connection")) {
     const extension = x15_connection(connection);
     if (extension && xmlAttribute(extension, "model") === "1") {
@@ -101,9 +104,17 @@ export function retainedModelConnections(
     }
     // Excel names each model table's connection extension after the worksheet table.
     const table = extension && xmlChild(extension, "rangePr") && extension_id;
-    if (type !== "102" || !table) return "other";
+    if (type !== "102" || !table) {
+      has_others = true;
+      continue;
+    }
     table_names.add(decodeXstring(table).toLowerCase());
   }
   if (model_connection === undefined || !Number.isSafeInteger(model_connection)) return "other";
-  return { modelConnectionId: model_connection, tableNames: table_names, queries };
+  return {
+    modelConnectionId: model_connection,
+    tableNames: table_names,
+    queries,
+    hasOthers: has_others,
+  };
 }

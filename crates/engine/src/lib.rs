@@ -111,7 +111,7 @@ pub use eval::custom::CustomFunction;
 pub use eval::custom::CustomImplementation;
 pub use eval::needed_code::request_code_of;
 pub use eval::SpillHolderChange;
-pub use families::{set_resident_families, take_pending_families};
+pub use families::{on_family_request, set_resident_families, take_pending_families};
 pub use formula_rewrite::formula_after_edit;
 pub use formula_rewrite::line_edits;
 pub use formula_rewrite::range_after_cell_move;
@@ -120,7 +120,10 @@ pub use formula_rewrite::rename_formula_sheet;
 pub use formula_rewrite::rename_structured_reference;
 pub use formula_rewrite::translate_formula;
 pub use formula_tokens::{check_formula_syntax, formula_tokens, local_names, FormulaSyntaxError};
-pub use formula_xlsx::{convert_xlsx_formulas, export_xlsx_formulas, xlsx_array_formulas};
+pub use formula_xlsx::{
+    convert_xlsx_formulas, export_xlsx_formulas, formula_for_file, typed_formula,
+    xlsx_array_formulas, SeveralValues,
+};
 pub use query::distinct::DistinctColumn;
 pub use query::find::FindSession;
 pub use query::sort_keys::text_ranks;

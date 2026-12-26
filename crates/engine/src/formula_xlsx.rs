@@ -918,6 +918,13 @@ enum Conversion {
     ImportLegacy,
 }
 
+/// Runs `read` with the shapes of formulas outside any workbook, where a name stands for nothing.
+fn without_workbook<R>(read: impl FnOnce(Shapes<'_>) -> R) -> R {
+    let bindings = Bindings::default();
+    let scope = NameScope::new(&bindings, SheetHandle::from_raw(0));
+    read(Shapes::top(scope))
+}
+
 /// The changed formulas of a joined batch; their input indices go to the front of `changed_indices`.
 fn changed_formula_batch(
     joined: &str,
@@ -929,31 +936,33 @@ fn changed_formula_batch(
     if changed_indices.len() < ends.len() {
         return Err("XLSX changed formula indices are shorter than the batch");
     }
-    // With no workbook, a name stands for nothing.
-    let bindings = Bindings::default();
-    let shapes = Shapes::top(NameScope::new(&bindings, SheetHandle::from_raw(0)));
-    let ascii = joined.is_ascii();
-    let mut previous = (0, 0);
-    let mut formulas = Vec::new();
-    for (index, &end) in ends.iter().enumerate() {
-        let source = batch_source(joined, &mut previous, end, ascii)?;
-        let changed = match conversion {
-            Conversion::Export => changed_formula_to_xlsx(source, tables, shapes),
-            Conversion::Import => changed_formula_from_xlsx(source, tables),
-            Conversion::ImportLegacy => changed_formula_from_legacy_xlsx(source, tables, shapes),
-        };
-        if let Some(converted) = changed {
+    without_workbook(|shapes| {
+        let ascii = joined.is_ascii();
+        let mut previous = (0, 0);
+        let mut formulas = Vec::new();
+        for (index, &end) in ends.iter().enumerate() {
+            let source = batch_source(joined, &mut previous, end, ascii)?;
+            let changed = match conversion {
+                Conversion::Export => changed_formula_to_xlsx(source, tables, shapes),
+                Conversion::Import => changed_formula_from_xlsx(source, tables),
+                Conversion::ImportLegacy => {
+                    changed_formula_from_legacy_xlsx(source, tables, shapes)
+                }
+            };
+            let Some(converted) = changed else {
+                continue;
+            };
             let Some(slot) = changed_indices.get_mut(formulas.len()) else {
                 return Err("XLSX changed formula indices are shorter than the batch");
             };
             *slot = u32::try_from(index).ok().ok_or(TOO_MANY_SOURCES)?;
             formulas.push(converted);
         }
-    }
-    if previous.0 != joined.len() {
-        return Err("XLSX formula ends do not cover the joined source");
-    }
-    Ok(formulas)
+        if previous.0 != joined.len() {
+            return Err("XLSX formula ends do not cover the joined source");
+        }
+        Ok(formulas)
+    })
 }
 
 #[expect(
@@ -981,6 +990,36 @@ pub fn convert_xlsx_formulas(
     changed_formula_batch(joined, ends, conversion, &tables, changed_indices)
 }
 
+/// How Excel reads a formula of a file whose operand gives several values where one is expected.
+#[derive(Clone, Copy, Debug)]
+pub enum SeveralValues {
+    /// As an array, so that the formula can fill several cells.
+    Array,
+    /// It takes the value in the formula's own row or column, as Excel did before dynamic arrays.
+    Intersection,
+}
+
+/// The formula of a file in the editor's spelling, or `None` when it is spelled the same.
+#[must_use]
+pub fn typed_formula(source: &str, several: SeveralValues) -> Option<String> {
+    match several {
+        SeveralValues::Array => formula_from_file(source, ""),
+        SeveralValues::Intersection => without_workbook(|shapes| {
+            changed_formula_from_legacy_xlsx(source, &FormulaTables::default(), shapes)
+        }),
+    }
+}
+
+/// The formula in the spelling of a file, or `None` when it is spelled the same, and whether Excel
+/// must read it as a dynamic array.
+#[must_use]
+pub fn formula_for_file(source: &str) -> (Option<String>, bool) {
+    without_workbook(|shapes| {
+        let cell = FormulaCell::outside_workbook(shapes);
+        export_formula(source, &FormulaTables::default(), cell)
+    })
+}
+
 /// The formula of a file with the array mark as Excel shows it, or `None` when it is spelled the
 /// same. `table` is the name of the table that its cell is in, which Excel leaves out, or empty.
 pub(crate) fn formula_from_file(source: &str, table: &str) -> Option<String> {
@@ -996,9 +1035,7 @@ pub(crate) fn old_formula_from_file(source: &str, table: &str) -> Option<String>
 /// A formula from [`old_formula_from_file`] with `@` where Excel takes one of several values.
 /// `None` when nothing changes.
 pub(crate) fn with_intersections(source: &str, names: NamesOnSheet<'_>) -> Option<String> {
-    let bindings = Bindings::default();
-    let shapes = Shapes::top(NameScope::new(&bindings, SheetHandle::from_raw(0)));
-    intersected(source, shapes, OtherNames::Of(names))
+    without_workbook(|shapes| intersected(source, shapes, OtherNames::Of(names)))
 }
 
 /// What the export knows about the cell of a formula.
@@ -1201,49 +1238,50 @@ fn export_formula_batch(
     if changed_indices.len() < ends.len() || dynamic_arrays.len() < ends.len() {
         return Err("XLSX export formula buffers are shorter than the batch");
     }
-    // With no workbook, a name stands for nothing.
-    let bindings = Bindings::default();
-    let shapes = Shapes::top(NameScope::new(&bindings, SheetHandle::from_raw(0)));
-    let ascii = joined.is_ascii();
-    let mut previous = (0, 0);
-    let mut formulas = Vec::new();
-    for ((index, &end), dynamic_slot) in ends.iter().enumerate().zip(dynamic_arrays.iter_mut()) {
-        let source = batch_source(joined, &mut previous, end, ascii)?;
-        let cell = FormulaCell::outside_workbook(shapes);
-        let (changed, dynamic) = export_formula(source, tables, cell);
-        *dynamic_slot = u8::from(dynamic);
-        if let Some(converted) = changed {
+    without_workbook(|shapes| {
+        let ascii = joined.is_ascii();
+        let mut previous = (0, 0);
+        let mut formulas = Vec::new();
+        for ((index, &end), dynamic_slot) in ends.iter().enumerate().zip(dynamic_arrays.iter_mut())
+        {
+            let source = batch_source(joined, &mut previous, end, ascii)?;
+            let cell = FormulaCell::outside_workbook(shapes);
+            let (changed, dynamic) = export_formula(source, tables, cell);
+            *dynamic_slot = u8::from(dynamic);
+            let Some(converted) = changed else {
+                continue;
+            };
             let Some(slot) = changed_indices.get_mut(formulas.len()) else {
                 return Err("XLSX export formula buffers are shorter than the batch");
             };
             *slot = u32::try_from(index).ok().ok_or(TOO_MANY_SOURCES)?;
             formulas.push(converted);
         }
-    }
-    if previous.0 != joined.len() {
-        return Err("XLSX formula ends do not cover the joined source");
-    }
-    Ok(formulas)
+        if previous.0 != joined.len() {
+            return Err("XLSX formula ends do not cover the joined source");
+        }
+        Ok(formulas)
+    })
 }
 
 /// The input indices of the batch's sources that Excel must read as dynamic
 /// arrays, in order. With no workbook a name stands for nothing.
 fn array_formula_batch(joined: &str, ends: &[u32]) -> Result<Vec<u32>, &'static str> {
     let ascii = joined.is_ascii();
-    let bindings = Bindings::default();
-    let shapes = Shapes::top(NameScope::new(&bindings, SheetHandle::from_raw(0)));
-    let mut previous = (0, 0);
-    let mut arrays = Vec::new();
-    for (index, &end) in ends.iter().enumerate() {
-        let source = batch_source(joined, &mut previous, end, ascii)?;
-        if is_dynamic_array(source, shapes) {
-            arrays.push(u32::try_from(index).ok().ok_or(TOO_MANY_SOURCES)?);
+    without_workbook(|shapes| {
+        let mut previous = (0, 0);
+        let mut arrays = Vec::new();
+        for (index, &end) in ends.iter().enumerate() {
+            let source = batch_source(joined, &mut previous, end, ascii)?;
+            if is_dynamic_array(source, shapes) {
+                arrays.push(u32::try_from(index).ok().ok_or(TOO_MANY_SOURCES)?);
+            }
         }
-    }
-    if previous.0 != joined.len() {
-        return Err("XLSX formula ends do not cover the joined source");
-    }
-    Ok(arrays)
+        if previous.0 != joined.len() {
+            return Err("XLSX formula ends do not cover the joined source");
+        }
+        Ok(arrays)
+    })
 }
 
 pub fn xlsx_array_formulas(joined: &str, ends: &[u32]) -> Result<Vec<u32>, &'static str> {
@@ -1271,21 +1309,9 @@ mod tests {
     use super::{
         array_formula_batch, changed_formula_batch, changed_formula_from_legacy_xlsx,
         changed_formula_from_xlsx, changed_formula_to_xlsx, export_formula_batch, is_dynamic_array,
-        Conversion, FormulaTables,
+        without_workbook, Conversion, FormulaTables,
     };
     use crate::calc::{read_brackets, TableSpelling};
-    use crate::eval::Shapes;
-    use crate::sheet_handle::SheetHandle;
-    use crate::store::names::{Bindings, NameScope};
-
-    /// Runs `read` with the shapes of formulas outside any workbook.
-    fn without_workbook<R>(read: impl FnOnce(Shapes<'_>) -> R) -> R {
-        let bindings = Bindings::default();
-        read(Shapes::top(NameScope::new(
-            &bindings,
-            SheetHandle::from_raw(0),
-        )))
-    }
 
     fn formula_from_xlsx(source: &str) -> String {
         changed_formula_from_xlsx(source, &FormulaTables::default())
