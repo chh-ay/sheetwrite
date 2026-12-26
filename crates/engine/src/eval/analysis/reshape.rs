@@ -375,7 +375,7 @@ impl Inputs {
     }
 
     /// Refuses a result that is too large together with its sources.
-    fn result(&self, cells: Cells<'static>) -> FormulaResult<EvalMatrix> {
+    fn result(&self, cells: Cells) -> FormulaResult<EvalMatrix> {
         let matrix = EvalMatrix::from(cells);
         if self.bytes + matrix.bytes() > SPILL_MAX_BYTES {
             return Err(FormulaError::Num);
@@ -722,7 +722,7 @@ fn stack(function: Function, inputs: &Inputs) -> Result<EvalMatrix, FormulaError
     }
 
     let pad = Value::Error(FormulaError::Na);
-    let arrays: Vec<&Cells<'static>> = inputs.matrices.iter().map(EvalMatrix::cells).collect();
+    let arrays: Vec<&Cells> = inputs.matrices.iter().map(EvalMatrix::cells).collect();
     inputs.result(if function == Function::HSTACK {
         Cells::side_by_side(&arrays, size, &pad)
     } else {

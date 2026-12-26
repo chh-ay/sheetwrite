@@ -10,10 +10,6 @@ mod array;
 mod array_products;
 mod branches;
 mod calc_reason;
-#[expect(
-    dead_code,
-    reason = "calculated arrays move to it in the next change, and the ranges that functions read after them"
-)]
 mod cells;
 mod clipped_range;
 #[cfg(test)]

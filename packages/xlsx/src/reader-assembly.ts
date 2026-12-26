@@ -2,11 +2,13 @@ import type {
   CellHyperlink,
   Column,
   ColumnFilter,
+  DataValidationRule,
   SheetSnapshot,
   WorkbookTable,
 } from "@sheetwrite/core";
 import { sheetNameKey, workbookTableNameKey } from "@sheetwrite/core/codec";
 
+import { areaA1 } from "./cell-reference.js";
 import { columnWidthCharacters, columnWidthPixels } from "./format.js";
 import { columnFilters, snapshotAutoFilter } from "./reader-autofilter.js";
 import { columnFromParsed } from "./reader-columns.js";
@@ -20,8 +22,15 @@ import {
 import type { ParsedSheet } from "./reader-types.js";
 import { readerFailure } from "./reader-values.js";
 import { claimColumnKey, extendSheet } from "./reader-workbook.js";
-import { assertResource, checkAbort, emitWarning, type XlsxCodecContext } from "./resources.js";
+import {
+  assertResource,
+  boundedErrorText,
+  checkAbort,
+  emitWarning,
+  type XlsxCodecContext,
+} from "./resources.js";
 import { ParsedStyles } from "./styles.js";
+import { conditionInFile } from "./validation-condition.js";
 
 function snapshot_columns(
   source: ParsedSheet,
@@ -83,10 +92,45 @@ function snapshot_columns(
   return columns;
 }
 
-function snapshot_validations(source: ParsedSheet, meta: SheetSnapshot | undefined, id: string) {
+/** Each rule of the file with the saved one it comes from: that of its area, else that of its place. */
+function saved_rules_of(
+  source: ParsedSheet,
+  saved: readonly DataValidationRule[],
+): (DataValidationRule | undefined)[] {
+  const left = new Set(saved);
+  const claims = source.validations.map(({ range }) => {
+    const area = areaA1(range);
+    const rule = [...left].find((candidate) => areaA1(candidate.range) === area);
+    if (rule) left.delete(rule);
+    return rule;
+  });
+  return claims.map((claim, index) => {
+    const at_place = saved[index];
+    if (claim || !at_place || !left.has(at_place)) return claim;
+    if (conditionInFile(at_place.condition) === undefined) return undefined;
+
+    left.delete(at_place);
+    return at_place;
+  });
+}
+
+function snapshot_validations(
+  source: ParsedSheet,
+  meta: SheetSnapshot | undefined,
+  id: string,
+  saved_by_others: boolean,
+  context: XlsxCodecContext,
+) {
+  const saved = meta?.validationRules ?? [];
+  const saved_rules = saved_rules_of(source, saved);
   const native_validations = source.validations.map((validation, index) => {
-    const sidecar = meta?.validationRules?.[index];
+    const sidecar = saved_rules[index];
     const { range, allowBlank: allow_blank, ...fields } = validation;
+    // A file has no word for a checkbox, or for a list that takes other values too.
+    const in_file = sidecar && conditionInFile(sidecar.condition);
+    if (in_file && JSON.stringify(in_file) === JSON.stringify(conditionInFile(fields.condition))) {
+      fields.condition = sidecar.condition;
+    }
     const same_blank_default =
       sidecar !== undefined &&
       allow_blank === (sidecar.allowBlank === undefined ? true : sidecar.allowBlank);
@@ -103,10 +147,31 @@ function snapshot_validations(source: ParsedSheet, meta: SheetSnapshot | undefin
           : {}),
     };
   });
-  const validations = source.hasValidationCollection
-    ? native_validations
-    : (structuredClone(meta?.validationRules) ?? []);
-  return validations;
+  // Such as a list that is too long for a file. One that Excel's user gave the area goes before it.
+  const areas = new Set(source.validations.map(({ range }) => areaA1(range)));
+  const only_saved = saved.filter(
+    ({ condition, range }) => conditionInFile(condition) === undefined && !areas.has(areaA1(range)),
+  );
+  // Another program may have moved the cells, and nothing in the file says where to.
+  if (saved_by_others && only_saved.length > 0) {
+    const names = only_saved.map((rule) => `"${rule.id}" (${areaA1(rule.range)})`);
+    emitWarning(context, {
+      code: "validation-loss",
+      message: boundedErrorText(
+        `Left out validation rules that only Sheetwrite's own data has, because another program has saved the file since: ${names.join(", ")}`,
+      ),
+      sheet: source.name,
+    });
+    return native_validations;
+  }
+
+  return [
+    ...native_validations,
+    ...structuredClone(only_saved).map((rule) => ({
+      ...rule,
+      range: { ...rule.range, sheet: id },
+    })),
+  ];
 }
 
 function snapshot_hyperlinks(
@@ -257,6 +322,7 @@ export function buildWorkbookSheets(
   sourceSheets: readonly ParsedSheet[],
   { snapshot: metadata, formatsFromType: formats_from_type }: SheetwriteMetadata,
   styles: ParsedStyles,
+  saved_by_others: boolean,
   context: XlsxCodecContext,
 ) {
   const sheet_ids = new Map<string, string>();
@@ -295,7 +361,7 @@ export function buildWorkbookSheets(
       source.tables.reduce((maximum, table) => Math.max(maximum, table.range.end.row + 1), 0),
     );
     assertResource(context, "maxRowsPerSheet", row_count);
-    const validations = snapshot_validations(source, meta, id);
+    const validations = snapshot_validations(source, meta, id, saved_by_others, context);
     const native_notes = source.notes.map((note) => ({
       addr: { sheet: id, row: note.row, col: note.col },
       text: note.text,
@@ -389,6 +455,12 @@ export function buildWorkbookSheets(
     });
   }
   for (const owner of sheets) {
+    // The file doesn't count the rows of what only the metadata has.
+    const saved_areas = [
+      ...(owner.validationRules ?? []).map(({ range }) => range),
+      ...(owner.protectedRanges ?? []).flatMap(({ ranges }) => ranges),
+    ];
+    for (const { end } of saved_areas) extendSheet(owner, end.row, end.col);
     for (const hyperlink of owner.hyperlinks ?? []) {
       if (hyperlink.target.kind !== "internal") continue;
       const target_range = hyperlink.target.range;

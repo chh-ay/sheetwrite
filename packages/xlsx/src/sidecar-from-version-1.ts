@@ -47,8 +47,13 @@ function table_of_version_1(table: Fields): Fields {
   return JSON.stringify(table).includes('"differentialStyle"') ? rest : table;
 }
 
-function sheet_of_version_1({ conditionalFormats: _rules, ...sheet }: Fields): Fields {
-  const with_columns = with_list(sheet, "columns", column_of_version_1);
+/** The cells that 0.8 kept here differ from the file's only in how they look. */
+function sheet_of_version_1({
+  conditionalFormats: _rules,
+  cells: _cells,
+  ...sheet
+}: Fields): Fields {
+  const with_columns = with_list({ ...sheet, cells: [] }, "columns", column_of_version_1);
   const with_links = with_list(with_columns, "hyperlinks", ranges_of_version_1);
   const with_protection = with_list(with_links, "protectedRanges", ranges_of_version_1);
   return with_list(with_protection, "tables", table_of_version_1);
@@ -62,19 +67,39 @@ function formatted_headers({ columns }: Fields): string[] {
   });
 }
 
+/** The conditional formats in `sheet` with a number format, which 0.8 left out of the file itself. */
+function rules_with_number_format({ conditionalFormats: rules }: Fields): number {
+  return (Array.isArray(rules) ? rules : []).filter(
+    (rule) => is_fields(rule) && is_fields(rule.style) && rule.style.numberFormat !== undefined,
+  ).length;
+}
+
 /**
  * `saved` in version 2, to be checked like any other afterwards, or as it is when it isn't of
- * version 1. `on_lost_headers` gets each sheet with the headers whose format gets lost.
+ * version 1. `on_lost` gets the name of a sheet and what gets lost there.
  */
 export function sidecarFromVersion1(
   saved: unknown,
-  on_lost_headers: (sheet: string, headers: readonly string[]) => void,
+  on_lost: (sheet: string, message: string) => void,
 ): unknown {
   if (!is_fields(saved) || saved.schemaVersion !== 1) return saved;
 
   const translate = (sheet: Fields): Fields => {
     const headers = formatted_headers(sheet);
-    if (headers.length > 0) on_lost_headers(String(sheet.name), headers);
+    if (headers.length > 0) {
+      const names = headers.join(", ");
+      on_lost(
+        String(sheet.name),
+        `The format of these column headers, saved by Sheetwrite 0.8, was dropped: ${names}`,
+      );
+    }
+    const rules = rules_with_number_format(sheet);
+    if (rules > 0) {
+      on_lost(
+        String(sheet.name),
+        `Conditional formats with a number format, saved by Sheetwrite 0.8, lost it: ${rules}`,
+      );
+    }
     return sheet_of_version_1(sheet);
   };
   return { ...with_list(saved, "sheets", translate), schemaVersion: 2 };
