@@ -95,12 +95,12 @@ impl<'a> JsonReader<'a> {
 
     /// A number too large for `f64` reads as infinity.
     pub fn number(&mut self) -> Result<f64, JsonError> {
-        self.number_text()?.parse().ok().ok_or(JsonError)
+        self.number_text()?.parse().map_err(|_| JsonError)
     }
 
     /// Fails for a number written with a fraction or an exponent.
     pub fn u32(&mut self) -> Result<u32, JsonError> {
-        self.number_text()?.parse().ok().ok_or(JsonError)
+        self.number_text()?.parse().map_err(|_| JsonError)
     }
 
     fn number_text(&mut self) -> Result<&'a str, JsonError> {
@@ -287,7 +287,7 @@ impl<'a> JsonReader<'a> {
 
     fn text_from(&self, start: usize) -> Result<&'a str, JsonError> {
         let bytes = self.bytes.get(start..self.offset).ok_or(JsonError)?;
-        std::str::from_utf8(bytes).ok().ok_or(JsonError)
+        std::str::from_utf8(bytes).map_err(|_| JsonError)
     }
 
     fn escape(&mut self) -> Result<char, JsonError> {

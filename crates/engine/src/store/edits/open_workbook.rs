@@ -18,10 +18,10 @@ use crate::calc::parse;
 use crate::cell_area::area_between;
 use crate::convert::u32_from_usize;
 use crate::formula_rewrite::translate_formula;
+use crate::graph::DirtyRect;
 use crate::sheet_handle::SheetHandle;
 use crate::store::edits::changes_in_steps::{parts_of, ChangesInSteps, WholeEdit};
 use crate::store::edits::made_changes::MadeChanges;
-use crate::store::edits::room::rect_of;
 use crate::store::edits::typing::ReadTyping;
 use crate::store::pivots::STATUS_STRIDE;
 use crate::store::CellStore;
@@ -535,7 +535,7 @@ impl CellStore {
         area: Area,
     ) -> impl Iterator<Item = Area> + '_ {
         let data = self.sheets.get(sheet.index()).into_iter();
-        let installed = data.flat_map(move |own| own.spill.installed_over(rect_of(area)));
+        let installed = data.flat_map(move |own| own.spill.installed_over(DirtyRect::of(area)));
 
         installed.filter_map(|range| area_between(range.anchor, (range.row_end, range.col_end)))
     }

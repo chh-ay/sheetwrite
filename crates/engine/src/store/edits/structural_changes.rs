@@ -91,12 +91,12 @@ impl CellStore {
             MoveChange::Shift {
                 sheet,
                 shift: Shift::Cut(cut),
-            } => self.make_cut([sheet; 2], *cut, behind, made_by),
+            } => self.make_cut(sheet, sheet, *cut, behind, made_by),
             MoveChange::CutToSheet {
                 source,
                 target,
                 cut,
-            } => self.make_cut([source, target], *cut, behind, made_by),
+            } => self.make_cut(source, target, *cut, behind, made_by),
             MoveChange::Shift {
                 sheet,
                 shift: Shift::Lines(shift),

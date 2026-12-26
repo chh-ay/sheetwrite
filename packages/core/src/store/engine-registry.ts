@@ -64,14 +64,17 @@ export function registerStoreEngine(
   finalized.register(engine, ref);
 }
 
-/** Records that two stores of the running engine instance exchanged their engines. */
+/** Records that two stores exchanged their engines; that of `store` may have stopped. */
 export function exchangeStoreEngines(store: object, other: object): void {
   const engine = ENGINES.get(store);
   const other_engine = ENGINES.get(other);
   if (!engine || !other_engine) throw new Error("Unregistered store");
 
+  const generation = GENERATIONS.get(store)!;
   ENGINES.set(store, other_engine);
   ENGINES.set(other, engine);
+  GENERATIONS.set(store, GENERATIONS.get(other)!);
+  GENERATIONS.set(other, generation);
 }
 
 /** Engine generation of a registered store; `undefined` for any other object. */

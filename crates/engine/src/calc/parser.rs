@@ -584,7 +584,6 @@ impl<'a> Parser<'a, '_> {
                 _ => return Err("Use , ; or } between the values of an array constant.".into()),
             }
         }
-        #[expect(clippy::map_err_ignore, reason = "only a width past u32 fails")]
         let width =
             u32::try_from(columns).map_err(|_| "The array constant is too wide.".to_owned())?;
         Ok(Ast::Array(Box::new(ArrayLiteral {
@@ -962,8 +961,6 @@ impl<'a> Parser<'a, '_> {
             self.features.detached_sheets = true;
         } else if let Some(binding) = self.sheets {
             (binding.place_span)(&mut span);
-        } else {
-            // A parse without sheet bindings keeps the span as written.
         }
         Ok(Ast::SheetSpan(Box::new(span)))
     }
@@ -1176,10 +1173,6 @@ pub(crate) fn parse_name(source: &str) -> Result<Ast, String> {
 /// it gets a copy of that tree instead of a parse (`template`). A formula
 /// that does not parse is `#VALUE!`; its caller stores the error, not the
 /// parser's message.
-#[expect(
-    clippy::map_err_ignore,
-    reason = "the store keeps #VALUE! for a formula that does not parse, not the message"
-)]
 pub(crate) fn parse_bound_with_features(
     source: &str,
     resolve: &SheetResolver<'_>,

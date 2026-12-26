@@ -64,6 +64,12 @@ export function columnsSubset(columns: readonly number[], superset: readonly num
 export class SparseIntervals {
   private readonly bands: RowBand[] = [];
 
+  copy(): SparseIntervals {
+    const copy = new SparseIntervals();
+    for (const { start, end } of this.bands) copy.bands.push({ start, end });
+    return copy;
+  }
+
   get bandCount(): number {
     return this.bands.length;
   }
@@ -189,6 +195,12 @@ export class SparseIntervals {
 /** Per-physical-column row coverage; empty column metadata is removed eagerly. */
 export class SparseColumnIntervals {
   private readonly columns = new Map<number, SparseIntervals>();
+
+  copy(): SparseColumnIntervals {
+    const copy = new SparseColumnIntervals();
+    for (const [column, rows] of this.columns) copy.columns.set(column, rows.copy());
+    return copy;
+  }
 
   get bandCount(): number {
     let count = 0;

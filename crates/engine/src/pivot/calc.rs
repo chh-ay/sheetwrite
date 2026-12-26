@@ -303,7 +303,7 @@ impl<'a, 'r> Parser<'a, 'r> {
                 end += 1 + signed + digits;
             }
         }
-        let number: f64 = rest[..end].parse().ok().ok_or(CalcError::Syntax)?;
+        let number: f64 = rest[..end].parse().map_err(|_| CalcError::Syntax)?;
         self.position += end;
         Ok(Node::Constant(Value::number(number)))
     }
@@ -420,7 +420,7 @@ fn number_of(value: &Value) -> Result<f64, FormulaError> {
         Value::Number(number) => Ok(*number),
         Value::Blank => Ok(0.0),
         Value::Bool(boolean) => Ok(f64::from(u8::from(*boolean))),
-        Value::Text(text) => text.trim().parse().ok().ok_or(FormulaError::Value),
+        Value::Text(text) => text.trim().parse().map_err(|_| FormulaError::Value),
         Value::Error(error) => Err(*error),
     }
 }

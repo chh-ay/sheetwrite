@@ -1,7 +1,7 @@
 //! A style as painting needs it: colors as red, green and blue, sizes in CSS pixels.
 //! It only goes to the painter; nobody writes one, and nothing makes a style of it.
 
-use sheetwrite_base::number_conversion::excel_integer;
+use sheetwrite_base::number_conversion::whole_number;
 
 use crate::style::{Color, LineStyle, PaletteIndex, Rgb, ThemeColor, Tint};
 
@@ -250,11 +250,10 @@ fn nearest(number: f64) -> f64 {
 }
 
 fn byte(share: f64) -> u8 {
-    let steps = excel_integer(nearest(share.clamp(0.0, 1.0) * 255.0));
-    steps
-        .ok()
-        .and_then(|whole| u8::try_from(whole).ok())
-        .unwrap_or_default()
+    whole_number(
+        nearest(share.clamp(0.0, 1.0) * 255.0),
+        "a share between 0 and 1 gives 0 to 255",
+    )
 }
 
 #[cfg(test)]

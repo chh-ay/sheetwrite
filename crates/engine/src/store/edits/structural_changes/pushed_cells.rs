@@ -5,7 +5,6 @@ use sheetwrite_base::{Area, Axis, CellPos, LineShift, Lines, PartShift, Shift};
 use sheetwrite_document::{ChangeRefusal, MadeBy, MoveChange, MovePart, SheetArea, SheetId};
 
 use super::back_by;
-use super::sorts_and_cuts::first_of;
 use crate::cell_area::cell_at;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
@@ -66,14 +65,12 @@ impl CellStore {
         let block = across.with_lines(moved.ok_or_else(outside)?);
         let landing = Lines::new(axis, to, 1).ok_or_else(outside)?;
 
-        let [(row, column), (to_row, to_column)] =
-            [block, across.with_lines(landing)].map(first_of);
-        let [row_count, column_count] =
-            [Axis::Row, Axis::Column].map(|one| usize_from_u32(block.lines(one).count()));
         let edit = self
             .cell_move(
-                [sheet; 2],
-                [row, column, row_count, column_count, to_row, to_column],
+                sheet,
+                block,
+                sheet,
+                across.with_lines(landing).first(),
                 true,
             )
             .ok_or(ChangeRefusal::Fault("the cells of a push"))?;
