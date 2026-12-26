@@ -580,7 +580,7 @@ fn loops_through_spills_end_and_show_the_same_however_they_are_typed() {
     }
 }
 
-/// The ways in which functions take a range, `R`. `S` begins before the changed cells.
+/// The ways in which functions take the range `@`. `~` begins before the changed cells.
 const RANGE_ARGUMENTS: [&str; 20] = [
     "@",
     "~",
