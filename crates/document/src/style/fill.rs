@@ -1,5 +1,5 @@
 use super::color::Color;
-use crate::finite_number::FiniteNumber;
+use crate::record::finite_number::FiniteNumber;
 use crate::record::{choice, decimal_number, record};
 use crate::record::{write_list, Fields, Input, ObjectWriter, Record};
 

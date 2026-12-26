@@ -1,0 +1,97 @@
+use sheetwrite_base::name_key;
+
+use super::sorted_blocks::SortedBlocks;
+use crate::document::ids::ObjectId;
+use crate::document::object::shared::SharedObject;
+use crate::document::object::DocumentObject;
+use crate::document::object_type::ObjectType;
+use crate::document::on_demand_object::OnDemandObject;
+use crate::record::text_length::folded;
+use crate::sorted_positions::sorted_positions;
+
+/// The spelling that finds an object of this type by its name.
+pub(crate) fn own_name_key(object_type: ObjectType, name: &str) -> String {
+    if object_type == ObjectType::SavedQuery {
+        folded(name)
+    } else {
+        name_key(name)
+    }
+}
+
+/// The name that some others may not have.
+pub(crate) fn own_name(object: &DocumentObject) -> Option<&str> {
+    if let DocumentObject::DefinedName(defined) = object {
+        return Some(defined.name.as_str());
+    }
+
+    if let DocumentObject::Table(table) = object {
+        return Some(table.name.as_str());
+    }
+
+    match object.on_demand()? {
+        OnDemandObject::NamedView(view) => Some(view.name.as_str()),
+        OnDemandObject::Slicer(slicer) => Some(slicer.name.as_str()),
+        OnDemandObject::Timeline(timeline) => Some(timeline.name.as_str()),
+        OnDemandObject::Measure(measure) => Some(measure.name.as_str()),
+        OnDemandObject::CalculatedColumn(column) => Some(column.name.as_str()),
+        OnDemandObject::Hierarchy(hierarchy) => Some(hierarchy.name.as_str()),
+        OnDemandObject::StoredTable(table) => Some(table.name.as_str()),
+        OnDemandObject::SavedQuery(query) => Some(query.name.as_str()),
+        OnDemandObject::ValidationRule(_)
+        | OnDemandObject::ConditionalFormat(_)
+        | OnDemandObject::Picture(_)
+        | OnDemandObject::SparklineGroup(_)
+        | OnDemandObject::Chart(_)
+        | OnDemandObject::DashboardItem(_)
+        | OnDemandObject::Relationship(_)
+        | OnDemandObject::DateTable(_)
+        | OnDemandObject::Pivot(_) => None,
+    }
+}
+
+/// Finds the objects of a list by their own name, in any letter case.
+/// Without the objects themselves, so that they can change in place.
+#[derive(Clone, Debug, Default)]
+pub(super) struct IdsByName {
+    /// In the order of the names' keys.
+    sorted: SortedBlocks<(String, ObjectId)>,
+}
+
+impl IdsByName {
+    pub(super) fn new(objects: &[SharedObject]) -> Self {
+        let named: Vec<_> = objects.iter().filter_map(entry).collect();
+        let order = sorted_positions(named.len(), &|one, other| {
+            named.get(one).cmp(&named.get(other))
+        });
+
+        Self {
+            sorted: SortedBlocks::new(order.into_iter().map(|position| named[position].clone())),
+        }
+    }
+
+    pub(super) fn insert(&mut self, object: &SharedObject) {
+        if let Some(added) = entry(object) {
+            self.sorted.insert(added, Ord::cmp);
+        }
+    }
+
+    pub(super) fn remove(&mut self, object: &SharedObject) {
+        if let Some(removed) = entry(object) {
+            self.sorted.remove(&|other| other.cmp(&removed), &|_| true);
+        }
+    }
+
+    /// While a change is checked, two objects can have the same name.
+    pub(super) fn ids<'n>(&'n self, key: &'n str) -> impl Iterator<Item = &'n ObjectId> {
+        self.sorted
+            .from(&|(name, _)| name.as_str() < key)
+            .take_while(move |(name, _)| name == key)
+            .map(|(_, id)| id)
+    }
+}
+
+fn entry(object: &SharedObject) -> Option<(String, ObjectId)> {
+    let key = own_name_key(object.object_type(), own_name(object)?);
+
+    Some((key, object.id().clone()))
+}

@@ -1,7 +1,7 @@
 use sheetwrite_base::format_code::{DateParts, DateUnit, NumberForm};
 
+use crate::record::text_length::is_within;
 use crate::record::{whole_number, write_string, Fields, Input, ObjectWriter, Record};
-use crate::text_rules::is_within;
 
 const CODE_UNITS_MAX: usize = 255;
 

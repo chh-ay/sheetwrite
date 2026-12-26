@@ -2,638 +2,141 @@
 //! here: the engine parses them, rewrites them and applies the changes.
 
 mod address;
-mod anchor;
-mod areas;
-mod cell_block;
-mod cell_reference;
-mod change;
+mod cells;
 mod chart;
-mod chosen;
-mod column_id;
-mod comparison;
-mod conditional_format;
-mod dashboard_item;
 mod data_model;
-mod defined_name;
 mod document;
-mod edits;
-mod emu;
-mod file_problems;
-mod filter;
-mod finite_number;
-mod formula;
-mod frozen_panes;
-mod ids;
-mod images;
-mod json_answers;
-mod layer;
-mod line_runs;
-mod line_settings;
-mod line_width;
-mod link;
-mod merge;
-mod moved_cells;
-mod named_view;
-mod note;
-mod object;
-mod object_type;
-mod objects;
-mod on_demand_object;
-mod opening;
-mod page_setup;
-mod picture;
+mod drawing;
+mod edit;
 mod pivot;
 mod problem;
-mod protected_range;
+mod query;
 mod record;
 mod repeats;
-mod rules;
-mod saved_query;
-mod scalar_value;
+mod rule;
 mod sha256;
-mod sheet_area;
-mod sheet_cell;
-mod sheet_filter;
-mod sheet_name;
-mod sheet_protection;
-mod sheet_settings;
-mod sheet_view;
-mod short_text;
-mod slicer;
-mod sort_keys;
+mod sheet;
 mod sorted_positions;
-mod sorted_rows;
-mod sparkline;
-mod spill_holder;
 mod style;
-mod style_runs;
 mod table;
-mod tabs;
-mod text_rules;
-mod text_series;
-mod undo_steps;
-mod validation_rule;
 
-pub use address::A1Reference;
-pub use address::AddressError;
-pub use anchor::Anchor;
-pub use anchor::AnchorAtCell;
-pub use anchor::AnchorAtPosition;
-pub use anchor::Corner;
-pub use anchor::Size;
-pub use anchor::Span;
-pub use areas::Areas;
-pub use cell_block::builder::BlockError;
-pub use cell_block::builder::BlockParts;
-pub use cell_block::builder::CellBlockBuilder;
-pub use cell_block::builder::CellSource;
-pub use cell_block::builder::FormulaId;
-pub use cell_block::builder::NewFormula;
-pub use cell_block::builder::TextId;
-pub use cell_block::bytes::ReadError;
-pub use cell_block::BlockCell;
-pub use cell_block::BlockContent;
-pub use cell_block::BlockFormula;
-pub use cell_block::BlockSize;
-pub use cell_block::BlockStyles;
-pub use cell_block::CellBlock;
-pub use cell_block::CellOffset;
-pub use cell_reference::CellReference;
-pub use cell_reference::ReferencedAreas;
-pub use change::after_earlier_lines::AfterEarlier;
-pub use change::after_earlier_lines::EarlierLines;
-pub use change::passed_edits::PassedEdit;
-pub use change::row_sort::RowSort;
-pub use change::Change;
-pub use change::ChangeRefusal;
-pub use change::NoRoom;
-pub use change::ScatteredCells;
-pub use change::Undo;
-pub use chart::AxisBounds;
-pub use chart::AxisLabelPosition;
-pub use chart::CategoryAxisType;
-pub use chart::Chart;
-pub use chart::ChartAxes;
-pub use chart::ChartAxis;
-pub use chart::ChartData;
-pub use chart::ChartLegend;
-pub use chart::ChartLine;
-pub use chart::ChartPaint;
-pub use chart::ChartPalette;
-pub use chart::ChartSeries;
-pub use chart::ChartShape;
-pub use chart::ChartText;
-pub use chart::ChartType;
-pub use chart::DataLabelPosition;
-pub use chart::DataLabels;
-pub use chart::DataTable;
-pub use chart::DeletedEntries;
-pub use chart::GapWidth;
-pub use chart::Grouping;
-pub use chart::HoleSize;
-pub use chart::LegacyChartStyle;
-pub use chart::LegendPosition;
-pub use chart::LineCap;
-pub use chart::LineCompound;
-pub use chart::LineDash;
-pub use chart::LineJoin;
-pub use chart::MajorUnit;
-pub use chart::Marker;
-pub use chart::MarkerSize;
-pub use chart::MarkerSymbol;
-pub use chart::Overlap;
-pub use chart::OwnPlot;
-pub use chart::PivotChartData;
-pub use chart::PivotSeries;
-pub use chart::PivotSeriesItems;
-pub use chart::PivotSeriesList;
-pub use chart::PlotType;
-pub use chart::SeriesFormat;
-pub use chart::SeriesList;
-pub use chart::SeriesName;
-pub use chart::SeriesSource;
-pub use chart::SeriesValue;
-pub use chart::SeriesValues;
-pub use chart::ValueFieldPosition;
-pub use chart::ValueFields;
-pub use chosen::Chosen;
-pub use column_id::ColumnId;
-pub use column_id::ColumnName;
-pub use comparison::Bounds;
-pub use comparison::RuleComparison;
-pub use comparison::RuleOperand;
-pub use conditional_format::AverageCondition;
-pub use conditional_format::BarAxis;
-pub use conditional_format::BarLengths;
-pub use conditional_format::BarPercent;
-pub use conditional_format::CellState;
-pub use conditional_format::ColorPoint;
-pub use conditional_format::ColorScale;
-pub use conditional_format::ConditionalFormat;
-pub use conditional_format::DataBar;
-pub use conditional_format::DeviationCount;
-pub use conditional_format::FormatCondition;
-pub use conditional_format::FormatPriority;
-pub use conditional_format::Icon;
-pub use conditional_format::IconBand;
-pub use conditional_format::IconSet;
-pub use conditional_format::IconSetName;
-pub use conditional_format::RangeEnd;
-pub use conditional_format::RankCount;
-pub use conditional_format::RelativePeriod;
-pub use conditional_format::TextCondition;
-pub use conditional_format::TextTest;
-pub use conditional_format::Threshold;
-pub use conditional_format::TopCondition;
-pub use dashboard_item::DashboardBox;
-pub use dashboard_item::DashboardContent;
-pub use dashboard_item::DashboardItem;
-pub use dashboard_item::DashboardMeasure;
-pub use dashboard_item::DashboardSlicer;
-pub use data_model::CalculatedColumn;
-pub use data_model::DateTable;
-pub use data_model::DaxFormula;
-pub use data_model::ExcelTableId;
-pub use data_model::Hierarchy;
-pub use data_model::HierarchyLevels;
-pub use data_model::Measure;
-pub use data_model::ModelColumn;
-pub use data_model::ModelName;
-pub use data_model::Relationship;
-pub use data_model::StoredColumn;
-pub use data_model::StoredColumnType;
-pub use data_model::StoredColumns;
-pub use data_model::StoredRowCount;
-pub use data_model::StoredTable;
-pub use defined_name::DefinedName;
-pub use defined_name::NameTarget;
-pub use defined_name::NameText;
-pub use document::Document;
-pub use document::DocumentChanges;
-pub use document::DocumentRefusal;
-pub use document::MovedDocument;
-pub use document::MovedObjects;
-pub use document::RenamedColumn;
-pub use document::RowsToRemove;
-pub use document::ShiftedObjects;
-pub use document::TabAndObjectChanges;
-pub use document::TypedHeaders;
-pub use edits::allowed_change::AllowedChange;
-pub use edits::apply::apply_edits;
-pub use edits::apply::check_edits;
-pub use edits::apply::EditOptions;
-pub use edits::apply::OnRefusedCell;
-pub use edits::apply::Permissions;
-pub use edits::cell_input::CellInput;
-pub use edits::cell_input::CellInputs;
-pub use edits::cell_styles::CellStyles;
-pub use edits::copied_parts::CopiedContent;
-pub use edits::copied_parts::CopiedPart;
-pub use edits::copied_parts::CopiedParts;
-pub use edits::copied_parts::CopiedStyles;
-pub use edits::edit::edits_from_json;
-pub use edits::edit::ClearedPart;
-pub use edits::edit::ClearedParts;
-pub use edits::edit::DeleteShift;
-pub use edits::edit::DestinationMode;
-pub use edits::edit::Edit;
-pub use edits::edit::EditAction;
-pub use edits::edit::FillKind;
-pub use edits::edit::FillLists;
-pub use edits::edit::FillRule;
-pub use edits::edit::InsertShift;
-pub use edits::result::EditEffects;
-pub use edits::result::EditResult;
-pub use edits::result::EditStatus;
-pub use edits::result::NewPlace;
-pub use edits::result::NewPlaces;
-pub use edits::result::OmittedCounts;
-pub use edits::result::Problems;
-pub use edits::result::WrittenCells;
-pub use edits::workbook::CalculatedCells;
-pub use edits::workbook::CopiedCells;
-pub use edits::workbook::EditableWorkbook;
-pub use edits::workbook::EditedSheet;
-pub use edits::workbook::EditedWorkbook;
-pub use edits::workbook::LockState;
-pub use edits::workbook::NoOrder;
-pub use edits::workbook::NoTyping;
-pub use edits::workbook::ProtectedWorkbook;
-pub use edits::workbook::RuleAnswer;
-pub use edits::workbook::RuleValue;
-pub use edits::workbook::TriedCell;
-pub use edits::workbook::TypedCells;
-pub use edits::workbook::UndoList;
-pub use emu::Emu;
-pub use file_problems::FileProblems;
-pub use file_problems::Loss;
-pub use filter::Comparison;
-pub use filter::ComparisonJoin;
-pub use filter::ComparisonOperator;
-pub use filter::Comparisons;
-pub use filter::DatePeriod;
-pub use filter::DatePeriods;
-pub use filter::Day;
-pub use filter::DynamicFilter;
-pub use filter::FilterColor;
-pub use filter::FilterCondition;
-pub use filter::Hour;
-pub use filter::ListedValues;
-pub use filter::Month;
-pub use filter::Operand;
-pub use filter::OperandText;
-pub use filter::SecondComparison;
-pub use filter::ShownText;
-pub use filter::ShownTexts;
-pub use filter::Sixtieth;
-pub use filter::TopCount;
-pub use filter::TopValues;
-pub use filter::Year;
-pub use finite_number::FiniteNumber;
-pub use formula::Formula;
-pub use formula::FormulaReference;
-pub use formula::FormulaReferences;
-pub use formula::ReferenceEnd;
-pub use formula::ReferenceLines;
-pub use frozen_panes::FrozenColumnCount;
-pub use frozen_panes::FrozenPanes;
-pub use frozen_panes::FrozenRowCount;
-pub use ids::ObjectId;
-pub use ids::ObjectScope;
-pub use ids::SheetId;
-pub use images::Image;
-pub use images::ImageFormat;
-pub use images::ImageId;
-pub use images::ImageRefusal;
-pub use images::Images;
-pub use json_answers::change_answer;
-pub use json_answers::document_as_changes;
-pub use json_answers::move_answer;
-pub use json_answers::objects_answer;
-pub use json_answers::problems_answer;
-pub use json_answers::refusal_answer;
-pub use json_answers::shifted_areas;
-pub use json_answers::ChangeError;
-pub use layer::Layer;
-pub use line_runs::LineRuns;
-pub use line_runs::LineSettings;
-pub use line_runs::LineValue;
-pub use line_settings::ColumnPatch;
-pub use line_settings::ColumnSettings;
-pub use line_settings::GroupDepth;
-pub use line_settings::HeightInPoints;
-pub use line_settings::HeightSource;
-pub use line_settings::RowHeight;
-pub use line_settings::RowPatch;
-pub use line_settings::RowSettings;
-pub use line_settings::WidthInDigits;
-pub use line_width::LineWidth;
-pub use link::Link;
-pub use link::LinkLabel;
-pub use link::LinkTarget;
-pub use link::WebAddress;
-pub use merge::Merge;
-pub use merge::MergeArea;
-pub use moved_cells::AfterMove;
-pub use moved_cells::MadeBy;
-pub use moved_cells::MoveRefusal;
-pub use moved_cells::MovedCells;
-pub use named_view::NamedView;
-pub use named_view::SheetCondition;
-pub use named_view::SheetConditions;
-pub use named_view::SheetViewFilter;
-pub use named_view::TableCondition;
-pub use named_view::TableConditions;
-pub use named_view::TableViewFilter;
-pub use named_view::ViewFilter;
-pub use named_view::ViewFilters;
-pub use note::Note;
-pub use note::NoteText;
-pub use object::change::ObjectChange;
-pub use object::change::ObjectChanges;
-pub use object::change::ObjectKey;
-pub use object::refusal::ObjectRefusal;
-pub use object::DocumentObject;
-pub use object_type::ObjectType;
-pub use objects::Objects;
-pub use on_demand_object::BoxedOnDemandObject;
-pub use on_demand_object::OnDemandObject;
-pub use opening::positions_of_merges_on_tables;
-pub use page_setup::HeaderAndFooter;
-pub use page_setup::Inches;
-pub use page_setup::PageBreaks;
-pub use page_setup::PageCount;
-pub use page_setup::PageCounts;
-pub use page_setup::PageMargins;
-pub use page_setup::PageNumber;
-pub use page_setup::PageOrientation;
-pub use page_setup::PageSetup;
-pub use page_setup::PageText;
-pub use page_setup::PageTexts;
-pub use page_setup::PaperNumber;
-pub use page_setup::PrintPercent;
-pub use page_setup::PrintSize;
-pub use page_setup::PrintedErrors;
-pub use page_setup::PrintedNotes;
-pub use page_setup::TitleColumns;
-pub use page_setup::TitleRows;
-pub use picture::AltText;
-pub use picture::Picture;
-pub use pivot::ColumnOffset;
-pub use pivot::ComparedPivotItem;
-pub use pivot::GroupedDayCount;
-pub use pivot::Pivot;
-pub use pivot::PivotAggregation;
-pub use pivot::PivotAxis;
-pub use pivot::PivotAxisPosition;
-pub use pivot::PivotBaseItem;
-pub use pivot::PivotCalculation;
-pub use pivot::PivotCaption;
-pub use pivot::PivotCollapsedItems;
-pub use pivot::PivotComparison;
-pub use pivot::PivotDateGroups;
-pub use pivot::PivotDatePart;
-pub use pivot::PivotDateSpan;
-pub use pivot::PivotField;
-pub use pivot::PivotFieldId;
-pub use pivot::PivotFieldLayout;
-pub use pivot::PivotFieldSource;
-pub use pivot::PivotFieldSubtotals;
-pub use pivot::PivotFieldSummary;
-pub use pivot::PivotFields;
-pub use pivot::PivotForm;
-pub use pivot::PivotFormula;
-pub use pivot::PivotGroup;
-pub use pivot::PivotGroupWidth;
-pub use pivot::PivotGrouping;
-pub use pivot::PivotIndent;
-pub use pivot::PivotItemName;
-pub use pivot::PivotItemNames;
-pub use pivot::PivotItems;
-pub use pivot::PivotLabel;
-pub use pivot::PivotLabelFilter;
-pub use pivot::PivotLabelRange;
-pub use pivot::PivotLayout;
-pub use pivot::PivotNamedGroup;
-pub use pivot::PivotNamedGroups;
-pub use pivot::PivotNumberGroups;
-pub use pivot::PivotNumberRange;
-pub use pivot::PivotOwnText;
-pub use pivot::PivotProblem;
-pub use pivot::PivotRank;
-pub use pivot::PivotRankAmount;
-pub use pivot::PivotRankUnit;
-pub use pivot::PivotShownAs;
-pub use pivot::PivotSort;
-pub use pivot::PivotSource;
-pub use pivot::PivotStyle;
-pub use pivot::PivotSubtotals;
-pub use pivot::PivotValue;
-pub use pivot::PivotValueCondition;
-pub use pivot::PivotValueFilter;
-pub use pivot::PivotValueIndex;
-pub use pivot::PivotValueSort;
-pub use pivot::PivotValueSource;
-pub use pivot::PivotValues;
-pub use pivot::WholeDate;
-pub use problem::AffectedFormulas;
-pub use problem::Places;
-pub use problem::Problem;
-pub use problem::ProblemCode;
-pub use problem::ProblemObject;
-pub use problem::ProblemSeverity;
-pub use protected_range::ProtectedRange;
-pub use record::from_json;
-pub use record::from_json_with;
-pub use record::to_json;
-pub use record::Input;
-pub use record::OnDemandCode;
-pub use record::Record;
-pub use record::RecordError;
-pub use saved_query::CsvSource;
-pub use saved_query::Delimiter;
-pub use saved_query::HostSource;
-pub use saved_query::JsonSource;
-pub use saved_query::NewQueryColumn;
-pub use saved_query::PublicLocator;
-pub use saved_query::QueryAggregate;
-pub use saved_query::QueryAggregates;
-pub use saved_query::QueryColumn;
-pub use saved_query::QueryColumnIds;
-pub use saved_query::QueryColumnType;
-pub use saved_query::QueryColumns;
-pub use saved_query::QueryComparison;
-pub use saved_query::QueryCondition;
-pub use saved_query::QueryConditions;
-pub use saved_query::QueryGrouping;
-pub use saved_query::QueryJoin;
-pub use saved_query::QueryJoinKey;
-pub use saved_query::QueryJoinKeys;
-pub use saved_query::QueryJoinKind;
-pub use saved_query::QueryName;
-pub use saved_query::QueryOperator;
-pub use saved_query::QueryOutput;
-pub use saved_query::QueryRename;
-pub use saved_query::QueryRenames;
-pub use saved_query::QuerySource;
-pub use saved_query::QueryStep;
-pub use saved_query::QuerySteps;
-pub use saved_query::QuerySummary;
-pub use saved_query::QueryTableName;
-pub use saved_query::QueryTextSearch;
-pub use saved_query::QueryTypeChange;
-pub use saved_query::QueryUnpivot;
-pub use saved_query::RecordPath;
-pub use saved_query::SavedQuery;
-pub use saved_query::SourceId;
-pub use scalar_value::CellText;
-pub use scalar_value::ScalarValue;
-pub use sheet_area::SheetArea;
-pub use sheet_cell::SheetCell;
-pub use sheet_filter::FilterColumn;
-pub use sheet_filter::FilterColumns;
-pub use sheet_filter::SheetFilter;
-pub use sheet_name::SheetName;
-pub use sheet_name::SheetNameFault;
-pub use sheet_protection::AlgorithmName;
-pub use sheet_protection::Base64Text;
-pub use sheet_protection::LegacyHash;
-pub use sheet_protection::PasswordCheck;
-pub use sheet_protection::PasswordHash;
-pub use sheet_protection::RoundCount;
-pub use sheet_protection::SheetAction;
-pub use sheet_protection::SheetProtection;
-pub use sheet_protection::WorkbookProtection;
-pub use sheet_settings::LineDefaults;
-pub use sheet_settings::SettingsChange;
-pub use sheet_settings::SheetSettings;
-pub use sheet_view::SheetView;
-pub use sheet_view::ViewLayout;
-pub use sheet_view::ZoomPercent;
-pub use short_text::KeptText;
-pub use short_text::ShortText;
-pub use slicer::ItemsWithoutData;
-pub use slicer::Slicer;
-pub use slicer::SlicerColumnCount;
-pub use slicer::SlicerConnection;
-pub use slicer::SlicerConnections;
-pub use slicer::Timeline;
-pub use slicer::TimelineLevel;
-pub use sort_keys::CustomList;
-pub use sort_keys::ListEntry;
-pub use sort_keys::SortBy;
-pub use sort_keys::SortKey;
-pub use sort_keys::SortKeys;
-pub use sort_keys::TableSortKey;
-pub use sort_keys::TableSortKeys;
-pub use sort_keys::ValueOrder;
-pub use sorted_rows::RowOrder;
-pub use sorted_rows::SortedRows;
-pub use sparkline::AxisEnd;
-pub use sparkline::EmptyCells;
-pub use sparkline::Sparkline;
-pub use sparkline::SparklineColors;
-pub use sparkline::SparklineGroup;
-pub use sparkline::SparklineType;
-pub use sparkline::Sparklines;
-pub use spill_holder::SpillHolder;
-pub use style::style_problem;
-pub use style::Alignment;
-pub use style::Border;
-pub use style::Borders;
-pub use style::BuiltInFormat;
-pub use style::CellProtection;
-pub use style::Color;
-pub use style::DiagonalBorder;
-pub use style::Fill;
-pub use style::Font;
-pub use style::FontFamily;
-pub use style::FontName;
-pub use style::FontSize;
-pub use style::FormatCode;
-pub use style::Fraction;
-pub use style::Gradient;
-pub use style::GradientShape;
-pub use style::GradientStop;
-pub use style::GradientStops;
-pub use style::HorizontalAlignment;
-pub use style::Indent;
-pub use style::InnerRectangle;
-pub use style::LineStyle;
-pub use style::NumberFormat;
-pub use style::PaintedDash;
-pub use style::PaintedLine;
-pub use style::PaletteIndex;
-pub use style::Pattern;
-pub use style::PatternFill;
-pub use style::ReadingOrder;
-pub use style::RelativeIndent;
-pub use style::Rgb;
-pub use style::RotationDegrees;
-pub use style::Style;
-pub use style::StyleId;
-pub use style::StyleTable;
-pub use style::TextPosition;
-pub use style::TextRotation;
-pub use style::ThemeColor;
-pub use style::ThemeFont;
-pub use style::ThemePalette;
-pub use style::Tint;
-pub use style::Underline;
-pub use style::VerticalAlignment;
-pub use style::CELL_FORMATS_MAX;
-pub use style_runs::StyleRun;
-pub use style_runs::StyleRuns;
-pub use table::ColumnTotal;
-pub use table::HeaderText;
-pub use table::Table;
-pub use table::TableColumn;
-pub use table::TableColumns;
-pub use table::TableFilter;
-pub use table::TableFilterColumn;
-pub use table::TableFilterColumns;
-pub use table::TableName;
-pub use table::TableStyle;
-pub use table::TotalsFunction;
-pub use tabs::SheetVisibility;
-pub use tabs::Tab;
-pub use tabs::TabChange;
-pub use tabs::TabRefusal;
-pub use tabs::Tabs;
-pub use text_rules::is_within;
-pub use text_series::in_letters_of;
-pub use text_series::CountedText;
-pub use text_series::WORD_LISTS;
-pub use undo_steps::kept_cells::FormulaFollow;
-pub use undo_steps::kept_cells::KeptCells;
-pub use undo_steps::kept_cells::KeptContent;
-pub use undo_steps::kept_cells::KeptPiece;
-pub use undo_steps::kept_cells::WrittenAs;
-pub use undo_steps::others_cells::OthersCells;
-pub use undo_steps::ActionId;
-pub use undo_steps::AfterRefusal;
-pub use undo_steps::Direction;
-pub use undo_steps::ListedStep;
-pub use undo_steps::NewStep;
-pub use undo_steps::NextTry;
-pub use undo_steps::OthersLines;
-pub use undo_steps::Outcome;
-pub use undo_steps::PartPlace;
-pub use undo_steps::Refusal;
-pub use undo_steps::StepId;
-pub use undo_steps::StepLimits;
-pub use undo_steps::StepPart;
-pub use undo_steps::TakenStep;
-pub use undo_steps::UndoSteps;
-pub use validation_rule::AlertMessage;
-pub use validation_rule::AlertStyle;
-pub use validation_rule::AlertTitle;
-pub use validation_rule::CheckboxCondition;
-pub use validation_rule::ComparedCondition;
-pub use validation_rule::ListCondition;
-pub use validation_rule::ListItems;
-pub use validation_rule::ListValues;
-pub use validation_rule::ValidationAlert;
-pub use validation_rule::ValidationCondition;
-pub use validation_rule::ValidationPrompt;
-pub use validation_rule::ValidationRule;
+pub use address::{
+    A1Reference, AddressError, Areas, CellReference, ColumnId, ColumnName, ReferencedAreas,
+    SheetArea,
+};
+pub use cells::{
+    in_letters_of, BlockCell, BlockContent, BlockError, BlockFormula, BlockParts, BlockSize,
+    BlockStyles, CellBlock, CellBlockBuilder, CellOffset, CellSource, CellText, CountedText,
+    Formula, FormulaId, FormulaReference, FormulaReferences, Link, LinkLabel, LinkTarget, Merge,
+    MergeArea, NewFormula, Note, NoteText, ReadError, ReferenceEnd, ReferenceLines, ScalarValue,
+    SheetCell, SpillHolder, TextId, WebAddress, WORD_LISTS,
+};
+pub use chart::{
+    AxisBounds, AxisLabelPosition, CategoryAxisType, Chart, ChartAxes, ChartAxis, ChartData,
+    ChartLegend, ChartLine, ChartPaint, ChartPalette, ChartSeries, ChartShape, ChartText,
+    ChartType, DataLabelPosition, DataLabels, DataTable, DeletedEntries, GapWidth, Grouping,
+    HoleSize, LegacyChartStyle, LegendPosition, LineCap, LineCompound, LineDash, LineJoin,
+    MajorUnit, Marker, MarkerSize, MarkerSymbol, Overlap, OwnPlot, PivotChartData, PivotSeries,
+    PivotSeriesItems, PivotSeriesList, PlotType, SeriesFormat, SeriesList, SeriesName,
+    SeriesSource, SeriesValue, SeriesValues, ValueFieldPosition, ValueFields,
+};
+pub use data_model::{
+    CalculatedColumn, DateTable, DaxFormula, ExcelTableId, Hierarchy, HierarchyLevels, Measure,
+    ModelColumn, ModelName, Relationship, StoredColumn, StoredColumnType, StoredColumns,
+    StoredRowCount, StoredTable,
+};
+pub use document::{
+    change_answer, document_as_changes, move_answer, objects_answer, positions_of_merges_on_tables,
+    problems_answer, refusal_answer, shifted_areas, BoxedOnDemandObject, ChangeError, DefinedName,
+    Document, DocumentChanges, DocumentObject, DocumentRefusal, MovedDocument, MovedObjects,
+    NameTarget, NameText, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectRefusal,
+    ObjectScope, ObjectType, Objects, OnDemandObject, RenamedColumn, RowsToRemove, SheetId,
+    ShiftedObjects, TabAndObjectChanges, TypedHeaders,
+};
+pub use drawing::{
+    AltText, Anchor, AnchorAtCell, AnchorAtPosition, AxisEnd, Corner, DashboardBox,
+    DashboardContent, DashboardItem, DashboardMeasure, DashboardSlicer, EmptyCells, Emu, Image,
+    ImageFormat, ImageId, ImageRefusal, Images, Layer, Picture, Size, Span, Sparkline,
+    SparklineColors, SparklineGroup, SparklineType, Sparklines,
+};
+pub use edit::{
+    apply_edits, check_edits, edits_from_json, ActionId, AfterEarlier, AfterMove, AfterRefusal,
+    AllowedChange, CalculatedCells, CellInput, CellInputs, CellStyles, Change, ChangeRefusal,
+    Chosen, ClearedPart, ClearedParts, CopiedCells, CopiedContent, CopiedPart, CopiedParts,
+    CopiedStyles, DeleteShift, DestinationMode, Direction, EarlierLines, Edit, EditAction,
+    EditEffects, EditOptions, EditResult, EditStatus, EditableWorkbook, EditedSheet,
+    EditedWorkbook, FillKind, FillLists, FillRule, FormulaFollow, InsertShift, KeptCells,
+    KeptContent, KeptPiece, ListedStep, LockState, MadeBy, MoveRefusal, MovedCells, NewPlace,
+    NewPlaces, NewStep, NextTry, NoOrder, NoRoom, NoTyping, OmittedCounts, OnRefusedCell,
+    OthersCells, OthersLines, Outcome, PartPlace, PassedEdit, Permissions, Problems,
+    ProtectedWorkbook, Refusal, RowSort, RuleAnswer, RuleValue, ScatteredCells, StepId, StepLimits,
+    StepPart, TakenStep, TriedCell, TypedCells, Undo, UndoList, UndoSteps, WrittenAs, WrittenCells,
+};
+pub use pivot::{
+    ColumnOffset, ComparedPivotItem, GroupedDayCount, ItemsWithoutData, Pivot, PivotAggregation,
+    PivotAxis, PivotAxisPosition, PivotBaseItem, PivotCalculation, PivotCaption,
+    PivotCollapsedItems, PivotComparison, PivotDateGroups, PivotDatePart, PivotDateSpan,
+    PivotField, PivotFieldId, PivotFieldLayout, PivotFieldSource, PivotFieldSubtotals,
+    PivotFieldSummary, PivotFields, PivotForm, PivotFormula, PivotGroup, PivotGroupWidth,
+    PivotGrouping, PivotIndent, PivotItemName, PivotItemNames, PivotItems, PivotLabel,
+    PivotLabelFilter, PivotLabelRange, PivotLayout, PivotNamedGroup, PivotNamedGroups,
+    PivotNumberGroups, PivotNumberRange, PivotOwnText, PivotProblem, PivotRank, PivotRankAmount,
+    PivotRankUnit, PivotShownAs, PivotSort, PivotSource, PivotStyle, PivotSubtotals, PivotValue,
+    PivotValueCondition, PivotValueFilter, PivotValueIndex, PivotValueSort, PivotValueSource,
+    PivotValues, Slicer, SlicerColumnCount, SlicerConnection, SlicerConnections, Timeline,
+    TimelineLevel, WholeDate,
+};
+pub use problem::{
+    AffectedFormulas, FileProblems, Loss, Places, Problem, ProblemCode, ProblemObject,
+    ProblemSeverity,
+};
+pub use query::{
+    CsvSource, Delimiter, HostSource, JsonSource, NewQueryColumn, PublicLocator, QueryAggregate,
+    QueryAggregates, QueryColumn, QueryColumnIds, QueryColumnType, QueryColumns, QueryComparison,
+    QueryCondition, QueryConditions, QueryGrouping, QueryJoin, QueryJoinKey, QueryJoinKeys,
+    QueryJoinKind, QueryName, QueryOperator, QueryOutput, QueryRename, QueryRenames, QuerySource,
+    QueryStep, QuerySteps, QuerySummary, QueryTableName, QueryTextSearch, QueryTypeChange,
+    QueryUnpivot, RecordPath, SavedQuery, SourceId,
+};
+pub use record::{
+    from_json, from_json_with, is_within, to_json, FiniteNumber, Input, KeptText, OnDemandCode,
+    Record, RecordError, ShortText,
+};
+pub use rule::{
+    AlertMessage, AlertStyle, AlertTitle, AverageCondition, BarAxis, BarLengths, BarPercent,
+    Bounds, CellState, CheckboxCondition, ColorPoint, ColorScale, ComparedCondition,
+    ConditionalFormat, DataBar, DeviationCount, FormatCondition, FormatPriority, Icon, IconBand,
+    IconSet, IconSetName, ListCondition, ListItems, ListValues, RangeEnd, RankCount,
+    RelativePeriod, RuleComparison, RuleOperand, TextCondition, TextTest, Threshold, TopCondition,
+    ValidationAlert, ValidationCondition, ValidationPrompt, ValidationRule,
+};
+pub use sheet::{
+    AlgorithmName, Base64Text, FrozenColumnCount, FrozenPanes, FrozenRowCount, HeaderAndFooter,
+    Inches, LegacyHash, LineDefaults, NamedView, PageBreaks, PageCount, PageCounts, PageMargins,
+    PageNumber, PageOrientation, PageSetup, PageText, PageTexts, PaperNumber, PasswordCheck,
+    PasswordHash, PrintPercent, PrintSize, PrintedErrors, PrintedNotes, ProtectedRange, RoundCount,
+    SettingsChange, SheetAction, SheetCondition, SheetConditions, SheetName, SheetNameFault,
+    SheetProtection, SheetSettings, SheetView, SheetViewFilter, SheetVisibility, Tab, TabChange,
+    TabRefusal, TableCondition, TableConditions, TableViewFilter, Tabs, TitleColumns, TitleRows,
+    ViewFilter, ViewFilters, ViewLayout, WorkbookProtection, ZoomPercent,
+};
+pub use style::{
+    style_problem, Alignment, Border, Borders, BuiltInFormat, CellProtection, Color, ColumnPatch,
+    ColumnSettings, DiagonalBorder, Fill, Font, FontFamily, FontName, FontSize, FormatCode,
+    Fraction, Gradient, GradientShape, GradientStop, GradientStops, GroupDepth, HeightInPoints,
+    HeightSource, HorizontalAlignment, Indent, InnerRectangle, LineRuns, LineSettings, LineStyle,
+    LineValue, LineWidth, NumberFormat, PaintedDash, PaintedLine, PaletteIndex, Pattern,
+    PatternFill, ReadingOrder, RelativeIndent, Rgb, RotationDegrees, RowHeight, RowPatch,
+    RowSettings, Style, StyleId, StyleRun, StyleRuns, StyleTable, TextPosition, TextRotation,
+    ThemeColor, ThemeFont, ThemePalette, Tint, Underline, VerticalAlignment, WidthInDigits,
+    CELL_FORMATS_MAX,
+};
+pub use table::{
+    ColumnTotal, Comparison, ComparisonJoin, ComparisonOperator, Comparisons, CustomList,
+    DatePeriod, DatePeriods, Day, DynamicFilter, FilterColor, FilterColumn, FilterColumns,
+    FilterCondition, HeaderText, Hour, ListEntry, ListedValues, Month, Operand, OperandText,
+    RowOrder, SecondComparison, SheetFilter, ShownText, ShownTexts, Sixtieth, SortBy, SortKey,
+    SortKeys, SortedRows, Table, TableColumn, TableColumns, TableFilter, TableFilterColumn,
+    TableFilterColumns, TableName, TableSortKey, TableSortKeys, TableStyle, TopCount, TopValues,
+    TotalsFunction, ValueOrder, Year,
+};

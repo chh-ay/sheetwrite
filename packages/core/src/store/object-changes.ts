@@ -3,7 +3,7 @@
  * writes them, and as operations and the lists of a `Sheet` hold them.
  *
  * An operation names a note or a merge by its cells, the engine by an id. See
- * `crates/document/src/object.rs`.
+ * `crates/document/src/document/object.rs`.
  */
 import { cellA1, colToA1, labelToCol, rangeA1 } from "../a1.js";
 import { getEngine } from "../engine.js";

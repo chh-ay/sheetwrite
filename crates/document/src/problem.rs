@@ -1,8 +1,8 @@
 use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
-use crate::ids::ObjectId;
-use crate::object_type::ObjectType;
+use crate::document::ids::ObjectId;
+use crate::document::object_type::ObjectType;
 use crate::record::{checked_list, choice, record};
 
 choice! {
@@ -437,5 +437,8 @@ impl Problem {
     }
 }
 
+pub(crate) mod file_problems;
 #[cfg(test)]
 mod tests;
+
+pub use file_problems::{FileProblems, Loss};

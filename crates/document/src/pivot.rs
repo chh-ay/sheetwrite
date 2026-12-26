@@ -63,14 +63,14 @@ pub use value::PivotValues;
 
 use sheetwrite_base::{Area, CellPos, Col};
 
-use crate::chosen::Chosen;
-use crate::column_id::is_a_name;
-use crate::ids::{ObjectId, ObjectScope};
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
+use crate::address::column_id::is_a_name;
+use crate::address::sheet_area::SheetArea;
+use crate::cells::sheet_cell::SheetCell;
+use crate::document::ids::{ObjectId, ObjectScope};
+use crate::edit::chosen::Chosen;
+use crate::edit::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::{checked_list, checked_text, one_of, record};
-use crate::sheet_area::SheetArea;
-use crate::sheet_cell::SheetCell;
-use crate::tabs::Tabs;
+use crate::sheet::tabs::Tabs;
 
 pub(crate) const AXIS_FIELD_COUNT_MAX: usize = 256;
 
@@ -227,5 +227,11 @@ fn offset_after(
     }
 }
 
+pub(crate) mod slicer;
 #[cfg(test)]
 mod tests;
+
+pub use slicer::{
+    ItemsWithoutData, Slicer, SlicerColumnCount, SlicerConnection, SlicerConnections, Timeline,
+    TimelineLevel,
+};

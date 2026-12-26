@@ -753,5 +753,12 @@ macro_rules! record {
 }
 pub(crate) use record;
 
+pub(crate) mod finite_number;
+pub(crate) mod short_text;
 #[cfg(test)]
 mod tests;
+pub(crate) mod text_length;
+
+pub use finite_number::FiniteNumber;
+pub use short_text::{KeptText, ShortText};
+pub use text_length::is_within;

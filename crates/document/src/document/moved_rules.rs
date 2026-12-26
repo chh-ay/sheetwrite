@@ -4,14 +4,14 @@ use sheetwrite_base::{Area, CellPos};
 
 use super::moved_formulas::rule_written_for;
 use super::Document;
-use crate::areas::Areas;
-use crate::formula::FormulaReferences;
-use crate::ids::{ObjectId, ObjectScope};
-use crate::object::change::{ObjectChanges, ObjectKey};
-use crate::object::refusal::ObjectRefusal;
-use crate::object::shared::SharedObject;
-use crate::object::DocumentObject;
-use crate::object_type::ObjectType;
+use crate::address::areas::Areas;
+use crate::cells::formula::FormulaReferences;
+use crate::document::ids::{ObjectId, ObjectScope};
+use crate::document::object::change::{ObjectChanges, ObjectKey};
+use crate::document::object::refusal::ObjectRefusal;
+use crate::document::object::shared::SharedObject;
+use crate::document::object::DocumentObject;
+use crate::document::object_type::ObjectType;
 use crate::record::ObjectWriter;
 use crate::sorted_positions::sorted_positions;
 

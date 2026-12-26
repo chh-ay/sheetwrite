@@ -3,28 +3,28 @@ use sheetwrite_base::{
 };
 
 use super::{Document, DocumentChanges, DocumentRefusal};
-use crate::areas::Areas;
-use crate::formula::a1_text::A1Text;
-use crate::ids::SheetId;
-use crate::ids::{ObjectId, ObjectScope};
-use crate::json_answers::move_answer;
-use crate::link::{Link, LinkTarget};
-use crate::merge::{Merge, MergeArea};
-use crate::moved_cells::MovedCells;
-use crate::note::{Note, NoteText};
-use crate::object::change::{ObjectChange, ObjectChanges, ObjectKey};
-use crate::object::refusal::ObjectRefusal;
-use crate::object::DocumentObject;
-use crate::object_type::ObjectType;
-use crate::on_demand_object::OnDemandObject;
-use crate::protected_range::ProtectedRange;
+use crate::address::areas::Areas;
+use crate::address::sheet_area::SheetArea;
+use crate::cells::formula::a1_text::A1Text;
+use crate::cells::link::{Link, LinkTarget};
+use crate::cells::merge::{Merge, MergeArea};
+use crate::cells::note::{Note, NoteText};
+use crate::cells::sheet_cell::SheetCell;
+use crate::document::checks;
+use crate::document::ids::SheetId;
+use crate::document::ids::{ObjectId, ObjectScope};
+use crate::document::json_answers::move_answer;
+use crate::document::object::change::{ObjectChange, ObjectChanges, ObjectKey};
+use crate::document::object::refusal::ObjectRefusal;
+use crate::document::object::DocumentObject;
+use crate::document::object_type::ObjectType;
+use crate::document::on_demand_object::OnDemandObject;
+use crate::edit::moved_cells::MovedCells;
+use crate::record::short_text::KeptText;
 use crate::record::{from_json, to_json};
-use crate::rules;
-use crate::sheet_area::SheetArea;
-use crate::sheet_cell::SheetCell;
-use crate::short_text::KeptText;
-use crate::sorted_rows::RowOrder;
-use crate::sorted_rows::SortedRows;
+use crate::sheet::protected_range::ProtectedRange;
+use crate::table::sorted_rows::RowOrder;
+use crate::table::sorted_rows::SortedRows;
 
 impl Document {
     /// For tests that change objects only. `None` when the change was made.
@@ -733,7 +733,7 @@ fn undoing_a_move_restores_every_object() {
         };
 
         let after = all(&document);
-        assert!(rules::check(
+        assert!(checks::check(
             document.objects(),
             document.images(),
             &outcome.previous_objects

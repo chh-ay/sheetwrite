@@ -9,7 +9,7 @@ use crate::moving_cells::edit_made_by;
 impl CellStore {
     /// Makes a set of changes as JSON, or none of them. Returns
     /// `{"changed":[…],"undo":[…]}` or `{"refused":{"code":…}}`, see
-    /// `crates/document/src/json_answers.rs`. With the code `not-loaded`, call it
+    /// `crates/document/src/document/json_answers.rs`. With the code `not-loaded`, call it
     /// again when the family `objects` is there. With `made_by_peer`, a merge that
     /// meets a table goes, and is among `changed`; without, it is refused.
     #[wasm_bindgen(js_name = changeObjects)]

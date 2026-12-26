@@ -551,7 +551,7 @@ const REFUSED_TABLE =
   "A table can't be here: its cells are merged or in another table, or its name is taken.";
 const REFUSED_ENGINE = "The engine refused this operation.";
 
-/** By the code of `crates/document/src/object/refusal.rs`; any other object is a merge. */
+/** By the code of `crates/document/src/document/object/refusal.rs`; any other object is a merge. */
 const REFUSED_BY_TABLE: Readonly<Record<string, string>> = {
   "tears-table": REFUSED_IN_TABLE,
   "overlaps-table": REFUSED_IN_TABLE,

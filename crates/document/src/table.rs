@@ -1,25 +1,39 @@
-mod filter;
+pub(crate) mod filter_condition;
 mod headers;
+pub(crate) mod sheet_filter;
+pub(crate) mod sort_keys;
+pub(crate) mod sorted_rows;
+mod table_filter;
 
-pub use filter::TableFilter;
-pub use filter::TableFilterColumn;
-pub use filter::TableFilterColumns;
+pub use filter_condition::{
+    Comparison, ComparisonJoin, ComparisonOperator, Comparisons, DatePeriod, DatePeriods, Day,
+    DynamicFilter, FilterColor, FilterCondition, Hour, ListedValues, Month, Operand, OperandText,
+    SecondComparison, ShownText, ShownTexts, Sixtieth, TopCount, TopValues, Year,
+};
+pub use sheet_filter::{FilterColumn, FilterColumns, SheetFilter};
+pub use sort_keys::{
+    CustomList, ListEntry, SortBy, SortKey, SortKeys, TableSortKey, TableSortKeys, ValueOrder,
+};
+pub use sorted_rows::{RowOrder, SortedRows};
+
 pub use headers::HeaderText;
+pub use table_filter::TableFilter;
+pub use table_filter::TableFilterColumn;
+pub use table_filter::TableFilterColumns;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{name_key, Area, Axis, CellPos};
 
-use crate::column_id::ColumnId;
-use crate::ids::{ObjectId, ObjectScope};
-use crate::moved_cells::{
+use crate::address::column_id::ColumnId;
+use crate::document::ids::{ObjectId, ObjectScope};
+use crate::edit::moved_cells::{
     AfterMove, ColumnEdit, FollowsCells, MovedCells, TableAfter, TableCells, WithoutMissingSheets,
 };
+use crate::record::short_text::ShortText;
+use crate::record::text_length::is_within;
 use crate::record::{checked_list, checked_text, choice, one_of, record};
-use crate::short_text::ShortText;
-use crate::sort_keys::{SortKeys, TableSortKey, TableSortKeys};
+use crate::sheet::tabs::Tabs;
 use crate::sorted_positions::are_different;
-use crate::tabs::Tabs;
-use crate::text_rules::is_within;
 
 const NAME_UNITS_MAX: usize = 255;
 

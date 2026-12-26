@@ -1,8 +1,8 @@
 use super::ModelColumn;
-use crate::ids::ObjectId;
-use crate::moved_cells::{FollowsCells, WithoutMissingSheets};
+use crate::document::ids::ObjectId;
+use crate::edit::moved_cells::{FollowsCells, WithoutMissingSheets};
 use crate::record::record;
-use crate::tabs::Tabs;
+use crate::sheet::tabs::Tabs;
 
 record! {
     /// Many rows with the same foreign key belong to the one row that has it

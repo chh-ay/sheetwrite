@@ -1,9 +1,9 @@
 use super::field::PivotFieldId;
 use super::PivotCaption;
-use crate::chosen::Chosen;
-use crate::ids::ObjectId;
+use crate::cells::scalar_value::ScalarValue;
+use crate::document::ids::ObjectId;
+use crate::edit::chosen::Chosen;
 use crate::record::{checked_list, choice, one_of, record, whole_number};
-use crate::scalar_value::ScalarValue;
 use crate::style::FormatCode;
 
 const VALUE_COUNT_MAX: usize = 256;

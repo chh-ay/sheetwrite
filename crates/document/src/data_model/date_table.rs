@@ -1,8 +1,8 @@
-use crate::column_id::ColumnId;
-use crate::ids::ObjectId;
-use crate::moved_cells::{FollowsCells, WithoutMissingSheets};
+use crate::address::column_id::ColumnId;
+use crate::document::ids::ObjectId;
+use crate::edit::moved_cells::{FollowsCells, WithoutMissingSheets};
 use crate::record::record;
-use crate::tabs::Tabs;
+use crate::sheet::tabs::Tabs;
 
 record! {
     /// Excel's "Mark as Date Table": a filter on the column replaces every

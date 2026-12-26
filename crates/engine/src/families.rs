@@ -39,7 +39,7 @@ pub(crate) enum Module {
     /// `FORECAST.ETS` and its interval, seasonality and statistics.
     Forecast = 13,
     /// The objects a sheet can be shown without, in
-    /// `crates/document/src/on_demand_object.rs`.
+    /// `crates/document/src/document/on_demand_object.rs`.
     /// The engine never asks for 14 (`csv`) and 16 (`search`) itself.
     Objects = 15,
 }

@@ -6,14 +6,14 @@ use sheetwrite_base::{
     Area, Axis, CellPos, Col, Cut, LineMove, LineShift, Lines, PartShift, Row, Shift,
 };
 
-use crate::formula::a1_text::A1Text;
-use crate::ids::{ObjectScope, SheetId};
-use crate::moved_cells::MovedCells;
-use crate::object::change::ObjectChanges;
-use crate::object::refusal::ObjectRefusal;
-use crate::object::DocumentObject;
-use crate::sorted_rows::{RowOrder, SortedRows};
-use crate::{Document, DocumentRefusal};
+use crate::cells::formula::a1_text::A1Text;
+use crate::document::ids::{ObjectScope, SheetId};
+use crate::document::object::change::ObjectChanges;
+use crate::document::object::refusal::ObjectRefusal;
+use crate::document::object::DocumentObject;
+use crate::edit::moved_cells::MovedCells;
+use crate::table::sorted_rows::{RowOrder, SortedRows};
+use crate::{document::Document, document::DocumentRefusal};
 
 /// The two sheets that the recorded cases use.
 pub(crate) fn empty_document() -> Document {

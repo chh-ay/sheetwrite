@@ -5,7 +5,7 @@ use sheetwrite_base::a1_notation::{
 };
 use sheetwrite_base::Area;
 
-use crate::text_rules::is_within;
+use crate::record::text_length::is_within;
 
 /// The longest formula Excel takes, which bounds the number of areas too.
 /// `Formula::UNITS_MAX` can't stand here, because `Formula` rests on addresses.
@@ -359,5 +359,14 @@ impl fmt::Display for AddressError {
 
 impl std::error::Error for AddressError {}
 
+pub(crate) mod areas;
+pub(crate) mod cell_reference;
+pub(crate) mod column_id;
+pub(crate) mod sheet_area;
 #[cfg(test)]
 mod tests;
+
+pub use areas::Areas;
+pub use cell_reference::{CellReference, ReferencedAreas};
+pub use column_id::{ColumnId, ColumnName};
+pub use sheet_area::SheetArea;

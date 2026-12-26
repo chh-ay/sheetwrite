@@ -2,13 +2,13 @@
 
 use sheetwrite_base::CellPos;
 
-use crate::areas::Areas;
-use crate::formula::{Formula, FormulaReferences, ReferenceFromCell};
-use crate::ids::ObjectScope;
-use crate::moved_cells::{AfterMove, MoveRefusal, MovedCells, ReadByLock, SameFormulas};
-use crate::object::DocumentObject;
-use crate::objects::ObjectReferences;
-use crate::protected_range::ProtectedRange;
+use crate::address::areas::Areas;
+use crate::cells::formula::{Formula, FormulaReferences, ReferenceFromCell};
+use crate::document::ids::ObjectScope;
+use crate::document::object::DocumentObject;
+use crate::document::objects::ObjectReferences;
+use crate::edit::moved_cells::{AfterMove, MoveRefusal, MovedCells, ReadByLock, SameFormulas};
+use crate::sheet::protected_range::ProtectedRange;
 
 /// The new text of a formula.
 type FormulaText<'c> = dyn FnMut(&Formula) -> String + 'c;

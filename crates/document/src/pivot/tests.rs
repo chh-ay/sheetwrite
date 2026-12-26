@@ -1,9 +1,9 @@
 use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineMove, LineShift, Lines, Row, Shift};
 
 use super::{Pivot, PivotFieldId, PivotFieldSource, PivotProblem, PivotSource, PivotValueIndex};
+use crate::document::ids::{ObjectScope, SheetId};
 use crate::document::Document;
-use crate::ids::{ObjectScope, SheetId};
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
+use crate::edit::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::{from_json, to_json};
 
 /// The four columns B to E of rows 3 to 9.

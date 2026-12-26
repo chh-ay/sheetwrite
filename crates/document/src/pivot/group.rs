@@ -1,6 +1,6 @@
 use super::field::{PivotFieldId, PivotItems};
 use super::PivotCaption;
-use crate::finite_number::FiniteNumber;
+use crate::record::finite_number::FiniteNumber;
 use crate::record::{checked_list, choice, decimal_number, one_of, record, whole_number};
 
 const GROUP_COUNT_MAX: usize = 10_000;

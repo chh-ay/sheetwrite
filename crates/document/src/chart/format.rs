@@ -1,5 +1,5 @@
-use crate::line_width::LineWidth;
 use crate::record::{choice, record, whole_number, Fields, Input, ObjectWriter, Record};
+use crate::style::line_width::LineWidth;
 use crate::style::{Color, FontSize};
 
 /// Of a fill or a line.

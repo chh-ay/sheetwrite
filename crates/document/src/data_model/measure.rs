@@ -1,8 +1,8 @@
 use super::{DaxFormula, ModelName};
-use crate::ids::ObjectId;
-use crate::moved_cells::{FollowsCells, WithoutMissingSheets};
+use crate::document::ids::ObjectId;
+use crate::edit::moved_cells::{FollowsCells, WithoutMissingSheets};
 use crate::record::record;
-use crate::tabs::Tabs;
+use crate::sheet::tabs::Tabs;
 
 record! {
     /// Calculated for each cell of a pivot, with the filters of that cell.

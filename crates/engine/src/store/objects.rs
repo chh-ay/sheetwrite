@@ -172,7 +172,7 @@ impl CellStore {
 
     /// Makes a set of changes as JSON, or none of them. Returns
     /// `{"changed":[…],"undo":[…]}` or `{"refused":{"code":…}}`, see
-    /// `crates/document/src/json_answers.rs`. With the code `not-loaded`, call it
+    /// `crates/document/src/document/json_answers.rs`. With the code `not-loaded`, call it
     /// again when the family `objects` is there.
     pub fn change_objects(&mut self, changes: &str) -> String {
         self.change_objects_made_by(changes, MadeBy::ThisPerson)

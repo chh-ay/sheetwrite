@@ -3,11 +3,11 @@
 use sheetwrite_base::{Area, Axis, CellPos, Col, Lines};
 
 use super::Document;
-use crate::column_id::ColumnId;
-use crate::ids::{ObjectId, ObjectScope, SheetId};
-use crate::object::change::{ObjectChange, ObjectChanges};
-use crate::object::DocumentObject;
-use crate::object_type::ObjectType;
+use crate::address::column_id::ColumnId;
+use crate::document::ids::{ObjectId, ObjectScope, SheetId};
+use crate::document::object::change::{ObjectChange, ObjectChanges};
+use crate::document::object::DocumentObject;
+use crate::document::object_type::ObjectType;
 use crate::table::{HeaderText, Table};
 
 /// Texts put into header cells rename columns.

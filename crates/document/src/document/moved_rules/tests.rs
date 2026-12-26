@@ -4,15 +4,15 @@ use sheetwrite_base::{CellPos, Col, Row};
 
 use super::super::recorded_edits::{area, cell, edit, empty_document, objects, sheet};
 use super::super::Document;
-use crate::areas::Areas;
-use crate::formula::a1_text::A1Text;
-use crate::formula::{Formula, FormulaReferences};
-use crate::ids::ObjectScope;
-use crate::object::change::{ObjectChange, ObjectChanges};
-use crate::object::refusal::ObjectRefusal;
-use crate::object::DocumentObject;
-use crate::object_type::ObjectType;
-use crate::on_demand_object::OnDemandObject;
+use crate::address::areas::Areas;
+use crate::cells::formula::a1_text::A1Text;
+use crate::cells::formula::{Formula, FormulaReferences};
+use crate::document::ids::ObjectScope;
+use crate::document::object::change::{ObjectChange, ObjectChanges};
+use crate::document::object::refusal::ObjectRefusal;
+use crate::document::object::DocumentObject;
+use crate::document::object_type::ObjectType;
+use crate::document::on_demand_object::OnDemandObject;
 use crate::record::from_json;
 
 /// Sheet, areas and formula of a rule.
@@ -480,11 +480,11 @@ fn rule(object_type: ObjectType, number: usize, (_, at, formula): Rule) -> Docum
     };
 
     if object_type == ObjectType::ValidationRule {
-        let mut read: crate::ValidationRule = from_json(&json).unwrap();
+        let mut read: crate::rule::ValidationRule = from_json(&json).unwrap();
         read.areas = areas(at);
         OnDemandObject::ValidationRule(Box::new(read)).into()
     } else {
-        let mut read: crate::ConditionalFormat = from_json(&json).unwrap();
+        let mut read: crate::rule::ConditionalFormat = from_json(&json).unwrap();
         read.areas = areas(at);
         OnDemandObject::ConditionalFormat(Box::new(read)).into()
     }

@@ -3,17 +3,17 @@
 
 use super::moved_formulas::pieces_after_move;
 use super::{refusal_of, Document};
-use crate::formula::FormulaReferences;
-use crate::ids::ObjectScope;
-use crate::moved_cells::MovedCells;
-use crate::object::change::{ObjectChanges, ObjectKey};
-use crate::object::refusal::ObjectRefusal;
-use crate::object::shared::SharedObject;
-use crate::object::DocumentObject;
+use crate::cells::formula::FormulaReferences;
+use crate::document::ids::ObjectScope;
+use crate::document::object::change::{ObjectChanges, ObjectKey};
+use crate::document::object::refusal::ObjectRefusal;
+use crate::document::object::shared::SharedObject;
+use crate::document::object::DocumentObject;
+use crate::edit::moved_cells::MovedCells;
 
 /// Adds to `changes`, which has those of all other objects, what the edit does to
 /// the ones that follow it on demand. Their formulas have been read, see
-/// [`crate::objects::Objects::read_formulas`].
+/// [`crate::document::objects::Objects::read_formulas`].
 #[inline(never)]
 pub(super) fn follow_family(
     document: &Document,

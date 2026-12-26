@@ -98,5 +98,17 @@ pub(crate) fn place_in_style(name: &str) -> Option<&'static str> {
     })
 }
 
+pub(crate) mod line_runs;
+pub(crate) mod line_settings;
+pub(crate) mod line_width;
+pub(crate) mod style_runs;
 #[cfg(test)]
 mod tests;
+
+pub use line_runs::{LineRuns, LineSettings, LineValue};
+pub use line_settings::{
+    ColumnPatch, ColumnSettings, GroupDepth, HeightInPoints, HeightSource, RowHeight, RowPatch,
+    RowSettings, WidthInDigits,
+};
+pub use line_width::LineWidth;
+pub use style_runs::{StyleRun, StyleRuns};

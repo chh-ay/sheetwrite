@@ -1,10 +1,10 @@
-use crate::column_id::{is_a_name, ColumnId, ColumnName};
-use crate::ids::ObjectId;
-use crate::moved_cells::{FollowsCells, WithoutMissingSheets};
+use crate::address::column_id::{is_a_name, ColumnId, ColumnName};
+use crate::document::ids::ObjectId;
+use crate::edit::moved_cells::{FollowsCells, WithoutMissingSheets};
 use crate::record::{checked_list, checked_text, choice, record, whole_number};
 use crate::repeats::first_repeat;
+use crate::sheet::tabs::Tabs;
 use crate::style::FormatCode;
-use crate::tabs::Tabs;
 
 const COLUMN_COUNT_MAX: usize = 16_384;
 

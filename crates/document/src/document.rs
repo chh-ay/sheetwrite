@@ -10,27 +10,19 @@ pub use tables::TypedHeaders;
 use moved_formulas::with_new_formulas;
 use on_demand_move::follow_family;
 
-use crate::formula::{Formula, FormulaReferences};
-use crate::ids::ObjectScope;
-use crate::ids::SheetId;
-use crate::images::{Image, ImageId, ImageRefusal, Images};
-use crate::moved_cells::{
+use crate::cells::formula::{Formula, FormulaReferences};
+use crate::document::object::shared::SharedObject;
+use crate::document::object::shifted::Shifted;
+use crate::drawing::images::{Image, ImageId, ImageRefusal, Images};
+use crate::edit::moved_cells::{
     AfterMove, LineEdit, MadeBy, MoveRefusal, MovedCells, WithoutMissingSheets,
 };
-use crate::object::change::{ObjectChanges, ObjectKey};
-use crate::object::refusal::ObjectRefusal;
-use crate::object::shared::SharedObject;
-use crate::object::shifted::Shifted;
-use crate::object::DocumentObject;
-use crate::object_type::ObjectType;
-use crate::objects::Objects;
-use crate::rules;
-use crate::sheet_settings::{SettingsChange, SheetSettings};
-use crate::tabs::{TabChange, TabRefusal, Tabs};
+use crate::sheet::sheet_settings::{SettingsChange, SheetSettings};
+use crate::sheet::tabs::{TabChange, TabRefusal, Tabs};
 #[cfg(test)]
 use crate::{
-    sheet_name::SheetName,
-    tabs::{SheetVisibility, Tab},
+    sheet::sheet_name::SheetName,
+    sheet::tabs::{SheetVisibility, Tab},
 };
 
 /// The new text of a formula.
@@ -376,7 +368,7 @@ impl Document {
     ) -> ObjectChanges {
         let leaving = match made_by {
             MadeBy::ThisPerson => Vec::new(),
-            MadeBy::Undo | MadeBy::Peer => rules::merges_on_tables(&self.objects, &previous),
+            MadeBy::Undo | MadeBy::Peer => checks::merges_on_tables(&self.objects, &previous),
         };
         if leaving.is_empty() {
             return previous;
@@ -401,7 +393,7 @@ impl Document {
     ) -> Result<ObjectChanges, ObjectRefusal> {
         let applied = self.objects.apply(changes);
         let replaced = self.without_merges_on_tables(applied, made_by);
-        let outcome = rules::check(&self.objects, &self.images, &replaced);
+        let outcome = checks::check(&self.objects, &self.images, &replaced);
         let previous = moved.joined_with(replaced);
         if let Err(refusal) = outcome {
             self.objects.apply(previous);
@@ -591,7 +583,7 @@ impl Document {
 
         let previous = self.objects.apply(on_demand);
         self.objects.read_formulas(formulas);
-        let left = rules::check_tables(&self.objects, &previous)
+        let left = checks::check_tables(&self.objects, &previous)
             .and_then(|()| follow_family(self, &back, formulas, ObjectChanges::default()))
             .map(|followed_back| self.left_by_moving_back(&previous, &followed_back));
         outcome.previous = outcome.previous.joined_with(previous);
@@ -631,7 +623,7 @@ impl Document {
         let changed = self.change_after_move(existing, moved_objects, made_by)?;
         let previous = self.without_merges_on_tables(changed, made_by);
         self.objects.read_formulas(formulas);
-        let checked = rules::check_tables(&self.objects, &previous);
+        let checked = checks::check_tables(&self.objects, &previous);
         let back = match checked.and_then(|()| self.changes_of_move(&moved.reversed(), formulas)) {
             Ok(back) => back,
             // An edit that can't be undone isn't made.
@@ -852,9 +844,32 @@ fn removes(changes: &[TabChange], sheet_id: &SheetId) -> bool {
     )
 }
 
+pub(crate) mod checks;
+pub(crate) mod defined_name;
+pub(crate) mod ids;
+pub(crate) mod json_answers;
+pub(crate) mod object;
+pub(crate) mod object_type;
+pub(crate) mod objects;
+pub(crate) mod on_demand_object;
+pub(crate) mod opening;
 #[cfg(test)]
 pub(crate) mod recorded_edits;
 #[cfg(test)]
 mod settings_tests;
 #[cfg(test)]
 pub(crate) mod tests;
+
+pub use defined_name::{DefinedName, NameTarget, NameText};
+pub use ids::{ObjectId, ObjectScope, SheetId};
+pub use json_answers::{
+    change_answer, document_as_changes, move_answer, objects_answer, problems_answer,
+    refusal_answer, shifted_areas, ChangeError,
+};
+pub use object::change::{ObjectChange, ObjectChanges, ObjectKey};
+pub use object::refusal::ObjectRefusal;
+pub use object::DocumentObject;
+pub use object_type::ObjectType;
+pub use objects::Objects;
+pub use on_demand_object::{BoxedOnDemandObject, OnDemandObject};
+pub use opening::positions_of_merges_on_tables;
