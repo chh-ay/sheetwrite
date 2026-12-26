@@ -227,18 +227,29 @@ macro_rules! by_id {
                     // Only the entries that really change: somebody else can have changed one
                     // that the patch puts as it was.
                     let undo = input.checked(after.apply(&patch), $patch::default);
-                    let keys = undo.0.iter().map($change::key);
-                    let changed = $crate::record::EntryKeys::of(keys);
+                    let keys = undo.0.iter().map(|back| match back {
+                        $change::Remove(key) => (key, $crate::record::EntryChange::Adds),
+                        $change::Put(entry) => {
+                            (&entry.$field, $crate::record::EntryChange::Changes)
+                        }
+                    });
+                    let changed = $crate::record::EntryKeys::new(keys);
 
                     (after, $crate::record::FieldChange::Entries(changed))
                 }
 
                 fn change_from(&self, other: &Self) -> $crate::record::FieldChange {
-                    let own = self.0.iter().filter(|&entry| other.get(&entry.$field) != Some(entry));
-                    let others = other.0.iter().filter(|&entry| self.get(&entry.$field) != Some(entry));
-                    let keys = own.chain(others).map(|entry| &entry.$field);
+                    let own = self.0.iter().filter_map(|entry| match other.get(&entry.$field) {
+                        None => Some((&entry.$field, $crate::record::EntryChange::Adds)),
+                        Some(before) => (before != entry)
+                            .then_some((&entry.$field, $crate::record::EntryChange::Changes)),
+                    });
+                    let gone = other.0.iter().filter(|entry| self.get(&entry.$field).is_none());
+                    let removed =
+                        gone.map(|entry| (&entry.$field, $crate::record::EntryChange::Changes));
+                    let keys = own.chain(removed);
 
-                    $crate::record::FieldChange::Entries($crate::record::EntryKeys::of(keys))
+                    $crate::record::FieldChange::Entries($crate::record::EntryKeys::new(keys))
                 }
 
                 fn with_entries_of(
@@ -246,8 +257,14 @@ macro_rules! by_id {
                     source: &Self,
                     keys: &$crate::record::EntryKeys,
                 ) -> Option<Self> {
-                    let kept = self.0.iter().filter(|entry| !keys.has(&entry.$field));
-                    let taken = source.0.iter().filter(|entry| keys.has(&entry.$field));
+                    let kept = self.0.iter().filter(|entry| keys.change_of(&entry.$field).is_none());
+                    let taken = source.0.iter().filter(|entry| match keys.change_of(&entry.$field) {
+                        Some($crate::record::EntryChange::Adds) => true,
+                        Some($crate::record::EntryChange::Changes) => {
+                            self.get(&entry.$field).is_some()
+                        }
+                        None => false,
+                    });
 
                     Self::new(kept.chain(taken).cloned().collect())
                 }

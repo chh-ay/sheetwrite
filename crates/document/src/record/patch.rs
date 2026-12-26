@@ -3,21 +3,35 @@
 
 use super::{read_with, to_json, Fields, OnDemandCode, Record, RecordError};
 
+/// What a patch does with the entry of a key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum EntryChange {
+    Adds,
+    /// Or removes it. It was there when the patch was made, so if it is gone now, somebody
+    /// else has removed it, and it stays gone.
+    Changes,
+}
+
 /// The keys of some entries of a list by key. They are kept as sorted JSON, so that one
-/// patch can hold keys of different types.
+/// patch can hold keys of different types. A key never changes while its entry lives: under
+/// another one, the entry would lose its change without a word.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EntryKeys(Vec<String>);
+pub struct EntryKeys(Vec<(String, EntryChange)>);
 
 impl EntryKeys {
-    pub(crate) fn of<'k, K: Record + 'k>(keys: impl Iterator<Item = &'k K>) -> Self {
-        let mut texts: Vec<_> = keys.map(to_json).collect();
+    /// Each key occurs once.
+    pub(crate) fn new<'k, K: Record + 'k>(
+        keys: impl Iterator<Item = (&'k K, EntryChange)>,
+    ) -> Self {
+        let mut texts: Vec<_> = keys.map(|(key, change)| (to_json(key), change)).collect();
         texts.sort_unstable();
-        texts.dedup();
         Self(texts)
     }
 
-    pub(crate) fn has(&self, key: &impl Record) -> bool {
-        self.0.binary_search(&to_json(key)).is_ok()
+    pub(crate) fn change_of(&self, key: &impl Record) -> Option<EntryChange> {
+        let text = to_json(key);
+        let found = self.0.binary_search_by(|(own, _)| own.cmp(&text));
+        found.ok().map(|place| self.0[place].1)
     }
 }
 
