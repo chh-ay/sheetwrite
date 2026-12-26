@@ -379,10 +379,7 @@ fn on_a_sheet_of_full_size_only_blank_rows_fall_off_the_end() {
     assert_eq!(store.formula_source(0, 0, 1).unwrap(), "=SUM(A5:A1048576)");
 
     let mut filled = full(Some(9.0));
-    let refused = [(
-        ProblemCode::OutsideSheet,
-        "Data!A1048575:B1048576".to_owned(),
-    )];
+    let refused = [(ProblemCode::OutsideSheet, "Data!1048575:1048576".to_owned())];
     assert_eq!(codes(&apply(&mut filled, insert).0), refused);
     let part = r#"[{"action":"insertCells","target":"Data!A9","shift":"down"}]"#;
     let refused = [(ProblemCode::OutsideSheet, "Data!A1048576".to_owned())];

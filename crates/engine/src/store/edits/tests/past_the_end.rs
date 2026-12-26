@@ -13,6 +13,8 @@ type Objects<'o> = &'o [(&'o str, &'o str)];
 
 const SMALL: Size = (12, 8);
 const LARGE: Size = (500, 40);
+const ALL_ROWS: Size = (1_048_576, 8);
+const ALL_COLUMNS: Size = (12, 16_384);
 
 /// Numbers in A1:A12 and F1:F12, and formulas that read cells behind the small sheet.
 fn sheet_of((rows, columns): Size) -> CellStore {
@@ -74,6 +76,9 @@ const EDITS: [&str; 37] = [
 ];
 
 const NOTE: &str = r#"{"id":"n","cell":"A14","text":"n"}"#;
+const NOTE_ON_LAST_ROW: &str = r#"{"id":"r","cell":"A1048576","text":"n"}"#;
+const NOTE_ON_LAST_COLUMN: &str = r#"{"id":"c","cell":"XFD3","text":"n"}"#;
+const MERGE_ON_LAST_ROWS: &str = r#"{"id":"m","area":"H1048575:I1048576"}"#;
 const RULE: &str = r#"{"id":"v","areas":["B2:B1048576"],"alert":{"style":"stop"},"condition":{"decimal":{"compare":{"less":"=9"}}}}"#;
 const FORMAT: &str =
     r#"{"id":"f","areas":["A2:C300"],"priority":1,"condition":{"formula":"=A2>3"}}"#;
@@ -109,9 +114,26 @@ fn told(size: Size, objects: Objects<'_>, edit: &str) -> (EditStatus, Vec<Proble
     (result.status, codes.collect(), held)
 }
 
+/// What the edits say and leave on a sheet of another size than [`SMALL`], where it differs.
+fn differences(objects: Objects<'_>, others: &[Size]) -> Vec<String> {
+    let mut wrong = Vec::new();
+    for edit in EDITS {
+        let small = told(SMALL, objects, edit);
+        let told_there = others.iter().map(|&size| (size, told(size, objects, edit)));
+        wrong.extend(
+            told_there
+                .filter(|(_, other)| *other != small)
+                .map(|(size, other)| {
+                    format!("{edit} with {objects:?}:\n  {SMALL:?} {small:?}\n  {size:?} {other:?}")
+                }),
+        );
+    }
+    wrong
+}
+
 #[test]
 fn an_edit_does_the_same_however_many_cells_the_sheet_stores() {
-    let objects: [Objects<'_>; 5] = [
+    let everywhere: [Objects<'_>; 5] = [
         &[("protectedRange", LOCKED_NEAR)],
         &[("protectedRange", LOCKED_BY_CELL)],
         &[("protectedRange", LOCKED_BY_ROW)],
@@ -123,17 +145,17 @@ fn an_edit_does_the_same_however_many_cells_the_sheet_stores() {
         ],
         &[("note", NOTE), ("merge", r#"{"id":"m","area":"F11:F14"}"#)],
     ];
+    let on_the_last_lines: [Objects<'_>; 2] = [
+        &[("note", NOTE_ON_LAST_ROW), ("note", NOTE_ON_LAST_COLUMN)],
+        &[("merge", MERGE_ON_LAST_ROWS)],
+    ];
 
-    let mut wrong = Vec::new();
-    for held in objects {
-        for edit in EDITS {
-            let [small, large] = [SMALL, LARGE].map(|size| told(size, held, edit));
-            if small != large {
-                wrong.push(format!(
-                    "{edit} with {held:?}:\n  small {small:?}\n  large {large:?}"
-                ));
-            }
-        }
+    let mut wrong: Vec<_> = everywhere
+        .iter()
+        .flat_map(|objects| differences(objects, &[LARGE]))
+        .collect();
+    for objects in on_the_last_lines {
+        wrong.extend(differences(objects, &[LARGE, ALL_ROWS, ALL_COLUMNS]));
     }
     assert!(
         wrong.is_empty(),

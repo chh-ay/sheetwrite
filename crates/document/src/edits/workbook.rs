@@ -188,6 +188,9 @@ pub trait ProtectedWorkbook {
 
     /// The index of the first row or column behind the stored cells of every sheet. All cells
     /// from there on are blank. The length of the axis when there is no such line.
+    ///
+    /// One of these lines can speak for the others only about a formula that
+    /// [`Self::names_all_it_reads`]: `=ROW()>1000` doesn't, and it differs between blank rows.
     fn first_blank_line(&self, axis: Axis) -> u32;
 
     /// What the formula of a lock, written for `written_at`, says about each cell
