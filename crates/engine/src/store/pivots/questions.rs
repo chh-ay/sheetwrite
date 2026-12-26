@@ -127,7 +127,7 @@ impl CellStore {
         let mut status = Vec::with_capacity(pivots.len() * STATUS_STRIDE);
         for pivot in pivots {
             let (row, column) = pivot.saved.anchor;
-            let record: [u32; STATUS_STRIDE] = match (pivot.calculation.error, &pivot.layout) {
+            let record: [u32; STATUS_STRIDE] = match (pivot.error(), &pivot.layout) {
                 (Some(error), _) => {
                     let user_anchor = data.formulas.contains((row, column))
                         || (data.cells.contains_cell(row as usize, column as usize)
@@ -405,7 +405,7 @@ impl CellStore {
             .and_then(|registry| registry.sheets.get(&sheet))
             .and_then(|pivots| {
                 pivots.iter().find(|pivot| {
-                    pivot.calculation.error.is_none()
+                    pivot.error().is_none()
                         && pivot.attempt.is_some_and(|attempt| attempt.contains(cell))
                 })
             })

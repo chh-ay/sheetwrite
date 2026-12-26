@@ -4,7 +4,7 @@ use super::output::attempt_cut;
 use super::shown::note_pivot;
 use super::source::SourceRect;
 use super::Pivot;
-use crate::cells::values_revision;
+use crate::cells::values_changed;
 use crate::formula_slots::{FormulaStore, FormulaWork};
 use crate::graph::DirtySeeds;
 use crate::sheet::SheetData;
@@ -36,7 +36,8 @@ impl Pending {
 }
 
 /// The source rows that the last calculations of a pivot have changed. A reader that keeps a
-/// calculation of the same source brings it up to date with them.
+/// calculation of the same source brings it up to date with them. Each change here takes a new
+/// revision, so everything that a reader has calculated before is older.
 pub(super) struct RecentRows {
     /// Everything since then is in `rows`. A revision of all values, as in `rows`.
     known_since: u64,
@@ -51,7 +52,7 @@ impl RecentRows {
 
     pub(super) fn from_now() -> Self {
         Self {
-            known_since: values_revision(),
+            known_since: values_changed(),
             rows: Vec::new(),
         }
     }
@@ -59,7 +60,7 @@ impl RecentRows {
     /// Call this whenever pending work is cleared without [`Self::note`].
     pub(super) fn forget(&mut self) {
         self.rows.clear();
-        self.known_since = values_revision();
+        self.known_since = values_changed();
     }
 
     pub(super) fn note(&mut self, pending: &Pending) {
@@ -68,7 +69,7 @@ impl RecentRows {
             return;
         }
 
-        let now = values_revision();
+        let now = values_changed();
         for &row in &pending.rows {
             match self.rows.iter_mut().find(|(_, known)| *known == row) {
                 Some((changed_at, _)) => *changed_at = now,
@@ -153,7 +154,7 @@ fn capture_pivot_change(
     }
 
     if let Some(attempt) = pivot.attempt.filter(|_| finished(owner)) {
-        let installed = pivot.calculation.error.is_none();
+        let installed = pivot.error().is_none();
         pivot.readmit |= attempt_cut(&changes.sheets[owner], attempt, installed);
     }
 }

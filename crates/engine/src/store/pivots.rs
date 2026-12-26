@@ -80,6 +80,8 @@ pub(super) struct Pivot {
     /// In place of the cache, after an edit that changed it was taken back.
     answers: Option<Box<AnswersOnDemand>>,
     attempt: Option<SpillRange>,
+    /// Why the output isn't in the cells, though it is calculated.
+    placing_error: Option<FormulaError>,
     /// The output has to be placed again, though it may be the same.
     readmit: bool,
     recent: RecentRows,
@@ -98,6 +100,7 @@ struct PivotCalculation {
     /// Every table a model pivot reads, base table first. Edits in them rebuild it, and output over
     /// any of them shows `#SPILL!`.
     related: Option<Box<[SourceRect]>>,
+    /// Why it can't be calculated.
     error: Option<FormulaError>,
     pending: Pending,
 }
@@ -115,9 +118,15 @@ impl Pivot {
             layout: None,
             answers: None,
             attempt: None,
+            placing_error: None,
             readmit: false,
             recent: RecentRows::from_now(),
         }
+    }
+
+    /// What its first cell shows in place of the output.
+    fn error(&self) -> Option<FormulaError> {
+        self.calculation.error.or(self.placing_error)
     }
 
     fn wait_for_nothing(&mut self) {

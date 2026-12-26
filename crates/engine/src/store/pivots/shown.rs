@@ -23,6 +23,7 @@ struct ShownPivot {
     related: Option<Box<[SourceRect]>>,
     layout: Option<Rc<PivotLayout>>,
     error: Option<FormulaError>,
+    placing_error: Option<FormulaError>,
     attempt: Option<SpillRange>,
     was_waiting: bool,
 }
@@ -46,6 +47,7 @@ pub(super) fn note_pivot(
         related: pivot.calculation.related.clone(),
         layout: pivot.layout.clone(),
         error: pivot.calculation.error,
+        placing_error: pivot.placing_error,
         attempt: pivot.attempt,
         was_waiting,
     });
@@ -65,6 +67,7 @@ impl Pivot {
             layout,
             answers: _, // compared by themselves
             attempt,
+            placing_error,
             readmit: _, // counted in what waits
             recent: _,  // says only what a reader need not read again
         } = self;
@@ -88,7 +91,7 @@ impl Pivot {
             .as_ref()
             .map(|shown| (shown.rows, shown.columns, shown.header_rows));
         format!(
-            "{id} at {anchor:?} of {plan:?} (document {is_of_document}): reads {source:?} {related:?}, shows {lines:?} {error:?} in {attempt:?}, waits {}",
+            "{id} at {anchor:?} of {plan:?} (document {is_of_document}): reads {source:?} {related:?}, shows {lines:?} {error:?} {placing_error:?} in {attempt:?}, waits {}",
             !pending.is_empty() || self.readmit
         )
     }
@@ -176,6 +179,7 @@ impl PivotRegistry {
             pivot.calculation.related = before.related;
             pivot.layout = before.layout;
             pivot.calculation.error = before.error;
+            pivot.placing_error = before.placing_error;
             pivot.attempt = before.attempt;
             pivot.calculation.cache = None;
             pivot.answers = Some(Box::default());

@@ -272,6 +272,27 @@ fn a_slicer_shows_its_items_and_which_have_rows() {
     );
 }
 
+/// Asked between a typed number and its calculation, a slicer may show what the pivot's cells still
+/// do. After the calculation it must not.
+#[test]
+fn a_slicer_asked_before_a_calculation_is_right_after_it() {
+    let (mut store, source, _) = named_fixture();
+    put(&mut store, "A1", r#"{"fieldId":"sales","keptItems":[1,2]}"#);
+    let slicer = put_on_output(&mut store, "slicer", "quarter", "");
+    let mut memory = PivotMemory::default();
+
+    assert!(store.slicer_items(&slicer, &mut memory).is_some());
+    for (row, sales) in [(6, 1.0), (6, 9.0), (3, 2.0)] {
+        store.set_number(source, row, SALES, sales, 0);
+        store.slicer_items(&slicer, &mut memory);
+        store.recompute(source);
+
+        let anew = store.slicer_items(&slicer, &mut PivotMemory::default());
+        let kept = store.slicer_items(&slicer, &mut memory);
+        assert_eq!(kept, anew, "after {sales} in row {row}");
+    }
+}
+
 #[test]
 fn a_timeline_knows_the_first_and_last_day_of_its_field() {
     let (mut store, source, _) = named_fixture();
@@ -319,6 +340,19 @@ fn a_chart_has_gaps_where_a_pivot_shows_no_number() {
         let of_region_0: Vec<_> = drawn.series.iter().map(|one| one.numbers[0]).collect();
         assert_eq!(of_region_0, [empty, None, Some(5.0)], "{texts}");
     }
+}
+
+#[test]
+fn a_chart_draws_a_pivot_whose_output_is_blocked() {
+    let (mut store, _, output) = named_fixture();
+    put(&mut store, "A1", "");
+    let drawn = store.pivot_chart_data("pivot", |_| true);
+    assert!(drawn.is_some());
+
+    store.set_number(output, 1, 1, 7.0, 0);
+    store.recompute(output);
+    assert_eq!(shown(&store, output, 0, 0), "#SPILL!");
+    assert_eq!(store.pivot_chart_data("pivot", |_| true), drawn);
 }
 
 #[test]

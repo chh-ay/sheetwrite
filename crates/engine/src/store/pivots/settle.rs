@@ -193,8 +193,9 @@ impl CellStore {
         pivot.wait_for_nothing();
         pivot.recent.forget();
         pivot.calculation.cache = None;
+        pivot.calculation.error = None;
         footprint.attempt = SpillRange::new(pivot.saved.anchor, 1, 1);
-        self.show_pivot_error(owner, pivot, FormulaError::Spill, None)
+        self.refuse_pivot_place(owner, pivot, FormulaError::Spill, None)
     }
 
     /// Keeps which modules it misses, too. Returns whether the pivot's cells changed.
@@ -226,6 +227,7 @@ impl CellStore {
         pivot.recent.note(&pivot.calculation.pending);
         let refreshed = refresh_cache(self.model_rows(), &mut pivot.calculation);
         pivot.answers = None;
+        pivot.placing_error = None;
         pivot.wait_for_nothing();
         footprints[index].source = pivot.calculation.source;
         let changes = match refreshed {
@@ -237,18 +239,14 @@ impl CellStore {
         };
 
         let Some(cache) = pivot.calculation.cache.as_ref() else {
-            return self.show_pivot_error(owner, pivot, FormulaError::Ref, None);
+            return self.refuse_pivot_place(owner, pivot, FormulaError::Ref, None);
         };
-        if let Some(error) = cache.error() {
-            footprints[index].attempt = None;
-            return self.show_pivot_error(owner, pivot, error, None);
-        }
 
-        // Unchanged groups and intact output: write only the changed cells.
+        // Unchanged groups and intact output: write only the changed cells. While an error shows,
+        // there is no layout.
         let anchor = pivot.saved.anchor;
-        let shown = pivot.calculation.error.is_none() && !readmit;
         let intact = pivot.layout.as_ref().filter(|layout| {
-            shown
+            !readmit
                 && !pivot
                     .calculation
                     .built_from
@@ -270,7 +268,7 @@ impl CellStore {
         let source = &pivot.calculation.built_from.plan.source;
         let laid_out = match pivot_layout(self.model_rows(), cache, source, LayoutFor::Cells) {
             Ok(laid_out) => laid_out,
-            Err(error) => return self.show_pivot_error(owner, pivot, error, None),
+            Err(error) => return self.refuse_pivot_place(owner, pivot, error, None),
         };
         // A dashboard has no columns, and core anchors a chart's copy of a worksheet pivot right of
         // the last column. Such a pivot keeps its layout and `pivotOutput` reads the cells from the
@@ -278,13 +276,12 @@ impl CellStore {
         if anchor.1 as usize >= self.sheets[owner].cells.n_cols() {
             footprints[index].attempt = None;
             pivot.attempt = None;
-            pivot.calculation.error = None;
             pivot.layout = Some(Rc::new(laid_out.layout));
             return false;
         }
         let Some(range) = SpillRange::new(anchor, laid_out.layout.rows, laid_out.layout.columns)
         else {
-            return self.show_pivot_error(owner, pivot, FormulaError::Num, None);
+            return self.refuse_pivot_place(owner, pivot, FormulaError::Num, None);
         };
 
         footprints[index].attempt = Some(range);
@@ -296,7 +293,7 @@ impl CellStore {
             .flat_map(|rects| rects.iter())
             .any(|rect| rect.sheet == owner && rect.meets(range));
         if meets_related || meets_upstream_source(footprints, index, range) {
-            return self.show_pivot_error(owner, pivot, FormulaError::Spill, Some(range));
+            return self.refuse_pivot_place(owner, pivot, FormulaError::Spill, Some(range));
         }
 
         self.install_pivot_output(owner, pivot, laid_out, range)

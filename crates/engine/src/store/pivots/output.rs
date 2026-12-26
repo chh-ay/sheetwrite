@@ -257,7 +257,7 @@ impl CellStore {
         range: SpillRange,
     ) -> bool {
         let Some(cache) = pivot.calculation.cache.as_ref() else {
-            return self.show_pivot_error(owner, pivot, FormulaError::Ref, None);
+            return self.refuse_pivot_place(owner, pivot, FormulaError::Ref, None);
         };
 
         let LaidOutPivot { layout, measures } = laid_out;
@@ -266,7 +266,6 @@ impl CellStore {
         pivot.attempt = Some(range);
         match placed {
             Ok(()) => {
-                pivot.calculation.error = None;
                 let columns = layout.columns;
                 pivot.layout = Some(Rc::new(layout));
                 let placed_changed = self.mark_pivot_cells_dirty(owner, changed);
@@ -276,7 +275,7 @@ impl CellStore {
             }
             Err(error) => {
                 let vacated = self.mark_pivot_cells_dirty(owner, changed);
-                self.show_pivot_error(owner, pivot, error, Some(range)) || vacated
+                self.refuse_pivot_place(owner, pivot, error, Some(range)) || vacated
             }
         }
     }
@@ -325,6 +324,18 @@ impl CellStore {
         self.mark_pivot_cells_dirty(owner, changed)
     }
 
+    /// The pivot is calculated, but its output isn't placed.
+    pub(super) fn refuse_pivot_place(
+        &mut self,
+        owner: SheetHandle,
+        pivot: &mut Pivot,
+        error: FormulaError,
+        attempt: Option<SpillRange>,
+    ) -> bool {
+        pivot.placing_error = Some(error);
+        self.show_pivot_error(owner, pivot, error, attempt)
+    }
+
     /// See [`Self::show_output_error`] for how `attempt` stays registered.
     pub(super) fn show_pivot_error(
         &mut self,
@@ -334,7 +345,6 @@ impl CellStore {
         attempt: Option<SpillRange>,
     ) -> bool {
         pivot.layout = None;
-        pivot.calculation.error = Some(error);
         let (changed, shown_attempt) =
             self.show_output_error(owner, pivot.saved.anchor, error, attempt);
         pivot.attempt = shown_attempt;

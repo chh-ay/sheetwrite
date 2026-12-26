@@ -11,9 +11,19 @@ use crate::pivot::{Changes, MustRebuild, PivotCache, PivotDefinition, SourceChan
 use crate::store::model_rows::ModelRows;
 use crate::types::FormulaError;
 
-/// The caller clears the pending work. The pivot has no cache until this succeeds, so pending work
-/// is never cleared under a cache that did not take it.
+/// The caller clears the pending work. The error stays in the calculation, too.
 pub(super) fn refresh_cache(
+    rows: ModelRows<'_>,
+    calculation: &mut PivotCalculation,
+) -> Result<Changes, FormulaError> {
+    let refreshed = take_pending_changes(rows, calculation);
+    calculation.error = refreshed.as_ref().err().copied();
+    refreshed
+}
+
+/// The pivot has no cache until this has read the source, so pending work is never cleared under a
+/// cache that did not take it.
+fn take_pending_changes(
     rows: ModelRows<'_>,
     calculation: &mut PivotCalculation,
 ) -> Result<Changes, FormulaError> {
@@ -74,8 +84,9 @@ pub(super) fn refresh_cache(
             changes: Changes::Layout,
         }
     };
+    let error = cache.error();
     calculation.cache = Some(cache);
-    Ok(changes)
+    error.map_or(Ok(changes), Err)
 }
 
 fn table_rects(rows: ModelRows<'_>) -> impl Iterator<Item = SourceRect> + '_ {

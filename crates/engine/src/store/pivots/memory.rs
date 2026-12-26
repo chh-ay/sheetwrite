@@ -19,7 +19,7 @@ use crate::pivot::PivotChartItem;
 use crate::store::CellStore;
 use crate::types::Value;
 
-/// Belongs to one reader, such as a grid.
+/// Belongs to one reader of one workbook, such as a grid.
 #[derive(Default)]
 pub struct PivotMemory {
     kept: Vec<Kept>,
@@ -225,10 +225,8 @@ impl CellStore {
 
         *calculated_at = now;
         if !calculation.pending.is_empty() {
-            let (refreshed, awaited) =
-                AwaitedModules::of(|| refresh_cache(self.model_rows(), calculation));
+            let (_, awaited) = AwaitedModules::of(|| refresh_cache(self.model_rows(), calculation));
             calculation.awaited = awaited;
-            calculation.error = refreshed.err();
             calculation.pending.clear();
         }
         calculation

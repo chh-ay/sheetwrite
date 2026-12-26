@@ -34,13 +34,23 @@ impl CellStore {
         if let Some(cache) = &pivot.calculation.cache {
             return Some((cache, shown));
         }
+        self.answers_on_demand(pivot)
+            .map(|both| (&both.cache, &both.layout))
+    }
 
-        let built = pivot
-            .answers
-            .as_deref()?
-            .0
-            .get_or_init(|| self.built_answers(&pivot.calculation));
-        built.as_ref().map(|both| (&both.cache, &both.layout))
+    /// Also of a pivot whose output has no place. `None` when it can't be calculated or isn't yet.
+    fn cache_of<'s>(&'s self, pivot: &'s Pivot) -> Option<&'s PivotCache> {
+        if pivot.calculation.error.is_some() {
+            return None;
+        }
+        let kept = pivot.calculation.cache.as_ref();
+        kept.or_else(|| self.answers_on_demand(pivot).map(|both| &both.cache))
+    }
+
+    fn answers_on_demand<'s>(&'s self, pivot: &'s Pivot) -> Option<&'s BuiltAnswers> {
+        let answers = &pivot.answers.as_deref()?.0;
+        let built = answers.get_or_init(|| self.built_answers(&pivot.calculation));
+        built.as_ref()
     }
 
     fn built_answers(&self, calculation: &PivotCalculation) -> Option<BuiltAnswers> {
@@ -68,7 +78,7 @@ impl CellStore {
     }
 
     /// What a chart draws of the pivot `id` of the document, without a calculation of its own.
-    /// `None` when there is no such pivot, or when it shows an error or nothing yet. `plotted`
+    /// `None` when there is no such pivot, or when it can't be calculated or isn't yet. `plotted`
     /// tells which of its values the chart draws, by their place.
     #[must_use]
     pub fn pivot_chart_data(
@@ -77,8 +87,7 @@ impl CellStore {
         plotted: impl Fn(usize) -> bool,
     ) -> Option<PivotChartData> {
         let pivot = self.pivot_in_cells(id)?;
-        let (cache, _) = self.answers_of(pivot)?;
-
+        let cache = self.cache_of(pivot)?;
         let source = &pivot.calculation.built_from.plan.source;
         let laid_out = pivot_layout(self.model_rows(), cache, source, LayoutFor::Chart).ok()?;
         let measures: FxHashMap<usize, f64> = laid_out
