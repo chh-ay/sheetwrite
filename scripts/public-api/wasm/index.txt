@@ -181,6 +181,7 @@ class CellStore
     stringPoolEpoch: () => number;
     styleNumber: (format: string) => number;
     stylesAsJson: (numbers: Uint32Array | number[]) => string;
+    tabs: () => string;
     takeMovedObjects: () => string | undefined;
     takeSpillHolderChanges: () => Uint32Array | undefined;
     unloadRange: (sheet: number, r0: number, c0: number, r1: number, c1: number) => void;
@@ -594,6 +595,8 @@ interface InitOutput
       number,
       number];
     readonly cellstore_stylesAsJson: (a: number, b: number, c: number) => [number,
+      number];
+    readonly cellstore_tabs: (a: number) => [number,
       number];
     readonly cellstore_takeMovedObjects: (a: number) => [number,
       number];

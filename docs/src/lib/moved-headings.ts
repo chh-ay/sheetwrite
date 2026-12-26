@@ -21,6 +21,9 @@ export const MOVED_HEADINGS: Readonly<Record<string, Readonly<Record<string, str
     "landing-close": "/#ways",
   },
   "/docs/reference/formula-functions/": formulaHeadingTargets,
+  "/docs/api/wasm/cell-store/": {
+    "cell-store-set-row-visibility": "/docs/api/wasm/cell-store/#cell-store-change-objects",
+  },
   "/docs/concepts/runtime-ownership/": {
     "document-protocol-and-storage-transactions":
       "/docs/concepts/documents-and-operations/#document-protocol-and-storage-transactions",
