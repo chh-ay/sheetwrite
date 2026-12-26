@@ -32,6 +32,15 @@ use crate::undo_step::already_closed::Closer;
 /// `Err` says why the cells have to stay where they are.
 pub(in crate::edits) type Judged<T> = Result<T, Vec<Problem>>;
 
+/// Whole lines are cut as far as the sheets store cells. The locks are asked about all of
+/// them, so that the answer doesn't depend on how much is stored.
+#[derive(Clone, Copy)]
+pub(in crate::edits) struct CutLines {
+    pub(in crate::edits) named: Cut,
+    /// Inside `named`.
+    pub(in crate::edits) made: Cut,
+}
+
 impl AllowedChange {
     /// More than one change when an insert makes blank lines fall off the end of the sheet.
     pub(in crate::edits) fn shift(
@@ -62,36 +71,43 @@ impl AllowedChange {
     pub(in crate::edits) fn cut_to_sheet(
         source: &EditedSheet,
         target: &EditedSheet,
-        cut: Cut,
+        CutLines { named, made }: CutLines,
         workbook: &dyn EditedWorkbook,
         asked: &Asked<'_>,
     ) -> Judged<Self> {
         let from = Target {
             sheet: source,
-            area: cut.source(),
+            area: named.source(),
         };
         let to = Target {
             sheet: target,
-            area: cut.target(),
+            area: named.target(),
         };
         none_or(refused_cut(&from, &to, workbook, asked).on_both_sheets())?;
-        let change = MoveChange::cut_between(&source.sheet_id, &target.sheet_id, cut).into();
+        let change = MoveChange::cut_between(&source.sheet_id, &target.sheet_id, made).into();
         Ok(Self::of_this_person(change))
     }
 
     /// The target is the rows without a header. When they are all rows of a table, it
     /// remembers the keys, as in Excel. Without a change, each row is in its place already.
+    /// `named` has the target and the blank rows of whole columns below it.
     ///
     /// Locked rows may be sorted if each keeps its lock: the sort has to take along
     /// all cells of the range and all that the lock reads, and no row from outside.
     pub(in crate::edits) fn sort(
         target: &Target<'_>,
+        named: Area,
         order: RowOrder,
         keys: &SortKeys,
         workbook: &dyn EditedWorkbook,
         asked: &Asked<'_>,
     ) -> Judged<Vec<Self>> {
-        none_or(refused_sort(target, workbook, asked))?;
+        let sheet = target.sheet;
+        none_or(refused_sort(
+            &Target { sheet, area: named },
+            workbook,
+            asked,
+        ))?;
         let moved = RowSort::new(&target.sheet_area(target.area), order)
             .map(|sort| Change::from(MoveChange::Permute(sort)));
         let remembered = keys_in_table(target, keys, workbook);

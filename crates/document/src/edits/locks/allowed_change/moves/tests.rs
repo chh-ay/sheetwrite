@@ -73,6 +73,7 @@ fn sort(model: &Model, rows: Area, order: RowOrder) -> Vec<Problem> {
     let keys = SortKeys::default();
     let judged = AllowedChange::sort(
         &target,
+        rows,
         order,
         &keys,
         model,

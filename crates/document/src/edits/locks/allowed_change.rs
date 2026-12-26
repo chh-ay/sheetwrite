@@ -3,7 +3,7 @@
 mod moves;
 mod undo;
 
-pub(in crate::edits) use moves::Judged;
+pub(in crate::edits) use moves::{CutLines, Judged};
 pub use undo::AllowedUndo;
 
 use sheetwrite_base::Area;

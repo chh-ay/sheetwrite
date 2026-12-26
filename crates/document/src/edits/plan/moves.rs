@@ -8,7 +8,7 @@ use super::{fault, invalid, without_unused_lines, Planner};
 use crate::address::A1Reference;
 use crate::block_area::cells_that_shift;
 use crate::edits::edit::{DeleteShift, DestinationMode, InsertShift};
-use crate::edits::locks::allowed_change::{AllowedChange, Judged};
+use crate::edits::locks::allowed_change::{AllowedChange, CutLines, Judged};
 use crate::edits::locks::closed_cells::Asked;
 use crate::edits::problems::no_order_problem;
 use crate::edits::result::NewPlace;
@@ -253,12 +253,16 @@ impl Planner<'_> {
             area: without_unused_lines(from.area, stored),
         };
         self.check_size(&source)?;
-        let Some(cut) = Cut::new(source.area, to.area.first()) else {
-            let place = to.reference(to.area);
-            let message = format!("The cells don't fit at {place}.");
-            let problem = Problem::new(ProblemCode::OutsideSheet, message);
-            return Err(Box::new(problem.at(place)));
+        let cut_of = |area| {
+            Cut::new(area, to.area.first()).ok_or_else(|| {
+                let place = to.reference(to.area);
+                let message = format!("The cells don't fit at {place}.");
+                Box::new(Problem::new(ProblemCode::OutsideSheet, message).at(place))
+            })
         };
+        let cut = cut_of(source.area)?;
+        let on_sheet = from.area.intersection(from.sheet.whole);
+        let named = cut_of(on_sheet.unwrap_or(source.area))?;
         let target = Target {
             sheet: to.sheet,
             area: cut.target(),
@@ -276,7 +280,8 @@ impl Planner<'_> {
             self.check_loaded(cells, &cells.sheet_area(cells.area))?;
         }
         let asked = &Asked::for_edit(&self.options.permissions);
-        let judged = AllowedChange::cut_to_sheet(from.sheet, to.sheet, cut, self.workbook, asked);
+        let lines = CutLines { named, made: cut };
+        let judged = AllowedChange::cut_to_sheet(from.sheet, to.sheet, lines, self.workbook, asked);
         let moved = NewPlace {
             source: source.reference(source.area),
             target: target.reference(target.area),
@@ -332,14 +337,20 @@ impl Planner<'_> {
         let all = without_unused_lines(named, sheet.stored);
         let rows = all.lines(Axis::Row);
         let first = rows.first() + u32::from(has_header_row);
-        let Some(data) = Lines::between(Axis::Row, first, rows.last()) else {
+        let below_header = |area: Area| {
+            let last = area.lines(Axis::Row).last();
+            Lines::between(Axis::Row, first, last).map(|lines| area.with_lines(lines))
+        };
+        let Some(data) = below_header(all) else {
             self.report_unchanged(address, true);
             return Ok(());
         };
+        let on_sheet = named.intersection(sheet.whole);
+        let asked_rows = on_sheet.and_then(below_header).unwrap_or(data);
 
         let target = Target {
             sheet: &sheet,
-            area: all.with_lines(data),
+            area: data,
         };
         self.check_size(&target)?;
         check_keys(keys, &target)?;
@@ -352,7 +363,7 @@ impl Planner<'_> {
         })?;
 
         let asked = &Asked::for_edit(&self.options.permissions);
-        match AllowedChange::sort(&target, order, keys, self.workbook, asked) {
+        match AllowedChange::sort(&target, asked_rows, order, keys, self.workbook, asked) {
             Ok(changes) if changes.is_empty() => self.report_unchanged(address, true),
             Ok(changes) => {
                 self.list.changes.extend(changes);

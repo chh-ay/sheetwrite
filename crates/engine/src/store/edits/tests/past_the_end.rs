@@ -370,6 +370,9 @@ fn locked_blank_cells_of_whole_lines_refuse_an_edit_behind_the_stored_ones() {
         r#"{"action":"writeCells","target":"Data!5:5","values":3}"#,
         r#"{"action":"enterText","target":"Data!B:B","text":"3"}"#,
         r#"{"action":"clearCells","target":"Data!B:B"}"#,
+        r#"{"action":"moveCells","source":"Data!B:B","startCell":"Data!F1"}"#,
+        r#"{"action":"moveCells","source":"Data!A:A","startCell":"Data!B1"}"#,
+        r#"{"action":"sortRows","target":"Data!A:C","keys":[{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":true}]}"#,
         r#"{"action":"setCellStyle","target":"Data!5:5","style":{"font":{"bold":true}}}"#,
     ] {
         for size in [SMALL, LARGE] {
