@@ -5741,7 +5741,7 @@ export class StoreDataEngine {
    */
   restoreCells(
     cells: Uint8Array,
-    { handles, known }: KeptDocument,
+    { handles, known }: Pick<KeptDocument<never>, "handles" | "known">,
     stopped: StoreDataEngine,
   ): void {
     this.sheets.takeHandles(handles);

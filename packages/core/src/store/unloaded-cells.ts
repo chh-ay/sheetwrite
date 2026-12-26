@@ -126,6 +126,7 @@ export interface KnownCells {
   readonly complete: ReadonlySet<SheetId>;
   readonly blanks: CellsBySheet | null;
   readonly unformatted: CellsBySheet;
+  readonly awaitsPages: boolean;
 }
 
 function copy_of(cells: CellsBySheet): CellsBySheet {
@@ -151,6 +152,7 @@ export class CellLoads {
   private moves_known_cells = false;
   /** Whether it moves or covers a cell whose format is unknown. */
   private moves_unformatted_cells = false;
+  private awaits_pages = false;
 
   constructor(
     private wasm: CellStore,
@@ -170,18 +172,26 @@ export class CellLoads {
       complete: new Set(complete),
       blanks: blanks && copy_of(blanks),
       unformatted: copy_of(unformatted),
+      awaitsPages: this.awaits_pages,
     };
   }
 
   /** For an engine that took the state in which `known` was copied. */
-  takeKnown({ complete, blanks, unformatted }: KnownCells): void {
+  takeKnown({ complete, blanks, unformatted, awaitsPages }: KnownCells): void {
     this.complete = new Set(complete);
     this.blanks = blanks && copy_of(blanks);
     this.unformatted = copy_of(unformatted);
+    this.awaits_pages = awaitsPages;
+  }
+
+  /** Whether a grid asks its data source for the rows that aren't here. */
+  get awaitsPages(): boolean {
+    return this.awaits_pages;
   }
 
   /** A blank cell of a dense sheet is known only once a page brought it. */
   awaitPages(): void {
+    this.awaits_pages = true;
     this.blanks ??= new Map(
       this.sheets.workbook.sheets.map((sheet) => [sheet.id, new SparseColumnIntervals()]),
     );

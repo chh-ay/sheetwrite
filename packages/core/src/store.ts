@@ -82,7 +82,7 @@ import {
   registerStoreEngine,
 } from "./store/engine-registry.js";
 import { cellsToFill, expectFilledCells } from "./store/filled-cells.js";
-import { KeptDocument } from "./store/kept-document.js";
+import { KeptDocument, weightOf } from "./store/kept-document.js";
 import { requestMissingCode } from "./store/missing-code.js";
 import { StoreMutationPolicy } from "./store/mutation-policy.js";
 import { assertRoomToOpen, openingFailure } from "./store/opening.js";
@@ -245,7 +245,7 @@ export class SheetwriteStore implements Store {
   /** Set when an edit could be neither finished nor taken back. */
   private failure: SheetwriteError | null = null;
   /** From which a new engine makes this workbook again; null until {@link keepDocument}. */
-  private kept: KeptDocument | null = null;
+  private kept: KeptDocument<StoreDataEngine> | null = null;
   /** Loaded pages and columns, which `epoch` doesn't count. */
   private load_count = 0;
   /** How often the data source confirmed a save. */
@@ -498,7 +498,7 @@ export class SheetwriteStore implements Store {
 
   /** A store with the first `end` changes, or where one of them can't be made again, and why. */
   private made_again(
-    kept: KeptDocument,
+    kept: KeptDocument<StoreDataEngine>,
     cells: Uint8Array,
     end: number,
   ): SheetwriteStore | { readonly end: number; readonly reason: unknown } {
@@ -535,12 +535,13 @@ export class SheetwriteStore implements Store {
     }
     make_steps_until(end);
     // Those after a change that is left out can be of one before it.
-    for (const { make } of steps.slice(step)) {
+    for (const later of steps.slice(step)) {
       try {
-        make(store.engine);
+        later.make(store.engine);
       } catch (error) {
-        // It can name a sheet that only a change that is left out had made.
         if (store.generation !== engineGeneration()) throw error;
+        // It can name a sheet that only a change that is left out had made.
+        steps.splice(steps.indexOf(later), 1);
       }
     }
     // A save of the changes that were left out can still arrive, and mustn't confirm a newer edit.
@@ -931,11 +932,13 @@ export class SheetwriteStore implements Store {
 
   recalculateVolatile(now = new Date()): void {
     this.assert_engine_running();
+    const kept_now = new Date(now);
     try {
       this.engine.recomputeVolatile(now);
     } catch (error) {
       throw this.stop_on_trap(error);
     }
+    this.kept?.setClock((engine) => engine.recomputeVolatile(kept_now));
 
     this.epoch += 1;
     const event: ChangeEvent = {
@@ -1300,8 +1303,15 @@ export class SheetwriteStore implements Store {
 
   ensureColumns(sheet: SheetId, columns: readonly Column[]): void {
     this.load_count += 1;
+    const width = this.engine.sheets.sheetMeta(sheet).columns.length;
     this.engine.ensureColumns(sheet, columns);
-    this.kept?.widen(sheet, columns);
+    if (!this.kept || columns.length <= width) return;
+
+    const added = structuredClone(columns);
+    this.kept.addStep(
+      (engine) => engine.ensureColumns(sheet, structuredClone(added)),
+      columns.length,
+    );
   }
 
   applyTransaction(
@@ -1609,7 +1619,11 @@ export class SheetwriteStore implements Store {
 
   acknowledgeOperations(operations: readonly DocumentOp[], storageRevision?: bigint): void {
     this.confirmation_count += 1;
-    this.kept?.confirm(operations, storageRevision);
+    // An edit that is saved gives way to newer values of the data source, in a new engine too.
+    this.kept?.addStep(
+      (engine) => engine.acknowledgeOperations(operations, storageRevision),
+      weightOf(operations),
+    );
     // The server goes on saving without the engine; a new one learns it from the kept list.
     if (this.isRunning) this.engine.acknowledgeOperations(operations, storageRevision);
   }
@@ -1620,11 +1634,15 @@ export class SheetwriteStore implements Store {
 
   /** Updates formulas that name the sheet to its new name. */
   renameSheetFormulaIdentity(sheet: SheetId, name: string): boolean {
+    this.load_count += 1;
+    this.kept?.addStep((engine) => engine.renameSheetFormulaIdentity(sheet, name));
     return this.engine.renameSheetFormulaIdentity(sheet, name);
   }
 
   /** Turns references to a deleted sheet into `#REF!` in the remaining formulas. */
   removeSheetFormulaIdentity(sheet: SheetId): boolean {
+    this.load_count += 1;
+    this.kept?.addStep((engine) => engine.removeSheetFormulaIdentity(sheet));
     return this.engine.removeSheetFormulaIdentity(sheet);
   }
 
@@ -1637,11 +1655,30 @@ export class SheetwriteStore implements Store {
   ): void {
     this.assert_engine_running();
     this.load_count += 1;
+    // A grid asks its data source again after a restart. For the pages of an app nobody asks.
+    const kept = this.engine.loads.awaitsPages ? null : this.kept;
+    const spared = new Set<string>();
+    const place = ({ row, col }: CellAddress) => `${row},${col}`;
+    const spares =
+      protect &&
+      ((addr: CellAddress) => {
+        const is_spared = protect(addr);
+        if (is_spared && kept) spared.add(place(addr));
+        return is_spared;
+      });
     try {
-      this.engine.loadPage(sheet, page, protect, columnTypes);
+      this.engine.loadPage(sheet, page, spares, columnTypes);
     } catch (error) {
       throw this.stop_on_trap(error);
     }
+    if (!kept) return;
+
+    const own_page = structuredClone(page);
+    const is_spared = protect && ((addr: CellAddress) => spared.has(place(addr)));
+    kept.addStep(
+      (engine) => engine.loadPage(sheet, own_page, is_spared, columnTypes),
+      page.rows.length * page.columns.reduce((sum, { keys }) => sum + keys.length, 0),
+    );
   }
 
   /** Calls `dispose()`, so `using store = new SheetwriteStore(…)` frees the engine memory when its scope ends, also on a throw. */

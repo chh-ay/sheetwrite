@@ -3,7 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, mock, spyOn } from "bun:tes
 import { loadEngineFamilies } from "../src/engine.js";
 import { initSheetwrite } from "../src/grid.js";
 import { PageTurns } from "../src/page-turns.js";
-import type { SheetwriteStore } from "../src/store.js";
+import { SheetwriteStore } from "../src/store.js";
 import { StoreDataEngine } from "../src/store/data-engine.js";
 import type { DocumentOp } from "../src/types/document.js";
 import {
@@ -104,6 +104,110 @@ const lost_edit = (store: SheetwriteStore) => () =>
   store.applyTransaction({
     patches: [{ op: "addRows", sheet: "a", at: 0, count: 2 }, formula(at("a", 0, 0), "=1+1")],
   });
+
+const page_of = (values: readonly number[]) => ({
+  start: 0,
+  columns: [{ start: 0, end: 1, keys: ["a0"] }],
+  rows: values.map((value) => ({ a0: value })),
+});
+
+/** Every public call of the store that changes the engine without a transaction. */
+const OTHER_CHANGES: Record<string, (store: SheetwriteStore) => unknown> = {
+  acknowledgeOperations: (store) => store.acknowledgeOperations([]),
+  ensureColumns: (store) => {
+    const { columns } = store.getWorkbook().sheets[0]!;
+    store.ensureColumns("a", [...columns, column("added")]);
+    // This needs the new column.
+    store.applyTransaction({ patches: [formula(at("a", 5, columns.length - 1), "=1+1")] });
+  },
+  loadPage: (store) => {
+    store.loadPage("a", page_of([11, 12, 13]));
+    store.loadPage("a", page_of([21, 22, 23]), ({ row }) => row === 1);
+  },
+  recalculateVolatile: (store) => {
+    store.recalculateVolatile(new Date(2030, 1, 1));
+    store.recalculateVolatile(new Date(2031, 4, 5));
+  },
+  removeSheetFormulaIdentity: (store) => store.removeSheetFormulaIdentity("b"),
+  renameSheetFormulaIdentity: (store) => store.renameSheetFormulaIdentity("b", "Renamed"),
+};
+
+/** The calls that only read, apply a transaction, or belong to the store and not to its workbook. */
+const NO_OTHER_CHANGES = `
+  aggregate applyTransaction areColumnsFullyLoaded captureRangeHistory cellValues
+  circularReferences clearView columnFilters dataEdge dataRowAt dispose distinctValues exportSnapshot filterBy
+  getCalculatedColumns getCell getCellLoadState getClipboardWindow getDashboard getDataWindow
+  getFormula getFormulaMatrixResourcePeak getHierarchies getMeasureStatus getMeasures getPagedStats
+  getPivotFields getPivotResult getPivots getRangeMutationAllocationStats getRelationshipStatus
+  getRelationships getSpillAnchor getStoredTableStatus getVisibleWindow getWorkbook groupRows
+  hasView hiddenRows hideRows isPaged isRangeFullyLoaded keepDocument on queryCapability
+  removeCalculatedColumn removeDashboardItem removeDateTable removeHierarchy removeMeasure
+  removePivot removeRelationship replaceSnapshot resetFormulaMatrixResourcePeak
+  resetRangeMutationAllocationStats restart rowGroups searchCells searchCellsFlat
+  setCalculatedColumn setColumnFilter setDashboardItem setDateTable setDetailedChangeCapture
+  setGroupCollapsed setHierarchy setMeasure setPivot setProtectionResolver setRelationship
+  setViewSort showRows sortRange takeOver ungroupRows viewRowCount viewRowOf
+`
+  .trim()
+  .split(/\s+/);
+
+it("a new call of the store says whether a restart must make it again", () => {
+  const calls = Object.entries(Object.getOwnPropertyDescriptors(SheetwriteStore.prototype))
+    .filter(([name, { value }]) => typeof value === "function" && /^[a-z][a-zA-Z]*$/.test(name))
+    .map(([name]) => name)
+    .filter((name) => name !== "constructor");
+  expect(calls.sort()).toEqual([...Object.keys(OTHER_CHANGES), ...NO_OTHER_CHANGES].sort());
+});
+
+it.each(Object.entries(OTHER_CHANGES))("a restart makes %s again", async (_name, change) => {
+  const { store } = openDocument();
+  const write = (...patches: DocumentOp[]) =>
+    expect(store.applyTransaction({ patches }).status).toBe("applied");
+  write(formula(at("c", 0, 0), '=Two!A1&"x"'), formula(at("c", 1, 0), "=TODAY()"));
+  write(formula(at("c", 2, 0), "=SUM(One!A1:A3)"));
+  await store.keepDocument();
+
+  change(store);
+  const shown = () => [
+    ...documentState(store),
+    ...[0, 1, 2].map((row) => store.getCellLoadState(at("a", row, 0))),
+  ];
+  const expected = shown();
+  stop_during(lost_edit(store));
+
+  expect(await store.restart(store.currentEpoch)).toEqual([]);
+  expect(shown()).toEqual(expected);
+  store.dispose();
+});
+
+it("a step that a restart couldn't make doesn't spoil the next restart", async () => {
+  const { store } = openDocument();
+  await store.keepDocument();
+  const { cells: _cells, ...sheet } = store.exportSnapshot().sheets[0]!;
+  const added = { ...sheet, id: "new", name: "New", cells: [] };
+  const add_sheet = { op: "addSheet", sheet: added, index: 3 } as unknown as DocumentOp;
+  expect(store.applyTransaction({ patches: [add_sheet] }).status).toBe("applied");
+  store.ensureColumns("new", [...sheet.columns, column("added")]);
+  stop_during(lost_edit(store));
+
+  const real = StoreDataEngine.prototype.applyPatches;
+  const refuse = spyOn(StoreDataEngine.prototype, "applyPatches").mockImplementation(function (
+    this: StoreDataEngine,
+    ...given
+  ) {
+    if (JSON.stringify(given[0]).includes("addSheet")) throw new Error("refused");
+    return Reflect.apply(real, this, given);
+  });
+  spyOn(globalThis, "reportError").mockImplementation(() => {});
+  expect(await store.restart(store.currentEpoch)).toHaveLength(1);
+  refuse.mockRestore();
+
+  store.applyTransaction({ patches: [formula(at("a", 0, 0), "=2+2")] });
+  stop_during(lost_edit(store));
+  expect(await store.restart(store.currentEpoch)).toEqual([]);
+  expect(store.getCell(at("a", 0, 0)).resolved).toBe(4);
+  store.dispose();
+});
 
 describe("a workbook made again after its engine stopped", () => {
   it("is the same as one that never stopped, whatever was edited while it was copied", async () => {

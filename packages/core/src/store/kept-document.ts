@@ -1,6 +1,4 @@
 import { cellsReadToApply } from "../operation-facts.js";
-import type { Column } from "../types/cell.js";
-import type { SheetId } from "../types/coordinates.js";
 import type { DocumentOp, WorkbookSnapshot } from "../types/document.js";
 import type { Transaction } from "../types/transaction.js";
 import type { SheetHandles } from "./sheet-registry.js";
@@ -12,16 +10,10 @@ const WEIGHT_MAX = 200_000;
 /** Of one operation, beside a weight of 1 for each cell that it holds. */
 const OPERATION_WEIGHT = 10;
 
-/** What an engine can be told between two changes. */
-interface ToldEngine {
-  acknowledgeOperations(operations: readonly DocumentOp[], revision?: bigint): void;
-  ensureColumns(sheet: SheetId, columns: readonly Column[]): void;
-}
-
 /** What the engine was told when `after` changes were made. */
-interface StepBetween {
+interface StepBetween<Engine> {
   after: number;
-  readonly make: (engine: ToldEngine) => void;
+  readonly make: (engine: Engine) => void;
 }
 
 /**
@@ -29,10 +21,11 @@ interface StepBetween {
  * engine makes the workbook again from it after the old one stopped, whose
  * memory can hold half a change.
  */
-export class KeptDocument {
+export class KeptDocument<Engine> {
   readonly changes: Transaction[] = [];
-  /** In the order in which they came. */
-  readonly steps: StepBetween[] = [];
+  /** Everything else that changed the engine, in the order in which it came. */
+  readonly steps: StepBetween<Engine>[] = [];
+  private clock: StepBetween<Engine> | null = null;
   /** The changes that the data source or another person sent. */
   readonly others = new WeakSet<Transaction>();
   private weight = 0;
@@ -62,31 +55,30 @@ export class KeptDocument {
   add(change: Transaction, loads: number, is_from_others: boolean): void {
     this.changes.push(change);
     if (is_from_others) this.others.add(change);
-    this.weight += weight_of(change.patches);
+    this.weight += weightOf(change.patches);
     // A cut or a sort needs its rows, which can have come after the copy.
     this.lacks_read_cells ||=
       loads !== this.loads && change.patches.some((patch) => cellsReadToApply(patch).length > 0);
   }
 
-  /** An edit that is saved gives way to newer values of the data source, in a new engine too. */
-  confirm(operations: readonly DocumentOp[], revision: bigint | undefined): void {
-    const make = (engine: ToldEngine) => engine.acknowledgeOperations(operations, revision);
-    this.steps.push({ after: this.changes.length, make });
-    this.weight += weight_of(operations);
+  /** Takes a call that changed the engine without a change of the document, and holds `cells`. */
+  addStep(make: (engine: Engine) => void, cells = 0): StepBetween<Engine> {
+    const step = { after: this.changes.length, make };
+    this.steps.push(step);
+    this.weight += OPERATION_WEIGHT + cells;
+    return step;
   }
 
-  /** Columns that nobody's change added, though later changes can write into them. */
-  widen(sheet: SheetId, columns: readonly Column[]): void {
-    const kept = structuredClone(columns);
-    const make = (engine: ToldEngine) => engine.ensureColumns(sheet, structuredClone(kept));
-    this.steps.push({ after: this.changes.length, make });
-    this.weight += OPERATION_WEIGHT;
+  /** As {@link addStep}, for a new time, which makes the one before it needless. */
+  setClock(make: (engine: Engine) => void): void {
+    if (this.clock) this.steps.splice(this.steps.indexOf(this.clock), 1);
+    this.clock = this.addStep(make);
   }
 
   /** Takes out and returns the changes from `end` on. */
   cut(end: number): readonly Transaction[] {
     const later = this.changes.splice(end);
-    for (const { patches } of later) this.weight -= weight_of(patches);
+    for (const { patches } of later) this.weight -= weightOf(patches);
     for (const step of this.steps) step.after = Math.min(step.after, end);
     return later;
   }
@@ -105,7 +97,7 @@ export class KeptDocument {
   }
 }
 
-function weight_of(operations: readonly DocumentOp[]): number {
+export function weightOf(operations: readonly DocumentOp[]): number {
   let weight = operations.length * OPERATION_WEIGHT;
   for (const operation of operations) {
     if (operation.op === "setRange") weight += operation.cells.length;
