@@ -3,7 +3,7 @@ use crate::problem::{Problem, ProblemCode};
 
 fn problem(edit: &str) -> Problem {
     let valid = r#"{"action":"clearCells","target":"Data!A1"}"#;
-    let problems = edits_from_json(&format!("[{valid},{edit}]")).unwrap_err();
+    let problems = edits_from_json(&format!("[{valid},{edit}]"), Vec::new()).unwrap_err();
 
     let [problem] = problems.as_slice() else {
         panic!("one problem for {edit}");
@@ -168,7 +168,11 @@ fn says_what_is_wrong_with_styles_and_parts() {
 
 #[test]
 fn a_known_edit_without_support_is_read_whatever_it_holds() {
-    let edits = edits_from_json(r#"[{"action":"setRowLayout","target":"Data!3:3"}]"#).unwrap();
+    let edits = edits_from_json(
+        r#"[{"action":"setRowLayout","target":"Data!3:3"}]"#,
+        Vec::new(),
+    )
+    .unwrap();
 
     assert!(matches!(
         edits.as_slice(),
@@ -179,7 +183,7 @@ fn a_known_edit_without_support_is_read_whatever_it_holds() {
 #[test]
 fn refuses_a_text_that_is_no_list_of_edits() {
     for text in ["", "{}", "null", "[1", "[] []"] {
-        let problems = edits_from_json(text).unwrap_err();
+        let problems = edits_from_json(text, Vec::new()).unwrap_err();
         let problem = &problems[0];
         assert_eq!(problem.code, ProblemCode::InvalidEdit, "{text}");
         assert_eq!(problem.edit_index, None, "{text}");

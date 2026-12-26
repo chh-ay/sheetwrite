@@ -11,8 +11,16 @@ const MAX_UTF8_BYTES_PER_CODE_UNIT = 3;
 /** Strings joined per `encodeInto` call, which bounds the temporary joined string. */
 const TEXT_PACK_CHUNK = 65_536;
 const NON_ASCII = /[^\0-\x7f]/;
-/** The kind of a text cell in the block calls. */
+/** Cell kinds of crates/base/src/cell_kind.rs. */
+const KIND_NUMBER = 1;
 const KIND_STRING = 2;
+const KIND_FORMULA = 8;
+// The layout of crates/document/src/cell_block/bytes.rs.
+const BLOCK_TAG = 0x4243_5753;
+const BLOCK_VERSION = 1;
+const PARTS_CONTENT = 1;
+/** The place of its text, then whether it has a held spill and a saved result: never. */
+const FORMULA_BYTES = 6;
 const NO_ENTRIES = /* @__PURE__ */ new Uint32Array(0);
 
 /**
@@ -75,6 +83,73 @@ function pack_cell_texts(kinds, texts) {
     if (kinds[index] === KIND_STRING) strings.push(texts?.[index] ?? "");
   }
   return packTexts(strings);
+}
+
+/** @param {ArrayBufferView} view */
+const bytes_of = (view) => new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+
+/**
+ * Pack a block of cells for an edit, which names it as `{ block: 0 }` in
+ * `values`. Cell (row, col) is at `col * rows + row`. What the cells hold
+ * is checked by the engine.
+ *
+ * @param {import("./loader.js").PackedCells} cells
+ * @returns {Uint8Array}
+ */
+export function packCellBlock(cells) {
+  const { rows, cols, numbers, formulaOffsets = NO_ENTRIES, formulaSources = [] } = cells;
+  const kinds = cells.kinds.slice();
+  const payloads = new Float64Array(kinds.length);
+  // A number is stored as its bits, and everything else as an integer of 8 bytes.
+  const integers = new Uint32Array(payloads.buffer);
+  formulaOffsets.forEach((offset, formula) => {
+    kinds[offset] = KIND_FORMULA;
+    integers[offset * 2] = formula;
+  });
+
+  const strings = [];
+  for (let index = 0; index < kinds.length; index++) {
+    const kind = kinds[index];
+    if (kind === KIND_NUMBER) payloads[index] = numbers?.[index] ?? 0;
+    else if (kind === KIND_STRING) {
+      integers[index * 2] = strings.push(cells.texts?.[index] ?? "") - 1;
+    } else if (kind !== KIND_FORMULA) integers[index * 2] = numbers?.[index] ?? 0;
+  }
+
+  const formulas = new Uint8Array(formulaSources.length * FORMULA_BYTES);
+  const formula_view = new DataView(formulas.buffer);
+  formulaSources.forEach((_source, formula) => {
+    formula_view.setUint32(formula * FORMULA_BYTES, strings.length + formula, true);
+  });
+  const { textBuf: text_buf, textOffsets: text_offsets } = packTexts([
+    ...strings,
+    ...formulaSources,
+  ]);
+  const text_ends = text_offsets.subarray(1);
+  // One run that holds all its entries; its lowest bit says so.
+  const run = Uint32Array.of(kinds.length * 2 + 1);
+  const parts = [
+    Uint32Array.of(BLOCK_TAG, BLOCK_VERSION, rows, cols),
+    Uint8Array.of(PARTS_CONTENT),
+    run,
+    kinds,
+    run,
+    payloads,
+    Uint32Array.of(text_buf.length),
+    text_buf,
+    Uint32Array.of(text_ends.length),
+    text_ends,
+    Uint32Array.of(formulaSources.length),
+    formulas,
+  ];
+
+  const bytes = new Uint8Array(parts.reduce((length, part) => length + part.byteLength, 0));
+  let at = 0;
+  for (const part of parts) {
+    bytes.set(bytes_of(part), at);
+    at += part.byteLength;
+  }
+  return bytes;
 }
 
 /**

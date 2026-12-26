@@ -313,7 +313,7 @@ impl Model {
         edits: &str,
         options: &EditOptions,
     ) -> EditResult {
-        self.apply_list(edits_from_json(edits).unwrap(), options)
+        self.apply_list(edits_from_json(edits, Vec::new()).unwrap(), options)
     }
 
     /// Also checks the list first, which has to say the same and to change nothing.
@@ -340,7 +340,11 @@ impl Model {
         edits: &str,
         options: &EditOptions,
     ) -> EditResult {
-        check_edits(edits_from_json(edits).unwrap(), self.in_steps(), options)
+        check_edits(
+            edits_from_json(edits, Vec::new()).unwrap(),
+            self.in_steps(),
+            options,
+        )
     }
 
     pub(super) fn in_steps(&mut self) -> ModelInSteps<'_> {

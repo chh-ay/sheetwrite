@@ -341,6 +341,20 @@ export declare function packTexts(texts: readonly string[]): {
   textOffsets: Uint32Array;
 };
 
+/** The cells of a block for {@link packCellBlock}, column by column. */
+export type PackedCells = Omit<CellBlock, "row" | "col" | "styles">;
+
+/**
+ * Pack the content of a block of cells for `CellStore.edit` and `check`. An
+ * edit names the block by its place in their list of blocks, and says where
+ * the cells go: `{ "action": "writeCells", "target": "Data!A1", "values":
+ * { "block": 0 } }`. The engine checks the cells, not this function.
+ *
+ * @param cells - The block's size and its cells, column by column.
+ * @returns The bytes that `CellStore.edit` and `check` take.
+ */
+export declare function packCellBlock(cells: PackedCells): Uint8Array;
+
 /**
  * What a formula conversion between editor and XLSX spelling needs to know of
  * a workbook's tables. Without it, a table's name alone and references without

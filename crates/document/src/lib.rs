@@ -258,6 +258,8 @@ pub use edits::edit::FillRule;
 pub use edits::edit::InsertShift;
 pub use edits::problems::change_problem;
 pub use edits::problems::steps_lost;
+pub use edits::received_block::blocks_from_bytes;
+pub use edits::received_block::ReceivedBlock;
 pub use edits::result::EditResult;
 pub use edits::result::EditStatus;
 pub use edits::result::NewPlace;
