@@ -236,14 +236,20 @@ pub(in crate::edits) fn closed_ranges(
     areas: &[Area],
 ) -> Vec<ProtectedRange> {
     let mut ranges = workbook.protected_ranges(sheet_id, areas);
-    ranges.retain(|range| {
-        // A range without a permission is closed to everyone.
-        range.permission.as_ref().is_none_or(|needed| {
-            !workbook.permissions().contains(needed) && !asked.given.contains(needed)
-        })
-    });
+    ranges.retain(|range| lacks_permission(range, workbook, asked));
 
     ranges
+}
+
+/// A range without a permission is closed to everyone.
+pub(in crate::edits) fn lacks_permission(
+    range: &ProtectedRange,
+    workbook: &dyn ProtectedWorkbook,
+    asked: &Asked<'_>,
+) -> bool {
+    range.permission.as_ref().is_none_or(|needed| {
+        !workbook.permissions().contains(needed) && !asked.given.contains(needed)
+    })
 }
 
 /// The cells of the areas that the range closes, as they are now. Ask once for all areas:

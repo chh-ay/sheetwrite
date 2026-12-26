@@ -522,6 +522,48 @@ impl<'a> MovedCells<'a> {
         }
     }
 
+    /// A protected range moves with single cells only when all of it does. Else cells come and
+    /// go, and it stays where it is. Whole lines adjust it. A sort never does.
+    pub(crate) fn follow_protected(&self, scope: &ObjectScope, areas: &Areas) -> AfterMove<Areas> {
+        match scope {
+            ObjectScope::Sheet(sheet_id) if self.adjusts_range(sheet_id, areas) => {
+                self.follow_areas(scope, areas)
+            }
+            ObjectScope::Sheet(_) | ObjectScope::Workbook => AfterMove::Same,
+        }
+    }
+
+    /// See [`Self::follow_protected`].
+    pub(crate) fn adjusts_range(&self, sheet_id: &SheetId, areas: &Areas) -> bool {
+        self.effect_on(sheet_id).is_some_and(|effect| {
+            let mut own = areas.as_slice().iter();
+            self.moves_lines() || own.all(|&area| self.takes_whole(&effect, area))
+        })
+    }
+
+    const fn moves_lines(&self) -> bool {
+        matches!(self.shift_on_sheet(), Some((_, Shift::Lines(_))))
+    }
+
+    /// Whether single cells move, and `area` with them, all of it and to one place.
+    fn takes_whole(&self, effect: &EffectOnSheet<'_>, area: Area) -> bool {
+        match effect {
+            EffectOnSheet::Shift(shift @ Shift::Part(_)) => {
+                let counts =
+                    |cells: Area| [Axis::Row, Axis::Column].map(|axis| cells.lines(axis).count());
+                matches!(shift.pieces(area).as_slice(), &[after] if after != area
+                    && counts(after) == counts(area)
+                    && self.on_the_sheet(after) == Some(after))
+            }
+            EffectOnSheet::Shift(Shift::Cut(cut)) | EffectOnSheet::CutAway(cut) => {
+                cut.source().covers(area)
+            }
+            EffectOnSheet::Shift(Shift::Lines(_))
+            | EffectOnSheet::PastedOver(_)
+            | EffectOnSheet::Sorted(_) => false,
+        }
+    }
+
     /// The cells of `area` stay together, or the edit is refused.
     pub(crate) fn follow_whole(&self, scope: &ObjectScope, area: Area) -> AfterMove<Area> {
         let after = match self.effect_in(scope) {
