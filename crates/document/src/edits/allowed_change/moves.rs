@@ -88,14 +88,7 @@ impl AllowedChange {
         workbook: &dyn EditedWorkbook,
         given: &Permissions,
     ) -> Judged<Vec<Self>> {
-        let mut problems = sort_problems(target, workbook, given);
-        // Excel can't change part of an array, also when all of it is among the rows.
-        let spills = workbook.spills(&target.sheet_area(target.area)).into_iter();
-        problems.extend(spills.map(|area| {
-            let cells = CalculatedCells::Spill { area };
-            fixed_problem(cells, target.sheet)
-        }));
-        none_or(problems)?;
+        none_or(sort_problems(target, workbook, given))?;
         let moved = RowSort::new(&target.sheet_area(target.area), order).map(Change::Permute);
         let remembered = keys_in_table(target, keys, workbook);
         let changes = moved.into_iter().chain(remembered);
@@ -347,8 +340,6 @@ pub(super) fn cut_problems(
     problems
 }
 
-/// Without the spills: only a new sort asks them. One that is taken back brings back rows
-/// that were there with their spills before.
 pub(super) fn sort_problems(
     target: &Target<'_>,
     workbook: &dyn EditedWorkbook,
@@ -359,6 +350,9 @@ pub(super) fn sort_problems(
     problems.extend(refused_on_sheet(sheet, SheetAction::Sort, workbook));
     problems.extend(locked_on_sheet(target, workbook).map(|cells| cells.problem));
     problems.extend(pivot_problem(target, workbook));
+    // Excel can't change part of an array, also when all of it is among the rows.
+    let spills = workbook.spills(&target.sheet_area(area)).into_iter();
+    problems.extend(spills.map(|own| fixed_problem(CalculatedCells::Spill { area: own }, sheet)));
 
     for range in &closed_ranges(workbook, given, &sheet.sheet_id, &[area]) {
         let closed = closed_cells(workbook, &sheet.sheet_id, range, area);

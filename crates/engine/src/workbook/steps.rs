@@ -1,12 +1,16 @@
 //! What the person can undo and do again.
 
+use std::collections::VecDeque;
+
 use sheetwrite_document::{Direction, FormulaReferences, OthersChange, StepLimits, UndoStep};
 
 /// The newest step is the last one of each list.
 #[derive(Debug, Default)]
 pub(super) struct Steps {
-    undo: Vec<UndoStep>,
-    redo: Vec<UndoStep>,
+    undo: VecDeque<UndoStep>,
+    redo: VecDeque<UndoStep>,
+    /// Of all steps that can be undone.
+    undo_bytes: usize,
     limits: StepLimits,
 }
 
@@ -39,21 +43,22 @@ impl Steps {
             }
             Finished::RestOfNewest(rest) => {
                 go_past(&mut self.redo, rest.what_stays(), formulas);
-                if let Some(newest) = self.undo.last_mut() {
+                if let Some(mut newest) = self.take(Direction::Undo) {
                     newest.join(rest);
-                    self.drop_oldest();
+                    self.put(Direction::Undo, newest);
                 }
             }
             Finished::WithoutStep(done) => {
                 go_past(&mut self.redo, done.clone(), formulas);
                 go_past(&mut self.undo, done, formulas);
+                self.count_bytes();
             }
         }
     }
 
     pub(super) fn place_of(&self, revision: u32) -> StepPlace {
         let is_it = |step: &UndoStep| step.revision() == revision;
-        if self.undo.last().is_some_and(is_it) {
+        if self.undo.back().is_some_and(is_it) {
             StepPlace::Newest
         } else if self.redo.iter().any(is_it) {
             StepPlace::Undone
@@ -63,11 +68,18 @@ impl Steps {
     }
 
     pub(super) fn take(&mut self, direction: Direction) -> Option<UndoStep> {
-        self.list(direction).pop()
+        let step = self.list(direction).pop_back()?;
+        if direction == Direction::Undo {
+            self.undo_bytes -= step.byte_length();
+        }
+        Some(step)
     }
 
     pub(super) fn put(&mut self, direction: Direction, step: UndoStep) {
-        self.list(direction).push(step);
+        if direction == Direction::Undo {
+            self.undo_bytes = self.undo_bytes.saturating_add(step.byte_length());
+        }
+        self.list(direction).push_back(step);
         self.drop_oldest();
     }
 
@@ -80,34 +92,35 @@ impl Steps {
         formulas: &dyn FormulaReferences,
     ) {
         go_past(self.list(direction), rest, formulas);
+        self.count_bytes();
     }
 
-    const fn list(&mut self, direction: Direction) -> &mut Vec<UndoStep> {
+    const fn list(&mut self, direction: Direction) -> &mut VecDeque<UndoStep> {
         match direction {
             Direction::Undo => &mut self.undo,
             Direction::Redo => &mut self.redo,
         }
     }
 
+    fn count_bytes(&mut self) {
+        let lengths = self.undo.iter().map(UndoStep::byte_length);
+        self.undo_bytes = lengths.fold(0, usize::saturating_add);
+    }
+
     /// The newest step stays even when it is larger than all of them may be.
     fn drop_oldest(&mut self) {
-        let mut bytes = 0_usize;
-        let kept = self
-            .undo
-            .iter()
-            .rev()
-            .enumerate()
-            .take_while(|(count, step)| {
-                bytes = bytes.saturating_add(step.byte_length());
-                *count == 0 || (*count < self.limits.steps_max && bytes <= self.limits.bytes_max)
-            });
-        let kept_count = kept.count();
-        self.undo.drain(..self.undo.len() - kept_count);
+        while self.undo.len() > 1
+            && (self.undo.len() > self.limits.steps_max || self.undo_bytes > self.limits.bytes_max)
+        {
+            if let Some(oldest) = self.undo.pop_front() {
+                self.undo_bytes -= oldest.byte_length();
+            }
+        }
     }
 }
 
 fn go_past(
-    steps: &mut Vec<UndoStep>,
+    steps: &mut VecDeque<UndoStep>,
     mut theirs: Vec<OthersChange>,
     formulas: &dyn FormulaReferences,
 ) {

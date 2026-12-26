@@ -4,7 +4,7 @@ use sheetwrite_base::{Area, LineShift, Shift};
 
 use super::moves::{cut_problems, shift_problems, sort_problems};
 use super::AllowedChange;
-use crate::block_area::cells_of_lines;
+use crate::block_area::{area_of_block, cells_of_lines};
 use crate::cell_block::{BlockCell, CellOffset};
 use crate::change::after_earlier_lines::AfterEarlier;
 use crate::change::{on_sheet, Change, ChangeRefusal, NoRoom, WrittenCells};
@@ -45,6 +45,7 @@ impl From<ChangeRefusal> for NotUndone {
 type AreasOfChanges = Vec<Vec<Area>>;
 
 /// The cells of a change that are closed to the caller.
+#[derive(Default)]
 struct ClosedOfChange {
     locked: Vec<Area>,
     /// No undo opens these. The value would only stop the pivot.
@@ -76,7 +77,8 @@ impl AllowedChange {
         let mut problems = Vec::new();
         for change in part {
             let closed = move_problems(change, workbook, given)?;
-            // As for cells: a row that the sort itself has closed may be opened again.
+            // As for cells: what the sort itself has closed may be opened again, such as a row
+            // that is locked in its new place, or an array that fills only there.
             let is_opened = !closed.is_empty()
                 && matches!(change, Change::Permute(_))
                 && workbook
@@ -103,7 +105,13 @@ impl AllowedChange {
         workbook: &mut impl UndoableWorkbook,
         given: &Permissions,
     ) -> Result<UndoneCells, ChangeRefusal> {
-        let before = closed_in(changes, workbook, given)?;
+        let mut before = closed_in(changes, workbook, given)?;
+        for (closed, change) in before.iter_mut().zip(changes) {
+            // The blank cells of an inserted row, for example, which are written once more.
+            if is_there_already(change, workbook) {
+                *closed = ClosedOfChange::default();
+            }
+        }
         let left_out = stays_closed(changes, &before, workbook, given)?;
         let allowed = without(changes, &left_out)?;
 
@@ -234,11 +242,7 @@ fn closed_of(
     workbook: &impl UndoableWorkbook,
     given: &Permissions,
 ) -> Result<ClosedOfChange, ChangeRefusal> {
-    let mut found = ClosedOfChange {
-        locked: Vec::new(),
-        filled_by_pivots: Vec::new(),
-        problems: Vec::new(),
-    };
+    let mut found = ClosedOfChange::default();
     let Some(WrittenCells { sheet_id, areas }) = asked_cells(change, workbook) else {
         return Ok(found);
     };
@@ -266,6 +270,19 @@ fn closed_of(
     }
 
     Ok(found)
+}
+
+fn is_there_already(change: &Change, workbook: &impl UndoableWorkbook) -> bool {
+    let Change::Cells {
+        sheet,
+        first,
+        block,
+    } = change
+    else {
+        return false;
+    };
+    area_of_block(*first, block.size())
+        .is_some_and(|area| workbook.holds(&on_sheet(sheet, area), block))
 }
 
 fn filled_by_pivots(target: &Target<'_>, workbook: &dyn EditedWorkbook) -> Vec<RefusedCells> {

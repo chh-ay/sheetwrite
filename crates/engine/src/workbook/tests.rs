@@ -515,14 +515,15 @@ fn pushed_cells_come_back_beside_any_line_of_somebody_else() {
     }
 }
 
-/// My sort brought "Done" into the range, so its row is locked now. It wasn't before.
+/// My sort brought "Done" into row 1, so it is locked now, and the sort doesn't take all of
+/// its cells along. It wasn't locked before.
 #[test]
 fn a_sort_that_locked_a_row_can_be_undone() {
     let mut workbook = empty();
     write(&mut workbook, "Data!A1:A2", r#"[["Blue"],["Done"]]"#);
     protect(
         &mut workbook,
-        r#"{"id":"r1","areas":["B1"],"lockedWhen":"=$A1=\"Done\""}"#,
+        r#"{"id":"r1","areas":["B1:C1"],"lockedWhen":"=$A1=\"Done\""}"#,
     );
     make(&mut workbook, SORT_DOWN);
     assert_eq!(shown(&workbook), ["Done", "", "Blue", ""]);
@@ -550,9 +551,12 @@ fn an_inserted_row_can_go_again_where_no_row_may_be_deleted() {
         .unwrap();
     make(&mut workbook, INSERT_ROW_1);
 
-    let undone = workbook.undo(&UndoOptions::default());
-
-    assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+    for _ in 0..2 {
+        let undone = workbook.undo(&UndoOptions::default());
+        assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+        let redone = workbook.redo(&UndoOptions::default());
+        assert_eq!(redone.status, EditStatus::Changed, "{redone:?}");
+    }
 }
 
 /// No row moves, but the table remembers the keys.
@@ -565,6 +569,45 @@ fn sorting_a_sorted_table_can_be_undone() {
     let undone = workbook.undo(&UndoOptions::default());
 
     assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+}
+
+/// The locked rows can be sorted back, as each keeps its lock. The cell that I wrote before
+/// the sort is in one of them.
+#[test]
+fn cells_that_were_written_before_a_sort_ask_their_locks() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1:A2", "[[1],[2]]");
+    write(&mut workbook, "Data!B2", r#"[["x"]]"#);
+    let edits =
+        format!(r#"[{{"action":"writeCells","target":"Data!A2","values":[[9]]}},{SORT_DOWN}]"#);
+    let made = workbook.edit(edits_from_json(&edits).unwrap(), &EditOptions::default());
+    assert_eq!(made.status, EditStatus::Changed, "{made:?}");
+    protect(
+        &mut workbook,
+        r#"{"id":"r1","areas":["A1:B6"],"lockedWhen":"=$B1=\"x\""}"#,
+    );
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(codes(&undone), [ProblemCode::Locked]);
+    assert_eq!(shown(&workbook), ["9", "x", "1", ""]);
+}
+
+#[test]
+fn the_oldest_steps_go_when_there_are_more_than_200() {
+    let mut workbook = empty();
+    for number in 1..=203 {
+        write(&mut workbook, "Data!A1", &format!("[[{number}]]"));
+    }
+
+    for _ in 0..200 {
+        let undone = workbook.undo(&UndoOptions::default());
+        assert_eq!(undone.status, EditStatus::Changed);
+    }
+
+    assert_eq!(shown(&workbook), ["3", "", "", ""]);
+    let undone = workbook.undo(&UndoOptions::default());
+    assert_eq!(undone.status, EditStatus::Unchanged);
 }
 
 fn insert_row_with(workbook: &mut Workbook, options: &EditOptions) {
