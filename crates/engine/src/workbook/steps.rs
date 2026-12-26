@@ -144,5 +144,4 @@ fn go_past(
 
     // These couldn't be fitted. They would write to the wrong cells.
     steps.drain(..steps.len() - fitted_count);
-    steps.retain(|step| !step.is_empty());
 }

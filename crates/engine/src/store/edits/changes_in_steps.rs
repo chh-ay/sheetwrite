@@ -199,7 +199,13 @@ impl ChangesInSteps<'_> {
             EditPart::Move(own) => {
                 self.write_in_place(&own.before, made_by, &mut back.before)?;
                 self.store.note_results_before_move(&own.moved);
+                let saved = if made_by == MadeBy::Peer {
+                    self.store.saved_sheets_of(&own.moved)
+                } else {
+                    Vec::new()
+                };
                 let made = self.store.make_move_of(own, made_by)?;
+                self.store.mark_sheets_saved(&saved);
                 back.moved = Some(made.back);
                 self.write_in_place(made.left, made_by, &mut back.after)
             }
@@ -227,8 +233,16 @@ impl ChangesInSteps<'_> {
             let cells: Vec<_> = cells.collect();
             let checked = self.store.checked(&cells, UnsavedLimit::OfWholeEdit)?;
             let before = self.store.changes_back(&checked)?;
+            let saved = if made_by == MadeBy::Peer {
+                self.store.cells_saved_by(&checked)
+            } else {
+                Vec::new()
+            };
             self.store.note_results_of(&checked);
             self.store.write_checked(&checked, self.revision)?;
+            for (sheet, places) in saved {
+                self.store.sheets[sheet].cells.mark_saved(places);
+            }
             back.extend(before.into_iter().map(InPlaceChange::from));
         }
         Ok(())

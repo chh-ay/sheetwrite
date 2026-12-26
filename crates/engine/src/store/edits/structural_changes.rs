@@ -139,17 +139,40 @@ impl CellStore {
     /// Notes every result of the sheets whose cells the change moves, for an edit that
     /// may be taken back.
     pub(super) fn note_results_before_move(&mut self, moved: &MoveChange) {
+        for sheet in self.sheets_of_move(moved) {
+            let places = self.places_with_results(sheet);
+            self.sheets[sheet]
+                .cells
+                .note_all_results(places.into_iter());
+        }
+    }
+
+    fn sheets_of_move(&self, moved: &MoveChange) -> Vec<SheetHandle> {
         let sheet_ids = match moved {
             MoveChange::Shift { sheet, .. } => vec![sheet],
             MoveChange::CutToSheet { source, target, .. } => vec![source, target],
             MoveChange::Permute(sort) => vec![sort.sheet_id()],
         };
+        let sheets = sheet_ids.into_iter();
+        sheets.filter_map(|id| self.tabs.with_id(id)).collect()
+    }
 
-        for sheet in sheet_ids.into_iter().filter_map(|id| self.tabs.with_id(id)) {
-            let places = self.places_with_results(sheet);
-            self.sheets[sheet]
-                .cells
-                .note_all_results(places.into_iter());
+    /// The sheets of a move on which no cell waits to be saved, so none does after a move
+    /// that the server has made.
+    pub(super) fn saved_sheets_of(&self, moved: &MoveChange) -> Vec<SheetHandle> {
+        let mut sheets = self.sheets_of_move(moved);
+        sheets.retain(|&sheet| {
+            let cells = &self.sheets[sheet].cells;
+            cells.has_unsaved_marks() && cells.unsaved_places().next().is_none()
+        });
+        sheets
+    }
+
+    pub(super) fn mark_sheets_saved(&mut self, sheets: &[SheetHandle]) {
+        for &sheet in sheets {
+            let cells = &mut self.sheets[sheet].cells;
+            let moved: Vec<_> = cells.unsaved_places().collect();
+            cells.mark_saved(moved);
         }
     }
 

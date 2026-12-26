@@ -1,6 +1,6 @@
 //! Physical source cells, calculated slots, paging and borrowed read runs.
 
-use crate::convert::u32_from_usize;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::derived::{decode_cell, encode_cell};
 use crate::graph::DirtyRect;
 use crate::types::{
@@ -911,6 +911,25 @@ impl CellStorage {
         paged
             .flat_map(|own| own.unsaved_places())
             .map(|(row, column)| (u32_from_usize(row), u32_from_usize(column)))
+    }
+
+    /// Whether cells wait here to be saved in a data source.
+    pub(crate) const fn has_unsaved_marks(&self) -> bool {
+        self.paged.is_some()
+    }
+
+    pub(crate) fn is_unsaved(&self, row: usize, column: usize) -> bool {
+        let paged = self.paged.as_ref();
+        paged.is_some_and(|own| own.is_dirty(row, column))
+    }
+
+    pub(crate) fn mark_saved(&mut self, places: impl IntoIterator<Item = (u32, u32)>) {
+        self.changed();
+        if let Some(paged) = &mut self.paged {
+            for (row, column) in places {
+                paged.mark_clean(usize_from_u32(row), usize_from_u32(column));
+            }
+        }
     }
 
     pub(crate) fn mark_range_clean(

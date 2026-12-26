@@ -1,5 +1,6 @@
 mod copies;
 mod findings;
+mod must_hold;
 
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
@@ -175,10 +176,10 @@ fn an_undo_that_opens_a_row_writes_to_it() {
     assert_eq!(shown(&workbook), ["1", "Open", "", ""]);
 }
 
-/// Taken together, the undo would open the row. But the cell that opens it is closed for
-/// another reason and stays as it is.
+/// The person's own "Done" closed the row, so it doesn't stop the undo. Only the cell that
+/// somebody has closed since stays.
 #[test]
-fn an_undo_does_not_write_to_a_row_that_only_its_left_out_cell_would_open() {
+fn an_undo_writes_to_a_row_that_its_own_edit_closed() {
     let mut workbook = empty();
     protect(&mut workbook, ROWS_THAT_ARE_DONE);
     write(&mut workbook, "Data!A1:B1", r#"[[1,"Open"]]"#);
@@ -187,8 +188,8 @@ fn an_undo_does_not_write_to_a_row_that_only_its_left_out_cell_would_open() {
 
     let result = workbook.undo(&skipping());
 
-    assert_eq!(result.status, EditStatus::Unchanged, "{result:?}");
-    assert_eq!(shown(&workbook), ["5", "Done", "", ""]);
+    assert_eq!(result.status, EditStatus::Changed, "{result:?}");
+    assert_eq!(shown(&workbook), ["1", "Done", "", ""]);
 }
 
 #[test]

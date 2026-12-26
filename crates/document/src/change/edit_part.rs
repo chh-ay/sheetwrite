@@ -141,7 +141,7 @@ impl EditPart {
         }
     }
 
-    /// Of the cells and styles. Everything else is small.
+    /// Of the cells, the styles and the order of a sort. Everything else is small.
     fn byte_length(&self) -> usize {
         let held = self.in_place().map(|change| {
             let of_cells = match change {
@@ -150,7 +150,14 @@ impl EditPart {
             };
             size_of_val(change) + of_cells
         });
-        size_of::<Self>() + held.sum::<usize>()
+        let of_sort = match self {
+            Self::Move(MovePart {
+                moved: MoveChange::Permute(sort),
+                ..
+            }) => size_of_val(sort.order().as_slice()),
+            Self::Move(_) | Self::InPlace(_) => 0,
+        };
+        size_of::<Self>() + held.sum::<usize>() + of_sort
     }
 }
 

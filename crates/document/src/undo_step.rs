@@ -172,8 +172,9 @@ impl UndoStep {
         self.edits.splice(0..0, later.edits);
     }
 
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
+    /// Others have removed or changed everything that it was about. It stays in the list: else
+    /// the next undo would take back an older edit without a word.
+    pub(crate) fn is_empty(&self) -> bool {
         self.edits.iter().all(UndoOfEdit::is_empty)
     }
 
@@ -224,11 +225,10 @@ impl UndoStep {
             }
         }
 
-        left_out.sort_by(|one, next| one.sheet_id.cmp(&next.sheet_id));
-        left_out.dedup();
+        let each_once: OthersCells = left_out.into_iter().collect();
         Ok(LeftOfStep::Parts {
             parts,
-            others: left_out,
+            others: each_once.areas(),
         })
     }
 }

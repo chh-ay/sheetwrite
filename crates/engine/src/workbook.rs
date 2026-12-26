@@ -37,10 +37,10 @@ impl Workbook {
 
     /// Makes all the edits, or none of them when one is refused.
     pub fn edit(&mut self, edits: Vec<Edit>, options: &EditOptions) -> EditResult {
-        let completed = options.completes.map(|first| self.steps.place_of(first));
-        if completed == Some(StepPlace::Undone) {
+        if self.completes_undone(options) {
             return EditResult::unchanged(self.store.local_revision());
         }
+        let completed = options.completes.map(|first| self.steps.place_of(first));
 
         let (result, made) = self.open(WholeEdit::New, |workbook| {
             apply_edits(edits, workbook, options)
@@ -59,9 +59,18 @@ impl Workbook {
         result
     }
 
+    fn completes_undone(&self, options: &EditOptions) -> bool {
+        let first = options.completes;
+        first.is_some_and(|first| self.steps.place_of(first) == StepPlace::Undone)
+    }
+
     /// Says what [`Self::edit`] would do. It takes `&mut self` because a lock can need a
     /// result that isn't calculated yet.
     pub fn check(&mut self, edits: Vec<Edit>, options: &EditOptions) -> EditResult {
+        if self.completes_undone(options) {
+            return EditResult::unchanged(self.store.local_revision());
+        }
+
         self.open(WholeEdit::New, |workbook| {
             check_edits(edits, workbook, options)
         })

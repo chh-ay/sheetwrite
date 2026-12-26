@@ -6,6 +6,7 @@ use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, PartShift, Sh
 
 use super::{invalid, not_possible, Planner};
 use crate::address::A1Reference;
+use crate::block_area::cells_that_shift;
 use crate::edits::allowed_change::{AllowedChange, Judged};
 use crate::edits::closed_cells::Asked;
 use crate::edits::edit::{DeleteShift, DestinationMode, EditAction, InsertShift};
@@ -154,23 +155,19 @@ impl Planner<'_> {
         )?;
 
         match part.shift() {
-            LineShift::Insert(inserted) => {
-                self.push_cells(target, part, inserted, last);
+            LineShift::Insert(_) => {
+                self.push_cells(target, part);
                 Ok(())
             }
-            LineShift::Remove(removed) => self.pull_cells(target, part, removed, last),
+            LineShift::Remove(_) => self.pull_cells(target, part),
             LineShift::Move(_) => Err(not_possible(EditAction::MoveCells)),
         }
     }
 
-    fn push_cells(&mut self, target: &Target<'_>, part: PartShift, inserted: Lines, last: u32) {
+    fn push_cells(&mut self, target: &Target<'_>, part: PartShift) {
         let shift = Shift::Part(part);
-        let pushed = last
-            .checked_sub(inserted.count())
-            .and_then(|end| Lines::between(inserted.axis(), inserted.first(), end));
-        if let Some(along) = pushed {
-            let places = part.shift().split(target.area.with_lines(along));
-            self.keep_shift(target.sheet, shift, places);
+        if let Some(pushed) = cells_that_shift(target.sheet.cells, part) {
+            self.keep_shift(target.sheet, shift, part.shift().split(pushed));
             return;
         }
 
@@ -182,16 +179,9 @@ impl Planner<'_> {
         }
     }
 
-    fn pull_cells(
-        &mut self,
-        target: &Target<'_>,
-        part: PartShift,
-        removed: Lines,
-        last: u32,
-    ) -> Result<(), Refusal> {
-        if let Some(behind) = Lines::between(removed.axis(), removed.last() + 1, last) {
-            let places = part.shift().split(target.area.with_lines(behind));
-            self.keep_shift(target.sheet, Shift::Part(part), places);
+    fn pull_cells(&mut self, target: &Target<'_>, part: PartShift) -> Result<(), Refusal> {
+        if let Some(behind) = cells_that_shift(target.sheet.cells, part) {
+            self.keep_shift(target.sheet, Shift::Part(part), part.shift().split(behind));
             return Ok(());
         }
 

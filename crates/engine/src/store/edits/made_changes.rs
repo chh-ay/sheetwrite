@@ -139,6 +139,40 @@ impl CellStore {
         }
     }
 
+    /// Cells that hold just what the server has once these changes are written. When it only
+    /// has the style, a cell that waits to be saved goes on waiting.
+    pub(super) fn cells_saved_by(
+        &self,
+        checked: &CheckedChanges<'_>,
+    ) -> Vec<(SheetHandle, Vec<Place>)> {
+        let waiting = |write: &&CellWrite<'_>| self.sheets[write.sheet].cells.has_unsaved_marks();
+        let writes = checked.writes.iter().filter(waiting);
+        let saved = writes.map(|write| {
+            let cells = &self.sheets[write.sheet].cells;
+            let is_saved = |&(row, column): &Place| {
+                !cells.is_unsaved(usize_from_u32(row), usize_from_u32(column))
+            };
+            let places = match write.cells {
+                WrittenCells::Block(area, block) if block.content().is_some() => {
+                    cells_of(area).collect()
+                }
+                WrittenCells::Block(area, _) => cells_of(area).filter(is_saved).collect(),
+                WrittenCells::Scattered(all) | WrittenCells::Followed(all) => {
+                    let places = all.places().iter().copied().map(place);
+                    let has_content = all.block().content().is_some();
+                    places.filter(|at| has_content || is_saved(at)).collect()
+                }
+                WrittenCells::Cleared(area) => self.filled_cells(write.sheet_id, area).collect(),
+                WrittenCells::Styles(styles) => {
+                    let places = styled_cells(styles).map(|(at, _)| at);
+                    places.filter(is_saved).collect()
+                }
+            };
+            (write.sheet, places)
+        });
+        saved.collect()
+    }
+
     fn note_results_in(&mut self, write: &CellWrite<'_>) {
         let places: Vec<Place> = match write.cells {
             WrittenCells::Block(area, _) | WrittenCells::Cleared(area) => cells_of(area).collect(),
