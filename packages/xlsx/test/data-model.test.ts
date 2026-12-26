@@ -1710,6 +1710,75 @@ it("writes numbers of a measure as DAX reads them, and no double minus, which st
   expect(await saved_with("=SUM(Orders[Amount])--1")).toEqual({ dax: undefined, told: true });
 });
 
+it("names a summary as Excel's data model does when two tables have a column of the same name", async () => {
+  const over = (table_id: string, group: string, amount: string, row: number): PivotDefinition => ({
+    id: `over-${table_id}`,
+    name: `Over ${table_id}`,
+    source: {
+      model: {
+        table: table_id,
+        fields: [
+          { table: table_id, column: group },
+          { table: table_id, column: amount },
+        ],
+      },
+    },
+    anchor: { row, col: 0 },
+    rows: [0],
+    columns: [],
+    values: [{ field: 1, aggregation: "SUM" }],
+  });
+  const input = authored({ relationships: [orders_to_customers] }, [
+    over("orders", "customer", "amount", 4),
+    over("customers", "id", "region", 12),
+  ]);
+  const data = sheetAt(input);
+  data.rowCount = 20;
+  const customers = data.tables?.find(({ id }) => id === "customers");
+  if (customers?.columns[1]) customers.columns[1].name = "Amount";
+  const amounts: Record<string, string | number> = { Region: "Amount", East: 100, West: 200 };
+  for (const cell of data.cells.flatMap((block) => block.cells)) {
+    if (cell.value.kind !== "literal" || typeof cell.value.value !== "string") continue;
+    cell.value = { kind: "literal", value: amounts[cell.value.value] ?? cell.value.value };
+  }
+  const file = withoutSidecar(await sheetwriteWorkbookBackend.toXlsxWorkbook(input));
+
+  /** The measure that each pivot shows, by the pivot's name. */
+  const shown = (bytes: Uint8Array) =>
+    Object.fromEntries(
+      Object.keys(unzipSync(bytes)).flatMap((part) => {
+        const number = /pivotTable(\d+)\.xml$/.exec(part)?.[1];
+        if (number === undefined) return [];
+        const cache = partText(bytes, `xl/pivotCache/pivotCacheDefinition${number}.xml`);
+        return [
+          [
+            / name="(Over [^"]*)"/.exec(partText(bytes, part))?.[1],
+            /<cacheField name="\[Measures\]\.\[([^\]]*)\]"/.exec(cache)?.[1],
+          ],
+        ];
+      }),
+    );
+  const names = shown(file);
+  expect(new Set(Object.values(names))).toEqual(new Set(["Sum of Amount", "Sum of Amount 2"]));
+
+  for (const gone of Object.keys(names)) {
+    const { saved, warnings } = await saved_after(file, (snapshot) => {
+      const owner = sheetAt(snapshot);
+      owner.pivots = owner.pivots?.filter(({ name }) => name !== gone);
+    });
+    const { [gone]: _gone, ...others } = names;
+    expect(shown(saved)).toEqual(others);
+    expect(warnings.flatMap(({ lost }) => lost ?? [])).toEqual([]);
+  }
+  // As when their sheets change places.
+  const swapped = await saved_after(file, (snapshot) => {
+    const [first, second] = sheetAt(snapshot).pivots ?? [];
+    if (first && second) [first.id, second.id] = [second.id, first.id];
+    sheetAt(snapshot).pivots?.reverse();
+  });
+  expect(shown(swapped.saved)).toEqual(names);
+});
+
 it("asks before a pivot over the data model stays in the file only as cells", async () => {
   const measured: PivotDefinition = { ...by_region, values: [{ measure: "total" }] };
   const file = await sheetwriteWorkbookBackend.toXlsxWorkbook(

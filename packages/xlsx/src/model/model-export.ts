@@ -56,19 +56,22 @@ import { isOwnModel } from "./backup-read.js";
 import { DAX_FUNCTIONS } from "./dax-functions.js";
 import { DAX_PIECES, daxTable, withDaxTables } from "./dax-pieces.js";
 import {
+  AGGREGATION_FUNCTIONS,
   heldValues,
   type Model,
   type ModelColumn,
   type ModelColumnType,
   type ModelHierarchy,
+  type ModelImplicitMeasure,
   type ModelMeasure,
   type ModelNames,
   type ModelRelationship,
   type ModelTable,
   writeItemData,
 } from "./item-data.js";
+import { type ExcelSummary, readExcelSummaries } from "./measure-import.js";
 import { modelNamesFormula, type PivotFormulaTarget } from "./model-formula.js";
-import { type ModelPivotPlan, planModelPivots } from "./model-pivot-plan.js";
+import { IMPLICIT_MEASURES, type ModelPivotPlan, planModelPivots } from "./model-pivot-plan.js";
 import { type ModelPivotParts, modelPivotParts } from "./model-pivot.js";
 import { type ExcelColumn, readExcelColumns } from "./relationship-import.js";
 import {
@@ -901,6 +904,7 @@ function filter_values(
 function model_of_names(
   kept: XlsxSourceDataModel,
   excel_columns: ReadonlyMap<string, readonly ExcelColumn[]>,
+  summaries: readonly ExcelSummary[],
   snapshot: WorkbookSnapshot,
   content: XlsxWorkbookExportContext,
   stored: StoredWrites,
@@ -961,7 +965,18 @@ function model_of_names(
     if (from < 0 || to < 0) return [];
     return [{ fromTable: from, toTable: to, active: true }];
   });
-  return { model: { tables, relationships, measures }, positions };
+  const same = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
+  const implicit = summaries.flatMap(({ name, summary, table, column }): ModelImplicitMeasure[] => {
+    const at = tables.findIndex((candidate) => same(candidate.name, table));
+    const index = tables[at]?.columns.findIndex((candidate) => same(candidate.name, column)) ?? -1;
+    const aggregation = Object.values(IMPLICIT_MEASURES).find(
+      (kind) => kind && AGGREGATION_FUNCTIONS[kind.aggregation] === summary,
+    )?.aggregation;
+    return index < 0 || aggregation === undefined
+      ? []
+      : [{ name, table: at, column: index, aggregation }];
+  });
+  return { model: { tables, relationships, measures, implicitMeasures: implicit }, positions };
 }
 
 /**
@@ -983,10 +998,18 @@ export function slopPivotsOverKeptModel(
   const bytes =
     snapshot.workbook.xlsxSource && retainedPartBytes(snapshot.workbook.xlsxSource, part ?? "");
   const columns = bytes && readExcelColumns(bytes, context.limits.maxEntryUncompressedBytes);
-  if (columns === undefined) {
+  if (!bytes || !columns) {
     return { ...preserved, modelPivot: () => "the tables in Excel's data model can't be read" };
   }
-  const { model: names, positions } = model_of_names(kept, columns, snapshot, content, stored);
+  const summaries = readExcelSummaries(bytes, context.limits.maxEntryUncompressedBytes);
+  const { model: names, positions } = model_of_names(
+    kept,
+    columns,
+    summaries,
+    snapshot,
+    content,
+    stored,
+  );
   const { model: _model, ...pivots } = written_pivots(
     snapshot,
     content,

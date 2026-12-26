@@ -6,7 +6,7 @@
  * [MS-XLDM] 2.2.2 and the ASSL `Command` element), whose text is
  * `CREATE MEASURE 'Table'[Name]=<DAX>;`. A measure Excel made for a pivot's
  * summary of a column is `CREATE MEASURE [Model].'Table'[Sum of Amount]=…`;
- * it belongs to that pivot, so import leaves it out.
+ * it belongs to that pivot, so import leaves it out, and a pivot over the kept model names it.
  */
 
 import { readBackupFile } from "./backup-read.js";
@@ -40,8 +40,8 @@ function unescape_text(value: string): string {
     .replaceAll("&amp;", "&");
 }
 
-/** The measures that the `CREATE MEASURE` statements of one command text define. */
-function command_measures(text: string): ExcelMeasure[] {
+/** The measures of one command text: those that Excel made for a pivot (`implicit`), or the others. */
+function command_measures(text: string, implicit: boolean): ExcelMeasure[] {
   const starts = [...text.matchAll(CREATE_MEASURE)].map((match) => ({
     index: match.index,
     end: match.index + match[0].length,
@@ -49,7 +49,7 @@ function command_measures(text: string): ExcelMeasure[] {
   return starts.flatMap((start, position) => {
     const statement = text.slice(start.end, starts[position + 1]?.index ?? text.length);
     const head = MEASURE_HEAD.exec(statement);
-    if (head === null || head[1] !== undefined) return [];
+    if (head === null || (head[1] !== undefined) !== implicit) return [];
     const table = head[2]?.replaceAll("''", "'") ?? head[3] ?? "";
     const name = (head[4] ?? "").replaceAll("]]", "]");
     // The statement ends at its last `;`; a `;` inside a string stays in the DAX.
@@ -62,15 +62,41 @@ function command_measures(text: string): ExcelMeasure[] {
 
 /**
  * The measures of the data model in `part`, Excel's `item.data`, or undefined
- * when its MDX script cannot be read. `maxBytes` bounds the script's size.
+ * when its MDX script cannot be read. `maxBytes` bounds the script's size;
+ * `implicit` gives the measures that Excel made for pivots instead.
  */
-export function readExcelMeasures(part: Uint8Array, maxBytes: number): ExcelMeasure[] | undefined {
+export function readExcelMeasures(
+  part: Uint8Array,
+  maxBytes: number,
+  implicit = false,
+): ExcelMeasure[] | undefined {
   const script = readBackupFile(part, (path) => MDX_SCRIPT.test(path), maxBytes);
   if (script === undefined) return undefined;
   const xml = new TextDecoder("utf-8").decode(script);
   return [...xml.matchAll(/<Text>([^<]*)<\/Text>/gu)].flatMap((match) =>
-    command_measures(unescape_text(match[1] ?? "")),
+    command_measures(unescape_text(match[1] ?? ""), implicit),
   );
+}
+
+/** A measure that Excel made for a pivot's summary of a column, such as `SUM('Orders'[Amount])`. */
+export interface ExcelSummary {
+  readonly name: string;
+  readonly summary: string;
+  readonly table: string;
+  readonly column: string;
+}
+
+const SUMMARY = /^(\w+)\('((?:[^']|'')+)'\[((?:[^\]]|\]\])+)\]\)$/u;
+
+/** The summaries that Excel's data model in `part` has for its pivots. */
+export function readExcelSummaries(part: Uint8Array, maxBytes: number): ExcelSummary[] {
+  return (readExcelMeasures(part, maxBytes, true) ?? []).flatMap(({ name, expression }) => {
+    const [, summary, table, column] = SUMMARY.exec(expression) ?? [];
+    if (summary === undefined || table === undefined || column === undefined) return [];
+    return [
+      { name, summary, table: table.replaceAll("''", "'"), column: column.replaceAll("]]", "]") },
+    ];
+  });
 }
 
 /**

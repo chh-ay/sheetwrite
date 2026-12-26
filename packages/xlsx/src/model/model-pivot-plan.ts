@@ -99,13 +99,17 @@ class PivotResolver {
     const dated =
       column.type === "date" && (kind.aggregation === "Min" || kind.aggregation === "Max");
     if (!numeric && !dated && kind.aggregation !== "Count") return undefined;
-    const existing = this.implicit.find(
-      (measure) =>
-        measure.table === field.table &&
-        measure.column === field.column &&
-        measure.aggregation === kind.aggregation,
-    );
+    const same = (measure: ModelImplicitMeasure) =>
+      measure.table === field.table &&
+      measure.column === field.column &&
+      measure.aggregation === kind.aggregation;
+    const existing = this.implicit.find(same);
     if (existing) return existing.name;
+    if (this.model.implicitMeasures) {
+      const in_model = this.model.implicitMeasures.find(same);
+      if (in_model) this.implicit.push(in_model);
+      return in_model?.name;
+    }
     // Excel numbers a caption another name already has: Sum of Amount 2.
     let name = `${kind.prefix} ${column.name}`;
     for (let suffix = 2; this.taken.has(name.toLowerCase()); suffix++) {
