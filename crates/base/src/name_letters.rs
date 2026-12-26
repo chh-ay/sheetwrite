@@ -1,4 +1,26 @@
-//! Which characters a name goes on with.
+//! Which characters a name is made of.
+
+/// Whether a table's name, a defined name or one in LET can start with it, beside `_` and `\`.
+/// Excel 16.0 (build 20625) takes an emoji, `→` and `½` there, but not `€`, as recorded.
+#[must_use]
+pub fn starts_name(character: char) -> bool {
+    character.is_alphabetic()
+        || matches!(character, '¼'..='¾' | '\u{2190}'..='\u{21FF}')
+        || is_beyond_two_bytes(character)
+}
+
+/// Whether such a name can go on with it, beside `_`. Excel takes emoji, `€`, arrows and the
+/// joiners of Hindi and Persian there, as recorded.
+#[must_use]
+pub fn is_in_name(character: char) -> bool {
+    is_letter_or_digit(character)
+        || matches!(character, '\u{200C}' | '\u{200D}' | '\u{20A0}'..='\u{2BFF}')
+        || is_beyond_two_bytes(character)
+}
+
+const fn is_beyond_two_bytes(character: char) -> bool {
+    character >= '\u{10000}'
+}
 
 /// Letters and digits of every script, with the marks that some are written with. Excel 16.0
 /// (build 20625) takes `តម្លៃ` and `मूल्य` in LET, as recorded.

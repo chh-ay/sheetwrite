@@ -9,6 +9,8 @@ pub use filter::TableFilterColumns;
 pub use filter::TableFilterPatch;
 pub use headers::HeaderText;
 
+use std::collections::BTreeMap;
+
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{name_key, Area, Axis, CellPos, Lines};
 
@@ -255,6 +257,40 @@ impl Table {
         let after = TableColumns::new(columns).unwrap_or_else(|| self.columns.clone());
 
         self.with_columns(after, &touched_ids)
+    }
+
+    /// This table with all that somebody who only knows its cells and names can't say, taken from
+    /// `before`: the formulas and hidden totals of its columns, its style, filter and sort order.
+    #[must_use]
+    pub fn with_the_rest_of(self, before: &Self) -> Self {
+        let mut left: BTreeMap<_, _> = before
+            .columns
+            .as_slice()
+            .iter()
+            .map(|column| (&column.id, column))
+            .collect();
+        let whole = self.columns.as_slice().iter().map(|column| {
+            let Some(old) = left.remove(&column.id) else {
+                return column.clone();
+            };
+            let hidden_total = old.hidden_total.clone().filter(|_| !self.has_totals);
+            TableColumn {
+                name: column.name.clone(),
+                hidden_total,
+                ..old.clone()
+            }
+        });
+        let columns = TableColumns(whole.collect());
+        let gone: Vec<_> = left.into_keys().cloned().collect();
+
+        let filter = before.filter.clone().filter(|_| !self.hides_header);
+        Self {
+            style: before.style.clone(),
+            filter,
+            sort_keys: before.sort_keys.clone(),
+            ..self
+        }
+        .with_columns(columns, &gone)
     }
 
     /// This table under the ids of `known`, which is the same one from somewhere else. `None` when

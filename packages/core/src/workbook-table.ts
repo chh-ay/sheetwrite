@@ -1,5 +1,6 @@
 import { colToA1, labelToCol } from "./a1.js";
 import { isStyle } from "./cell-style-validation.js";
+import { NAME_CHARACTERS } from "./defined-name.js";
 import { formulaNameKey } from "./name-key.js";
 import { rangeInSheet, rangesIntersect } from "./store/ranges.js";
 import type { Sheet } from "./types/document.js";
@@ -44,7 +45,6 @@ export type WorkbookTableNameValidationResult =
   | { ok: true; name: string }
   | { ok: false; code: WorkbookTableNameIssueCode };
 
-const TABLE_NAME = /^[\p{L}_\\][\p{L}\p{M}\p{N}_.\\]*$/u;
 const A1_REFERENCE = /^[A-Za-z]{1,3}[1-9][0-9]*$/;
 const R1C1_REFERENCE = /^R[1-9][0-9]*C[1-9][0-9]*$/i;
 
@@ -59,21 +59,20 @@ export function workbookTableNameKey(name: string): string {
 }
 
 /**
- * Validate and NFC-normalize an ECMA-compatible structured-reference name.
+ * Validate a table's name as Excel does. A valid one stays as it was typed.
  *
- * @param input - The name to check, such as `Sales_2024`.
+ * @param name - The name to check, such as `Sales_2024`.
  * @param existingNames - Names already in use; a match, ignoring case, gives `duplicate`.
  * @param maxLength - The longest allowed name, in UTF-16 code units; defaults to 255.
  */
 export function validateWorkbookTableName(
-  input: string,
+  name: string,
   existingNames: readonly string[] = [],
   maxLength: number = DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS.maxNameLength,
 ): WorkbookTableNameValidationResult {
-  const name = input.normalize("NFC");
   if (name.length === 0) return { ok: false, code: "empty" };
   if (name.length > maxLength) return { ok: false, code: "too-long" };
-  if (!TABLE_NAME.test(name)) return { ok: false, code: "invalid-characters" };
+  if (!NAME_CHARACTERS.test(name)) return { ok: false, code: "invalid-characters" };
   if (A1_REFERENCE.test(name) || R1C1_REFERENCE.test(name)) {
     return { ok: false, code: "cell-reference" };
   }

@@ -140,7 +140,16 @@ impl CellStore {
                 sort_keys: None,
             })
         })();
-        table.is_some_and(|valid| self.put_table(SheetHandle::from_raw(sheet), valid, made_by))
+        let Some(table) = table else {
+            return false;
+        };
+
+        let on_sheet = SheetHandle::from_raw(sheet);
+        let whole = match self.table_with_id(on_sheet, id) {
+            Some(before) => table.with_the_rest_of(before),
+            None => table,
+        };
+        self.put_table(on_sheet, whole, made_by)
     }
 
     /// Whether the table is on the sheet now, new or in place of the one with its id.
@@ -189,7 +198,11 @@ impl CellStore {
 
     pub(crate) fn table_on(&self, sheet: SheetHandle, name: &str) -> Option<&TableInDocument> {
         let (_, found) = self.bindings.tables.named(name)?;
-        let key = self.table_key(sheet, &found.id)?;
+        self.table_with_id(sheet, &found.id)
+    }
+
+    fn table_with_id(&self, sheet: SheetHandle, id: &str) -> Option<&TableInDocument> {
+        let key = self.table_key(sheet, id)?;
         let DocumentObject::Table(table) = self.document().objects().object(&key)? else {
             return None;
         };

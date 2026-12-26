@@ -283,7 +283,7 @@ fn lex_token_after<'a>(
             && source[*index..]
                 .chars()
                 .next()
-                .is_some_and(char::is_alphabetic))
+                .is_some_and(sheetwrite_base::starts_name))
     {
         ident_token(source, index)
     } else if byte == b'<' || byte == b'>' || byte == b'=' {
@@ -358,7 +358,7 @@ fn ident_token<'a>(source: &'a str, index: &mut usize) -> Tok<'a> {
         let Some(ch) = source[*index..].chars().next() else {
             break;
         };
-        if !sheetwrite_base::is_letter_or_digit(ch) {
+        if !sheetwrite_base::is_in_name(ch) {
             break;
         }
         *index += ch.len_utf8();

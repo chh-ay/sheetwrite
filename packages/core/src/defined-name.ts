@@ -14,7 +14,12 @@ export const EXCEL_COLUMNS = 16_384;
 /** The longest name Excel accepts. */
 const MAX_NAME_LENGTH = 255;
 
-const NAME_CHARACTERS = /^[\p{L}_\\][\p{L}\p{M}\p{N}_.\\]*$/u;
+/**
+ * What a defined or table name is made of. As recorded in Excel 16, emoji can stand anywhere, and
+ * joiners and symbols such as `€` anywhere but first. Of the marks, only Thai vowels can be first.
+ */
+export const NAME_CHARACTERS =
+  /^[\p{L}_\\\u0E31\u0E34-\u0E3A¼-¾\u2190-\u21FF\u{10000}-\u{10FFFF}][\p{L}\p{M}\p{N}_.\\\u200C\u200D\u20A0-\u2BFF\u{10000}-\u{10FFFF}]*$/u;
 const A1_CELL = /^([A-Za-z]{1,3})(\d+)$/;
 const R1C1_CELL = /^(?:R(\d*))?(?:C(\d*))?$/i;
 

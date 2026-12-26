@@ -28,6 +28,17 @@ fn a_name_is_what_excel_takes() {
         "日",
         "តម្លៃ",
         "मूल्य",
+        "ខ្មែរ",
+        "ក១២",
+        "ที่",
+        "سِعْر",
+        "gia\u{301}",
+        "क\u{94D}\u{200D}ष",
+        "😀",
+        "a€b",
+        "\u{E35}a",
+        "→",
+        "½",
         &longest,
     ];
     for name in taken {
@@ -36,8 +47,30 @@ fn a_name_is_what_excel_takes() {
 
     let too_long = "n".repeat(256);
     let refused = [
-        "A1", "XFD1", "R1C1", "R", "c", "RC", "R2", "TRUE", "true", "a b", "1a", ".a", "\\a", "?a",
-        "a'b", "a-b", "a!b", "_xlnm.x", "", &too_long,
+        "A1",
+        "XFD1",
+        "R1C1",
+        "R",
+        "c",
+        "RC",
+        "R2",
+        "TRUE",
+        "true",
+        "a b",
+        "1a",
+        ".a",
+        "\\a",
+        "?a",
+        "a'b",
+        "a-b",
+        "a!b",
+        "_xlnm.x",
+        "",
+        "€",
+        "\u{301}a",
+        "\u{200D}a",
+        "១a",
+        &too_long,
     ];
     for name in refused {
         assert_eq!(NameText::new(name), None, "{name}");

@@ -33,6 +33,49 @@ fn formulas_read_a_table() {
     assert_eq!(formula(&store, sheet, 1, 1).as_deref(), Some("=[@Price]*2"));
 }
 
+/// Excel 16.0.20625 takes all of these, and changes none.
+#[test]
+fn a_table_has_a_name_in_any_script() {
+    for name in [
+        "ទំនិញ",
+        "ខ្មែរ",
+        "ราคา",
+        "ที่",
+        "मूल्य",
+        "سِعْر",
+        "gia\u{301}",
+        "gi\u{E1}",
+        "Doanh_thu",
+        "😀",
+        "\u{E35}a",
+        "→",
+        "½",
+    ] {
+        let table = format!(
+            "<table xmlns=\"{MAIN}\" id=\"1\" name=\"{name}\" displayName=\"{name}\" ref=\"A1:A3\">\
+             <tableColumns count=\"1\"><tableColumn id=\"1\" name=\"តម្លៃ\"/></tableColumns></table>"
+        );
+        let file = write_workbook_with(
+            &[&format!(
+                "<row r=\"1\"><c r=\"A1\" t=\"str\"><v>តម្លៃ</v></c>\
+                 <c r=\"C1\"><f>SUM({name}[តម្លៃ])</f></c></row>\
+                 <row r=\"2\"><c r=\"A2\"><v>3</v></c></row><row r=\"3\"><c r=\"A3\"><v>4</v></c></row>"
+            )],
+            &Extras {
+                table: Some(&table),
+                ..Extras::default()
+            },
+        );
+
+        let (store, attached) = load(file);
+        assert_eq!(problems(&attached), [], "{name}");
+        let sheet = attached.sheets[0];
+        assert_eq!(shown(&store, sheet, 0, 2), "7", "{name}");
+        let text = format!("=SUM({name}[តម្លៃ])");
+        assert_eq!(formula(&store, sheet, 0, 2), Some(text));
+    }
+}
+
 /// As the grid does it, which gives a table of its own files their old ids.
 #[test]
 fn what_the_store_has_already_keeps_its_ids_and_its_value() {
@@ -55,7 +98,7 @@ fn what_the_store_has_already_keeps_its_ids_and_its_value() {
     );
 
     let mut store = CellStore::new();
-    let sheet = store.try_add_sheet(4, 3).unwrap().raw();
+    let sheet = store.try_add_sheet(4, 4).unwrap().raw();
     assert!(store.set_sheet_name(sheet, "one", "Sheet1"));
     let rate = NameInput {
         name: "Rate",
@@ -65,35 +108,36 @@ fn what_the_store_has_already_keeps_its_ids_and_its_value() {
     assert_eq!(store.set_names(&[rate]), []);
     let [ids, names] =
         [["first", "second"], ["Price", "Twice"]].map(|texts| texts.map(str::to_owned).to_vec());
-    assert!(store.set_table(
-        "own",
-        "Sales",
-        sheet,
-        0,
-        0,
-        2,
-        1,
-        true,
-        false,
-        ids,
-        names,
-        MadeBy::Peer
-    ));
+    let set = |store: &mut CellStore, last_row| {
+        let (ids, names) = (ids.clone(), names.clone());
+        let by = MadeBy::Peer;
+        store.set_table(
+            "own", "Sales", sheet, 0, 0, last_row, 1, true, false, ids, names, by,
+        )
+    };
+    assert!(set(&mut store, 2));
 
     let workbook = read(file, 1000).unwrap();
     let found = workbook.fill(&mut store, &[Some(sheet)], &[]).unwrap();
 
     assert!(found.iter().all(|list| list.as_slice().is_empty()));
     assert_eq!(shown(&store, sheet, 0, 3), "6");
-    let tables = store.sheet_objects(sheet, "table").unwrap();
-    for part in [
-        "\"id\":\"own\"",
-        "\"id\":\"first\"",
-        "\"columnId\":\"second\"",
-        "\"formula\":\"=[@Price]*2\"",
-    ] {
-        assert!(tables.contains(part), "{part} in {tables}");
-    }
+    let has_all_of_the_file = |store: &CellStore| {
+        let tables = store.sheet_objects(sheet, "table").unwrap();
+        for part in [
+            "\"id\":\"own\"",
+            "\"id\":\"first\"",
+            "\"columnId\":\"second\"",
+            "\"formula\":\"=[@Price]*2\"",
+        ] {
+            assert!(tables.contains(part), "{part} in {tables}");
+        }
+    };
+    has_all_of_the_file(&store);
+
+    // The grid makes it larger, and knows neither formula nor filter.
+    assert!(set(&mut store, 3));
+    has_all_of_the_file(&store);
 }
 
 /// As Excel 16.0.20625 saves a column's formula, and what a new row got from it there. Only

@@ -155,6 +155,38 @@ describe("native XLSX workbook tables", () => {
     },
   );
 
+  // Excel 16.0 (build 20625) takes all of these, and changes none.
+  it.each([
+    "ទំនិញ",
+    "ខ្មែរ",
+    "ราคา",
+    "ที่",
+    "मूल्य",
+    "سِعْر",
+    "gia\u0301",
+    "gi\u00E1",
+    "😀",
+    "a€b",
+    "\u0E35a",
+    "→",
+    "½",
+  ])("opens, calculates and saves a table called %s", async (name) => {
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const file = native_table_package(
+      `<table xmlns="${TRANSITIONAL_MAIN}" id="1" name="${name}" displayName="${name}" ref="A1:A3"><tableColumns count="1"><tableColumn id="1" name="តម្លៃ"/></tableColumns></table>`,
+      {
+        rows: `<row r="1"><c r="A1" t="inlineStr"><is><t>តម្លៃ</t></is></c><c r="C1"><f>SUM(${name}[តម្លៃ])</f><v>0</v></c></row><row r="2"><c r="A2"><v>3</v></c></row><row r="3"><c r="A3"><v>4</v></c></row>`,
+      },
+    );
+    const opened = await backend.fromXlsxWorkbook(file, { onWarning: on_warning });
+    const saved = await backend.toXlsxWorkbook(opened, { onWarning: on_warning });
+
+    expect(warnings).toEqual([]);
+    expect(partText(saved, TABLE_PART)).toContain(`displayName="${name}"`);
+    const cells = partText(saved, "xl/worksheets/sheet1.xml");
+    expect(cells).toContain(`SUM(${name}[តម្លៃ])</f><v>7</v>`);
+  });
+
   it("keeps Excel autofilters that carry revision uid attributes", async () => {
     const { table, warnings } = await reimported(
       rule_table(

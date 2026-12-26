@@ -274,7 +274,7 @@ pub(crate) fn expand_let_reachable_ast(ast: &Ast) -> Result<Ast, FormulaError> {
 
 /// Letters of every script, but no dot, as recorded in Excel 16.0 (build 20625).
 pub(super) fn valid_let_name(name: &str) -> bool {
-    let starts_well = |first: char| first == '_' || first.is_alphabetic();
+    let starts_well = |first: char| first == '_' || sheetwrite_base::starts_name(first);
 
     name.starts_with(starts_well) && !name.contains(['.', '\\', '?', '$'])
 }

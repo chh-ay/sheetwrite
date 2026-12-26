@@ -109,12 +109,11 @@ impl OwnFormulas for DefinedName {
 
 /// Recorded in Excel 16.0 (build 20625).
 fn is_name(name: &str) -> bool {
-    let is_word =
-        |character: char| sheetwrite_base::is_letter_or_digit(character) || character == '_';
+    let is_word = |character: char| sheetwrite_base::is_in_name(character) || character == '_';
     let mut characters = name.chars();
     let starts_well = characters
         .next()
-        .is_some_and(|first| first.is_alphabetic() || matches!(first, '_' | '\\'));
+        .is_some_and(|first| sheetwrite_base::starts_name(first) || matches!(first, '_' | '\\'));
     let is_escape = name.starts_with('\\') && name.chars().count() == 2;
 
     starts_well
