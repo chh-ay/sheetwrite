@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 
-use serde::ser::{Error, SerializeSeq};
+use serde::ser::{Error, SerializeStruct};
 use serde::{Serialize, Serializer};
 use serde_json::value::RawValue;
 use sheetwrite_document::{to_json, Problem, ProblemSeverity};
@@ -36,6 +36,8 @@ pub(crate) struct Outcome {
     pub(crate) status: ExitStatus,
     pub(crate) report: Box<dyn Report>,
     pub(crate) missing_zone: Option<MissingZone>,
+    /// The path of the workbook that was written.
+    pub(crate) saved_to: Option<String>,
 }
 
 pub(crate) trait Report {
@@ -53,19 +55,20 @@ pub(crate) fn write_json_line(report: &impl Serialize, output: &mut dyn Write) -
 pub(crate) struct Failure {
     #[serde(skip)]
     pub(crate) status: ExitStatus,
+    #[serde(flatten)]
     pub(crate) problems: ProblemList,
 }
 
 impl Failure {
-    pub(crate) const fn new(status: ExitStatus, problems: Vec<Problem>) -> Self {
+    pub(crate) fn new(status: ExitStatus, problems: impl Into<ProblemList>) -> Self {
         Self {
             status,
-            problems: ProblemList(problems),
+            problems: problems.into(),
         }
     }
 
     pub(crate) fn write_text(&self, messages: &mut impl Write) -> io::Result<()> {
-        write_problems(&self.problems.0, messages)
+        self.problems.write_text(messages)
     }
 
     pub(crate) fn write_json(&self, output: &mut impl Write) -> io::Result<()> {
@@ -73,19 +76,64 @@ impl Failure {
     }
 }
 
-/// Problems for the JSON output. The document crate alone knows how one is written.
+/// The problems of a report or a failure, and how many more there are.
 #[derive(Debug)]
-pub(crate) struct ProblemList(pub(crate) Vec<Problem>);
+pub(crate) struct ProblemList {
+    pub(crate) problems: Vec<Problem>,
+    pub(crate) omitted_problem_count: usize,
+}
 
 impl Serialize for ProblemList {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut list = serializer.serialize_seq(Some(self.0.len()))?;
-        for problem in &self.0 {
-            let written = RawValue::from_string(to_json(problem)).map_err(S::Error::custom)?;
-            list.serialize_element(&written)?;
+        // The document crate alone knows how a problem is written.
+        let written = self.problems.iter().map(to_json).map(RawValue::from_string);
+        let listed: Vec<_> = written
+            .collect::<Result<_, _>>()
+            .map_err(S::Error::custom)?;
+
+        let mut fields = serializer.serialize_struct("ProblemList", 2)?;
+        fields.serialize_field("problems", &listed)?;
+        fields.serialize_field("omittedProblemCount", &self.omitted_problem_count)?;
+        fields.end()
+    }
+}
+
+impl ProblemList {
+    /// One line per problem, and the hint once after the problems that share it.
+    pub(crate) fn write_text(&self, output: &mut dyn Write) -> io::Result<()> {
+        for (position, problem) in self.problems.iter().enumerate() {
+            let severity = match problem.severity {
+                ProblemSeverity::Error => "error",
+                ProblemSeverity::Warning => "warning",
+                ProblemSeverity::Info => "info",
+            };
+            write!(output, "{severity}: ")?;
+            if let Some(location) = &problem.location {
+                write!(output, "{location}: ")?;
+            }
+
+            writeln!(output, "{}", problem.message)?;
+            let next = self.problems.get(position + 1);
+            if next.is_none_or(|following| following.hint != problem.hint) {
+                writeln!(output, "  {}", problem.hint)?;
+            }
         }
 
-        list.end()
+        if self.omitted_problem_count > 0 {
+            let more = counted(self.omitted_problem_count, "more problem");
+            writeln!(output, "and {more}")?;
+        }
+
+        Ok(())
+    }
+}
+
+impl From<Vec<Problem>> for ProblemList {
+    fn from(problems: Vec<Problem>) -> Self {
+        Self {
+            problems,
+            omitted_problem_count: 0,
+        }
     }
 }
 
@@ -93,27 +141,4 @@ impl Serialize for ProblemList {
 pub(crate) fn counted(count: usize, noun: &str) -> String {
     let ending = if count == 1 { "" } else { "s" };
     format!("{count} {noun}{ending}")
-}
-
-/// One line per problem, and the hint once after the problems that share it.
-pub(crate) fn write_problems(problems: &[Problem], output: &mut dyn Write) -> io::Result<()> {
-    for (position, problem) in problems.iter().enumerate() {
-        let severity = match problem.severity {
-            ProblemSeverity::Error => "error",
-            ProblemSeverity::Warning => "warning",
-            ProblemSeverity::Info => "info",
-        };
-        write!(output, "{severity}: ")?;
-        if let Some(location) = &problem.location {
-            write!(output, "{location}: ")?;
-        }
-
-        writeln!(output, "{}", problem.message)?;
-        let next = problems.get(position + 1);
-        if next.is_none_or(|following| following.hint != problem.hint) {
-            writeln!(output, "  {}", problem.hint)?;
-        }
-    }
-
-    Ok(())
 }

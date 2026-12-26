@@ -151,9 +151,14 @@ impl CellsBuilder {
         }
     }
 
-    /// The array, once all its rows were added.
+    /// The array, once all its rows were added. A short one has no blocks.
+    pub(in crate::eval) fn finish(self) -> Cells {
+        self.finish_in_blocks().shortened()
+    }
+
+    /// [`Self::finish`] in blocks, however short the array is.
     #[inline(never)]
-    pub(in crate::eval) fn finish(mut self) -> Cells<'static> {
+    pub(super) fn finish_in_blocks(mut self) -> Cells {
         debug_assert_eq!(
             self.row_count(),
             self.size.rows,

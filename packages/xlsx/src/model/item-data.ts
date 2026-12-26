@@ -161,8 +161,17 @@ export interface Model {
   readonly hierarchies?: readonly ModelHierarchy[];
 }
 
+/** What a pivot over the model names: also Excel's own model, of which only the names are known. */
+export interface ModelNames {
+  readonly tables: readonly Pick<ModelTable, "name" | "columns">[];
+  readonly relationships: readonly Pick<ModelRelationship, "fromTable" | "toTable" | "active">[];
+  readonly measures: readonly Pick<ModelMeasure, "name" | "table">[];
+  /** In Excel's own model, all it has: a pivot can name no other. */
+  readonly implicitMeasures?: readonly ModelImplicitMeasure[];
+}
+
 /** The DAX function of each implicit aggregation. */
-const AGGREGATION_FUNCTIONS: Readonly<Record<ModelAggregation, string>> = {
+export const AGGREGATION_FUNCTIONS: Readonly<Record<ModelAggregation, string>> = {
   Sum: "SUM",
   Count: "COUNTA",
   Average: "AVERAGE",
