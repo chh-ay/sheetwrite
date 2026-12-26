@@ -127,6 +127,40 @@ async function edit(grid: Grid, sync: SyncCoordinator, operation: DocumentOp): P
   await sync.flush();
 }
 
+async function save_version(grid: Grid, host: HTMLElement, version: string): Promise<void> {
+  grid.actions.saveVersion();
+  const name = await until(() =>
+    host.querySelector<HTMLInputElement>('[data-focus-key="version-name"]'),
+  );
+  name.value = version;
+  button_in(panel(host), "Save Version").click();
+  await until(() =>
+    host.querySelector("button[data-version]")?.textContent?.includes(version) ? true : null,
+  );
+}
+
+it("names a deleted row and its value when an added row keeps the row count", async () => {
+  const { grid, host, sync } = await setup();
+  await save_version(grid, host, "Before");
+  await edit(grid, sync, { op: "removeRows", sheet: "data", at: 0, count: 1 });
+  await edit(grid, sync, { op: "addRows", sheet: "data", at: 2, count: 1 });
+
+  button_in(panel(host), "Before").click();
+  const removed_cell = await until(() =>
+    [...panel(host).querySelectorAll("li")].find((item) => item.textContent?.includes("Data!A1")),
+  );
+
+  expect(removed_cell.dataset.change).toBe("removed");
+  expect(removed_cell.textContent).toContain("1 → Row or column removed");
+  expect(removed_cell.textContent).toContain("Removed by Alice");
+  const text = panel(host).textContent ?? "";
+  expect(text).toContain("Data: Row 1 removed");
+  expect(text).toContain("Data: Row 3 added");
+  expect(text).not.toContain("No changes between these versions");
+  sync.destroy();
+  grid.destroy();
+});
+
 it("saves a named version, shows the edit and its author, and restores it as one undo step", async () => {
   const { grid, host, sync } = await setup();
   expect(grid.getCommandState("versionHistory").disabled).toBe(false);
@@ -138,18 +172,7 @@ it("saves a named version, shows the edit and its author, and restores it as one
   review.click();
   expect(host.querySelector('[data-command="versionHistory"]')).not.toBeNull();
 
-  grid.actions.saveVersion();
-  const name = await until(() =>
-    host.querySelector<HTMLInputElement>('[data-focus-key="version-name"]'),
-  );
-  name.value = "Before price change";
-  button_in(panel(host), "Save Version").click();
-  await until(() =>
-    host.querySelector("button[data-version]")?.textContent?.includes("Before price change")
-      ? true
-      : null,
-  );
-
+  await save_version(grid, host, "Before price change");
   await edit(grid, sync, {
     op: "set",
     addr: { sheet: "data", row: 0, col: 0 },

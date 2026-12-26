@@ -225,15 +225,19 @@ fn dynamic_array_errors_and_resource_caps_fail_closed() {
     assert_eq!(string(&store, sheet, 0, 2).as_deref(), Some("#CALC!"));
     assert_eq!(string(&store, sheet, 1, 2).as_deref(), Some("none"));
     assert_eq!(string(&store, sheet, 2, 2).as_deref(), Some("#VALUE!"));
-    assert_eq!(string(&store, sheet, 3, 2).as_deref(), Some("#SPILL!"));
+    // The sheet grows for the four numbers.
+    assert_eq!(store.get_cell(sheet, 6, 2).num(), 3.0);
 
     let full = store.add_sheet(4, 1_048_576);
     store.set_number(full, 1_048_575, 0, 7.0, 0);
     store.set_formula(full, 0, 2, "=A1:A1048576", 0);
     store.set_formula(full, 0, 3, "=A1:B1048576", 0);
+    store.set_formula(full, 1_048_575, 1, "=SEQUENCE(2)", 0);
     store.recompute(full);
     assert_eq!(store.get_cell(full, 1_048_575, 2).num(), 7.0);
     assert_eq!(string(&store, full, 0, 3).as_deref(), Some("#NUM!"));
+    let past_the_last_row = string(&store, full, 1_048_575, 1);
+    assert_eq!(past_the_last_row.as_deref(), Some("#SPILL!"));
 }
 
 #[test]

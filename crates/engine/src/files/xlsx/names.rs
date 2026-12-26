@@ -93,8 +93,6 @@ fn insert(
 
     let range = parse(&name.formula).ok().and_then(|ast| fixed_range(&ast));
     if let Some(FixedRange { sheet, corners }) = range {
-        // A range past the sheet's last cell stays a formula, so that it doesn't make the sheet
-        // larger.
         let handle = store.sheet_called(&sheet);
         let id = handle.and_then(|on| {
             let sheet = on.raw();

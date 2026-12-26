@@ -19,10 +19,12 @@ use sheetwrite_document::{
     ColumnId, ColumnName, ObjectId, QueryColumn, QueryColumns, QueryName, QuerySteps, SavedQuery,
 };
 
+use super::{source_loss, table_without_rows};
+
 use super::parse::{parse_section, Member};
 use super::syntax::Kind;
 use super::{dependency_order, Loss};
-use crate::column::{Batch, Column};
+use crate::column::Batch;
 use crate::limits::Limits;
 use crate::name_index::NameIndex;
 use arguments::{column_pairs, identifier};
@@ -31,16 +33,12 @@ use steps::Builder;
 
 /// Most columns of an imported table, as a worksheet has no more.
 const COLUMN_COUNT_MAX: u32 = Axis::Column.length();
-/// Most queries of one section; a workbook saves no more.
-const QUERY_COUNT_MAX: usize = 1_024;
 const SECTION_BYTES_MAX: usize = 4 * 1024 * 1024;
 /// Per section. 1,000 queries with 20 steps over 100 columns visit about 10 million.
 const COLUMN_VISIT_COUNT_MAX: usize = 1 << 30;
 
 const FIRST_SUFFIX: u32 = 2;
 
-/// A step keeps the number but not that M rounds it or reads `50%` as 0.5.
-const NUMBER_TYPE_LOSS: &str = "number-type";
 /// A saved query has no place for a member's attributes, such as its description.
 const ATTRIBUTES_LOSS: &str = "attributes";
 
@@ -182,7 +180,7 @@ fn import_member(
         Ok(body) => body,
         Err(reason) => return refuse(reason, "syntax"),
     };
-    if inputs.outputs.len() >= QUERY_COUNT_MAX {
+    if inputs.outputs.len() >= SavedQuery::COUNT_MAX {
         return refuse("limit", "");
     }
     let Kind::Let(bindings, result) = body.read() else {
@@ -193,7 +191,7 @@ fn import_member(
         origin,
         columns: declared,
         binding_count,
-        loss,
+        loss: number_loss,
     } = typed_source(bindings)?;
     let mut ids = ColumnIds::apart_from(&inputs.named, budget)?;
     let source = origin.with_columns(ids.columns(&declared)?)?;
@@ -204,7 +202,10 @@ fn import_member(
         limits: Limits::default(),
         budget,
         ids,
-        table: source_table(source.columns())?,
+        table: table_without_rows(source.columns()).map_err(|issue| Refusal {
+            reason: "plan",
+            detail: format!("Table.TransformColumnTypes: {}", issue.code),
+        })?,
         steps: Vec::new(),
         losses: Vec::new(),
     };
@@ -232,8 +233,9 @@ fn import_member(
         return refuse("limit", "Table.SelectRows");
     };
 
-    let source_losses = loss
+    let source_losses = number_loss
         .into_iter()
+        .chain(source_loss(&source))
         .chain(member.has_attributes.then_some(ATTRIBUTES_LOSS));
     let losses = source_losses
         .map(|code| (None, code))
@@ -249,21 +251,6 @@ fn import_member(
         },
         output: builder.table,
         losses,
-    })
-}
-
-fn source_table(columns: &QueryColumns) -> Outcome<Batch> {
-    const FUNCTION: &str = "Table.TransformColumnTypes";
-
-    let empty = columns
-        .as_slice()
-        .iter()
-        .cloned()
-        .map(Column::new)
-        .collect();
-    Batch::new(empty, 0, &Limits::default()).map_err(|issue| Refusal {
-        reason: "plan",
-        detail: format!("{FUNCTION}: {}", issue.code),
     })
 }
 

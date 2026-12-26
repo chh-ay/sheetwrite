@@ -138,7 +138,8 @@ impl CellStore {
                 let cell_count = (r1 - r0 + 1) * (c1 - c0 + 1);
                 // A block holds no places, so it is smaller when it is mostly full.
                 let is_mostly_full = changed.len() >= cell_count.div_ceil(2);
-                if is_mostly_full && !self.covers_unloaded(sheet, cells) {
+                let is_stored = self.sheets[sheet].cells.contains_cell(r1, c1);
+                if is_mostly_full && is_stored && !self.covers_unloaded(sheet, cells) {
                     return self.cells_before(sheet, sheet_id, EditedCells::Area(area), parts);
                 }
                 changed
@@ -167,7 +168,7 @@ impl CellStore {
             let held = storage.loaded_source_at(row, column);
             held.is_some_and(|(kind, _)| {
                 kind != KIND_EMPTY
-                    || (clears_styles && storage.style_at(storage.index(row, column)) != 0)
+                    || (clears_styles && self.cell_style_id(sheet.raw(), row, column) != 0)
             })
         };
 
