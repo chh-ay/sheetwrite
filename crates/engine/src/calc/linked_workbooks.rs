@@ -37,8 +37,7 @@ fn respelled(
     let mut text = String::new();
     let mut copied = 0;
     for index in 0..tokens.len() {
-        let linked = find(&tokens, index);
-        let new = linked.and_then(|linked| Some((renamed(linked.workbook)?, linked)));
+        let new = find(&tokens, index).and_then(|linked| Some((renamed(linked.workbook)?, linked)));
         if let Some((workbook, linked)) = new {
             text.push_str(source.get(copied..linked.start)?);
             text.push_str(&spell(&workbook, linked.sheet));
