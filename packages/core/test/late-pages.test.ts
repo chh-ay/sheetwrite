@@ -13,7 +13,7 @@ import { encodeRowOrder, ROW_ORDER_ENCODING } from "../src/row-order.js";
 import { StoreDataEngine } from "../src/store/data-engine.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { transactionStorageRevision } from "../src/transaction-admission.js";
-import type { Range, Workbook } from "../src/types.js";
+import type { Grid, Range, Workbook } from "../src/types.js";
 
 const ROWS = 12;
 const BOLD_ROW = 4;
@@ -93,7 +93,7 @@ function new_server(): SheetwriteStore {
 }
 
 /** A grid whose pages hold what the server had when they were asked for, however late they come. */
-function open_grid(mode: "paged" | "dense") {
+function open_grid(mode: "paged" | "dense", saves = true) {
   const server = new_server();
   let answers: Array<{ signal: AbortSignal; send: () => Promise<DataSourcePage> }> = [];
   const datasource: DataSource = {
@@ -138,7 +138,7 @@ function open_grid(mode: "paged" | "dense") {
   if (!(store instanceof SheetwriteStore)) throw new Error("the grid made another store");
 
   store.on("change", ({ source, transaction }) => {
-    if (source !== "local") return;
+    if (source !== "local" || !saves) return;
     expect(server.applyTransaction({ patches: transaction.patches }).status).toBe("applied");
     store.acknowledgeOperations(transaction.patches, transactionStorageRevision(transaction));
   });
@@ -256,6 +256,20 @@ function wrong_cells(store: SheetwriteStore, server: SheetwriteStore) {
   );
 }
 
+/** Stops the engine during `patch`; gives the message after the restart. */
+async function restart(grid: Grid, patch: DocumentOp): Promise<string> {
+  const { promise: restarted, resolve } = Promise.withResolvers<string>();
+  grid.notify = ({ message }) => {
+    resolve(message);
+    return { dismiss() {} };
+  };
+  spyOn(StoreDataEngine.prototype, "applyPatches").mockImplementationOnce(() => {
+    throw new WebAssembly.RuntimeError("unreachable");
+  });
+  expect(() => grid.applyTransaction({ patches: [patch] })).toThrow();
+  return restarted;
+}
+
 describe.each(["paged", "dense"] as const)("pages that arrive late in a %s sheet", (mode) => {
   it.each(saved_edits)("don't take back %s", async (_name, patch) => {
     const { server, store, answer, edit } = open_grid(mode);
@@ -278,20 +292,29 @@ describe.each(["paged", "dense"] as const)("pages that arrive late in a %s sheet
       // As the grid does at the next quiet moment.
       if (store.isKeptOutdated) await store.keepDocument();
 
-      const { promise: restarted, resolve } = Promise.withResolvers<string>();
-      grid.notify = ({ message }) => {
-        resolve(message);
-        return { dismiss() {} };
-      };
-      spyOn(StoreDataEngine.prototype, "applyPatches").mockImplementationOnce(() => {
-        throw new WebAssembly.RuntimeError("unreachable");
-      });
-      expect(() => grid.applyTransaction({ patches: [patch] })).toThrow();
-      expect(await restarted).toContain("The last change wasn't made");
+      expect(await restart(grid, patch)).toContain("The last change wasn't made");
       expect(wrong_cells(store, server)).toEqual([]);
       await answer_until_quiet();
 
       expect(shown_cells(store)).toEqual(shown_cells(server));
+    },
+  );
+
+  const refused_edits: typeof saved_edits = [["a typed value", typed], ...saved_edits];
+  it.each(refused_edits)(
+    "leave %s that the server refused, also after a restart of the engine",
+    async (_name, patch) => {
+      const { grid, store, answer_until_quiet, edit } = open_grid(mode, false);
+      await answer_until_quiet();
+      await loadEngineFamilies(["memory"]);
+      await store.keepDocument();
+      edit(patch);
+      const edited = shown_cells(store);
+
+      await restart(grid, patch);
+      await answer_until_quiet();
+
+      expect(shown_cells(store)).toEqual(edited);
     },
   );
 

@@ -610,6 +610,21 @@ export class DatasourceController {
     this.rows_landing = false;
   }
 
+  /**
+   * After {@link reset}: takes the rows that the store has already as loaded. Asking for them
+   * again would put the source's values over edits that it hasn't saved.
+   */
+  keepKnown(): void {
+    const { loadable, activeSheet: active_sheet } = this.options;
+    const loads = loadable && storeEngine(loadable)?.loads;
+    if (!loads) return;
+
+    const { keys } = this.schema();
+    const every_column = { start: 0, end: keys.length, keys };
+    this.loaded.add(column_range(0, keys.length), 0, this.row_count);
+    loads.removeIncomplete(this.loaded, active_sheet(), [every_column], 0, this.row_count);
+  }
+
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
