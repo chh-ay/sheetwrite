@@ -2912,7 +2912,7 @@ const KEPT_MODEL_LISTS = [
     "relationships",
     fieldRules({ fromTable: "id", fromColumn: "id", toTable: "id", toColumn: "id" }),
   ],
-  ["names", fieldRules({ name: "id", formula: "id" })],
+  ["names", fieldRules({ name: "id", formula: "id", worksheetTable: "string?" })],
 ] as const;
 /** The longest member name and reason of an unsupported query. */
 const QUERY_MEMBER_LIMITS = [
@@ -3138,7 +3138,7 @@ function check_dependencies(value: unknown, path: string, errors: DocumentValida
   }
 }
 
-/** Check a kept Excel data model: its digest, sheets, and the names the writer writes again. */
+/** Check a kept Excel data model: its digest, and the names the writer writes again. */
 function check_kept_data_model(
   value: unknown,
   path: string,
@@ -3150,7 +3150,6 @@ function check_kept_data_model(
   if (typeof digest !== "string" || !/^[\da-f]{16}$/.test(digest)) {
     invalid(errors, `${path}.digest`, "digest must be 16 lowercase hex digits");
   }
-  check_dependencies(ownValue(model, "sheets"), `${path}.sheets`, errors);
   for (const [key, fields] of KEPT_MODEL_LISTS) {
     const list_path = `${path}.${key}`;
     const entries = arrayAt(ownValue(model, key), list_path, errors);

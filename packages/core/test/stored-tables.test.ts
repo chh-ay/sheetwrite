@@ -90,7 +90,6 @@ function snapshot(kept: boolean): WorkbookSnapshot {
                   dependencies: [],
                   dataModel: {
                     digest: "0123456789abcdef",
-                    sheets: [],
                     tables: [
                       {
                         id: "Sales_1",

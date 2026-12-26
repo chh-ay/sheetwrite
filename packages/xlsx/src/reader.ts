@@ -566,11 +566,11 @@ async function assemble_loaded(
     context,
     { ...read_options, hasCells: !goes_to_store },
   );
-  // A model with tables that queries or other sources load is kept as Excel wrote it, unless
-  // model pivots need the model Sheetwrite writes. Tables only Excel's model holds keep it
-  // all the same: the rows of the stored tables are read from it, and written back from it.
+  // Excel's model is kept as Excel wrote it, unless model pivots need the model Sheetwrite writes.
+  // Tables only Excel's model holds keep it all the same: the rows of the stored tables are read
+  // from it, and written back from it.
   if (
-    model_tables?.loaded.length &&
+    model_tables &&
     read_options.preserveOpaqueParts !== false &&
     (model_tables.modelOnly.length > 0 ||
       !snapshot.sheets.some((sheet) => sheet.pivots?.some((pivot) => "model" in pivot.source)))

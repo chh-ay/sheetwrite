@@ -870,10 +870,10 @@ export interface XlsxSourceGraph {
   /** Tables, columns and sheets that the kept parts name by Excel's numbers. */
   readonly links?: XlsxSourceLinks;
   /**
-   * Excel's data model, on the graph of its model part, when the model has
-   * tables Sheetwrite cannot write itself: those a query or another source
-   * loads. The part is written back while the workbook's data model, its
-   * queries and the sheets of the model's worksheet tables are as imported.
+   * Excel's data model, on the graph of its model part. The part is written
+   * back byte for byte while the workbook's data model, its queries and its
+   * pivots over the model are as imported. Changed cells are no reason to
+   * write it anew: Excel leaves it as it is too, until the next Refresh All.
    */
   readonly dataModel?: XlsxSourceDataModel;
   /** Every retained part reached from `target`, including `.rels` parts. */
@@ -890,8 +890,6 @@ export interface XlsxSourceGraph {
 export interface XlsxSourceDataModel {
   /** 64-bit hex digest of `workbook.dataModel` and `workbook.queries` at import. */
   readonly digest: string;
-  /** The sheets that hold the model's worksheet tables, with their digests at import. */
-  readonly sheets: readonly XlsxSourceDependency[];
   /** The model's tables, as the workbook lists them. */
   readonly tables: readonly XlsxSourceModelTable[];
   /** The model's active relationships, as the workbook lists them, by Excel's names. */
@@ -925,6 +923,11 @@ export interface XlsxSourceDefinedName {
   readonly name: string;
   /** Its formula, without `=`, such as `Regions[]`. */
   readonly formula: string;
+  /**
+   * ID of the worksheet table that the formula names, from which Excel's data model loads its
+   * rows. The formula follows a rename, and without the table the model no longer fits.
+   */
+  readonly worksheetTable?: string;
 }
 
 /** A kept Power Query member and why the query engine cannot run it. */

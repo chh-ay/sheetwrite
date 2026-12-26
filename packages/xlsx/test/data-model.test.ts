@@ -12,6 +12,7 @@ import {
   type SnapshotCell,
   type TableRelationship,
   toXlsxWorkbook,
+  type SheetSnapshot,
   type WorkbookSnapshot,
   type WorkbookTable,
 } from "@sheetwrite/core";
@@ -1148,6 +1149,101 @@ it("writes the model's connections in the main namespace beside a kept one with 
   expect(filled_by).toEqual(["Query - My People"]);
   expect(xml).toContain(`<connections xmlns="${main}">`);
   expect(/<x:connection [^>]*>/u.exec(xml)?.[0]).toContain(`xmlns:x="${main}"`);
+});
+
+/** Orders and Customers in a data model as a file has it; a query loads Orders, or none does. */
+async function file_with_model(query: SavedQuery | undefined): Promise<Uint8Array> {
+  const snapshot = authored({ relationships: [orders_to_customers] });
+  return sheetwriteWorkbookBackend.toXlsxWorkbook(
+    { ...snapshot, workbook: { ...snapshot.workbook, ...(query ? { queries: [query] } : {}) } },
+    { powerQuery: orders_codec },
+  );
+}
+
+/** The file as Sheetwrite saves it again after `edit`. */
+async function saved_after(file: Uint8Array, edit: (snapshot: WorkbookSnapshot) => void) {
+  const snapshot = structuredClone(
+    await sheetwriteWorkbookBackend.fromXlsxWorkbook(file, { powerQuery: orders_codec }),
+  );
+  edit(snapshot);
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const saved = await sheetwriteWorkbookBackend.toXlsxWorkbook(snapshot, {
+    onWarning: on_warning,
+    powerQuery: orders_codec,
+  });
+  return { saved, warnings };
+}
+
+const MODEL_PART = "xl/model/item.data";
+
+it.each([
+  ["a query loads", orders_query],
+  ["were added from the sheet", undefined],
+] as const)(
+  "keeps Excel's data model byte for byte after changes on the sheet with tables that %s",
+  async (_loaded, query) => {
+    const file = await file_with_model(query);
+    const edits: Record<string, (sheet: SheetSnapshot) => void> = {
+      nothing: () => {},
+      "a note below the table": (data) => {
+        data.rowCount += 5;
+        data.cells.push({
+          startRow: data.rowCount - 1,
+          startCol: 0,
+          rowCount: 1,
+          colCount: 1,
+          cells: [{ rowOffset: 0, colOffset: 0, value: { kind: "literal", value: "note" } }],
+        });
+      },
+      "a wider column": (data) => {
+        const [column] = data.columns;
+        if (column) column.width = 240;
+      },
+      "a number in the table": (data) => {
+        const cells = data.cells.flatMap((block) => block.cells);
+        const cell = cells.find(
+          ({ value }) => value.kind === "literal" && typeof value.value === "number",
+        );
+        if (cell) cell.value = { kind: "literal", value: 4711 };
+      },
+    };
+
+    for (const [name, edit] of Object.entries(edits)) {
+      const { saved, warnings } = await saved_after(file, (snapshot) => edit(sheetAt(snapshot, 0)));
+      expect([name, packageProblems(saved)]).toEqual([name, []]);
+      expect([name, unzipSync(saved)[MODEL_PART]]).toEqual([name, unzipSync(file)[MODEL_PART]]);
+      for (const part of ["xl/connections.xml", "xl/workbook.xml"]) {
+        const named = (bytes: Uint8Array) =>
+          partText(bytes, part).match(/<connection id="\d+"|<x15:model\w+ [^>]*>|_xlcn[^<]*/gu);
+        expect([name, named(saved)]).toEqual([name, named(file)]);
+      }
+      expect([name, warnings.filter((warning) => warning.lost !== undefined)]).toEqual([name, []]);
+    }
+  },
+);
+
+it("keeps Excel's data model when a table that it loads gets another name, and not without the table", async () => {
+  const file = await file_with_model(undefined);
+  const rename = (snapshot: WorkbookSnapshot) => {
+    const table = sheetAt(snapshot, 0).tables?.find((one) => one.name === "Customers");
+    if (table) table.name = "Buyers";
+  };
+  const { saved: renamed } = await saved_after(file, rename);
+  expect(unzipSync(renamed)[MODEL_PART]).toEqual(unzipSync(file)[MODEL_PART]);
+  // The connection finds the table by this hidden name.
+  expect(partText(renamed, "xl/workbook.xml")).toContain(
+    '<definedName name="_xlcn.WorksheetConnection_Customers" hidden="1">Buyers[]</definedName>',
+  );
+
+  const { saved: without } = await saved_after(file, (snapshot) => {
+    const data = sheetAt(snapshot, 0);
+    data.tables = data.tables?.filter((table) => table.name !== "Customers");
+    delete snapshot.workbook.dataModel;
+  });
+  expect(packageProblems(without)).toEqual([]);
+  expect(partText(without, "xl/workbook.xml")).toContain(
+    '<definedName name="_xlcn.WorksheetConnection_Customers" hidden="1">#REF!</definedName>',
+  );
 });
 
 it("writes back Excel's model of the tables queries load while the workbook is as opened, and reports a table only the model held once a change drops it", async () => {

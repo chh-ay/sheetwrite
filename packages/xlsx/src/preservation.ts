@@ -2,6 +2,7 @@ import type {
   SheetId,
   SheetSnapshot,
   WorkbookSnapshot,
+  WorkbookTable,
   XlsxSourceDataModel,
   XlsxSourceDefinedName,
   XlsxSourceDependency,
@@ -206,27 +207,22 @@ export function sheetDigest(sheet: SheetSnapshot, scope: "layout" | "values" = "
 const X15_NS = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
 
 /**
- * Whether the kept data model `model` still fits `snapshot`: its data model,
- * queries and the sheets of the model's worksheet tables are as imported,
- * and no model pivot needs the model Sheetwrite writes with it.
+ * Whether the kept data model `model` still fits `snapshot`: nobody changed the data model, its
+ * queries or its pivots, and the worksheet tables it loads its rows from are there. Changed cells
+ * don't matter: Excel leaves its model as it is too, until the next Refresh All.
  */
-function kept_model_fresh(
-  model: XlsxSourceDataModel,
-  snapshot: WorkbookSnapshot,
-  sheets: ReadonlyMap<string, SheetSnapshot>,
-): boolean {
+function kept_model_fresh(model: XlsxSourceDataModel, snapshot: WorkbookSnapshot): boolean {
+  const tables = worksheet_tables(snapshot);
   return (
     model.digest === modelDigest(snapshot) &&
     !snapshot.sheets.some((sheet) => sheet.pivots?.some((pivot) => "model" in pivot.source)) &&
-    model.sheets.every((dependency) => {
-      const sheet = sheets.get(dependency.sheetId);
-      return (
-        sheet !== undefined &&
-        sheet.name === dependency.name &&
-        sheetDigest(sheet) === dependency.digest
-      );
-    })
+    model.names.every(({ worksheetTable: table }) => table === undefined || tables.has(table))
   );
+}
+
+function worksheet_tables(snapshot: WorkbookSnapshot): ReadonlyMap<string, WorkbookTable> {
+  const tables = snapshot.sheets.flatMap((sheet) => sheet.tables ?? []);
+  return new Map(tables.map((table) => [table.id, table]));
 }
 
 /**
@@ -235,8 +231,7 @@ function kept_model_fresh(
  */
 export function keptDataModelFresh(snapshot: WorkbookSnapshot): boolean {
   const model = snapshot.workbook.xlsxSource?.graphs.find((graph) => graph.dataModel)?.dataModel;
-  const sheets = new Map(snapshot.sheets.map((sheet) => [sheet.id, sheet]));
-  return model !== undefined && kept_model_fresh(model, snapshot, sheets);
+  return model !== undefined && kept_model_fresh(model, snapshot);
 }
 
 /**
@@ -266,6 +261,22 @@ function model_loss(
   if (model_only.length === 0 && stored.size === 0) {
     drop_warning(context, graph.target, "the data model, its queries or a table it loads changed");
   }
+}
+
+/**
+ * The hidden names by which connections find their worksheet tables. As in Excel, they follow a
+ * rename, and name nothing once the table is gone.
+ */
+function model_names(
+  model: XlsxSourceDataModel,
+  snapshot: WorkbookSnapshot,
+): readonly XlsxSourceDefinedName[] {
+  const tables = worksheet_tables(snapshot);
+  return model.names.map((entry) => {
+    if (entry.worksheetTable === undefined) return entry;
+    const table = tables.get(entry.worksheetTable);
+    return { ...entry, formula: table === undefined ? "#REF!" : `${table.name}[]` };
+  });
 }
 
 /** The workbook extension that lists a kept data model's tables and active relationships. */
@@ -845,7 +856,7 @@ function select_preserved(
     // Excel's data model changed since import, so the export writes Sheetwrite's.
     if (
       graph.dataModel !== undefined &&
-      !kept_model_fresh(graph.dataModel, snapshot, sheets) &&
+      !kept_model_fresh(graph.dataModel, snapshot) &&
       !(loading && graph.dataModel.tables.some((table) => table.modelOnly))
     ) {
       model_loss(context, graph, snapshot);
@@ -947,7 +958,9 @@ function select_preserved(
     linkBooks: link_books,
     ...(slicers ? { slicers } : {}),
     queryTables: query_tables,
-    modelNames: source.graphs.flatMap((graph) => graph.dataModel?.names ?? []),
+    modelNames: source.graphs.flatMap((graph) =>
+      graph.dataModel ? model_names(graph.dataModel, snapshot) : [],
+    ),
   };
 }
 
