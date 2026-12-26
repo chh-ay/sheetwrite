@@ -121,7 +121,7 @@ fn none_or(problems: Vec<Problem>) -> Judged<()> {
 }
 
 /// The last lines of a sheet that has as many as Excel allows, when an insert needs their
-/// place.
+/// place. Only stored cells can hold content that would be lost.
 fn lines_past_the_end(sheet: &EditedSheet, shift: LineShift) -> Option<Lines> {
     let LineShift::Insert(inserted) = shift else {
         return None;
@@ -175,12 +175,12 @@ fn line_problems(
                 Axis::Row => SheetAction::DeleteRows,
                 Axis::Column => SheetAction::DeleteColumns,
             };
-            let area = sheet.cells.with_lines(lines);
+            let area = sheet.whole.with_lines(lines);
             let closed = closed_problems(&Target { sheet, area }, workbook, given);
             on_sheet(action).chain(closed).collect()
         }
         LineShift::Move(moved) => {
-            let taken = sheet.cells.with_lines(moved.from());
+            let taken = sheet.whole.with_lines(moved.from());
             let lost = lost_locks(sheet, taken, workbook, given);
             on_sheet(SheetAction::MoveLines).chain(lost).collect()
         }
@@ -203,16 +203,16 @@ fn push_problems(
     workbook: &dyn EditedWorkbook,
     given: &Permissions,
 ) -> Vec<Problem> {
-    // Behind the end of the sheet there is nothing to push.
-    let cells = sheet.cells_for(part);
-    let pushed = cells_not_left_alone(cells, part);
+    // Behind the end of the sheet there is nothing to push. A closed cell can be blank, and
+    // only a stored one can hold content that would be lost.
+    let pushed = cells_not_left_alone(sheet.whole, part);
     let held = pushed.into_iter().flat_map(|area| {
         let target = Target { sheet, area };
         let closed = closed_problems(&target, workbook, given).into_iter();
         closed.chain(pivot_problem(&target, workbook))
     });
 
-    let lost = cells_pushed_off(cells, part)
+    let lost = cells_pushed_off(sheet.cells_for(part), part)
         .and_then(|area| lost_cells(&Target { sheet, area }, workbook));
 
     let on_sheet = refused_on_sheet(sheet, SheetAction::PushCells, workbook);
@@ -308,7 +308,7 @@ fn cut_problems(
         problems.extend(pivot_problem(&target, workbook));
 
         // Also ranges beside the cells: their locks can read these cells.
-        for range in &workbook.protected_ranges(&sheet.sheet_id, &[sheet.cells]) {
+        for range in &workbook.protected_ranges(&sheet.sheet_id, &[sheet.whole]) {
             let on_sheet = RangeOnSheet::new(range, sheet, workbook);
             problems.extend(on_sheet.parted_by(area));
             problems.extend(if is_pasted {

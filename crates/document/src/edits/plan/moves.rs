@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 
 use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, PartShift, Shift};
 
-use super::{not_possible, Planner};
+use super::{not_possible, without_unused_lines, Planner};
 use crate::address::A1Reference;
 use crate::edits::allowed_change::{AllowedChange, Judged};
 use crate::edits::edit::{DeleteShift, DestinationMode, EditAction, InsertShift};
@@ -247,11 +247,9 @@ impl Planner<'_> {
 
     /// Of the place, only the first cell counts.
     fn cut(&mut self, from: &Target<'_>, to: &Target<'_>) -> Result<(), Refusal> {
-        // Whole rows and columns end where the sheet does.
-        let inside = from.sheet.cells.intersection(from.area);
         let source = Target {
             sheet: from.sheet,
-            area: inside.unwrap_or(from.area),
+            area: without_unused_lines(from.area, from.sheet.cells),
         };
         self.check_size(&source)?;
         let Some(cut) = Cut::new(source.area, to.area.first()) else {
@@ -330,7 +328,7 @@ impl Planner<'_> {
                 address,
             ));
         };
-        let all = sheet.cells.intersection(named).unwrap_or(named);
+        let all = without_unused_lines(named, sheet.cells);
         let rows = all.lines(Axis::Row);
         let first = rows.first() + u32::from(has_header_row);
         let Some(data) = Lines::between(Axis::Row, first, rows.last()) else {

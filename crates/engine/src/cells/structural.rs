@@ -6,6 +6,13 @@ use super::{
     checked_dense_cell_count, try_dense_buffers, CellStorage, RowRun, KIND_EMPTY, MAX_DENSE_CELLS,
 };
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StorageSize {
+    rows: usize,
+    columns: usize,
+    is_paged: bool,
+}
+
 /// `rows` and an eighth more, as far as the dense limit allows. So a sheet that grows
 /// row by row copies its cells only now and then.
 fn room_with_spare(rows: usize, n_cols: usize) -> usize {
@@ -65,6 +72,42 @@ impl CellStorage {
         }
         self.row_count = rows;
         Ok(())
+    }
+
+    /// Takes back what [`Self::grow`] and pages for it have changed, once the lines past this
+    /// size are blank again. Every result stays. Without memory for dense cells, the sheet
+    /// stays in pages and shows the same.
+    pub(crate) fn shrink_back(&mut self, before: StorageSize) -> Result<(), String> {
+        if self.row_count <= before.rows && self.n_cols <= before.columns {
+            return Ok(());
+        }
+
+        self.changed();
+        self.n_cols = before.columns;
+        if self.is_paged() {
+            self.set_row_count(before.rows);
+            return if before.is_paged {
+                Ok(())
+            } else {
+                self.convert_to_dense()
+            };
+        }
+
+        // Its last rows become room for later ones.
+        self.row_count = before.rows;
+        let cells = self.column_start(before.columns);
+        self.kind.truncate(cells);
+        self.payload.truncate(cells);
+        self.style.truncate(cells);
+        Ok(())
+    }
+
+    pub(crate) const fn storage_size(&self) -> StorageSize {
+        StorageSize {
+            rows: self.row_count,
+            columns: self.n_cols,
+            is_paged: self.is_paged(),
+        }
     }
 
     /// Copies each column to a place with room for `column_room` rows, and adds blank

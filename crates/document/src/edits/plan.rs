@@ -206,12 +206,13 @@ impl Planner<'_> {
         let mut is_all_there = true;
         let mut pieces = Vec::new();
 
-        // Past the end of the sheet there is nothing to clear.
         for area in address.areas() {
-            if let Some(inside) = sheet.cells.intersection(*area) {
+            if let Some(inside) = sheet.whole.intersection(*area) {
                 let open = self.open_cells(&sheet, inside, NewContent::Cleared);
                 is_all_there &= is_whole(&open, inside);
-                pieces.extend(open);
+                // Behind the stored cells there is nothing to clear.
+                let stored = open.into_iter();
+                pieces.extend(stored.filter_map(|cells| cells.inside(sheet.cells)));
             }
         }
 
@@ -704,8 +705,8 @@ fn area_for_block(address: &A1Reference, size: BlockSize) -> Result<Area, Refusa
     }
 }
 
-/// Excel's way to write to a whole column or row: `B:B` ends with the last row that
-/// the sheet stores.
+/// Whole columns and rows end with the last line that the sheet stores: `B:B` with its last
+/// row. A smaller area stays as it is, also where it goes past the stored cells.
 fn without_unused_lines(area: Area, stored: Area) -> Area {
     let used = [Axis::Row, Axis::Column].into_iter().filter_map(|axis| {
         let lines = area.lines(axis);

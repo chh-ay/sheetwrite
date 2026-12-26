@@ -186,6 +186,10 @@ pub trait ProtectedWorkbook {
     /// for any formula, and slower.
     fn is_same_across_row(&self, formula: &Formula) -> bool;
 
+    /// The index of the first row or column behind the stored cells of every sheet. All cells
+    /// from there on are blank. The length of the axis when there is no such line.
+    fn first_blank_line(&self, axis: Axis) -> u32;
+
     /// What the formula of a lock, written for `written_at`, says about each cell
     /// of the area, down each column and then from left to right.
     fn lock_states(

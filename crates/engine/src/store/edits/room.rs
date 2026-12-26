@@ -124,8 +124,7 @@ impl CellStore {
         Ok(())
     }
 
-    /// Before anything reads or writes the cells of a list whose sizes are checked. A
-    /// larger sheet shows the same, so it stays when the list is taken back.
+    /// Before anything reads or writes the cells of a list whose sizes are checked.
     pub(super) fn grow_sheets(&mut self, room: &NeededRoom<'_>) -> Result<(), NoRoom> {
         for (&sheet, &last) in &room.last_lines {
             self.grow_to_hold(sheet, last)?;

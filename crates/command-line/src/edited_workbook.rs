@@ -97,6 +97,10 @@ impl ProtectedWorkbook for FileEdits<'_> {
         false
     }
 
+    fn first_blank_line(&self, axis: Axis) -> u32 {
+        axis.length()
+    }
+
     fn lock_states(
         &self,
         _sheet_id: &SheetId,

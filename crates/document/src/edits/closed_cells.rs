@@ -2,7 +2,7 @@
 
 use std::iter::repeat;
 
-use sheetwrite_base::{Area, Axis, CellPos};
+use sheetwrite_base::{Area, Axis, Lines};
 
 use crate::edits::apply::Permissions;
 use crate::edits::problems::{
@@ -150,7 +150,7 @@ pub(super) fn closed_cells(
 ) -> Vec<ClosedCells> {
     let own = range.areas.as_slice().iter();
     let places = own.filter_map(|cells| cells.intersection(area));
-    let lock = match lock_of_each_cell(workbook, range) {
+    let LockOfEachCell { lock, references } = match lock_of_each_cell(workbook, range) {
         Err(reason) => {
             let closed = places.map(|place| ClosedCells {
                 area: place,
@@ -158,42 +158,68 @@ pub(super) fn closed_cells(
             });
             return closed.collect();
         }
-        Ok(lock) => lock,
+        Ok(found) => found,
     };
 
     let first_cell = range.areas.first_cell();
-    let is_same_across_row = workbook.is_same_across_row(lock);
+    // Every cell of a row that says the same for all, and behind the stored cells of all
+    // sheets every line: the lock reads the same there.
+    let speaks_from = [
+        reads_one_row(&references).then(|| workbook.first_blank_line(Axis::Row)),
+        if workbook.is_same_across_row(lock) {
+            Some(0)
+        } else {
+            reads_one_column(&references).then(|| workbook.first_blank_line(Axis::Column))
+        },
+    ];
     places
         .flat_map(|place| {
-            // One cell of a row can speak for all of them.
-            let asked = if is_same_across_row {
-                let first = place.first();
-                Area::new(
-                    first,
-                    CellPos {
-                        row: place.last().row,
-                        col: first.col,
-                    },
-                )
-            } else {
-                place
-            };
+            let asked = [Axis::Row, Axis::Column].into_iter().zip(speaks_from).fold(
+                place,
+                |area, (axis, from)| {
+                    let lines = place.lines(axis);
+                    let place_end = lines.last();
+                    let last = from.map_or(place_end, |line| line.clamp(lines.first(), place_end));
+                    Lines::between(axis, lines.first(), last)
+                        .map_or(area, |some| area.with_lines(some))
+                },
+            );
 
             let states = workbook.lock_states(sheet_id, lock, first_cell, asked);
             let mut closed = locked_runs(asked, &states);
-            for run in closed.iter_mut().filter(|_| is_same_across_row) {
-                run.area = place.with_lines(run.area.lines(Axis::Row));
+            for run in &mut closed {
+                run.area = said_for_all(run.area, asked, place);
             }
             closed
         })
         .collect()
 }
 
+/// `run` with the lines of `place` for which the last ones of `asked` speak.
+fn said_for_all(run: Area, asked: Area, place: Area) -> Area {
+    [Axis::Row, Axis::Column]
+        .into_iter()
+        .fold(run, |area, axis| {
+            let lines = run.lines(axis);
+            if lines.last() != asked.lines(axis).last() {
+                return area;
+            }
+            Lines::between(axis, lines.first(), place.lines(axis).last())
+                .map_or(area, |all| area.with_lines(all))
+        })
+}
+
+struct LockOfEachCell<'r> {
+    lock: &'r Formula,
+    /// What it reads, as seen from the cell.
+    references: Vec<ReferenceFromCell>,
+}
+
 /// The lock that says for each cell whether it is closed, or why all of them are.
 fn lock_of_each_cell<'r>(
     workbook: &dyn ProtectedWorkbook,
     range: &'r ProtectedRange,
-) -> Result<&'r Formula, ClosedBy> {
+) -> Result<LockOfEachCell<'r>, ClosedBy> {
     let lock = range.locked_when.as_ref().ok_or(ClosedBy::Range)?;
     if !workbook.names_all_it_reads(lock) {
         return Err(ClosedBy::LockOfUnknownCells);
@@ -204,7 +230,28 @@ fn lock_of_each_cell<'r>(
         return Err(ClosedBy::LockOfOtherLines);
     }
 
-    Ok(lock)
+    Ok(LockOfEachCell { lock, references })
+}
+
+/// Whether each reference stays in the cell's own row or in rows that are the same for all
+/// cells. `$A$1:$A5` in row 5 doesn't: it grows with the row, and so does the count of its
+/// blank cells.
+fn reads_one_row(references: &[ReferenceFromCell]) -> bool {
+    references
+        .iter()
+        .all(|reference| goes_along(&reference.rows))
+}
+
+fn reads_one_column(references: &[ReferenceFromCell]) -> bool {
+    references
+        .iter()
+        .all(|reference| goes_along(&reference.columns))
+}
+
+fn goes_along(ends: &[EndFromCell]) -> bool {
+    let mut own = ends.iter().map(|end| end.distance().is_some());
+    let first = own.next();
+    own.all(|one| Some(one) == first)
 }
 
 /// What the lock reads, as seen from each cell. Not all of it when the workbook

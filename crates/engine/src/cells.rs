@@ -26,6 +26,7 @@ mod structural;
 mod transfer;
 
 pub(crate) use run::CellRun;
+pub(crate) use structural::StorageSize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct StyledCell {

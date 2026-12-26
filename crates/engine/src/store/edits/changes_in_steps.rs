@@ -9,6 +9,7 @@ use super::carried_along::CarriedAlong;
 use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
 use super::structural_changes::{make_next, moves_cells};
+use crate::cells::StorageSize;
 use crate::eval::{RandomSource, SpillHolderChange};
 use crate::formula_slots::{ChangedFormulas, FormulaId};
 use crate::graph::{DirtyRect, DirtyState};
@@ -56,6 +57,8 @@ struct BeforeSteps {
     /// Of each sheet, the cells that waited for a calculation already. The edit
     /// calculates them, so there are never more than it has to do.
     waiting: Vec<DirtyState>,
+    /// Of each sheet. A write past the end or a spill can have made it larger.
+    sizes: Vec<StorageSize>,
     circular: Vec<AbsCellKey>,
     spill_loops: Vec<Vec<AbsCellKey>>,
     circular_revision: u32,
@@ -317,6 +320,10 @@ impl Drop for ChangesInSteps<'_> {
         if let Some(registry) = self.store.pivots.as_deref_mut() {
             registry.restore_changes();
         }
+        for (sheet, &size) in self.store.sheets.iter_mut().zip(&before.sizes) {
+            // A sheet that stays in pages shows the same.
+            _ = sheet.cells.shrink_back(size);
+        }
         before.restore(self.store);
         self.store.restore_unsaved_cells();
         self.store.drop_mutation(self.revision);
@@ -335,7 +342,11 @@ impl BeforeSteps {
         };
 
         Self {
-            waiting: sheets.map(|sheet| sheet.formulas.dirty().clone()).collect(),
+            waiting: sheets
+                .clone()
+                .map(|sheet| sheet.formulas.dirty().clone())
+                .collect(),
+            sizes: sheets.map(|sheet| sheet.cells.storage_size()).collect(),
             circular: circular
                 .filter_map(|id| store.formula_slots.location(id))
                 .collect(),

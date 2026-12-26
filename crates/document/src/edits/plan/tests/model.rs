@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use sheetwrite_base::{Area, CellError, CellPos, Col, Lines, Row};
+use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Lines, Row};
 
 use super::super::{cells_of, offset_in};
 use crate::areas::Areas;
@@ -408,6 +408,14 @@ impl ProtectedWorkbook for Model {
                 .all(|one| one.columns.into_iter().all(is_fixed))
     }
 
+    fn first_blank_line(&self, axis: Axis) -> u32 {
+        match axis {
+            Axis::Row => self.size.rows,
+            Axis::Column => self.size.columns,
+        }
+        .get()
+    }
+
     fn lock_states(
         &self,
         sheet_id: &SheetId,
@@ -660,6 +668,10 @@ impl ProtectedWorkbook for ModelInSteps<'_> {
 
     fn is_same_across_row(&self, formula: &Formula) -> bool {
         self.model.is_same_across_row(formula)
+    }
+
+    fn first_blank_line(&self, axis: Axis) -> u32 {
+        self.model.first_blank_line(axis)
     }
 
     fn lock_states(

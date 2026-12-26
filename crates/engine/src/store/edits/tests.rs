@@ -16,6 +16,7 @@ use crate::types::KIND_EMPTY;
 use crate::{translate_formula, KIND_BOOL, KIND_FORMULA};
 
 mod moves;
+mod past_the_end;
 
 const ROW_COUNT: u32 = 12;
 const COLUMN_COUNT: u32 = 8;

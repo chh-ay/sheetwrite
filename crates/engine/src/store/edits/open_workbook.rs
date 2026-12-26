@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 
-use sheetwrite_base::{Area, CellPos, Lines};
+use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
     EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences,
@@ -125,6 +125,16 @@ impl ProtectedWorkbook for OpenWorkbook<'_> {
 
     fn is_same_across_row(&self, formula: &Formula) -> bool {
         self.read(|store| store.is_same_across_row(formula))
+    }
+
+    fn first_blank_line(&self, axis: Axis) -> u32 {
+        self.read(|store| {
+            let counts = store.sheets.iter().map(|sheet| match axis {
+                Axis::Row => sheet.cells.row_count(),
+                Axis::Column => sheet.cells.n_cols(),
+            });
+            u32_from_usize(counts.max().unwrap_or(0))
+        })
     }
 
     fn lock_states(
