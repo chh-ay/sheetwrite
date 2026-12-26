@@ -2136,7 +2136,7 @@ export class OverlayPainter {
         ? { kind: "input", title: input?.inputTitle ?? "", text: input?.inputMessage ?? "" }
         : { kind: "refusal", title: "", text: refused },
       cell,
-      client_h,
+      { width: client_w, height: client_h },
     );
   }
 

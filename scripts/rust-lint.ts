@@ -34,6 +34,8 @@ const CRATES = {
   queries: "crates/queries",
   delimited: "crates/delimited",
   wasm: "crates/wasm",
+  "wasm-history": "crates/wasm-history",
+  "wasm-queries": "crates/wasm-queries",
   xlsx: "crates/xlsx",
 } as const;
 type CrateName = keyof typeof CRATES;
@@ -57,6 +59,8 @@ const CLIPPY_RUNS: readonly { crate: CrateName; args: readonly string[] }[] = [
   { crate: "delimited", args: ["--all-targets"] },
   { crate: "delimited", args: WASM_TARGET },
   { crate: "wasm", args: WASM_TARGET },
+  { crate: "wasm-history", args: WASM_TARGET },
+  { crate: "wasm-queries", args: WASM_TARGET },
   { crate: "xlsx", args: ["--all-targets"] },
   { crate: "xlsx", args: WASM_TARGET },
 ];

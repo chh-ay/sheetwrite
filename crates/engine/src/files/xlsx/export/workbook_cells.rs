@@ -179,7 +179,6 @@ impl WorkbookCells {
         Ok(waiting.chunks.front_mut().map(|chunk| {
             chunk.give_row(row, cells);
             RowSource {
-                store,
                 cells: chunk,
                 facts: &self.facts,
             }

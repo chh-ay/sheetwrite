@@ -381,6 +381,48 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
     },
   );
 
+  it("saves each number format under the number that the file has for it", async () => {
+    const local_numbers = [
+      27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 50, 51, 52, 53, 54, 55, 56, 57, 58,
+    ];
+    const unknown_numbers = [59, 99, 163];
+    const numbers = [14, 37, ...local_numbers, ...unknown_numbers];
+    const formats = numbers.map(
+      (number) => `<xf numFmtId="${number}" fontId="0" fillId="0" borderId="0"/>`,
+    );
+    const rows = numbers.map(
+      (_, index) =>
+        `<row r="${index + 1}"><c r="A${index + 1}" s="${index + 1}"><v>45000.75</v></c></row>`,
+    );
+    const file = rawXlsx({
+      styles: stylesXml(
+        `<fonts count="1"><font/></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellXfs count="${formats.length + 1}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>${formats.join("")}</cellXfs>`,
+      ),
+      sheets: [{ xml: worksheet(`<sheetData>${rows.join("")}</sheetData>`) }],
+    });
+    // Read from the file's text, so that a fault which reading and writing share shows.
+    const numbers_in = (bytes: Uint8Array): number[] => {
+      const listed = /<cellXfs.*<\/cellXfs>/su.exec(partText(bytes, "xl/styles.xml"))?.[0] ?? "";
+      const by_place = [...listed.matchAll(/<xf numFmtId="(\d+)"/gu)].map((found) =>
+        Number(found[1]),
+      );
+      const cells = partText(bytes, "xl/worksheets/sheet1.xml").matchAll(/<c r="A\d+" s="(\d+)"/gu);
+      return [...cells].map((found) => by_place[Number(found[1])] ?? -1);
+    };
+    expect(numbers_in(file)).toEqual(numbers);
+
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const imported = await backend.fromXlsxWorkbook(file, { onWarning: on_warning });
+    expect(numbers_in(await toXlsxWorkbook(imported))).toEqual(numbers);
+    expect(warnings.map(({ message }) => /number format (\d+)/u.exec(message)?.[1])).toEqual(
+      unknown_numbers.map(String),
+    );
+
+    const store = SheetwriteStore.fromSnapshot(imported);
+    expect(numbers_in(await toXlsxWorkbook(store))).toEqual(numbers);
+    store.dispose();
+  });
+
   // Excel leaves out `s="0"`, and writes a blank cell only to hide the format of its column.
   it("gives a cell none of its column's format, also after an edit and another save", async () => {
     const styles = stylesXml(
@@ -489,7 +531,7 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
       const styles = partText(bytes, "xl/styles.xml");
       const xfs = styles
         .match(/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/)?.[1]
-        ?.match(/<xf\b[^>]*(?:\/>|>[\s\S]*?<\/xf>)/g);
+        ?.match(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g);
       const cell_style_id = Number(
         partText(bytes, "xl/worksheets/sheet1.xml").match(
           /<c\b[^>]*\br="A1"[^>]*\bs="(\d+)"/,

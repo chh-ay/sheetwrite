@@ -1,6 +1,6 @@
 ```ts compile title="database.ts"
 import "@sheetwrite/core/styles.css";
-import { createGridFromSnapshot, initSheetwrite, type PersistenceAdapter } from "@sheetwrite/core";
+import { createGrid, type PersistenceAdapter } from "@sheetwrite/core";
 import { IndexedDbPendingCommitStorage } from "@sheetwrite/core/browser";
 import { SyncCoordinator } from "@sheetwrite/core/sync";
 
@@ -9,13 +9,12 @@ declare const adapter: PersistenceAdapter;
 const documentId = "revenue";
 
 // Load the stored snapshot, then mount the grid at its version
-await initSheetwrite();
 const stored = await adapter.load(documentId);
 // The grid fills its host, so the host needs a height
 const host = document.querySelector<HTMLElement>("#grid");
 if (host === null) throw new Error("Missing #grid host");
 host.style.height = "480px";
-const grid = createGridFromSnapshot(host, stored);
+const grid = await createGrid(host, { snapshot: stored });
 
 // Each local transaction becomes a commit against the adapter. Commits that
 // are not acknowledged yet stay in IndexedDB and replay after a reload.

@@ -4,9 +4,8 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::Area;
-use sheetwrite_document::{A1Reference, Problem, ProblemCode};
+use sheetwrite_document::{A1Reference, AffectedFormulas, Problem, ProblemCode};
 use sheetwrite_engine::{check_formula_syntax, function_names, local_names};
-use sheetwrite_xlsx::{Skipped, SkippedEffect};
 
 use crate::formula_tokens::{BareName, FirstArgument, FormulaTokens};
 use crate::workbook_file::{SheetCell, SheetIndexes, WorkbookFile};
@@ -212,17 +211,17 @@ impl<'a> FormulaReasons<'a> {
 
 /// Content that isn't read and that a formula of the workbook depends on.
 struct UnreadContent<'a> {
-    name: &'a str,
+    message: &'a str,
     count: u32,
     /// Empty for what belongs to the workbook.
     sheet_names: Vec<&'a str>,
 }
 
 fn unread_content(workbook: &WorkbookFile, called_functions: &FxHashSet<String>) -> Vec<Problem> {
-    let of_workbook = workbook.skipped.iter().map(|content| (content, None));
+    let of_workbook = workbook.problems.iter().map(|content| (content, None));
     let of_sheets = workbook.sheets.iter().flat_map(|sheet| {
         let name = Some(sheet.name.as_str());
-        sheet.skipped.iter().map(move |content| (content, name))
+        sheet.problems.iter().map(move |content| (content, name))
     });
 
     let mut found: Vec<UnreadContent<'_>> = Vec::new();
@@ -231,14 +230,17 @@ fn unread_content(workbook: &WorkbookFile, called_functions: &FxHashSet<String>)
             continue;
         }
 
-        match found.iter_mut().find(|known| known.name == content.name) {
+        match found
+            .iter_mut()
+            .find(|known| known.message == content.message)
+        {
             Some(known) => {
-                known.count = known.count.saturating_add(content.count);
+                known.count = known.count.saturating_add(content.count.unwrap_or(1));
                 known.sheet_names.extend(sheet_name);
             }
             None => found.push(UnreadContent {
-                name: &content.name,
-                count: content.count,
+                message: &content.message,
+                count: content.count.unwrap_or(1),
                 sheet_names: sheet_name.into_iter().collect(),
             }),
         }
@@ -247,13 +249,13 @@ fn unread_content(workbook: &WorkbookFile, called_functions: &FxHashSet<String>)
     found.iter().map(UnreadContent::to_problem).collect()
 }
 
-fn can_change_a_result(content: &Skipped, called_functions: &FxHashSet<String>) -> bool {
-    match content.effect {
-        SkippedEffect::NoFormula => false,
-        SkippedEffect::FormulasWith(functions) => functions
+fn can_change_a_result(content: &Problem, called_functions: &FxHashSet<String>) -> bool {
+    match content.code.affected_formulas() {
+        AffectedFormulas::None => false,
+        AffectedFormulas::Calling(functions) => functions
             .iter()
             .any(|function| called_functions.contains(*function)),
-        SkippedEffect::AnyFormula => true,
+        AffectedFormulas::Any => true,
     }
 }
 
@@ -264,10 +266,7 @@ impl UnreadContent<'_> {
         } else {
             format!(" (on {})", self.sheet_names.join(", "))
         };
-        let message = format!(
-            "The results may depend on {}{place}, which this program can't read yet.",
-            self.name
-        );
+        let message = format!("{} The results may depend on this{place}.", self.message);
 
         Problem::new(ProblemCode::NotCalculated, message).in_places(self.count)
     }

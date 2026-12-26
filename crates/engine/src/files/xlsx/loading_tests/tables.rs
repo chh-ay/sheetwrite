@@ -1,6 +1,6 @@
 //! Formulas from a file that read a workbook table.
 
-use super::{formula, load, shown, write_workbook_with, Extras, MAIN};
+use super::{formula, load, problems, shown, write_workbook_with, Extras, MAIN};
 
 #[test]
 fn formulas_read_a_table() {
@@ -22,7 +22,7 @@ fn formulas_read_a_table() {
     );
 
     let (store, attached) = load(file);
-    assert_eq!(attached.problems, []);
+    assert_eq!(problems(&attached), []);
     let sheet = attached.sheets[0];
     assert_eq!(shown(&store, sheet, 0, 3), "7");
     assert_eq!(shown(&store, sheet, 1, 1), "6");

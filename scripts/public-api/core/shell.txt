@@ -54,7 +54,7 @@ interface SpreadsheetShell
 
 interface SpreadsheetShellOptions
   export interface SpreadsheetShellOptions {
-    grid: GridOptions;
+    grid: CreateGridOptions;
     toolbar?: readonly ToolbarItem[];
     ribbon?: boolean | RibbonConfig;
     onChange?: (event: ChangeEvent) => void;
@@ -84,7 +84,7 @@ function createSelectionStatus
   (host: HTMLElement, grid: Grid): ShellPiece
 
 function createSpreadsheetShell
-  (host: HTMLElement, options: SpreadsheetShellOptions): SpreadsheetShell
+  (host: HTMLElement, options: SpreadsheetShellOptions): Promise<SpreadsheetShell>
 
 function createToolbar
   (host: HTMLElement, grid: Grid, options?: ToolbarOptions): ShellPiece

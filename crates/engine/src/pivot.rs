@@ -277,21 +277,6 @@ impl PivotFilter {
                 .any(|&index| compare_group_values(&self.keep[index], value).is_eq())
         })
     }
-
-    fn retained_bytes(&self) -> usize {
-        let bucket_entry = size_of::<Vec<usize>>() + 1;
-        let indices = |indices: &Vec<usize>| indices.capacity() * size_of::<usize>();
-        self.keep.capacity() * size_of::<Value>()
-            + text_bytes(&self.keep)
-            + self.buckets.capacity() * (size_of::<KeyPart>() + bucket_entry)
-            + self.buckets.values().map(indices).sum::<usize>()
-            + self.text_buckets.capacity() * (size_of::<String>() + bucket_entry)
-            + self
-                .text_buckets
-                .iter()
-                .map(|(text, bucket)| text.capacity() + indices(bucket))
-                .sum::<usize>()
-    }
 }
 
 /// Excel's Date Filters Between, as a timeline sets it. It keeps date serials on a day from `start`
@@ -757,50 +742,6 @@ impl PivotDefinition {
         }
         definition
     }
-
-    pub(crate) fn retained_bytes(&self) -> usize {
-        (self.rows.capacity() + self.columns.capacity()) * size_of::<usize>()
-            + value_bytes(&self.values)
-            + self.filters.capacity() * size_of::<PivotFilter>()
-            + self
-                .filters
-                .iter()
-                .map(PivotFilter::retained_bytes)
-                .sum::<usize>()
-            + self.row_descending.capacity()
-            + self.column_descending.capacity()
-            + self.date_filters.capacity() * size_of::<DateFilter>()
-            + self.label_filters.capacity() * size_of::<LabelFilter>()
-            + self.value_filters.capacity() * size_of::<ValueFilter>()
-            + self.groups.capacity() * size_of::<FieldGroup>()
-            + self
-                .calculated
-                .iter()
-                .map(|field| field.name.capacity() + field.formula.capacity())
-                .sum::<usize>()
-            + self.value_sorts.capacity() * size_of::<ValueSort>()
-            + self.options.retained_bytes()
-    }
-}
-
-fn value_bytes(values: &Vec<PivotValue>) -> usize {
-    values.capacity() * size_of::<PivotValue>()
-        + values
-            .iter()
-            .flat_map(|value| [&value.name, &value.measure])
-            .filter_map(Option::as_ref)
-            .map(String::capacity)
-            .sum::<usize>()
-}
-
-fn text_bytes(values: &[Value]) -> usize {
-    values
-        .iter()
-        .map(|value| match value {
-            Value::Text(text) => text.len(),
-            Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => 0,
-        })
-        .sum()
 }
 
 pub(crate) trait PivotSource {
@@ -1111,20 +1052,6 @@ impl Axis {
         }
         false
     }
-
-    fn retained_bytes(&self) -> usize {
-        self.groups.capacity() * size_of::<AxisGroup>()
-            + self.by_hash.capacity() * (size_of::<u64>() + size_of::<u32>() + 1)
-            + self.free.capacity() * size_of::<u32>()
-            + self
-                .groups
-                .iter()
-                .map(|group| match &group.label {
-                    Value::Text(text) => text.len(),
-                    Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => 0,
-                })
-                .sum::<usize>()
-    }
 }
 
 /// Case-folded and counted text keys of DISTINCTCOUNT fields, so a row's contribution stores a
@@ -1169,13 +1096,6 @@ impl TextIds {
             }
             self.free.push(id);
         }
-    }
-
-    fn retained_bytes(&self) -> usize {
-        self.ids.capacity() * (size_of::<Rc<str>>() + size_of::<u32>() + 1)
-            + self.texts.capacity() * size_of::<Option<Rc<str>>>()
-            + self.uses.capacity() * size_of::<u32>()
-            + self.ids.keys().map(|text| text.len()).sum::<usize>()
     }
 }
 
@@ -1424,22 +1344,6 @@ impl Partial {
                 variance.sqrt()
             },
         )
-    }
-
-    fn retained_bytes(&self) -> usize {
-        // A B-tree entry costs its key and value plus a share of the node.
-        const BTREE_ENTRY_OVERHEAD: usize = 8;
-        self.sum.retained_bytes()
-            + self.errors.as_ref().map_or(0, |errors| {
-                size_of::<BTreeMap<u32, FormulaError>>()
-                    + errors.len()
-                        * (size_of::<u32>() + size_of::<FormulaError>() + BTREE_ENTRY_OVERHEAD)
-            })
-            + self.multiset.as_ref().map_or(0, |multiset| {
-                size_of::<BTreeMap<(u8, u64), u32>>()
-                    + multiset.len()
-                        * (size_of::<(u8, u64)>() + size_of::<u32>() + BTREE_ENTRY_OVERHEAD)
-            })
     }
 }
 
@@ -2637,40 +2541,6 @@ impl PivotCache {
         start.eq_ignore_ascii_case(aggregation)
             && of.eq_ignore_ascii_case(CAPTION_JOIN)
             && end.eq_ignore_ascii_case(&field)
-    }
-
-    pub(crate) fn retained_bytes(&self) -> usize {
-        size_of::<Self>()
-            + self.row_axis.retained_bytes()
-            + self.col_axis.retained_bytes()
-            + (self.row_leaf.capacity() + self.col_leaf.capacity()) * size_of::<u32>()
-            + self.contribution_kinds.capacity()
-            + self.contribution_payloads.capacity() * size_of::<u64>()
-            + self.key_errors.len() * (size_of::<u32>() + size_of::<FormulaError>())
-            + self.texts.retained_bytes()
-            + self.pairs.capacity() * (size_of::<u64>() + size_of::<u32>() + 1)
-            + (self.pair_rows.capacity() + self.free_pairs.capacity()) * size_of::<u32>()
-            + self.partials.capacity() * size_of::<Partial>()
-            + self
-                .partials
-                .iter()
-                .map(Partial::retained_bytes)
-                .sum::<usize>()
-            + self.headers.capacity() * size_of::<Value>()
-            + text_bytes(&self.headers)
-            + self.definition.retained_bytes()
-            + value_bytes(&self.outputs)
-            + self.keys.capacity() * size_of::<Value>()
-            + (self.row_path.capacity() + self.col_path.capacity()) * size_of::<u32>()
-            + self.folded.capacity()
-            + self.page_misses.capacity() * size_of::<u32>()
-            + self.page_bits.capacity() * size_of::<u64>()
-            + self.pages.capacity() * size_of::<usize>()
-            + self.ranking.as_ref().map_or(0, |ranking| {
-                ranking.twin.retained_bytes()
-                    + ranking.hidden.rows.capacity()
-                    + ranking.hidden.columns.capacity()
-            })
     }
 }
 

@@ -2,7 +2,7 @@ import { downloadBytesIn } from "./download.js";
 import { requestEngineFamily } from "./engine.js";
 import { type FileKind, pickFile } from "./file-picker.js";
 import type { RibbonButtonSpec } from "./ribbon/command-spec.js";
-import { Scope } from "./scope.js";
+import { Scope, unlessAborted } from "./scope.js";
 import type { WorkbookSnapshot } from "./types/document.js";
 import type { Grid, WorkbookSource } from "./types/grid.js";
 import type { Store } from "./types/store.js";
@@ -55,19 +55,13 @@ export async function loadWorkbook(
   if (typeof source !== "function") return source;
 
   signal.throwIfAborted();
-  const stopped = Promise.withResolvers<never>();
   const loading = source(signal);
-  const abort = (): void => {
-    stopped.reject(signal.reason);
-    // The race below already reports a loader that fails.
-    loading.then(free, () => undefined);
-  };
-  signal.addEventListener("abort", abort, { once: true });
-
   try {
-    return await Promise.race([loading, stopped.promise]);
-  } finally {
-    signal.removeEventListener("abort", abort);
+    return await unlessAborted(loading, signal);
+  } catch (error) {
+    // The caller already hears of a loader that fails.
+    if (signal.aborted) loading.then(free, () => undefined);
+    throw error;
   }
 }
 

@@ -39,7 +39,6 @@ import {
   ENGINE_ROOT,
   CellStore,
   type FormulaMatrixScenario,
-  initSync,
   ENGINE_GLUE_PATH,
   MATRIX_SCENARIO,
   RESIDENT_FAMILY_FILES,
@@ -63,9 +62,9 @@ import { sha256 } from "./harness.js";
 import { protocolCaptureMeta } from "./protocol-meta.js";
 import { forceGc, mib, ms, now, summarize } from "./stats.js";
 
-const STORE_MEMORY_SCHEMA = 3;
-
 export const FORMULA_SIZES = [1_000, 10_000, 100_000] as const;
+/** What the engine may hold after all workloads of a capture. */
+const ENGINE_MEMORY_LIMIT = 512 * 1024 * 1024;
 /** Each lookup function runs once as a first-recalculation workload and once as a key-edit one. */
 const LOOKUP_EDIT_SUFFIX = "-edit";
 /** Key-table sizes of the mixed-type exact lookup rows. */
@@ -402,20 +401,9 @@ const BASELINE_CONTEXT =
     : captureEngineBaselineContext(protocolCaptureMeta().commit, [ENGINE_PACKAGE]);
 
 function allocation_at(store: CellStore): FormulaAllocationSample {
-  const memory = Array.from(store.memoryStats());
-  const owner_count = memory[1];
-  assert(
-    memory[0] === STORE_MEMORY_SCHEMA &&
-      Number.isInteger(owner_count) &&
-      owner_count! > 0 &&
-      memory.length === 5 + owner_count! * 3,
-    "store memory stats schema",
-  );
-  const retained_bytes = memory.at(-1)!;
   const transient = Array.from(store.formulaMatrixResourceStats());
   assert(transient.length === 3, "formula matrix resource stats schema");
   const sample = {
-    retainedBytes: retained_bytes,
     peakTransientBytes: transient[1]!,
     transientAllocations: transient[2]!,
   };
@@ -424,7 +412,6 @@ function allocation_at(store: CellStore): FormulaAllocationSample {
 
 function summarize_allocations(samples: readonly FormulaAllocationSample[]): FormulaAllocationStat {
   return {
-    retainedBytes: summarize(samples.map((sample) => sample.retainedBytes)),
     peakTransientBytes: summarize(samples.map((sample) => sample.peakTransientBytes)),
     transientAllocations: summarize(samples.map((sample) => sample.transientAllocations)),
   };
@@ -820,15 +807,34 @@ function probe_memory(formulas: number): FormulaMemoryResult {
   return { formulas, wasmDeltaBytes: value.wasmDeltaBytes };
 }
 
-function run_memory_mode(formulas: number): FormulaMemoryResult {
-  const wasm = initSync({ module: readFileSync(WASM_PATH) });
+async function engine_memory(): Promise<WebAssembly.Memory> {
+  // The engine runs already; its glue then only gives its memory. Every version has this call.
+  const { default: running_engine } = await import(ENGINE_GLUE_PATH.href);
+  const wasm: { memory: WebAssembly.Memory } = await running_engine({
+    module_or_path: readFileSync(WASM_PATH),
+  });
+  return wasm.memory;
+}
+
+/** The engine's memory never shrinks, so one look after the last workload sees the largest one. */
+async function check_engine_memory(): Promise<void> {
+  const bytes = (await engine_memory()).buffer.byteLength;
+  assert(
+    bytes < ENGINE_MEMORY_LIMIT,
+    `the workloads left the engine with ${mib(bytes)}, the limit is ${mib(ENGINE_MEMORY_LIMIT)}`,
+  );
+  console.error(`engine memory after all workloads: ${mib(bytes)}`);
+}
+
+async function run_memory_mode(formulas: number): Promise<FormulaMemoryResult> {
+  const memory = await engine_memory();
   forceGc();
-  const before = wasm.memory.buffer.byteLength;
+  const before = memory.buffer.byteLength;
   const fixture = createFormulaFixture("independent-first-recompute", formulas);
   fixture.run();
   assert(fixture.check() === formulas, "memory fixture");
   forceGc();
-  return { formulas, wasmDeltaBytes: wasm.memory.buffer.byteLength - before };
+  return { formulas, wasmDeltaBytes: memory.buffer.byteLength - before };
 }
 
 function markdown(result: CompleteFormulaBenchmarkResult): string {
@@ -837,12 +843,12 @@ function markdown(result: CompleteFormulaBenchmarkResult): string {
     "",
     `Bun ${result.meta.bun} · ${result.meta.platform}/${result.meta.arch} · median (p95) ms · raw post-warmup timing/allocation samples in JSON.`,
     "",
-    "| workload | size | median (p95) ms | retained p95 | transient peak p95 | samples |",
-    "|---|---:|---:|---:|---:|---:|",
+    "| workload | size | median (p95) ms | transient peak p95 | samples |",
+    "|---|---:|---:|---:|---:|",
   ];
   for (const workload of result.workloads) {
     lines.push(
-      `| ${workload.id} | ${workload.size.toLocaleString("en-US")} | ${ms(workload.stat.median)} (${ms(workload.stat.p95)}) | ${mib(workload.allocationStat.retainedBytes.p95)} | ${mib(workload.allocationStat.peakTransientBytes.p95)} | ${workload.samplesMs.length} |`,
+      `| ${workload.id} | ${workload.size.toLocaleString("en-US")} | ${ms(workload.stat.median)} (${ms(workload.stat.p95)}) | ${mib(workload.allocationStat.peakTransientBytes.p95)} | ${workload.samplesMs.length} |`,
     );
   }
   lines.push("", "## Blocked capability workloads", "");
@@ -908,6 +914,7 @@ async function run_benchmark(
   const capture = protocolCaptureMeta();
   const source = currentFormulaSourceProvenance(capture.commit);
   const workloads = run_workloads(smoke);
+  await check_engine_memory();
   const memory = smoke ? [probe_memory(1_000)] : FORMULA_SIZES.map(probe_memory);
   const baseline_identity = baseline ? formulaRegressionBaselineIdentity(baseline) : undefined;
   let regression: PassedRegressionGate | BlockedRegressionGate;
@@ -998,7 +1005,7 @@ if (import.meta.main) {
   if (memory_text !== undefined) {
     const formulas = Number(memory_text);
     assert(Number.isInteger(formulas) && formulas > 0, "invalid memory formula count");
-    console.log(JSON.stringify(run_memory_mode(formulas)));
+    console.log(JSON.stringify(await run_memory_mode(formulas)));
   } else {
     const args = process.argv.slice(2).filter((argument) => argument !== "--");
     const output_path = optionValue(args, "--output");

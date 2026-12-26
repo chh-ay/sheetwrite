@@ -5,8 +5,9 @@ use sheetwrite_base::CellPos;
 
 use crate::{
     Error, ErrorKind, Excess, FileFormula, FormulaText, Input, Limits, PackageFault, PackageReader,
-    PackageWriter, Result, Skipped, Target, Token, WorkbookReader, XmlFault, XmlReader, ZipFault,
+    PackageWriter, Result, Target, Token, WorkbookReader, XmlFault, XmlReader, ZipFault,
 };
+use sheetwrite_document::Problem;
 
 const HYPERLINK: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
@@ -77,7 +78,7 @@ fn read_everything(file: &[u8]) -> Result<usize> {
 
 struct ReadSheets {
     block_count: usize,
-    skipped: Vec<Skipped>,
+    problems: Vec<Problem>,
 }
 
 fn read_cells(file: &[u8]) -> Result<ReadSheets> {
@@ -88,7 +89,7 @@ fn read_cells(file: &[u8]) -> Result<ReadSheets> {
     }
 
     let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default())?;
-    let mut skipped = workbook.skipped().to_vec();
+    let mut problems: Vec<Problem> = workbook.problems().cloned().collect();
     let mut block_count = 0;
     for index in 0..workbook.sheets().len() {
         let Some(mut sheet) = workbook.sheet(index)? else {
@@ -98,12 +99,12 @@ fn read_cells(file: &[u8]) -> Result<ReadSheets> {
         while sheet.next_block(&mut Dropped)?.is_some() {
             block_count += 1;
         }
-        skipped.extend_from_slice(sheet.skipped());
+        problems.extend_from_slice(sheet.problems());
     }
 
     Ok(ReadSheets {
         block_count,
-        skipped,
+        problems,
     })
 }
 
@@ -168,14 +169,14 @@ fn reads_every_workbook_in_the_repository() {
 
             let ReadSheets {
                 block_count,
-                skipped,
+                problems,
             } = read_cells(&file).unwrap_or_else(|error| panic!("{name}: {error}"));
             assert!(block_count > 0, "{name} has cells");
-            for content in skipped {
+            for content in problems {
                 assert!(
-                    !content.name.contains("unknown"),
+                    !content.message.contains("the unknown"),
                     "{name}: {}",
-                    content.name
+                    content.message
                 );
             }
 

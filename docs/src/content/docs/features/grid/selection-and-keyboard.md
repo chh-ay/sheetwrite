@@ -25,7 +25,7 @@ console.log(grid.getSelection()); // { kind: "cell", addr: { sheet: "sheet1", ro
 <summary>Full setup</summary>
 
 ```ts compile title="Select a cell and follow the selection"
-import { createGrid, initSheetwrite, type ColumnarData, type Workbook } from "@sheetwrite/core";
+import { createGrid, type ColumnarData, type Workbook } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
 const host = document.querySelector<HTMLElement>("#grid");
@@ -49,8 +49,7 @@ const data: ColumnarData = {
   columns: { a: new Float64Array([10, 20]), b: new Float64Array([30, 40]) },
 };
 
-await initSheetwrite();
-const grid = createGrid(host, { workbook, data });
+const grid = await createGrid(host, { workbook, data });
 grid.on("selection", (e) => console.log(e.selection));
 grid.setSelection({ kind: "cell", addr: { sheet: "sheet1", row: 0, col: 0 } });
 console.log(grid.getSelection()); // { kind: "cell", addr: { sheet: "sheet1", row: 0, col: 0 } }
@@ -209,7 +208,7 @@ Pressing Mod+Shift+O logs the focused cell's row.
 Set `rowSelection: true` to put a checkbox before each row number, for picking records to act on (delete, export, send). The checks are view state apart from the cell selection: clicking a cell keeps them, and they make no undo step.
 
 ```ts prelude="core" partial="requires the host and workbook from Full setup" title="Pick rows and read them back"
-const grid = createGrid(host, { workbook, rowSelection: true });
+const grid = await createGrid(host, { workbook, rowSelection: true });
 grid.on("row-selection-change", (e) => console.log(e.rows, e.added, e.removed));
 grid.setSelectedRows([2, 5]);
 console.log(grid.getSelectedRows()); // [2, 5]
@@ -243,7 +242,7 @@ The actions you can rebind are `copy`, `cut`, `paste`, `pasteValues`, `pasteSpec
 ## Edge cases and limits
 
 - Only the pointer that began a drag can change it. Switching sheets, changing sheet structure or the sorted/filtered view, or losing pointer capture ends the gesture. A later pointer release cannot apply it to a different sheet or view.
-- If two commands use the same combination, `createGrid` and `setConfig` throw a `SheetwriteError` with code `shortcut-conflict`, and `setConfig` keeps the previous configuration.
+- If two commands use the same combination, `createGrid` rejects and `setConfig` throws, both with a `SheetwriteError` whose code is `shortcut-conflict`. `setConfig` keeps the previous configuration.
 - A malformed combination throws code `invalid-shortcut`.
 - `readOnly: true` keeps navigation and selection, but turns off the keys that change cells.
 

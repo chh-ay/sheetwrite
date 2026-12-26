@@ -1,16 +1,16 @@
 //! A table keeps the names of its columns and what its totals row shows a second time, beside the
 //! cells. Excel refuses the whole workbook where the two differ, so both are taken from the cells.
 
-use sheetwrite_base::a1_notation::write_area;
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Row};
 
-use super::root;
 use crate::error::{Error, Result, SheetFault};
-use crate::escaped_text::push_attribute_text;
+use crate::escaped_text::CellText;
 use crate::sheet::{WrittenCell, WrittenFormula, WrittenValue};
+use crate::spreadsheet::spreadsheet_part;
+use crate::subjects::TABLES;
 use crate::tables::{ColumnFormula, ColumnTotal, Table, TableColumn, TotalFunction};
-use crate::xml::text::push_escaped;
+use crate::xml::writer::Element;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TableRow {
@@ -89,33 +89,24 @@ impl NewTable {
             return Err(Error::from(SheetFault::Table).about(subject));
         }
 
-        let mut xml = root("table");
-        // The attributes go into the root element, whose tag is open.
-        xml.truncate(xml.len() - 1);
-        xml.push_str(&format!(" id=\"{id}\""));
-        for attribute in ["name", "displayName"] {
-            xml.push_str(&format!(" {attribute}=\""));
-            push_escaped(&mut xml, &table.name);
-            xml.push('"');
-        }
-
-        xml.push_str(" ref=\"");
-        write_area(table.area, &mut xml);
-        xml.push('"');
-        if !table.has_header_row {
-            xml.push_str(" headerRowCount=\"0\"");
-        }
-        xml.push_str(if table.has_totals_row {
-            " totalsRowCount=\"1\">"
-        } else {
-            " totalsRowShown=\"0\">"
-        });
-
-        xml.push_str(&format!("<tableColumns count=\"{}\">", table.columns.len()));
+        let mut xml = String::new();
+        let mut root = spreadsheet_part(&mut xml, TABLES.word)
+            .attribute("id", id)
+            .attribute("name", table.name.as_str())
+            .attribute("displayName", table.name.as_str())
+            .attribute("ref", table.area)
+            .optional_attribute("headerRowCount", (!table.has_header_row).then_some(false))
+            .optional_attribute("totalsRowCount", table.has_totals_row.then_some(true))
+            .optional_attribute("totalsRowShown", (!table.has_totals_row).then_some(false))
+            .content();
+        let list = root.child("tableColumns");
+        let mut columns = list.attribute("count", table.columns.len()).content();
         for (index, column) in table.columns.iter().enumerate() {
-            push_column(&mut xml, index + 1, column);
+            write_column(&mut columns, index + 1, column);
         }
-        xml.push_str("</tableColumns></table>");
+
+        columns.end();
+        root.end();
         Ok(xml)
     }
 }
@@ -187,50 +178,31 @@ fn column_in_reference(name: &str) -> String {
     }
 }
 
-fn push_column(xml: &mut String, id: usize, column: &TableColumn) {
-    xml.push_str(&format!("<tableColumn id=\"{id}\" name=\""));
-    push_attribute_text(xml, &column.name);
-    xml.push('"');
-    match &column.total {
-        Some(ColumnTotal::Label(label)) => {
-            xml.push_str(" totalsRowLabel=\"");
-            push_attribute_text(xml, label);
-            xml.push('"');
-        }
-        Some(ColumnTotal::Function(function)) => {
-            xml.push_str(&format!(
-                " totalsRowFunction=\"{}\"",
-                function_word(*function)
-            ));
-        }
-        Some(ColumnTotal::Formula(_)) => xml.push_str(" totalsRowFunction=\"custom\""),
-        None => {}
-    }
-
-    let total = match &column.total {
-        Some(ColumnTotal::Formula(formula)) => Some(formula),
-        Some(ColumnTotal::Label(_) | ColumnTotal::Function(_)) | None => None,
+fn write_column(columns: &mut Element<'_>, id: usize, column: &TableColumn) {
+    let (label, function, total) = match &column.total {
+        Some(ColumnTotal::Label(label)) => (Some(CellText(label)), None, None),
+        Some(ColumnTotal::Function(function)) => (None, Some(function_word(*function)), None),
+        Some(ColumnTotal::Formula(formula)) => (None, Some("custom"), Some(formula)),
+        None => (None, None, None),
     };
-    if column.calculated.is_none() && total.is_none() {
-        xml.push_str("/>");
-        return;
-    }
+    let mut element = columns
+        .child("tableColumn")
+        .attribute("id", id)
+        .attribute("name", CellText(&column.name))
+        .optional_attribute("totalsRowLabel", label)
+        .optional_attribute("totalsRowFunction", function)
+        .content();
 
-    xml.push('>');
-    for (element, formula) in [
+    for (name, formula) in [
         ("calculatedColumnFormula", column.calculated.as_ref()),
         ("totalsRowFormula", total),
     ] {
-        let Some(ColumnFormula { text, is_array }) = formula else {
-            continue;
-        };
-
-        let array = if *is_array { " array=\"1\"" } else { "" };
-        xml.push_str(&format!("<{element}{array}>"));
-        push_escaped(xml, text);
-        xml.push_str(&format!("</{element}>"));
+        if let Some(ColumnFormula { text, is_array }) = formula {
+            let array = is_array.then_some(true);
+            let formula_tag = element.child(name).optional_attribute("array", array);
+            formula_tag.text(text.as_str());
+        }
     }
-    xml.push_str("</tableColumn>");
 }
 
 /// A function of a totals row, its word in a file and the number by which `SUBTOTAL` knows it.

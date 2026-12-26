@@ -1,18 +1,33 @@
-use super::{parse, CsvOptions};
+use sheetwrite_document::{
+    ColumnId, ColumnName, CsvSource, Delimiter, QueryColumn, QueryColumnType, QueryColumns,
+    SourceId,
+};
+
+use super::parse;
 use crate::column::Value;
-use crate::plan::{ColumnSpec, ColumnType, Limits};
+use crate::limits::Limits;
 
-const NAMES: [&str; 3] = ["a", "b", "c"];
-
-/// Three text columns, written `|` between fields and `/` between rows, with
-/// `null` for null.
-fn read(text: &str, options: CsvOptions) -> Result<String, String> {
-    let columns = NAMES.map(|name| ColumnSpec {
-        id: name.to_owned(),
-        name: name.to_owned(),
-        column_type: ColumnType::Text,
+/// Three text columns in a file with commas, without a header row and with its empty texts.
+fn plain() -> CsvSource {
+    let columns = ["a", "b", "c"].map(|name| QueryColumn {
+        id: ColumnId::new(name).unwrap(),
+        name: ColumnName::new(name).unwrap(),
+        column_type: QueryColumnType::Text,
     });
-    let batch = parse(text, &columns, options, &Limits::default()).map_err(|error| error.code)?;
+
+    CsvSource {
+        source_id: SourceId::new("s").unwrap(),
+        locator: None,
+        columns: QueryColumns::new(columns.to_vec()).unwrap(),
+        delimiter: Delimiter::COMMA,
+        has_no_header_row: true,
+        keeps_empty_text: true,
+    }
+}
+
+/// Written `|` between fields and `/` between rows, with `null` for null.
+fn read(text: &str, source: &CsvSource) -> Result<String, String> {
+    let batch = parse(text, source, &Limits::default()).map_err(|error| error.code)?;
 
     let cell = |row, column| {
         let value = batch.value(column, row).unwrap();
@@ -31,64 +46,53 @@ fn read(text: &str, options: CsvOptions) -> Result<String, String> {
     Ok((0..batch.rows).map(row).collect::<Vec<_>>().join("/"))
 }
 
-const PLAIN: CsvOptions = CsvOptions {
-    delimiter: b',',
-    headers: false,
-    empty_is_null: false,
-};
-
 #[test]
 fn records_fill_the_declared_columns() {
-    let with_header = CsvOptions {
-        headers: true,
-        ..PLAIN
+    let with_header = CsvSource {
+        has_no_header_row: false,
+        ..plain()
     };
-    let nulls = CsvOptions {
-        empty_is_null: true,
-        ..PLAIN
+    let nulls = CsvSource {
+        keeps_empty_text: false,
+        ..plain()
     };
-    let semicolons = CsvOptions {
-        delimiter: b';',
-        ..PLAIN
+    let semicolons = CsvSource {
+        delimiter: Delimiter::new(b';').unwrap(),
+        ..plain()
     };
 
-    for (text, options, expected) in [
-        ("1,2,3\n4,5,6", PLAIN, "1|2|3/4|5|6"),
-        ("1\n4,5,6,7\n", PLAIN, "1|null|null/4|5|6"),
-        ("\n\r\n1,2,3\n\n\n4,5,6\n\n", PLAIN, "1|2|3/4|5|6"),
+    for (text, source, expected) in [
+        ("1,2,3\n4,5,6", &plain(), "1|2|3/4|5|6"),
+        ("1\n4,5,6,7\n", &plain(), "1|null|null/4|5|6"),
+        ("\n\r\n1,2,3\n\n\n4,5,6\n\n", &plain(), "1|2|3/4|5|6"),
         // A quoted empty text is a record; an empty line is none.
-        ("\"\"\n\n1,,3", PLAIN, "|null|null/1||3"),
-        ("\"\"\n\n1,,3", nulls, "null|null|null/1|null|3"),
-        ("\"x\"\"y\";\"é\n;\";", semicolons, "x\"y|é\n;|"),
-        ("c,x,a,b\r3,0,1,2\r6,0,4", with_header, "1|2|3/4|null|6"),
-        ("\n\na,b,c\n1,2,3", with_header, "1|2|3"),
-        ("a,b,c", with_header, ""),
-        ("", PLAIN, ""),
+        ("\"\"\n\n1,,3", &plain(), "|null|null/1||3"),
+        ("\"\"\n\n1,,3", &nulls, "null|null|null/1|null|3"),
+        ("\"x\"\"y\";\"é\n;\";", &semicolons, "x\"y|é\n;|"),
+        ("c,x,a,b\r3,0,1,2\r6,0,4", &with_header, "1|2|3/4|null|6"),
+        ("\n\na,b,c\n1,2,3", &with_header, "1|2|3"),
+        ("a,b,c", &with_header, ""),
+        ("", &plain(), ""),
         // The first line isn't an instruction here, as when Excel opens a file.
-        ("sep=;\n1,2,3", PLAIN, "sep=;|null|null/1|2|3"),
+        ("sep=;\n1,2,3", &plain(), "sep=;|null|null/1|2|3"),
     ] {
-        assert_eq!(read(text, options).as_deref(), Ok(expected), "{text:?}");
+        assert_eq!(read(text, source).as_deref(), Ok(expected), "{text:?}");
     }
 }
 
 #[test]
 fn malformed_text_and_headers_are_refused() {
-    let with_header = CsvOptions {
-        headers: true,
-        ..PLAIN
+    let with_header = CsvSource {
+        has_no_header_row: false,
+        ..plain()
     };
-    for (text, options, code) in [
-        ("\"open", PLAIN, "csv"),
-        ("\"a\"b,c", PLAIN, "csv"),
-        ("", with_header, "column"),
-        ("a,b", with_header, "column"),
-        ("a,b,c,b", with_header, "duplicate-column"),
+    for (text, source, code) in [
+        ("\"open", &plain(), "csv"),
+        ("\"a\"b,c", &plain(), "csv"),
+        ("", &with_header, "column"),
+        ("a,b", &with_header, "column"),
+        ("a,b,c,b", &with_header, "duplicate-column"),
     ] {
-        assert_eq!(read(text, options), Err(code.to_owned()), "{text:?}");
-    }
-
-    for delimiter in [b'"', b'\n', b'\r', 0, 0xc3] {
-        let options = CsvOptions { delimiter, ..PLAIN };
-        assert_eq!(read("a", options), Err("csv-options".to_owned()));
+        assert_eq!(read(text, source), Err(code.to_owned()), "{text:?}");
     }
 }

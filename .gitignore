@@ -71,7 +71,6 @@ bench/results/render-diagnostics.md
 bench/results/render-scale.md
 # Release-capture rehearsals; never published evidence
 bench/results/smoke/
-.formula-evidence/
 
 # Editor / OS
 .DS_Store

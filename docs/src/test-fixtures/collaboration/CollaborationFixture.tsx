@@ -3,12 +3,7 @@ import {
   ShowcasePresenceBus,
 } from "@docs/showcases/collaboration-protocol.js";
 import { deleteShowcaseDatabase } from "@docs/showcases/showcase-database.js";
-import {
-  createGridFromSnapshot,
-  initSheetwrite,
-  type PendingCommit,
-  type WorkbookSnapshot,
-} from "@sheetwrite/core";
+import { createGrid, type PendingCommit, type WorkbookSnapshot } from "@sheetwrite/core";
 import { IndexedDbPendingCommitStorage } from "@sheetwrite/core/browser";
 import { PresenceCoordinator, SyncCoordinator } from "@sheetwrite/core/sync";
 import { createSignal, onCleanup, onMount } from "solid-js";
@@ -35,11 +30,17 @@ const snapshot: WorkbookSnapshot = {
   ],
 };
 
-async function exercise_collaboration(host_a: HTMLDivElement, host_b: HTMLDivElement) {
-  await initSheetwrite();
+async function exercise_collaboration(
+  host_a: HTMLDivElement,
+  host_b: HTMLDivElement,
+  signal: AbortSignal,
+) {
   const server = new ShowcaseCollaborationServer(snapshot);
-  const grid_a = createGridFromSnapshot(host_a, snapshot);
-  const grid_b = createGridFromSnapshot(host_b, snapshot);
+  const grid_a = await createGrid(host_a, { snapshot, signal });
+  const grid_b = await createGrid(host_b, { snapshot, signal }).catch((error: unknown) => {
+    grid_a.destroy();
+    throw error;
+  });
   let next_mutation = 1;
   const sync_a = new SyncCoordinator(grid_a, server, {
     documentId: "browser-collaboration",
@@ -161,16 +162,16 @@ export function CollaborationFixture() {
 
   onMount(() => {
     if (host_a === undefined || host_b === undefined) return;
-    let cancelled = false;
-    onCleanup(() => {
-      cancelled = true;
-    });
-    void exercise_collaboration(host_a, host_b).then(
+    const removal = new AbortController();
+    onCleanup(() => removal.abort());
+    void exercise_collaboration(host_a, host_b, removal.signal).then(
       (payload) => {
-        if (!cancelled) set_result({ status: "ready", text: JSON.stringify(payload) });
+        if (!removal.signal.aborted) {
+          set_result({ status: "ready", text: JSON.stringify(payload) });
+        }
       },
       (error: unknown) => {
-        if (!cancelled) {
+        if (!removal.signal.aborted) {
           set_result({
             status: "error",
             text: error instanceof Error ? (error.stack ?? error.message) : String(error),

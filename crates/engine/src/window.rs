@@ -2,6 +2,7 @@
 //! including the conditional-format rules evaluated against it.
 
 use rustc_hash::FxHashMap;
+use sheetwrite_document::{is_within, Formula};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -14,7 +15,6 @@ use crate::calc::{relative_reach, translate_relative_refs, Ast, Func, SHEET_COLS
 use crate::cells::{
     payload_num, payload_str_id, values_changed, values_revision, DenseColumn, StyledCell,
 };
-use crate::memory::{MemoryOwnerStats, StoreMemoryStats, SHEET_INDEXES_METADATA};
 use crate::query::find::TextNeedle;
 use crate::sheet::{formula_error_kind, formula_error_with_entry, SheetData};
 use crate::store::CellStore;
@@ -112,9 +112,6 @@ const FLAG_PERCENT: u8 = 4;
 const FLAG_LOW: u8 = 8;
 const FLAG_OR_EQUAL: u8 = 16;
 const FLAG_UNIQUE: u8 = 32;
-
-/// Longest formula source a rule parses; a longer one never holds.
-const MAX_CONDITIONAL_FORMULA_BYTES: usize = 8_192;
 
 /// Matches of one window are reported as one bit per rule, in words of this
 /// many bits.
@@ -403,18 +400,6 @@ impl ConditionalRules {
             .flatten()
             .any(|rule| reads_formula(&rule.pred))
     }
-
-    pub(crate) fn add_memory_stats(&self, stats: &mut StoreMemoryStats) {
-        let metadata = stats.owner_mut(SHEET_INDEXES_METADATA);
-        metadata
-            .add_hash_table::<usize, Vec<CondRule>>(self.by_sheet.len(), self.by_sheet.capacity());
-        for rules in self.by_sheet.values() {
-            metadata.add_vec::<CondRule>(rules.len(), rules.capacity());
-            for rule in rules {
-                add_pred_memory(metadata, &rule.pred);
-            }
-        }
-    }
 }
 
 /// Whether `pred` reads a formula.
@@ -432,30 +417,6 @@ fn reads_formula(pred: &CondPred) -> bool {
         | CondPred::Top { .. }
         | CondPred::Average { .. }
         | CondPred::Duplicate { .. } => false,
-    }
-}
-
-/// Counts what `pred` holds beyond the rule itself.
-fn add_pred_memory(metadata: &mut MemoryOwnerStats, pred: &CondPred) {
-    match pred {
-        CondPred::EqStr(text) | CondPred::Contains { needle: text, .. } => {
-            metadata.add_payload(text.len(), text.capacity());
-        }
-        CondPred::Scale(points) => metadata.add_vec::<Threshold>(points.len(), points.capacity()),
-        CondPred::Areas(rule) => {
-            let rule_bytes = size_of::<AreaRule>();
-            metadata.add_payload(rule_bytes, rule_bytes);
-            metadata.add_vec::<[u32; 4]>(rule.areas.len(), rule.areas.len());
-            add_pred_memory(metadata, &rule.pred);
-        }
-        CondPred::GtNum(_)
-        | CondPred::LtNum(_)
-        | CondPred::EqNum(_)
-        | CondPred::EqEmpty
-        | CondPred::Formula(_)
-        | CondPred::Top { .. }
-        | CondPred::Average { .. }
-        | CondPred::Duplicate { .. } => {}
     }
 }
 
@@ -491,7 +452,7 @@ impl ThresholdInput<'_> {
 
 /// `source` parsed for `sheet` at A1; `None` when it is too long or does not parse.
 fn conditional_formula(store: &CellStore, source: &str, sheet: SheetHandle) -> Option<Ast> {
-    (source.len() <= MAX_CONDITIONAL_FORMULA_BYTES)
+    is_within(source, Formula::UNITS_MAX)
         .then(|| store.parse_formula_entry(source, sheet, 0, 0).ast)
         .flatten()
 }

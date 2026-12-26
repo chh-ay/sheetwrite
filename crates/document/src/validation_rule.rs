@@ -11,6 +11,7 @@ use crate::text_rules::is_within;
 /// As many as Excel's limits on a title and on a message.
 const TITLE_UNITS_MAX: usize = 32;
 const MESSAGE_UNITS_MAX: usize = 255;
+/// Our own bound: as many as Excel takes from a list's range.
 const LIST_VALUE_COUNT_MAX: usize = 32_767;
 
 checked_text! {

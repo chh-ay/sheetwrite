@@ -98,6 +98,10 @@ record! {
 }
 
 impl FollowsCells for Slicer {
+    fn anchor(&self) -> Option<&Anchor> {
+        Some(&self.anchor)
+    }
+
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }
@@ -111,6 +115,10 @@ impl FollowsCells for Slicer {
 }
 
 impl FollowsCells for Timeline {
+    fn anchor(&self) -> Option<&Anchor> {
+        Some(&self.anchor)
+    }
+
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }

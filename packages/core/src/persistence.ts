@@ -9,7 +9,7 @@ import { openingLimits, type SnapshotResourceLimits } from "./snapshot-limits.js
 import { SheetwriteStore } from "./store.js";
 import { DEFAULT_SYNC_COORDINATOR_LIMITS } from "./sync-protocol.js";
 import type { DocumentOp, WorkbookSnapshot } from "./types/document.js";
-import type { Grid, GridOptions } from "./types/grid.js";
+import type { GridSettings } from "./types/grid-start.js";
 import type {
   CommitJournal,
   PersistenceAdapter,
@@ -38,12 +38,6 @@ interface MemoryDocument {
   /** Time of the last commit; commit times never go back. */
   lastCommitAt: number;
 }
-
-/** Grid options accepted when creating a grid from a checked snapshot. */
-export type SnapshotGridOptions = Omit<GridOptions, "workbook" | "data"> & {
-  /** Overrides canonical validation/allocation ceilings for this snapshot load. */
-  snapshotResourceLimits?: Partial<SnapshotResourceLimits>;
-};
 
 /** Stable category for a persistence failure. */
 export type PersistenceErrorCode =
@@ -83,11 +77,11 @@ export class PersistenceError extends SheetwriteError {
  * @param options - Grid options other than `workbook` and `data`, and resource
  *   limits for this load that replace the defaults.
  */
-export function createGridFromSnapshot(
+export function gridFromSnapshot(
   host: HTMLElement,
   snapshot: unknown,
-  options: SnapshotGridOptions = {},
-): Grid {
+  options: GridSettings & { snapshotResourceLimits?: Partial<SnapshotResourceLimits> } = {},
+): GridImpl {
   const { snapshotResourceLimits: snapshot_resource_limits, ...grid_options } = options;
   let store: SheetwriteStore;
   try {

@@ -9,10 +9,12 @@ use crate::error::{PackageFault, Result, SheetFault, XmlFault};
 use crate::escaped_text::decode_escapes;
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index};
-use crate::problem::{ProblemKind, Problems};
+use crate::problem::UNKNOWN_TOTAL;
 use crate::spreadsheet::{is_root, read_text};
+use crate::subjects::TABLES;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
+use sheetwrite_document::FileProblems;
 
 /// A table as the file has it. Its cells, also those of the header and the totals row, are in the
 /// sheet.
@@ -67,13 +69,13 @@ impl Table {
     pub(crate) fn read(
         mut xml: XmlReader<impl Input>,
         sheet: usize,
-        problems: &mut Problems,
+        problems: &mut FileProblems,
     ) -> Result<Self> {
         let Token::Start(root) = xml.next_token()? else {
             return Err(xml.locate(XmlFault::Syntax));
         };
 
-        if !is_root(root, b"table") {
+        if !is_root(root, TABLES.word.as_bytes()) {
             return Err(xml.locate(PackageFault::Root));
         }
 
@@ -163,7 +165,7 @@ impl ColumnFormula {
 }
 
 impl TableColumn {
-    fn parse(tag: StartTag<'_>, problems: &mut Problems) -> Option<Self> {
+    fn parse(tag: StartTag<'_>, problems: &mut FileProblems) -> Option<Self> {
         let text = |name: &[u8]| {
             let mut decoded = tag.attribute(name)?.decode().into_owned();
             decode_escapes(&mut decoded, 0);
@@ -176,7 +178,7 @@ impl TableColumn {
             Some(word) => {
                 let known = TotalFunction::parse(word);
                 if known.is_none() {
-                    problems.report(ProblemKind::UnknownTotal, None);
+                    problems.report(UNKNOWN_TOTAL, None);
                 }
 
                 known

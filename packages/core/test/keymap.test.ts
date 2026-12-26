@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
-import { createGrid, initSheetwrite } from "../src/grid.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite } from "../src/grid.js";
 import type { ContextMenuItem, GridConfig, KeyShortcut } from "../src/index.js";
 import { createToolbar } from "../src/shell/toolbar-factory.js";
 import { installCanvasTestStubs } from "../src/testing.js";
@@ -40,7 +41,7 @@ function set_platform(platform: string): void {
 
 function mount(config: GridConfig): { host: HTMLDivElement; grid: Grid } {
   const host = mountHost();
-  const grid = createGrid(host, { workbook: makeWorkbook(3), data: makeColumnarData(3), config });
+  const grid = buildGrid(host, { workbook: makeWorkbook(3), data: makeColumnarData(3), config });
   cleanups.push(() => grid.destroy());
   grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 0, col: 0 } });
   return { host, grid };
@@ -93,7 +94,7 @@ describe("declarative keyboard bindings", () => {
         },
       });
       const host = mountHost();
-      const grid = createGrid(host, {
+      const grid = buildGrid(host, {
         workbook: makeWorkbook(3),
         data: makeColumnarData(3),
         config: {

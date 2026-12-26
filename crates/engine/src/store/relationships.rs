@@ -10,8 +10,6 @@ use crate::sheet_handle::SheetHandle;
 use crate::tables::{Table, TableColumn};
 use crate::types::{string_from_pool_ref, KIND_STRING};
 
-/// Twin of `MAX_RELATIONSHIPS` in `packages/core/src/data-model.ts`.
-const MAX_RELATIONSHIPS: usize = 1_024;
 const RELATIONSHIP_STRIDE: usize = 5;
 
 /// Twins of `RELATIONSHIP_STATUS` in `packages/core/src/store/data-engine.ts`.
@@ -131,9 +129,7 @@ impl KeyColumn {
 
 impl CellStore {
     pub fn set_relationships(&mut self, strings: Vec<String>, inactive: Vec<u32>) -> bool {
-        if !strings.len().is_multiple_of(RELATIONSHIP_STRIDE)
-            || strings.len().div_euclid(RELATIONSHIP_STRIDE) > MAX_RELATIONSHIPS
-        {
+        if !strings.len().is_multiple_of(RELATIONSHIP_STRIDE) {
             return false;
         }
 

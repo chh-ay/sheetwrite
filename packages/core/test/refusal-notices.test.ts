@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { createGrid, type Grid, type GridOptions, initSheetwrite } from "../src/index.js";
+import { buildGrid } from "../src/grid-start.js";
+import { type Grid, type GridOptions, initSheetwrite } from "../src/index.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { ProtectedRange, Range, Workbook } from "../src/types.js";
 import { answerDialog, elementAdded, mountHost } from "./fixtures.js";
@@ -40,7 +41,7 @@ function open(options: Partial<GridOptions> = {}, protected_ranges: ProtectedRan
   };
   const host = mountHost();
   const values = Array.from({ length: ROWS }, (_, row) => (row === 0 ? "a long text" : null));
-  const grid = createGrid(host, {
+  const grid = buildGrid(host, {
     workbook,
     data: { rowCount: ROWS, columns: { a: values } },
     ...options,

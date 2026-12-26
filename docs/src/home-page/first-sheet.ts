@@ -8,6 +8,7 @@ import {
   createGrid,
   type DocumentOp,
   type Grid,
+  type EngineOptions,
   type Range,
   type Style,
   type Theme,
@@ -102,16 +103,30 @@ export class FirstSheet {
   private readonly colors: HTMLElement;
   private readonly listeners = new Set<PlanListener>();
   private now: SheetNow;
-  private grid: Grid;
+  private shown: Grid | undefined;
   private edit_started = -Infinity;
   private results_before: CellScalar[] | undefined;
 
-  constructor(page: HTMLElement) {
+  private constructor(page: HTMLElement) {
     this.start = part(page, ".start");
     this.host = part(page, "#plan");
     this.colors = page;
     this.now = describe(this.start.clientWidth);
-    this.grid = this.build();
+  }
+
+  static async open(page: HTMLElement, engine: EngineOptions): Promise<FirstSheet> {
+    const sheet = new FirstSheet(page);
+    await sheet.build(engine);
+    sheet.follow_page();
+    return sheet;
+  }
+
+  private get grid(): Grid {
+    if (this.shown === undefined) throw new Error("The first sheet has no grid yet");
+    return this.shown;
+  }
+
+  private follow_page(): void {
     showInBar(this.barCell(this.west));
     this.listen_to_pointer();
     for (const type of EDIT_START_EVENTS) {
@@ -119,11 +134,7 @@ export class FirstSheet {
     }
     this.onPlanChange((event) => this.time_edit(event));
     new ResizeObserver(() => this.resize()).observe(this.start);
-    onThemeChange(() => {
-      this.grid.replaceTheme(this.theme());
-      this.paint_looks();
-      this.write([{ op: "setChart", sheet: HOME_SHEET, chart: this.chart(this.now) }]);
-    });
+    onThemeChange(() => this.paint());
   }
 
   /** The cell of the units sold in the West. */
@@ -192,9 +203,9 @@ export class FirstSheet {
   }
 
   /** The page's own writing, which the reader's Undo doesn't take back. */
-  private write(operations: readonly DocumentOp[], grid = this.grid): void {
+  private write(operations: readonly DocumentOp[]): void {
     for (let from = 0; from < operations.length; from += PATCH_LIMIT) {
-      grid.applyRemoteOperations(operations.slice(from, from + PATCH_LIMIT));
+      this.grid.applyRemoteOperations(operations.slice(from, from + PATCH_LIMIT));
     }
   }
 
@@ -288,24 +299,27 @@ export class FirstSheet {
     ];
   }
 
-  private paint_looks(grid = this.grid): void {
+  /** Paints the grid, its cells and its chart in the page's present colors. */
+  private paint(): void {
+    this.grid.replaceTheme(this.theme());
     this.write(
       this.looks().map(([cells, style]) => ({
         op: "setRangeStyle",
         range: rangeOf(HOME_SHEET, cells),
         style,
       })),
-      grid,
     );
+    this.write([{ op: "setChart", sheet: HOME_SHEET, chart: this.chart(this.now) }]);
   }
 
   /** Makes the sheet that `now` describes. */
-  private build(): Grid {
+  private async build(engine: EngineOptions = {}): Promise<void> {
     const { layout, widths, cells } = this.now;
     const merges = MERGED_PARTS.map((name) => rangeOf(HOME_SHEET, layout[name]))
       .filter(({ start, end }) => start.row !== end.row || start.col !== end.col)
       .map(({ start, end }) => ({ r0: start.row, c0: start.col, r1: end.row, c1: end.col }));
-    const grid = createGrid(this.host, {
+    const grid = await createGrid(this.host, {
+      engine,
       workbook: {
         activeSheet: HOME_SHEET,
         sheets: [
@@ -343,19 +357,17 @@ export class FirstSheet {
       hyperlinkActivation: "event-only",
       config: { ...QUIET, contextMenu: false },
     });
-    this.write(
-      Array.from(cells, ([name, content]) => this.operation(name, content)),
-      grid,
-    );
-    this.paint_looks(grid);
+    this.shown = grid;
+    this.write(Array.from(cells, ([name, content]) => this.operation(name, content)));
+    // The reader may have chosen the other theme while the engine loaded.
+    this.paint();
     grid.setSelection({ kind: "cell", addr: this.address(this.west) });
     this.connect(grid);
     this.place_arrow();
-    return grid;
   }
 
   /** Builds the sheet for another layout; what the reader typed into the plan comes along. */
-  private rebuild(width: number): void {
+  private async rebuild(width: number): Promise<void> {
     const { now } = this;
     const typed = PLAN_ROWS.flatMap((line, row) =>
       line.flatMap((_, col) => {
@@ -368,7 +380,7 @@ export class FirstSheet {
     const manager = this.valueAt(firstCell(now.layout.manager));
     this.grid.destroy();
     this.now = describe(width, String(manager));
-    this.grid = this.build();
+    await this.build();
     showInBar(this.barCell(this.west));
     if (typed.length > 0) {
       this.write(
@@ -385,7 +397,7 @@ export class FirstSheet {
     const next = describe(width);
     const { now } = this;
     if (next.key !== now.key) {
-      this.rebuild(width);
+      void this.rebuild(width);
       return;
     }
     const changed: DocumentOp[] = next.widths.flatMap((each, col) =>

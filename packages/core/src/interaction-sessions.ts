@@ -45,6 +45,7 @@ import {
 import { isMac, type Keymap } from "./keymap.js";
 import { type LazyModule, lazyModule } from "./lazy-module.js";
 import { contextMenuModule, customEditorModule, validationEditorModule } from "./lazy-ui.js";
+import { numberFormatForm } from "./number-texts.js";
 import { listButtonRect } from "./overlay-painter.js";
 import type { PickList } from "./pick-list.js";
 import type { PivotExpandButton, PivotFieldButton } from "./pivot-buttons.js";
@@ -1164,6 +1165,7 @@ export class InteractionSessions {
       // F2 and double-click put the caret at the end, as in Excel.
       selectAll: focus && select_all,
       entering: initial !== undefined,
+      percent: numberFormatForm(number_format) === "percent",
       rect: this.on_screen(
         this.text_box(
           edit_cell.row,
@@ -2142,6 +2144,12 @@ export class InteractionSessions {
         target instanceof HTMLTextAreaElement ||
         (target instanceof HTMLElement && target.isContentEditable));
     if (in_editable_widget) return;
+    // What a sheet's tab has done isn't for the cells; Delete may have removed the tab itself.
+    if (e.defaultPrevented && target !== this.deps.host) return;
+    // Other plain keys on it are the browser's: Enter and Space press it, Tab leaves it.
+    const on_tabs = target instanceof Element && target.closest(".sheetwrite-tabbar") !== null;
+    const is_shortcut = e.ctrlKey || e.metaKey || e.altKey || /^F\d+$/.test(e.key);
+    if (on_tabs && !is_shortcut) return;
     // A key pressed while a command loads its code acts after that command.
     if (this.deps.holdKey(e)) {
       e.preventDefault();

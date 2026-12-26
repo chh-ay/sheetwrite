@@ -9,7 +9,7 @@ icon: laptop
 ```ts prelude="core" partial="host, workbook and data are declared in Full setup"
 import { createSpreadsheetShell } from "@sheetwrite/core/shell";
 
-const shell = createSpreadsheetShell(host, {
+const shell = await createSpreadsheetShell(host, {
   ribbon: true,
   grid: { workbook, data },
 });
@@ -38,7 +38,6 @@ npm install @sheetwrite/core @sheetwrite/xlsx @sheetwrite/charts
 
 ```ts compile
 import { chartsAddon } from "@sheetwrite/charts";
-import { initSheetwrite } from "@sheetwrite/core";
 import { createSpreadsheetShell } from "@sheetwrite/core/shell";
 import "@sheetwrite/core/styles.css";
 import "@sheetwrite/core/shell.css";
@@ -64,7 +63,6 @@ const message = (error: unknown) => isSheetwriteError(error)
 const mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 export async function mountExcel(host: HTMLElement) {
-  await initSheetwrite({ addons: [chartsAddon(), xlsxAddon()] });
   const controller = new AbortController();
   const controls = document.createElement("div");
   const picker = document.createElement("input");
@@ -76,9 +74,12 @@ export async function mountExcel(host: HTMLElement) {
   controls.append(picker, save, status);
   host.before(controls);
   host.style.height = "480px";
-  let shell = createSpreadsheetShell(host, {
+  let shell = await createSpreadsheetShell(host, {
     ribbon: true,
-    grid: { workbook: workbookFor(initialData), data: initialData },
+    grid: {
+      workbook: workbookFor(initialData), data: initialData,
+      engine: { addons: [chartsAddon(), xlsxAddon()] },
+    },
   });
   const options = (): XlsxWorkbookOptions => ({
     signal: controller.signal, maxCells: 100_000,
@@ -102,8 +103,8 @@ export async function mountExcel(host: HTMLElement) {
       const data = await fromXlsxTable(await file.arrayBuffer(), options());
       if (controller.signal.aborted) return;
       shell.destroy();
-      shell = createSpreadsheetShell(host, {
-        ribbon: true, grid: { workbook: workbookFor(data), data },
+      shell = await createSpreadsheetShell(host, {
+        ribbon: true, grid: { workbook: workbookFor(data), data, signal: controller.signal },
       });
     });
   };
@@ -137,7 +138,7 @@ try {
 
 The shell (`createSpreadsheetShell`) owns one Grid and its ribbon, name box, formula bar, sheet tabs and status bar. Import `@sheetwrite/core/shell.css` after `styles.css`: it lays out the ribbon, formula bar and sheet tabs around the grid. Give the element you pass a real size. Call `shell.destroy()` when the view leaves; it destroys its Grid, ribbon, formula bar and tabs and is safe to call twice. Do not also turn on the Grid's built-in ribbon with `config.ribbon`.
 
-The file buttons are yours. A successful table import destroys the old shell and starts a new one. This also resets undo history and sheet selection. Parse failure leaves the old shell intact. On teardown, abort work before destroying the shell so a late conversion cannot recreate it.
+The file buttons are yours. A successful table import destroys the old shell and starts a new one. This also resets undo history and sheet selection. Parse failure leaves the old shell intact. On teardown, abort work before you destroy the shell: the signal stops a late conversion, and a new shell that is still starting.
 
 ## Ribbon behavior
 

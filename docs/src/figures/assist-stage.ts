@@ -6,7 +6,7 @@
 import "@sheetwrite/core/styles.css";
 import "@sheetwrite/core/shell.css";
 import "../styles/tokens.css";
-import { type Grid, initSheetwrite } from "@sheetwrite/core";
+import type { Grid } from "@sheetwrite/core";
 import { createSpreadsheetShell } from "@sheetwrite/core/shell";
 import { formulaAssistAddon } from "@sheetwrite/formula-assist";
 
@@ -22,12 +22,15 @@ declare global {
 
 async function mount_stage(host: HTMLElement, params: URLSearchParams): Promise<void> {
   document.documentElement.dataset.theme = params.get("theme") === "dark" ? "dark" : "light";
-  // A recording must never catch a formula while its family loads.
-  await initSheetwrite({ engine: { preload: "all" }, addons: [formulaAssistAddon()] });
-  const shell = createSpreadsheetShell(host, {
+  const shell = await createSpreadsheetShell(host, {
     // The compact ribbon leaves the grid room for every cell the demo fills.
     ribbon: { mode: "compact" },
-    grid: { workbook: budgetWorkbook(), theme: siteGridTheme() },
+    grid: {
+      workbook: budgetWorkbook(),
+      theme: siteGridTheme(),
+      // A recording must never catch a formula while its family loads.
+      engine: { preload: "all", addons: [formulaAssistAddon()] },
+    },
   });
   const result = shell.grid.applyRemoteOperations(budgetOperations());
   if (result.status !== "applied") throw new Error(`The budget was ${result.status}`);

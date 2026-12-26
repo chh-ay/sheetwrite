@@ -2,13 +2,13 @@ use crate::areas::Areas;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::{record, write_string, Fields, Input, ObjectWriter, Record};
+use crate::scalar_value::CellText;
 use crate::sheet_area::SheetArea;
 use crate::short_text::ShortText;
 use crate::tabs::Tabs;
 use crate::text_rules::is_within;
 
 const ADDRESS_UNITS_MAX: usize = 2_048;
-const LABEL_UNITS_MAX: usize = 32_767;
 
 /// An `http:`, `https:` or `mailto:` address that names no user or password and
 /// hides no control character. The browser checks it again before it opens it.
@@ -131,7 +131,7 @@ pub struct LinkLabel(Box<str>);
 impl LinkLabel {
     #[must_use]
     pub fn new(label: &str) -> Option<Self> {
-        let is_valid = is_within(label, LABEL_UNITS_MAX) && !label.contains('\0');
+        let is_valid = is_within(label, CellText::UNITS_MAX) && !label.contains('\0');
         is_valid.then(|| Self(Box::from(label)))
     }
 

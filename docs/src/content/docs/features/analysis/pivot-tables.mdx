@@ -40,15 +40,12 @@ grid.setPivot({
 <summary>Full setup</summary>
 
 ```ts compile runnable title="A grid with a pivot of four orders"
-import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
+import { createGrid, type Workbook } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
 const host = document.querySelector<HTMLElement>("#grid");
 if (!host) throw new Error("Missing #grid host");
 host.style.height = "320px";
-
-// The pivot computes once the engine's pivot family loads.
-await initSheetwrite();
 
 const workbook: Workbook = {
   activeSheet: "summary",
@@ -71,7 +68,8 @@ const workbook: Workbook = {
     },
   ],
 };
-const grid = createGrid(host, { workbook });
+// The pivot computes once the engine's pivot family loads.
+const grid = await createGrid(host, { workbook });
 
 // The first source row holds the field names.
 const rows = [
@@ -129,14 +127,20 @@ over the output, GETPIVOTDATA when a formula points at the output, the pivot
 dialogs, the PivotTable Analyze and Design tabs, **Insert › PivotTable**,
 **Insert › Slicer** and **Timeline**, the Slicer and Timeline tabs, a
 PivotChart's field buttons and the [data model](/docs/features/analysis/data-model/)'s
-panels. Install it with the engine; grids created afterwards get it:
+panels. Start the page's first grid with it; later grids get it too:
 
 ```ts compile title="Install the pivots add-on"
-import { initSheetwrite } from "@sheetwrite/core";
+import { createGrid, type Workbook } from "@sheetwrite/core";
 import { pivotsAddon } from "@sheetwrite/core/pivots";
 
-await initSheetwrite({ addons: [pivotsAddon()] });
+declare const host: HTMLElement;
+declare const workbook: Workbook;
+
+const grid = await createGrid(host, { workbook, engine: { addons: [pivotsAddon()] } });
 ```
+
+In React, Vue or Svelte, call `await initSheetwrite({ addons: [pivotsAddon()] })`
+before the component mounts.
 
 <Note>
 

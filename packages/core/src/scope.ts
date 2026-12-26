@@ -195,6 +195,23 @@ export function nextTurn(scope: Scope): Promise<void> {
 }
 
 /**
+ * The result of `work`, or the abort's reason as soon as `signal` aborts, even
+ * when `work` goes on or never settles.
+ */
+export async function unlessAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  const stopped = Promise.withResolvers<never>();
+  const abort = (): void => stopped.reject(signal.reason);
+  signal.addEventListener("abort", abort, { once: true });
+  if (signal.aborted) abort();
+
+  try {
+    return await Promise.race([stopped.promise, work]);
+  } finally {
+    signal.removeEventListener("abort", abort);
+  }
+}
+
+/**
  * Whether `error` is the reason of an abort: the `AbortError` that
  * `AbortController.abort()` makes when it gets no reason. An abort is not a
  * failure, so callers that alert the user on failures skip it.

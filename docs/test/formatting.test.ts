@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 
-import { createGridFromSnapshot, initSheetwrite, type Grid } from "@sheetwrite/core";
+import { createGrid, initSheetwrite, type Grid } from "@sheetwrite/core";
 
 import { installCanvasTestStubs } from "../../packages/core/src/testing.js";
 import {
@@ -32,7 +32,10 @@ afterEach(() => {
 it("round-trips live edits rather than the seed, including General overriding the currency column", async () => {
   host = document.createElement("div");
   document.body.append(host);
-  grid = createGridFromSnapshot(host, createFormattingSnapshot(), { config: { toolbar: false } });
+  grid = await createGrid(host, {
+    snapshot: createFormattingSnapshot(),
+    config: { toolbar: false },
+  });
   grid.styleRange(FORMATTING_TARGET, EMPHASIS);
   grid.styleRange(FORMATTING_TARGET, { numberFormat: { code: "General" } });
   const report = await roundTripFormatting(grid);

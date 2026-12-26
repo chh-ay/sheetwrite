@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 
 import { formulaBarText } from "../src/cell-input.js";
 import { initSheetwrite } from "../src/index.js";
-import { numberLocale } from "../src/number-locales.js";
-import { formatNumber } from "../src/number-texts.js";
+import { numberLocale, SLOP_EXCEL_LOCALES } from "../src/number-locales.js";
+import { formatNumber, numberFormatTexts, NumberTextRequest } from "../src/number-texts.js";
 
 // The engine's locale formatter reads the same table (number_locale_tests.rs).
 const fixture = JSON.parse(
@@ -34,7 +34,9 @@ const fixture = JSON.parse(
 beforeAll(() => initSheetwrite());
 
 describe("number locales", () => {
-  it("carries the separators, short date, long time and names Excel shows in each locale", () => {
+  it("carries the separators, short date and long time Excel shows in each locale", () => {
+    // The engine's list has the same tags, or it would show US English for one.
+    expect(Object.keys(SLOP_EXCEL_LOCALES)).toEqual(fixture.locales.map(([tag]) => tag));
     for (const [
       tag,
       decimal,
@@ -42,24 +44,18 @@ describe("number locales", () => {
       date_separator,
       short_date,
       long_time,
-      months,
-      month_abbreviations,
-      days,
-      day_abbreviations,
+      ,
+      ,
+      ,
+      ,
       whole_date_shows_time,
     ] of fixture.locales) {
-      // The long date is `Intl`'s, not read off in Excel.
-      const { longDate: _long_date, ...excel_parts } = numberLocale(tag);
-      expect(excel_parts, tag).toEqual({
+      expect(numberLocale(tag), tag).toEqual({
         decimal,
         group,
         dateSeparator: date_separator,
         shortDate: short_date,
         longTime: long_time,
-        monthNames: months.split("|"),
-        monthAbbreviations: month_abbreviations.split("|"),
-        dayNames: days.split("|"),
-        dayAbbreviations: day_abbreviations.split("|"),
         wholeDateShowsTime: whole_date_shows_time,
       });
     }
@@ -77,6 +73,19 @@ describe("number locales", () => {
       .filter(({ expected, actual }) => actual !== expected);
     expect(fixture.cases.length).toBeGreaterThan(1_000);
     expect(differ).toEqual([]);
+  });
+
+  it("keeps showing a language right after a tag that is no language", () => {
+    const show = (tags: string[]) => {
+      const request = new NumberTextRequest();
+      for (const tag of tags) request.add(1234.5, numberFormatTexts("#,##0.00", tag));
+      return request.read().map(({ text }) => text);
+    };
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(() => show(["it-IT", "not a tag"])).toThrow(RangeError);
+    }
+    expect(show(["it-IT", "de-DE"])).toEqual(["1.234,50", "1.234,50"]);
   });
 
   it("writes the formula bar in the locale's short date, long time and decimal separator", () => {

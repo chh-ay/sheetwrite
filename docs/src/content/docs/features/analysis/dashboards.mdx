@@ -40,14 +40,19 @@ A dashboard is a sheet of the workbook with `kind: "dashboard"`. It has a tab, a
 
 ## Install the add-on
 
-The dashboard view and the **Insert › Dashboard** commands come with the dashboards add-on, from `@sheetwrite/core/dashboards`. Install it with the engine; grids created afterwards show their dashboards:
+The dashboard view and the **Insert › Dashboard** commands come with the dashboards add-on, from `@sheetwrite/core/dashboards`. Start the page's first grid with it; later grids show their dashboards too:
 
 ```ts compile title="Install the dashboards add-on"
-import { initSheetwrite } from "@sheetwrite/core";
+import { createGrid, type Workbook } from "@sheetwrite/core";
 import { dashboardsAddon } from "@sheetwrite/core/dashboards";
 
-await initSheetwrite({ addons: [dashboardsAddon()] });
+declare const host: HTMLElement;
+declare const workbook: Workbook;
+
+const grid = await createGrid(host, { workbook, engine: { addons: [dashboardsAddon()] } });
 ```
+
+In React, Vue or Svelte, call `await initSheetwrite({ addons: [dashboardsAddon()] })` before the component mounts.
 
 Without it, a dashboard sheet is still document data: snapshots, undo, sync, XLSX and `grid.actions.newDashboard()` keep it, but the grid shows no items on it and the ribbon has no Dashboard group.
 
@@ -196,7 +201,7 @@ The dashboard view needs `@sheetwrite/core/styles/dashboard.css`, PivotCharts ne
 
 ## XLSX
 
-Excel has no dashboard sheet. `toXlsxWorkbook(grid)`, from `@sheetwrite/core` with the XLSX add-on installed (`initSheetwrite({ addons: [xlsxAddon()] })`, `xlsxAddon` from `@sheetwrite/xlsx`), writes each dashboard as a worksheet with the same name. Each worksheet column stands for one grid column, and each row for one grid row. Each item writes its values from the top-left cell of its box:
+Excel has no dashboard sheet. `toXlsxWorkbook(grid)`, from `@sheetwrite/core` with the XLSX add-on installed (`engine: { addons: [xlsxAddon()] }` in `createGrid`, `xlsxAddon` from `@sheetwrite/xlsx`), writes each dashboard as a worksheet with the same name. Each worksheet column stands for one grid column, and each row for one grid row. Each item writes its values from the top-left cell of its box:
 
 - a pivot item: its name, then the pivot's current result, with each value field's number format,
 - a slicer: its caption, then the values it keeps,

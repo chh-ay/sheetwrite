@@ -4,6 +4,7 @@ use sheetwrite_base::{Area, CellError};
 
 use super::copies::{read_sheets, value_at, Value};
 use super::{at, cell, open, part, plain_sheet, write_sheet};
+use crate::workbook_tests::kept_differently;
 use crate::{ErrorReason, SpillObstacle, WrittenCell, WrittenFormula, WrittenValue};
 
 const SPILL: WrittenValue<'_> = WrittenValue::Error(CellError::Spill);
@@ -78,7 +79,7 @@ fn each_error_says_why_it_is_there_and_equal_ones_share_it() {
             Some(&Value::Error(error))
         );
     }
-    assert_eq!(open(file).problems().count(), 0);
+    assert_eq!(kept_differently(open(file).problems()), []);
 }
 
 /// Without the mark, Excel keeps the saved result of `=NOW()` until someone edits the formula.

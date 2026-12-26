@@ -8,13 +8,21 @@ icon: function
 `@sheetwrite/formula-assist` is an optional add-on. While you type a formula in the formula bar, it shows the most likely rest of the formula as dimmed text after the caret. Tab takes it.
 
 ```ts compile title="Install the add-on"
-import { initSheetwrite } from "@sheetwrite/core";
+import type { Workbook } from "@sheetwrite/core";
+import { createSpreadsheetShell } from "@sheetwrite/core/shell";
 import { formulaAssistAddon } from "@sheetwrite/formula-assist";
 
-await initSheetwrite({ addons: [formulaAssistAddon()] });
+declare const host: HTMLElement;
+declare const workbook: Workbook;
+
+const shell = await createSpreadsheetShell(host, {
+  grid: { workbook, engine: { addons: [formulaAssistAddon()] } },
+});
 ```
 
-Grids created after `initSheetwrite` show suggestions in the spreadsheet shell's [formula bar](/docs/features/grid/editing-and-clipboard/#formula-bar): the one `createSpreadsheetShell` shows, or one you place with `createFormulaBar` from `@sheetwrite/core/shell`. A bare `createGrid` has no formula bar, so it shows no suggestions. The add-on adds nothing to the page's first load until it is installed. Its entry only registers it. The predictor is a separate chunk that starts loading when the grid mounts, so it is usually ready by the first formula edit. When you type before it arrives, the suggestion shows as soon as it does. Once it is there, it counts the workbook's formulas while the page is idle.
+In React, Vue or Svelte, call `await initSheetwrite({ addons: [formulaAssistAddon()] })` before the component mounts.
+
+This grid and every later one show suggestions in the spreadsheet shell's [formula bar](/docs/features/grid/editing-and-clipboard/#formula-bar): the one `createSpreadsheetShell` shows, or one you place with `createFormulaBar` from `@sheetwrite/core/shell`. A bare `createGrid` has no formula bar, so it shows no suggestions. The add-on adds nothing to the page's first load until it is installed. Its entry only registers it. The predictor is a separate chunk that starts loading when the grid mounts, so it is usually ready by the first formula edit. When you type before it arrives, the suggestion shows as soon as it does. Once it is there, it counts the workbook's formulas while the page is idle.
 
 ## What it adds to Excel
 
@@ -79,7 +87,10 @@ The ghost text uses the field's text color at `--sheetwrite-formula-ghost-opacit
 The formula bar reads suggestions from any add-on that registers a `FormulaSuggester` in its grid hook:
 
 ```ts compile title="A suggester that closes SUM calls"
-import { initSheetwrite, type FormulaSuggester, type SheetwriteAddon } from "@sheetwrite/core";
+import { createGrid, type FormulaSuggester, type SheetwriteAddon, type Workbook } from "@sheetwrite/core";
+
+declare const host: HTMLElement;
+declare const workbook: Workbook;
 
 const suggester: FormulaSuggester = {
   open: () => ({
@@ -93,7 +104,7 @@ const closeSums: SheetwriteAddon = {
   grid: ({ formulaSuggestions }) => formulaSuggestions(suggester),
 };
 
-await initSheetwrite({ addons: [closeSums] });
+const grid = await createGrid(host, { workbook, engine: { addons: [closeSums] } });
 ```
 
 `open` runs once per edit, with the cell and `reads`: formulas, values, Ctrl+Arrow edges and reference moves. `suggest` runs on every key with the text and its [`analyzeFormula`](/docs/features/formulas/formula-help/) result, and must return within a frame. A suggester whose answer changes without a key, for example because its data finished loading after the user typed, calls the edit's `refresh()`, and the formula bar calls `suggest` again. `openFormulaEdit` from `@sheetwrite/core/testing` builds the same edit without a grid, for tests and benchmarks.

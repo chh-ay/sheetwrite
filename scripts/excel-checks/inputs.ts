@@ -391,7 +391,7 @@ export interface InputFile {
 export async function exportedInputs(sheetwrite: Sheetwrite): Promise<InputFile[]> {
   const files: InputFile[] = [];
   for (const input of Object.values(EXPORTED_INPUTS)) {
-    const created = createCheckGrid(sheetwrite, input.snapshot());
+    const created = await createCheckGrid(sheetwrite, input.snapshot());
     try {
       const warnings: string[] = [];
       const bytes = await sheetwrite.core.toXlsxWorkbook(created.grid, {

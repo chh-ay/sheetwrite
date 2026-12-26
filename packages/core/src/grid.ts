@@ -87,8 +87,6 @@ import {
   loadEngine,
   onEngineFailure,
   onEngineFamilyFailure,
-  type EngineOptions,
-  type EngineSource,
   stopEngine,
 } from "./engine.js";
 import { errorMessage } from "./error-text.js";
@@ -118,7 +116,6 @@ import {
   registerTableCommands,
 } from "./grid-dialogs.js";
 import type { StepNumber } from "./history.js";
-import { announceDataProblem, tellOpenedAboveLimit } from "./host-data.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { type InteractionDependencies, InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
@@ -136,6 +133,7 @@ import {
   sheetTabsModule,
   tabsShowAtOnce,
 } from "./lazy-ui.js";
+import { warnDataProblem } from "./load-problems.js";
 import { type MergeWarning, mergeSelection } from "./merge-command.js";
 import type { MoveGrips } from "./move-grips.js";
 import { type MoveLinesHost, moveSelected } from "./move-lines.js";
@@ -168,13 +166,6 @@ import {
 } from "./read-window-controller.js";
 import { RefusedEdit } from "./refused-edit.js";
 import { regionStylesTransform, type StyledRegion } from "./region-styles.js";
-import {
-  createRuntimeResourceSnapshot,
-  type RuntimeMemoryObservation,
-  type RuntimeResourceOperation,
-  type RuntimeResourcePhase,
-  type RuntimeResourceSnapshot,
-} from "./resource-accounting.js";
 import { registerGridDocument } from "./restore-commit.js";
 import type { CommandToolbar } from "./ribbon/command-toolbar.js";
 import { assertRibbonConfig, chromePlaceholder } from "./ribbon/ribbon-metrics.js";
@@ -201,7 +192,7 @@ import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
-import { addedSheetId, isStore, storeEngine, storeGeneration } from "./store/engine-registry.js";
+import { addedSheetId, storeEngine, storeGeneration } from "./store/engine-registry.js";
 import { shownObject } from "./store/object-lists.js";
 import type { SortRangePlan } from "./store/permute-rows.js";
 import {
@@ -229,7 +220,6 @@ import {
   beginGridTransactionAdmission,
   hasGridTransactionAdmission,
 } from "./transaction-admission.js";
-import type { SheetwriteAddon } from "./types/addon.js";
 import type {
   CellHyperlink,
   CellScalar,
@@ -267,6 +257,7 @@ import type {
   Workbook,
   WorkbookSnapshot,
 } from "./types/document.js";
+import type { EngineOptions, GridOptions } from "./types/grid-start.js";
 import type { KeyboardAction, KeyboardOptions } from "./types/grid.js";
 import type {
   CellEditor,
@@ -279,7 +270,6 @@ import type {
   GridCommandState,
   GridConfig,
   GridEvents,
-  GridOptions,
   GridPanel,
   GridPresentation,
   InsertPictureOptions,
@@ -296,6 +286,7 @@ import type { Notice, NoticeOptions, ProgressOptions, ProgressTask } from "./typ
 import type { PaintedStyle } from "./types/painted-style.js";
 import type { PictureRef, SheetPicture } from "./types/picture.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./types/pivot.js";
+import type { Problem } from "./types/problem.js";
 import type { CellRenderer, FilterHeaderSpan, Renderer, Theme } from "./types/render.js";
 import type { SheetSlicer } from "./types/slicer.js";
 import type { Store, VisibleWindowView } from "./types/store.js";
@@ -568,31 +559,17 @@ export function adaptiveRowHeaderWidth(theme: Theme, data_row_count: number): nu
 }
 
 /**
- * What {@link initSheetwrite} loads: the engine, where its WASM comes from,
- * and the add-ons it installs.
- */
-export interface InitSheetwriteOptions {
-  /** Which engine families load with the engine; see {@link EngineOptions}. */
-  engine?: EngineOptions;
-  /** WASM location or bytes for bundlers that miss the asset, or the whole engine compiled. */
-  source?: EngineSource;
-  /**
-   * Add-ons to install, in this order, after the engine loads. A name listed
-   * twice rejects; a name installed by an earlier call is kept.
-   */
-  addons?: readonly SheetwriteAddon[];
-}
-
-/**
  * The add-on registry, once `initSheetwrite` installed any add-on. Its module
  * loads only then, so a page without add-ons carries none of its code.
  */
 let addons: AddonRegistry | undefined;
 
 /**
- * Load the WASM engine and install add-ons before `createGrid`. Every
- * function and pivot table computes; a family of functions loads when a
- * formula first needs it, unless `engine.preload` names it.
+ * Load the WASM engine and install add-ons, for code that uses the engine
+ * without a grid, such as stores, CSV, XLSX and formulas. A page that only
+ * shows a grid doesn't need it: {@link createGrid} does the same itself.
+ * Every function and pivot table computes; a family of functions loads when
+ * a formula first needs it, unless `preload` names it.
  *
  * @example
  * ```ts
@@ -605,12 +582,12 @@ let addons: AddonRegistry | undefined;
  * @see /docs/start/engine-families/
  * @see createGrid
  */
-export async function initSheetwrite(options: InitSheetwriteOptions = {}): Promise<void> {
+export async function initSheetwrite(options: EngineOptions = {}): Promise<void> {
   // The sheet tabs' code loads alongside the engine, and is here before a grid
   // paints its first frame; the engine takes far longer.
   const tabs = preloadSheetTabs();
   try {
-    await loadEngine(options.source, options.engine);
+    await loadEngine(options.source, options.preload);
   } catch (error) {
     throw normalizeSheetwriteError(error, "initialization-failed", "initialize");
   }
@@ -624,10 +601,10 @@ export async function initSheetwrite(options: InitSheetwriteOptions = {}): Promi
 }
 
 /**
- * Whether `initSheetwrite` has completed — the single readiness source.
+ * Whether the engine is loaded, through `initSheetwrite` or a grid.
  *
- * @returns `true` once the engine has loaded, so `createGrid` will not throw
- *   for a missing engine; add-ons may still be installing.
+ * @returns `true` once any call into the engine can be made; add-ons may
+ *   still be installing.
  */
 export function isSheetwriteReady(): boolean {
   return isLoaded();
@@ -685,54 +662,6 @@ export function whenFirstFramePainted(grid: Grid, callback: () => void): void {
   const waiters = first_frame_waiters.get(grid);
   if (waiters) waiters.push(callback);
   else callback();
-}
-
-/**
- * Creates a Grid and shows it in the element you pass.
- *
- * @example
- * ```ts
- * import { createGrid, initSheetwrite } from "@sheetwrite/core";
- *
- * await initSheetwrite();
- * const host = document.createElement("div");
- * host.style.height = "400px";
- * document.body.append(host);
- * const grid = createGrid(host, {
- *   workbook: {
- *     activeSheet: "sales",
- *     sheets: [{ id: "sales", name: "Sales", rowCount: 2,
- *       columns: [{ key: "amount", header: "Amount", width: 120 }] }],
- *   },
- *   data: { rowCount: 2, columns: { amount: [12, 18] } },
- * });
- * grid.scrollToCell({ sheet: "sales", row: 1, col: 0 });
- * // Call when the host view is removed.
- * grid.destroy();
- * ```
- * @param host - Element the grid renders into. The grid fills it and follows its
- *   size, so give it a height.
- * @param opts - The workbook, its data or datasource, and the grid's settings
- *   and callbacks.
- * @see Grid
- * @see GridOptions
- */
-export function createGrid(host: HTMLElement, opts: GridOptions): Grid {
-  if (!isLoaded()) {
-    throw new SheetwriteError(
-      "initialization-required",
-      "create-grid",
-      errorMessage(
-        "grid-engine-initialization-required",
-        "Sheetwrite: await initSheetwrite() before createGrid(). Calling load() from @sheetwrite/wasm does not initialize core.",
-      ),
-    );
-  }
-
-  const { workbook } = opts;
-  return isStore(workbook)
-    ? new GridImpl(host, { ...opts, workbook: workbook.getWorkbook() }, workbook)
-    : new GridImpl(host, { ...opts, workbook });
 }
 
 /** Options once the store, when the caller gave one, is apart from its workbook. */
@@ -938,6 +867,7 @@ export class GridImpl implements Grid {
   private active_sheet: SheetId;
   /** The sheet whose rows the view waits on; a `loading-change` stop reports it. */
   private loading_sheet: SheetId = "";
+  private is_loading = false;
   /** Memoized active `Sheet` object; invalidated on store change / tab switch. */
   private active_sheet_cache: Sheet | null = null;
   /** Shows the dashboard view while a dashboard sheet is active; spreadsheet grids only. */
@@ -1109,10 +1039,13 @@ export class GridImpl implements Grid {
         protectionResolver: opts.protectionResolver,
         mutationPolicy: opts.mutationPolicy,
         transactionResourceLimits: this.transaction_resource_limits,
-        onDataProblem: (problem) =>
-          announceDataProblem(problem, this.listeners["data-problem"], this.lifetime),
+        onDataProblem: (problem) => {
+          warnDataProblem(problem);
+          this.tell_problem(problem);
+        },
       });
-    tellOpenedAboveLimit(this.store, this.listeners["data-problem"], this.lifetime);
+    // A store that the app made has told its own callback, but not this grid's listeners.
+    if (store) for (const problem of this.getLoadProblems()) this.tell_problem(problem);
 
     this.loadable = this.store instanceof SheetwriteStore ? this.store : null;
     // A host store keeps the generation of the engine it was built on.
@@ -1251,11 +1184,9 @@ export class GridImpl implements Grid {
         onVisibleWaitChange: (waiting) => {
           if (waiting) this.loading_sheet = this.active_sheet;
           this.aria_mirror.setBusy(waiting);
-          // The first paint runs inside the constructor, before any listener
-          // can subscribe, so each change is delivered a microtask later.
+          this.is_loading = waiting;
           const event = { sheet: this.loading_sheet, waiting };
-          queueMicrotask(() => {
-            if (this.lifetime.closed) return;
+          this.tell_later(() => {
             for (const fn of this.listeners["loading-change"]) fn(event);
           });
         },
@@ -2473,12 +2404,28 @@ export class GridImpl implements Grid {
     this.host.removeAttribute("aria-busy");
   }
 
+  /**
+   * Tells listeners a microtask later: much can happen in the constructor, and
+   * the controller of the framework components adds its own right after it.
+   */
+  private tell_later(tell: () => void): void {
+    queueMicrotask(() => {
+      if (!this.lifetime.closed) tell();
+    });
+  }
+
+  private tell_problem(problem: Problem): void {
+    this.tell_later(() => {
+      for (const fn of this.listeners["data-problem"]) fn(problem);
+    });
+  }
+
   private emit_renderer_fallback(error: unknown): void {
     const failure = normalizeSheetwriteError(error, "renderer-fallback", "renderer-worker", {
       requested: "worker",
     });
-    queueMicrotask(() => {
-      if (this.lifetime.closed) return;
+    console.warn(`Sheetwrite: the grid draws on the page, without its worker: ${failure.message}`);
+    this.tell_later(() => {
       for (const fn of this.listeners["renderer-fallback"]) {
         fn({ requested: "worker", error: failure });
       }
@@ -2487,6 +2434,14 @@ export class GridImpl implements Grid {
 
   rendererKind(): "canvas" | "worker" {
     return this.active_renderer_kind;
+  }
+
+  isLoading(): boolean {
+    return this.is_loading;
+  }
+
+  getLoadProblems(): readonly Problem[] {
+    return this.engine_failure ? [] : (storeEngine(this.store)?.problems() ?? []);
   }
 
   private sheet(id: SheetId = this.active_sheet): Sheet {
@@ -3605,10 +3560,6 @@ export class GridImpl implements Grid {
     if (capability.status === "incomplete") throw new IncompleteDataError(range.sheet, capability);
   }
 
-  private with_store_resource_operation<T>(operation: RuntimeResourceOperation, run: () => T): T {
-    return this.loadable ? this.loadable.withResourceOperation(operation, run) : run();
-  }
-
   private note_auto_fit_window(rows: number, columns: number): void {
     const cells = rows * columns;
     this.auto_fit_stats.windowRequests += 1;
@@ -3735,9 +3686,7 @@ export class GridImpl implements Grid {
     const rows = { start: range.start.row, end: Math.min(range.end.row + 1, sheet.rowCount) };
     if (targets.length === 0 || rows.end <= rows.start) return;
 
-    const view = this.with_store_resource_operation("auto-fit", () =>
-      this.store.getVisibleWindow(range.sheet, rows, targets),
-    );
+    const view = this.store.getVisibleWindow(range.sheet, rows, targets);
     const widths = fitted_widths(
       view,
       targets.map((col) => sheet.columns[col]!),
@@ -3757,9 +3706,7 @@ export class GridImpl implements Grid {
       }
     }
     if (patches.length === 0) return;
-    this.with_store_resource_operation("auto-fit", () =>
-      this.document.commit(patches, "structure", undefined, join),
-    );
+    this.document.commit(patches, "structure", undefined, join);
   }
 
   autoFitRows(range?: Range): void {
@@ -3821,9 +3768,7 @@ export class GridImpl implements Grid {
 
     if (row_count * column_count <= AUTO_FIT_CHUNK_CELLS) {
       const columns = Array.from({ length: column_count }, (_, index) => c0 + index);
-      const view = this.with_store_resource_operation("auto-fit", () =>
-        this.store.getVisibleWindow(sheet_id, { start: r0, end: r1 + 1 }, columns),
-      );
+      const view = this.store.getVisibleWindow(sheet_id, { start: r0, end: r1 + 1 }, columns);
       this.note_auto_fit_window(row_count, column_count);
       const required = new Float64Array(row_count);
       required.fill(this.base_theme.rowHeight);
@@ -3831,9 +3776,7 @@ export class GridImpl implements Grid {
       append_row_patches(r0, required);
       this.auto_fit_stats.completedJobs += 1;
       this.auto_fit_stats.committedPatches += patches.length;
-      this.with_store_resource_operation("auto-fit", () =>
-        this.document.commit(patches, "structure"),
-      );
+      this.document.commit(patches, "structure");
       return;
     }
 
@@ -3850,8 +3793,10 @@ export class GridImpl implements Grid {
       if (job.scope.closed || this.active_sheet !== sheet_id) return;
       const count = Math.min(columns_per_window, c1 - column_start + 1);
       const columns = Array.from({ length: count }, (_, index) => column_start + index);
-      const view = this.with_store_resource_operation("auto-fit", () =>
-        this.store.getVisibleWindow(sheet_id, { start: band_start, end: band_end }, columns),
+      const view = this.store.getVisibleWindow(
+        sheet_id,
+        { start: band_start, end: band_end },
+        columns,
       );
       this.note_auto_fit_window(band_end - band_start, columns.length);
       this.measure_auto_fit_row_window(
@@ -3871,9 +3816,7 @@ export class GridImpl implements Grid {
           this.complete_auto_fit(job);
           this.auto_fit_stats.completedJobs += 1;
           this.auto_fit_stats.committedPatches += patches.length;
-          this.with_store_resource_operation("auto-fit", () =>
-            this.document.commit(patches, "structure"),
-          );
+          this.document.commit(patches, "structure");
           return;
         }
 
@@ -3929,15 +3872,15 @@ export class GridImpl implements Grid {
 
       this.auto_fit_stats.completedJobs += 1;
       this.auto_fit_stats.committedPatches += patches.length;
-      this.with_store_resource_operation("auto-fit", () =>
-        this.document.commit(patches, "structure"),
-      );
+      this.document.commit(patches, "structure");
     };
 
     const total_cells = sheet.rowCount * targets.length;
     if (total_cells <= AUTO_FIT_CHUNK_CELLS) {
-      const view = this.with_store_resource_operation("auto-fit", () =>
-        this.store.getVisibleWindow(sheet_id, { start: 0, end: sheet.rowCount }, targets),
+      const view = this.store.getVisibleWindow(
+        sheet_id,
+        { start: 0, end: sheet.rowCount },
+        targets,
       );
       this.note_auto_fit_window(sheet.rowCount, targets.length);
       this.measure_auto_fit_column_window(context, sheet, view, targets, 0, widths);
@@ -3955,8 +3898,10 @@ export class GridImpl implements Grid {
     const step = (): void => {
       if (job.scope.closed || this.active_sheet !== sheet_id) return;
       const row_end = Math.min(sheet.rowCount, row_start + rows_per_window);
-      const view = this.with_store_resource_operation("auto-fit", () =>
-        this.store.getVisibleWindow(sheet_id, { start: row_start, end: row_end }, columns),
+      const view = this.store.getVisibleWindow(
+        sheet_id,
+        { start: row_start, end: row_end },
+        columns,
       );
       this.note_auto_fit_window(row_end - row_start, columns.length);
       this.measure_auto_fit_column_window(context, sheet, view, columns, target_offset, widths);
@@ -4030,32 +3975,6 @@ export class GridImpl implements Grid {
     this.auto_fit_stats.completedJobs = 0;
     this.auto_fit_stats.cancelledJobs = 0;
     this.auto_fit_stats.committedPatches = 0;
-  }
-
-  async getRuntimeResourceSnapshot(
-    operation: RuntimeResourceOperation,
-    phase: RuntimeResourcePhase,
-    runtime?: RuntimeMemoryObservation,
-  ): Promise<RuntimeResourceSnapshot> {
-    if (!this.loadable) {
-      throw new SheetwriteError(
-        "unavailable",
-        "resource-diagnostics",
-        errorMessage(
-          "resource-diagnostics-need-store",
-          "Runtime resource diagnostics require a SheetwriteStore",
-        ),
-      );
-    }
-    const store = await this.loadable.getRuntimeResourceSnapshot(operation, phase, runtime);
-    return createRuntimeResourceSnapshot({
-      operation,
-      phase,
-      wasm: store.wasm,
-      jsOwners: [...store.jsOwners, ...this.datasource_controller.getResourceOwners()],
-      boundary: store.boundary,
-      runtime: store.runtime,
-    });
   }
 
   setActiveSheet(id: SheetId, reset = false): void {
@@ -6517,6 +6436,7 @@ export class GridImpl implements Grid {
 
   refresh(): void {
     this.datasource_controller.retryFailed();
+    this.read_windows.invalidate();
     this.render();
   }
 

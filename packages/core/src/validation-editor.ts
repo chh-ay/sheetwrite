@@ -1,6 +1,7 @@
 import { h } from "./dom.js";
 import type { EditNavigate, EditRect } from "./editor.js";
 import { listStep } from "./list-step.js";
+import { positionAtCell } from "./menu-surface.js";
 import type { CellScalar } from "./types/cell.js";
 import type { DataValidationRule } from "./types/document.js";
 import type { Theme } from "./types/render.js";
@@ -30,6 +31,9 @@ function validation_label(value: CellScalar): string {
   if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
   return String(value);
 }
+
+/** Space between the cell and its list. */
+const LIST_GAP = 4;
 
 let list_count = 0;
 
@@ -85,15 +89,21 @@ export class ValidationEditor {
     const root = this.root;
     if (!root) return;
     this.rect = rect;
-    root.style.left = `${rect.x}px`;
-    if (this.input && !this.idle) {
-      root.style.top = `${rect.y}px`;
-      this.input.style.height = `${rect.h}px`;
-    } else {
-      // A checkbox, or a list whose box is out of sight: below the cell.
-      root.style.top = `${rect.y + rect.h}px`;
+    const { listbox, input } = this;
+    if (listbox === null || input === null) {
+      const { left, top } = positionAtCell(this.host, root, rect);
+      root.style.left = `${left}px`;
+      root.style.top = `${top}px`;
+      return;
     }
+    // The box lies over the cell, and the list under or over it.
+    root.style.left = `${rect.x}px`;
+    root.style.top = `${rect.y}px`;
     root.style.minWidth = `${Math.max(120, rect.w)}px`;
+    input.style.height = this.idle ? "" : `${rect.h}px`;
+    const { left, top } = positionAtCell(this.host, listbox, rect, LIST_GAP);
+    listbox.style.left = `${left - rect.x}px`;
+    listbox.style.top = `${top - rect.y}px`;
   }
 
   cancel(notify = true): void {
@@ -232,12 +242,10 @@ export class ValidationEditor {
 
   private readonly on_list_input = (): void => {
     // The first typed text replaces the cell's value: the box moves over the cell.
-    if (this.idle) {
-      this.idle = false;
-      this.input?.classList.remove("sheetwrite-validation-input-idle");
-      if (this.rect !== null) this.position(this.rect);
-    }
+    this.idle = false;
+    this.input?.classList.remove("sheetwrite-validation-input-idle");
     this.render_list();
+    if (this.rect !== null) this.position(this.rect);
   };
 
   private readonly on_list_key_down = (event: KeyboardEvent): void => {

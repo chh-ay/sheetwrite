@@ -1,9 +1,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
+import { buildGrid } from "../src/grid-start.js";
 import {
   type Column,
-  createGrid,
-  createGridFromSnapshot,
   type DocumentOp,
   type Grid,
   initSheetwrite,
@@ -17,6 +16,7 @@ import {
   type WorkbookSnapshot,
   type WorkbookTable,
 } from "../src/index.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import { rebaseDocumentOperations, SyncCoordinator } from "../src/sync-entry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 
@@ -104,7 +104,7 @@ const grids: Grid[] = [];
 const mount_grid = (pivots: PivotDefinition[]): Grid => {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGrid(host, { workbook: structuredClone(workbook(pivots)) });
+  const grid = buildGrid(host, { workbook: structuredClone(workbook(pivots)) });
   grids.push(grid);
   return grid;
 };
@@ -525,8 +525,8 @@ describe("pivot collaboration", () => {
     const adapter = new MemoryPersistenceAdapter(base);
     const hosts = [document.createElement("div"), document.createElement("div")];
     document.body.append(...hosts);
-    const sender = createGridFromSnapshot(hosts[0]!, structuredClone(base));
-    const peer = createGridFromSnapshot(hosts[1]!, structuredClone(base));
+    const sender = gridFromSnapshot(hosts[0]!, structuredClone(base));
+    const peer = gridFromSnapshot(hosts[1]!, structuredClone(base));
     grids.push(sender, peer);
     const options = { documentId: "pivot-doc", serverVersion: 0 };
     const sender_sync = new SyncCoordinator(sender, adapter, options);

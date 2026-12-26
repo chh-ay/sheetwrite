@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::convert::u16_from_u32;
-use sheetwrite_base::{Axis, LineShift, Lines};
+use sheetwrite_base::{LineShift, Lines};
 
 /// `count` rows, or columns, from `first`; `None` for none and for lines that
 /// can't exist.

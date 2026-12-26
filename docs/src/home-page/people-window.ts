@@ -1,7 +1,7 @@
 import {
   type CellAddress,
   type CellScalar,
-  createGridFromSnapshot,
+  createGrid,
   type DocumentOp,
   type Grid,
   type Theme,
@@ -50,14 +50,23 @@ interface OpenDocument {
 /** One person's window: a grid, its connection, and the coordinator that keeps both in step. */
 export class Person {
   readonly link: ShowcaseNetworkLink;
-  private opened: OpenDocument;
+  private shown: OpenDocument | undefined;
   private next_mutation = 1;
   private is_joining = false;
 
-  constructor(private readonly options: PersonOptions) {
+  private constructor(private readonly options: PersonOptions) {
     this.link = new ShowcaseNetworkLink(options.server);
-    this.opened = this.open(options.first);
-    this.connect(this.opened, options.start);
+  }
+
+  static async open(options: PersonOptions): Promise<Person> {
+    const person = new Person(options);
+    await person.show(options.first, options.start);
+    return person;
+  }
+
+  private get opened(): OpenDocument {
+    if (this.shown === undefined) throw new Error("This person's window has no grid yet");
+    return this.shown;
   }
 
   get grid(): Grid {
@@ -97,14 +106,15 @@ export class Person {
     this.grid.replaceTheme(this.options.theme());
   }
 
-  private open(document_now: WorkbookSnapshot): OpenDocument {
+  private async show(document_now: WorkbookSnapshot, chosen: CellAddress): Promise<void> {
     const { key, host, top } = this.options;
     const snapshot = structuredClone(document_now);
     const width = this.options.columnWidth();
     for (const sheet of snapshot.sheets) {
       sheet.columns = sheet.columns.map((column) => ({ ...column, width }));
     }
-    const grid = createGridFromSnapshot(host, snapshot, {
+    const grid = await createGrid(host, {
+      snapshot,
       theme: this.options.theme(),
       config: QUIET,
     });
@@ -116,7 +126,8 @@ export class Person {
       serverVersion: version,
       createMutationId: () => `${key}-${this.next_mutation++}`,
     });
-    return { grid, sync };
+    this.shown = { grid, sync };
+    this.connect(this.shown, chosen);
   }
 
   private connect({ grid, sync }: OpenDocument, chosen: CellAddress): void {
@@ -156,8 +167,7 @@ export class Person {
     const selection = before.grid.getSelection();
     before.sync.destroy();
     before.grid.destroy();
-    this.opened = this.open(document_now);
-    this.connect(this.opened, selection?.kind === "cell" ? selection.addr : this.options.start);
+    await this.show(document_now, selection?.kind === "cell" ? selection.addr : this.options.start);
     this.is_joining = false;
     for (const { operations } of waiting) {
       this.grid.applyTransaction({ patches: [...operations] });

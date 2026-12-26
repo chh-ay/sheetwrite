@@ -44,7 +44,6 @@ interface Grid
   export interface Grid extends Disposable {
     readonly store: Store;
     readonly actions: GridActions;
-    getRuntimeResourceSnapshot(operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation): Promise<RuntimeResourceSnapshot>;
     getCommandState(command: GridCommandName): GridCommandState;
     getFocusCellStyle(): PaintedStyle;
     summarizeSelection(signal?: AbortSignal): Promise<SelectionSummary | null>;
@@ -196,6 +195,8 @@ interface Grid
     restoreViewState(state: GridViewState): void;
     rendererKind(): "canvas"
       | "worker";
+    isLoading(): boolean;
+    getLoadProblems(): readonly Problem[];
     on<E extends keyof GridEvents>(evt: E, fn: (e: GridEvents[E]) => void): () => void;
     refresh(): void;
     trimMemory(): void;

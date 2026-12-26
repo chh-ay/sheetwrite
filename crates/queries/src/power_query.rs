@@ -14,13 +14,7 @@ mod syntax;
 pub use import::{import_section, SectionImport, Unsupported};
 pub use section_text::{emit_section, Section};
 
-use crate::plan::{ColumnSpec, Diagnostic, JoinKind, Limits, Plan};
-use crate::plan_wire::{definition, Cursor, PlanWire, PlanWriter, NO_COLUMN};
-use crate::wire::{decode_type, encode_type};
-
-const SOURCE_CSV: u32 = 1;
-const SOURCE_JSON: u32 = 2;
-const SOURCE_HOST: u32 = 3;
+use sheetwrite_document::QueryJoinKind;
 
 /// Culture of every exported type conversion, so a refresh does not depend on the user's locale.
 const CULTURE: &str = "en-US";
@@ -50,19 +44,19 @@ enum JoinForm<'a> {
     KeepsRight(&'a str),
 }
 
-const fn join_form(join: JoinKind) -> JoinForm<'static> {
+const fn join_form(join: QueryJoinKind) -> JoinForm<'static> {
     const SEMI: &str = "JoinKind.LeftSemi";
     const ANTI: &str = "JoinKind.LeftAnti";
 
     match join {
-        JoinKind::Inner => JoinForm::Both("JoinKind.Inner"),
-        JoinKind::Left => JoinForm::Both("JoinKind.LeftOuter"),
-        JoinKind::Right => JoinForm::Both("JoinKind.RightOuter"),
-        JoinKind::Full => JoinForm::Both("JoinKind.FullOuter"),
-        JoinKind::LeftSemi => JoinForm::KeepsLeft(SEMI),
-        JoinKind::RightSemi => JoinForm::KeepsRight(SEMI),
-        JoinKind::LeftAnti => JoinForm::KeepsLeft(ANTI),
-        JoinKind::RightAnti => JoinForm::KeepsRight(ANTI),
+        QueryJoinKind::Inner => JoinForm::Both("JoinKind.Inner"),
+        QueryJoinKind::Left => JoinForm::Both("JoinKind.LeftOuter"),
+        QueryJoinKind::Right => JoinForm::Both("JoinKind.RightOuter"),
+        QueryJoinKind::Full => JoinForm::Both("JoinKind.FullOuter"),
+        QueryJoinKind::LeftSemi => JoinForm::KeepsLeft(SEMI),
+        QueryJoinKind::RightSemi => JoinForm::KeepsRight(SEMI),
+        QueryJoinKind::LeftAnti => JoinForm::KeepsLeft(ANTI),
+        QueryJoinKind::RightAnti => JoinForm::KeepsRight(ANTI),
     }
 }
 
@@ -102,167 +96,6 @@ fn dependency_order(inputs: &[Vec<usize>]) -> Vec<usize> {
     let in_cycle = missing.iter().enumerate().filter(|entry| *entry.1 > 0);
     order.extend(in_cycle.map(|entry| entry.0));
     order
-}
-
-/// How a saved query reads its data; mirrors `SavedQuerySource` in core.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum QuerySourceKind {
-    Csv {
-        delimiter: u8,
-        headers: bool,
-        empty_is_null: bool,
-    },
-    Json {
-        path: Vec<String>,
-    },
-    /// Rows the host supplies, such as a worksheet table.
-    Host,
-}
-
-#[derive(Clone, Debug)]
-pub struct QuerySource {
-    pub kind: QuerySourceKind,
-    pub source_id: String,
-    /// Where the host loads the source from, such as a URL; the engine never fetches it.
-    pub locator: Option<String>,
-    pub columns: Vec<ColumnSpec>,
-}
-
-/// One saved query as the codec sees it; join inputs name other query IDs.
-#[derive(Clone, Debug)]
-pub struct SavedQuery {
-    pub id: String,
-    /// Display name, written as the M member name.
-    pub name: String,
-    pub source: QuerySource,
-    pub steps: Plan,
-    /// Output table name, if any. Query-list lanes carry it; the M section text does not, so
-    /// `import_section` sets it to `None`.
-    pub output: Option<String>,
-}
-
-fn optional_string(cursor: &mut Cursor<'_>) -> Result<Option<String>, Diagnostic> {
-    // Absent strings use the same sentinel as an aggregate without a column.
-    let index = cursor.code()?;
-    if index == NO_COLUMN {
-        return Ok(None);
-    }
-
-    cursor.string_at(index).map(Some)
-}
-
-fn flag(cursor: &mut Cursor<'_>) -> Result<bool, Diagnostic> {
-    match cursor.code()? {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(definition()),
-    }
-}
-
-fn query(cursor: &mut Cursor<'_>, limits: &Limits) -> Result<SavedQuery, Diagnostic> {
-    let id = cursor.string()?;
-    let name = cursor.string()?;
-    let kind_code = cursor.code()?;
-    let source_id = cursor.string()?;
-    let locator = optional_string(cursor)?;
-    let count = cursor.count()?;
-    let mut columns = Vec::with_capacity(count);
-    for _ in 0..count {
-        let id = cursor.string()?;
-        let name = cursor.string()?;
-        let column_type = u8::try_from(cursor.code()?)
-            .ok()
-            .and_then(|code| decode_type(code).ok())
-            .ok_or_else(definition)?;
-        columns.push(ColumnSpec {
-            id,
-            name,
-            column_type,
-        });
-    }
-
-    let kind = match kind_code {
-        SOURCE_CSV => QuerySourceKind::Csv {
-            delimiter: u8::try_from(cursor.code()?).ok().ok_or_else(definition)?,
-            headers: flag(cursor)?,
-            empty_is_null: flag(cursor)?,
-        },
-        SOURCE_JSON => QuerySourceKind::Json {
-            path: cursor.strings()?,
-        },
-        SOURCE_HOST => QuerySourceKind::Host,
-        _ => return Err(definition()),
-    };
-    let output = optional_string(cursor)?;
-    let steps = cursor.steps(limits)?;
-
-    Ok(SavedQuery {
-        id,
-        name,
-        source: QuerySource {
-            kind,
-            source_id,
-            locator,
-            columns,
-        },
-        steps,
-        output,
-    })
-}
-
-pub fn decode_queries(wire: PlanWire<'_>, limits: &Limits) -> Result<Vec<SavedQuery>, Diagnostic> {
-    let mut cursor = Cursor::new(wire)?;
-    let count = cursor.count()?;
-    let queries = (0..count)
-        .map(|_| query(&mut cursor, limits))
-        .collect::<Result<Vec<_>, _>>()?;
-
-    if !cursor.finished() {
-        return Err(definition());
-    }
-
-    Ok(queries)
-}
-
-pub(crate) fn encode_queries(queries: &[SavedQuery], writer: &mut PlanWriter) {
-    writer.code_usize(queries.len());
-
-    for query in queries {
-        writer.string(&query.id);
-        writer.string(&query.name);
-
-        let source = &query.source;
-        writer.code(match source.kind {
-            QuerySourceKind::Csv { .. } => SOURCE_CSV,
-            QuerySourceKind::Json { .. } => SOURCE_JSON,
-            QuerySourceKind::Host => SOURCE_HOST,
-        });
-        writer.string(&source.source_id);
-        writer.optional_string(source.locator.as_deref());
-        writer.code_usize(source.columns.len());
-        for column in &source.columns {
-            writer.string(&column.id);
-            writer.string(&column.name);
-            writer.code(u32::from(encode_type(column.column_type)));
-        }
-
-        match &source.kind {
-            QuerySourceKind::Csv {
-                delimiter,
-                headers,
-                empty_is_null,
-            } => {
-                writer.code(u32::from(*delimiter));
-                writer.code(u32::from(*headers));
-                writer.code(u32::from(*empty_is_null));
-            }
-            QuerySourceKind::Json { path } => writer.strings(path),
-            QuerySourceKind::Host => {}
-        }
-
-        writer.optional_string(query.output.as_deref());
-        writer.steps(&query.steps);
-    }
 }
 
 #[cfg(test)]

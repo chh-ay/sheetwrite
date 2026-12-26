@@ -43,7 +43,6 @@ grid.setConditionalFormats([
 ```ts compile runnable title="Conditional formats"
 import {
   createGrid,
-  initSheetwrite,
   type ColumnarData,
   type ConditionalFormatRule,
   type Workbook,
@@ -96,8 +95,7 @@ const data: ColumnarData = {
   },
 };
 
-await initSheetwrite();
-const grid = createGrid(host, { workbook, data });
+const grid = await createGrid(host, { workbook, data });
 
 const view = grid.store.getVisibleWindow("sheet1", { start: 0, end: 4 }, [1]);
 console.log(view.styles[view.styleIds[0]!]?.backgroundColor); // "#dcfce7" (92 >= 90)

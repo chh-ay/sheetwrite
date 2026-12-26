@@ -26,12 +26,13 @@ import {
 } from "@docs/showcases/showcase-database.js";
 import { siteColorScheme, siteGridTheme } from "@docs/showcases/site-grid-theme.js";
 import {
-  createGridFromSnapshot,
+  createGrid,
   type DocumentOp,
   type Grid,
   initSheetwrite,
   type PersistenceCommitResponse,
   type Theme,
+  type WorkbookSnapshot,
 } from "@sheetwrite/core";
 import { IndexedDbPendingCommitStorage } from "@sheetwrite/core/browser";
 import {
@@ -105,8 +106,13 @@ function resolve_database_grid_theme(host: HTMLElement): Partial<Theme> {
   return siteGridTheme(host);
 }
 
-function mount_database_grid(host: HTMLElement, snapshot: unknown): Grid {
-  const grid = createGridFromSnapshot(host, snapshot, {
+async function mount_database_grid(
+  host: HTMLElement,
+  snapshot: WorkbookSnapshot,
+  signal: AbortSignal,
+): Promise<Grid> {
+  const grid = await createGrid(host, {
+    snapshot,
     presentation: "data-grid",
     config: {
       contextMenu: [
@@ -118,6 +124,7 @@ function mount_database_grid(host: HTMLElement, snapshot: unknown): Grid {
       ],
     },
     theme: resolve_database_grid_theme(host),
+    signal,
   });
   openAtTopLeft(grid);
   return grid;
@@ -223,6 +230,7 @@ async function open_session(
   callbacks: SessionCallbacks,
   signal: AbortSignal,
 ): Promise<DatabaseSession | null> {
+  // The adapter replays stored commits in a store of its own, before the grid.
   await initSheetwrite();
   if (signal.aborted) return null;
 
@@ -263,7 +271,7 @@ async function start_session(
   if (signal.aborted) return null;
 
   host.replaceChildren();
-  const grid = mount_database_grid(host, snapshot);
+  const grid = await mount_database_grid(host, snapshot, signal);
   opened.push(() => grid.destroy());
   const storage = new IndexedDbPendingCommitStorage({ databaseName: QUEUE_DATABASE });
   opened.push(() => storage.close());
@@ -359,7 +367,7 @@ export interface DatabaseEngine {
   reloadWithUnsavedEdits(): Promise<void>;
   externalCommit(): Promise<void>;
   clearAndUndoUsage(): Promise<void>;
-  tryTightUndo(host: HTMLElement): void;
+  tryTightUndo(host: HTMLElement): Promise<void>;
   resetDemo(): Promise<void>;
   dispose(): void;
 }
@@ -496,7 +504,14 @@ export function createDatabaseEngine(host: HTMLElement): DatabaseEngine {
       dispose_session(current, true);
       session = null;
       host.replaceChildren();
-      grid = mount_database_grid(host, response.snapshot);
+      try {
+        grid = await mount_database_grid(host, response.snapshot, mount.signal);
+      } catch (error) {
+        current.storage.close();
+        current.adapter.close();
+        if (mount.signal.aborted) return;
+        throw error;
+      }
     }
 
     // A fresh coordinator owns the advanced head; the Grid keeps its cells.
@@ -731,13 +746,15 @@ export function createDatabaseEngine(host: HTMLElement): DatabaseEngine {
      * of the oversized receipt is rejected with `resource-limit` and that
      * entry is dropped; the older note edit is still undoable.
      */
-    tryTightUndo(limit_host) {
+    async tryTightUndo(limit_host) {
       limit_grid?.destroy();
       limit_host.replaceChildren();
-      const grid = createGridFromSnapshot(limit_host, make_tight_limit_snapshot(), {
+      const grid = await createGrid(limit_host, {
+        snapshot: make_tight_limit_snapshot(),
         presentation: "data-grid",
         config: { contextMenu: [{ action: "copy", label: "Copy receipt value" }] },
         transactionResourceLimits: { maxEncodedBytes: TIGHT_LIMIT_BYTES },
+        signal: mount.signal,
       });
       limit_grid = grid;
       let rejected = false;

@@ -573,7 +573,7 @@ async function memory() {
     const host = document.createElement("div");
     Object.defineProperties(host, { clientWidth: { value: 800 }, clientHeight: { value: 400 } });
     document.body.append(host);
-    const grid = core.createGrid(host, {
+    const grid = await core.createGrid(host, {
       workbook: workbook(MEMORY_ROWS),
       data: columnar(MEMORY_ROWS),
     });

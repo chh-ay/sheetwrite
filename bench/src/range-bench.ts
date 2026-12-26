@@ -269,7 +269,7 @@ async function datasource_revision_workload(
   return profile(rows, "datasource revision retention", rows, wasm_memory, async () => {
     const pending = Promise.withResolvers<DataSourcePage>();
     let request: DataSourceRequest | undefined;
-    const grid = createGrid(document.createElement("div"), {
+    const grid = (await createGrid(document.createElement("div"), {
       workbook: workbook(rows),
       datasource: {
         capabilities: { columns: "windowed" },
@@ -278,7 +278,7 @@ async function datasource_revision_workload(
           return pending.promise;
         },
       },
-    }) as InstrumentedGrid;
+    })) as InstrumentedGrid;
     if (!request) throw new Error("range benchmark datasource request was not issued");
     const store = grid.store as SheetwriteStore;
     const dense_cells = Math.min(rows, 1_000);
@@ -365,34 +365,40 @@ async function auto_fit_workload(
   wasm_memory: WebAssembly.Memory,
 ): Promise<RangeStructuralResult> {
   const target_columns = rows === 10_000 ? [0, 1] : [0];
-  return profile(rows, "large exact auto-fit", rows * target_columns.length, wasm_memory, () => {
-    const grid = createGrid(document.createElement("div"), {
-      workbook: workbook(rows),
-      data: toSheetwriteColumnar(makeColumnar(rows)),
-    }) as InstrumentedGrid;
-    const store = grid.store as SheetwriteStore;
-    store.resetRangeMutationAllocationStats();
-    grid.resetAutoFitResourceStats();
-    grid.autoFitColumns(target_columns);
-    const auto_fit = grid.getAutoFitResourceStats();
-    const store_stats = store.getRangeMutationAllocationStats();
-    if (auto_fit.completedJobs !== 1 || auto_fit.cancelledJobs !== 0) {
-      throw new Error("range benchmark auto-fit did not complete exactly once");
-    }
-    grid.destroy();
-    return {
-      store: store_stats,
-      ffiCalls: store_stats.ffiCalls + auto_fit.windowRequests,
-      maxTransferredArrayLength: Math.max(
-        store_stats.maxTransferredArrayLength,
-        auto_fit.maxWindowCells,
-      ),
-      maxVisibleWindowCells: auto_fit.maxWindowCells,
-      autoFitChunkCellLimit: auto_fit.chunkCellLimit,
-      visibleWindowRequests: auto_fit.windowRequests,
-      scheduledChunks: auto_fit.scheduledChunks,
-    };
-  });
+  return profile(
+    rows,
+    "large exact auto-fit",
+    rows * target_columns.length,
+    wasm_memory,
+    async () => {
+      const grid = (await createGrid(document.createElement("div"), {
+        workbook: workbook(rows),
+        data: toSheetwriteColumnar(makeColumnar(rows)),
+      })) as InstrumentedGrid;
+      const store = grid.store as SheetwriteStore;
+      store.resetRangeMutationAllocationStats();
+      grid.resetAutoFitResourceStats();
+      grid.autoFitColumns(target_columns);
+      const auto_fit = grid.getAutoFitResourceStats();
+      const store_stats = store.getRangeMutationAllocationStats();
+      if (auto_fit.completedJobs !== 1 || auto_fit.cancelledJobs !== 0) {
+        throw new Error("range benchmark auto-fit did not complete exactly once");
+      }
+      grid.destroy();
+      return {
+        store: store_stats,
+        ffiCalls: store_stats.ffiCalls + auto_fit.windowRequests,
+        maxTransferredArrayLength: Math.max(
+          store_stats.maxTransferredArrayLength,
+          auto_fit.maxWindowCells,
+        ),
+        maxVisibleWindowCells: auto_fit.maxWindowCells,
+        autoFitChunkCellLimit: auto_fit.chunkCellLimit,
+        visibleWindowRequests: auto_fit.windowRequests,
+        scheduledChunks: auto_fit.scheduledChunks,
+      };
+    },
+  );
 }
 
 const bytes = readFileSync(WASM_PATH);

@@ -1,10 +1,12 @@
 //! What another writer adds to a workbook: elements around the cells and whole parts.
 
 use super::{cell, open, part, plain_sheet, write_sheet};
+use sheetwrite_document::Style;
+
 use crate::package::relationships::{Relationship, Target};
 use crate::{
-    CellFormats, DeflatedBytes, ExtraPart, NewRelationship, NewSheet, NewWorkbook, SheetPieces,
-    WorkbookPieces, WrittenValue,
+    DeflatedBytes, ExtraPart, NewRelationship, NewSheet, NewWorkbook, SheetPieces, WorkbookPieces,
+    WrittenValue,
 };
 
 const DRAWING: &str = "xl/drawings/drawing1.xml";
@@ -36,7 +38,6 @@ fn sheet_with_drawing() -> NewSheet {
 fn pieces_of_a_sheet_stand_in_the_order_of_the_format() {
     let workbook = NewWorkbook {
         sheets: vec![sheet_with_drawing()],
-        cell_formats: CellFormats::Part("<styleSheet/>".to_owned()),
         pieces: WorkbookPieces {
             views: "<bookViews/>".to_owned(),
             names: "<definedName name=\"A\">1</definedName>".to_owned(),
@@ -92,7 +93,6 @@ fn pieces_of_a_sheet_stand_in_the_order_of_the_format() {
             "<pivotCaches/>",
         ],
     );
-    assert_eq!(part(&file, "xl/styles.xml"), "<styleSheet/>");
     assert_eq!(part(&file, DRAWING), "<xdr/>");
 }
 
@@ -110,14 +110,16 @@ fn what_stands_beside_the_sheets_can_come_after_them() {
         .start_sheet()
         .unwrap();
     let mut writer = sheet.finish().unwrap();
-    writer.set_formats_part("<styleSheet a=\"1\"/>".to_owned());
+    let mut late_format = Style::default();
+    late_format.font.bold = Some(true);
+    writer.formats().place_of(late_format);
     writer.set_pieces(WorkbookPieces {
         names: "<definedName name=\"Late\">1</definedName>".to_owned(),
         ..WorkbookPieces::default()
     });
     let file = writer.finish().unwrap();
 
-    assert_eq!(part(&file, "xl/styles.xml"), "<styleSheet a=\"1\"/>");
+    assert!(part(&file, "xl/styles.xml").contains("<b/>"));
     assert!(part(&file, "xl/workbook.xml").contains("name=\"Late\""));
     let types = part(&file, "[Content_Types].xml");
     assert!(

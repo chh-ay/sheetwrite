@@ -6,10 +6,10 @@ order: 10
 icon: sliders
 ---
 
-Everything you pass to `createGrid(host, opts)` is a `GridOptions` field.
+`createGrid(host, options)` takes the `GridOptions` fields, and four more for the [start](#start-options).
 
 ```ts prelude="core" partial="requires the host, People workbook and data in Full setup" title="Use semantic headers"
-const grid = createGrid(host, {
+const grid = await createGrid(host, {
   workbook,
   data,
   presentation: "data-grid",
@@ -29,12 +29,7 @@ const grid = createGrid(host, {
 <summary>Full setup</summary>
 
 ```ts compile title="A data grid with semantic headers"
-import {
-  createGrid,
-  initSheetwrite,
-  type ColumnarData,
-  type Workbook,
-} from "@sheetwrite/core";
+import { createGrid, type ColumnarData, type Workbook } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
 const host = document.querySelector<HTMLElement>("#grid");
@@ -60,8 +55,7 @@ const data: ColumnarData = {
   columns: { name: ["Ada", "Grace"], status: ["Active", "Paused"] },
 };
 
-await initSheetwrite();
-const grid = createGrid(host, { workbook, data, presentation: "data-grid", overscan: 4 });
+const grid = await createGrid(host, { workbook, data, presentation: "data-grid", overscan: 4 });
 console.log(grid.store.getCell({ sheet: "people", row: 0, col: 0 }).resolved); // "Ada"
 ```
 
@@ -72,7 +66,9 @@ The header band shows "Customer name" and "Account status" instead of `A` and `B
 ## GridOptions
 
 ```ts prelude="core" partial="requires surrounding host state" title="createGrid signature"
-type CreateGrid = (host: HTMLElement, opts: GridOptions) => Grid;
+import type { CreateGridOptions, Grid } from "@sheetwrite/core";
+
+type CreateGrid = (host: HTMLElement, options: CreateGridOptions) => Promise<Grid>;
 ```
 
 | Field | Type | Default | Notes |
@@ -95,7 +91,18 @@ type CreateGrid = (host: HTMLElement, opts: GridOptions) => Grid;
 | `overscan` | `number` | `6` | Row and visible-column positions painted on each viewport edge; `0` disables the buffer. |
 | `minColumns` | `number` | workbook width | Minimum rendered/store column count. A spreadsheet also adds empty columns to fill the element's width; a `data-grid` shows only its own columns unless you set `minColumns`. |
 | `config` | `GridConfig` | `undefined` | Presence opts into the built-in toolbar. Omit it for no toolbar. See [Toolbar and ribbon](/docs/features/grid/toolbar-and-ribbon/). |
-| `addons` | `SheetwriteAddonSettings` | `undefined` | Settings for this grid's add-ons, keyed by add-on name. Install the add-ons first with `initSheetwrite({ addons })`; a name that is not installed rejects. |
+| `addons` | `SheetwriteAddonSettings` | `undefined` | Settings for this grid's add-ons, keyed by add-on name. Install the add-ons with `engine: { addons }`, or with `initSheetwrite({ addons })` before a component mounts; a name that is not installed rejects. |
+
+### Start options
+
+`CreateGridOptions` adds what a start needs:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `engine` | `EngineOptions` | `{ source, preload, addons }`: where the engine is, the [engine families](/docs/start/engine-families/#load-families-up-front) to load before the grid shows, and the add-ons of the page. Only the first grid of a page starts them. |
+| `signal` | `AbortSignal` | Gives up a start, for example when the view goes away. No grid is made, and the promise rejects with the signal's reason. See [Clean up](/docs/frameworks/vanilla/#clean-up). |
+| `snapshot` | `object` | A saved document, in place of `workbook` and `data`. See [Persistence](/docs/features/data/persistence/). |
+| `snapshotResourceLimits` | `Partial<SnapshotResourceLimits>` | Limits for reading that document. |
 
 ## Spreadsheet and data-grid presentation
 
@@ -115,7 +122,7 @@ const workbook: Workbook = {
   }],
 };
 
-const grid = createGrid(host, {
+const grid = await createGrid(host, {
   workbook,
   data,
   presentation: "data-grid",

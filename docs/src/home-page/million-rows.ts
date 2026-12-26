@@ -2,7 +2,7 @@
  * A sheet with a million orders that loads by page, and a wall with one square
  * for each page: the loaded ones are lit, a frame marks the page on the screen.
  */
-import { createGrid, type DataSource, initSheetwrite, type Theme } from "@sheetwrite/core";
+import { createGrid, type DataSource, type Theme } from "@sheetwrite/core";
 
 import {
   cellAt,
@@ -226,7 +226,6 @@ const REST_MS = 140;
 const REST_TOLERANCE = 0.01;
 
 export const startMillionRows: StartScene = async (section) => {
-  await initSheetwrite();
   const host = part<HTMLElement>(section, "#orders");
   const wall_canvas = part<HTMLCanvasElement>(section, ".wall");
   const loaded = part(section, "[data-loaded]");
@@ -240,7 +239,7 @@ export const startMillionRows: StartScene = async (section) => {
   const column_width = (): number => pageColumns(section.clientWidth).column;
   const theme = (): Partial<Theme> => ({ ...pageGridTheme(), rowHeaderWidth: column_width() });
 
-  const grid = createGrid(host, {
+  const grid = await createGrid(host, {
     workbook: {
       activeSheet: SHEET,
       sheets: [

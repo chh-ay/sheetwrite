@@ -1,6 +1,6 @@
-//! What cells show for their numbers. The host passes many numbers at once,
-//! each with the format it has after pivots and conditional formats, and gets
-//! all texts as one block, so no text crosses the border alone.
+//! What cells show for their numbers. It takes many numbers at once,
+//! each with the format it has after pivots and conditional formats, and gives
+//! all texts as one block.
 
 use std::borrow::Cow;
 
@@ -10,9 +10,10 @@ use sheetwrite_document::CellInput;
 use crate::clock::ChosenClock;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::number_format::{format_text, section_color};
-use crate::eval::number_locale::{locale_of, NumberLocales, LOCALE_FIELDS};
-use crate::eval::text_entry::{Conventions, Entry, EntryFormat};
+use crate::eval::number_locale::{NumberLocale, NumberLocales};
+use crate::eval::text_entry::{percent_fraction, Conventions, Entry, EntryFormat, TypedInput};
 use crate::files::csv::{convert, convert_typed, ColumnType, Convert, FieldValue};
+use sheetwrite_base::format_code::NumberForm;
 
 /// What a typed text is, as `read_entries` numbers it.
 mod entry_kind {
@@ -26,7 +27,8 @@ mod entry_kind {
 /// More than there are kinds, so a kind and a format share one number.
 const ENTRY_KINDS: u32 = 8;
 
-fn read_entry(text: &str, conventions: &Conventions) -> (u32, f64, EntryFormat) {
+/// `has_format`: the cell has a number format, not General.
+fn read_entry(text: &str, has_format: bool, conventions: &Conventions) -> (u32, f64, EntryFormat) {
     match convert(text, Convert::LikeExcel, conventions) {
         FieldValue::Entry(entry) => (entry_kind::NUMBER, entry.number, entry.format),
         FieldValue::Boolean(value) => (entry_kind::BOOLEAN, f64::from(value), EntryFormat::General),
@@ -36,8 +38,9 @@ fn read_entry(text: &str, conventions: &Conventions) -> (u32, f64, EntryFormat) 
         }
         // A file's `+A1` is a formula. Excel keeps an entered one as text.
         FieldValue::Formula | FieldValue::Text => spaced_date(text, conventions)
-            .map_or((entry_kind::TEXT, 0.0, EntryFormat::General), |date| {
-                (entry_kind::NUMBER, date.number, date.format)
+            .or_else(|| percent_fraction(text, conventions).filter(|_| has_format))
+            .map_or((entry_kind::TEXT, 0.0, EntryFormat::General), |entry| {
+                (entry_kind::NUMBER, entry.number, entry.format)
             }),
     }
 }
@@ -117,37 +120,37 @@ impl NumberFormat<'_> {
     }
 }
 
-/// Shows numbers as cells do, in the locales the host has added.
+/// Shows numbers as cells do, in Excel's locales and those added to it. In any other, and for a
+/// number without a format, it answers `None`.
 #[derive(Debug, Default)]
 pub struct NumberFormatter {
     locales: NumberLocales,
 }
 
 impl NumberFormatter {
-    /// What a typed text makes in a cell, and the code of the number format that shows it
-    /// as typed, empty for General.
-    pub fn typed_input(
+    /// What a typed text makes in a cell. `cell_format` is `None` for General.
+    pub(crate) fn typed_input(
         &self,
         text: &str,
-        is_text_cell: bool,
+        cell_format: Option<&str>,
         locale: &str,
-    ) -> (CellInput<'static>, Cow<'static, str>) {
+    ) -> Option<TypedInput> {
         let as_text = |kept: &str| CellInput::Text(Cow::Owned(kept.to_owned()));
         let trimmed = text.trim();
         let input = if trimmed.is_empty() {
             CellInput::Blank
-        } else if is_text_cell {
+        } else if cell_format == Some("@") {
             as_text(text)
         } else if text.starts_with('\'') {
             as_text(&trimmed[1..])
         } else if trimmed.len() > 1 && trimmed.starts_with('=') {
             CellInput::Formula(Cow::Owned(trimmed.to_owned()))
         } else {
-            let conventions = &self.locales.conventions(locale);
-            let (kind, number, format) = read_entry(text, conventions);
+            let conventions = &self.locales.get(locale)?.conventions();
+            let (kind, number, format) = read_entry(text, cell_format.is_some(), conventions);
             match kind {
                 entry_kind::NUMBER => {
-                    return (CellInput::Number(number), format.code(conventions));
+                    return Some((CellInput::Number(number), format.code(conventions)));
                 }
                 entry_kind::BOOLEAN => CellInput::Bool(number > 0.0),
                 _ => CellError::from_shown_text(&trimmed.to_ascii_uppercase())
@@ -155,19 +158,31 @@ impl NumberFormatter {
             }
         };
 
-        (input, Cow::Borrowed(""))
+        Some((input, Cow::Borrowed("")))
     }
 
-    /// Replaces the locales with those of a packed table; false, keeping the
+    /// Replaces the locales added before with those of a packed table; false, keeping the
     /// ones before, when the table is not whole.
+    #[must_use]
     pub fn set_locales(&mut self, packed: &[String]) -> bool {
-        let (rows, rest) = packed.as_chunks::<LOCALE_FIELDS>();
-        if !rest.is_empty() {
+        let Some(locales) = NumberLocales::new(packed) else {
             return false;
-        }
+        };
 
-        self.locales = NumberLocales::new(rows.iter().map(|row| (row[0].clone(), locale_of(row))));
+        self.locales = locales;
         true
+    }
+
+    /// What the format `code` makes of a number: a decimal (0), a percentage (1), a date (2) or
+    /// only a time (3).
+    #[must_use]
+    pub fn number_form(&self, code: &str) -> u32 {
+        match NumberForm::of_code(code) {
+            NumberForm::Decimal => 0,
+            NumberForm::Percent => 1,
+            NumberForm::Date => 2,
+            NumberForm::Time => 3,
+        }
     }
 
     /// What a cell shows for a text in the format `code`: its text section.
@@ -176,9 +191,9 @@ impl NumberFormatter {
         format_text(text, code)
     }
 
-    /// Reads texts as Excel reads them when they are typed into cells, in the
-    /// signs and the date order of `locale`. They are parts of `text`: `spans`
-    /// has where each starts and ends, in order, counted in UTF-16 units.
+    /// Reads texts as Excel reads them when they are typed into cells with the format
+    /// `cells`, whose locale gives the signs and the date order. They are parts of
+    /// `text`: `spans` has where each starts and ends, in order, in UTF-16 units.
     ///
     /// Two numbers for each text. The first is its kind (0 text, 1 number,
     /// 2 boolean, 3 error, 4 formula) plus 8 times the place of its format in
@@ -189,14 +204,15 @@ impl NumberFormatter {
         &self,
         text: &str,
         spans: &[u32],
-        locale: &str,
+        cells: &NumberFormat<'_>,
         _clock: ChosenClock,
-    ) -> Vec<f64> {
-        let conventions = self.locales.conventions(locale);
-        read_spans(text, spans, |entry| {
-            let (kind, number, format) = read_entry(entry, &conventions);
+    ) -> Option<Vec<f64>> {
+        let conventions = self.locales.get(cells.locale)?.conventions();
+        let has_format = !cells.is_general();
+        Some(read_spans(text, spans, |entry| {
+            let (kind, number, format) = read_entry(entry, has_format, &conventions);
             (kind + ENTRY_KINDS * format.index(), number)
-        })
+        }))
     }
 
     /// Reads the texts of a column that holds numbers, or dates with
@@ -213,7 +229,7 @@ impl NumberFormatter {
         holds_dates: bool,
         _clock: ChosenClock,
     ) -> Vec<f64> {
-        let conventions = self.locales.conventions("");
+        let conventions = Conventions::us();
         let read = |cell: &str, column| convert_typed(cell, column, &conventions);
         read_spans(text, spans, |cell| {
             let date = holds_dates.then(|| read(cell, ColumnType::Date)).flatten();
@@ -233,15 +249,17 @@ impl NumberFormatter {
     /// The number formats that typed text can give a cell in `locale`, empty
     /// for General.
     #[must_use]
-    pub fn entry_formats(&self, locale: &str) -> Vec<String> {
-        let conventions = self.locales.conventions(locale);
-        EntryFormat::ALL
-            .map(|format| format.code(&conventions).into_owned())
-            .into()
+    pub fn entry_formats(&self, locale: &str) -> Option<Vec<String>> {
+        let conventions = self.locales.get(locale)?.conventions();
+        Some(
+            EntryFormat::ALL
+                .map(|format| format.code(&conventions).into_owned())
+                .into(),
+        )
     }
 
     /// The texts of `numbers`, each in the format of `formats` that its index
-    /// names; an index past the end is General. `places` narrows a General
+    /// names. `places` narrows a General
     /// number to the characters that fit besides a minus sign, 0 for a cell
     /// wide enough; it may be shorter than `numbers`.
     ///
@@ -256,23 +274,22 @@ impl NumberFormatter {
         indices: &[u32],
         formats: &[NumberFormat<'_>],
         places: &[u8],
-    ) -> Vec<u8> {
-        const GENERAL: NumberFormat<'_> = NumberFormat {
-            code: "",
-            locale: "",
-        };
+    ) -> Option<Vec<u8>> {
+        let known: Vec<(&NumberFormat<'_>, &NumberLocale)> = formats
+            .iter()
+            .map(|format| Some((format, self.locales.get(format.locale)?)))
+            .collect::<Option<_>>()?;
 
         let ends_length = numbers.len() * size_of::<u32>();
         let mut block = vec![0; ends_length + numbers.len()];
         let mut end = 0;
         for (at, (&number, &index)) in numbers.iter().zip(indices).enumerate() {
-            let format = formats.get(usize_from_u32(index)).unwrap_or(&GENERAL);
-            let locale = (!format.locale.is_empty()).then_some(format.locale);
+            let &(format, locale) = known.get(usize_from_u32(index))?;
             let text = match places.get(at) {
                 Some(&room) if room > 0 && format.is_general() => {
-                    self.locales.general_text(number, usize::from(room), locale)
+                    locale.general_text(number, usize::from(room))
                 }
-                _ => self.locales.cell_text(number, Some(format.code), locale),
+                _ => locale.cell_text(number, format.code),
             };
 
             end += u32_from_usize(text.encode_utf16().count());
@@ -281,7 +298,7 @@ impl NumberFormatter {
             block.extend_from_slice(text.as_bytes());
         }
 
-        block
+        Some(block)
     }
 }
 

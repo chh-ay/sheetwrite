@@ -9,7 +9,7 @@ import type { CellTexts } from "./cell-texts.js";
 import { availableEngine } from "./engine.js";
 import { formatColor } from "./number-colors.js";
 import { isGeneralCode } from "./number-format-kind.js";
-import { NAMED_LOCALES, packedNumberLocale } from "./number-locales.js";
+import { slopPackedNumberLocales } from "./number-locales.js";
 
 const DEFAULT_LOCALE = "en-US";
 
@@ -41,10 +41,17 @@ export interface NumberFormatTexts {
 interface Source {
   readonly engine: EngineInstance;
   readonly formatter: NumberFormatter;
-  readonly locales: Map<string, readonly string[]>;
+  /** The packed parts of the locales passed to it. */
+  readonly packed: string[];
+  readonly locales: Set<string>;
 }
 
 const formats = new Map<string, NumberFormatTexts>();
+/** By the engine's number for it. */
+const NUMBER_FORMS = ["decimal", "percent", "date", "time"] as const;
+/** A workbook uses few codes, and Find asks once per cell. */
+const NUMBER_FORM_LIMIT = 256;
+const number_forms = new Map<string, (typeof NUMBER_FORMS)[number]>();
 const text_decoder = new TextDecoder();
 let kept_texts = 0;
 let source: Source | undefined;
@@ -57,16 +64,22 @@ function formatter_with(locales: Iterable<string>): NumberFormatter {
   const current = kept ?? {
     engine,
     formatter: new engine.NumberFormatter(),
-    locales: new Map(NAMED_LOCALES.map((locale) => [locale, packedNumberLocale(locale)])),
+    packed: [],
+    locales: new Set([""]),
   };
   source = current;
 
-  const known = current.locales;
-  const known_count = kept === undefined ? 0 : known.size;
-  for (const locale of locales) {
-    if (locale !== "" && !known.has(locale)) known.set(locale, packedNumberLocale(locale));
+  const added = new Set<string>();
+  for (const locale of locales) if (!current.locales.has(locale)) added.add(locale);
+  if (added.size > 0) {
+    // Throws for a tag that is no language, before any of them counts as known.
+    const packed = slopPackedNumberLocales(added);
+    if (packed.length > 0) {
+      current.formatter.setLocales([...current.packed, ...packed]);
+      current.packed.push(...packed);
+    }
+    for (const locale of added) current.locales.add(locale);
   }
-  if (known.size !== known_count) current.formatter.setLocales([...known.values()].flat());
 
   return current.formatter;
 }
@@ -75,6 +88,28 @@ function formatter_with(locales: Iterable<string>): NumberFormatter {
 export function trimNumberTexts(): void {
   formats.clear();
   kept_texts = 0;
+}
+
+/** What a number format makes of a number, as Excel's formula bar shows it. */
+export function numberFormatForm(format: string | undefined): (typeof NUMBER_FORMS)[number] {
+  if (!format) return "decimal";
+
+  let form = number_forms.get(format);
+  if (form === undefined) {
+    form = NUMBER_FORMS[formatter_with([]).numberForm(format)] ?? "decimal";
+    if (number_forms.size >= NUMBER_FORM_LIMIT) number_forms.clear();
+    number_forms.set(format, form);
+  }
+  return form;
+}
+
+/**
+ * Whether a number format shows a date (day, month or year parts), only a
+ * time, or neither.
+ */
+export function numberFormatDateKind(format: string | undefined): "date" | "time" | null {
+  const form = numberFormatForm(format);
+  return form === "date" || form === "time" ? form : null;
 }
 
 export function numberFormatTexts(
@@ -248,9 +283,10 @@ export class TypedTexts {
   private readonly entries: Float64Array;
   private readonly formats: readonly string[];
 
-  constructor({ text, spans }: CellTexts, locale = "") {
+  /** `format` is the cells' number format; General when left out. */
+  constructor({ text, spans }: CellTexts, locale = "", format = "") {
     const formatter = formatter_with([locale]);
-    this.entries = formatter.readEntries(text, spans, locale);
+    this.entries = formatter.readEntries(text, spans, format, locale);
     this.formats = entry_formats_of(formatter, locale);
   }
 

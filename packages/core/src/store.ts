@@ -36,13 +36,11 @@ import {
   engineGeneration,
   getEngine,
   isEngineTrap,
-  loadEngineFamilies,
   stopEngine,
   stopStore,
 } from "./engine.js";
 import { SheetwriteError } from "./errors.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "./grid-constants.js";
-import { reportOpenedAboveLimit } from "./host-data.js";
 import { releaseOwnedArrays } from "./json-bytes.js";
 import { patchSheetId } from "./operation-facts.js";
 import {
@@ -52,13 +50,6 @@ import {
   pivotValueNameClash,
   withoutSavedOutput,
 } from "./pivot.js";
-import type {
-  RuntimeMemoryObservation,
-  RuntimeResourceOperation,
-  RuntimeResourcePhase,
-  RuntimeResourceSnapshot,
-  TransientResourcePeak,
-} from "./resource-accounting.js";
 import { cellAddresses, searchStore } from "./scan-cells.js";
 import {
   applySheetLifecycleOperation,
@@ -140,6 +131,7 @@ import type {
   QueryCapability,
   ResolvedCell,
   Store,
+  TransientResourcePeak,
   VisibleWindowView,
 } from "./types/store.js";
 import type {
@@ -316,7 +308,7 @@ export class SheetwriteStore implements Store {
     const store = SheetwriteStore.open(saved, options);
     const filled_cells = cellsToFill(store.workbook, undefined);
     if (filled_cells > store.filled_cells_max) {
-      reportOpenedAboveLimit(store, filled_cells, store.filled_cells_max, options.onDataProblem);
+      store.data_engine.loadProblems.openedAboveLimit(filled_cells, store.filled_cells_max);
     }
     return store;
   }
@@ -367,6 +359,7 @@ export class SheetwriteStore implements Store {
         mutationPolicy: this.mutation_policy,
         transactionResourceLimits: this.transaction_resource_limits,
         snapshotResourceLimits: this.snapshot_resource_limits,
+        onDataProblem: this.data_engine.loadProblems.tell,
       }),
     );
   }
@@ -633,25 +626,6 @@ export class SheetwriteStore implements Store {
     this.engine.resetRangeMutationAllocationStats();
   }
 
-  /**
-   * Memory held by each part of the engine, for one operation phase. It
-   * waits for the engine's memory family on the first call, so the figures
-   * are those of the moment it resolves.
-   */
-  async getRuntimeResourceSnapshot(
-    operation: RuntimeResourceOperation,
-    phase: RuntimeResourcePhase,
-    runtime?: RuntimeMemoryObservation,
-  ): Promise<RuntimeResourceSnapshot> {
-    await loadEngineFamilies(["memory"]);
-    return this.engine.getRuntimeResourceSnapshot(operation, phase, runtime);
-  }
-
-  /** Clears the memory figures `getRuntimeResourceSnapshot` reports. */
-  resetRuntimeResourceAccounting(): void {
-    this.engine.resetRuntimeResourceAccounting();
-  }
-
   /** The largest temporary formula-matrix memory seen since the last reset. */
   getFormulaMatrixResourcePeak(): TransientResourcePeak {
     return this.engine.getFormulaMatrixResourcePeak();
@@ -660,11 +634,6 @@ export class SheetwriteStore implements Store {
   /** Starts a new peak measurement for `getFormulaMatrixResourcePeak`. */
   resetFormulaMatrixResourcePeak(): void {
     this.engine.resetFormulaMatrixResourcePeak();
-  }
-
-  /** Runs `run` with its memory use counted under `operation`. */
-  withResourceOperation<T>(operation: RuntimeResourceOperation, run: () => T): T {
-    return this.engine.withResourceOperation(operation, run);
   }
 
   /** `true` when the sheet stores its cells in pages loaded from a data source. */

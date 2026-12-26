@@ -8,14 +8,25 @@ use crate::input::Input;
 use crate::number::{parse_flag, parse_index};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
+use crate::xml::writer::OpenTag;
 
 pub(crate) const MAIN_NAMESPACE: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+
+pub(crate) const OFFICE_RELATIONSHIPS: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 /// The second is that of files saved as "Strict Open XML".
 const NAMESPACES: [&str; 2] = [
     MAIN_NAMESPACE,
     "http://purl.oclc.org/ooxml/spreadsheetml/main",
 ];
+
+/// The root element of one of the workbook's own parts.
+pub(crate) fn spreadsheet_part<'x>(xml: &'x mut String, name: &'static str) -> OpenTag<'x> {
+    OpenTag::root(xml, name)
+        .attribute("xmlns", MAIN_NAMESPACE)
+        .attribute("xmlns:r", OFFICE_RELATIONSHIPS)
+}
 
 pub(crate) fn check_root(xml: &mut XmlReader<impl Input>, name: &[u8]) -> Result<()> {
     let Token::Start(root) = xml.next_token()? else {

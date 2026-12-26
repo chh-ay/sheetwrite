@@ -6,7 +6,6 @@ import { HistoryArchive, MemoryHistoryStorage } from "../src/history-archive.js"
 import {
   type CommitJournal,
   type CommittedTransaction,
-  createGridFromSnapshot,
   initSheetwrite,
   MemoryPersistenceAdapter,
   PersistenceError,
@@ -14,6 +13,7 @@ import {
   type WorkbookSnapshot,
 } from "../src/index.js";
 import { IndexedDbPendingCommitStorage } from "../src/indexeddb.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import { SyncCoordinator, type SyncCoordinatorEvent } from "../src/sync-entry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 
@@ -121,7 +121,7 @@ async function authority() {
 function client(adapter: MemoryPersistenceAdapter, author_id: string, server_version = 0) {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, snapshot());
+  const grid = gridFromSnapshot(host, snapshot());
   const sync = new SyncCoordinator(grid, adapter, {
     documentId: DOCUMENT,
     serverVersion: server_version,
@@ -184,7 +184,7 @@ describe("authored history through sync", () => {
     const pending_storage = new IndexedDbPendingCommitStorage({ databaseName: "history-restart" });
 
     const host = document.createElement("div");
-    const offline_grid = createGridFromSnapshot(host, snapshot());
+    const offline_grid = gridFromSnapshot(host, snapshot());
     const offline = new SyncCoordinator(offline_grid, adapter, {
       documentId: DOCUMENT,
       serverVersion: 0,
@@ -199,7 +199,7 @@ describe("authored history through sync", () => {
     offline.destroy();
     offline_grid.destroy();
 
-    const restarted_grid = createGridFromSnapshot(host, snapshot());
+    const restarted_grid = gridFromSnapshot(host, snapshot());
     const restarted = new SyncCoordinator(restarted_grid, adapter, {
       documentId: DOCUMENT,
       serverVersion: 0,

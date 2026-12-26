@@ -2,7 +2,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from "b
 
 import { expectDifferent, expectSame } from "../../../test/expect-same.js";
 import { openCsv } from "../src/csv/read-csv.js";
-import { createGrid, initSheetwrite } from "../src/grid.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite } from "../src/grid.js";
 import { MemoryPersistenceAdapter } from "../src/persistence.js";
 import { SheetwriteStore } from "../src/store.js";
 import { storeEngine } from "../src/store/engine-registry.js";
@@ -48,7 +49,7 @@ beforeEach(() => {
   restore = installCanvasTestStubs();
   host = document.createElement("div");
   document.body.append(host);
-  grid = createGrid(host, { workbook: makeWorkbook(), data: makeColumnarData() });
+  grid = buildGrid(host, { workbook: makeWorkbook(), data: makeColumnarData() });
 });
 afterEach(() => {
   grid.destroy();
@@ -124,15 +125,11 @@ it("keeps the old document and history when parsing or validation fails", async 
 it("releases the old engine storage after replacement", async () => {
   const old = storeEngine(grid.store);
   if (!old) throw new Error("Expected owned engine");
-  expect(
-    old.getRuntimeResourceSnapshot("teardown", "before").wasm.logicalLiveBytes,
-  ).toBeGreaterThan(0);
+  expect(old.isDisposed).toBe(false);
 
   await grid.importWorkbook(IMPORTED);
   expectDifferent(storeEngine(grid.store), old);
-  const released = old.getRuntimeResourceSnapshot("teardown", "after-destroy");
-  expect(released.wasm.logicalLiveBytes).toBe(0);
-  expect(released.jsOwners).toEqual([]);
+  expect(old.isDisposed).toBe(true);
 });
 
 describe("importing a filled store", () => {
@@ -272,7 +269,7 @@ it.each(["host signal", "destroy", "a newer import"])(
 it("stops an old-document summary before it can read the replacement", async () => {
   const rows = 100_000;
   grid.destroy();
-  grid = createGrid(host, { workbook: makeWorkbook(rows), data: makeColumnarData(rows) });
+  grid = buildGrid(host, { workbook: makeWorkbook(rows), data: makeColumnarData(rows) });
   grid.setSelection({
     kind: "range",
     range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: rows - 1, col: 2 } },

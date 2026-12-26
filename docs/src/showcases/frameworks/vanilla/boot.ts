@@ -13,4 +13,3 @@ export {
   importWorkbookXlsx,
   totalRevenue,
 } from "@docs/showcases/vanilla-workbench.js";
-export { initSheetwrite } from "@sheetwrite/core";

@@ -13,7 +13,7 @@ it("draws the charts of a grid created after install once the drawing code loads
   await initSheetwrite({ addons: [chartsAddon()] });
   const restore_canvas = installCanvasTestStubs();
   const host = document.body.appendChild(document.createElement("div"));
-  const grid = createGrid(host, {
+  const grid = await createGrid(host, {
     workbook: chartWorkbook(),
     config: { toolbar: false, find: false, contextMenu: false },
   });

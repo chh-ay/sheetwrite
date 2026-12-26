@@ -25,7 +25,7 @@ console.log(total); // 195 for Ada: 120 and Lin: 75
 <summary>Full setup</summary>
 
 ```ts compile title="Create and sort a two-row table"
-import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
+import { createGrid, type Workbook } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
 const host = document.querySelector<HTMLElement>("#grid");
@@ -38,8 +38,7 @@ const workbook: Workbook = {
     { key: "total", header: "Total", width: 100 },
   ] }],
 };
-await initSheetwrite();
-const grid = createGrid(host, {
+const grid = await createGrid(host, {
   workbook,
   data: { rowCount: 2, columns: {
     customer: ["Lin", "Ada"], total: new Float64Array([75, 120]),
@@ -269,25 +268,32 @@ or typed batches; they never fetch a URL. See the
 A workbook can save queries in `workbook.queries`. Each saved query has a source,
 its steps, and an optional output table. The queries add-on binds the saved
 queries of each grid to your `fetchSource` callback: install
-`queriesAddon({ fetchSource })` through `initSheetwrite`, or give one grid its
-own with `createGrid(host, { addons: { queries: { fetchSource } } })`. The query
+`queriesAddon({ fetchSource })` with `engine: { addons }` in `createGrid`, or,
+once it is installed, give one grid its own with
+`createGrid(host, { workbook, addons: { queries: { fetchSource } } })`. The query
 engine loads in the background when such a grid is created; `querySessionOf(grid)`
 resolves to the grid's session.
 
 ```ts compile title="Refresh saved queries through host fetch"
-import { type Grid, initSheetwrite } from "@sheetwrite/core";
+import { createGrid, type Grid, type Workbook } from "@sheetwrite/core";
 import { queriesAddon, querySessionOf } from "@sheetwrite/queries";
 
-await initSheetwrite({
-  addons: [
-    queriesAddon({
-      // The host applies its own credentials and network policy here.
-      fetchSource: async (request, { signal }) => {
-        const response = await fetch(`/sources/${request.sourceId}`, { signal });
-        return { kind: "bytes", bytes: new Uint8Array(await response.arrayBuffer()) };
-      },
-    }),
-  ],
+declare const host: HTMLElement;
+declare const workbook: Workbook;
+
+const grid = await createGrid(host, {
+  workbook,
+  engine: {
+    addons: [
+      queriesAddon({
+        // The host applies its own credentials and network policy here.
+        fetchSource: async (request, { signal }) => {
+          const response = await fetch(`/sources/${request.sourceId}`, { signal });
+          return { kind: "bytes", bytes: new Uint8Array(await response.arrayBuffer()) };
+        },
+      }),
+    ],
+  },
 });
 
 async function refreshSales(grid: Grid) {
@@ -310,6 +316,8 @@ async function refreshSales(grid: Grid) {
 
   return session.refresh("sales");
 }
+
+await refreshSales(grid);
 ```
 
 - `define` runs the plan on zero-row inputs in the engine before it saves, so a
@@ -366,13 +374,10 @@ Power Query M and read them back. `loadPowerQueryCodec` loads the same lazy
 query artifact as the engine.
 
 ```ts compile title="Keep saved queries in an XLSX file"
-import { type Grid, initSheetwrite, toXlsxWorkbook } from "@sheetwrite/core";
+import { type Grid, toXlsxWorkbook } from "@sheetwrite/core";
 import { loadPowerQueryCodec } from "@sheetwrite/queries";
-import { xlsxAddon } from "@sheetwrite/xlsx";
 
-// XLSX export needs the add-on; call this once, before you create the grid.
-await initSheetwrite({ addons: [xlsxAddon()] });
-
+// XLSX export needs an add-on: start the grid with `engine: { addons: [xlsxAddon()] }`.
 async function saveWithQueries(grid: Grid) {
   const powerQuery = await loadPowerQueryCodec();
   return toXlsxWorkbook(grid, {

@@ -3,13 +3,14 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 
-use sheetwrite_base::{Area, CellPos};
+use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
-    EditableWorkbook, EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences,
-    LockState, ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange,
-    ProtectedWorkbook, RuleAnswer, RuleValue, SheetArea, SheetId, Style, StyleRuns, TriedCell,
-    TypedCells, UndoList, ValidationRule,
+    AllowedChange, BlockSize, CalculatedCells, CellBlock, CellInput, ChangeRefusal, CopiedCells,
+    CopiedStyles, DocumentObject, EditableWorkbook, EditedSheet, EditedWorkbook, FillRule, Formula,
+    FormulaReference, FormulaReferences, LockState, NoOrder, NoTyping, ObjectScope, ObjectType,
+    OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove,
+    RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table,
+    TriedCell, TypedCells, UndoList, ValidationRule,
 };
 
 use crate::calc::parse;
@@ -17,7 +18,7 @@ use crate::cell_area::area_between;
 use crate::convert::u32_from_usize;
 use crate::formula_rewrite::translate_formula;
 use crate::sheet_handle::SheetHandle;
-use crate::store::edits::changes_in_steps::ChangesInSteps;
+use crate::store::edits::changes_in_steps::{ChangesInSteps, WholeEdit};
 use crate::store::edits::made_changes::MadeChanges;
 use crate::store::edits::room::rect_of;
 use crate::store::edits::typing::ReadTyping;
@@ -57,7 +58,7 @@ impl<'s> OpenWorkbook<'s> {
         made: &'s mut Option<MadeEdit>,
     ) -> Self {
         Self {
-            steps: RefCell::new(store.changes_in_steps()),
+            steps: RefCell::new(store.changes_in_steps(WholeEdit::New)),
             permissions,
             read_typing,
             made,
@@ -97,6 +98,17 @@ impl ProtectedWorkbook for OpenWorkbook<'_> {
                 .into_iter();
             found.filter_map(protected_range).cloned().collect()
         })
+    }
+
+    fn sheet_protection(&self, sheet_id: &SheetId) -> Option<SheetProtection> {
+        self.read(|store| {
+            let settings = store.objects.document().settings(sheet_id)?;
+            settings.protection.clone()
+        })
+    }
+
+    fn locked_by_format(&self, area: &SheetArea) -> Vec<Area> {
+        self.read_results(|store| store.locked_by_format(area))
     }
 
     fn permissions(&self) -> &Permissions {
@@ -141,14 +153,14 @@ impl EditedWorkbook for OpenWorkbook<'_> {
             let handle = store.sheet_called(typed_name)?;
             let cells = &store.sheets.get(handle.index())?.cells;
 
-            Some(EditedSheet {
-                sheet_id: store.tabs.id(handle)?.clone(),
-                name: store.tabs.names()[handle].clone(),
-                size: BlockSize::new(
+            EditedSheet::new(
+                store.tabs.id(handle)?.clone(),
+                store.tabs.names()[handle].clone(),
+                BlockSize::new(
                     u32_from_usize(cells.row_count()),
                     u32_from_usize(cells.n_cols()),
                 )?,
-            })
+            )
         })
     }
 
@@ -159,6 +171,19 @@ impl EditedWorkbook for OpenWorkbook<'_> {
                 .into_iter();
             found.filter_map(validation_rule).cloned().collect()
         })
+    }
+
+    fn tables(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<Table> {
+        self.read(|store| {
+            let found = store
+                .objects_on(sheet_id, ObjectType::Table, areas)
+                .into_iter();
+            found.filter_map(table).cloned().collect()
+        })
+    }
+
+    fn rows_to_remove(&self, sheet_id: &SheetId, rows: Lines) -> RowsToRemove {
+        self.read(|store| store.objects.document().rows_to_remove(sheet_id, rows))
     }
 
     fn rule_values(
@@ -225,6 +250,30 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         })
     }
 
+    fn spills(&self, cells: &SheetArea) -> Vec<Area> {
+        if self.read(|store| !store.can_have_spills()) {
+            return Vec::new();
+        }
+        self.read_results(|store| {
+            // Nothing is known of a sheet that isn't there, so nothing may be sorted.
+            let Some(sheet) = store.tabs.with_id(&cells.sheet_id) else {
+                return vec![cells.area];
+            };
+            let met = store.spills_over(sheet, cells.area);
+            met.filter(|area| area.first() != area.last()).collect()
+        })
+    }
+
+    fn pivots(&self, sheet_id: &SheetId) -> Vec<Area> {
+        if self.read(|store| store.pivots.is_none()) {
+            return Vec::new();
+        }
+        self.read_results(|store| {
+            let sheet = store.tabs.with_id(sheet_id);
+            sheet.map_or_else(Vec::new, |handle| store.pivot_areas(handle))
+        })
+    }
+
     fn cells_not_loaded(&self, area: &SheetArea) -> Option<Area> {
         let first = self.read(|store| store.first_cell_not_loaded(area))?;
         Some(Area::new(first, first))
@@ -238,12 +287,59 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read(|store| store.is_area_blank(area))
     }
 
-    fn typed_cells(&self, cells: &SheetArea, text: &str) -> Option<Vec<TypedCells>> {
-        Some(self.read_results(|store| store.typed_cells(cells, text, self.read_typing)))
+    fn has_nothing(&self, area: &SheetArea) -> bool {
+        self.read(|store| store.has_nothing(area))
+    }
+
+    fn has_object(&self, cells: &SheetArea, object_type: ObjectType) -> bool {
+        let scope = ObjectScope::Sheet(cells.sheet_id.clone());
+        self.read(|store| {
+            let objects = store.objects.document().objects();
+            objects.go_with(&scope, object_type, cells.area)
+        })
+    }
+
+    fn add_styles(&self, styles: &[Style]) -> Option<Vec<u32>> {
+        let mut steps = self.steps.borrow_mut();
+        let table = &mut steps.calculated_store().styles;
+        let numbers = styles.iter().map(|style| table.add(style.clone()).number());
+        Some(numbers.collect())
+    }
+
+    fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Result<RowOrder, NoOrder> {
+        self.read_results(|store| store.sorted_rows(rows, keys))
+    }
+
+    fn typed_cells(&self, cells: &SheetArea, text: &str) -> Result<Vec<TypedCells>, NoTyping> {
+        self.read_results(|store| store.typed_cells(cells, text, self.read_typing))
     }
 
     fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns> {
         self.read_results(|store| store.styles_after(cells, change))
+    }
+
+    fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells> {
+        self.read_results(|store| store.copied_cells(cells, is_values))
+    }
+
+    fn series_after(
+        &self,
+        source: Area,
+        copied: &CopiedCells,
+        target: Area,
+        rule: &FillRule,
+    ) -> Option<Vec<Option<CellInput<'static>>>> {
+        self.read(|store| store.series_after(source, copied, target, rule))
+    }
+
+    fn styles_after_paste(
+        &self,
+        sheet_id: &SheetId,
+        pasted: &StyleRuns,
+        parts: CopiedStyles,
+        keeps_locks: bool,
+    ) -> Option<StyleRuns> {
+        self.read_results(|store| store.styles_after_paste(sheet_id, pasted, parts, keeps_locks))
     }
 
     fn formula_at<'t>(
@@ -305,6 +401,14 @@ const fn protected_range(object: &DocumentObject) -> Option<&ProtectedRange> {
     }
 }
 
+const fn table(object: &DocumentObject) -> Option<&Table> {
+    if let DocumentObject::Table(table) = object {
+        Some(table)
+    } else {
+        None
+    }
+}
+
 fn validation_rule(object: &DocumentObject) -> Option<&ValidationRule> {
     if let OnDemandObject::ValidationRule(rule) = object.on_demand()? {
         Some(rule)
@@ -314,7 +418,7 @@ fn validation_rule(object: &DocumentObject) -> Option<&ValidationRule> {
 }
 
 impl CellStore {
-    fn objects_on(
+    pub(super) fn objects_on(
         &self,
         sheet_id: &SheetId,
         object_type: ObjectType,
@@ -341,7 +445,11 @@ impl CellStore {
             .collect()
     }
 
-    fn spills_over(&self, sheet: SheetHandle, area: Area) -> impl Iterator<Item = Area> + '_ {
+    pub(super) fn spills_over(
+        &self,
+        sheet: SheetHandle,
+        area: Area,
+    ) -> impl Iterator<Item = Area> + '_ {
         let data = self.sheets.get(sheet.index()).into_iter();
         let installed = data.flat_map(move |own| own.spill.installed_over(rect_of(area)));
 

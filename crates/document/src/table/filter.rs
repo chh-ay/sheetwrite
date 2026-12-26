@@ -1,8 +1,9 @@
+use sheetwrite_base::number_conversion::usize_from_u32;
+use sheetwrite_base::Axis;
+
 use crate::column_id::ColumnId;
 use crate::filter::FilterCondition;
 use crate::record::{by_id, record};
-
-const COLUMNS_MAX: usize = 16_384;
 
 record! {
     /// The buttons in the header row of a table. Which rows it hides is in the
@@ -15,7 +16,8 @@ record! {
 by_id! {
     /// Only columns with a condition or without a button. One that the table
     /// doesn't have is without effect.
-    TableFilterColumns of TableFilterColumn, by column_id: ColumnId, up to COLUMNS_MAX,
+    TableFilterColumns of TableFilterColumn, by column_id: ColumnId,
+    up to usize_from_u32(Axis::Column.length()),
     changed by TableFilterColumnChange in TableFilterPatch
 }
 

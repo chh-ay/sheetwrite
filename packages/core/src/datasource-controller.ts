@@ -24,7 +24,6 @@ import type {
   DataSourcePage,
   DataSourceRequest,
 } from "./types/data.js";
-import type { ResourceOwnerBytes } from "./types/store.js";
 
 /** Stable internal policy bounds. Prefetch never exceeds either horizon. */
 export const DATASOURCE_PREFETCH_MAX_ROWS = 512;
@@ -568,86 +567,6 @@ export class DatasourceController {
       cacheChunks: cache?.chunks ?? 0,
       cacheAllocatedBytes: cache?.allocatedBytes ?? 0,
     };
-  }
-
-  getResourceOwners(): ResourceOwnerBytes[] {
-    const queued_demand_entries =
-      this.durable_demand.bandCount +
-      (this.viewport_demand?.columns.length ?? 0) +
-      this.formula_read_demand.reduce((sum, demand) => sum + demand.columns.length, 0) +
-      this.speculative_demand.reduce((sum, demand) => sum + demand.columns.length, 0) +
-      this.retry_demand.reduce((sum, demand) => sum + demand.columns.length, 0);
-    const tile_entries =
-      this.loaded.bandCount + this.owners.bandCount + this.visible_wait_started.bandCount;
-    const tile_columns =
-      this.loaded.columnCount + this.owners.columnCount + this.visible_wait_started.columnCount;
-    const tile_bytes = tile_entries * 32 + tile_columns * 48;
-
-    let pending_request_bytes = 0;
-
-    const held_requests = this.held_requests();
-    for (const request of held_requests) {
-      pending_request_bytes +=
-        192 +
-        request.columns.length * 8 +
-        request.bands.reduce((bytes, band) => bytes + 32 + band.keys.length * 8, 0);
-    }
-
-    const request_index_bytes = held_requests.length * 48;
-    const queued_demand_bytes = queued_demand_entries * 40;
-    const wait_sample_bytes = this.visible_wait_durations.length * 16;
-    const schema_bytes =
-      this.schema_cache?.keys.reduce((bytes, key) => bytes + 16 + key.length * 2, 0) ?? 0;
-    const schema_index_bytes =
-      schema_bytes +
-      (this.schema_cache?.keys.length ?? 0) * 8 +
-      (this.schema_cache?.allIndices?.length ?? 0) * 8 +
-      (this.schema_cache?.singletonIndices.size ?? 0) * 16;
-
-    return [
-      {
-        owner: "js.datasource.tile-state",
-        logicalBytes: tile_bytes,
-        allocatedBytes: tile_bytes,
-        entries: tile_entries,
-        measurement: "hash-capacity-v1",
-      },
-      {
-        owner: "js.datasource.pending-requests",
-        logicalBytes: pending_request_bytes,
-        allocatedBytes: pending_request_bytes,
-        entries: held_requests.length,
-        measurement: "hash-capacity-v1",
-      },
-      {
-        owner: "js.datasource.request-index",
-        logicalBytes: request_index_bytes,
-        allocatedBytes: request_index_bytes,
-        entries: held_requests.length,
-        measurement: "hash-capacity-v1",
-      },
-      {
-        owner: "js.datasource.queued-demand",
-        logicalBytes: queued_demand_bytes,
-        allocatedBytes: queued_demand_bytes,
-        entries: queued_demand_entries,
-        measurement: "hash-capacity-v1",
-      },
-      {
-        owner: "js.datasource.wait-samples",
-        logicalBytes: wait_sample_bytes,
-        allocatedBytes: wait_sample_bytes,
-        entries: this.visible_wait_durations.length,
-        measurement: "exact-capacity",
-      },
-      {
-        owner: "js.datasource.schema-index",
-        logicalBytes: schema_index_bytes,
-        allocatedBytes: schema_index_bytes,
-        entries: this.schema_cache?.keys.length ?? 0,
-        measurement: "utf16-upper-bound",
-      },
-    ];
   }
 
   resetTelemetry(): void {

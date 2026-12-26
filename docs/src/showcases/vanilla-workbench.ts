@@ -8,28 +8,34 @@
 
 import type {
   CellAddress,
+  CreateGridOptions,
   DataSource,
   DataSourcePage,
   Grid,
   GridConfig,
-  GridOptions,
+  GridSettings,
+  GridStartOptions,
   PagedStoreStats,
   Range,
   RowData,
   Selection,
   SheetId,
+  Workbook,
   WorkbookSnapshot,
   XlsxWorkbookWarning,
   Style,
 } from "@sheetwrite/core";
 import {
-  createGrid,
-  createGridFromSnapshot,
   downloadBytes,
   fromXlsxWorkbook,
   IncompleteDataError,
   toXlsxWorkbook,
 } from "@sheetwrite/core";
+import {
+  createGridController,
+  type GridController,
+  type GridControllerHandlers,
+} from "@sheetwrite/core/adapter";
 import {
   createFormulaBar,
   createNameBox,
@@ -197,20 +203,43 @@ function create_revenue_page_source(on_served: (start: number, end: number) => v
   };
 }
 
+/** What the grid shows: an imported document, or the fixture as pages or as columns. */
+function workbench_grid_options(
+  spec: WorkbenchSpec,
+  workbook: Workbook,
+  settings: GridSettings & GridStartOptions,
+  events: WorkbenchEvents,
+): CreateGridOptions {
+  if (spec.snapshot !== undefined) return { ...settings, snapshot: spec.snapshot };
+  if (spec.data === "columnar") return { ...settings, workbook, data: ENGINE_DATA };
+  return {
+    ...settings,
+    workbook,
+    datasource: create_revenue_page_source((start, end) =>
+      events.onActivity(
+        `Rows ${(start + 1).toLocaleString()}–${end.toLocaleString()} served by the host page source`,
+      ),
+    ),
+    datasourceStorage: PAGED_STORAGE,
+  };
+}
+
 /**
  * Mount one grid generation plus its chrome into `host` and wire every
- * subscription. `initSheetwrite()` must already be awaited.
+ * subscription. Rejects, with nothing left in `host`, when `signal` gives the
+ * start up.
  *
  * The chrome is composed from the independently mountable shell pieces —
  * toolbar, name box, formula bar, selection status — attached around whichever
  * grid the spec asks for: eager columnar data, a paged datasource, or a
  * hydrated snapshot (the XLSX import path).
  */
-export function createWorkbench(
+export async function createWorkbench(
   host: HTMLElement,
   spec: WorkbenchSpec,
   events: WorkbenchEvents,
-): Workbench {
+  signal: AbortSignal,
+): Promise<Workbench> {
   const root = document.createElement("div");
   root.className = "sheetwrite-shell";
 
@@ -234,13 +263,14 @@ export function createWorkbench(
   // any of them means destroying this generation and creating a new one.
   // The menu reads cell fills from the live grid, which exists only after
   // construction; the getter keeps the config construction-bound.
-  let grid: Grid | null = null;
-  const base: Omit<GridOptions, "workbook" | "data" | "datasource" | "datasourceStorage"> = {
+  let live_grid: Grid | null = null;
+  const base: GridSettings & GridStartOptions = {
     presentation: "data-grid",
     theme: ENGINE_THEME,
-    config: workbench_grid_config(events, () => grid),
+    config: workbench_grid_config(events, () => live_grid),
     renderer: spec.renderer,
     ...(spec.renderer === "worker" ? { workerUrl: workerRendererUrl } : {}),
+    signal,
   };
 
   const workbook = createEngineWorkbook();
@@ -261,88 +291,61 @@ export function createWorkbench(
     });
   }
 
+  // A worker can fail while the grid starts, before this function has the
+  // grid. The controller keeps such events and hands them over once it is there.
+  events.onRendererChange({ requested: spec.renderer, active: spec.renderer, fallback: null });
+  const handlers: GridControllerHandlers = {
+    onRendererFallback: ({ error }) => {
+      events.onRendererChange({
+        requested: "worker",
+        active: "canvas",
+        fallback: errorText(error),
+      });
+      events.onActivity("Worker renderer unavailable — fell back to the main-thread canvas");
+    },
+    onSelectionChange: (selection) => events.onSelectionChange(selection),
+    onGridChange: ({ transaction, source }) => {
+      events.onActivity(
+        `${transaction.patches.length} ${source} operation${transaction.patches.length === 1 ? "" : "s"} committed`,
+      );
+    },
+    onMutationRejected: ({ issues }) => {
+      events.onActivity(
+        `${issues.length} operation${issues.length === 1 ? "" : "s"} rejected by policy`,
+      );
+    },
+    onExportError: ({ error }) => {
+      events.onActivity(`XLSX export failed: ${errorText(error)}`);
+    },
+    onDatasourceError: ({ request, error }) => {
+      events.onActivity(`Page ${request.start}–${request.end} failed: ${errorText(error)}`);
+    },
+  };
+
+  let controller: GridController;
   try {
-    if (spec.snapshot !== undefined) {
-      grid = createGridFromSnapshot(grid_host, spec.snapshot, base);
-    } else if (spec.data === "paged") {
-      grid = createGrid(grid_host, {
-        workbook,
-        datasource: create_revenue_page_source((start, end) =>
-          events.onActivity(
-            `Rows ${(start + 1).toLocaleString()}–${end.toLocaleString()} served by the host page source`,
-          ),
-        ),
-        datasourceStorage: PAGED_STORAGE,
-        ...base,
-      });
-      grid.setFrozen(0, 1);
-    } else {
-      grid = createGrid(grid_host, {
-        workbook,
-        data: ENGINE_DATA,
-        ...base,
-      });
-      grid.setFrozen(0, 1);
-    }
+    controller = await createGridController(
+      grid_host,
+      workbench_grid_options(spec, workbook, base, events),
+      handlers,
+    );
   } catch (error) {
     root.remove();
     throw error;
   }
-
-  // `rendererKind()` reports what actually constructed;
-  // a worker that fails to boot emits `renderer-fallback` asynchronously,
-  // so subscribe before yielding to the event loop.
-  const unsubscribes: Array<() => void> = [];
-  events.onRendererChange({
-    requested: spec.renderer,
-    active: grid.rendererKind(),
-    fallback: null,
-  });
-  unsubscribes.push(
-    grid.on("renderer-fallback", ({ error }) => {
-      events.onRendererChange({
-        requested: "worker",
-        active: grid.rendererKind(),
-        fallback: errorText(error),
-      });
-      events.onActivity("Worker renderer unavailable — fell back to the main-thread canvas");
-    }),
-  );
-
-  unsubscribes.push(grid.on("selection", ({ selection }) => events.onSelectionChange(selection)));
-  unsubscribes.push(
-    grid.on("change", ({ transaction, source }) => {
-      events.onActivity(
-        `${transaction.patches.length} ${source} operation${transaction.patches.length === 1 ? "" : "s"} committed`,
-      );
-    }),
-  );
-  unsubscribes.push(
-    grid.on("mutation-rejected", ({ issues }) => {
-      events.onActivity(
-        `${issues.length} operation${issues.length === 1 ? "" : "s"} rejected by policy`,
-      );
-    }),
-  );
-  unsubscribes.push(
-    grid.on("export-error", ({ error }) => {
-      events.onActivity(`XLSX export failed: ${errorText(error)}`);
-    }),
-  );
-  unsubscribes.push(
-    grid.on("datasource-error", ({ request, error }) => {
-      events.onActivity(`Page ${request.start}–${request.end} failed: ${errorText(error)}`);
-    }),
-  );
+  const { grid } = controller;
+  live_grid = grid;
+  if (spec.snapshot === undefined) grid.setFrozen(0, 1);
 
   // Paged allocation is observable: pages land asynchronously after
   // scrolls, so poll the cheap WASM stats read while this generation lives.
   let stats_timer: ReturnType<typeof setInterval> | null = null;
+  let stop_scroll_report: (() => void) | null = null;
   if (spec.snapshot === undefined && spec.data === "paged") {
     const report = (): void => events.onPagedStats(pagedStatsOf(grid, WORKBENCH_SHEET));
     report();
     stats_timer = setInterval(report, PAGED_STATS_INTERVAL_MS);
-    unsubscribes.push(grid.on("scroll", report));
+    stop_scroll_report = grid.on("scroll", report);
   } else {
     events.onPagedStats(null);
   }
@@ -370,9 +373,9 @@ export function createWorkbench(
       if (destroyed) return;
       destroyed = true;
       if (stats_timer !== null) clearInterval(stats_timer);
-      for (const unsubscribe of unsubscribes) unsubscribe();
+      stop_scroll_report?.();
       for (const piece of pieces) piece.destroy();
-      grid.destroy();
+      controller.destroy();
       root.remove();
     },
   };

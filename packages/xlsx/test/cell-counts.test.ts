@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 
 import {
-  createGridFromSnapshot,
+  createGrid,
   fromXlsxWorkbook,
   fromXlsxWorkbookFile,
   initSheetwrite,
@@ -81,7 +81,7 @@ const WAYS_IN: Record<string, (file: Blob) => Promise<WorkbookSnapshot>> = {
     const start = book([sheet("before", "Before")]);
     const host = document.createElement("div");
     document.body.append(host);
-    const grid = createGridFromSnapshot(host, start);
+    const grid = await createGrid(host, { snapshot: start });
     try {
       await openFile(grid, host, new File([file], "book.xlsx"));
       return grid.exportSnapshot();

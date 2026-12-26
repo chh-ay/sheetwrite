@@ -7,11 +7,10 @@ use crate::cell_block::builder::{
     BlockError, BlockParts, CellBlockBuilder, CellSource, NewFormula,
 };
 use crate::cell_block::{BlockCell, BlockSize, CellBlock, CellOffset};
+use crate::formula::Formula;
 use crate::record::{Fields, Input, Record};
+use crate::scalar_value::CellText;
 use crate::text_rules::is_within;
-
-const TEXT_UNITS_MAX: usize = 32_767;
-const FORMULA_UNITS_MAX: usize = 8_192;
 
 const CELL_FORMS: &str =
     r##"a number, a text, true, false, null, {"formula": "=A1"} or {"error": "#N/A"}"##;
@@ -53,11 +52,11 @@ impl<'t> CellInput<'t> {
             Self::Number(number) => {
                 (!number.is_finite()).then(|| "is a number too large for a cell".to_owned())
             }
-            Self::Text(text) => too_long(text, TEXT_UNITS_MAX, "cell"),
+            Self::Text(text) => too_long(text, CellText::UNITS_MAX, "cell"),
             Self::Formula(text) if text.len() < 2 || !text.starts_with('=') => {
                 Some("needs a formula that starts with =".to_owned())
             }
-            Self::Formula(text) => too_long(text, FORMULA_UNITS_MAX, "formula"),
+            Self::Formula(text) => too_long(text, Formula::UNITS_MAX, "formula"),
         }
     }
 
@@ -165,8 +164,7 @@ impl CellInputs {
             return Self::One(CellInput::read(input).into_owned());
         }
 
-        let (row_count, column_count) = count_cells(&mut input.copy());
-        let size = BlockSize::new(row_count, column_count).filter(|_| !input.has_fault());
+        let size = size_of_rows(&mut input.copy(), "values").filter(|_| !input.has_fault());
         let Some(rows_and_columns) = size else {
             return Self::Nothing;
         };
@@ -178,7 +176,8 @@ impl CellInputs {
 
 /// The rows, and the cells in the first one, which every row has to have. It is
 /// known before room is made for the cells, so a short text can't ask for much.
-fn count_cells(input: &mut Input<'_, '_>) -> (u32, u32) {
+/// `None` without any cells.
+pub(super) fn size_of_rows(input: &mut Input<'_, '_>, field: &str) -> Option<BlockSize> {
     let mut row_count = 0;
     let mut first_count = None;
 
@@ -187,7 +186,7 @@ fn count_cells(input: &mut Input<'_, '_>) -> (u32, u32) {
             let given = name_of(row.kind());
             row.explain(|| {
                 format!(
-                    "is {given}, and values takes rows: [[1, 2, 3]] is one row, and \
+                    "is {given}, and {field} takes rows: [[1, 2, 3]] is one row, and \
                      [[1], [2], [3]] is one column"
                 )
             });
@@ -203,12 +202,12 @@ fn count_cells(input: &mut Input<'_, '_>) -> (u32, u32) {
 
         let expected = *first_count.get_or_insert(count);
         if count != expected {
-            row.explain(|| format!("has the length {count}, and values[0] has {expected}"));
+            row.explain(|| format!("has the length {count}, and {field}[0] has {expected}"));
         }
         row_count += 1;
     });
 
-    (row_count, first_count.unwrap_or_default())
+    BlockSize::new(row_count, first_count?)
 }
 
 /// With its article.

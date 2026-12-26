@@ -4,6 +4,7 @@
 pub(crate) mod reader;
 pub(crate) mod tag;
 pub(crate) mod text;
+pub(crate) mod writer;
 
 pub(crate) const XML_DECLARATION: &str =
     "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";

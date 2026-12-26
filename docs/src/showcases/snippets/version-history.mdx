@@ -1,11 +1,6 @@
 ```ts compile title="version-history.ts"
 import "@sheetwrite/core/styles.css";
-import {
-  createGridFromSnapshot,
-  initSheetwrite,
-  MemoryPersistenceAdapter,
-  type WorkbookSnapshot,
-} from "@sheetwrite/core";
+import { createGrid, MemoryPersistenceAdapter, type WorkbookSnapshot } from "@sheetwrite/core";
 import { historyAddon, HistoryArchive, MemoryHistoryStorage } from "@sheetwrite/core/history";
 import { SyncCoordinator } from "@sheetwrite/core/sync";
 
@@ -20,13 +15,14 @@ await archive.initialize(snapshot, Date.now());
 const server = new MemoryPersistenceAdapter(snapshot);
 server.recordHistory(documentId, archive);
 
-// Review › Version History and Save Version in the ribbon
-await initSheetwrite({ addons: [historyAddon()] });
 // The grid fills its host, so the host needs a height
 const host = document.querySelector<HTMLElement>("#grid");
 if (host === null) throw new Error("Missing #grid host");
 host.style.height = "480px";
-const grid = createGridFromSnapshot(host, snapshot, {
+// Review › Version History and Save Version in the ribbon
+const grid = await createGrid(host, {
+  engine: { addons: [historyAddon()] },
+  snapshot,
   config: { ribbon: true },
   addons: { history: { archive, authorId: "you", sync: () => sync } },
 });

@@ -12,12 +12,21 @@ export function FormattingImported() {
         createEffect(
           on(report, (current) => {
             let dispose: (() => void) | undefined;
-            let removed = false;
-            void import("./boot.js").then(({ showImportedBudget: show_imported_budget }) => {
-              if (!removed) dispose = show_imported_budget(host, current.snapshot);
-            });
+            const removal = new AbortController();
+            import("./boot.js")
+              .then(({ showImportedBudget: show_imported_budget }) =>
+                show_imported_budget(host, current.snapshot, removal.signal),
+              )
+              .then(
+                (teardown) => {
+                  dispose = teardown;
+                },
+                (error: unknown) => {
+                  if (!removal.signal.aborted) throw error;
+                },
+              );
             onCleanup(() => {
-              removed = true;
+              removal.abort();
               dispose?.();
             });
           }),

@@ -451,6 +451,7 @@ impl CsvExport {
         prefix_formula_like_text: bool,
         columns: Vec<u32>,
         locales: Vec<String>,
+        tags: Vec<String>,
         codes: Vec<String>,
         style_codes: Vec<u32>,
         column_codes: Vec<u32>,
@@ -458,6 +459,7 @@ impl CsvExport {
     ) -> Option<Self> {
         let table = FormatTable {
             locales,
+            tags,
             codes,
             style_codes,
             column_codes,

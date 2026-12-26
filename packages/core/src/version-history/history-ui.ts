@@ -28,7 +28,7 @@ import type { HistoryAddonOptions } from "./panel-contract.js";
  * ```
  * @param options - Defaults for every grid, such as `archive` and `authorId`;
  *   a grid's own settings replace them field by field.
- * @returns The add-on to pass in `initSheetwrite({ addons })`.
+ * @returns The add-on, for `addons` of `initSheetwrite` or `engine.addons` of `createGrid`.
  * @see /docs/features/data/persistence/
  */
 export function historyAddon(

@@ -1,7 +1,8 @@
-import { createGrid } from "./grid.js";
+import { buildGrid, prepareGrid } from "./grid-start.js";
 import type { RowBridge, RowBridgeHandler, RowBridgeId } from "./row-bridge.js";
 import type { Selection } from "./types/coordinates.js";
-import type { Grid, GridConfig, GridEvents, GridOptions } from "./types/grid.js";
+import type { CreateGridOptions } from "./types/grid-start.js";
+import type { Grid, GridConfig, GridEvents } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
 import type { ChangeEvent } from "./types/transaction.js";
 
@@ -104,8 +105,7 @@ export interface GridController {
  * adapters (and any plain host) share this single, drift-free implementation
  * instead of each re-deriving the same create → subscribe → teardown behavior.
  *
- * `initSheetwrite()` MUST already have been awaited; {@link createGrid} throws
- * otherwise.
+ * It loads the engine as {@link createGrid} does.
  *
  * ## Live handlers
  * `handlers` is held **by reference**, not copied. Every event reads the
@@ -115,17 +115,28 @@ export interface GridController {
  * expose callbacks from work that never commits.
  *
  * @param host - Element the grid mounts into.
- * @param options - Grid options forwarded verbatim to {@link createGrid}.
+ * @param options - Options as for {@link createGrid}.
  * @param handlers - Event callbacks. Each event reads them again, so the host can change them in place after it commits.
  * @param rowBridge - Turns each change into row-level changes for `handlers.onRowDelta`; omit it when you do not need them.
  */
-export function createGridController<Id extends RowBridgeId = RowBridgeId>(
+export async function createGridController<Id extends RowBridgeId = RowBridgeId>(
   host: HTMLElement,
-  options: GridOptions,
+  options: CreateGridOptions,
+  handlers: GridControllerHandlers<Id>,
+  rowBridge?: RowBridge<Id>,
+): Promise<GridController> {
+  await prepareGrid(options);
+  return buildGridController(host, options, handlers, rowBridge);
+}
+
+/** {@link createGridController} at once; the engine must be loaded. */
+export function buildGridController<Id extends RowBridgeId>(
+  host: HTMLElement,
+  options: CreateGridOptions,
   handlers: GridControllerHandlers<Id>,
   rowBridge?: RowBridge<Id>,
 ): GridController {
-  const grid = createGrid(host, options);
+  const grid = buildGrid(host, options);
   grid.store.setDetailedChangeCapture?.(rowBridge !== undefined);
 
   // A command-state snapshot reads up to `COMMAND_STATE_CELL_LIMIT` selected

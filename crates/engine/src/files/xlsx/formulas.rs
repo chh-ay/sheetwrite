@@ -42,6 +42,7 @@ pub(super) struct SheetTable {
 pub(super) struct Unreadable {
     pub(super) at: CellKey,
     pub(super) text: String,
+    pub(super) has_saved_value: bool,
 }
 
 #[derive(Debug)]
@@ -264,8 +265,12 @@ impl SheetFormulas {
                 // Without a saved result, nothing else of the formula would be left.
                 let only_text = (entry.is_none() && !shown.is_empty())
                     .then(|| SavedResult::Text(shown.clone()));
+                unreadable.push(Unreadable {
+                    at,
+                    text: shown,
+                    has_saved_value: result.is_some(),
+                });
                 result = result.or(only_text);
-                unreadable.push(Unreadable { at, text: shown });
             }
 
             let keeps_formula = !is_unreadable || result.is_none();

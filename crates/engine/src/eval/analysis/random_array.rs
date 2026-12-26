@@ -1,6 +1,6 @@
 //! RANDARRAY draws from the store's generator like RAND, so it recalculates whenever RAND does.
 
-use crate::calc::Ast;
+use crate::calc::{Ast, SHEET_COLS, SHEET_ROWS};
 use crate::convert::excel_integer;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
@@ -24,19 +24,15 @@ pub(crate) const fn produces_array(_: Function, _: &[Ast], _: Shapes<'_>) -> boo
     true
 }
 
-/// More rows are `#VALUE!`. A column count past the sheet is `#SPILL!` instead, after every other
-/// check.
-const MAX_ROWS: f64 = 1_048_576.0;
-const MAX_COLUMNS: f64 = 16_384.0;
-
 /// The checks run in Excel's order: a negative count is `#VALUE!`, then too many rows, then a count
-/// that drops to zero is `#CALC!`. A hair below a whole number is that number.
+/// that drops to zero is `#CALC!`. A hair below a whole number is that number. Too many columns are
+/// `#SPILL!`, after every other check.
 fn counts(rows: f64, columns: f64) -> FormulaResult<(f64, f64)> {
     if rows < 0.0 || columns < 0.0 {
         return Err(FormulaError::Value);
     }
     let (whole_rows, whole_columns) = (almost_whole(rows), almost_whole(columns));
-    if whole_rows > MAX_ROWS {
+    if whole_rows > f64::from(SHEET_ROWS) {
         return Err(FormulaError::Value);
     }
     if whole_rows < 1.0 || whole_columns < 1.0 {
@@ -160,7 +156,7 @@ pub(crate) fn evaluate_matrix(
         max,
         whole,
     } = checked_request(store, arguments, at, pass)?;
-    if columns > MAX_COLUMNS {
+    if columns > f64::from(SHEET_COLS) {
         return Err(FormulaError::Spill);
     }
 

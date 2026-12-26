@@ -38,15 +38,14 @@ The intersection adds `B2:C3`: `5 + 6 + 8 + 9 = 28`. The union adds `A1:A2` and 
 <summary>Full setup</summary>
 
 ```ts compile title="Reference operators in a grid"
-import { createGrid, initSheetwrite } from "@sheetwrite/core";
+import { createGrid } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
 const host = document.querySelector<HTMLElement>("#grid");
 if (host === null) throw new Error("Missing #grid host");
 host.style.height = "320px";
 
-await initSheetwrite();
-const grid = createGrid(host, {
+const grid = await createGrid(host, {
   workbook: {
     activeSheet: "sheet1",
     sheets: [{

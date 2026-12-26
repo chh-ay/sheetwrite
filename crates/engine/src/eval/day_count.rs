@@ -1,11 +1,9 @@
 //! Excel's five day-count bases, for YEARFRAC, DAYS360 and the financial functions. The rules
 //! follow Excel's results, which differ from the textbook rules in some places.
 
-use super::date::{
-    calendar_days_in_month, date_serial, days_from_civil, excel_date_parts, is_real_leap_year,
-    YearMonthDay,
-};
+use super::date::{date_serial, excel_date_parts};
 use crate::types::FormulaError;
+use sheetwrite_base::calendar::{days_from_civil, days_in_month, is_leap_year, YearMonthDay};
 
 pub(crate) const MONTHS_PER_YEAR: i64 = 12;
 const DAYS_PER_30_360_YEAR: f64 = 360.0;
@@ -138,7 +136,7 @@ impl Date {
     }
 
     pub(crate) const fn is_last_day_of_month(self) -> bool {
-        self.day == calendar_days_in_month(self.year, self.month)
+        self.day == days_in_month(self.year, self.month)
     }
 
     pub(crate) const fn is_after_excel_dates(self) -> bool {
@@ -146,7 +144,7 @@ impl Date {
     }
 
     pub(crate) const fn is_leap_year(self) -> bool {
-        is_real_leap_year(self.year)
+        is_leap_year(self.year)
     }
 
     const fn is_last_day_of_february(self) -> bool {
@@ -159,7 +157,7 @@ impl Date {
         let total = self.year * MONTHS_PER_YEAR + self.month - 1 + months;
         let year = total.div_euclid(MONTHS_PER_YEAR);
         let month = total.rem_euclid(MONTHS_PER_YEAR) + 1;
-        let last_day = calendar_days_in_month(year, month);
+        let last_day = days_in_month(year, month);
 
         let day = if to_last_day {
             last_day
@@ -175,7 +173,7 @@ impl Date {
     }
 
     pub(crate) const fn month_end(self) -> Self {
-        self.with_day(calendar_days_in_month(self.year, self.month))
+        self.with_day(days_in_month(self.year, self.month))
     }
 }
 

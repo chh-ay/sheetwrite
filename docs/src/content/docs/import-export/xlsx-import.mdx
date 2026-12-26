@@ -8,8 +8,7 @@ icon: upload
 
 ## Open a file from the ribbon
 
-Install the XLSX add-on with `initSheetwrite({ addons: [xlsxAddon()] })`, then create a grid with
-`config: { ribbon: true }`. Your users choose **File › Import XLSX** and pick an `.xlsx` file. The
+Create the grid with `engine: { addons: [xlsxAddon()] }` and `config: { ribbon: true }`. Your users choose **File › Import XLSX** and pick an `.xlsx` file. The
 command only appears when the add-on is installed. From the keyboard, move through the ribbon
 with the arrow keys and press Enter or Space; the command's accessible name is **Import XLSX**.
 
@@ -31,11 +30,9 @@ add-on, Sheetwrite never loads the XLSX code at all.
 ## Replace a document through the API
 
 ```ts compile title="Open an XLSX file in the current grid"
-import { fromXlsxWorkbookFile, type Grid, initSheetwrite } from "@sheetwrite/core";
-import { xlsxAddon } from "@sheetwrite/xlsx";
+import { fromXlsxWorkbookFile, type Grid } from "@sheetwrite/core";
 
-await initSheetwrite({ addons: [xlsxAddon()] });
-
+// Started with `engine: { addons: [xlsxAddon()] }`
 declare const grid: Grid;
 declare const file: File;
 await grid.importWorkbook((signal) => fromXlsxWorkbookFile(file, { signal }));

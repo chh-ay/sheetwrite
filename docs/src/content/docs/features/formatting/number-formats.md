@@ -37,13 +37,7 @@ The inputs are amounts `1234.5` and `99`, UTC date serials `45351` and `45352`, 
 <summary>Full setup</summary>
 
 ```ts compile runnable title="Column and cell number formats"
-import {
-  createGrid,
-  formatNumber,
-  initSheetwrite,
-  type ColumnarData,
-  type Workbook,
-} from "@sheetwrite/core";
+import { createGrid, formatNumber, type ColumnarData, type Workbook } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
 const host = document.querySelector<HTMLElement>("#grid");
@@ -80,8 +74,7 @@ const data: ColumnarData = {
   },
 };
 
-await initSheetwrite();
-const grid = createGrid(host, { workbook, data });
+const grid = await createGrid(host, { workbook, data });
 
 // A cell style overrides the column format.
 grid.styleRange(
@@ -181,7 +174,7 @@ From code, `grid.actions.formatCells({ style, border })` applies a format to the
 
 ## Format codes
 
-`formatNumber(value, code?, locale?)` is exported from `@sheetwrite/core`. It gives the text a cell shows for a value. The engine formats it, so await `initSheetwrite()` before the first call; until then it throws. The React, Vue and Svelte components load the engine when they mount. The supported Excel-style families:
+`formatNumber(value, code?, locale?)` is exported from `@sheetwrite/core`. It gives the text a cell shows for a value. The engine formats it, so call it when a grid is there, or after `await initSheetwrite()` on a page or server without one; until then it throws. The supported Excel-style families:
 
 These examples use `"en-US"`, the formatter's default locale. Set `numberLocale` on a column or pass a locale as the third argument to change separators.
 
@@ -232,7 +225,7 @@ A column's `numberLocale` sets the decimal and group separators, the month and d
 | `de-DE` | `1.234.567,89` | `15.1.2026` | `Mrz` | `09:30:00` |
 | `fr-FR` | `1 234 567,89` | `15/1/2026` | `mars` | `09:30:00` |
 
-A locale tag in a date code, such as `[$-407]mmmm`, shows the month and day names of that locale (`Januar`) when it is one of the four, and keeps the column's separators. `A/P` writes `A` or `P` as the code spells it, and `AM/PM` writes `AM` or `PM` in every locale, as Excel does. `TEXT()` in formulas keeps US English.
+A locale tag in a date code, such as `[$-407]mmmm`, shows the month and day names of that locale (`Januar`) when it is one of the four, and keeps the column's separators. `A/P` writes `A` or `P` as the code spells it, and `AM/PM` writes `AM` or `PM` in every locale, as Excel does. `TEXT()` in formulas shows those names too, and otherwise keeps US English.
 
 ### Text in calculations
 

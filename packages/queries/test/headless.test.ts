@@ -1,6 +1,6 @@
 import { beforeAll, expect, test } from "bun:test";
 
-import { isSheetwriteError } from "@sheetwrite/core";
+import { isSheetwriteError, type QueryStep } from "@sheetwrite/core";
 
 import { QueryError, loadQueryEngine } from "../src/node.js";
 import type {
@@ -186,6 +186,32 @@ test("invalid host offsets and scalar widths are rejected rather than trapped or
   expect(diagnostic(() => engine.parse(one, numeric_source, { maxOutputBytes: 8 })).code).toBe(
     "limit",
   );
+});
+
+test("a definition with an unknown word or value is refused, never read as another one", () => {
+  const one = encoder.encode('[{"Value":1}]');
+  const parse = (changed: object) => () =>
+    engine.parse(one, { ...numeric_source, ...changed } as QuerySource);
+  const run = (step: object) => () => engine.execute(json('[{"Value":1}]'), [step as QueryStep]);
+  const to_text = { kind: "changeType", column: "value", type: "text" };
+
+  const refused = {
+    "an unknown format": parse({ format: "xml" }),
+    "no format": parse({ format: undefined }),
+    "a delimiter past Unicode": parse({ format: "csv", delimiter: 0x110000 }),
+    "an unknown error rule": run({ ...to_text, onError: "nul" }),
+    "no error rule": run(to_text),
+    "a BigInt": run({
+      kind: "filter",
+      predicate: { kind: "compare", column: "value", op: "eq", value: 1n },
+    }),
+    "half an emoji": run({
+      kind: "filter",
+      predicate: { kind: "contains", column: "value", text: "\ud83d" },
+    }),
+  };
+  const codes = Object.entries(refused).map(([name, call]) => [name, diagnostic(call).code]);
+  expect(codes).toEqual(Object.keys(refused).map((name) => [name, "definition"]));
 });
 
 test("fatal failures use the shared serializable error envelope", () => {

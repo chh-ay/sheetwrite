@@ -29,8 +29,10 @@ const on = (folder: string, kind: string | null = null) => ({ name: `sheetwrite-
 /** The workspace's shape: three WASM modules, and one crate in none of them. */
 const CRATES = [
   crate("wasm", [on("engine"), on("base"), { name: "serde", kind: null }], "cdylib"),
-  crate("history", [on("base"), on("document")], "cdylib"),
-  crate("queries", [on("base")], "cdylib"),
+  crate("wasm-history", [on("history"), on("document"), on("base")], "cdylib"),
+  crate("wasm-queries", [on("queries"), on("document"), on("base")], "cdylib"),
+  crate("history", [on("base"), on("document")]),
+  crate("queries", [on("base"), on("document")]),
   crate("engine", [on("base"), on("tables", "build"), on("xlsx", "dev")]),
   crate("tables", []),
   crate("base", []),
@@ -91,8 +93,10 @@ describe("the jobs a change needs", () => {
     const jobs = ["browser", "rust", "size", "unit"];
 
     expect(picked(["crates/history/src/lib.rs"])).toEqual(jobs);
+    expect(picked(["crates/wasm-history/src/lib.rs"])).toEqual(jobs);
     expect(picked(["crates/document/src/lib.rs"])).toEqual(jobs);
     expect(picked(["crates/queries/src/lib.rs"])).toEqual(jobs);
+    expect(picked(["crates/wasm-queries/src/lib.rs"])).toEqual(jobs);
     expect(picked(["crates/base/src/lib.rs"])).toEqual(jobs);
   });
 
@@ -178,8 +182,8 @@ describe("what the published WASM modules contain", () => {
     expect(LINKS.modules_of.get("xlsx")).toEqual([]);
     expect(LINKS.modules_of.get("base")).toEqual([
       "sheetwrite-wasm",
-      "sheetwrite-history",
-      "sheetwrite-queries",
+      "sheetwrite-wasm-history",
+      "sheetwrite-wasm-queries",
     ]);
   });
 
@@ -191,7 +195,7 @@ describe("what the published WASM modules contain", () => {
         built.add(name);
     }
 
-    expect([...built].sort()).toEqual(["history", "queries", "wasm"]);
+    expect([...built].sort()).toEqual(["wasm", "wasm-history", "wasm-queries"]);
     for (const name of built) {
       const { lib } = Bun.TOML.parse(
         await readFile(join(ROOT, "crates", name, "Cargo.toml"), "utf8"),

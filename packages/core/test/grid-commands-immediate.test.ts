@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
-import { createGrid, initSheetwrite } from "../src/grid.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { Grid } from "../src/types.js";
 import { makeColumnarData, makeWorkbook, mountHost, range } from "./fixtures.js";
@@ -19,7 +20,7 @@ beforeAll(async () => {
 beforeEach(() => {
   restore_stubs = installCanvasTestStubs();
   // Rows 0-9 hold "Customer <row>", <row> * 10 + 0.5 and a city, in columns A to C.
-  grid = createGrid(mountHost(), {
+  grid = buildGrid(mountHost(), {
     workbook: makeWorkbook(10),
     data: makeColumnarData(10),
     config: { toolbar: false, find: false, contextMenu: false },

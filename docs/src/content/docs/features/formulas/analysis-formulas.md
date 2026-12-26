@@ -31,15 +31,14 @@ grid.applyTransaction({
 <summary>Full setup</summary>
 
 ```ts compile title="Map values with LAMBDA in a grid"
-import { createGrid, initSheetwrite } from "@sheetwrite/core";
+import { createGrid } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
 const host = document.querySelector<HTMLElement>("#grid");
 if (host === null) throw new Error("Missing #grid host");
 host.style.height = "320px";
 
-await initSheetwrite();
-const grid = createGrid(host, {
+const grid = await createGrid(host, {
   workbook: {
     activeSheet: "sheet1",
     sheets: [{
@@ -76,13 +75,16 @@ and [Dynamic arrays and spills](/docs/features/formulas/dynamic-arrays-and-spill
 
 These functions are in parts of the engine that [load on demand](/docs/start/engine-families/),
 called engine families, the first time a formula needs them. Until its family arrives, a
-formula shows `#GETTING_DATA`, then calculates. To have families ready before the
-first grid, preload them:
+formula shows `#GETTING_DATA`, then calculates. To have families ready when
+the grid first shows, preload them:
 
 ```ts prelude="core" partial="requires surrounding host state" title="Load the analysis families with the engine"
-import { initSheetwrite } from "@sheetwrite/core";
+import { createGrid } from "@sheetwrite/core";
 
-await initSheetwrite({ engine: { preload: ["array", "lambda", "stats", "finance"] } });
+const grid = await createGrid(host, {
+  workbook,
+  engine: { preload: ["array", "lambda", "stats", "finance"] },
+});
 ```
 
 ## The example data

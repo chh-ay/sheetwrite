@@ -32,7 +32,7 @@ grid.setConfig({ contextMenu });
 <summary>Full setup</summary>
 
 ```ts compile title="Context-aware bundled menu"
-import { createGrid, initSheetwrite, type ContextMenuItems, type Workbook } from "@sheetwrite/core";
+import { createGrid, type ContextMenuItems, type Workbook } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
 const host = document.querySelector<HTMLElement>("#grid");
@@ -59,8 +59,7 @@ const contextMenu: ContextMenuItems = (context) => [
   { action: "downloadCsv", label: "Download CSV" },
 ];
 
-await initSheetwrite();
-const grid = createGrid(host, {
+const grid = await createGrid(host, {
   workbook,
   data: { rowCount: 1, columns: { name: ["Ada"] } },
   config: { contextMenu },
@@ -126,7 +125,7 @@ The default menu has these groups, in this order:
 
 On a touch screen, a tap on the active cell opens the default menu as Excel mobile's action bar: one row of Cut, Copy, Paste, Clear, Fill, Insert, Delete and the note command by the selection, and More for the rest, with no keyboard shortcuts. iOS opens no menu on a long press. A static list or a factory opens as a menu. See [The action bar](/docs/features/grid/touch/#the-action-bar).
 
-`downloadCsv` and `exportXlsx` are not in the default menu, but you can use them in a custom list. XLSX also needs `xlsxAddon()` from `@sheetwrite/xlsx` in `initSheetwrite({ addons })`.
+`downloadCsv` and `exportXlsx` are not in the default menu, but you can use them in a custom list. XLSX also needs `xlsxAddon()` from `@sheetwrite/xlsx` in `engine: { addons }` of `createGrid`.
 
 ## Your own menu
 

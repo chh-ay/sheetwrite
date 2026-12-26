@@ -99,7 +99,7 @@ function live_count(refs: readonly WeakRef<object>[]): number {
 /** Create one grid with the default chrome, let it paint, then destroy it. */
 async function lifetime_cycle(): Promise<void> {
   const body_before = new Set(document.body.children);
-  const grid = createGrid(host, { workbook: workbook(), data: columnar_rows() });
+  const grid = await createGrid(host, { workbook: workbook(), data: columnar_rows() });
   await next_frame();
   await next_frame();
   track_grid(grid, body_before);

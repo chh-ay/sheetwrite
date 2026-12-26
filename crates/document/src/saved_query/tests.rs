@@ -122,6 +122,23 @@ fn a_value_no_query_can_have_is_refused() {
 }
 
 #[test]
+fn a_source_has_at_most_as_many_columns_as_a_sheet() {
+    let with_columns = |count: u32| {
+        let columns: Vec<_> = (0..count)
+            .map(|column| format!(r#"{{"id":"c{column}","name":"C{column}","type":"text"}}"#))
+            .collect();
+        let source = format!(
+            r#"{{"host":{{"sourceId":"s","columns":[{}]}}}}"#,
+            columns.join(",")
+        );
+        from_json::<QuerySource>(&source)
+    };
+
+    assert!(with_columns(16_384).is_ok());
+    assert!(with_columns(16_385).is_err());
+}
+
+#[test]
 fn a_condition_that_can_be_saved_can_be_read() {
     let nested = |depth: usize| {
         let innermost = QueryCondition::IsTrue(ColumnId::new("a").unwrap());

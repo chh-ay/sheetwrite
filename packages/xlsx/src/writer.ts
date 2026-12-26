@@ -7,7 +7,6 @@ import type {
   XlsxWorkbookExportContext,
 } from "@sheetwrite/core";
 import {
-  cellA1,
   colToA1,
   DEFAULT_MAX_CHANGE,
   DEFAULT_MAX_ITERATIONS,
@@ -48,6 +47,7 @@ import { prepareSlicers, slicerFields } from "./pivot-slicers.js";
 import { preparePivots } from "./pivot.js";
 import type { QueryConnection } from "./query-connection.js";
 import { QUERY_TABLE_CONTENT, type QueryTableBinding } from "./query-table.js";
+import { warnProblems } from "./reader-cells.js";
 import {
   assertResource,
   boundedErrorText,
@@ -72,7 +72,6 @@ import { encodeXstring, escapeXml, XmlBuffer } from "./xml.js";
 import { concat, partBytes, writtenBytes, type ZipPart } from "./zip.js";
 
 const TEXT_ENCODER = new TextEncoder();
-const TEXT_DECODER = new TextDecoder();
 const COMMENTS_CONTENT = "application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml";
 const VML_CONTENT = "application/vnd.openxmlformats-officedocument.vmlDrawing";
 const TABLE_CONTENT = "application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml";
@@ -533,27 +532,8 @@ function warn_of_lost_content(
   context: XlsxCodecContext,
 ): void {
   const names = new Map(sheets.map(({ id, name }) => [id, name]));
-  for (const { sheet, row, col, kind, formula, reason } of file.lostContent()) {
-    const place = { sheet: names.get(sheet), cell: cellA1(row, col) };
-    if (kind === "refused") {
-      emitWarning(context, {
-        ...place,
-        code: "formula-loss",
-        message: `Formula ${formula} was written as its value because Excel refuses it (${reason})`,
-      });
-    } else if (kind === "live-data") {
-      emitWarning(context, {
-        ...place,
-        code: "external-formula",
-        message: "External-data formula was neutralized as inert text on export",
-      });
-    } else {
-      emitWarning(context, {
-        ...place,
-        code: "unsupported-feature",
-        message: "The error #GETTING_DATA was written as #N/A, because an XLSX file can't hold it",
-      });
-    }
+  for (const { sheet, problems } of file.lostContent()) {
+    warnProblems(problems, sheet === undefined ? {} : { sheet: names.get(sheet) }, context);
   }
 }
 
@@ -576,7 +556,7 @@ function* write_workbook(
   const ordered = [...snapshot.sheets].sort((left, right) => left.order - right.order);
   if (ordered.some((sheet) => sheet.kind === "dashboard")) warnStaticDashboards(context);
   const { defaultFont: default_font, plainStyle: plain_style } = snapshot.workbook;
-  const styles = new StylesRegistry(context, default_font, plain_style);
+  const styles = new StylesRegistry(context, file, default_font, plain_style);
   const pivots = preparePivots(snapshot, ordered, styles, context, {
     outputs: content.pivotOutputs,
     itemizedFields: slicerFields(ordered),
@@ -766,7 +746,6 @@ function* write_workbook(
     ...(hook?.workbookExtensions ?? []),
   ];
   file.finish({
-    formats: TEXT_DECODER.decode(styles.toXml()),
     views: workbook_views(snapshot, ordered, context),
     externalReferences: external_references.join(""),
     names,

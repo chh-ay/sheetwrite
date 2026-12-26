@@ -28,14 +28,6 @@ impl CellStore {
             .map_err(javascript_error)
     }
 
-    /// Bytes held by each part of the store, in the flat layout that
-    /// `packages/core/src/resource-accounting.ts` reads: `[schema, owner count,
-    /// hash estimate version, (logical, allocated, entries) per owner, totals]`.
-    #[wasm_bindgen(js_name = memoryStats)]
-    pub fn memory_stats(&self) -> Vec<f64> {
-        self.0.memory_stats()
-    }
-
     /// Benchmark diagnostic: `[current matrix bytes, peak matrix bytes, allocations]`.
     #[wasm_bindgen(js_name = formulaMatrixResourceStats)]
     pub fn formula_matrix_resource_stats(&self) -> Vec<f64> {
@@ -59,12 +51,6 @@ impl CellStore {
     #[wasm_bindgen(js_name = stringPoolEpoch)]
     pub fn string_pool_epoch(&self) -> u32 {
         self.0.string_pool_epoch()
-    }
-
-    /// Bytes of WebAssembly memory committed so far; 0 in a native build.
-    #[wasm_bindgen(js_name = wasmCommittedBytes)]
-    pub fn wasm_committed_bytes(&self) -> usize {
-        core::arch::wasm32::memory_size::<0>().saturating_mul(65_536)
     }
 
     /// Export only live state, not allocator slack or a dependency-index cache.

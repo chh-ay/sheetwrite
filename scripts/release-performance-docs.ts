@@ -114,9 +114,6 @@ interface PivotEvidence {
   donorKeyEditMs: Timing;
   maxBuildMs: Timing;
   maxExtremeEditMs: Timing;
-  retainedBytesBeforePivot: number;
-  retainedBytesWithPivot: number;
-  retainedBytesPerPivot: number;
   status: number[];
 }
 
@@ -233,11 +230,6 @@ export function validatePivotArtifact(value: Record<string, unknown>): PivotEvid
       artifact.maxBuildMs,
       artifact.maxExtremeEditMs,
     ].every(timing) ||
-    ![
-      artifact.retainedBytesBeforePivot,
-      artifact.retainedBytesWithPivot,
-      artifact.retainedBytesPerPivot,
-    ].every(nonnegative) ||
     !Array.isArray(artifact.status) ||
     artifact.status[0] !== 0
   ) {
@@ -387,15 +379,7 @@ export function renderPivotSection(
       ),
     }),
     "",
-    "### Retained pivot memory",
-    "",
-    "| Measurement | Bytes |",
-    "| --- | ---: |",
-    `| Before pivot | ${formatBytes(evidence.retainedBytesBeforePivot)} |`,
-    `| With pivot | ${formatBytes(evidence.retainedBytesWithPivot)} |`,
-    `| Pivot increment | ${formatBytes(evidence.retainedBytesPerPivot)} |`,
-    "",
-    "Retained engine allocation is not process peak RSS. Each edit sample is normalized per edit by the capture harness. The harness checks pivot status and edited aggregates before accepting its measurements.",
+    "Each edit sample is normalized per edit by the capture harness. The harness checks pivot status and edited aggregates before accepting its measurements.",
     "",
     "Reproduce with:",
     "",

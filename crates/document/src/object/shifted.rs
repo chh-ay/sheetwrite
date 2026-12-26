@@ -19,7 +19,8 @@ pub(crate) enum Shifted {
 impl DocumentObject {
     /// `None` when it is on several areas or on none, and for a table: formulas read
     /// its cells, so the engine has to know which tables moved.
-    pub(crate) fn only_place(&self) -> Option<Area> {
+    #[must_use]
+    pub fn only_place(&self) -> Option<Area> {
         match self {
             Self::Note(note) => Some(Area::new(note.cell, note.cell)),
             Self::Merge(merge) => Some(merge.area.area()),

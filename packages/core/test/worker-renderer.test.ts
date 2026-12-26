@@ -360,6 +360,7 @@ describe("WorkerRenderer", () => {
   it("falls back to the canvas exactly once when a constructed worker fails asynchronously", async () => {
     await initSheetwrite();
     const restore_stubs = installCanvasTestStubs();
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const host = mountHost();
       const events: Array<GridEvents["renderer-fallback"]> = [];
@@ -381,6 +382,7 @@ describe("WorkerRenderer", () => {
       await Promise.resolve();
 
       expect(grid.rendererKind()).toBe("canvas");
+      expect(warn.mock.calls).toEqual([[expect.stringContaining(failure.message)]]);
       expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({
         requested: "worker",
@@ -394,6 +396,7 @@ describe("WorkerRenderer", () => {
       grid.destroy();
       expect(host.querySelectorAll("canvas")).toHaveLength(0);
     } finally {
+      warn.mockRestore();
       restore_stubs();
     }
   });

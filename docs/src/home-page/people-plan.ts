@@ -31,7 +31,11 @@ const TOGETHER_COLUMN = 3;
 /* ── The plan ───────────────────────────────────────────────────────── */
 
 /** The first version of the document, as a server would keep it. */
-export function firstDocument(host: HTMLElement, top: number, width: number): WorkbookSnapshot {
+export async function firstDocument(
+  host: HTMLElement,
+  top: number,
+  width: number,
+): Promise<WorkbookSnapshot> {
   // The plan stands in the page's own rows, so B in the formula is the B above it.
   const total = top + LINES.length + 1;
   const plan: (string | number)[][] = [
@@ -42,7 +46,7 @@ export function firstDocument(host: HTMLElement, top: number, width: number): Wo
     }),
     ["Total", ...["B", "C", "D"].map((col) => `=SUM(${col}${top + 2}:${col}${total})`)],
   ];
-  const maker = createGrid(host, {
+  const maker = await createGrid(host, {
     workbook: {
       activeSheet: SHEET,
       sheets: [

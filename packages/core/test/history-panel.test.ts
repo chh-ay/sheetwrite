@@ -3,13 +3,13 @@ import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 import { HistoryArchive, historyAddon, MemoryHistoryStorage } from "../src/history-archive.js";
 import {
   type CommittedTransaction,
-  createGridFromSnapshot,
   type DocumentOp,
   type Grid,
   initSheetwrite,
   MemoryPersistenceAdapter,
   type WorkbookSnapshot,
 } from "../src/index.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import { SyncCoordinator } from "../src/sync-entry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 
@@ -70,7 +70,7 @@ async function setup() {
   const host = document.createElement("div");
   document.body.append(host);
   let sync: SyncCoordinator | undefined;
-  const grid = createGridFromSnapshot(host, snapshot(), {
+  const grid = gridFromSnapshot(host, snapshot(), {
     config: { ribbon: true },
     addons: {
       history: {

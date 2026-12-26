@@ -1,6 +1,7 @@
+use sheetwrite_document::QueryColumnType;
+
 use super::{refuse, Outcome};
-use crate::name_key::NameIndex;
-use crate::plan::ColumnType;
+use crate::name_index::NameIndex;
 use crate::power_query::syntax::{Expr, Kind};
 use crate::power_query::CULTURE;
 
@@ -76,7 +77,7 @@ pub(super) fn column_pairs(expression: &Expr) -> Option<Vec<ColumnPair<'_>>> {
 }
 
 pub(super) struct TypeMapping {
-    pub column_type: ColumnType,
+    pub column_type: QueryColumnType,
     /// Whether M converts to this type as the engine does. Whole-number and currency types also
     /// round, and a percentage reads `50%` as 0.5, which no plan type says.
     pub is_exact: bool,
@@ -85,23 +86,23 @@ pub(super) struct TypeMapping {
 pub(super) fn type_mapping(expression: &Expr) -> Outcome<TypeMapping> {
     let (column_type, is_exact) = match expression.read() {
         Kind::Type(name) => match name.as_str() {
-            "number" => (ColumnType::Number, true),
-            "text" => (ColumnType::Text, true),
-            "logical" => (ColumnType::Logical, true),
-            "date" => (ColumnType::Date, true),
-            "datetime" => (ColumnType::DateTime, true),
-            "any" => (ColumnType::Mixed, true),
+            "number" => (QueryColumnType::Number, true),
+            "text" => (QueryColumnType::Text, true),
+            "logical" => (QueryColumnType::Logical, true),
+            "date" => (QueryColumnType::Date, true),
+            "datetime" => (QueryColumnType::DateTime, true),
+            "any" => (QueryColumnType::Mixed, true),
             _ => return refuse("type", name),
         },
         Kind::Identifier(name) => match name.as_str() {
-            "Number.Type" | "Double.Type" | "Decimal.Type" => (ColumnType::Number, true),
+            "Number.Type" | "Double.Type" | "Decimal.Type" => (QueryColumnType::Number, true),
             "Int64.Type" | "Int32.Type" | "Int16.Type" | "Int8.Type" | "Currency.Type"
-            | "Percentage.Type" | "Single.Type" => (ColumnType::Number, false),
-            "Text.Type" => (ColumnType::Text, true),
-            "Logical.Type" => (ColumnType::Logical, true),
-            "Date.Type" => (ColumnType::Date, true),
-            "DateTime.Type" => (ColumnType::DateTime, true),
-            "Any.Type" => (ColumnType::Mixed, true),
+            | "Percentage.Type" | "Single.Type" => (QueryColumnType::Number, false),
+            "Text.Type" => (QueryColumnType::Text, true),
+            "Logical.Type" => (QueryColumnType::Logical, true),
+            "Date.Type" => (QueryColumnType::Date, true),
+            "DateTime.Type" => (QueryColumnType::DateTime, true),
+            "Any.Type" => (QueryColumnType::Mixed, true),
             _ => return refuse("type", name),
         },
         Kind::Null

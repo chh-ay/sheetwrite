@@ -2,9 +2,9 @@ use std::io::{self, Write};
 
 use serde::Serialize;
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, Axis};
-use sheetwrite_document::{A1Reference, Problem, ProblemCode};
-use sheetwrite_xlsx::{Skipped, SkippedEffect, Visibility};
+use sheetwrite_base::{Area, Axis, CellPos};
+use sheetwrite_document::{A1Reference, AffectedFormulas, Problem, ProblemCode};
+use sheetwrite_xlsx::Visibility;
 
 use crate::arguments::InspectArguments;
 use crate::cell_content::CellContent;
@@ -39,7 +39,7 @@ struct SheetReport {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct NotRead {
-    name: String,
+    message: String,
     count: u32,
     can_change_results: bool,
 }
@@ -76,11 +76,17 @@ fn describe_workbook(workbook: WorkbookFile) -> WorkbookReport {
     WorkbookReport {
         file: workbook.name,
         sheets: workbook.sheets.iter().map(describe_sheet).collect(),
-        not_read: workbook.skipped.iter().map(NotRead::of).collect(),
+        not_read: workbook.problems.iter().map(NotRead::of).collect(),
     }
 }
 
 fn describe_sheet(sheet: &FileSheet) -> SheetReport {
+    let filled = sheet.filled_cells();
+    let filled_values: Vec<_> = filled
+        .filter_map(|cell| CellContent::value_of(cell.value))
+        .collect();
+    let filled_errors = filled_values.iter().filter(|value| value.is_error());
+
     SheetReport {
         name: sheet.name.clone(),
         visibility: match sheet.visibility {
@@ -91,19 +97,19 @@ fn describe_sheet(sheet: &FileSheet) -> SheetReport {
         used_range: sheet
             .used_area
             .map(|area| A1Reference::new(None, area).to_string()),
-        cell_count: sheet.counts.cells,
+        cell_count: sheet.counts.cells + filled_values.len(),
         formula_count: sheet.counts.formulas,
-        error_count: sheet.counts.errors,
-        not_read: sheet.skipped.iter().map(NotRead::of).collect(),
+        error_count: sheet.counts.errors + filled_errors.count(),
+        not_read: sheet.problems.iter().map(NotRead::of).collect(),
     }
 }
 
 impl NotRead {
-    fn of(content: &Skipped) -> Self {
+    fn of(content: &Problem) -> Self {
         Self {
-            name: content.name.to_string(),
-            count: content.count,
-            can_change_results: content.effect != SkippedEffect::NoFormula,
+            message: content.message.clone(),
+            count: content.count.unwrap_or(1),
+            can_change_results: content.code.affected_formulas() != AffectedFormulas::None,
         }
     }
 }
@@ -179,18 +185,26 @@ fn rows_of(sheet: &FileSheet, area: Area, wants_formulas: bool) -> Vec<Vec<CellC
     let (row_count, column_count) = size_of(area);
     let mut rows = vec![vec![CellContent::Blank; column_count]; row_count];
 
-    for (at, cell) in sheet.cells().filter(|(at, _)| area.contains(*at)) {
+    let mut show = |at: CellPos, content| {
         let row = usize_from_u32(at.row.index() - area.first().row.index());
         let column = usize_from_u32(at.col.index() - area.first().col.index());
-        let content = if wants_formulas {
-            CellContent::input_of(cell)
-        } else {
-            CellContent::value_of(cell).unwrap_or(CellContent::Blank)
-        };
+        rows[row][column] = content;
+    };
 
-        if let Some(target) = rows.get_mut(row).and_then(|cells| cells.get_mut(column)) {
-            *target = content;
+    if wants_formulas {
+        for (at, cell) in sheet.cells().filter(|(at, _)| area.contains(*at)) {
+            show(at, CellContent::input_of(cell));
         }
+        return rows;
+    }
+
+    let filled = sheet.filled_cells().map(|cell| (cell.at, cell.value));
+    let cells = sheet.cells().chain(filled);
+    for (at, cell) in cells.filter(|(at, _)| area.contains(*at)) {
+        show(
+            at,
+            CellContent::value_of(cell).unwrap_or(CellContent::Blank),
+        );
     }
 
     rows
@@ -226,22 +240,14 @@ impl Report for WorkbookReport {
 }
 
 fn write_not_read(contents: &[NotRead], indent: &str, output: &mut dyn Write) -> io::Result<()> {
-    if contents.is_empty() {
-        return Ok(());
+    for content in contents {
+        match content.count {
+            1 => writeln!(output, "{indent}{}", content.message)?,
+            count => writeln!(output, "{indent}{} ({count} times)", content.message)?,
+        }
     }
 
-    let named: Vec<String> = contents
-        .iter()
-        .map(|content| match content.count {
-            1 => content.name.clone(),
-            count => format!("{} ({count})", content.name),
-        })
-        .collect();
-    writeln!(
-        output,
-        "{indent}In the file, but not read: {}",
-        named.join(", ")
-    )
+    Ok(())
 }
 
 impl Report for CellsReport {

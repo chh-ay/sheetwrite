@@ -1,3 +1,5 @@
+import type { CreateGridOptions, Grid } from "@sheetwrite/core";
+
 import { RUNNABLE_IMPORTS, type RunnableImport } from "../lib/runnable-code.js";
 import { siteGridTheme } from "../showcases/site-grid-theme.js";
 import { type PackageExports, type PlaygroundRuntime, RUNTIME_KEY } from "./runtime-contract.js";
@@ -13,13 +15,8 @@ import coreStylesUrl from "@sheetwrite/core/styles.css?url";
  * choose its engine, and a reset leaves nothing behind.
  */
 
-/** A grid the example made; only its theme is used here. */
-interface ThemedGrid {
-  setTheme(theme: object): void;
-}
-
 /** The grids the example made, each with the theme the example gave it. */
-const grids = new Map<ThemedGrid, object | undefined>();
+const grids = new Map<Grid, CreateGridOptions["theme"]>();
 
 /** A stylesheet in the frame, resolved once it has loaded. */
 function link_stylesheet(href: string): Promise<void> {
@@ -42,23 +39,16 @@ function link_stylesheet(href: string): Promise<void> {
  */
 async function core_with_site_theme(): Promise<PackageExports> {
   const core = await import("@sheetwrite/core");
-  const themed = <Options extends { theme?: object }>(options: Options): Options => ({
-    ...options,
-    theme: { ...siteGridTheme(), ...options.theme },
-  });
-  const track = <Created extends ThemedGrid>(grid: Created, theme: object | undefined) => {
-    grids.set(grid, theme);
-    return grid;
-  };
   return {
     ...core,
-    createGrid: (host: HTMLElement, options: Parameters<typeof core.createGrid>[1]) =>
-      track(core.createGrid(host, themed(options)), options.theme),
-    createGridFromSnapshot: (
-      host: HTMLElement,
-      snapshot: unknown,
-      options?: Parameters<typeof core.createGridFromSnapshot>[2],
-    ) => track(core.createGridFromSnapshot(host, snapshot, themed(options ?? {})), options?.theme),
+    createGrid: async (host: HTMLElement, options: CreateGridOptions): Promise<Grid> => {
+      const grid = await core.createGrid(host, {
+        ...options,
+        theme: { ...siteGridTheme(), ...options.theme },
+      });
+      grids.set(grid, options.theme);
+      return grid;
+    },
   };
 }
 

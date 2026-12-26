@@ -86,22 +86,21 @@ export function HostRowsStage() {
   };
 
   onMount(() => {
-    let disposed = false;
+    const removal = new AbortController();
     const stop_waiting = whenNearViewport(host, () => {
       import("./boot.js")
         .then(({ startAccountsGrid: start_accounts_grid }) =>
-          start_accounts_grid(host, { onProjection: apply_projection }),
+          start_accounts_grid(host, { onProjection: apply_projection }, removal.signal),
         )
         .then((started) => {
-          if (disposed) return started.dispose();
           set_accounts(started);
         })
         .catch((cause: unknown) => {
-          if (!disposed) set_error(errorText(cause));
+          if (!removal.signal.aborted) set_error(errorText(cause));
         });
     });
     onCleanup(() => {
-      disposed = true;
+      removal.abort();
       stop_waiting();
       accounts()?.dispose();
     });

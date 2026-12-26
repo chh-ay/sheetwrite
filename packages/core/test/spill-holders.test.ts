@@ -2,7 +2,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test
 
 import { DocumentController } from "../src/document-controller.js";
 import {
-  createGridFromSnapshot,
   type DocumentOp,
   initSheetwrite,
   MemoryPersistenceAdapter,
@@ -11,6 +10,7 @@ import {
   type VersionedOperation,
   type WorkbookSnapshot,
 } from "../src/index.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import { SyncCoordinator } from "../src/sync-entry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 
@@ -96,7 +96,7 @@ function shown(store: Pick<SheetwriteStore, "getCell">): unknown[] {
 function client(adapter: PersistenceAdapter, author: string, from = snapshot()) {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, from);
+  const grid = gridFromSnapshot(host, from);
   const sync = new SyncCoordinator(grid, adapter, {
     documentId: DOCUMENT,
     serverVersion: from.version ?? 0,

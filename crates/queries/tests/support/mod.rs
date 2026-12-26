@@ -1,43 +1,35 @@
-//! Builders both integration tests use, over the public parsing interface.
-
-use sheetwrite_queries::{parse_source, Batch, ColumnSpec, ColumnType, Limits, SourceSpec, Step};
-
-/// A column spec with stable `id` and display `name`.
-pub(crate) fn column(id: &str, name: &str, column_type: ColumnType) -> ColumnSpec {
-    ColumnSpec {
-        id: id.to_owned(),
-        name: name.to_owned(),
-        column_type,
-    }
-}
-
-/// Records converted by the production schema converter.
-#[expect(
+//! Both integration tests write their sources and steps as a workbook saves them.
+#![expect(
     clippy::unwrap_used,
-    reason = "a test helper: a fixture that does not parse fails the test"
+    reason = "test helpers: a fixture that does not parse fails the test"
 )]
-pub(crate) fn json_batch(bytes: &[u8], columns: Vec<ColumnSpec>) -> Batch {
-    let source = SourceSpec::Json {
-        columns,
-        path: Vec::new(),
-    };
 
-    parse_source(bytes, &source, &Limits::default()).unwrap()
-}
+use sheetwrite_document::{from_json, QuerySource, QuerySteps};
+use sheetwrite_queries::{parse_source, Batch, Limits};
 
-pub(crate) fn owned(values: &[&str]) -> Vec<String> {
-    values.iter().map(|value| (*value).to_owned()).collect()
-}
+/// The id, name and type of each column.
+pub(crate) type Columns<'a> = &'a [(&'a str, &'a str, &'a str)];
 
-pub(crate) fn owned_pairs(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
-    pairs
+pub(crate) fn columns_json(columns: Columns<'_>) -> String {
+    let list: Vec<String> = columns
         .iter()
-        .map(|(left, right)| ((*left).to_owned(), (*right).to_owned()))
-        .collect()
+        .map(|(id, name, kind)| format!(r#"{{"id":"{id}","name":"{name}","type":"{kind}"}}"#))
+        .collect();
+    format!("[{}]", list.join(","))
 }
 
-pub(crate) fn select(columns: &[&str]) -> Step {
-    Step::Select {
-        columns: owned(columns),
-    }
+pub(crate) fn json_source(columns: Columns<'_>) -> QuerySource {
+    let list = columns_json(columns);
+    from_json(&format!(
+        r#"{{"json":{{"sourceId":"s","columns":{list}}}}}"#
+    ))
+    .unwrap()
+}
+
+pub(crate) fn json_batch(text: &str, columns: Columns<'_>) -> Batch {
+    parse_source(text.as_bytes(), &json_source(columns), &Limits::default()).unwrap()
+}
+
+pub(crate) fn steps(list: &str) -> QuerySteps {
+    from_json(&format!("[{list}]")).unwrap()
 }

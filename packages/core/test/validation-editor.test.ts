@@ -20,6 +20,7 @@ function list_rule(): DataValidationRule {
 
 function host(): HTMLDivElement {
   const element = document.createElement("div");
+  Object.defineProperty(element, "clientHeight", { value: 400 });
   document.body.appendChild(element);
   return element;
 }
@@ -99,14 +100,14 @@ describe("ValidationEditor", () => {
     const { editor, input } = open_list();
     const box = input.parentElement;
     const current = document.querySelector('[role="option"][aria-selected="true"]');
-    // Nothing covers the cell: the list opens below it, its own value highlighted.
-    expect(box?.style.top).toBe(`${rect.y + rect.h}px`);
-    expect(input.style.height).toBe("");
+    // Nothing covers the cell: its box is out of sight, and its own value is highlighted.
+    expect(input.classList.contains("sheetwrite-validation-input-idle")).toBe(true);
     expect(current?.textContent).toBe("East");
     expectSame(document.activeElement, input);
 
-    // Typing replaces the value: the box moves over the cell and filters the list.
+    // Typing replaces the value: the box shows over the cell and filters the list.
     type(input, "s");
+    expect(input.classList.contains("sheetwrite-validation-input-idle")).toBe(false);
     expectSame(input.parentElement, box);
     expect(box?.style.top).toBe(`${rect.y}px`);
     expect(input.style.height).toBe(`${rect.h}px`);

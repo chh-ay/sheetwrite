@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it, spyOn } from "bun:test";
 
 import { CellTexts } from "../src/cell-texts.js";
-import { createGrid, initSheetwrite } from "../src/grid.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite } from "../src/grid.js";
 import { type HostValue, plainNumber, readHostTexts } from "../src/host-data.js";
 import { ENTRY_NUMBER, readColumnTexts } from "../src/number-texts.js";
 import { SheetwriteStore } from "../src/store.js";
@@ -253,6 +254,53 @@ describe("a text that doesn't fit its column", () => {
     store.dispose();
   });
 
+  it("stays readable in the grid until exactly its rows load without it", () => {
+    const restore_stubs = installCanvasTestStubs();
+    const store = new SheetwriteStore(workbook(4), undefined, {
+      storage: "paged",
+      onDataProblem: () => {},
+    });
+    const load = (start: number, price: string) =>
+      store.loadPage(
+        "s",
+        {
+          start,
+          columns: [{ start: 0, end: 1, keys: ["price"] }],
+          rows: [{ price }, { price: "2" }],
+        },
+        undefined,
+        COLUMN_TYPES,
+      );
+    const grid = buildGrid(mountHost(), { workbook: store });
+    const found = () => grid.getLoadProblems().map(({ at, places }) => places ?? at);
+
+    load(2, "60,00");
+    load(0, "59,00");
+    expect(found()).toEqual([["'Order list'!A1", "'Order list'!A3"]]);
+    load(0, "1");
+    expect(found()).toEqual(["'Order list'!A3"]);
+    // Rows 2 and 3 overlap the load of rows 3 and 4, whose first row had it.
+    load(1, "2");
+    expect(found()).toEqual([]);
+
+    load(2, "60,00");
+    load(3, "3");
+    expect(found()).toEqual(["'Order list'!A3"]);
+    load(1, "£5");
+    expect(grid.getLoadProblems()).toMatchObject([
+      { at: "'Order list'!A2", message: expect.stringContaining('"£5" isn\'t one') },
+    ]);
+
+    load(0, "59,00");
+    using other = new SheetwriteStore(workbook(4));
+    store.replaceSnapshot(other.exportSnapshot());
+    expect(found()).toEqual([]);
+
+    grid.destroy();
+    store.dispose();
+    restore_stubs();
+  });
+
   it("reaches a grid listener added after the load, and the console", async () => {
     const restore_stubs = installCanvasTestStubs();
     const warn = spyOn(console, "warn").mockImplementation(() => {});
@@ -262,7 +310,7 @@ describe("a text that doesn't fit its column", () => {
         columns: { price: ["5.5", "59,00", "£5"] },
         columnTypes: COLUMN_TYPES,
       };
-      const grid = createGrid(mountHost(), { workbook: workbook(3), data });
+      const grid = buildGrid(mountHost(), { workbook: workbook(3), data });
       const problems: Problem[] = [];
       grid.on("data-problem", (problem) => problems.push(problem));
       await Promise.resolve();

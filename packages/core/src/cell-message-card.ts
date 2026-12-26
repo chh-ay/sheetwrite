@@ -1,4 +1,5 @@
 import { h } from "./dom.js";
+import { popupPosition } from "./menu-surface.js";
 
 const CARD_GAP = 4;
 
@@ -9,7 +10,7 @@ interface CellMessage {
   readonly text: string;
 }
 
-/** The card beside the active cell, below it unless it would leave the grid. */
+/** The card at the active cell, below it unless it would leave the grid. */
 export class CellMessageCard {
   private readonly card = h("div", { class: "sheetwrite-card sheetwrite-input-message" });
 
@@ -21,7 +22,7 @@ export class CellMessageCard {
   show(
     { kind, title, text }: CellMessage,
     cell: { x: number; y: number; w: number; h: number },
-    bottom: number,
+    room: { width: number; height: number },
   ): void {
     const { card } = this;
     // An unchanged card is left alone, so a screen reader hears a refusal once.
@@ -31,10 +32,14 @@ export class CellMessageCard {
       card.replaceChildren(h("strong", { hidden: !title }, title), h("span", null, text));
     }
     if (!card.isConnected) this.parent.appendChild(card);
-    const below = cell.y + cell.h + CARD_GAP;
-    const above = cell.y - CARD_GAP - card.offsetHeight;
-    card.style.left = `${Math.round(cell.x + cell.w / 2)}px`;
-    card.style.top = `${Math.round(below + card.offsetHeight > bottom && above > 0 ? above : below)}px`;
+    const { left, top } = popupPosition(
+      { left: cell.x + cell.w / 2, top: cell.y, bottom: cell.y + cell.h },
+      { width: card.offsetWidth, height: card.offsetHeight },
+      { side: "below", gap: CARD_GAP },
+      { left: 0, top: 0, right: room.width, bottom: room.height },
+    );
+    card.style.left = `${Math.round(left)}px`;
+    card.style.top = `${Math.round(top)}px`;
   }
 
   hide(): void {

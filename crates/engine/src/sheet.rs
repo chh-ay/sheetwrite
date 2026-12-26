@@ -6,7 +6,6 @@ use crate::cells::{CellStorage, PagedShape, SourceCell};
 use crate::convert::usize_from_u32;
 use crate::formula_slots::FormulaStore;
 use crate::graph::SheetFormulas;
-use crate::memory::StoreMemoryStats;
 use crate::row_visibility::RowVisibility;
 use crate::spill::SpillState;
 use crate::transfer::Writer;
@@ -230,13 +229,6 @@ impl SheetData {
                 self.cells.source_kind_at(cell) != KIND_EMPTY
             })
         })
-    }
-
-    pub(crate) fn add_memory_stats(&self, stats: &mut StoreMemoryStats) {
-        self.cells.add_memory_stats(stats);
-        self.formulas.add_memory_stats(stats);
-        self.spill.add_memory_stats(stats);
-        self.visibility.add_memory_stats(stats);
     }
 
     /// Resident state only: an unloaded clean datasource cell stays unloaded.

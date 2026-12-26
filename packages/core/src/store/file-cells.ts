@@ -12,7 +12,7 @@ import { NOT_LISTED, type StyleList } from "./style-list.js";
 import type { StoreViewState } from "./view-state.js";
 
 export function fillFromXlsx(
-  { cells, sheets, styles, onProblem: on_problem }: SnapshotCells,
+  { cells, sheets, styles, onProblems: on_problems }: SnapshotCells,
   store: CellStore,
   registry: SheetRegistry,
   list: StyleList,
@@ -23,7 +23,7 @@ export function fillFromXlsx(
   );
   const numbers = Uint32Array.from(styles, (style) => list.numberOf(style));
 
-  for (const problem of cells.fill(store, handles, numbers)) on_problem(problem);
+  on_problems(cells.fill(store, handles, numbers));
   for (const sheet of sheets) {
     if (sheet !== undefined) grow_for_spills(store, registry, view, sheet);
   }

@@ -18,13 +18,16 @@ impl CellStore {
     #[must_use]
     pub fn make_room_for_spills(&mut self) -> Vec<String> {
         let sheets: Vec<_> = SheetHandle::all(&self.sheets).collect();
-        make_room_for_spills(self, &sheets)
+        let short = make_room_for_spills(self, &sheets).into_iter();
+        short
+            .map(|index| self.tabs.names()[sheets[index]].clone())
+            .collect()
     }
 }
 
 /// Gives each spill its room as long as all sheets together get few blank cells for it. A spill
-/// that needs more keeps its `#SPILL!`, and the name of its sheet is returned.
-pub(super) fn make_room_for_spills(store: &mut CellStore, sheets: &[SheetHandle]) -> Vec<String> {
+/// that needs more keeps its `#SPILL!`, and the place of its sheet in `sheets` is returned.
+pub(super) fn make_room_for_spills(store: &mut CellStore, sheets: &[SheetHandle]) -> Vec<usize> {
     let mut spare = BLANK_CELLS_MAX;
     let mut loop_results = None;
     for _ in 0..ROUNDS_MAX {
@@ -49,11 +52,11 @@ pub(super) fn make_room_for_spills(store: &mut CellStore, sheets: &[SheetHandle]
         store.keeping_circular_values(CellStore::recompute_changed);
     }
 
-    let is_short = |sheet: &&SheetHandle| !store.sheets[**sheet].spills_without_room().is_empty();
-    let short = sheets.iter().filter(is_short);
-    short
-        .map(|sheet| store.tabs.names()[*sheet].clone())
-        .collect()
+    let is_short = |index: &usize| {
+        let data = &store.sheets[sheets[*index]];
+        !data.spills_without_room().is_empty()
+    };
+    (0..sheets.len()).filter(is_short).collect()
 }
 
 fn size_with_spills(data: &SheetData, spare: usize) -> (SheetSize, usize) {

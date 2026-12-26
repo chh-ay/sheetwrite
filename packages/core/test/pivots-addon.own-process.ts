@@ -1,10 +1,11 @@
-// The pivot UI comes with the pivots add-on. Add-ons install page-wide, so
-// `own-process.test.ts` runs this file in a process of its own: its first
-// grid is made before `pivotsAddon()` is installed, its second after.
 import { afterEach, expect, it } from "bun:test";
 
 import { ContextMenu } from "../src/context-menu.js";
-import { createGrid, DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
+// The pivot UI comes with the pivots add-on. Add-ons install page-wide, so
+// `own-process.test.ts` runs this file in a process of its own: its first
+// grid is made before `pivotsAddon()` is installed, its second after.
+import { buildGrid } from "../src/grid-start.js";
+import { DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
 import { pivotsAddon } from "../src/pivots.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { Grid } from "../src/types.js";
@@ -22,7 +23,7 @@ afterEach(() => {
 function pivot_grid(): { host: HTMLElement; grid: Grid; menu: ContextMenu } {
   const restore = installCanvasTestStubs();
   const host = mountHost();
-  const grid = createGrid(host, {
+  const grid = buildGrid(host, {
     workbook: makeWorkbook(3),
     data: makeColumnarData(3),
     config: { contextMenu: false, find: false, toolbar: false },

@@ -36,7 +36,7 @@ retry, and remote ordering.
 
 Use `height={500}` for a fixed host or `fill` to occupy an already-sized ancestor. `fill` requires an ancestor with available height.
 
-The component initializes WASM on client mount. `fallback` renders inside the stable host while initialization is pending or after an initialization failure. `onInitializationError(error)` observes failures. `wasmSource` is the advanced explicit-source escape hatch.
+The component loads the engine on client mount. `fallback` covers the grid until its first values show, and shows after an initialization failure. `onInitializationError(error)` observes failures. `wasmSource` is the advanced explicit-source escape hatch.
 
 ## New in 0.7.0
 
@@ -82,7 +82,7 @@ first-source warning.
 
 Grid events use collision-free names: `onGridChange`, `onRowDelta`, `onViewportChange`, `onSelectionChange`, `onEditBegin`, `onEditCommit`, `onSearch`, `onCommandStateChange`, `onActiveSheetChange`, `onMutationRejected`, `onRendererFallback`, `onDatasourceError`, `onDataProblem`, `onExportError`, and `onKeyBindingsChange`. Native host `onChange` and `onScroll` remain ordinary DOM handlers.
 
-For vanilla/preload control, import `initSheetwrite()` and `createGrid()` from `@sheetwrite/core`. See [installation](https://www.sheetwrite.dev/docs/start/installation/), [React tutorial](https://www.sheetwrite.dev/docs/tutorials/excel-in-react/), and [collaboration](https://www.sheetwrite.dev/docs/features/collaboration/).
+To start a grid without the component, use `await createGrid(host, { workbook, data })` from `@sheetwrite/core`; it loads the engine by itself. See [installation](https://www.sheetwrite.dev/docs/start/installation/), [React tutorial](https://www.sheetwrite.dev/docs/tutorials/excel-in-react/), and [collaboration](https://www.sheetwrite.dev/docs/features/collaboration/).
 
 XLSX is not installed by this adapter. If the toolbar configuration enables
 XLSX export, install `@sheetwrite/xlsx` and call

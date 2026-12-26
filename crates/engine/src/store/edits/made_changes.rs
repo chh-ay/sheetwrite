@@ -10,7 +10,7 @@ use sheetwrite_document::{
 use super::cells_before::parts_of;
 use super::held_cells::{cells_of, Place};
 use super::room::{NeededRoom, UnsavedLimit};
-use super::structural_changes::{is_structural, make_next};
+use super::structural_changes::make_next;
 use crate::cell_area::area_between;
 use crate::cells::{encode_num, encode_str_id, StyledCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -29,6 +29,9 @@ use crate::types::{
 )]
 pub(crate) struct MadeChanges {
     pub undo: Undo,
+    /// Marks of spills that a new edit needed, made already and in the undo. They are
+    /// sent behind its changes.
+    pub added: Option<Change>,
     /// A data source that has saved the cells says so with this number.
     pub revision: u64,
 }
@@ -124,7 +127,7 @@ impl CellStore {
     }
 
     fn write_part_back(&mut self, part: &[Change]) -> Result<(), ChangeRefusal> {
-        if part.first().is_some_and(is_structural) {
+        if part.first().is_some_and(Change::is_structural) {
             self.make_structural_part(part, MadeBy::Undo)?;
         } else {
             self.write_cells_back(part);

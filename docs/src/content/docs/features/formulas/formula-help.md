@@ -90,7 +90,7 @@ Formula help is not in the grid's first download. The cell editor and the formul
 
 ## analyzeFormula
 
-Host editors can use the same analysis. Import `analyzeFormula` from `@sheetwrite/core/functions`, and give it the text, the caret offset, the list from [`listFunctions`](/docs/features/formulas/custom-functions/#function-metadata) and, to list them too, the defined names and tables as `{ names, tables, cellTable? }`: `names` holds the defined names, `tables` each table's `name` and `columns`, and `cellTable` the name of the table that holds the formula's cell. The tokens and the syntax error come from the engine, so call it after `initSheetwrite()`.
+Host editors can use the same analysis. Import `analyzeFormula` from `@sheetwrite/core/functions`, and give it the text, the caret offset, the list from [`listFunctions`](/docs/features/formulas/custom-functions/#function-metadata) and, to list them too, the defined names and tables as `{ names, tables, cellTable? }`: `names` holds the defined names, `tables` each table's `name` and `columns`, and `cellTable` the name of the table that holds the formula's cell. The tokens and the syntax error come from the engine, so call it when a grid is there, or after `await initSheetwrite()`.
 
 ```ts prelude="core" partial="requires an initialized grid" title="Read the argument at the caret"
 import { analyzeFormula, listFunctions } from "@sheetwrite/core/functions";

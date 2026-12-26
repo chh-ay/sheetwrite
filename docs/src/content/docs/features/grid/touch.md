@@ -25,7 +25,7 @@ grid.on("edit-begin", (e) => console.log("double-tap edits", e));
 <summary>Full setup</summary>
 
 ```ts compile title="Follow taps and double-taps"
-import { createGrid, initSheetwrite, type ColumnarData, type Workbook } from "@sheetwrite/core";
+import { createGrid, type ColumnarData, type Workbook } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
 const host = document.querySelector<HTMLElement>("#grid");
@@ -49,8 +49,7 @@ const data: ColumnarData = {
   columns: { a: new Float64Array([10, 20]), b: new Float64Array([30, 40]) },
 };
 
-await initSheetwrite();
-const grid = createGrid(host, { workbook, data });
+const grid = await createGrid(host, { workbook, data });
 grid.on("selection", (e) => console.log("tap selected", e.selection));
 grid.on("edit-begin", (e) => console.log("double-tap edits", e));
 ```

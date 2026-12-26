@@ -4,7 +4,7 @@ import { For, Show } from "solid-js";
 import { Icon } from "../../components/Icon.js";
 import { Button } from "../ui/Button.js";
 import { ready, runAction } from "./DatabaseStage.js";
-import { busy, engine, limitReport, stats, status } from "./state.js";
+import { busy, limitReport, stats, status } from "./state.js";
 
 /** The adapter's compaction bounds, for the storage note. */
 export interface DatabaseLabProps {
@@ -39,7 +39,7 @@ export function DatabaseLab(props: DatabaseLabProps) {
             <Button
               data-testid="dbx-tight-limit"
               disabled={!ready()}
-              onClick={() => engine()?.tryTightUndo(limit_host)}
+              onClick={() => runAction((current) => current.tryTightUndo(limit_host))}
             >
               Try a 128-byte undo limit
             </Button>

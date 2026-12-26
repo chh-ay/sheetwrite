@@ -33,7 +33,7 @@ impl Style {
     /// The same look, without what is only said to be off, so that two formats with one
     /// look are equal.
     #[must_use]
-    pub(crate) fn as_whole_format(self) -> Self {
+    pub fn as_whole_format(self) -> Self {
         let general = NumberFormat::BuiltIn(BuiltInFormat::GENERAL);
 
         Self {

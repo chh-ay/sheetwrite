@@ -76,6 +76,6 @@ pub fn built_in_format_code(number: u8) -> Option<String> {
     format.code().map(str::to_owned)
 }
 
-fn told(error: &RecordError) -> JsError {
+pub(crate) fn told(error: &RecordError) -> JsError {
     JsError::new(&style_problem(error))
 }

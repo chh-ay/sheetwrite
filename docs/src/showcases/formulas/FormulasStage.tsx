@@ -38,7 +38,7 @@ export function FormulasStage(props: FormulasStageProps) {
   const [revision, set_revision] = createSignal(0);
 
   onMount(() => {
-    let disposed = false;
+    const removal = new AbortController();
     const stop_waiting = whenNearViewport(host, () => {
       import("./boot.js")
         .then(({ startFormulasWorkbook: start_formulas_workbook }) =>
@@ -50,24 +50,22 @@ export function FormulasStage(props: FormulasStageProps) {
               onActiveSheet: () => set_revision((value) => value + 1),
               onChange: () => set_revision((value) => value + 1),
             },
-            () => disposed,
+            removal.signal,
           ),
         )
         .then((started) => {
-          if (started === null) return;
-          if (disposed) return started.dispose();
           set_workbook(started);
           set_recalc(started.firstRecalc);
           set_state("ready");
         })
         .catch((cause: unknown) => {
-          if (disposed) return;
+          if (removal.signal.aborted) return;
           set_state("error");
           set_error(errorText(cause));
         });
     });
     onCleanup(() => {
-      disposed = true;
+      removal.abort();
       stop_waiting();
       workbook()?.dispose();
     });

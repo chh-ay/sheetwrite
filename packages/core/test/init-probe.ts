@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 
 import {
+  engineMemoryBytes,
   initSheetwrite,
   isSheetwriteReady,
   SheetwriteError,
@@ -52,6 +53,7 @@ if (process.argv[2] === "retry") {
   assert.equal(isSheetwriteReady(), true);
 } else {
   assert.equal(isSheetwriteReady(), false);
+  assert.equal(engineMemoryBytes(), 0);
   await assert_failure(() => new SheetwriteStore(workbook), "initialization-required", "store");
   // While the first call is in flight, a same-source call shares it and a different source rejects.
   const first = initSheetwrite();
@@ -63,6 +65,7 @@ if (process.argv[2] === "retry") {
   );
   await Promise.all([first, same_source, other_source]);
   assert.equal(isSheetwriteReady(), true);
+  assert.ok(engineMemoryBytes() > 0);
   // After success, repeats and a different source (which only warns) fulfill.
   await Promise.all([initSheetwrite(), initSheetwrite()]);
   await initSheetwrite({ source: "https://example.invalid/late.wasm" });

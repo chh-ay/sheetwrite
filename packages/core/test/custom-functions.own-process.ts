@@ -1,5 +1,3 @@
-// `initSheetwrite` gives every grid of this process a host function, which the
-// other suites must not see, so `own-process.test.ts` runs this file alone.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 
 import {
@@ -13,9 +11,11 @@ import {
   listFunctions,
   whenFormulasCalculated,
 } from "../src/functions.js";
+// `initSheetwrite` gives every grid of this process a host function, which the
+// other suites must not see, so `own-process.test.ts` runs this file alone.
+import { buildGrid } from "../src/grid-start.js";
 import {
   type CellAddress,
-  createGrid,
   type ExternalLink,
   type Grid,
   initSheetwrite,
@@ -74,7 +74,7 @@ const grids: Grid[] = [];
 function grid_with(functions: readonly FormulaFunctionDefinition[], rows = 4): Grid {
   const host = document.createElement("div");
   document.body.append(host);
-  const grid = createGrid(host, {
+  const grid = buildGrid(host, {
     workbook: makeWorkbook(rows),
     config: { toolbar: false, find: false, contextMenu: false },
     addons: { functions },
@@ -363,7 +363,7 @@ describe("host formula functions", () => {
       let failure: unknown;
       try {
         grids.push(
-          createGrid(host, {
+          buildGrid(host, {
             workbook: makeWorkbook(2),
             addons: { functions: [define(metadata(name), () => null)] },
           }),

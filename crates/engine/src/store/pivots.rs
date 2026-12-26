@@ -258,36 +258,6 @@ impl Pivot {
             },
         }
     }
-
-    /// Leaves out the slot in `Vec<Pivot>`, which the registry counts.
-    fn heap_bytes(&self) -> usize {
-        let saved = &self.saved;
-        let table = match &saved.source {
-            SourceRef::Table(id) => id.capacity(),
-            SourceRef::Model { table, fields } => {
-                table.capacity()
-                    + fields.capacity() * size_of::<ColumnRef>()
-                    + fields
-                        .iter()
-                        .map(|field| field.table.capacity() + field.column.capacity())
-                        .sum::<usize>()
-            }
-            SourceRef::Range { .. } | SourceRef::Invalid => 0,
-        };
-        saved.id.capacity()
-            + table
-            + saved.definition.retained_bytes()
-            + self.cache.as_ref().map_or(0, PivotCache::retained_bytes)
-            + self
-                .layout
-                .as_deref()
-                .map_or(0, PivotLayout::retained_bytes)
-            + self.pending.rows.capacity() * size_of::<u32>()
-            + self
-                .related
-                .as_ref()
-                .map_or(0, |rects| rects.len() * size_of::<SourceRect>())
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -309,26 +279,6 @@ pub(crate) struct PivotRegistry {
 }
 
 impl PivotRegistry {
-    pub(crate) fn retained_bytes(&self) -> usize {
-        // A B-tree entry costs its key and value plus a share of the node.
-        const BTREE_ENTRY_OVERHEAD: usize = 8;
-        let scratch = self.footprints.capacity() * size_of::<Footprint>()
-            + self.anchor_counts.capacity() * size_of::<(CellKey, usize)>();
-        size_of::<Self>()
-            + scratch
-            + self
-                .sheets
-                .values()
-                .map(|pivots| {
-                    size_of::<usize>()
-                        + size_of::<Vec<Pivot>>()
-                        + BTREE_ENTRY_OVERHEAD
-                        + pivots.capacity() * size_of::<Pivot>()
-                        + pivots.iter().map(Pivot::heap_bytes).sum::<usize>()
-                })
-                .sum::<usize>()
-    }
-
     fn pivots_mut(&mut self) -> impl Iterator<Item = &mut Pivot> {
         self.sheets.values_mut().flatten()
     }

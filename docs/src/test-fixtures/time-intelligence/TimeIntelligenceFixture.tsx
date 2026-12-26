@@ -1,11 +1,5 @@
 import { errorText } from "@docs/lib/errors.js";
-import {
-  type ColumnarData,
-  createGrid,
-  type Grid,
-  initSheetwrite,
-  type Workbook,
-} from "@sheetwrite/core";
+import { type ColumnarData, createGrid, type Grid, type Workbook } from "@sheetwrite/core";
 import { createSignal, onCleanup, onMount } from "solid-js";
 
 import "@sheetwrite/core/styles.css";
@@ -178,19 +172,21 @@ export function TimeIntelligenceFixture() {
   onMount(() => {
     const element = host;
     if (!element) return;
-    let is_disposed = false;
+    const removal = new AbortController();
     let grid: Grid | undefined;
     let stop_changes: (() => void) | undefined;
     onCleanup(() => {
-      is_disposed = true;
+      removal.abort();
       stop_changes?.();
       grid?.destroy();
     });
 
-    void initSheetwrite().then(
-      () => {
-        if (is_disposed) return;
-        const mounted = createGrid(element, { workbook, data: data_columns() });
+    void createGrid(element, {
+      workbook,
+      data: data_columns(),
+      signal: removal.signal,
+    }).then(
+      (mounted) => {
         grid = mounted;
         const report_cells = () => {
           const texts = Array.from({ length: PIVOT_ROWS }, (_, row) =>
@@ -208,7 +204,7 @@ export function TimeIntelligenceFixture() {
         report_cells();
       },
       (error: unknown) => {
-        if (!is_disposed) set_status(errorText(error));
+        if (!removal.signal.aborted) set_status(errorText(error));
       },
     );
   });

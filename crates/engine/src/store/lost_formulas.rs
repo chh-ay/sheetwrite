@@ -7,7 +7,7 @@ use crate::calc::{Ast, LostReferences, StructuralEdit, WrittenNames};
 use crate::sheet_handle::SheetHandle;
 use crate::types::{AbsCellKey, CellKey, FormulaEntry};
 
-type CellFilter<'a> = dyn Fn(SheetHandle, u32, u32) -> bool + 'a;
+pub(crate) type CellFilter<'a> = dyn Fn(SheetHandle, u32, u32) -> bool + 'a;
 
 /// A change of a formula's tree on its sheet, then the change back. The way back
 /// can change a tree that the change itself left alone.

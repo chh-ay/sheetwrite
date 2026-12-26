@@ -31,23 +31,22 @@ export function FormattingStage(props: FormattingStageProps) {
   const action = useAction();
 
   onMount(() => {
-    let disposed = false;
+    const removal = new AbortController();
     const stop_waiting = whenNearViewport(host, () => {
       import("./boot.js")
         .then(({ startFormattingBudget: start_formatting_budget }) =>
-          start_formatting_budget(host, formula_host),
+          start_formatting_budget(host, formula_host, removal.signal),
         )
         .then((started) => {
-          if (disposed) return started.dispose();
           set_budget(started);
           set_status("Ready · editing B3:C3");
         })
         .catch((cause: unknown) => {
-          if (!disposed) set_boot_error(errorText(cause));
+          if (!removal.signal.aborted) set_boot_error(errorText(cause));
         });
     });
     onCleanup(() => {
-      disposed = true;
+      removal.abort();
       stop_waiting();
       budget()?.dispose();
     });

@@ -21,11 +21,10 @@ pub use stored_table::StoredRowCount;
 pub use stored_table::StoredTable;
 
 use crate::column_id::{is_a_name, ColumnId};
+use crate::formula::Formula;
 use crate::ids::ObjectId;
 use crate::record::{checked_text, record};
 use crate::text_rules::is_within;
-
-const FORMULA_UNITS_MAX: usize = 8_192;
 
 checked_text! {
     /// A formula names it in brackets, `[Total]`, so it can't hold one.
@@ -37,7 +36,7 @@ checked_text! {
 checked_text! {
     /// With its leading `=`. The engine parses it.
     DaxFormula: |formula: &str| {
-        formula.starts_with('=') && is_within(formula, FORMULA_UNITS_MAX)
+        formula.starts_with('=') && is_within(formula, Formula::UNITS_MAX)
     }
 }
 

@@ -10,14 +10,16 @@ use crate::text_rules::is_within;
 #[cfg(test)]
 pub(crate) mod a1_text;
 
-/// As long as Excel's longest formula.
-const FORMULA_UNITS_MAX: usize = 8_192;
-
 checked_text! {
     /// With its `=`. Whether it can be read is the engine's to check.
     Formula: |formula: &str| {
-        formula.len() > 1 && formula.starts_with('=') && is_within(formula, FORMULA_UNITS_MAX)
+        formula.len() > 1 && formula.starts_with('=') && is_within(formula, Formula::UNITS_MAX)
     }
+}
+
+impl Formula {
+    /// As long as Excel's longest formula.
+    pub const UNITS_MAX: usize = 8_192;
 }
 
 /// What becomes of each formula of an object.

@@ -1,9 +1,9 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { validateDocumentOperationShape } from "../src/document-protocol.js";
+import { buildGrid } from "../src/grid-start.js";
 import {
   type Column,
-  createGrid,
   type DocumentOp,
   type Grid,
   initSheetwrite,
@@ -98,7 +98,7 @@ const grids: Grid[] = [];
 const mount_grid = (): Grid => {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGrid(host, { workbook: workbook() });
+  const grid = buildGrid(host, { workbook: workbook() });
   grids.push(grid);
   return grid;
 };
@@ -277,6 +277,41 @@ describe("saved measures", () => {
     } finally {
       store.dispose();
     }
+  });
+
+  it("holds as many measures and as many calculated columns as each may have", () => {
+    const measures = (count: number) =>
+      Array.from({ length: count }, (_, number) => ({
+        ...revenue_measure,
+        id: `measure${number}`,
+        name: `Measure ${number}`,
+      }));
+    const calculatedColumns = Array.from({ length: 1_024 }, (_, number) => ({
+      id: `column${number}`,
+      name: `Column ${number}`,
+      table: "orders",
+      formula: "=orders[amount] * 2",
+    }));
+    const saved = snapshot([]);
+    const with_measures = (count: number): WorkbookSnapshot => ({
+      ...saved,
+      workbook: {
+        ...saved.workbook,
+        dataModel: { relationships: [], measures: measures(count), calculatedColumns },
+      },
+    });
+
+    const store = SheetwriteStore.fromSnapshot(with_measures(1_024));
+    try {
+      expect(store.getMeasureStatus("measure1023")).toEqual({ status: "ok" });
+      expect(store.setMeasure({ ...revenue_measure, id: "measure0" }).status).toBe("applied");
+    } finally {
+      store.dispose();
+    }
+    expect(validateWorkbookSnapshot(with_measures(1_025))).toMatchObject({
+      ok: false,
+      errors: [{ path: "workbook.dataModel.measures", code: "resource-limit" }],
+    });
   });
 
   it("validates saved measure names and formulas without parsing them in TypeScript", () => {

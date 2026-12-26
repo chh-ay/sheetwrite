@@ -9,13 +9,3 @@ export async function installXlsx(): Promise<void> {
 
   await initSheetwrite({ addons: [xlsx_addon()] });
 }
-
-/**
- * Load `@sheetwrite/charts` on first use and install its add-on. The import is
- * dynamic because the page shows that chart code stays out of the first chunk.
- */
-export async function installCharts(): Promise<void> {
-  const { chartsAddon: charts_addon } = await import("@sheetwrite/charts");
-
-  await initSheetwrite({ addons: [charts_addon()] });
-}

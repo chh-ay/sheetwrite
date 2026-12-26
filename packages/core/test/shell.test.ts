@@ -705,7 +705,7 @@ describe("createSpreadsheetShell", () => {
     const workbook = multi_sheet_workbook();
     const ready: Grid[] = [];
 
-    const shell = createSpreadsheetShell(host, {
+    const shell = await createSpreadsheetShell(host, {
       grid: { workbook, data: makeColumnarData(10), config: { toolbar: true, tabs: true } },
       onReady: (grid) => ready.push(grid),
     });
@@ -729,9 +729,9 @@ describe("createSpreadsheetShell", () => {
     expect(host.contains(root)).toBe(false);
   });
 
-  it("honors live tabs false configuration without creating a second primitive", () => {
+  it("honors live tabs false configuration without creating a second primitive", async () => {
     const host = mountHost();
-    const shell = createSpreadsheetShell(host, {
+    const shell = await createSpreadsheetShell(host, {
       grid: {
         workbook: makeWorkbook(10),
         data: makeColumnarData(10),
@@ -755,9 +755,9 @@ describe("createSpreadsheetShell", () => {
     shell.destroy();
   });
 
-  it("keeps an open tab menu when a cell edit does not change the sheet list", () => {
+  it("keeps an open tab menu when a cell edit does not change the sheet list", async () => {
     const host = mountHost();
-    const shell = createSpreadsheetShell(host, {
+    const shell = await createSpreadsheetShell(host, {
       grid: { workbook: multi_sheet_workbook(), data: makeColumnarData(10) },
     });
     const trigger = host.querySelector<HTMLButtonElement>(
@@ -786,7 +786,7 @@ describe("createSpreadsheetShell", () => {
 
   it("keeps read-only and config wrappers coherent with the shell chrome", async () => {
     const host = mountHost();
-    const shell = createSpreadsheetShell(host, {
+    const shell = await createSpreadsheetShell(host, {
       grid: { workbook: multi_sheet_workbook(), data: makeColumnarData(10) },
     });
 

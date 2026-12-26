@@ -1,7 +1,7 @@
 import type * as WasmBindings from "../pkg/sheetwrite_queries.js";
-import { checkedU32, decodeType, encodeType, packStrings, unpackStrings } from "./encoding.js";
+import { sourceJson, stepsJson } from "./definitions.slop.js";
+import { checkedU32, decodeType, encodeType } from "./encoding.js";
 import { QueryError } from "./errors.js";
-import { encodePlan } from "./plan-wire.js";
 import type {
   QueryBatch,
   QueryColumn,
@@ -24,9 +24,6 @@ const DEFAULT_LIMITS: QueryLimits = {
   maxOutputBytes: 256 * 1024 * 1024,
   maxSteps: 256,
 };
-const JSON_FORMAT = 0;
-const CSV_FORMAT = 1;
-const DEFAULT_CSV_DELIMITER = 44;
 
 function invoke<T>(wasm: WasmModule, operation: () => T): T {
   try {
@@ -36,7 +33,7 @@ function invoke<T>(wasm: WasmModule, operation: () => T): T {
       try {
         throw new QueryError({
           code: cause.takeCode(),
-          column: cause.takeColumn() || null,
+          column: cause.takeColumn() ?? null,
           step: cause.step ?? null,
           row: cause.row ?? null,
         });
@@ -52,14 +49,12 @@ function invoke<T>(wasm: WasmModule, operation: () => T): T {
 function import_column(
   wasm: WasmModule,
   column: QueryColumn,
-  rows: number,
 ): InstanceType<WasmModule["ColumnBuilder"]> {
-  const metadata = packStrings([column.id, column.name, ...column.errorPool]);
   const builder = new wasm.ColumnBuilder(
     encodeType(column.type),
-    checkedU32(rows),
-    metadata.bytes,
-    metadata.offsets,
+    column.id,
+    column.name,
+    [...column.errorPool],
     column.validity,
     column.errorRows,
     column.errorCodes,
@@ -104,7 +99,7 @@ function import_batch(wasm: WasmModule, source: QueryBatch): WasmBatch {
 
   try {
     for (const column of source.columns) {
-      batch.addColumn(import_column(wasm, column, source.rowCount));
+      batch.addColumn(import_column(wasm, column));
     }
 
     return batch;
@@ -115,18 +110,10 @@ function import_batch(wasm: WasmModule, source: QueryBatch): WasmBatch {
 }
 
 function export_column(column: WasmColumn): QueryColumn {
-  const [id, name, ...error_pool] = unpackStrings(
-    column.takeMetadata(),
-    column.takeMetadataOffsets(),
-  );
-  if (id === undefined || name === undefined) {
-    throw new Error("Query engine returned incomplete column metadata");
-  }
-
   const state = {
-    id,
-    name,
-    errorPool: error_pool,
+    id: column.id,
+    name: column.name,
+    errorPool: column.takeErrorPool(),
     validity: column.takeValidity(),
     errorRows: column.takeErrorRows(),
     errorCodes: column.takeErrorCodes(),
@@ -198,44 +185,14 @@ function with_runner<T>(
   }
 }
 
-function parse(
-  wasm: WasmModule,
-  runner: WasmRunner,
-  bytes: Uint8Array,
-  source: QuerySource,
-): QueryBatch {
-  const names = packStrings(source.columns.flatMap((column) => [column.id, column.name]));
-  const types = Uint8Array.from(source.columns, (column) => encodeType(column.type));
-  const path = packStrings(source.format === "json" ? (source.path ?? []) : []);
-  const options =
-    source.format === "csv"
-      ? Uint32Array.of(
-          checkedU32(source.delimiter ?? DEFAULT_CSV_DELIMITER),
-          source.headers === false ? 0 : 1,
-          source.emptyIsNull === false ? 0 : 1,
-        )
-      : new Uint32Array();
-  const schema = new wasm.QuerySchema(types, names.bytes, names.offsets);
-
-  // parseSource consumes the schema even when Rust returns a source failure.
-  return export_batch(
-    runner.parseSource(
-      bytes,
-      schema,
-      source.format === "json" ? JSON_FORMAT : CSV_FORMAT,
-      options,
-      path.bytes,
-      path.offsets,
-    ),
-  );
-}
-
 /** The adapter only transfers buffers; Rust owns source parsing and step semantics. */
 export function createEngine(wasm: WasmModule): QueryEngine {
   return {
     parse(bytes: Uint8Array, source: QuerySource, limits?: Partial<QueryLimits>): QueryBatch {
       return invoke(wasm, () =>
-        with_runner(wasm, limits, (runner) => parse(wasm, runner, bytes, source)),
+        with_runner(wasm, limits, (runner) =>
+          export_batch(runner.parseSource(bytes, sourceJson(source))),
+        ),
       );
     },
 
@@ -251,16 +208,8 @@ export function createEngine(wasm: WasmModule): QueryEngine {
             runner.addInput(input.id, import_batch(wasm, input.batch));
           }
 
-          const plan = encodePlan(steps);
-          return export_batch(
-            runner.execute(
-              import_batch(wasm, source),
-              plan.codes,
-              plan.numbers,
-              plan.text,
-              plan.offsets,
-            ),
-          );
+          const definition = stepsJson(steps);
+          return export_batch(runner.execute(import_batch(wasm, source), definition));
         }),
       );
     },

@@ -3,14 +3,19 @@ use sheetwrite_base::JsonKind;
 
 use crate::address::A1Reference;
 use crate::edits::cell_input::{name_of, CellInputs};
+use crate::edits::cell_styles::CellStyles;
+use crate::edits::copied_parts::CopiedParts;
 use crate::edits::result::Problems;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{checked_list, choice, entries_from_json, Choice, Fields, Input, RecordError};
+use crate::sort_keys::{CustomList, SortKeys};
 use crate::style::{place_in_style, Style};
 
 choice! {
     EditAction {
         WriteCells = "writeCells",
+        CopyCells = "copyCells",
+        FillCells = "fillCells",
         ClearCells = "clearCells",
         EnterText = "enterText",
         SetCellStyle = "setCellStyle",
@@ -48,12 +53,69 @@ impl ClearedParts {
     }
 }
 
+choice! {
+    /// How a fill goes on from its source.
+    FillKind {
+        /// Repeats the source, as Ctrl+D does.
+        Copy = "copy",
+        /// What dragging the corner does: it goes on with a series, and copies one number.
+        Auto = "auto",
+        /// As `auto`, and counts one number up, too.
+        Series = "series",
+        /// From the first date, by one of these for each cell.
+        Days = "days",
+        Weekdays = "weekdays",
+        Months = "months",
+        Years = "years",
+    }
+}
+
+checked_list! {
+    /// Lists of words that a series goes on with, besides the days and months.
+    #[derive(Default)]
+    FillLists of CustomList, up to 1_000
+}
+
+#[derive(Clone, Debug)]
+pub struct FillRule {
+    pub kind: FillKind,
+    pub lists: FillLists,
+}
+
+choice! {
+    /// Where the cells after inserted ones go.
+    InsertShift {
+        Down = "down",
+        Right = "right",
+    }
+}
+
+choice! {
+    /// Where the cells after deleted ones go.
+    DeleteShift {
+        Up = "up",
+        Left = "left",
+    }
+}
+
+choice! {
+    DestinationMode {
+        /// Overwrites the cells there, as Excel's Cut and Paste does.
+        Replace = "replace",
+        /// Makes room for whole rows or columns, as Excel's Insert Cut Cells does.
+        Insert = "insert",
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum Edit {
     /// A target of one cell is the first cell of a block.
     WriteCells {
         target: A1Reference,
-        values: CellInputs,
+        /// Left out only when there are styles.
+        values: Option<CellInputs>,
+        /// For cells from outside, such as a paste from another program.
+        styles: Option<Box<CellStyles>>,
     },
     /// Reads the text as if someone typed it in each of the cells. A formula is
     /// written for the first one.
@@ -63,10 +125,47 @@ pub enum Edit {
         target: A1Reference,
         style: Box<Style>,
     },
+    /// Repeats the source when the target has room for whole copies of it.
+    CopyCells {
+        source: A1Reference,
+        target: A1Reference,
+        /// Everything without it.
+        parts: Option<CopiedParts>,
+    },
+    /// The target has the same rows or the same columns as the source, beside it. Several
+    /// areas leave out the rows between them.
+    FillCells {
+        source: A1Reference,
+        target: A1Reference,
+        rule: FillRule,
+        /// As with [`Self::CopyCells`].
+        parts: Option<CopiedParts>,
+    },
     ClearCells {
         target: A1Reference,
         /// Only the content without it, as Excel's Delete key does.
         parts: Option<ClearedParts>,
+    },
+    /// Whole rows and columns need no `shift`.
+    InsertCells {
+        target: A1Reference,
+        shift: Option<InsertShift>,
+    },
+    DeleteCells {
+        target: A1Reference,
+        shift: Option<DeleteShift>,
+    },
+    MoveCells {
+        source: A1Reference,
+        start_cell: A1Reference,
+        /// [`DestinationMode::Replace`] without it.
+        destination_mode: Option<DestinationMode>,
+    },
+    /// Moves the cells of each row together. Whole columns end where the sheet does.
+    SortRows {
+        target: A1Reference,
+        keys: SortKeys,
+        has_header_row: Option<bool>,
     },
     /// Planning refuses it by its name.
     NotSupported(EditAction),
@@ -85,6 +184,10 @@ enum UnknownAction {
 impl Edit {
     pub const COUNT_MAX: usize = 10_000;
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one short arm for each kind of edit, best read as one list"
+    )]
     fn read(input: &mut Input<'_, '_>) -> Result<Self, UnknownAction> {
         if input.kind() != Some(JsonKind::Object) {
             return Err(UnknownAction::NoEdit(name_of(input.kind())));
@@ -98,10 +201,39 @@ impl Edit {
 
         Ok(match action {
             EditAction::WriteCells => {
-                let fields = Fields::open(input, &["action", "target", "values"]);
+                let known = ["action", "target", "values", "styles", "cellStyles"];
+                let fields = Fields::open(input, &known);
+                let has_styles = fields.has("styles") || fields.has("cellStyles");
+                let values = (fields.has("values") || !has_styles)
+                    .then(|| fields.read("values", CellInputs::read));
                 Self::WriteCells {
                     target: fields.field("target"),
-                    values: fields.read("values", CellInputs::read),
+                    styles: has_styles
+                        .then(|| Box::new(CellStyles::read(&fields, values.as_ref()))),
+                    values,
+                }
+            }
+            EditAction::CopyCells => {
+                let fields = Fields::open(input, &["action", "source", "target", "parts"]);
+                Self::CopyCells {
+                    source: fields.field("source"),
+                    target: fields.field("target"),
+                    parts: read_copied_parts(&fields),
+                }
+            }
+            EditAction::FillCells => {
+                let known = ["action", "source", "target", "fill", "customLists", "parts"];
+                let fields = Fields::open(input, &known);
+                let kind: Option<FillKind> = fields.field("fill");
+                let lists: Option<FillLists> = fields.field("customLists");
+                Self::FillCells {
+                    source: fields.field("source"),
+                    target: fields.field("target"),
+                    rule: FillRule {
+                        kind: kind.unwrap_or(FillKind::Copy),
+                        lists: lists.unwrap_or_default(),
+                    },
+                    parts: read_copied_parts(&fields),
                 }
             }
             EditAction::ClearCells => {
@@ -125,11 +257,39 @@ impl Edit {
                     style: fields.field("style"),
                 }
             }
-            EditAction::InsertCells
-            | EditAction::DeleteCells
-            | EditAction::MoveCells
-            | EditAction::SortRows
-            | EditAction::SetColumnLayout
+            EditAction::InsertCells => {
+                let fields = Fields::open(input, &["action", "target", "shift"]);
+                Self::InsertCells {
+                    target: fields.field("target"),
+                    shift: fields.field("shift"),
+                }
+            }
+            EditAction::DeleteCells => {
+                let fields = Fields::open(input, &["action", "target", "shift"]);
+                Self::DeleteCells {
+                    target: fields.field("target"),
+                    shift: fields.field("shift"),
+                }
+            }
+            EditAction::MoveCells => {
+                let known = ["action", "source", "startCell", "destinationMode"];
+                let fields = Fields::open(input, &known);
+                Self::MoveCells {
+                    source: fields.field("source"),
+                    start_cell: fields.field("startCell"),
+                    destination_mode: fields.field("destinationMode"),
+                }
+            }
+            EditAction::SortRows => {
+                let known = ["action", "target", "keys", "hasHeaderRow"];
+                let fields = Fields::open(input, &known);
+                Self::SortRows {
+                    target: fields.field("target"),
+                    keys: fields.field("keys"),
+                    has_header_row: fields.field("hasHeaderRow"),
+                }
+            }
+            EditAction::SetColumnLayout
             | EditAction::SetRowLayout
             | EditAction::SetSheetObject
             | EditAction::RemoveSheetObject
@@ -141,6 +301,11 @@ impl Edit {
             | EditAction::UpdateWorkbookSettings => Self::NotSupported(action),
         })
     }
+}
+
+fn read_copied_parts(fields: &Fields<'_, '_>) -> Option<CopiedParts> {
+    let has_parts = fields.has("parts");
+    has_parts.then(|| fields.read("parts", CopiedParts::read))?
 }
 
 /// Reads a list of edits.

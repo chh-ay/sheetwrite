@@ -153,7 +153,7 @@ const attribution = [
   await attributeEntry({
     assetFiles: attributionAssetFiles,
     bundler: "next",
-    eagerImports: ["@sheetwrite/core#createGrid", "@sheetwrite/core#initSheetwrite"],
+    eagerImports: ["@sheetwrite/core#createGrid"],
     entry: "app/attribution/page.tsx",
     name: "core-first-paint",
     opaqueAssetFiles: attributionAssetFiles.filter((path) => polyfillUrls.has(path)),

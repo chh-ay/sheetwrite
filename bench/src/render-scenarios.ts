@@ -127,7 +127,7 @@ export interface RenderBenchAdapter {
   readonly id: "sheetwrite" | "handsontable";
   readonly initialRowCount: number;
   readonly colCount: number;
-  mount(host: HTMLElement): void;
+  mount(host: HTMLElement): void | Promise<void>;
   isMountedAndAccessible(): boolean;
   rowCount(): number;
   cellValue(row: number, col: number): unknown;

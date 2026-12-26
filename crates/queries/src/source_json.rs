@@ -4,8 +4,9 @@ use crate::budget::OutputBudget;
 use crate::buffers::{at, at_mut};
 use crate::column::{Batch, Column, Value};
 use crate::execute::push_converted;
-use crate::plan::{ColumnSpec, Diagnostic, ErrorPolicy, Limits};
+use crate::limits::{Diagnostic, Limits};
 use sheetwrite_base::{JsonError, JsonKind, JsonReader};
+use sheetwrite_document::JsonSource;
 
 impl From<JsonError> for Diagnostic {
     fn from(_: JsonError) -> Self {
@@ -22,12 +23,12 @@ struct Target<'a> {
 
 pub(crate) fn parse(
     bytes: &[u8],
-    specs: &[ColumnSpec],
-    path: &[String],
+    source: &JsonSource,
     limits: &Limits,
 ) -> Result<Batch, Diagnostic> {
+    let columns = source.columns.as_slice().iter().cloned();
     let mut target = Target {
-        columns: specs.iter().cloned().map(Column::new).collect(),
+        columns: columns.map(Column::new).collect(),
         rows: 0,
         limits,
         budget: OutputBudget::new(limits),
@@ -36,7 +37,7 @@ pub(crate) fn parse(
     crate::column::validate_names(&target.columns)?;
 
     let mut reader = JsonReader::new(bytes);
-    follow_path(&mut reader, &mut target, path)?;
+    follow_path(&mut reader, &mut target, source.path.as_slice())?;
     reader.end()?;
 
     Batch::new(target.columns, target.rows, limits)
@@ -129,28 +130,23 @@ fn scalar(
     match reader.kind()? {
         JsonKind::Null => {
             reader.null()?;
-            push_converted(column, Value::Null, ErrorPolicy::Error, budget)
+            push_converted(column, Value::Null, budget)
         }
         JsonKind::Bool => {
             let value = reader.bool()?;
-            push_converted(column, Value::Logical(value), ErrorPolicy::Error, budget)
+            push_converted(column, Value::Logical(value), budget)
         }
         JsonKind::Number => {
             let value = reader.number()?;
-            push_converted(column, Value::Number(value), ErrorPolicy::Error, budget)
+            push_converted(column, Value::Number(value), budget)
         }
         JsonKind::String => {
             let value = reader.string()?;
-            push_converted(column, Value::Text(&value), ErrorPolicy::Error, budget)
+            push_converted(column, Value::Text(&value), budget)
         }
         JsonKind::Array | JsonKind::Object => {
             reader.skip()?;
-            push_converted(
-                column,
-                Value::Error("conversion"),
-                ErrorPolicy::Error,
-                budget,
-            )
+            push_converted(column, Value::Error("conversion"), budget)
         }
     }
 }

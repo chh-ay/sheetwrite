@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 
 import {
-  createGridFromSnapshot,
+  createGrid,
   type Grid,
   initSheetwrite,
   type PivotDefinition,
@@ -134,7 +134,8 @@ it("keeps a query output table's relationship through a refresh that updates the
   const host = document.createElement("div");
   document.body.appendChild(host);
   let feed = "Region,Total\nNorth,5\nSouth,7\n";
-  const grid = createGridFromSnapshot(host, snapshot(), {
+  const grid = await createGrid(host, {
+    snapshot: snapshot(),
     addons: {
       queries: {
         fetchSource: async () => ({ kind: "bytes", bytes: new TextEncoder().encode(feed) }),

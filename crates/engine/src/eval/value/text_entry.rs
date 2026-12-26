@@ -3,6 +3,8 @@
 
 use std::borrow::Cow;
 
+use sheetwrite_document::CellInput;
+
 pub use super::text_value::DateOrder;
 use super::text_value::{
     date_and_time, decimal, dressed_number, folded_digits, iso_date_and_time, short_amount,
@@ -14,6 +16,10 @@ pub(crate) struct Entry {
     pub(crate) number: f64,
     pub(crate) format: EntryFormat,
 }
+
+/// What a typed text makes in a cell, and the code of the number format that shows it as typed,
+/// empty for General.
+pub(crate) type TypedInput = (CellInput<'static>, Cow<'static, str>);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -327,6 +333,18 @@ pub(crate) fn read_entry(text: &str, conventions: &Conventions) -> Option<Entry>
         .read_common(text)
         .or_else(|| iso_date_and_time(text, b' '))
         .or_else(|| read_any(text, conventions))
+}
+
+/// `1/2%`, a fraction without a whole number. Excel reads it only in a cell that has a number
+/// format; in any other cell, and in a file, it stays text.
+pub(crate) fn percent_fraction(text: &str, conventions: &Conventions) -> Option<Entry> {
+    let number = conventions.us_number(text.trim_matches(' '))?;
+    if !number.ends_with('%') || !number.contains('/') {
+        return None;
+    }
+
+    let (sign, fraction) = number.split_at(usize::from(number.starts_with(['+', '-'])));
+    dressed_number(&format!("{sign}0 {fraction}"))
 }
 
 /// [`read_entry`] of a text in any form.

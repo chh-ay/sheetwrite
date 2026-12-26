@@ -50,12 +50,15 @@ export {
 export {
   type EngineFamily,
   type EngineModules,
-  type EngineOptions,
   type EngineSource,
   loadEngineFamilies,
 } from "./engine.js";
 
-export { type EngineMemoryReleaseReport, releaseEngineMemory } from "./engine-memory.js";
+export {
+  engineMemoryBytes,
+  type EngineMemoryReleaseReport,
+  releaseEngineMemory,
+} from "./engine-memory.js";
 
 export {
   isSheetwriteError,
@@ -89,14 +92,9 @@ export { DEFAULT_XLSX_RESOURCE_LIMITS, XlsxResourceError } from "./xlsx-resource
 
 export { withXlsxFormulaEngine, type XlsxFormulaEngine } from "./xlsx-formulas.js";
 
-export {
-  createGrid,
-  DEFAULT_THEME,
-  type InitSheetwriteOptions,
-  initSheetwrite,
-  isSheetwriteReady,
-  resolveThemeFromCss,
-} from "./grid.js";
+export { DEFAULT_THEME, initSheetwrite, isSheetwriteReady, resolveThemeFromCss } from "./grid.js";
+
+export { createGrid } from "./grid-start.js";
 
 export { type GridSkeletonOptions, renderGridSkeleton } from "./skeleton.js";
 
@@ -119,38 +117,12 @@ export { ICON_NAMES, type IconName } from "./icons/icon-names.js";
 export { formatNumber } from "./number-texts.js";
 
 export {
-  createGridFromSnapshot,
   MemoryPersistenceAdapter,
   PersistenceError,
   type PersistenceErrorCode,
-  type SnapshotGridOptions,
 } from "./persistence.js";
 
 export { PIVOT_CALCULATED_FIELD_BASE, PIVOT_GROUP_FIELD_BASE } from "./pivot-calculations.js";
-
-export {
-  assertRuntimeResourceSnapshot,
-  type BoundaryDirection,
-  type BoundaryOperationStats,
-  type BoundaryTransferKind,
-  createRuntimeResourceSnapshot,
-  decodeStoreMemoryStats,
-  diffRuntimeResourcePhases,
-  emptyStoreMemoryStats,
-  observeRuntimeMemory,
-  RUNTIME_RESOURCE_SCHEMA_VERSION,
-  type RuntimeMemoryObservation,
-  type RuntimeResourceOperation,
-  type RuntimeResourcePhase,
-  type RuntimeResourcePhaseDelta,
-  type RuntimeResourceSnapshot,
-  STORE_MEMORY_HASH_ESTIMATE_VERSION,
-  STORE_MEMORY_PROTOCOL_VERSION,
-  type StoreMemoryBreakdown,
-  type TransientResourcePeak,
-  WASM_MEMORY_OWNERS,
-  type WasmMemoryOwner,
-} from "./resource-accounting.js";
 
 export {
   createRowBridge,
@@ -345,7 +317,11 @@ export type {
   GridCommandStateChangeEvent,
   GridConfig,
   GridEvents,
+  CreateGridOptions,
+  EngineOptions,
   GridOptions,
+  GridSettings,
+  GridStartOptions,
   GridPanel,
   GridPresentation,
   GridTransaction,
@@ -441,7 +417,6 @@ export type {
   ReplacePreview,
   ReplaceResult,
   ResolvedCell,
-  ResourceOwnerBytes,
   RestoreProvenance,
   RibbonConfig,
   RibbonMode,
@@ -504,6 +479,7 @@ export type {
   Transaction,
   TransactionApplicationOptions,
   TransactionResourceLimits,
+  TransientResourcePeak,
   ValidationErrorStyle,
   ValidationPolicy,
   VersionBatchMember,

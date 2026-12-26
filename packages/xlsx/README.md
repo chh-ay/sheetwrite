@@ -23,6 +23,8 @@ import { xlsxAddon } from "@sheetwrite/xlsx";
 await initSheetwrite({ addons: [xlsxAddon()] });
 ```
 
+A page with a grid passes the add-on to `createGrid` instead, and does not call `initSheetwrite`: `await createGrid(host, { workbook, engine: { addons: [xlsxAddon()] } })`.
+
 Installing the add-on again is a no-op. Importing `@sheetwrite/xlsx` itself is side-effect free. `sheetwriteWorkbookBackend`, `sheetwriteTableImportBackend` and `sheetwriteTableExportBackend` are public for hosts that compose their own add-on.
 
 Without the add-on, core XLSX functions identify the missing optional package. CSV and TSV do not require this package.

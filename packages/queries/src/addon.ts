@@ -96,7 +96,7 @@ export function querySessionOf(grid: Grid): Promise<QuerySession> {
       "query",
       errorMessage(
         "query-session-missing",
-        "Sheetwrite: this grid has no query session. Install queriesAddon({ fetchSource }) through initSheetwrite before creating the grid.",
+        "Sheetwrite: this grid has no query session. Pass queriesAddon({ fetchSource }) to createGrid as `engine: { addons: [...] }`, or install it with initSheetwrite before a component makes the grid.",
       ),
       { context: { backend: "queries" }, retryable: false },
     ),

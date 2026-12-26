@@ -30,8 +30,7 @@
     "**/*.yaml",
     "**/*.toml",
     "**/*.vue",
-    "bun.lock",
-    "bench/src/matched-formula-harness.ts"
+    "bun.lock"
   ],
   "sortImports": {
     "newlinesBetween": true

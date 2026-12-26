@@ -5,7 +5,8 @@ import {
   changeExternalLinkSource,
   updateExternalLinks,
 } from "../src/external-links.js";
-import { createGrid, type ExternalLink, type Grid, initSheetwrite } from "../src/index.js";
+import { buildGrid } from "../src/grid-start.js";
+import { type ExternalLink, type Grid, initSheetwrite } from "../src/index.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { makeWorkbook } from "./fixtures.js";
 
@@ -35,7 +36,7 @@ function linked_grid(): Grid {
   workbook.externalLinks = [link("Budget.xlsx", 7), link("Sales.xlsx", 5)];
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGrid(host, { workbook });
+  const grid = buildGrid(host, { workbook });
   grids.push(grid);
   grid.applyTransaction({
     patches: [

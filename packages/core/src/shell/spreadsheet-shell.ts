@@ -6,7 +6,8 @@
 
 import { h } from "../dom.js";
 import { focusInto } from "../focus-exit.js";
-import { createGridController, type GridController } from "../grid-controller.js";
+import { buildGridController, type GridController } from "../grid-controller.js";
+import { prepareGrid } from "../grid-start.js";
 import { DEFAULT_THEME } from "../grid.js";
 import { sheetTabsModule } from "../lazy-ui.js";
 import { noticeCenterFor } from "../notices.js";
@@ -15,11 +16,11 @@ import { Scope } from "../scope.js";
 import { changesSheetTabs, insertSheet, sheetTabActions } from "../sheet-commands.js";
 import type { SheetTabs } from "../sheet-tabs.js";
 import type { Selection, SheetId } from "../types/coordinates.js";
+import type { CreateGridOptions } from "../types/grid-start.js";
 import type {
   CommandFlags,
   Grid,
   GridConfig,
-  GridOptions,
   IconOverrides,
   RibbonConfig,
   ToolbarItem,
@@ -125,8 +126,8 @@ function mount_ribbon(
 
 /** Options for {@link createSpreadsheetShell}: its grid, toolbar or ribbon, and event callbacks. */
 export interface SpreadsheetShellOptions {
-  /** Options for the single grid the shell owns. `initSheetwrite` must already be awaited. */
-  grid: GridOptions;
+  /** Options for the single grid the shell owns, as for `createGrid`. */
+  grid: CreateGridOptions;
   /** Toolbar items (default: every command the grid config's flags show, with Export). */
   toolbar?: readonly ToolbarItem[];
   /** Use an Excel-style ribbon instead of the toolbar; an object sets its layout. */
@@ -197,17 +198,18 @@ function shell_grid_config(config: GridConfig | undefined): GridConfig {
  * Mount a complete spreadsheet shell into `host`. It has a toolbar row, a
  * formula row (name box + formula bar), the grid, and a bottom row with sheet
  * tabs and a selection status. The host must have a real size; the shell
- * fills it.
+ * fills it. It loads the engine as `createGrid` does.
  *
  * @param host - Element the shell is appended to and fills; give it a size.
  * @param options - Options for the grid the shell creates, the toolbar or
  *   ribbon, and event callbacks.
  */
-export function createSpreadsheetShell(
+export async function createSpreadsheetShell(
   host: HTMLElement,
   options: SpreadsheetShellOptions,
-): SpreadsheetShell {
+): Promise<SpreadsheetShell> {
   assertRibbonConfig(options.ribbon);
+  await prepareGrid(options.grid);
 
   const toolbar_row = h("div", "sheetwrite-shell-row sheetwrite-shell-toolbar-row");
   const formula_row = h("div", "sheetwrite-shell-row sheetwrite-shell-formula-row");
@@ -234,7 +236,7 @@ export function createSpreadsheetShell(
 
   let controller: GridController;
   try {
-    controller = createGridController(
+    controller = buildGridController(
       grid_host,
       { ...options.grid, config: shell_grid_config(options.grid.config) },
       {

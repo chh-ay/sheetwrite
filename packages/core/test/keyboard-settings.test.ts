@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { expectSame } from "../../../test/expect-same.js";
-import { createGridController } from "../src/grid-controller.js";
+import { buildGridController } from "../src/grid-controller.js";
 import { GridImpl, initSheetwrite } from "../src/grid.js";
 import { DEFAULT_BINDINGS, Keymap } from "../src/keymap.js";
 import { SheetwriteStore } from "../src/store.js";
@@ -479,7 +479,7 @@ describe("where the panel opens", () => {
     Object.defineProperties(host, { clientWidth: { value: 900 }, clientHeight: { value: 500 } });
     document.body.append(host);
     const received: Bindings[] = [];
-    const controller = createGridController(
+    const controller = buildGridController(
       host,
       {
         workbook: {

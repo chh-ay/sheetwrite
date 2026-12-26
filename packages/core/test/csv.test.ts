@@ -3,7 +3,8 @@ import { beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { openCsv, previewCsv } from "../src/csv/read-csv.js";
 import { exportCsv } from "../src/csv/write-csv.js";
 import { releaseEngineMemory } from "../src/engine-memory.js";
-import { createGrid, initSheetwrite } from "../src/grid.js";
+import { buildGrid } from "../src/grid-start.js";
+import { initSheetwrite } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { CellScalar, CsvReadOptions, CsvExportOptions, DocumentOp } from "../src/types.js";
@@ -304,7 +305,7 @@ describe("a grid of an opened file", () => {
     try {
       const { workbook } = await openCsv("name,n\nAda,1\n");
       using store = workbook;
-      const grid = createGrid(host, { workbook });
+      const grid = buildGrid(host, { workbook });
       expect(grid.store.getCell({ sheet: "sheet-1", row: 1, col: 0 }).resolved).toBe("Ada");
       grid.destroy();
       expect(values(store)[1]).toEqual(["Ada", 1]);
@@ -318,7 +319,7 @@ describe("a grid of an opened file", () => {
     using store = store_of([["Ada", 1]]);
     const texts = await downloads(async (host) => {
       for (const presentation of ["data-grid", "spreadsheet"] as const) {
-        const grid = createGrid(host, { workbook: store, presentation });
+        const grid = buildGrid(host, { workbook: store, presentation });
         await grid.downloadCsv("people.csv");
         grid.destroy();
       }
@@ -329,7 +330,7 @@ describe("a grid of an opened file", () => {
   it("names the columns that the scope writes", async () => {
     using store = store_of([["Ada", 1, "x"]]);
     const texts = await downloads(async (host) => {
-      const grid = createGrid(host, { workbook: store, presentation: "data-grid" });
+      const grid = buildGrid(host, { workbook: store, presentation: "data-grid" });
       grid.hideColumns([1]);
       await grid.downloadCsv("people.csv");
       await grid.downloadCsv("people.csv", { scope: "allUsedCells", headerRow: undefined });
@@ -345,7 +346,7 @@ describe("a grid of an opened file", () => {
     using store = store_of([["Ada", 1]]);
     const reason = new Error("not any more");
     const texts = await downloads(async (host) => {
-      const grid = createGrid(host, { workbook: store });
+      const grid = buildGrid(host, { workbook: store });
       const download = grid.downloadCsv("people.csv", { signal: AbortSignal.abort(reason) });
       await expect(download).rejects.toBe(reason);
       grid.destroy();

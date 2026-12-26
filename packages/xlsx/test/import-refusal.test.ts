@@ -93,11 +93,11 @@ it.each(MALFORMED)("fromXlsxWorkbook refuses %s", async (_name, bytes, options, 
 let grid: Grid;
 let host: HTMLDivElement;
 let restore_canvas: () => void;
-beforeEach(() => {
+beforeEach(async () => {
   restore_canvas = installCanvasTestStubs();
   host = document.createElement("div");
   document.body.append(host);
-  grid = createGrid(host, {
+  grid = await createGrid(host, {
     workbook: {
       activeSheet: "s1",
       sheets: [

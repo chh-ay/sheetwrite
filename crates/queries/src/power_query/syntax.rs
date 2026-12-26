@@ -3,7 +3,7 @@
 
 use std::cell::Cell;
 
-use crate::plan::CompareOp;
+use sheetwrite_document::QueryOperator;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Junction {
@@ -28,7 +28,7 @@ pub(crate) enum Kind {
     Let(Vec<(String, Expr)>, Box<Expr>),
     Not(Box<Expr>),
     Negate(Box<Expr>),
-    Compare(CompareOp, Box<Expr>, Box<Expr>),
+    Compare(QueryOperator, Box<Expr>, Box<Expr>),
     /// A chain of one logical operator, flat however long it is.
     Junction(Junction, Vec<Expr>),
     Arithmetic(Box<Expr>, Box<Expr>),

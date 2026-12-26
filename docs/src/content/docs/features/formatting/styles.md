@@ -40,7 +40,7 @@ grid.applyTransaction({
 <summary>Full setup</summary>
 
 ```ts compile title="Theme and cell style"
-import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
+import { createGrid, type Workbook } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
 const host = document.querySelector<HTMLElement>("#grid");
@@ -62,8 +62,7 @@ const workbook: Workbook = {
   ],
 };
 
-await initSheetwrite();
-const grid = createGrid(host, {
+const grid = await createGrid(host, {
   workbook,
   theme: { headerBg: "#e8eef7", headerFg: "#1f3a5f" },
 });
@@ -274,22 +273,22 @@ In a development build (one where your bundler sets `process.env.NODE_ENV` to `"
 The page's stylesheets do not reach into a shadow root, so a grid mounted in one needs the stylesheet adopted by that root. `styles.css` is a single file with no `@import`, so the browser loads it as a CSS module script: the import gives a `CSSStyleSheet` for the root's `adoptedStyleSheets`. Every root that adopts it shares the one sheet, so ten grids parse the CSS once. This web component mounts a grid in its own shadow root:
 
 ```ts prelude="theming" partial="defines a custom element for a page to use" title="Mount a grid in a shadow root"
-import { createGrid, initSheetwrite, type Grid } from "@sheetwrite/core";
+import { createGrid } from "@sheetwrite/core";
 import sheetwrite from "@sheetwrite/core/styles.css" with { type: "css" };
 
 class SalesGrid extends HTMLElement {
-  #grid: Grid | undefined;
+  #removed: AbortController | undefined;
 
-  async connectedCallback(): Promise<void> {
+  connectedCallback(): void {
     const root = this.shadowRoot ?? this.attachShadow({ mode: "open" });
     root.adoptedStyleSheets = [sheetwrite];
     const host = document.createElement("div");
     host.style.height = "100%";
     root.replaceChildren(host);
 
-    await initSheetwrite();
-    if (!this.isConnected) return; // removed while the engine loaded
-    this.#grid = createGrid(host, {
+    const { signal } = (this.#removed = new AbortController());
+    const started = createGrid(host, {
+      signal, // gives up a start that is still running
       workbook: {
         activeSheet: "sales",
         sheets: [
@@ -309,11 +308,19 @@ class SalesGrid extends HTMLElement {
         columns: { product: ["Notebook", "Pen", "Folder"], amount: [12, 4, 9] },
       },
     });
+    started.then(
+      (grid) => {
+        if (signal.aborted) grid.destroy();
+        else signal.addEventListener("abort", () => grid.destroy());
+      },
+      (error: unknown) => {
+        if (!signal.aborted) throw error;
+      },
+    );
   }
 
   disconnectedCallback(): void {
-    this.#grid?.destroy();
-    this.#grid = undefined;
+    this.#removed?.abort();
   }
 }
 

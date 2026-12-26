@@ -9,7 +9,6 @@ import type {
 } from "../src/history-archive.js";
 import {
   type CommittedTransaction,
-  createGridFromSnapshot,
   type DocumentOp,
   type ExternalLink,
   type Grid,
@@ -18,6 +17,7 @@ import {
   type SavedQuery,
   type WorkbookSnapshot,
 } from "../src/index.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import { SyncCoordinator } from "../src/sync-entry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 
@@ -139,7 +139,7 @@ async function client(adapter: MemoryPersistenceAdapter, author_id: string): Pro
   const loaded = await adapter.load(DOCUMENT);
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, loaded);
+  const grid = gridFromSnapshot(host, loaded);
   const sync = new SyncCoordinator(grid, adapter, {
     documentId: DOCUMENT,
     serverVersion: loaded.version ?? 0,

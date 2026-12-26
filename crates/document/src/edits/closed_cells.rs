@@ -1,17 +1,20 @@
-//! The cells that protected ranges close to the caller.
+//! What protected ranges and protected sheets close to the caller.
 
 use std::iter::repeat;
 
 use sheetwrite_base::{Area, Axis, CellPos};
 
 use crate::edits::apply::Permissions;
-use crate::edits::problems::{refused_by_reason, RefusedCells};
+use crate::edits::problems::{
+    locked_by_format_problem, refused_by_reason, sheet_problem, RefusedCells,
+};
 use crate::edits::target::{cells_of, Target};
-use crate::edits::workbook::{LockState, ProtectedWorkbook};
+use crate::edits::workbook::{EditedSheet, LockState, ProtectedWorkbook};
 use crate::formula::{EndFromCell, Formula, ReferenceFromCell};
 use crate::ids::SheetId;
-use crate::problem::ProblemCode;
+use crate::problem::{Problem, ProblemCode};
 use crate::protected_range::ProtectedRange;
+use crate::sheet_protection::SheetAction;
 
 /// Cells that lie together and are closed for the same reason.
 pub(super) struct ClosedCells {
@@ -46,8 +49,63 @@ impl ClosedBy {
     }
 }
 
-/// The cells of the target that the caller may not write, by range and reason.
-pub(super) fn refused_cells(
+/// Why a sheet that is protected as a whole doesn't allow this.
+pub(super) fn refused_on_sheet(
+    sheet: &EditedSheet,
+    action: SheetAction,
+    workbook: &dyn ProtectedWorkbook,
+) -> Option<Problem> {
+    let protection = workbook.sheet_protection(&sheet.sheet_id)?;
+    (!protection.allows(action)).then(|| sheet_problem(sheet, action))
+}
+
+/// The cells of the target whose content the caller may not change, by range and reason.
+pub(super) fn refused_content(
+    target: &Target<'_>,
+    workbook: &dyn ProtectedWorkbook,
+    given: &Permissions,
+) -> Vec<RefusedCells> {
+    let mut refused = refused_by_ranges(target, workbook, given);
+    refused.extend(locked_on_sheet(target, workbook));
+    refused
+}
+
+/// The cells of the target that a protected sheet locks.
+pub(super) fn locked_on_sheet(
+    target: &Target<'_>,
+    workbook: &dyn ProtectedWorkbook,
+) -> Option<RefusedCells> {
+    workbook.sheet_protection(&target.sheet.sheet_id)?;
+    let areas = workbook.locked_by_format(&target.sheet_area(target.area));
+    locked_by_format_problem(target.sheet, areas)
+}
+
+/// The cells of the target whose format the caller may not change. As in Excel, anybody
+/// may clear the format of cells that aren't locked. They are locked then.
+pub(super) fn refused_formats(
+    target: &Target<'_>,
+    workbook: &dyn ProtectedWorkbook,
+    given: &Permissions,
+    is_clear: bool,
+) -> Vec<RefusedCells> {
+    let mut refused = refused_by_ranges(target, workbook, given);
+    let on_sheet = refused_on_sheet(target.sheet, SheetAction::FormatCells, workbook);
+    let Some(problem) = on_sheet else {
+        return refused;
+    };
+    if is_clear {
+        refused.extend(locked_on_sheet(target, workbook));
+    } else {
+        refused.push(RefusedCells {
+            problem: problem.at(target.reference(target.area)),
+            areas: vec![target.area],
+        });
+    }
+
+    refused
+}
+
+fn refused_by_ranges(
     target: &Target<'_>,
     workbook: &dyn ProtectedWorkbook,
     given: &Permissions,

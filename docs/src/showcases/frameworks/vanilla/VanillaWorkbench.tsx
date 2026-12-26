@@ -127,7 +127,7 @@ export function VanillaWorkbench(props: VanillaWorkbenchProps) {
       [ready, alive, renderer, data, imported, reset_count],
       ([is_ready, is_alive, kind, mode, doc]) => {
         if (!is_ready || !is_alive) return;
-        let cancelled = false;
+        const removal = new AbortController();
         let created: Workbench | null = null;
         set_phase("booting");
         set_boot_error(null);
@@ -135,9 +135,7 @@ export function VanillaWorkbench(props: VanillaWorkbenchProps) {
         set_selection("No active cell");
         void import("./boot.js")
           .then(async (engine) => {
-            await engine.initSheetwrite();
-            if (cancelled) return;
-            const next = engine.createWorkbench(
+            const next = await engine.createWorkbench(
               host,
               { renderer: kind, data: mode, ...(doc === null ? {} : { snapshot: doc.snapshot }) },
               {
@@ -149,6 +147,7 @@ export function VanillaWorkbench(props: VanillaWorkbenchProps) {
                 },
                 onPagedStats: set_paged_stats,
               },
+              removal.signal,
             );
             next.setReadOnly(read_only_now);
             created = next;
@@ -162,7 +161,7 @@ export function VanillaWorkbench(props: VanillaWorkbenchProps) {
             );
           })
           .catch(async (error: unknown) => {
-            if (cancelled) return;
+            if (removal.signal.aborted) return;
             const { describeActionError: describe_action_error } = await import("./boot.js");
             const message = describe_action_error(error);
             set_phase("failed");
@@ -170,7 +169,7 @@ export function VanillaWorkbench(props: VanillaWorkbenchProps) {
             set_activity(`Grid failed to boot: ${message}`);
           });
         onCleanup(() => {
-          cancelled = true;
+          removal.abort();
           created?.destroy();
           workbench = null;
           set_paged_stats(null);

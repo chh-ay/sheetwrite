@@ -5,6 +5,8 @@ use sheetwrite_base::a1_notation::{write_area, write_column_letters};
 use sheetwrite_base::{Area, CellError, CellPos};
 
 use crate::escaped_text::push_cell_text;
+use crate::rows::RowSettings;
+use crate::xml::writer::{Place, XmlValue};
 
 /// Numbers outside this range are written with an exponent, as Excel does.
 const PLAIN_NUMBERS: Range<f64> = 1e-9..1e21;
@@ -180,6 +182,66 @@ const fn type_attribute(value: WrittenValue<'_>) -> &'static str {
     }
 }
 
+/// `row` counts from 0. The end of a row with cells is [`write_end_tag`].
+pub(crate) fn write_row_tag(
+    xml: &mut String,
+    prefix: &str,
+    row: u32,
+    known: Option<&RowSettings>,
+    has_cells: bool,
+) {
+    push_parts(xml, &["<", prefix, "row r=\""]);
+    push_whole_number(xml, row + 1);
+    xml.push('"');
+    if let Some(settings) = known {
+        push_row_settings(xml, settings);
+    }
+
+    xml.push_str(if has_cells { ">" } else { "/>" });
+}
+
+fn push_row_settings(xml: &mut String, settings: &RowSettings) {
+    if let Some(style) = settings.style {
+        xml.push_str(" s=\"");
+        push_whole_number(xml, style);
+        xml.push_str("\" customFormat=\"1\"");
+    }
+    if let Some(height) = settings.height {
+        xml.push_str(" ht=\"");
+        push_number(xml, height.points);
+        xml.push_str(if height.is_custom {
+            "\" customHeight=\"1\""
+        } else {
+            "\""
+        });
+    }
+
+    if settings.is_hidden {
+        xml.push_str(" hidden=\"1\"");
+    }
+    if settings.outline_level > 0 {
+        xml.push_str(" outlineLevel=\"");
+        push_whole_number(xml, settings.outline_level);
+        xml.push('"');
+    }
+    if settings.is_collapsed {
+        xml.push_str(" collapsed=\"1\"");
+    }
+}
+
+pub(crate) fn write_end_tag(xml: &mut String, prefix: &str, name: &str) {
+    push_parts(xml, &["</", prefix, name, ">"]);
+}
+
+/// `name` has its prefix.
+pub(super) fn write_dimension(xml: &mut String, name: &str, area: Option<Area>) {
+    push_parts(xml, &["<", name, " ref=\""]);
+    if let Some(used) = area {
+        write_area(used, xml);
+    }
+    xml.push_str("\"/>");
+}
+
 pub(super) fn write_formula(
     xml: &mut String,
     prefix: &str,
@@ -219,7 +281,17 @@ pub(super) fn write_formula(
         });
     }
 
-    if let Some(area) = array_area {
+    finish_formula(xml, prefix, array_area, text);
+}
+
+/// What comes after the other attributes of a formula.
+pub(super) fn finish_formula(
+    xml: &mut String,
+    prefix: &str,
+    filled_area: Option<Area>,
+    text: &str,
+) {
+    if let Some(area) = filled_area {
         xml.push_str(" ref=\"");
         write_area(area, xml);
         xml.push('"');
@@ -280,7 +352,7 @@ pub(crate) fn write_value(xml: &mut String, prefix: &str, value: WrittenValue<'_
 /// The shortest text that reads back as the same number. Excel has no subnormal numbers and takes
 /// them for 0.
 pub(crate) fn push_number(xml: &mut String, number: f64) {
-    let _infallible = if number.is_subnormal() {
+    _ = if number.is_subnormal() {
         write!(xml, "0")
     } else if number == 0.0 || PLAIN_NUMBERS.contains(&number.abs()) {
         write!(xml, "{number}")
@@ -289,8 +361,14 @@ pub(crate) fn push_number(xml: &mut String, number: f64) {
     };
 }
 
+impl XmlValue for f64 {
+    fn push_to(self, xml: &mut String, _: Place) {
+        push_number(xml, self);
+    }
+}
+
 fn push_whole_number(xml: &mut String, number: u32) {
-    let _infallible = write!(xml, "{number}");
+    _ = write!(xml, "{number}");
 }
 
 fn push_parts(xml: &mut String, parts: &[&str]) {

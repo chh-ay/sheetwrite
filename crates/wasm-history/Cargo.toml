@@ -1,0 +1,23 @@
+[package]
+name = "sheetwrite-wasm-history"
+version = "0.8.1"
+edition = "2021"
+license = "MIT"
+description = "The JavaScript exports of the version comparison."
+publish = false
+
+[lib]
+# Cargo skips LTO without a warning when `rlib` stands beside it.
+crate-type = ["cdylib"]
+
+[dependencies]
+sheetwrite-base = { path = "../base" }
+sheetwrite-document = { path = "../document" }
+sheetwrite-history = { path = "../history" }
+wasm-bindgen = "0.2"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-Os"]
+
+[lints]
+workspace = true

@@ -1,7 +1,7 @@
 import { errorText } from "@docs/lib/errors.js";
 import { siteGridTheme } from "@docs/showcases/site-grid-theme.js";
 import {
-  createGridFromSnapshot,
+  createGrid,
   fromXlsxWorkbook,
   type Grid,
   initSheetwrite,
@@ -104,11 +104,11 @@ export function StoredTablesFixture() {
   const [cells, set_cells] = createSignal("");
 
   onMount(() => {
-    let is_disposed = false;
+    const removal = new AbortController();
     let grid: Grid | undefined;
     let stop_changes: (() => void) | undefined;
     onCleanup(() => {
-      is_disposed = true;
+      removal.abort();
       stop_changes?.();
       grid?.destroy();
       delete window.__sheetwriteStoredTablesGrid;
@@ -116,15 +116,18 @@ export function StoredTablesFixture() {
 
     void (async () => {
       try {
-        await initSheetwrite({ addons: [pivotsAddon(), xlsxAddon()] });
+        await initSheetwrite({ addons: [xlsxAddon()] });
         const response = await fetch(workbook_url);
         const opened = await fromXlsxWorkbook(new Uint8Array(await response.arrayBuffer()));
-        if (is_disposed) return;
+        if (removal.signal.aborted) return;
         if (host === undefined) throw new Error("The grid host is missing");
         const snapshot = with_report(opened);
-        const mounted = createGridFromSnapshot(host, snapshot, {
+        const mounted = await createGrid(host, {
+          snapshot,
           theme: siteGridTheme(),
           config: { ribbon: true },
+          engine: { addons: [pivotsAddon()] },
+          signal: removal.signal,
         });
         grid = mounted;
         window.__sheetwriteStoredTablesGrid = mounted;
@@ -147,7 +150,7 @@ export function StoredTablesFixture() {
         stop_changes = mounted.on("change", report_cells);
         report_cells();
       } catch (error) {
-        if (!is_disposed) set_status(errorText(error));
+        if (!removal.signal.aborted) set_status(errorText(error));
       }
     })();
   });

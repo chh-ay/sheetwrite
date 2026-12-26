@@ -875,7 +875,7 @@ const warnings: Record<string, string[]> = {};
 async function export_through_grid(name: string, snapshot: Snapshot): Promise<void> {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = core.createGridFromSnapshot(host, snapshot);
+  const grid = await core.createGrid(host, { snapshot });
   try {
     const messages: string[] = [];
     const bytes = await core.toXlsxWorkbook(grid, {

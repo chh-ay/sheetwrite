@@ -272,7 +272,14 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<Result<T, FormulaError>> {
-        T::calculate(self, ast, EvalAt::new(sheet, depth), pass)
+        if let Some(calls) = pass.results.existing_call_frame_mut() {
+            calls.enter_array();
+        }
+        let array = T::calculate(self, ast, EvalAt::new(sheet, depth), pass);
+        if let Some(calls) = pass.results.existing_call_frame_mut() {
+            calls.exit_array();
+        }
+        array
     }
 
     #[expect(
@@ -542,7 +549,7 @@ impl CellStore {
 
     /// `ast` as a 1 × 1 array. A computed error is the array's error, and an
     /// error in a cell is its element, so `DROP(A1,1)` is `#CALC!` for any A1.
-    fn eval_one_value(
+    pub(super) fn eval_one_value(
         &self,
         ast: &Ast,
         sheet: SheetHandle,
@@ -555,7 +562,7 @@ impl CellStore {
                 return Err(error);
             }
         }
-        Ok(EvalMatrix::new(1, 1, vec![value]))
+        Ok(EvalMatrix::one_value(value))
     }
 
     /// An array function's source as one matrix; one value is a 1 × 1

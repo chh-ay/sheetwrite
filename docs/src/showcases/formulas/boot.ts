@@ -15,13 +15,7 @@ import {
   PLAYGROUND,
 } from "@docs/showcases/scenarios/formulas.js";
 import { siteGridTheme } from "@docs/showcases/site-grid-theme.js";
-import {
-  createGrid,
-  type DocumentOp,
-  type Grid,
-  type HighlightRange,
-  initSheetwrite,
-} from "@sheetwrite/core";
+import { createGrid, type DocumentOp, type Grid, type HighlightRange } from "@sheetwrite/core";
 import { createFormulaBar, createNameBox } from "@sheetwrite/core/shell";
 
 import { frameOnStart } from "../lib/first-view.js";
@@ -66,26 +60,24 @@ interface FormulasHandlers {
 }
 
 /**
- * Starts the engine and the formula workbook in `host`, with its name box
- * and formula bar in `formulaHost`; null when the page left first.
+ * Starts the formula workbook in `host`, with its name box and formula bar in
+ * `formulaHost`. Rejects when `signal` gives the start up.
  */
 export async function startFormulasWorkbook(
   host: HTMLElement,
   formulaHost: HTMLElement,
   handlers: FormulasHandlers,
-  isDisposed: () => boolean,
-): Promise<FormulasWorkbook | null> {
-  await initSheetwrite();
-  if (isDisposed()) return null;
+  signal: AbortSignal,
+): Promise<FormulasWorkbook> {
   await whenStylesReady();
-  if (isDisposed()) return null;
+  signal.throwIfAborted();
   const ledger = buildOrdersLedger();
   const workbook = createFormulasWorkbook();
   for (const sheet of workbook.sheets) {
     fitColumnsToHost(sheet.columns, host.clientWidth, sheet.rowCount);
   }
   let grid_ref: Grid | null = null;
-  const grid = createGrid(host, {
+  const grid = await createGrid(host, {
     workbook,
     data: ledger.data,
     presentation: "data-grid",
@@ -113,6 +105,7 @@ export async function startFormulasWorkbook(
         { action: "exportXlsx", label: "Export formula workbook" },
       ],
     },
+    signal,
   });
   grid_ref = grid;
   window.__sheetwriteFormulasGrid = grid;
@@ -135,7 +128,7 @@ export async function startFormulasWorkbook(
   ];
   // Canvas text is measured with the web font; repaint once it has loaded.
   void document.fonts.ready.then(() => {
-    if (!isDisposed()) grid.replaceTheme(siteGridTheme());
+    if (!signal.aborted) grid.replaceTheme(siteGridTheme());
   });
 
   const describe_result = (row: number, col: number): string => {

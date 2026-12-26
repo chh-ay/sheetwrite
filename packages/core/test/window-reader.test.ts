@@ -125,7 +125,6 @@ function make_epoch_reader() {
     wasm as unknown as CellStore,
     sheet_registry(makeWorkbook(2), [["s1", 0]]),
     new StyleList(() => wasm as unknown as CellStore),
-    () => {},
   );
   const read_visible = () => reader.read("s1", { start: 0, end: 2 }, [0, 1], undefined, false);
   return { pool, wasm, reader, readVisible: read_visible };

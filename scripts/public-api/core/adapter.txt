@@ -503,7 +503,6 @@ variable SHEETWRITE_ERROR_OPERATIONS
     "comment",
     "query",
     "row-bridge",
-    "resource-diagnostics",
     "hyperlink-activate",
     "picture-insert",
     "keyboard-configure",
@@ -595,7 +594,6 @@ class SheetwriteError
       | "query"
       | "render"
       | "renderer-worker"
-      | "resource-diagnostics"
       | "row-bridge"
       | "snapshot-allocate"
       | "snapshot-validate"
@@ -676,7 +674,7 @@ function createAdapterGridController
   <Id extends RowBridgeId = RowBridgeId>(handlers: GridAdapterEventHandlers<Id>, publication: GridPublicationAdapter): AdapterGridController<Id>
 
 function createGridController
-  <Id extends RowBridgeId = RowBridgeId>(host: HTMLElement, options: GridOptions, handlers: GridControllerHandlers<Id>, rowBridge?: RowBridge<Id>): GridController
+  <Id extends RowBridgeId = RowBridgeId>(host: HTMLElement, options: CreateGridOptions, handlers: GridControllerHandlers<Id>, rowBridge?: RowBridge<Id>): Promise<GridController>
 
 function createRowBridge
   <Row extends Record<string, CellScalar>, Id extends RowBridgeId = RowBridgeId>(options: RowBridgeOptions<Row, Id>): RowBridge<Id>

@@ -1,4 +1,4 @@
-import { type ColumnarData, createGrid, type Grid, initSheetwrite } from "@sheetwrite/core";
+import { type ColumnarData, createGrid, type Grid } from "@sheetwrite/core";
 import { createSignal, onCleanup, onMount } from "solid-js";
 
 type FixtureStatus = "loading" | "ready" | "busy" | "scrolled" | "trimmed" | "error";
@@ -55,76 +55,67 @@ async function document_digest(grid: Grid): Promise<string> {
   );
 }
 
-async function cached_strings(grid: Grid): Promise<number> {
-  const snapshot = await grid.getRuntimeResourceSnapshot("scroll", "settled");
-  const owner = snapshot.jsOwners.find((entry) => entry.owner === "js.window.string-cache");
-
-  return owner?.entries ?? 0;
-}
-
 /** The browser spec drives buttons and reads outputs without a global grid hook. */
 export function GridMemoryFixture() {
   let host: HTMLElement | undefined;
   let grid: Grid | undefined;
   const [status, set_status] = createSignal<FixtureStatus>("loading");
   const [digest, set_digest] = createSignal("");
-  const [string_entries, set_string_entries] = createSignal(0);
 
   onMount(() => {
     if (!host) return;
     const mounted_host = host;
-    let disposed = false;
+    const removal = new AbortController();
 
-    initSheetwrite().then(
-      async () => {
-        if (disposed) return;
-        const mounted_grid = createGrid(mounted_host, {
-          workbook: {
-            activeSheet: "s1",
-            sheets: [
+    createGrid(mounted_host, {
+      workbook: {
+        activeSheet: "s1",
+        sheets: [
+          {
+            id: "s1",
+            name: "Sheet 1",
+            rowCount: ROW_COUNT,
+            columns: [
+              ...TEXT_COLUMNS.map((key) => ({
+                key,
+                header: key,
+                width: 150,
+              })),
               {
-                id: "s1",
-                name: "Sheet 1",
-                rowCount: ROW_COUNT,
-                columns: [
-                  ...TEXT_COLUMNS.map((key) => ({
-                    key,
-                    header: key,
-                    width: 150,
-                  })),
-                  {
-                    key: "amount",
-                    header: "amount",
-                    width: 110,
-                    numberFormat: "#,##0.00",
-                  },
-                  {
-                    key: "share",
-                    header: "share",
-                    width: 90,
-                    numberFormat: "0.0%",
-                  },
-                ],
+                key: "amount",
+                header: "amount",
+                width: 110,
+                numberFormat: "#,##0.00",
+              },
+              {
+                key: "share",
+                header: "share",
+                width: 90,
+                numberFormat: "0.0%",
               },
             ],
           },
-          data: columnar_rows(),
-          config: { toolbar: false, contextMenu: false, find: false },
-        });
+        ],
+      },
+      data: columnar_rows(),
+      config: { toolbar: false, contextMenu: false, find: false },
+      signal: removal.signal,
+    }).then(
+      async (mounted_grid) => {
         grid = mounted_grid;
         await settled_frames();
         set_digest(await document_digest(mounted_grid));
-        set_string_entries(await cached_strings(mounted_grid));
         set_status("ready");
       },
       (error: unknown) => {
-        console.error("The grid memory fixture could not start the engine.", error);
-        if (!disposed) set_status("error");
+        if (removal.signal.aborted) return;
+        console.error("The grid memory fixture could not start its grid.", error);
+        set_status("error");
       },
     );
 
     onCleanup(() => {
-      disposed = true;
+      removal.abort();
       grid?.destroy();
       grid = undefined;
     });
@@ -140,7 +131,6 @@ export function GridMemoryFixture() {
     set_status("busy");
     await action(active_grid, host);
     set_digest(await document_digest(active_grid));
-    set_string_entries(await cached_strings(active_grid));
     set_status(done);
   };
 
@@ -170,9 +160,6 @@ export function GridMemoryFixture() {
       </output>
       <output data-digest={digest()} id="grid-memory-document" style={OUTPUT_STYLE}>
         {digest()}
-      </output>
-      <output data-entries={string_entries()} id="grid-memory-strings" style={OUTPUT_STYLE}>
-        {string_entries()}
       </output>
       <div style={BUTTONS_STYLE}>
         <button

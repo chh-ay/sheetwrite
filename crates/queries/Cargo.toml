@@ -3,27 +3,14 @@ name = "sheetwrite-queries"
 version = "0.8.1"
 edition = "2021"
 license = "MIT"
-description = "Optional columnar query steps with typed buffers and no source fetching."
+description = "The steps of saved queries, run on typed columns, and Power Query's language."
 repository = "https://github.com/chh-ay/sheetwrite"
 publish = false
-
-[lib]
-# `tests/` needs the `rlib`. Cargo then skips LTO, which would make this module larger anyway.
-crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 sheetwrite-base = { path = "../base" }
 sheetwrite-delimited = { path = "../delimited" }
-# The JavaScript exports in `power_query_exports.rs`, `transport.rs` and `column_input.rs`.
-wasm-bindgen = "0.2"
-
-# Names compare in NFC. The WebAssembly engine asks its JavaScript host to normalize them, so
-# only native builds, which run the tests, link these tables.
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-unicode-normalization = "0.1"
-
-[package.metadata.wasm-pack.profile.release]
-wasm-opt = ["-O3", "-g"]
+sheetwrite-document = { path = "../document" }
 
 [lints]
 workspace = true

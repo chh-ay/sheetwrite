@@ -104,9 +104,9 @@ export function VanillaLifecycleDiagram() {
         title: "Who owns what without an adapter",
         app: { title: "Your code", lines: ["Owns the host element", "and the Grid's lifetime"] },
         component: {
-          title: "initSheetwrite()",
+          title: "createGrid()",
           code: ["createGrid(host, options)"],
-          lines: ["Called after it resolves"],
+          lines: ["Loads the engine, too"],
         },
         props: "await",
         events: "the Grid",
@@ -114,7 +114,7 @@ export function VanillaLifecycleDiagram() {
         access: 'grid.on("change")',
         note: "Cleanup is yours: remove the listener, then call `grid.destroy()`.",
       }}
-      description={`Without an adapter your code owns the host element and the Grid's lifetime. It awaits initSheetwrite() on the client, calls createGrid(host, { workbook, data }) and keeps the returned Grid. grid.on("change", …) reports committed changes and returns a function that removes the listener; cleanup removes the listener and then calls grid.destroy().`}
+      description={`Without an adapter your code owns the host element and the Grid's lifetime. On the client it awaits createGrid(host, { workbook, data }), which loads the engine, and keeps the Grid it resolves to. grid.on("change", …) reports committed changes and returns a function that removes the listener; cleanup removes the listener and then calls grid.destroy().`}
     />
   );
 }

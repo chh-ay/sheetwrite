@@ -303,7 +303,7 @@ describe("dynamic arrays in XLSX", () => {
         "C1",
         "Excel array formula (Ctrl+Shift+Enter) was read as a dynamic array that spills from its first cell",
       ],
-      ["G1", "Excel data table was kept as the values it saved, which do not recalculate"],
+      ["G1", "A what-if data table was kept as fixed values. It no longer recalculates."],
     ]);
   });
 
@@ -325,7 +325,7 @@ describe("dynamic arrays in XLSX", () => {
       { row: 3, col: 0, value: { kind: "literal", value: 3 } },
     ]);
     expect(warnings.map((warning) => [warning.cell, warning.message])).toEqual([
-      ["A2", "Dynamic array overlaps another spill; the values saved in its cells were kept"],
+      ["A2", "The results of two formulas overlap. The second one keeps the values from the file."],
     ]);
   });
 

@@ -5,7 +5,7 @@
 
 CSV and TSV files open as workbooks and are written as streams, through the engine:
 
-- `openCsv(source, options?)` reads a file, bytes, a stream or text into a new workbook with one sheet, which `createGrid(container, { workbook })` shows. It finds the delimiter (comma, semicolon, tab, pipe or a `sep=` line) and the encoding (UTF-8, UTF-16 or Windows-1252), and gives each column its type. Identifiers such as `00123` and numbers of 16 digits or more stay text, and so does `3,14159` in a file read as `en-US`; `fieldConversion: "likeExcel"` reads a file as Excel opens it.
+- `openCsv(source, options?)` reads a file, bytes, a stream or text into a new workbook with one sheet, which `await createGrid(container, { workbook })` shows. It finds the delimiter (comma, semicolon, tab, pipe or a `sep=` line) and the encoding (UTF-8, UTF-16 or Windows-1252), and gives each column its type. Identifiers such as `00123` and numbers of 16 digits or more stay text, and so does `3,14159` in a file read as `en-US`; `fieldConversion: "likeExcel"` reads a file as Excel opens it.
 - `problems` lists everything that was guessed or did not fit, each with its cell: a guessed delimiter, bytes that are no character, a quote that never closes, rows of unequal length, fields that do not have their column's type.
 - `previewCsv(source, options?)` returns the delimiter, encoding, column types and first rows, and imports nothing.
 - `exportCsv(workbook, options?)` writes a sheet, its view or a range as a stream or as text, with any delimiter, line end and encoding. It writes exact values, the text the cells show, or formulas.

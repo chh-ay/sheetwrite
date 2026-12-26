@@ -1,7 +1,8 @@
 import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 
 import { expectSame } from "../../../test/expect-same.js";
-import { createGrid, DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
+import { buildGrid } from "../src/grid-start.js";
+import { DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { Column, Grid, GridEvents, GridOptions } from "../src/types.js";
 import { coveredPage, scrollerOf } from "./fixtures.js";
@@ -90,7 +91,7 @@ function mount(
   Object.defineProperty(host, "clientWidth", { value: HOST_WIDTH });
   Object.defineProperty(host, "clientHeight", { value: HOST_HEIGHT });
   document.body.appendChild(host);
-  const grid = createGrid(host, {
+  const grid = buildGrid(host, {
     workbook: {
       activeSheet: "s1",
       sheets: [
@@ -367,7 +368,7 @@ for (const [mode, stored] of [
     Object.defineProperty(host, "clientWidth", { value: HOST_WIDTH });
     Object.defineProperty(host, "clientHeight", { value: HOST_HEIGHT });
     document.body.appendChild(host);
-    const grid = createGrid(host, {
+    const grid = buildGrid(host, {
       workbook: {
         activeSheet: "s1",
         sheets: [{ id: "s1", name: "One", rowCount: ROW_COUNT, columns: PRODUCTS.columns }],
@@ -395,6 +396,7 @@ for (const [mode, stored] of [
     await Promise.resolve();
 
     expect(changes).toEqual([{ sheet: "s1", waiting: true }]);
+    expect(grid.isLoading()).toBe(true);
     expect(mirror(host).getAttribute("aria-busy")).toBe("true");
     expect(grid_cell(host, 0, 0)?.textContent).toBe("Loading");
     // Only the painting and the mirror change: the cell keeps its stored value.
@@ -409,6 +411,7 @@ for (const [mode, stored] of [
       { sheet: "s1", waiting: true },
       { sheet: "s1", waiting: false },
     ]);
+    expect(grid.isLoading()).toBe(false);
     expect(mirror(host).hasAttribute("aria-busy")).toBe(false);
     expect(grid_cell(host, 0, 0)?.textContent).toBe("Item 0");
     expect(grid.store.getCellLoadState?.({ sheet: "s1", row: 0, col: 0 })).toBe("loaded-value");

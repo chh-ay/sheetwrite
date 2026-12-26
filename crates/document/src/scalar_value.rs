@@ -6,7 +6,11 @@ use crate::text_rules::is_within;
 
 checked_text! {
     /// At most as long as Excel lets the text of a cell be.
-    CellText: |text: &str| is_within(text, 32_767)
+    CellText: |text: &str| is_within(text, CellText::UNITS_MAX)
+}
+
+impl CellText {
+    pub const UNITS_MAX: usize = 32_767;
 }
 
 /// What a cell can hold, other than an error. The order is only for finding

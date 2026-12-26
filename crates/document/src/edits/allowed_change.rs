@@ -1,11 +1,15 @@
 //! What proves that the locks were asked about a change.
 
+mod moves;
+
+pub(super) use moves::Judged;
+
 use sheetwrite_base::Area;
 
 use crate::cell_block::CellBlock;
 use crate::change::Change;
 use crate::edits::apply::Permissions;
-use crate::edits::closed_cells::refused_cells;
+use crate::edits::closed_cells::{refused_content, refused_formats};
 use crate::edits::open_cells::open_cells;
 use crate::edits::problems::RefusedCells;
 use crate::edits::target::Target;
@@ -64,19 +68,13 @@ pub(super) struct JudgedCells {
 }
 
 impl JudgedCells {
-    /// With the reasons for the closed cells.
+    /// For a change of the content, with the reasons for the closed cells.
     pub(super) fn ask(
         target: &Target<'_>,
         workbook: &dyn ProtectedWorkbook,
         given: &Permissions,
-    ) -> (Self, Vec<Problem>) {
-        let mut closed = Vec::new();
-        let mut problems = Vec::new();
-        for RefusedCells { problem, areas } in refused_cells(target, workbook, given) {
-            closed.extend(areas);
-            problems.push(problem);
-        }
-
+    ) -> WithReasons<Self> {
+        let (closed, problems) = areas_and_problems(refused_content(target, workbook, given));
         let cells = target.sheet_area(target.area);
         (Self { cells, closed }, problems)
     }
@@ -98,7 +96,7 @@ impl JudgedCells {
     }
 }
 
-/// Cells that no lock closes, so they can take a format. What reaches beyond them gives
+/// Cells that no lock closes, so their content may change. What reaches beyond them gives
 /// no change.
 pub(super) struct OpenCells(SheetArea);
 
@@ -110,14 +108,33 @@ impl OpenCells {
     pub(super) const fn area(&self) -> Area {
         self.0.area
     }
+}
+
+/// Cells whose format may change. On a protected sheet that says nothing about their
+/// content, so it is no way to write.
+pub(super) struct RestylableCells(SheetArea);
+
+impl RestylableCells {
+    /// With the reasons for the cells that keep their format.
+    pub(super) fn ask(
+        target: &Target<'_>,
+        workbook: &dyn ProtectedWorkbook,
+        given: &Permissions,
+        is_clear: bool,
+    ) -> WithReasons<Vec<Self>> {
+        let refused = refused_formats(target, workbook, given, is_clear);
+        let (closed, problems) = areas_and_problems(refused);
+        let open = open_cells(target.area, &closed).into_iter();
+        let cells = open.map(|area| Self(target.sheet_area(area)));
+        (cells.collect(), problems)
+    }
+
+    pub(super) const fn cells(&self) -> &SheetArea {
+        &self.0
+    }
 
     pub(super) fn restyle(&self, styles: StyleRuns) -> Option<AllowedChange> {
-        self.area().covers(styles.area()).then(|| {
-            AllowedChange::of_this_person(Change::Styles {
-                sheet: self.0.sheet_id.clone(),
-                styles,
-            })
-        })
+        restyled(&self.0, styles)
     }
 }
 
@@ -145,6 +162,12 @@ impl WritableCells {
                 area,
             }))
         })
+    }
+
+    /// The format that a typed text brings, such as that of 5%. As in Excel, a protected
+    /// sheet needs no permission for it.
+    pub(super) fn restyle_as_typed(&self, styles: StyleRuns) -> Option<AllowedChange> {
+        restyled(&self.0 .0, styles)
     }
 
     /// The block has the size of the cells.
@@ -183,6 +206,30 @@ impl ClearableCells {
     pub(super) fn clear(self) -> AllowedChange {
         AllowedChange::of_this_person(Change::ClearCells(self.0 .0))
     }
+}
+
+/// With the problems that say why the other cells stay as they are.
+type WithReasons<T> = (T, Vec<Problem>);
+
+fn areas_and_problems(refused: Vec<RefusedCells>) -> WithReasons<Vec<Area>> {
+    let mut closed = Vec::new();
+    let mut problems = Vec::new();
+    for RefusedCells { problem, areas } in refused {
+        closed.extend(areas);
+        problems.push(problem);
+    }
+
+    (closed, problems)
+}
+
+/// `None` when the styles reach beyond the cells.
+fn restyled(cells: &SheetArea, styles: StyleRuns) -> Option<AllowedChange> {
+    cells.area.covers(styles.area()).then(|| {
+        AllowedChange::of_this_person(Change::Styles {
+            sheet: cells.sheet_id.clone(),
+            styles,
+        })
+    })
 }
 
 fn not_calculated(

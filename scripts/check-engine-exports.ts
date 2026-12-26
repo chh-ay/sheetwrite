@@ -38,8 +38,8 @@ const ENGINE_CONTRACTS: Readonly<Record<string, string>> = {
 
 const RUST_BINDING_SOURCES = [
   "crates/wasm/src",
-  "crates/history/src",
-  "crates/queries/src",
+  "crates/wasm-history/src",
+  "crates/wasm-queries/src",
 ] as const;
 const CAMEL_CASE = /^[a-z][A-Za-z0-9]*$/u;
 

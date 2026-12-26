@@ -1,11 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
-import {
-  createGridFromSnapshot,
-  type Grid,
-  initSheetwrite,
-  type WorkbookSnapshot,
-} from "../src/index.js";
+import { type Grid, initSheetwrite, type WorkbookSnapshot } from "../src/index.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import {
   type CommentAdapter,
   CommentCoordinator,
@@ -65,7 +61,7 @@ function mount_grid(input = snapshot()): { grid: Grid; host: HTMLDivElement } {
   host.style.width = "600px";
   host.style.height = "300px";
   document.body.appendChild(host);
-  return { grid: createGridFromSnapshot(host, input), host };
+  return { grid: gridFromSnapshot(host, input), host };
 }
 
 class PresenceBus {

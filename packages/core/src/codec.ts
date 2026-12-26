@@ -86,8 +86,7 @@ export {
   MAX_HYPERLINKS_PER_SHEET,
 } from "./hyperlink.js";
 export { sheetNameKey } from "./name-key.js";
-export { formatNumber } from "./number-texts.js";
-export { numberFormatDateKind } from "./number-format-kind.js";
+export { formatNumber, numberFormatDateKind } from "./number-texts.js";
 export {
   PIVOT_CALCULATED_FIELD_BASE,
   PIVOT_GROUP_FIELD_BASE,
@@ -125,8 +124,8 @@ export {
 export { withXlsxFormulaEngine } from "./xlsx-formulas.js";
 export {
   type SnapshotCells,
-  type XlsxCellProblem,
   XlsxCells,
+  type XlsxProblem,
   type XlsxRowRun,
   type XlsxValue,
 } from "./xlsx-cells.js";

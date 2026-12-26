@@ -32,15 +32,14 @@ grid.applyTransaction({
 <summary>Full setup</summary>
 
 ```ts compile title="Sum matching amounts in a grid"
-import { createGrid, initSheetwrite } from "@sheetwrite/core";
+import { createGrid } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
 const host = document.querySelector<HTMLElement>("#grid");
 if (host === null) throw new Error("Missing #grid host");
 host.style.height = "320px";
 
-await initSheetwrite();
-const grid = createGrid(host, {
+const grid = await createGrid(host, {
   workbook: {
     activeSheet: "sheet1",
     sheets: [{

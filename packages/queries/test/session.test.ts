@@ -4,7 +4,6 @@ import {
   type CellValue,
   type Column,
   createGrid,
-  createGridFromSnapshot,
   type Grid,
   initSheetwrite,
   MemoryPersistenceAdapter,
@@ -95,7 +94,7 @@ function apply_queries(grid: Grid, sources?: Sources, requests: QueryFetchReques
 /** A grid with one 8-row sheet `data` whose query session serves `sources`. */
 async function open(sources: Sources) {
   const host = document.body.appendChild(document.createElement("div"));
-  const grid = createGrid(host, {
+  const grid = await createGrid(host, {
     workbook: { activeSheet: "data", sheets: [{ id: "data", name: "Data", rowCount: 8, columns }] },
   });
   grids.push(grid);
@@ -363,12 +362,13 @@ describe("query sources and definitions", () => {
       sheets: [{ id: "data", name: "Data", order: 0, rowCount: 8, columns, cells: [] }],
     };
     const adapter = new MemoryPersistenceAdapter(base);
-    const [sender, peer] = [0, 1].map(() => {
+    const open_copy = async (): Promise<Grid> => {
       const host = document.body.appendChild(document.createElement("div"));
-      const grid = createGridFromSnapshot(host, structuredClone(base));
+      const grid = await createGrid(host, { snapshot: structuredClone(base) });
       grids.push(grid);
       return grid;
-    }) as [Grid, Grid];
+    };
+    const [sender, peer] = await Promise.all([open_copy(), open_copy()]);
     apply_queries(sender, { "sales-feed": SALES_CSV });
     // The peer gets the add-on without a fetchSource, so it has no session and never fetches.
     apply_queries(peer);

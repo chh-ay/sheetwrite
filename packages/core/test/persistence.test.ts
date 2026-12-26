@@ -1,7 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import {
-  createGridFromSnapshot,
   type DocumentOp,
   initSheetwrite,
   MemoryPersistenceAdapter,
@@ -10,6 +9,7 @@ import {
   SnapshotValidationError,
   type WorkbookSnapshot,
 } from "../src/index.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import { encodeRestoreBlock } from "../src/restore-block.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 
@@ -223,7 +223,7 @@ describe("snapshot persistence boundary", () => {
       ],
     };
 
-    const grid = createGridFromSnapshot(document.createElement("div"), source, {
+    const grid = gridFromSnapshot(document.createElement("div"), source, {
       protectionResolver: () => "allow",
     });
     const kept = () => {
@@ -261,7 +261,7 @@ describe("snapshot persistence boundary", () => {
   it("mounts without a user change or undo entry and rejects invalid input cleanly", () => {
     const host = document.createElement("div");
     document.body.appendChild(host);
-    const grid = createGridFromSnapshot(host, rich_snapshot());
+    const grid = gridFromSnapshot(host, rich_snapshot());
     let changes = 0;
     grid.on("change", () => {
       changes += 1;
@@ -273,9 +273,9 @@ describe("snapshot persistence boundary", () => {
     grid.destroy();
 
     const invalid_host = document.createElement("div");
-    expect(() =>
-      createGridFromSnapshot(invalid_host, { ...rich_snapshot(), schemaVersion: 99 }),
-    ).toThrow(PersistenceError);
+    expect(() => gridFromSnapshot(invalid_host, { ...rich_snapshot(), schemaVersion: 99 })).toThrow(
+      PersistenceError,
+    );
     expect(invalid_host.childElementCount).toBe(0);
   });
 
@@ -300,7 +300,7 @@ describe("snapshot persistence boundary", () => {
     const host = document.createElement("div");
     let grid_error: unknown;
     try {
-      createGridFromSnapshot(host, malformed);
+      gridFromSnapshot(host, malformed);
     } catch (error) {
       grid_error = error;
     }
@@ -343,7 +343,7 @@ describe("snapshot persistence boundary", () => {
     paged_store.dispose();
 
     const host = document.createElement("div");
-    const grid = createGridFromSnapshot(host, snapshot, {
+    const grid = gridFromSnapshot(host, snapshot, {
       datasourceStorage: { mode: "paged" },
     });
     expect(grid.store.getWorkbook().sheets[0]?.rowCount).toBe(1_000_000);
@@ -351,7 +351,7 @@ describe("snapshot persistence boundary", () => {
 
     let error: unknown;
     try {
-      createGridFromSnapshot(document.createElement("div"), snapshot, {
+      gridFromSnapshot(document.createElement("div"), snapshot, {
         snapshotResourceLimits: { maxRowsPerSheet: 999_999 },
       });
     } catch (cause) {
@@ -417,7 +417,7 @@ describe("snapshot persistence boundary", () => {
     document.body.appendChild(second_host);
     const persisted = await adapter.load("doc-1");
     expect(persisted.version).toBe(8);
-    const second = createGridFromSnapshot(second_host, persisted);
+    const second = gridFromSnapshot(second_host, persisted);
     expect(second.store.getCell({ sheet: "source", row: 0, col: 0 }).resolved).toBe(12);
     expect(second.store.getCell({ sheet: "summary", row: 0, col: 0 }).resolved).toBe(13);
     second.destroy();

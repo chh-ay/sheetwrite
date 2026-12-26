@@ -5,6 +5,7 @@
 import { h } from "./dom.js";
 import type { EditNavigate, EditRect } from "./editor.js";
 import { listStep } from "./list-step.js";
+import { positionAtCell } from "./menu-surface.js";
 import type { Theme } from "./types/render.js";
 import { seedWidgetTheme } from "./widget-theme.js";
 
@@ -25,7 +26,12 @@ export class EntryList {
   private entries: readonly string[] = [];
   private active_index = 0;
 
-  constructor(host: HTMLElement, label: string, theme: Theme, onPick: (entry: string) => void) {
+  constructor(
+    private readonly host: HTMLElement,
+    label: string,
+    theme: Theme,
+    onPick: (entry: string) => void,
+  ) {
     // The look of a list rule's list: a dense menu in the grid's theme.
     const element = h("div", {
       class: "sheetwrite-menu sheetwrite-validation-list sheetwrite-entry-list",
@@ -123,12 +129,13 @@ export class EntryList {
     if (index >= 0) this.select(index);
   }
 
-  /** Put the list under the cell at `rect`. */
+  /** Put the list under the cell at `rect`, or over it near the grid's lower edge. */
   position(rect: EditRect): void {
     const { style } = this.element;
-    style.left = `${rect.x}px`;
-    style.top = `${rect.y + rect.h}px`;
     style.minWidth = `${Math.max(120, rect.w)}px`;
+    const { left, top } = positionAtCell(this.host, this.element, rect);
+    style.left = `${left}px`;
+    style.top = `${top}px`;
   }
 
   remove(): void {

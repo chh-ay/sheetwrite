@@ -244,14 +244,14 @@ impl CellStore {
     }
 
     /// Sets the number formats Find compares the formatted numbers of
-    /// `sheet` by, replacing any others. `locales` packs each locale the
-    /// columns use as `tag, decimal, group, dateSeparator, shortDate,
+    /// `sheet` by, replacing any others. `tags` names the columns' locales.
+    /// `locales` packs each of them that isn't one of Excel's as `tag, decimal, group, dateSeparator, shortDate,
     /// longTime, wholeDateShowsTime` (`1`, or empty when the formula bar shows
     /// a whole date alone), then its 12 month names, 12 month abbreviations, 7 day names
     /// and 7 day abbreviations from Sunday. `styleCodes[styleId]` is the
     /// index into `codes` plus one of the style's number format, 0 for none;
     /// `columnCodes[column]` the same for the column's own format, 0 for
-    /// General; `columnTags[column]` the index of its locale plus one, 0 for
+    /// General; `columnTags[column]` the index into `tags` plus one, 0 for
     /// US English. With `formulas`, a number is compared by the formula bar's
     /// text. Returns `false`, changing nothing, for a malformed table, and
     /// for one with a format while the text family, whose code formats, is
@@ -266,6 +266,7 @@ impl CellStore {
         &mut self,
         sheet: u32,
         locales: Vec<String>,
+        tags: Vec<String>,
         codes: Vec<String>,
         style_codes: Vec<u32>,
         column_codes: Vec<u32>,
@@ -275,6 +276,7 @@ impl CellStore {
         self.1.set_formats(
             sheet,
             locales,
+            tags,
             codes,
             style_codes,
             column_codes,

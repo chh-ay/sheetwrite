@@ -98,7 +98,7 @@
   "memory": {
     "paths": [],
     "entries": [
-      "^cellstore_(importMemoryState|exportMemoryState|memoryStats)\\b",
+      "^cellstore_(importMemoryState|exportMemoryState)\\b",
       "^(undosteps_exportMemoryState|(undosteps|rangesnapshot)_fromMemoryState)\\b"
     ]
   },

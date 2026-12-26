@@ -3,7 +3,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import {
-  createGridFromSnapshot,
+  createGrid,
   fromXlsxWorkbook,
   initSheetwrite,
   SheetwriteStore,
@@ -187,7 +187,7 @@ describe("an export while the user edits", () => {
     const restore = installCanvasTestStubs();
     const host = document.createElement("div");
     document.body.append(host);
-    const grid = createGridFromSnapshot(host, long_book());
+    const grid = await createGrid(host, { snapshot: long_book() });
     try {
       const before = await toXlsxWorkbook(grid);
       const at = { sheet: "second", row: ROWS - 1, col: 0 };

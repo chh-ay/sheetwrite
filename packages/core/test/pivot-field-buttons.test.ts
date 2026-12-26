@@ -1,14 +1,14 @@
-// Excel's PivotTable field buttons and their dropdowns read the header the
-// engine computes.
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import {
-  createGridFromSnapshot,
   type Grid,
   initSheetwrite,
   type PivotDefinition,
   type WorkbookSnapshot,
 } from "../src/index.js";
+// Excel's PivotTable field buttons and their dropdowns read the header the
+// engine computes.
+import { gridFromSnapshot } from "../src/persistence.js";
 import { pivotsAddon } from "../src/pivots.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { eventually, snapshotLiteral } from "./fixtures.js";
@@ -124,7 +124,7 @@ function mount(pivot: PivotDefinition = sales_pivot()): { grid: Grid; host: HTML
   Object.defineProperty(host, "clientWidth", { value: 900, configurable: true });
   Object.defineProperty(host, "clientHeight", { value: 400, configurable: true });
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, snapshot);
+  const grid = gridFromSnapshot(host, snapshot);
   grids.push(grid);
   return { grid, host };
 }

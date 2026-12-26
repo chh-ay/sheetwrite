@@ -1,3 +1,4 @@
+use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Axis, Col, LineShift, Shift};
 
 use crate::column_id::ColumnId;
@@ -11,7 +12,6 @@ use crate::sorted_positions::are_different;
 use crate::tabs::Tabs;
 
 const FILTERS_MAX: usize = 1_024;
-const COLUMNS_MAX: usize = 16_384;
 
 record! {
     /// A way to look at a sheet that somebody saved by name, as a sheet view in
@@ -48,7 +48,7 @@ record! {
 checked_list! {
     /// From left to right.
     #[derive(Default)]
-    SheetConditions of SheetCondition, up to COLUMNS_MAX, if are_in_order
+    SheetConditions of SheetCondition, up to usize_from_u32(Axis::Column.length()), if are_in_order
 }
 
 record! {
@@ -70,7 +70,7 @@ record! {
 
 checked_list! {
     #[derive(Default)]
-    TableConditions of TableCondition, up to COLUMNS_MAX, if have_own_columns
+    TableConditions of TableCondition, up to usize_from_u32(Axis::Column.length()), if have_own_columns
 }
 
 record! {

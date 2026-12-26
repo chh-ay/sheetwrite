@@ -2,7 +2,6 @@
 //! a sheet of any length takes little memory.
 
 mod check;
-mod formats;
 mod linked_workbooks;
 mod pieces;
 mod shared_strings;
@@ -13,59 +12,43 @@ mod written_metadata;
 use std::fmt;
 use std::io::Write;
 
-use sheetwrite_document::Style;
-
 use self::check::check_workbook;
-use self::formats::formats_xml;
 use self::linked_workbooks::write_linked_workbook;
 use self::pieces::Ids;
 pub use self::pieces::NewRelationship;
 pub use self::pieces::SheetPieces;
 pub use self::pieces::WorkbookPieces;
-use self::shared_strings::NewSharedStrings;
+use self::shared_strings::write_shared_strings;
 pub use self::sheet::NewSheet;
 pub use self::sheet::SheetWriter;
 use self::written_metadata::WrittenMetadata;
 use crate::date_system::DateSystem;
 use crate::defined_names::DefinedName;
+use crate::distinct_texts::DistinctTexts;
 use crate::error::{Error, Result, SheetFault, XmlFault};
+use crate::formats::NewFormats;
 use crate::limits::Limits;
 use crate::linked_workbooks::LinkedWorkbook;
 use crate::package::relationships::{Relationship, Target};
 use crate::package::{NewPart, PackageWriter};
-use crate::spreadsheet::MAIN_NAMESPACE;
+use crate::spreadsheet::{spreadsheet_part, OFFICE_RELATIONSHIPS};
+use crate::subjects::{FORMATS, LINKED_WORKBOOKS, SHARED_STRINGS, WORKSHEETS};
 use crate::tables::Table;
 use crate::workbook::Visibility;
-use crate::xml::text::push_escaped;
-use crate::xml::XML_DECLARATION;
+use crate::xml::writer::Element;
 use crate::zip::writer::DeflatedBytes;
 
-const OFFICE_RELATIONSHIPS: &str =
-    "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const SPREADSHEET_TYPES: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml";
 
 const MACRO_WORKBOOK_TYPE: &str = "application/vnd.ms-excel.sheet.macroEnabled.main+xml";
 
 const BUFFER_BYTES: usize = 64 * 1024;
 
-/// The formats that a cell's `style` chooses from. The first is for all cells that name none.
-#[derive(Debug, Clone)]
-pub enum CellFormats {
-    Listed(Vec<Style>),
-    /// The whole part `xl/styles.xml`, made elsewhere. It isn't checked against the cells.
-    Part(String),
-}
-
-impl Default for CellFormats {
-    fn default() -> Self {
-        Self::Listed(Vec::new())
-    }
-}
-
 #[derive(Debug, Clone, Default)]
 pub struct NewWorkbook {
     pub sheets: Vec<NewSheet>,
-    pub cell_formats: CellFormats,
+    /// A cell's `style` is a place in them.
+    pub formats: NewFormats,
     pub date_system: DateSystem,
     pub names: Vec<DefinedName>,
     /// Their columns need the same names as the cells of the header. What a totals row shows is
@@ -117,27 +100,14 @@ pub struct WorkbookWriter<W> {
 #[derive(Default)]
 struct Contents {
     sheet_count: usize,
-    strings: NewSharedStrings,
+    strings: DistinctTexts,
     table_count: u32,
     metadata: WrittenMetadata,
 }
 
-struct SidePart {
-    name: &'static str,
-    relationship: &'static str,
-    content_type: &'static str,
-}
+const FORMATS_NAME: &str = "xl/styles.xml";
+const SHARED_STRINGS_NAME: &str = "xl/sharedStrings.xml";
 
-const FORMATS: SidePart = SidePart {
-    name: "xl/styles.xml",
-    relationship: "styles",
-    content_type: "styles",
-};
-const SHARED_STRINGS: SidePart = SidePart {
-    name: "xl/sharedStrings.xml",
-    relationship: "sharedStrings",
-    content_type: "sharedStrings",
-};
 impl<W: Write> WorkbookWriter<W> {
     pub fn start_sheet(mut self) -> Result<SheetWriter<W>> {
         let index = self.contents.sheet_count;
@@ -149,7 +119,7 @@ impl<W: Write> WorkbookWriter<W> {
         let part_name = sheet_part_name(self.contents.sheet_count);
         let part = self
             .package
-            .start_part(&part_name, &content_type("worksheet"))?;
+            .start_part(&part_name, &content_type(WORKSHEETS.word))?;
         SheetWriter::start(part, self.workbook, self.contents, index)
     }
 
@@ -159,9 +129,8 @@ impl<W: Write> WorkbookWriter<W> {
         self.workbook.pieces = pieces;
     }
 
-    /// The cells written so far must fit them.
-    pub fn set_formats_part(&mut self, xml: String) {
-        self.workbook.cell_formats = CellFormats::Part(xml);
+    pub const fn formats(&mut self) -> &mut NewFormats {
+        &mut self.workbook.formats
     }
 
     /// Writes a part that isn't this crate's own. Everything that refers to it may come later.
@@ -175,7 +144,8 @@ impl<W: Write> WorkbookWriter<W> {
         if ids.is_empty() {
             new_part.write(bytes)?;
         } else {
-            let xml = std::str::from_utf8(bytes).map_err(|_fault| XmlFault::Encoding)?;
+            #[expect(clippy::map_err_ignore, reason = "the fault says the same")]
+            let xml = std::str::from_utf8(bytes).map_err(|_| XmlFault::Encoding)?;
             new_part.write(ids.put_into(xml)?.as_bytes())?;
         }
 
@@ -213,18 +183,32 @@ impl<W: Write> WorkbookWriter<W> {
             return Err(Error::from(SheetFault::Listing).about(subject));
         }
 
-        let formats = match std::mem::take(&mut workbook.cell_formats) {
-            CellFormats::Listed(formats) => formats_xml(&formats),
-            CellFormats::Part(xml) => xml,
-        };
-        package = write_part(package, FORMATS.name, FORMATS.content_type, &formats)?;
-        let mut side_parts = vec![FORMATS];
+        // Without `..`, so that nothing new in a workbook is forgotten here.
+        let NewWorkbook {
+            formats,
+            linked_workbooks,
+            has_macros,
+            pieces,
+            // Written by `workbook_xml`.
+            sheets: _,
+            date_system: _,
+            names: _,
+            recalculates_on_open: _,
+            // Written with their sheets.
+            tables: _,
+            // The package keeps to them.
+            limits: _,
+        } = &mut workbook;
+
+        let formats_xml = formats.xml();
+        package = write_part(package, FORMATS_NAME, FORMATS.word, &formats_xml)?;
+        let mut side_parts = vec![(FORMATS_NAME, FORMATS.word)];
         if !contents.strings.is_empty() {
-            let kind = content_type(SHARED_STRINGS.content_type);
-            let mut part = package.start_part(SHARED_STRINGS.name, &kind)?;
-            contents.strings.write(&mut part)?;
+            let kind = content_type(SHARED_STRINGS.word);
+            let mut part = package.start_part(SHARED_STRINGS_NAME, &kind)?;
+            write_shared_strings(&mut part, &contents.strings)?;
             package = part.finish()?;
-            side_parts.push(SHARED_STRINGS);
+            side_parts.push((SHARED_STRINGS_NAME, SHARED_STRINGS.word));
         }
         let metadata_parts = contents.metadata.parts();
         for metadata in &metadata_parts {
@@ -233,10 +217,10 @@ impl<W: Write> WorkbookWriter<W> {
             package = part.finish()?;
         }
 
-        let mut link_names = Vec::with_capacity(workbook.linked_workbooks.len());
-        for (index, linked) in workbook.linked_workbooks.iter().flatten().enumerate() {
-            let name = format!("xl/externalLinks/externalLink{}.xml", index + 1);
-            let part = package.start_part(&name, &content_type("externalLink"))?;
+        let mut link_names = Vec::with_capacity(linked_workbooks.len());
+        for (index, linked) in linked_workbooks.iter().flatten().enumerate() {
+            let name = LINKED_WORKBOOKS.part_name(index + 1);
+            let part = package.start_part(&name, &content_type(LINKED_WORKBOOKS.word))?;
             package = write_linked_workbook(part, linked)?;
             link_names.push(name);
         }
@@ -246,29 +230,26 @@ impl<W: Write> WorkbookWriter<W> {
             &relationship("officeDocument"),
             Target::Part(main_part.to_owned()),
         )?;
-        for relationship in std::mem::take(&mut workbook.pieces.of_package) {
+        for relationship in std::mem::take(&mut pieces.of_package) {
             package.relate(&relationship.kind, relationship.target)?;
         }
 
-        let main_type = if workbook.has_macros {
+        let main_type = if *has_macros {
             MACRO_WORKBOOK_TYPE.to_owned()
         } else {
             content_type("sheet.main")
         };
         let mut part = package.start_part(main_part, &main_type)?;
-        for side_part in side_parts {
-            let target = Target::Part(side_part.name.to_owned());
-            part.relate(&relationship(side_part.relationship), target)?;
+        for (name, kind) in side_parts {
+            let target = Target::Part(name.to_owned());
+            part.relate(&relationship(kind), target)?;
         }
         for metadata in metadata_parts {
             let target = Target::Part(metadata.name.to_owned());
             part.relate(&metadata.relationship, target)?;
         }
 
-        let ids = relate_all(
-            &mut part,
-            std::mem::take(&mut workbook.pieces.relationships),
-        )?;
+        let ids = relate_all(&mut part, std::mem::take(&mut pieces.relationships))?;
         let marked = workbook_xml(&mut part, &link_names, &workbook)?;
         part.write(ids.put_into(&marked)?.as_bytes())?;
         part.finish()?.finish()
@@ -281,59 +262,60 @@ fn workbook_xml<W: Write>(
     workbook: &NewWorkbook,
 ) -> Result<String> {
     let pieces = &workbook.pieces;
-    let mut xml = root("workbook");
+    let mut xml = String::new();
+    let mut root = spreadsheet_part(&mut xml, "workbook").content();
     if workbook.date_system == DateSystem::From1904 {
-        xml.push_str("<workbookPr date1904=\"1\"/>");
+        root.child("workbookPr").attribute("date1904", true);
     }
+    root.piece(&pieces.views);
 
-    xml.push_str(&pieces.views);
-    xml.push_str("<sheets>");
+    let mut sheets = root.child("sheets").content();
     for (index, sheet) in workbook.sheets.iter().enumerate() {
         let target = Target::Part(sheet_part_name(index + 1));
-        let id = part.relate(&relationship("worksheet"), target)?;
-        xml.push_str("<sheet name=\"");
-        push_escaped(&mut xml, &sheet.name);
-        xml.push_str(&format!("\" sheetId=\"{}\"", index + 1));
-        xml.push_str(match sheet.visibility {
-            Visibility::Visible => "",
-            Visibility::Hidden => " state=\"hidden\"",
-            Visibility::VeryHidden => " state=\"veryHidden\"",
-        });
-        xml.push_str(&format!(" r:id=\"{id}\"/>"));
+        let id = part.relate(&relationship(WORKSHEETS.word), target)?;
+        let state = match sheet.visibility {
+            Visibility::Visible => None,
+            Visibility::Hidden => Some("hidden"),
+            Visibility::VeryHidden => Some("veryHidden"),
+        };
+        sheets
+            .child("sheet")
+            .attribute("name", sheet.name.as_str())
+            .attribute("sheetId", index + 1)
+            .optional_attribute("state", state)
+            .attribute("r:id", id.as_str());
     }
-    xml.push_str("</sheets>");
+    sheets.end();
 
     if !link_names.is_empty() || !pieces.external_references.is_empty() {
-        xml.push_str("<externalReferences>");
-        xml.push_str(&pieces.external_references);
+        let mut references = root.child("externalReferences").content();
+        references.piece(&pieces.external_references);
         for name in link_names {
             let target = Target::Part(name.clone());
-            let id = part.relate(&relationship("externalLink"), target)?;
-            xml.push_str(&format!("<externalReference r:id=\"{id}\"/>"));
+            let id = part.relate(&relationship(LINKED_WORKBOOKS.word), target)?;
+            references
+                .child("externalReference")
+                .attribute("r:id", id.as_str());
         }
-        xml.push_str("</externalReferences>");
     }
 
     if !workbook.names.is_empty() || !pieces.names.is_empty() {
-        xml.push_str("<definedNames>");
+        let mut names = root.child("definedNames").content();
         for defined in &workbook.names {
-            push_name(&mut xml, defined);
+            write_name(&mut names, defined);
         }
-        xml.push_str(&pieces.names);
-        xml.push_str("</definedNames>");
+        names.piece(&pieces.names);
     }
 
     if workbook.recalculates_on_open || !pieces.calculation.is_empty() {
-        let on_open = if workbook.recalculates_on_open {
-            " fullCalcOnLoad=\"1\""
-        } else {
-            ""
-        };
-        xml.push_str(&format!("<calcPr{on_open}{}/>", pieces.calculation));
+        let on_open = workbook.recalculates_on_open.then_some(true);
+        root.child("calcPr")
+            .optional_attribute("fullCalcOnLoad", on_open)
+            .attribute_piece(&pieces.calculation);
     }
-    xml.push_str(&pieces.after_calculation);
+    root.piece(&pieces.after_calculation);
 
-    xml.push_str("</workbook>");
+    root.end();
     Ok(xml)
 }
 
@@ -347,29 +329,19 @@ fn relate_all<W: Write>(part: &mut NewPart<W>, listed: Vec<NewRelationship>) -> 
     Ok(ids)
 }
 
-fn push_name(xml: &mut String, defined: &DefinedName) {
-    xml.push_str("<definedName name=\"");
-    push_escaped(xml, &defined.name);
-    xml.push('"');
-    if let Some(comment) = &defined.comment {
-        xml.push_str(" comment=\"");
-        push_escaped(xml, comment);
-        xml.push('"');
-    }
-    if let Some(sheet) = defined.sheet {
-        xml.push_str(&format!(" localSheetId=\"{sheet}\""));
-    }
-    if defined.is_hidden {
-        xml.push_str(" hidden=\"1\"");
-    }
-    xml.push('>');
-    push_escaped(xml, &defined.formula);
-    xml.push_str("</definedName>");
+fn write_name(names: &mut Element<'_>, defined: &DefinedName) {
+    names
+        .child("definedName")
+        .attribute("name", defined.name.as_str())
+        .optional_attribute("comment", defined.comment.as_deref())
+        .optional_attribute("localSheetId", defined.sheet)
+        .optional_attribute("hidden", defined.is_hidden.then_some(true))
+        .text(defined.formula.as_str());
 }
 
 /// `number` counts from 1.
 fn sheet_part_name(number: usize) -> String {
-    format!("xl/worksheets/sheet{number}.xml")
+    format!("{}sheet{number}.xml", WORKSHEETS.parts[0])
 }
 
 fn relationship(kind: &str) -> String {
@@ -378,12 +350,6 @@ fn relationship(kind: &str) -> String {
 
 fn content_type(kind: &str) -> String {
     format!("{SPREADSHEET_TYPES}.{kind}+xml")
-}
-
-fn root(name: &str) -> String {
-    format!(
-        "{XML_DECLARATION}<{name} xmlns=\"{MAIN_NAMESPACE}\" xmlns:r=\"{OFFICE_RELATIONSHIPS}\">"
-    )
 }
 
 fn write_part<W: Write>(
@@ -407,4 +373,4 @@ impl<W> fmt::Debug for WorkbookWriter<W> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -5,7 +5,6 @@ import {
   type ChartDefinition,
   type ChartSeriesView,
   type ChartView,
-  createGridFromSnapshot,
   type Grid,
   initSheetwrite,
   type PivotDefinition,
@@ -15,6 +14,7 @@ import {
   type WorkbookSnapshot,
 } from "../src/index.js";
 import { loadPanels } from "../src/panels/panel-loader.js";
+import { gridFromSnapshot } from "../src/persistence.js";
 import { pivotsAddon } from "../src/pivots.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { setXlsxWorkbookBackend } from "../src/xlsx-slots.js";
@@ -143,7 +143,7 @@ function snapshot(pivot: PivotDefinition): WorkbookSnapshot {
 function mount(pivot: PivotDefinition = sales_pivot(), workbook = snapshot(pivot)): Grid {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, workbook);
+  const grid = gridFromSnapshot(host, workbook);
   grids.push(grid);
   return grid;
 }
@@ -414,7 +414,7 @@ describe("a chart over a worksheet pivot", () => {
     };
     const host = document.createElement("div");
     document.body.appendChild(host);
-    const grid = createGridFromSnapshot(host, input);
+    const grid = gridFromSnapshot(host, input);
     grids.push(grid);
 
     const regions = [...new Set(ORDERS.map(([region]) => region))].sort();
@@ -462,7 +462,7 @@ describe("Insert › Charts › PivotChart on a worksheet", () => {
     const report = input.sheets[1];
     if (report === undefined) throw new Error("the fixture has a report sheet");
     report.charts = [];
-    const grid = createGridFromSnapshot(host, input, { config: { ribbon: true } });
+    const grid = gridFromSnapshot(host, input, { config: { ribbon: true } });
     grids.push(grid);
     // Await the ribbon's lazy mount, which loads its own chunk.
     await import(RIBBON_MODULE);
@@ -534,7 +534,7 @@ describe("Insert › Charts › PivotChart on a worksheet", () => {
       report.charts = [];
       const host = document.createElement("div");
       document.body.appendChild(host);
-      const grid = createGridFromSnapshot(host, input);
+      const grid = gridFromSnapshot(host, input);
       grids.push(grid);
 
       grid.setSelection(selection);

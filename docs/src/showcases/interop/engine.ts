@@ -8,11 +8,11 @@ import { errorText } from "@docs/lib/errors.js";
 import { observeSiteTheme } from "@docs/lib/site-theme.js";
 import {
   createGrid,
-  createGridFromSnapshot,
   type CsvReadReport,
   downloadBytes,
   type Grid,
-  type GridOptions,
+  type GridSettings,
+  type GridStartOptions,
   initSheetwrite,
   openCsv,
   type Problem,
@@ -190,7 +190,6 @@ export function createInteropEngine(hosts: InteropHosts): InteropEngine {
   let grid: Grid | null = null;
   let unmount: (() => void) | null = null;
   let disposed = false;
-  let generation = 0;
 
   const fixture_bytes = async (fixture: InteropFixture): Promise<Uint8Array> => {
     const cached = bytes_cache.get(fixture.file);
@@ -204,7 +203,8 @@ export function createInteropEngine(hosts: InteropHosts): InteropEngine {
   const mount = (source: WorkbenchSource) => {
     unmount?.();
     unmount = null;
-    const current = ++generation;
+    const removal = new AbortController();
+    const { signal } = removal;
     setSourceLabel(source.label);
     setGridReady(false);
     let mounted: Grid | null = null;
@@ -213,78 +213,78 @@ export function createInteropEngine(hosts: InteropHosts): InteropEngine {
     let stop_framing: (() => void) | null = null;
     let previous_model: AnalyticalReadout | null = null;
 
-    void initSheetwrite()
-      .then(async () => {
-        if (disposed || current !== generation) return;
-        // The registration probe must observe the page BEFORE this route ever
-        // touches the optional XLSX package, so it runs exactly once, here.
-        if (!probed) {
-          probed = true;
-          setProbe(await probeXlsxRegistration());
-          if (disposed || current !== generation) return;
-        }
-        const base: Pick<GridOptions, "theme" | "config"> = {
-          theme: CANVAS_THEME,
-          config: {
-            toolbar: false,
-            contextMenu: [
-              { action: "copy", label: "Copy imported value" },
-              { action: "paste" },
-              { action: "separator" },
-              { label: "Export XLSX with fidelity report", onClick: () => void handle_download() },
-              { label: "Compare XLSX round-trip", onClick: () => void handle_round_trip() },
-            ],
-          },
-        };
-        mounted =
-          source.kind === "snapshot"
-            ? createGridFromSnapshot(hosts.grid, source.snapshot, base)
-            : createGrid(hosts.grid, { workbook: source.workbook, ...base });
-        const live = mounted;
-        // The first row of the file holds the names of its columns.
-        if (source.kind === "csv") live.setFrozen(1);
-        live.setSelection({
-          kind: "cell",
-          addr: { sheet: live.getActiveSheet(), row: 0, col: 0 },
-        });
-        pieces.push(
-          createNameBox(hosts.formulaRow, live, { focusGrid: () => hosts.grid.focus() }),
-          createFormulaBar(hosts.formulaRow, live, { focusGrid: () => hosts.grid.focus() }),
-          createSelectionStatus(hosts.statusRow, live),
-        );
-        grid = live;
-        window.__sheetwriteInteropGrid = live;
-        stop_framing = frameOnStart(live, hosts.grid);
-        previous_model = read_analytical_model(live);
-        setModelReadout(previous_model);
-        setModelChange(null);
-        unsubscribe_change = live.on("change", (event) => {
-          const next_model = read_analytical_model(live);
-          setModelReadout(next_model);
-          if (previous_model && next_model) {
-            setModelChange({
-              address: event.changes
-                .map(({ addr }) => `${String(addr.sheet)}!R${addr.row + 1}C${addr.col + 1}`)
-                .join(", "),
-              committedCells: event.changes.length,
-              changedResults: changed_analytical_results(previous_model, next_model),
-            });
-          }
-          previous_model = next_model;
-        });
-        setGridReady(true);
-        setStatus(
-          `Loaded: ${source.label}. Edit any cell, then export, re-import, and compare it cell by cell.`,
-        );
-      })
-      .catch((error: unknown) => {
-        if (!disposed && current === generation) {
-          setGridReady(false);
-          setStatus(`Workbook could not load — ${describe_error(error)}`);
-        }
+    const start = async () => {
+      // The registration probe must observe the page BEFORE this route ever
+      // touches the optional XLSX package, so it runs exactly once, here.
+      if (!probed) {
+        probed = true;
+        setProbe(await probeXlsxRegistration());
+      }
+      const base: GridSettings & GridStartOptions = {
+        theme: CANVAS_THEME,
+        config: {
+          toolbar: false,
+          contextMenu: [
+            { action: "copy", label: "Copy imported value" },
+            { action: "paste" },
+            { action: "separator" },
+            { label: "Export XLSX with fidelity report", onClick: () => void handle_download() },
+            { label: "Compare XLSX round-trip", onClick: () => void handle_round_trip() },
+          ],
+        },
+        signal,
+      };
+      const live = await createGrid(
+        hosts.grid,
+        source.kind === "snapshot"
+          ? { ...base, snapshot: source.snapshot }
+          : { ...base, workbook: source.workbook },
+      );
+      mounted = live;
+      // The first row of the file holds the names of its columns.
+      if (source.kind === "csv") live.setFrozen(1);
+      live.setSelection({
+        kind: "cell",
+        addr: { sheet: live.getActiveSheet(), row: 0, col: 0 },
       });
+      pieces.push(
+        createNameBox(hosts.formulaRow, live, { focusGrid: () => hosts.grid.focus() }),
+        createFormulaBar(hosts.formulaRow, live, { focusGrid: () => hosts.grid.focus() }),
+        createSelectionStatus(hosts.statusRow, live),
+      );
+      grid = live;
+      window.__sheetwriteInteropGrid = live;
+      stop_framing = frameOnStart(live, hosts.grid);
+      previous_model = read_analytical_model(live);
+      setModelReadout(previous_model);
+      setModelChange(null);
+      unsubscribe_change = live.on("change", (event) => {
+        const next_model = read_analytical_model(live);
+        setModelReadout(next_model);
+        if (previous_model && next_model) {
+          setModelChange({
+            address: event.changes
+              .map(({ addr }) => `${String(addr.sheet)}!R${addr.row + 1}C${addr.col + 1}`)
+              .join(", "),
+            committedCells: event.changes.length,
+            changedResults: changed_analytical_results(previous_model, next_model),
+          });
+        }
+        previous_model = next_model;
+      });
+      setGridReady(true);
+      setStatus(
+        `Loaded: ${source.label}. Edit any cell, then export, re-import, and compare it cell by cell.`,
+      );
+    };
+    void start().catch((error: unknown) => {
+      if (signal.aborted) return;
+      setGridReady(false);
+      setStatus(`Workbook could not load — ${describe_error(error)}`);
+    });
 
     unmount = () => {
+      removal.abort();
       unsubscribe_change?.();
       stop_framing?.();
       setGridReady(false);

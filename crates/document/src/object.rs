@@ -3,6 +3,7 @@ pub(crate) mod refusal;
 pub(crate) mod shared;
 pub(crate) mod shifted;
 
+use crate::anchor::Anchor;
 use crate::areas::Areas;
 use crate::defined_name::{DefinedName, NameTarget};
 use crate::formula::FormulaChange;
@@ -192,6 +193,15 @@ impl DocumentObject {
     pub(crate) fn image_id(&self) -> Option<ImageId> {
         if let Self::OnDemand(object) = self {
             object.image_id()
+        } else {
+            None
+        }
+    }
+
+    /// Where a drawing is; `None` for every other type.
+    pub(crate) fn anchor(&self) -> Option<&Anchor> {
+        if let Self::OnDemand(object) = self {
+            object.anchor()
         } else {
             None
         }

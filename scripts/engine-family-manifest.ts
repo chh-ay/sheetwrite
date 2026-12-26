@@ -245,10 +245,19 @@ export function familyManifest(
   for (const [name, families] of reached) {
     const owner = common_owner(families, rules);
     if (owner === undefined) {
-      manifest.shared.set(name, [...families]);
+      manifest.shared.set(name, []);
       continue;
     }
     manifest.families.set(owner, [...(manifest.families.get(owner) ?? []), name]);
+  }
+  // Each family whose own code calls a shared function gets a copy, and so does one that owns its
+  // caller only because others require it.
+  const owned = new Set([...graph.defined].filter((name) => !manifest.shared.has(name)));
+  for (const [family, names] of manifest.families) {
+    const called = names.flatMap((name) => [...(graph.callees.get(name) ?? [])]);
+    for (const name of reachable(graph, called, owned)) {
+      manifest.shared.get(name)?.push(family);
+    }
   }
   // A family without functions means its rules matched no name: the engine would wait for a
   // module that computes nothing.

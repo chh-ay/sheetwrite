@@ -79,22 +79,21 @@ export async function loadQueryEngine(options: QueryEngineOptions = {}): Promise
  *
  * @example
  * ```ts
- * import { initSheetwrite } from "@sheetwrite/core";
+ * import { createGrid, type Workbook } from "@sheetwrite/core";
  * import { queriesAddon } from "@sheetwrite/queries";
  *
- * await initSheetwrite({
- *   addons: [
- *     queriesAddon({
- *       fetchSource: async (request, { signal }) => {
- *         const response = await fetch(`/sources/${request.sourceId}`, { signal });
- *         return { kind: "bytes", bytes: new Uint8Array(await response.arrayBuffer()) };
- *       },
- *     }),
- *   ],
- * });
+ * function showWorkbook(host: HTMLElement, workbook: Workbook) {
+ *   const queries = queriesAddon({
+ *     fetchSource: async (request, { signal }) => {
+ *       const response = await fetch(`/sources/${request.sourceId}`, { signal });
+ *       return { kind: "bytes", bytes: new Uint8Array(await response.arrayBuffer()) };
+ *     },
+ *   });
+ *   return createGrid(host, { workbook, engine: { addons: [queries] } });
+ * }
  * ```
  *
- * @returns The add-on, for the `addons` list of `initSheetwrite`.
+ * @returns The add-on, for `engine.addons` of `createGrid` or `addons` of `initSheetwrite`.
  */
 export function queriesAddon(
   options: QueriesAddonOptions = {},

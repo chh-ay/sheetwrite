@@ -4,10 +4,11 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 use crate::error::{Result, SheetFault};
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index};
-use crate::problem::{ProblemKind, Problems};
+use crate::problem::MACRO_NAME;
 use crate::spreadsheet::read_text;
 use crate::xml::reader::XmlReader;
 use crate::xml::tag::StartTag;
+use sheetwrite_document::FileProblems;
 
 /// A name as the file has it. Excel's own begin with `_xlnm.`, such as `_xlnm.Print_Area`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,14 +35,14 @@ impl DefinedName {
         (self.sheet, self.name.to_lowercase())
     }
 
-    pub(crate) fn parse(tag: StartTag<'_>, problems: &mut Problems) -> Option<Self> {
+    pub(crate) fn parse(tag: StartTag<'_>, problems: &mut FileProblems) -> Option<Self> {
         let flag = |name: &[u8]| {
             let value = tag.attribute(name);
             value.is_some_and(|written| parse_flag(written.bytes()))
         };
 
         if flag(b"function") || flag(b"vbProcedure") || flag(b"xlm") {
-            problems.report(ProblemKind::MacroName, None);
+            problems.report(MACRO_NAME, None);
         }
 
         Some(Self {

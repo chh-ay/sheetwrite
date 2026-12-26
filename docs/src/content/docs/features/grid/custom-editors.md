@@ -8,7 +8,7 @@ icon: edit
 Set `Column.editor` to a key in `GridOptions.editors`, and Sheetwrite mounts your editor over the active cell.
 
 ```ts prelude="framework" partial="requires a status column and the statusEditor from the partial setup below" title="Register the status editor"
-const grid = createGrid(host, {
+const grid = await createGrid(host, {
   workbook,
   data,
   presentation: "data-grid",
@@ -60,7 +60,7 @@ const statusEditor: CellEditor = {
   },
 };
 
-const grid = createGrid(host, {
+const grid = await createGrid(host, {
   workbook,
   data,
   presentation: "data-grid",

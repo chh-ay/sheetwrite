@@ -1,8 +1,7 @@
 ```ts compile title="collaboration.ts"
 import "@sheetwrite/core/styles.css";
 import {
-  createGridFromSnapshot,
-  initSheetwrite,
+  createGrid,
   type PersistenceAdapter,
   type VersionedOperation,
   type WorkbookSnapshot,
@@ -17,12 +16,11 @@ declare const snapshot: WorkbookSnapshot;
 declare const remoteOperationSource: AsyncIterable<VersionedOperation>;
 const documentId = "forecast";
 
-await initSheetwrite();
 // The grid fills its host, so the host needs a height
 const host = document.querySelector<HTMLElement>("#grid");
 if (host === null) throw new Error("Missing #grid host");
 host.style.height = "480px";
-const grid = createGridFromSnapshot(host, snapshot);
+const grid = await createGrid(host, { snapshot });
 
 // Each client commits through the server, which puts every commit in one order.
 // Its commits carry its person, and unacknowledged ones wait in IndexedDB while

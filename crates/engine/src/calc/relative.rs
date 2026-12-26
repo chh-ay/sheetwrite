@@ -1,7 +1,6 @@
 //! Moving relative references when a formula is copied or filled.
 
 use super::*;
-use sheetwrite_base::Axis;
 
 /// Move the relative parts of the A1 references in `ast` by `row_delta` rows
 /// and `col_delta` columns, as a copy of the formula does. Absolute row and

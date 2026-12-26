@@ -53,7 +53,7 @@ export function writeCells(grid: Grid, cells: readonly PieceCell[]): void {
   grid.applyRemoteOperations(cells.map(cell_operation));
 }
 
-function create_grid(holder: HTMLElement, name: string, { cols, rows }: Picture): Grid {
+function create_grid(holder: HTMLElement, name: string, { cols, rows }: Picture): Promise<Grid> {
   return createGrid(holder, {
     workbook: {
       activeSheet: CANVAS_SHEET,
@@ -91,7 +91,7 @@ export async function buildSheet({
 }: BuildSheetOptions): Promise<CanvasSheet> {
   const holder = document.createElement("div");
   engine.append(holder);
-  const grid = create_grid(holder, piece.name, picture);
+  const grid = await create_grid(holder, piece.name, picture);
   const cells = piece.build(picture.cols, picture.rows);
   let until = 0;
   for (let from = 0; from < cells.length; from += PATCHES_AT_ONCE) {

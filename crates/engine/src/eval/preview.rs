@@ -4,6 +4,8 @@
 //! RANDBETWEEN, RANDARRAY) and host functions; the limits of `preview_limits` keep a preview within
 //! its time budget.
 
+use sheetwrite_document::{is_within, Formula};
+
 use crate::calc::{Ast, NameUse};
 use crate::cells::{encode_num, encode_str_id};
 use crate::convert::usize_from_u32;
@@ -17,7 +19,6 @@ use super::place::FormulaOriginGuard;
 use super::preview_limits::PreviewScope;
 use super::{ast_produces_array, EvalPass};
 
-const PREVIEW_SOURCE_UNITS: usize = 8_192;
 const PREVIEW_NESTING: usize = 256;
 const PREVIEW_FIELDS: usize = 5;
 
@@ -263,9 +264,7 @@ impl CellStore {
         column: u32,
         source: &str,
     ) -> FormulaPreview {
-        if source.len() > PREVIEW_SOURCE_UNITS
-            && source.encode_utf16().nth(PREVIEW_SOURCE_UNITS).is_some()
-        {
+        if !is_within(source, Formula::UNITS_MAX) {
             return FormulaPreview::unavailable(FormulaPreviewStatus::CostLimit);
         }
         if self.sheets.get(sheet.index()).is_none() {

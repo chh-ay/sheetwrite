@@ -2,13 +2,8 @@ import ts from "typescript";
 
 import typeScriptManifest from "../../node_modules/typescript/package.json" with { type: "json" };
 import { DatasourceController } from "../../packages/core/src/datasource-controller.js";
+import { engineMemoryBytes } from "../../packages/core/src/engine-memory.js";
 import { initSheetwrite } from "../../packages/core/src/grid.js";
-import {
-  RUNTIME_RESOURCE_SCHEMA_VERSION,
-  type RuntimeMemoryObservation,
-  type RuntimeResourceOperation,
-  STORE_MEMORY_PROTOCOL_VERSION,
-} from "../../packages/core/src/resource-accounting.js";
 import { SheetwriteStore } from "../../packages/core/src/store.js";
 import type {
   DataSource,
@@ -16,7 +11,6 @@ import type {
   DataSourcePage,
   DataSourceRequest,
   DocumentOp,
-  ResourceOwnerBytes,
   RowData,
   Workbook,
 } from "../../packages/core/src/types.js";
@@ -38,7 +32,7 @@ import {
 } from "./evidence-schema.js";
 import { nearestRankPercentile, upperMedian } from "./stats.js";
 
-export const BILLION_CELL_BENCHMARK_SCHEMA_VERSION = 2 as const;
+export const BILLION_CELL_BENCHMARK_SCHEMA_VERSION = 3 as const;
 export const BILLION_CELL_SAMPLE_RUNS = 5;
 // The first measured run in a cold process absorbs one-time runtime
 // initialization (module evaluation, JIT, allocator growth) that is not
@@ -57,9 +51,7 @@ export const STARTUP_METADATA_LIMIT_BYTES = 128 * 1024;
 export const CLEAN_ALLOCATION_LIMIT_BYTES = 36 * 1024 * 1024;
 export const LOADED_CLEAN_CELL_LIMIT = 100_000;
 export const DIRTY_EDIT_COUNT = 100;
-export const CONTROLLER_TILE_METADATA_LIMIT_BYTES = 1024 * 1024;
 export const FIXED_WINDOW_SLOPE_LIMIT = 1.25;
-export const FFI_CROSSINGS_PER_REQUEST_LIMIT = 8;
 
 export const BILLION_CELL_SCALE_CONFIGS = [
   { id: "10m", rows: 500_000, columns: 20, logicalCells: 10_000_000 },
@@ -110,15 +102,12 @@ export interface TrafficCounters {
   readonly explicitNullCells: number;
 }
 
-export interface CrossingCounters {
-  readonly datasourceRequests: number;
-  readonly ffiCalls: number;
-  readonly jsToWasmBytes: number;
-  readonly wasmToJsBytes: number;
-  readonly bulkCalls: number;
-  readonly scalarCalls: number;
-  readonly totalCrossings: number;
-  readonly ffiCallsPerRequest: number;
+/** What the JavaScript runtime reports about its own memory; `null` where it reports nothing. */
+interface RuntimeMemory {
+  readonly usedJSHeapSize: number | null;
+  readonly arrayBufferBytes: number | null;
+  readonly externalBytes: number | null;
+  readonly rssBytes: number | null;
 }
 
 export interface ResourceEvidence {
@@ -129,23 +118,8 @@ export interface ResourceEvidence {
   readonly residentChunks: number;
   readonly cleanAllocatedBytes: number;
   readonly dirtyAllocatedBytes: number;
-  readonly controllerTileMetadataBytes: number;
-  readonly controllerTileMetadataEntries: number;
-  readonly nonSchemaAllocatedBytes: number;
-  readonly unmeasuredOwnerEntries: number;
-  readonly owners: readonly ResourceOwnerBytes[];
-  readonly ownerSums: {
-    readonly logicalBytes: number;
-    readonly allocatedBytes: number;
-    readonly entries: number;
-  };
-  readonly runtime: RuntimeMemoryObservation & { readonly rssBytes: number | null };
-  readonly wasm: {
-    readonly liveBytes: number;
-    readonly allocatedBytes: number;
-    readonly committedBytes: number | null;
-    readonly unaccountedBytes: number;
-  };
+  readonly runtime: RuntimeMemory;
+  readonly engineMemoryBytes: number;
   readonly controller: {
     readonly loadedBands: number;
     readonly ownedBands: number;
@@ -186,7 +160,6 @@ export interface ScenarioEvidence {
   readonly operationCountPerRun: number;
   readonly timing: TimingSummary;
   readonly trafficPerRun: TrafficCounters;
-  readonly crossingsPerRun: CrossingCounters;
   readonly resources: ResourceEvidence;
   readonly parameters: Readonly<Record<string, number | string | readonly number[]>>;
 }
@@ -196,7 +169,7 @@ export interface ScaleEvidence {
   readonly rows: number;
   readonly columns: number;
   readonly logicalCells: number;
-  readonly startupRuntimeBaseline: RuntimeMemoryObservation & { readonly rssBytes: number | null };
+  readonly startupRuntimeBaseline: RuntimeMemory;
   readonly startupRuntimeMetadataBytes: number;
   readonly protocol: {
     readonly contract: "windowed";
@@ -230,8 +203,6 @@ export interface BillionCellBenchmarkArtifact {
     readonly typescriptVersion: string;
     readonly platform: string;
     readonly architecture: string;
-    readonly resourceSchemaVersion: typeof RUNTIME_RESOURCE_SCHEMA_VERSION;
-    readonly storeMemoryProtocolVersion: typeof STORE_MEMORY_PROTOCOL_VERSION;
   };
   readonly configuration: {
     readonly sampleRuns: number;
@@ -245,7 +216,6 @@ export interface BillionCellBenchmarkArtifact {
     readonly verticalSweepTiles: number;
     readonly diagonalChurnTiles: number;
     readonly dirtyEdits: number;
-    readonly ownershipSumPolicy: "exclusive-owner-sum; runtime observations and subset counters excluded";
     readonly runtimeMetadataPolicy: typeof RUNTIME_METADATA_POLICY;
     readonly ceilings: {
       readonly directCellAmplification: number;
@@ -255,9 +225,7 @@ export interface BillionCellBenchmarkArtifact {
       readonly cleanAllocationBytes: number;
       readonly loadedCleanCellsAfterChurn: number;
       readonly dirtyCellsAfterEdits: number;
-      readonly controllerTileMetadataBytes: number;
       readonly fixedWindowSlopeRatio: number;
-      readonly ffiCrossingsPerRequest: number;
     };
   };
   readonly scales: readonly ScaleEvidence[];
@@ -287,13 +255,12 @@ interface SingleScenarioResult {
   readonly samplesMs: readonly number[];
   readonly operationCount: number;
   readonly traffic: TrafficCounters;
-  readonly crossings: CrossingCounters;
   readonly resources: ResourceEvidence;
   readonly parameters: Readonly<Record<string, number | string | readonly number[]>>;
 }
 
 interface SingleScaleRun {
-  readonly startupBaseline: RuntimeMemoryObservation & { readonly rssBytes: number | null };
+  readonly startupBaseline: RuntimeMemory;
   readonly startupRuntimeMetadataBytes: number;
   readonly emptyDemandRequests: 0;
   readonly exchanges: readonly ProtocolExchange[];
@@ -320,15 +287,13 @@ const EXPECTED_OPERATION_COUNTS: Record<BillionCellScenarioId, number> = {
   clear: 1,
   destroy: 1,
 };
-const FIXED_SCHEMA_OWNERS = new Set(["wasm.sheet-indexes-metadata", "js.datasource.schema-index"]);
 
-function runtime_memory(): RuntimeMemoryObservation & { readonly rssBytes: number | null } {
+function runtime_memory(): RuntimeMemory {
   const usage = process.memoryUsage();
   return {
     usedJSHeapSize: Number.isFinite(usage.heapUsed) ? usage.heapUsed : null,
     arrayBufferBytes: Number.isFinite(usage.arrayBuffers) ? usage.arrayBuffers : null,
     externalBytes: Number.isFinite(usage.external) ? usage.external : null,
-    browserBackingStoreBytes: null,
     rssBytes: Number.isFinite(usage.rss) ? usage.rss : null,
   };
 }
@@ -566,63 +531,14 @@ async function settle_controller(
   throw new Error("billion-cell datasource did not settle");
 }
 
-function sum_owners(owners: readonly ResourceOwnerBytes[]): ResourceEvidence["ownerSums"] {
-  return owners.reduce(
-    (sum, owner) => ({
-      logicalBytes: sum.logicalBytes + owner.logicalBytes,
-      allocatedBytes: sum.allocatedBytes + owner.allocatedBytes,
-      entries: sum.entries + owner.entries,
-    }),
-    { logicalBytes: 0, allocatedBytes: 0, entries: 0 },
-  );
-}
-
-async function collect_resources(
+function collect_resources(
   config: ScaleConfig,
   store: SheetwriteStore,
   controller: DatasourceController,
-  operation: RuntimeResourceOperation,
   disposed = false,
-): Promise<ResourceEvidence> {
+): ResourceEvidence {
   Bun.gc(true);
   const memory = runtime_memory();
-  const snapshot = await store.getRuntimeResourceSnapshot(
-    operation,
-    disposed ? "after-destroy" : "settled",
-    memory,
-  );
-  const controller_owners = controller.getResourceOwners();
-  const owners = [...snapshot.wasm.owners, ...snapshot.jsOwners, ...controller_owners].map(
-    (owner) => ({
-      ...owner,
-    }),
-  );
-  const names = new Set<string>();
-  for (const owner of owners) {
-    if (names.has(owner.owner)) throw new Error(`resource owner ${owner.owner} was counted twice`);
-    names.add(owner.owner);
-  }
-  const owner_sums = sum_owners(owners);
-  const controller_tile_owners = controller_owners.filter(
-    (owner) =>
-      owner.owner.startsWith("js.datasource.") && owner.owner !== "js.datasource.schema-index",
-  );
-  const controller_tile_metadata_bytes = controller_tile_owners.reduce(
-    (sum, owner) => sum + owner.allocatedBytes,
-    0,
-  );
-  const controller_tile_metadata_entries = controller_tile_owners.reduce(
-    (sum, owner) => sum + owner.entries,
-    0,
-  );
-  const non_schema_allocated_bytes = owners.reduce(
-    (sum, owner) => sum + (FIXED_SCHEMA_OWNERS.has(owner.owner) ? 0 : owner.allocatedBytes),
-    0,
-  );
-  const unmeasured_owner_entries = owners.reduce(
-    (sum, owner) => sum + (owner.measurement === "entry-count-only" ? owner.entries : 0),
-    0,
-  );
   const paged = disposed
     ? { loadedCells: 0, dirtyCells: 0, chunks: 0, allocatedBytes: 0, dirtyAllocatedBytes: 0 }
     : store.getPagedStats(SHEET);
@@ -635,19 +551,8 @@ async function collect_resources(
     residentChunks: paged.chunks,
     cleanAllocatedBytes: paged.allocatedBytes,
     dirtyAllocatedBytes: paged.dirtyAllocatedBytes,
-    controllerTileMetadataBytes: controller_tile_metadata_bytes,
-    controllerTileMetadataEntries: controller_tile_metadata_entries,
-    nonSchemaAllocatedBytes: non_schema_allocated_bytes,
-    unmeasuredOwnerEntries: unmeasured_owner_entries,
-    owners,
-    ownerSums: owner_sums,
     runtime: memory,
-    wasm: {
-      liveBytes: snapshot.wasm.logicalLiveBytes,
-      allocatedBytes: snapshot.wasm.allocatedCapacityBytes,
-      committedBytes: snapshot.wasm.wasmCommittedBytes,
-      unaccountedBytes: snapshot.wasm.unaccountedBytes,
-    },
+    engineMemoryBytes: engineMemoryBytes(),
     controller: telemetry
       ? {
           loadedBands: telemetry.loadedBands,
@@ -656,36 +561,6 @@ async function collect_resources(
           visibleWaitingBands: telemetry.visibleWaitingBands,
         }
       : null,
-  };
-}
-
-async function collect_crossings(
-  store: SheetwriteStore,
-  operation: RuntimeResourceOperation,
-  requests: number,
-): Promise<CrossingCounters> {
-  const snapshot = await store.getRuntimeResourceSnapshot(operation, "settled", runtime_memory());
-  let ffi_calls = 0;
-  let js_to_wasm_bytes = 0;
-  let wasm_to_js_bytes = 0;
-  let bulk_calls = 0;
-  let scalar_calls = 0;
-  for (const boundary of snapshot.boundary) {
-    ffi_calls += boundary.ffiCalls;
-    js_to_wasm_bytes += boundary.jsToWasmBytes;
-    wasm_to_js_bytes += boundary.wasmToJsBytes;
-    bulk_calls += boundary.bulkCalls;
-    scalar_calls += boundary.scalarCalls;
-  }
-  return {
-    datasourceRequests: requests,
-    ffiCalls: ffi_calls,
-    jsToWasmBytes: js_to_wasm_bytes,
-    wasmToJsBytes: wasm_to_js_bytes,
-    bulkCalls: bulk_calls,
-    scalarCalls: scalar_calls,
-    totalCrossings: requests + ffi_calls,
-    ffiCallsPerRequest: requests === 0 ? 0 : ffi_calls / requests,
   };
 }
 
@@ -720,32 +595,28 @@ async function run_scale_once(config: ScaleConfig): Promise<SingleScaleRun> {
     config.rows,
   );
   const startup_elapsed = performance.now() - startup_started;
-  const startup_resources = await collect_resources(config, store, controller, "startup");
+  const startup_resources = collect_resources(config, store, controller);
   const startup_heap = startup_resources.runtime.usedJSHeapSize;
   const baseline_heap = startup_baseline.usedJSHeapSize;
   const startup_runtime_metadata_bytes =
     startup_heap === null || baseline_heap === null ? 0 : Math.max(0, startup_heap - baseline_heap);
   const scenarios: SingleScenarioResult[] = [];
-  const startup_crossings = await collect_crossings(store, "startup", 0);
   scenarios.push({
     id: "construction",
     samplesMs: [startup_elapsed],
     operationCount: 1,
     traffic: empty_traffic(),
-    crossings: startup_crossings,
     resources: startup_resources,
     parameters: { rows: config.rows, columns: config.columns },
   });
 
   const scenario = async (
     id: BillionCellScenarioId,
-    operation: RuntimeResourceOperation,
     parameters: Readonly<Record<string, number | string | readonly number[]>>,
     run: (measure: (action: () => void | Promise<void>) => Promise<void>) => Promise<number>,
   ): Promise<void> => {
     datasource.setScenario(id);
     controller.resetTelemetry();
-    store.resetRuntimeResourceAccounting();
     const exchange_mark = datasource.exchanges.length;
     const samples: number[] = [];
     const measure = async (action: () => void | Promise<void>): Promise<void> => {
@@ -759,14 +630,12 @@ async function run_scale_once(config: ScaleConfig): Promise<SingleScaleRun> {
     if (traffic.requests !== controller.getTelemetry().requests) {
       throw new Error(`${id} controller/datasource request count diverged`);
     }
-    const crossings = await collect_crossings(store, operation, traffic.requests);
-    const resources = await collect_resources(config, store, controller, operation);
+    const resources = collect_resources(config, store, controller);
     scenarios.push({
       id,
       samplesMs: samples,
       operationCount: operation_count,
       traffic,
-      crossings,
       resources,
       parameters,
     });
@@ -781,7 +650,6 @@ async function run_scale_once(config: ScaleConfig): Promise<SingleScaleRun> {
 
   await scenario(
     "first-visible-tile",
-    "scroll",
     { rowStart: 0, rows: VISIBLE_TILE_ROWS, columns: visible_columns() },
     async (measure) => {
       logical_clock += 16.7;
@@ -795,7 +663,6 @@ async function run_scale_once(config: ScaleConfig): Promise<SingleScaleRun> {
   const far_columns = indices(far_column_start, VISIBLE_TILE_COLUMNS);
   await scenario(
     "deep-two-axis-jump",
-    "scroll",
     {
       rowStart: deep_row,
       targetRow: deep_row,
@@ -815,7 +682,6 @@ async function run_scale_once(config: ScaleConfig): Promise<SingleScaleRun> {
 
   await scenario(
     "horizontal-sweep",
-    "scroll",
     { tiles: HORIZONTAL_SWEEP_TILES, frozenColumns: 2, movingColumns: VISIBLE_TILE_COLUMNS - 2 },
     async (measure) => {
       for (let tile = 0; tile < HORIZONTAL_SWEEP_TILES; tile += 1) {
@@ -831,7 +697,6 @@ async function run_scale_once(config: ScaleConfig): Promise<SingleScaleRun> {
 
   await scenario(
     "vertical-sweep",
-    "scroll",
     { tiles: VERTICAL_SWEEP_TILES, columns: far_columns },
     async (measure) => {
       for (let tile = 0; tile < VERTICAL_SWEEP_TILES; tile += 1) {
@@ -851,7 +716,6 @@ async function run_scale_once(config: ScaleConfig): Promise<SingleScaleRun> {
 
   await scenario(
     "diagonal-churn-100",
-    "scroll",
     {
       tiles: DIAGONAL_CHURN_TILES,
       rowsPerTile: VISIBLE_TILE_ROWS,
@@ -884,13 +748,10 @@ async function run_scale_once(config: ScaleConfig): Promise<SingleScaleRun> {
   }));
   await scenario(
     "distant-edits-100",
-    "edit",
     { edits: DIRTY_EDIT_COUNT, distribution: "uniform-across-both-axes" },
     async (measure) => {
       await measure(() => {
-        const outcome = store.withResourceOperation("edit", () =>
-          store.applyTransaction({ patches: edit_patches }),
-        );
+        const outcome = store.applyTransaction({ patches: edit_patches });
         if (outcome.status !== "applied") {
           throw new Error(`100 distant edits were ${outcome.status}`);
         }
@@ -904,7 +765,6 @@ async function run_scale_once(config: ScaleConfig): Promise<SingleScaleRun> {
 
   await scenario(
     "dirty-revisit-after-eviction",
-    "scroll",
     { evictionTiles: DIAGONAL_CHURN_TILES, revisitedDirtyCells: DIRTY_EDIT_COUNT },
     async (measure) => {
       for (let tile = 0; tile < DIAGONAL_CHURN_TILES; tile += 1) {
@@ -918,18 +778,13 @@ async function run_scale_once(config: ScaleConfig): Promise<SingleScaleRun> {
         );
       }
       await measure(() => {
-        store.withResourceOperation("scroll", () => {
-          for (let index = 0; index < edit_addresses.length; index += 1) {
-            const address = edit_addresses[index]!;
-            const resolved = store.getCell(address).resolved;
-            if (
-              resolved !== 10_000_000 + index ||
-              store.getCellLoadState(address) !== "local-edit"
-            ) {
-              throw new Error(`dirty edit ${index} did not survive clean eviction and revisit`);
-            }
+        for (let index = 0; index < edit_addresses.length; index += 1) {
+          const address = edit_addresses[index]!;
+          const resolved = store.getCell(address).resolved;
+          if (resolved !== 10_000_000 + index || store.getCellLoadState(address) !== "local-edit") {
+            throw new Error(`dirty edit ${index} did not survive clean eviction and revisit`);
           }
-        });
+        }
       });
       if (store.getPagedStats(SHEET).dirtyCells !== DIRTY_EDIT_COUNT) {
         throw new Error("dirty cells were lost during clean eviction");
@@ -938,37 +793,29 @@ async function run_scale_once(config: ScaleConfig): Promise<SingleScaleRun> {
     },
   );
 
-  await scenario(
-    "clear",
-    "dirty-clear",
-    { acknowledgedDirtyCells: DIRTY_EDIT_COUNT },
-    async (measure) => {
-      await measure(() => {
-        store.withResourceOperation("dirty-clear", () => store.acknowledgeOperations(edit_patches));
-        controller.reset(config.rows);
-      });
-      if (store.getPagedStats(SHEET).dirtyCells !== 0) {
-        throw new Error("clear did not release all dirty cells");
-      }
-      return 1;
-    },
-  );
+  await scenario("clear", { acknowledgedDirtyCells: DIRTY_EDIT_COUNT }, async (measure) => {
+    await measure(() => {
+      store.acknowledgeOperations(edit_patches);
+      controller.reset(config.rows);
+    });
+    if (store.getPagedStats(SHEET).dirtyCells !== 0) {
+      throw new Error("clear did not release all dirty cells");
+    }
+    return 1;
+  });
 
   datasource.setScenario("destroy");
   controller.resetTelemetry();
-  store.resetRuntimeResourceAccounting();
   const destroy_started = performance.now();
   controller.destroy();
   store.dispose();
   const destroy_elapsed = performance.now() - destroy_started;
-  const destroy_resources = await collect_resources(config, store, controller, "teardown", true);
-  const destroy_crossings = await collect_crossings(store, "teardown", 0);
+  const destroy_resources = collect_resources(config, store, controller, true);
   scenarios.push({
     id: "destroy",
     samplesMs: [destroy_elapsed],
     operationCount: 1,
     traffic: empty_traffic(),
-    crossings: destroy_crossings,
     resources: destroy_resources,
     parameters: { controllerDestroyed: 1, storeDisposed: 1 },
   });
@@ -992,17 +839,12 @@ function same_deterministic_counters(
   if (JSON.stringify(expected.traffic) !== JSON.stringify(actual.traffic)) {
     throw new Error(`${expected.id} traffic changed between sample runs`);
   }
-  if (JSON.stringify(expected.crossings) !== JSON.stringify(actual.crossings)) {
-    throw new Error(`${expected.id} crossing counts changed between sample runs`);
-  }
   const deterministic_resource_fields = [
     "logicalCells",
     "loadedCleanCells",
     "dirtyCells",
     "residentCells",
     "residentChunks",
-    "controllerTileMetadataEntries",
-    "unmeasuredOwnerEntries",
     "controller",
   ] as const;
   for (const field of deterministic_resource_fields) {
@@ -1036,7 +878,6 @@ async function run_scale(config: ScaleConfig): Promise<ScaleEvidence> {
       operationCountPerRun: base.operationCount,
       timing: summarize(samples),
       trafficPerRun: base.traffic,
-      crossingsPerRun: base.crossings,
       resources: base.resources,
       parameters: base.parameters,
     };
@@ -1095,6 +936,12 @@ function scenario_of(scale: ScaleEvidence, id: BillionCellScenarioId): ScenarioE
   return scenario;
 }
 
+/** The column bands that the page loader keeps track of. */
+function band_count({ controller }: ResourceEvidence): number {
+  if (controller === null) return 0;
+  return controller.loadedBands + controller.ownedBands + controller.visibleWaitingBands;
+}
+
 function finite_ratio(numerator: number, denominator: number): number {
   if (denominator === 0) return numerator === 0 ? 1 : Number.MAX_SAFE_INTEGER;
   return numerator / denominator;
@@ -1114,7 +961,6 @@ export function deriveBillionCellGateChecks(scales: readonly ScaleEvidence[]): G
     const edits = scenario_of(scale, "distant-edits-100");
     const revisit = scenario_of(scale, "dirty-revisit-after-eviction");
     const clear = scenario_of(scale, "clear");
-    const destroy = scenario_of(scale, "destroy");
     checks.push(
       check(
         `${scale.id}:deep-row-target`,
@@ -1178,22 +1024,6 @@ export function deriveBillionCellGateChecks(scales: readonly ScaleEvidence[]): G
         "=",
       ),
       check(
-        `${scale.id}:destroy-live`,
-        scale.id,
-        "owned live bytes after destroy",
-        destroy.resources.ownerSums.logicalBytes,
-        0,
-        "=",
-      ),
-      check(
-        `${scale.id}:destroy-allocated`,
-        scale.id,
-        "owned allocated bytes after destroy",
-        destroy.resources.ownerSums.allocatedBytes,
-        0,
-        "=",
-      ),
-      check(
         `${scale.id}:empty-demand`,
         scale.id,
         "requests emitted for empty columns",
@@ -1206,9 +1036,6 @@ export function deriveBillionCellGateChecks(scales: readonly ScaleEvidence[]): G
     const max_clean_allocation = Math.max(
       ...scale.scenarios.map((scenario) => scenario.resources.cleanAllocatedBytes),
     );
-    const max_controller_metadata = Math.max(
-      ...scale.scenarios.map((scenario) => scenario.resources.controllerTileMetadataBytes),
-    );
     checks.push(
       check(
         `${scale.id}:clean-allocation`,
@@ -1216,13 +1043,6 @@ export function deriveBillionCellGateChecks(scales: readonly ScaleEvidence[]): G
         "clean paged allocated bytes",
         max_clean_allocation,
         CLEAN_ALLOCATION_LIMIT_BYTES,
-      ),
-      check(
-        `${scale.id}:controller-metadata`,
-        scale.id,
-        "controller tile metadata bytes",
-        max_controller_metadata,
-        CONTROLLER_TILE_METADATA_LIMIT_BYTES,
       ),
     );
 
@@ -1253,13 +1073,6 @@ export function deriveBillionCellGateChecks(scales: readonly ScaleEvidence[]): G
             finite_ratio(traffic.transferredCells, traffic.requestedCells),
             HORIZONTAL_TILE_AMPLIFICATION_LIMIT,
           ),
-          check(
-            `${scale.id}:${scenario.id}:ffi-crossings`,
-            `${scale.id}/${scenario.id}`,
-            "hydration/recompute FFI crossings per datasource request",
-            scenario.crossingsPerRun.ffiCallsPerRequest,
-            FFI_CROSSINGS_PER_REQUEST_LIMIT,
-          ),
         );
       }
     }
@@ -1271,19 +1084,12 @@ export function deriveBillionCellGateChecks(scales: readonly ScaleEvidence[]): G
     const scope = `${scales[index - 1]!.id}->${scales[index]!.id}`;
     checks.push(
       check(
-        `${scope}:retained-byte-slope`,
-        scope,
-        "fixed-window non-schema retained-byte ratio",
-        finite_ratio(current.nonSchemaAllocatedBytes, previous.nonSchemaAllocatedBytes),
-        FIXED_WINDOW_SLOPE_LIMIT,
-      ),
-      check(
         `${scope}:retained-cardinality-slope`,
         scope,
         "fixed-window resident-cardinality ratio",
         finite_ratio(
-          current.residentCells + current.residentChunks + current.controllerTileMetadataEntries,
-          previous.residentCells + previous.residentChunks + previous.controllerTileMetadataEntries,
+          current.residentCells + current.residentChunks + band_count(current),
+          previous.residentCells + previous.residentChunks + band_count(previous),
         ),
         FIXED_WINDOW_SLOPE_LIMIT,
       ),
@@ -1313,8 +1119,6 @@ export async function runBillionCellBenchmark(): Promise<BillionCellBenchmarkArt
       typescriptVersion: ts.version,
       platform: process.platform,
       architecture: process.arch,
-      resourceSchemaVersion: RUNTIME_RESOURCE_SCHEMA_VERSION,
-      storeMemoryProtocolVersion: STORE_MEMORY_PROTOCOL_VERSION,
     },
     configuration: {
       sampleRuns: BILLION_CELL_SAMPLE_RUNS,
@@ -1328,7 +1132,6 @@ export async function runBillionCellBenchmark(): Promise<BillionCellBenchmarkArt
       verticalSweepTiles: VERTICAL_SWEEP_TILES,
       diagonalChurnTiles: DIAGONAL_CHURN_TILES,
       dirtyEdits: DIRTY_EDIT_COUNT,
-      ownershipSumPolicy: "exclusive-owner-sum; runtime observations and subset counters excluded",
       runtimeMetadataPolicy: RUNTIME_METADATA_POLICY,
       ceilings: {
         directCellAmplification: HORIZONTAL_TILE_AMPLIFICATION_LIMIT,
@@ -1338,9 +1141,7 @@ export async function runBillionCellBenchmark(): Promise<BillionCellBenchmarkArt
         cleanAllocationBytes: CLEAN_ALLOCATION_LIMIT_BYTES,
         loadedCleanCellsAfterChurn: LOADED_CLEAN_CELL_LIMIT,
         dirtyCellsAfterEdits: DIRTY_EDIT_COUNT,
-        controllerTileMetadataBytes: CONTROLLER_TILE_METADATA_LIMIT_BYTES,
         fixedWindowSlopeRatio: FIXED_WINDOW_SLOPE_LIMIT,
-        ffiCrossingsPerRequest: FFI_CROSSINGS_PER_REQUEST_LIMIT,
       },
     },
     scales,
@@ -1378,7 +1179,6 @@ const RUNTIME_MEMORY = object({
   usedJSHeapSize: nullable(COUNT),
   arrayBufferBytes: nullable(COUNT),
   externalBytes: nullable(COUNT),
-  browserBackingStoreBytes: nullable(COUNT),
   rssBytes: nullable(COUNT),
 });
 const BANDS = list(object({ start: COUNT, end: COUNT, keys: list(text()) }), { nonEmpty: true });
@@ -1409,36 +1209,10 @@ const RESOURCES = object({
       "residentChunks",
       "cleanAllocatedBytes",
       "dirtyAllocatedBytes",
-      "controllerTileMetadataBytes",
-      "controllerTileMetadataEntries",
-      "nonSchemaAllocatedBytes",
-      "unmeasuredOwnerEntries",
+      "engineMemoryBytes",
     ].map((field) => [field, COUNT]),
   ),
-  owners: list(
-    object({
-      owner: text(),
-      logicalBytes: COUNT,
-      allocatedBytes: COUNT,
-      entries: COUNT,
-      measurement: oneOf([
-        "exact-capacity",
-        "hash-capacity-v1",
-        "typed-array-byte-length",
-        "utf16-upper-bound",
-        "entry-count-only",
-      ]),
-    }),
-    { uniqueBy: (owner: { owner: string }) => owner.owner },
-  ),
-  ownerSums: object({ logicalBytes: COUNT, allocatedBytes: COUNT, entries: COUNT }),
   runtime: RUNTIME_MEMORY,
-  wasm: object({
-    liveBytes: COUNT,
-    allocatedBytes: COUNT,
-    committedBytes: nullable(COUNT),
-    unaccountedBytes: COUNT,
-  }),
   controller: nullable(
     object({
       loadedBands: COUNT,
@@ -1461,16 +1235,6 @@ const SCENARIO: Shape = object({
     maxMs: NON_NEGATIVE,
   }),
   trafficPerRun: TRAFFIC,
-  crossingsPerRun: object({
-    datasourceRequests: COUNT,
-    ffiCalls: COUNT,
-    jsToWasmBytes: COUNT,
-    wasmToJsBytes: COUNT,
-    bulkCalls: COUNT,
-    scalarCalls: COUNT,
-    totalCrossings: COUNT,
-    ffiCallsPerRequest: NON_NEGATIVE,
-  }),
   resources: RESOURCES,
   parameters: dict(
     either(number(), either(text(), list(number()), "a string or numbers"), "a number or a string"),
@@ -1529,8 +1293,6 @@ const BILLION_CELL_ARTIFACT = object({
     typescriptVersion: text(),
     platform: text(),
     architecture: text(),
-    resourceSchemaVersion: literal(RUNTIME_RESOURCE_SCHEMA_VERSION),
-    storeMemoryProtocolVersion: literal(STORE_MEMORY_PROTOCOL_VERSION),
   }),
   configuration: object({
     sampleRuns: literal(BILLION_CELL_SAMPLE_RUNS),
@@ -1544,9 +1306,6 @@ const BILLION_CELL_ARTIFACT = object({
     verticalSweepTiles: literal(VERTICAL_SWEEP_TILES),
     diagonalChurnTiles: literal(DIAGONAL_CHURN_TILES),
     dirtyEdits: literal(DIRTY_EDIT_COUNT),
-    ownershipSumPolicy: literal(
-      "exclusive-owner-sum; runtime observations and subset counters excluded",
-    ),
     runtimeMetadataPolicy: literal(RUNTIME_METADATA_POLICY),
     ceilings: literal({
       directCellAmplification: HORIZONTAL_TILE_AMPLIFICATION_LIMIT,
@@ -1556,9 +1315,7 @@ const BILLION_CELL_ARTIFACT = object({
       cleanAllocationBytes: CLEAN_ALLOCATION_LIMIT_BYTES,
       loadedCleanCellsAfterChurn: LOADED_CLEAN_CELL_LIMIT,
       dirtyCellsAfterEdits: DIRTY_EDIT_COUNT,
-      controllerTileMetadataBytes: CONTROLLER_TILE_METADATA_LIMIT_BYTES,
       fixedWindowSlopeRatio: FIXED_WINDOW_SLOPE_LIMIT,
-      ffiCrossingsPerRequest: FFI_CROSSINGS_PER_REQUEST_LIMIT,
     }),
   }),
   scales: list(SCALE, { length: BILLION_CELL_SCALE_CONFIGS.length }),
@@ -1589,10 +1346,6 @@ function validate_resources(resources: ResourceEvidence, logical_cells: number, 
   );
   if (resources.residentCells >= logical_cells)
     invalid(`${label} conflates residency with logical addressability`);
-  for (const field of ["logicalBytes", "allocatedBytes", "entries"] as const) {
-    const sum = resources.owners.reduce((total, owner) => total + owner[field], 0);
-    exact(resources.ownerSums[field], sum, `${label}.ownerSums.${field}`);
-  }
 }
 
 function validate_traffic(traffic: TrafficCounters, label: string): void {
@@ -1665,22 +1418,6 @@ export function validateBillionCellBenchmark(
       const traced = trace_traffic.get(expected_id) ?? empty_traffic();
       if (JSON.stringify(traffic) !== JSON.stringify(traced))
         invalid(`scenario ${expected_id} traffic does not match trace`);
-      const crossings = scenario.crossingsPerRun;
-      exact(
-        crossings.datasourceRequests,
-        traffic.requests,
-        `scenario ${expected_id}.datasourceRequests`,
-      );
-      exact(
-        crossings.totalCrossings,
-        crossings.datasourceRequests + crossings.ffiCalls,
-        `scenario ${expected_id}.totalCrossings`,
-      );
-      exact(
-        crossings.ffiCallsPerRequest,
-        traffic.requests === 0 ? 0 : crossings.ffiCalls / traffic.requests,
-        `scenario ${expected_id}.ffiCallsPerRequest`,
-      );
       validate_resources(
         scenario.resources,
         expected_scale.logicalCells,
