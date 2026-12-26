@@ -38,7 +38,7 @@ fn pivot_over_cells() -> Pivot {
     pivot(
         CELLS,
         &fields.join(","),
-        r#""filters":[],"axes":{"reportFilters":[],"rows":["B","C"],"columns":["D"]},"values":[{"id":"v1","source":{"field":{"fieldId":"E","aggregation":"sum"}}}]"#,
+        r#""filters":[],"axes":{"reportFilters":[],"rows":["B","C"],"columns":["D"]},"values":[{"id":"v1","order":0,"source":{"field":{"fieldId":"E","aggregation":"sum"}}}]"#,
     )
 }
 
@@ -240,7 +240,7 @@ fn everything_a_pivot_can_say_is_written_as_it_was_read() {
     ];
     // The report filters keep their order, which isn't that of their ids.
     let more = format!(
-        r#""filters":[{}],"axes":{{"reportFilters":["half","day"],"rows":["region","week"],"columns":["part"]}},"values":[{{"id":"v2","source":{{"field":{{"fieldId":"margin","aggregation":"sum","shownAs":{{"percentOf":{{"fieldId":"region","comparedWith":{{"item":{{"value":null}}}}}}}}}}}},"caption":"M","numberFormat":"0%"}},{{"id":"v1","source":{{"field":{{"fieldId":"region","aggregation":"populationVariance","shownAs":{{"index":true}}}}}}}}],"form":"tabular","subtotals":"none","indent":0,"valuesOnRows":true,"valuesPosition":0,"hidesGrandTotalRow":true,"errorText":"","style":{{"bandedRows":true}}"#,
+        r#""filters":[{}],"axes":{{"reportFilters":["half","day"],"rows":["region","week"],"columns":["part"]}},"values":[{{"id":"v2","order":-1,"source":{{"field":{{"fieldId":"margin","aggregation":"sum","shownAs":{{"percentOf":{{"fieldId":"region","comparedWith":{{"item":{{"value":null}}}}}}}}}}}},"caption":"M","numberFormat":"0%"}},{{"id":"v1","order":0,"source":{{"field":{{"fieldId":"region","aggregation":"populationVariance","shownAs":{{"index":true}}}}}}}}],"form":"tabular","subtotals":"none","indent":0,"valuesOnRows":true,"valuesPosition":0,"hidesGrandTotalRow":true,"errorText":"","style":{{"bandedRows":true}}"#,
         filters.join(",")
     );
     let json = pivot_json(r#"{"tableId":"t1"}"#, &fields.join(","), &more);
@@ -374,7 +374,7 @@ fn a_pivot_with_fields_it_can_not_place_says_why() {
 
 #[test]
 fn an_id_stands_for_one_field_and_one_value() {
-    let value = r#"{"id":"v1","source":{"measureId":"m1"}}"#;
+    let value = r#"{"id":"v1","order":0,"source":{"measureId":"m1"}}"#;
     let json = |fields: &str, values: &str| {
         let more = format!(
             r#""filters":[],"axes":{{"reportFilters":[],"rows":[],"columns":[]}},"values":[{values}]"#
@@ -394,11 +394,13 @@ fn a_pivot_with_values_it_can_not_calculate_says_why() {
     use PivotProblem::{FieldNotFound, MeasureWithoutModel, ValueNotFound, WrongKindOfField};
 
     let model = r#"{"modelTableId":"t1"}"#;
-    let measure = r#"{"id":"v1","source":{"measureId":"m1"}}"#;
+    let measure = r#"{"id":"v1","order":0,"source":{"measureId":"m1"}}"#;
     let sum = |field: &str| {
-        format!(r#"{{"id":"v1","source":{{"field":{{"fieldId":"{field}","aggregation":"sum"}}}}}}"#)
+        format!(
+            r#"{{"id":"v1","order":0,"source":{{"field":{{"fieldId":"{field}","aggregation":"sum"}}}}}}"#
+        )
     };
-    let running = r#"{"id":"v1","source":{"field":{"fieldId":"first","aggregation":"sum","shownAs":{"runningTotal":"sum"}}}}"#;
+    let running = r#"{"id":"v1","order":0,"source":{"field":{"fieldId":"first","aggregation":"sum","shownAs":{"runningTotal":"sum"}}}}"#;
     let sorted = r#"{"id":"sorted","source":{"columnId":"c"},"sort":{"byValue":{"valueId":"v2"}}}"#;
     let other_value = PivotValueId::new("v2").unwrap();
 

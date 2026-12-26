@@ -53,12 +53,11 @@ impl Pivot {
     }
 
     fn check_value(&self, id: &PivotValueId) -> Result<(), PivotProblem> {
-        let mut values = self.values.as_slice().iter();
-        if values.any(|value| value.id == *id) {
-            return Ok(());
+        if self.values.get(id).is_none() {
+            return Err(PivotProblem::ValueNotFound(id.clone()));
         }
 
-        Err(PivotProblem::ValueNotFound(id.clone()))
+        Ok(())
     }
 
     fn check_field(&self, field: &PivotField) -> Result<(), PivotProblem> {

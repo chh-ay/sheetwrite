@@ -16,7 +16,6 @@ use crate::sheet_area::SheetArea;
 use crate::text_rules::is_within;
 
 pub(super) const FIELD_COUNT_MAX: usize = 1_024;
-const ITEM_COUNT_MAX: usize = 10_000;
 
 checked_text! {
     /// Its own in the pivot. It stays when the columns of the source move. Two people who
@@ -121,7 +120,7 @@ record! {
 }
 
 checked_list! {
-    PivotItemNames of PivotItemName, up to ITEM_COUNT_MAX
+    PivotItemNames of PivotItemName, up to PivotItems::COUNT_MAX
 }
 
 one_of! {

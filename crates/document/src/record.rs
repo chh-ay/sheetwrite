@@ -14,7 +14,7 @@ mod shapes;
 
 pub(crate) use by_id::by_id;
 pub(crate) use by_id::merged;
-pub(crate) use by_id::sorted_by_key;
+pub(crate) use by_id::sorted_by;
 pub(crate) use choice::choice;
 pub(crate) use choice::Choice;
 pub(crate) use numbers::decimal_number;

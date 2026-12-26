@@ -3,8 +3,8 @@ use super::PivotCaption;
 use crate::chosen::Chosen;
 use crate::column_id::is_a_name;
 use crate::ids::ObjectId;
-use crate::record::{checked_list, checked_text, choice, one_of, record};
-use crate::repeats::first_repeat;
+use crate::list_order::ListOrder;
+use crate::record::{by_id, checked_text, choice, one_of, record};
 use crate::scalar_value::ScalarValue;
 use crate::style::FormatCode;
 
@@ -117,6 +117,7 @@ one_of! {
 record! {
     PivotValue {
         id: PivotValueId = "id",
+        order: ListOrder = "order",
         source: PivotValueSource = "source",
         /// `None` is Excel's own, such as "Sum of Net".
         caption: Option<PivotCaption> = "caption",
@@ -124,9 +125,7 @@ record! {
     }
 }
 
-checked_list! {
-    /// In the order they are shown.
-    PivotValues of PivotValue, up to VALUE_COUNT_MAX, if |values: &[PivotValue]| {
-        first_repeat(values.len(), &|one, other| values[one].id.cmp(&values[other].id)).is_none()
-    }
+by_id! {
+    PivotValues of PivotValue, by id: PivotValueId, in order, up to VALUE_COUNT_MAX,
+    changed by PivotValueChange in PivotValuesPatch
 }

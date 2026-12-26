@@ -3,9 +3,6 @@ use super::PivotCaption;
 use crate::finite_number::FiniteNumber;
 use crate::record::{checked_list, choice, decimal_number, one_of, record, whole_number};
 
-const GROUP_COUNT_MAX: usize = 10_000;
-const ITEM_COUNT_MAX: usize = 10_000;
-
 choice! {
     PivotDatePart {
         Year = "year",
@@ -53,10 +50,10 @@ record! {
 
 checked_list! {
     /// An item in none of them stays by itself.
-    PivotNamedGroups of PivotNamedGroup, up to GROUP_COUNT_MAX, if |groups: &[PivotNamedGroup]| {
+    PivotNamedGroups of PivotNamedGroup, up to PivotItems::COUNT_MAX, if |groups: &[PivotNamedGroup]| {
         let item_count: usize = groups.iter().map(|group| group.items.as_slice().len()).sum();
 
-        item_count <= ITEM_COUNT_MAX
+        item_count <= PivotItems::COUNT_MAX
     }
 }
 

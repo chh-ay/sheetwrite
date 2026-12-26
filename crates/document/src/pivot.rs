@@ -62,9 +62,11 @@ pub use value::PivotComparison;
 pub use value::PivotFieldSummary;
 pub use value::PivotShownAs;
 pub use value::PivotValue;
+pub use value::PivotValueChange;
 pub use value::PivotValueId;
 pub use value::PivotValueSource;
 pub use value::PivotValues;
+pub use value::PivotValuesPatch;
 
 use sheetwrite_base::{Area, CellPos};
 

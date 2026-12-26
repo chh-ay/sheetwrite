@@ -1,6 +1,8 @@
-//! With the filters of a table, by column.
+//! With the filters of a table, by column, and the values of a pivot, whose order counts.
 
 use crate::column_id::ColumnId;
+use crate::list_order::ListOrder;
+use crate::pivot::{PivotValue, PivotValueId, PivotValues, PivotValuesPatch};
 use crate::record::{from_json, to_json};
 use crate::table::{
     TableFilterColumn, TableFilterColumnChange, TableFilterColumns, TableFilterPatch,
@@ -79,6 +81,79 @@ fn a_patch_with_too_many_entries_changes_nothing() {
     let one_more = patch(r#"[{"put":{"columnId":"x","hidesButton":true}}]"#);
     assert_eq!(list.apply(&one_more), None);
     assert_eq!(list, before);
+}
+
+fn value(name: &str, order: i64) -> PivotValue {
+    from_json(&format!(
+        r#"{{"id":"{name}","order":{order},"source":{{"measureId":"m"}}}}"#
+    ))
+    .unwrap()
+}
+
+fn values(list: &[(&str, i64)]) -> Option<PivotValues> {
+    PivotValues::new(
+        list.iter()
+            .map(|&(name, order)| value(name, order))
+            .collect(),
+    )
+}
+
+fn names(list: &PivotValues) -> String {
+    let own = list.as_slice().iter().map(|entry| entry.id.as_str());
+    own.collect()
+}
+
+fn placed(list: &PivotValues, after: Option<&str>, name: &str) -> PivotValuesPatch {
+    let key = after.map(|text| PivotValueId::new(text).unwrap());
+    list.placed_after(key.as_ref(), value(name, 0)).unwrap()
+}
+
+#[test]
+fn a_list_with_an_order_is_in_it_and_refuses_a_key_twice() {
+    let list = values(&[("c", 1), ("a", 2), ("b", 1)]).unwrap();
+    assert_eq!(names(&list), "bca");
+    assert_eq!(from_json::<PivotValues>(&to_json(&list)), Ok(list));
+    assert_eq!(values(&[("a", 1), ("a", 2)]), None);
+}
+
+/// Every screen shows one order, whoever comes first.
+#[test]
+fn two_people_put_entries_at_one_place() {
+    let start = values(&[("a", 0), ("b", 1)]).unwrap();
+    let mine = placed(&start, Some("a"), "x");
+    let yours = placed(&start, Some("a"), "y");
+    let moved = placed(&start, None, "b");
+    assert_eq!(moved.as_slice().len(), 1, "only the entry itself moves");
+
+    for (order, expected) in [
+        ([&mine, &yours], "axyb"),
+        ([&yours, &mine], "axyb"),
+        ([&mine, &moved], "bax"),
+    ] {
+        let mut list = start.clone();
+        let undo = order.map(|own| list.apply(own).unwrap());
+        assert_eq!(names(&list), expected);
+
+        for own in undo.iter().rev() {
+            list.apply(own).unwrap();
+        }
+        assert_eq!(list, start);
+    }
+
+    let key = PivotValueId::new("gone").unwrap();
+    assert_eq!(start.placed_after(Some(&key), value("x", 0)), None);
+}
+
+#[test]
+fn an_entry_finds_a_place_again_and_again() {
+    let mut list = values(&[("a", 0), ("z", 1)]).unwrap();
+    for name in ('b'..='y').rev() {
+        let patch = placed(&list, Some("a"), &name.to_string());
+        list.apply(&patch).unwrap();
+    }
+    assert_eq!(names(&list), ('a'..='z').collect::<String>());
+    let orders = list.as_slice().iter().map(|entry| entry.order);
+    assert!(orders.is_sorted_by(|one: &ListOrder, next| one < next));
 }
 
 #[test]
