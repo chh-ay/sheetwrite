@@ -312,6 +312,11 @@ export function warnRepairs(
   }
 }
 
+/** Reports that protection is lost. It isn't counted, so that no other warning can crowd it out. */
+export function emitLockWarning(context: XlsxCodecContext, warning: XlsxWorkbookWarning): void {
+  context.options?.onWarning?.(warning);
+}
+
 /** Report a fidelity warning. Warnings after the first `MAX_WARNINGS` are not reported. */
 export function emitWarning(context: XlsxCodecContext, warning: XlsxWorkbookWarning): void {
   if (context.warningCount >= MAX_WARNINGS) return;
