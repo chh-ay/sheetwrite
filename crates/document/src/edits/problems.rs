@@ -6,8 +6,8 @@ use sheetwrite_base::Area;
 use crate::address::A1Reference;
 use crate::change::{ChangeRefusal, NoRoom};
 use crate::document::DocumentRefusal;
-use crate::edits::closed_cells::{ClosedBy, ClosedCells};
 use crate::edits::edit::EditAction;
+use crate::edits::locks::closed_cells::{ClosedBy, ClosedCells};
 use crate::edits::workbook::{CalculatedCells, EditedSheet, LockState, NoOrder, NoTyping};
 use crate::formula::FormulaReferences;
 use crate::object::refusal::ObjectRefusal;
@@ -106,6 +106,26 @@ pub(super) fn locked_by_format_problem(
     );
     let mut problem = Problem::new(ProblemCode::ProtectedSheet, message)
         .with_hint("Take the protection off the sheet, or write to cells that aren't locked.")
+        .at(reference);
+
+    count_places(&mut problem, sheet, &areas);
+    Some(RefusedCells {
+        problem,
+        areas,
+        closer: Closer::ProtectedSheet,
+    })
+}
+
+/// `None` without such cells.
+pub(super) fn changed_locks_problem(sheet: &EditedSheet, areas: Vec<Area>) -> Option<RefusedCells> {
+    let reference = A1Reference::new(Some(&sheet.name), *areas.first()?);
+    let message = format!(
+        "The sheet {} is protected, so nobody can change whether {reference} is locked or hides \
+         its formula.",
+        sheet.name
+    );
+    let mut problem = Problem::new(ProblemCode::ProtectedSheet, message)
+        .with_hint("Take the protection off the sheet, or leave protection out of the style.")
         .at(reference);
 
     count_places(&mut problem, sheet, &areas);

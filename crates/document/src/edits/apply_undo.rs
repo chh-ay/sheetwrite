@@ -6,9 +6,9 @@ use crate::address::A1Reference;
 use crate::block_area::cells_that_shift;
 use crate::change::edit_part::{EditPart, InPlaceChange};
 use crate::change::{on_sheet, CellChange, ChangeRefusal, MoveChange, NoRoom};
-use crate::edits::allowed_change::AllowedUndo;
 use crate::edits::apply::{changed_since, OnRefusedCell, Permissions};
-use crate::edits::closed_cells::Asked;
+use crate::edits::locks::allowed_change::AllowedUndo;
+use crate::edits::locks::closed_cells::Asked;
 use crate::edits::plan::PlannedList;
 use crate::edits::problems::{
     change_problem, changed_by_other, nothing_left_to_undo, torn_by_other,

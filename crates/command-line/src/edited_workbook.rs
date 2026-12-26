@@ -268,21 +268,21 @@ impl EditedWorkbook for FileEdits<'_> {
         Err(ChangeRefusal::NotMadeHere)
     }
 
+    fn formula_fault(&self, text: &str) -> Option<String> {
+        check_formula_syntax(text).map(|fault| fault.message())
+    }
+
     fn formula_at<'t>(
         &self,
         _sheet_id: &SheetId,
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
-    ) -> Result<Cow<'t, str>, String> {
-        if let Some(fault) = check_formula_syntax(text) {
-            return Err(fault.message());
-        }
-
+    ) -> Cow<'t, str> {
         if written_at == at {
-            Ok(Cow::Borrowed(text))
+            Cow::Borrowed(text)
         } else {
-            Ok(Cow::Owned(moved_formula(text, written_at, at)))
+            Cow::Owned(moved_formula(text, written_at, at))
         }
     }
 

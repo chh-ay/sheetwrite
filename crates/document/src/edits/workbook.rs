@@ -6,11 +6,11 @@ use crate::block_area::area_of_block;
 use crate::cell_block::{BlockSize, CellBlock};
 use crate::change::ChangeRefusal;
 use crate::document::RowsToRemove;
-use crate::edits::allowed_change::{AllowedChange, AllowedUndo};
 use crate::edits::apply::Permissions;
 use crate::edits::cell_input::CellInput;
 use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::FillRule;
+use crate::edits::locks::allowed_change::{AllowedChange, AllowedUndo};
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
 use crate::object_type::ObjectType;
@@ -369,18 +369,17 @@ pub trait EditedWorkbook: ProtectedWorkbook {
         keeps_locks: bool,
     ) -> Result<StyleRuns, ChangeRefusal>;
 
-    /// The formula in cell `at` that says what `text` says in `written_at`.
-    ///
-    /// # Errors
-    ///
     /// What is wrong with a formula that can't be read, as a sentence.
+    fn formula_fault(&self, text: &str) -> Option<String>;
+
+    /// The formula in cell `at` that says what `text` says in `written_at`.
     fn formula_at<'t>(
         &self,
         sheet_id: &SheetId,
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
-    ) -> Result<Cow<'t, str>, String>;
+    ) -> Cow<'t, str>;
 
     /// Asked once for all changes, because together they can need more room than
     /// there is.

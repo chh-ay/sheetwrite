@@ -10,11 +10,11 @@ use crate::block_area::{cells_of, offset_in};
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
 use crate::change::{CellChange, Change, ChangeRefusal, NoRoom};
 use crate::document::RowsToRemove;
-use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::{apply_edits, check_edits, EditOptions, OnRefusedCell, Permissions};
 use crate::edits::cell_input::CellInput;
 use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::{edits_from_json, Edit, FillRule};
+use crate::edits::locks::allowed_change::AllowedChange;
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
     CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook, LockState,
@@ -645,6 +645,10 @@ impl EditedWorkbook for Model {
         Err(self.refusal.clone())
     }
 
+    fn formula_fault(&self, text: &str) -> Option<String> {
+        (text == "=(").then(|| "The formula ends too early.".to_owned())
+    }
+
     /// `=@` stands for a formula with references: it says how far it moved.
     fn formula_at<'t>(
         &self,
@@ -652,17 +656,14 @@ impl EditedWorkbook for Model {
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
-    ) -> Result<Cow<'t, str>, String> {
-        if text == "=(" {
-            return Err("The formula ends too early.".to_owned());
-        }
+    ) -> Cow<'t, str> {
         if text != "=@" || written_at == at {
-            return Ok(Cow::Borrowed(text));
+            return Cow::Borrowed(text);
         }
 
         let rows = at.row.index() - written_at.row.index();
         let columns = at.col.index() - written_at.col.index();
-        Ok(Cow::Owned(format!("=@+{rows},{columns}")))
+        Cow::Owned(format!("=@+{rows},{columns}"))
     }
 
     fn check_changes(&self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
@@ -857,13 +858,17 @@ impl EditedWorkbook for ModelInSteps<'_> {
             .styles_after_paste(sheet_id, pasted, parts, keeps_locks)
     }
 
+    fn formula_fault(&self, text: &str) -> Option<String> {
+        self.model.formula_fault(text)
+    }
+
     fn formula_at<'t>(
         &self,
         sheet_id: &SheetId,
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
-    ) -> Result<Cow<'t, str>, String> {
+    ) -> Cow<'t, str> {
         self.model.formula_at(sheet_id, text, written_at, at)
     }
 

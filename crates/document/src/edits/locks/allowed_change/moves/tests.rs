@@ -6,9 +6,9 @@ use sheetwrite_base::{
 use crate::address::A1Reference;
 use crate::block_area::cells_of;
 use crate::document::tests::Random;
-use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::Permissions;
-use crate::edits::closed_cells::Asked;
+use crate::edits::locks::allowed_change::AllowedChange;
+use crate::edits::locks::closed_cells::Asked;
 use crate::edits::plan::tests::model::{
     area, position, Model, COLUMN_COUNT, READS_BY_ROW, ROW_COUNT,
 };
@@ -73,6 +73,7 @@ fn sort(model: &Model, rows: Area, order: RowOrder) -> Vec<Problem> {
     let keys = SortKeys::default();
     let judged = AllowedChange::sort(
         &target,
+        rows,
         order,
         &keys,
         model,

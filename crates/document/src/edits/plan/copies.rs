@@ -11,12 +11,12 @@ use super::{
 use crate::address::A1Reference;
 use crate::block_area::{area_of_block, cells_of, offset_in, size_of};
 use crate::cell_block::{BlockSize, CellBlock, CellOffset};
-use crate::edits::allowed_change::{RestylableCells, WritableCells};
 use crate::edits::cell_input::CellInput;
-use crate::edits::closed_cells::{refused_on_sheet, Asked};
 use crate::edits::copied_objects::InCopy;
 use crate::edits::copied_parts::{CopiedContent, CopiedParts, CopiedStyles};
 use crate::edits::edit::{EditAction, FillKind, FillRule};
+use crate::edits::locks::allowed_change::{RestylableCells, WritableCells};
+use crate::edits::locks::closed_cells::{refused_on_sheet, Asked, FormatWish};
 use crate::edits::problems::not_loaded_problem;
 use crate::edits::target::{sheet_of, Refusal, Target};
 use crate::edits::workbook::{CopiedCells, EditedSheet, SeriesCells};
@@ -475,7 +475,8 @@ impl Planner<'_> {
 
     fn restylable(&mut self, target: &Target<'_>) -> Vec<RestylableCells> {
         let asked = &Asked::for_edit(&self.options.permissions);
-        let (cells, problems) = RestylableCells::ask(target, self.workbook, asked, false);
+        let wish = FormatWish::KeepsLocks;
+        let (cells, problems) = RestylableCells::ask(target, self.workbook, asked, wish);
         self.refuse(problems);
         cells
     }
@@ -503,7 +504,9 @@ impl Planner<'_> {
                 found.ok_or_else(|| Box::new(not_loaded_problem(target.reference(area))))?;
 
             if let CellInput::Formula(text) = &input {
-                let moved = self.formula(target, text, from, at)?.into_owned();
+                let sheet_id = &target.sheet.sheet_id;
+                let formula = self.workbook.formula_at(sheet_id, text, from, at);
+                let moved = formula.into_owned();
                 self.count_formula_bytes(target, moved.len())?;
                 input = CellInput::Formula(moved.into());
             }
