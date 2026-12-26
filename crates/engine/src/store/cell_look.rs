@@ -26,12 +26,7 @@ impl CellStore {
         let Some(sheet) = self.tabs.with_id(&cells.sheet_id) else {
             return Vec::new();
         };
-        let settings = self.objects.document().settings(&cells.sheet_id);
-        let format = settings
-            .and_then(|own| own.columns.get(column.index()))
-            .and_then(|own| own.format.as_deref().cloned());
-        let of_column = format.map_or(StyleId::PLAIN, |style| self.styles.add(style));
-
+        let of_column = self.style_of_column(&cells.sheet_id, column);
         let [first, last] = [cells.area.first(), cells.area.last()].map(|corner| CellPos {
             col: column,
             ..corner
@@ -59,6 +54,15 @@ impl CellStore {
             }
         }
         alike_cells(&looks, asked)
+    }
+
+    /// What a cell without a format of its own shows there.
+    pub(in crate::store) fn style_of_column(&mut self, sheet_id: &SheetId, column: Col) -> StyleId {
+        let settings = self.objects.document().settings(sheet_id);
+        let format = settings
+            .and_then(|own| own.columns.get(column.index()))
+            .and_then(|own| own.format.as_deref().cloned());
+        format.map_or(StyleId::PLAIN, |style| self.styles.add(style))
     }
 
     /// Without a format, a cell is locked. Joined column by column, because `Areas` compares

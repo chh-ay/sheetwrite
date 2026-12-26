@@ -1,6 +1,7 @@
 // Turns wasm-split's input and output into the published modules: families get their own copies
 // of the functions they share, each family gets its own shadow stack and the constant data only
 // its code uses, and the exports the primary adds for its families get short names.
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +9,7 @@ import { join } from "node:path";
 import type { FamilyManifest } from "./engine-family-manifest.js";
 import {
   KIND_GLOBAL,
+  KIND_TABLE,
   nameBytes,
   readImportDescriptor,
   Reader,
@@ -27,6 +29,8 @@ const SEGMENT_ACTIVE = 0;
 const OPCODE_I32_CONST = 0x41;
 const OPCODE_END = 0x0b;
 const BASE36 = 36;
+/** Enough to tell two builds apart: 48 bits. */
+const BUILD_MARK_LENGTH = 12;
 const DATA_INPUT =
   /^\s*([0-9a-f]+)\s+[0-9a-f]+\s+([0-9a-f]+)\s+\S.*:\(\.(?:rodata|data)\b[^)]*\)$/u;
 /**
@@ -523,6 +527,10 @@ function with_target_features(module: Uint8Array, original: Uint8Array): Uint8Ar
  * The modules with short names for the exports wasm-split adds to the primary for its families
  * (it names each after the function it exports, about 22 KB), and without the stack pointer
  * export, which families no longer import.
+ *
+ * The names of its tables carry a mark of this build. Every family imports one, so WebAssembly
+ * refuses a family of another build. Without the mark it can fit by chance, and then it calls
+ * other functions than it means.
  */
 export function shortenSplitNames(
   primary: Uint8Array,
@@ -530,7 +538,9 @@ export function shortenSplitNames(
   prefix: string,
   importNamespace: string,
 ): { primary: Uint8Array; families: Map<string, Uint8Array> } {
+  const mark = build_mark([primary, ...families.values()]);
   const short = new Map<string, string>();
+  const marked = new Set<string>();
   const renamed_primary = rewriteSections(primary, SECTION_EXPORT, (body) => {
     const entries: number[] = [];
     let kept = 0;
@@ -543,6 +553,10 @@ export function shortenSplitNames(
       let renamed = name;
       if (name.startsWith(prefix)) {
         renamed = `${prefix}${short.size.toString(BASE36)}`;
+        if (kind === KIND_TABLE) {
+          renamed += `-${mark}`;
+          marked.add(name);
+        }
         short.set(name, renamed);
       }
       entries.push(...nameBytes(renamed), kind, ...u32Bytes(target));
@@ -553,6 +567,7 @@ export function shortenSplitNames(
 
   const renamed_families = new Map<string, Uint8Array>();
   for (const [family, module] of families) {
+    let is_marked = false;
     const renamed = rewriteSections(module, SECTION_IMPORT, (body) => {
       const count = body.u32();
       const entries: number[] = [...u32Bytes(count)];
@@ -560,6 +575,7 @@ export function shortenSplitNames(
         const namespace = body.string();
         const name = body.string();
         const target = namespace === importNamespace ? (short.get(name) ?? name) : name;
+        is_marked ||= namespace === importNamespace && marked.has(name);
         entries.push(
           ...nameBytes(namespace),
           ...nameBytes(target),
@@ -568,7 +584,14 @@ export function shortenSplitNames(
       }
       return Uint8Array.from(entries);
     });
+    if (!is_marked) throw new Error(`${family} imports no table, so nothing ties it to this build`);
     renamed_families.set(family, renamed);
   }
   return { primary: renamed_primary, families: renamed_families };
+}
+
+function build_mark(modules: readonly Uint8Array[]): string {
+  const hash = createHash("sha256");
+  for (const module of modules) hash.update(module);
+  return hash.digest("hex").slice(0, BUILD_MARK_LENGTH);
 }

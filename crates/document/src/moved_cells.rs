@@ -38,6 +38,11 @@ pub(crate) trait FollowsCells: Clone {
         None
     }
 
+    /// Where a drawing is; `None` for every other type.
+    fn anchor(&self) -> Option<&Anchor> {
+        None
+    }
+
     /// The same object with `change` called for each formula in a fixed order, and
     /// a rule on `areas` if there are any. `None` when it has no formula: then
     /// [`Self::after_move`] says where it goes.
@@ -70,6 +75,10 @@ impl<T: FollowsCells> FollowsCells for Box<T> {
 
     fn rule_areas(&self) -> Option<&Areas> {
         T::rule_areas(self)
+    }
+
+    fn anchor(&self) -> Option<&Anchor> {
+        T::anchor(self)
     }
 
     fn with_formulas(&self, areas: Option<Areas>, change: &mut FormulaChange<'_>) -> Option<Self> {

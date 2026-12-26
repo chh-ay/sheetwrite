@@ -1,6 +1,5 @@
 mod filter;
 mod headers;
-mod series;
 
 pub use filter::TableFilter;
 pub use filter::TableFilterColumn;

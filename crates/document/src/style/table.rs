@@ -6,6 +6,9 @@ use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use super::Style;
 use crate::record::to_json;
 
+/// Excel opens a workbook with 65,430 cell formats and refuses one with 65,431.
+pub const CELL_FORMATS_MAX: usize = 65_430;
+
 /// A number means the same style for as long as the workbook is open, and nothing in
 /// another workbook.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -92,6 +95,18 @@ impl StyleTable {
     /// this order, each gets its number again.
     pub fn formats(&self) -> impl Iterator<Item = &Style> {
         self.styles.iter().skip(1)
+    }
+
+    #[must_use]
+    pub const fn count(&self) -> usize {
+        self.styles.len()
+    }
+
+    /// Forgets those after the first `count`. No cell may have one of them.
+    pub fn truncate(&mut self, count: usize) {
+        for style in self.styles.drain(count.max(1)..) {
+            self.ids.remove(to_json(&style).as_str());
+        }
     }
 
     /// The number of what `shown` looks like after a change. `shown` is what the cell
