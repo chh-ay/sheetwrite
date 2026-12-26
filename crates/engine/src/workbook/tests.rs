@@ -1,6 +1,7 @@
 mod beside_others;
 mod copies;
 mod undo;
+mod probe_names;
 mod undone_objects;
 mod whole_edits;
 
