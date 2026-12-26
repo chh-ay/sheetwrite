@@ -233,15 +233,24 @@ fn stretched(rows: &Written, row: usize, column: usize) -> Value {
 #[test]
 fn a_calculation_for_each_element_stretches_its_operands() {
     let mut random = Random(13);
-    for _ in 0..300 {
-        let size = Extent {
-            rows: 1 + random.below(4 * BLOCK_ROWS),
-            columns: 1 + random.below(4),
+    for _ in 0..600 {
+        // Short results have a loop of their own, so half of them are around its limit.
+        let columns = 1 + random.below(4);
+        let rows = match random.below(4) {
+            0 => SHORT_CELLS / columns,
+            1 => SHORT_CELLS / columns + 1,
+            _ => 1 + random.below(4 * BLOCK_ROWS),
         };
+        let size = Extent { rows, columns };
         let operand = |random: &mut Random| {
-            let rows = [1, size.rows, 1 + random.below(size.rows)][random.below(3)];
-            let columns = [1, size.columns, 1 + random.below(size.columns)][random.below(3)];
-            random_array(random, Extent { rows, columns })
+            let own_rows = [1, rows, 1 + random.below(rows)][random.below(3)];
+            let own_columns = [1, columns, 1 + random.below(columns)][random.below(3)];
+            let own_size = Extent {
+                rows: own_rows,
+                columns: own_columns,
+            };
+            let (cells, written) = random_array(random, own_size);
+            (cells.shortened(), written)
         };
         let (left, left_rows) = operand(&mut random);
         let (right, right_rows) = operand(&mut random);

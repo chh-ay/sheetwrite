@@ -17,6 +17,20 @@ use super::{
 /// Outside a smaller array there is no value.
 const OUTSIDE: Value = Value::Error(FormulaError::Na);
 
+/// Excel's rule for an operand that is smaller than the result: which of its `count` rows it shows
+/// in `line` of the result, or which of its columns. A single one repeats, and after the last of
+/// several there is nothing.
+#[inline]
+const fn own_line(count: usize, line: usize) -> Option<usize> {
+    if count == 1 {
+        Some(0)
+    } else if line < count {
+        Some(line)
+    } else {
+        None
+    }
+}
+
 /// An operand of a calculation for each element.
 #[derive(Clone, Copy)]
 pub(in crate::eval) enum Source<'c> {
@@ -54,32 +68,9 @@ impl<'c> Source<'c> {
             Self::Cells(_) | Self::Value(_) => None,
         }
     }
-    /// The operand's one element at `row` and `column` of the result.
-    #[inline]
-    fn element(self, row: usize, column: usize) -> Element<'c> {
-        let cells = match self {
-            Self::Value(value) => {
-                return Element::one(RowsOfColumn::Cells(ColumnRows::Same(value)))
-            }
-            Self::Cells(cells) => cells,
-        };
-        let Extent { rows, columns } = cells.size();
-        let own_row = if rows == 1 { 0 } else { row };
-        let own_column = if columns == 1 { 0 } else { column };
-        if own_row >= rows || own_column >= columns {
-            return Element::OUTSIDE;
-        }
 
-        Element::one(match cells.short_values() {
-            Some(values) => {
-                RowsOfColumn::Cells(ColumnRows::Same(&values[own_row * columns + own_column]))
-            }
-            None => cells.run_from(own_row).rows.column(own_column),
-        })
-    }
     /// What the operand shows in a result with `left` more rows from `row` on,
-    /// and for how many of them. One row repeats down and one column across; an
-    /// array that is smaller in another way ends, and `#N/A` follows.
+    /// and for how many of them.
     fn part_from(self, row: usize, left: usize) -> (Part<'c>, usize) {
         let cells = match self {
             Self::Cells(cells) => cells,
@@ -93,19 +84,19 @@ impl<'c> Source<'c> {
             }
         };
         let Extent { rows, columns } = cells.size();
-        if rows == 1 {
-            return (Part::of(cells.run_from(0), columns, true), left);
-        }
-        if row >= rows {
+        let Some(own_row) = own_line(rows, row) else {
             let outside = Part {
                 rows: None,
                 is_one_row: true,
                 columns,
             };
             return (outside, left);
-        }
+        };
 
-        let run = cells.run_from(row);
+        let run = cells.run_from(own_row);
+        if rows == 1 {
+            return (Part::of(run, columns, true), left);
+        }
         let is_one_row = matches!(run.rows, Rows::Empty | Rows::Same(_));
         (Part::of(run, columns, is_one_row), run.count)
     }
@@ -147,14 +138,13 @@ impl<'c> Part<'c> {
 
     /// Column `index` of the result as this operand shows it.
     fn column(self, index: usize) -> Element<'c> {
-        let column = if self.columns == 1 { 0 } else { index };
-        match self.rows {
-            Some(rows) if column < self.columns => Element {
+        match (self.rows, own_line(self.columns, index)) {
+            (Some(rows), Some(column)) => Element {
                 rows: rows.column(column),
                 is_one_row: self.is_one_row,
                 is_outside: false,
             },
-            _ => Element::OUTSIDE,
+            (None, _) | (_, None) => Element::OUTSIDE,
         }
     }
 }
@@ -192,14 +182,6 @@ impl<'c> Element<'c> {
         ..Self::one(RowsOfColumn::Cells(ColumnRows::Same(&OUTSIDE)))
     };
 
-    /// `value` in every row, or a place outside the operand.
-    #[inline]
-    fn shown(value: Option<&'c Value>) -> Self {
-        value.map_or(Self::OUTSIDE, |held| {
-            Self::one(RowsOfColumn::Cells(ColumnRows::Same(held)))
-        })
-    }
-
     /// The first of `rows`, wherever the result is.
     const fn one(rows: RowsOfColumn<'c>) -> Self {
         Self {
@@ -208,6 +190,7 @@ impl<'c> Element<'c> {
             is_outside: false,
         }
     }
+
     fn numbers(self, reads_booleans: bool) -> Option<Numbers<'c>> {
         match self.rows {
             RowsOfColumn::Cells(ColumnRows::Each(values)) if !self.is_one_row => {
@@ -351,16 +334,13 @@ impl<'c> ShortOperand<'c> {
             && (self.size.columns == 1 || self.size.columns == size.columns)
     }
 
-    /// One row or column repeats; outside a smaller array there is no value.
+    /// `None` outside a smaller array.
     #[inline]
     const fn at(self, row: usize, column: usize) -> Option<&'c Value> {
         let Extent { rows, columns } = self.size;
-        let own_row = if rows == 1 { 0 } else { row };
-        let own_column = if columns == 1 { 0 } else { column };
-        if own_row < rows && own_column < columns {
-            Some(&self.values[own_row * columns + own_column])
-        } else {
-            None
+        match (own_line(rows, row), own_line(columns, column)) {
+            (Some(own_row), Some(own_column)) => Some(&self.values[own_row * columns + own_column]),
+            (None, _) | (_, None) => None,
         }
     }
 }
@@ -462,6 +442,7 @@ impl Elements<'_, '_> {
     /// What doesn't read it is the same in all of them.
     pub(in crate::eval) fn counts(&self, index: usize) -> bool {
         match *self {
+            // An operand that counts has no short form, and with one of them all go by rows.
             Self::Short { .. } => false,
             Self::Rows { columns, .. } => columns.get(index).is_some_and(|element| {
                 !element.is_one_row && matches!(element.rows, RowsOfColumn::Counting(_))
