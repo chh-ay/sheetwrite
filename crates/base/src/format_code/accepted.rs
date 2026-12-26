@@ -1,6 +1,7 @@
 //! Which number format codes TEXT takes.
 
 use super::date_parts::{elapsed_unit, meridiem_len};
+use super::pieces::{Piece, Pieces};
 use super::tokens::{starts_with_general, GENERAL};
 use super::{is_date_letter, MAX_SECTIONS};
 
@@ -35,13 +36,13 @@ enum Mark {
 }
 
 impl Mark {
-    fn of(ch: char, rest: &str) -> Self {
-        match ch {
-            '0'..='9' | '#' | '?' => Self::Digit,
-            ',' => Self::Comma,
-            '.' => Self::Point,
-            '/' => Self::Slash,
-            'E' | 'e' if rest.starts_with(['+', '-']) => Self::Exponent,
+    const fn of(byte: u8, next: Option<u8>) -> Self {
+        match byte {
+            b'0'..=b'9' | b'#' | b'?' => Self::Digit,
+            b',' => Self::Comma,
+            b'.' => Self::Point,
+            b'/' => Self::Slash,
+            b'E' | b'e' if is_sign(next) => Self::Exponent,
             _ => Self::Literal,
         }
     }
@@ -135,17 +136,64 @@ impl SectionParts {
     }
 
     /// Refuses a second exponent, and one without digits on both sides.
-    /// `rest` starts with the exponent's sign.
-    fn accept_exponent(&mut self, rest: &str) -> bool {
+    /// `behind_sign` is the byte behind the exponent's sign.
+    fn accept_exponent(&mut self, behind_sign: Option<u8>) -> bool {
         let is_first = !std::mem::replace(&mut self.exponent, true);
-        let has_digit = rest[1..].starts_with(['0', '#', '?']);
-        is_first && has_digit && (self.digits || self.point)
+        is_first && behind_sign.is_some_and(is_place) && (self.digits || self.point)
     }
 
     /// Refuses a comma between two places of an exponent, as `0E+0,0`, but
     /// not after a point, as `0.0E+0,0`, nor at the end, as `0E+0,`.
-    fn refuses_comma(&self, previous: Option<char>, rest: &str) -> bool {
-        self.exponent && !self.point && previous.is_some_and(is_place) && rest.starts_with(is_place)
+    fn refuses_comma(&self, previous: Option<u8>, next: Option<u8>) -> bool {
+        self.exponent && !self.point && previous.is_some_and(is_place) && next.is_some_and(is_place)
+    }
+
+    /// Whether the character at `start` can stand there. `pieces` is behind it, and goes on behind the
+    /// word that it starts.
+    fn accept_character(
+        &mut self,
+        code: &str,
+        start: usize,
+        pieces: &mut Pieces<'_>,
+        previous: Option<u8>,
+    ) -> bool {
+        let bytes = code.as_bytes();
+        let next = bytes.get(pieces.at()).copied();
+
+        match bytes[start] {
+            b'@' => self.text = true,
+            // Not digits of a number: `ss.00`, and `h.0` writes its zero as it is.
+            b'.' if self.date && previous.is_some_and(continues_date) => {
+                let rest = &bytes[pieces.at()..];
+                let zeros = rest.iter().take_while(|&&byte| byte == b'0').count();
+                pieces.skip_to(pieces.at() + zeros);
+            }
+            b',' if self.refuses_comma(previous, next) => return false,
+            b'0' | b'#' | b'?' => self.digits = true,
+            b':' => self.colon = true,
+            b'/' if self.has_no_code() => return false,
+            b'.' => self.point = true,
+            b'G' | b'g' if starts_with_general(&code[start..]) => {
+                self.general = true;
+                pieces.skip_to(start + GENERAL.len());
+            }
+            b'A' | b'a' if meridiem_len(&bytes[start..]) > 0 => {
+                self.late_meridiem = self.elapsed;
+                self.date = true;
+                pieces.skip_to(start + meridiem_len(&bytes[start..]));
+            }
+            b'E' | b'e' if !self.date && is_sign(next) => {
+                return self.accept_exponent(bytes.get(pieces.at() + 1).copied());
+            }
+            b'N' | b'n' | b'E' | b'B' => return false,
+            byte => {
+                self.date |= is_date_letter(byte)
+                    || (!byte.is_ascii() && code[start..].starts_with(is_foreign_letter));
+                self.hour |= matches!(byte, b'h' | b'H');
+            }
+        }
+
+        true
     }
 
     const fn conflict(&self, number: usize) -> bool {
@@ -163,12 +211,16 @@ impl SectionParts {
 }
 
 /// Whether a decimal point after `previous` still belongs to a date or time.
-const fn continues_date(previous: char) -> bool {
-    is_date_letter(previous) || matches!(previous, 'a' | 'A' | ':' | ']')
+const fn continues_date(previous: u8) -> bool {
+    is_date_letter(previous) || matches!(previous, b'a' | b'A' | b':' | b']')
 }
 
-const fn is_place(ch: char) -> bool {
-    matches!(ch, '0' | '#' | '?')
+const fn is_place(byte: u8) -> bool {
+    matches!(byte, b'0' | b'#' | b'?')
+}
+
+const fn is_sign(next: Option<u8>) -> bool {
+    matches!(next, Some(b'+' | b'-'))
 }
 
 const fn is_foreign_letter(ch: char) -> bool {
@@ -176,40 +228,35 @@ const fn is_foreign_letter(ch: char) -> bool {
 }
 
 /// True of codes TEXT refuses, such as `0 kg` without quotes.
+#[must_use]
 pub fn is_malformed(code: &str) -> bool {
     let mut number = 1;
     let mut parts = SectionParts::default();
-    let mut chars = code.chars();
     let mut previous = None;
-    loop {
-        let at = chars.as_str();
-        let Some(ch) = chars.next() else {
-            return parts.conflict(number);
-        };
-        match ch {
-            '"' => _ = chars.any(|next| next == '"'),
-            '_' | '*' | '\\' => {
-                if chars.next().is_none() {
+    let bytes = code.as_bytes();
+    let mut pieces = Pieces::of(bytes);
+    while let Some((start, piece)) = pieces.next() {
+        let byte = bytes[start];
+        match piece {
+            Piece::Text(taken) | Piece::Gap(taken) | Piece::Fill(taken) => {
+                let has_ended = taken.is_empty() && byte != b'"';
+                if has_ended {
                     return true;
                 }
             }
-            '[' => {
-                let bracket = chars.as_str();
-                let Some(end) = bracket.find(']') else {
-                    return true;
-                };
-                if !parts.accept_bracket(&bracket[..end], number) {
+            Piece::OpenBracket => return true,
+            Piece::Bracket(inside) => {
+                if !parts.accept_bracket(&code[inside], number) {
                     return true;
                 }
 
                 // A color or a condition leaves the section at its start.
                 if parts.elapsed {
-                    previous = Some(']');
+                    previous = Some(b']');
                 }
-                chars = bracket[end + 1..].chars();
                 continue;
             }
-            ';' => {
+            Piece::SectionEnd => {
                 if parts.conflict(number) || parts.text || number == MAX_SECTIONS {
                     return true;
                 }
@@ -217,40 +264,16 @@ pub fn is_malformed(code: &str) -> bool {
                 number += 1;
                 parts = SectionParts::default();
             }
-            '@' => parts.text = true,
-            // Not digits of a number: `ss.00`, and `h.0` writes its zero as it is.
-            '.' if parts.date && previous.is_some_and(continues_date) => {
-                while chars.as_str().starts_with('0') {
-                    chars.next();
-                }
-            }
-            ',' if parts.refuses_comma(previous, chars.as_str()) => return true,
-            '0' | '#' | '?' => parts.digits = true,
-            ':' => parts.colon = true,
-            '/' if parts.has_no_code() => return true,
-            '.' => parts.point = true,
-            'G' | 'g' if starts_with_general(at) => {
-                parts.general = true;
-                chars = at[GENERAL.len()..].chars();
-            }
-            'A' | 'a' if meridiem_len(at.as_bytes()) > 0 => {
-                parts.late_meridiem = parts.elapsed;
-                parts.date = true;
-                chars = at[meridiem_len(at.as_bytes())..].chars();
-            }
-            'E' | 'e' if !parts.date && chars.as_str().starts_with(['+', '-']) => {
-                if !parts.accept_exponent(chars.as_str()) {
+            Piece::Character(_) => {
+                if !parts.accept_character(code, start, &mut pieces, previous) {
                     return true;
                 }
             }
-            'N' | 'n' | 'E' | 'B' => return true,
-            _ => {
-                parts.date |= is_date_letter(ch) || is_foreign_letter(ch);
-                parts.hour |= matches!(ch, 'h' | 'H');
-            }
         }
 
-        parts.fraction = parts.fraction.step(Mark::of(ch, chars.as_str()));
-        previous = Some(ch);
+        let next = bytes.get(pieces.at()).copied();
+        parts.fraction = parts.fraction.step(Mark::of(byte, next));
+        previous = Some(byte);
     }
+    parts.conflict(number)
 }
