@@ -58,6 +58,19 @@ afterEach(() => {
   restore();
 });
 
+it("leaves hidden rows and those without height out of SUBTOTAL", async () => {
+  const xml = worksheet(
+    '<sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1"><f>SUBTOTAL(109,A1:A4)</f></c></row>' +
+      '<row r="2" hidden="1"><c r="A2"><v>2</v></c></row>' +
+      '<row r="3" ht="0" customHeight="1"><c r="A3"><v>4</v></c></row>' +
+      '<row r="4"><c r="A4"><v>8</v></c></row></sheetData>',
+  );
+  await openFile(grid, host, new File([new Uint8Array(rawXlsx({ sheets: [{ xml }] }))], "a.xlsx"));
+
+  const { id } = grid.store.getWorkbook().sheets[0]!;
+  expect(grid.getCellText({ sheet: id, row: 0, col: 1 })).toBe("9");
+});
+
 it.each(FIXTURES)("opens %s as the document its snapshot loads", async (name) => {
   await opens_as_its_snapshot(
     new Uint8Array(await Bun.file(new URL(`./fixtures/${name}`, import.meta.url)).arrayBuffer()),

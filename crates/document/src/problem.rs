@@ -44,6 +44,8 @@ choice! {
         Locked = "locked",
         /// The sheet is protected as a whole and doesn't allow this.
         ProtectedSheet = "protected-sheet",
+        /// The structure of the workbook is protected, so its tabs stay as they are.
+        ProtectedWorkbook = "protected-workbook",
         PivotOutput = "pivot-output",
         SplitsSpill = "splits-spill",
         /// An undo leaves alone what somebody else wrote since.
@@ -85,7 +87,13 @@ choice! {
         PivotHasProblem = "pivot-has-problem",
         PivotsReadDifferentSources = "pivots-read-different-sources",
         OverlapsDashboardItem = "overlaps-dashboard-item",
+        WrongKindOfSheet = "wrong-kind-of-sheet",
+        /// A dashboard has no cells, rows or columns.
+        SheetWithoutCells = "sheet-without-cells",
         ImageNotFound = "image-not-found",
+        /// A workbook shows at least one sheet.
+        LastVisibleSheet = "last-visible-sheet",
+        TooManySheets = "too-many-sheets",
         /// Text with formatting of its own inside the cell; only the text is kept.
         RichText = "rich-text",
         /// A reading aid over the text, as Japanese workbooks have.
@@ -144,7 +152,6 @@ choice! {
         PivotTableNotRead = "pivot-table-not-read",
         /// The names under which Excel keeps print areas, print titles and filters.
         ExcelNameNotRead = "excel-name-not-read",
-        SheetProtectionNotRead = "sheet-protection-not-read",
         /// Rules and merged cells, against which Excel would check an edit.
         EditRulesNotRead = "edit-rules-not-read",
     }
@@ -189,6 +196,7 @@ impl ProblemCode {
             | Self::Protected
             | Self::Locked
             | Self::ProtectedSheet
+            | Self::ProtectedWorkbook
             | Self::PivotOutput
             | Self::SplitsSpill
             | Self::ChangedByOther
@@ -223,7 +231,11 @@ impl ProblemCode {
             | Self::PivotHasProblem
             | Self::PivotsReadDifferentSources
             | Self::OverlapsDashboardItem
-            | Self::ImageNotFound => ProblemSeverity::Error,
+            | Self::WrongKindOfSheet
+            | Self::SheetWithoutCells
+            | Self::ImageNotFound
+            | Self::LastVisibleSheet
+            | Self::TooManySheets => ProblemSeverity::Error,
             Self::CircularReference
             | Self::SavedResultDiffers
             | Self::NotChecked
@@ -256,7 +268,6 @@ impl ProblemCode {
             | Self::HiddenRowsNotRead
             | Self::PivotTableNotRead
             | Self::ExcelNameNotRead
-            | Self::SheetProtectionNotRead
             | Self::EditRulesNotRead => ProblemSeverity::Warning,
             Self::NoSavedResult | Self::NoChange => ProblemSeverity::Info,
         }
@@ -275,7 +286,6 @@ impl ProblemCode {
                 | Self::Apostrophe
                 | Self::UnknownTotal
                 | Self::ContentNotRead
-                | Self::SheetProtectionNotRead
                 | Self::EditRulesNotRead
         ) {
             return AffectedFormulas::None;
@@ -332,6 +342,7 @@ impl ProblemCode {
             Self::OutsideSheet => "Choose cells inside the sheet.",
             Self::Protected | Self::Locked => "Write to other cells.",
             Self::ProtectedSheet => "Take the protection off the sheet first.",
+            Self::ProtectedWorkbook => "Take the protection off the workbook first.",
             Self::PivotOutput => "Change the pivot table, or write beside it.",
             Self::SplitsSpill => "Clear the cell that holds the formula.",
             Self::ChangedByOther => "Change the cells by hand if you want the old values.",
@@ -355,9 +366,9 @@ impl ProblemCode {
             Self::RemovesTableRows => "Keep one row, or remove the whole table.",
             Self::TableDoesntFitItsArea => "Give the table one column for each column of its area, and a row for data.",
             Self::FormulaTooLong => "Shorten the formula first.",
-            Self::PartsCellsFromLock => "Move whole rows.",
+            Self::PartsCellsFromLock => "Insert, delete or move whole rows or columns instead.",
             Self::TooManyAreas => "Use fewer areas.",
-            Self::TooManyObjects => "Remove some first.",
+            Self::TooManyObjects | Self::TooManySheets => "Remove some first.",
             Self::NameTaken => "Choose another name.",
             Self::RelatesTableToItself => "Choose two tables.",
             Self::ColumnsAlreadyRelated => "Change the relationship that is there.",
@@ -368,7 +379,10 @@ impl ProblemCode {
             Self::PivotHasProblem => "Correct the pivot table.",
             Self::PivotsReadDifferentSources => "Choose pivot tables with one source.",
             Self::OverlapsDashboardItem => "Choose a free place.",
+            Self::WrongKindOfSheet => "Choose another sheet.",
+            Self::SheetWithoutCells => "Choose a worksheet.",
             Self::ImageNotFound => "Add the image first.",
+            Self::LastVisibleSheet => "Add or show another sheet first.",
             Self::RichText | Self::PhoneticText => "Keep the original file if you need it.",
             Self::DateText => "Type the date again.",
             Self::UnknownErrorValue => "Check the cell in Excel.",
@@ -390,7 +404,7 @@ impl ProblemCode {
             Self::RefusedFormula => "Correct the formula and save again.",
             Self::LiveDataFormula => "Enter the formula again in Excel.",
             Self::GettingData => "Wait until the data is there, and save again.",
-            Self::ContentNotRead | Self::CalculationContentNotRead | Self::HiddenRowsNotRead | Self::PivotTableNotRead | Self::ExcelNameNotRead | Self::SheetProtectionNotRead | Self::EditRulesNotRead => "Look at them in Excel.",
+            Self::ContentNotRead | Self::CalculationContentNotRead | Self::HiddenRowsNotRead | Self::PivotTableNotRead | Self::ExcelNameNotRead | Self::EditRulesNotRead => "Look at them in Excel.",
         }
     }
 }

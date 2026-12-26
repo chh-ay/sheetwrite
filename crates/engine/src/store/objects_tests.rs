@@ -1,10 +1,11 @@
 use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineShift, Lines, Row, Shift};
-use sheetwrite_document::ObjectChanges;
+use sheetwrite_document::{GroupDepth, HeightInPoints, HeightSource, ObjectChanges};
+use sheetwrite_document::{RowHeight, RowSettings};
 
 use crate::sheet_handle::SheetHandle;
 use crate::store::objects::{NotMoved, ObjectMove, REFUSED_BY_OBJECT};
 use crate::store::CellStore;
-use crate::tests::support::{number, string, test_clock};
+use crate::tests::support::{freeze, hide_rows, number, string, test_clock};
 use sheetwrite_document::MadeBy;
 
 fn cell(row: u32, column: u32) -> CellPos {
@@ -173,11 +174,15 @@ fn a_removed_sheet_takes_its_objects_along_until_it_comes_back() {
 }
 
 #[test]
-fn objects_move_to_another_instance_of_the_engine() {
-    let (store, [sheet, _]) = store_with_a_note();
+fn objects_and_settings_move_to_another_instance_of_the_engine() {
+    let (mut store, [sheet, _]) = store_with_a_note();
+    freeze(&mut store, "s1", 2, 1);
     let mut other =
         CellStore::read_memory_state(test_clock(), &store.export_memory_state()).unwrap();
     assert_eq!(notes(&other, sheet), format!("[{}]", note(2)));
+    let settings = other.objects.settings_as_transfer();
+    assert_eq!(settings, store.objects.settings_as_transfer());
+    assert!(settings[0].1.contains(r#""rowCount":2"#), "{settings:?}");
 
     assert!(other.move_only_objects([sheet; 2], ObjectMove::Shift(remove_rows(0, 1))));
     assert_eq!(notes(&other, sheet), format!("[{}]", note(1)));
@@ -214,7 +219,7 @@ fn a_merge_never_moves_across_the_frozen_rows() {
     let (mut store, [sheet, _]) = store_with_a_note();
     let raw = sheet.raw();
     store.change_objects(r#"[{"type":"merge","sheetId":"s1","put":{"id":"m1","area":"A5:A6"}}]"#);
-    store.set_frozen_lines(raw, 2, 0);
+    freeze(&mut store, "s1", 2, 0);
 
     assert_eq!(
         store.move_rows(raw, 4, 2, 1, MadeBy::ThisPerson),
@@ -223,8 +228,110 @@ fn a_merge_never_moves_across_the_frozen_rows() {
     assert_eq!(store.move_rows(raw, 4, 2, 0, MadeBy::ThisPerson), 0);
 
     // The merge comes to rest at the old edge, but the edge moves up as well.
-    store.set_frozen_lines(raw, 1, 0);
+    freeze(&mut store, "s1", 1, 0);
     assert!(store.add_rows(raw, 0, 2).is_some());
-    store.set_frozen_lines(raw, 3, 0);
+    freeze(&mut store, "s1", 3, 0);
     assert!(store.remove_rows(raw, 0, 1).is_some());
+}
+
+#[test]
+fn rows_come_as_runs_of_the_window_that_is_asked_for() {
+    let (mut store, [sheet, _]) = store_with_a_note();
+    let rows = r#"[{"firstIndex":2,"lastIndex":5,"settings":{"height":{"points":30,"source":"set"}}},
+        {"firstIndex":7,"lastIndex":8,"settings":{"isHidden":true,"groupDepth":2}},
+        {"firstIndex":9,"lastIndex":9,"settings":{"hasCollapsedGroup":true}}]"#;
+    let answer = store.change_objects(&format!(
+        r#"[{{"type":"settings","sheetId":"s1","put":{{"rows":{rows}}}}}]"#
+    ));
+    assert!(answer.starts_with(r#"{"changed""#), "{answer}");
+
+    let tall = RowSettings {
+        height: Some(RowHeight {
+            points: HeightInPoints::new(30.0).unwrap(),
+            source: HeightSource::Set,
+        }),
+        ..RowSettings::default()
+    };
+    let hidden = RowSettings {
+        is_hidden: true,
+        group_depth: GroupDepth::new(2),
+        ..RowSettings::default()
+    };
+    let beside = RowSettings {
+        has_collapsed_group: true,
+        ..RowSettings::default()
+    };
+
+    let own = &store.sheet_settings(sheet.raw()).unwrap().rows;
+    let lines = |first, last| Lines::between(Axis::Row, first, last).unwrap();
+    let last_row = Axis::Row.length() - 1;
+    let whole: Vec<_> = own.iter_in(lines(0, last_row)).collect();
+    assert_eq!(
+        whole,
+        [
+            (lines(2, 5), &tall),
+            (lines(7, 8), &hidden),
+            (lines(9, 9), &beside)
+        ]
+    );
+
+    // Cut at the window's ends.
+    let window: Vec<_> = own.iter_in(lines(5, 7)).collect();
+    assert_eq!(window, [(lines(5, 5), &tall), (lines(7, 7), &hidden)]);
+    assert_eq!(own.iter_in(lines(10, last_row)).count(), 0);
+}
+
+#[test]
+fn the_answer_of_a_move_names_the_settings_that_moved_and_those_that_are_gone() {
+    let (mut store, [sheet, _]) = store_with_a_note();
+    hide_rows(&mut store, sheet.raw(), 12, 13);
+
+    assert!(store.remove_rows(sheet.raw(), 13, 1).is_some());
+    let answer = store.take_moved_objects().unwrap();
+    assert!(
+        answer.contains(r#"{"type":"settings","sheetId":"s1"}"#),
+        "{answer}"
+    );
+    let undo = answer.split_once(r#""undo":"#).unwrap().1;
+    let gone =
+        r#"[{"type":"settings","sheetId":"s1","put":{"rows":[{"firstIndex":13,"lastIndex":13,"#;
+    assert!(undo.starts_with(gone), "{answer}");
+
+    // Whole rows take their settings to the other sheet, which had none.
+    let whole = Lines::new(Axis::Column, 0, Axis::Column.length()).unwrap();
+    let rows = Lines::new(Axis::Row, 12, 1).unwrap();
+    let source = Area::new(CellPos::A1, CellPos::A1)
+        .with_lines(whole)
+        .with_lines(rows);
+    let cut = ObjectMove::Cut(
+        Cut::new(source, cell(0, 0)).unwrap(),
+        &ObjectChanges::default(),
+    );
+    assert!(store.move_only_objects([sheet, SheetHandle::from_raw(1)], cut));
+    let moved = store.take_moved_objects().unwrap();
+    for id in ["s1", "s2"] {
+        let named = format!(r#"{{"type":"settings","sheetId":"{id}"}}"#);
+        assert!(moved.contains(&named), "{moved}");
+    }
+
+    // Nothing on a sheet without settings has moved.
+    assert!(store
+        .change_objects(
+            r#"[{"type":"settings","sheetId":"s2","put":{"rows":[
+        {"firstIndex":0,"lastIndex":0,"settings":{"isHidden":false}}]}}]"#
+        )
+        .contains("undo"));
+    assert!(store.add_rows(1, 0, 1).is_some());
+    assert_eq!(store.take_moved_objects(), None);
+}
+
+#[test]
+fn a_sheet_with_the_id_of_a_removed_one_has_none_of_its_settings() {
+    let (mut store, [_, other]) = store_with_a_note();
+    hide_rows(&mut store, other.raw(), 3, 4);
+    assert!(store.remove_sheet(other.raw()));
+
+    let again = store.add_sheet(5, 20);
+    assert!(store.set_sheet_name(again, "s2", "Other"));
+    assert!(store.sheet_settings(again).is_none());
 }

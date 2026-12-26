@@ -13,11 +13,6 @@ use crate::subjects::{self, Handling, Subject};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
-const HIDDEN_ROWS: Loss<'static> = (
-    ProblemCode::HiddenRowsNotRead,
-    "Hidden rows can't be read here.",
-);
-
 const fn changes_results(message: &'static str) -> Loss<'static> {
     (ProblemCode::CalculationContentNotRead, message)
 }
@@ -116,11 +111,6 @@ pub(crate) fn add_workbook_element(problems: &mut FileProblems, tag: StartTag<'_
 pub(crate) fn add_sheet_element(problems: &mut FileProblems, tag: StartTag<'_>) -> Rest {
     match tag.local_name() {
         b"extLst" => return Rest::Extensions,
-        b"sheetFormatPr" => {
-            if has_flag(tag, b"zeroHeight") {
-                problems.report(HIDDEN_ROWS, None);
-            }
-        }
         name => {
             if let Some(list) = subjects::of_sheet_list(name) {
                 return Rest::Entries(list);

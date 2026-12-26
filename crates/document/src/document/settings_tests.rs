@@ -1,8 +1,10 @@
-use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, Lines, Shift};
+use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineShift, Lines, Shift};
 
 use super::tests::{area, cell, changes, id, link, note, on_sheet, pivot, put_on, Random};
 use super::{Document, DocumentChanges, DocumentRefusal};
 use crate::areas::Areas;
+use crate::change::after_earlier_lines::{AfterEarlier, EarlierLines};
+use crate::change::Change;
 use crate::filter::{DynamicFilter, FilterCondition};
 use crate::formula::a1_text::A1Text;
 use crate::frozen_panes::{FrozenColumnCount, FrozenPanes, FrozenRowCount};
@@ -11,12 +13,13 @@ use crate::line_runs::LineRuns;
 use crate::line_settings::{ColumnPatch, HeightInPoints, HeightSource, RowHeight, RowPatch};
 use crate::line_settings::{GroupDepth, WidthInDigits};
 use crate::link::LinkTarget;
-use crate::moved_cells::MovedCells;
+use crate::moved_cells::{MadeBy, MovedCells};
 use crate::named_view::{
     NamedView, SheetCondition, SheetConditions, SheetViewFilter, ViewFilter, ViewFilters,
 };
 use crate::object::change::ObjectChange;
 use crate::object::change::ObjectChanges;
+use crate::object::change::ObjectKey;
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::on_demand_object::OnDemandObject;
@@ -26,9 +29,10 @@ use crate::sheet_area::SheetArea;
 use crate::sheet_cell::SheetCell;
 use crate::sheet_filter::{FilterColumn, FilterColumns, SheetFilter};
 use crate::sheet_settings::SettingsChange;
+use crate::sheet_view::SheetView;
 use crate::short_text::ShortText;
 use crate::sort_keys::{SortBy, SortKey, SortKeys, ValueOrder};
-use crate::tabs::{SheetVisibility, TabChange, TabRefusal};
+use crate::tabs::{SheetKind, SheetVisibility, TabChange, TabRefusal};
 
 fn sheet(id: &str) -> SheetId {
     SheetId::new(id).unwrap()
@@ -134,6 +138,42 @@ fn a_removed_sheet_takes_what_is_on_it_and_its_undo_brings_it_back() {
     let refusal = Err(DocumentRefusal::NoSuchSheet(sheet("s1")));
     assert_eq!(document.change_as_this_person(to_unknown), refusal);
     assert_eq!(document, after);
+}
+
+#[test]
+fn a_dashboard_refuses_cells_lines_and_what_stands_on_them() {
+    let mut document = Document::with_sheets_of_kind(SheetKind::Dashboard, &["d1"]);
+    let without_cells = DocumentRefusal::SheetWithoutCells(sheet("d1"));
+
+    let cleared = Change::ClearCells(SheetArea {
+        sheet_id: sheet("d1"),
+        area: area((0, 0), (0, 0)),
+    });
+    assert_eq!(cleared.check_sheets(&document), Err(without_cells.clone()));
+
+    let frozen_line = settings_change("d1", frozen(1, 0));
+    // Asked before too: a cut moves its cells first and then changes settings.
+    let asked = Change::Document(frozen_line.clone()).check_sheets(&document);
+    assert_eq!(asked, Err(without_cells.clone()));
+    assert_eq!(
+        document.change_as_this_person(frozen_line),
+        Err(without_cells)
+    );
+
+    let note_on_cell = note("n1", cell(0, 0));
+    let key = ObjectKey::of(&note_on_cell, &on_sheet("d1"));
+    assert_eq!(
+        document.refusal_of(vec![put_on(&on_sheet("d1"), note_on_cell)]),
+        Some(ObjectRefusal::WrongKindOfSheet(key))
+    );
+
+    let view = SettingsChange::View(SheetView {
+        hides_grid_lines: true,
+        ..SheetView::default()
+    });
+    assert!(document
+        .change_as_this_person(settings_change("d1", view))
+        .is_ok());
 }
 
 #[test]
@@ -313,6 +353,8 @@ impl Random {
                     height: self.may().then_some(Some(height)),
                     is_hidden: self.may().then_some(true),
                     group_depth: self.may().then_some(GroupDepth::new(1)),
+                    // Formatted as plain, which isn't the same as without a format.
+                    format: self.may().then(|| Some(Box::default())),
                     ..RowPatch::default()
                 };
                 SettingsChange::Rows(LineRuns::new([(self.lines(Axis::Row), patch)]).unwrap())
@@ -409,6 +451,52 @@ impl Random {
     }
 }
 
+/// One hides the last visible row, the other makes the group. The server takes them in
+/// one order, and each person has made the own change first.
+#[test]
+fn a_group_that_two_people_close_together_is_closed_for_both() {
+    let of_rows = |first: u32, last: u32, patch: RowPatch| {
+        let lines = Lines::between(Axis::Row, first, last).unwrap();
+        settings_change("s1", SettingsChange::Rows(LineRuns::alike([lines], patch)))
+    };
+    let hide = |first, last| {
+        let patch = RowPatch {
+            is_hidden: Some(true),
+            ..RowPatch::default()
+        };
+        of_rows(first, last, patch)
+    };
+    let group = || {
+        let patch = RowPatch {
+            group_depth: Some(GroupDepth::new(1)),
+            ..RowPatch::default()
+        };
+        of_rows(2, 5, patch)
+    };
+
+    for in_order in [[hide(5, 5), group()], [group(), hide(5, 5)]] {
+        let mut start = two_sheets();
+        start.change_as_this_person(hide(2, 4)).unwrap();
+
+        let screens = [0, 1].map(|own: usize| {
+            let mut screen = start.clone();
+            let undo = screen.change_as_this_person(in_order[own].clone()).unwrap();
+            screen.change_as_this_person(undo).unwrap();
+            assert_eq!(screen, start);
+
+            for (place, change) in in_order.iter().enumerate() {
+                let made_by = [MadeBy::Peer, MadeBy::ThisPerson][usize::from(place == own)];
+                screen.change_made_by(change.clone(), made_by).unwrap();
+            }
+            screen
+        });
+
+        assert_eq!(screens[0], screens[1]);
+        let rows = &screens[0].settings(&sheet("s1")).unwrap().rows;
+        assert!(rows.get(6).unwrap().has_collapsed_group);
+    }
+}
+
 #[test]
 fn undoing_a_move_restores_the_settings() {
     let mut random = Random(11);
@@ -459,4 +547,107 @@ fn undoing_a_move_restores_the_settings() {
     }
 
     assert!(kept_count > 300, "{kept_count}");
+}
+
+/// What is left of a change of settings on "s1" after somebody else's edit of lines
+/// there, and whether a part is gone.
+fn after_earlier(change: SettingsChange, edit: LineShift) -> Option<(DocumentChanges, bool)> {
+    let earlier = EarlierLines {
+        sheet_id: &sheet("s1"),
+        edit,
+        formulas: &A1Text,
+    };
+    let after = Change::Document(settings_change("s1", change)).after(earlier);
+    let AfterEarlier::Left {
+        changes,
+        is_shortened,
+    } = after.unwrap()
+    else {
+        return None;
+    };
+    let [Change::Document(left)] = &*changes else {
+        panic!("{changes:?}");
+    };
+
+    Some((left.clone(), is_shortened))
+}
+
+#[test]
+fn a_waiting_height_goes_with_its_row() {
+    let hide = |first, last| {
+        let patch = RowPatch {
+            is_hidden: Some(true),
+            ..RowPatch::default()
+        };
+        let lines = Lines::between(Axis::Row, first, last).unwrap();
+        SettingsChange::Rows(LineRuns::new([(lines, patch)]).unwrap())
+    };
+    let second = Lines::new(Axis::Row, 1, 1).unwrap();
+    let left = |change, edit| {
+        let (after, is_shortened) = after_earlier(change, edit)?;
+        Some((after.settings[0].1.clone(), is_shortened))
+    };
+
+    let (insert, remove) = (LineShift::Insert(second), LineShift::Remove(second));
+    assert_eq!(left(hide(4, 4), insert), Some((hide(5, 5), false)));
+    assert_eq!(left(hide(4, 4), remove), Some((hide(3, 3), false)));
+    assert_eq!(left(hide(0, 4), remove), Some((hide(0, 3), true)));
+    assert_eq!(left(hide(1, 1), remove), None);
+}
+
+/// At the end of a new group, only the order tells whether an inserted row is in it.
+fn is_inserted_at_an_end(change: &SettingsChange, edit: LineShift) -> bool {
+    let (SettingsChange::Rows(patches), LineShift::Insert(inserted)) = (change, edit) else {
+        return false;
+    };
+    patches.iter().any(|(lines, patch)| {
+        let ends = [lines.first(), lines.last() + 1];
+        patch.group_depth.is_some()
+            && inserted.axis() == Axis::Row
+            && ends.contains(&inserted.first())
+    })
+}
+
+/// Everybody ends up with the same sheet, whoever's edit the server took first.
+#[test]
+fn a_waiting_change_does_what_it_would_have_done_before_the_lines() {
+    let mut random = Random(29);
+    let own = sheet("s1");
+    let mut compared_count = 0;
+    for round in 0..4_000 {
+        let mut first = two_sheets();
+        for _ in 0..random.below(5) {
+            first
+                .change_as_this_person(settings_change("s1", random.settings()))
+                .unwrap();
+        }
+
+        let Shift::Lines(edit) = random.shift() else {
+            continue;
+        };
+        let change = random.settings();
+        let Some((left, _)) = after_earlier(change.clone(), edit) else {
+            continue;
+        };
+        if is_inserted_at_an_end(&change, edit) {
+            continue;
+        }
+
+        let moved = MovedCells::on_sheet(&own, Shift::Lines(edit));
+        let mut second = first.clone();
+        first
+            .change_as_this_person(settings_change("s1", change.clone()))
+            .unwrap();
+        first
+            .move_cells(&moved, ObjectChanges::default(), &A1Text)
+            .unwrap();
+        second
+            .move_cells(&moved, ObjectChanges::default(), &A1Text)
+            .unwrap();
+        second.change_as_this_person(left).unwrap();
+        assert_eq!(first, second, "round {round}: {change:?}, {edit:?}");
+        compared_count += 1;
+    }
+
+    assert!(compared_count > 1_500, "{compared_count}");
 }

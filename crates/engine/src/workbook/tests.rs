@@ -10,7 +10,7 @@ use sheetwrite_document::{
 use super::steps::Finished;
 use super::Workbook;
 use crate::store::edits::made_changes::tests::{at, block, cells, Content};
-use crate::store::pivot_tests::{fixture, make_fixture_pivot};
+use crate::store::pivots::tests::{fixture, make_fixture_pivot};
 use crate::store::CellStore;
 
 /// Closes the rows in which column B says "Done".

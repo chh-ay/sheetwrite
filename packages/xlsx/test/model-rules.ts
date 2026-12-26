@@ -6,7 +6,6 @@
  */
 
 import { readExcelTableDefinitions } from "../src/model/relationship-import.js";
-import { isUnreadableStore, readStoredTables } from "../src/model/stored-table-read.js";
 import {
   type XmlElement,
   xmlAttribute,
@@ -110,6 +109,47 @@ function container_problems(item: Uint8Array): string[] {
   return problems;
 }
 
+/** The files of a model part that `isWanted` accepts, read by the rules above: this writer compresses none. */
+function model_files(
+  item: Uint8Array,
+  isWanted: (path: string) => boolean,
+): { path: string; content: Uint8Array }[] {
+  const header = UTF16.decode(item.subarray(0, PAGE_SIZE));
+  const directory_offset = Number(tag(header, "m_cbOffsetHeader"));
+  const directory = UTF16.decode(
+    item.subarray(directory_offset, directory_offset + Number(tag(header, "DataSize"))),
+  );
+  const stored = new Map(
+    [...directory.matchAll(/<BackupFile>(.*?)<\/BackupFile>/g)].map(([, entry = ""]) => {
+      const offset = Number(tag(entry, "m_cbOffsetHeader"));
+      const end = offset + Number(tag(entry, "Size")) - CRC_SIZE;
+      return [tag(entry, "Path"), item.subarray(offset, end)] as const;
+    }),
+  );
+  const log = UTF16.decode(stored.get("LOG"));
+  return [...log.matchAll(/<BackupFile>(.*?)<\/BackupFile>/g)].flatMap(([, entry = ""]) => {
+    const path = tag(entry, "Path") ?? "";
+    const blocks = stored.get(tag(entry, "StoragePath"));
+    if (blocks === undefined || !isWanted(path)) return [];
+    const view = new DataView(blocks.buffer, blocks.byteOffset, blocks.byteLength);
+    const content: number[] = [];
+    for (let offset = 0; offset < blocks.length;) {
+      const start = offset + BLOCK_HEADER_SIZE;
+      offset = start + view.getUint16(offset + 2, true);
+      for (const byte of blocks.subarray(start, offset)) content.push(byte);
+    }
+    return [{ path, content: Uint8Array.from(content) }];
+  });
+}
+
+/** The first file of a model part whose path `isWanted` accepts. */
+export function modelFile(
+  item: Uint8Array,
+  isWanted: (path: string) => boolean,
+): Uint8Array | undefined {
+  return model_files(item, isWanted)[0]?.content;
+}
+
 function data_model(workbook: XmlElement): XmlElement | undefined {
   for (const extension of xmlChildren(xmlChild(workbook, "extLst") ?? workbook, "ext")) {
     if (xmlAttribute(extension, "uri")?.toUpperCase() === DATA_MODEL_EXTENSION)
@@ -159,14 +199,15 @@ function worksheet_tables(files: Files): Map<string, readonly string[]> {
 /** The columns of model table `name` as its table store in the model part lists them. */
 function model_table_columns(files: Files, name: string): readonly string[] | undefined {
   const part = files["xl/model/item.data"];
-  if (!part) return undefined;
-  try {
-    const [table] = readStoredTables(part, [{ id: name, name }], 1 << 26);
-    return table?.columns.map((column) => column.name);
-  } catch (error) {
-    if (isUnreadableStore(error)) return undefined;
-    throw error;
-  }
+  const store = part && modelFile(part, (path) => path.endsWith(`\\${name}.0.tbl.xml`));
+  if (!store) return undefined;
+  const columns = new TextDecoder()
+    .decode(store)
+    .matchAll(/class="XMRawColumn" name="([^"]*)"[^>]*><Properties><Settings[^>]*>(\d+)</gu);
+  // The row number and the calculated columns aren't the table's own.
+  return [...columns].flatMap(([, column = "", settings]) =>
+    column === "__XL_RowNumber" || settings === "3073" ? [] : [column],
+  );
 }
 
 /**
@@ -238,7 +279,8 @@ function declaration_problems(files: Files, workbook: XmlElement, model: XmlElem
   }
   // A calculated column is a model column that only the model part holds.
   const part = files["xl/model/item.data"];
-  const definitions = part && readExcelTableDefinitions(part, 1 << 26);
+  const definitions =
+    part && readExcelTableDefinitions({ files: (isWanted) => model_files(part, isWanted) });
   for (const calculated of definitions ? definitions.calculatedColumns : []) {
     columns.set(calculated.table, [...(columns.get(calculated.table) ?? []), calculated.name]);
   }

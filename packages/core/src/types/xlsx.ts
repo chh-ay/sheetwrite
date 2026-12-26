@@ -7,9 +7,8 @@ import type { CellScalar } from "./cell.js";
 import type { ChartView } from "./chart.js";
 import type { SheetId } from "./coordinates.js";
 import type { DashboardExport } from "./dashboard.js";
-import type { DecodedStoredTable, StoredTable } from "./data-model.js";
 import type { ColumnarData } from "./data.js";
-import type { Workbook, WorkbookSnapshot, XlsxSourcePart } from "./document.js";
+import type { Workbook, WorkbookSnapshot } from "./document.js";
 import type { PowerQueryCodec } from "./query.js";
 import type { Store } from "./store.js";
 
@@ -267,22 +266,4 @@ export interface XlsxWorkbookBackend {
    * @internal
    */
   readCheckedFile?(file: Blob, options?: XlsxWorkbookOptions): Promise<() => CheckedSnapshot>;
-}
-
-/**
- * Reads the rows of stored tables, the tables only Excel's data model holds,
- * from the workbook's kept data model part. A store calls it each time it
- * loads such a workbook.
- */
-export interface XlsxModelStoreReader {
-  /**
-   * Reads the rows of `tables` from `part`, the kept `xl/model/item.data`:
-   * one entry per table, in the order of `tables`. Rejects with an error
-   * that says what could not be read.
-   */
-  decodeStoredTables(
-    part: XlsxSourcePart,
-    tables: readonly StoredTable[],
-    signal?: AbortSignal,
-  ): Promise<DecodedStoredTable[]>;
 }

@@ -22,7 +22,7 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../types/document.ts",
     "../types/table.ts",
   ],
-  "engine-hidden-rows.ts": ["../types/coordinates.ts", "../types/document.ts", "sheet-registry.ts"],
+  "engine-filtered-rows.ts": ["../types/coordinates.ts", "sheet-registry.ts"],
   "mutation-policy.ts": [
     "../error-text.ts",
     // What each operation edits, shared with rebasing, history and the grid.
@@ -90,8 +90,10 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../types/document.ts",
     "applied-rows.ts",
     "autofilter.ts",
-    "engine-hidden-rows.ts",
+    "engine-filtered-rows.ts",
+    "row-runs.slop.ts",
     "sheet-registry.ts",
+    "sheet-rows.slop.ts",
     "sort-key-arguments.ts",
     "../types/store.ts",
     "wire-tags.ts",
@@ -251,14 +253,11 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
     exports: [
       "CalculatedColumn",
       "DataModel",
-      "DecodedStoredColumn",
-      "DecodedStoredTable",
       "Measure",
       "MeasureStatus",
       "ModelHierarchy",
       "RelationshipStatus",
       "StoredColumnType",
-      "StoredColumnValues",
       "StoredTable",
       "StoredTableColumn",
       "StoredTableId",
@@ -623,7 +622,6 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
     ],
     exports: [
       "XlsxFormulaValueExport",
-      "XlsxModelStoreReader",
       "XlsxResourceLimits",
       "XlsxSpillExport",
       "XlsxTableExportBackend",

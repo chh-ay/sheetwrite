@@ -10,6 +10,7 @@ use sheetwrite_document::{
 use super::{apply, check, codes, put, store};
 use crate::store::edits::whole_store::whole_store;
 use crate::store::CellStore;
+use crate::tests::support::hide_rows;
 use crate::types::KIND_EMPTY;
 
 /// What an edit says about itself: its status, the first problem, and the moved cells.
@@ -221,7 +222,7 @@ fn rows_are_sorted_with_all_their_cells_and_hidden_rows_stay() {
     ] {
         let mut store = two_columns();
         if let Some(row) = hidden {
-            assert!(store.set_row_visibility(0, &[row, row], None));
+            hide_rows(&mut store, 0, row, row);
         }
 
         assert_eq!(check(&mut store, &edit).status, EditStatus::Changed);

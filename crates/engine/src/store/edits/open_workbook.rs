@@ -7,11 +7,12 @@ use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, CellInput, Change, ChangeRefusal,
     CopiedCells, CopiedStyles, CopyOperation, DocumentObject, EditableWorkbook, EditedSheet,
-    EditedWorkbook, FillRule, FinishedEdit, Follows, Formula, FormulaReference, FormulaReferences,
-    LockState, NewIds, NoOrder, NoTyping, ObjectId, ObjectKey, ObjectScope, ObjectType, Operands,
-    Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue,
-    SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleId, StyleRuns, Table, TriedCell,
-    TypedCells, UndoList, UndoableWorkbook,
+    EditedWorkbook, FillRule, FinishedEdit, Follows, Font, Formula, FormulaReference,
+    FormulaReferences, FrozenPanes, LockState, NewIds, NoOrder, NoTyping, ObjectId, ObjectKey,
+    ObjectScope, ObjectType, Operands, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder,
+    RowsToRemove, RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId, SheetProtection,
+    SortKeys, Style, StyleId, StyleRuns, Table, Tabs, TriedCell, TypedCells, UndoList,
+    UndoableWorkbook,
 };
 
 use crate::calc::parse;
@@ -101,6 +102,16 @@ impl ProtectedWorkbook for OpenWorkbook<'_> {
         })
     }
 
+    fn locks_sheets(&self) -> bool {
+        self.read(|store| {
+            let settings = store.document().workbook_settings();
+            settings
+                .protection
+                .as_ref()
+                .is_some_and(|own| own.locks_sheets)
+        })
+    }
+
     fn sheet_protection(&self, sheet_id: &SheetId) -> Option<SheetProtection> {
         self.read(|store| {
             let settings = store.objects.document().settings(sheet_id)?;
@@ -151,6 +162,29 @@ impl EditedWorkbook for OpenWorkbook<'_> {
 
     fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
         self.read(|store| store.edited_sheet(store.sheet_called(typed_name)?))
+    }
+
+    fn tabs(&self) -> Tabs {
+        self.read(|store| store.document().tabs().clone())
+    }
+
+    fn new_sheet_id(&self) -> SheetId {
+        self.new_ids.next_of_sheet()
+    }
+
+    fn frozen_panes(&self, sheet_id: &SheetId) -> FrozenPanes {
+        self.read(|store| {
+            let settings = store.objects.document().settings(sheet_id);
+            settings.map(|own| own.frozen).unwrap_or_default()
+        })
+    }
+
+    fn plain_font(&self) -> Font {
+        self.read(|store| store.styles.plain().font.clone())
+    }
+
+    fn has_settings(&self, sheet_id: &SheetId, change: &SettingsChange) -> bool {
+        self.read(|store| store.objects.document().has_settings(sheet_id, change))
     }
 
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject> {

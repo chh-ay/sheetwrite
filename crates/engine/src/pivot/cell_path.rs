@@ -5,8 +5,11 @@
 
 use std::ops::Range;
 
-use super::layout::{Level, Line, LineKind, PivotLayout, ROOT_LEVEL};
-use super::{PivotCache, NO_GROUP};
+use super::axis::NO_GROUP;
+use super::cache::PivotCache;
+use super::layout::lines::{Level, Line, LineKind, ROOT_LEVEL};
+use super::layout::options::Form;
+use super::layout::PivotLayout;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::Value;
 
@@ -199,7 +202,7 @@ impl PivotCache {
                     .options
                     .row_levels
                     .get(usize_from_u32(*depth) - 1)
-                    .is_some_and(|level| level.form != super::layout::Form::Compact) =>
+                    .is_some_and(|level| level.form != Form::Compact) =>
             {
                 Some((true, *depth))
             }
@@ -216,7 +219,7 @@ impl PivotCache {
         let compact = options
             .column_levels
             .first()
-            .is_none_or(|level| level.form == super::layout::Form::Compact);
+            .is_none_or(|level| level.form == Form::Compact);
         if compact {
             return if offset == 0 {
                 CellPath::area(CellArea::ColumnHeader)

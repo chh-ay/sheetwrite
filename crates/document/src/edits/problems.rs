@@ -8,6 +8,7 @@ use crate::change::{ChangeRefusal, NoRoom};
 use crate::document::DocumentRefusal;
 use crate::edits::closed_cells::{ClosedBy, ClosedCells};
 use crate::edits::edit::EditAction;
+use crate::edits::target::Refusal;
 use crate::edits::workbook::{CalculatedCells, EditedSheet, LockState, NoOrder, NoTyping};
 use crate::formula::FormulaReferences;
 use crate::object::refusal::ObjectRefusal;
@@ -15,6 +16,7 @@ use crate::object_type::ObjectType;
 use crate::problem::{Places, Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
 use crate::sheet_protection::SheetAction;
+use crate::tabs::{TabRefusal, Tabs};
 
 /// A rule with more refused places than this gives one problem that counts them.
 pub(super) const PLACES_LISTED_MAX: usize = 1_000;
@@ -116,6 +118,7 @@ pub(super) fn sheet_problem(sheet: &EditedSheet, action: SheetAction) -> Problem
         SheetAction::MergeCells => "merging cells",
         SheetAction::SetValidationRules => "setting validation rules",
         SheetAction::InsertLinks => "inserting links",
+        SheetAction::GroupLines => "grouping rows and columns",
         SheetAction::EditObjects => "changing notes, charts and pictures",
         SheetAction::ChangePivots => "changing pivot tables",
     };
@@ -266,14 +269,52 @@ pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
                 format!("{place} is outside the sheet."),
             )
         }
-        ChangeRefusal::Document(DocumentRefusal::Object(object)) => object_problem(&object),
-        ChangeRefusal::Document(DocumentRefusal::Tab(_)) | ChangeRefusal::NotMadeHere => {
-            Problem::new(
-                ProblemCode::EditNotSupported,
-                "The workbook can't move cells or change objects here yet.",
-            )
-        }
+        ChangeRefusal::Document(DocumentRefusal::Object(reason)) => object_problem(&reason),
+        ChangeRefusal::Document(DocumentRefusal::SheetWithoutCells(_)) => Problem::new(
+            ProblemCode::SheetWithoutCells,
+            "A dashboard has no cells, rows or columns.",
+        ),
+        ChangeRefusal::Document(DocumentRefusal::Tab(reason)) => *tab_problem(reason),
+        ChangeRefusal::NotMadeHere => Problem::new(
+            ProblemCode::EditNotSupported,
+            "The workbook can't move cells or change its document here yet.",
+        ),
     }
+}
+
+pub(super) fn locked_sheets_problem() -> Problem {
+    let message = "The workbook is protected, so its sheets can't be added, copied, removed, \
+                   renamed, moved, hidden, shown or colored.";
+    Problem::new(ProblemCode::ProtectedWorkbook, message)
+}
+
+/// Why the tabs can't change like this.
+pub(super) fn tab_problem(refusal: TabRefusal) -> Refusal {
+    Box::new(match refusal {
+        TabRefusal::NotFound(_) => {
+            Problem::new(ProblemCode::SheetNotFound, "The sheet of an edit is gone.")
+        }
+        TabRefusal::IdInUse(_) => Problem::new(
+            ProblemCode::NameTaken,
+            "Another sheet has the id of the new one.",
+        ),
+        TabRefusal::NameInUse(_) => {
+            Problem::new(ProblemCode::NameTaken, "Another sheet has this name.")
+        }
+        TabRefusal::NoSuchPlace(place) => {
+            let message = format!("There is no place {place} among the tabs.");
+            Problem::new(ProblemCode::InvalidEdit, message)
+                .with_hint("Count the tabs from 0, hidden ones too.")
+        }
+        TabRefusal::NoVisibleSheet => Problem::new(
+            ProblemCode::LastVisibleSheet,
+            "The workbook has to show at least one sheet.",
+        ),
+        TabRefusal::TooManySheets => Problem::new(
+            ProblemCode::TooManySheets,
+            format!("A workbook has at most {} sheets.", Tabs::COUNT_MAX),
+        ),
+    })
 }
 
 /// Why the objects of the workbook don't allow a change.
@@ -295,7 +336,9 @@ pub(super) fn no_order_problem(reason: NoOrder, place: A1Reference) -> Problem {
     match reason {
         NoOrder::MergedCells => {
             let message = "To sort these rows, all merged cells need to have the same size.";
-            Problem::new(ProblemCode::SplitsMerge, message).at(place)
+            Problem::new(ProblemCode::SplitsMerge, message)
+                .with_hint("Unmerge them first.")
+                .at(place)
         }
         NoOrder::NotHere => not_possible_problem(EditAction::SortRows),
     }

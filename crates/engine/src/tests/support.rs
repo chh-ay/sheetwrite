@@ -1,6 +1,12 @@
 //! Fixtures shared by the engine tests and by unit tests elsewhere in the
 //! crate that need loaded data.
 
+use sheetwrite_base::{Axis, Lines};
+use sheetwrite_document::{
+    DocumentChanges, FrozenColumnCount, FrozenPanes, FrozenRowCount, LineRuns, RowPatch,
+    SettingsChange, SheetId,
+};
+
 use super::*;
 use crate::calc::{inserted_or_removed, lines_of, rewrite_axis, Ast, AxisEdit};
 
@@ -491,6 +497,38 @@ pub(crate) fn on_a_small_stack(test: fn()) {
         .expect("create the test thread")
         .join()
         .expect("the test must finish on a small stack");
+}
+
+/// As a person does it, through the document. The sheet has a name.
+pub(crate) fn hide_rows(store: &mut CellStore, sheet: u32, first: u32, last: u32) {
+    let hidden = RowPatch {
+        is_hidden: Some(true),
+        ..RowPatch::default()
+    };
+    let rows = Lines::between(Axis::Row, first, last);
+    let sheet_id = store.tabs.id(SheetHandle::from_raw(sheet)).unwrap().clone();
+    let patches = SettingsChange::Rows(LineRuns::alike(rows, hidden));
+    let changes = DocumentChanges {
+        settings: vec![(sheet_id, patches)],
+        ..DocumentChanges::default()
+    };
+    store.change_document(changes, MadeBy::Peer).unwrap();
+}
+
+/// Freezes the first rows and columns of the sheet with this id.
+pub(crate) fn freeze(store: &mut CellStore, sheet_id: &str, rows: u32, columns: u32) {
+    let panes = FrozenPanes {
+        rows: FrozenRowCount::new(rows),
+        columns: FrozenColumnCount::new(columns),
+    };
+    let changes = DocumentChanges {
+        settings: vec![(
+            SheetId::new(sheet_id).unwrap(),
+            SettingsChange::Frozen(panes),
+        )],
+        ..DocumentChanges::default()
+    };
+    store.change_document(changes, MadeBy::ThisPerson).unwrap();
 }
 
 /// Conditional formats, the one that wins first. Each is its areas, and the rest of its JSON.

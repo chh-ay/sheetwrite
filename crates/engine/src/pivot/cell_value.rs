@@ -1,14 +1,22 @@
 //! What each cell of a pivot's output shows, in Excel's captions. `cell_path.rs` says what each
 //! cell is, and `layout.rs` where it goes.
 
-use super::layout::{same_item, Form, Level, Line, LineKind, PivotLayout, ROOT_LEVEL};
-use super::{
-    caption_text, field_name, PivotCache, BLANK_CAPTION, COLUMN_LABELS_CAPTION, GRAND_TOTAL_LABEL,
-    ROW_LABELS_CAPTION,
-};
+use super::axis::GRAND_TOTAL_LABEL;
+use super::cache::PivotCache;
+use super::filters::{caption_text, BLANK_CAPTION};
+use super::layout::lines::{Level, Line, LineKind, ROOT_LEVEL};
+use super::layout::options::{same_item, Form};
+use super::layout::PivotLayout;
+use super::source::{field_name, field_name_ref, item_label, same_name};
 use crate::convert::usize_from_u32;
 use crate::eval::analysis::grouping::TOTAL_LABEL;
 use crate::types::Value;
+
+const CAPTION_JOIN: &str = " of ";
+
+const ROW_LABELS_CAPTION: &str = "Row Labels";
+
+const COLUMN_LABELS_CAPTION: &str = "Column Labels";
 
 const ALL_ITEMS_CAPTION: &str = "(All)";
 const MULTIPLE_ITEMS_CAPTION: &str = "(Multiple Items)";
@@ -39,12 +47,10 @@ impl PivotCache {
         let filter = &self.definition.filters[index];
         match column {
             0 => self.field_caption(filter.field),
-            1 if self.page_misses.get(row).copied().unwrap_or(0) == 0 => {
-                Value::text(ALL_ITEMS_CAPTION)
-            }
+            1 if self.page_misses[row] == 0 => Value::text(ALL_ITEMS_CAPTION),
             1 => match filter.keep.as_slice() {
                 [item] => self.item_caption(filter.field, item, || {
-                    super::item_label(&self.groups, self.source_width, filter.field, item.clone())
+                    item_label(&self.groups, self.source_width, filter.field, item.clone())
                 }),
                 _ => Value::text(MULTIPLE_ITEMS_CAPTION),
             },
@@ -372,5 +378,42 @@ impl PivotCache {
             Some(Value::Blank) | None => Value::text(field_name(&Value::Blank, field)),
             Some(header) => header.clone(),
         }
+    }
+}
+
+impl PivotCache {
+    /// Gives the custom name (a measure's name), or "Sum of Field".
+    fn value_caption(&self, slot: usize) -> String {
+        let value = &self.outputs[slot];
+        value.name.clone().unwrap_or_else(|| {
+            format!(
+                "{}{CAPTION_JOIN}{}",
+                value.aggregation.caption(),
+                field_name(&self.headers[value.field], value.field)
+            )
+        })
+    }
+
+    /// Case doesn't count. An ASCII caption "Sum of Field" is matched part by part instead of being
+    /// built.
+    pub(super) fn caption_is(&self, slot: usize, wanted: &str) -> bool {
+        let value = &self.outputs[slot];
+        if let Some(name) = &value.name {
+            return same_name(name, wanted);
+        }
+        let aggregation = value.aggregation.caption();
+        let field = field_name_ref(&self.headers[value.field], value.field);
+        if !(wanted.is_ascii() && field.is_ascii()) {
+            return same_name(&self.value_caption(slot), wanted);
+        }
+        let (start, rest) = wanted
+            .split_at_checked(aggregation.len())
+            .unwrap_or_default();
+        let (of, end) = rest
+            .split_at_checked(CAPTION_JOIN.len())
+            .unwrap_or_default();
+        start.eq_ignore_ascii_case(aggregation)
+            && of.eq_ignore_ascii_case(CAPTION_JOIN)
+            && end.eq_ignore_ascii_case(&field)
     }
 }

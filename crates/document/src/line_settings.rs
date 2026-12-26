@@ -1,12 +1,31 @@
 use sheetwrite_base::Axis;
 
-use crate::line_runs::{LineSettings, LineValue};
+use crate::line_runs::{GroupedLine, LineSettings, LineValue};
 use crate::record::{choice, decimal_number, record, whole_number};
 use crate::record::{Fields, Input, ObjectWriter, Record};
-use crate::style::Style;
+use crate::style::{Style, POINTS_PER_PIXEL};
 
 decimal_number! {
     HeightInPoints, 0.0..=409.5
+}
+
+decimal_number! {
+    /// As a screen of 96 dots per inch shows it: four pixels are three points.
+    HeightInPixels, 0.0..=546.0
+}
+
+impl HeightInPoints {
+    /// As [`HeightInPixels`] counts.
+    #[must_use]
+    pub fn pixels(self) -> f64 {
+        self.get() / POINTS_PER_PIXEL
+    }
+}
+
+impl From<HeightInPixels> for HeightInPoints {
+    fn from(height: HeightInPixels) -> Self {
+        Self(height.get() * POINTS_PER_PIXEL)
+    }
 }
 
 decimal_number! {
@@ -74,10 +93,29 @@ macro_rules! line_settings {
 
         impl LineValue for $settings {
             const AXIS: Axis = $axis;
+
+            fn between(above: &Self, below: &Self) -> Self {
+                let around_both = above.group_depth.zip(below.group_depth);
+                Self {
+                    group_depth: around_both.map(|(one, other)| {
+                        if one.get() < other.get() { one } else { other }
+                    }),
+                    ..Self::default()
+                }
+            }
         }
 
         impl LineValue for $patch {
             const AXIS: Axis = $axis;
+
+            /// The rest of a patch doesn't reach lines that it didn't know.
+            fn between(above: &Self, below: &Self) -> Self {
+                let is_same = above.group_depth == below.group_depth;
+                Self {
+                    group_depth: above.group_depth.filter(|_| is_same),
+                    ..Self::default()
+                }
+            }
         }
 
         impl LineSettings for $settings {
@@ -104,6 +142,35 @@ macro_rules! line_settings {
                 }
             }
         }
+
+        impl GroupedLine for $settings {
+            fn depth(&self) -> u8 {
+                self.group_depth.map_or(0, GroupDepth::get)
+            }
+
+            fn is_hidden(&self) -> bool {
+                self.is_hidden
+            }
+
+            fn has_mark(&self) -> bool {
+                self.has_collapsed_group
+            }
+
+            fn changes_groups(patch: &$patch) -> bool {
+                patch.is_hidden.is_some() || patch.group_depth.is_some()
+            }
+
+            fn sets_mark(patch: &$patch) -> bool {
+                patch.has_collapsed_group.is_some()
+            }
+
+            fn with_mark(patch: $patch, has_mark: bool) -> $patch {
+                $patch {
+                    has_collapsed_group: Some(has_mark),
+                    ..patch
+                }
+            }
+        }
     };
 }
 
@@ -114,6 +181,9 @@ line_settings! {
         group_depth: Option<GroupDepth> = "groupDepth",
         /// The group next to this row, which the row sums up, is collapsed.
         has_collapsed_group: bool = "hasCollapsedGroup",
+        /// What cells without a format of their own look like, before that of their column.
+        /// `None` leaves them their column's, and an empty format is the plain one.
+        format: Option<Box<Style>> = "format",
     }
 }
 

@@ -68,7 +68,7 @@ const AGGREGATION_CODES: Readonly<Record<PivotAggregation, number>> = {
   VARP: 12,
 };
 
-/** Label filter operators on the wire; twin of `LABEL_*` in the engine's `pivot.rs`. */
+/** Label filter operators on the wire; twin of `LABEL_*` in the engine's `pivot/filters.rs`. */
 const LABEL_OP_CODES: Readonly<Record<PivotLabelOp, number>> = {
   eq: 0,
   neq: 1,
@@ -1489,11 +1489,11 @@ const NO_STRING = -1;
  * Unused bound slots after a table id, and after the absent-string slot of an
  * invalid source, so every source takes the slots of a range (sheet, r0, c0,
  * r1, c1). Twins of `TABLE_SOURCE_PADDING` and `INVALID_SOURCE_PADDING` in
- * `crates/engine/src/store/pivots.rs`.
+ * `crates/engine/src/store/pivots/payload.rs`.
  */
 const TABLE_SOURCE_PADDING = 4;
 const INVALID_SOURCE_PADDING = 4;
-/** Sort axes in the engine payload; twins of the same names in `pivots.rs`. */
+/** Sort axes in the engine payload; twins of the same names in `payload.rs`. */
 const SORT_ROWS = 0;
 const SORT_COLUMNS = 1;
 /** Filter value kinds in the engine payload. */
@@ -1662,7 +1662,7 @@ const LEVEL_SUBTOTAL = 1 << 2;
 const LEVEL_SUBTOTAL_TOP = 1 << 3;
 const LEVEL_REPEAT_LABELS = 1 << 4;
 const LEVEL_BLANK_AFTER = 1 << 5;
-/** Output option flags; twins of `OUTPUT_*` in `pivots.rs`. */
+/** Output option flags; twins of `OUTPUT_*` in `payload.rs`. */
 const OUTPUT_VALUES_ON_ROWS = 1;
 const OUTPUT_FIELD_HEADERS = 2;
 const OUTPUT_REPORT_FILTER_ROWS = 4;
@@ -1722,7 +1722,7 @@ function is_default_layout(pivot: PivotDefinition, report_filter_rows: boolean):
  * The report layout and captions that follow a pivot's filters: flags, Σ
  * Values' position and form, four optional captions, each row and column
  * field's option bits, then custom field names, item names, collapsed
- * items and manual item orders. See `Payload::output_options` in `pivots.rs`. The compact indent
+ * items and manual item orders. See `Payload::output_options` in `payload.rs`. The compact indent
  * is core's: the grid indents the label cells.
  */
 function push_output_options(

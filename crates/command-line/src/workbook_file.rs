@@ -40,6 +40,7 @@ pub(crate) struct WorkbookFile {
 pub(crate) struct FileSheet {
     pub(crate) name: String,
     pub(crate) visibility: Visibility,
+    pub(crate) is_protected: bool,
     pub(crate) problems: Vec<Problem>,
     /// The smallest area with every value and formula; `None` for an empty sheet.
     pub(crate) used_area: Option<Area>,
@@ -219,6 +220,7 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
         let mut read = FileSheet {
             name: sheet.name,
             visibility: sheet.visibility,
+            is_protected: false,
             problems: Vec::new(),
             used_area: None,
             used_area_in_file: None,
@@ -237,6 +239,7 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
             }
 
             read.find_filled_areas(&formulas.old_arrays);
+            read.is_protected = cells.take_settings().protection.is_some();
             read.problems = cells.problems().to_vec();
             read.problems.extend(hidden_rows(cells.rows()));
         }
@@ -298,7 +301,7 @@ fn names_defined_by<F: Read + Seek>(workbook: &WorkbookReader<F>) -> FxHashSet<S
 }
 
 fn hidden_rows(runs: &[RowSettings]) -> Option<Problem> {
-    let hidden = runs.iter().filter(|run| run.hides_cells());
+    let hidden = runs.iter().filter(|run| run.is_hidden);
     let count: u32 = hidden.map(|run| run.rows.count()).sum();
 
     not_calculated(

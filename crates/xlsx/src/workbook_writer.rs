@@ -12,6 +12,8 @@ mod written_metadata;
 use std::fmt;
 use std::io::Write;
 
+use sheetwrite_document::WorkbookSettings;
+
 use self::check::check_workbook;
 use self::linked_workbooks::write_linked_workbook;
 use self::pieces::Ids;
@@ -31,6 +33,7 @@ use crate::limits::Limits;
 use crate::linked_workbooks::LinkedWorkbook;
 use crate::package::relationships::{Relationship, Target};
 use crate::package::{NewPart, PackageWriter};
+use crate::sheet_settings::{page_names, write_workbook_protection};
 use crate::spreadsheet::{spreadsheet_part, OFFICE_RELATIONSHIPS};
 use crate::subjects::{FORMATS, LINKED_WORKBOOKS, SHARED_STRINGS, WORKSHEETS};
 use crate::tables::Table;
@@ -47,6 +50,7 @@ const BUFFER_BYTES: usize = 64 * 1024;
 #[derive(Debug, Clone, Default)]
 pub struct NewWorkbook {
     pub sheets: Vec<NewSheet>,
+    pub settings: WorkbookSettings,
     /// A cell's `style` is a place in them.
     pub formats: NewFormats,
     pub date_system: DateSystem,
@@ -67,7 +71,11 @@ pub struct NewWorkbook {
 impl NewWorkbook {
     /// Starts the file. A workbook that this crate or Excel couldn't open is refused before
     /// anything goes to `output`.
-    pub fn write_to<W: Write>(self, output: W) -> Result<WorkbookWriter<W>> {
+    pub fn write_to<W: Write>(mut self, output: W) -> Result<WorkbookWriter<W>> {
+        for (place, sheet) in self.sheets.iter().enumerate() {
+            let own = page_names(&sheet.settings.page_setup, &sheet.name, place);
+            self.names.extend(own);
+        }
         check_workbook(&self)?;
 
         Ok(WorkbookWriter {
@@ -191,6 +199,7 @@ impl<W: Write> WorkbookWriter<W> {
             pieces,
             // Written by `workbook_xml`.
             sheets: _,
+            settings: _,
             date_system: _,
             names: _,
             recalculates_on_open: _,
@@ -266,6 +275,10 @@ fn workbook_xml<W: Write>(
     let mut root = spreadsheet_part(&mut xml, "workbook").content();
     if workbook.date_system == DateSystem::From1904 {
         root.child("workbookPr").attribute("date1904", true);
+    }
+    let WorkbookSettings { protection } = &workbook.settings;
+    if let Some(own) = protection {
+        write_workbook_protection(&mut root, own);
     }
     root.piece(&pieces.views);
 

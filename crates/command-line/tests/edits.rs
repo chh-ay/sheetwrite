@@ -152,6 +152,13 @@ fn what_cannot_be_done_is_refused_with_its_reason() {
             "edit-not-supported",
         ),
         (
+            "height",
+            ROWS,
+            json!([{"action": "setRowLayout", "target": "Data!1:1", "hidden": true}]),
+            4,
+            "edit-not-supported",
+        ),
+        (
             "unknown",
             ROWS,
             json!([{"action": "paint"}]),

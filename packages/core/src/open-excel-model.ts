@@ -1,0 +1,161 @@
+import type { CellStore, EngineInstance, ExcelModel, StoredTableImport } from "@sheetwrite/wasm";
+
+import {
+  availableEngine,
+  engineFailedError,
+  engineFailure,
+  engineGeneration,
+  holdEngine,
+  loadEngineFamilies,
+} from "./engine.js";
+import { SheetwriteError } from "./errors.js";
+import { PageTurns } from "./page-turns.js";
+import type { StoredColumnType, StoredTable } from "./types/data-model.js";
+import { DEFAULT_XLSX_RESOURCE_LIMITS } from "./xlsx-resource-limits.js";
+
+/** A column of a model table as Excel stores it: a number for each row, and each distinct value once. */
+export interface ExcelModelColumn {
+  /** Less than 3 is blank; 3 is the first value. */
+  readonly ids: Int32Array;
+  readonly values:
+    | { readonly encoding: "texts"; readonly texts: readonly string[] }
+    | { readonly encoding: "numbers"; readonly numbers: Float64Array }
+    /** `(id + base) / magnitude` */
+    | { readonly encoding: "scaled"; readonly base: number; readonly magnitude: number };
+}
+
+/** A model table's rows on their way into a store. */
+export interface ArrivedTable {
+  readonly table: StoredTable;
+  readonly rows: StoredTableImport;
+}
+
+/** Whether the engine refused the part or something in it, and not that the engine stopped. */
+export function isDamagedModel(error: unknown): error is Error {
+  return error instanceof Error && !(error instanceof SheetwriteError);
+}
+
+/**
+ * The part of an XLSX file with Excel's own data model, `xl/model/item.data`. It lies in the
+ * engine's memory until `dispose`, which has to run.
+ */
+export class OpenExcelModel {
+  readonly #generation = engineGeneration();
+  readonly #release = holdEngine();
+  readonly #model: ExcelModel;
+
+  private constructor(engine: EngineInstance, part: Uint8Array, unpacked_bytes_max: number) {
+    try {
+      this.#model = new engine.ExcelModel(part, unpacked_bytes_max);
+    } catch (error) {
+      this.#release();
+      throw engineFailure(error, this.#generation);
+    }
+  }
+
+  /**
+   * Rejects for a part whose list of files can't be read. `unpackedBytesMax` is the most that a
+   * file of it, and all rows that are read, may take.
+   */
+  static async open(
+    part: Uint8Array,
+    unpackedBytesMax: number = DEFAULT_XLSX_RESOURCE_LIMITS.maxEntryUncompressedBytes,
+  ): Promise<OpenExcelModel> {
+    await loadEngineFamilies(["dataModel"]);
+    return new OpenExcelModel(availableEngine(), part, unpackedBytesMax);
+  }
+
+  /** After a trap the engine's objects can't be used, not even to free them. */
+  #call<T>(work: (model: ExcelModel) => T): T {
+    if (engineGeneration() !== this.#generation) throw engineFailedError();
+    try {
+      return work(this.#model);
+    } catch (error) {
+      throw engineFailure(error, this.#generation);
+    }
+  }
+
+  /** The files whose path `isWanted` accepts, unpacked. Folders end with `\`. */
+  files(
+    isWanted: (path: string) => boolean,
+  ): { readonly path: string; readonly content: Uint8Array }[] {
+    return this.#call((model) =>
+      model
+        .paths()
+        .flatMap((path, index) => (isWanted(path) ? [{ path, content: model.file(index) }] : [])),
+    );
+  }
+
+  /** The columns of the table with Excel's ID `excelId`, without the calculated ones. */
+  table(excelId: string): {
+    readonly rows: number;
+    readonly columns: readonly { readonly name: string; readonly type: StoredColumnType }[];
+  } {
+    return this.#call((model) => {
+      const table = model.table(excelId);
+      try {
+        const types = table.columnTypes() as StoredColumnType[];
+        const columns = table.columnNames().map((name, index) => ({ name, type: types[index]! }));
+        return { rows: table.rowCount(), columns };
+      } finally {
+        table.free();
+      }
+    });
+  }
+
+  /** The rows of the columns `names` of a table. */
+  columns(excelId: string, names: readonly string[]): ExcelModelColumn[] {
+    return this.#call((model) => {
+      const table = model.table(excelId);
+      try {
+        const places = new Map(table.columnNames().map((name, index) => [name, index]));
+        return names.map((name) => {
+          const place = places.get(name);
+          if (place === undefined) throw new Error(`The data model has no column ${name}`);
+          const column = model.column(table, place);
+          try {
+            const [base = 0, magnitude = 1] = column.scale() ?? [];
+            const texts = column.texts();
+            const numbers = column.numbers();
+            const values: ExcelModelColumn["values"] = texts
+              ? { encoding: "texts", texts }
+              : numbers
+                ? { encoding: "numbers", numbers }
+                : { encoding: "scaled", base, magnitude };
+            return { ids: column.ids(), values };
+          } finally {
+            column.free();
+          }
+        });
+      } finally {
+        table.free();
+      }
+    });
+  }
+
+  /** Reads the rows of `table` for a store, with pauses for the page. */
+  async read(table: StoredTable): Promise<ArrivedTable> {
+    const names = table.columns.map((column) => column.id);
+    const rows = this.#call((model) => model.readTable(table.source.table, names));
+    try {
+      const turns = new PageTurns();
+      while (this.#call((model) => rows.readColumn(model))) {
+        if (turns.isOver) await turns.pause();
+      }
+      return { table, rows };
+    } catch (error) {
+      if (engineGeneration() === this.#generation) rows.free();
+      throw error;
+    }
+  }
+
+  /** Gives a table that was read to `store`, an object of the same engine. */
+  fill(store: CellStore, { table, rows }: ArrivedTable): void {
+    this.#call((model) => rows.fill(model, store, table.id, table.name));
+  }
+
+  dispose(): void {
+    if (engineGeneration() === this.#generation) this.#model.free();
+    this.#release();
+  }
+}

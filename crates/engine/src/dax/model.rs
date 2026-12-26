@@ -13,9 +13,9 @@ use crate::eval::settled_cell_value;
 use crate::formula_slots::FormulaStore;
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
+use crate::store::model_rows::ModelRows;
 use crate::store::relationships::{ColumnRef, Relationship};
 use crate::store::stored_tables::StoredColumn;
-use crate::store::CellStore;
 use crate::types::{FormulaError, StringStorage, Value, KIND_NUMBER};
 
 pub(crate) type TableIndex = u32;
@@ -90,7 +90,7 @@ type RelationshipMap = Result<Rc<[u32]>, FormulaError>;
 
 #[derive(Debug)]
 pub(crate) struct Model<'s> {
-    store: &'s CellStore,
+    rows: ModelRows<'s>,
     pub(crate) tables: Vec<ModelTable>,
     pub(crate) relationships: Vec<ModelRelationship>,
     maps: RefCell<Vec<Option<RelationshipMap>>>,
@@ -141,8 +141,8 @@ struct RouteKey {
     activation: Activation,
 }
 
-fn model_tables(store: &CellStore) -> Vec<ModelTable> {
-    let workbook_tables = store.bindings.tables.iter().map(|(_, table)| {
+fn model_tables(rows: &ModelRows<'_>) -> Vec<ModelTable> {
+    let workbook_tables = rows.tables.iter().map(|(_, table)| {
         let first_row = table.row_start + u32::from(table.header_row);
         let end = table.row_end + 1 - u32::from(table.totals_row);
         ModelTable {
@@ -164,8 +164,8 @@ fn model_tables(store: &CellStore) -> Vec<ModelTable> {
                 .collect(),
         }
     });
-    let stored_tables = store
-        .stored_table_list()
+    let stored_tables = rows
+        .stored
         .iter()
         .enumerate()
         .map(|(index, table)| ModelTable {
@@ -193,10 +193,11 @@ impl<'s> Model<'s> {
     /// Leaves out measures, and relationships whose tables or columns don't exist. A relationship
     /// joins worksheet columns only, so calculated columns join their tables after the
     /// relationships resolve, and date columns, which may be calculated, after them.
-    pub(crate) fn build(store: &'s CellStore, relationships: &[Relationship]) -> Self {
+    pub(crate) fn build(rows: ModelRows<'s>) -> Self {
+        let relationships = rows.relationships;
         let mut model = Self {
-            store,
-            tables: model_tables(store),
+            rows,
+            tables: model_tables(&rows),
             relationships: Vec::new(),
             maps: RefCell::new(Vec::new()),
             activations: RefCell::new(Vec::new()),
@@ -262,8 +263,8 @@ impl<'s> Model<'s> {
             });
     }
 
-    pub(crate) const fn store(&self) -> &'s CellStore {
-        self.store
+    pub(crate) const fn rows(&self) -> &ModelRows<'s> {
+        &self.rows
     }
 
     pub(crate) fn table_by_id(&self, id: &str) -> Option<TableIndex> {
@@ -345,8 +346,8 @@ impl<'s> Model<'s> {
     }
 
     fn stored_column(&self, table: u32, column: u32) -> Option<&'s StoredColumn> {
-        self.store
-            .stored_table_list()
+        self.rows
+            .stored
             .get(usize_from_u32(table))?
             .columns
             .get(usize_from_u32(column))
@@ -391,9 +392,9 @@ impl<'s> Model<'s> {
         sheet_column: u32,
     ) -> ColumnCells<'s> {
         ColumnCells {
-            sheet: &self.store.sheets[sheet],
-            strings: &self.store.strings,
-            slots: &self.store.formula_slots,
+            sheet: &self.rows.sheets[sheet],
+            strings: self.rows.strings,
+            slots: self.rows.slots,
             first_row: usize_from_u32(first_row),
             column: usize_from_u32(sheet_column),
             rows: self.table(table_index).rows,
@@ -477,7 +478,7 @@ impl<'s> Model<'s> {
             return map.clone();
         }
         let map = self
-            .store
+            .rows
             .relationship_rows(&self.relationships[relationship].definition)
             .map(|rows| Rc::from(rows.rows))
             .map_err(crate::store::model_error);

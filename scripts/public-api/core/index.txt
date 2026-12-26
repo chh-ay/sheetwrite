@@ -1552,20 +1552,6 @@ interface DatePickerOptions
       | "locale";
   }
 
-interface DecodedStoredColumn
-  export interface DecodedStoredColumn {
-    readonly id: string;
-    readonly ids: Int32Array;
-    readonly values: StoredColumnValues;
-  }
-
-interface DecodedStoredTable
-  export interface DecodedStoredTable {
-    readonly id: StoredTableId;
-    readonly rows: number;
-    readonly columns: readonly DecodedStoredColumn[];
-  }
-
 interface DiagonalBorder
   export interface DiagonalBorder {
     line?: Border;
@@ -5140,7 +5126,6 @@ interface SheetwriteXlsxParts
     readonly workbook?: XlsxWorkbookBackend;
     readonly tableImport?: XlsxTableImportBackend;
     readonly tableExport?: XlsxTableExportBackend;
-    readonly modelStore?: XlsxModelStoreReader;
   }
 
 interface Slicer
@@ -5277,23 +5262,6 @@ type StoredColumnType
     | "currency"
     | "date"
     | "boolean";
-
-type StoredColumnValues
-  export type StoredColumnValues =
-    | {
-    readonly encoding: "text";
-    readonly text: string;
-    readonly ends: Uint32Array
-  }
-    | {
-    readonly encoding: "numbers";
-    readonly numbers: Float64Array
-  }
-    | {
-    readonly encoding: "arithmetic";
-    readonly base: number;
-    readonly magnitude: number
-  };
 
 interface StoredTable
   export interface StoredTable {
@@ -5777,11 +5745,6 @@ interface XlsxFormulaEngine
     copy(formula: string, rowDelta: number, colDelta: number): string;
     refusedNames(snapshot: WorkbookSnapshot): Map<NamedRangeSnapshot, string>;
     refusedFormulas(formulas: readonly string[]): Map<number, string>;
-  }
-
-interface XlsxModelStoreReader
-  export interface XlsxModelStoreReader {
-    decodeStoredTables( part: XlsxSourcePart, tables: readonly StoredTable[], signal?: AbortSignal, ): Promise<DecodedStoredTable[]>;
   }
 
 class XlsxResourceError

@@ -1,0 +1,128 @@
+use std::rc::Rc;
+
+use sheetwrite_base::number_conversion::usize_from_u32;
+
+use crate::data_model::StoredColumnType;
+
+/// The rows of a stored table's column as Excel's data model packs them: a number per row, and
+/// each distinct value once.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PackedColumn {
+    column_type: StoredColumnType,
+    ids: Box<[i32]>,
+    values: PackedValues,
+}
+
+/// What the number of a row stands for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PackedValues {
+    /// [`PackedColumn::FIRST_ID`] is the first text.
+    Texts(Box<[Rc<str>]>),
+    /// [`PackedColumn::FIRST_ID`] is the first number.
+    Numbers(Box<[f64]>),
+    /// `id` is `(id + base) / magnitude`.
+    Scaled { base: f64, magnitude: f64 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PackedValue<'a> {
+    Blank,
+    Text(&'a Rc<str>),
+    Number(f64),
+    Logical(bool),
+}
+
+impl PackedColumn {
+    /// Excel writes a blank as 2 ([MS-XLDM] 2.3.2.1); all below this one read as blank.
+    pub const FIRST_ID: i32 = 3;
+
+    /// `None` if a row names a value that isn't there, or the scale isn't one.
+    #[must_use]
+    pub fn new(column_type: StoredColumnType, ids: Vec<i32>, values: PackedValues) -> Option<Self> {
+        let fits = match &values {
+            PackedValues::Texts(texts) => ids_fit(&ids, texts.len()),
+            PackedValues::Numbers(numbers) => ids_fit(&ids, numbers.len()),
+            PackedValues::Scaled { base, magnitude } => {
+                base.is_finite() && magnitude.is_finite() && *magnitude != 0.0
+            }
+        };
+
+        fits.then(|| Self {
+            column_type,
+            ids: ids.into(),
+            values,
+        })
+    }
+
+    #[must_use]
+    pub const fn column_type(&self) -> StoredColumnType {
+        self.column_type
+    }
+
+    /// One for each row, in Excel's storage order.
+    #[must_use]
+    pub const fn ids(&self) -> &[i32] {
+        &self.ids
+    }
+
+    #[must_use]
+    pub const fn values(&self) -> &PackedValues {
+        &self.values
+    }
+
+    /// Blank past the last row.
+    #[inline]
+    #[must_use]
+    pub fn value(&self, row: u32) -> PackedValue<'_> {
+        let Some(id) = self.ids.get(usize_from_u32(row)).copied() else {
+            return PackedValue::Blank;
+        };
+        let Some(index) = index_of(id) else {
+            return PackedValue::Blank;
+        };
+
+        let number = match &self.values {
+            PackedValues::Texts(texts) => {
+                return texts
+                    .get(index)
+                    .map_or(PackedValue::Blank, PackedValue::Text);
+            }
+            PackedValues::Numbers(numbers) => match numbers.get(index) {
+                Some(number) => *number,
+                None => return PackedValue::Blank,
+            },
+            PackedValues::Scaled { base, magnitude } => (f64::from(id) + base) / magnitude,
+        };
+        match self.column_type {
+            StoredColumnType::Logical => PackedValue::Logical(number != 0.0),
+            StoredColumnType::Text
+            | StoredColumnType::WholeNumber
+            | StoredColumnType::Decimal
+            | StoredColumnType::Currency
+            | StoredColumnType::Date => PackedValue::Number(number),
+        }
+    }
+
+    #[must_use]
+    pub fn retained_bytes(&self) -> usize {
+        let values = match &self.values {
+            PackedValues::Texts(texts) => texts
+                .iter()
+                // An `Rc<str>` holds two counts beside its text.
+                .map(|text| size_of::<Rc<str>>() + 2 * size_of::<usize>() + text.len())
+                .sum(),
+            PackedValues::Numbers(numbers) => size_of_val::<[f64]>(numbers),
+            PackedValues::Scaled { .. } => 0,
+        };
+        size_of_val::<[i32]>(&self.ids) + values
+    }
+}
+
+fn index_of(id: i32) -> Option<usize> {
+    usize::try_from(id.checked_sub(PackedColumn::FIRST_ID)?).ok()
+}
+
+fn ids_fit(ids: &[i32], value_count: usize) -> bool {
+    ids.iter()
+        .all(|id| index_of(*id).is_none_or(|index| index < value_count))
+}

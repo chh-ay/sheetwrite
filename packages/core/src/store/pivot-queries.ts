@@ -1,6 +1,6 @@
 // What the store asks the engine about pivots: which sheets have pivots to
 // compute, and how the answers of `pivotQuery` read. The engine's
-// `store/pivots.rs` writes them.
+// `store/pivots/questions.rs` writes them.
 
 import type { CellScalar } from "../types/cell.js";
 import type { Sheet } from "../types/document.js";

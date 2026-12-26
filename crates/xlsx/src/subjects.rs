@@ -70,7 +70,7 @@ const fn checks_edits(message: &'static str) -> Handling {
     Handling::Lost((ProblemCode::EditRulesNotRead, message))
 }
 
-const SUBJECTS: [Subject; 43] = [
+const SUBJECTS: [Subject; 41] = [
     WORKSHEETS,
     SHARED_STRINGS,
     FORMATS,
@@ -136,8 +136,8 @@ const SUBJECTS: [Subject; 43] = [
         ..NOTHING
     },
     Subject {
-        workbook_elements: &[b"fileSharing", b"workbookProtection"],
-        handling: kept("Workbook protection can't be read here."),
+        workbook_elements: &[b"fileSharing"],
+        handling: kept("The advice to open the file read-only can't be read here."),
         ..NOTHING
     },
     Subject {
@@ -168,21 +168,8 @@ const SUBJECTS: [Subject; 43] = [
     ),
     in_parts(&["xl/theme/"], kept("Theme can't be read here.")),
     Subject {
-        sheet_elements: &[b"sheetPr"],
-        handling: kept("Sheet settings can't be read here."),
-        ..NOTHING
-    },
-    Subject {
-        sheet_elements: &[b"sheetViews", b"customSheetViews"],
-        handling: kept("Sheet views can't be read here."),
-        ..NOTHING
-    },
-    Subject {
-        sheet_elements: &[b"sheetProtection"],
-        handling: Handling::Lost((
-            ProblemCode::SheetProtectionNotRead,
-            "Sheet protection can't be read here.",
-        )),
+        sheet_elements: &[b"customSheetViews"],
+        handling: kept("Custom views can't be read here."),
         ..NOTHING
     },
     Subject {
@@ -226,15 +213,7 @@ const SUBJECTS: [Subject; 43] = [
     },
     Subject {
         parts: &["xl/printerSettings/"],
-        sheet_elements: &[
-            b"printOptions",
-            b"pageMargins",
-            b"pageSetup",
-            b"headerFooter",
-            b"rowBreaks",
-            b"colBreaks",
-        ],
-        handling: kept("Print settings can't be read here."),
+        handling: kept("Printer settings can't be read here."),
         ..NOTHING
     },
     Subject {

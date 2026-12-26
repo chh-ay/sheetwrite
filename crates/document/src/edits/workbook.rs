@@ -12,6 +12,7 @@ use crate::edits::cell_input::CellInput;
 use crate::edits::copied_parts::{CopiedStyles, CopyOperation};
 use crate::edits::edit::FillRule;
 use crate::formula::{Formula, FormulaReferences};
+use crate::frozen_panes::FrozenPanes;
 use crate::ids::{ObjectId, SheetId};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::DocumentObject;
@@ -19,11 +20,13 @@ use crate::object_type::ObjectType;
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
 use crate::sheet_protection::SheetProtection;
+use crate::sheet_settings::SettingsChange;
 use crate::sort_keys::SortKeys;
 use crate::sorted_rows::RowOrder;
-use crate::style::Style;
+use crate::style::{Font, Style};
 use crate::style_runs::StyleRuns;
 use crate::table::Table;
+use crate::tabs::Tabs;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditedSheet {
@@ -174,6 +177,9 @@ pub trait ProtectedWorkbook {
     /// Those with a cell in one of the areas.
     fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange>;
 
+    /// Whether the structure of the workbook is protected.
+    fn locks_sheets(&self) -> bool;
+
     /// `None` for a sheet that isn't protected as a whole.
     fn sheet_protection(&self, sheet_id: &SheetId) -> Option<SheetProtection>;
 
@@ -215,6 +221,19 @@ pub trait EditedWorkbook: ProtectedWorkbook {
 
     /// By the name as someone typed it, in capital or small letters.
     fn sheet(&self, typed_name: &str) -> Option<EditedSheet>;
+
+    fn tabs(&self) -> Tabs;
+
+    /// Another one each time.
+    fn new_sheet_id(&self) -> SheetId;
+
+    fn frozen_panes(&self, sheet_id: &SheetId) -> FrozenPanes;
+
+    /// Of the workbook's plain style. Widths of columns count in its digits.
+    fn plain_font(&self) -> Font;
+
+    /// Whether the change would leave the settings of the sheet as they are.
+    fn has_settings(&self, sheet_id: &SheetId, change: &SettingsChange) -> bool;
 
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject>;
 

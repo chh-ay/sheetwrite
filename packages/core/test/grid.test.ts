@@ -1332,7 +1332,7 @@ describe("Grid auto-fit", () => {
       expect(changes).toHaveLength(1);
       expect_bounded_reads();
       grid.undo();
-      expect(workbook.sheets[0]!.rowHeights!.get(row_count - 1)).toBeUndefined();
+      expect(workbook.sheets[0]!.rowHeights?.get(row_count - 1)).toBeUndefined();
       grid.redo();
       expect(workbook.sheets[0]!.rowHeights!.get(row_count - 1)).toBe(expected_height);
 
@@ -1559,7 +1559,7 @@ describe("transactional document metadata", () => {
     });
     expect(workbook.sheets[0]!.rowHeights?.get(2)).toBe(44);
     grid.undo();
-    expect(workbook.sheets[0]!.rowHeights?.has(2)).toBe(false);
+    expect(workbook.sheets[0]!.rowHeights?.has(2) ?? false).toBe(false);
     grid.redo();
     expect(workbook.sheets[0]!.rowHeights?.get(2)).toBe(44);
 
@@ -1570,7 +1570,8 @@ describe("transactional document metadata", () => {
       patch: { frozenRows: 2, frozenCols: 1 },
     });
     grid.undo();
-    expect(workbook.sheets[0]).toMatchObject({ frozenRows: 0, frozenCols: 0 });
+    expect(workbook.sheets[0]?.frozenRows ?? 0).toBe(0);
+    expect(workbook.sheets[0]?.frozenCols ?? 0).toBe(0);
     grid.redo();
     expect(workbook.sheets[0]).toMatchObject({ frozenRows: 2, frozenCols: 1 });
 

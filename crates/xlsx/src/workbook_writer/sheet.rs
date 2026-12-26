@@ -7,7 +7,7 @@ use rustc_hash::FxHashSet;
 use sheetwrite_base::a1_notation::write_area;
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, CellPos, Row};
-use sheetwrite_document::{is_within, CellText};
+use sheetwrite_document::{is_within, CellText, Color, SheetSettings};
 
 use super::pieces::{Ids, SheetPieces};
 use super::tables::{NewTable, TableRow};
@@ -18,10 +18,11 @@ use crate::error::{Error, Result, SheetFault};
 use crate::formats::NewFormats;
 use crate::package::relationships::Target;
 use crate::package::NewPart;
-use crate::rows::RowSettings;
+use crate::rows::{runs_of_document, RowSettings};
 use crate::sheet::{
     fills_from, write_cell, write_end_tag, write_row_tag, WrittenCell, WrittenFormula, WrittenValue,
 };
+use crate::sheet_settings::{write_after_rows, write_before_rows, write_print, write_properties};
 use crate::spreadsheet::spreadsheet_part;
 use crate::subjects::{TABLES, WORKSHEETS};
 use crate::workbook::Visibility;
@@ -33,7 +34,11 @@ pub struct NewSheet {
     pub visibility: Visibility,
     /// The area with all cells, if it is known. Excel finds it itself.
     pub used_area: Option<Area>,
-    /// From the top down. Excel takes all hidden ones for rows that a person hid, not a filter.
+    /// Default ones write nothing, for a caller that has them among its pieces.
+    pub settings: SheetSettings,
+    pub tab_color: Option<Color>,
+    /// From the top down, in place of those in the settings: they can have formats. Excel takes all
+    /// hidden ones for rows that a person hid, not a filter.
     pub rows: Vec<RowSettings>,
     pub pieces: SheetPieces,
 }
@@ -66,6 +71,7 @@ pub struct SheetWriter<W> {
     workbook: NewWorkbook,
     index: usize,
     ids: Ids,
+    settings: SheetSettings,
     after_cells: String,
     extensions: String,
     contents: Contents,
@@ -92,14 +98,22 @@ impl<W: Write> SheetWriter<W> {
         // The sheet is written once, so its settings and pieces can move out.
         let NewSheet {
             used_area,
+            settings: sheet_settings,
+            tab_color,
             rows,
             pieces,
             // Written by `workbook_xml`.
             name: _,
             visibility: _,
         } = &mut workbook.sheets[index];
+        let settings = std::mem::take(sheet_settings);
+        let runs = if rows.is_empty() {
+            runs_of_document(&settings.rows)
+        } else {
+            std::mem::take(rows)
+        };
         let settled_rows = SettledRows {
-            runs: std::mem::take(rows).into_iter().peekable(),
+            runs: runs.into_iter().peekable(),
             next_row: 0,
         };
         let SheetPieces {
@@ -113,10 +127,12 @@ impl<W: Write> SheetWriter<W> {
 
         let mut xml = String::new();
         let mut root = spreadsheet_part(&mut xml, WORKSHEETS.word).content();
+        write_properties(&mut root, &settings, *tab_color);
         root.piece(&ids.put_into(&properties)?);
         if let Some(area) = *used_area {
             root.child("dimension").attribute("ref", area);
         }
+        write_before_rows(&mut root, &settings, &mut workbook.formats);
         root.piece(&ids.put_into(&before_cells)?);
         let cells = root.child("sheetData").content().leave_open();
         let worksheet = root.leave_open();
@@ -129,6 +145,7 @@ impl<W: Write> SheetWriter<W> {
             workbook,
             index,
             ids,
+            settings,
             after_cells,
             extensions,
             contents,
@@ -281,7 +298,9 @@ impl<W: Write> SheetWriter<W> {
         }
         self.cells.resume(&mut self.xml).end();
         let mut worksheet = self.worksheet.resume(&mut self.xml);
+        write_after_rows(&mut worksheet, &self.settings);
         worksheet.piece(&self.ids.put_into(&self.after_cells)?);
+        write_print(&mut worksheet, &self.settings);
 
         let mut table_parts = Vec::with_capacity(self.tables.len());
         if !self.tables.is_empty() {

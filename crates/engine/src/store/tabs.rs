@@ -1,3 +1,4 @@
+use super::sheets::KeptSheet;
 use super::transfer::sheet_handle;
 use crate::calc::{is_external_sheet, sheet_name_key};
 use crate::sheet_handle::SheetHandle;
@@ -24,6 +25,18 @@ pub(crate) struct Tabs {
     order: Option<Box<Vec<SheetHandle>>>,
     /// By [`sheet_name_key`].
     by_name: FxHashMap<String, SheetHandle>,
+    /// Sheets that an undo can bring back.
+    removed: FxHashMap<SheetId, RemovedSheet>,
+}
+
+/// Where a removed sheet was and how large. Whoever holds its handle finds it there
+/// again when it comes back.
+pub(super) struct RemovedSheet {
+    pub(super) sheet: SheetHandle,
+    pub(super) n_cols: usize,
+    pub(super) row_count: usize,
+    /// While its edit may be taken back.
+    pub(super) kept: Option<Box<KeptSheet>>,
 }
 
 impl Tabs {
@@ -132,6 +145,50 @@ impl Tabs {
         self.ids[sheet].take()
     }
 
+    pub(super) fn keep_place_of(&mut self, sheet_id: SheetId, removed: RemovedSheet) {
+        self.removed.insert(sheet_id, removed);
+    }
+
+    /// `None` for a sheet that wasn't removed here, or is there again.
+    pub(super) fn place_before_removal(&self, sheet_id: &SheetId) -> Option<&RemovedSheet> {
+        let removed = self.removed.get(sheet_id);
+        removed.filter(|before| !self.is_live(before.sheet))
+    }
+
+    /// Those that were kept and are there again.
+    pub(super) fn take_kept_sheets(&mut self) -> Vec<(SheetHandle, KeptSheet)> {
+        let alive = &self.alive;
+        let back = self
+            .removed
+            .values_mut()
+            .filter(|before| alive[before.sheet]);
+        back.filter_map(|before| Some((before.sheet, *before.kept.take()?)))
+            .collect()
+    }
+
+    pub(super) fn forget_kept_sheets(&mut self) {
+        for before in self.removed.values_mut() {
+            before.kept = None;
+        }
+    }
+
+    /// Takes back the places of added sheets, which are removed again.
+    pub(super) fn shorten_to(&mut self, count: usize) {
+        self.names.truncate(count);
+        self.ids.truncate(count);
+        self.alive.truncate(count);
+        self.removed
+            .retain(|_, before| before.sheet.index() < count);
+    }
+
+    /// Makes a removed sheet the last tab, without a name.
+    pub(super) fn bring_back(&mut self, sheet: SheetHandle) {
+        let mut order = self.order().into_owned();
+        order.push(sheet);
+        self.order = Some(Box::new(order));
+        self.alive[sheet] = true;
+    }
+
     /// The slot goes to the last added sheet, which has no name yet and is the last tab.
     pub(super) fn revive(&mut self, retired: SheetHandle) {
         let mut order = self.order().into_owned();
@@ -188,6 +245,16 @@ impl Tabs {
             tabs.by_name
                 .insert(key, sheet_handle(input, tabs.names.len())?);
         }
+        for _ in 0..input.count()? {
+            let sheet_id = SheetId::new(&input.text()?).ok_or("a removed sheet has no id")?;
+            let removed = RemovedSheet {
+                sheet: sheet_handle(input, tabs.names.len())?,
+                n_cols: input.usize()?,
+                row_count: input.usize()?,
+                kept: None,
+            };
+            tabs.removed.insert(sheet_id, removed);
+        }
 
         Ok(tabs)
     }
@@ -240,6 +307,14 @@ impl Tabs {
         for (key, &handle) in &self.by_name {
             out.text(key);
             out.usize(handle.index());
+        }
+
+        out.usize(self.removed.len());
+        for (sheet_id, before) in &self.removed {
+            out.text(sheet_id.as_str());
+            out.usize(before.sheet.index());
+            out.usize(before.n_cols);
+            out.usize(before.row_count);
         }
     }
 }

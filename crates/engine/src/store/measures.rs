@@ -1,5 +1,5 @@
 //! Measures of the data model in model pivots. Core sends them with the relationships
-//! (`setRelationships`), so they share its storage; see [`Relationship::is_measure`]. A pivot
+//! (`setRelationships`), so they share its storage; see `Relationship::is_measure`. A pivot
 //! cell's context is one level per row item, column item and report filter. The base table's rows
 //! under every level are the cell's rows in the pivot cache. Another table, or a context that
 //! `CALCULATE` changed, finds its rows here: from the cache's groups when a `CALCULATE` only
@@ -11,7 +11,8 @@ use std::rc::Rc;
 
 use rustc_hash::{FxHashMap, FxHasher};
 
-use super::relationships::{ColumnRef, Relationship};
+use super::model_rows::ModelRows;
+use super::relationships::ColumnRef;
 use super::CellStore;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::dax::bind::{MeasureSource, Program};
@@ -578,7 +579,7 @@ impl CellStore {
         fields: &[ColumnRef],
     ) -> Vec<MeasureValue> {
         if crate::families::is_resident(crate::families::Module::Dax) {
-            return dax_measure_cells_family(self, cache, layout, base, fields);
+            return dax_measure_cells_family(self.model_rows(), cache, layout, base, fields);
         }
         let mut output = Vec::new();
         cache.visit_measure_cells(layout, &mut |cell: &MeasureCell<'_>| {
@@ -597,19 +598,15 @@ impl CellStore {
 /// that closure calls, stay in the DAX family.
 #[inline(never)]
 fn dax_measure_cells_family(
-    store: &CellStore,
+    rows: ModelRows<'_>,
     cache: &PivotCache,
     layout: &PivotLayout,
     base: &str,
     fields: &[ColumnRef],
 ) -> Vec<MeasureValue> {
-    let relationships = store
-        .relationships
-        .as_deref()
-        .map_or(&[][..], Vec::as_slice);
-    let model = Model::build(store, relationships);
-    let mut program = Program::new(store.measure_sources());
-    let prepared = store.prepare_measures(cache, &model, &mut program);
+    let model = Model::build(rows);
+    let mut program = Program::new(rows.measure_sources());
+    let prepared = prepare_measures(cache, &model, &mut program);
     let cells = model
         .table_by_id(base)
         .ok_or(FormulaError::Ref)
@@ -635,44 +632,32 @@ fn dax_measure_cells_family(
     output
 }
 
-impl CellStore {
-    /// Binds each measure with every measure it reaches, or gives the error a cell of it shows.
-    fn prepare_measures(
-        &self,
-        cache: &PivotCache,
-        model: &Model<'_>,
-        program: &mut Program,
-    ) -> Vec<Result<u32, FormulaError>> {
-        cache
-            .values()
-            .iter()
-            .map(|value| {
-                let id = value.measure.as_deref().ok_or(FormulaError::Ref)?;
-                let index = self
-                    .measures()
-                    .position(|measure| measure.id == id)
-                    .map(u32_from_usize)
-                    .ok_or(FormulaError::Ref)?;
-                program
-                    .bind_measure(model, index)
-                    .map(|_| index)
-                    .map_err(crate::dax::DaxError::formula_error)
-            })
-            .collect()
-    }
+/// Binds each measure with every measure it reaches, or gives the error a cell of it shows.
+fn prepare_measures(
+    cache: &PivotCache,
+    model: &Model<'_>,
+    program: &mut Program,
+) -> Vec<Result<u32, FormulaError>> {
+    cache
+        .values()
+        .iter()
+        .map(|value| {
+            let id = value.measure.as_deref().ok_or(FormulaError::Ref)?;
+            let index = model
+                .rows()
+                .measures()
+                .position(|measure| measure.id == id)
+                .map(u32_from_usize)
+                .ok_or(FormulaError::Ref)?;
+            program
+                .bind_measure(model, index)
+                .map(|_| index)
+                .map_err(crate::dax::DaxError::formula_error)
+        })
+        .collect()
+}
 
-    pub(super) fn measure_by_id(&self, id: &str) -> Option<&Relationship> {
-        self.measures().find(|record| record.id == id)
-    }
-
-    fn measures(&self) -> impl Iterator<Item = &Relationship> {
-        self.relationships
-            .as_deref()
-            .into_iter()
-            .flatten()
-            .filter(|record| record.is_measure())
-    }
-
+impl ModelRows<'_> {
     pub(crate) fn measure_sources(&self) -> Vec<MeasureSource> {
         self.measures()
             .map(|measure| MeasureSource {

@@ -10,7 +10,7 @@ use sheetwrite_base::{Area, CellPos, Cut, Shift};
 use self::row_sort::RowSort;
 use crate::block_area::{area_of_block, cells_not_left_alone, cells_of_lines};
 use crate::cell_block::CellBlock;
-use crate::document::{DocumentChanges, DocumentRefusal};
+use crate::document::{Document, DocumentChanges, DocumentRefusal};
 use crate::ids::SheetId;
 use crate::object::change::ObjectKey;
 use crate::object::patch::ObjectPatch;
@@ -106,6 +106,29 @@ pub(crate) struct WrittenCells<'c> {
 }
 
 impl Change {
+    /// Why its sheets can't take it. What a change may do with tabs and objects is asked
+    /// when it's made.
+    pub fn check_sheets(&self, document: &Document) -> Result<(), DocumentRefusal> {
+        match self {
+            Self::CutToSheet { source, target, .. } => {
+                document.check_has_cells(source)?;
+                document.check_has_cells(target)
+            }
+            Self::Shift { sheet, .. }
+            | Self::Cells { sheet, .. }
+            | Self::ScatteredCells { sheet, .. }
+            | Self::FollowedFormulas { sheet, .. }
+            | Self::Styles { sheet, .. } => document.check_has_cells(sheet),
+            Self::Permute(sort) => document.check_has_cells(sort.sheet_id()),
+            Self::ClearCells(cells) => document.check_has_cells(&cells.sheet_id),
+            Self::Document(changes) | Self::FollowedObjects(changes) => changes
+                .settings
+                .iter()
+                .filter(|(_, change)| change.is_about_cells())
+                .try_for_each(|(sheet_id, _)| document.check_has_cells(sheet_id)),
+        }
+    }
+
     /// `None` for a change that isn't only to cells.
     pub(crate) fn written_cells(&self) -> Option<WrittenCells<'_>> {
         let (sheet_id, areas) = match self {

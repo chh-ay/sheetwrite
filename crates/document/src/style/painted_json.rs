@@ -7,7 +7,8 @@ use crate::style::{
     ThemePalette, Tint, Underline, VerticalAlignment,
 };
 
-const PIXELS_PER_POINT: f64 = 96.0 / 72.0;
+/// On a screen of 96 dots per inch, as Excel and browsers count.
+pub(crate) const POINTS_PER_PIXEL: f64 = 0.75;
 
 impl Style {
     /// One flat object with colors as `#rrggbb` and sizes in CSS pixels. What is left
@@ -127,7 +128,7 @@ fn write_font(painted: &mut ObjectWriter<'_>, font: &Font) {
     }
     painted.field("strikethrough", &font.strikethrough);
     if let Some(size) = font.size {
-        painted.json("fontSize", &number(size.points() * PIXELS_PER_POINT));
+        painted.json("fontSize", &number(size.points() / POINTS_PER_PIXEL));
     }
     if let Some(name) = &font.name {
         painted.string("fontFamily", name.as_str());

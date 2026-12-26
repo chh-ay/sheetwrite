@@ -79,6 +79,7 @@ impl OthersChange {
         }
         if let Change::Document(changes) | Change::FollowedObjects(changes) = change {
             let DocumentChanges {
+                workbook,
                 tabs,
                 settings,
                 objects,
@@ -92,7 +93,7 @@ impl OthersChange {
                     fields: patch.fields(),
                 })
             }));
-            if !tabs.is_empty() || !settings.is_empty() {
+            if !workbook.is_empty() || !tabs.is_empty() || !settings.is_empty() {
                 parts.push(Self::TabsOrSettings);
             }
             return parts;

@@ -1,0 +1,180 @@
+//! `xl/model/item.data`, the part with Excel's own data model ([MS-XLDM]): a small archive with
+//! the definitions of its tables and, for each column, a dictionary and the packed rows.
+
+mod backup;
+mod dictionary;
+mod lz77;
+mod segments;
+mod table_store;
+#[cfg(test)]
+mod tests;
+
+use rustc_hash::FxHashMap;
+use sheetwrite_document::{PackedColumn, PackedValues, StoredColumnType};
+
+use self::backup::Backup;
+use self::dictionary::read_dictionary;
+use self::segments::read_ids;
+use self::table_store::{read_table_store, ColumnLayout, ValuesPlace};
+use crate::error::{Error, ModelFault, Result};
+use crate::limits::Limits;
+use sheetwrite_base::number_conversion::u64_from_usize;
+
+const TABLE_STORE_ENDING: &str = ".tbl.xml";
+
+/// Reads a data model part, one table and one column at a time. `B` holds the part's bytes.
+#[derive(Debug)]
+pub struct ModelReader<B> {
+    backup: Backup<B>,
+    /// The place of each file in the archive, by its name without folders.
+    files: FxHashMap<String, usize>,
+    /// The newest description of each table, by the table's id. Excel counts its version up with
+    /// each change of the table.
+    table_stores: FxHashMap<String, TableStore>,
+    budget: Budget,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct TableStore {
+    version: u32,
+    file: usize,
+}
+
+/// How the columns of one table are stored. Calculated columns aren't among them: the model
+/// computes their rows.
+#[derive(Debug)]
+pub struct TableLayout {
+    row_count: u32,
+    columns: Vec<ColumnLayout>,
+}
+
+/// Counts the rows and values that were read. A few bytes of a file can claim billions of rows, so
+/// memory is reserved only for what was counted here.
+#[derive(Debug)]
+struct Budget {
+    limits: Limits,
+    bytes_used: u64,
+}
+
+impl Budget {
+    fn take(&mut self, count: usize, bytes_each: usize) -> Result<()> {
+        let bytes = u64_from_usize(count.saturating_mul(bytes_each));
+        self.limits.check(bytes, self.bytes_used)?;
+        self.bytes_used += bytes;
+        Ok(())
+    }
+}
+
+impl TableLayout {
+    #[must_use]
+    pub const fn row_count(&self) -> u32 {
+        self.row_count
+    }
+
+    pub fn columns(&self) -> impl Iterator<Item = (&str, StoredColumnType)> {
+        let columns = self.columns.iter();
+        columns.map(|column| (column.name.as_str(), column.column_type))
+    }
+}
+
+impl<B: AsRef<[u8]>> ModelReader<B> {
+    /// Reads only which files the part has.
+    pub fn open(part: B, limits: &Limits) -> Result<Self> {
+        let backup = Backup::open(part)?;
+        let mut files = FxHashMap::default();
+        let mut table_stores = FxHashMap::default();
+        for (file, path) in backup.paths().enumerate() {
+            let name = path.rsplit('\\').next().unwrap_or(path);
+            files.insert(name.to_owned(), file);
+
+            let Some((table, version)) = split_table_store(name) else {
+                continue;
+            };
+            let found = TableStore { version, file };
+            let newest = table_stores.entry(table.to_owned()).or_insert(found);
+            if version > newest.version {
+                *newest = found;
+            }
+        }
+
+        Ok(Self {
+            backup,
+            files,
+            table_stores,
+            budget: Budget {
+                limits: *limits,
+                bytes_used: 0,
+            },
+        })
+    }
+
+    /// `table` is Excel's id of it.
+    pub fn table(&self, table: &str) -> Result<TableLayout> {
+        let store = self.table_stores.get(table).ok_or_else(|| missing(table))?;
+        let xml = self.backup.unpack(store.file, &self.budget.limits)?;
+        read_table_store(&xml, table)
+    }
+
+    /// Reads the rows of the column at `index` of [`TableLayout::columns`].
+    pub fn column(&mut self, table: &TableLayout, index: usize) -> Result<PackedColumn> {
+        let layout = table.columns.get(index).ok_or(ModelFault::MissingFile)?;
+        self.packed_column(layout)
+            .map_err(|error| error.about(layout.name.clone()))
+    }
+
+    fn packed_column(&mut self, layout: &ColumnLayout) -> Result<PackedColumn> {
+        let ids = read_ids(
+            &self.unpack(&layout.rows_file)?,
+            &layout.segments,
+            &mut self.budget,
+        )?;
+        let values = match &layout.values {
+            ValuesPlace::Dictionary(file) => {
+                read_dictionary(&self.unpack(file)?, &mut self.budget)?
+            }
+            ValuesPlace::Scale { base, magnitude } => PackedValues::Scaled {
+                base: *base,
+                magnitude: *magnitude,
+            },
+            ValuesPlace::Nowhere => PackedValues::Numbers(Box::default()),
+        };
+        PackedColumn::new(layout.column_type, ids, values)
+            .ok_or_else(|| ModelFault::Dictionary.into())
+    }
+
+    fn unpack(&self, name: &str) -> Result<Vec<u8>> {
+        let file = self.files.get(name).ok_or_else(|| missing(name))?;
+        self.backup.unpack(*file, &self.budget.limits)
+    }
+
+    /// The path of each file, relative to a folder of the machine that wrote it, with `\\` between
+    /// the folders.
+    pub fn paths(&self) -> impl Iterator<Item = &str> {
+        self.backup.paths()
+    }
+
+    /// The file at `index` of [`Self::paths`].
+    pub fn file(&self, index: usize) -> Result<Vec<u8>> {
+        self.backup.unpack(index, &self.budget.limits)
+    }
+}
+
+/// The table and the version in `Sales.3.tbl.xml`. The files of hierarchies and relationships have
+/// a `$` in their names.
+fn split_table_store(name: &str) -> Option<(&str, u32)> {
+    let (table, digits) = name.strip_suffix(TABLE_STORE_ENDING)?.rsplit_once('.')?;
+    let version = digits.parse().ok()?;
+    (!table.contains('$')).then_some((table, version))
+}
+
+#[cold]
+fn missing(name: &str) -> Error {
+    Error::from(ModelFault::MissingFile).about(name.to_owned())
+}
+
+/// Half of a pair of units becomes U+FFFD.
+fn text_from_utf16(units: impl Iterator<Item = [u8; 2]>) -> String {
+    char::decode_utf16(units.map(u16::from_le_bytes))
+        .map(|character| character.unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect()
+}

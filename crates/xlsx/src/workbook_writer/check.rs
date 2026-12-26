@@ -7,11 +7,12 @@ use sheetwrite_base::{Area, Axis};
 use sheetwrite_document::SheetName;
 
 use super::NewWorkbook;
+use crate::columns::OUTLINE_LEVEL_MAX;
 use crate::defined_names::DefinedName;
 use crate::error::{Error, Result, SheetFault};
 use crate::formats::NewFormats;
 use crate::linked_workbooks::LinkedWorkbook;
-use crate::rows::{RowSettings, OUTLINE_LEVEL_MAX};
+use crate::rows::RowSettings;
 use crate::tables::{Table, TakenNames};
 use crate::workbook::Visibility;
 

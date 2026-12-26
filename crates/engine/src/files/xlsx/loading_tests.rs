@@ -15,6 +15,7 @@ use crate::store::bulk_load::LoadRefusal;
 use crate::store::CellStore;
 use crate::types::{FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER, KIND_STRING};
 
+mod settings;
 mod tables;
 
 fn read(file: Vec<u8>, filled_cells_max: usize) -> Result<LoadedWorkbook, ImportError> {
@@ -370,56 +371,6 @@ fn a_reference_too_far_away_reads_an_empty_cell() {
     assert_eq!(shown(&store, attached.sheets[0], 0, 0), "1");
     assert_eq!(shown(&store, attached.sheets[0], 0, 1), "1");
     assert!(problems(&attached).is_empty());
-}
-
-#[test]
-fn subtotals_leave_out_hidden_rows() {
-    let (store, sheets) = load_sheets(&["<row r=\"1\"><c r=\"A1\"><v>1</v></c>\
-         <c r=\"B1\"><f>SUBTOTAL(109,A1:A5)</f></c><c r=\"C1\"><f>SUBTOTAL(9,A1:A5)</f></c></row>\
-         <row r=\"2\" hidden=\"1\"><c r=\"A2\"><v>2</v></c></row>\
-         <row r=\"3\" ht=\"0\" customHeight=\"1\"><c r=\"A3\"><v>4</v></c></row>\
-         <row r=\"5\"><c r=\"A5\"><v>8</v></c></row>\
-         <row r=\"900\" hidden=\"1\"/>"]);
-
-    assert_eq!(shown(&store, sheets[0], 0, 1), "9");
-    assert_eq!(shown(&store, sheets[0], 0, 2), "15");
-}
-
-#[test]
-fn every_subtotal_leaves_out_filtered_rows() {
-    let rows = "<row r=\"1\"><c r=\"A1\" t=\"str\"><v>Price</v></c>\
-         <c r=\"C1\"><f>SUBTOTAL(9,A2:A5)</f></c><c r=\"D1\"><f>SUBTOTAL(109,A2:A5)</f></c></row>\
-         <row r=\"2\"><c r=\"A2\"><v>1</v></c></row>\
-         <row r=\"3\" hidden=\"1\"><c r=\"A3\"><v>2</v></c></row>\
-         <row r=\"4\"><c r=\"A4\"><v>4</v></c></row>\
-         <row r=\"5\" hidden=\"1\"><c r=\"A5\"><v>8</v></c></row>";
-    let condition =
-        "<filterColumn colId=\"0\"><filters><filter val=\"1\"/></filters></filterColumn>";
-    let only_a_button = "<filterColumn colId=\"0\" hiddenButton=\"1\"/>";
-
-    for (columns, expected) in [(condition, ["13", "5"]), (only_a_button, ["15", "5"])] {
-        let table = format!(
-            "<table xmlns=\"{MAIN}\" id=\"1\" name=\"Sales\" displayName=\"Sales\" ref=\"A1:A4\">\
-             <autoFilter ref=\"A1:A4\">{columns}</autoFilter><tableColumns count=\"1\">\
-             <tableColumn id=\"1\" name=\"Price\"/></tableColumns></table>"
-        );
-        let filter = format!("<autoFilter ref=\"A1:A4\">{columns}</autoFilter>");
-        let on_table = Extras {
-            table: Some(&table),
-            ..Extras::default()
-        };
-        let on_sheet = Extras {
-            after_cells: &filter,
-            ..Extras::default()
-        };
-
-        for extras in [on_table, on_sheet] {
-            let (store, attached) = load(write_workbook_with(&[rows], &extras));
-            let sheet = attached.sheets[0];
-            let totals = [2, 3].map(|column| shown(&store, sheet, 0, column));
-            assert_eq!(totals, expected);
-        }
-    }
 }
 
 #[test]

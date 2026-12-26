@@ -11,7 +11,7 @@ use sheetwrite_document::{
 use super::changes_in_steps::WholeEdit;
 use super::open_workbook::{MadeEdit, OpenWorkbook};
 use crate::shown_numbers::NumberFormatter;
-use crate::store::pivot_tests::{fixture, PivotPayload, SUM};
+use crate::store::pivots::tests::{fixture, PivotPayload, SUM};
 use crate::store::CellStore;
 use crate::types::KIND_EMPTY;
 use crate::{translate_formula, KIND_BOOL, KIND_FORMULA};
@@ -31,7 +31,7 @@ fn size() -> (usize, usize) {
     )
 }
 
-fn store() -> CellStore {
+pub(super) fn store() -> CellStore {
     let (columns, rows) = size();
     let mut store = CellStore::new();
     let data = store.add_sheet(columns, rows);
@@ -59,7 +59,7 @@ fn paged_store(unsaved_max: usize, fill: impl Fn(&mut CellStore)) -> CellStore {
 }
 
 /// Puts objects on the first sheet, each as its type and its JSON.
-fn put(store: &mut CellStore, objects: &[(&str, &str)]) {
+pub(super) fn put(store: &mut CellStore, objects: &[(&str, &str)]) {
     let changes: Vec<_> = objects
         .iter()
         .map(|(kind, json)| format!(r#"{{"type":"{kind}","sheetId":"s1","put":{json}}}"#))
@@ -121,7 +121,7 @@ fn clear(target: &str) -> String {
     format!(r#"[{{"action":"clearCells","target":"{target}"}}]"#)
 }
 
-fn codes(result: &EditResult) -> Vec<(ProblemCode, String)> {
+pub(super) fn codes(result: &EditResult) -> Vec<(ProblemCode, String)> {
     let problems = result.problems.iter();
     problems
         .map(|problem| {

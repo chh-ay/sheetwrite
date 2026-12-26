@@ -11,7 +11,7 @@ use sheetwrite_document::{
 use super::carried_along::CarriedAlong;
 use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
-use super::structural_changes::make_next;
+use super::structural_changes::{changes_tabs, make_next};
 use crate::eval::{RandomSource, SpillHolderChange};
 use crate::formula_slots::{ChangedFormulas, FormulaId};
 use crate::graph::{DirtyRect, DirtyState};
@@ -45,7 +45,7 @@ pub(crate) struct ChangesInSteps<'s> {
 struct UndoOfStep {
     changes: Vec<Change>,
     formulas: ChangedFormulas,
-    /// For a step that moved cells.
+    /// For a step that moved cells, or took a sheet out with its names.
     carried: Option<CarriedAlong>,
 }
 
@@ -162,9 +162,15 @@ impl ChangesInSteps<'_> {
 
     /// Makes one part of [`make_next`].
     fn make_part(&mut self, part: &[Change], made_by: MadeBy) -> Result<UndoOfStep, ChangeRefusal> {
+        let document = self.store.objects.document();
+        for change in part {
+            change
+                .check_sheets(document)
+                .map_err(ChangeRefusal::Document)?;
+        }
         let moved = part.first().filter(|change| change.is_structural());
         let carried = moved
-            .filter(|change| change.moves_cells())
+            .filter(|change| change.moves_cells() || changes_tabs(change))
             .map(|_| CarriedAlong::of(self.store));
 
         self.store.formula_slots.begin_saving(std::iter::empty());
@@ -227,6 +233,7 @@ impl ChangesInSteps<'_> {
             // In place of what the way back made of them.
             self.store.restore_formulas(changed_on_the_way);
             self.store.restore_formulas(before);
+            self.store.restore_kept_sheets();
         }
     }
 
@@ -298,6 +305,7 @@ impl ChangesInSteps<'_> {
         let added = self.add_marks()?;
         self.before = None;
         self.store.stop_noting();
+        self.store.tabs.forget_kept_sheets();
         self.store.commit_sources();
 
         let objects = self.store.document().objects();
@@ -331,6 +339,7 @@ impl Drop for ChangesInSteps<'_> {
         };
 
         self.take_back_to(0);
+        self.store.forget_added_sheets(before.waiting.len());
         for sheet in &mut self.store.sheets {
             sheet.cells.restore_replaced_results();
             sheet.spill.restore_changes();

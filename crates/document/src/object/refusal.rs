@@ -53,6 +53,8 @@ pub enum ObjectRefusal {
     /// The slicer or timeline filters pivots that don't belong together.
     PivotsReadDifferentSources(ObjectKey),
     OverlapsDashboardItem(ObjectKey),
+    /// A dashboard item is only on a dashboard, and a table only on a worksheet.
+    WrongKindOfSheet(ObjectKey),
     /// The image has to be added before the picture that shows it.
     ImageNotFound(ObjectKey),
 }
@@ -86,6 +88,7 @@ impl ObjectRefusal {
             Self::PivotHasProblem { .. } => ProblemCode::PivotHasProblem,
             Self::PivotsReadDifferentSources(_) => ProblemCode::PivotsReadDifferentSources,
             Self::OverlapsDashboardItem(_) => ProblemCode::OverlapsDashboardItem,
+            Self::WrongKindOfSheet(_) => ProblemCode::WrongKindOfSheet,
             Self::ImageNotFound(_) => ProblemCode::ImageNotFound,
         }
     }
@@ -123,6 +126,7 @@ impl ObjectRefusal {
             Self::PivotHasProblem { .. } => "The pivot table can't be made this way.",
             Self::PivotsReadDifferentSources(_) => "The pivot tables don't have the same source.",
             Self::OverlapsDashboardItem(_) => "Another item is in that place.",
+            Self::WrongKindOfSheet(_) => "A sheet of this kind can't have it.",
             Self::ImageNotFound(_) => "The image isn't in the workbook.",
         }
     }
@@ -156,6 +160,7 @@ impl ObjectRefusal {
             | Self::PivotHasProblem { pivot: key, .. }
             | Self::PivotsReadDifferentSources(key)
             | Self::OverlapsDashboardItem(key)
+            | Self::WrongKindOfSheet(key)
             | Self::ImageNotFound(key) => Some(key),
         }
     }

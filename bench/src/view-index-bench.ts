@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { CellStore } from "@sheetwrite/wasm";
 
 import { SheetRegistry } from "../../packages/core/src/store/sheet-registry.js";
+import type { SheetRows } from "../../packages/core/src/store/sheet-rows.slop.js";
 import { StoreViewState } from "../../packages/core/src/store/view-state.js";
 import type { Workbook } from "../../packages/core/src/types.js";
 import { forceGc, median, now, summarize } from "./stats.js";
@@ -13,6 +14,7 @@ const ABSENT_ROW = 314_159;
 const LOOKUP_BATCHES = 128;
 const LOOKUPS_PER_BATCH = 4_096;
 const REPEATS = 5;
+const NO_ROW_SETTINGS = { runs: () => [] } as unknown as SheetRows;
 
 type Engine = "map" | "packed";
 
@@ -153,7 +155,7 @@ function production_view(
   };
   const sheets = new SheetRegistry(workbook);
   sheets.handles.set("bench", 0);
-  const view = new StoreViewState(wasm, sheets);
+  const view = new StoreViewState(wasm, sheets, NO_ROW_SETTINGS);
   view.filtersChanged("bench");
   return {
     view,
@@ -296,7 +298,7 @@ function resource_scenarios(): {
   const wasm = {
     sortRowsMulti: (handle: number) => orders[handle]!,
   } as unknown as CellStore;
-  const aggregate_view = new StoreViewState(wasm, registry);
+  const aggregate_view = new StoreViewState(wasm, registry, NO_ROW_SETTINGS);
   const aggregate_started = now();
   for (let handle = 0; handle < sheets.length; handle++) {
     const sheet = sheets[handle]!;

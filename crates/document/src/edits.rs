@@ -17,6 +17,8 @@ mod plan;
 mod problems;
 pub(crate) mod received_block;
 pub(crate) mod result;
+mod settings_plan;
+mod sheet_plan;
 mod taken_cells;
 mod target;
 mod validation;

@@ -1,0 +1,165 @@
+//! Which source rows a calculation has changed, so that a pivot updates those alone.
+
+use super::output::attempt_cut;
+use super::shown::note_pivot;
+use super::source::SourceRect;
+use super::Pivot;
+use crate::formula_slots::{FormulaStore, FormulaWork};
+use crate::graph::DirtySeeds;
+use crate::sheet::SheetData;
+use crate::sheet_handle::SheetHandle;
+use crate::store::CellStore;
+
+#[derive(Default)]
+pub(super) struct Pending {
+    pub(super) rebuild: bool,
+    pub(super) headers: bool,
+    pub(super) readmit: bool,
+    /// The cache still has the old row filters.
+    pub(super) refilter: bool,
+    /// The rows are unsorted and possibly repeated.
+    pub(super) rows: Vec<u32>,
+}
+
+impl Pending {
+    pub(super) const fn is_empty(&self) -> bool {
+        !self.rebuild && !self.headers && !self.readmit && !self.refilter && self.rows.is_empty()
+    }
+
+    /// Keeps the row buffer's capacity for the next pass.
+    pub(super) fn clear(&mut self) {
+        self.rebuild = false;
+        self.headers = false;
+        self.readmit = false;
+        self.refilter = false;
+        self.rows.clear();
+    }
+}
+
+/// This is read before the pass clears it: the sheets, whose dirty seeds name their written cells,
+/// and the formula results stored in the pass, whose ids `slots` resolves.
+#[derive(Clone, Copy)]
+struct PassChanges<'a> {
+    sheets: &'a [SheetData],
+    slots: &'a FormulaStore,
+    affected: Option<&'a FormulaWork>,
+}
+
+impl CellStore {
+    /// Call this before a pass clears the dirty state of `sheets`. It records the source rows
+    /// written or recalculated in the pass, including the formula results in `affected`, and
+    /// whether a change inside the output means that it must be placed again.
+    pub(crate) fn capture_pivot_changes<I>(&mut self, sheets: I, affected: Option<&FormulaWork>)
+    where
+        I: IntoIterator<Item = SheetHandle> + Clone,
+    {
+        let Some(registry) = self.pivots.as_deref_mut() else {
+            return;
+        };
+        let finished = |sheet: SheetHandle| sheets.clone().into_iter().any(|done| done == sheet);
+        let changes = PassChanges {
+            sheets: &self.sheets,
+            slots: &self.formula_slots,
+            affected,
+        };
+
+        for (&owner, pivots) in &mut registry.sheets {
+            for (index, pivot) in pivots.iter_mut().enumerate() {
+                let was_waiting = !pivot.pending.is_empty();
+                capture_pivot_change(pivot, owner, changes, &finished);
+                let notes = registry
+                    .before_edit
+                    .as_mut()
+                    .filter(|_| !pivot.pending.is_empty());
+                note_pivot(notes, (owner, index), pivot, was_waiting);
+            }
+        }
+    }
+}
+
+/// The cache tracks its own source row by row; a model's other tables only rebuild. `finished`
+/// tells the sheets that the pass recalculated.
+fn capture_pivot_change(
+    pivot: &mut Pivot,
+    owner: SheetHandle,
+    changes: PassChanges<'_>,
+    finished: &dyn Fn(SheetHandle) -> bool,
+) {
+    let skip = usize::from(pivot.source.is_some());
+    let related = pivot
+        .related
+        .iter()
+        .flat_map(|rects| rects.iter().skip(skip));
+    let mut dependency_changes = Pending::default();
+    for (index, &rect) in pivot.source.iter().chain(related).enumerate() {
+        let pending = if index < skip {
+            &mut pivot.pending
+        } else {
+            &mut dependency_changes
+        };
+        capture_source(changes, rect, finished(rect.sheet), pending);
+    }
+    if !dependency_changes.is_empty() {
+        pivot.pending.rebuild = true;
+    }
+
+    if let Some(attempt) = pivot.attempt.filter(|_| finished(owner)) {
+        let installed = pivot.error.is_none();
+        pivot.pending.readmit |= attempt_cut(&changes.sheets[owner], attempt, installed);
+    }
+}
+
+/// Takes the dirty seeds of its sheet when `capture_dirty` (the pass finished that sheet), and the
+/// formula results the pass stored.
+fn capture_source(
+    changes: PassChanges<'_>,
+    rect: SourceRect,
+    capture_dirty: bool,
+    pending: &mut Pending,
+) {
+    let PassChanges {
+        sheets,
+        slots,
+        affected,
+    } = changes;
+    let Some(data) = sheets.get(rect.sheet.index()) else {
+        return;
+    };
+
+    if pending.rebuild {
+        return;
+    }
+
+    if capture_dirty {
+        match data.formulas.dirty_seeds() {
+            DirtySeeds::All => {
+                pending.rebuild = true;
+                return;
+            }
+            DirtySeeds::Cells(cells) => {
+                for &cell in cells {
+                    rect.touch(cell, pending);
+                }
+            }
+            DirtySeeds::Ranges(rects) => {
+                for &dirty in rects {
+                    rect.touch_rect(dirty, pending);
+                }
+            }
+        }
+    }
+
+    // Formula results stored in the pass are not dirty seeds.
+    for key in affected.into_iter().flat_map(|work| work.keys(slots)) {
+        if key.sheet == rect.sheet {
+            rect.touch(key.local(), pending);
+        }
+    }
+
+    // Rebuilding reads each row once; updating more rows than the source
+    // holds would cost more.
+    if pending.rows.len() > rect.rows as usize {
+        pending.rows = Vec::new();
+        pending.rebuild = true;
+    }
+}

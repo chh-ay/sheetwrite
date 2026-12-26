@@ -335,6 +335,8 @@ impl XlsxExport {
                 extensions: piece(&mut pieces, 3),
                 relationships: relationships(&relationship_fields)?,
             },
+            // The grid has them among its pieces.
+            ..NewSheet::default()
         });
         Ok(())
     }

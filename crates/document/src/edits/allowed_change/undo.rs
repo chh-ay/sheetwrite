@@ -307,6 +307,7 @@ pub(in crate::edits) fn has_only_marks(change: &Change) -> bool {
         return false;
     };
     let DocumentChanges {
+        workbook,
         tabs,
         settings,
         objects,
@@ -315,7 +316,8 @@ pub(in crate::edits) fn has_only_marks(change: &Change) -> bool {
     let mut changed = objects.iter().map(|(key, _)| key.object_type);
     let mut patched = patches.iter().map(|patch| patch.whole().object_type());
 
-    tabs.is_empty()
+    workbook.is_empty()
+        && tabs.is_empty()
         && settings.is_empty()
         && changed.all(|kind| kind == ObjectType::SpillHolder)
         && patched.all(|kind| kind == ObjectType::SpillHolder)

@@ -12,7 +12,6 @@ import type {
   DataValidationRule,
   DocumentOp,
   NamedRangeSnapshot,
-  RowGroup,
   Sheet,
   Workbook,
 } from "../types/document.js";
@@ -23,7 +22,6 @@ import {
   rebaseRangeItems,
   rebaseRangeSpan,
   rebaseSheetAutoFilter,
-  remapSpan,
   type SheetAxis,
 } from "./ranges.js";
 
@@ -55,42 +53,6 @@ function range_after_lines(range: Range, { sheet, axis, remap, formulas }: LineE
   return formulas.kind === "move"
     ? rebaseMovedRange(range, axis, { sheet, ...formulas })
     : rebaseRangeSpan(range, axis, remap);
-}
-
-/** Row heights, hidden rows and row groups after a row insert or delete. */
-function rebase_row_meta(meta: Sheet, remap: (row: number) => number | null): void {
-  if (meta.rowHeights) {
-    const next = new Map<number, number>();
-    for (const [row, height] of meta.rowHeights) {
-      const mapped = remap(row);
-      if (mapped !== null) next.set(mapped, height);
-    }
-
-    meta.rowHeights = next;
-  }
-
-  if (meta.hiddenRows) {
-    const next = new Set<number>();
-    for (const row of meta.hiddenRows) {
-      const mapped = remap(row);
-      if (mapped !== null) next.add(mapped);
-    }
-
-    meta.hiddenRows = next;
-  }
-
-  meta.rowGroups = meta.rowGroups
-    ?.map((group) => {
-      const span = remapSpan(group.start, group.end, remap);
-      return span ? { ...group, start: span[0], end: span[1] } : null;
-    })
-    .filter((group): group is RowGroup => group !== null);
-}
-
-/** Frozen rows or columns after an axis edit: up to the last frozen index that survives. */
-function frozen_count_after(count: number, remap: (index: number) => number | null): number {
-  const boundary = remapSpan(0, count - 1, remap);
-  return boundary ? boundary[1] + 1 : 0;
 }
 
 /**
@@ -170,7 +132,7 @@ function name_after(
   return range === name.range ? name : { ...name, range };
 }
 
-/** A move leaves the frozen lines and the AutoFilter's header where they are. */
+/** A move leaves the AutoFilter's header where it is. */
 function follow_sheet_settings(sheet: Sheet, edit: LineEdit): void {
   const { axis, remap } = edit;
 
@@ -181,14 +143,6 @@ function follow_sheet_settings(sheet: Sheet, edit: LineEdit): void {
   }
 
   rebaseSheetAutoFilter(sheet, axis, remap);
-
-  if (axis === "row" && sheet.frozenRows) {
-    sheet.frozenRows = frozen_count_after(sheet.frozenRows, remap);
-  }
-
-  if (axis === "column" && sheet.frozenCols) {
-    sheet.frozenCols = frozen_count_after(sheet.frozenCols, remap);
-  }
 }
 
 /** Moves everything but cells and tables in `workbook` with the edited lines. */
@@ -196,8 +150,6 @@ export function followLines(workbook: Workbook, edit: LineEdit): void {
   const { sheet: id, axis, remap, formulas } = edit;
   const sheet = workbook.sheets.find((candidate) => candidate.id === id);
   if (!sheet) return;
-
-  if (axis === "row") rebase_row_meta(sheet, remap);
 
   sheet.conditionalFormats =
     sheet.conditionalFormats &&

@@ -9,12 +9,12 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 
+use super::source::{field_name, PivotSource};
 use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
 use crate::eval::analysis::grouping::{key_part, same_group_value, KeyPart};
 use crate::eval::excel_date_parts;
 use crate::eval::number_format::significant;
 use crate::float_text::NumberText;
-use crate::pivot::{field_name, PivotSource};
 use crate::types::Value;
 use sheetwrite_base::calendar::YearMonthDay;
 

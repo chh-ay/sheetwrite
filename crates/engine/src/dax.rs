@@ -17,6 +17,8 @@ mod rename;
 mod scalar;
 mod tables;
 mod time;
+#[cfg(test)]
+mod worksheet_tests;
 
 use crate::families::{is_resident, Module};
 use crate::types::FormulaError;

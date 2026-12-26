@@ -175,6 +175,19 @@ impl Planner<'_> {
                 self.report_unchanged(&target, is_all_there);
                 Ok(())
             }
+            Edit::SetRowLayout { target, patch } => self.add_row_layout(&target, patch),
+            Edit::SetColumnLayout {
+                target,
+                width,
+                patch,
+            } => self.add_column_layout(&target, width, patch),
+            Edit::AddSheet(new) => self.add_sheet(&new),
+            Edit::RemoveSheet { sheet_name } => self.remove_sheet(&sheet_name),
+            Edit::UpdateSheetSettings {
+                sheet_name,
+                name,
+                settings,
+            } => self.update_sheet(&sheet_name, name.as_deref(), settings),
             Edit::CopyCells {
                 source,
                 target,
@@ -360,7 +373,7 @@ impl Planner<'_> {
         self.take_cells(&open, object_type, |_| false)
     }
 
-    fn report_unchanged(&mut self, address: &A1Reference, is_all_there: bool) {
+    pub(super) fn report_unchanged(&mut self, address: &A1Reference, is_all_there: bool) {
         if is_all_there {
             let message = format!("{address} already holds this.");
             self.report(Problem::new(ProblemCode::NoChange, message).at(address.clone()));

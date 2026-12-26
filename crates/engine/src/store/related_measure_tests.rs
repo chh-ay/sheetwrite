@@ -4,7 +4,7 @@
 //! and passes the region filter; the month axis and the month filter are on
 //! the many side, so they put no condition on customers.
 
-use super::pivot_tests::{ModelSource, PivotPayload};
+use super::pivots::tests::{ModelSource, PivotPayload};
 use super::*;
 use crate::eval::settled_cell_value;
 use crate::types::Value;

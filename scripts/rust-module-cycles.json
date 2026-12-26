@@ -35,7 +35,7 @@
       "formula_slots": ["calc", "eval", "sheet", "types"],
       "graph": ["eval", "formula_slots", "sheet", "transfer", "types"],
       "permute": ["calc", "cells", "formula_rewrite", "graph", "store", "types"],
-      "pivot": ["eval", "sorting", "store", "types"],
+      "pivot": ["eval", "sorting", "types"],
       "query": ["cells", "eval", "families", "formula_slots", "sheet", "sorting", "store", "types"],
       "row_visibility": ["transfer"],
       "sheet": ["cells", "formula_slots", "graph", "row_visibility", "spill", "transfer", "types"],

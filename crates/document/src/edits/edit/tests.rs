@@ -169,14 +169,14 @@ fn says_what_is_wrong_with_styles_and_parts() {
 #[test]
 fn a_known_edit_without_support_is_read_whatever_it_holds() {
     let edits = edits_from_json(
-        r#"[{"action":"setRowLayout","target":"Data!3:3"}]"#,
+        r#"[{"action":"updateWorkbookSettings","any":1}]"#,
         Vec::new(),
     )
     .unwrap();
 
     assert!(matches!(
         edits.as_slice(),
-        [Edit::NotSupported(EditAction::SetRowLayout)]
+        [Edit::NotSupported(EditAction::UpdateWorkbookSettings)]
     ));
 }
 

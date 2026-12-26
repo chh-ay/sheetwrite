@@ -7,6 +7,7 @@ use std::rc::Rc;
 use rustc_hash::FxHashSet;
 
 use super::model_items::{model_items, ItemField, ItemSource, MappedRelationship, ModelItems};
+use super::model_rows::ModelRows;
 use super::pivots::source::SourceRect;
 use super::pivots::PivotOutput;
 use super::relationships::{
@@ -18,7 +19,6 @@ use crate::data_model::{BLANK_KEY, KEY_ERROR, NO_MATCH};
 use crate::dax::model::{repeated, Model};
 use crate::families::{is_resident, Module};
 use crate::pivot::PivotDefinition;
-use crate::tables::Table;
 use crate::types::{FormulaError, Value};
 
 /// A hop holds, for each row of the table of route `parent`, the matched row of this route's table
@@ -37,9 +37,9 @@ pub(super) enum FieldColumn {
 }
 
 impl FieldColumn {
-    pub(super) fn value(&self, store: &CellStore, row: u32) -> Value {
+    pub(super) fn value(&self, model: &ModelRows<'_>, row: u32) -> Value {
         match self {
-            Self::Cells(column) => store.key_value(*column, row),
+            Self::Cells(column) => model.key_value(*column, row),
             Self::Calculated(values) => values
                 .get(usize_from_u32(row))
                 .cloned()
@@ -58,7 +58,7 @@ struct Field<'a> {
 /// There is one row per base row, then one per item combination. An unmatched or blank key gives a
 /// blank field; a many-side key error gives that error, as a lookup-flattened column would.
 pub(super) struct ModelSource<'a> {
-    store: &'a CellStore,
+    model: ModelRows<'a>,
     base: &'a str,
     routes: Vec<Route<'a>>,
     fields: Vec<Field<'a>>,
@@ -76,16 +76,16 @@ pub(super) struct ModelSource<'a> {
 impl<'a> ModelSource<'a> {
     /// The source has no item combinations until [`Self::list_items`] or [`Self::keep_item_rows`].
     pub(super) fn build(
-        store: &'a CellStore,
+        model: ModelRows<'a>,
         base: &'a str,
         columns: &'a [ColumnRef],
     ) -> Result<Self, FormulaError> {
-        let routes = model_routes(store, base);
+        let routes = model_routes(&model, base);
 
-        let base_rows = model_table_rows(store, base).ok_or(FormulaError::Ref)?;
+        let base_rows = model.row_count(base).ok_or(FormulaError::Ref)?;
         // Stored tables never change, so only workbook tables are dependencies.
-        let mut dependencies: Vec<SourceRect> = store
-            .table_by_id(base)
+        let mut dependencies: Vec<SourceRect> = model
+            .table(base)
             .map(SourceRect::table)
             .into_iter()
             .collect();
@@ -96,17 +96,13 @@ impl<'a> ModelSource<'a> {
                 .iter()
                 .position(|route| route.0 == column.table)
                 .ok_or(FormulaError::Ref)?;
-            fields.push(model_field(store, column, route)?);
+            fields.push(model_field(&model, column, route)?);
 
             let mut step = route;
             while let (Some(relationship), None) = (routes[step].2, &hops[step]) {
-                dependencies.extend(
-                    store
-                        .table_by_id(&relationship.to.table)
-                        .map(SourceRect::table),
-                );
+                dependencies.extend(model.table(&relationship.to.table).map(SourceRect::table));
                 let RelationshipRows { rows, from } =
-                    store.relationship_rows(relationship).map_err(model_error)?;
+                    model.relationship_rows(relationship).map_err(model_error)?;
                 hops[step] = Some(Hop {
                     parent: routes[step].1,
                     from,
@@ -121,7 +117,7 @@ impl<'a> ModelSource<'a> {
             .any(|field| matches!(field.column, FieldColumn::Calculated(_)));
         // A calculated column may read any table.
         let any_table = reads_calculated
-            .then(|| store.bindings.tables.iter())
+            .then(|| model.tables.iter())
             .into_iter()
             .flatten();
         for (_, table) in any_table {
@@ -131,7 +127,7 @@ impl<'a> ModelSource<'a> {
             }
         }
         Ok(Self {
-            store,
+            model,
             base,
             routes,
             fields,
@@ -168,7 +164,7 @@ impl<'a> ModelSource<'a> {
             })
             .collect();
         let source = ItemSource {
-            store: self.store,
+            model: &self.model,
             base: self.base,
             fields: &item_fields,
             mapped: &mapped,
@@ -187,11 +183,6 @@ impl<'a> ModelSource<'a> {
     /// items. A key of a relationship that this source does not follow, such as an inactive one,
     /// decides a table's blank item without moving any row.
     pub(super) fn items_follow_rows(&self) -> bool {
-        let relationships = self
-            .store
-            .relationships
-            .as_deref()
-            .map_or(&[][..], Vec::as_slice);
         let field_table = |table: &str| {
             self.fields
                 .iter()
@@ -205,7 +196,8 @@ impl<'a> ModelSource<'a> {
                         .is_some_and(|mapped| std::ptr::eq(mapped, relationship))
             })
         };
-        relationships
+        self.model
+            .relationships
             .iter()
             .filter(|relationship| {
                 !relationship.is_measure()
@@ -240,7 +232,7 @@ impl<'a> ModelSource<'a> {
             return Value::Error(FormulaError::Ref);
         };
         match self.row_in(field_info.route, row as u32) {
-            Ok(matched) => field_info.column.value(self.store, matched),
+            Ok(matched) => field_info.column.value(&self.model, matched),
             Err(value) => value,
         }
     }
@@ -254,31 +246,20 @@ impl<'a> ModelSource<'a> {
         let parent_row = self.row_in(hop.parent, row)?;
         match hop.rows[parent_row as usize] {
             NO_MATCH | BLANK_KEY => Err(Value::Blank),
-            KEY_ERROR => Err(self.store.key_value(hop.from, parent_row)),
+            KEY_ERROR => Err(self.model.key_value(hop.from, parent_row)),
             matched => Ok(matched),
         }
     }
 }
-fn data_rows(table: &Table) -> u32 {
-    let first_row = table.row_start + u32::from(table.header_row);
-    (table.row_end + 1 - u32::from(table.totals_row)).saturating_sub(first_row)
-}
-
-fn model_table_rows(store: &CellStore, id: &str) -> Option<u32> {
-    store
-        .table_by_id(id)
-        .map(data_rows)
-        .or_else(|| store.stored_table(id).map(|(_, table)| table.rows))
-}
 
 /// The field is a column of a workbook or stored table, or else a calculated column of the model.
 fn model_field<'a>(
-    store: &'a CellStore,
+    model: &ModelRows<'a>,
     column: &ColumnRef,
     route: usize,
 ) -> Result<Field<'a>, FormulaError> {
-    let rows = model_table_rows(store, &column.table).ok_or(FormulaError::Ref)?;
-    if let Some(table) = store.table_by_id(&column.table) {
+    let rows = model.row_count(&column.table).ok_or(FormulaError::Ref)?;
+    if let Some(table) = model.table(&column.table) {
         if let Some(definition) = table.columns.iter().find(|field| field.id == column.column) {
             return Ok(Field {
                 column: FieldColumn::Cells(KeyColumn::at(table, definition)),
@@ -287,21 +268,19 @@ fn model_field<'a>(
                 rows,
             });
         }
-    } else if let Some((_, stored)) = store.stored_table(&column.table) {
+    } else if let Some((_, stored)) = model.stored_table(&column.table) {
         if let Some((_, definition)) = stored.column_by_id(&column.column) {
             return Ok(Field {
-                column: FieldColumn::Cells(store.key_column(column).map_err(model_error)?),
+                column: FieldColumn::Cells(model.key_column(column).map_err(model_error)?),
                 name: &definition.id,
                 route,
                 rows,
             });
         }
     }
-    let record = store
+    let record = model
         .relationships
-        .as_deref()
-        .into_iter()
-        .flatten()
+        .iter()
         .find(|record| {
             record.is_calculated_column()
                 && record.id == column.column
@@ -309,7 +288,7 @@ fn model_field<'a>(
         })
         .ok_or(FormulaError::Ref)?;
     Ok(Field {
-        column: FieldColumn::Calculated(calculated_values(store, column, rows)),
+        column: FieldColumn::Calculated(calculated_values(model, column, rows)),
         name: &record.to.column,
         route,
         rows,
@@ -317,20 +296,16 @@ fn model_field<'a>(
 }
 
 /// Gives `#GETTING_DATA` while the DAX family loads, whose arrival recomputes model pivots.
-fn calculated_values(store: &CellStore, column: &ColumnRef, rows: u32) -> Rc<[Value]> {
+fn calculated_values(model: &ModelRows<'_>, column: &ColumnRef, rows: u32) -> Rc<[Value]> {
     if !is_resident(Module::Dax) {
         return repeated(Value::Error(FormulaError::Loading), rows);
     }
-    calculated_values_family(store, column, rows)
+    calculated_values_family(model, column, rows)
 }
 
 #[inline(never)]
-fn calculated_values_family(store: &CellStore, column: &ColumnRef, rows: u32) -> Rc<[Value]> {
-    let relationships = store
-        .relationships
-        .as_deref()
-        .map_or(&[][..], Vec::as_slice);
-    let model = Model::build(store, relationships);
+fn calculated_values_family(lent: &ModelRows<'_>, column: &ColumnRef, rows: u32) -> Rc<[Value]> {
+    let model = Model::build(*lent);
     model
         .column_by_ref(column)
         .and_then(|found| model.calculated_values(found))
@@ -343,24 +318,23 @@ impl CellStore {
     /// row is `#GETTING_DATA` while the DAX family loads.
     pub(super) fn calculated_column_output(&self, position: usize) -> PivotOutput {
         let mut output = PivotOutput::default();
-        let Some(record) = self
+        let model = self.model_rows();
+        let Some(record) = model
             .relationships
-            .as_deref()
-            .into_iter()
-            .flatten()
+            .iter()
             .filter(|candidate| candidate.is_calculated_column())
             .nth(position)
         else {
             return output;
         };
-        let Some(rows) = model_table_rows(self, &record.from.table) else {
+        let Some(rows) = model.row_count(&record.from.table) else {
             return output;
         };
         let column = ColumnRef {
             table: record.from.table.clone(),
             column: record.id.clone(),
         };
-        for value in calculated_values(self, &column, rows).iter() {
+        for value in calculated_values(&model, &column, rows).iter() {
             output.push(value);
         }
         output
@@ -380,12 +354,12 @@ enum ItemKey {
 /// A filter on a model field lists these items: first seen first, at most `limit`. A column the
 /// model does not hold has none.
 pub(super) fn model_column_items(
-    store: &CellStore,
+    model: &ModelRows<'_>,
     column: &ColumnRef,
     limit: usize,
 ) -> PivotOutput {
     let mut output = PivotOutput::default();
-    let Ok(field) = model_field(store, column, 0) else {
+    let Ok(field) = model_field(model, column, 0) else {
         return output;
     };
     let mut seen = FxHashSet::default();
@@ -393,7 +367,7 @@ pub(super) fn model_column_items(
         if seen.len() >= limit {
             break;
         }
-        let value = field.column.value(store, row);
+        let value = field.column.value(model, row);
         let key = match &value {
             Value::Blank => ItemKey::Blank,
             // Adding 0 turns -0 into 0, so the two list once.
@@ -422,15 +396,11 @@ pub(super) type Route<'a> = (&'a str, usize, Option<&'a Relationship>);
 
 /// Searches breadth-first over active many-to-one relationships. Each reachable table gets one
 /// route, the first the search finds, even where two paths lead to it.
-pub(super) fn model_routes<'a>(store: &'a CellStore, base: &'a str) -> Vec<Route<'a>> {
-    let relationships = store
-        .relationships
-        .as_deref()
-        .map_or(&[][..], Vec::as_slice);
+pub(super) fn model_routes<'a>(model: &ModelRows<'a>, base: &'a str) -> Vec<Route<'a>> {
     let mut routes = vec![(base, 0, None)];
     let mut next = 0;
     while next < routes.len() {
-        for relationship in relationships {
+        for relationship in model.relationships {
             let to = relationship.to.table.as_str();
             if relationship.is_link()
                 && relationship.active

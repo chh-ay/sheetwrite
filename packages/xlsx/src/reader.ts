@@ -9,7 +9,9 @@ import type {
 import {
   addSnapshotCells,
   type CheckedSnapshot,
+  isDamagedModel,
   mapPredicateFormulas,
+  OpenExcelModel,
   type SnapshotCells,
   withXlsxFormulaEngine,
 } from "@sheetwrite/core/codec";
@@ -61,6 +63,9 @@ import {
   type XlsxCodecContext,
 } from "./resources.js";
 import { xmlAttribute, xmlChild, xmlDescendants } from "./xml.js";
+
+/** Prefix of a stored table's ID before Excel's ID of the model table. */
+const STORED_TABLE_PREFIX = "excel-model:";
 
 /** Excel links customXml items from the workbook part; other writers may link them from the root. */
 function has_custom_xml(package_file: OpcPackage): boolean {
@@ -185,7 +190,6 @@ async function workbook_data_model(
   if (readable) await package_file.load([connections_part]);
   const connections = readable ? package_file.readXml(connections_part) : undefined;
   if (readable) package_file.release([connections_part]);
-  const excel_part = await model_part(loaded, context);
   // The worksheet tables a model fills are named by connections to the model.
   const filled = connections
     ? await import("./model/model-keep.js").then(({ modelFilledTables: filled_tables }) =>
@@ -193,92 +197,124 @@ async function workbook_data_model(
       )
     : undefined;
   const tables = readExcelModelTables(workbook_root, connections, sheets, filled);
-  const stored = with_stored_tables ? await stored_tables(excel_part?.bytes, tables, context) : [];
-  const model = readExcelDataModel(workbook_root, tables, saved, context, excel_part?.part, stored);
+  const listed = with_stored_tables ? tables : undefined;
+  const { part: excel_part, stored } = await read_model_part(loaded, listed, context);
+  const model = readExcelDataModel(workbook_root, tables, saved, context, excel_part, stored);
   return tables ? { model, tables } : { model };
 }
 
-/**
- * The read-only tables of the model tables only Excel's model holds, from
- * the column store of the model part `bytes`: none, and reported, when it
- * cannot be read; the model part is then kept as written all the same.
- */
-async function stored_tables(
-  bytes: Uint8Array | undefined,
-  tables: ExcelModelTables | undefined,
-  context: XlsxCodecContext,
-): Promise<StoredTable[]> {
-  if (bytes === undefined || tables === undefined || tables.modelOnly.length === 0) return [];
-  const { isUnreadableStore: is_unreadable, readStoredTables: read_stored } =
-    await import("./model/stored-table-read.js");
-  const listed = tables.modelOnly.map((name) => ({
-    id: tables.modelOnlyIds.get(name) ?? name,
-    name,
-  }));
-  try {
-    return read_stored(bytes, listed, context.limits.maxEntryUncompressedBytes);
-  } catch (error) {
-    if (!is_unreadable(error)) throw error;
-    emitWarning(context, {
-      code: "unsupported-feature",
-      message: `The tables only the Excel data model holds were not imported as read-only tables because its column store could not be read (${error.message}); the model is kept as written`,
-    });
-    return [];
-  }
+/** What import takes from the workbook's `item.data`. */
+interface ReadModelPart {
+  /** Absent, and reported, when its measures can't be read. */
+  readonly part?: ExcelModelPart;
+  /** The read-only tables of the model tables that only Excel's model holds. */
+  readonly stored: readonly StoredTable[];
 }
 
-/**
- * The measures, inactive relationships, date tables and calculated columns of the workbook's
- * `item.data`, read by modules loaded only when the file has one;
- * undefined, and reported, when its measures cannot be read.
- */
-async function model_part(
+/** Reads the workbook's `item.data`; the part is kept as written whatever can't be read of it. */
+async function read_model_part(
   loaded: LoadedWorkbookPackage,
+  tables: ExcelModelTables | undefined,
   context: XlsxCodecContext,
-): Promise<{ part: ExcelModelPart; bytes: Uint8Array } | undefined> {
+): Promise<ReadModelPart> {
   const { packageFile: package_file, workbookRelationships: workbook_relationships } = loaded;
-  const part = workbook_relationships.find(
+  const target = workbook_relationships.find(
     (relationship) =>
       relationshipTypeMatches(relationship.type, "powerPivotData") && !relationship.external,
   )?.target;
-  if (part === undefined || package_file.contentType(part) === undefined) return undefined;
-  const [
-    { measureFormula: measure_formula, readExcelMeasures: read_excel_measures },
-    { readExcelTableDefinitions: read_table_definitions },
-  ] = await Promise.all([
+  if (target === undefined || package_file.contentType(target) === undefined) return { stored: [] };
+
+  const readers = Promise.all([
     import("./model/measure-import.js"),
     import("./model/relationship-import.js"),
   ]);
-  const bytes = await package_file.readBytes(part);
-  const limit = context.limits.maxEntryUncompressedBytes;
-  const measures = read_excel_measures(bytes, limit);
-  if (measures === undefined) {
-    emitWarning(context, {
-      code: "unsupported-feature",
-      message:
-        "The measures of the Excel data model were not imported because its model part could not be read",
-    });
-    return undefined;
+  const bytes = await package_file.readBytes(target);
+  try {
+    const model = await OpenExcelModel.open(bytes, context.limits.maxEntryUncompressedBytes);
+    try {
+      const [measure_reader, definition_reader] = await readers;
+      const measures = undamaged(() => measure_reader.readExcelMeasures(model));
+      if (measures === undefined) {
+        warn_unread_measures(context);
+        return { stored: [] };
+      }
+      const definitions = undamaged(() => definition_reader.readExcelTableDefinitions(model));
+      if (definitions === undefined) {
+        emitWarning(context, {
+          code: "unsupported-feature",
+          message:
+            "The inactive relationships, date tables, calculated columns and hierarchies of the Excel data model were not imported because its table definitions could not be read",
+        });
+      }
+      const part = {
+        measures,
+        formula: measure_reader.measureFormula,
+        ...(definitions ?? NO_DEFINITIONS),
+      };
+      return { part, stored: stored_tables(model, tables, context) };
+    } finally {
+      model.dispose();
+    }
+  } catch (error) {
+    if (!isDamagedModel(error)) throw error;
+    warn_unread_measures(context);
+    return { stored: [] };
   }
-  const definitions = read_table_definitions(bytes, limit);
-  if (definitions === undefined) {
-    emitWarning(context, {
-      code: "unsupported-feature",
-      message:
-        "The inactive relationships, date tables, calculated columns and hierarchies of the Excel data model were not imported because its table definitions could not be read",
-    });
+}
+
+const NO_DEFINITIONS = {
+  inactiveRelationships: [],
+  dateTables: [],
+  calculatedColumns: [],
+  hierarchies: [],
+};
+
+/** What `read` gives, or undefined for a damaged file of the model. */
+function undamaged<T>(read: () => T): T | undefined {
+  try {
+    return read();
+  } catch (error) {
+    if (isDamagedModel(error)) return undefined;
+    throw error;
   }
-  return {
-    part: {
-      measures,
-      formula: measure_formula,
-      inactiveRelationships: definitions?.inactiveRelationships ?? [],
-      dateTables: definitions?.dateTables ?? [],
-      calculatedColumns: definitions?.calculatedColumns ?? [],
-      hierarchies: definitions?.hierarchies ?? [],
-    },
-    bytes,
-  };
+}
+
+function warn_unread_measures(context: XlsxCodecContext): void {
+  emitWarning(context, {
+    code: "unsupported-feature",
+    message:
+      "The measures of the Excel data model were not imported because its model part could not be read",
+  });
+}
+
+/** The tables of `tables.modelOnly`, without each one whose columns can't be read, which is reported. */
+function stored_tables(
+  model: OpenExcelModel,
+  tables: ExcelModelTables | undefined,
+  context: XlsxCodecContext,
+): StoredTable[] {
+  return (tables?.modelOnly ?? []).flatMap((name): StoredTable[] => {
+    const excel_id = tables?.modelOnlyIds.get(name) ?? name;
+    try {
+      const { rows, columns } = model.table(excel_id);
+      return [
+        {
+          id: STORED_TABLE_PREFIX + excel_id,
+          name,
+          rows,
+          columns: columns.map((column) => ({ id: column.name, ...column })),
+          source: { table: excel_id },
+        },
+      ];
+    } catch (error) {
+      if (!isDamagedModel(error)) throw error;
+      emitWarning(context, {
+        code: "unsupported-feature",
+        message: `The Excel data model table ${name} was not imported as a read-only table because its columns could not be read (${error.message}); the model is kept as written`,
+      });
+      return [];
+    }
+  });
 }
 
 /** The `sheetId` of each sheet's workbook `<sheet>`, by which caches name it. */

@@ -7,16 +7,18 @@ use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, CellInput, Change,
     ChangeRefusal, CopiedCells, CopiedStyles, CopyOperation, DocumentObject, EditOptions,
-    EditableWorkbook, EditedSheet, EditedWorkbook, FillRule, FinishedEdit, Follows, Formula,
-    FormulaReference, FormulaReferences, LockState, NewIds, NoOrder, NoTyping, ObjectChanges,
-    ObjectId, ObjectKey, ObjectType, Operands, Permissions, ProtectedRange, ProtectedWorkbook,
-    RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys,
-    Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
+    EditableWorkbook, EditedSheet, EditedWorkbook, FillRule, FinishedEdit, Follows, Font, Formula,
+    FormulaReference, FormulaReferences, FrozenPanes, LockState, NewIds, NoOrder, NoTyping,
+    ObjectChanges, ObjectId, ObjectKey, ObjectType, Operands, Permissions, ProtectedRange,
+    ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SettingsChange, SheetArea,
+    SheetId, SheetKind, SheetName, SheetProtection, SheetVisibility, SortKeys, Style, StyleRuns,
+    Tab, Table, Tabs, TriedCell, TypedCells, UndoList,
 };
 use sheetwrite_engine::check_formula_syntax;
 
 use crate::formula_text::moved_formula;
 use crate::workbook_file::{moved, offsets_of, ChangedCells, FileSheet, WorkbookFile};
+use sheetwrite_xlsx::Visibility;
 
 /// The file has no ids that last, so a sheet's place in the list serves as one.
 const ID_START: &str = "sheet-";
@@ -73,6 +75,11 @@ impl ProtectedWorkbook for FileEdits<'_> {
         Vec::new()
     }
 
+    /// Nothing asks it: [`FileEdits::make`] refuses every change of a sheet.
+    fn locks_sheets(&self) -> bool {
+        false
+    }
+
     /// `edit` refuses a protected sheet as a whole.
     fn sheet_protection(&self, _sheet_id: &SheetId) -> Option<SheetProtection> {
         None
@@ -122,6 +129,40 @@ impl EditedWorkbook for FileEdits<'_> {
             self.0.sheets.get(index)?.name.clone(),
             BlockSize::new(Axis::Row.length(), Axis::Column.length())?,
         )
+    }
+
+    fn tabs(&self) -> Tabs {
+        let ids = (0..).map_while(|index| SheetId::new(&format!("{ID_START}{index}")));
+        let sheets = self.0.sheets.iter().zip(ids);
+        Tabs::of_file(sheets.map(|(sheet, sheet_id)| Tab {
+            sheet_id,
+            name: SheetName::kept(&sheet.name),
+            visibility: match sheet.visibility {
+                Visibility::Visible => SheetVisibility::Visible,
+                Visibility::Hidden => SheetVisibility::Hidden,
+                Visibility::VeryHidden => SheetVisibility::VeryHidden,
+            },
+            kind: SheetKind::Worksheet,
+            color: None,
+        }))
+    }
+
+    /// Nothing gets it: [`FileEdits::make`] refuses every sheet.
+    fn new_sheet_id(&self) -> SheetId {
+        NewIds::new(0).next_of_sheet()
+    }
+
+    /// A file takes in no settings yet, see [`FileEdits`].
+    fn frozen_panes(&self, _sheet_id: &SheetId) -> FrozenPanes {
+        FrozenPanes::default()
+    }
+
+    fn plain_font(&self) -> Font {
+        Font::default()
+    }
+
+    fn has_settings(&self, _sheet_id: &SheetId, _change: &SettingsChange) -> bool {
+        false
     }
 
     /// The reader doesn't give them yet.

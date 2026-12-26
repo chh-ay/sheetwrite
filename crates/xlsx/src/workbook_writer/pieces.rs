@@ -25,7 +25,8 @@ pub struct SheetPieces {
     pub properties: String,
     /// From `<sheetViews>` to `<cols>`.
     pub before_cells: String,
-    /// From `<sheetCalcPr>` to `<controls>`.
+    /// From `<sheetCalcPr>` to `<controls>`. For a sheet with [`crate::NewSheet::settings`], only from
+    /// `<protectedRanges>` to `<hyperlinks>`: the protection comes before it, the print settings after.
     pub after_cells: String,
     /// The content of `<extLst>`.
     pub extensions: String,

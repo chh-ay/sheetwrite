@@ -121,12 +121,13 @@ fn undone_objects(
     workbook: &impl UndoableWorkbook,
 ) -> Result<Vec<UndoneObject>, ChangeRefusal> {
     let DocumentChanges {
+        workbook: workbook_settings,
         tabs,
         settings,
         objects,
         patches,
     } = changes;
-    if !tabs.is_empty() || !settings.is_empty() {
+    if !workbook_settings.is_empty() || !tabs.is_empty() || !settings.is_empty() {
         return Err(ChangeRefusal::NotMadeHere);
     }
 

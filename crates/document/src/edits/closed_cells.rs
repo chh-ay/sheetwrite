@@ -108,7 +108,8 @@ pub(super) fn refused_formats(
     refused
 }
 
-fn refused_by_ranges(
+/// The cells of the target that a protected range closes, whatever their sheet allows.
+pub(super) fn refused_by_ranges(
     target: &Target<'_>,
     workbook: &dyn ProtectedWorkbook,
     given: &Permissions,

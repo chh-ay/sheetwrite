@@ -1,6 +1,7 @@
 //! What proves that the locks were asked about a change.
 
 mod moves;
+mod settings;
 mod undo;
 mod undone_objects;
 
@@ -156,6 +157,7 @@ impl EditedObject {
             (LocksOfObject::ItsCells { asked, .. }, Some(own)) => {
                 asked.problems(own, areas, workbook, given)
             }
+
             (LocksOfObject::ItsPermission, _) => {
                 let closed = self
                     .before()
