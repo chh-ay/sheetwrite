@@ -200,8 +200,9 @@ pub(super) fn ascii_set(text: &str) -> u128 {
 }
 
 /// Any number's text can hold these besides its code's literals: digits, signs, the exponent, the
-/// percent sign, a fraction's slash, the parentheses and spaces of accounting codes.
-const NUMBER_CHARACTERS: &str = "0123456789-+.,%/ ()e";
+/// percent sign, a fraction's slash, the parentheses and spaces of accounting codes. And `#`, which
+/// fills a cell whose number no section can show.
+const NUMBER_CHARACTERS: &str = "0123456789-+.,%/ ()e#";
 
 /// The characters are folded ([`ascii_set`]) and leave out the locale's separators. Under Look in:
 /// Values the code's text and its currency symbol count too. Returns `None` when the code can show

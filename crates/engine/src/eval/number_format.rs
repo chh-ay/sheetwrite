@@ -411,7 +411,7 @@ fn format_number_shown(
 ) -> Result<Option<String>, FormulaError> {
     let (part, value) = match section_for(number, code) {
         Choice::Section(part, value) => (part, value),
-        Choice::General => return Ok(Some(shown_general(number, shown))),
+        Choice::General | Choice::GeneralIn(_) => return Ok(Some(shown_general(number, shown))),
         Choice::Nothing => return Err(FormulaError::Value),
     };
     let Some(section) = parse_section(part) else {
@@ -426,34 +426,37 @@ fn format_number_shown(
 
 /// The color number, 1 to 56, as in `[Red]` or `[Color 10]`; 0 without one.
 pub(crate) fn section_color(number: f64, code: &str) -> u8 {
+    if !code.contains('[') {
+        return 0;
+    }
+
+    match section_for(number, code) {
+        Choice::Section(part, _) | Choice::GeneralIn(part) => {
+            brackets(part).find_map(color_number).unwrap_or(0)
+        }
+        Choice::General | Choice::Nothing => 0,
+    }
+}
+
+/// The color that a bracket's text names, 1 to 56.
+fn color_number(inside: &str) -> Option<u8> {
     const NAMES: [&str; 8] = [
         "Black", "White", "Red", "Green", "Blue", "Yellow", "Magenta", "Cyan",
     ];
     const LAST_COLOR: u8 = 56;
 
-    if !code.contains('[') {
-        return 0;
+    let named = NAMES
+        .iter()
+        .position(|name| inside.eq_ignore_ascii_case(name));
+    if let Some(index) = named {
+        return Some(index as u8 + 1);
     }
 
-    let Choice::Section(part, _) = section_for(number, code) else {
-        return 0;
-    };
-    brackets(part)
-        .find_map(|inside| {
-            let named = NAMES
-                .iter()
-                .position(|name| inside.eq_ignore_ascii_case(name));
-            if let Some(index) = named {
-                return Some(index as u8 + 1);
-            }
-
-            inside
-                .get(..5)
-                .filter(|word| word.eq_ignore_ascii_case("Color"))
-                .and_then(|_| inside[5..].trim().parse().ok())
-                .filter(|number| (1..=LAST_COLOR).contains(number))
-        })
-        .unwrap_or(0)
+    inside
+        .get(..5)
+        .filter(|word| word.eq_ignore_ascii_case("Color"))
+        .and_then(|_| inside[5..].trim().parse().ok())
+        .filter(|number| (1..=LAST_COLOR).contains(number))
 }
 
 /// The text section is the fourth, or the last one when it holds `@`.

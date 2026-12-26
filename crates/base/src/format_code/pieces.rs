@@ -28,12 +28,19 @@ pub enum Piece {
 pub struct Pieces<'a> {
     code: &'a [u8],
     at: usize,
+    /// A search has reached the end without a `]`, so no later `[` has one, either. A code of many `[`
+    /// is searched once.
+    lacks_bracket_end: bool,
 }
 
 impl<'a> Pieces<'a> {
     #[must_use]
     pub const fn of(code: &'a [u8]) -> Self {
-        Self { code, at: 0 }
+        Self {
+            code,
+            at: 0,
+            lacks_bracket_end: false,
+        }
     }
 
     /// The pieces of a code with a `mark` in it, and none of any other. For a question about that
@@ -90,13 +97,16 @@ impl<'a> Pieces<'a> {
                 };
                 (piece, end)
             }
-            b'[' => match self.until(behind, b']') {
-                Some(inside) => {
+            b'[' if self.lacks_bracket_end => (Piece::OpenBracket, behind),
+            b'[' => {
+                if let Some(inside) = self.until(behind, b']') {
                     let end = inside.end + 1;
                     (Piece::Bracket(inside), end)
+                } else {
+                    self.lacks_bracket_end = true;
+                    (Piece::OpenBracket, behind)
                 }
-                None => (Piece::OpenBracket, behind),
-            },
+            }
             b';' => (Piece::SectionEnd, behind),
             _ => (Piece::Character(byte), self.character(start).end),
         };

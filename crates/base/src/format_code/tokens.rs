@@ -105,37 +105,57 @@ impl Section<'_> {
         let written = digits.parse().ok()?;
         Some((Token::Denominator(written), digits.len()))
     }
+}
 
-    fn ends_in_denominator(&self) -> bool {
-        let places = self
-            .tokens
-            .iter()
-            .rev()
-            .take_while(|token| token.is_place());
-        let start = self.tokens.len() - places.count();
-        start < self.tokens.len()
-            && self.tokens[..start].contains(&Token::Slash)
-            && !self.tokens[..start]
-                .iter()
-                .rev()
-                .take_while(|token| **token != Token::Slash)
-                .any(|token| token.is_place() || token.written_denominator().is_some())
+/// How far the tokens have come behind the last slash.
+#[derive(Clone, Copy, PartialEq)]
+enum BehindSlash {
+    /// There is no slash, or its denominator is over.
+    Nothing,
+    /// Text at most.
+    Slash,
+    /// The places of a denominator, right up to here.
+    Places,
+}
+
+/// What a token has to know about those before it, so that none is looked at twice.
+struct Before {
+    slash: BehindSlash,
+    has_place: bool,
+    has_exponent: bool,
+}
+
+impl Before {
+    const START: Self = Self {
+        slash: BehindSlash::Nothing,
+        has_place: false,
+        has_exponent: false,
+    };
+
+    /// Whether a written denominator can follow, as the 16 of `?/16`.
+    const fn awaits_denominator(&self) -> bool {
+        self.has_place && matches!(self.slash, BehindSlash::Slash)
     }
 
-    fn has_exponent(&self) -> bool {
-        self.tokens
-            .iter()
-            .any(|token| matches!(token, Token::Exponent { .. }))
+    fn add(&mut self, token: Token<'_>) {
+        self.slash = match self.slash {
+            _ if token == Token::Slash => BehindSlash::Slash,
+            BehindSlash::Slash | BehindSlash::Places if token.is_place() => BehindSlash::Places,
+            BehindSlash::Slash if token.written_denominator().is_none() => BehindSlash::Slash,
+            BehindSlash::Nothing | BehindSlash::Slash | BehindSlash::Places => BehindSlash::Nothing,
+        };
+        self.has_place |= token.is_place();
+        self.has_exponent |= matches!(token, Token::Exponent { .. });
     }
 }
 
 /// `None` when the section is one of a date or time, or can't be read.
+#[must_use]
 pub fn parse_section(code: &str) -> Option<Section<'_>> {
     let bytes = code.as_bytes();
     let mut section = Section::default();
     let mut pieces = Pieces::of(bytes);
-    // From the slash of a fraction up to its denominator, with any text between.
-    let mut awaits_denominator = false;
+    let mut before = Before::START;
 
     while let Some((start, piece)) = pieces.next() {
         let token = match piece {
@@ -155,12 +175,8 @@ pub fn parse_section(code: &str) -> Option<Section<'_>> {
             }
             Piece::SectionEnd => Token::Literal(";"),
             Piece::Character(byte) => match byte {
-                b'0' | b'#' | b'?' => {
-                    awaits_denominator = false;
-                    Token::Digit(char::from(byte))
-                }
-                b'1'..=b'9' if awaits_denominator => {
-                    awaits_denominator = false;
+                b'0' | b'#' | b'?' => Token::Digit(char::from(byte)),
+                b'1'..=b'9' if before.awaits_denominator() => {
                     let (denominator, length) = section.read_denominator(&code[start..])?;
                     pieces.skip_to(start + length);
                     denominator
@@ -169,18 +185,15 @@ pub fn parse_section(code: &str) -> Option<Section<'_>> {
                 b'%' => Token::Percent,
                 b',' => Token::Comma,
                 // Excel takes a digit behind the places of a denominator and then can't show it.
-                b'1'..=b'9' if section.ends_in_denominator() => {
+                b'1'..=b'9' if before.slash == BehindSlash::Places => {
                     section.refused = true;
                     Token::Literal(&code[start..pieces.at()])
                 }
-                b'/' => {
-                    awaits_denominator = section.tokens.iter().any(Token::is_place);
-                    Token::Slash
-                }
+                b'/' => Token::Slash,
                 // A second exponent is text. TEXT refuses such a code, but a cell can have it.
                 b'E' | b'e'
                     if matches!(bytes.get(pieces.at()), Some(b'+' | b'-'))
-                        && !section.has_exponent() =>
+                        && !before.has_exponent =>
                 {
                     let sign = pieces.at();
                     pieces.skip_to(sign + 1);
@@ -202,6 +215,7 @@ pub fn parse_section(code: &str) -> Option<Section<'_>> {
             // Not before: a date's section ends above, without a token.
             section.tokens.reserve(code.len());
         }
+        before.add(token);
         section.tokens.push(token);
     }
 
@@ -323,12 +337,19 @@ fn settle_commas(section: &mut Section<'_>) {
 
     let places = CommaPlaces::of(tokens);
     let mut before = None;
+    // Where the next token that is no comma stands, found once for all commas in a row.
+    let mut after = 0;
     let mut kept = 0;
     for index in 0..tokens.len() {
         let token = tokens[index];
         if token == Token::Comma {
-            let after = tokens[index..].iter().find(|next| **next != Token::Comma);
-            match places.meaning(index, before, after.copied()) {
+            if after < index {
+                let commas = tokens[index..]
+                    .iter()
+                    .take_while(|next| **next == Token::Comma);
+                after = index + commas.count();
+            }
+            match places.meaning(index, before, tokens.get(after).copied()) {
                 CommaMeaning::Text if tokens[..index].last() != Some(&Token::Comma) => {
                     tokens[kept] = token;
                     kept += 1;

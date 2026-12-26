@@ -169,12 +169,17 @@ impl<'a> DateParts<'a> {
         }
     }
 
-    /// The unit that starts at `start` with `run` equal letters, and the end of what it takes.
-    fn unit(&self, start: usize, run: usize) -> (DateUnit, usize) {
+    /// The unit that starts at `start`, and the end of what it takes.
+    fn unit(&self, start: usize) -> (DateUnit, usize) {
+        let first = self.code[start];
+        // Only of these does a run of equal ones count. Of all others, one step takes a single one, and
+        // counting the run at each step would take the square of its length.
+        let is_run = first.is_ascii_alphabetic() || matches!(first, b':' | b',');
+        let run = if is_run { run_len(self.code, start) } else { 1 };
         let end = start + run;
         let digits = if run <= 2 { 2 } else { 4 };
 
-        let unit = match self.code[start] {
+        let unit = match first {
             b'y' => DateUnit::Year { digits },
             b'e' => DateUnit::Year { digits: 4 },
             b'b' => DateUnit::BuddhistYear { digits },
@@ -248,7 +253,7 @@ impl Iterator for DateParts<'_> {
             return None;
         }
 
-        let (unit, end) = self.unit(start, run_len(self.code, start));
+        let (unit, end) = self.unit(start);
         self.at = end;
         self.next_m = match (unit.seconds(), self.next_m) {
             (Some(SECONDS_PER_HOUR), _) | (Some(1), NextM::Month) => NextM::Minutes,

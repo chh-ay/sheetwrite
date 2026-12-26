@@ -2237,6 +2237,15 @@
     [-5, "0*;;-0", "-5", "a semicolon behind * fills the cell and ends no section"],
     [-5, "@*;", "-5", ""],
     [5, "0_\\;-0", "5 ", "a backslash behind _ is the width of a gap and hides nothing"],
-    [-5, "0_\";\"-0\"", "-0", "a quote behind _ is the width of a gap and opens no text"]
+    [-5, "0_\";\"-0\"", "-0", "a quote behind _ is the width of a gap and opens no text"],
+    [7, "[>5]", "7", "a condition alone shows as General"],
+    [3, "[>5]", "#VALUE!", "and takes no other number", "#"],
+    [7, "[Red][>5]", "7", "a color beside it changes nothing"],
+    [3, "[>5][Red]", "#VALUE!", "", "#"],
+    [7, "[>5];0.0", "7", ""],
+    [7, "-[>5]", "-", "with a character beside it, only that is shown"],
+    [3, "-[>5]", "3", ""],
+    [7, "[>5]_]", " ", ""],
+    [7, "[$-409][>5]", "", "a language beside it leaves nothing"]
   ]
 }
