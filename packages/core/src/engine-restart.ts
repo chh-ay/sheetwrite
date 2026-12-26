@@ -82,7 +82,8 @@ function name_of({ patches }: Transaction): string {
 
 function words_for(not_made: readonly Transaction[]): string {
   if (not_made.length === 0) {
-    return "The spreadsheet had to restart. Everything is here. Undo starts anew.";
+    // A stop before the change was made, as while reading for it, leaves nothing to name.
+    return "The spreadsheet had to restart. If your last change is missing, make it again. Undo starts anew.";
   }
 
   const which = not_made.length === 1 ? "The last change" : `The last ${not_made.length} changes`;

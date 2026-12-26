@@ -34,6 +34,7 @@ import { isAllocationFailure, noRoomError } from "./engine-room.js";
 import {
   engineFailedError,
   engineGeneration,
+  forgetTrap,
   getEngine,
   isEngineFault,
   isEngineTrap,
@@ -355,7 +356,10 @@ export class SheetwriteStore implements Store {
         store?.dispose();
       }
 
-      throw isEngineFault(error) ? stopEngine(error, engineGeneration()) : openingFailure(error);
+      if (isEngineFault(error)) throw stopEngine(error, engineGeneration());
+      // The document was too large; the engine goes on with the others.
+      forgetTrap();
+      throw openingFailure(error);
     }
   }
 

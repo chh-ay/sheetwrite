@@ -247,6 +247,32 @@ export function stopEngine(cause: unknown, owner: number): SheetwriteError {
   return failure;
 }
 
+/** The first trap that no caller has handled yet. */
+let noted_trap: unknown;
+
+/** For a caller that handles a trap without stopping the engine. */
+export function forgetTrap(): void {
+  noted_trap = undefined;
+}
+
+/**
+ * Most callers stop the engine themselves, with a better error to throw. This finds the traps of
+ * all others, such as a read before an edit: it stops the engine once the running code has returned.
+ */
+function watch_for_traps(instance: defaultEngine.EngineInstance): void {
+  instance.onFailedCall((error) => {
+    if (instance !== engine_instance || noted_trap !== undefined || !isEngineTrap(error)) return;
+
+    noted_trap = error;
+    queueMicrotask(() => {
+      if (noted_trap !== undefined && instance === engine_instance) {
+        stopEngine(noted_trap, generation);
+      }
+      noted_trap = undefined;
+    });
+  });
+}
+
 /** What to throw for a failed engine call: a trap stops the engine, every other error stays as it is. */
 export function engineFailure(error: unknown, owner: number = generation): unknown {
   return isEngineTrap(error) ? stopEngine(error, owner) : error;
@@ -322,6 +348,7 @@ export async function loadEngine(source?: EngineSource, preload?: Preload): Prom
   initialization = (async () => {
     try {
       const instance = await createEngine(restart ?? source);
+      watch_for_traps(instance);
       engine_instance = instance;
       stopped_module = undefined;
     } finally {
@@ -446,6 +473,7 @@ export function prepareEngineInstance(): Promise<defaultEngine.EngineInstance> {
 
 /** Called only after every live store has successfully prepared its replacement. */
 export function replaceEngineInstance(instance: defaultEngine.EngineInstance): void {
+  watch_for_traps(instance);
   engine_instance = instance;
 }
 

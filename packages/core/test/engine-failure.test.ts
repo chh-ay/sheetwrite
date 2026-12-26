@@ -338,8 +338,59 @@ describe("restart after an engine failure", () => {
     expect(expect_engine_failed(failure).cause).toMatchObject({
       message: "a row was read above, at cells.rs:1",
     });
-    expect(await notice).toContain("Everything is here");
+    expect(await notice).toContain("If your last change is missing, make it again");
     expect(text_at(grid, 0)).toBe("typed");
+    grid.destroy();
+  });
+
+  it("keeps an open cell editor with its text, and stores it in the new engine", async () => {
+    const { grid } = await mount_kept_grid();
+    grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 2, col: 0 } });
+    grid.beginEdit(2, 0, "half");
+    // A change of somebody else, so that the next picture reads the cells.
+    grid.applyRemoteOperations([set_text("typed")]);
+    const editor = () => document.querySelector<HTMLTextAreaElement>("textarea.sheetwrite-editor")!;
+    const press_enter = () =>
+      editor().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    const read = spyOn(SheetwriteStore.prototype, "getVisibleWindow").mockImplementation(trap);
+
+    const failed = Promise.withResolvers<void>();
+    grid.on("engine-failed", () => {
+      read.mockRestore();
+      failed.resolve();
+    });
+    const notice = notice_with(grid, "had to restart");
+    grid.refresh();
+    await failed.promise;
+    // Somebody goes on typing while the new engine starts, and even presses Enter.
+    editor().value = "half done";
+    editor().dispatchEvent(new InputEvent("input", { bubbles: true }));
+    press_enter();
+    await notice;
+
+    expect(editor().value).toBe("half done");
+    expect(document.activeElement).toBe(editor());
+    press_enter();
+    expect(text_at(grid, 2)).toBe("half done");
+    grid.destroy();
+  });
+
+  it("restarts after a stop that whoever called the engine doesn't handle", async () => {
+    const { grid } = await mount_kept_grid();
+    grid.applyTransaction({ patches: [set_text("typed")] });
+    const failures: Array<GridEvents["engine-failed"]> = [];
+    grid.on("engine-failed", (event) => failures.push(event));
+    const { CellStore } = getEngine();
+    // It lies past the end of the engine's memory, so the engine really stops at it.
+    const nowhere = Object.assign(Object.create(CellStore.prototype), { __wbg_ptr: 0x7fff_fff0 });
+
+    const notice = notice_with(grid, "had to restart");
+    const error = caught(() => nowhere.getCell(0, 0, 0));
+
+    expect(await notice).toContain("If your last change is missing, make it again");
+    expect(failures.map((event) => event.error.cause)).toEqual([error]);
+    expect(text_at(grid, 0)).toBe("typed");
+    expect(grid.applyTransaction({ patches: [set_text("after")] }).status).toBe("applied");
     grid.destroy();
   });
 
@@ -411,7 +462,7 @@ describe("restart after an engine failure", () => {
     const notice = notice_with(grid, "had to restart");
     expect_engine_failed(caught(() => store.recalculateVolatile()));
 
-    expect(await notice).toContain("Everything is here");
+    expect(await notice).toContain("If your last change is missing, make it again");
     expect(text_at(grid, 0)).toBe("typed");
     grid.destroy();
   });

@@ -1180,6 +1180,8 @@ export class InteractionSessions {
         initial !== undefined || formula !== null ? null : current,
       ),
       focus,
+      // Only while the engine restarts: a grid that is only read closes its editor.
+      canCommit: () => !this.deps.readOnly(),
       onCommit: (value, navigate) => this.finish_edit(data_addr, value, navigate, opened),
       onCancel: () => this.end_editor(),
       onText: (value) => this.deps.editDraft.text(value),

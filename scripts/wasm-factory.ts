@@ -97,10 +97,12 @@ export async function generateWasmFactory(
     .replace(
       "    wasm.__wbindgen_start();\n",
       "    wasm.__wbindgen_start();\n    familyHook?.(instance);\n",
-    );
+    )
+    .replace("wasm = instance.exports;", "wasm = watched(instance.exports);");
   if (
     implementation.split("withFamilyPlaceholders(").length !== 3 ||
-    !implementation.includes("familyHook?.(instance);")
+    !implementation.includes("familyHook?.(instance);") ||
+    !implementation.includes("watched(instance.exports)")
   ) {
     throw new Error(`Unrecognized wasm-bindgen instantiation in ${glue_path}`);
   }
@@ -151,6 +153,23 @@ function withFamilyPlaceholders(imports) {
 
 export function createInstance(lazy = false) {
 let lazyWasm;
+let failedCall;
+
+// Each call into this engine goes through here, whoever makes it.
+function watched(exports) {
+    const calls = {};
+    for (const [name, value] of Object.entries(exports)) {
+        calls[name] = typeof value !== "function" ? value : (...given) => {
+            try {
+                return value(...given);
+            } catch (error) {
+                failedCall?.(error);
+                throw error;
+            }
+        };
+    }
+    return calls;
+}
 ${implementation}
 if (lazy) {
     // Public singleton exports stay synchronous without a second eager instance.
@@ -164,7 +183,7 @@ if (lazy) {
     wasm = lazyWasm;
 }
 
-return { ${exports.join(", ")}, init: __wbg_init, getModule: () => { if (!wasmModule) throw new Error("Engine is not initialized or has been retired"); return wasmModule; }, getMemory: () => { if (!wasm) throw new Error("Engine is not initialized or has been retired"); return wasm.memory; }, retire: () => { ${retire} } };
+return { ${exports.join(", ")}, init: __wbg_init, getModule: () => { if (!wasmModule) throw new Error("Engine is not initialized or has been retired"); return wasmModule; }, getMemory: () => { if (!wasm) throw new Error("Engine is not initialized or has been retired"); return wasm.memory; }, retire: () => { ${retire} }, onFailedCall: (listener) => { failedCall = listener; } };
 }
 `,
   );

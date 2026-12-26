@@ -2006,11 +2006,12 @@ export class GridImpl implements Grid {
         },
       };
       try {
-        this.sync_read_only_chrome(true);
+        this.sync_read_only_chrome(true, this.interactions.openEditor !== null);
       } finally {
         for (const fn of this.listeners["engine-failed"]) fn(event);
       }
-      if (!is_prevented) void this.restart_after_stop(stopped, was_read_only);
+      if (is_prevented) this.interactions.reconcile("read-only");
+      else void this.restart_after_stop(stopped, was_read_only);
     });
   }
 
@@ -2061,6 +2062,9 @@ export class GridImpl implements Grid {
   /** Shows the store again, whose workbook a new engine made, at the same place. */
   private resume(read_only: boolean): void {
     const selection = this.getSelection();
+    const editor = this.interactions.openEditor;
+    const draft = editor?.draft;
+    const has_focus = editor?.isFocused === true;
     this.engine_failure = null;
     this.engine_generation = engineGeneration();
     this.read_only = read_only;
@@ -2078,6 +2082,9 @@ export class GridImpl implements Grid {
     this.sync_read_only_chrome(read_only);
     this.setActiveSheet(this.active_sheet, true);
     if (selection) this.setSelection(selection);
+    if (!draft) return;
+    this.interactions.setEditText(draft.text, draft.caret, draft.caret);
+    if (has_focus) this.interactions.openEditor?.focus();
   }
 
   /**
@@ -5024,13 +5031,16 @@ export class GridImpl implements Grid {
     this.keep_document();
   }
 
-  /** Bring editors, tabs, the find bar and command state in line with `read_only`. */
-  private sync_read_only_chrome(read_only: boolean): void {
+  /**
+   * Bring editors, tabs, the find bar and command state in line with `read_only`. With
+   * `keeps_editor`, somebody can type on in the open cell editor while the engine restarts.
+   */
+  private sync_read_only_chrome(read_only: boolean, keeps_editor = false): void {
     this.sheet_tabs?.setReadOnly(read_only);
     this.dashboard_view?.sync();
     if (read_only) {
       this.cancel_auto_fit();
-      this.interactions.reconcile("read-only");
+      if (!keeps_editor) this.interactions.reconcile("read-only");
       this.notes?.dismiss();
     }
     this.aria_mirror.setReadOnly(read_only);
