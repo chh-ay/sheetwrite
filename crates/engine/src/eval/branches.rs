@@ -354,7 +354,12 @@ impl CellStore {
             }
             Pick::Value(value) => value,
         };
-        Ok(EvalMatrix::one_value(value))
+        match value {
+            Value::Error(error) => Err(error),
+            Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
+                Ok(EvalMatrix::one_value(value))
+            }
+        }
     }
 
     pub(super) fn branches_bound(

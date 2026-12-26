@@ -236,7 +236,7 @@ impl<'v> UniqueItems<'v> {
 }
 
 impl CellStore {
-    /// An array expression as one matrix. `None` for a scalar expression.
+    /// An array expression as one matrix; see [`Self::eval_array`].
     pub(super) fn eval_dynamic_array(
         &self,
         ast: &Ast,
@@ -250,8 +250,8 @@ impl CellStore {
     /// An array expression as rows of one base. The row steps (FILTER, SORT,
     /// UNIQUE, TAKE, DROP, CHOOSEROWS) pick rows of their argument's rows
     /// instead of copying them, and an array constant shares its values with
-    /// the formula tree; any other array is one computed matrix. `None` for a
-    /// scalar expression.
+    /// the formula tree; any other array is one computed matrix. See
+    /// [`Self::eval_array`] for `None`.
     pub(super) fn eval_rows(
         &self,
         ast: &Ast,
@@ -265,6 +265,10 @@ impl CellStore {
     /// The one array dispatch, built once per result form so that a caller
     /// that wants a matrix gets a computed one as it is, and a row step's
     /// argument keeps the rows of its base.
+    ///
+    /// `None` means that `ast` is no array expression. One that ends in a
+    /// single value, such as `LET(r,A1:A3,SUM(r))`, gives
+    /// [`EvalMatrix::one_value`].
     pub(super) fn eval_array<T: ArrayResult>(
         &self,
         ast: &Ast,
@@ -275,7 +279,12 @@ impl CellStore {
         if let Some(calls) = pass.results.existing_call_frame_mut() {
             calls.enter_array();
         }
-        let array = T::calculate(self, ast, EvalAt::new(sheet, depth), pass);
+        let array = T::calculate(self, ast, EvalAt::new(sheet, depth), pass).or_else(|| {
+            ast_produces_array(ast, pass.shapes(self.name_scope(sheet))).then(|| {
+                let value = self.eval_one_value(ast, sheet, pass, depth)?;
+                T::computed(value)
+            })
+        });
         if let Some(calls) = pass.results.existing_call_frame_mut() {
             calls.exit_array();
         }

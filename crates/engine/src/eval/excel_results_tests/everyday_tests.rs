@@ -86,6 +86,29 @@ fn typed_values_and_fractions_count_as_in_excel() {
 }
 
 #[test]
+fn an_array_expression_may_end_in_one_value_or_fail() {
+    assert_results_on(
+        &[&["1"], &["2"], &["3"]],
+        &[
+            ("=TYPE(A1:A3)", "64"),
+            ("=TYPE({5})", "64"),
+            ("=TYPE(LET(p,A1:A3,SUM(p)))", "1"),
+            ("=TYPE(LET(p,A1:A3,\"text\"))", "2"),
+            ("=TYPE(LET(p,A1:A3,INDEX(p,2))*3)", "1"),
+            ("=TYPE(IFERROR(LET(p,A1:A3,NA()),15))", "1"),
+            ("=TYPE(IF(TRUE,NA(),A1:A3))", "16"),
+            ("=TYPE(FILTER(A1:A3,A1:A3>99))", "16"),
+            ("=ROWS(VSTACK(IF(TRUE,NA(),A1:A3),1))", "#N/A"),
+            ("=EXPAND(IF(TRUE,NA(),A1:A3),2,2,0)", "#N/A"),
+            ("=LAMBDA(x,IFERROR(x,0))(FILTER(A1:A3,A1:A3>99))", "0"),
+            ("=LAMBDA(x,5)(FILTER(A1:A3,A1:A3>99))", "5"),
+            ("=LAMBDA(x,TYPE(x))(FILTER(A1:A3,A1:A3>99))", "16"),
+            ("=LAMBDA(x,ROWS(x))(FILTER(A1:A3,A1:A3>99))", "#CALC!"),
+        ],
+    );
+}
+
+#[test]
 fn lookups_read_modes_and_patterns_as_excel_does() {
     assert_results_on(
         LISTS,
