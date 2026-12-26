@@ -26,8 +26,8 @@
     },
     {
       "file": "packages/core/src/document-protocol.ts",
-      "lines": 3914,
-      "reason": "checks the workbook's plain style"
+      "lines": 3915,
+      "reason": "checks the workbook's plain style, and the name of a table that Excel's data model loads"
     },
     {
       "file": "packages/core/src/interaction-sessions.ts",
