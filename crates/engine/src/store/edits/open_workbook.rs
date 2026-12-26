@@ -214,6 +214,10 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         })
     }
 
+    fn shows_only_numbers(&self, cells: &SheetArea) -> bool {
+        self.read_results(|store| store.shows_only_numbers(cells))
+    }
+
     fn header_texts(&self, cells: &SheetArea) -> Result<Vec<String>, BlockError> {
         self.read_results(|store| store.header_texts(cells))
     }

@@ -134,6 +134,8 @@ record! {
         area: Area = "area",
         hides_header: bool = "hideHeader",
         has_totals: bool = "totals",
+        /// It showed a totals row before, which comes back as it was, also with blank cells.
+        had_totals: bool = "hadTotals",
         columns: TableColumns = "columns",
         style: Option<TableStyle> = "style",
         filter: Option<TableFilter> = "filter",
@@ -163,6 +165,7 @@ impl Table {
             area: area.with_lines(Lines::new(Axis::Column, area.first().col.index(), 1)?),
             hides_header: false,
             has_totals: false,
+            had_totals: false,
             columns: TableColumns::new(vec![first_column])?,
             style: None,
             filter: None,
@@ -312,6 +315,7 @@ impl Table {
 
         let filter = before.filter.clone().filter(|_| !self.hides_header);
         Self {
+            had_totals: !self.has_totals && (before.has_totals || before.had_totals),
             style: before.style.clone(),
             filter,
             sort_keys: before.sort_keys.clone(),

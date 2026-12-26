@@ -18,6 +18,7 @@ impl Table {
         Some(Self {
             area: Area::new(first, row_after(last)?),
             has_totals: true,
+            had_totals: false,
             ..shown
         })
     }
@@ -30,6 +31,7 @@ impl Table {
         Some(Self {
             area: Area::new(first, row_before(last)?),
             has_totals: false,
+            had_totals: true,
             ..hidden
         })
     }
@@ -61,7 +63,7 @@ impl Table {
             .iter()
             .map(|column| column.hidden_total.clone())
             .collect();
-        if hidden.iter().any(Option::is_some) {
+        if self.had_totals || hidden.iter().any(Option::is_some) {
             return hidden;
         }
 

@@ -422,6 +422,11 @@ fn format_number_shown(
     )
 }
 
+/// Whether the code shows this number as a date or a time.
+pub(crate) fn shows_date(number: f64, code: &str) -> bool {
+    matches!(section_for(number, code), Choice::Section(part, _) if parse_section(part).is_none())
+}
+
 /// The color number, 1 to 56, as in `[Red]` or `[Color 10]`; 0 without one.
 pub(crate) fn section_color(number: f64, code: &str) -> u8 {
     const NAMES: [&str; 8] = [

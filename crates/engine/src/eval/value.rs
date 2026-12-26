@@ -288,7 +288,7 @@ pub(super) fn whole_number_operand(value: &Value) -> Result<Option<f64>, Formula
     }
 }
 
-pub(super) fn format_basic_text(value: &Value, format: &str) -> Result<String, FormulaError> {
+pub(crate) fn format_basic_text(value: &Value, format: &str) -> Result<String, FormulaError> {
     if is_malformed(format) {
         return Err(if let Value::Error(error) = value {
             *error

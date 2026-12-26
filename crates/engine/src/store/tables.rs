@@ -161,6 +161,7 @@ impl CellStore {
                 area: area_between((first_row, first_column), (last_row, last_column))?,
                 hides_header: !header_row,
                 has_totals: totals_row,
+                had_totals: false,
                 columns: table_columns(&column_ids, &column_names)?,
                 style: None,
                 filter: None,

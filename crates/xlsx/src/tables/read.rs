@@ -29,6 +29,7 @@ struct Parsed {
     area: Area,
     hides_header: bool,
     has_totals: bool,
+    had_totals: bool,
     columns: Vec<TableColumn>,
     formulas: Vec<ColumnFormulas>,
     filter: Option<FileFilter>,
@@ -114,6 +115,7 @@ impl Parsed {
             area: parse_area(tag.attribute(b"ref")?.bytes())?,
             hides_header: !has_row(b"headerRowCount", true)?,
             has_totals: has_row(b"totalsRowCount", false)?,
+            had_totals: has_row(b"totalsRowShown", true)?,
             columns: Vec::new(),
             formulas: Vec::new(),
             filter: None,
@@ -169,6 +171,7 @@ impl Parsed {
             area: self.area,
             hides_header: self.hides_header,
             has_totals: self.has_totals,
+            had_totals: self.had_totals && !self.has_totals,
             columns: TableColumns::new(columns)?,
             style: self.style,
             // Its buttons are in the header.

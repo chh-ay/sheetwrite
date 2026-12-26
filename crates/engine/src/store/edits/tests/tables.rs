@@ -132,14 +132,33 @@ fn a_resized_table_shows_the_names_of_its_columns_and_formulas_follow() {
 
 #[test]
 fn a_cell_that_becomes_a_header_holds_the_text_that_it_showed() {
-    for (content, expected) in [
-        (write("Data!C1", "[[2024]]"), "2024"),
-        (write("Data!C1", r#"[[{"formula":"=1+1"}]]"#), "2"),
-        (write("Data!C1", "[[true]]"), "TRUE"),
-        (write("Data!C1", r##"[[{"error":"#DIV/0!"}]]"##), "#DIV/0!"),
+    for (content, code, expected) in [
+        (write("Data!C1", "[[2024]]"), "General", "2024"),
+        (
+            write("Data!C1", r#"[[{"formula":"=1+1"}]]"#),
+            "General",
+            "2",
+        ),
+        (write("Data!C1", "[[true]]"), "0.00", "TRUE"),
+        (
+            write("Data!C1", r##"[[{"error":"#DIV/0!"}]]"##),
+            "0.00",
+            "#DIV/0!",
+        ),
+        (write("Data!C1", "[[45293]]"), "m/d/yyyy", "1/2/2024"),
+        (write("Data!C1", "[[45293]]"), "dddd", "Tuesday"),
+        (write("Data!C1", "[[0.5]]"), "0%", "50%"),
+        (write("Data!C1", "[[1234.5]]"), "$#,##0.00", "$1,234.50"),
+        (write("Data!C1", "[[1.23456]]"), "0.00", "1.23"),
     ] {
         let mut store = store_with_table();
         assert_eq!(codes(&apply(&mut store, &content).0), []);
+        if code != "General" {
+            let format = format!(
+                r#"[{{"action":"setCellStyle","target":"Data!C1","style":{{"numberFormat":{{"code":"{code}"}}}}}}]"#
+            );
+            assert_eq!(codes(&apply(&mut store, &format).0), []);
+        }
 
         let (result, made) = apply(&mut store, &resize("Sales", "A1:C3"));
 

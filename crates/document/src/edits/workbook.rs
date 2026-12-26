@@ -227,8 +227,12 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// Whether a table or a defined name has it.
     fn is_table_name_taken(&self, name: &str) -> bool;
 
-    /// The names that these cells give as headers of a table, from left to right. Blank cells
-    /// give an empty one. The cells are loaded.
+    /// Whether these cells of one column show numbers and nothing else but blanks. A date
+    /// isn't a number here, and a blank column has none.
+    fn shows_only_numbers(&self, cells: &SheetArea) -> bool;
+
+    /// The names that these cells give as headers of a table, from left to right: what they
+    /// show, with their number formats. Blank cells give an empty one. The cells are loaded.
     ///
     /// # Errors
     ///

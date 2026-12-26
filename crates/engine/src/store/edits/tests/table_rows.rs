@@ -47,9 +47,19 @@ fn cells(store: &CellStore) -> [String; 7] {
     })
 }
 
-fn state(store: &CellStore) -> ([String; 7], Option<String>, String) {
-    let table = store.sheet_objects(0, "table");
-    (cells(store), table, formula_text(store, 0, 0, 3))
+#[derive(Debug, PartialEq)]
+struct State {
+    cells: [String; 7],
+    table: Option<String>,
+    sum: String,
+}
+
+fn state(store: &CellStore) -> State {
+    State {
+        cells: cells(store),
+        table: store.sheet_objects(0, "table"),
+        sum: formula_text(store, 0, 0, 3),
+    }
 }
 
 /// Makes the edit, and undoes and redoes it.
@@ -140,6 +150,52 @@ fn the_rows_of_a_table_come_and_go_with_what_they_showed() {
 }
 
 #[test]
+fn a_totals_row_comes_back_as_it_was_also_when_it_was_cleared() {
+    let subtotal = r#"{"formula":"=SUBTOTAL(109,Sales[Units])"}"#;
+    for (row, expected) in [
+        (
+            format!("[[7,{subtotal}]]"),
+            "7|=SUBTOTAL(109,Sales[Units])|beside",
+        ),
+        ("[[true,null]]".to_owned(), "TRUE||beside"),
+        ("[[null,null]]".to_owned(), "||beside"),
+    ] {
+        let mut store = store_with_table();
+        for edits in [
+            set_rows(r#""totals":true"#),
+            write("Data!A4:B4", &row),
+            set_rows(r#""totals":false"#),
+            set_rows(r#""totals":true"#),
+        ] {
+            make(&mut store, &edits);
+        }
+
+        assert_eq!(cells(&store)[3], expected, "{row}");
+    }
+}
+
+#[test]
+fn the_first_total_is_a_sum_only_for_a_column_of_numbers() {
+    let as_dates = r#"[{"action":"setCellStyle","target":"Data!B2:B3","style":{"numberFormat":{"code":"m/d/yyyy"}}}]"#;
+    for (edits, function) in [
+        (write("Data!B2:B3", "[[2],[4]]"), 109),
+        (write("Data!B2:B3", r#"[["a"],["b"]]"#), 103),
+        (write("Data!B2:B3", r#"[[2],["b"]]"#), 103),
+        (write("Data!B2:B3", r#"[["a"],[3]]"#), 103),
+        (write("Data!B2:B3", "[[null],[null]]"), 103),
+        (as_dates.to_owned(), 103),
+    ] {
+        let mut store = store_with_table();
+        assert_eq!(codes(&apply(&mut store, &edits).0), [], "{edits}");
+
+        make(&mut store, &set_rows(r#""totals":true"#));
+
+        let expected = format!("=SUBTOTAL({function},Sales[Units])");
+        assert_eq!(formula_text(&store, 0, 3, 1), expected, "{edits}");
+    }
+}
+
+#[test]
 fn rows_that_cant_change_are_named() {
     let mut store = store_with_table();
     for (edits, expected) in [
@@ -158,7 +214,10 @@ fn rows_that_cant_change_are_named() {
     }
 
     make(&mut store, &set_rows(r#""totals":true"#));
-    make(&mut store, &write("Data!A4", "[[7]]"));
+    make(
+        &mut store,
+        &write("Data!A4", r##"[[{"error":"#DIV/0!"}]]"##),
+    );
     let refused = check(&mut store, &set_rows(r#""totals":false"#));
     let expected = (ProblemCode::InvalidEdit, "Data!A4".to_owned());
     assert_eq!(codes(&refused), [expected]);

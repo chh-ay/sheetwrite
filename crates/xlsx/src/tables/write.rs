@@ -117,7 +117,10 @@ impl NewTable {
             .attribute("ref", table.area)
             .optional_attribute("headerRowCount", table.hides_header.then_some(false))
             .optional_attribute("totalsRowCount", table.has_totals.then_some(true))
-            .optional_attribute("totalsRowShown", (!table.has_totals).then_some(false))
+            .optional_attribute(
+                "totalsRowShown",
+                (!table.has_totals && !table.had_totals).then_some(false),
+            )
             .content();
         let mut list = root
             .child("tableColumns")

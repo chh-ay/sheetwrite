@@ -169,6 +169,11 @@ impl EditedWorkbook for FileEdits<'_> {
     }
 
     /// Asked only for a table.
+    fn shows_only_numbers(&self, _cells: &SheetArea) -> bool {
+        false
+    }
+
+    /// Asked only for a table.
     fn header_texts(&self, _cells: &SheetArea) -> Result<Vec<String>, BlockError> {
         Ok(Vec::new())
     }

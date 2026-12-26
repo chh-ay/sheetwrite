@@ -87,10 +87,10 @@ impl Planner<'_> {
             sheet,
             area: last_row(shown.area),
         };
-        let last_shows_number = total_cells(&table, row.area)
-            .last()
-            .is_some_and(|cell| self.shows_number(sheet, cell.first_data));
-        let totals = table.next_totals(last_shows_number);
+        let last_column = table.columns_with_cells().into_iter().flatten().last();
+        let last_holds_numbers = last_column
+            .is_some_and(|(_, data)| self.workbook.shows_only_numbers(&row.sheet_area(data)));
+        let totals = table.next_totals(last_holds_numbers);
         let written = self.new_totals(&row, &table, &totals)?;
 
         let down = LinesEdit::insert(Some(InsertShift::Down));
@@ -109,18 +109,6 @@ impl Planner<'_> {
             self.write_one(&cell, &new.input)?;
         }
         Ok(())
-    }
-
-    fn shows_number(&self, sheet: &EditedSheet, at: CellPos) -> bool {
-        let area = Area::new(at, at);
-        let cell = Target { sheet, area }.sheet_area(area);
-        let shown = self.workbook.copied_cells(&cell, true);
-        shown.is_some_and(|copied| {
-            matches!(
-                cell_of(&copied.content, area, at),
-                Some(BlockCell::Number(_))
-            )
-        })
     }
 
     fn new_totals(
@@ -175,12 +163,22 @@ impl Planner<'_> {
         self.check_loaded(row, &cells)?;
         let copied = self.workbook.copied_cells(&cells, false);
         let shown = copied.ok_or_else(|| not_possible(EditAction::SetTableRows))?;
+        let texts = self.header_texts(row)?;
 
-        let totals = total_cells(table, row.area).map(|cell| {
-            let content = cell_of(&shown.content, row.area, cell.at)
-                .ok_or_else(|| not_possible(EditAction::SetTableRows))?;
-            self.total_in(row, table, &cell, &content)
-        });
+        let totals = total_cells(table, row.area)
+            .zip(&texts)
+            .map(|(cell, text)| {
+                let content = cell_of(&shown.content, row.area, cell.at)
+                    .ok_or_else(|| not_possible(EditAction::SetTableRows))?;
+                // In Excel it is a text as soon as somebody types it there.
+                let is_typed_value = matches!(content, BlockCell::Number(_) | BlockCell::Bool(_));
+                let kept = if is_typed_value {
+                    BlockCell::Text(text)
+                } else {
+                    content
+                };
+                self.total_in(row, table, &cell, &kept)
+            });
         totals.collect()
     }
 
@@ -208,7 +206,6 @@ impl Planner<'_> {
                     Formula::new(&kept).map(ColumnTotal::Formula)
                 }
             }
-            // What Excel keeps of a typed number isn't recorded.
             BlockCell::Number(_)
             | BlockCell::Bool(_)
             | BlockCell::Error(_)
@@ -274,17 +271,8 @@ impl Planner<'_> {
     }
 
     fn hide_header(&mut self, sheet: &EditedSheet, table: Table) -> Result<(), Refusal> {
+        check_filter_shows_all(sheet, &table)?;
         let header = first_row(table.area);
-        // Excel shows the rows again. No edit can do that yet.
-        if table.filter.as_ref().is_some_and(TableFilter::hides_rows) {
-            return Err(invalid(
-                "The filter of this table hides rows, and its buttons are in the header."
-                    .to_owned(),
-                "Clear the conditions of the filter first.",
-                &A1Reference::new(Some(&sheet.name), header),
-            ));
-        }
-
         let hidden = table
             .without_header_row()
             .ok_or_else(|| not_possible(EditAction::SetTableRows))?;
@@ -314,6 +302,20 @@ fn total_cells(table: &Table, row: Area) -> impl Iterator<Item = TotalCell<'_>> 
             first_data: data.first(),
             at,
         })
+}
+
+/// Without its header or as plain cells, a table has no buttons that could bring back the
+/// rows that its filter hides. Excel shows them again, and no edit can do that yet.
+pub(super) fn check_filter_shows_all(sheet: &EditedSheet, table: &Table) -> Result<(), Refusal> {
+    if !table.filter.as_ref().is_some_and(TableFilter::hides_rows) {
+        return Ok(());
+    }
+
+    Err(invalid(
+        "The filter of this table hides rows, and its buttons are in the header.".to_owned(),
+        "Clear the conditions of the filter first.",
+        &A1Reference::new(Some(&sheet.name), first_row(table.area)),
+    ))
 }
 
 fn no_room(sheet: &EditedSheet, area: Area) -> Refusal {
