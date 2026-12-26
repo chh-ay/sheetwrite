@@ -4,8 +4,8 @@
 use rustc_hash::FxHashMap;
 use sheetwrite_base::{sheet_name_key, CellPos};
 use sheetwrite_document::{
-    book_key, BlockParts, Change, ChangeRefusal, Document, DocumentChanges, DocumentObject,
-    LinkedWorkbook, MadeBy, NoRoom, ObjectScope, ObjectType, OnDemandObject, SheetId,
+    book_key, BlockParts, Change, ChangeRefusal, Document, DocumentChanges, LinkedWorkbook, MadeBy,
+    NoRoom, ObjectScope, ObjectType, SheetId,
 };
 
 use super::undo_record::cell_at;
@@ -53,19 +53,11 @@ pub(super) fn changes_linked_workbooks(changes: &DocumentChanges) -> bool {
     objects.any(is_linked) || patched.any(is_linked)
 }
 
-fn linked_workbook(object: &DocumentObject) -> Option<&LinkedWorkbook> {
-    if let Some(OnDemandObject::LinkedWorkbook(workbook)) = object.on_demand() {
-        Some(workbook)
-    } else {
-        None
-    }
-}
-
 pub(super) fn linked_workbooks(document: &Document) -> impl Iterator<Item = &LinkedWorkbook> {
     document
         .objects()
         .iter(&ObjectScope::Workbook, ObjectType::LinkedWorkbook)
-        .filter_map(linked_workbook)
+        .filter_map(LinkedWorkbook::of)
 }
 
 /// Those with known cells, under the names that formulas use.
@@ -98,8 +90,8 @@ fn changed_workbooks<'d>(
         .chain(patched)
         .filter(|(key, _)| key.object_type == ObjectType::LinkedWorkbook)
         .map(|(key, before)| ChangedWorkbook {
-            before: before.and_then(linked_workbook),
-            now: document.objects().object(&key).and_then(linked_workbook),
+            before: before.and_then(LinkedWorkbook::of),
+            now: document.objects().object(&key).and_then(LinkedWorkbook::of),
         })
         .collect()
 }

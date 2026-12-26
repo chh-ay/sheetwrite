@@ -277,17 +277,31 @@ fn excels_rules_and_the_locks_decide_about_sheets() {
     changed(&mut store, r#"[{"action":"addSheet","sheetName":"New"}]"#);
     let locked = r#"{"id":"r1","areas":["A1"],"label":"Totals"}"#;
     put(&mut store, &[("protectedRange", locked)]);
-    let renamed =
-        r#"{"action":"updateSheetSettings","sheetName":"Data","settings":{"name":"Other"}}"#;
-    for edit in [last[0], renamed] {
-        assert_eq!(refused(&mut store, edit), ProblemCode::Protected, "{edit}");
+    assert_eq!(refused(&mut store, last[0]), ProblemCode::Protected);
+}
+
+/// None of these changes what is in a cell or how it looks.
+#[test]
+fn a_tab_gets_another_name_place_and_look_also_with_a_locked_cell() {
+    for settings in [
+        r#"{"name":"Other"}"#,
+        r#"{"tabIndex":1}"#,
+        r#"{"visibility":"hidden"}"#,
+        r#"{"frozenRowCount":3}"#,
+        r##"{"tabColor":"#00b050"}"##,
+    ] {
+        let mut store = two_sheets();
+        let locked = r#"{"id":"r1","areas":["A1"],"label":"Totals"}"#;
+        put(&mut store, &[("protectedRange", locked)]);
+        let before = everything(&store);
+
+        let edit = format!(
+            r#"[{{"action":"updateSheetSettings","sheetName":"Data","settings":{settings}}}]"#
+        );
+        let undo = changed(&mut store, &edit);
+        undone(&mut store, &undo);
+        assert_same(&everything(&store), &before, &edit);
     }
-    // Frozen lines change neither what is in cells nor how it looks.
-    let frozen =
-        r#"{"action":"updateSheetSettings","sheetName":"Data","settings":{"frozenRowCount":3}}"#;
-    changed(&mut store, &format!("[{frozen}]"));
-    let (again, _) = apply(&mut store, &format!("[{frozen}]"));
-    assert_eq!(again.status, EditStatus::Unchanged);
 }
 
 /// Recorded in Excel: Jan, Feb and Mar hold 1, 10 and 100, and Sum adds them up and reads
@@ -355,10 +369,8 @@ fn a_reference_over_several_sheets_changes_with_their_tabs_as_in_excel() {
 }
 
 #[test]
-fn a_tab_gets_a_color_also_with_a_locked_cell_and_loses_it_with_undo() {
+fn a_tab_gets_a_color_and_loses_it_with_undo() {
     let mut store = two_sheets();
-    let locked = r#"{"id":"r1","areas":["A1"],"label":"Totals"}"#;
-    put(&mut store, &[("protectedRange", locked)]);
     let color = |store: &CellStore| {
         let tabs = store.objects.document().tabs().as_slice();
         tabs[0].color.map(|own| to_json(&own))

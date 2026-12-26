@@ -6,6 +6,8 @@ use sheetwrite_base::sheet_name_key;
 use crate::column_id::is_a_name;
 use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
+use crate::object::DocumentObject;
+use crate::on_demand_object::OnDemandObject;
 use crate::record::{checked_list, checked_text, record};
 use crate::repeats::first_repeat;
 use crate::tabs::Tabs;
@@ -84,6 +86,17 @@ record! {
         address: LinkedWorkbookAddress = "address",
         names: LinkedNames = "names",
         sheets: LinkedSheets = "sheets",
+    }
+}
+
+impl LinkedWorkbook {
+    #[must_use]
+    pub fn of(object: &DocumentObject) -> Option<&Self> {
+        if let Some(OnDemandObject::LinkedWorkbook(workbook)) = object.on_demand() {
+            Some(workbook)
+        } else {
+            None
+        }
     }
 }
 

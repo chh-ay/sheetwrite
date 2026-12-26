@@ -37,7 +37,7 @@ use crate::sheet_protection::SheetProtection;
 use crate::sheet_settings::SettingsChange;
 use crate::sort_keys::SortKeys;
 use crate::sorted_rows::RowOrder;
-use crate::style::Style;
+use crate::style::{Font, Style};
 use crate::style_runs::StyleRuns;
 use crate::table::Table;
 use crate::tabs::{SheetKind, SheetVisibility, Tab, Tabs};
@@ -465,6 +465,10 @@ impl EditedWorkbook for Model {
         FrozenPanes::default()
     }
 
+    fn plain_font(&self) -> Font {
+        Font::default()
+    }
+
     fn has_settings(&self, _sheet_id: &SheetId, _change: &SettingsChange) -> bool {
         false
     }
@@ -760,6 +764,10 @@ impl EditedWorkbook for ModelInSteps<'_> {
 
     fn frozen_panes(&self, _sheet_id: &SheetId) -> FrozenPanes {
         FrozenPanes::default()
+    }
+
+    fn plain_font(&self) -> Font {
+        Font::default()
     }
 
     fn has_settings(&self, _sheet_id: &SheetId, _change: &SettingsChange) -> bool {

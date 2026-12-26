@@ -75,14 +75,6 @@ fn read_values(input: &mut Input<'_, '_>) -> Option<CellBlock> {
     }
 }
 
-fn linked_workbook(object: &DocumentObject) -> Option<&LinkedWorkbook> {
-    if let Some(OnDemandObject::LinkedWorkbook(workbook)) = object.on_demand() {
-        Some(workbook)
-    } else {
-        None
-    }
-}
-
 impl Planner<'_> {
     /// A sheet that isn't among `given` is gone from the other workbook.
     pub(super) fn set_linked_values(
@@ -93,7 +85,7 @@ impl Planner<'_> {
         let place = ObjectPlace::of_workbook();
         let before = self.object(&place, ObjectType::LinkedWorkbook, id)?;
         let known =
-            linked_workbook(&before).ok_or_else(|| not_possible(EditAction::SetLinkedValues))?;
+            LinkedWorkbook::of(&before).ok_or_else(|| not_possible(EditAction::SetLinkedValues))?;
 
         let given_sheets = given.iter().map(|sheet| self.linked_sheet(known, sheet));
         let sheets = LinkedSheets::new(given_sheets.collect()).ok_or_else(|| {
@@ -176,7 +168,8 @@ impl Planner<'_> {
     /// A link that gets the source of another one becomes one with it, as in Excel, and shows its
     /// values. Returns whether it did. Another file with the same name isn't the same source.
     pub(super) fn join_links(&mut self, before: &DocumentObject, after: &DocumentObject) -> bool {
-        let (Some(earlier), Some(changed)) = (linked_workbook(before), linked_workbook(after))
+        let (Some(earlier), Some(changed)) =
+            (LinkedWorkbook::of(before), LinkedWorkbook::of(after))
         else {
             return false;
         };
@@ -236,7 +229,7 @@ impl Planner<'_> {
 
     /// Nothing for another object.
     fn readers_of(&self, object: &DocumentObject) -> LinkReaders {
-        linked_workbook(object).map_or_else(LinkReaders::default, |workbook| {
+        LinkedWorkbook::of(object).map_or_else(LinkReaders::default, |workbook| {
             self.workbook
                 .readers_of_linked_workbook(workbook.name.as_str())
         })

@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal,
-    DocumentObject, EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit,
+    DocumentObject, EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit, Font,
     Formula, FormulaReference, FormulaReferences, FrozenPanes, LinkReaders, LinkedWorkbook,
     LockState, NameInLink, NewIds, NoOrder, NoTyping, ObjectChanges, ObjectId, ObjectKey,
     ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer,
@@ -149,6 +149,10 @@ impl EditedWorkbook for FileEdits<'_> {
     /// A file takes in no settings yet, see [`FileEdits`].
     fn frozen_panes(&self, _sheet_id: &SheetId) -> FrozenPanes {
         FrozenPanes::default()
+    }
+
+    fn plain_font(&self) -> Font {
+        Font::default()
     }
 
     fn has_settings(&self, _sheet_id: &SheetId, _change: &SettingsChange) -> bool {

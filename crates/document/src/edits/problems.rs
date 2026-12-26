@@ -293,7 +293,9 @@ pub(super) fn no_order_problem(reason: NoOrder, place: A1Reference) -> Problem {
     match reason {
         NoOrder::MergedCells => {
             let message = "To sort these rows, all merged cells need to have the same size.";
-            Problem::new(ProblemCode::SplitsMerge, message).at(place)
+            Problem::new(ProblemCode::SplitsMerge, message)
+                .with_hint("Unmerge them first.")
+                .at(place)
         }
         NoOrder::NotHere => not_possible_problem(EditAction::SortRows),
     }

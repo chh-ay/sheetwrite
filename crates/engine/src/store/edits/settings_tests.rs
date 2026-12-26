@@ -1,8 +1,8 @@
 //! Edits of rows and of a sheet's settings on a real store.
 
 use sheetwrite_document::{
-    EditStatus, FrozenColumnCount, FrozenPanes, FrozenRowCount, ProblemCode, RowSettings, SheetId,
-    SheetSettings,
+    ColumnSettings, EditStatus, FrozenColumnCount, FrozenPanes, FrozenRowCount, ProblemCode,
+    RowSettings, SheetId, SheetSettings,
 };
 
 use super::tests::{apply, codes, put, store};
@@ -59,6 +59,71 @@ fn rows_get_a_height_and_are_hidden_also_beside_a_locked_cell() {
     assert_eq!(settings(&store), SheetSettings::default());
 }
 
+/// The default font has 11 points, then 22. A digit is twice as wide in it.
+#[test]
+fn columns_get_a_width_in_digits_of_the_default_font() {
+    let set = |layout: &str| {
+        format!(r#"[{{"action":"setColumnLayout","target":"Data!B:C,E:E",{layout}}}]"#)
+    };
+    let mut store = store();
+    let column = |store: &CellStore, index: u32| {
+        let all = settings(store).columns;
+        all.get(index).cloned().unwrap_or_default()
+    };
+
+    let all_of_it = set(r#""widthInPixels":140,"hidden":true,"numberLocale":"de-DE""#);
+    let (result, made) = apply(&mut store, &all_of_it);
+    assert_eq!(
+        (result.status, codes(&result)),
+        (EditStatus::Changed, vec![])
+    );
+    for index in [1, 2, 4] {
+        let own = column(&store, index);
+        assert_eq!(own.width.unwrap().get().to_bits(), 20_f64.to_bits());
+        assert!(own.is_hidden, "{index}");
+        assert_eq!(own.number_locale.as_deref(), Some("de-DE"));
+    }
+    assert_eq!(column(&store, 3), ColumnSettings::default());
+    let (again, _) = apply(&mut store, &all_of_it);
+    assert_eq!(codes(&again)[0].0, ProblemCode::NoChange);
+
+    store
+        .set_plain_style(r#"{"font":{"name":"Calibri","size":22}}"#)
+        .unwrap();
+    let (_, narrower) = apply(&mut store, &set(r#""widthInPixels":140"#));
+    let own = column(&store, 1);
+    assert_eq!(own.width.unwrap().get().to_bits(), 10_f64.to_bits());
+    assert!(own.is_hidden && own.number_locale.is_some());
+
+    let (_, usual) = apply(
+        &mut store,
+        &set(r#""widthInPixels":null,"numberLocale":null"#),
+    );
+    let own = column(&store, 1);
+    assert_eq!((own.width, own.number_locale), (None, None));
+
+    for step in [usual, narrower, made] {
+        let undo = step.unwrap().changes.undo;
+        store.make_confirmed(undo.changes()).unwrap();
+    }
+    assert_eq!(settings(&store), SheetSettings::default());
+}
+
+/// How typed numbers read is part of what cells hold, and a width isn't.
+#[test]
+fn a_locked_cell_keeps_the_number_locale_of_its_column() {
+    let mut store = store();
+    let locked = r#"{"id":"r1","areas":["B4"],"label":"Totals"}"#;
+    put(&mut store, &[("protectedRange", locked)]);
+
+    let width = r#"[{"action":"setColumnLayout","target":"Data!B:B","widthInPixels":80}]"#;
+    assert_eq!(apply(&mut store, width).0.status, EditStatus::Changed);
+    let locale = r#"[{"action":"setColumnLayout","target":"Data!A:B","numberLocale":"de-DE"}]"#;
+    let (result, made) = apply(&mut store, locale);
+    assert_eq!(codes(&result)[0].0, ProblemCode::Protected);
+    assert!(made.is_none());
+}
+
 #[test]
 fn a_sheet_freezes_rows_and_keeps_its_frozen_columns() {
     let mut store = store();
@@ -85,8 +150,7 @@ fn a_sheet_freezes_rows_and_keeps_its_frozen_columns() {
 
 #[test]
 fn an_edit_of_settings_says_what_is_wrong_with_it() {
-    let mut store = store();
-    for (edit, code) in [
+    let wrong_edits = [
         (
             r#"{"action":"setRowLayout","target":"Data!A1:B2","hidden":true}"#,
             ProblemCode::InvalidEdit,
@@ -96,10 +160,22 @@ fn an_edit_of_settings_says_what_is_wrong_with_it() {
             ProblemCode::SheetNotFound,
         ),
         (
+            r#"{"action":"setColumnLayout","target":"Data!2:3","hidden":true}"#,
+            ProblemCode::InvalidEdit,
+        ),
+        // Excel's widest column has 256 digits of 7 pixels here.
+        (
+            r#"{"action":"setColumnLayout","target":"Data!A:A","widthInPixels":1793}"#,
+            ProblemCode::InvalidEdit,
+        ),
+        (
             r#"{"action":"updateSheetSettings","sheetName":"Gone","settings":{"frozenRowCount":1}}"#,
             ProblemCode::SheetNotFound,
         ),
-    ] {
+    ];
+
+    let mut store = store();
+    for (edit, code) in wrong_edits {
         let (result, made) = apply(&mut store, &format!("[{edit}]"));
         let found: Vec<_> = codes(&result).into_iter().map(|(own, _)| own).collect();
         assert_eq!(found, [code], "{edit}");

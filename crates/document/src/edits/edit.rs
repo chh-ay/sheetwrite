@@ -2,11 +2,12 @@ use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::JsonKind;
 
 use crate::address::A1Reference;
+use crate::column_width::WidthInPixels;
 use crate::edits::cell_input::{name_of, CellInputs};
 use crate::edits::link_plan::GivenLinkedSheet;
 use crate::edits::result::Problems;
 use crate::ids::ObjectId;
-use crate::line_settings::{HeightInPixels, HeightSource, RowHeight, RowPatch};
+use crate::line_settings::{ColumnPatch, HeightInPixels, HeightSource, RowHeight, RowPatch};
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{
@@ -128,10 +129,21 @@ pub enum Edit {
         /// Only the content without it, as Excel's Delete key does. Links go with it.
         parts: Option<ClearedParts>,
     },
+    /// Leaves the first content of the area, in its first cell.
+    MergeCells {
+        target: A1Reference,
+    },
     /// The target is whole rows.
     SetRowLayout {
         target: A1Reference,
         patch: RowPatch,
+    },
+    /// The target is whole columns.
+    SetColumnLayout {
+        target: A1Reference,
+        width: Option<NewWidth>,
+        /// The rest of what changes.
+        patch: ColumnPatch,
     },
     AddSheet(NewSheet),
     RemoveSheet {
@@ -142,10 +154,6 @@ pub enum Edit {
         /// The new name.
         name: Option<String>,
         settings: SheetSettingsUpdate,
-    },
-    /// Leaves the first content of the area, in its first cell.
-    MergeCells {
-        target: A1Reference,
     },
     SetObject(GivenObject),
     RemoveObject(NamedObject),
@@ -291,6 +299,24 @@ fn row_patch(fields: &Fields<'_, '_>) -> RowPatch {
     }
 }
 
+/// Only the workbook knows how many digits of its font that is.
+#[derive(Clone, Copy, Debug)]
+pub enum NewWidth {
+    /// `null` in JSON: as wide as the sheet's other columns.
+    Usual,
+    Pixels(WidthInPixels),
+}
+
+impl NewWidth {
+    fn from_fields(fields: &Fields<'_, '_>) -> Option<Self> {
+        let width = "widthInPixels";
+        fields.has(width).then(|| {
+            let pixels: Option<WidthInPixels> = fields.field(width);
+            pixels.map_or(Self::Usual, Self::Pixels)
+        })
+    }
+}
+
 const ACTION_CHARACTERS_MAX: usize = 64;
 
 /// Why an entry of the list is no edit.
@@ -348,12 +374,37 @@ impl Edit {
                     style: fields.field("style"),
                 }
             }
+            EditAction::MergeCells => {
+                let fields = Fields::open(input, &["action", "target"]);
+                Self::MergeCells {
+                    target: fields.field("target"),
+                }
+            }
             EditAction::SetRowLayout => {
                 let names = ["action", "target", "heightInPixels", "hidden"];
                 let fields = Fields::open(input, &names);
                 Self::SetRowLayout {
                     target: fields.field("target"),
                     patch: row_patch(&fields),
+                }
+            }
+            EditAction::SetColumnLayout => {
+                let names = [
+                    "action",
+                    "target",
+                    "widthInPixels",
+                    "hidden",
+                    "numberLocale",
+                ];
+                let fields = Fields::open(input, &names);
+                Self::SetColumnLayout {
+                    target: fields.field("target"),
+                    width: NewWidth::from_fields(&fields),
+                    patch: ColumnPatch {
+                        is_hidden: given(&fields, "hidden"),
+                        number_locale: given(&fields, "numberLocale"),
+                        ..ColumnPatch::default()
+                    },
                 }
             }
             EditAction::AddSheet => {
@@ -382,12 +433,6 @@ impl Edit {
                     sheet_name: fields.field("sheetName"),
                     name,
                     settings,
-                }
-            }
-            EditAction::MergeCells => {
-                let fields = Fields::open(input, &["action", "target"]);
-                Self::MergeCells {
-                    target: fields.field("target"),
                 }
             }
             EditAction::SetObject => {
@@ -452,9 +497,7 @@ impl Edit {
                     has_header_row: fields.field("hasHeaderRow"),
                 }
             }
-            EditAction::SetColumnLayout | EditAction::UpdateWorkbookSettings => {
-                Self::NotSupported(action)
-            }
+            EditAction::UpdateWorkbookSettings => Self::NotSupported(action),
         })
     }
 }

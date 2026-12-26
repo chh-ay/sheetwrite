@@ -52,8 +52,8 @@ pub(super) struct PlannedList {
     pub(super) moved_cells: Vec<NewPlace>,
     pub(super) problems: Vec<Problem>,
     pub(super) is_refused: bool,
-    /// Whether [`Self::take_changes`] has given out any.
-    has_taken_changes: bool,
+    /// Once they are taken.
+    has_changes: bool,
     edit_index: u32,
     written_cell_count: u64,
     formula_byte_count: usize,
@@ -62,7 +62,7 @@ pub(super) struct PlannedList {
 impl PlannedList {
     /// The changes so far, to make them before the next edit is planned.
     pub(super) fn take_changes(&mut self) -> Vec<AllowedChange> {
-        self.has_taken_changes |= !self.changes.is_empty();
+        self.has_changes |= !self.changes.is_empty();
         std::mem::take(&mut self.changes)
     }
 
@@ -70,10 +70,9 @@ impl PlannedList {
         self.edit_index
     }
 
-    /// Once all changes are taken. Settings, objects and tabs change without a written
-    /// cell, and rows can go from the end of a sheet without a moved one.
+    /// Moves too, also when no cell moved: rows can go from the end of a sheet.
     pub(super) const fn has_changes(&self) -> bool {
-        !self.is_refused && self.has_taken_changes
+        !self.is_refused && self.has_changes
     }
 
     /// For the whole list, whatever its other edits are.
@@ -147,6 +146,11 @@ impl Planner<'_> {
                 Ok(())
             }
             Edit::SetRowLayout { target, patch } => self.add_row_layout(&target, patch),
+            Edit::SetColumnLayout {
+                target,
+                width,
+                patch,
+            } => self.add_column_layout(&target, width, patch),
             Edit::AddSheet(new) => self.add_sheet(&new),
             Edit::RemoveSheet { sheet_name } => self.remove_sheet(&sheet_name),
             Edit::UpdateSheetSettings {
@@ -157,6 +161,7 @@ impl Planner<'_> {
             Edit::SetObject(object) => self.set_object(object),
             Edit::RemoveObject(object) => self.remove_object(object),
             Edit::ClearCells { target, parts } => self.clear_parts(&target, parts.as_ref()),
+            Edit::MergeCells { target } => self.merge_cells(&target),
 
             Edit::InsertCells { target, shift } => {
                 self.insert_or_delete(&target, LinesEdit::insert(shift))
@@ -174,7 +179,6 @@ impl Planner<'_> {
                 keys,
                 has_header_row,
             } => self.sort_rows(&target, &keys, has_header_row == Some(true)),
-            Edit::MergeCells { target } => self.merge_cells(&target),
             Edit::SetLinkedValues { id, sheets } => self.set_linked_values(id, sheets),
             Edit::BreakLinks { ids } => self.break_links(ids),
             Edit::NotSupported(action) => Err(not_possible(action)),
