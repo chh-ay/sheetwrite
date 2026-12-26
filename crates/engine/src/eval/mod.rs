@@ -116,6 +116,8 @@ pub(crate) use array::{
 use clipped_range::ClippedRange;
 pub(crate) use criteria::{sum_range_extent, Criterion};
 pub(crate) use date::excel_date_parts;
+#[cfg(test)]
+pub(crate) use dependency::CELLS_LOOKED_UP;
 pub(crate) use dependency::{all_readers, always_calculated_formulas, build_dep_index, DepIndex};
 use dependency::{collect_affected_formulas, order_formulas, OrderInputs};
 use functions::{

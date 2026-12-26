@@ -1,6 +1,7 @@
 //! `alwaysCalculatedCells` against workbooks Excel saved: the cells it lists
 //! are the ones Excel marks `ca="1"`.
 
+use crate::eval::CELLS_LOOKED_UP;
 use crate::store::CellStore;
 
 /// The cells of `sheet` that `alwaysCalculatedCells` lists, as `(row, column)`, sorted.
@@ -81,6 +82,29 @@ fn formulas_that_read_the_filled_cells_of_a_volatile_array_are_calculated_always
         listed(&mut store, sheet),
         [(0, 0), (0, 2), (1, 2), (2, 2), (4, 2), (5, 2), (6, 2)]
     );
+}
+
+/// With 500 other formulas the search goes through the three cells, otherwise through what all
+/// formulas read. Both find the same readers, and 20,000 cells aren't looked up one by one.
+#[test]
+fn readers_of_a_large_array_are_found_without_a_lookup_per_cell() {
+    for (rows, others) in [(3, 0), (3, 500), (20_000, 0)] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(6, 20_000);
+        store.set_formula(sheet, 0, 0, &format!("=RANDARRAY({rows})"), 0);
+        store.set_formula(sheet, 0, 2, "=A2*2", 0);
+        store.set_formula(sheet, 1, 2, "=SUM(A2:A3)", 0);
+        store.set_formula(sheet, 2, 2, "=SUM(B1:B3)", 0);
+        for row in 0..others {
+            store.set_formula(sheet, row, 4, &format!("=F{}+1", row + 1), 0);
+        }
+        store.commit_sources();
+
+        CELLS_LOOKED_UP.with(|count| count.set(0));
+        assert_eq!(listed(&mut store, sheet), [(0, 0), (0, 2), (1, 2)]);
+        let counted = CELLS_LOOKED_UP.with(std::cell::Cell::get);
+        assert!(counted <= 20, "{rows} rows: {counted} lookups");
+    }
 }
 
 /// A workbook whose formulas are neither volatile nor circular lists

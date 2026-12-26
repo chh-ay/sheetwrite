@@ -89,6 +89,12 @@ enum FilledCells {
     Ignored,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The cells whose readers were looked up one by one, so tests can limit them.
+    pub(crate) static CELLS_LOOKED_UP: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 struct DirtyWalk<'a> {
     sheets: &'a [SheetData],
     slots: &'a FormulaStore,
@@ -140,11 +146,40 @@ impl<'a> DirtyWalk<'a> {
             return;
         };
 
-        let columns = spill.anchor.1..=spill.col_end;
-        let cells = (spill.anchor.0..=spill.row_end)
-            .flat_map(|row| columns.clone().map(move |column| (row, column)));
-        for cell in cells {
-            self.readers(AbsCellKey::from_local(formula.sheet, cell));
+        self.readers_in(formula.sheet, spill.rect());
+    }
+
+    /// Selects the readers of every cell in `rect`, going through the cells
+    /// or through the whole index, whichever takes less time.
+    fn readers_in(&mut self, sheet: SheetHandle, rect: DirtyRect) {
+        // One cell took about 60 ns to look up, and one entry of the index
+        // 1 to 2 ns to pass.
+        const ENTRIES_PER_CELL: u128 = 32;
+        let index = self.index;
+        let entries = (index.exact_sources + index.range_groups.len()) as u128;
+        if entries > rect.area() * ENTRIES_PER_CELL {
+            for cell in rect.cells() {
+                self.readers(AbsCellKey::from_local(sheet, cell));
+            }
+            return;
+        }
+
+        for (cell, readers) in index.exact_sources_of(sheet) {
+            if rect.contains(cell.local()) {
+                self.select_readers(readers);
+            }
+        }
+        for (group, entry) in index.range_groups.iter().enumerate() {
+            let range = entry.range;
+            let read = DirtyRect {
+                row_start: range.row_start,
+                col_start: range.col_start,
+                row_end: range.row_end,
+                col_end: range.col_end,
+            };
+            if range.sheet == sheet && rect.intersects(read) {
+                self.fire_group(group);
+            }
         }
     }
 
@@ -172,6 +207,8 @@ impl<'a> DirtyWalk<'a> {
     }
 
     fn readers(&mut self, cell: AbsCellKey) {
+        #[cfg(test)]
+        CELLS_LOOKED_UP.with(|count| count.set(count.get() + 1));
         let index = self.index;
         self.select_readers(index.exact_readers(cell));
         index.collect_matching_range_groups(cell, &mut self.range_matches, &mut self.row_matches);
@@ -235,31 +272,19 @@ impl<'a> DirtyWalk<'a> {
     }
 
     fn seed_rectangles(&mut self, seed: SheetHandle, rects: &[DirtyRect]) {
-        const ENUMERATED_RECT_CELLS: u64 = 4096;
+        const ENUMERATED_RECT_CELLS: u128 = 4096;
         let Some(sheet) = self.sheets.get(seed.index()) else {
             return;
         };
         let index = self.index;
-        let area = |rect: &DirtyRect| {
-            (u64::from(rect.row_end - rect.row_start) + 1)
-                .saturating_mul(u64::from(rect.col_end - rect.col_start) + 1)
-        };
-        let registered_sources = (sheet.formulas.len() as u64)
-            .saturating_add(index.exact_sources as u64)
-            .saturating_add(index.range_groups.len() as u64);
-        let walked_cells = rects
-            .iter()
-            .map(area)
-            .filter(|&cells| cells <= ENUMERATED_RECT_CELLS)
-            .fold(0u64, u64::saturating_add);
+        let registered_sources =
+            (sheet.formulas.len() + index.exact_sources + index.range_groups.len()) as u128;
+        let areas = rects.iter().map(|rect| rect.area());
+        let walked_cells: u128 = areas.filter(|&area| area <= ENUMERATED_RECT_CELLS).sum();
         let walks_cells = walked_cells <= registered_sources;
-        let is_small = |rect: &DirtyRect| walks_cells && area(rect) <= ENUMERATED_RECT_CELLS;
-        let small_cells = rects.iter().filter(|rect| is_small(rect)).flat_map(|rect| {
-            (rect.row_start..=rect.row_end).flat_map(move |row| {
-                (rect.col_start..=rect.col_end).map(move |column| (row, column))
-            })
-        });
-        for cell in small_cells {
+        let is_small = |rect: &DirtyRect| walks_cells && rect.area() <= ENUMERATED_RECT_CELLS;
+        let small = rects.iter().filter(|rect| is_small(rect));
+        for cell in small.flat_map(|rect| rect.cells()) {
             self.seed_cell(AbsCellKey::from_local(seed, cell));
         }
         if !rects.iter().any(|rect| !is_small(rect)) {
@@ -276,25 +301,8 @@ impl<'a> DirtyWalk<'a> {
         for cell in sheet.formulas.keys().filter(|&cell| contains(cell)) {
             self.select_cell(AbsCellKey::from_local(seed, cell));
         }
-        for (cell, readers) in index.exact_sources_of(seed) {
-            if contains(cell.local()) {
-                self.select_readers(readers);
-            }
-        }
-        for (group, entry) in index.range_groups.iter().enumerate() {
-            let range = entry.range;
-            if range.sheet == seed
-                && rects.iter().filter(|rect| !is_small(rect)).any(|rect| {
-                    rect.intersects(DirtyRect {
-                        row_start: range.row_start,
-                        col_start: range.col_start,
-                        row_end: range.row_end,
-                        col_end: range.col_end,
-                    })
-                })
-            {
-                self.fire_group(group);
-            }
+        for &rect in rects.iter().filter(|rect| !is_small(rect)) {
+            self.readers_in(seed, rect);
         }
     }
 }

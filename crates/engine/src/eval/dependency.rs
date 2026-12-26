@@ -23,6 +23,8 @@ pub(crate) use dirty_walk::all_readers;
 pub(crate) use dirty_walk::always_calculated_formulas;
 pub(super) use dirty_walk::collect_affected_formulas;
 pub(crate) use dirty_walk::visit_direct_readers;
+#[cfg(test)]
+pub(crate) use dirty_walk::CELLS_LOOKED_UP;
 use node_states::NodeStates;
 pub(super) use order::order_formulas;
 pub(super) use order::OrderInputs;
