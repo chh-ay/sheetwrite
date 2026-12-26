@@ -774,6 +774,58 @@ fn a_new_result_is_doubtful_where_the_old_one_already_differed() {
     );
 }
 
+/// Excel calculates them with every edit. If they kept the file's results, a new sum over them
+/// would not fit the cells that it adds.
+#[test]
+fn results_that_follow_the_clock_are_renewed_with_an_edit() {
+    let unrelated = "<c r=\"B1\"><f>1+1</f><v>99</v></c>";
+    let yesterday = [
+        json!({"cell": "Data!C1", "formula": "=TODAY()+A1", "saved": 46_024, "calculated": 46_025}),
+        json!({"cell": "Data!D1", "formula": "=C1*2", "saved": 92_048, "calculated": 92_050}),
+    ];
+    let sum =
+        json!({"cell": "Data!H1", "formula": "=SUM(C1:D1)", "saved": null, "calculated": 138_075});
+
+    for (saved_days, renewed) in [([46_024, 92_048], &yesterday[..]), ([46_025, 92_050], &[])] {
+        for (value, new_result) in [
+            (json!({"formula": "=SUM(C1:D1)"}), Some(&sum)),
+            (json!(5), None),
+        ] {
+            let rows = format!(
+                "<row r=\"1\"><c r=\"A1\"><v>2</v></c>{unrelated}\
+                 <c r=\"C1\"><f>TODAY()+A1</f><v>{}</v></c>\
+                 <c r=\"D1\"><f>C1*2</f><v>{}</v></c></row>",
+                saved_days[0], saved_days[1]
+            );
+            let book = one_sheet("clock.xlsx", &rows);
+            let edits = write_edits(
+                "clock.json",
+                &json!([{"action": "writeCells", "target": "Data!H1", "values": value}]),
+            );
+            let output = new_path("clock-saved.xlsx");
+            let command = [
+                "edit",
+                &book,
+                "--edits",
+                &edits,
+                "--now",
+                "2026-01-01T00:00",
+            ];
+
+            let (exit_code, report) =
+                run_for_json(&[&command[..], &["--output", &output]].concat());
+
+            assert_eq!(exit_code, 0, "{report}");
+            let expected: Vec<_> = renewed.iter().chain(new_result).collect();
+            assert_eq!(report["results"]["changes"], json!(expected), "{report}");
+            let xml = sheet_xml(&output);
+            let saved = "<f>TODAY()+A1</f><v>46025</v></c><c r=\"D1\"><f>C1*2</f><v>92050</v></c>";
+            assert!(xml.contains(saved), "{xml}");
+            assert!(xml.contains(unrelated), "{xml}");
+        }
+    }
+}
+
 /// `NOW()` differs from the file at any time, which says nothing about the engine.
 #[test]
 fn a_result_that_no_edit_reaches_stays_and_is_named_when_ours_differs() {

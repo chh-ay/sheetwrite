@@ -120,7 +120,9 @@ impl<'a> Calculation<'a> {
             calculation.leave_unreached(workbook, earlier);
         } else {
             for formula in &mut calculation.formulas {
-                formula.kind = ResultKind::NotReached;
+                if formula.kind != ResultKind::Circular {
+                    formula.kind = ResultKind::NotReached;
+                }
             }
         }
         calculation.missing_zone = start.missing_zone.filter(|_| follows_zone);
@@ -161,8 +163,9 @@ impl<'a> Calculation<'a> {
         Ok(())
     }
 
-    /// Marks the formulas that keep the file's result: those that don't depend on the edits, and
-    /// those whose result was right in the file and is still the same.
+    /// Marks the formulas that keep the file's result: those that depend neither on the edits nor
+    /// on the clock or random numbers, and those whose result was right in the file and is still
+    /// the same.
     fn leave_unreached(&mut self, workbook: &WorkbookFile, mut earlier: CellStore) {
         let spills_before = spills_of(workbook, &earlier);
         let before = spills_by_place(&spills_before);
@@ -198,17 +201,18 @@ impl<'a> Calculation<'a> {
 
             let is_renewed =
                 was.is_stale() && dependent.contains(&(formula.sheet_index, formula.at));
-            // The clock explains the other differences.
-            if formula.kind != ResultKind::ChangesByItself {
+            // Excel calculates these with every edit, and a new formula may read them.
+            let changes_by_itself = formula.kind == ResultKind::ChangesByItself;
+            if !changes_by_itself {
                 formula.doubtful_before = was.from_file;
             }
-            if !was.is_changed && !is_renewed {
+            if !was.is_changed && !is_renewed && !changes_by_itself {
                 formula.kind = ResultKind::NotReached;
             }
             let is_small_change = formula.kind == ResultKind::OtherLastDigits;
             let is_in_other_cells =
                 formula.kind == ResultKind::Same && (was.fills_other || is_renewed);
-            if is_small_change || is_in_other_cells {
+            if is_small_change || is_in_other_cells || changes_by_itself {
                 formula.kind = ResultKind::Different;
             }
         }
