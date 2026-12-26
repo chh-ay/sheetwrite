@@ -83,6 +83,8 @@ pub struct SheetReader<'a, I> {
     shared: Shared<'a>,
     phase: Phase,
     next_row: u32,
+    /// The format of the current row, or 0.
+    row_style: u32,
     tiles: Tiles,
     filled: FilledColumns,
     value: String,
@@ -143,6 +145,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
             shared,
             phase: Phase::BeforeCells,
             next_row: 0,
+            row_style: 0,
             tiles: Tiles::default(),
             filled: FilledColumns::default(),
             value: String::new(),
@@ -232,6 +235,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
                     Ok((row, settings))
                 });
                 let (row, settings) = parsed.map_err(|fault| self.xml.locate(fault))?;
+                self.row_style = settings.style.unwrap_or(0);
                 settings.add_to(&mut self.rows);
 
                 self.read_row(row, formulas)
@@ -313,8 +317,10 @@ impl<'a, I: Input> SheetReader<'a, I> {
             return self.tiles.set(cell.at, cell.style, Value::Blank, None);
         }
 
-        // Without it, the column's format would show here.
-        if is_filled || self.column_style(cell.at.col.index()) != 0 {
+        // Without it, the format of the row or the column would show here.
+        let is_in_formatted_line =
+            self.row_style != 0 || self.column_style(cell.at.col.index()) != 0;
+        if is_filled || is_in_formatted_line {
             return self.tiles.set_plain_blank(cell.at);
         }
         Ok(())
@@ -379,12 +385,6 @@ impl<'a, I: Input> SheetReader<'a, I> {
             self.problems.report(DATA_TABLE, Some(cell.at));
         }
 
-        // The file has a value here too, but it belongs to the formula that fills the area.
-        let is_filled = formula.is_none() && self.filled.contains(cell.at);
-        if is_filled {
-            return self.set_blank(cell, true);
-        }
-
         let rich_error = self.shared.rich_errors.get(cell.rich_value).filter(|_| {
             cell.kind == CellType::Error && self.value == CellError::Value.shown_text()
         });
@@ -409,6 +409,12 @@ impl<'a, I: Input> SheetReader<'a, I> {
                 .map_err(|fault| self.xml.locate(fault))?,
         };
         let Some(kind) = formula else {
+            // The file has a value here too, but it belongs to the formula that fills the area.
+            if self.filled.contains(cell.at) {
+                self.tiles.set_filled(cell.at, value)?;
+                return self.set_blank(cell, true);
+            }
+
             return if matches!(value, Value::Blank) {
                 self.set_blank(cell, false)
             } else {

@@ -3,7 +3,7 @@ use std::io::{self, Write};
 use serde::Serialize;
 use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::Area;
-use sheetwrite_document::{A1Reference, BlockCell, Problem, ProblemCode, ProblemSeverity};
+use sheetwrite_document::{A1Reference, Problem, ProblemCode, ProblemSeverity};
 
 use crate::arguments::CalculationArguments;
 use crate::calculation::{CalculatedFormula, Calculation, ResultKind};
@@ -139,25 +139,25 @@ fn cell_errors(workbook: &WorkbookFile) -> Vec<Problem> {
     for sheet in &workbook.sheets {
         let mut errors: Vec<_> = sheet
             .cells()
+            .chain(sheet.filled_cells())
             .filter_map(|(at, cell)| {
                 let error = CellContent::value_of(cell).filter(CellContent::is_error)?;
-                Some((at, error, cell))
+                Some((at, error))
             })
             .collect();
-        errors.sort_unstable_by_key(|(at, ..)| (at.col, at.row));
+        errors.sort_unstable_by_key(|(at, _)| (at.col, at.row));
 
-        let runs = errors.chunk_by(|(above, one, _), (below, other, _)| {
+        let runs = errors.chunk_by(|(above, one), (below, other)| {
             above.col == below.col && above.row.index() + 1 == below.row.index() && one == other
         });
         for run in runs {
-            let [(first, error, cell), ..] = run else {
+            let [(first, error), ..] = run else {
                 continue;
             };
-            let last = run.last().map_or(*first, |(at, ..)| *at);
-            let message = if let BlockCell::Formula(formula) = cell {
-                format!("{} shows {error}.", formula.text())
-            } else {
-                format!("{error} was entered.")
+            let last = run.last().map_or(*first, |(at, _)| *at);
+            let message = match sheet.formula_behind(*first) {
+                Some(formula) => format!("{formula} shows {error}."),
+                None => format!("{error} was entered."),
             };
 
             let problem = Problem::new(ProblemCode::CellError, message)

@@ -2,7 +2,7 @@ use std::io::{self, Write};
 
 use serde::Serialize;
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, Axis};
+use sheetwrite_base::{Area, Axis, CellPos};
 use sheetwrite_document::{A1Reference, AffectedFormulas, Problem, ProblemCode};
 use sheetwrite_xlsx::Visibility;
 
@@ -179,16 +179,25 @@ fn rows_of(sheet: &FileSheet, area: Area, wants_formulas: bool) -> Vec<Vec<CellC
     let (row_count, column_count) = size_of(area);
     let mut rows = vec![vec![CellContent::Blank; column_count]; row_count];
 
-    for (at, cell) in sheet.cells().filter(|(at, _)| area.contains(*at)) {
+    let mut show = |at: CellPos, content| {
         let row = usize_from_u32(at.row.index() - area.first().row.index());
         let column = usize_from_u32(at.col.index() - area.first().col.index());
-        let content = if wants_formulas {
-            CellContent::input_of(cell)
-        } else {
-            CellContent::value_of(cell).unwrap_or(CellContent::Blank)
-        };
-
         rows[row][column] = content;
+    };
+
+    if wants_formulas {
+        for (at, cell) in sheet.cells().filter(|(at, _)| area.contains(*at)) {
+            show(at, CellContent::input_of(cell));
+        }
+        return rows;
+    }
+
+    let cells = sheet.cells().chain(sheet.filled_cells());
+    for (at, cell) in cells.filter(|(at, _)| area.contains(*at)) {
+        show(
+            at,
+            CellContent::value_of(cell).unwrap_or(CellContent::Blank),
+        );
     }
 
     rows

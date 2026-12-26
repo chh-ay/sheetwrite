@@ -22,9 +22,12 @@ pub struct PlacedBlock {
     pub first: CellPos,
     pub block: CellBlock,
     /// The cells without a value of their own that the file has with format 0: a formula fills
-    /// them, or their column has another format. In `block` they look like cells the file doesn't
-    /// have.
+    /// them, or their row or column has another format. In `block` they look like cells the file
+    /// doesn't have.
     pub plain_blanks: Vec<CellPos>,
+    /// What the file saved in the cells that a formula fills. In `block` they are blank, because
+    /// their values belong to the formula. As large as `block`, and `None` without such a cell.
+    pub filled: Option<CellBlock>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -62,10 +65,17 @@ struct Tile {
     first: CellPos,
     row_count: u32,
     cell_count: u32,
+    size: BlockSize,
+    content: Content,
+    plain_blanks: Vec<CellPos>,
+    filled: Option<Content>,
+}
+
+#[derive(Debug)]
+struct Content {
     builder: CellBlockBuilder,
     /// The shared strings this block already has.
     shared: FxHashMap<u32, TextId>,
-    plain_blanks: Vec<CellPos>,
 }
 
 impl Tiles {
@@ -84,6 +94,11 @@ impl Tiles {
             tile.plain_blanks.push(at);
             Ok(())
         })
+    }
+
+    /// Keeps what the file saved in a cell that a formula fills.
+    pub(super) fn set_filled(&mut self, at: CellPos, value: Value<'_>) -> Result<()> {
+        self.change_tile(at, |tile| tile.set_filled(at, value))
     }
 
     /// Sets a cell. Its row is the one of the cell before or further down.
@@ -141,8 +156,9 @@ impl Strip {
 
         Some(PlacedBlock {
             first: tile.first,
-            block: tile.builder.finish(),
+            block: tile.content.builder.finish(),
             plain_blanks: tile.plain_blanks,
+            filled: tile.filled.map(|content| content.builder.finish()),
         })
     }
 }
@@ -162,14 +178,22 @@ impl Tile {
             },
             row_count,
             cell_count: 0,
-            builder: CellBlockBuilder::new(size, BlockParts::ContentAndStyles)?,
-            shared: FxHashMap::default(),
+            size,
+            content: Content::new(size, BlockParts::ContentAndStyles)?,
             plain_blanks: Vec::new(),
+            filled: None,
         })
     }
 
     const fn reaches(&self, at: CellPos) -> bool {
         at.row.index() < self.first.row.index() + self.row_count
+    }
+
+    const fn offset_of(&self, at: CellPos) -> CellOffset {
+        CellOffset {
+            row: at.row.index() - self.first.row.index(),
+            column: at.col.index() - self.first.col.index(),
+        }
     }
 
     fn set(
@@ -179,21 +203,41 @@ impl Tile {
         value: Value<'_>,
         formula: Option<Formula<'_>>,
     ) -> Result<()> {
-        let offset = CellOffset {
-            row: at.row.index() - self.first.row.index(),
-            column: at.col.index() - self.first.col.index(),
-        };
+        let offset = self.offset_of(at);
         self.cell_count += 1;
 
-        let source = self.source(value)?;
+        let source = self.content.source(value)?;
         let content = match formula {
-            Some(new) => self.formula(new, source)?,
+            Some(new) => self.content.formula(new, source)?,
             None => source,
         };
 
-        self.builder.set_content(offset, content)?;
-        self.builder.set_style(offset, style)?;
+        self.content.builder.set_content(offset, content)?;
+        self.content.builder.set_style(offset, style)?;
         Ok(())
+    }
+
+    fn set_filled(&mut self, at: CellPos, value: Value<'_>) -> Result<()> {
+        let offset = self.offset_of(at);
+        let content = match &mut self.filled {
+            Some(content) => content,
+            None => self
+                .filled
+                .insert(Content::new(self.size, BlockParts::Content)?),
+        };
+
+        let source = content.source(value)?;
+        content.builder.set_content(offset, source)?;
+        Ok(())
+    }
+}
+
+impl Content {
+    fn new(size: BlockSize, parts: BlockParts) -> Result<Self> {
+        Ok(Self {
+            builder: CellBlockBuilder::new(size, parts)?,
+            shared: FxHashMap::default(),
+        })
     }
 
     fn source(&mut self, value: Value<'_>) -> Result<CellSource> {
