@@ -33,7 +33,7 @@ impl CellStore {
         let sheet_id = &self.pivot_of_document(id.as_str())?.start_cell.sheet_id;
         Some(SheetArea {
             sheet_id: sheet_id.clone(),
-            area: area_of(shown)?,
+            area: area_of(shown),
         })
     }
 

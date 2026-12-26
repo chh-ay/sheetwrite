@@ -1,5 +1,6 @@
 //! Pivots that the document has, beside the same ones that `setPivots` sends.
 
+use sheetwrite_base::{Col, Row};
 use sheetwrite_document::{
     from_json, to_json, Change, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope,
     ObjectType, PivotFieldId, SheetCell, SheetId,
@@ -515,17 +516,26 @@ fn labels_and_values_of_a_pivot_have_formats_and_buttons() {
     );
 
     // Row Labels, region 0, quarter 0, both values, both subtotals of region 0, region 1 and so on.
-    // A filter of the sheet hides two of these rows.
+    // The view is sorted, and a filter of the sheet hides two of these rows.
     let sheet = SheetId::new("output").unwrap();
+    let rows = |indexes: &[u32]| -> Vec<_> {
+        let all = indexes.iter();
+        all.map(|&index| Row::new(index).unwrap()).collect()
+    };
+    let columns = [0, 1, 2].map(|index| Col::new(index).unwrap());
     let cells = VisibleCells {
-        rows: &[1, 2, 5, 6, 40],
-        columns: 0..3,
+        rows: &rows(&[40, 6, 5, 2, 1]),
+        columns: &columns,
     };
     let below = VisibleCells {
-        rows: &[40, 41],
-        columns: 0..3,
+        rows: &rows(&[41, 40]),
+        columns: &columns,
     };
-    let found = store.pivot_formats(&sheet, &cells).unwrap();
+    let without_labels = VisibleCells {
+        columns: &[columns[0], columns[2]],
+        ..cells
+    };
+    let found = store.pivot_formats(&sheet, cells).unwrap();
     let codes: Vec<_> = found
         .places
         .chunks(3)
@@ -542,27 +552,32 @@ fn labels_and_values_of_a_pivot_have_formats_and_buttons() {
         codes,
         [
             String::from("- - -"),
-            format!("- {region} -"),
-            String::from(r#"- - {"builtIn":10}"#),
             format!(r#"- {region} {{"code":"0.000"}}"#),
+            String::from(r#"- - {"builtIn":10}"#),
+            format!("- {region} -"),
             String::from("- - -"),
         ]
     );
-    assert_eq!(store.pivot_formats(&sheet, &below), None);
+    let found = store.pivot_formats(&sheet, without_labels).unwrap();
+    let with_format: Vec<_> = found.places.iter().map(Option::is_some).collect();
+    let [none, value] = [[false, false], [false, true]];
+    assert_eq!(with_format, [none, value, value, none, none].concat());
+    assert_eq!(store.pivot_formats(&sheet, below), None);
 
-    let [pivot] = &store.pivots_in_view(&sheet, &cells)[..] else {
+    let [pivot] = &store.pivots_in_view(&sheet, cells)[..] else {
         panic!("one pivot is in view");
     };
     assert_eq!(to_json(&pivot.area), r#""B2:C16""#);
     let depths = pivot.row_depths.iter();
     let depths: Vec<_> = depths.map(|one| (one.row.index(), one.depth)).collect();
-    assert_eq!(depths, [(2, 1), (5, 2), (6, 1)]);
+    assert_eq!(depths, [(6, 1), (5, 2), (2, 1)]);
     let buttons = pivot.buttons.iter();
     let buttons: Vec<_> = buttons
         .map(|one| (to_json(&one.cell), one.is_collapsed, one.depth))
         .collect();
     assert_eq!(buttons, [(String::from(r#""B3""#), false, 1)]);
-    assert_eq!(store.pivots_in_view(&sheet, &below), []);
+    assert_eq!(store.pivots_in_view(&sheet, without_labels)[0].buttons, []);
+    assert_eq!(store.pivots_in_view(&sheet, below), []);
 }
 
 #[test]

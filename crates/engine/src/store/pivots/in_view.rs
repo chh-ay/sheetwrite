@@ -1,46 +1,47 @@
 //! What the visible part of a sheet shows of its pivots, besides their values.
 
-use std::ops::Range;
-
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{
-    BuiltInFormat, NumberFormat, ObjectId, Pivot as DocumentPivot, PivotValueId, PivotValueSource,
-    SheetId,
+    BuiltInFormat, NumberFormat, ObjectId, ObjectScope, ObjectType, Pivot as DocumentPivot,
+    PivotValueId, PivotValueSource, SheetId,
 };
 
+use super::from_document::pivot_of;
 use super::{Pivot, SourceRef};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::pivot::{CellArea, CellPath, PivotCache, PivotLayout, GROUP_FIELD_BASE};
-use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
 use crate::store::CellStore;
 use crate::types::CellKey;
 
-/// Hidden rows aren't among them, so the rows are a list.
-#[derive(Clone, Debug)]
-pub struct VisibleCells<'r> {
-    /// Ascending.
-    pub rows: &'r [u32],
-    pub columns: Range<u32>,
+/// In the order in which they are shown: a sorted view has its rows in any order, and hidden rows
+/// and columns are missing.
+#[derive(Clone, Copy, Debug)]
+pub struct VisibleCells<'v> {
+    pub rows: &'v [Row],
+    pub columns: &'v [Col],
 }
 
-impl VisibleCells<'_> {
-    /// Which places of `rows` are rows of `shown`.
-    fn rows_in(&self, shown: SpillRange) -> Range<usize> {
-        let first = self.rows.partition_point(|&row| row < shown.anchor.0);
-        first..self.rows.partition_point(|&row| row <= shown.row_end)
+impl<'v> VisibleCells<'v> {
+    /// Those in `shown`, each with its place among all.
+    fn rows_in(self, shown: SpillRange) -> impl Iterator<Item = (usize, Row)> + 'v {
+        let rows = self.rows.iter().copied().enumerate();
+        rows.filter(move |(_, row)| (shown.anchor.0..=shown.row_end).contains(&row.index()))
+    }
+
+    /// Those in `shown`, each with its place among all.
+    fn columns_in(self, shown: SpillRange) -> impl Iterator<Item = (usize, Col)> + 'v {
+        let columns = self.columns.iter().copied().enumerate();
+        columns
+            .filter(move |(_, column)| (shown.anchor.1..=shown.col_end).contains(&column.index()))
     }
 
     /// Those in `shown`, each with its place among all, row by row.
-    fn cells_in(&self, shown: SpillRange) -> impl Iterator<Item = (usize, CellKey)> + '_ {
-        let Range { start, end } = self.columns;
-        let columns = start.max(shown.anchor.1)..end.min(shown.col_end + 1);
-        self.rows_in(shown).flat_map(move |at| {
-            let first = at * self.columns.len();
-            columns.clone().map(move |column| {
-                let place = first + usize_from_u32(column - start);
-                (place, (self.rows[at], column))
-            })
+    fn cells_in(self, shown: SpillRange) -> impl Iterator<Item = (usize, CellKey)> + 'v {
+        self.rows_in(shown).flat_map(move |(row_at, row)| {
+            let first = row_at * self.columns.len();
+            let columns = self.columns_in(shown);
+            columns.map(move |(at, column)| (first + at, (row.index(), column.index())))
         })
     }
 }
@@ -64,9 +65,9 @@ pub struct PivotInView {
     /// With the blank row below them.
     pub report_filter_row_count: u32,
     pub label_column_count: u32,
-    /// Of the visible rows below the header.
+    /// Of the visible rows below the header, in the order shown.
     pub row_depths: Vec<PivotRowDepth>,
-    /// In the visible rows. There are none when the pivot hides them.
+    /// In the visible cells. There are none when the pivot hides them.
     pub buttons: Vec<PivotButton>,
 }
 
@@ -99,21 +100,20 @@ impl CellStore {
     pub fn pivot_formats(
         &self,
         sheet_id: &SheetId,
-        cells: &VisibleCells<'_>,
+        cells: VisibleCells<'_>,
     ) -> Option<PivotFormats> {
-        let sheet = self.tabs.with_id(sheet_id)?;
         let mut found = PivotFormats {
             formats: Vec::new(),
             places: Vec::new(),
         };
 
-        for (pivot, shown) in self.shown_pivots_on(sheet) {
+        for (of_document, pivot, shown) in self.shown_pivots_on(sheet_id) {
             let mut seen = cells.cells_in(shown).peekable();
             if seen.peek().is_none() {
                 continue;
             }
-            let Some(((cache, layout), own)) = self.answers_of(pivot).zip(self.own_formats(pivot))
-            else {
+            let formats = self.own_formats(of_document, pivot);
+            let Some(((cache, layout), own)) = self.answers_of(pivot).zip(formats) else {
                 continue;
             };
             let count = cells.rows.len() * cells.columns.len();
@@ -128,76 +128,35 @@ impl CellStore {
     }
 
     /// Those that have some of the cells.
-    pub fn pivots_in_view(&self, sheet_id: &SheetId, cells: &VisibleCells<'_>) -> Vec<PivotInView> {
-        let Some(sheet) = self.tabs.with_id(sheet_id) else {
-            return Vec::new();
-        };
-        let pivots = self.shown_pivots_on(sheet);
-        let seen = pivots.filter(|&(_, shown)| cells.cells_in(shown).next().is_some());
-        seen.filter_map(|(pivot, shown)| {
-            self.pivot_in_view(pivot, shown, &cells.rows[cells.rows_in(shown)])
+    pub fn pivots_in_view(&self, sheet_id: &SheetId, cells: VisibleCells<'_>) -> Vec<PivotInView> {
+        let pivots = self.shown_pivots_on(sheet_id);
+        let seen = pivots.filter(|&(_, _, shown)| cells.cells_in(shown).next().is_some());
+        seen.filter_map(|(of_document, pivot, shown)| {
+            let (cache, layout) = self.answers_of(pivot)?;
+            Some(pivot_in_view(of_document, (cache, layout), shown, cells))
         })
         .collect()
     }
 
-    /// `seen` are the visible rows of its output, at least one.
-    fn pivot_in_view(&self, pivot: &Pivot, shown: SpillRange, seen: &[u32]) -> Option<PivotInView> {
-        let (cache, layout) = self.answers_of(pivot)?;
-        let (first_row, first_column) = shown.anchor;
-        let body = first_row + u32_from_usize(layout.header_rows);
-        let row_depths = seen.iter().filter(|&&row| row >= body).filter_map(|&row| {
-            Some(PivotRowDepth {
-                row: Row::new(row)?,
-                depth: cache.row_depth(layout, usize_from_u32(row - body))?,
-            })
-        });
-
-        let from_first = |row: u32| usize_from_u32(row - first_row);
-        let lines = from_first(*seen.first()?)..from_first(*seen.last()?) + 1;
-        let listed = if self
-            .pivot_of_document(&pivot.saved.id)?
-            .hides_expand_buttons
-        {
-            Vec::new()
-        } else {
-            cache.expand_buttons(layout, lines)
-        };
-        let buttons = listed.into_iter().filter_map(|button| {
-            let row = first_row + button.row;
-            seen.binary_search(&row).ok()?;
-            Some(PivotButton {
-                cell: CellPos {
-                    row: Row::new(row)?,
-                    col: Col::new(first_column + button.column)?,
-                },
-                is_collapsed: button.is_collapsed,
-                depth: button.depth,
-            })
-        });
-
-        Some(PivotInView {
-            pivot_id: ObjectId::new(&pivot.saved.id)?,
-            area: area_of(shown)?,
-            header_row_count: u32_from_usize(layout.header_rows),
-            report_filter_row_count: u32_from_usize(layout.page_rows),
-            label_column_count: u32_from_usize(layout.label_cols),
-            row_depths: row_depths.collect(),
-            buttons: buttons.collect(),
+    /// Those of the document that show no error, with their output.
+    fn shown_pivots_on<'s>(
+        &'s self,
+        sheet_id: &'s SheetId,
+    ) -> impl Iterator<Item = (&'s DocumentPivot, &'s Pivot, SpillRange)> {
+        let objects = self.document().objects();
+        let pivots = objects.iter(&ObjectScope::Workbook, ObjectType::Pivot);
+        let on_sheet = pivots
+            .filter_map(pivot_of)
+            .filter(move |pivot| pivot.start_cell.sheet_id == *sheet_id);
+        on_sheet.filter_map(|of_document| {
+            let pivot = self.pivot_in_cells(of_document.id.as_str())?;
+            let shown = pivot.attempt.filter(|_| pivot.error().is_none())?;
+            Some((of_document, pivot, shown))
         })
     }
 
-    /// Those of the document that show no error, with their output.
-    fn shown_pivots_on(&self, sheet: SheetHandle) -> impl Iterator<Item = (&Pivot, SpillRange)> {
-        let registry = self.pivots.as_deref();
-        let pivots = registry.and_then(|own| own.sheets.get(&sheet));
-        let own = pivots.into_iter().flatten();
-        own.filter(|pivot| pivot.saved.is_of_document && pivot.error().is_none())
-            .filter_map(|pivot| Some((pivot, pivot.attempt?)))
-    }
-
     /// `None` when all are General.
-    fn own_formats(&self, pivot: &Pivot) -> Option<OwnFormats> {
-        let of_document = self.pivot_of_document(&pivot.saved.id)?;
+    fn own_formats(&self, of_document: &DocumentPivot, pivot: &Pivot) -> Option<OwnFormats> {
         let definition = &pivot.calculation.built_from.plan.definition;
         let of_source = |fields: &[usize]| -> Vec<_> {
             fields
@@ -232,6 +191,46 @@ impl CellStore {
             source.first,
             source.col_start + u32_from_usize(field),
         )
+    }
+}
+
+fn pivot_in_view(
+    of_document: &DocumentPivot,
+    (cache, layout): (&PivotCache, &PivotLayout),
+    shown: SpillRange,
+    cells: VisibleCells<'_>,
+) -> PivotInView {
+    let (first_row, first_column) = shown.anchor;
+    let mut row_depths = Vec::new();
+    let mut buttons = Vec::new();
+    for (_, row) in cells.rows_in(shown) {
+        let line = usize_from_u32(row.index() - first_row);
+        let below_header = line.checked_sub(layout.header_rows);
+        let depth = below_header.and_then(|at| cache.row_depth(layout, at));
+        row_depths.extend(depth.map(|of_row| PivotRowDepth { row, depth: of_row }));
+        if of_document.hides_expand_buttons {
+            continue;
+        }
+
+        for button in cache.expand_buttons(layout, line..line + 1) {
+            let mut columns = cells.columns.iter();
+            let visible = columns.find(|column| column.index() == first_column + button.column);
+            buttons.extend(visible.map(|&column| PivotButton {
+                cell: CellPos { row, col: column },
+                is_collapsed: button.is_collapsed,
+                depth: button.depth,
+            }));
+        }
+    }
+
+    PivotInView {
+        pivot_id: of_document.id.clone(),
+        area: area_of(shown),
+        header_row_count: u32_from_usize(layout.header_rows),
+        report_filter_row_count: u32_from_usize(layout.page_rows),
+        label_column_count: u32_from_usize(layout.label_cols),
+        row_depths,
+        buttons,
     }
 }
 
@@ -273,18 +272,20 @@ fn value_format(pivot: &DocumentPivot, id: &PivotValueId) -> Option<NumberFormat
     is_share.then(percent)?
 }
 
-pub(super) fn area_of(shown: SpillRange) -> Option<Area> {
-    let corner = |row: u32, column: u32| {
-        Some(CellPos {
-            row: Row::new(row)?,
-            col: Col::new(column)?,
-        })
+#[expect(
+    clippy::expect_used,
+    reason = "a pivot without its area would vanish without a word"
+)]
+pub(super) fn area_of(shown: SpillRange) -> Area {
+    let corner = |row: u32, column: u32| CellPos {
+        row: Row::new(row).expect("an output ends on the sheet"),
+        col: Col::new(column).expect("an output ends on the sheet"),
     };
     let (first_row, first_column) = shown.anchor;
-    Some(Area::new(
-        corner(first_row, first_column)?,
-        corner(shown.row_end, shown.col_end)?,
-    ))
+    Area::new(
+        corner(first_row, first_column),
+        corner(shown.row_end, shown.col_end),
+    )
 }
 
 fn path_of(

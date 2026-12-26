@@ -265,7 +265,8 @@ impl<'a> ModelRows<'a> {
         found.number_format.clone().map(NumberFormat::Code)
     }
 
-    /// The cell's own, else that of its column. `None` is General.
+    /// The cell's own, else that of its column. `None` is General. Rows have no formats on this
+    /// branch; #2428 brings them, with one function that asks all three, and replaces this one.
     pub(crate) fn format_at(
         &self,
         sheet: SheetHandle,

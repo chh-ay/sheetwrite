@@ -22,7 +22,7 @@ struct PlacedPivot {
     anchor: CellKey,
 }
 
-fn pivot_of(object: &DocumentObject) -> Option<&DocumentPivot> {
+pub(super) fn pivot_of(object: &DocumentObject) -> Option<&DocumentPivot> {
     let OnDemandObject::Pivot(pivot) = object.on_demand()? else {
         return None;
     };
