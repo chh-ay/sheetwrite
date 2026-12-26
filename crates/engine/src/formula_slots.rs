@@ -3,7 +3,6 @@
 mod saved_formulas;
 
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::eval::KnownList;
 use rustc_hash::FxHashMap;
 pub(crate) use saved_formulas::ChangedFormulas;
 pub(crate) use saved_formulas::SavedFormula;
@@ -12,9 +11,7 @@ use saved_formulas::SavedFormulas;
 use crate::calc::{for_each_table_ref, unresolved_sheet_names, Ast, TableRows};
 use crate::convert::{div_floor, rem_floor};
 use crate::sheet_handle::SheetHandle;
-use crate::types::{
-    AbsCellKey, CellKey, CellRange, EvalResult, FormulaEntry, FormulaError, FormulaResult,
-};
+use crate::types::{AbsCellKey, CellKey, CellRange, EvalResult, FormulaEntry};
 
 const NO_FREE_SLOT: u32 = u32::MAX;
 const BITS_PER_WORD: usize = u64::BITS as usize;
@@ -27,7 +24,7 @@ const DOUBLING_SLOT_LIMIT: usize = 4096;
 // Entry pages hold one membership word of ids (64 slots) each. Growth adds a
 // page and never moves the entries of earlier pages. It is also the smallest
 // location capacity.
-const SLOT_PAGE_LEN: usize = BITS_PER_WORD;
+pub(crate) const SLOT_PAGE_LEN: usize = BITS_PER_WORD;
 
 /// The location capacity after `len` slots fill it. Every capacity is a step
 /// of one eighth from the last, so a large store keeps the same bounded
@@ -867,8 +864,7 @@ pub(crate) struct FormulaResults {
     pub(crate) unfinished: crate::eval::UnfinishedFormulas,
     /// Set in a pass that has spills.
     pub(crate) spill_pass: Option<Box<crate::eval::SpillPass>>,
-    range_sums: RangeSums,
-    lookups: crate::eval::LookupStates,
+    kept: crate::eval::KeptRanges,
     /// Pass state most passes never use. Boxed and created on first use, so
     /// the workspace the store keeps between passes grows by one pointer, and
     /// dropped with the pass.
@@ -883,11 +879,6 @@ struct PassScratch {
     regexes: PassRegexes,
     /// LAMBDA parameter values of the calls in progress.
     call_frame: crate::eval::analysis::lambda::CallFrame,
-    /// Sorted numbers of the literal ranges LARGE, SMALL and RANK.EQ share.
-    ordered_ranges: crate::eval::OrderedRanges,
-    /// The results of ranges with formulas.
-    settled_ranges: crate::eval::SettledStore,
-    remembered_lists: crate::eval::RememberedLists,
 }
 
 /// Compiled regex programs one pass keeps at once. Formulas that alternate
@@ -910,59 +901,6 @@ struct PassRegex {
     pattern: String,
     insensitive: bool,
     regex: std::rc::Rc<crate::regular_expression::Program>,
-}
-
-/// The sums of single-range `SUM` formulas in one pass, by range group id.
-/// Formulas over the same literal-only range read one ordered scan, so each
-/// gets the same additions in the same order. A range with formula or spill
-/// cells is not kept: its values can change within the pass.
-///
-/// `slots` maps a group to its entry and is valid only where `sums` holds that
-/// group, so a pass clears only `sums`.
-#[derive(Default)]
-struct RangeSums {
-    slots: Vec<u32>,
-    sums: Vec<GroupSum>,
-    /// The last shared sum read or stored. Readers of one range usually
-    /// evaluate in a row, so they skip the group lookup.
-    last: Option<RangeSum>,
-}
-
-#[derive(Clone, Copy)]
-struct GroupSum {
-    group: u32,
-    sum: FormulaResult<f64>,
-}
-
-#[derive(Clone, Copy)]
-struct RangeSum {
-    range: CellRange,
-    sum: FormulaResult<f64>,
-}
-
-impl RangeSums {
-    fn get(&self, group: usize) -> Option<Result<f64, FormulaError>> {
-        let slot = *self.slots.get(group)? as usize;
-        self.sums
-            .get(slot)
-            .filter(|stored| stored.group as usize == group)
-            .map(|stored| stored.sum)
-    }
-
-    fn insert(&mut self, group: usize, groups: usize, sum: Result<f64, FormulaError>) {
-        if self.slots.len() != groups {
-            self.slots.resize(groups, 0);
-            self.slots.shrink_to_fit();
-        }
-        let Some(slot) = self.slots.get_mut(group) else {
-            return;
-        };
-        *slot = self.sums.len() as u32;
-        self.sums.push(GroupSum {
-            group: group as u32,
-            sum,
-        });
-    }
 }
 
 impl FormulaResults {
@@ -1004,28 +942,14 @@ impl FormulaResults {
     /// for formulas that are not settled yet. No settled range outlives it.
     pub(crate) fn set_final_inputs(&mut self, is_final: bool) {
         self.has_final_inputs = is_final;
-        if let Some(scratch) = &mut self.scratch {
-            scratch.remembered_lists.clear();
-        }
-        self.drop_settled_ranges();
-    }
-
-    fn drop_settled_ranges(&mut self) {
-        let Some(scratch) = &mut self.scratch else {
-            return;
-        };
-        if !scratch.settled_ranges.is_empty() {
-            scratch.settled_ranges.clear();
-            scratch.remembered_lists.clear();
-            self.lookups.clear();
-        }
+        self.kept.end_final_inputs();
     }
 
     /// Settled ranges hold only settled results, so they go with one, and so do
     /// the searches that rest on them.
     fn forget_settled(&mut self, id: FormulaId) {
         if self.settled.remove(id) {
-            self.drop_settled_ranges();
+            self.kept.drop_results();
         }
     }
 
@@ -1108,112 +1032,22 @@ impl FormulaResults {
         !self.pulled.is_empty()
     }
 
-    /// The shared sum of `range` when it was the last range shared.
+    /// What the pass keeps about ranges, for a reader of `range`. `None` when the
+    /// running formula has to read the cells itself, because a spill changed one of
+    /// them after an earlier run.
     #[inline]
-    pub(crate) fn last_range_sum(&self, range: CellRange) -> Option<Result<f64, FormulaError>> {
-        self.range_sums
-            .last
-            .filter(|last| last.range == range)
-            .map(|last| last.sum)
-    }
-
-    /// The shared sum of range group `group` in this pass, which becomes the
-    /// last shared range.
-    pub(crate) fn range_sum(
-        &mut self,
-        range: CellRange,
-        group: usize,
-    ) -> Option<Result<f64, FormulaError>> {
-        let sum = self.range_sums.get(group)?;
-        self.range_sums.last = Some(RangeSum { range, sum });
-        Some(sum)
-    }
-
-    /// Shares the sum of a literal-only range group for the rest of the pass;
-    /// `groups` is the index's group count.
-    pub(crate) fn share_range_sum(
-        &mut self,
-        range: CellRange,
-        group: usize,
-        groups: usize,
-        sum: Result<f64, FormulaError>,
-    ) {
-        self.range_sums.insert(group, groups, sum);
-        self.range_sums.last = Some(RangeSum { range, sum });
-    }
-
-    /// Counts a search of `list`, and gives its search state once it is searched
-    /// so often that an index pays off. An index over `settled` values counts
-    /// towards their limit; without room there is none.
-    pub(crate) fn list_index(
-        &mut self,
-        (list, part): (KnownList, crate::eval::ListPart),
-        settled: Option<usize>,
-    ) -> Option<&crate::eval::SearchState> {
-        let scratch = self.scratch.get_or_insert_with(Box::default);
-        let state = match list {
-            KnownList::Shared(group, groups) => self.lookups.get(group, groups, part),
-            KnownList::Alone(range) => scratch.remembered_lists.get(range, part)?,
-        };
-        if !state.counts_to_index() {
+    pub(crate) fn kept(&mut self, range: CellRange) -> Option<&mut crate::eval::RangeStores> {
+        if self.unfinished.watches(range) {
             return None;
         }
-        let needed = settled.map_or(0, |entries| entries * crate::eval::INDEX_ENTRY_BYTES);
-        if *state.index_bytes() < needed {
-            if !scratch.settled_ranges.charge(needed) {
-                return None;
-            }
-            *state.index_bytes() = needed;
-        }
-        Some(&state.search)
+        Some(self.kept.of(range, self.spill_pass.as_deref_mut()))
     }
 
-    /// What the pass knows about a part of `list`. `None` when it no longer
-    /// remembers a range that one formula reads.
-    pub(crate) fn list_state(
-        &mut self,
-        list: KnownList,
-        part: crate::eval::ListPart,
-    ) -> Option<&mut crate::eval::LookupRangeState> {
-        match list {
-            KnownList::Shared(group, groups) => Some(self.lookups.get(group, groups, part)),
-            KnownList::Alone(range) => {
-                let scratch = self.scratch.as_deref_mut()?;
-                scratch.remembered_lists.get(range, part)
-            }
-        }
-    }
-
-    /// Remembers a range that one formula reads. Gives whether the pass has just
-    /// read a range with the same start.
-    pub(crate) fn remember_list(&mut self, range: CellRange) -> bool {
-        let scratch = self.scratch.get_or_insert_with(Box::default);
-        let (is_repeated, freed) = scratch.remembered_lists.remember(range);
-        scratch.settled_ranges.give_back(freed);
-        is_repeated
-    }
-
-    pub(crate) fn settled_store(&mut self) -> &mut crate::eval::SettledStore {
-        &mut self.scratch.get_or_insert_with(Box::default).settled_ranges
-    }
-
-    /// The sorted numbers this pass keeps for range group `group`.
-    pub(crate) fn ordered_range(&self, group: usize) -> Option<crate::eval::OrderedRange> {
-        self.scratch.as_deref()?.ordered_ranges.get(group)
-    }
-
-    /// Keeps the sorted numbers of range group `group` for the rest of the
-    /// pass; `groups` is the index's group count.
-    pub(crate) fn share_ordered_range(
-        &mut self,
-        group: usize,
-        groups: usize,
-        sorted: crate::eval::OrderedRange,
-    ) {
-        self.scratch
-            .get_or_insert_with(Box::default)
-            .ordered_ranges
-            .insert(group, groups, sorted);
+    /// Ends the part of the pass in which spills run.
+    pub(crate) fn end_spills(&mut self) -> Box<crate::eval::SpillPass> {
+        let mut spill_pass = self.spill_pass.take().unwrap_or_default();
+        self.kept.drop_written(&mut spill_pass);
+        spill_pass
     }
 
     /// The program this pass compiled for exactly `pattern` in this case mode.
@@ -1329,9 +1163,7 @@ impl FormulaResults {
         self.visiting.clear_all();
         self.pulled_bits.clear_all();
         self.has_final_inputs = false;
-        self.range_sums.sums.clear();
-        self.range_sums.last = None;
-        self.lookups.clear();
+        self.kept.clear();
         self.scratch = None;
     }
 
@@ -1348,10 +1180,7 @@ impl FormulaResults {
         if self.pulled.capacity() > SLOT_PAGE_LEN {
             self.pulled = Vec::new();
         }
-        if self.range_sums.sums.capacity() > SLOT_PAGE_LEN {
-            self.range_sums.sums = Vec::new();
-        }
-        self.lookups.release();
+        self.kept.release();
 
         // Reuse primary pass storage, never formula values or selected ids.
         work.clear();

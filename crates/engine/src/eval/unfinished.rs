@@ -137,6 +137,12 @@ impl UnfinishedFormulas {
         self.search.is_some()
     }
 
+    /// Whether the running formula records its reads of a cell in `range`.
+    #[inline]
+    pub(crate) fn watches(&self, range: CellRange) -> bool {
+        self.watched.iter().any(|(area, _)| area.meets(range))
+    }
+
     #[inline]
     pub(super) const fn is_watched(&self) -> bool {
         !self.watched.is_empty()

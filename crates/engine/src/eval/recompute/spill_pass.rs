@@ -39,6 +39,8 @@ pub(crate) struct SpillPass {
     /// belongs to, and spills whose room it took or left, each with the spill that did.
     pub(super) changed: Vec<(AbsCellKey, FormulaId)>,
     pub(super) again: Vec<(FormulaId, FormulaId)>,
+    /// The areas that spills wrote or emptied since [`KeptRanges::of`] last asked.
+    pub(in crate::eval) written: Vec<CellRange>,
 
     pub(in crate::eval) chosen: ChosenReads,
     choosers: Choosers,

@@ -93,7 +93,7 @@ impl CellStore {
             self.select_readers(0, affected.len(), &mut affected);
         }
         self.run_spills(&mut affected, &mut memo);
-        let settled = memo.spill_pass.take().unwrap_or_default();
+        let settled = memo.end_spills();
         self.evaluate_selected(&mut affected, &mut memo);
 
         self.finish_recompute(settled.seeded_sheets.iter().copied(), Some(&affected));

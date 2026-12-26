@@ -606,7 +606,8 @@ const RANGE_ARGUMENTS: [&str; 20] = [
 
 /// A spill empties and fills cells within one calculation, after B1 has read them. For
 /// every function, B1 has to show the same as over typed numbers, however it reads the
-/// range, also where the sheet is kept in pages.
+/// range, also where the sheet is kept in pages. E1:H1 read the same ranges, so that
+/// each finds what the pass has kept for the one before.
 #[test]
 fn every_reader_of_a_range_notices_cells_that_change_late() {
     // The spill of A1 first has the size `rows`, then less or more, then `rows` again.
@@ -631,6 +632,19 @@ fn every_reader_of_a_range_notices_cells_that_change_late() {
         "ISFORMULA",
         "FORMULATEXT",
     ];
+    let beside = [
+        (4, "=SUM(A5:A7)"),
+        (5, "=LARGE(A5:A7,1)"),
+        (6, "=MATCH(6,A5:A7,0)"),
+        (7, "=SUM(A1:A7)"),
+    ];
+    let results = |store: &CellStore, sheet: u32| -> Vec<String> {
+        let spilled = (0..19).map(|row| shown(store, sheet, row, 1));
+        let others = beside
+            .iter()
+            .map(|&(column, _)| shown(store, sheet, 0, column));
+        spilled.chain(others).collect()
+    };
     let mut wrong = Vec::new();
     let mut compared = 0;
     for (rows, change) in [(7, -4), (3, 4)] {
@@ -638,6 +652,9 @@ fn every_reader_of_a_range_notices_cells_that_change_late() {
         let numbers = typed.add_sheet(8, 40);
         for row in 0..rows {
             typed.set_number(numbers, row, 0, (row + 1) as f64, 0);
+        }
+        for (column, formula) in beside {
+            typed.set_formula(numbers, 0, column, formula, 0);
         }
         for name in calc::function_names() {
             if left_out.contains(&name.as_str()) {
@@ -651,8 +668,7 @@ fn every_reader_of_a_range_notices_cells_that_change_late() {
                 let formula = format!("=VSTACK({name}({arguments}),1)");
                 typed.set_formula(numbers, 0, 1, &formula, 0);
                 typed.commit_sources();
-                let expected: Vec<String> =
-                    (0..19).map(|row| shown(&typed, numbers, row, 1)).collect();
+                let expected = results(&typed, numbers);
                 if expected[0].starts_with('#') {
                     continue;
                 }
@@ -666,9 +682,11 @@ fn every_reader_of_a_range_notices_cells_that_change_late() {
                         store.set_formula(sheet, *row, *column, input, 0);
                     }
                     store.set_formula(sheet, 0, 1, &formula, 0);
+                    for (column, formula) in beside {
+                        store.set_formula(sheet, 0, column, formula, 0);
+                    }
                     store.commit_sources();
-                    let late: Vec<String> =
-                        (0..19).map(|row| shown(&store, sheet, row, 1)).collect();
+                    let late = results(&store, sheet);
                     if late != expected {
                         wrong.push(format!(
                             "{formula}, in pages: {in_pages}, {change}: {late:?}"

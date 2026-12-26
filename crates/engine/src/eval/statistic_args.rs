@@ -441,15 +441,17 @@ impl Reader<'_> {
             return Err(FormulaError::Num);
         }
 
-        let shared = match pass.results.ordered_range(group) {
+        let kept = pass.results.kept(area);
+        let shared = match kept.and_then(|stores| stores.ordered(group)) {
             Some(sorted) => {
                 view.charge_preview(RangeRead::Typed)?;
                 sorted
             }
             None if view.literal_columns().is_some() => {
                 let sorted = sorted_numbers(&view, cells as usize, pass);
-                pass.results
-                    .share_ordered_range(group, groups, sorted.clone());
+                if let Some(kept) = pass.results.kept(area) {
+                    kept.share_ordered((group, groups), sorted.clone());
+                }
                 sorted
             }
             None => return self.range(area, pass, depth),

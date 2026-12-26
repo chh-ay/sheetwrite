@@ -852,7 +852,8 @@ impl CellStore {
             } => {
                 let cells = &self.sheets[range.sheet].cells;
                 let entries = range.entries(cells, part);
-                let state = pass.results.list_index((*known, part), None);
+                let kept = pass.results.kept(known.range);
+                let state = kept.and_then(|stores| stores.list_index(*known, part, None));
                 let Some(sources) = cells.dense_sources() else {
                     let list = PagedList {
                         cells,
@@ -874,7 +875,9 @@ impl CellStore {
             } => {
                 let entries = settled.entries(part);
                 let list = self.raw_list(settled.raw(), entries, written.len(part));
-                let state = pass.results.list_index((*known, part), Some(entries.2));
+                let kept = pass.results.kept(known.range);
+                let state =
+                    kept.and_then(|stores| stores.list_index(*known, part, Some(entries.2)));
                 find_match(&list, key, search, state, pattern)
             }
             LookupArg::Values {
@@ -915,10 +918,13 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> (KnownList, bool) {
         let index = self.graph.index();
-        match index.and_then(|known| known.shared_range_group(range)) {
-            Some((group, groups)) => (KnownList::Shared(group, groups), true),
-            None => (KnownList::Alone(range), pass.results.remember_list(range)),
-        }
+        let group = index.and_then(|known| known.shared_range_group(range));
+        let is_repeated = group.is_some()
+            || pass
+                .results
+                .kept(range)
+                .is_some_and(|stores| stores.remember_list(range));
+        (KnownList { range, group }, is_repeated)
     }
 
     /// A range of literal sources is kept in place, after the checks `eval_range_matrix` makes;
@@ -945,7 +951,8 @@ impl CellStore {
         if let Some(range) = reference {
             let written = WrittenShape::of(range);
             let (known, is_repeated) = self.known_list(range, pass);
-            let source = match pass.results.list_state(known, part) {
+            let kept = pass.results.kept(range);
+            let source = match kept.and_then(|stores| stores.list_state(known, part)) {
                 Some(state) => *state
                     .source
                     .get_or_insert_with(|| self.storage_range(range, depth)),
