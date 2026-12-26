@@ -244,14 +244,7 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<Result<EvalMatrix, FormulaError>> {
-        if let Some(calls) = pass.results.existing_call_frame_mut() {
-            calls.enter_array();
-        }
-        let array = self.eval_array(ast, sheet, pass, depth);
-        if let Some(calls) = pass.results.existing_call_frame_mut() {
-            calls.exit_array();
-        }
-        array
+        self.eval_array(ast, sheet, pass, depth)
     }
 
     /// An array expression as rows of one base. The row steps (FILTER, SORT,
@@ -279,7 +272,14 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<Result<T, FormulaError>> {
-        T::calculate(self, ast, EvalAt::new(sheet, depth), pass)
+        if let Some(calls) = pass.results.existing_call_frame_mut() {
+            calls.enter_array();
+        }
+        let array = T::calculate(self, ast, EvalAt::new(sheet, depth), pass);
+        if let Some(calls) = pass.results.existing_call_frame_mut() {
+            calls.exit_array();
+        }
+        array
     }
 
     #[expect(

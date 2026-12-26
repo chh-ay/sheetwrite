@@ -41,6 +41,8 @@ describe.each([
 /** `open` 60 times, `middle`, then the brackets closed: Excel allows 64 nested functions. */
 const nested = (open: string, middle: string) => open.repeat(60) + middle + ")".repeat(60);
 const stacks = (middle: string) => `SUM(${nested("VSTACK(", middle)})`;
+/** Each call goes through eight arrays that a LET names. */
+const NAMED_ARRAYS = `LAMBDA(self,n,IF(n=0,0,1+SUM(${"LET(p,VSTACK(".repeat(8)}self(self,n-1)${"),q,p,q)".repeat(8)})))`;
 
 it.each([
   ["a LAMBDA with a deeply nested body", `=LAMBDA(x,${nested("IF(x>9,1,1+", "x")})(1)`, "61"],
@@ -51,6 +53,11 @@ it.each([
   ],
   ["deeply nested arrays", `=${stacks("{1,2}")}`, "3"],
   ["a LAMBDA with deeply nested arrays", `=LAMBDA(x,${stacks("x+{1,2}")})(1)`, "5"],
+  [
+    "a recursion through arrays that LET names",
+    `=LET(deep,${NAMED_ARRAYS},deep(deep,5000))`,
+    "#NUM!",
+  ],
 ])("calculates %s", (_, formula, expected) => {
   const run = Bun.spawnSync(["node", "--stack-size=984", PROBE, "cell", formula]);
   expect(run.stdout.toString().trim().split("\n")).toEqual([expected, "A1 7"]);

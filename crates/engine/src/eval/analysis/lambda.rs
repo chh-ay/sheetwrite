@@ -61,8 +61,8 @@ impl Invocation {
 const PARAMETER_LIMIT: usize = 253;
 const CALL_DEPTH_LIMIT: usize = 64;
 /// Evaluation levels through all nested helpers and calls: 226 calls of a one-parameter recursion.
-/// Excel goes 5,460 calls deep; here the host's stack is the limit. At this many levels, a body
-/// of eight nested VSTACK and HSTACK needs the most, 73% of Node's.
+/// Excel goes 5,460 calls deep; here the host's stack is the limit. Of 54 bodies that nest one
+/// function eight times, SUMPRODUCT needs the most at this many levels, 88% of Node's.
 const LAMBDA_LEVEL_LIMIT: usize = 2048;
 /// What a helper or call counts for itself: its own frames take about as much stack as four
 /// expression levels.
