@@ -152,12 +152,16 @@ impl CellStore {
     fn operator_bound(&self, left: &Ast, right: &Ast, sheet: SheetHandle) -> SizeBound {
         self.argument_bound(left, sheet)
             .covering(self.argument_bound(right, sheet))
+            .unless_argument_fails()
     }
 
     fn chain_bound(&self, chain: &OperatorChain, sheet: SheetHandle) -> SizeBound {
-        chain.operands().fold(SizeBound::CELL, |covered, operand| {
-            covered.covering(self.argument_bound(operand, sheet))
-        })
+        chain
+            .operands()
+            .fold(SizeBound::CELL, |covered, operand| {
+                covered.covering(self.argument_bound(operand, sheet))
+            })
+            .unless_argument_fails()
     }
 
     /// For arguments that are one error value when they are refused.

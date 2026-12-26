@@ -110,11 +110,31 @@ fn an_array_expression_may_end_in_one_value_or_fail() {
             ("=ROWS(VSTACK(LET(p,A1:A3,NA()),1))", "#N/A"),
             ("=EXPAND(LET(p,A1:A3,B1),1,2,0)", "#N/A"),
             ("=EXPAND(B1,1,2,0)", "#N/A"),
+            ("=SORT(A1:A3,9)^{1,2,3}", "#VALUE!"),
+            ("=COUNT(SORT(A1:A3,9)&{1,2}+1)", "0"),
             ("=INDEX(EXPAND(LAMBDA(x,x),2,2,0),2,2)", "0"),
             ("=LAMBDA(x,IFERROR(x,0))(FILTER(A1:A3,A1:A3>99))", "0"),
             ("=LAMBDA(x,5)(FILTER(A1:A3,A1:A3>99))", "5"),
             ("=LAMBDA(x,TYPE(x))(FILTER(A1:A3,A1:A3>99))", "16"),
             ("=LAMBDA(x,ROWS(x))(FILTER(A1:A3,A1:A3>99))", "#CALC!"),
+        ],
+    );
+}
+
+#[test]
+fn a_let_name_is_calculated_once_and_its_cells_stay_cells() {
+    assert_results_on(
+        &[&["1", "5"], &["2"], &["3"]],
+        &[
+            ("=LET(x,IF(TRUE,RAND(),A1:A3),SUM(x)-SUM(x))", "0"),
+            ("=LET(x,IF(TRUE,RAND(),A1:A3),SUM(x)-x)", "0"),
+            ("=LET(x,IF(TRUE,RAND(),A1:A3),x-SUM(x))", "0"),
+            ("=LET(x,CHOOSE(1,RAND(),A1:A3),SUM(x)-MAX({1,2}*0+x))", "0"),
+            ("=LET(x,IF(TRUE,RANDARRAY(3),A1),SUM(x)-SUM(x))", "0"),
+            ("=LET(x,IF(RAND()<2,RAND(),A1:A3),SUM(x)-MAX(x))", "0"),
+            ("=LET(x,IF(TRUE,A1:A3,RAND()),ROWS(x)+SUM(x))", "9"),
+            ("=LET(x,IF(TRUE,B2,A1:A3),COUNTA(x)+COUNTA(x))", "0"),
+            ("=LET(x,IF(TRUE,A2:A3,1),ROW(x))", "2"),
         ],
     );
 }
