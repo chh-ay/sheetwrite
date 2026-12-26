@@ -162,7 +162,6 @@ pub enum AffectedFormulas {
 impl ProblemCode {
     #[expect(clippy::too_many_lines, reason = "one table of all codes")]
     #[must_use]
-    #[expect(clippy::too_many_lines, reason = "a list with a line for each code")]
     pub const fn severity(self) -> ProblemSeverity {
         match self {
             Self::FileAccess
@@ -294,7 +293,6 @@ impl ProblemCode {
 
     #[expect(clippy::too_many_lines, reason = "one table of all codes")]
     #[must_use]
-    #[expect(clippy::too_many_lines, reason = "a list with a line for each code")]
     pub const fn hint(self) -> &'static str {
         match self {
             Self::FileAccess => "Check that the file exists and that you may open it.",
