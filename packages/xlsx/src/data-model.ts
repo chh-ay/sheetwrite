@@ -17,7 +17,7 @@ import type {
   ExcelHierarchyNames,
   ExcelRelationshipNames,
 } from "./model/relationship-import.js";
-import { emitWarning, type XlsxCodecContext } from "./resources.js";
+import { boundedErrorText, emitWarning, type XlsxCodecContext } from "./resources.js";
 import {
   decodeXstring,
   type XmlElement,
@@ -268,6 +268,53 @@ export function readExcelModelTables(
  * Undefined when neither has relationships, measures, calculated columns,
  * date tables, hierarchies or stored tables.
  */
+/**
+ * `model` without the relationships over a worksheet table's column that `saved` had and `sheets`
+ * don't have any more, with a warning that names them. Excel's own model brings back one that it
+ * renamed itself; without that part, nothing in the file says what became of the column.
+ */
+export function withoutLostRelationships(
+  model: DataModel | undefined,
+  saved: readonly SheetSnapshot[],
+  sheets: readonly SheetSnapshot[],
+  context: XlsxCodecContext,
+): DataModel | undefined {
+  if (model === undefined || model.relationships.length === 0) return model;
+
+  const key = ({ table, column }: TableRelationship["from"]) => JSON.stringify([table, column]);
+  const columns_of = (owners: readonly SheetSnapshot[]) =>
+    new Map(
+      owners
+        .flatMap(({ tables }) => tables ?? [])
+        .flatMap((table) =>
+          table.columns.map(
+            (column) =>
+              [
+                key({ table: table.id, column: column.id }),
+                `${table.name}[${column.name}]`,
+              ] as const,
+          ),
+        ),
+    );
+  const before = columns_of(saved);
+  const now = columns_of(sheets);
+  const is_lost = (side: TableRelationship["from"]) => before.has(key(side)) && !now.has(key(side));
+  const lost = model.relationships.filter(({ from, to }) => is_lost(from) || is_lost(to));
+  if (lost.length === 0) return model;
+
+  const names = lost.map(({ from, to }) =>
+    [from, to].map((side) => before.get(key(side)) ?? side.column).join(" to "),
+  );
+  emitWarning(context, {
+    code: "invalid-metadata",
+    message: boundedErrorText(
+      `Left out relationships of the data model, because their columns are renamed or gone: ${names.join("; ")}`,
+    ),
+    lost: boundedErrorText(`Relationships: ${names.join("; ")}`),
+  });
+  return { ...model, relationships: model.relationships.filter((one) => !lost.includes(one)) };
+}
+
 export function readExcelDataModel(
   workbookRoot: XmlElement,
   tables: ExcelModelTables | undefined,

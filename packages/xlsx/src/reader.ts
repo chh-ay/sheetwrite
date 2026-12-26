@@ -21,6 +21,7 @@ import {
   hasExcelDataModel,
   readExcelDataModel,
   readExcelModelTables,
+  withoutLostRelationships,
 } from "./data-model.js";
 import { type ChartReader, readDrawings } from "./drawing-read.js";
 import { FALLBACK_DEFAULT_FONT } from "./format.js";
@@ -484,13 +485,14 @@ async function assemble_loaded(
 
   const calculation = workbookCalculation(workbook_root);
   const default_font = workbook_default_font(loaded.styles.defaultFont, metadata);
-  const { model: data_model, tables: model_tables } = await workbook_data_model(
+  const { model: read_model, tables: model_tables } = await workbook_data_model(
     loaded,
     metadata,
     sheets,
     context,
     read_options.preserveOpaqueParts !== false,
   );
+  const data_model = withoutLostRelationships(read_model, metadata?.sheets ?? [], sheets, context);
   const plain_style = loaded.styles.at(0).style;
   const snapshot: WorkbookSnapshot = {
     schemaVersion: 2,

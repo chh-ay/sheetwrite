@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import { initSheetwrite, type WorkbookSnapshot } from "@sheetwrite/core";
+import { strToU8, unzipSync, zipSync } from "fflate";
 
 import { xlsxAddon } from "../src/index.js";
 import { sheetwriteWorkbookBackend as backend } from "../src/workbook.js";
@@ -9,6 +10,7 @@ import {
   collectWarnings,
   editParts,
   partNames,
+  partText,
   range,
   sheet,
   sheetAt,
@@ -170,6 +172,28 @@ describe("the hidden sheet of an XLSX file", () => {
     ]);
   });
 
+  it("names the locks of a sheet that was renamed and moved, as nothing finds it", async () => {
+    const written = await backend.toXlsxWorkbook(
+      book([
+        sheet("a", "First", [["x"]]),
+        sheet("b", "Second", [["y"]], {
+          protectedRanges: [{ id: "lock", label: "Prices", ranges: [range("b", 0, 0)] }],
+        }),
+      ]),
+    );
+    const moved = saved_by_another(written, {
+      "xl/workbook.xml": (xml) => {
+        const [first = "", second = ""] = xml.match(/<sheet [^>]*>/gu) ?? [];
+        return xml.replace(`${first}${second}`, `${second.replace("Second", "Third")}${first}`);
+      },
+    });
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const imported = await backend.fromXlsxWorkbook(moved, { onWarning: on_warning });
+
+    expect(imported.sheets.map(({ name }) => name)).toEqual(["Third", "First"]);
+    expect(warnings.map(({ lost }) => lost)).toEqual(["Protection: Second: Prices (A1:A1)"]);
+  });
+
   it("is Sheetwrite's own again when Sheetwrite saves a file of another program", async () => {
     const by_libreoffice = await Bun.file(
       new URL("fixtures/libreoffice-metadata.xlsx", import.meta.url),
@@ -247,7 +271,7 @@ describe("the hidden sheet of an XLSX file", () => {
   });
 
   describe("after changes to a table in another program", () => {
-    const table_file = async (): Promise<Uint8Array> =>
+    const table_file = async (table_id = "orders", amount_id = "of-amount"): Promise<Uint8Array> =>
       backend.toXlsxWorkbook(
         book([
           sheet(
@@ -260,14 +284,14 @@ describe("the hidden sheet of an XLSX file", () => {
             {
               tables: [
                 {
-                  id: "orders",
+                  id: table_id,
                   name: "Orders",
                   range: range("s", 0, 0, 1, 2),
                   headerRow: true,
                   totalsRow: false,
                   columns: [
                     { id: "of-region", name: "Region" },
-                    { id: "of-amount", name: "Amount" },
+                    { id: amount_id, name: "Amount" },
                     { id: "of-year", name: "Year" },
                   ],
                 },
@@ -278,9 +302,9 @@ describe("the hidden sheet of an XLSX file", () => {
       );
 
     /** The IDs of the table's columns by name, when its file has `columns` as number and name. */
-    async function ids_with(columns: readonly (readonly [number, string])[]) {
+    async function ids_with(columns: readonly (readonly [number, string])[], amount_id?: string) {
       const last = String.fromCharCode(64 + columns.length);
-      const edited = saved_by_another(await table_file(), {
+      const edited = saved_by_another(await table_file(undefined, amount_id), {
         "xl/tables/table1.xml": (xml) =>
           xml
             .replaceAll("A1:C2", `A1:${last}2`)
@@ -309,6 +333,96 @@ describe("the hidden sheet of an XLSX file", () => {
       });
     });
 
+    it("gives a new column its own ID when Excel gives it the number of a deleted one", async () => {
+      // Recorded in Excel: Year deleted, saved, opened, Total added.
+      const ids = await ids_with([
+        [1, "Region"],
+        [2, "Amount"],
+        [3, "Total"],
+      ]);
+      expect(ids).toEqual({
+        Region: "of-region",
+        Amount: "of-amount",
+        Total: "xlsx-table-1-column-3",
+      });
+    });
+
+    it("names a relationship whose column it can't find any more", async () => {
+      const table = (id: string, name: string, columns: readonly string[]) => ({
+        id,
+        name,
+        range: range(id, 0, 0, 1, columns.length - 1),
+        headerRow: true,
+        totalsRow: false,
+        columns: columns.map((column) => ({ id: `${id}-${column}`, name: column })),
+      });
+      const written = await backend.toXlsxWorkbook(
+        book(
+          [
+            sheet(
+              "orders",
+              "Orders",
+              [
+                ["Amount", "Customer"],
+                [5, 1],
+              ],
+              {
+                tables: [table("orders", "Orders", ["Amount", "Customer"])],
+              },
+            ),
+            sheet(
+              "people",
+              "People",
+              [
+                ["Id", "Name"],
+                [1, "Ann"],
+              ],
+              {
+                tables: [table("people", "People", ["Id", "Name"])],
+              },
+            ),
+          ],
+          {
+            dataModel: {
+              relationships: [
+                {
+                  id: "who",
+                  from: { table: "orders", column: "orders-Customer" },
+                  to: { table: "people", column: "people-Id" },
+                },
+              ],
+            },
+          },
+        ),
+      );
+      const renamed = (xml: string): string => xml.replace('name="Customer"', 'name="Buyer"');
+      const read = async (workbook: (xml: string) => string) => {
+        const { warnings, onWarning: on_warning } = collectWarnings();
+        const imported = await backend.fromXlsxWorkbook(
+          saved_by_another(written, {
+            "xl/tables/table1.xml": renamed,
+            "xl/workbook.xml": workbook,
+          }),
+          { onWarning: on_warning },
+        );
+        const lost = warnings.flatMap((warning) => warning.lost ?? []);
+        return { relationships: imported.workbook.dataModel?.relationships ?? [], lost };
+      };
+
+      // Excel writes the new name into its own model, too.
+      const by_excel = await read((xml) =>
+        xml.replace('fromColumn="Customer"', 'fromColumn="Buyer"'),
+      );
+      expect(by_excel.relationships).toMatchObject([
+        { from: { table: "orders" }, to: { column: "people-Id" } },
+      ]);
+      expect(by_excel.lost).toEqual([]);
+
+      const without_model = await read((xml) => xml.replace(/<extLst>.*<\/extLst>/su, ""));
+      expect(without_model.relationships).toEqual([]);
+      expect(without_model.lost).toEqual(["Relationships: Orders[Customer] to People[Id]"]);
+    });
+
     it("knows a renamed column by the number that Excel keeps", async () => {
       expect(
         await ids_with([
@@ -323,6 +437,56 @@ describe("the hidden sheet of an XLSX file", () => {
         Sum: "of-amount",
         Year: "of-year",
       });
+    });
+
+    it("gives a new column no ID that a deleted one had", async () => {
+      const ids = await ids_with(
+        [
+          [1, "Region"],
+          [3, "Year"],
+          [4, "New"],
+        ],
+        "xlsx-table-1-column-4",
+      );
+      expect(ids).toMatchObject({ Region: "of-region", Year: "of-year" });
+      expect(ids.New).not.toBe("xlsx-table-1-column-4");
+    });
+
+    it("opens a file with a new table that has the number of a saved one", async () => {
+      // As a table is called that came from Excel with number 2, and that Sheetwrite writes as 1.
+      const written = await table_file("xlsx-table-2");
+      const part = partText(written, "xl/tables/table1.xml");
+      const added = part
+        .replace(/ id="1"/u, ' id="2"')
+        .replaceAll(/(name|displayName)="Orders"/giu, '$1="Added"')
+        .replaceAll("A1:C2", "E1:G2");
+      const parts = editParts(saved_by_another(written), {
+        "[Content_Types].xml": (xml) =>
+          xml.replace(
+            /<Override [^>]*table1\.xml"[^>]*>/u,
+            (one) => one + one.replace("table1", "table2"),
+          ),
+        "xl/worksheets/_rels/sheet1.xml.rels": (xml) =>
+          xml.replace(
+            /<Relationship [^>]*table1\.xml"[^>]*>/u,
+            (one) => one + one.replace("table1", "table2").replace(/Id="[^"]*"/u, 'Id="rIdAdded"'),
+          ),
+        "xl/worksheets/sheet1.xml": (xml) =>
+          xml.replace(/<tableParts.*<\/tableParts>/su, (all) =>
+            all
+              .replace('count="1"', 'count="2"')
+              .replace("</tableParts>", '<tablePart r:id="rIdAdded"/></tableParts>'),
+          ),
+      });
+      const with_two = zipSync({
+        ...unzipSync(parts),
+        "xl/tables/table2.xml": strToU8(added),
+      });
+
+      const { tables = [] } = sheetAt(await backend.fromXlsxWorkbook(with_two));
+      expect(tables.map(({ name }) => name)).toEqual(["Orders", "Added"]);
+      expect(tables[0]?.id).toBe("xlsx-table-2");
+      expect(tables[1]?.id).not.toBe("xlsx-table-2");
     });
 
     it("gives no column another one's ID when the program has numbered them anew", async () => {

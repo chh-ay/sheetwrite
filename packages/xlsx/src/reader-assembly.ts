@@ -227,6 +227,9 @@ function snapshot_hyperlinks(
  * The saved column of each column of the file's table: the one of its name. A renamed one is found by
  * the number that the file has for it. Sheetwrite writes 1, 2, 3, and Excel keeps the number when a
  * column moves. A program that numbers anew gives itself away by the columns whose names are left.
+ *
+ * Excel gives a new column the number after the highest one in the file, so it can get that of a
+ * deleted last column. Only below a number that is still in use is a renamed column certain.
  */
 function saved_table_columns(
   native_table: ParsedSheet["tables"][number],
@@ -244,30 +247,25 @@ function saved_table_columns(
   });
 
   const taken = new Set(places);
+  const last_in_use = Math.max(-1, ...places.filter((place) => place !== undefined));
   return native_table.columns.map((column, index) => {
     const place = places[index];
     if (place !== undefined) return saved[place];
     return keeps_numbers
-      ? saved.find((_, candidate) => !taken.has(candidate) && has_number(column, candidate))
+      ? saved.find(
+          (_, candidate) =>
+            candidate < last_in_use && !taken.has(candidate) && has_number(column, candidate),
+        )
       : undefined;
   });
 }
 
-/** The IDs of a table's columns: the saved ones, and for new columns some that no other one has. */
-function table_column_ids(
-  columns: readonly { readonly id: string }[],
-  saved: readonly ({ readonly id: string } | undefined)[],
-): string[] {
-  const used = new Set(saved.map((column) => column?.id));
-  return columns.map((column, index) => {
-    const known = saved[index]?.id;
-    if (known !== undefined) return known;
-
-    let id = column.id;
-    for (let suffix = 2; used.has(id); suffix++) id = `${column.id}-${suffix}`;
-    used.add(id);
-    return id;
-  });
+/** `id`, or one like it that `used` doesn't have yet. */
+function free_id(id: string, used: Set<string>): string {
+  let free = id;
+  for (let suffix = 2; used.has(free); suffix++) free = `${id}-${suffix}`;
+  used.add(free);
+  return free;
 }
 
 /**
@@ -319,6 +317,7 @@ function snapshot_tables(
   source: ParsedSheet,
   meta: SheetSnapshot | undefined,
   id: string,
+  saved_table_ids: Set<string>,
   used_table_ids: Set<string>,
   used_table_names: Set<string>,
   columns: readonly Column[],
@@ -334,8 +333,9 @@ function snapshot_tables(
       ) ??
       (at_place && !names_in_file.has(workbookTableNameKey(at_place.name)) ? at_place : undefined);
     const saved_columns = saved_table_columns(native_table, meta_table?.columns ?? []);
-    const column_ids = table_column_ids(native_table.columns, saved_columns);
-    const table_id = meta_table?.id ?? native_table.id;
+    // A deleted column keeps its ID to itself: what was saved about it must not find a new one.
+    const used_column_ids = new Set(meta_table?.columns.map((column) => column.id));
+    const table_id = meta_table?.id ?? free_id(native_table.id, saved_table_ids);
     const table_name_key = workbookTableNameKey(native_table.name);
     if (used_table_ids.has(table_id) || used_table_names.has(table_name_key)) {
       return readerFailure(`workbook table ${native_table.name} has a duplicate identity or name`);
@@ -359,7 +359,7 @@ function snapshot_tables(
         const filter = filters[column_index];
         return {
           ...structuredClone(column),
-          id: column_ids[column_index] ?? column.id,
+          id: saved_columns[column_index]?.id ?? free_id(column.id, used_column_ids),
           ...(filter ? { filter } : {}),
         };
       }),
@@ -372,22 +372,47 @@ function snapshot_tables(
   return tables;
 }
 
-/** Locks come back on the cells they had. Another program may have moved those. */
-function warn_of_locks(sheets: readonly SheetSnapshot[], context: XlsxCodecContext): void {
-  const locks = sheets.flatMap(({ name, protectedRanges: ranges }) =>
+/** The locks of `sheets` in words, such as `Orders: Sums (B2:B3)`. */
+function locks_of(sheets: readonly SheetSnapshot[]): string[] {
+  return sheets.flatMap(({ name, protectedRanges: ranges }) =>
     (ranges ?? []).map(
       (lock) => `${name}: ${lock.label ?? lock.id} (${lock.ranges.map(areaA1).join(", ")})`,
     ),
   );
-  if (locks.length === 0) return;
+}
 
-  emitWarning(context, {
-    code: "invalid-metadata",
-    message: boundedErrorText(
-      `Another program has saved the file since, and may have moved cells. Check that these areas are still the ones to protect: ${locks.join("; ")}`,
-    ),
-    lost: boundedErrorText(`Protection may be on other cells now: ${locks.join("; ")}`),
-  });
+/**
+ * Names the locks after another program has saved the file. They come back on the cells they had,
+ * which may have moved. Those of a saved sheet that no sheet of the file is any more are gone: it may
+ * be deleted, or renamed and moved.
+ */
+function warn_of_locks(
+  sheets: readonly SheetSnapshot[],
+  saved: readonly SheetSnapshot[],
+  context: XlsxCodecContext,
+): void {
+  const kept = locks_of(sheets);
+  if (kept.length > 0) {
+    emitWarning(context, {
+      code: "invalid-metadata",
+      message: boundedErrorText(
+        `Another program has saved the file since, and may have moved cells. Check that these areas are still the ones to protect: ${kept.join("; ")}`,
+      ),
+      lost: boundedErrorText(`Protection may be on other cells now: ${kept.join("; ")}`),
+    });
+  }
+
+  const found = new Set(sheets.map(({ id }) => id));
+  const gone = locks_of(saved.filter(({ id }) => !found.has(id)));
+  if (gone.length > 0) {
+    emitWarning(context, {
+      code: "invalid-metadata",
+      message: boundedErrorText(
+        `These areas are no longer protected, because the file has no sheet of that name any more: ${gone.join("; ")}`,
+      ),
+      lost: boundedErrorText(`Protection: ${gone.join("; ")}`),
+    });
+  }
 }
 
 export function buildWorkbookSheets(
@@ -413,6 +438,9 @@ export function buildWorkbookSheets(
     sheet_ids.set(sheetNameKey(source.name), id);
     return { source, meta, id, order };
   });
+  const saved_table_ids = new Set(
+    metadata?.sheets.flatMap(({ tables }) => (tables ?? []).map((table) => table.id)),
+  );
   const used_table_ids = new Set<string>();
   const used_table_names = new Set<string>();
   const sheets: SheetSnapshot[] = [];
@@ -466,6 +494,7 @@ export function buildWorkbookSheets(
       source,
       meta,
       id,
+      saved_table_ids,
       used_table_ids,
       used_table_names,
       columns,
@@ -530,7 +559,7 @@ export function buildWorkbookSheets(
       cells: [],
     });
   }
-  if (saved_by_others) warn_of_locks(sheets, context);
+  if (saved_by_others) warn_of_locks(sheets, metadata?.sheets ?? [], context);
   for (const owner of sheets) {
     // The file doesn't count the rows of what only the metadata has.
     const saved_areas = [
