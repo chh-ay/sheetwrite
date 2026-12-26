@@ -9,7 +9,7 @@ use super::{
 use crate::convert::{i32_from_usize, u32_from_usize};
 use crate::eval::number_locale::Shown;
 use crate::types::FormulaError;
-use sheetwrite_document::number_format::{Section, Token};
+use sheetwrite_base::format_code::{Section, Token};
 
 const GROUP_SIZE: usize = 3;
 /// Excel reads the fewest places that can group, `0,0`, as `0,000` before an exponent.

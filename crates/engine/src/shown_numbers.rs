@@ -13,7 +13,7 @@ use crate::eval::number_format::{format_text, section_color};
 use crate::eval::number_locale::{NumberLocale, NumberLocales};
 use crate::eval::text_entry::{Conventions, Entry, EntryFormat, TypedInput};
 use crate::files::csv::{convert, convert_typed, ColumnType, Convert, FieldValue};
-use sheetwrite_document::number_format::NumberForm;
+use sheetwrite_base::format_code::NumberForm;
 
 /// What a typed text is, as `read_entries` numbers it.
 mod entry_kind {

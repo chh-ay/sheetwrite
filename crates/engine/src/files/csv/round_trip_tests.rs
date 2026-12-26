@@ -18,7 +18,7 @@ use crate::store::bulk_load::LoadRefusal;
 use crate::store::CellStore;
 use crate::tests::support::test_clock;
 use crate::types::{FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER, KIND_STRING};
-use sheetwrite_document::number_format::NumberForm;
+use sheetwrite_base::format_code::NumberForm;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Cell {

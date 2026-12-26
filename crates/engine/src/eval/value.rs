@@ -14,7 +14,7 @@ use crate::types::{
 
 use super::info::error_number;
 use super::number_format::{coerced_text, format_number, format_text, general_text, significant};
-use sheetwrite_document::number_format::is_malformed;
+use sheetwrite_base::format_code::is_malformed;
 pub(super) use text_value::read_date_time;
 pub(super) use text_value::read_number;
 

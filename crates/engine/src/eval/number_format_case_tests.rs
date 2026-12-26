@@ -4,7 +4,7 @@
 use super::number_format::general_in_places;
 use super::value::format_basic_text;
 use crate::types::Value;
-use sheetwrite_document::number_format::NumberForm;
+use sheetwrite_base::format_code::NumberForm;
 
 const CASES: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),

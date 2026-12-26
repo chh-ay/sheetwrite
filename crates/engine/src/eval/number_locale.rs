@@ -10,7 +10,7 @@ use rustc_hash::FxHashMap;
 
 use super::number_format::{cell_number_text, general_in_places, significant};
 use super::text_entry::{Conventions, DateOrder};
-use sheetwrite_document::number_format::NumberForm;
+use sheetwrite_base::format_code::NumberForm;
 
 const MONTHS: usize = 12;
 const DAYS: usize = 7;

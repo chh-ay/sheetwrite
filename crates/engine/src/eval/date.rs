@@ -17,7 +17,7 @@ use super::number_format::{significant, whole_text};
 use super::number_locale::{NumberLocale, Shown};
 use super::value::{number_from_text, number_from_value, read_date_time};
 use sheetwrite_base::calendar::{civil_from_days, days_from_civil, days_in_month, YearMonthDay};
-use sheetwrite_document::number_format::{
+use sheetwrite_base::format_code::{
     meridiem_len, DatePart, DateParts, DateUnit, SECONDS_PER_HOUR, SECONDS_PER_MINUTE,
 };
 

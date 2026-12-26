@@ -3,7 +3,7 @@
 //! `1.01`. Every rule here therefore works on those 15 decimal digits, never on a scaled binary
 //! value, so ROUND, TEXT and `&` agree with what a cell shows.
 
-use sheetwrite_document::number_format::{code_bytes, parse_section, sections, MAX_SECTIONS};
+use sheetwrite_base::format_code::{code_bytes, parse_section, sections, MAX_SECTIONS};
 
 use super::number_locale::Shown;
 use crate::convert::{i32_from_usize, usize_from_u32};

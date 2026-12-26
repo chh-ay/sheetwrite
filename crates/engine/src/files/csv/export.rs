@@ -12,7 +12,7 @@ use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, KIND_BOOL, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING};
-use sheetwrite_document::number_format::NumberForm;
+use sheetwrite_base::format_code::NumberForm;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Content {

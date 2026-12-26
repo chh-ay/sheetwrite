@@ -5,7 +5,7 @@ use std::fmt::Write;
 use crate::convert::{excel_integer, usize_from_u32};
 use crate::eval::excel_date_parts;
 use crate::float_text::{shortest_digits, Digits, NumberText};
-use sheetwrite_document::number_format::NumberForm;
+use sheetwrite_base::format_code::NumberForm;
 
 /// Falls back to a decimal for a date outside 1900 to 9999 or a negative time.
 pub(crate) fn push_number(text: &mut String, number: f64, form: NumberForm) {
