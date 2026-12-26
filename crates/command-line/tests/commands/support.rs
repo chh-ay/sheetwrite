@@ -2,7 +2,8 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use serde_json::Value;
-use sheetwrite_xlsx::{PackageWriter, Target};
+use sheetwrite_xlsx::PackageWriter;
+use sheetwrite_xlsx::Target;
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";

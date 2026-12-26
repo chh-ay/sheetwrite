@@ -1,15 +1,23 @@
-use sheetwrite_document::{
-    Color, FileProblems, Fill, FiniteNumber, Fraction, Gradient, GradientShape, GradientStop,
-    GradientStops, InnerRectangle, Pattern, PatternFill,
-};
+use sheetwrite_document::problem::FileProblems;
+use sheetwrite_document::record::FiniteNumber;
+use sheetwrite_document::style::Color;
+use sheetwrite_document::style::Fill;
+use sheetwrite_document::style::Fraction;
+use sheetwrite_document::style::Gradient;
+use sheetwrite_document::style::GradientShape;
+use sheetwrite_document::style::GradientStop;
+use sheetwrite_document::style::GradientStops;
+use sheetwrite_document::style::InnerRectangle;
+use sheetwrite_document::style::Pattern;
+use sheetwrite_document::style::PatternFill;
 
 use super::color::Palette;
+use crate::error::input::Input;
 use crate::error::Result;
-use crate::file_words::FileWord;
 use crate::formats::Use;
-use crate::input::Input;
-use crate::number::parse_number;
 use crate::problem::known;
+use crate::xml::file_words::FileWord;
+use crate::xml::number::parse_number;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 

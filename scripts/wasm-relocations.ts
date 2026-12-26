@@ -8,7 +8,7 @@
  * the data section. This check undoes those effects and nothing else:
  *
  * - Functions are paired by name (the name section, without crate hashes;
- *   `--module calc::parser=calc` reads `calc::parser::` as `calc::`). Paired
+ *   `--module formula::parser=calc` reads `formula::parser::` as `formula::`). Paired
  *   functions must have the same signature and the same instructions. An
  *   immediate may differ only when it is a function number or table slot that
  *   names the paired function, the number of an equal signature, or a data

@@ -1,15 +1,17 @@
 //! Whether everything that a list of writes needs fits, before the first of them.
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_base::Area;
-use sheetwrite_document::{CellBlock, NoRoom, SheetId};
+use sheetwrite_base::place::Area;
+use sheetwrite_document::cells::CellBlock;
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::NoRoom;
 
 use super::held_cells::Place;
-use crate::cell_area::area_between;
+use crate::calculate::graph::DirtyRect;
 use crate::convert::usize_from_u32;
-use crate::graph::DirtyRect;
-use crate::sheet_handle::SheetHandle;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::edit_state::WriteMode;
+use crate::store::edits::cell_area::area_between;
 use crate::store::CellStore;
 
 /// The last row and the last column that a list writes to.

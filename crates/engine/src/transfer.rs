@@ -1,8 +1,9 @@
 //! Ephemeral, same-build memory transfer. Not a persistence or document format.
 //!
 //! A transfer is packed bytes; parsed ASTs and capacity slack never enter it.
-use crate::slab_id::SlabId;
-use crate::types::{FormulaError, StringStorage};
+use crate::sheet::slab_id::SlabId;
+use crate::value::types::FormulaError;
+use crate::value::types::StringStorage;
 
 pub(crate) type TransferResult<T> = Result<T, String>;
 

@@ -1,7 +1,7 @@
-use sheetwrite_base::Area;
+use sheetwrite_base::place::Area;
 
 use crate::convert::u32_from_usize;
-use crate::sheet_handle::SheetHandle;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
 /// SUBTOTAL and AGGREGATE treat rows that a filter hides differently from those that a person hides,

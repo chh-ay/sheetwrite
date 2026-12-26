@@ -1,6 +1,8 @@
 //! Sort-merge joins enumerate key runs twice so expansion is bounded before output.
 
-use sheetwrite_document::{QueryJoinKey, QueryJoinKeys, QueryJoinKind};
+use sheetwrite_document::query::QueryJoinKey;
+use sheetwrite_document::query::QueryJoinKeys;
+use sheetwrite_document::query::QueryJoinKind;
 
 use crate::budget::OutputBudget;
 use crate::buffers::{at, at_mut, flat_index, row_index};

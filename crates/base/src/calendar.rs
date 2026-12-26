@@ -4,7 +4,10 @@
 //! The arithmetic is Howard Hinnant's:
 //! <https://howardhinnant.github.io/date_algorithms.html>
 
-use crate::number_conversion::div_floor_nonnegative;
+#[cfg(test)]
+mod tests;
+
+use crate::number::number_conversion::div_floor_nonnegative;
 
 const DAYS_PER_ERA: i64 = 146_097;
 const YEARS_PER_ERA: i64 = 400;

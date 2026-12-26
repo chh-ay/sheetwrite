@@ -1,10 +1,14 @@
 use super::Definition;
-use crate::calc::{
-    invalidate_sheet_refs, rename_sheet_refs, sheet_name_key, unresolved_sheet_names, Ast, NameId,
-    WrittenNames,
-};
-use crate::formula_rewrite::{write_references_as, Spelling};
-use crate::sheet_handle::SheetHandle;
+use crate::formula::formula_rewrite::write_references_as;
+use crate::formula::formula_rewrite::Spelling;
+use crate::formula::invalidate_sheet_refs;
+use crate::formula::rename_sheet_refs;
+use crate::formula::sheet_name_key;
+use crate::formula::unresolved_sheet_names;
+use crate::formula::Ast;
+use crate::formula::NameId;
+use crate::formula::WrittenNames;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
 /// Returns whether it changed the tree.

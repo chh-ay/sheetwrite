@@ -9,10 +9,11 @@ use rustc_hash::FxHashSet;
 use super::model_source::FieldColumn;
 use super::relationships::Relationship;
 use super::CellStore;
+use crate::calculate::analysis::grouping::key_part;
+use crate::calculate::analysis::grouping::KeyPart;
 use crate::data_model::{BLANK_KEY, KEY_ERROR, NO_MATCH};
-use crate::eval::analysis::grouping::{key_part, KeyPart};
 use crate::pivot::PivotDefinition;
-use crate::types::Value;
+use crate::value::types::Value;
 
 /// Past this limit, the pivot lists only the items its base rows reach: each combination is a
 /// source row whose measures every update evaluates.

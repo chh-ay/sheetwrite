@@ -1,10 +1,10 @@
-use sheetwrite_base::Col;
+use sheetwrite_base::place::Col;
 
 use super::{from_json, to_json, write_list, Input, Record, RecordError};
-use crate::link::Link;
-use crate::merge::Merge;
-use crate::note::Note;
-use crate::protected_range::ProtectedRange;
+use crate::cells::link::Link;
+use crate::cells::merge::Merge;
+use crate::cells::note::Note;
+use crate::sheet::protected_range::ProtectedRange;
 
 const NOTE: &str = r#"{"id":"n1","cell":"B3","text":"Zoë \"x\"\n\u0001"}"#;
 

@@ -98,5 +98,25 @@ pub(crate) fn place_in_style(name: &str) -> Option<&'static str> {
     })
 }
 
+pub(crate) mod line_runs;
+pub(crate) mod line_settings;
+pub(crate) mod line_width;
+pub(crate) mod style_runs;
 #[cfg(test)]
 mod tests;
+
+pub use line_runs::LineRuns;
+pub use line_runs::LineSettings;
+pub use line_runs::LineValue;
+pub use line_settings::ColumnPatch;
+pub use line_settings::ColumnSettings;
+pub use line_settings::GroupDepth;
+pub use line_settings::HeightInPoints;
+pub use line_settings::HeightSource;
+pub use line_settings::RowHeight;
+pub use line_settings::RowPatch;
+pub use line_settings::RowSettings;
+pub use line_settings::WidthInDigits;
+pub use line_width::LineWidth;
+pub use style_runs::StyleRun;
+pub use style_runs::StyleRuns;

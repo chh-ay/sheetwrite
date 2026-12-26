@@ -2,8 +2,10 @@
 
 use wasm_bindgen::prelude::*;
 
-use sheetwrite_base::number_conversion::u32_from_usize;
-use sheetwrite_engine::{NameInput, NameRefusal, NameTarget};
+use sheetwrite_base::number::number_conversion::u32_from_usize;
+use sheetwrite_engine::NameInput;
+use sheetwrite_engine::NameRefusal;
+use sheetwrite_engine::NameTarget;
 
 use crate::cell_store::CellStore;
 use crate::moving_cells::edit_made_by;

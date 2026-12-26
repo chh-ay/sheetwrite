@@ -1,11 +1,13 @@
 use std::fmt;
 
-use sheetwrite_base::a1_notation::{
-    sheet_name_needs_quotes, write_area, write_sheet_name, AreaEnd,
-};
-use sheetwrite_base::Area;
+use sheetwrite_base::place::a1_notation::sheet_name_needs_quotes;
+use sheetwrite_base::place::a1_notation::write_area;
+use sheetwrite_base::place::a1_notation::write_sheet_name;
+use sheetwrite_base::place::a1_notation::AreaEnd;
+use sheetwrite_base::place::Area;
 
-use crate::text_rules::{is_within, FORMULA_UNITS_MAX};
+use crate::record::text_length::is_within;
+use crate::record::text_length::FORMULA_UNITS_MAX;
 
 /// Characters that Excel allows in no sheet name, besides those that a
 /// reference to several sheets or to another workbook has there.
@@ -336,5 +338,17 @@ impl fmt::Display for AddressError {
 
 impl std::error::Error for AddressError {}
 
+pub(crate) mod area_index;
+pub(crate) mod areas;
+pub(crate) mod cell_reference;
+pub(crate) mod column_id;
+pub(crate) mod sheet_area;
 #[cfg(test)]
 mod tests;
+
+pub use areas::Areas;
+pub use cell_reference::CellReference;
+pub use cell_reference::ReferencedAreas;
+pub use column_id::ColumnId;
+pub use column_id::ColumnName;
+pub use sheet_area::SheetArea;

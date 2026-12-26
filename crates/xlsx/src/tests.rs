@@ -1,13 +1,26 @@
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-use sheetwrite_base::CellPos;
+use sheetwrite_base::place::CellPos;
 
-use crate::{
-    Error, ErrorKind, Excess, FileFormula, FormulaText, Input, Limits, PackageFault, PackageReader,
-    PackageWriter, Result, Target, Token, WorkbookReader, XmlFault, XmlReader, ZipFault,
-};
-use sheetwrite_document::Problem;
+use crate::error::Error;
+use crate::error::ErrorKind;
+use crate::error::Excess;
+use crate::error::Input;
+use crate::error::Limits;
+use crate::error::PackageFault;
+use crate::error::Result;
+use crate::error::XmlFault;
+use crate::error::ZipFault;
+use crate::sheet::FileFormula;
+use crate::sheet::FormulaText;
+use crate::workbook::WorkbookReader;
+use crate::PackageReader;
+use crate::PackageWriter;
+use crate::Target;
+use crate::Token;
+use crate::XmlReader;
+use sheetwrite_document::problem::Problem;
 
 const HYPERLINK: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";

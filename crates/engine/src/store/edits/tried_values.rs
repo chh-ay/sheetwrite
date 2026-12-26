@@ -1,28 +1,42 @@
 use std::rc::Rc;
 
 use rustc_hash::FxHashSet;
-use sheetwrite_document::{CellInput, Formula, RuleAnswer, RuleValue, TriedCell};
+use sheetwrite_document::cells::Formula;
+use sheetwrite_document::edit::CellInput;
+use sheetwrite_document::edit::RuleAnswer;
+use sheetwrite_document::edit::RuleValue;
+use sheetwrite_document::edit::TriedCell;
 
 use super::rule_formulas::{reads_single_cells, reads_whole_ranges};
-use crate::calc::{ArrayLiteral, Ast, Func};
-use crate::cells::{encode_num, encode_str_id};
+use crate::calculate::cell_value;
+use crate::calculate::formula_slots::FormulaResults;
+use crate::calculate::matrix::range_from_ast;
+use crate::calculate::settled_cell_value;
 use crate::convert::usize_from_u32;
-use crate::eval::matrix::range_from_ast;
-use crate::eval::{cell_value, settled_cell_value};
-use crate::formula_rewrite::translate_formula;
-use crate::formula_slots::FormulaResults;
-use crate::sheet_handle::SheetHandle;
+use crate::formula::formula_rewrite::translate_formula;
+use crate::formula::ArrayLiteral;
+use crate::formula::Ast;
+use crate::formula::Func;
+use crate::sheet::cells::encode_num;
+use crate::sheet::cells::encode_str_id;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
-use crate::types::{CellRange, Value, KIND_BOOL, KIND_EMPTY, KIND_NUMBER, KIND_STRING};
-use crate::window::{CoveredCell, FormulaRule};
-use sheetwrite_base::CellError;
+use crate::value::types::CellRange;
+use crate::value::types::Value;
+use crate::value::types::KIND_BOOL;
+use crate::value::types::KIND_EMPTY;
+use crate::value::types::KIND_NUMBER;
+use crate::value::types::KIND_STRING;
+use crate::view::window::CoveredCell;
+use crate::view::window::FormulaRule;
+use sheetwrite_base::value::CellError;
 
 /// As many as Excel takes from a list's range.
 const LIST_ENTRIES_MAX: usize = 32_767;
 
 impl CellStore {
-    /// See [`sheetwrite_document::EditedWorkbook::rule_values`].
+    /// See [`sheetwrite_document::edit::EditedWorkbook::rule_values`].
     pub(super) fn rule_values(
         &mut self,
         sheet: SheetHandle,
@@ -95,7 +109,7 @@ impl CellStore {
         Some(in_cell.result_at(self, sheet, place, results))
     }
 
-    /// See [`sheetwrite_document::EditedWorkbook::list_answers`].
+    /// See [`sheetwrite_document::edit::EditedWorkbook::list_answers`].
     pub(super) fn list_answers(
         &self,
         sheet: SheetHandle,

@@ -1,11 +1,16 @@
-use sheetwrite_document::{FileProblems, ProblemCode};
-use sheetwrite_xlsx::DefinedName;
+use sheetwrite_document::problem::FileProblems;
+use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_xlsx::names::DefinedName;
 
 use super::linked_workbooks::LinkedWorkbooks;
-use crate::calc::{parse, Ast, NameId, RangeFlags, RefFlags};
 use crate::convert::usize_from_u32;
-use crate::formula_xlsx::formula_from_file;
-use crate::sheet_handle::SheetHandle;
+use crate::formula::excel_spelling::formula_from_file;
+use crate::formula::parse;
+use crate::formula::Ast;
+use crate::formula::NameId;
+use crate::formula::RangeFlags;
+use crate::formula::RefFlags;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::names::{NameInput, NameTarget};
 use crate::store::CellStore;
 

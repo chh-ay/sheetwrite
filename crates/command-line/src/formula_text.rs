@@ -1,7 +1,12 @@
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_base::CellPos;
-use sheetwrite_engine::{formula_for_file, translate_formula, typed_formula, SeveralValues};
-use sheetwrite_xlsx::{FileFormula, FormulaKind, FormulaText};
+use sheetwrite_base::place::CellPos;
+use sheetwrite_engine::formula_for_file;
+use sheetwrite_engine::translate_formula;
+use sheetwrite_engine::typed_formula;
+use sheetwrite_engine::SeveralValues;
+use sheetwrite_xlsx::sheet::FileFormula;
+use sheetwrite_xlsx::sheet::FormulaKind;
+use sheetwrite_xlsx::sheet::FormulaText;
 
 /// Turns the formulas of one sheet of a file into the text that people type.
 #[derive(Debug, Default)]

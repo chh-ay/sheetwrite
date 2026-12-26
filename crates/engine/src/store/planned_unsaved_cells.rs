@@ -5,12 +5,15 @@
 //! call sees the changes themselves.
 
 use rustc_hash::FxHashSet;
-use sheetwrite_base::{Axis, LineMove, LineShift, Lines};
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::Lines;
+use sheetwrite_base::shift::LineMove;
+use sheetwrite_base::shift::LineShift;
 
 use super::CellStore;
-use crate::cells::CellStorage;
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::sheet_handle::SheetHandle;
+use crate::sheet::cells::CellStorage;
+use crate::sheet::sheet_handle::SheetHandle;
 
 /// The steps arrive as numbers: a kind, a sheet and what the kind needs.
 const CELLS: u32 = 0;

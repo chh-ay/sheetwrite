@@ -3,7 +3,9 @@ use std::io::Cursor;
 use std::path::PathBuf;
 
 use serde_json::Value;
-use sheetwrite_xlsx::{Input, Limits, PackageReader};
+use sheetwrite_xlsx::error::Input;
+use sheetwrite_xlsx::error::Limits;
+use sheetwrite_xlsx::PackageReader;
 
 fn scratch(file_name: &str) -> String {
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(file_name);

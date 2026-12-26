@@ -4,8 +4,8 @@
 
 use super::pivot_tests::{ModelSource, PivotPayload};
 use super::*;
-use crate::eval::settled_cell_value;
-use crate::types::Value;
+use crate::calculate::settled_cell_value;
+use crate::value::types::Value;
 
 const ROWS: usize = 72;
 const REGION: usize = 0;

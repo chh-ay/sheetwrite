@@ -1,8 +1,8 @@
-use sheetwrite_base::number_conversion::excel_integer;
+use sheetwrite_base::number::number_conversion::excel_integer;
 
 use super::color::Color;
+use crate::record::text_length::is_within;
 use crate::record::{choice, record, write_number, write_string, Input, Record};
-use crate::text_rules::is_within;
 
 record! {
     #[derive(Default)]

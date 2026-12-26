@@ -4,14 +4,21 @@
 use std::borrow::Borrow;
 
 use super::CellStore;
+use crate::calculate::calculated_slot;
+use crate::calculate::graph::DirtyRect;
+use crate::calculate::graph::DirtySeeds;
 use crate::convert::u32_from_usize;
-use crate::eval::calculated_slot;
-use crate::graph::{DirtyRect, DirtySeeds};
+use crate::sheet::sheet_handle::SheetHandle;
+use crate::sheet::spill::SpillRange;
+use crate::sheet::spill::VacatedSpill;
 use crate::sheet::SheetData;
-use crate::sheet_handle::SheetHandle;
-use crate::spill::{SpillRange, VacatedSpill};
-use crate::types::{CellKey, FormulaError, FormulaResult, StringStorage, Value, KIND_EMPTY};
-use sheetwrite_base::LineShift;
+use crate::value::types::CellKey;
+use crate::value::types::FormulaError;
+use crate::value::types::FormulaResult;
+use crate::value::types::StringStorage;
+use crate::value::types::Value;
+use crate::value::types::KIND_EMPTY;
+use sheetwrite_base::shift::LineShift;
 
 /// A larger output is `#NUM!`.
 pub(crate) const MAX_PIVOT_OUTPUT_CELLS: usize = 1_000_000;

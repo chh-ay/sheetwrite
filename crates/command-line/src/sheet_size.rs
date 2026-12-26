@@ -1,8 +1,8 @@
 //! How large the engine makes each sheet at first: as large as its cells before and after the
 //! edits need. Formulas read cells past the end as blank.
 
-use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::CellPos;
+use sheetwrite_base::number::number_conversion::usize_from_u32;
+use sheetwrite_base::place::CellPos;
 
 use crate::workbook_file::WorkbookFile;
 

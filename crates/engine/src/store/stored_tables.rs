@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use super::CellStore;
 use crate::convert::usize_from_u32;
-use crate::types::Value;
+use crate::value::types::Value;
 
 /// Excel writes a blank as 2; the identifiers below this one read as blank ([MS-XLDM] 2.3.2.1).
 const FIRST_ID: i32 = 3;

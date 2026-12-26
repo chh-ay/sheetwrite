@@ -25,10 +25,16 @@ mod test_workbook;
 use std::io::{Read, Seek};
 
 pub use crate::store::bulk_load::LoadRefusal;
-use sheetwrite_base::Area;
-use sheetwrite_document::{FileProblems, Loss, Problem, ProblemCode};
-pub use sheetwrite_xlsx::Limits;
-use sheetwrite_xlsx::{DefinedName, RowSettings, Table, WorkbookReader};
+use sheetwrite_base::place::Area;
+use sheetwrite_document::problem::FileProblems;
+use sheetwrite_document::problem::Loss;
+use sheetwrite_document::problem::Problem;
+use sheetwrite_document::problem::ProblemCode;
+pub use sheetwrite_xlsx::error::Limits;
+use sheetwrite_xlsx::names::DefinedName;
+use sheetwrite_xlsx::sheet::RowSettings;
+use sheetwrite_xlsx::tables::Table;
+use sheetwrite_xlsx::workbook::WorkbookReader;
 
 use self::date_shift::DateShift;
 use self::export::position;
@@ -38,13 +44,13 @@ use self::outside_data::reads_outside_data;
 use self::sheet::LoadedSheet;
 use self::sheet_size::widen;
 use crate::convert::usize_from_u32;
-use crate::families::Module;
-use crate::sheet_handle::SheetHandle;
+use crate::host::families::Module;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
 #[derive(Debug)]
 pub enum ImportError {
-    File(sheetwrite_xlsx::Error),
+    File(sheetwrite_xlsx::error::Error),
     /// The sheet with this name doesn't fit.
     Sheet(String, LoadRefusal),
     /// All sheets together have more filled cells than the caller takes.
@@ -53,8 +59,8 @@ pub enum ImportError {
     Store(String),
 }
 
-impl From<sheetwrite_xlsx::Error> for ImportError {
-    fn from(error: sheetwrite_xlsx::Error) -> Self {
+impl From<sheetwrite_xlsx::error::Error> for ImportError {
+    fn from(error: sheetwrite_xlsx::error::Error) -> Self {
         Self::File(error)
     }
 }

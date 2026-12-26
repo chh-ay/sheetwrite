@@ -62,16 +62,22 @@ pub use value::PivotValueIndex;
 pub use value::PivotValueSource;
 pub use value::PivotValues;
 
-use sheetwrite_base::{Area, CellPos, Col};
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::Col;
 
-use crate::chosen::Chosen;
-use crate::column_id::is_a_name;
-use crate::ids::{ObjectId, ObjectScope};
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
+use crate::address::column_id::is_a_name;
+use crate::address::sheet_area::SheetArea;
+use crate::cells::sheet_cell::SheetCell;
+use crate::document::ids::ObjectId;
+use crate::document::ids::ObjectScope;
+use crate::edit::chosen::Chosen;
+use crate::edit::moved_cells::AfterMove;
+use crate::edit::moved_cells::FollowsCells;
+use crate::edit::moved_cells::MovedCells;
+use crate::edit::moved_cells::WithoutMissingSheets;
 use crate::record::{checked_list, checked_text, one_of, record};
-use crate::sheet_area::SheetArea;
-use crate::sheet_cell::SheetCell;
-use crate::tabs::Tabs;
+use crate::sheet::tabs::Tabs;
 
 pub(crate) const AXIS_FIELD_COUNT_MAX: usize = 256;
 
@@ -228,5 +234,14 @@ fn offset_after(
     }
 }
 
+pub(crate) mod slicer;
 #[cfg(test)]
 mod tests;
+
+pub use slicer::ItemsWithoutData;
+pub use slicer::Slicer;
+pub use slicer::SlicerColumnCount;
+pub use slicer::SlicerConnection;
+pub use slicer::SlicerConnections;
+pub use slicer::Timeline;
+pub use slicer::TimelineLevel;

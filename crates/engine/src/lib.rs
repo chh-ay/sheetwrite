@@ -1,16 +1,5 @@
-//! Columnar cell store for Sheetwrite, resident in WASM linear memory.
-//!
-//! Layout decisions:
-//! - Values are stored **column-major** (each column is a contiguous run) so
-//!   whole-column scans (sort/filter/aggregate) stay cache-local.
-//! - A source cell is a tagged scalar: empty, number (`f64`), interned string,
-//!   boolean, error, or formula. Strings are dictionary-encoded in a per-store
-//!   pool; the cell payload holds the pool ID rather than a heap allocation.
-//! - Styles are *not* held here as objects; the host owns the small style
-//!   dictionary and the store keeps only a `u32` style id per cell. That keeps
-//!   the large per-cell array in linear memory and the tiny dictionary in JS.
-//! - Render-window reads cross the boundary in bulk (`get_window`) and return
-//!   one packed fixed-width payload plus window-local formula-error strings.
+//! Cells, formulas and calculation, and the workbook that joins them. A caller outside uses the
+//! public modules; the others lie behind them.
 #![cfg_attr(
     target_arch = "wasm32",
     allow(
@@ -43,103 +32,103 @@ macro_rules! assert_size {
     };
 }
 
-mod calc;
-mod cell_area;
-mod cell_move;
-mod cells;
-mod clock;
-mod data_model;
-mod dax;
-mod derived;
-mod eval;
-mod families;
+/// Functions that an app adds.
+pub mod custom_function;
+/// CSV and Excel files into sheets, and back.
 pub mod files;
-mod float_text;
-mod formula_reads;
-mod formula_rewrite;
-mod formula_slots;
-mod formula_tokens;
-mod formula_xlsx;
-mod graph;
-mod permute;
-mod pivot;
-mod query;
-mod regular_expression;
-mod row_order;
-mod row_visibility;
-mod sheet;
-mod sheet_handle;
-mod shown_numbers;
-mod slab_id;
-mod sorting;
-mod spill;
-mod stack;
-mod store;
-mod tables;
-mod transfer;
-mod types;
-mod window;
-mod workbook;
+/// Help while somebody types a formula: its parts, its errors, the names of functions.
+pub mod formula_help;
+/// What the program around the engine gives it: the time, and code that loads later.
+pub mod host;
+/// An open workbook: edit, check, undo, and questions about it.
+pub mod workbook;
 
-#[cfg(test)]
-mod cell_move_tests;
-#[cfg(test)]
-mod clock_tests;
-#[cfg(test)]
-mod formula_rewrite_tests;
-#[cfg(test)]
-mod formula_tokens_tests;
-#[cfg(test)]
-mod number_keys_tests;
-#[cfg(test)]
-mod permute_tests;
+/// What a formula gives, and in which order formulas run.
+mod calculate;
+/// The data model: relationships, measures, and their language, DAX.
+mod data_model;
+/// Find, sort, filter, distinct values, and the jumps of Ctrl+Arrow.
+mod find_and_sort;
+/// The text of formulas: reading, writing, moving references, Excel's spelling in files.
+mod formula;
+/// Numbers and dates as text, and typed text as values.
+mod number_text;
+/// Pivot tables: groups, totals and layout.
+mod pivot;
+/// Regular expressions that always end.
+mod regular_expression;
+/// The cells of one sheet, how they are stored, and which of them an array fills.
+mod sheet;
+/// The sheets of a workbook, and every change that is made to them.
+mod store;
+/// The value of a cell or a formula. Everything above uses it.
+mod value;
+/// What somebody sees in a part of a sheet.
+mod view;
+
+// Both go with the old calls.
+mod formula_reads;
+mod transfer;
+
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod transfer_tests;
 
-use sheetwrite_base::number_conversion as convert;
+use sheetwrite_base::number::number_conversion as convert;
 
-pub use clock::{ChosenClock, Clock, ClockConflict};
-pub use dax::{check_dax_syntax, rename_dax_reference};
-pub use eval::custom::{CustomArgument, CustomCallOrigin, CustomFunction, CustomImplementation};
-pub use eval::needed_code::request_code_of;
-pub use eval::SpillHolderChange;
-pub use families::{on_family_request, set_resident_families, take_pending_families};
-pub use formula_rewrite::{
-    formula_after_edit, line_edits, range_after_cell_move, remove_formula_sheet,
-    rename_formula_sheet, rename_structured_reference, translate_formula,
-};
-pub use formula_tokens::{check_formula_syntax, formula_tokens, local_names, FormulaSyntaxError};
-pub use formula_xlsx::{
-    convert_xlsx_formulas, export_xlsx_formulas, formula_for_file, typed_formula,
-    xlsx_array_formulas, SeveralValues,
-};
-pub use query::distinct::DistinctColumn;
-pub use query::find::FindSession;
-pub use query::sort_keys::text_ranks;
-pub use sheet_handle::SheetHandle;
-pub use sheetwrite_document::MadeBy;
-pub use shown_numbers::{NumberFormat, NumberFormatter};
-pub use stack::set_family_stack;
-pub use store::lost_formulas::{LostFormulas, MoveLosses};
-pub use store::names::{NameInput, NameRefusal, NameTarget, RefusedName};
+// The old calls hand these out. Each goes with its call, once that is an edit or a question of
+// `Workbook`.
+pub use calculate::SpillHolderChange;
+pub use data_model::dax::check_dax_syntax;
+pub use data_model::dax::rename_dax_reference;
+pub use find_and_sort::distinct::DistinctColumn;
+pub use find_and_sort::find::FindSession;
+pub use find_and_sort::sort_keys::text_ranks;
+pub use formula::excel_spelling::convert_xlsx_formulas;
+pub use formula::excel_spelling::export_xlsx_formulas;
+pub use formula::excel_spelling::formula_for_file;
+pub use formula::excel_spelling::typed_formula;
+pub use formula::excel_spelling::xlsx_array_formulas;
+pub use formula::excel_spelling::SeveralValues;
+pub use formula::formula_rewrite::formula_after_edit;
+pub use formula::formula_rewrite::line_edits;
+pub use formula::formula_rewrite::range_after_cell_move;
+pub use formula::formula_rewrite::remove_formula_sheet;
+pub use formula::formula_rewrite::rename_formula_sheet;
+pub use formula::formula_rewrite::rename_structured_reference;
+pub use formula::formula_rewrite::translate_formula;
+pub use sheet::sheet_handle::SheetHandle;
+pub use sheetwrite_document::edit::MadeBy;
+pub use store::lost_formulas::LostFormulas;
+pub use store::lost_formulas::MoveLosses;
+pub use store::names::NameInput;
+pub use store::names::NameRefusal;
+pub use store::names::NameTarget;
+pub use store::names::RefusedName;
 pub use store::objects::object_changes_after_edit;
-pub use store::pivots::{PivotFields, PivotOutput};
+pub use store::pivots::PivotFields;
+pub use store::pivots::PivotOutput;
 pub use store::planned_unsaved_cells::PlannedRoom;
-pub use store::range_transfer::{RangeSnapshot, SourceSnapshot};
-pub use store::{CellOut, CellSnapshot, CellStore};
+pub use store::range_transfer::RangeSnapshot;
+pub use store::range_transfer::SourceSnapshot;
+pub use store::CellOut;
+pub use store::CellSnapshot;
+pub use store::CellStore;
 pub use transfer::TransferSource;
-pub use types::{AbsCellKey, CellKey, Value};
-pub use window::WindowView;
-pub use workbook::Workbook;
+pub use value::types::AbsCellKey;
+pub use value::types::CellKey;
+pub use value::types::Value;
+pub use view::shown_numbers::NumberFormat;
+pub use view::shown_numbers::NumberFormatter;
+pub use view::window::WindowView;
 
 #[must_use]
 pub fn function_names() -> Vec<String> {
-    calc::function_names()
+    formula::function_names()
 }
 
 #[cfg(test)]
 pub(crate) use sheet::*;
 #[cfg(test)]
-pub(crate) use types::*;
+pub(crate) use value::types::*;

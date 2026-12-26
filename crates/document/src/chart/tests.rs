@@ -1,9 +1,16 @@
-use sheetwrite_base::{Axis, LineShift, Lines, Shift};
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::Lines;
+use sheetwrite_base::shift::LineShift;
+use sheetwrite_base::shift::Shift;
 
 use super::{Chart, PivotChartData};
+use crate::document::ids::ObjectScope;
+use crate::document::ids::SheetId;
 use crate::document::Document;
-use crate::ids::{ObjectScope, SheetId};
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
+use crate::edit::moved_cells::AfterMove;
+use crate::edit::moved_cells::FollowsCells;
+use crate::edit::moved_cells::MovedCells;
+use crate::edit::moved_cells::WithoutMissingSheets;
 use crate::record::{from_json, to_json, RecordError};
 
 /// On rows 5 to 14 of `charts`; it reads rows 2 to 5 of `data`.

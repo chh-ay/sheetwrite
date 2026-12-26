@@ -1,6 +1,11 @@
 //! What the reader keeps in another form than the file has it. What nothing reads is in `skipped`.
 
-use sheetwrite_document::{FileProblems, Loss, ProblemCode};
+pub(crate) mod skipped;
+pub(crate) mod subjects;
+
+use sheetwrite_document::problem::FileProblems;
+use sheetwrite_document::problem::Loss;
+use sheetwrite_document::problem::ProblemCode;
 
 pub(crate) const RICH_TEXT: Loss<'static> = (
     ProblemCode::RichText,

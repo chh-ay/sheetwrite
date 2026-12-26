@@ -2,9 +2,12 @@
 
 use std::cmp::Ordering;
 
-use sheetwrite_document::{
-    ColumnId, QueryAggregate, QueryColumn, QueryColumnType, QueryGrouping, QuerySummary,
-};
+use sheetwrite_document::address::ColumnId;
+use sheetwrite_document::query::QueryAggregate;
+use sheetwrite_document::query::QueryColumn;
+use sheetwrite_document::query::QueryColumnType;
+use sheetwrite_document::query::QueryGrouping;
+use sheetwrite_document::query::QuerySummary;
 
 use crate::budget::OutputBudget;
 use crate::buffers::{at, at_mut, flat_index, row_index};

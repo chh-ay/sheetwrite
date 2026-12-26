@@ -1,6 +1,9 @@
 //! Unpivot turns the cells of some columns into rows of a name and a value, omitting only nulls.
 
-use sheetwrite_document::{NewQueryColumn, QueryColumn, QueryColumnType, QueryUnpivot};
+use sheetwrite_document::query::NewQueryColumn;
+use sheetwrite_document::query::QueryColumn;
+use sheetwrite_document::query::QueryColumnType;
+use sheetwrite_document::query::QueryUnpivot;
 
 use crate::budget::OutputBudget;
 use crate::buffers::{at, at_mut, flat_index, row_index};

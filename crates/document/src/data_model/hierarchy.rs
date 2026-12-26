@@ -1,10 +1,11 @@
 use super::ModelName;
-use crate::column_id::ColumnId;
-use crate::ids::ObjectId;
-use crate::moved_cells::{FollowsCells, WithoutMissingSheets};
+use crate::address::column_id::ColumnId;
+use crate::document::ids::ObjectId;
+use crate::edit::moved_cells::FollowsCells;
+use crate::edit::moved_cells::WithoutMissingSheets;
+use crate::record::repeats::first_repeat;
 use crate::record::{checked_list, record};
-use crate::repeats::first_repeat;
-use crate::tabs::Tabs;
+use crate::sheet::tabs::Tabs;
 
 const LEVEL_COUNT_MAX: usize = 64;
 

@@ -1,5 +1,5 @@
-use sheetwrite_base::number_conversion::excel_integer;
-use sheetwrite_base::JsonKind;
+use sheetwrite_base::json::JsonKind;
+use sheetwrite_base::number::number_conversion::excel_integer;
 
 use crate::record::{choice, whole_number, write_number, write_string};
 use crate::record::{Fields, Input, ObjectWriter, Record};

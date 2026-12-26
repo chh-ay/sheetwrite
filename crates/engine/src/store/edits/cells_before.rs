@@ -1,22 +1,37 @@
 use std::collections::hash_map::Entry;
 
 use rustc_hash::FxHashMap;
-use sheetwrite_base::{Area, Axis, CellError, CellPos};
-use sheetwrite_document::{
-    BlockError, BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset, CellSource,
-    NewFormula, ScatteredCells, StyleRuns, TextId,
-};
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::value::CellError;
+use sheetwrite_document::cells::BlockError;
+use sheetwrite_document::cells::BlockParts;
+use sheetwrite_document::cells::BlockSize;
+use sheetwrite_document::cells::CellBlock;
+use sheetwrite_document::cells::CellBlockBuilder;
+use sheetwrite_document::cells::CellOffset;
+use sheetwrite_document::cells::CellSource;
+use sheetwrite_document::cells::NewFormula;
+use sheetwrite_document::cells::TextId;
+use sheetwrite_document::edit::ScatteredCells;
+use sheetwrite_document::style::StyleRuns;
 
 use super::held_cells::{cells_of, Place};
-use crate::calc::WrittenNames;
-use crate::cells::{payload_num, payload_str_id};
 use crate::convert::usize_from_u32;
+use crate::formula::WrittenNames;
+use crate::sheet::cells::payload_num;
+use crate::sheet::cells::payload_str_id;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::sheet::{formula_error_at, SheetData};
-use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{
-    string_from_pool_ref, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
-};
+use crate::value::types::string_from_pool_ref;
+use crate::value::types::KIND_BOOL;
+use crate::value::types::KIND_EMPTY;
+use crate::value::types::KIND_ERROR;
+use crate::value::types::KIND_FORMULA;
+use crate::value::types::KIND_NUMBER;
+use crate::value::types::KIND_STRING;
 
 struct BlockBefore<'n> {
     block: CellBlockBuilder,

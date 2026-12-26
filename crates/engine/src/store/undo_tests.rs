@@ -4,7 +4,7 @@
 use super::lost_formulas::CellBefore;
 use super::names::DefinedName;
 use super::*;
-use sheetwrite_base::Axis;
+use sheetwrite_base::place::Axis;
 
 const ROWS: usize = 12;
 const COLUMNS: usize = 6;

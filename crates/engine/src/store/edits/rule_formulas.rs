@@ -1,32 +1,37 @@
-use sheetwrite_base::{Area, CellError};
-use sheetwrite_document::{Formula, LockState};
+use sheetwrite_base::place::Area;
+use sheetwrite_base::value::CellError;
+use sheetwrite_document::cells::Formula;
+use sheetwrite_document::edit::LockState;
 
-use crate::calc::{Ast, Func};
-use crate::formula_slots::FormulaResults;
-use crate::sheet_handle::SheetHandle;
+use crate::calculate::formula_slots::FormulaResults;
+use crate::formula::Ast;
+use crate::formula::Func;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::Value;
-use crate::window::{same_across_row, CoveredCell, FormulaRule};
+use crate::value::types::Value;
+use crate::view::window::same_across_row;
+use crate::view::window::CoveredCell;
+use crate::view::window::FormulaRule;
 
 /// References mean the same on every sheet; one without a sheet's name comes back
 /// without one.
 const ANY_SHEET: SheetHandle = SheetHandle::from_raw(0);
 
 impl CellStore {
-    /// See [`sheetwrite_document::EditedWorkbook::names_all_it_reads`].
+    /// See [`sheetwrite_document::edit::EditedWorkbook::names_all_it_reads`].
     pub(crate) fn names_all_it_reads(&self, formula: &Formula) -> bool {
         let entry = self.parse_formula_entry(formula.as_str(), ANY_SHEET, 0, 0);
         entry.ast.as_ref().is_some_and(names_all)
     }
 
-    /// See [`sheetwrite_document::EditedWorkbook::is_same_across_row`].
+    /// See [`sheetwrite_document::edit::EditedWorkbook::is_same_across_row`].
     pub(crate) fn is_same_across_row(&self, formula: &Formula) -> bool {
         let entry = self.parse_formula_entry(formula.as_str(), ANY_SHEET, 0, 0);
         entry.ast.as_ref().is_some_and(same_across_row)
     }
 
     /// Calculate first: a formula that waits looks like a blank cell, which could open a locked
-    /// one. See [`sheetwrite_document::EditedWorkbook::lock_states`].
+    /// one. See [`sheetwrite_document::edit::EditedWorkbook::lock_states`].
     pub(crate) fn lock_states(
         &self,
         sheet: SheetHandle,

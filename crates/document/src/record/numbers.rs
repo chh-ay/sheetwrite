@@ -1,4 +1,4 @@
-use sheetwrite_base::number_conversion::excel_integer;
+use sheetwrite_base::number::number_conversion::excel_integer;
 
 use super::{Input, Record};
 

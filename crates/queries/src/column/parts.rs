@@ -1,4 +1,5 @@
-use sheetwrite_document::{QueryColumn, QueryColumnType};
+use sheetwrite_document::query::QueryColumn;
+use sheetwrite_document::query::QueryColumnType;
 
 use super::{Column, Payload, Value};
 use crate::buffers::{at, row_index, Bits, TextParts, Texts};

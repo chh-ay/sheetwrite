@@ -1,7 +1,7 @@
 //! What a formula says before anyone calculates it: the sheets, functions and names in its text.
 
-use sheetwrite_base::a1_notation::AreaEnd;
-use sheetwrite_base::number_conversion::u32_from_usize;
+use sheetwrite_base::number::number_conversion::u32_from_usize;
+use sheetwrite_base::place::a1_notation::AreaEnd;
 
 /// The text of each token. The engine's own lexer cuts the formula, so both agree on it.
 #[derive(Debug)]
@@ -27,7 +27,9 @@ impl<'a> FormulaTokens<'a> {
         let mut texts = Vec::new();
         // Each token is its kind, its start, its end and whether a space comes before it.
         for &[_, start_unit, end_unit, _] in
-            sheetwrite_engine::formula_tokens(formula).as_chunks().0
+            sheetwrite_engine::formula_help::formula_tokens(formula)
+                .as_chunks()
+                .0
         {
             let start = at.byte_of(formula, start_unit);
             let end = at.byte_of(formula, end_unit);

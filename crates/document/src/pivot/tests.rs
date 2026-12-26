@@ -1,12 +1,25 @@
-use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineMove, LineShift, Lines, Row, Shift};
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::Col;
+use sheetwrite_base::place::Lines;
+use sheetwrite_base::place::Row;
+use sheetwrite_base::shift::Cut;
+use sheetwrite_base::shift::LineMove;
+use sheetwrite_base::shift::LineShift;
+use sheetwrite_base::shift::Shift;
 
 use super::{
     Pivot, PivotFieldId, PivotFieldSource, PivotItemChoice, PivotItems, PivotProblem, PivotSource,
     PivotValueIndex,
 };
+use crate::document::ids::ObjectScope;
+use crate::document::ids::SheetId;
 use crate::document::Document;
-use crate::ids::{ObjectScope, SheetId};
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
+use crate::edit::moved_cells::AfterMove;
+use crate::edit::moved_cells::FollowsCells;
+use crate::edit::moved_cells::MovedCells;
+use crate::edit::moved_cells::WithoutMissingSheets;
 use crate::record::{from_json, to_json};
 
 /// The four columns B to E of rows 3 to 9.

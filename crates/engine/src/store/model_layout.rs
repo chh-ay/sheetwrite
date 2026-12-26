@@ -7,7 +7,8 @@ use super::pivots::SourceRef;
 use super::CellStore;
 use crate::convert::usize_from_u32;
 use crate::pivot::{PivotCache, PivotLayout};
-use crate::types::{FormulaError, Value};
+use crate::value::types::FormulaError;
+use crate::value::types::Value;
 
 pub(super) struct LaidOutPivot {
     pub(super) layout: PivotLayout,

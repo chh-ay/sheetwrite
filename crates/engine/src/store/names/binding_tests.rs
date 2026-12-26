@@ -2,8 +2,8 @@
 //! them does.
 
 use super::{DefinedName, NameInput, NameRefusal, NameTable, NameTarget, RefusedName};
-use crate::calc::NameId;
-use crate::sheet_handle::SheetHandle;
+use crate::formula::NameId;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::tests::support::{shown, xorshift};
 

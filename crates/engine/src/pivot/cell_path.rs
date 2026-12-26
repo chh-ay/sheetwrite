@@ -8,7 +8,7 @@ use std::ops::Range;
 use super::layout::{Level, Line, LineKind, PivotLayout, ROOT_LEVEL};
 use super::{PivotCache, NO_GROUP};
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::types::Value;
+use crate::value::types::Value;
 
 /// It receives the level, its field's depth and whether the item is collapsed.
 type PushButton<'a> = dyn FnMut(u16, u32, bool) + 'a;

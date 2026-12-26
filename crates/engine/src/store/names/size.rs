@@ -1,8 +1,11 @@
 use std::rc::Rc;
 
-use crate::calc::{ArrayLiteral, Ast, NameUse};
-use crate::sheet_handle::SheetHandle;
-use crate::types::{FormulaError, Value};
+use crate::formula::ArrayLiteral;
+use crate::formula::Ast;
+use crate::formula::NameUse;
+use crate::sheet::sheet_handle::SheetHandle;
+use crate::value::types::FormulaError;
+use crate::value::types::Value;
 
 use super::order::FormulaPosition;
 use super::{DefinedName, NameTable, EXPANSION_NODE_LIMIT};

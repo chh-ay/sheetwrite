@@ -1,7 +1,15 @@
-use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
-use sheetwrite_document::{Formula, FormulaReference, FormulaReferences, LockState, SheetId};
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::Col;
+use sheetwrite_base::place::Row;
+use sheetwrite_base::value::CellError;
+use sheetwrite_document::cells::Formula;
+use sheetwrite_document::cells::FormulaReference;
+use sheetwrite_document::cells::FormulaReferences;
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::LockState;
 
-use crate::sheet_handle::SheetHandle;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::{translate_formula, KIND_BOOL, KIND_EMPTY, KIND_FORMULA};
 

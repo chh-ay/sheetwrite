@@ -40,7 +40,7 @@ describe("changeset requirement", () => {
     "packages/core/src/testing.ts",
     "packages/core/styles/grid.css",
     "packages/core/package.json",
-    "crates/engine/src/calc.rs",
+    "crates/engine/src/formula.rs",
     "crates/engine/Cargo.toml",
     "crates/history/src/lib.rs",
     "crates/queries/src/csv.rs",

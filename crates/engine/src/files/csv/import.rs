@@ -3,18 +3,24 @@ use sheetwrite_delimited::{
     ReadError, ReadOptions, Reader, RecordSink, Sample,
 };
 
-use sheetwrite_document::{is_within, CellText};
+use sheetwrite_document::cells::CellText;
+use sheetwrite_document::record::is_within;
 
 use super::column::{Column, ColumnRequest};
 use super::field::{convert, convert_typed, is_identifier, Convert, FieldValue};
-use crate::cells::{encode_num, StyledCell};
-use crate::clock::ChosenClock;
-use crate::eval::text_entry::{Conventions, EntryFormat};
-use crate::formula_tokens::check_formula_syntax;
-use crate::sheet_handle::SheetHandle;
+use crate::calculate::text_entry::Conventions;
+use crate::calculate::text_entry::EntryFormat;
+use crate::formula_help::check_formula_syntax;
+use crate::host::clock::ChosenClock;
+use crate::sheet::cells::encode_num;
+use crate::sheet::cells::StyledCell;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{LoadRefusal, RowBlock, SheetLoad};
 use crate::store::CellStore;
-use crate::types::{KIND_BOOL, KIND_ERROR, KIND_NUMBER, KIND_STRING};
+use crate::value::types::KIND_BOOL;
+use crate::value::types::KIND_ERROR;
+use crate::value::types::KIND_NUMBER;
+use crate::value::types::KIND_STRING;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuotedFields {

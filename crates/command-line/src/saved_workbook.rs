@@ -6,10 +6,19 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Cursor, Write};
 use std::path::{Path, PathBuf};
 
-use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, CellPos};
-use sheetwrite_document::{A1Reference, BlockCell, Problem, ProblemCode};
-use sheetwrite_xlsx::{CellChange, Limits, NewContent, SheetChanges, WorkbookReader, WrittenValue};
+use sheetwrite_base::number::number_conversion::usize_from_u32;
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_document::address::A1Reference;
+use sheetwrite_document::cells::BlockCell;
+use sheetwrite_document::problem::Problem;
+use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_xlsx::error::Limits;
+use sheetwrite_xlsx::sheet::CellChange;
+use sheetwrite_xlsx::sheet::NewContent;
+use sheetwrite_xlsx::sheet::WrittenValue;
+use sheetwrite_xlsx::workbook::SheetChanges;
+use sheetwrite_xlsx::workbook::WorkbookReader;
 
 use crate::arguments::{FileArguments, SaveArguments};
 use crate::calculation::{cells_of_area, CalculatedFormula, Calculation, ResultKind, Spill};

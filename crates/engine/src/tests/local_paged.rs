@@ -1,11 +1,12 @@
 //! A local sheet (a dense sheet that grew past the dense cap) answers every
 //! store path that branches on paged storage as the dense sheet it replaced.
 
-use crate::cells::SourceCell;
 use crate::convert::f64_from_usize;
-use crate::sheet_handle::SheetHandle;
+use crate::sheet::cells::SourceCell;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{KIND_NUMBER, KIND_STRING};
+use crate::value::types::KIND_NUMBER;
+use crate::value::types::KIND_STRING;
 
 const ROWS: usize = 9_000;
 const COLS: usize = 3;
@@ -181,7 +182,7 @@ fn column_folds_over_absent_local_pages_match_the_dense_sheet() {
 
 #[test]
 fn a_memory_transfer_drops_the_rows_of_free_local_pages() {
-    use crate::cells::CellStorage;
+    use crate::sheet::cells::CellStorage;
     use crate::transfer::{Reader, Writer};
 
     // Two pages of 4,096 rows; deleting the second frees its page.
@@ -216,5 +217,8 @@ fn a_memory_transfer_drops_the_rows_of_free_local_pages() {
     );
     assert_eq!(restored.source_payload_at(0), 7);
     assert_eq!(restored.source_payload_at(6_000), 9);
-    assert_eq!(restored.source_kind_at(5_000), crate::types::KIND_EMPTY);
+    assert_eq!(
+        restored.source_kind_at(5_000),
+        crate::value::types::KIND_EMPTY
+    );
 }

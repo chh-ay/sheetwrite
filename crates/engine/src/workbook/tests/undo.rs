@@ -1,9 +1,12 @@
 //! What an undo does when somebody else has changed or closed cells since.
 
-use sheetwrite_document::{from_json, Direction, ObjectChanges, SheetProtection};
+use sheetwrite_document::document::ObjectChanges;
+use sheetwrite_document::edit::Direction;
+use sheetwrite_document::record::from_json;
+use sheetwrite_document::sheet::SheetProtection;
 
 use super::*;
-use crate::sheet_handle::SheetHandle;
+use crate::sheet::sheet_handle::SheetHandle;
 
 /// 4 columns and 8 rows with a data source, all loaded except column D.
 fn paged() -> Workbook {

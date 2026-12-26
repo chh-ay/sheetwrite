@@ -1,4 +1,4 @@
-use sheetwrite_document::ColumnId;
+use sheetwrite_document::address::ColumnId;
 
 use super::{Batch, Column, Value};
 use crate::budget::OutputBudget;

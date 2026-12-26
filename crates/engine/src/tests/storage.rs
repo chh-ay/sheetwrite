@@ -4,7 +4,7 @@
 use super::*;
 
 fn put_number(sheet: &mut SheetData, row: usize, column: usize, value: f64) {
-    let number = cells::SourceCell::new(KIND_NUMBER, encode_num(value), 0);
+    let number = crate::sheet::cells::SourceCell::new(KIND_NUMBER, encode_num(value), 0);
     assert!(
         sheet.write_cell(row, column, number, None),
         "the number is written"
@@ -143,7 +143,7 @@ fn range_sheet_and_name_edits_with_missing_targets_are_refused() {
                 &[],
                 Vec::new()
             ),
-            store::BLOCK_INVALID
+            crate::store::BLOCK_INVALID
         );
         assert!(!store.clear_range(99, 0, 0, 0, 0, true, true));
         assert!(store.range_style_ids(99, 0, 0, 0, 0).is_empty());

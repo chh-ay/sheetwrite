@@ -6,9 +6,9 @@ use super::{
     caption_text, field_name, PivotCache, PivotFilter, ShownChoice, BLANK_CAPTION,
     COLUMN_LABELS_CAPTION, GRAND_TOTAL_LABEL, ROW_LABELS_CAPTION,
 };
+use crate::calculate::analysis::grouping::TOTAL_LABEL;
 use crate::convert::usize_from_u32;
-use crate::eval::analysis::grouping::TOTAL_LABEL;
-use crate::types::Value;
+use crate::value::types::Value;
 
 const ALL_ITEMS_CAPTION: &str = "(All)";
 const MULTIPLE_ITEMS_CAPTION: &str = "(Multiple Items)";

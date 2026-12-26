@@ -3,9 +3,14 @@
 
 use super::names::NameScope;
 use super::CellStore;
-use crate::calc::{Ast, LostReferences, StructuralEdit, WrittenNames};
-use crate::sheet_handle::SheetHandle;
-use crate::types::{AbsCellKey, CellKey, FormulaEntry};
+use crate::formula::Ast;
+use crate::formula::LostReferences;
+use crate::formula::StructuralEdit;
+use crate::formula::WrittenNames;
+use crate::sheet::sheet_handle::SheetHandle;
+use crate::value::types::AbsCellKey;
+use crate::value::types::CellKey;
+use crate::value::types::FormulaEntry;
 
 pub(crate) type CellFilter<'a> = dyn Fn(SheetHandle, u32, u32) -> bool + 'a;
 

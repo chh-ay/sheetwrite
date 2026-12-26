@@ -1,6 +1,14 @@
+pub(crate) mod input;
+pub(crate) mod limits;
+
+pub use input::Input;
+pub use limits::Limits;
+
 use std::fmt;
 
-use sheetwrite_document::{BlockError, Problem, ProblemCode};
+use sheetwrite_document::cells::BlockError;
+use sheetwrite_document::problem::Problem;
+use sheetwrite_document::problem::ProblemCode;
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -34,7 +42,7 @@ pub enum ErrorKind {
     Sheet(SheetFault),
     /// The file is fine, but the change can't be made in it.
     Change(ChangeFault),
-    /// More inflated bytes than [`crate::Limits`] allows.
+    /// More inflated bytes than [`crate::error::Limits`] allows.
     TooLarge(Excess),
 }
 

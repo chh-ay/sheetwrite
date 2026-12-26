@@ -5,7 +5,7 @@
 
 use crate::convert::f64_from_usize;
 use crate::store::{CellStore, BLOCK_INVALID, BLOCK_OK};
-use crate::types::KIND_EMPTY;
+use crate::value::types::KIND_EMPTY;
 
 const ROWS: usize = 30;
 const COLS: usize = 8;

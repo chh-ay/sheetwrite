@@ -1,11 +1,14 @@
 use std::ops::Range;
 
-use sheetwrite_base::{Area, CellPos, Row};
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::Row;
 
-use crate::address::parse_area;
 use crate::error::SheetFault;
-use crate::number::{parse_flag, parse_index};
+use crate::sheet::address::parse_area;
 use crate::sheet::{parse_row, CellTag, FormulaKind, FormulaTag};
+use crate::xml::number::parse_flag;
+use crate::xml::number::parse_index;
 use crate::xml::tag::{Attribute, StartTag};
 use crate::xml::text::push_escaped;
 

@@ -6,8 +6,8 @@
 
 use super::pivot_tests::{ModelSource, PivotPayload};
 use super::*;
-use crate::eval::settled_cell_value;
-use crate::types::Value;
+use crate::calculate::settled_cell_value;
+use crate::value::types::Value;
 
 const ORDERS: usize = 60;
 const MONTHS: f64 = 4.0;

@@ -1,17 +1,26 @@
-use sheetwrite_base::{Axis, CellPos, LineMove, LineShift, Lines, Shift};
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::Lines;
+use sheetwrite_base::shift::LineMove;
+use sheetwrite_base::shift::LineShift;
+use sheetwrite_base::shift::Shift;
 
 use super::super::recorded_edits::{area, cell, edit, empty_document, objects, sheet};
 use super::super::{Document, DocumentRefusal};
-use crate::formula::a1_text::A1Text;
-use crate::ids::{ObjectId, ObjectScope};
-use crate::merge::{Merge, MergeArea};
-use crate::moved_cells::{MadeBy, MovedCells};
-use crate::object::change::{ObjectChange, ObjectChanges};
-use crate::object::refusal::ObjectRefusal;
-use crate::object::DocumentObject;
-use crate::sort_keys::TableSortKeys;
+use crate::address::ColumnId;
+use crate::cells::formula::a1_text::A1Text;
+use crate::cells::merge::Merge;
+use crate::cells::merge::MergeArea;
+use crate::document::ids::ObjectId;
+use crate::document::ids::ObjectScope;
+use crate::document::object::change::ObjectChange;
+use crate::document::object::change::ObjectChanges;
+use crate::document::object::refusal::ObjectRefusal;
+use crate::document::object::DocumentObject;
+use crate::edit::moved_cells::MadeBy;
+use crate::edit::moved_cells::MovedCells;
+use crate::table::sort_keys::TableSortKeys;
 use crate::table::{HeaderText, Table, TableColumn, TableColumns, TableName};
-use crate::ColumnId;
 
 /// A name, a table, the edits, and what Excel makes of the table: nothing when it
 /// goes, and `None` when Excel refuses. A table is written as `s1 B3:D8 totals
@@ -561,12 +570,12 @@ fn a_filter_and_a_sort_key_go_with_their_column_as_in_excel() {
         else {
             unreachable!()
         };
-        sorted.filter = Some(crate::from_json(
+        sorted.filter = Some(crate::record::from_json(
             r#"{"columns":[{"columnId":"c1","condition":{"compare":{"first":{"operator":"greater","operand":{"number":2}}}}}]}"#,
         )
         .unwrap());
         sorted.sort_keys =
-            Some(crate::from_json(r#"[{"columnId":"c1","by":{"value":{}}}]"#).unwrap());
+            Some(crate::record::from_json(r#"[{"columnId":"c1","by":{"value":{}}}]"#).unwrap());
 
         let mut document = with(vec![start]);
         edit(&mut document, words).unwrap();
@@ -879,7 +888,7 @@ fn a_name_is_spelled_like_no_table_and_unlike_the_others_in_its_scope() {
     let name = |id: &str, scope: ObjectScope, text: &str| ObjectChange::Put {
         scope,
         object: DocumentObject::DefinedName(
-            crate::from_json(&format!(
+            crate::record::from_json(&format!(
                 r#"{{"id":"{id}","name":"{text}","target":{{"formula":"=1"}}}}"#
             ))
             .unwrap(),

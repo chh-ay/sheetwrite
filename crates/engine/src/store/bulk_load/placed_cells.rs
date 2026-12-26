@@ -1,5 +1,7 @@
 use super::{count_set, Block, LoadRefusal, SheetLoad};
-use crate::cells::{CellStorage, DirtyRowWrite, StyledCell};
+use crate::sheet::cells::CellStorage;
+use crate::sheet::cells::DirtyRowWrite;
+use crate::sheet::cells::StyledCell;
 
 /// Cells for any place of the sheet, column by column from the top down.
 #[derive(Debug)]

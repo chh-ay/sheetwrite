@@ -1,6 +1,9 @@
 //! A pull reader for JSON (RFC 8259): it builds no tree and borrows every
 //! string that holds no escape from the input.
 
+#[cfg(test)]
+mod tests;
+
 use std::borrow::Cow;
 
 const DEPTH_MAX: usize = 128;

@@ -5,7 +5,8 @@ use rustc_hash::FxHashSet;
 
 use super::uses::{used_names, NameUses};
 use super::{NameEntry, NameTable};
-use crate::calc::{workbook_name_key, NameId};
+use crate::formula::workbook_name_key;
+use crate::formula::NameId;
 
 #[derive(Clone, Default)]
 #[cfg_attr(test, derive(Debug))]

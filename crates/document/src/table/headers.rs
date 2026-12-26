@@ -2,13 +2,13 @@
 //! two are the same, so Excel changes a text that is there already. Recorded in
 //! Excel 16.0 (build 20625).
 
-use sheetwrite_base::name_key;
+use sheetwrite_base::text::name_key;
 
 use super::{Table, TableColumn, TableColumns};
-use crate::column_id::ColumnId;
+use crate::address::column_id::ColumnId;
+use crate::cells::text_series::next_in_series;
 use crate::record::checked_text;
-use crate::text_rules::is_within;
-use crate::text_series::next_in_series;
+use crate::record::text_length::is_within;
 
 /// Excel cuts a longer text off.
 const HEADER_UNITS_MAX: usize = 255;

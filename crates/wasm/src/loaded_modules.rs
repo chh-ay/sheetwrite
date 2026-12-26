@@ -17,8 +17,8 @@ extern "C" {
 /// Only the package's loader calls it, so its type is not published.
 #[wasm_bindgen(js_name = setResidentFamilies, skip_typescript)]
 pub fn set_resident_families(mask: u32) {
-    sheetwrite_engine::on_family_request(family_asked);
-    sheetwrite_engine::set_resident_families(mask)
+    sheetwrite_engine::host::on_family_request(family_asked);
+    sheetwrite_engine::host::set_resident_families(mask)
 }
 
 /// Returns and clears the families that engine calls needed while they were
@@ -26,21 +26,21 @@ pub fn set_resident_families(mask: u32) {
 #[wasm_bindgen(js_name = takePendingFamilies, skip_typescript)]
 #[must_use]
 pub fn take_pending_families() -> u32 {
-    sheetwrite_engine::take_pending_families()
+    sheetwrite_engine::host::take_pending_families()
 }
 
 /// Asks for the families that `formula` needs, without calculating it;
 /// `families.loadPending()` loads them.
 #[wasm_bindgen(js_name = requestCodeOf)]
 pub fn request_code_of(formula: &str) {
-    sheetwrite_engine::request_code_of(formula)
+    sheetwrite_engine::host::request_code_of(formula)
 }
 
 /// Records the stack the loader gave the family of bit `bit`: `bottom`
 /// up to `top`. Only the package's loader calls it.
 #[wasm_bindgen(js_name = setFamilyStack, skip_typescript)]
 pub fn set_family_stack(bit: u32, bottom: u32, top: u32) {
-    sheetwrite_engine::set_family_stack(bit, bottom, top)
+    sheetwrite_engine::host::set_family_stack(bit, bottom, top)
 }
 
 #[wasm_bindgen]

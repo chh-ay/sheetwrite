@@ -1,7 +1,9 @@
 use super::*;
 use crate::test_blocks::{block, Input};
-use sheetwrite_base::{LineMove, LineShift, Lines};
-use sheetwrite_document::CellBlock;
+use sheetwrite_base::place::Lines;
+use sheetwrite_base::shift::LineMove;
+use sheetwrite_base::shift::LineShift;
+use sheetwrite_document::cells::CellBlock;
 
 const ALICE: Writer = Writer(1);
 const BOB: Writer = Writer(2);

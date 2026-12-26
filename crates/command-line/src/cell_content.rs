@@ -1,9 +1,9 @@
 use std::fmt;
 
 use serde::{Serialize, Serializer};
-use sheetwrite_base::number_conversion::excel_integer;
-use sheetwrite_base::CellError;
-use sheetwrite_document::BlockCell;
+use sheetwrite_base::number::number_conversion::excel_integer;
+use sheetwrite_base::value::CellError;
+use sheetwrite_document::cells::BlockCell;
 
 /// The largest whole number up to which every one has a number of its own.
 const EXACT_WHOLE_NUMBER_MAX: f64 = 9_007_199_254_740_992.0;

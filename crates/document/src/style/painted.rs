@@ -1,7 +1,7 @@
 //! A style as painting needs it: colors as red, green and blue, sizes in CSS pixels.
 //! It only goes to the painter; nobody writes one, and nothing makes a style of it.
 
-use sheetwrite_base::number_conversion::whole_number;
+use sheetwrite_base::number::number_conversion::whole_number;
 
 use crate::style::{Color, LineStyle, PaletteIndex, Rgb, ThemeColor, Tint};
 

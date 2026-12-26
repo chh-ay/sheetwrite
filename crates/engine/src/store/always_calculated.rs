@@ -2,7 +2,7 @@
 //! marks `ca="1"` as Excel saves them.
 
 use super::CellStore;
-use crate::eval::always_calculated_formulas;
+use crate::calculate::always_calculated_formulas;
 
 impl CellStore {
     pub fn always_calculated_cells(&mut self) -> Vec<u32> {

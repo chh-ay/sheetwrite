@@ -1,11 +1,14 @@
 use std::fmt::Write;
 use std::ops::Range;
 
-use sheetwrite_base::a1_notation::{write_area, write_column_letters};
-use sheetwrite_base::{Area, CellError, CellPos};
+use sheetwrite_base::place::a1_notation::write_area;
+use sheetwrite_base::place::a1_notation::write_column_letters;
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::value::CellError;
 
-use crate::escaped_text::push_cell_text;
-use crate::rows::RowSettings;
+use crate::sheet::rows::RowSettings;
+use crate::xml::escaped_text::push_cell_text;
 use crate::xml::writer::{Place, XmlValue};
 
 /// Numbers outside this range are written with an exponent, as Excel does.

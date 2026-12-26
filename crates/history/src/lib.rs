@@ -22,9 +22,14 @@ pub use writers::Writer;
 
 use compare::{added, difference, removed};
 use line_origins::{LineOrigin, LineOrigins, RemovedLines};
-use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
-use sheetwrite_base::{Area, Axis, CellPos, Col, Row};
-use sheetwrite_document::KeptLines;
+use sheetwrite_base::number::number_conversion::u32_from_usize;
+use sheetwrite_base::number::number_conversion::usize_from_u32;
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::Col;
+use sheetwrite_base::place::Row;
+use sheetwrite_document::edit::KeptLines;
 use writers::Writes;
 
 /// A sheet of the later version, with all that the log says about it.

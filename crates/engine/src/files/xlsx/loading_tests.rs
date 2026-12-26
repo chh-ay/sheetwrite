@@ -1,18 +1,29 @@
 use std::io::Cursor;
 
-use sheetwrite_base::{Area, CellPos, Col, Row};
-use sheetwrite_document::{FileProblems, ProblemCode};
-use sheetwrite_xlsx::{Limits, LinkedWorkbook};
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::Col;
+use sheetwrite_base::place::Row;
+use sheetwrite_document::problem::FileProblems;
+use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_xlsx::error::Limits;
+use sheetwrite_xlsx::workbook::LinkedWorkbook;
 
 use super::linked_workbooks::LinkedWorkbooks;
 use super::test_workbook::{write_workbook, write_workbook_with, Extras, MAIN};
 use super::{AttachedWorkbook, FoundValue, ImportError, ImportOptions, LoadedWorkbook};
-use crate::cells::{payload_num, payload_str_id};
-use crate::formula_rewrite::translate_formula;
-use crate::sheet_handle::SheetHandle;
+use crate::formula::formula_rewrite::translate_formula;
+use crate::sheet::cells::payload_num;
+use crate::sheet::cells::payload_str_id;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::bulk_load::LoadRefusal;
 use crate::store::CellStore;
-use crate::types::{FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER, KIND_STRING};
+use crate::value::types::FormulaError;
+use crate::value::types::KIND_BOOL;
+use crate::value::types::KIND_EMPTY;
+use crate::value::types::KIND_ERROR;
+use crate::value::types::KIND_NUMBER;
+use crate::value::types::KIND_STRING;
 
 mod spills;
 mod tables;

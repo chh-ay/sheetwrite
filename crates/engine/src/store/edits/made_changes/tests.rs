@@ -1,11 +1,25 @@
-use sheetwrite_base::{Area, CellPos, Col, Row};
-use sheetwrite_document::{
-    BlockCells, BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellChange, CellOffset,
-    CellSource, Change, ChangeRefusal, NewFormula, NoRoom, ScatteredCells, SheetArea, SheetId,
-    Undo,
-};
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::Col;
+use sheetwrite_base::place::Row;
+use sheetwrite_document::address::SheetArea;
+use sheetwrite_document::cells::BlockParts;
+use sheetwrite_document::cells::BlockSize;
+use sheetwrite_document::cells::CellBlock;
+use sheetwrite_document::cells::CellBlockBuilder;
+use sheetwrite_document::cells::CellOffset;
+use sheetwrite_document::cells::CellSource;
+use sheetwrite_document::cells::NewFormula;
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::BlockCells;
+use sheetwrite_document::edit::CellChange;
+use sheetwrite_document::edit::Change;
+use sheetwrite_document::edit::ChangeRefusal;
+use sheetwrite_document::edit::NoRoom;
+use sheetwrite_document::edit::ScatteredCells;
+use sheetwrite_document::edit::Undo;
 
-use crate::sheet_handle::SheetHandle;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
 pub(in crate::store) const ROWS: usize = 9;

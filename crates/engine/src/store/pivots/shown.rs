@@ -4,9 +4,10 @@ use std::rc::Rc;
 use super::source::SourceRect;
 use super::{Pivot, PivotRegistry, SourceRef};
 use crate::pivot::PivotLayout;
-use crate::sheet_handle::SheetHandle;
-use crate::spill::SpillRange;
-use crate::types::{CellKey, FormulaError};
+use crate::sheet::sheet_handle::SheetHandle;
+use crate::sheet::spill::SpillRange;
+use crate::value::types::CellKey;
+use crate::value::types::FormulaError;
 
 type PivotKey = (SheetHandle, usize);
 

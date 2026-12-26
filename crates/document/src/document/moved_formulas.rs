@@ -1,14 +1,20 @@
 //! Makes an object follow an edit together with the references in its formulas.
 
-use sheetwrite_base::CellPos;
+use sheetwrite_base::place::CellPos;
 
-use crate::areas::Areas;
-use crate::formula::{Formula, FormulaReferences, ReferenceFromCell};
-use crate::ids::ObjectScope;
-use crate::moved_cells::{AfterMove, MoveRefusal, MovedCells, ReadByLock, SameFormulas};
-use crate::object::DocumentObject;
-use crate::objects::ObjectReferences;
-use crate::protected_range::ProtectedRange;
+use crate::address::areas::Areas;
+use crate::cells::formula::Formula;
+use crate::cells::formula::FormulaReferences;
+use crate::cells::formula::ReferenceFromCell;
+use crate::document::ids::ObjectScope;
+use crate::document::object::DocumentObject;
+use crate::document::objects::ObjectReferences;
+use crate::edit::moved_cells::AfterMove;
+use crate::edit::moved_cells::MoveRefusal;
+use crate::edit::moved_cells::MovedCells;
+use crate::edit::moved_cells::ReadByLock;
+use crate::edit::moved_cells::SameFormulas;
+use crate::sheet::protected_range::ProtectedRange;
 
 /// The new text of a formula.
 type FormulaText<'c> = dyn FnMut(&Formula) -> String + 'c;

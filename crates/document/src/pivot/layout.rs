@@ -1,8 +1,8 @@
 use super::field::PivotItems;
 use super::value::PivotValueIndex;
 use super::PivotCaption;
+use crate::record::text_length::is_within;
 use crate::record::{checked_text, choice, record, whole_number};
-use crate::text_rules::is_within;
 
 checked_text! {
     /// An empty one shows nothing, which is not the same as Excel's own text.

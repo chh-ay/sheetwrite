@@ -2,8 +2,8 @@ use super::{
     Pivot, PivotField, PivotFieldId, PivotFieldSource, PivotFieldSummary, PivotShownAs,
     PivotSource, PivotValueIndex, PivotValueSource,
 };
-use crate::sheet_area::SheetArea;
-use crate::sorted_positions::sorted_positions;
+use crate::address::sheet_area::SheetArea;
+use crate::record::sorted_positions::sorted_positions;
 
 /// Why a pivot can't be shown as it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

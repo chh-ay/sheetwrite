@@ -1,20 +1,45 @@
 //! The plan of edits on a real store.
 
-use sheetwrite_base::{Area, Axis, CellPos, Col, LineShift, Lines, Row, Shift};
-use sheetwrite_document::{
-    apply_edits, check_edits, edits_from_json, from_json, AllowedChange, CellInput, Change,
-    DocumentChanges, EditOptions, EditResult, EditStatus, EditableWorkbook, EditedWorkbook,
-    Formula, MoveChange, Permissions, ProblemCode, RuleAnswer, RuleValue, SettingsChange,
-    SheetArea, SheetId, TriedCell, UndoList,
-};
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::Col;
+use sheetwrite_base::place::Lines;
+use sheetwrite_base::place::Row;
+use sheetwrite_base::shift::LineShift;
+use sheetwrite_base::shift::Shift;
+use sheetwrite_document::address::SheetArea;
+use sheetwrite_document::cells::Formula;
+use sheetwrite_document::document::DocumentChanges;
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::apply_edits;
+use sheetwrite_document::edit::check_edits;
+use sheetwrite_document::edit::edits_from_json;
+use sheetwrite_document::edit::AllowedChange;
+use sheetwrite_document::edit::CellInput;
+use sheetwrite_document::edit::Change;
+use sheetwrite_document::edit::EditOptions;
+use sheetwrite_document::edit::EditResult;
+use sheetwrite_document::edit::EditStatus;
+use sheetwrite_document::edit::EditableWorkbook;
+use sheetwrite_document::edit::EditedWorkbook;
+use sheetwrite_document::edit::MoveChange;
+use sheetwrite_document::edit::Permissions;
+use sheetwrite_document::edit::RuleAnswer;
+use sheetwrite_document::edit::RuleValue;
+use sheetwrite_document::edit::TriedCell;
+use sheetwrite_document::edit::UndoList;
+use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_document::record::from_json;
+use sheetwrite_document::sheet::SettingsChange;
 
 use super::changes_in_steps::WholeEdit;
 use super::open_workbook::{MadeEdit, OpenWorkbook};
-use crate::shown_numbers::NumberFormatter;
 use crate::store::edits::confirmed_changes::changes_of;
 use crate::store::pivot_tests::{fixture, PivotPayload, SUM};
 use crate::store::CellStore;
-use crate::types::KIND_EMPTY;
+use crate::value::types::KIND_EMPTY;
+use crate::view::shown_numbers::NumberFormatter;
 use crate::{translate_formula, KIND_BOOL, KIND_FORMULA};
 
 mod copies;

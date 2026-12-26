@@ -4,7 +4,7 @@
 //! data-row permutation ascending and, where the case gives one, descending.
 
 use crate::convert::u32_from_usize;
-use crate::sheet_handle::SheetHandle;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
 const SORT_COLUMN: usize = 0;

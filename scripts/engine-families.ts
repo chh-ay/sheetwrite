@@ -33,7 +33,7 @@ const PLACEHOLDER_PREFIX = "placeholder";
 /** Vite puts a smaller file into the JavaScript as a `data:` URL, which `connect-src 'self'` blocks. */
 const MIN_MODULE_BYTES = 4096;
 const GLUE_FILES = ["sheetwrite_wasm.js", "sheetwrite_wasm.d.ts", "sheetwrite_wasm_bg.wasm.d.ts"];
-const ENGINE_FAMILIES_SOURCE = resolve(import.meta.dir, "../crates/engine/src/families.rs");
+const ENGINE_FAMILIES_SOURCE = resolve(import.meta.dir, "../crates/engine/src/host/families.rs");
 
 function run(command: string[]): string {
   const result = Bun.spawnSync(command, { stdout: "pipe", stderr: "pipe" });

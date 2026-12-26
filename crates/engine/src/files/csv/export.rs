@@ -2,16 +2,24 @@ use sheetwrite_delimited::{Occurrences, Place, Quotes, WriteOptions, Writer};
 
 use super::field::{convert, Convert, FieldValue};
 use super::number_text::push_number;
-use crate::cells::{payload_num, payload_str_id};
+use crate::calculate::boolean_text;
+use crate::calculate::text_entry::Conventions;
 use crate::convert::usize_from_u32;
-use crate::eval::boolean_text;
-use crate::eval::number_format::format_text;
-use crate::eval::text_entry::Conventions;
-use crate::query::find::formats::{FindFormats, FormatTable, FormattedText};
+use crate::find_and_sort::find::formats::FindFormats;
+use crate::find_and_sort::find::formats::FormatTable;
+use crate::find_and_sort::find::formats::FormattedText;
+use crate::number_text::number_format::format_text;
+use crate::sheet::cells::payload_num;
+use crate::sheet::cells::payload_str_id;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::sheet::SheetData;
-use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{FormulaError, KIND_BOOL, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING};
+use crate::value::types::FormulaError;
+use crate::value::types::KIND_BOOL;
+use crate::value::types::KIND_ERROR;
+use crate::value::types::KIND_FORMULA;
+use crate::value::types::KIND_NUMBER;
+use crate::value::types::KIND_STRING;
 use sheetwrite_base::format_code::NumberForm;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,8 +1,12 @@
 use super::super::{CellSourceWrite, CellStore, WriteMode};
-use crate::cells::encode_str_id;
 use crate::convert::usize_from_u32;
-use crate::sheet_handle::SheetHandle;
-use crate::types::{CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA, KIND_STRING};
+use crate::sheet::cells::encode_str_id;
+use crate::sheet::sheet_handle::SheetHandle;
+use crate::value::types::CellKey;
+use crate::value::types::FormulaEntry;
+use crate::value::types::KIND_EMPTY;
+use crate::value::types::KIND_FORMULA;
+use crate::value::types::KIND_STRING;
 
 /// Circular formulas keep it, as in Excel.
 #[derive(Debug)]

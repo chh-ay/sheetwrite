@@ -17,8 +17,16 @@ mod structural_changes;
 mod tried_values;
 mod typing;
 
+pub(crate) mod cell_area;
+pub(crate) mod cell_move;
+#[cfg(test)]
+mod cell_move_tests;
 #[cfg(test)]
 mod confirmed_changes;
+pub(crate) mod permute;
+#[cfg(test)]
+mod permute_tests;
+pub(crate) mod row_order;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

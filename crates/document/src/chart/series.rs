@@ -1,14 +1,14 @@
 use super::format::{ChartShape, Marker};
 use super::labels::DataLabels;
 use super::Grouping;
-use crate::cell_reference::CellReference;
-use crate::finite_number::FiniteNumber;
-use crate::ids::ObjectId;
+use crate::address::cell_reference::CellReference;
+use crate::cells::scalar_value::ScalarValue;
+use crate::document::ids::ObjectId;
 use crate::pivot::AXIS_FIELD_COUNT_MAX;
+use crate::record::finite_number::FiniteNumber;
+use crate::record::repeats::first_repeat;
+use crate::record::short_text::ShortText;
 use crate::record::{checked_list, choice, one_of, record, whole_number};
-use crate::repeats::first_repeat;
-use crate::scalar_value::ScalarValue;
-use crate::short_text::ShortText;
 
 one_of! {
     SeriesName {

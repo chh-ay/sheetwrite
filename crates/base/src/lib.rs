@@ -2,51 +2,19 @@
 //! how numbers convert. It depends on no other crate, reads no clock and knows
 //! no workbook: whether a cell lies on its sheet is the sheet's to say.
 
-pub mod a1_notation;
-mod area;
+/// Days and dates.
 pub mod calendar;
-mod cell_error;
-mod cell_kind;
-mod excel_decimal;
+/// Excel's number format codes.
 pub mod format_code;
-mod json;
-mod lines;
-mod name_key;
-pub mod number_conversion;
-mod number_key;
-mod sheet_name_key;
-mod shift;
-mod text_order;
-
-#[cfg(test)]
-mod a1_notation_tests;
-#[cfg(test)]
-mod area_tests;
-#[cfg(test)]
-mod calendar_tests;
-#[cfg(test)]
-mod excel_decimal_tests;
-#[cfg(test)]
-mod json_tests;
-#[cfg(test)]
-mod shift_tests;
-#[cfg(test)]
-mod text_order_tests;
-
-pub use area::{Area, CellPos, Col, Row};
-pub use cell_error::CellError;
-pub use cell_kind::CellKind;
-pub use excel_decimal::{excel_decimal, ExcelDecimal};
-pub use json::{JsonError, JsonKind, JsonReader, NextKey};
-pub use lines::{Axis, Lines};
-pub use name_key::{is_same_name, name_key};
-pub use number_key::NumberKey;
-pub use sheet_name_key::sheet_name_key;
-pub use shift::{Carried, Cut, CutAway, LineMove, LineShift, PartShift, Shift};
-pub use text_order::{compare_texts, push_text_key};
-
-// These go when the engine's storage takes a `CellKind`.
-pub use cell_kind::{
-    is_source_kind, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
-    LITERAL_KIND_BITS,
-};
+/// Reading JSON.
+pub mod json;
+/// Numbers: safe conversions, and Excel's 15 digits.
+pub mod number;
+/// Where something is: cells, areas, lines, and `A1` as text.
+pub mod place;
+/// Where cells are after an edit that moves them.
+pub mod shift;
+/// Which texts are equal, and which comes first.
+pub mod text;
+/// What a cell can hold: its kind, and Excel's errors.
+pub mod value;

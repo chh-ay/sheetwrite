@@ -5,10 +5,10 @@ import { familyManifest, manifestText, type FamilyRules } from "./engine-family-
 const CRATE = "sheetwrite_engine[0123456789abcdef]";
 
 const RULES: FamilyRules = {
-  finance: { paths: ["eval::analysis::finance::"] },
-  math: { paths: ["eval::analysis::math::"] },
-  lambda: { paths: ["eval::analysis::lambda::"], entries: ["lambda::evaluate_family$"] },
-  array: { paths: ["eval::analysis::reshape::"], requires: ["lambda"] },
+  finance: { paths: ["calculate::analysis::finance::"] },
+  math: { paths: ["calculate::analysis::math::"] },
+  lambda: { paths: ["calculate::analysis::lambda::"], entries: ["lambda::evaluate_family$"] },
+  array: { paths: ["calculate::analysis::reshape::"], requires: ["lambda"] },
 };
 
 /** The families that the engine asks for before it calls them. */
@@ -31,15 +31,15 @@ function call_graph(
 
 const name = (path: string): string => `${CRATE}::${path}`;
 const EXPORT = "cellstore_recompute";
-const EVAL = name("eval::eval_ast");
-const FINANCE_HOOK = name("eval::analysis::FAMILIES::finance_scalar::evaluate");
-const MATH_HOOK = name("eval::analysis::FAMILIES::math_scalar::evaluate");
-const ARRAY_HOOK = name("eval::analysis::FAMILIES::reshape_array::evaluate");
-const LAMBDA_ENTRY = name("eval::analysis::lambda::evaluate_family");
-const PMT = name("eval::analysis::finance::pmt");
+const EVAL = name("calculate::eval_ast");
+const FINANCE_HOOK = name("calculate::analysis::FAMILIES::finance_scalar::evaluate");
+const MATH_HOOK = name("calculate::analysis::FAMILIES::math_scalar::evaluate");
+const ARRAY_HOOK = name("calculate::analysis::FAMILIES::reshape_array::evaluate");
+const LAMBDA_ENTRY = name("calculate::analysis::lambda::evaluate_family");
+const PMT = name("calculate::analysis::finance::pmt");
 const POW = "pow";
 const SIN = "sin";
-const CLOSURE_HELPER = name("eval::analysis::lambda::bind");
+const CLOSURE_HELPER = name("calculate::analysis::lambda::bind");
 
 const GRAPH = call_graph(
   {
@@ -86,10 +86,10 @@ describe("familyManifest", () => {
 
   it("shares a function with the family that owns its caller", () => {
     const rules: FamilyRules = {
-      math: { paths: ["eval::analysis::math::"] },
+      math: { paths: ["calculate::analysis::math::"] },
       lambda: { paths: [], entries: ["lambda::evaluate_family$"] },
-      finance: { paths: ["eval::analysis::finance::"], requires: ["lambda"] },
-      array: { paths: ["eval::analysis::reshape::"], requires: ["lambda"] },
+      finance: { paths: ["calculate::analysis::finance::"], requires: ["lambda"] },
+      array: { paths: ["calculate::analysis::reshape::"], requires: ["lambda"] },
     };
     const graph = call_graph(
       { defined: [LAMBDA_ENTRY, PMT, SIN], table: [FINANCE_HOOK, MATH_HOOK, ARRAY_HOOK] },
@@ -140,14 +140,14 @@ describe("familyManifest", () => {
       new Set([...ASKED].filter((asked) => asked !== family));
     // The primary calls lambda's entry; array requires lambda, so that call is fine.
     expect(() => familyManifest(GRAPH, RULES, without("lambda"))).toThrow(
-      "eval::eval_ast (primary) calls eval::analysis::lambda::evaluate_family in the module lambda",
+      "calculate::eval_ast (primary) calls calculate::analysis::lambda::evaluate_family in the module lambda",
     );
     // Only the table, which the host fills, leads to finance.
     expect(() => familyManifest(GRAPH, RULES, without("finance"))).not.toThrow();
   });
 
   it("fails when a family's rules match no function", () => {
-    const rules = { ...RULES, text: { paths: ["eval::analysis::text::"] } };
+    const rules = { ...RULES, text: { paths: ["calculate::analysis::text::"] } };
     expect(() => familyManifest(GRAPH, rules, ASKED)).toThrow("text");
   });
 });

@@ -6,7 +6,7 @@ use std::cell::OnceCell;
 use super::{Pivot, PivotDefinition, StoreSource};
 use crate::pivot::{PivotCache, PivotLayout};
 use crate::store::CellStore;
-use crate::types::FormulaError;
+use crate::value::types::FormulaError;
 
 /// An edit that is taken back throws the answers of the pivots it changed away. Saving them would
 /// cost every edit a copy, and most aren't taken back.

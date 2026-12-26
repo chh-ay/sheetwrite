@@ -2,13 +2,15 @@
 //! which change with the cells.
 
 use super::CellStore;
-use crate::cells::payload_str_id;
+use crate::calculate::settled_cell_value;
 use crate::convert::u32_from_usize;
 use crate::data_model::{KeyCell, KeyIndex, KeyProblem, KEY_ERROR, NO_MATCH};
-use crate::eval::settled_cell_value;
-use crate::sheet_handle::SheetHandle;
-use crate::tables::{Table, TableColumn};
-use crate::types::{string_from_pool_ref, KIND_STRING};
+use crate::sheet::cells::payload_str_id;
+use crate::sheet::sheet_handle::SheetHandle;
+use crate::store::tables::table_slots::Table;
+use crate::store::tables::table_slots::TableColumn;
+use crate::value::types::string_from_pool_ref;
+use crate::value::types::KIND_STRING;
 
 const RELATIONSHIP_STRIDE: usize = 5;
 
@@ -178,7 +180,7 @@ impl CellStore {
         to_table: String,
         to_column: String,
     ) -> Vec<u32> {
-        if !crate::families::is_resident(crate::families::Module::Pivot) {
+        if !crate::host::families::is_resident(crate::host::families::Module::Pivot) {
             return Vec::new();
         }
         self.relationship_key_status_family(from_table, from_column, to_table, to_column)
@@ -272,7 +274,7 @@ impl CellStore {
         })
     }
 
-    pub(super) fn key_value(&self, column: KeyColumn, row: u32) -> crate::types::Value {
+    pub(super) fn key_value(&self, column: KeyColumn, row: u32) -> crate::value::types::Value {
         match column {
             KeyColumn::Cells {
                 sheet,
@@ -294,7 +296,7 @@ impl CellStore {
                 .stored_table_list()
                 .get(table)
                 .and_then(|found| found.columns.get(position as usize))
-                .map_or(crate::types::Value::Blank, |found| found.value(row)),
+                .map_or(crate::value::types::Value::Blank, |found| found.value(row)),
         }
     }
 

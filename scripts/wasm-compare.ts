@@ -17,7 +17,7 @@ import { compareRelocations } from "./wasm-relocations.js";
  * `--relocations` is for a change that only moves Rust items into other
  * modules or files, which renumbers functions and moves data. It passes when
  * the builds run the same instructions (scripts/wasm-relocations.ts);
- * `--module calc::parser=calc` names a module that the move created.
+ * `--module formula::parser=calc` names a module that the move created.
  */
 interface Section {
   name: string;

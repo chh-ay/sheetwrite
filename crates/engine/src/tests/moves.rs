@@ -11,7 +11,7 @@
 use crate::convert::f64_from_usize;
 use crate::store::{CellStore, BLOCK_INVALID, BLOCK_OK};
 use crate::tests::support::{formula_text as text, number};
-use sheetwrite_document::MadeBy;
+use sheetwrite_document::edit::MadeBy;
 
 const ROWS: usize = 10;
 const COLS: usize = 4;

@@ -1,19 +1,25 @@
 use std::collections::BTreeMap;
 
-use sheetwrite_base::{Area, CellPos};
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::CellPos;
 
 use super::super::recorded_edits::{area, cell, edit, empty_document, sheet};
 use super::super::tests::Random;
 use super::super::Document;
-use crate::areas::Areas;
-use crate::formula::a1_text::A1Text;
-use crate::formula::{Formula, FormulaReference, FormulaReferences};
-use crate::ids::{ObjectId, ObjectScope, SheetId};
-use crate::object::change::{ObjectChange, ObjectChanges};
-use crate::object::refusal::ObjectRefusal;
-use crate::object::DocumentObject;
-use crate::protected_range::ProtectedRange;
+use crate::address::areas::Areas;
+use crate::cells::formula::a1_text::A1Text;
+use crate::cells::formula::Formula;
+use crate::cells::formula::FormulaReference;
+use crate::cells::formula::FormulaReferences;
+use crate::document::ids::ObjectId;
+use crate::document::ids::ObjectScope;
+use crate::document::ids::SheetId;
+use crate::document::object::change::ObjectChange;
+use crate::document::object::change::ObjectChanges;
+use crate::document::object::refusal::ObjectRefusal;
+use crate::document::object::DocumentObject;
 use crate::record::from_json;
+use crate::sheet::protected_range::ProtectedRange;
 
 const COLUMNS: [&str; 7] = ["A", "B", "C", "D", "E", "F", "G"];
 const ROW_COUNT: u32 = 9;

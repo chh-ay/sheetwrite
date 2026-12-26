@@ -1,12 +1,16 @@
-use sheetwrite_document::{Border, Borders, Color, DiagonalBorder, FileProblems};
+use sheetwrite_document::problem::FileProblems;
+use sheetwrite_document::style::Border;
+use sheetwrite_document::style::Borders;
+use sheetwrite_document::style::Color;
+use sheetwrite_document::style::DiagonalBorder;
 
 use super::color::Palette;
 use super::flag;
+use crate::error::input::Input;
 use crate::error::Result;
-use crate::file_words::FileWord;
 use crate::formats::Use;
-use crate::input::Input;
 use crate::problem::known;
+use crate::xml::file_words::FileWord;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 

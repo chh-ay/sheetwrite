@@ -1,9 +1,13 @@
-use sheetwrite_base::CellKind;
-use sheetwrite_document::{BlockContent, BlockFormula, BlockParts, BlockSize, CellBlock};
+use sheetwrite_base::value::CellKind;
+use sheetwrite_document::cells::BlockContent;
+use sheetwrite_document::cells::BlockFormula;
+use sheetwrite_document::cells::BlockParts;
+use sheetwrite_document::cells::BlockSize;
+use sheetwrite_document::cells::CellBlock;
 
 use super::*;
-use crate::cells::StyledCell;
 use crate::convert::usize_from_u32;
+use crate::sheet::cells::StyledCell;
 
 /// Offsets are row-major and sorted.
 pub struct SourceSnapshot {

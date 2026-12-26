@@ -1,9 +1,14 @@
 //! The order that a sort gives the rows of a range.
 
-use sheetwrite_base::{Area, Axis};
-use sheetwrite_document::{
-    ChangeRefusal, NoOrder, ObjectType, RowOrder, SheetArea, SortBy, SortKeys,
-};
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::Axis;
+use sheetwrite_document::address::SheetArea;
+use sheetwrite_document::document::ObjectType;
+use sheetwrite_document::edit::ChangeRefusal;
+use sheetwrite_document::edit::NoOrder;
+use sheetwrite_document::table::RowOrder;
+use sheetwrite_document::table::SortBy;
+use sheetwrite_document::table::SortKeys;
 
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::store::CellStore;

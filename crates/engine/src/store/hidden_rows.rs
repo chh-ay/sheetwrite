@@ -1,6 +1,7 @@
 use super::CellStore;
-use crate::sheet_handle::SheetHandle;
-use crate::types::{CellKey, FormulaEntry};
+use crate::sheet::sheet_handle::SheetHandle;
+use crate::value::types::CellKey;
+use crate::value::types::FormulaEntry;
 
 impl CellStore {
     pub fn set_row_visibility(

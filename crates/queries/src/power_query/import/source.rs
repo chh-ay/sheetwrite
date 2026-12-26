@@ -1,8 +1,14 @@
-use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_document::{
-    CsvSource, Delimiter, HostSource, JsonSource, PublicLocator, QueryColumnType, QueryColumns,
-    QuerySource, RecordPath, SourceId,
-};
+use sheetwrite_base::number::number_conversion::usize_from_u32;
+use sheetwrite_document::query::CsvSource;
+use sheetwrite_document::query::Delimiter;
+use sheetwrite_document::query::HostSource;
+use sheetwrite_document::query::JsonSource;
+use sheetwrite_document::query::PublicLocator;
+use sheetwrite_document::query::QueryColumnType;
+use sheetwrite_document::query::QueryColumns;
+use sheetwrite_document::query::QuerySource;
+use sheetwrite_document::query::RecordPath;
+use sheetwrite_document::query::SourceId;
 
 use super::arguments::{conversions, identifier, name_or_names, names, text, Conversion};
 use super::{column_pairs, refuse, Outcome, COLUMN_COUNT_MAX};

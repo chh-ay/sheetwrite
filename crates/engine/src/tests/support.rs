@@ -2,7 +2,13 @@
 //! crate that need loaded data.
 
 use super::*;
-use crate::calc::{inserted_or_removed, lines_of, rewrite_axis, Ast, AxisEdit};
+use crate::formula::inserted_or_removed;
+use crate::formula::lines_of;
+use crate::formula::rewrite_axis;
+use crate::formula::Ast;
+use crate::formula::AxisEdit;
+use crate::host::ChosenClock;
+use crate::host::Clock;
 
 const TEST_SEED: u64 = 0x5EED_5EED_5EED_5EED;
 
@@ -117,7 +123,7 @@ pub(crate) fn write_number_column(
             &[],
             Vec::new()
         ),
-        store::BLOCK_OK,
+        crate::store::BLOCK_OK,
         "numeric fixture column must load",
     );
 }
@@ -307,9 +313,9 @@ pub(crate) fn set_header_table(
 
 /// Formula evaluations that `recalculate` runs.
 pub(crate) fn evaluations(recalculate: impl FnOnce()) -> usize {
-    eval::FORMULA_EVALUATIONS.with(|count| count.set(0));
+    crate::calculate::FORMULA_EVALUATIONS.with(|count| count.set(0));
     recalculate();
-    eval::FORMULA_EVALUATIONS.with(std::cell::Cell::get)
+    crate::calculate::FORMULA_EVALUATIONS.with(std::cell::Cell::get)
 }
 
 /// The tree of the formula at (`row`, `column`), as an address that changes

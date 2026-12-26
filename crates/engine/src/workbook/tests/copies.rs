@@ -1,6 +1,8 @@
 //! Copies and fills that are undone and done again, with their formats.
 
-use sheetwrite_document::{EditStatus, ProblemCode, UndoOptions};
+use sheetwrite_document::edit::EditStatus;
+use sheetwrite_document::edit::UndoOptions;
+use sheetwrite_document::problem::ProblemCode;
 
 use super::{codes, make, protect, skipping, write, write_as_other};
 use crate::store::edits::made_changes::tests::Content;

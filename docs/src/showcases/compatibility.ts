@@ -468,7 +468,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     evidence: [
       "crates/engine/src/tests/spill.rs",
       "crates/engine/src/tests/reference_operators.rs",
-      "crates/engine/src/formula_xlsx.rs",
+      "crates/engine/src/formula/excel_spelling.rs",
       "packages/core/test/formula-matrix.test.ts",
       "packages/xlsx/test/dynamic-array.test.ts",
       "packages/xlsx/test/formula-source-preservation.test.ts",
@@ -519,7 +519,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     source:
       "https://support.microsoft.com/en-us/office/lambda-function-bd212d27-1cd1-4321-a34a-ccbf254b8b67",
     evidence: [
-      "crates/engine/src/eval/analysis/lambda.rs",
+      "crates/engine/src/calculate/analysis/lambda.rs",
       "crates/engine/src/tests/named_formula.rs",
       "packages/xlsx/test/ooxml-fidelity.test.ts",
       "packages/core/test/side-panel.test.ts",

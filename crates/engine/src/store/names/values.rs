@@ -1,12 +1,15 @@
 //! Excel shows an `@` before a name depending on what it stands for: one value or several.
 
 use rustc_hash::FxHashMap;
-use sheetwrite_base::sheet_name_key;
+use sheetwrite_base::text::sheet_name_key;
 
 use super::{DefinedName, NameEntry, NameFacts};
-use crate::calc::{workbook_name_key, Ast};
-use crate::eval::{gives_several, written_extent, Shapes};
-use crate::sheet_handle::SheetHandle;
+use crate::calculate::gives_several;
+use crate::calculate::written_extent;
+use crate::calculate::Shapes;
+use crate::formula::workbook_name_key;
+use crate::formula::Ast;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

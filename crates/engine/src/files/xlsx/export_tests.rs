@@ -2,8 +2,12 @@
 
 use std::io::Cursor;
 
-use sheetwrite_document::{FileProblems, ProblemCode};
-use sheetwrite_xlsx::{Limits, NewSheet, NewWorkbook, PackageReader};
+use sheetwrite_document::problem::FileProblems;
+use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_xlsx::error::Limits;
+use sheetwrite_xlsx::workbook::NewSheet;
+use sheetwrite_xlsx::workbook::NewWorkbook;
+use sheetwrite_xlsx::PackageReader;
 
 use super::export::{
     HostSpelling, ReplacedCell, ReplacedValue, SheetExport, SheetOptions, SheetWriter,
@@ -11,7 +15,7 @@ use super::export::{
 };
 use super::loading_tests::{formula, load, problems, shown};
 use super::test_workbook::{write_workbook, write_workbook_with, Extras};
-use crate::sheet_handle::SheetHandle;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::{pivot_tests, CellStore};
 
 /// Knows one other workbook.
@@ -31,10 +35,10 @@ struct Exported {
 }
 
 fn started_sheet() -> SheetWriter<Vec<u8>> {
-    let mut formats = sheetwrite_xlsx::NewFormats::default();
-    let mut bold = sheetwrite_document::Style::default();
+    let mut formats = sheetwrite_xlsx::formats::NewFormats::default();
+    let mut bold = sheetwrite_document::style::Style::default();
     bold.font.bold = Some(true);
-    let mut italic = sheetwrite_document::Style::default();
+    let mut italic = sheetwrite_document::style::Style::default();
     italic.font.italic = Some(true);
     assert_eq!(
         [bold, italic].map(|format| formats.place_of(format)),
@@ -90,7 +94,7 @@ fn sheet_xml(file: &[u8]) -> String {
     let mut bytes = Vec::new();
     let mut chunk = [0; 4096];
     loop {
-        match sheetwrite_xlsx::Input::read(&mut part, &mut chunk).unwrap() {
+        match sheetwrite_xlsx::error::Input::read(&mut part, &mut chunk).unwrap() {
             0 => return String::from_utf8(bytes).unwrap(),
             count => bytes.extend_from_slice(&chunk[..count]),
         }

@@ -41,9 +41,11 @@ use std::cmp::Ordering;
 
 use rustc_hash::FxHashMap;
 
+use crate::calculate::analysis::grouping::key_part;
+use crate::calculate::analysis::grouping::KeyPart;
 use crate::convert::{f64_from_usize, usize_from_u32};
-use crate::eval::analysis::grouping::{key_part, KeyPart};
-use crate::types::{FormulaError, Value};
+use crate::value::types::FormulaError;
+use crate::value::types::Value;
 
 /// The parent of the root and a group that is not on the axis have this id.
 const NO_GROUP: u32 = u32::MAX;

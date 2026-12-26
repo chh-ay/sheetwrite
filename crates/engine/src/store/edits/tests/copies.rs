@@ -1,9 +1,14 @@
 //! Pasted copies, on a real store. The results are Excel's.
 
-use sheetwrite_base::{Area, Axis};
-use sheetwrite_document::{
-    from_json, Change, DocumentChanges, EditStatus, ProblemCode, SettingsChange, SheetId,
-};
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::Axis;
+use sheetwrite_document::document::DocumentChanges;
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::Change;
+use sheetwrite_document::edit::EditStatus;
+use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_document::record::from_json;
+use sheetwrite_document::sheet::SettingsChange;
 
 use super::{apply, check, codes, put, store};
 use crate::store::edits::whole_store::whole_store;

@@ -1,6 +1,8 @@
 use super::*;
-use crate::calc::{rename_table_refs, same_name, WrittenTableRef};
-use crate::tables::Table;
+use crate::formula::rename_table_refs;
+use crate::formula::same_name;
+use crate::formula::WrittenTableRef;
+use crate::store::tables::table_slots::Table;
 
 /// Points each name `old` at the table `name`; returns whether there was one.
 fn rename_whole_table(ast: &mut Ast, old: &str, name: &str) -> bool {

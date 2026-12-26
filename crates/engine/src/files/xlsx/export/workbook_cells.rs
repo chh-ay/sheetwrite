@@ -4,16 +4,17 @@
 use std::collections::{BTreeSet, TryReserveError, VecDeque};
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_xlsx::{Error, SheetFault};
+use sheetwrite_xlsx::error::Error;
+use sheetwrite_xlsx::error::SheetFault;
 
 use super::taken_cells::{TakenCell, TakenCells};
 use super::{ColumnStyle, RowSource};
 use crate::convert::u32_from_usize;
-use crate::formula_xlsx::FileSpelling;
+use crate::formula::excel_spelling::FileSpelling;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::sheet::SheetData;
-use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::CellKey;
+use crate::value::types::CellKey;
 
 /// Rows that are taken out of the store at once.
 const CHUNK_ROWS: usize = 256;

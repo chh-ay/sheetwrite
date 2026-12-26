@@ -1,9 +1,16 @@
-use sheetwrite_base::{Axis, LineShift, Lines, Shift};
-use sheetwrite_document::{
-    from_json, Change, MoveChange, ObjectChanges, PassedEdit, SheetId, Undo,
-};
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::Lines;
+use sheetwrite_base::shift::LineShift;
+use sheetwrite_base::shift::Shift;
+use sheetwrite_document::document::ObjectChanges;
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::Change;
+use sheetwrite_document::edit::MoveChange;
+use sheetwrite_document::edit::PassedEdit;
+use sheetwrite_document::edit::Undo;
+use sheetwrite_document::record::from_json;
 
-use crate::eval::RandomSource;
+use crate::calculate::RandomSource;
 use crate::store::edits::made_changes::tests::{block, cells, Content};
 use crate::store::edits::tests::apply;
 use crate::store::object_formulas::ObjectFormulas;

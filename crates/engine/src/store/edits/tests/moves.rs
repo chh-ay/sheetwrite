@@ -1,16 +1,24 @@
 //! Cells that get other places, on a real store.
 
-use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, Axis, CellPos};
-use sheetwrite_document::{
-    from_json, Change, DocumentChanges, DocumentObject, EditResult, EditStatus, ObjectType,
-    ProblemCode, SettingsChange, SheetId,
-};
+use sheetwrite_base::number::number_conversion::usize_from_u32;
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_document::document::DocumentChanges;
+use sheetwrite_document::document::DocumentObject;
+use sheetwrite_document::document::ObjectType;
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::Change;
+use sheetwrite_document::edit::EditResult;
+use sheetwrite_document::edit::EditStatus;
+use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_document::record::from_json;
+use sheetwrite_document::sheet::SettingsChange;
 
 use super::{apply, check, codes, put, store};
 use crate::store::edits::whole_store::whole_store;
 use crate::store::CellStore;
-use crate::types::KIND_EMPTY;
+use crate::value::types::KIND_EMPTY;
 
 /// What an edit says about itself: its status, the first problem, and the moved cells.
 type Outcome = (EditStatus, Option<ProblemCode>, Vec<String>);

@@ -1,16 +1,26 @@
 //! Rows in a new order, and cells that are cut and pasted.
 
-use sheetwrite_base::{Area, Axis, Cut};
-use sheetwrite_document::{
-    BlockCells, BlockError, BlockParts, CellChange, ChangeRefusal, InPlaceChange, MadeBy,
-    MoveChange, MovePart, ObjectChanges, RowSort, SheetId,
-};
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::shift::Cut;
+use sheetwrite_document::cells::BlockError;
+use sheetwrite_document::cells::BlockParts;
+use sheetwrite_document::document::ObjectChanges;
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::BlockCells;
+use sheetwrite_document::edit::CellChange;
+use sheetwrite_document::edit::ChangeRefusal;
+use sheetwrite_document::edit::InPlaceChange;
+use sheetwrite_document::edit::MadeBy;
+use sheetwrite_document::edit::MoveChange;
+use sheetwrite_document::edit::MovePart;
+use sheetwrite_document::edit::RowSort;
 
 use super::back_by;
-use crate::cell_area::cell_at;
 use crate::convert::usize_from_u32;
-use crate::sheet_handle::SheetHandle;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::blocks::BLOCK_OK;
+use crate::store::edits::cell_area::cell_at;
 use crate::store::edits::room::corners;
 use crate::store::objects::ObjectMove;
 use crate::store::CellStore;

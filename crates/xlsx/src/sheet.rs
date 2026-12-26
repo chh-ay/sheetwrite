@@ -1,12 +1,30 @@
+pub(crate) mod address;
 pub(crate) mod changed_cells;
+pub(crate) mod columns;
+pub(crate) mod date_text;
 mod filled_columns;
+pub(crate) mod rich_errors;
+pub(crate) mod rows;
+pub(crate) mod shared_strings;
 mod tiles;
 mod written_cell;
 
+pub use columns::ColumnSettings;
+pub use columns::ColumnWidth;
+pub use rows::RowHeight;
+pub use rows::RowSettings;
+
 use std::fmt;
 
-use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Row};
-use sheetwrite_document::{BlockSize, FileProblems, Problem};
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::Col;
+use sheetwrite_base::place::Row;
+use sheetwrite_base::value::CellError;
+use sheetwrite_document::cells::BlockSize;
+use sheetwrite_document::problem::FileProblems;
+use sheetwrite_document::problem::Problem;
 
 pub use self::changed_cells::{CellChange, NewContent};
 use self::filled_columns::FilledColumns;
@@ -16,25 +34,31 @@ pub(crate) use self::written_cell::{write_cell, write_end_tag, write_row_tag, wr
 pub use self::written_cell::{
     ErrorReason, SpillObstacle, WrittenCell, WrittenFormula, WrittenValue,
 };
-use crate::active_filter::{filter_area, has_condition};
-use crate::address::{parse_area, parse_cell};
-use crate::columns::{read_columns, ColumnSettings};
-use crate::date_system::DateSystem;
-use crate::date_text::parse_date;
+use crate::error::input::Input;
 use crate::error::{Result, SheetFault};
-use crate::escaped_text::decode_escapes;
-use crate::input::Input;
-use crate::number::{parse_flag, parse_index, parse_number};
+use crate::problem::skipped;
+use crate::problem::subjects::WORKSHEETS;
 use crate::problem::{
     DATA_TABLE, DATE_TEXT, OVERLAPPING_ARRAY, PHONETIC_TEXT, RICH_TEXT, UNKNOWN_ERROR,
 };
-use crate::rich_errors::RichErrors;
-use crate::rows::RowSettings;
-use crate::shared_strings::SharedStrings;
-use crate::skipped;
-use crate::spreadsheet::{check_root, parse_error, read_text, Rich};
-use crate::subjects::WORKSHEETS;
+use crate::sheet::address::parse_area;
+use crate::sheet::address::parse_cell;
+use crate::sheet::columns::read_columns;
+use crate::sheet::date_text::parse_date;
+use crate::sheet::rich_errors::RichErrors;
+use crate::sheet::shared_strings::SharedStrings;
+use crate::tables::active_filter::filter_area;
+use crate::tables::active_filter::has_condition;
+use crate::workbook::date_system::DateSystem;
+use crate::xml::escaped_text::decode_escapes;
+use crate::xml::number::parse_flag;
+use crate::xml::number::parse_index;
+use crate::xml::number::parse_number;
 use crate::xml::reader::{Token, XmlReader};
+use crate::xml::spreadsheet::check_root;
+use crate::xml::spreadsheet::parse_error;
+use crate::xml::spreadsheet::read_text;
+use crate::xml::spreadsheet::Rich;
 use crate::xml::tag::StartTag;
 
 /// Turns the formulas of a file into the text a document keeps. The engine does this, because it
@@ -182,7 +206,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
     }
 
     /// The part as the file has it, but without its rows, once [`Self::next_block`] gave `None`.
-    /// Empty unless [`WorkbookReader::keep_sheet_markup`](crate::WorkbookReader::keep_sheet_markup)
+    /// Empty unless [`WorkbookReader::keep_sheet_markup`](crate::workbook::WorkbookReader::keep_sheet_markup)
     /// asked for it.
     pub fn take_markup(&mut self) -> Vec<u8> {
         self.xml.take_markup()

@@ -3,7 +3,8 @@
 use sheetwrite_delimited::{
     read_text, Field, Limits as ReadLimits, ProblemKind, Problems, ReadError, RecordSink,
 };
-use sheetwrite_document::{CsvSource, QueryColumn};
+use sheetwrite_document::query::CsvSource;
+use sheetwrite_document::query::QueryColumn;
 
 use crate::budget::OutputBudget;
 use crate::buffers::at_mut;

@@ -1,10 +1,11 @@
 use super::CellStore;
-use crate::cells::CellStorage;
+use crate::calculate::graph::DirtyRect;
+use crate::calculate::graph::DirtySeeds;
 use crate::convert::{fits, u32_from_usize, usize_from_u32};
-use crate::graph::{DirtyRect, DirtySeeds};
+use crate::sheet::cells::CellStorage;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::sheet::SheetData;
-use crate::sheet_handle::SheetHandle;
-use crate::types::KIND_EMPTY;
+use crate::value::types::KIND_EMPTY;
 
 /// These are 80 KiB of coordinates; past them a conservative refresh is requested.
 const MAX_RECTS: usize = 4096;
@@ -179,9 +180,9 @@ impl CellStore {
 #[cfg(test)]
 mod tests {
     use super::{Recalculation, MAX_RECTS};
+    use crate::calculate::graph::DirtyRect;
     use crate::convert::u32_from_usize;
-    use crate::graph::DirtyRect;
-    use crate::sheet_handle::SheetHandle;
+    use crate::sheet::sheet_handle::SheetHandle;
     use crate::store::CellStore;
 
     #[test]

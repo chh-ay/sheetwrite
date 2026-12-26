@@ -1,6 +1,7 @@
 //! Edits behind the last stored cell. How many cells a sheet stores is nothing that a user sees.
 
-use sheetwrite_document::{EditStatus, ProblemCode};
+use sheetwrite_document::edit::EditStatus;
+use sheetwrite_document::problem::ProblemCode;
 
 use super::{apply, check, codes, put};
 use crate::store::CellStore;

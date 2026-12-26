@@ -1,8 +1,11 @@
 //! What JavaScript gives the engine: the time, a random seed and bytes; and
 //! what the engine's errors become there.
 
-use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
-use sheetwrite_engine::{ChosenClock, Clock, TransferSource};
+use sheetwrite_base::number::number_conversion::u32_from_usize;
+use sheetwrite_base::number::number_conversion::usize_from_u32;
+use sheetwrite_engine::host::ChosenClock;
+use sheetwrite_engine::host::Clock;
+use sheetwrite_engine::TransferSource;
 use wasm_bindgen::JsError;
 
 const MILLISECONDS_PER_MINUTE: f64 = 60_000.0;

@@ -3,10 +3,11 @@
 
 use super::transfer::sheet_handle;
 use super::CellStore;
-use crate::eval::IterationLimits;
-use crate::formula_slots::{FormulaBits, FormulaId};
+use crate::calculate::formula_slots::FormulaBits;
+use crate::calculate::formula_slots::FormulaId;
+use crate::calculate::IterationLimits;
 use crate::transfer::{Reader, TransferResult, Writer};
-use crate::types::AbsCellKey;
+use crate::value::types::AbsCellKey;
 
 #[derive(Default)]
 pub(crate) struct Circular {

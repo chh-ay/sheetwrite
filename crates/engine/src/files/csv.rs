@@ -7,8 +7,10 @@ pub use export::{used_size, Content, Export, ExportOptions};
 pub use field::{ColumnType, Convert};
 pub use import::{Import, ImportError, ImportOptions, LoadedFile, QuotedFields};
 
-pub use crate::eval::text_entry::{Conventions, DateOrder, EntryFormat};
-pub use crate::query::find::formats::FormatTable;
+pub use crate::calculate::text_entry::Conventions;
+pub use crate::calculate::text_entry::DateOrder;
+pub use crate::calculate::text_entry::EntryFormat;
+pub use crate::find_and_sort::find::formats::FormatTable;
 pub use crate::store::bulk_load::LoadRefusal;
 
 mod column;

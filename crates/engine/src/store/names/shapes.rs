@@ -7,11 +7,17 @@
 
 use super::order::FormulaPosition;
 use super::{Definition, NameFacts, NameScope, SheetFacts};
-use crate::calc::{Ast, Func, NameId, NameUse};
-use crate::eval::{ast_calls_subtotal, ast_produces_array, Shapes};
-use crate::sheet_handle::SheetHandle;
+use crate::calculate::ast_calls_subtotal;
+use crate::calculate::ast_produces_array;
+use crate::calculate::Shapes;
+use crate::formula::Ast;
+use crate::formula::Func;
+use crate::formula::NameId;
+use crate::formula::NameUse;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{ast_with_names_contains_spill_ref, ast_with_names_is_volatile};
+use crate::value::types::ast_with_names_contains_spill_ref;
+use crate::value::types::ast_with_names_is_volatile;
 
 /// Reads the names for the formula being bound: its sheet, and the cell `current_formula_origin`
 /// gives.
@@ -182,7 +188,7 @@ fn is_union(expression: &Ast, names: NameScope<'_>) -> bool {
 fn with_pivot_data_fact(facts: NameFacts, expression: &Ast, names: NameScope<'_>) -> NameFacts {
     facts.with(
         NameFacts::CALLS_PIVOT_DATA,
-        crate::eval::analysis::ast_calls_pivot_data(expression, names),
+        crate::calculate::analysis::ast_calls_pivot_data(expression, names),
     )
 }
 

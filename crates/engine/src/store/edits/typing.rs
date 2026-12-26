@@ -3,14 +3,21 @@
 use std::iter::repeat_n;
 
 use rustc_hash::FxHashMap;
-use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, Axis, Col};
-use sheetwrite_document::{
-    ChangeRefusal, FormatCode, NoTyping, NumberFormat, SheetArea, Style, StyleId, StyleRuns,
-    TypedCells,
-};
+use sheetwrite_base::number::number_conversion::usize_from_u32;
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::Col;
+use sheetwrite_document::address::SheetArea;
+use sheetwrite_document::edit::ChangeRefusal;
+use sheetwrite_document::edit::NoTyping;
+use sheetwrite_document::edit::TypedCells;
+use sheetwrite_document::style::FormatCode;
+use sheetwrite_document::style::NumberFormat;
+use sheetwrite_document::style::Style;
+use sheetwrite_document::style::StyleId;
+use sheetwrite_document::style::StyleRuns;
 
-use crate::eval::text_entry::TypedInput;
+use crate::calculate::text_entry::TypedInput;
 use crate::store::cell_look::AlikeCells;
 use crate::store::CellStore;
 

@@ -1,4 +1,6 @@
+pub(crate) mod part_name;
 pub(crate) mod relationships;
+pub(crate) mod zip;
 
 use std::fmt;
 use std::io::{Read, Seek, Write};
@@ -8,15 +10,20 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use self::relationships::{
     parse_relationships, relationships_part_name, NewRelationships, Relationship, Target,
 };
+use crate::error::input::Input;
+use crate::error::limits::Limits;
 use crate::error::{Error, PackageFault, Result, XmlFault, ZipFault};
-use crate::input::Input;
-use crate::limits::Limits;
-use crate::part_name::{check_part_name, encode_part_name};
+use crate::package::part_name::check_part_name;
+use crate::package::part_name::encode_part_name;
+use crate::package::zip::reader::Archive;
+use crate::package::zip::reader::PartReader;
+use crate::package::zip::rewriter::rewrite;
+use crate::package::zip::rewriter::PartChange;
+use crate::package::zip::writer::ArchiveWriter;
+use crate::package::zip::writer::DeflatedBytes;
+use crate::package::zip::writer::EntryWriter;
 use crate::xml::reader::XmlReader;
 use crate::xml::writer::OpenTag;
-use crate::zip::reader::{Archive, PartReader};
-use crate::zip::rewriter::{rewrite, PartChange};
-use crate::zip::writer::{ArchiveWriter, DeflatedBytes, EntryWriter};
 
 /// Not a part, so its brackets are not percent-encoded.
 pub(crate) const CONTENT_TYPES_ENTRY: &str = "[Content_Types].xml";

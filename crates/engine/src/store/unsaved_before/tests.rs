@@ -1,4 +1,4 @@
-use crate::sheet_handle::SheetHandle;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
 #[test]

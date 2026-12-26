@@ -1,7 +1,16 @@
-use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineShift, Lines, Row, Shift};
-use sheetwrite_document::{MadeBy, ObjectChanges};
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::Col;
+use sheetwrite_base::place::Lines;
+use sheetwrite_base::place::Row;
+use sheetwrite_base::shift::Cut;
+use sheetwrite_base::shift::LineShift;
+use sheetwrite_base::shift::Shift;
+use sheetwrite_document::document::ObjectChanges;
+use sheetwrite_document::edit::MadeBy;
 
-use crate::sheet_handle::SheetHandle;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::objects::{NotMoved, ObjectMove, REFUSED_BY_OBJECT};
 use crate::store::CellStore;
 use crate::tests::support::{number, string, test_clock};

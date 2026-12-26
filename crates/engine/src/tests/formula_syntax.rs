@@ -3,12 +3,19 @@
 //! trim references.
 
 use super::support::{shift_cols, shift_rows, xorshift};
-use crate::calc::{
-    parse, read_brackets, serialize, translate_relative_refs, write_table_ref, Ast, TableBrackets,
-    TableColumns, TableRows, TableSpelling, WrittenTableRef,
-};
-use crate::formula_xlsx::convert_xlsx_formulas;
-use crate::sheet_handle::SheetHandle;
+use crate::formula::excel_spelling::convert_xlsx_formulas;
+use crate::formula::parse;
+use crate::formula::read_brackets;
+use crate::formula::serialize;
+use crate::formula::translate_relative_refs;
+use crate::formula::write_table_ref;
+use crate::formula::Ast;
+use crate::formula::TableBrackets;
+use crate::formula::TableColumns;
+use crate::formula::TableRows;
+use crate::formula::TableSpelling;
+use crate::formula::WrittenTableRef;
+use crate::sheet::sheet_handle::SheetHandle;
 use std::borrow::Cow;
 
 const SHEET: SheetHandle = SheetHandle::from_raw(0);

@@ -3,14 +3,22 @@
 mod read;
 mod write;
 
-use sheetwrite_document::{
-    FontFamily, HorizontalAlignment, LineStyle, Pattern, ReadingOrder, RotationDegrees,
-    TextPosition, TextRotation, ThemeColor, ThemeFont, Underline, VerticalAlignment,
-};
+use sheetwrite_document::style::FontFamily;
+use sheetwrite_document::style::HorizontalAlignment;
+use sheetwrite_document::style::LineStyle;
+use sheetwrite_document::style::Pattern;
+use sheetwrite_document::style::ReadingOrder;
+use sheetwrite_document::style::RotationDegrees;
+use sheetwrite_document::style::TextPosition;
+use sheetwrite_document::style::TextRotation;
+use sheetwrite_document::style::ThemeColor;
+use sheetwrite_document::style::ThemeFont;
+use sheetwrite_document::style::Underline;
+use sheetwrite_document::style::VerticalAlignment;
 
 pub(crate) use self::read::{Palette, Styles};
 pub use self::write::NewFormats;
-use crate::file_words::file_words;
+use crate::xml::file_words::file_words;
 
 /// Excel shows nothing for the first fill and gray dots for the second, whatever the file has
 /// there.

@@ -3,68 +3,39 @@
 //! [`WorkbookReader`] reads the sheets and their cells. Below it is the container: a ZIP archive of
 //! parts, the relationships between the parts, and the XML inside them.
 
-mod active_filter;
-mod address;
-mod columns;
-mod date_system;
-mod date_text;
-mod defined_names;
-mod distinct_texts;
-mod error;
-mod escaped_text;
-mod file_words;
-mod formats;
-mod input;
-mod limits;
-mod linked_workbooks;
-#[cfg(test)]
-mod names_and_tables_tests;
-mod number;
+/// Why a whole file is refused, and the limits for it.
+pub mod error;
+/// How cells look: `xl/styles.xml`.
+pub mod formats;
+/// Names that a workbook gives to areas and formulas.
+pub mod names;
+/// What the reader leaves out or changes.
+pub mod problem;
+/// The cells of one sheet, its rows and columns, and the texts and errors in them.
+pub mod sheet;
+/// Tables and their filters.
+pub mod tables;
+/// A whole workbook file, opened and written, and what it links to.
+pub mod workbook;
+
+/// The parts of the file, in their ZIP archive.
 mod package;
-mod part_name;
-mod problem;
-mod rich_errors;
-mod rows;
-mod shared_strings;
-mod sheet;
-mod skipped;
-mod spreadsheet;
-mod subjects;
-mod tables;
+/// The XML that the parts are written in.
+mod xml;
+
 #[cfg(test)]
 mod tests;
-mod workbook;
-#[cfg(test)]
-mod workbook_tests;
-mod workbook_writer;
-mod xml;
-mod zip;
 
-pub use columns::{ColumnSettings, ColumnWidth};
-pub use date_system::DateSystem;
-pub use defined_names::DefinedName;
-pub use error::{
-    ChangeFault, Error, ErrorKind, Excess, PackageFault, Result, SheetFault, XmlFault, ZipFault,
-};
-pub use formats::NewFormats;
-pub use input::Input;
-pub use limits::Limits;
-pub use linked_workbooks::{LinkedCell, LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook};
-pub use package::relationships::{Relationship, Target};
-pub use package::{NewPart, PackageReader, PackageWriter};
-pub use rows::{RowHeight, RowSettings};
-pub use sheet::{
-    CellChange, ErrorReason, FileFormula, FormulaKind, FormulaText, NewContent, PlacedBlock,
-    SheetReader, SpillObstacle, WrittenCell, WrittenFormula, WrittenValue,
-};
-pub use tables::{ColumnFormula, ColumnTotal, Table, TableColumn, TotalFunction};
-pub use workbook::{PartSheetReader, Sheet, SheetChanges, Visibility, WorkbookReader};
-pub use workbook_writer::{
-    ExtraPart, NewRelationship, NewSheet, NewWorkbook, SheetPieces, SheetWriter, WorkbookPieces,
-    WorkbookWriter,
-};
-pub use xml::reader::{Token, XmlReader};
-pub use xml::tag::{Attribute, Attributes, StartTag};
+pub use package::relationships::Relationship;
+pub use package::relationships::Target;
+pub use package::zip::reader::PartReader;
+pub use package::zip::writer::DeflatedBytes;
+pub use package::NewPart;
+pub use package::PackageReader;
+pub use package::PackageWriter;
+pub use xml::reader::Token;
+pub use xml::reader::XmlReader;
+pub use xml::tag::Attribute;
+pub use xml::tag::Attributes;
+pub use xml::tag::StartTag;
 pub use xml::text::RawText;
-pub use zip::reader::PartReader;
-pub use zip::writer::DeflatedBytes;

@@ -4,17 +4,20 @@ use std::collections::TryReserveError;
 use std::ops::Range;
 use std::sync::Arc;
 
-use sheetwrite_xlsx::SpillObstacle;
+use sheetwrite_xlsx::sheet::SpillObstacle;
 
 use super::error_of;
-use crate::calc::WrittenNames;
-use crate::cells::StyledCell;
 use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::formula::WrittenNames;
+use crate::sheet::cells::StyledCell;
+use crate::sheet::sheet_handle::SheetHandle;
+use crate::sheet::spill::SpillRange;
 use crate::sheet::SheetData;
-use crate::sheet_handle::SheetHandle;
-use crate::spill::SpillRange;
 use crate::store::CellStore;
-use crate::types::{CellKey, FormulaError, KIND_EMPTY, KIND_FORMULA};
+use crate::value::types::CellKey;
+use crate::value::types::FormulaError;
+use crate::value::types::KIND_EMPTY;
+use crate::value::types::KIND_FORMULA;
 
 /// What a taken cell shows besides its style.
 #[derive(Clone, Copy)]

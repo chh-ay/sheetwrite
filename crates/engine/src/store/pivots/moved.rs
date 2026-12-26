@@ -1,9 +1,10 @@
-use sheetwrite_base::{Axis, LineShift};
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::shift::LineShift;
 
 use super::shown::note_pivot;
 use super::{Pivot, SourceRef};
-use crate::calc::carry_bounds;
-use crate::sheet_handle::SheetHandle;
+use crate::formula::carry_bounds;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::pivot_output::shift_anchor;
 use crate::store::CellStore;
 

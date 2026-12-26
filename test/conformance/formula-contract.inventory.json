@@ -3,7 +3,7 @@
   "contract": "sheetwrite.formula-capabilities",
   "version": 1,
   "parserRules": {
-    "sourcePath": "crates/engine/src/calc/functions.rs",
+    "sourcePath": "crates/engine/src/formula/functions.rs",
     "dispatch": "lookup_func(name.as_ref())",
     "caseSensitive": false,
     "spellingPattern": "^[A-Z][A-Z0-9.]*$"
@@ -7478,37 +7478,37 @@
     "text-analysis": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/analysis/mod.rs"]
+        "paths": ["crates/engine/src/calculate/analysis.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/analysis/text.rs"]
+        "paths": ["crates/engine/src/calculate/analysis/text.rs"]
       },
       "assist": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/analysis/mod.rs"]
+        "paths": ["crates/engine/src/calculate/analysis.rs"]
       },
       "evidence": {
         "status": "behavior-tested",
-        "paths": ["crates/engine/src/eval/analysis/text.rs"]
+        "paths": ["crates/engine/src/calculate/analysis/text.rs"]
       }
     },
     "implemented-assisted": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
         "paths": [
-          "crates/engine/src/eval/mod.rs",
-          "crates/engine/src/eval/functions.rs",
-          "crates/engine/src/eval/math.rs",
-          "crates/engine/src/eval/math/trigonometry.rs",
-          "crates/engine/src/eval/math/numerals.rs",
-          "crates/engine/src/eval/statistics.rs",
-          "crates/engine/src/eval/lookup.rs",
-          "crates/engine/src/eval/array.rs"
+          "crates/engine/src/calculate.rs",
+          "crates/engine/src/calculate/functions.rs",
+          "crates/engine/src/calculate/math.rs",
+          "crates/engine/src/calculate/math/trigonometry.rs",
+          "crates/engine/src/calculate/math/numerals.rs",
+          "crates/engine/src/calculate/statistics.rs",
+          "crates/engine/src/calculate/lookup.rs",
+          "crates/engine/src/calculate/array.rs"
         ]
       },
       "assist": {
@@ -7526,7 +7526,7 @@
     "parser-assisted-evaluator-declared": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "declared",
@@ -7544,7 +7544,7 @@
     "parser-declared-target": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "declared",
@@ -7562,11 +7562,11 @@
     "analysis-distributions": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/analysis/distributions.rs"]
+        "paths": ["crates/engine/src/calculate/analysis/distributions.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7580,11 +7580,11 @@
     "analysis-descriptive": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/analysis/descriptive.rs"]
+        "paths": ["crates/engine/src/calculate/analysis/descriptive.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7598,15 +7598,15 @@
     "analysis-forecast-ets": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
         "paths": [
-          "crates/engine/src/eval/analysis/forecast_ets.rs",
-          "crates/engine/src/eval/analysis/forecast_ets/model.rs",
-          "crates/engine/src/eval/analysis/forecast_ets/series.rs",
-          "crates/engine/src/eval/analysis/forecast_ets/detection.rs"
+          "crates/engine/src/calculate/analysis/forecast_ets.rs",
+          "crates/engine/src/calculate/analysis/forecast_ets/model.rs",
+          "crates/engine/src/calculate/analysis/forecast_ets/series.rs",
+          "crates/engine/src/calculate/analysis/forecast_ets/detection.rs"
         ]
       },
       "assist": {
@@ -7616,19 +7616,19 @@
       "evidence": {
         "status": "source-linked",
         "paths": [
-          "crates/engine/src/eval/analysis/forecast_ets/recorded_tests.rs",
-          "crates/engine/src/eval/analysis/forecast_ets/rules_tests.rs"
+          "crates/engine/src/calculate/analysis/forecast_ets/recorded_tests.rs",
+          "crates/engine/src/calculate/analysis/forecast_ets/rules_tests.rs"
         ]
       }
     },
     "analysis-dates": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/analysis/dates.rs"]
+        "paths": ["crates/engine/src/calculate/analysis/dates.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7642,11 +7642,11 @@
     "analysis-finance": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/analysis/finance.rs"]
+        "paths": ["crates/engine/src/calculate/analysis/finance.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7660,11 +7660,11 @@
     "analysis-regression": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/analysis/regression.rs"]
+        "paths": ["crates/engine/src/calculate/analysis/regression.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7673,7 +7673,7 @@
       "evidence": {
         "status": "source-linked",
         "paths": [
-          "crates/engine/src/eval/analysis/regression.rs",
+          "crates/engine/src/calculate/analysis/regression.rs",
           "scripts/formula-contract.test.ts"
         ]
       }
@@ -7681,14 +7681,14 @@
     "analysis-math": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
         "paths": [
-          "crates/engine/src/eval/analysis/math.rs",
-          "crates/engine/src/eval/analysis/aggregate.rs",
-          "crates/engine/src/eval/analysis/matrices.rs"
+          "crates/engine/src/calculate/analysis/math.rs",
+          "crates/engine/src/calculate/analysis/aggregate.rs",
+          "crates/engine/src/calculate/analysis/matrices.rs"
         ]
       },
       "assist": {
@@ -7703,11 +7703,11 @@
     "analysis-database": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/analysis/database.rs"]
+        "paths": ["crates/engine/src/calculate/analysis/database.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7721,11 +7721,11 @@
     "analysis-reshape": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/analysis/reshape.rs"]
+        "paths": ["crates/engine/src/calculate/analysis/reshape.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7733,17 +7733,17 @@
       },
       "evidence": {
         "status": "source-linked",
-        "paths": ["crates/engine/src/eval/analysis/reshape.rs"]
+        "paths": ["crates/engine/src/calculate/analysis/reshape.rs"]
       }
     },
     "analysis-lambda": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/analysis/lambda.rs"]
+        "paths": ["crates/engine/src/calculate/analysis/lambda.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7751,17 +7751,17 @@
       },
       "evidence": {
         "status": "source-linked",
-        "paths": ["crates/engine/src/eval/analysis/lambda.rs"]
+        "paths": ["crates/engine/src/calculate/analysis/lambda.rs"]
       }
     },
     "analysis-groupby": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/analysis/groupby.rs"]
+        "paths": ["crates/engine/src/calculate/analysis/groupby.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7769,17 +7769,17 @@
       },
       "evidence": {
         "status": "source-linked",
-        "paths": ["crates/engine/src/eval/analysis/groupby.rs"]
+        "paths": ["crates/engine/src/calculate/analysis/groupby.rs"]
       }
     },
     "implemented-random": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/random.rs", "crates/engine/src/eval/dependency.rs"]
+        "paths": ["crates/engine/src/calculate/random.rs", "crates/engine/src/calculate/dependency.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7796,11 +7796,11 @@
     "implemented-dynamic-reference": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/reference.rs", "crates/engine/src/eval/dependency.rs"]
+        "paths": ["crates/engine/src/calculate/reference.rs", "crates/engine/src/calculate/dependency.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7814,13 +7814,13 @@
     "implemented-reference-operators": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
         "paths": [
-          "crates/engine/src/eval/areas.rs",
-          "crates/engine/src/eval/matrix.rs",
+          "crates/engine/src/calculate/areas.rs",
+          "crates/engine/src/calculate/matrix.rs",
           "crates/engine/src/store.rs"
         ]
       },
@@ -7840,11 +7840,11 @@
     "implemented-reference-information": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/info.rs", "crates/engine/src/store.rs"]
+        "paths": ["crates/engine/src/calculate/info.rs", "crates/engine/src/store.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7861,14 +7861,14 @@
     "analysis-compatibility": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
         "paths": [
-          "crates/engine/src/eval/analysis/compatibility.rs",
-          "crates/engine/src/eval/analysis/distributions.rs",
-          "crates/engine/src/eval/analysis/discrete.rs"
+          "crates/engine/src/calculate/analysis/compatibility.rs",
+          "crates/engine/src/calculate/analysis/distributions.rs",
+          "crates/engine/src/calculate/analysis/discrete.rs"
         ]
       },
       "assist": {
@@ -7883,11 +7883,11 @@
     "analysis-hypothesis": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/analysis/hypothesis.rs"]
+        "paths": ["crates/engine/src/calculate/analysis/hypothesis.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7901,15 +7901,15 @@
     "analysis-engineering": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
         "paths": [
-          "crates/engine/src/eval/analysis/engineering.rs",
-          "crates/engine/src/eval/analysis/complex.rs",
-          "crates/engine/src/eval/analysis/bessel.rs",
-          "crates/engine/src/eval/analysis/units.rs"
+          "crates/engine/src/calculate/analysis/engineering.rs",
+          "crates/engine/src/calculate/analysis/complex.rs",
+          "crates/engine/src/calculate/analysis/bessel.rs",
+          "crates/engine/src/calculate/analysis/units.rs"
         ]
       },
       "assist": {
@@ -7924,15 +7924,15 @@
     "analysis-securities": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
         "paths": [
-          "crates/engine/src/eval/analysis/securities.rs",
-          "crates/engine/src/eval/analysis/securities/coupons.rs",
-          "crates/engine/src/eval/analysis/securities/odd.rs",
-          "crates/engine/src/eval/day_count.rs"
+          "crates/engine/src/calculate/analysis/securities.rs",
+          "crates/engine/src/calculate/analysis/securities/coupons.rs",
+          "crates/engine/src/calculate/analysis/securities/odd.rs",
+          "crates/engine/src/calculate/day_count.rs"
         ]
       },
       "assist": {
@@ -7947,11 +7947,11 @@
     "analysis-depreciation": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/analysis/depreciation.rs"]
+        "paths": ["crates/engine/src/calculate/analysis/depreciation.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7965,11 +7965,11 @@
     "analysis-discrete": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/analysis/discrete.rs"]
+        "paths": ["crates/engine/src/calculate/analysis/discrete.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -7983,13 +7983,13 @@
     "analysis-bytes": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
         "paths": [
-          "crates/engine/src/eval/analysis/bytes.rs",
-          "crates/engine/src/eval/analysis/bytes/baht.rs"
+          "crates/engine/src/calculate/analysis/bytes.rs",
+          "crates/engine/src/calculate/analysis/bytes/baht.rs"
         ]
       },
       "assist": {
@@ -8004,12 +8004,12 @@
     "analysis-pivot-data": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/calc/functions.rs"]
+        "paths": ["crates/engine/src/formula/functions.rs"]
       },
       "evaluator": {
         "status": "implemented",
         "paths": [
-          "crates/engine/src/eval/analysis/pivot_data.rs",
+          "crates/engine/src/calculate/analysis/pivot_data.rs",
           "crates/engine/src/pivot.rs",
           "crates/engine/src/store/pivots.rs"
         ]
@@ -8026,13 +8026,13 @@
     "analysis-random-array": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/analysis/mod.rs"]
+        "paths": ["crates/engine/src/calculate/analysis.rs"]
       },
       "evaluator": {
         "status": "implemented",
         "paths": [
-          "crates/engine/src/eval/analysis/random_array.rs",
-          "crates/engine/src/eval/random.rs"
+          "crates/engine/src/calculate/analysis/random_array.rs",
+          "crates/engine/src/calculate/random.rs"
         ]
       },
       "assist": {
@@ -8041,21 +8041,21 @@
       },
       "evidence": {
         "status": "source-linked",
-        "paths": ["crates/engine/src/eval/excel_results_tests.rs"]
+        "paths": ["crates/engine/src/calculate/excel_results_tests.rs"]
       }
     },
     "analysis-web": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/analysis/mod.rs"]
+        "paths": ["crates/engine/src/calculate/analysis.rs"]
       },
       "evaluator": {
         "status": "implemented",
         "paths": [
-          "crates/engine/src/eval/analysis/web.rs",
-          "crates/engine/src/eval/analysis/web/xml.rs",
-          "crates/engine/src/eval/analysis/web/xpath.rs",
-          "crates/engine/src/eval/analysis/web/evaluate.rs"
+          "crates/engine/src/calculate/analysis/web.rs",
+          "crates/engine/src/calculate/analysis/web/xml.rs",
+          "crates/engine/src/calculate/analysis/web/xpath.rs",
+          "crates/engine/src/calculate/analysis/web/evaluate.rs"
         ]
       },
       "assist": {
@@ -8064,17 +8064,17 @@
       },
       "evidence": {
         "status": "source-linked",
-        "paths": ["crates/engine/src/eval/excel_results_tests.rs"]
+        "paths": ["crates/engine/src/calculate/excel_results_tests.rs"]
       }
     },
     "analysis-phonetic": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/analysis/mod.rs"]
+        "paths": ["crates/engine/src/calculate/analysis.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/analysis/phonetic.rs"]
+        "paths": ["crates/engine/src/calculate/analysis/phonetic.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -8082,17 +8082,17 @@
       },
       "evidence": {
         "status": "source-linked",
-        "paths": ["crates/engine/src/eval/excel_results_tests.rs"]
+        "paths": ["crates/engine/src/calculate/excel_results_tests.rs"]
       }
     },
     "analysis-euro": {
       "parser": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/analysis/mod.rs"]
+        "paths": ["crates/engine/src/calculate/analysis.rs"]
       },
       "evaluator": {
         "status": "implemented",
-        "paths": ["crates/engine/src/eval/analysis/euro.rs"]
+        "paths": ["crates/engine/src/calculate/analysis/euro.rs"]
       },
       "assist": {
         "status": "implemented",
@@ -8100,7 +8100,7 @@
       },
       "evidence": {
         "status": "source-linked",
-        "paths": ["crates/engine/src/eval/excel_results_tests.rs"]
+        "paths": ["crates/engine/src/calculate/excel_results_tests.rs"]
       }
     }
   },

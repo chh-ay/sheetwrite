@@ -1,10 +1,15 @@
 use std::io::{self, Write};
 
 use serde::Serialize;
-use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, Axis, CellPos};
-use sheetwrite_document::{A1Reference, AffectedFormulas, Problem, ProblemCode};
-use sheetwrite_xlsx::Visibility;
+use sheetwrite_base::number::number_conversion::usize_from_u32;
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_document::address::A1Reference;
+use sheetwrite_document::problem::AffectedFormulas;
+use sheetwrite_document::problem::Problem;
+use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_xlsx::workbook::Visibility;
 
 use crate::arguments::InspectArguments;
 use crate::cell_content::CellContent;

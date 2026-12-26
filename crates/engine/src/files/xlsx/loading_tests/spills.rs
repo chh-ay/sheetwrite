@@ -1,10 +1,10 @@
 //! Arrays of a file: which cells they get, and the room that their sheet makes.
 
-use sheetwrite_document::ProblemCode;
+use sheetwrite_document::problem::ProblemCode;
 
 use super::{array, load, load_sheets, problems, read, shown, size};
-use crate::families::Module;
 use crate::files::xlsx::test_workbook::write_workbook;
+use crate::host::families::Module;
 
 /// The second spill is as long as the first, which gets its room only after the load.
 #[test]

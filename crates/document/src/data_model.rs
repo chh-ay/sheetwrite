@@ -20,11 +20,12 @@ pub use stored_table::StoredColumns;
 pub use stored_table::StoredRowCount;
 pub use stored_table::StoredTable;
 
-use crate::column_id::{is_a_name, ColumnId};
-use crate::formula::Formula;
-use crate::ids::ObjectId;
+use crate::address::column_id::is_a_name;
+use crate::address::column_id::ColumnId;
+use crate::cells::formula::Formula;
+use crate::document::ids::ObjectId;
+use crate::record::text_length::is_within;
 use crate::record::{checked_text, record};
-use crate::text_rules::is_within;
 
 checked_text! {
     /// A formula names it in brackets, `[Total]`, so it can't hold one.

@@ -5,11 +5,11 @@
 //! compared or left out here with its reason.
 
 use crate::convert::u32_from_usize;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::sheet::SheetData;
-use crate::sheet_handle::SheetHandle;
 use crate::store::names::Bindings;
 use crate::store::CellStore;
-use crate::types::KIND_EMPTY;
+use crate::value::types::KIND_EMPTY;
 
 /// One line for each thing, so that a failed comparison shows what differs.
 pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {

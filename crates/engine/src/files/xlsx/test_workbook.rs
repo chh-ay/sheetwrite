@@ -1,6 +1,7 @@
 //! Small workbooks for the tests, from the parts of the XML that matter to them.
 
-use sheetwrite_xlsx::{PackageWriter, Target};
+use sheetwrite_xlsx::PackageWriter;
+use sheetwrite_xlsx::Target;
 
 pub(super) const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";

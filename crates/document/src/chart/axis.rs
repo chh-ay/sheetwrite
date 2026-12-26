@@ -1,7 +1,7 @@
 use super::format::ChartText;
-use crate::finite_number::FiniteNumber;
+use crate::record::finite_number::FiniteNumber;
+use crate::record::short_text::ShortText;
 use crate::record::{choice, decimal_number, record, Fields, Input, ObjectWriter, Record};
-use crate::short_text::ShortText;
 use crate::style::FormatCode;
 
 /// Of a value axis. The minimum is below the maximum.

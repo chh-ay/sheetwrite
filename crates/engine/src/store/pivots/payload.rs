@@ -1,8 +1,11 @@
 //! Each reader answers `None` for a malformed payload.
 
-use sheetwrite_document::{
-    CellText, FiniteNumber, OneOrMorePivotItems, PivotItemChoice, PivotItems, ScalarValue,
-};
+use sheetwrite_document::cells::CellText;
+use sheetwrite_document::cells::ScalarValue;
+use sheetwrite_document::pivot::OneOrMorePivotItems;
+use sheetwrite_document::pivot::PivotItemChoice;
+use sheetwrite_document::pivot::PivotItems;
+use sheetwrite_document::record::FiniteNumber;
 
 use super::*;
 use crate::pivot::{item_value, Form};

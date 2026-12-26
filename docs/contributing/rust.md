@@ -242,7 +242,7 @@ What the lint set asks for, and how to satisfy it here.
   what was measured.
 - **Numbers convert through `number_conversion`.** An `as` cast can truncate, wrap,
   drop a sign or round, and says none of it. New code converts through
-  `crates/base/src/number_conversion.rs`, the one home of `as`. The engine still has
+  `crates/base/src/number/number_conversion.rs`, the one home of `as`. The engine still has
   older casts, so `as` and the lossy cast lints are `warn` and the baseline
   holds their count, which only goes down. Its functions name
   their rule: `usize_from_u32` widens losslessly (a compile-time assertion

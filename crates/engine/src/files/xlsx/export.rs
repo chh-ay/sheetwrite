@@ -7,27 +7,59 @@ mod workbook_cells;
 use std::io::Write;
 
 use rustc_hash::FxHashMap;
-use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
-use sheetwrite_document::{FileProblems, Loss, ProblemCode};
-use sheetwrite_xlsx::{ErrorReason, SpillObstacle, WrittenFormula};
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::Col;
+use sheetwrite_base::place::Row;
+use sheetwrite_base::value::CellError;
+use sheetwrite_document::problem::FileProblems;
+use sheetwrite_document::problem::Loss;
+use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_xlsx::sheet::ErrorReason;
+use sheetwrite_xlsx::sheet::SpillObstacle;
+use sheetwrite_xlsx::sheet::WrittenFormula;
 
 pub use self::workbook_cells::WorkbookCells;
-pub use sheetwrite_xlsx::{
-    DeflatedBytes, Error, ErrorKind, Excess, ExtraPart, Limits, NewFormats, NewRelationship,
-    NewSheet, NewWorkbook, Relationship, RowHeight, RowSettings, SheetPieces, SheetWriter, Target,
-    Visibility, WorkbookPieces, WorkbookWriter, WrittenCell, WrittenValue,
-};
+pub use sheetwrite_xlsx::error::Error;
+pub use sheetwrite_xlsx::error::ErrorKind;
+pub use sheetwrite_xlsx::error::Excess;
+pub use sheetwrite_xlsx::error::Limits;
+pub use sheetwrite_xlsx::formats::NewFormats;
+pub use sheetwrite_xlsx::sheet::RowHeight;
+pub use sheetwrite_xlsx::sheet::RowSettings;
+pub use sheetwrite_xlsx::sheet::WrittenCell;
+pub use sheetwrite_xlsx::sheet::WrittenValue;
+pub use sheetwrite_xlsx::workbook::ExtraPart;
+pub use sheetwrite_xlsx::workbook::NewRelationship;
+pub use sheetwrite_xlsx::workbook::NewSheet;
+pub use sheetwrite_xlsx::workbook::NewWorkbook;
+pub use sheetwrite_xlsx::workbook::SheetPieces;
+pub use sheetwrite_xlsx::workbook::SheetWriter;
+pub use sheetwrite_xlsx::workbook::Visibility;
+pub use sheetwrite_xlsx::workbook::WorkbookPieces;
+pub use sheetwrite_xlsx::workbook::WorkbookWriter;
+pub use sheetwrite_xlsx::DeflatedBytes;
+pub use sheetwrite_xlsx::Relationship;
+pub use sheetwrite_xlsx::Target;
 
 use self::taken_cells::{Blocked, Content, Spilling, TakenCell, TakenCells};
 use self::workbook_cells::WorkbookFacts;
 use super::more_formulas;
-use crate::cells::{payload_num, payload_str_id, StyledCell};
-use crate::formula_tokens::check_formula_syntax;
-use crate::formula_xlsx::{reads_live_data, FormulaPlace};
-use crate::sheet_handle::SheetHandle;
-use crate::spill::SpillRange;
+use crate::formula::excel_spelling::reads_live_data;
+use crate::formula::excel_spelling::FormulaPlace;
+use crate::formula_help::check_formula_syntax;
+use crate::sheet::cells::payload_num;
+use crate::sheet::cells::payload_str_id;
+use crate::sheet::cells::StyledCell;
+use crate::sheet::sheet_handle::SheetHandle;
+use crate::sheet::spill::SpillRange;
 use crate::store::CellStore;
-use crate::types::{CellKey, FormulaError, KIND_BOOL, KIND_ERROR, KIND_NUMBER, KIND_STRING};
+use crate::value::types::CellKey;
+use crate::value::types::FormulaError;
+use crate::value::types::KIND_BOOL;
+use crate::value::types::KIND_ERROR;
+use crate::value::types::KIND_NUMBER;
+use crate::value::types::KIND_STRING;
 
 /// A column and one of the store's styles in it.
 pub type ColumnStyle = (u32, u32);
@@ -242,7 +274,7 @@ impl<W: Write, H: HostSpelling> RowsExport<'_, W, H> {
         &mut self,
         cells: &mut WorkbookCells,
         count: usize,
-    ) -> sheetwrite_xlsx::Result<bool> {
+    ) -> sheetwrite_xlsx::error::Result<bool> {
         let sheet = self.export.sheet.raw();
         for _ in 0..count {
             let in_store = cells.next_row(sheet)?;
@@ -268,7 +300,11 @@ impl<W: Write, H: HostSpelling> RowsExport<'_, W, H> {
     }
 
     /// Writes the cells that the store has in `row`, and the replaced ones before each.
-    fn write_row(&mut self, cells: &mut WorkbookCells, row: u32) -> sheetwrite_xlsx::Result<()> {
+    fn write_row(
+        &mut self,
+        cells: &mut WorkbookCells,
+        row: u32,
+    ) -> sheetwrite_xlsx::error::Result<()> {
         let mut in_row = std::mem::take(&mut self.export.row);
         let key = (self.export.sheet.raw(), row);
         if let Some(source) = cells.give_row(self.store, key, &mut in_row)? {
@@ -285,7 +321,7 @@ impl<W: Write, H: HostSpelling> RowsExport<'_, W, H> {
     }
 
     /// Fails if the store has more cells than the file, which nobody would notice in the file.
-    fn end(&self, cells: &mut WorkbookCells) -> sheetwrite_xlsx::Result<bool> {
+    fn end(&self, cells: &mut WorkbookCells) -> sheetwrite_xlsx::error::Result<bool> {
         let sheet = self.export.sheet.raw();
         let stored = cells.stored(sheet);
         if stored != self.export.cell_count {
@@ -296,7 +332,10 @@ impl<W: Write, H: HostSpelling> RowsExport<'_, W, H> {
         Ok(false)
     }
 
-    fn write_replaced(&mut self, is_due: impl Fn(CellKey) -> bool) -> sheetwrite_xlsx::Result<()> {
+    fn write_replaced(
+        &mut self,
+        is_due: impl Fn(CellKey) -> bool,
+    ) -> sheetwrite_xlsx::error::Result<()> {
         while let Some(cell) = self.export.next_replaced(&is_due) {
             if let Some(position) = position(cell.at) {
                 let value = cell.value.as_ref();
@@ -315,7 +354,7 @@ impl<W: Write, H: HostSpelling> RowsExport<'_, W, H> {
         source: RowSource<'_>,
         at: CellKey,
         cell: TakenCell,
-    ) -> sheetwrite_xlsx::Result<()> {
+    ) -> sheetwrite_xlsx::error::Result<()> {
         let Some(position) = position(at) else {
             return Ok(());
         };

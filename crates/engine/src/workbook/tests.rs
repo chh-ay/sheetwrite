@@ -1,12 +1,25 @@
 mod copies;
 mod undo;
 
-use sheetwrite_base::{Axis, LineShift, Lines, Shift};
-use sheetwrite_document::{
-    edits_from_json, CellChange, Change, DocumentChanges, EditOptions, EditResult, EditStatus,
-    MoveChange, OnRefusedCell, OthersChange, ProblemCode, ScatteredCells, SettingsChange, SheetId,
-    UndoOptions,
-};
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::Lines;
+use sheetwrite_base::shift::LineShift;
+use sheetwrite_base::shift::Shift;
+use sheetwrite_document::document::DocumentChanges;
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::edits_from_json;
+use sheetwrite_document::edit::CellChange;
+use sheetwrite_document::edit::Change;
+use sheetwrite_document::edit::EditOptions;
+use sheetwrite_document::edit::EditResult;
+use sheetwrite_document::edit::EditStatus;
+use sheetwrite_document::edit::MoveChange;
+use sheetwrite_document::edit::OnRefusedCell;
+use sheetwrite_document::edit::OthersChange;
+use sheetwrite_document::edit::ScatteredCells;
+use sheetwrite_document::edit::UndoOptions;
+use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_document::sheet::SettingsChange;
 
 use super::steps::Finished;
 use super::Workbook;
@@ -595,7 +608,8 @@ fn a_sort_that_locked_a_row_can_be_undone() {
 #[test]
 fn an_inserted_row_can_go_again_where_no_row_may_be_deleted() {
     let mut workbook = empty();
-    let protection = sheetwrite_document::from_json(r#"{"allowsInsertingRows":true}"#).unwrap();
+    let protection =
+        sheetwrite_document::record::from_json(r#"{"allowsInsertingRows":true}"#).unwrap();
     let of_sheet = DocumentChanges {
         settings: vec![(
             SheetId::new("s1").unwrap(),
@@ -679,7 +693,7 @@ fn an_edit_with_a_permission_moves_the_steps_before_it() {
     let mut workbook = empty();
     write(&mut workbook, "Data!A1", "[[1]]");
     let options = EditOptions {
-        permissions: sheetwrite_document::from_json(r#"["r9"]"#).unwrap(),
+        permissions: sheetwrite_document::record::from_json(r#"["r9"]"#).unwrap(),
         ..EditOptions::default()
     };
     insert_row_with(&mut workbook, &options);

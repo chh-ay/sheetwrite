@@ -1,9 +1,9 @@
-use sheetwrite_base::JsonKind;
+use sheetwrite_base::json::JsonKind;
 
 use super::value::PivotValueIndex;
-use crate::finite_number::FiniteNumber;
+use crate::cells::scalar_value::CellText;
+use crate::record::finite_number::FiniteNumber;
 use crate::record::{choice, decimal_number, one_of, record, whole_number, Input, Record};
-use crate::scalar_value::CellText;
 
 whole_number! {
     /// A date without a time, as the number that a cell holds.

@@ -1,42 +1,42 @@
 {
   "stats": {
     "paths": [
-      "eval::analysis::descriptive::",
-      "eval::analysis::distributions::",
-      "eval::analysis::compatibility::",
-      "eval::analysis::discrete::",
-      "eval::analysis::hypothesis::",
-      "eval::analysis::regression::"
+      "calculate::analysis::descriptive::",
+      "calculate::analysis::distributions::",
+      "calculate::analysis::compatibility::",
+      "calculate::analysis::discrete::",
+      "calculate::analysis::hypothesis::",
+      "calculate::analysis::regression::"
     ]
   },
   "finance": {
     "paths": [
-      "eval::analysis::finance::",
-      "eval::analysis::depreciation::",
-      "eval::analysis::euro::",
-      "eval::analysis::securities::"
+      "calculate::analysis::finance::",
+      "calculate::analysis::depreciation::",
+      "calculate::analysis::euro::",
+      "calculate::analysis::securities::"
     ],
-    "entries": ["eval::functions::financial_family$"]
+    "entries": ["calculate::functions::financial_family$"]
   },
   "engineering": {
     "paths": [
-      "eval::analysis::engineering::",
-      "eval::analysis::complex::",
-      "eval::analysis::bessel::",
-      "eval::analysis::units::"
+      "calculate::analysis::engineering::",
+      "calculate::analysis::complex::",
+      "calculate::analysis::bessel::",
+      "calculate::analysis::units::"
     ]
   },
   "math": {
     "paths": [
-      "eval::analysis::math::",
-      "eval::analysis::matrices::",
-      "eval::analysis::aggregate::",
-      "eval::analysis::random_array::"
+      "calculate::analysis::math::",
+      "calculate::analysis::matrices::",
+      "calculate::analysis::aggregate::",
+      "calculate::analysis::random_array::"
     ],
-    "entries": ["eval::functions::(trigonometry|numeral)_family$"]
+    "entries": ["calculate::functions::(trigonometry|numeral)_family$"]
   },
   "array": {
-    "paths": ["eval::analysis::reshape::", "eval::analysis::groupby::"],
+    "paths": ["calculate::analysis::reshape::", "calculate::analysis::groupby::"],
     "entries": [
       "CellStore>::eval_(choose_axis|cut|filter|sequence|sort|transpose|unique)_family$",
       "CellStore>::eval_(branches|trim_range|trimmed_reference)$"
@@ -44,35 +44,35 @@
     "requires": ["lambda"]
   },
   "lambda": {
-    "paths": ["eval::analysis::lambda::"],
-    "entries": ["eval::analysis::lambda::(evaluate|evaluate_matrix|reference)_family$"]
+    "paths": ["calculate::analysis::lambda::"],
+    "entries": ["calculate::analysis::lambda::(evaluate|evaluate_matrix|reference)_family$"]
   },
   "text": {
     "paths": [
-      "eval::analysis::text::",
-      "eval::analysis::bytes::",
-      "eval::analysis::web::",
-      "eval::analysis::phonetic::",
+      "calculate::analysis::text::",
+      "calculate::analysis::bytes::",
+      "calculate::analysis::web::",
+      "calculate::analysis::phonetic::",
       "regular_expression::"
     ],
     "entries": [
-      "eval::analysis::text::lookup_pattern(_matches|_end)?_family$",
-      "query::find::formats::find_(text|formats)_family$",
-      "query::find::number_texts::find_formatted_run_family$",
-      "query::find::scan::find_(formatted_column|column_formatted|formatted_texts)_family$",
-      "eval::text::rare_text_family$"
+      "calculate::analysis::text::lookup_pattern(_matches|_end)?_family$",
+      "find_and_sort::find::formats::find_(text|formats)_family$",
+      "find_and_sort::find::number_texts::find_formatted_run_family$",
+      "find_and_sort::find::scan::find_(formatted_column|column_formatted|formatted_texts)_family$",
+      "calculate::text::rare_text_family$"
     ]
   },
   "dates": {
-    "paths": ["eval::analysis::dates::"],
-    "entries": ["eval::date::rare_dates_family$"]
+    "paths": ["calculate::analysis::dates::"],
+    "entries": ["calculate::date::rare_dates_family$"]
   },
   "database": {
-    "paths": ["eval::analysis::database::"]
+    "paths": ["calculate::analysis::database::"]
   },
   "pivot": {
     "paths": [
-      "eval::analysis::pivot_data::",
+      "calculate::analysis::pivot_data::",
       "pivot::",
       "store::pivots::",
       "data_model::",
@@ -86,13 +86,13 @@
     ],
     "requires": ["lambda"],
     "copies": [
-      "^eval::literal_cell_value$",
-      "^eval::value::compare_sorted$",
-      "^<eval::analysis::groupby::grouping::KeyPart as core::hash::Hash>::hash::<"
+      "^calculate::literal_cell_value$",
+      "^calculate::value::compare_sorted$",
+      "^<calculate::analysis::groupby::grouping::KeyPart as core::hash::Hash>::hash::<"
     ]
   },
   "xlsx": {
-    "paths": ["formula_xlsx::"],
+    "paths": ["formula::excel_spelling::"],
     "entries": ["^convertXlsxFormulas", "^exportXlsxFormulas", "^xlsxArrayFormulas"]
   },
   "memory": {
@@ -103,12 +103,12 @@
     ]
   },
   "dax": {
-    "paths": ["dax::", "store::measures::"],
+    "paths": ["data_model::dax::", "store::measures::"],
     "entries": ["(dax_syntax|dax_rename|dax_measure_cells|calculated_values)_family$"],
     "requires": ["pivot", "lambda"]
   },
   "forecast": {
-    "paths": ["eval::analysis::forecast_ets::"],
+    "paths": ["calculate::analysis::forecast_ets::"],
     "requires": ["stats"]
   },
   "csv": {
@@ -116,27 +116,27 @@
       "files::csv::",
       "sheetwrite_delimited::",
       "store::bulk_load::",
-      "eval::value::text_entry::"
+      "number_text::text_entry::"
     ],
     "entries": ["^(__wbg_)?csv(import|sheet|export)_", "^csvUsedSize\\b"]
   },
   "objects": {
     "paths": [],
     "entries": [
-      "^<sheetwrite_document::on_demand_object::OnDemandObject as sheetwrite_document::on_demand_object::OnDemand>::",
-      "^core::ptr::drop_glue::<sheetwrite_document::on_demand_object::OnDemandObject>$",
-      "^sheetwrite_document::(on_demand_object::read|rules::check_on_demand|document::on_demand_move::follow)_family$",
-      "^<{0,2}(sheetwrite_engine::store::object_formulas::|sheetwrite_document::document::(moved_formulas|moved_rules)::|dyn sheetwrite_document::formula::FormulaReferences>::)"
+      "^<sheetwrite_document::document::on_demand_object::OnDemandObject as sheetwrite_document::document::on_demand_object::OnDemand>::",
+      "^core::ptr::drop_glue::<sheetwrite_document::document::on_demand_object::OnDemandObject>$",
+      "^sheetwrite_document::document::(on_demand_object::read|checks::check_on_demand|on_demand_move::follow)_family$",
+      "^<{0,2}(sheetwrite_engine::store::object_formulas::|sheetwrite_document::document::(moved_formulas|moved_rules)::|dyn sheetwrite_document::cells::formula::FormulaReferences>::)"
     ]
   },
   "search": {
-    "paths": ["query::find::"],
+    "paths": ["find_and_sort::find::"],
     "entries": [
       "^cellstore_(search|findTextsFormats|findTextsStart|findTextsBuild|findTextsEnd)\\b"
     ]
   },
   "xlsxExport": {
-    "paths": ["files::xlsx::export::", "sheetwrite_xlsx::workbook_writer::"],
+    "paths": ["files::xlsx::export::", "sheetwrite_xlsx::workbook::workbook_writer::"],
     "entries": [
       "^(__wbg_)?xlsx(export|cells)_",
       "workbook_cells::WorkbookCells as sheetwrite_wasm::cell_store::Reader>::before_change",

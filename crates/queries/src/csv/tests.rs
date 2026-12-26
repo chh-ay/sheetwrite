@@ -1,7 +1,11 @@
-use sheetwrite_document::{
-    ColumnId, ColumnName, CsvSource, Delimiter, QueryColumn, QueryColumnType, QueryColumns,
-    SourceId,
-};
+use sheetwrite_document::address::ColumnId;
+use sheetwrite_document::address::ColumnName;
+use sheetwrite_document::query::CsvSource;
+use sheetwrite_document::query::Delimiter;
+use sheetwrite_document::query::QueryColumn;
+use sheetwrite_document::query::QueryColumnType;
+use sheetwrite_document::query::QueryColumns;
+use sheetwrite_document::query::SourceId;
 
 use super::parse;
 use crate::column::Value;

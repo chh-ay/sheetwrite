@@ -13,14 +13,24 @@ use rustc_hash::{FxHashMap, FxHasher};
 
 use super::relationships::{ColumnRef, Relationship};
 use super::CellStore;
+use crate::calculate::analysis::grouping::key_part;
+use crate::calculate::analysis::grouping::KeyPart;
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::dax::bind::{MeasureSource, Program};
-use crate::dax::eval::Evaluator;
-use crate::dax::filter::{CellFilter, CellIdentity, RowSet, ValueKey};
-use crate::dax::model::{Activation, ColumnId, Model, Route, TableIndex};
-use crate::eval::analysis::grouping::{key_part, KeyPart};
+use crate::data_model::dax::bind::MeasureSource;
+use crate::data_model::dax::bind::Program;
+use crate::data_model::dax::eval::Evaluator;
+use crate::data_model::dax::filter::CellFilter;
+use crate::data_model::dax::filter::CellIdentity;
+use crate::data_model::dax::filter::RowSet;
+use crate::data_model::dax::filter::ValueKey;
+use crate::data_model::dax::model::Activation;
+use crate::data_model::dax::model::ColumnId;
+use crate::data_model::dax::model::Model;
+use crate::data_model::dax::model::Route;
+use crate::data_model::dax::model::TableIndex;
 use crate::pivot::{AncestorRows, MeasureCell, PivotCache, PivotLayout};
-use crate::types::{FormulaError, Value};
+use crate::value::types::FormulaError;
+use crate::value::types::Value;
 
 #[derive(Clone, Copy, Debug)]
 enum LevelPlace {
@@ -577,7 +587,7 @@ impl CellStore {
         base: &str,
         fields: &[ColumnRef],
     ) -> Vec<MeasureValue> {
-        if crate::families::is_resident(crate::families::Module::Dax) {
+        if crate::host::families::is_resident(crate::host::families::Module::Dax) {
             return dax_measure_cells_family(self, cache, layout, base, fields);
         }
         let mut output = Vec::new();
@@ -656,7 +666,7 @@ impl CellStore {
                 program
                     .bind_measure(model, index)
                     .map(|_| index)
-                    .map_err(crate::dax::DaxError::formula_error)
+                    .map_err(crate::data_model::dax::DaxError::formula_error)
             })
             .collect()
     }

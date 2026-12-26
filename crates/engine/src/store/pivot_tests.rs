@@ -622,7 +622,7 @@ fn pivot_extents_report_the_blocked_output_past_the_last_row() {
     const OUTPUT_COLS: usize = 32;
     let (mut store, source, _) = fixture(SOURCE_ROWS);
     let short = store.add_sheet(OUTPUT_COLS, 1);
-    let last_row = crate::calc::SHEET_ROWS - 1;
+    let last_row = crate::formula::SHEET_ROWS - 1;
     let on_the_last_row = PivotPayload {
         anchor: (last_row, 0),
         ..fixture_pivot(source, SOURCE_ROWS, &[SUM])

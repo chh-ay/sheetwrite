@@ -9,13 +9,15 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 
+use crate::calculate::analysis::grouping::key_part;
+use crate::calculate::analysis::grouping::same_group_value;
+use crate::calculate::analysis::grouping::KeyPart;
+use crate::calculate::excel_date_parts;
 use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
-use crate::eval::analysis::grouping::{key_part, same_group_value, KeyPart};
-use crate::eval::excel_date_parts;
-use crate::eval::number_format::significant;
-use crate::float_text::NumberText;
+use crate::number_text::float_text::NumberText;
+use crate::number_text::number_format::significant;
 use crate::pivot::{field_name, PivotSource};
-use crate::types::Value;
+use crate::value::types::Value;
 use sheetwrite_base::calendar::YearMonthDay;
 
 /// It sorts before every other item.
@@ -564,7 +566,7 @@ mod tests {
         group
     }
 
-    use crate::eval::analysis::grouping::compare_group_values;
+    use crate::calculate::analysis::grouping::compare_group_values;
 
     fn labels(group: &FieldGroup, values: &[f64]) -> Vec<String> {
         values

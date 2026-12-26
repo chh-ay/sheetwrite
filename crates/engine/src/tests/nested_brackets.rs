@@ -2,6 +2,8 @@
 //! everything that reads or rewrites formula text meets it.
 
 use super::*;
+use crate::formula_help::check_formula_syntax;
+use crate::formula_help::formula_tokens;
 
 /// The most characters Excel allows in a formula.
 const FORMULA_UNITS: usize = 8192;

@@ -10,10 +10,12 @@ use std::cmp::Ordering;
 use std::ops::RangeInclusive;
 
 use crate::convert::{excel_integer, f64_from_usize, u32_from_usize, usize_from_u32};
-use crate::eval::number_format::{round_decimal, Rounding};
-use crate::float_text::NumberText;
-use crate::stack::family_low;
-use crate::types::{FormulaError, Value};
+use crate::host::stack::family_low;
+use crate::number_text::float_text::NumberText;
+use crate::number_text::number_format::round_decimal;
+use crate::number_text::number_format::Rounding;
+use crate::value::types::FormulaError;
+use crate::value::types::Value;
 
 /// Excel has this limit for a formula in a cell. Operators and `%` don't nest.
 const MAX_DEPTH: usize = 64;

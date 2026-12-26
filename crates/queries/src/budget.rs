@@ -1,4 +1,4 @@
-use sheetwrite_document::QueryColumnType;
+use sheetwrite_document::query::QueryColumnType;
 
 use crate::column::{Column, Value};
 use crate::limits::{Diagnostic, Limits};

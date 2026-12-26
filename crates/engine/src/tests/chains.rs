@@ -2,6 +2,8 @@
 //! many links as rows.
 
 use super::*;
+use crate::custom_function::CustomFunction;
+use crate::custom_function::CustomImplementation;
 
 /// Far more links than one formula may nest, and than a test thread's stack
 /// holds.
@@ -202,7 +204,8 @@ fn a_chain_read_at_runtime_runs_each_formula_a_few_times() {
 
 #[test]
 fn a_formula_that_waits_does_not_repeat_its_host_calls() {
-    use crate::eval::custom::{CustomFunction, CustomImplementation};
+    use crate::calculate::custom::CustomFunction;
+    use crate::calculate::custom::CustomImplementation;
     use std::cell::Cell;
     use std::rc::Rc;
 

@@ -1,14 +1,25 @@
 use std::io::Cursor;
 
-use sheetwrite_base::{Area, CellError, CellPos};
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::value::CellError;
 
-use crate::address::{parse_area, parse_cell};
+use crate::error::ChangeFault;
+use crate::error::ErrorKind;
+use crate::error::Limits;
 use crate::error::Result;
-use crate::workbook_tests::{write_styled_workbook, ONE_SHEET};
-use crate::{
-    CellChange, ChangeFault, ErrorKind, Limits, NewContent, PackageReader, PackageWriter,
-    SheetChanges, Target, WorkbookReader, WrittenValue,
-};
+use crate::sheet::address::parse_area;
+use crate::sheet::address::parse_cell;
+use crate::sheet::CellChange;
+use crate::sheet::NewContent;
+use crate::sheet::WrittenValue;
+use crate::workbook::tests::write_styled_workbook;
+use crate::workbook::tests::ONE_SHEET;
+use crate::workbook::SheetChanges;
+use crate::workbook::WorkbookReader;
+use crate::PackageReader;
+use crate::PackageWriter;
+use crate::Target;
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const STYLES: &str = "<cellXfs><xf/><xf/><xf/><xf/></cellXfs>";

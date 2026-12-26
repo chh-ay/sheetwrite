@@ -499,7 +499,7 @@ export async function engineFamiliesByFunction(
   const directory = join(repositoryRoot, ANALYSIS_DIRECTORY);
   const families = new Map(await families_of_table_functions(repositoryRoot));
   for (const file of (await readdir(directory)).filter((entry) => entry.endsWith(".rs")).sort()) {
-    const family = family_of_module.get(`eval::analysis::${file.replace(/\.rs$/u, "")}::`);
+    const family = family_of_module.get(`calculate::analysis::${file.replace(/\.rs$/u, "")}::`);
     if (family === undefined) continue;
     const source = await readFile(join(directory, file), "utf8");
     for (const [, body = ""] of source.matchAll(FAMILY_FUNCTIONS_CALL)) {

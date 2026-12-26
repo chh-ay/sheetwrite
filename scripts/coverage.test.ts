@@ -33,7 +33,7 @@ it("passes at the floor and fails one line below it, over all files together", (
 });
 
 it("leaves the tests inside a Rust file out and counts a generic function once", () => {
-  const file = "/repo/crates/engine/src/calc.rs";
+  const file = "/repo/crates/engine/src/formula.rs";
   const lines = parseLcov(`SF:${file}\nDA:1,3\nDA:2,0\nDA:3,2\nDA:4,1\nend_of_record`, ROOT);
   const instance = (name: string, count: number) => ({
     name,
@@ -53,7 +53,7 @@ it("leaves the tests inside a Rust file out and counts a generic function once",
   const functions = [instance("_RNv_first", 0), instance("_RNv_second", 3), test];
   expect(withoutInlineTests(lines, { data: [{ functions }] }, ROOT)).toEqual([
     {
-      path: "crates/engine/src/calc.rs",
+      path: "crates/engine/src/formula.rs",
       lines: new Map([
         [1, 3],
         [2, 0],

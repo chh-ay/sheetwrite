@@ -4,12 +4,12 @@
 
 use std::fmt::Write as _;
 
-use sheetwrite_base::a1_notation::write_area;
-use sheetwrite_base::Area;
+use sheetwrite_base::place::a1_notation::write_area;
+use sheetwrite_base::place::Area;
 
 use super::text::push_escaped;
 use super::XML_DECLARATION;
-use crate::distinct_texts::DistinctTexts;
+use crate::xml::distinct_texts::DistinctTexts;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Place {

@@ -1,4 +1,6 @@
-use sheetwrite_base::{Area, CellPos, LineShift};
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::shift::LineShift;
 
 /// Someone who changed cells. The caller gives out the numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

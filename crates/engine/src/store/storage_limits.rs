@@ -1,5 +1,5 @@
-use crate::cells::MAX_DENSE_CELLS;
-use crate::spill::MAX_SPILL_OWNER_CELLS;
+use crate::sheet::cells::MAX_DENSE_CELLS;
+use crate::sheet::spill::MAX_SPILL_OWNER_CELLS;
 use crate::transfer::{Reader, TransferResult, Writer};
 
 /// How many cells the sheets of a workbook may hold together in some forms.

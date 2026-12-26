@@ -1,8 +1,12 @@
 use std::fmt;
 
-use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::CellPos;
-use sheetwrite_document::{BlockCell, BlockContent, BlockStyles, CellBlock, CellOffset};
+use sheetwrite_base::number::number_conversion::usize_from_u32;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_document::cells::BlockCell;
+use sheetwrite_document::cells::BlockContent;
+use sheetwrite_document::cells::BlockStyles;
+use sheetwrite_document::cells::CellBlock;
+use sheetwrite_document::cells::CellOffset;
 
 /// Why cells were not compared.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,20 +1,27 @@
-use rustc_hash::FxHashSet;
-use sheetwrite_base::number_conversion::u32_from_usize;
-use sheetwrite_base::{Area, Axis};
+pub(crate) mod active_filter;
+#[cfg(test)]
+mod names_and_tables_tests;
 
-use crate::active_filter::has_condition;
-use crate::address::parse_area;
-use crate::defined_names::DefinedName;
+use rustc_hash::FxHashSet;
+use sheetwrite_base::number::number_conversion::u32_from_usize;
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::Axis;
+
+use crate::error::input::Input;
 use crate::error::{PackageFault, Result, SheetFault, XmlFault};
-use crate::escaped_text::decode_escapes;
-use crate::input::Input;
-use crate::number::{parse_flag, parse_index};
+use crate::names::DefinedName;
+use crate::problem::subjects::TABLES;
 use crate::problem::UNKNOWN_TOTAL;
-use crate::spreadsheet::{is_root, read_text};
-use crate::subjects::TABLES;
+use crate::sheet::address::parse_area;
+use crate::tables::active_filter::has_condition;
+use crate::xml::escaped_text::decode_escapes;
+use crate::xml::number::parse_flag;
+use crate::xml::number::parse_index;
 use crate::xml::reader::{Token, XmlReader};
+use crate::xml::spreadsheet::is_root;
+use crate::xml::spreadsheet::read_text;
 use crate::xml::tag::StartTag;
-use sheetwrite_document::FileProblems;
+use sheetwrite_document::problem::FileProblems;
 
 /// A table as the file has it. Its cells, also those of the header and the totals row, are in the
 /// sheet.

@@ -46,14 +46,18 @@ pub use series::SeriesValues;
 pub use series::ValueFieldPosition;
 pub use series::ValueFields;
 
-use crate::anchor::Anchor;
-use crate::ids::{ObjectId, ObjectScope};
-use crate::layer::Layer;
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
-use crate::picture::AltText;
+use crate::document::ids::ObjectId;
+use crate::document::ids::ObjectScope;
+use crate::drawing::anchor::Anchor;
+use crate::drawing::layer::Layer;
+use crate::drawing::picture::AltText;
+use crate::edit::moved_cells::AfterMove;
+use crate::edit::moved_cells::FollowsCells;
+use crate::edit::moved_cells::MovedCells;
+use crate::edit::moved_cells::WithoutMissingSheets;
+use crate::record::short_text::ShortText;
 use crate::record::{choice, one_of, record, whole_number};
-use crate::short_text::ShortText;
-use crate::tabs::Tabs;
+use crate::sheet::tabs::Tabs;
 
 choice! {
     ChartType {

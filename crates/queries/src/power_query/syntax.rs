@@ -3,7 +3,7 @@
 
 use std::cell::Cell;
 
-use sheetwrite_document::QueryOperator;
+use sheetwrite_document::query::QueryOperator;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Junction {

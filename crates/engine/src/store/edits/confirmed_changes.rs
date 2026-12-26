@@ -1,6 +1,11 @@
 //! For tests about what a change does, not about who may make it.
 
-use sheetwrite_document::{AllowedChange, Change, ChangeRefusal, EditPart, MadeBy, Undo};
+use sheetwrite_document::edit::AllowedChange;
+use sheetwrite_document::edit::Change;
+use sheetwrite_document::edit::ChangeRefusal;
+use sheetwrite_document::edit::EditPart;
+use sheetwrite_document::edit::MadeBy;
+use sheetwrite_document::edit::Undo;
 
 use super::changes_in_steps::{ChangesInSteps, WholeEdit};
 use super::made_changes::MadeChanges;

@@ -561,9 +561,9 @@ fn match_cache_handles_repeats_eviction_and_collisions() {
 mod value_set_filter {
     use crate::*;
 
-    /// [`crate::query::VALUE_SET_TRUE`]: the view layer's picked `TRUE`.
+    /// [`crate::find_and_sort::VALUE_SET_TRUE`]: the view layer's picked `TRUE`.
     const PICKED_TRUE: &str = "\0TRUE";
-    /// [`crate::query::VALUE_SET_FALSE`]: the view layer's picked `FALSE`.
+    /// [`crate::find_and_sort::VALUE_SET_FALSE`]: the view layer's picked `FALSE`.
     const PICKED_FALSE: &str = "\0FALSE";
 
     /// One column of 15 rows covering every kind the filter distinguishes:
@@ -592,7 +592,7 @@ mod value_set_filter {
     }
 
     /// Runs a "values" filter over column 0. Up to
-    /// [`crate::query::VALUE_SET_LINEAR_MAX`] picks take the linear scan; more take the lookup.
+    /// [`crate::find_and_sort::VALUE_SET_LINEAR_MAX`] picks take the linear scan; more take the lookup.
     fn filter_values(
         store: &CellStore,
         sheet: u32,

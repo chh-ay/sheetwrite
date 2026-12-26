@@ -1,11 +1,16 @@
-use sheetwrite_document::BlockCell;
+use sheetwrite_document::cells::BlockCell;
 
 use super::CellStore;
-use crate::cells::{payload_num, payload_str_id};
-use crate::sheet_handle::SheetHandle;
-use crate::types::{
-    string_from_pool_ref, FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER, KIND_STRING,
-};
+use crate::sheet::cells::payload_num;
+use crate::sheet::cells::payload_str_id;
+use crate::sheet::sheet_handle::SheetHandle;
+use crate::value::types::string_from_pool_ref;
+use crate::value::types::FormulaError;
+use crate::value::types::KIND_BOOL;
+use crate::value::types::KIND_EMPTY;
+use crate::value::types::KIND_ERROR;
+use crate::value::types::KIND_NUMBER;
+use crate::value::types::KIND_STRING;
 
 impl CellStore {
     #[must_use]

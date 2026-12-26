@@ -11,10 +11,12 @@
 //! into one byte buffer with end offsets, and one parallel `Vec<u32>` of
 //! rows. There is no hash map and no per-key allocation.
 
+pub(crate) mod dax;
+
 use std::cmp::Ordering;
 
-use crate::eval::fold_case_into;
-use crate::types::Value;
+use crate::calculate::fold_case_into;
+use crate::value::types::Value;
 
 /// A many-side row whose key matches no one-side row.
 pub(crate) const NO_MATCH: u32 = u32::MAX;
@@ -432,7 +434,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::types::FormulaError;
+    use crate::value::types::FormulaError;
 
     fn text(value: &str) -> Value {
         Value::Text(Rc::from(value))

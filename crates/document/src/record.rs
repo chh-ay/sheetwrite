@@ -24,7 +24,9 @@ use std::borrow::Cow;
 use std::cell::Cell;
 use std::fmt;
 
-use sheetwrite_base::{JsonError, JsonKind, JsonReader};
+use sheetwrite_base::json::JsonError;
+use sheetwrite_base::json::JsonKind;
+use sheetwrite_base::json::JsonReader;
 
 use crate::address::AddressError;
 
@@ -753,5 +755,15 @@ macro_rules! record {
 }
 pub(crate) use record;
 
+pub(crate) mod finite_number;
+pub(crate) mod repeats;
+pub(crate) mod short_text;
+pub(crate) mod sorted_positions;
 #[cfg(test)]
 mod tests;
+pub(crate) mod text_length;
+
+pub use finite_number::FiniteNumber;
+pub use short_text::KeptText;
+pub use short_text::ShortText;
+pub use text_length::is_within;

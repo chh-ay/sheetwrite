@@ -1,7 +1,7 @@
 use sheetwrite_delimited::{Occurrences, Place};
 
 use super::field::{ColumnType, FieldValue};
-use crate::eval::text_entry::EntryFormat;
+use crate::calculate::text_entry::EntryFormat;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColumnRequest {

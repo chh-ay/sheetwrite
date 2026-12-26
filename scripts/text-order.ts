@@ -14,7 +14,7 @@
  * decide between texts that are equal otherwise, and `[ignored]` those that
  * never count.
  *
- * Output, in crates/base/src/text_order: `order.bin`, which `table.rs` reads,
+ * Output, in crates/base/src/text/text_order: `order.bin`, which `table.rs` reads,
  * and `ascii.rs`, the first weights of the ASCII characters.
  */
 import { readFileSync, writeFileSync } from "node:fs";
@@ -22,8 +22,8 @@ import { resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
 const SOURCE_PATH = resolve(ROOT, "scripts/text-order/excel-order.txt");
-const TABLE_PATH = resolve(ROOT, "crates/base/src/text_order/order.bin");
-const ASCII_PATH = resolve(ROOT, "crates/base/src/text_order/ascii.rs");
+const TABLE_PATH = resolve(ROOT, "crates/base/src/text/text_order/order.bin");
+const ASCII_PATH = resolve(ROOT, "crates/base/src/text/text_order/ascii.rs");
 const ASCII_COUNT = 128;
 /** 0 marks an ASCII character that counts last, 1 is below every letter. */
 const FIRST_ASCII_WEIGHT = 2;

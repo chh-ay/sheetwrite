@@ -63,7 +63,7 @@ pub(super) fn name_use(
                 || matches!(call.args.first(), Some(Ast::DefinedName(used, _))
                     if changed.ids.contains(&used.name) && !callable(*used));
         }
-        Ast::Func(crate::calc::Func::Let, ..) => has_let = true,
+        Ast::Func(crate::formula::Func::Let, ..) => has_let = true,
         _ => {}
     };
     walk(ast, &mut visit);
@@ -163,7 +163,7 @@ pub(super) fn used_names<'a>(ast: &'a Ast, uses: &mut NameUses<'a>) {
                 used_names(argument, uses);
             }
         }
-        Ast::Func(crate::calc::Func::Let, arguments, _)
+        Ast::Func(crate::formula::Func::Let, arguments, _)
             if arguments.len() >= 3 && arguments.len() % 2 == 1 =>
         {
             let outer = uses.locals.len();

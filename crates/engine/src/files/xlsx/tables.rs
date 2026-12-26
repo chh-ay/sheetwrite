@@ -1,8 +1,10 @@
-use sheetwrite_document::{FileProblems, MadeBy, ProblemCode};
-use sheetwrite_xlsx::Table;
+use sheetwrite_document::edit::MadeBy;
+use sheetwrite_document::problem::FileProblems;
+use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_xlsx::tables::Table;
 
 use crate::convert::usize_from_u32;
-use crate::sheet_handle::SheetHandle;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
 pub(super) fn attach(

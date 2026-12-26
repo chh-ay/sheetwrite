@@ -3,9 +3,14 @@
 //! we don't know, as `IFERROR(MYMACRO(A1),0)` does.
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_base::Area;
-use sheetwrite_document::{A1Reference, AffectedFormulas, Problem, ProblemCode};
-use sheetwrite_engine::{check_formula_syntax, function_names, local_names};
+use sheetwrite_base::place::Area;
+use sheetwrite_document::address::A1Reference;
+use sheetwrite_document::problem::AffectedFormulas;
+use sheetwrite_document::problem::Problem;
+use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_engine::formula_help::check_formula_syntax;
+use sheetwrite_engine::formula_help::local_names;
+use sheetwrite_engine::function_names;
 
 use crate::formula_tokens::{BareName, FirstArgument, FormulaTokens};
 use crate::workbook_file::{SheetIndexes, WorkbookFile};

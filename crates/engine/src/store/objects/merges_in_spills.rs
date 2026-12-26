@@ -1,8 +1,8 @@
 //! As in Excel, protected ranges and validation rules aren't in the way of a spill.
 
 use super::*;
-use crate::spill::SpillRange;
-use sheetwrite_base::Axis;
+use crate::sheet::spill::SpillRange;
+use sheetwrite_base::place::Axis;
 
 const fn cells_of_merge(object: &DocumentObject) -> Option<DirtyRect> {
     if let DocumentObject::Merge(merge) = object {

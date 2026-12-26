@@ -546,7 +546,7 @@ export async function validateFormulaContractRepository(
   const [schema_source, inventory_source, parser_source, analysis_sources] = await Promise.all([
     readFile(resolve(root, SCHEMA_PATH), "utf8"),
     inventoryOverride === undefined ? readFile(resolve(root, INVENTORY_PATH), "utf8") : undefined,
-    readFile(resolve(root, "crates/engine/src/calc/functions.rs"), "utf8"),
+    readFile(resolve(root, "crates/engine/src/formula/functions.rs"), "utf8"),
     read_analysis_sources(root),
   ]);
   let schema: unknown;

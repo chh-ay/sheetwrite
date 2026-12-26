@@ -1,6 +1,9 @@
 //! Formulas as text: checking, colouring, rewriting and converting them for Excel files.
 
-use sheetwrite_base::{Area, CellPos, Col, Row};
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::Col;
+use sheetwrite_base::place::Row;
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
@@ -221,7 +224,7 @@ pub fn remove_formula_sheet(
 /// The first syntax error of a formula, as the engine's parser finds it.
 #[wasm_bindgen]
 #[derive(Debug)]
-pub struct FormulaSyntaxError(pub(crate) sheetwrite_engine::FormulaSyntaxError);
+pub struct FormulaSyntaxError(pub(crate) sheetwrite_engine::formula_help::FormulaSyntaxError);
 
 /// The tokens of formula text: four `u32` per token, `kind`, `from` and `to`
 /// (UTF-16 offsets into `source`) and `space` (1 when whitespace comes before the
@@ -242,7 +245,7 @@ pub fn formula_tokens(
     #[wasm_bindgen(param_description = "Formula text, with or without the leading `=`.")]
     source: &str,
 ) -> Vec<u32> {
-    sheetwrite_engine::formula_tokens(source)
+    sheetwrite_engine::formula_help::formula_tokens(source)
 }
 
 /// The first syntax error in formula text, or `undefined` when the engine's
@@ -256,7 +259,7 @@ pub fn check_formula_syntax(
     #[wasm_bindgen(param_description = "Formula text, with or without the leading `=`.")]
     source: &str,
 ) -> Option<FormulaSyntaxError> {
-    sheetwrite_engine::check_formula_syntax(source).map(FormulaSyntaxError)
+    sheetwrite_engine::formula_help::check_formula_syntax(source).map(FormulaSyntaxError)
 }
 
 /// Convert joined formula sources, separated by cumulative UTF-16 ends (JavaScript string lengths).

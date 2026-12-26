@@ -2,12 +2,14 @@
 //! references are written again: the formula keeps its operators, spacing
 //! and parentheses, and gets no new ones.
 
-use crate::calc::{parse, WrittenNames};
-use crate::formula_rewrite::{write_references_as, Spelling};
-use crate::sheet_handle::SheetHandle;
+use crate::formula::formula_rewrite::write_references_as;
+use crate::formula::formula_rewrite::Spelling;
+use crate::formula::parse;
+use crate::formula::WrittenNames;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::tests::support::{number, set_header_table, string, tree_address};
-use crate::types::AbsCellKey;
+use crate::value::types::AbsCellKey;
 
 const COLS: usize = 4;
 const ROWS: usize = 8;
@@ -190,7 +192,7 @@ fn detached_references_keep_their_exact_sheet_text() {
         "='C:\\Reports\\[Missing.xlsx]O''Brien'!$A$1:$B$2",
     ] {
         assert_eq!(
-            crate::formula_rewrite::translate_formula(source, 0, 0),
+            crate::formula::formula_rewrite::translate_formula(source, 0, 0),
             source
         );
         let mut store = CellStore::new();

@@ -1,6 +1,6 @@
 // The signs of a locale that TypeScript reads itself, before or without the
 // engine. The engine has its own table of Excel's locales, with their names of
-// months and days (`crates/engine/src/eval/number_locale.rs`); both are checked
+// months and days (`crates/engine/src/number_text/number_locale.rs`); both are checked
 // against `test/fixtures/number-locale-cases.json`. Any other tag is read from
 // `Intl` and passed to the engine whole.
 

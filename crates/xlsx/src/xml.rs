@@ -1,7 +1,12 @@
 //! The part of XML workbooks use, read as a stream of tokens. Written by hand because most of an
 //! import is spent here.
 
+pub(crate) mod distinct_texts;
+pub(crate) mod escaped_text;
+pub(crate) mod file_words;
+pub(crate) mod number;
 pub(crate) mod reader;
+pub(crate) mod spreadsheet;
 pub(crate) mod tag;
 pub(crate) mod text;
 pub(crate) mod writer;

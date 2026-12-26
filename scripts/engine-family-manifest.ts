@@ -2,7 +2,7 @@
 // (`wasm-opt --print-call-graph`) and the rules in packages/wasm/families.json.
 //
 // A family starts at its entries: the evaluator hooks of its `FAMILIES` rows, named
-// `eval::analysis::FAMILIES::<rust family>_<kind>::<hook>` by the hook macros, the functions
+// `calculate::analysis::FAMILIES::<rust family>_<kind>::<hook>` by the hook macros, the functions
 // its rules name, and the closures its own code creates. The engine asks whether a family is
 // resident before it calls an entry. A family takes every function only its entries reach; the
 // primary keeps everything an export or a table entry reaches without crossing an entry, so no
@@ -62,7 +62,7 @@ const MASK_BITS = 32;
 const NODE_LINE = /^\s*"((?:[^"\\]|\\.)*)" \[style="([^"]*)"(?:, fillcolor="([^"]*)")?\];/u;
 const EDGE_LINE = /^\s*"((?:[^"\\]|\\.)*)" -> "((?:[^"\\]|\\.)*)"; \/\/ call/u;
 const EVALUATOR_HOOK =
-  /^eval::analysis::FAMILIES::(\w+)_(?:scalar|ast|array)::(?:evaluate|shape|bound)$/u;
+  /^calculate::analysis::FAMILIES::(\w+)_(?:scalar|ast|array)::(?:evaluate|shape|bound)$/u;
 const CLOSURE_PARENT = /^(.*?)::\{closure#\d+\}/u;
 
 /**
@@ -128,7 +128,7 @@ function guarded_entries(graph: CallGraph, rules: FamilyRules): Map<string, stri
   for (const name of graph.table) {
     const rust_family = EVALUATOR_HOOK.exec(readable_name(name))?.[1];
     if (rust_family === undefined) continue;
-    const family = family_of_path(`eval::analysis::${rust_family}::`, rules);
+    const family = family_of_path(`calculate::analysis::${rust_family}::`, rules);
     if (family === undefined) throw new Error(`No family module for hook ${name}`);
     entries.set(name, family);
   }

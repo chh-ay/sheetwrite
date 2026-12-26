@@ -1,5 +1,5 @@
 use super::{DistinctElements, OpenTag};
-use crate::escaped_text::CellText;
+use crate::xml::escaped_text::CellText;
 
 #[test]
 fn elements_end_by_themselves_and_escape_their_values() {

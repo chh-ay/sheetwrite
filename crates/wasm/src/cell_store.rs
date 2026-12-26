@@ -3,7 +3,8 @@ use std::mem::ManuallyDrop;
 use std::ops::Deref;
 use std::rc::{Rc, Weak};
 
-use sheetwrite_engine::{FindSession, Workbook};
+use sheetwrite_engine::workbook::Workbook;
+use sheetwrite_engine::FindSession;
 use wasm_bindgen::prelude::*;
 
 /// Someone who reads the store over several calls.

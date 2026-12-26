@@ -1,9 +1,11 @@
-use sheetwrite_base::{CellPos, Col, Row};
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::Col;
+use sheetwrite_base::place::Row;
 
 use super::CellStore;
-use crate::eval::all_readers;
-use crate::sheet_handle::SheetHandle;
-use crate::types::AbsCellKey;
+use crate::calculate::all_readers;
+use crate::sheet::sheet_handle::SheetHandle;
+use crate::value::types::AbsCellKey;
 
 impl CellStore {
     /// The formulas that read one of the cells, also through other formulas and the cells that

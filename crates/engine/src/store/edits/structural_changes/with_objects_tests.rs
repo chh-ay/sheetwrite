@@ -1,10 +1,23 @@
 //! Moves of cells together with the tables, merges and notes on them.
 
-use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, Shift};
-use sheetwrite_document::{
-    from_json, Change, MadeBy, MoveChange, ObjectChange, ObjectChanges, ObjectId, ObjectKey,
-    ObjectScope, ObjectType, SheetId,
-};
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::Lines;
+use sheetwrite_base::shift::Cut;
+use sheetwrite_base::shift::LineMove;
+use sheetwrite_base::shift::LineShift;
+use sheetwrite_base::shift::Shift;
+use sheetwrite_document::document::ObjectChange;
+use sheetwrite_document::document::ObjectChanges;
+use sheetwrite_document::document::ObjectId;
+use sheetwrite_document::document::ObjectKey;
+use sheetwrite_document::document::ObjectScope;
+use sheetwrite_document::document::ObjectType;
+use sheetwrite_document::document::SheetId;
+use sheetwrite_document::edit::Change;
+use sheetwrite_document::edit::MadeBy;
+use sheetwrite_document::edit::MoveChange;
+use sheetwrite_document::record::from_json;
 
 use super::tests::{everything, shift_on};
 use crate::store::edits::changes_in_steps::WholeEdit;

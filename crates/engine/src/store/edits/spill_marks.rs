@@ -1,13 +1,18 @@
 //! Marks tell everyone which of two spills that want one cell holds it.
 
-use sheetwrite_base::Area;
-use sheetwrite_document::{
-    ChangeRefusal, DocumentObject, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope,
-    ObjectType, SpillHolder,
-};
+use sheetwrite_base::place::Area;
+use sheetwrite_document::cells::SpillHolder;
+use sheetwrite_document::document::DocumentObject;
+use sheetwrite_document::document::ObjectChange;
+use sheetwrite_document::document::ObjectChanges;
+use sheetwrite_document::document::ObjectId;
+use sheetwrite_document::document::ObjectKey;
+use sheetwrite_document::document::ObjectScope;
+use sheetwrite_document::document::ObjectType;
+use sheetwrite_document::edit::ChangeRefusal;
 
-use crate::cell_area::cell_at;
-use crate::eval::SpillHolderChange;
+use crate::calculate::SpillHolderChange;
+use crate::store::edits::cell_area::cell_at;
 use crate::store::CellStore;
 
 const MARK: ObjectType = ObjectType::SpillHolder;

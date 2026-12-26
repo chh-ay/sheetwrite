@@ -2,11 +2,15 @@
 //! formulas that wait for a sheet name.
 
 use super::*;
-use crate::calc::{SHEET_COLS, SHEET_ROWS};
-use crate::cells::CellStorage;
 use crate::convert::usize_from_u32;
-use sheetwrite_base::{Axis, CellPos, Col, Row};
-use sheetwrite_document::SheetId;
+use crate::formula::SHEET_COLS;
+use crate::formula::SHEET_ROWS;
+use crate::sheet::cells::CellStorage;
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::Col;
+use sheetwrite_base::place::Row;
+use sheetwrite_document::document::SheetId;
 
 impl CellStore {
     /// Fails when the sheet is too large to hold.
@@ -520,7 +524,7 @@ fn replaced_sheet_spans(
     names: NameScope<'_>,
 ) -> Option<FormulaEntry> {
     let mut placed = entry.clone();
-    let changed = crate::eval::place::with_formula_origin(key, || {
+    let changed = crate::calculate::place::with_formula_origin(key, || {
         placed.refresh_sheet_spans(order, sheet_names, names)
     });
     changed.then_some(placed)

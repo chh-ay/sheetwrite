@@ -1,6 +1,7 @@
 use std::fmt;
 
-use sheetwrite_base::{Axis, LineShift};
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::shift::LineShift;
 
 /// The log and the two versions do not belong together.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

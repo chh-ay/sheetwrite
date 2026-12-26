@@ -11,26 +11,54 @@ use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 
 use super::CellStore;
-use crate::calc::{
-    bind_defined_names, carry_bounds, for_each_table_ref, is_external_sheet, parse_name,
-    relative_reach, resolve_structured_refs, rewrite_axis, sheet_name_needs_quotes,
-    translate_name_refs, workbook_name_key, write_sheet_name, Ast, AxisEdit, NameId, NameUse,
-    NamedRangeRef, NodeVisit, RangeFlags, RefFlags, SheetRef, WrittenNames, SHEET_COLS, SHEET_ROWS,
-};
-use crate::cell_area::area_between;
-use crate::cell_move::{move_cell_refs, CellMove, Fate};
-use crate::eval::place::{current_formula_origin, shifted_cell, shifted_range};
-use crate::formula_rewrite::{write_references_as, Spelling};
-use crate::formula_slots::{FormulaId, FormulaStore};
-use crate::graph::SheetFormulas;
-use crate::sheet_handle::SheetHandle;
-use crate::tables::TableSlots;
-use crate::types::{AbsCellKey, CellRange, FormulaEntry, FormulaError};
+use crate::calculate::formula_slots::FormulaId;
+use crate::calculate::formula_slots::FormulaStore;
+use crate::calculate::graph::SheetFormulas;
+use crate::calculate::place::current_formula_origin;
+use crate::calculate::place::shifted_cell;
+use crate::calculate::place::shifted_range;
+use crate::formula::bind_defined_names;
+use crate::formula::carry_bounds;
+use crate::formula::for_each_table_ref;
+use crate::formula::formula_rewrite::write_references_as;
+use crate::formula::formula_rewrite::Spelling;
+use crate::formula::is_external_sheet;
+use crate::formula::parse_name;
+use crate::formula::relative_reach;
+use crate::formula::resolve_structured_refs;
+use crate::formula::rewrite_axis;
+use crate::formula::sheet_name_needs_quotes;
+use crate::formula::translate_name_refs;
+use crate::formula::workbook_name_key;
+use crate::formula::write_sheet_name;
+use crate::formula::Ast;
+use crate::formula::AxisEdit;
+use crate::formula::NameId;
+use crate::formula::NameUse;
+use crate::formula::NamedRangeRef;
+use crate::formula::NodeVisit;
+use crate::formula::RangeFlags;
+use crate::formula::RefFlags;
+use crate::formula::SheetRef;
+use crate::formula::WrittenNames;
+use crate::formula::SHEET_COLS;
+use crate::formula::SHEET_ROWS;
+use crate::sheet::sheet_handle::SheetHandle;
+use crate::store::edits::cell_area::area_between;
+use crate::store::edits::cell_move::move_cell_refs;
+use crate::store::edits::cell_move::CellMove;
+use crate::store::edits::cell_move::Fate;
+use crate::store::tables::table_slots::TableSlots;
+use crate::value::types::AbsCellKey;
+use crate::value::types::CellRange;
+use crate::value::types::FormulaEntry;
+use crate::value::types::FormulaError;
 use definition::{set_bound_expression, Definition, SheetFacts};
 use order::FormulaPosition;
 use read::{FollowedName, NameRead, NameView};
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_base::{Axis, LineShift};
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::shift::LineShift;
 use size::levels;
 use users::Links;
 use uses::{
@@ -75,7 +103,7 @@ const EXPANSION_NODE_LIMIT: usize = 65_536;
 /// Past it a name reads as `#NUM!`. A walk calls itself once per level, and in
 /// WebAssembly the largest ones, over array functions, overflow half of
 /// Chromium's stack at about 1,000. Evaluation stops earlier, at
-/// [`crate::types::FORMULA_RECURSION_LIMIT`].
+/// [`crate::value::types::FORMULA_RECURSION_LIMIT`].
 const NESTED_LEVEL_LIMIT: usize = 512;
 
 /// A table reference is bound for the reading cell, and a LAMBDA's body runs where it is called,
@@ -395,7 +423,7 @@ impl<'a> NameScope<'a> {
         'a: 't,
     {
         let mut expression = ast;
-        for _ in 0..crate::types::FORMULA_RECURSION_LIMIT {
+        for _ in 0..crate::value::types::FORMULA_RECURSION_LIMIT {
             expression = match expression {
                 Ast::LetSlot {
                     expression: bound, ..

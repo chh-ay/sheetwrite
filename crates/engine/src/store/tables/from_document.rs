@@ -1,13 +1,18 @@
 //! The document holds the tables, and decides where they go when cells move. Here is
 //! what formulas need of them, which is read again when a table changes.
 
-use sheetwrite_document::{
-    DocumentObject, ObjectChanges, ObjectKey, ObjectScope, ObjectType, Table as TableInDocument,
-};
+use sheetwrite_document::document::DocumentObject;
+use sheetwrite_document::document::ObjectChanges;
+use sheetwrite_document::document::ObjectKey;
+use sheetwrite_document::document::ObjectScope;
+use sheetwrite_document::document::ObjectType;
+use sheetwrite_document::table::Table as TableInDocument;
 
-use crate::sheet_handle::SheetHandle;
+use crate::sheet::sheet_handle::SheetHandle;
+use crate::store::tables::table_slots::Table;
+use crate::store::tables::table_slots::TableColumn;
+use crate::store::tables::table_slots::TableEdit;
 use crate::store::CellStore;
-use crate::tables::{Table, TableColumn, TableEdit};
 
 fn table_in(object: &DocumentObject) -> Option<&TableInDocument> {
     if let DocumentObject::Table(table) = object {

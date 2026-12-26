@@ -2,20 +2,31 @@
 //! it changes.
 
 mod from_document;
+pub(crate) mod table_slots;
 
-use sheetwrite_base::{Axis, LineShift};
-use sheetwrite_document::{
-    ColumnId, DocumentObject, HeaderText, MadeBy, ObjectChange, ObjectChanges, ObjectId, ObjectKey,
-    ObjectScope, ObjectType, Table as TableInDocument, TableColumn as ColumnInDocument,
-    TableColumns, TableName,
-};
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::shift::LineShift;
+use sheetwrite_document::address::ColumnId;
+use sheetwrite_document::document::DocumentObject;
+use sheetwrite_document::document::ObjectChange;
+use sheetwrite_document::document::ObjectChanges;
+use sheetwrite_document::document::ObjectId;
+use sheetwrite_document::document::ObjectKey;
+use sheetwrite_document::document::ObjectScope;
+use sheetwrite_document::document::ObjectType;
+use sheetwrite_document::edit::MadeBy;
+use sheetwrite_document::table::HeaderText;
+use sheetwrite_document::table::Table as TableInDocument;
+use sheetwrite_document::table::TableColumn as ColumnInDocument;
+use sheetwrite_document::table::TableColumns;
+use sheetwrite_document::table::TableName;
 
 use super::lost_formulas::CellBefore;
 use super::names::Bindings;
 use super::*;
-use crate::calc::same_name;
-use crate::spill::SpillRange;
-use crate::tables::TableEdit;
+use crate::formula::same_name;
+use crate::sheet::spill::SpillRange;
+use crate::store::tables::table_slots::TableEdit;
 pub(super) use from_document::tables_among;
 
 const MAX_TABLES: usize = 1_024;
@@ -402,7 +413,9 @@ impl CellStore {
             let names = NameScope::new(&self.bindings, location.sheet);
             let origin = (location.row, location.column);
             let rebound = self.formula_slots.get_mut(formula).and_then(|entry| {
-                crate::eval::place::with_formula_origin(origin, || rebind(entry, location, names))
+                crate::calculate::place::with_formula_origin(origin, || {
+                    rebind(entry, location, names)
+                })
             });
             if let Some(entry) = rebound {
                 self.replace_bound_formula(location, entry);

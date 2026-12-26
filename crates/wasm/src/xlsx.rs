@@ -2,12 +2,20 @@
 
 use std::io::Cursor;
 
-use sheetwrite_base::number_conversion::u32_from_usize;
-use sheetwrite_base::{Area, CellPos, Col, Row};
-use sheetwrite_document::{problems_answer, to_json, FileProblems};
-use sheetwrite_engine::files::xlsx::{
-    FoundValue, ImportError, ImportOptions, Limits, LoadRefusal, LoadedWorkbook,
-};
+use sheetwrite_base::number::number_conversion::u32_from_usize;
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::Col;
+use sheetwrite_base::place::Row;
+use sheetwrite_document::document::problems_answer;
+use sheetwrite_document::problem::FileProblems;
+use sheetwrite_document::record::to_json;
+use sheetwrite_engine::files::xlsx::FoundValue;
+use sheetwrite_engine::files::xlsx::ImportError;
+use sheetwrite_engine::files::xlsx::ImportOptions;
+use sheetwrite_engine::files::xlsx::Limits;
+use sheetwrite_engine::files::xlsx::LoadRefusal;
+use sheetwrite_engine::files::xlsx::LoadedWorkbook;
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;

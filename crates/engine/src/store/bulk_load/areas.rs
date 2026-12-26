@@ -1,11 +1,14 @@
 use std::ops::Range;
 
-use sheetwrite_base::Area;
+use sheetwrite_base::place::Area;
 
 use super::{Cells, PlacedCells, SheetLoad};
-use crate::cells::{CellStorage, SourceCell, StyledCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::types::{CellKey, KIND_EMPTY};
+use crate::sheet::cells::CellStorage;
+use crate::sheet::cells::SourceCell;
+use crate::sheet::cells::StyledCell;
+use crate::value::types::CellKey;
+use crate::value::types::KIND_EMPTY;
 
 type Place = (usize, usize);
 

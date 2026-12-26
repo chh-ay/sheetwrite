@@ -1,43 +1,83 @@
 //! The workbook-wide store: sheet management, cell reads/writes, bulk loads.
+//!
+//! Layout decisions:
+//! - Values are stored **column-major** (each column is a contiguous run) so
+//!   whole-column scans (sort/filter/aggregate) stay cache-local.
+//! - A source cell is a tagged scalar: empty, number (`f64`), interned string,
+//!   boolean, error, or formula. Strings are dictionary-encoded in a per-store
+//!   pool; the cell payload holds the pool ID rather than a heap allocation.
+//! - Styles are *not* held here as objects; the host owns the small style
+//!   dictionary and the store keeps only a `u32` style id per cell. That keeps
+//!   the large per-cell array in linear memory and the tiny dictionary in JS.
+//! - Render-window reads cross the boundary in bulk (`get_window`) and return
+//!   one packed fixed-width payload plus window-local formula-error strings.
 
 use std::borrow::Cow;
 use std::sync::Arc;
 
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
-use crate::calc::{
-    ast_contains_sheet_span, bind_sheet_refs, has_unresolved_local_cells, parse,
-    parse_bound_with_features, place_span, sheet_name_key, workbook_name_key, Ast, ParseFeatures,
-    ParsedFormula, StructuredRef, WrittenNames,
-};
-use crate::cell_area::area_between;
-use crate::cell_move::CellMove;
-use crate::cells::{
-    encode_num, encode_str_id, payload_num, payload_str_id, DirtyRowWrite, PagedShape, SourceCell,
-    DEFAULT_MAX_PAGED_DIRTY_CELLS, DEFAULT_PAGE_CHUNK_ROWS,
-};
-use crate::clock::ChosenClock;
-use crate::eval::date::SharedTime;
-use crate::eval::{RandomSource, SpillHolderChange};
-use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, SavedFormula};
-use crate::graph::{DirtyRect, FormulaGraph};
+use crate::calculate::date::SharedTime;
+use crate::calculate::formula_slots::FormulaId;
+use crate::calculate::formula_slots::FormulaResults;
+use crate::calculate::formula_slots::FormulaStore;
+use crate::calculate::formula_slots::SavedFormula;
+use crate::calculate::graph::DirtyRect;
+use crate::calculate::graph::FormulaGraph;
+use crate::calculate::RandomSource;
+use crate::calculate::SpillHolderChange;
+use crate::formula::ast_contains_sheet_span;
+use crate::formula::bind_sheet_refs;
+use crate::formula::has_unresolved_local_cells;
+use crate::formula::parse;
+use crate::formula::parse_bound_with_features;
+use crate::formula::place_span;
+use crate::formula::sheet_name_key;
+use crate::formula::workbook_name_key;
+use crate::formula::Ast;
+use crate::formula::ParseFeatures;
+use crate::formula::ParsedFormula;
+use crate::formula::StructuredRef;
+use crate::formula::WrittenNames;
+use crate::host::clock::ChosenClock;
+use crate::sheet::cells::encode_num;
+use crate::sheet::cells::encode_str_id;
+use crate::sheet::cells::payload_num;
+use crate::sheet::cells::payload_str_id;
+use crate::sheet::cells::DirtyRowWrite;
+use crate::sheet::cells::PagedShape;
+use crate::sheet::cells::SourceCell;
+use crate::sheet::cells::DEFAULT_MAX_PAGED_DIRTY_CELLS;
+use crate::sheet::cells::DEFAULT_PAGE_CHUNK_ROWS;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::sheet::{formula_error_at, SheetData};
-use crate::sheet_handle::SheetHandle;
-use crate::sorting::sort_by_key96;
-use crate::tables::Table;
-use crate::types::{
-    cell_key, string_from_pool, AbsCellKey, CellKey, FormulaEntry, FormulaError, StringCollection,
-    StringStorage, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
-    NO_STRING,
-};
-use crate::window::ConditionalRules;
+use crate::store::edits::cell_area::area_between;
+use crate::store::edits::cell_move::CellMove;
+use crate::store::tables::table_slots::Table;
+use crate::value::sorting::sort_by_key96;
+use crate::value::types::cell_key;
+use crate::value::types::string_from_pool;
+use crate::value::types::AbsCellKey;
+use crate::value::types::CellKey;
+use crate::value::types::FormulaEntry;
+use crate::value::types::FormulaError;
+use crate::value::types::StringCollection;
+use crate::value::types::StringStorage;
+use crate::value::types::KIND_BOOL;
+use crate::value::types::KIND_EMPTY;
+use crate::value::types::KIND_ERROR;
+use crate::value::types::KIND_FORMULA;
+use crate::value::types::KIND_NUMBER;
+use crate::value::types::KIND_STRING;
+use crate::value::types::NO_STRING;
+use crate::view::window::ConditionalRules;
 use circular::Circular;
 use edit_state::{EditState, WriteMode};
 use edits::room::EditedCells;
 use names::NameScope;
 use objects::WorkbookObjects;
-use sheetwrite_base::Area;
-use sheetwrite_document::StyleTable;
+use sheetwrite_base::place::Area;
+use sheetwrite_document::style::StyleTable;
 use storage_limits::StorageLimits;
 use tabs::Tabs;
 
@@ -133,15 +173,15 @@ pub struct CellStore {
     pub(crate) graph: FormulaGraph,
     pub(crate) conditional_rules: ConditionalRules,
     /// Boxed: a store without host functions pays one pointer.
-    pub(crate) custom_functions: Option<Box<crate::eval::custom::CustomFunctions>>,
+    pub(crate) custom_functions: Option<Box<crate::calculate::custom::CustomFunctions>>,
     /// Weak index of the literal REGEX patterns the formulas share. A `Cell`,
     /// so readers with `&self` can take the index out and put it back.
-    regex_patterns: std::cell::Cell<Option<Box<crate::eval::regex_patterns::PatternIndex>>>,
+    regex_patterns: std::cell::Cell<Option<Box<crate::calculate::regex_patterns::PatternIndex>>>,
     pub(crate) edit: EditState,
     unsaved_before: unsaved_before::UnsavedBefore,
     /// Drops the formulas that ingest keeps for reuse with the store; held
     /// only for that.
-    _formula_templates: crate::calc::FormulaTemplatesHold,
+    _formula_templates: crate::formula::FormulaTemplatesHold,
     /// The defined names, by the id formulas hold, and the tables.
     pub(crate) bindings: names::Bindings,
     pub(crate) time: SharedTime,
@@ -197,7 +237,7 @@ impl CellStore {
             regex_patterns: std::cell::Cell::new(None),
             edit: EditState::default(),
             unsaved_before: Vec::new(),
-            _formula_templates: crate::calc::FormulaTemplatesHold,
+            _formula_templates: crate::formula::FormulaTemplatesHold,
             bindings: names::Bindings::default(),
             time: SharedTime::default(),
             random: RandomSource::from_state(seed),
@@ -258,14 +298,14 @@ impl CellStore {
     }
 
     pub fn formula_matrix_resource_stats(&self) -> Vec<f64> {
-        crate::eval::matrix_resource_stats()
+        crate::calculate::matrix_resource_stats()
             .into_iter()
             .map(|value| value as f64)
             .collect()
     }
 
     pub fn reset_formula_matrix_resource_stats(&self) {
-        crate::eval::reset_matrix_resource_stats();
+        crate::calculate::reset_matrix_resource_stats();
     }
 
     pub fn compact_string_storage(&mut self) {
@@ -1218,7 +1258,7 @@ impl CellStore {
                 // Only a formula that uses a defined name reads its origin,
                 // to place a name relative to the cell.
                 let _origin = features.names.then(|| {
-                    crate::eval::place::FormulaOriginGuard::push((formula_row, formula_col))
+                    crate::calculate::place::FormulaOriginGuard::push((formula_row, formula_col))
                 });
                 FormulaEntry::parsed_source(
                     ast,
@@ -1299,7 +1339,7 @@ impl CellStore {
         // before the formula is stored or previewed lets its shape checks see
         // which ones a call binds to arrays.
         if features.lambdas {
-            crate::eval::analysis::lambda::resolve_parameters(&mut ast);
+            crate::calculate::analysis::lambda::resolve_parameters(&mut ast);
         }
         Ok((ast, features))
     }

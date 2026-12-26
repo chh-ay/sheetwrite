@@ -3,7 +3,10 @@
 //! so these tests take them away.
 
 use super::*;
-use crate::families::Module;
+use crate::host::families::Module;
+use crate::host::request_code_of;
+use crate::host::set_resident_families;
+use crate::host::take_pending_families;
 
 const WAITING: &str = "#GETTING_DATA";
 

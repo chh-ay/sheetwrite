@@ -1,7 +1,9 @@
 use super::{prepare_rect_write, CellStore};
-use crate::graph::DirtyRect;
-use crate::sheet_handle::SheetHandle;
-use crate::types::{cell_key, AbsCellKey, KIND_EMPTY};
+use crate::calculate::graph::DirtyRect;
+use crate::sheet::sheet_handle::SheetHandle;
+use crate::value::types::cell_key;
+use crate::value::types::AbsCellKey;
+use crate::value::types::KIND_EMPTY;
 
 impl CellStore {
     pub fn read_spans(

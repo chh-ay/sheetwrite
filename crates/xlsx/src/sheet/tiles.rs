@@ -1,12 +1,20 @@
 use std::collections::VecDeque;
 
 use rustc_hash::FxHashMap;
-use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Axis, CellError, CellPos, Col};
-use sheetwrite_document::{
-    BlockError, BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset, CellSource,
-    NewFormula, TextId,
-};
+use sheetwrite_base::number::number_conversion::usize_from_u32;
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::Col;
+use sheetwrite_base::value::CellError;
+use sheetwrite_document::cells::BlockError;
+use sheetwrite_document::cells::BlockParts;
+use sheetwrite_document::cells::BlockSize;
+use sheetwrite_document::cells::CellBlock;
+use sheetwrite_document::cells::CellBlockBuilder;
+use sheetwrite_document::cells::CellOffset;
+use sheetwrite_document::cells::CellSource;
+use sheetwrite_document::cells::NewFormula;
+use sheetwrite_document::cells::TextId;
 
 use crate::error::Result;
 
@@ -26,7 +34,7 @@ pub struct PlacedBlock {
     /// have.
     pub plain_blanks: Vec<CellPos>,
     /// What the file saved in the cells that a formula fills, if
-    /// [`WorkbookReader::keep_filled_values`](crate::WorkbookReader::keep_filled_values) asked for
+    /// [`WorkbookReader::keep_filled_values`](crate::workbook::WorkbookReader::keep_filled_values) asked for
     /// it. In `block` they are blank, because their values belong to the formula. As large as
     /// `block`, and `None` without such a value.
     pub filled: Option<CellBlock>,

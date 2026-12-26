@@ -1,5 +1,5 @@
 use super::*;
-use crate::calc::DetachedRef;
+use crate::formula::DetachedRef;
 
 impl CellStore {
     /// The name of a workbook table becomes a reference to that table, and a call of a name that
@@ -121,7 +121,9 @@ impl CellStore {
         }
         let names = NameScope::new(&self.bindings, at.sheet);
         self.formula_slots.get_mut(formula).and_then(|entry| {
-            crate::eval::place::with_formula_origin((at.row, at.column), || entry.rebound(names))
+            crate::calculate::place::with_formula_origin((at.row, at.column), || {
+                entry.rebound(names)
+            })
         })
     }
 
@@ -170,7 +172,7 @@ impl CellStore {
                     self.bind_formula_names(formula.ast.clone(), sheet, &mut false);
                 // A named LAMBDA reads its parameters from the call frame,
                 // like one written in a formula.
-                crate::eval::analysis::lambda::resolve_parameters(&mut expression);
+                crate::calculate::analysis::lambda::resolve_parameters(&mut expression);
                 bound.push(((id.index(), place), expression));
             }
         }

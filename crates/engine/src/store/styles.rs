@@ -1,5 +1,10 @@
 use rustc_hash::FxHashMap;
-use sheetwrite_document::{from_json, to_json, RecordError, Style, StyleId, ThemePalette};
+use sheetwrite_document::record::from_json;
+use sheetwrite_document::record::to_json;
+use sheetwrite_document::record::RecordError;
+use sheetwrite_document::style::Style;
+use sheetwrite_document::style::StyleId;
+use sheetwrite_document::style::ThemePalette;
 
 use crate::store::CellStore;
 

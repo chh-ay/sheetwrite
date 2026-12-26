@@ -2,7 +2,7 @@
 
 mod support;
 
-use sheetwrite_document::QuerySteps;
+use sheetwrite_document::query::QuerySteps;
 use sheetwrite_queries::{execute, parse_source, Batch, Limits, Value};
 use support::{json_batch, json_source, steps, Columns};
 

@@ -1,4 +1,6 @@
-use sheetwrite_base::{CellPos, Col, Row};
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::Col;
+use sheetwrite_base::place::Row;
 
 use crate::store::CellStore;
 

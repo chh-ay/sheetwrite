@@ -1,5 +1,5 @@
 use crate::convert::usize_from_u32;
-use crate::sheet_handle::SheetHandle;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
 /// Rows times columns that a sheet can have. The engine numbers them with 32 bits. The last number

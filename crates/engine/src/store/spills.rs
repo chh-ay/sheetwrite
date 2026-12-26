@@ -1,8 +1,8 @@
-use sheetwrite_base::Axis;
+use sheetwrite_base::place::Axis;
 
 use super::*;
 use crate::convert::usize_from_u32;
-use crate::spill::SpillRange;
+use crate::sheet::spill::SpillRange;
 
 impl CellStore {
     pub fn spill_anchor_row(&self, sheet: u32, row: usize, column: usize) -> u32 {

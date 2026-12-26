@@ -4,7 +4,7 @@
 
 use std::cell::Cell;
 
-use crate::sheet_handle::SheetHandle;
+use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::names::NAME_READS;
 use crate::store::CellStore;
 use crate::tests::live_bytes::live_bytes;
@@ -794,11 +794,11 @@ fn first_operand_address(
     sheet: u32,
     row: u32,
     column: u32,
-) -> Option<*const crate::calc::Ast> {
+) -> Option<*const crate::formula::Ast> {
     let entry = store.sheets[SheetHandle::from_raw(sheet)]
         .formulas
         .get((row, column), &store.formula_slots)?;
-    let crate::calc::Ast::Bin(_, left, _, _) = entry.ast.as_ref()? else {
+    let crate::formula::Ast::Bin(_, left, _, _) = entry.ast.as_ref()? else {
         return None;
     };
     Some(std::ptr::from_ref(&**left))
@@ -895,7 +895,7 @@ fn a_name_over_a_table_follows_the_table() {
 }
 
 /// 200 and 300 formulas, because the dependency index is built again instead of
-/// patched past 256 changed ones ([`crate::graph::FormulaGraph::replace_entry`]).
+/// patched past 256 changed ones ([`crate::calculate::graph::FormulaGraph::replace_entry`]).
 #[test]
 fn moving_a_name_does_not_grow_with_edits() {
     for formulas in [200, 300] {

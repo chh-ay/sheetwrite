@@ -2,18 +2,29 @@
 //! 4:4 before 8`, `cut A4:A5 to Other!F9`, `delete A4:A5 up`. They are made on the
 //! sheet `s1`; `Other: insert rows 5:5` is made on the other one.
 
-use sheetwrite_base::{
-    Area, Axis, CellPos, Col, Cut, LineMove, LineShift, Lines, PartShift, Row, Shift,
-};
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::Col;
+use sheetwrite_base::place::Lines;
+use sheetwrite_base::place::Row;
+use sheetwrite_base::shift::Cut;
+use sheetwrite_base::shift::LineMove;
+use sheetwrite_base::shift::LineShift;
+use sheetwrite_base::shift::PartShift;
+use sheetwrite_base::shift::Shift;
 
-use crate::formula::a1_text::A1Text;
-use crate::ids::{ObjectScope, SheetId};
-use crate::moved_cells::MovedCells;
-use crate::object::change::ObjectChanges;
-use crate::object::refusal::ObjectRefusal;
-use crate::object::DocumentObject;
-use crate::sorted_rows::{RowOrder, SortedRows};
-use crate::{Document, DocumentRefusal};
+use crate::cells::formula::a1_text::A1Text;
+use crate::document::ids::ObjectScope;
+use crate::document::ids::SheetId;
+use crate::document::object::change::ObjectChanges;
+use crate::document::object::refusal::ObjectRefusal;
+use crate::document::object::DocumentObject;
+use crate::document::Document;
+use crate::document::DocumentRefusal;
+use crate::edit::moved_cells::MovedCells;
+use crate::table::sorted_rows::RowOrder;
+use crate::table::sorted_rows::SortedRows;
 
 /// The two sheets that the recorded cases use.
 pub(crate) fn empty_document() -> Document {

@@ -3,8 +3,8 @@
 
 use super::names::NameScope;
 use super::CellStore;
-use crate::calc::sheet_name_key;
-use crate::sheet_handle::SheetHandle;
+use crate::formula::sheet_name_key;
+use crate::sheet::sheet_handle::SheetHandle;
 
 impl CellStore {
     /// Fails when the sheet is too large to hold.

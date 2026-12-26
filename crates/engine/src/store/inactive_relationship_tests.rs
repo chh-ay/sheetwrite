@@ -8,7 +8,8 @@
 use super::dax_measure_tests::{install_pivot, install_table, settled};
 use super::CellStore;
 use crate::convert::{f64_from_usize, usize_from_u32};
-use crate::types::{FormulaError, Value};
+use crate::value::types::FormulaError;
+use crate::value::types::Value;
 
 /// Orders: order day, ship day and amount.
 const ORDERS: [[f64; 3]; 6] = [

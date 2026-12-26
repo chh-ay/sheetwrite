@@ -1,9 +1,10 @@
 //! Row and column inserts that the store cannot hold, and growth past the
 //! dense limit into local pages.
 
-use crate::calc::{SHEET_COLS, SHEET_ROWS};
-use crate::cells::PagedShape;
 use crate::convert::usize_from_u32;
+use crate::formula::SHEET_COLS;
+use crate::formula::SHEET_ROWS;
+use crate::sheet::cells::PagedShape;
 use crate::store::CellStore;
 use crate::tests::support::write_number_column;
 

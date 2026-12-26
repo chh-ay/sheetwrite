@@ -15,10 +15,13 @@ use super::model_source::ModelSource;
 use super::pivot_output::{attempt_cut, OutputPlacement};
 use super::relationships::ColumnRef;
 use super::CellStore;
+use crate::calculate::calculated_slot;
+use crate::calculate::formula_slots::FormulaStore;
+use crate::calculate::formula_slots::FormulaWork;
+use crate::calculate::graph::DirtyRect;
+use crate::calculate::graph::DirtySeeds;
+use crate::calculate::settled_cell_value;
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::eval::{calculated_slot, settled_cell_value};
-use crate::formula_slots::{FormulaStore, FormulaWork};
-use crate::graph::{DirtyRect, DirtySeeds};
 use crate::pivot::calc::CalculatedField;
 use crate::pivot::grouping::{DatePart, FieldGroup, GroupBounds, GroupRule, ItemGroup};
 use crate::pivot::show_as::{BaseItem, BaseLevel, ShowAs};
@@ -28,11 +31,17 @@ use crate::pivot::{
     PivotDefinition, PivotFilter, PivotLayout, PivotSource, PivotValue, SourceChange, UpdatedCache,
     ValueFilter, ValueRule, ValueSort, CALC_FIELD_BASE, GROUP_FIELD_BASE,
 };
+use crate::sheet::sheet_handle::SheetHandle;
+use crate::sheet::spill::SpillRange;
 use crate::sheet::SheetData;
-use crate::sheet_handle::SheetHandle;
-use crate::spill::SpillRange;
-use crate::tables::{Table, TableColumn};
-use crate::types::{AbsCellKey, CellKey, FormulaError, StringStorage, Value, KIND_EMPTY};
+use crate::store::tables::table_slots::Table;
+use crate::store::tables::table_slots::TableColumn;
+use crate::value::types::AbsCellKey;
+use crate::value::types::CellKey;
+use crate::value::types::FormulaError;
+use crate::value::types::StringStorage;
+use crate::value::types::Value;
+use crate::value::types::KIND_EMPTY;
 use answers::AnswersOnDemand;
 use shown::{note_pivot, PivotsBeforeEdit};
 use source::{SourceRect, StoreSource};
@@ -939,7 +948,7 @@ impl CellStore {
     /// family is not resident.
     pub(crate) fn settle_pivots(&mut self) {
         if self.pivots.as_deref().is_none_or(PivotRegistry::is_idle)
-            || !crate::families::is_resident(crate::families::Module::Pivot)
+            || !crate::host::families::is_resident(crate::host::families::Module::Pivot)
         {
             return;
         }

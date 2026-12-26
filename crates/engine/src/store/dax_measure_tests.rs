@@ -6,10 +6,10 @@
 
 use super::pivot_tests::{ModelSource, PivotPayload};
 use super::*;
+use crate::calculate::settled_cell_value;
 use crate::convert::usize_from_u32;
-use crate::eval::settled_cell_value;
 use crate::store::relationships::CALCULATED_COLUMN;
-use crate::types::Value;
+use crate::value::types::Value;
 
 struct OrderRow {
     customer: &'static str,

@@ -1,11 +1,14 @@
 //! Same-build instance migration; never exposed as the document persistence format.
 
 use super::*;
-use sheetwrite_document::{from_json, style_problem, to_json};
+use sheetwrite_document::record::from_json;
+use sheetwrite_document::record::to_json;
+use sheetwrite_document::style::style_problem;
 
-use crate::calc::NamedRangeRef;
+use crate::formula::NamedRangeRef;
 use crate::transfer::{Reader, TransferResult, TransferSource, Writer};
-use crate::types::{CellRange, ReadSet};
+use crate::value::types::CellRange;
+use crate::value::types::ReadSet;
 
 const STORE_TAG: u32 = 0x3352_4d53;
 
@@ -95,7 +98,7 @@ impl CellStore {
             })
             .collect::<TransferResult<Vec<_>>>()?;
 
-        let mut entry = crate::eval::place::with_formula_origin((row, column), || {
+        let mut entry = crate::calculate::place::with_formula_origin((row, column), || {
             FormulaEntry::transferred_source(
                 ast,
                 source,
@@ -412,7 +415,7 @@ enum StatePiece {
 mod tests {
     use super::*;
     use crate::tests::support::test_clock;
-    use sheetwrite_document::SheetId;
+    use sheetwrite_document::document::SheetId;
 
     #[test]
     fn pivot_memory_transfer_rebuilds_from_resent_definition_without_formula_sources() {

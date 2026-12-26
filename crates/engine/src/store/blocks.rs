@@ -1,6 +1,6 @@
 use super::edits::room::block_cells;
 use super::*;
-use crate::cells::StyledCell;
+use crate::sheet::cells::StyledCell;
 
 pub(crate) const BLOCK_OK: u32 = 0;
 pub(crate) const BLOCK_INVALID: u32 = 1;

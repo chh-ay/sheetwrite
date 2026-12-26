@@ -1,7 +1,10 @@
-use crate::eval::text_entry::{
-    may_start_entry, read_entry, read_iso_date, Conventions, Entry, EntryFormat,
-};
-use crate::types::FormulaError;
+use crate::calculate::text_entry::may_start_entry;
+use crate::calculate::text_entry::read_entry;
+use crate::calculate::text_entry::read_iso_date;
+use crate::calculate::text_entry::Conventions;
+use crate::calculate::text_entry::Entry;
+use crate::calculate::text_entry::EntryFormat;
+use crate::value::types::FormulaError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Convert {
@@ -385,5 +388,4 @@ fn minutes_have_two_digits(text: &str) -> bool {
 }
 
 #[cfg(test)]
-#[path = "field_tests.rs"]
 mod tests;

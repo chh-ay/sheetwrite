@@ -1,7 +1,8 @@
 //! Edits and page loads: their revisions, which rows are loaded and which stay in memory.
 
-use sheetwrite_base::number_conversion::u32_from_usize;
-use sheetwrite_engine::{PlannedRoom, SpillHolderChange};
+use sheetwrite_base::number::number_conversion::u32_from_usize;
+use sheetwrite_engine::PlannedRoom;
+use sheetwrite_engine::SpillHolderChange;
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;

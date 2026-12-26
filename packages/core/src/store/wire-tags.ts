@@ -1,5 +1,5 @@
 // Unless marked JS-only, these values cross the WASM boundary and must change
-// together with their Rust owner. Cell kinds mirror crates/base/src/cell_kind.rs;
+// together with their Rust owner. Cell kinds mirror crates/base/src/value/cell_kind.rs;
 // bulk store paths, window reads and the paint worker all encode cells with
 // these tags.
 export const KIND_EMPTY = 0 as const;
@@ -11,7 +11,7 @@ export const KIND_ERROR = 4 as const;
 export const KIND_FORMULA = 8 as const;
 
 /**
- * The errors of crates/base/src/cell_error.rs, by slot. A `KIND_ERROR` cell's
+ * The errors of crates/base/src/value/cell_error.rs, by slot. A `KIND_ERROR` cell's
  * number is its slot; `pivotStatus` sends slot + 1.
  */
 export const ERROR_SENTINELS: readonly string[] = [
@@ -30,7 +30,7 @@ export const ERROR_SENTINELS: readonly string[] = [
   "#GETTING_DATA",
 ];
 
-/** Column filter kinds read by `filterRowsMulti` (`FILTER_*` in crates/engine/src/query/filter.rs). */
+/** Column filter kinds read by `filterRowsMulti` (`FILTER_*` in crates/engine/src/find_and_sort/filter.rs). */
 export const FILTER_VALUES = 0 as const;
 export const FILTER_CONTAINS = 1 as const;
 export const FILTER_COMPARE = 2 as const;
@@ -48,7 +48,7 @@ export const CELL_STATE_UNLOADED = 0 as const;
 export const CELL_STATE_LOADED_EMPTY = 1 as const;
 export const CELL_STATE_LOCAL_EDIT = 3 as const;
 
-/** Rule kinds read by `set_conditional_rules` in crates/engine/src/window.rs. */
+/** Rule kinds read by `set_conditional_rules` in crates/engine/src/view/window.rs. */
 export const CONDITIONAL_GREATER_THAN = 0 as const;
 export const CONDITIONAL_LESS_THAN = 1 as const;
 export const CONDITIONAL_EQUAL_NUMBER = 2 as const;
@@ -61,7 +61,7 @@ export const CONDITIONAL_AVERAGE = 8 as const;
 export const CONDITIONAL_DUPLICATES = 9 as const;
 /** A colour scale, data bar or icon set; its thresholds travel separately. */
 export const CONDITIONAL_SCALE = 10 as const;
-/** Rule flag bits read by `set_conditional_rules` in crates/engine/src/window.rs. */
+/** Rule flag bits read by `set_conditional_rules` in crates/engine/src/view/window.rs. */
 export const CONDITIONAL_MATCH_CASE = 1 as const;
 export const CONDITIONAL_STOP_IF_TRUE = 2 as const;
 export const CONDITIONAL_PERCENT = 4 as const;

@@ -4,7 +4,8 @@ use rustc_hash::FxHashSet;
 
 use super::uses::walk;
 use super::{NameEntry, NameTable};
-use crate::calc::{Ast, NameId};
+use crate::formula::Ast;
+use crate::formula::NameId;
 
 /// The entry in the table, and the place among its definitions.
 pub(super) type FormulaPosition = (usize, usize);

@@ -8,13 +8,31 @@
 //! then by added row-index columns, and groups sort by their keys, which gives
 //! the engine's order.
 
-use sheetwrite_base::name_key;
-use sheetwrite_document::{
-    ColumnId, CsvSource, ObjectId, PublicLocator, QueryColumnIds, QueryColumnType, QueryColumns,
-    QueryCondition, QueryConditions, QueryGrouping, QueryJoin, QueryJoinKind, QueryOperator,
-    QueryRename, QueryRenames, QuerySource, QueryStep, QuerySummary, QueryTypeChange, QueryUnpivot,
-    RecordPath, SavedQuery, ScalarValue, SourceId,
-};
+use sheetwrite_base::text::name_key;
+use sheetwrite_document::address::ColumnId;
+use sheetwrite_document::cells::ScalarValue;
+use sheetwrite_document::document::ObjectId;
+use sheetwrite_document::query::CsvSource;
+use sheetwrite_document::query::PublicLocator;
+use sheetwrite_document::query::QueryColumnIds;
+use sheetwrite_document::query::QueryColumnType;
+use sheetwrite_document::query::QueryColumns;
+use sheetwrite_document::query::QueryCondition;
+use sheetwrite_document::query::QueryConditions;
+use sheetwrite_document::query::QueryGrouping;
+use sheetwrite_document::query::QueryJoin;
+use sheetwrite_document::query::QueryJoinKind;
+use sheetwrite_document::query::QueryOperator;
+use sheetwrite_document::query::QueryRename;
+use sheetwrite_document::query::QueryRenames;
+use sheetwrite_document::query::QuerySource;
+use sheetwrite_document::query::QueryStep;
+use sheetwrite_document::query::QuerySummary;
+use sheetwrite_document::query::QueryTypeChange;
+use sheetwrite_document::query::QueryUnpivot;
+use sheetwrite_document::query::RecordPath;
+use sheetwrite_document::query::SavedQuery;
+use sheetwrite_document::query::SourceId;
 
 use super::literal_text::{field, identifier, member_name, text};
 use super::{

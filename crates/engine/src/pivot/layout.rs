@@ -11,7 +11,8 @@ use super::{
     MAX_PIVOT_OUTPUT_CELLS, NO_GROUP, ROOT,
 };
 use crate::convert::{u16_from_usize, u32_from_usize, usize_from_u32};
-use crate::types::{FormulaError, Value};
+use crate::value::types::FormulaError;
+use crate::value::types::Value;
 
 /// Excel sets this in Field Settings › Layout & Print.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

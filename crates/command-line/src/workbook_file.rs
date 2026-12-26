@@ -4,15 +4,28 @@ use std::io::{Cursor, Read, Seek};
 use std::path::Path;
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
-use sheetwrite_base::{Area, CellPos, Col, Row};
-use sheetwrite_document::{
-    A1Reference, BlockCell, BlockFormula, CellBlock, CellOffset, Problem, ProblemCode,
-};
-use sheetwrite_xlsx::{
-    DefinedName, Error, ErrorKind, Excess, Limits, PlacedBlock, RowSettings, Visibility,
-    WorkbookReader,
-};
+use sheetwrite_base::number::number_conversion::u32_from_usize;
+use sheetwrite_base::number::number_conversion::usize_from_u32;
+use sheetwrite_base::place::Area;
+use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::Col;
+use sheetwrite_base::place::Row;
+use sheetwrite_document::address::A1Reference;
+use sheetwrite_document::cells::BlockCell;
+use sheetwrite_document::cells::BlockFormula;
+use sheetwrite_document::cells::CellBlock;
+use sheetwrite_document::cells::CellOffset;
+use sheetwrite_document::problem::Problem;
+use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_xlsx::error::Error;
+use sheetwrite_xlsx::error::ErrorKind;
+use sheetwrite_xlsx::error::Excess;
+use sheetwrite_xlsx::error::Limits;
+use sheetwrite_xlsx::names::DefinedName;
+use sheetwrite_xlsx::sheet::PlacedBlock;
+use sheetwrite_xlsx::sheet::RowSettings;
+use sheetwrite_xlsx::workbook::Visibility;
+use sheetwrite_xlsx::workbook::WorkbookReader;
 
 use crate::arguments::FileArguments;
 use crate::cell_content::CellContent;

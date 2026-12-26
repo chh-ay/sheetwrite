@@ -1,5 +1,7 @@
-use sheetwrite_base::{Axis, LineShift, Lines};
-use sheetwrite_document::KeptLines;
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::Lines;
+use sheetwrite_base::shift::LineShift;
+use sheetwrite_document::edit::KeptLines;
 
 use crate::log_mismatch::LogMismatch;
 use crate::moved_lines::{still_in_order, Block};

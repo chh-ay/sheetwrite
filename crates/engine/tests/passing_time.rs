@@ -3,7 +3,9 @@
 
 use std::cell::Cell;
 
-use sheetwrite_engine::{CellStore, ChosenClock, Clock};
+use sheetwrite_engine::host::ChosenClock;
+use sheetwrite_engine::host::Clock;
+use sheetwrite_engine::CellStore;
 
 const DAY_IN_MILLISECONDS: f64 = 86_400_000.0;
 const FORMULA_KIND: u8 = 6;

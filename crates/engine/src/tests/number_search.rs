@@ -1,8 +1,8 @@
 //! Numeric cells in search and filter: the needle check that skips writing
 //! the number out must give the same answer as matching its text.
 
-use crate::float_text::NumberText;
-use crate::query::find::TextNeedle;
+use crate::find_and_sort::find::TextNeedle;
+use crate::number_text::float_text::NumberText;
 
 #[test]
 fn numeric_matches_equal_matching_the_number_text() {

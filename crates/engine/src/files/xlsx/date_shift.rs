@@ -3,7 +3,8 @@
 
 use std::io::{Read, Seek};
 
-use sheetwrite_xlsx::{DateSystem, WorkbookReader};
+use sheetwrite_xlsx::workbook::DateSystem;
+use sheetwrite_xlsx::workbook::WorkbookReader;
 
 use crate::convert::usize_from_u32;
 

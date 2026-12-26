@@ -136,7 +136,7 @@ function moved(
   );
 }
 
-const MODULES: [string, string][] = [["calc::write", "calc"]];
+const MODULES: [string, string][] = [["formula::write", "calc"]];
 
 describe("compareRelocations", () => {
   it("passes a move that only renumbers functions and moves data", () => {

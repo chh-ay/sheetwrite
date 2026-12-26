@@ -4,12 +4,19 @@
 use super::lost_formulas::{CellBefore, LostFormulas, LostSources};
 use super::objects::ObjectMove;
 use super::*;
-use crate::calc::{inserted_or_removed, is_external_sheet, AxisEdit};
+use crate::calculate::place::FormulaOriginGuard;
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::eval::place::FormulaOriginGuard;
-use crate::tables::TableEdit;
-use sheetwrite_base::{Axis, LineMove, LineShift, Lines, Shift};
-use sheetwrite_document::{MadeBy, NoRoom};
+use crate::formula::inserted_or_removed;
+use crate::formula::is_external_sheet;
+use crate::formula::AxisEdit;
+use crate::store::tables::table_slots::TableEdit;
+use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::Lines;
+use sheetwrite_base::shift::LineMove;
+use sheetwrite_base::shift::LineShift;
+use sheetwrite_base::shift::Shift;
+use sheetwrite_document::edit::MadeBy;
+use sheetwrite_document::edit::NoRoom;
 
 /// Rows and columns.
 type Size = (usize, usize);

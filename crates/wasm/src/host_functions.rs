@@ -3,9 +3,12 @@
 
 use std::rc::Rc;
 
-use sheetwrite_base::number_conversion::u32_from_usize;
-use sheetwrite_base::CellError;
-use sheetwrite_engine::{CustomArgument, CustomCallOrigin, CustomFunction, Value};
+use sheetwrite_base::number::number_conversion::u32_from_usize;
+use sheetwrite_base::value::CellError;
+use sheetwrite_engine::custom_function::CustomArgument;
+use sheetwrite_engine::custom_function::CustomCallOrigin;
+use sheetwrite_engine::custom_function::CustomFunction;
+use sheetwrite_engine::Value;
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
