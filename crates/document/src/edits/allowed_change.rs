@@ -4,14 +4,10 @@ mod moves;
 mod undo;
 
 pub(super) use moves::Judged;
-pub(super) use undo::changes_table;
-pub(super) use undo::has_unknown_objects;
-pub use undo::UndoQuestions;
-pub(super) use undo::Undone;
+pub use undo::AllowedUndo;
 
 use sheetwrite_base::Area;
 
-use crate::block_area::area_of_block;
 use crate::cell_block::CellBlock;
 use crate::change::{BlockCells, CellChange, Change};
 use crate::edits::closed_cells::{refused_content, refused_formats, Asked};

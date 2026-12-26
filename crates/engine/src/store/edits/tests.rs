@@ -11,6 +11,7 @@ use sheetwrite_document::{
 use super::changes_in_steps::WholeEdit;
 use super::open_workbook::{MadeEdit, OpenWorkbook};
 use crate::shown_numbers::NumberFormatter;
+use crate::store::edits::confirmed_changes::changes_of;
 use crate::store::pivot_tests::{fixture, PivotPayload, SUM};
 use crate::store::CellStore;
 use crate::types::KIND_EMPTY;
@@ -237,7 +238,9 @@ fn an_edit_is_judged_after_the_ones_before_it() {
     assert_eq!(made.undo_list, UndoList::Added);
 
     // One undo takes back both edits. It is a change that the next edit hears of.
-    store.make_confirmed(made.changes.undo.changes()).unwrap();
+    store
+        .make_confirmed(&changes_of(&made.changes.undo))
+        .unwrap();
     assert!(is_untouched(&store));
     let changed = apply(&mut store, &row).0;
     assert_eq!(changed.status, EditStatus::Changed);

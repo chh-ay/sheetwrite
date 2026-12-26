@@ -1,6 +1,5 @@
-use super::already_closed::AlreadyClosed;
-use super::{OthersChange, UndoStep};
-use crate::change::{Change, Undo};
+use super::{OthersChange, PassingChanges, UndoStep};
+use crate::change::edit_part::{EditPart, Undo, UndoPart};
 use crate::document::DocumentChanges;
 use crate::formula::a1_text::A1Text;
 use crate::ids::{ObjectId, ObjectScope, SheetId};
@@ -19,22 +18,24 @@ fn an_undo_leaves_alone_a_note_that_somebody_else_changed() {
         ..DocumentChanges::default()
     };
     let mut step = UndoStep::new(
-        Undo::new(vec![Change::Document(removes_both)]),
+        Undo::new(vec![UndoPart::from(EditPart::InPlace(vec![
+            removes_both.into()
+        ]))]),
         1,
-        AlreadyClosed::default(),
     );
     let changed = |id: &str| OthersChange::Object {
         key: note(id),
         cells: Vec::new(),
     };
 
-    let theirs = vec![changed("n1")];
-    let for_step_before = step.go_past(theirs, &A1Text).unwrap();
+    let mut theirs = PassingChanges::from(vec![changed("n1")]);
+    step.go_past(&mut theirs, &A1Text).unwrap();
     assert!(
-        matches!(for_step_before.as_slice(), [OthersChange::Object { key, .. }] if *key == note("n1"))
+        matches!(theirs.changes.as_slice(), [OthersChange::Object { key, .. }] if *key == note("n1"))
     );
     assert!(!step.is_empty());
 
-    step.go_past(vec![changed("n2")], &A1Text).unwrap();
+    let mut theirs = PassingChanges::from(vec![changed("n2")]);
+    step.go_past(&mut theirs, &A1Text).unwrap();
     assert!(step.is_empty());
 }

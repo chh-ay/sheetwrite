@@ -6,7 +6,7 @@ use crate::block_area::area_of_block;
 use crate::cell_block::{BlockSize, CellBlock};
 use crate::change::ChangeRefusal;
 use crate::document::RowsToRemove;
-use crate::edits::allowed_change::AllowedChange;
+use crate::edits::allowed_change::{AllowedChange, AllowedUndo};
 use crate::edits::apply::Permissions;
 use crate::edits::cell_input::CellInput;
 use crate::edits::copied_parts::CopiedStyles;
@@ -350,4 +350,11 @@ pub trait EditableWorkbook: EditedWorkbook {
 /// A workbook in which edits are taken back.
 pub trait UndoableWorkbook: EditableWorkbook {
     fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet>;
+
+    /// Makes a part of an undo. It doesn't finish the edit.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing of it was made.
+    fn make_undo(&mut self, part: AllowedUndo) -> Result<(), ChangeRefusal>;
 }

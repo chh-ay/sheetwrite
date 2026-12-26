@@ -1,6 +1,7 @@
 use sheetwrite_document::{CellChange, Change};
 
 use crate::store::edits::changes_in_steps::WholeEdit;
+use crate::store::edits::confirmed_changes::changes_of;
 use crate::store::edits::made_changes::tests::{
     area, block, cells, load_all, random_change, seen, store, Content, Random, ROWS,
 };
@@ -83,7 +84,7 @@ fn the_limit_of_unsaved_cells_counts_for_the_whole_edit() {
     let mut store = self::store(Some(LIMIT));
     let mut steps = store.changes_in_steps(WholeEdit::MadeBefore);
     steps.make_confirmed(&[too_many]).unwrap();
-    steps.make_confirmed(taking_away.changes()).unwrap();
+    steps.make_confirmed(&changes_of(&taking_away)).unwrap();
     steps.finish().unwrap();
     assert_eq!(store.sheets[0].cells.unsaved_places().count(), 0);
 }

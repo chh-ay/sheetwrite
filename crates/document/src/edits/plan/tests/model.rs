@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use sheetwrite_base::{Area, CellError, CellPos, Col, Lines, Row};
 
 use crate::areas::Areas;
-use crate::block_area::{area_of_block, cells_of, offset_in};
+use crate::block_area::{cells_of, offset_in};
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
 use crate::change::{CellChange, Change, ChangeRefusal, NoRoom};
 use crate::document::RowsToRemove;

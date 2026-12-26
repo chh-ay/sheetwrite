@@ -4,6 +4,7 @@ use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::{Area, Axis};
 
 use super::{BlockCells, CellChange, ScatteredCells};
+use crate::area_index::AreaIndex;
 use crate::block_area::{cells_of, offset_in, size_of};
 use crate::cell_block::builder::BlockError;
 use crate::cell_block::{BlockSize, CellOffset};
@@ -19,7 +20,7 @@ pub(crate) struct CellsLeft {
 }
 
 /// The change goes on without these cells of its sheet, and nothing has moved.
-struct Without<'a>(&'a [Area]);
+struct Without(AreaIndex);
 
 impl CellChange {
     /// What is left without the cells in `areas`.
@@ -28,13 +29,14 @@ impl CellChange {
     ///
     /// When there is no room for the cells that are left.
     pub(crate) fn without(&self, areas: &[Area]) -> Result<CellsLeft, BlockError> {
-        Without(areas).left_of(self)
+        Without(areas.iter().copied().collect()).left_of(self)
     }
 }
 
-impl LeftCells for Without<'_> {
+impl LeftCells for Without {
     fn parts(&self, _sheet: &SheetId, area: Area) -> Vec<(Area, Area)> {
-        let parts = area.without_all(self.0).into_iter();
+        let gone: Vec<Area> = self.0.meeting(area).collect();
+        let parts = area.without_all(&gone).into_iter();
         parts.map(|part| (part, part)).collect()
     }
 

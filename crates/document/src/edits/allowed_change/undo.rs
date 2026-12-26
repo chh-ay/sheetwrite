@@ -1,52 +1,66 @@
-//! What locks and pivots say about taking an edit back.
+//! What locks and pivots say about taking a part of an edit back.
 
-use sheetwrite_base::{Area, Cut, LineMove, LineShift, Lines, PartShift, Shift};
+use sheetwrite_base::{Area, Cut, Shift};
 
 use super::moves::{refused_cut, refused_pivots, refused_shift, refused_sort};
-use super::AllowedChange;
-use crate::block_area::cells_of_lines;
-use crate::change::{on_sheet, CellChange, Change, ChangeRefusal, MoveChange, NoRoom};
+use crate::change::edit_part::{EditPart, InPlaceChange, MovePart};
+use crate::change::{on_sheet, CellChange, ChangeRefusal, MoveChange, NoRoom};
+use crate::document::DocumentChanges;
 use crate::edits::apply::Permissions;
 use crate::edits::closed_cells::{refused_content, refused_formats, Asked};
 use crate::edits::problems::RefusedCells;
 use crate::edits::target::Target;
 use crate::edits::workbook::{EditedSheet, UndoableWorkbook};
 use crate::ids::SheetId;
-use crate::moved_cells::MadeBy;
-use crate::object::change::ObjectKey;
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
 use crate::undo_step::already_closed::{AlreadyClosed, Closer};
 
-/// What an undo may change, and what stays as it is.
+/// A part of an undo that nothing has closed since its edit. Whoever makes an undo takes
+/// nothing else.
+#[derive(Debug)]
+pub struct AllowedUndo(EditPart);
+
+/// What of a part can be made.
 pub(in crate::edits) struct Undone {
-    /// All or nothing when it moves cells.
-    pub(in crate::edits) allowed: Vec<AllowedChange>,
+    /// `None` when nothing is left. A move is made whole or not at all.
+    pub(in crate::edits) allowed: Option<AllowedUndo>,
     pub(in crate::edits) left_out: Vec<SheetArea>,
     /// Why something is left out. Empty when all of it is allowed.
     pub(in crate::edits) problems: Vec<Problem>,
 }
 
-impl AllowedChange {
-    /// Without the cells that somebody has closed since the edit.
-    pub(in crate::edits) fn undo(
-        changes: &[Change],
+impl AllowedUndo {
+    pub(in crate::edits) const fn part(&self) -> &EditPart {
+        &self.0
+    }
+
+    #[must_use]
+    pub fn into_part(self) -> EditPart {
+        self.0
+    }
+
+    /// Without the cells that somebody has closed since the edit. The workbook has to be in
+    /// the state in which the part is made.
+    pub(in crate::edits) fn ask(
+        part: EditPart,
         workbook: &impl UndoableWorkbook,
         asked: &Asked<'_>,
     ) -> Result<Undone, ChangeRefusal> {
-        let stops = UndoQuestions::of(changes).stops(workbook, asked)?;
+        let stops = stops(&part, workbook, asked)?;
         let is_stopped = stops.iter().any(|of_change| !of_change.is_empty());
-        let left = if is_stopped && changes.iter().any(Change::moves_cells) {
-            Vec::new()
-        } else {
-            without(changes, &stops)?
+        let left = match part {
+            whole if !is_stopped => Some(whole),
+            EditPart::Move(_) => None,
+            EditPart::InPlace(changes) => {
+                let left = without(changes, &stops)?;
+                (!left.is_empty()).then_some(EditPart::InPlace(left))
+            }
         };
 
-        let made_by = MadeBy::Undo;
-        let allowed = left.into_iter().map(|change| Self { change, made_by });
         let mut undone = Undone {
-            allowed: allowed.collect(),
+            allowed: left.map(Self),
             left_out: Vec::new(),
             problems: Vec::new(),
         };
@@ -60,52 +74,17 @@ impl AllowedChange {
     }
 }
 
-/// What an undo has to ask, of each of its changes. It's made after the changes in front of
-/// it, but asks about the cells where they are now.
-#[derive(Debug)]
-pub struct UndoQuestions(Vec<Vec<Question>>);
-
-#[derive(Debug)]
-enum Question {
-    Content(SheetArea),
-    Format(SheetArea),
-    Shift(SheetId, Shift),
-    Cut {
-        source: SheetArea,
-        target: SheetArea,
-    },
-    Sort(SheetArea),
-}
-
-struct Stop {
-    sheet_id: SheetId,
-    cells: RefusedCells,
-}
-
-impl UndoQuestions {
+impl AlreadyClosed {
+    /// Asked right after a part of an edit was made, about what takes that part back.
     #[must_use]
-    pub fn of<'c>(changes: impl IntoIterator<Item = &'c Change>) -> Self {
-        let mut earlier = EarlierLines::default();
-        let questions = changes.into_iter().map(|change| {
-            let asked = questions_of(change, &earlier);
-            if let Change::Move(MoveChange::Shift {
-                sheet,
-                shift: Shift::Lines(edit),
-            }) = change
-            {
-                earlier.0.push((sheet, *edit));
-            }
-            asked
-        });
-        Self(questions.collect())
-    }
-
-    /// Asked right after an edit, about the way back.
-    #[must_use]
-    pub fn already_closed(&self, workbook: &impl UndoableWorkbook) -> AlreadyClosed {
-        let mut closed = AlreadyClosed::default();
-        // A sheet that is missing refuses the undo by itself.
-        let Ok(stops) = self.stops(workbook, &Asked::for_edit(&Permissions::default())) else {
+    pub fn right_after(way_back: &EditPart, workbook: &impl UndoableWorkbook) -> Self {
+        let mut closed = Self::default();
+        // What refuses the undo by itself, such as a missing sheet, needs no answer.
+        let Ok(stops) = stops(
+            way_back,
+            workbook,
+            &Asked::for_edit(&Permissions::default()),
+        ) else {
             return closed;
         };
         for Stop { sheet_id, cells } in stops.into_iter().flatten() {
@@ -119,252 +98,200 @@ impl UndoQuestions {
         }
         closed
     }
-
-    fn stops(
-        &self,
-        workbook: &impl UndoableWorkbook,
-        asked: &Asked<'_>,
-    ) -> Result<Vec<Vec<Stop>>, ChangeRefusal> {
-        let of_changes = self.0.iter().map(|questions| {
-            let mut stops = Vec::new();
-            for question in questions {
-                question.stops(workbook, asked, &mut stops)?;
-            }
-            Ok(stops)
-        });
-        of_changes.collect()
-    }
 }
 
-impl Question {
-    fn stops(
-        &self,
-        workbook: &impl UndoableWorkbook,
-        asked: &Asked<'_>,
-        stops: &mut Vec<Stop>,
-    ) -> Result<(), ChangeRefusal> {
-        let sheet_with_id = |sheet_id: &SheetId| {
-            let sheet = workbook.sheet_with_id(sheet_id);
-            sheet.ok_or_else(|| ChangeRefusal::NoSuchSheet(sheet_id.clone()))
-        };
-        let sheet_id = match self {
-            Self::Content(cells) | Self::Format(cells) | Self::Sort(cells) => &cells.sheet_id,
-            Self::Shift(sheet_id, _) => sheet_id,
-            Self::Cut { source, .. } => &source.sheet_id,
-        };
-        let sheet: EditedSheet = sheet_with_id(sheet_id)?;
-        let on_it = |area| Target {
-            sheet: &sheet,
-            area,
-        };
-
-        let refused = match self {
-            Self::Content(cells) => {
-                let target = on_it(cells.area);
-                let mut refused = refused_pivots(&target, workbook, asked);
-                refused.extend(refused_content(&target, workbook, asked));
-                refused
-            }
-            Self::Format(cells) => refused_formats(&on_it(cells.area), workbook, asked, false),
-            Self::Shift(_, shift) => refused_shift(&sheet, *shift, workbook, asked),
-            Self::Sort(cells) => refused_sort(&on_it(cells.area), workbook, asked),
-            Self::Cut { source, target } => {
-                let other = sheet_with_id(&target.sheet_id)?;
-                let to = Target {
-                    sheet: &other,
-                    area: target.area,
-                };
-                refused_cut(&on_it(source.area), &to, workbook, asked)
-            }
-        };
-        stops.extend(refused.into_iter().map(|cells| Stop {
-            sheet_id: sheet_id.clone(),
-            cells,
-        }));
-        Ok(())
-    }
+struct Stop {
+    sheet_id: SheetId,
+    cells: RefusedCells,
 }
 
-/// The changes of an undo that move lines and are made before the one that asks.
-#[derive(Default)]
-struct EarlierLines<'c>(Vec<(&'c SheetId, LineShift)>);
-
-impl EarlierLines<'_> {
-    /// Where the cells are now, with what lies between them. `None` for cells that only come
-    /// back with an earlier change: nobody can have closed them.
-    ///
-    /// Cuts and sorts in front leave them where they are. They ask about all of their cells
-    /// themselves.
-    fn place_now(&self, sheet_id: &SheetId, area: Area) -> Option<Area> {
-        let own = self.0.iter().rev().filter(|(own, _)| *own == sheet_id);
-        own.map(|(_, edit)| edit).try_fold(area, |place, edit| {
-            let axis = edit.axis();
-            let parts = edit.reversed().split(place);
-            let lines = parts.map(|(_, before)| before.lines(axis));
-            let lines = lines.reduce(|one, next| {
-                let first = one.first().min(next.first());
-                Lines::between(axis, first, one.last().max(next.last())).unwrap_or(one)
-            })?;
-            Some(place.with_lines(lines))
-        })
-    }
-
-    fn lines_now(&self, sheet_id: &SheetId, lines: Lines) -> Option<Lines> {
-        let place = self.place_now(sheet_id, cells_of_lines(lines)?)?;
-        Some(place.lines(lines.axis()))
-    }
-
-    fn shift_now(&self, sheet_id: &SheetId, shift: LineShift) -> Option<LineShift> {
-        let axis = shift.axis();
-        let line_now = |line| {
-            let now = self.lines_now(sheet_id, Lines::new(axis, line, 1)?)?;
-            Some(now.first())
-        };
-        Some(match shift {
-            LineShift::Insert(lines) => {
-                let first = line_now(lines.first())?;
-                LineShift::Insert(Lines::new(axis, first, lines.count())?)
-            }
-            LineShift::Remove(lines) => LineShift::Remove(self.lines_now(sheet_id, lines)?),
-            LineShift::Move(moved) => {
-                let from = self.lines_now(sheet_id, moved.from())?;
-                let landing = moved.landing();
-                let to = if landing.first() < moved.from().first() {
-                    line_now(landing.first())?
-                } else {
-                    (line_now(landing.last())? + 1).checked_sub(from.count())?
-                };
-                LineShift::Move(LineMove::new(from, to)?)
-            }
-        })
-    }
-
-    fn push_now(&self, sheet_id: &SheetId, part: PartShift) -> Option<PartShift> {
-        let shift = part.shift();
-        let lines = match shift {
-            LineShift::Insert(lines) | LineShift::Remove(lines) => lines,
-            LineShift::Move(moved) => moved.from(),
-        };
-        let cells = cells_of_lines(lines)?.with_lines(part.across());
-        let now = self.place_now(sheet_id, cells)?;
-        let own = now.lines(shift.axis());
-        let shift_now = match shift {
-            LineShift::Insert(_) => LineShift::Insert(own),
-            LineShift::Remove(_) => LineShift::Remove(own),
-            LineShift::Move(_) => shift,
-        };
-        PartShift::new(shift_now, now.lines(shift.axis().other()))
-    }
-}
-
-/// Nothing for lines and cells that aren't there yet: what brings them back is asked.
-fn questions_of(change: &Change, earlier: &EarlierLines<'_>) -> Vec<Question> {
-    let place_now = |cells: &SheetArea| {
-        let area = earlier.place_now(&cells.sheet_id, cells.area)?;
-        Some(on_sheet(&cells.sheet_id, area))
-    };
-    let cut_now = |source: &SheetId, target: &SheetId, cut: Cut| {
-        Some(Question::Cut {
-            source: place_now(&on_sheet(source, cut.source()))?,
-            target: place_now(&on_sheet(target, cut.target()))?,
-        })
-    };
-
-    match change {
-        Change::Move(MoveChange::Shift { sheet, shift }) => {
-            let question = match *shift {
-                Shift::Lines(edit) => {
-                    let now = earlier.shift_now(sheet, edit).map(Shift::Lines);
-                    now.map(|shift| Question::Shift(sheet.clone(), shift))
+/// What stops each change of the part. A move has one entry: what stands beside it belongs to
+/// it and asks nothing.
+fn stops(
+    part: &EditPart,
+    workbook: &impl UndoableWorkbook,
+    asked: &Asked<'_>,
+) -> Result<Vec<Vec<Stop>>, ChangeRefusal> {
+    match part {
+        EditPart::Move(MovePart { moved, .. }) => Ok(vec![stops_of_move(moved, workbook, asked)?]),
+        EditPart::InPlace(changes) => {
+            let of_changes = changes.iter().map(|change| match change {
+                InPlaceChange::Cells(cells) => stops_of_cells(cells, workbook, asked),
+                InPlaceChange::Objects(objects) => {
+                    check_objects(objects)?;
+                    Ok(Vec::new())
                 }
-                Shift::Part(part) => {
-                    let now = earlier.push_now(sheet, part).map(Shift::Part);
-                    now.map(|shift| Question::Shift(sheet.clone(), shift))
-                }
-                Shift::Cut(cut) => cut_now(sheet, sheet, cut),
-            };
-            question.into_iter().collect()
+            });
+            of_changes.collect()
         }
-        Change::Move(MoveChange::CutToSheet {
+    }
+}
+
+fn stops_of_move(
+    moved: &MoveChange,
+    workbook: &impl UndoableWorkbook,
+    asked: &Asked<'_>,
+) -> Result<Vec<Stop>, ChangeRefusal> {
+    let of_cut = |source: &SheetId, target: &SheetId, cut: Cut| {
+        let from = sheet_with_id(source, workbook)?;
+        let to = sheet_with_id(target, workbook)?;
+        let source_cells = Target {
+            sheet: &from,
+            area: cut.source(),
+        };
+        let target_cells = Target {
+            sheet: &to,
+            area: cut.target(),
+        };
+        let refused = refused_cut(&source_cells, &target_cells, workbook, asked);
+        Ok(stops_on(source, refused))
+    };
+
+    match moved {
+        MoveChange::Shift {
+            sheet,
+            shift: Shift::Cut(cut),
+        } => of_cut(sheet, sheet, *cut),
+        MoveChange::CutToSheet {
             source,
             target,
             cut,
-        }) => cut_now(source, target, *cut).into_iter().collect(),
-        Change::Move(MoveChange::Permute(sort)) => {
+        } => of_cut(source, target, *cut),
+        MoveChange::Shift {
+            sheet: sheet_id,
+            shift: shift @ (Shift::Lines(_) | Shift::Part(_)),
+        } => {
+            let sheet = sheet_with_id(sheet_id, workbook)?;
+            Ok(stops_on(
+                sheet_id,
+                refused_shift(&sheet, *shift, workbook, asked),
+            ))
+        }
+        MoveChange::Permute(sort) => {
+            let sheet = sheet_with_id(sort.sheet_id(), workbook)?;
             let areas = sort.areas().into_iter();
-            let sorted = areas.map(|area| on_sheet(sort.sheet_id(), area));
-            let now = sorted.filter_map(|cells| place_now(&cells));
-            now.map(Question::Sort).collect()
+            let refused = areas.flat_map(|area| {
+                let sorted = Target {
+                    sheet: &sheet,
+                    area,
+                };
+                refused_sort(&sorted, workbook, asked)
+            });
+            Ok(stops_on(sort.sheet_id(), refused))
         }
-        Change::Cells(cells) => {
-            let is_format = match cells {
-                CellChange::FollowedFormulas { .. } => return Vec::new(),
-                CellChange::Styles { .. } => true,
-                CellChange::Block { .. }
-                | CellChange::ScatteredCells { .. }
-                | CellChange::ClearCells(_) => false,
-            };
-            let areas = cells.written_areas().into_iter();
-            let written = areas.map(|area| on_sheet(cells.sheet_id(), area));
-            let now = written.filter_map(|cells| place_now(&cells));
-            now.map(|cells| {
-                if is_format {
-                    Question::Format(cells)
-                } else {
-                    Question::Content(cells)
-                }
-            })
-            .collect()
-        }
-        Change::Document(_) => Vec::new(),
     }
 }
 
-/// The table remembers other keys of a sort, also when no row changes its place.
-pub(in crate::edits) fn changes_table(change: &Change) -> bool {
-    let Change::Document(own) = change else {
-        return false;
+fn stops_of_cells(
+    cells: &CellChange,
+    workbook: &impl UndoableWorkbook,
+    asked: &Asked<'_>,
+) -> Result<Vec<Stop>, ChangeRefusal> {
+    let is_format = match cells {
+        // Nobody asked for the cells of a formula that only follows a move.
+        CellChange::FollowedFormulas { .. } => return Ok(Vec::new()),
+        CellChange::Styles { .. } => true,
+        CellChange::Block { .. }
+        | CellChange::ScatteredCells { .. }
+        | CellChange::ClearCells(_) => false,
     };
-    let mut objects = own.objects.iter();
-    objects.any(|(key, _)| key.object_type == ObjectType::Table)
+
+    let sheet = sheet_with_id(cells.sheet_id(), workbook)?;
+    let refused = cells.written_areas().into_iter().flat_map(|area| {
+        let target = Target {
+            sheet: &sheet,
+            area,
+        };
+        if is_format {
+            return refused_formats(&target, workbook, asked, false);
+        }
+        let mut refused = refused_pivots(&target, workbook, asked);
+        refused.extend(refused_content(&target, workbook, asked));
+        refused
+    });
+    Ok(stops_on(cells.sheet_id(), refused))
 }
 
-/// Objects that nothing says yet what an undo has to ask for. Beside a move they belong to
-/// it. Alone, a step has the marks of spills, which say what the sheet shows already, and
-/// the keys that a table remembers of a sort.
-pub(in crate::edits) fn has_unknown_objects(changes: &[Change]) -> bool {
-    !changes.iter().any(Change::moves_cells)
-        && changes.iter().any(|change| {
-            let Change::Document(own) = change else {
-                return false;
-            };
-            let is_known = |key: &ObjectKey| {
-                matches!(key.object_type, ObjectType::SpillHolder | ObjectType::Table)
-            };
-            !own.tabs.is_empty()
-                || !own.settings.is_empty()
-                || !own.objects.iter().all(|(key, _)| is_known(key))
-        })
+/// Objects that change without a move beside them. A new kind of object has to say here what
+/// its undo asks.
+fn check_objects(changes: &DocumentChanges) -> Result<(), ChangeRefusal> {
+    if !changes.tabs.is_empty() || !changes.settings.is_empty() {
+        return Err(ChangeRefusal::NotMadeHere);
+    }
+
+    let mut kinds = changes.objects.iter().map(|(key, _)| key.object_type);
+    let is_known = kinds.all(|kind| match kind {
+        // The marks of spills say what the sheet shows already, and a table remembers the keys
+        // of a sort that moved no row.
+        ObjectType::SpillHolder | ObjectType::Table => true,
+        ObjectType::Note
+        | ObjectType::Link
+        | ObjectType::Merge
+        | ObjectType::ProtectedRange
+        | ObjectType::ValidationRule
+        | ObjectType::ConditionalFormat
+        | ObjectType::DefinedName
+        | ObjectType::NamedView
+        | ObjectType::Picture
+        | ObjectType::SparklineGroup
+        | ObjectType::Chart
+        | ObjectType::Slicer
+        | ObjectType::Timeline
+        | ObjectType::DashboardItem
+        | ObjectType::Relationship
+        | ObjectType::Measure
+        | ObjectType::CalculatedColumn
+        | ObjectType::DateTable
+        | ObjectType::Hierarchy
+        | ObjectType::StoredTable
+        | ObjectType::SavedQuery
+        | ObjectType::Pivot => false,
+    });
+    if is_known {
+        Ok(())
+    } else {
+        Err(ChangeRefusal::NotMadeHere)
+    }
+}
+
+fn sheet_with_id(
+    sheet_id: &SheetId,
+    workbook: &impl UndoableWorkbook,
+) -> Result<EditedSheet, ChangeRefusal> {
+    let sheet = workbook.sheet_with_id(sheet_id);
+    sheet.ok_or_else(|| ChangeRefusal::NoSuchSheet(sheet_id.clone()))
+}
+
+fn stops_on(sheet_id: &SheetId, refused: impl IntoIterator<Item = RefusedCells>) -> Vec<Stop> {
+    let stops = refused.into_iter().map(|cells| Stop {
+        sheet_id: sheet_id.clone(),
+        cells,
+    });
+    stops.collect()
 }
 
 /// `stops` has one entry for each change.
-fn without(changes: &[Change], stops: &[Vec<Stop>]) -> Result<Vec<Change>, ChangeRefusal> {
+fn without(
+    changes: Vec<InPlaceChange>,
+    stops: &[Vec<Stop>],
+) -> Result<Vec<InPlaceChange>, ChangeRefusal> {
     let mut left = Vec::with_capacity(changes.len());
-    for (change, of_change) in changes.iter().zip(stops) {
+    for (change, of_change) in changes.into_iter().zip(stops) {
+        let InPlaceChange::Cells(cells) = &change else {
+            left.push(change);
+            continue;
+        };
         if of_change.is_empty() {
-            left.push(change.clone());
+            left.push(change);
             continue;
         }
 
-        // A step that moves cells is stopped as a whole, before.
-        let Change::Cells(cells) = change else {
-            continue;
-        };
-        let areas = of_change.iter().flat_map(|stop| stop.cells.areas.iter());
-        let rest = cells.without(&areas.copied().collect::<Vec<_>>());
-        let rest = rest.map_err(|_| ChangeRefusal::NoRoom(NoRoom::Memory))?;
-        left.extend(rest.changes.into_iter().map(Change::from));
+        let closed = of_change.iter().flat_map(|stop| stop.cells.areas.iter());
+        let closed: Vec<Area> = closed.copied().collect();
+        let rest = cells
+            .without(&closed)
+            .map_err(|_| ChangeRefusal::NoRoom(NoRoom::Memory))?;
+        left.extend(rest.changes.into_iter().map(InPlaceChange::from));
     }
-
     Ok(left)
 }

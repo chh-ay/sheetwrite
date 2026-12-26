@@ -2,10 +2,11 @@
 
 use sheetwrite_base::{Area, Axis, Cut};
 use sheetwrite_document::{
-    BlockCells, BlockError, BlockParts, CellChange, Change, ChangeRefusal, MadeBy, MoveChange,
-    ObjectChanges, RowSort, SheetId,
+    BlockCells, BlockError, BlockParts, CellChange, ChangeRefusal, InPlaceChange, MadeBy,
+    MoveChange, MovePart, ObjectChanges, RowSort, SheetId,
 };
 
+use super::back_by;
 use crate::cell_area::cell_at;
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
@@ -18,12 +19,13 @@ impl CellStore {
         &mut self,
         sort: &RowSort,
         made_by: MadeBy,
-    ) -> Result<Vec<Change>, ChangeRefusal> {
+    ) -> Result<MovePart, ChangeRefusal> {
         let areas = sort.areas();
-        let mut undo = vec![Change::Move(MoveChange::Permute(sort.reversed()))];
+        let mut back = back_by(MoveChange::Permute(sort.reversed()));
         for &area in &areas {
             let sheet = self.sheet_with(sort.sheet_id(), area)?;
-            undo.extend(self.formulas_lost_by_sort(sheet, sort, area)?);
+            let lost = self.formulas_lost_by_sort(sheet, sort, area)?;
+            back.after.extend(lost.map(InPlaceChange::from));
         }
 
         let rows = sort.order().as_slice();
@@ -42,13 +44,13 @@ impl CellStore {
             objects.splice(0..0, self.objects_back());
         }
 
-        undo.append(&mut objects);
-        Ok(undo)
+        back.after.append(&mut objects);
+        Ok(back)
     }
 
     /// The parts that were sorted before another one couldn't be. Whoever makes the sort
     /// has the formulas as they were.
-    fn take_back_sorted(&mut self, sort: &RowSort, sorted: &[Area], objects: &[Change]) {
+    fn take_back_sorted(&mut self, sort: &RowSort, sorted: &[Area], objects: &[InPlaceChange]) {
         let back = sort.order().reversed();
         for &area in sorted {
             let Ok(sheet) = self.sheet_with(sort.sheet_id(), area) else {
@@ -58,7 +60,7 @@ impl CellStore {
             debug_assert_eq!(status, BLOCK_OK, "the way back of a sort that was made");
             let _restored_below = self.objects_back();
         }
-        self.write_back(objects);
+        self.write_in_place_back(objects);
     }
 
     /// The formulas that the order back would leave different, where they are now.
@@ -67,7 +69,7 @@ impl CellStore {
         sheet: SheetHandle,
         sort: &RowSort,
         area: Area,
-    ) -> Result<Option<Change>, ChangeRefusal> {
+    ) -> Result<Option<CellChange>, ChangeRefusal> {
         let rows = sort.order().as_slice();
         let (row, column) = first_of(area);
         let columns = area.lines(Axis::Column);
@@ -87,10 +89,10 @@ impl CellStore {
         let cells = self
             .scattered_before(sheet, places.collect(), BlockParts::Content)
             .map_err(no_memory)?;
-        Ok(Some(Change::Cells(CellChange::FollowedFormulas {
+        Ok(Some(CellChange::FollowedFormulas {
             sheet: sort.sheet_id().clone(),
             cells,
-        })))
+        }))
     }
 
     pub(super) fn make_cut(
@@ -99,18 +101,16 @@ impl CellStore {
         cut: Cut,
         objects: &ObjectChanges,
         made_by: MadeBy,
-    ) -> Result<Vec<Change>, ChangeRefusal> {
+    ) -> Result<MovePart, ChangeRefusal> {
         let from = self.sheet_with(source, cut.source())?;
         let to = self.sheet_with(target, cut.target())?;
 
-        let mut undo = vec![Change::from(MoveChange::cut_between(
-            target,
-            source,
-            cut.reversed(),
-        ))];
+        let mut back = back_by(MoveChange::cut_between(target, source, cut.reversed()));
         // In this order: where the two areas overlap, both hold the same.
-        undo.push(self.area_before(target, to, cut.target())?);
-        undo.push(self.area_before(source, from, cut.source())?);
+        for (sheet_id, sheet, area) in [(target, to, cut.target()), (source, from, cut.source())] {
+            let before = self.area_before(sheet_id, sheet, area)?;
+            back.after.push(before.into());
+        }
 
         let [(row, column), (to_row, to_column)] = [cut.source(), cut.target()].map(first_of);
         let [row_count, column_count] =
@@ -127,7 +127,7 @@ impl CellStore {
             to_column,
             false,
         );
-        undo.extend(self.formulas_before(&losses)?);
+        back.after.extend(self.formulas_before(&losses)?);
 
         let edit = self
             .cell_move(
@@ -137,7 +137,7 @@ impl CellStore {
             )
             .ok_or(ChangeRefusal::NotMadeHere)?;
         let status = self.make_cell_move(&edit, objects, made_by);
-        self.finish_move(status, undo)
+        self.finish_move(status, back)
     }
 
     pub(super) fn area_before(
@@ -145,16 +145,15 @@ impl CellStore {
         sheet_id: &SheetId,
         sheet: SheetHandle,
         area: Area,
-    ) -> Result<Change, ChangeRefusal> {
+    ) -> Result<CellChange, ChangeRefusal> {
         let block = self
             .block_before(sheet, area, BlockParts::ContentAndStyles)
             .map_err(no_memory)?;
         let cells = BlockCells::new(area, block).ok_or_else(|| no_memory(BlockError::TooLarge))?;
-        let before = CellChange::Block {
+        Ok(CellChange::Block {
             sheet: sheet_id.clone(),
             cells,
-        };
-        Ok(before.into())
+        })
     }
 
     pub(super) fn sheet_with(
@@ -172,15 +171,15 @@ impl CellStore {
     pub(super) fn finish_move(
         &mut self,
         status: u32,
-        mut undo: Vec<Change>,
-    ) -> Result<Vec<Change>, ChangeRefusal> {
+        mut back: MovePart,
+    ) -> Result<MovePart, ChangeRefusal> {
         if status != BLOCK_OK {
             return Err(self.why_not_moved());
         }
 
-        // Right behind the cut back, so that they can be made together.
-        undo.splice(1..1, self.objects_back());
-        Ok(undo)
+        // First, so that the move back can be made together with them.
+        back.after.splice(0..0, self.objects_back());
+        Ok(back)
     }
 }
 

@@ -329,11 +329,9 @@ impl EarlierLines<'_> {
             settings: changes.settings.clone(),
             objects,
         };
-        let is_empty =
-            after.tabs.is_empty() && after.settings.is_empty() && after.objects.is_empty();
 
         AfterEarlier::of(
-            (!is_empty)
+            (!after.is_empty())
                 .then_some(Change::Document(after))
                 .into_iter()
                 .collect(),

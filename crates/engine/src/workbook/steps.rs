@@ -2,7 +2,9 @@
 
 use std::collections::VecDeque;
 
-use sheetwrite_document::{Direction, FormulaReferences, OthersChange, StepLimits, UndoStep};
+use sheetwrite_document::{
+    Direction, FormulaReferences, OthersChange, PassingChanges, StepLimits, UndoStep,
+};
 
 /// The newest step is the last one of each list.
 #[derive(Debug, Default)]
@@ -128,19 +130,19 @@ impl Steps {
 
 fn go_past(
     steps: &mut VecDeque<UndoStep>,
-    mut theirs: Vec<OthersChange>,
+    theirs: Vec<OthersChange>,
     formulas: &dyn FormulaReferences,
 ) {
-    let mut not_fitted = steps.len();
-    for step in steps.iter_mut().rev() {
-        let Some(for_step_before) = step.go_past(theirs, formulas) else {
-            break;
-        };
-        theirs = for_step_before;
-        not_fitted -= 1;
+    if theirs.is_empty() {
+        return;
     }
 
+    let mut theirs = PassingChanges::from(theirs);
+    let from_newest = steps.iter_mut().rev();
+    let fitted = from_newest.map_while(|step| step.go_past(&mut theirs, formulas).ok());
+    let fitted_count = fitted.count();
+
     // These couldn't be fitted. They would write to the wrong cells.
-    steps.drain(..not_fitted);
+    steps.drain(..steps.len() - fitted_count);
     steps.retain(|step| !step.is_empty());
 }

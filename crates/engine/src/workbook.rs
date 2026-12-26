@@ -45,13 +45,8 @@ impl Workbook {
         let (result, made) = self.open(WholeEdit::New, |workbook| {
             apply_edits(edits, workbook, options)
         });
-        if let Some(MadeEdit {
-            changes,
-            already_closed,
-            undo_list,
-        }) = made
-        {
-            let step = UndoStep::new(changes.undo, result.local_revision, already_closed);
+        if let Some(MadeEdit { changes, undo_list }) = made {
+            let step = UndoStep::new(changes.undo, result.local_revision);
             let finished = match (undo_list, completed) {
                 (UndoList::Added, None) => Finished::NewStep(step),
                 (UndoList::Added, Some(StepPlace::Newest)) => Finished::RestOfNewest(step),
@@ -111,19 +106,15 @@ impl Workbook {
                 return result;
             }
             StepAfter::Dropped => step.what_stays(),
-            StepAfter::Made { left_out } => left_out.into_iter().map(OthersChange::Cells).collect(),
+            StepAfter::Made { left_out } if left_out.is_empty() => Vec::new(),
+            StepAfter::Made { left_out } => vec![OthersChange::cells(left_out)],
         };
-        if let Some(MadeEdit {
-            changes,
-            already_closed,
-            ..
-        }) = made
-        {
+        if let Some(MadeEdit { changes, .. }) = made {
             let back = match direction {
                 Direction::Undo => Direction::Redo,
                 Direction::Redo => Direction::Undo,
             };
-            let step_back = UndoStep::new(changes.undo, step.revision(), already_closed);
+            let step_back = UndoStep::new(changes.undo, step.revision());
             self.steps.put(back, step_back);
         }
         self.steps

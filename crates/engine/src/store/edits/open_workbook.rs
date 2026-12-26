@@ -5,13 +5,13 @@ use std::cell::RefCell;
 
 use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, AlreadyClosed, BlockSize, CalculatedCells, CellBlock, CellInput, Change,
-    ChangeRefusal, CopiedCells, CopiedStyles, DocumentObject, EditableWorkbook, EditedSheet,
-    EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState, MoveChange,
-    NoOrder, NoTyping, ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange,
-    ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId,
-    SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
-    UndoQuestions, UndoableWorkbook, ValidationRule,
+    AllowedChange, AllowedUndo, AlreadyClosed, BlockSize, CalculatedCells, CellBlock, CellInput,
+    ChangeRefusal, CopiedCells, CopiedStyles, DocumentObject, EditPart, EditableWorkbook,
+    EditedSheet, EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState,
+    MadeBy, MoveChange, NoOrder, NoTyping, ObjectScope, ObjectType, OnDemandObject, Permissions,
+    ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea,
+    SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
+    UndoPart, UndoableWorkbook, ValidationRule,
 };
 
 use crate::calc::parse;
@@ -19,7 +19,7 @@ use crate::cell_area::area_between;
 use crate::convert::u32_from_usize;
 use crate::formula_rewrite::translate_formula;
 use crate::sheet_handle::SheetHandle;
-use crate::store::edits::changes_in_steps::{ChangesInSteps, WholeEdit};
+use crate::store::edits::changes_in_steps::{parts_of, ChangesInSteps, WholeEdit};
 use crate::store::edits::made_changes::MadeChanges;
 use crate::store::edits::room::rect_of;
 use crate::store::edits::typing::ReadTyping;
@@ -42,8 +42,6 @@ pub(crate) struct OpenWorkbook<'s> {
 #[derive(Debug)]
 pub(crate) struct MadeEdit {
     pub changes: MadeChanges,
-    /// What would stop its undo already.
-    pub already_closed: AlreadyClosed,
     pub undo_list: UndoList,
 }
 
@@ -75,24 +73,32 @@ impl<'s> OpenWorkbook<'s> {
         question(self.steps.borrow_mut().calculated_store())
     }
 
+    /// Asked while the part is the newest one: an undo meets its cells where they are now.
     /// Nearly every workbook closes nothing, and then this costs nothing.
-    fn already_closed(&self, undo_list: UndoList) -> AlreadyClosed {
-        if undo_list == UndoList::LeftOut {
-            return AlreadyClosed::default();
+    fn note_already_closed(&mut self) {
+        let steps = self.steps.get_mut();
+        let document = steps.store().objects.document();
+        let closes_cells = document.closes_cells() || steps.store().pivots.is_some();
+        let can_have_spills = steps.store().can_have_spills();
+        let Some(newest) = steps.newest_undo() else {
+            return;
+        };
+        // An array can fill cells only once they are sorted.
+        let is_sorted_spill = can_have_spills
+            && matches!(&newest.part, EditPart::Move(own) if matches!(own.moved, MoveChange::Permute(_)));
+        if !closes_cells && !is_sorted_spill {
+            return;
         }
 
-        let questions = {
-            let steps = self.steps.borrow();
-            let store = steps.store();
-            let closes_cells = store.objects.document().closes_cells() || store.pivots.is_some();
-            // An array can fill cells only once they are sorted.
-            let is_sorted_spill = store.can_have_spills()
-                && steps
-                    .way_back()
-                    .any(|change| matches!(change, Change::Move(MoveChange::Permute(_))));
-            (closes_cells || is_sorted_spill).then(|| UndoQuestions::of(steps.way_back()))
-        };
-        questions.map_or_else(AlreadyClosed::default, |all| all.already_closed(self))
+        // The questions read the workbook, so the part can't stay in it meanwhile.
+        let part = std::mem::replace(&mut newest.part, EditPart::InPlace(Vec::new()));
+        let already_closed = AlreadyClosed::right_after(&part, self);
+        if let Some(newest) = self.steps.get_mut().newest_undo() {
+            *newest = UndoPart {
+                part,
+                already_closed,
+            };
+        }
     }
 }
 
@@ -386,20 +392,22 @@ impl EditedWorkbook for OpenWorkbook<'_> {
 
 impl EditableWorkbook for OpenWorkbook<'_> {
     fn make(&mut self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
-        self.steps.get_mut().make(changes)
+        let part_count = self.steps.get_mut().part_count();
+        for (part, made_by) in parts_of(changes) {
+            let steps = self.steps.get_mut();
+            if let Err(refusal) = steps.make_part(&part, made_by) {
+                steps.take_back_to(part_count);
+                return Err(refusal);
+            }
+            self.note_already_closed();
+        }
+        Ok(())
     }
 
     fn finish(self, undo_list: UndoList) -> Result<u32, ChangeRefusal> {
         let revision_before = self.local_revision();
-        // Before the edit is finished: opening the workbook again would forget what was
-        // calculated for it.
-        let already_closed = self.already_closed(undo_list);
         let changes = self.steps.into_inner().finish()?;
-        *self.made = Some(MadeEdit {
-            changes,
-            already_closed,
-            undo_list,
-        });
+        *self.made = Some(MadeEdit { changes, undo_list });
         Ok(revision_before.wrapping_add(1))
     }
 
@@ -411,6 +419,13 @@ impl EditableWorkbook for OpenWorkbook<'_> {
 impl UndoableWorkbook for OpenWorkbook<'_> {
     fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet> {
         self.read(|store| store.edited_sheet(store.tabs.with_id(sheet_id)?))
+    }
+
+    fn make_undo(&mut self, part: AllowedUndo) -> Result<(), ChangeRefusal> {
+        let part = part.into_part();
+        self.steps.get_mut().make_part(&part, MadeBy::Undo)?;
+        self.note_already_closed();
+        Ok(())
     }
 }
 

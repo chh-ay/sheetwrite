@@ -107,6 +107,13 @@ impl MovedObjects {
 /// The tabs change before the objects, as in [`DocumentChanges`].
 pub type TabAndObjectChanges = (Vec<TabChange>, ObjectChanges);
 
+impl DocumentChanges {
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.tabs.is_empty() && self.settings.is_empty() && self.objects.is_empty()
+    }
+}
+
 impl From<ObjectChanges> for DocumentChanges {
     fn from(objects: ObjectChanges) -> Self {
         Self {

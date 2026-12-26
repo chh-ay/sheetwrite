@@ -3,9 +3,10 @@
 
 use sheetwrite_base::{Area, Axis, CellPos, LineShift, Lines, PartShift, Shift};
 use sheetwrite_document::{
-    Change, ChangeRefusal, MadeBy, MoveChange, ObjectChanges, SheetArea, SheetId,
+    ChangeRefusal, MadeBy, MoveChange, MovePart, ObjectChanges, SheetArea, SheetId,
 };
 
+use super::back_by;
 use super::sorts_and_cuts::first_of;
 use crate::cell_area::cell_at;
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -18,7 +19,7 @@ impl CellStore {
         sheet_id: &SheetId,
         part: PartShift,
         made_by: MadeBy,
-    ) -> Result<Vec<Change>, ChangeRefusal> {
+    ) -> Result<MovePart, ChangeRefusal> {
         let (LineShift::Insert(lines) | LineShift::Remove(lines)) = part.shift() else {
             return Err(ChangeRefusal::NotMadeHere);
         };
@@ -78,12 +79,13 @@ impl CellStore {
             .ok_or(ChangeRefusal::NotMadeHere)?;
 
         let lost_cells = lost.map(|gone| across.with_lines(gone));
-        let mut undo = vec![Change::Move(MoveChange::Shift {
+        let mut back = back_by(MoveChange::Shift {
             sheet: sheet_id.clone(),
             shift: Shift::Part(part).reversed(),
-        })];
+        });
         if let Some(area) = lost_cells {
-            undo.push(self.area_before(sheet_id, sheet, area)?);
+            let before = self.area_before(sheet_id, sheet, area)?;
+            back.after.push(before.into());
         }
         let losses = self.losses_beside(&edit, &|on_sheet, at_row, at_column| {
             on_sheet == sheet
@@ -91,10 +93,10 @@ impl CellStore {
                     .zip(lost_cells)
                     .is_some_and(|(at, area)| area.contains(at))
         });
-        undo.extend(self.formulas_before(&losses)?);
+        back.after.extend(self.formulas_before(&losses)?);
 
         let status = self.make_cell_move(&edit, &ObjectChanges::default(), made_by);
-        self.finish_move(status, undo)
+        self.finish_move(status, back)
     }
 
     fn last_line(&self, sheet: SheetHandle, axis: Axis) -> u32 {

@@ -58,18 +58,15 @@ impl AlreadyClosed {
         parts.collect()
     }
 
+    pub(crate) fn byte_length(&self) -> usize {
+        let areas = self.0.iter().map(|(_, cells)| cells.area_count());
+        areas.sum::<usize>() * size_of::<Area>()
+    }
+
     pub(crate) fn follow_lines(&mut self, sheet_id: &SheetId, edit: LineShift) {
         for (closer, cells) in &mut self.0 {
             if !matches!(closer, Closer::ForbiddenAction(_)) {
                 cells.follow_lines(sheet_id, &[edit]);
-            }
-        }
-    }
-
-    pub(crate) fn join(&mut self, other: &Self) {
-        for (closer, cells) in &other.0 {
-            for place in cells.areas() {
-                self.add(closer, &place.sheet_id, &[place.area]);
             }
         }
     }

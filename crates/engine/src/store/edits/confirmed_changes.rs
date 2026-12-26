@@ -1,6 +1,6 @@
 //! For tests about what a change does, not about who may make it.
 
-use sheetwrite_document::{AllowedChange, Change, ChangeRefusal, Undo};
+use sheetwrite_document::{AllowedChange, Change, ChangeRefusal, MadeBy, Undo};
 
 use super::changes_in_steps::{ChangesInSteps, WholeEdit};
 use super::made_changes::MadeChanges;
@@ -18,9 +18,18 @@ impl CellStore {
 
     pub(crate) fn make_undo(&mut self, undo: &Undo) -> Result<MadeChanges, ChangeRefusal> {
         let mut steps = self.changes_in_steps(WholeEdit::MadeBefore);
-        steps.try_undo(undo.changes())?;
+        let parts = undo.parts().iter().map(|own| own.part.clone());
+        steps.make_all(parts.map(|part| (part, MadeBy::Undo)).collect())?;
         steps.finish()
     }
+}
+
+/// As somebody else hears of them, in their order.
+pub(crate) fn changes_of(undo: &Undo) -> Vec<Change> {
+    let parts = undo.parts().iter();
+    parts
+        .flat_map(|own| own.part.clone().into_changes())
+        .collect()
 }
 
 impl ChangesInSteps<'_> {

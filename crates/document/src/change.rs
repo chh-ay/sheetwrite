@@ -1,4 +1,5 @@
 pub(crate) mod after_earlier_lines;
+pub(crate) mod edit_part;
 mod left_cells;
 mod line_order;
 pub(crate) mod passed_edits;
@@ -12,7 +13,6 @@ use crate::block_area::{area_of_block, cells_not_left_alone, cells_of_lines};
 use crate::cell_block::CellBlock;
 use crate::document::{DocumentChanges, DocumentRefusal};
 use crate::ids::SheetId;
-use crate::object::change::ObjectKey;
 use crate::sheet_area::SheetArea;
 use crate::style_runs::StyleRuns;
 
@@ -171,11 +171,10 @@ impl CellChange {
         match self {
             Self::Block { cells, .. } => vec![cells.area()],
             Self::ScatteredCells { cells, .. } | Self::FollowedFormulas { cells, .. } => {
-                let places = cells.places().iter();
-                places.map(|&at| Area::new(at, at)).collect()
+                columns_of(cells.places())
             }
             Self::ClearCells(cells) => vec![cells.area],
-            Self::Styles { styles, .. } => vec![styles.area()],
+            Self::Styles { styles, .. } => styles.styled_areas(),
         }
     }
 
@@ -189,6 +188,18 @@ impl CellChange {
             Self::ClearCells(_) => 0,
         }
     }
+}
+
+/// Cells below each other become one area.
+fn columns_of(places: &[CellPos]) -> Vec<Area> {
+    let mut sorted = places.to_vec();
+    sorted.sort_unstable_by_key(|at| (at.col.index(), at.row.index()));
+    sorted.dedup();
+    let columns =
+        sorted.chunk_by(|at, below| at.col == below.col && at.row.index() + 1 == below.row.index());
+    columns
+        .map(|cells| Area::new(cells[0], cells[cells.len() - 1]))
+        .collect()
 }
 
 impl MoveChange {
@@ -268,15 +279,6 @@ impl Change {
         matches!(self, Self::Move(_))
     }
 
-    /// Of the cells and styles. Everything else in a change is small.
-    fn byte_length(&self) -> usize {
-        let held = match self {
-            Self::Cells(cells) => cells.byte_length(),
-            Self::Move(_) | Self::Document(_) => 0,
-        };
-        size_of::<Self>() + held
-    }
-
     /// Whether cells get other places or the document beside them changes. The changes
     /// after it are written in terms of what it leaves.
     #[must_use]
@@ -314,54 +316,6 @@ pub enum ChangeRefusal {
     Document(DocumentRefusal),
     /// The engine can't make this kind of change. It never works.
     NotMadeHere,
-}
-
-/// The reverse change, then objects and cells: each is written in terms of the
-/// ones before it.
-#[derive(Clone, Debug, Default)]
-pub struct Undo {
-    changes: Vec<Change>,
-    /// Every new edit asks it of all steps.
-    byte_length: usize,
-}
-
-impl Undo {
-    #[must_use]
-    pub fn new(changes: Vec<Change>) -> Self {
-        let byte_length = changes.iter().map(Change::byte_length).sum();
-        Self {
-            changes,
-            byte_length,
-        }
-    }
-
-    #[must_use]
-    pub fn changes(&self) -> &[Change] {
-        &self.changes
-    }
-
-    /// About the memory that it takes.
-    #[must_use]
-    pub const fn byte_length(&self) -> usize {
-        self.byte_length
-    }
-
-    /// Somebody else has changed this object since.
-    pub(crate) fn leave_out(&mut self, key: &ObjectKey) {
-        for change in &mut self.changes {
-            if let Change::Document(changes) = change {
-                changes.objects.remove(key);
-            }
-        }
-        self.changes.retain(|change| {
-            !matches!(change, Change::Document(changes) if *changes == DocumentChanges::default())
-        });
-    }
-
-    #[must_use]
-    pub fn into_changes(self) -> Vec<Change> {
-        self.changes
-    }
 }
 
 pub(crate) fn on_sheet(sheet: &SheetId, area: Area) -> SheetArea {

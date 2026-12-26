@@ -1,4 +1,4 @@
-use sheetwrite_base::{Area, Axis};
+use sheetwrite_base::{Area, Axis, Lines};
 
 /// Neighbouring cells with one style.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,6 +88,40 @@ impl StyleRuns {
             Self::from_runs(after, runs)
         };
         parts.iter().map(of_part).collect()
+    }
+
+    /// The cells that get a style. One area when all of them do.
+    pub(crate) fn styled_areas(&self) -> Vec<Area> {
+        if self.runs.iter().all(|run| run.style.is_some()) {
+            return vec![self.area];
+        }
+
+        let rows = self.area.lines(Axis::Row);
+        let columns = self.area.lines(Axis::Column);
+        let (mut column, mut row) = (columns.first(), rows.first());
+        let mut areas = Vec::new();
+        for run in &self.runs {
+            let mut left = run.cell_count;
+            while left > 0 {
+                let to_end = rows.last() - row + 1;
+                let count = u32::try_from(left).map_or(to_end, |count| count.min(to_end));
+                if run.style.is_some() {
+                    let own_rows = Lines::between(Axis::Row, row, row + count - 1);
+                    let own_column = Lines::new(Axis::Column, column, 1);
+                    let part = own_rows
+                        .zip(own_column)
+                        .map(|(rows, column)| self.area.with_lines(rows).with_lines(column));
+                    areas.push(part.expect("a run lies in its area"));
+                }
+                left -= u64::from(count);
+                row += count;
+                if row > rows.last() {
+                    row = rows.first();
+                    column += 1;
+                }
+            }
+        }
+        areas
     }
 
     pub(crate) fn changes_nothing(&self) -> bool {

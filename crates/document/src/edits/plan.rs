@@ -50,8 +50,9 @@ pub(super) struct PlannedList {
     pub(super) changes: Vec<AllowedChange>,
     pub(super) written_cells: Vec<A1Reference>,
     pub(super) moved_cells: Vec<NewPlace>,
-    /// Also when no cell moved: rows can go from the end of a sheet.
-    has_moves: bool,
+    /// Something changed that no list of cells names: rows can go from the end of a sheet,
+    /// and a table can remember other keys.
+    has_unnamed_changes: bool,
     pub(super) problems: Vec<Problem>,
     pub(super) is_refused: bool,
     edit_index: u32,
@@ -66,12 +67,23 @@ impl PlannedList {
     }
 
     pub(super) const fn has_changes(&self) -> bool {
-        !self.is_refused && (self.has_moves || !self.written_cells.is_empty())
+        !self.is_refused && (self.has_unnamed_changes || !self.written_cells.is_empty())
     }
 
     pub(super) fn add_moves(&mut self, moved: impl IntoIterator<Item = NewPlace>) {
-        self.has_moves = true;
+        self.has_unnamed_changes = true;
         self.moved_cells.extend(moved);
+    }
+
+    pub(super) const fn add_unnamed_change(&mut self) {
+        self.has_unnamed_changes = true;
+    }
+
+    /// Nothing of it stays: only the problems are reported.
+    pub(super) fn forget_changes(&mut self) {
+        self.written_cells.clear();
+        self.moved_cells.clear();
+        self.has_unnamed_changes = false;
     }
 
     /// For the whole list, whatever its other edits are.
