@@ -1,6 +1,7 @@
 //! Which number format codes TEXT takes.
 
-use super::super::date::is_elapsed_unit;
+use super::date_parts::{elapsed_unit, meridiem_len};
+use super::tokens::{starts_with_general, GENERAL};
 use super::{is_date_letter, MAX_SECTIONS};
 
 const COLORS: [&str; 8] = [
@@ -122,7 +123,7 @@ impl SectionParts {
     /// hour, and a condition from the third section on.
     fn accept_bracket(&mut self, inside: &str, number: usize) -> bool {
         const LAST_WITH_CONDITION: usize = 2;
-        if !is_elapsed_unit(inside) {
+        if elapsed_unit(inside.as_bytes()).is_none() {
             let is_condition = inside.starts_with(['<', '>', '=']);
             return is_known_bracket(inside) && (number <= LAST_WITH_CONDITION || !is_condition);
         }
@@ -141,6 +142,12 @@ impl SectionParts {
         is_first && has_digit && (self.digits || self.point)
     }
 
+    /// Refuses a comma between two places of an exponent, as `0E+0,0`, but
+    /// not after a point, as `0.0E+0,0`, nor at the end, as `0E+0,`.
+    fn refuses_comma(&self, previous: Option<char>, rest: &str) -> bool {
+        self.exponent && !self.point && previous.is_some_and(is_place) && rest.starts_with(is_place)
+    }
+
     const fn conflict(&self, number: usize) -> bool {
         (self.digits && (self.text || self.date || self.colon))
             || (number == MAX_SECTIONS && (self.digits || self.date))
@@ -157,21 +164,19 @@ impl SectionParts {
 
 /// Whether a decimal point after `previous` still belongs to a date or time.
 const fn continues_date(previous: char) -> bool {
-    is_date_letter(previous)
-        || matches!(
-            previous.to_ascii_lowercase(),
-            'a' | 'b' | 'e' | 'g' | ':' | ']'
-        )
+    is_date_letter(previous) || matches!(previous, 'a' | 'A' | ':' | ']')
 }
 
-const fn is_date_code(ch: char) -> bool {
-    is_date_letter(ch)
-        || matches!(ch, 'b' | 'e' | 'G' | 'g')
-        || (!ch.is_ascii() && (ch.is_lowercase() || ch.is_uppercase()))
+const fn is_place(ch: char) -> bool {
+    matches!(ch, '0' | '#' | '?')
+}
+
+const fn is_foreign_letter(ch: char) -> bool {
+    !ch.is_ascii() && (ch.is_lowercase() || ch.is_uppercase())
 }
 
 /// True of codes TEXT refuses, such as `0 kg` without quotes.
-pub(in crate::eval) fn is_malformed(code: &str) -> bool {
+pub fn is_malformed(code: &str) -> bool {
     let mut number = 1;
     let mut parts = SectionParts::default();
     let mut chars = code.chars();
@@ -181,15 +186,9 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
         let Some(ch) = chars.next() else {
             return parts.conflict(number);
         };
-        let starts_with = |word: &str| {
-            at.get(..word.len())
-                .is_some_and(|start| start.eq_ignore_ascii_case(word))
-        };
-
         match ch {
             '"' => _ = chars.any(|next| next == '"'),
-            '\\' => _ = chars.next(),
-            '_' | '*' => {
+            '_' | '*' | '\\' => {
                 if chars.next().is_none() {
                     return true;
                 }
@@ -225,27 +224,28 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
                     chars.next();
                 }
             }
+            ',' if parts.refuses_comma(previous, chars.as_str()) => return true,
             '0' | '#' | '?' => parts.digits = true,
             ':' => parts.colon = true,
             '/' if parts.has_no_code() => return true,
             '.' => parts.point = true,
-            'G' | 'g' if starts_with("general") => {
+            'G' | 'g' if starts_with_general(at) => {
                 parts.general = true;
-                chars = at["general".len()..].chars();
+                chars = at[GENERAL.len()..].chars();
             }
-            'A' | 'a' if starts_with("am/pm") || starts_with("a/p") => {
+            'A' | 'a' if meridiem_len(at.as_bytes()) > 0 => {
                 parts.late_meridiem = parts.elapsed;
                 parts.date = true;
-                chars = at[if starts_with("a/p") { 3 } else { 5 }..].chars();
+                chars = at[meridiem_len(at.as_bytes())..].chars();
             }
-            'E' | 'e' if chars.as_str().starts_with(['+', '-']) => {
+            'E' | 'e' if !parts.date && chars.as_str().starts_with(['+', '-']) => {
                 if !parts.accept_exponent(chars.as_str()) {
                     return true;
                 }
             }
             'N' | 'n' | 'E' | 'B' => return true,
             _ => {
-                parts.date |= is_date_code(ch);
+                parts.date |= is_date_letter(ch) || is_foreign_letter(ch);
                 parts.hour |= matches!(ch, 'h' | 'H');
             }
         }

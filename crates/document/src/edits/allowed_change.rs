@@ -8,6 +8,7 @@ use sheetwrite_base::{Area, CellPos, Cut, Shift};
 
 use crate::cell_block::CellBlock;
 use crate::change::Change;
+use crate::document::without_cells::{without_cells, WithoutCells};
 use crate::document::DocumentChanges;
 use crate::edits::apply::Permissions;
 use crate::edits::closed_cells::{
@@ -19,10 +20,12 @@ use crate::edits::target::Target;
 use crate::edits::workbook::{
     area_of_block, CalculatedCells, EditedSheet, EditedWorkbook, ProtectedWorkbook,
 };
+use crate::formula::FormulaReferences;
 use crate::ids::ObjectScope;
 use crate::moved_cells::MadeBy;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::patch::ObjectPatch;
+use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::objects::for_each_area;
@@ -153,6 +156,7 @@ pub(super) struct AllowedObject {
 }
 
 /// What an edit of an object asks.
+#[derive(Clone, Copy)]
 enum LocksOfObject {
     /// One closed cell refuses it, before or after the edit. On a protected sheet, the
     /// action has to be allowed, too.
@@ -176,6 +180,21 @@ enum AskedLocks {
     Format,
     /// Those of protected ranges, but not the cells that a protected sheet locks.
     Ranges,
+}
+
+impl AskedLocks {
+    fn refused(
+        self,
+        cells: &Target<'_>,
+        workbook: &dyn ProtectedWorkbook,
+        given: &Permissions,
+    ) -> Vec<RefusedCells> {
+        match self {
+            Self::Content => refused_content(cells, workbook, given),
+            Self::Format => refused_formats(cells, workbook, given, false),
+            Self::Ranges => refused_by_ranges(cells, workbook, given),
+        }
+    }
 }
 
 /// For a protected sheet as recorded in Excel, where a rule can always be removed and a note
@@ -234,8 +253,8 @@ impl AllowedChange {
         given: &Permissions,
     ) -> Result<AllowedObject, Vec<Problem>> {
         let on_sheet = |own, action| refused_on_sheet(own, action, workbook);
-        let mut open = Vec::new();
-        let problems = match (locks_of(&object), sheet) {
+        let locks = locks_of(&object);
+        let problems = match (locks, sheet) {
             (LocksOfObject::None, _)
             | (LocksOfObject::ItsCells { .. } | LocksOfObject::Sheet(_), None) => Vec::new(),
             (LocksOfObject::Sheet(action), Some(own)) => {
@@ -246,23 +265,12 @@ impl AllowedChange {
                     return Err(vec![problem]);
                 }
 
-                let areas = object.areas().into_iter();
-                let targets = areas.map(|area| Target { sheet: own, area });
-                targets
-                    .flat_map(|cells| {
-                        let refused = match asked {
-                            AskedLocks::Content => refused_content(&cells, workbook, given),
-                            AskedLocks::Format => refused_formats(&cells, workbook, given, false),
-                            AskedLocks::Ranges => refused_by_ranges(&cells, workbook, given),
-                        };
-                        let (closed, problems) = areas_and_problems(refused);
-                        if matches!(asked, AskedLocks::Content) {
-                            let cells = cells.sheet_area(cells.area);
-                            open.extend(JudgedCells { cells, closed }.open());
-                        }
-                        problems
-                    })
-                    .collect()
+                let places = object.areas().into_iter();
+                let refused = places.flat_map(|area| {
+                    let cells = Target { sheet: own, area };
+                    asked.refused(&cells, workbook, given)
+                });
+                refused.map(|cells| cells.problem).collect()
             }
             (LocksOfObject::ItsPermission, _) => {
                 let closed = object
@@ -279,6 +287,22 @@ impl AllowedChange {
             return Err(problems);
         }
 
+        // One closed cell would have refused the object, so all of them are open.
+        let open = match (locks, sheet) {
+            (
+                LocksOfObject::ItsCells {
+                    asked: AskedLocks::Content,
+                    ..
+                },
+                Some(own),
+            ) => {
+                let cells = |area| Target { sheet: own, area }.sheet_area(area);
+                let areas = object.areas().into_iter();
+                areas.map(|area| OpenCells(cells(area))).collect()
+            }
+            _ => Vec::new(),
+        };
+
         let scope = sheet.map_or(ObjectScope::Workbook, |own| {
             ObjectScope::Sheet(own.sheet_id.clone())
         });
@@ -289,11 +313,30 @@ impl AllowedChange {
         })
     }
 
-    /// For an object that loses only cells whose locks were asked. The others that it is on
-    /// can be locked, because nothing changes for them.
-    pub(super) fn object_without(object: EditedObject, taken: &AskedCells<'_>) -> Self {
-        let scope = ObjectScope::Sheet(taken.cells().sheet_id.clone());
-        Self::of_this_person(Change::Document(object.into_changes(scope)))
+    /// Takes the cells, all of one sheet, from an object. `None` if it isn't on them. Its other
+    /// cells can be locked, because nothing changes for them.
+    pub(super) fn without_cells(
+        before: DocumentObject,
+        taken: &[AskedCells<'_>],
+        formulas: &dyn FormulaReferences,
+    ) -> Result<Option<Self>, ObjectRefusal> {
+        let Some(first) = taken.first() else {
+            return Ok(None);
+        };
+
+        let scope = ObjectScope::Sheet(first.cells().sheet_id.clone());
+        let areas: Vec<_> = taken.iter().map(|asked| asked.cells().area).collect();
+        let key = ObjectKey::of(&before, &scope);
+        let edited = match without_cells(&before, &areas, &key, formulas)? {
+            WithoutCells::Same => None,
+            WithoutCells::Gone => Some(EditedObject::Removed(before)),
+            WithoutCells::Smaller(rest) => {
+                ObjectPatch::between(scope.clone(), &before, rest.into())
+                    .map(|patch| EditedObject::Changed { before, patch })
+            }
+        };
+
+        Ok(edited.map(|object| Self::of_this_person(Change::Document(object.into_changes(scope)))))
     }
 }
 

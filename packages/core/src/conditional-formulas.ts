@@ -1,7 +1,5 @@
 // The formulas Excel defines its cell-value, text, blank, error and date
-// rules by, which the engine evaluates them as and XLSX export writes beside
-// them. Loaded on demand through `conditionalFormulas` in
-// conditional-paint-loader.ts; the XLSX codec imports it directly.
+// rules by, which XLSX export writes beside them.
 
 import { cellA1 } from "./a1.js";
 import type {

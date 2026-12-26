@@ -177,22 +177,6 @@ impl<'a> WrittenTableRef<'a> {
             },
         }
     }
-
-    pub(crate) fn heap_memory_stats(&self, out: &mut MemoryOwnerStats) {
-        let mut add_name = |name: &Cow<'_, str>| match name {
-            Cow::Borrowed(_) => {}
-            Cow::Owned(text) => out.add_payload(text.len(), text.capacity()),
-        };
-        self.table.iter().for_each(&mut add_name);
-        match &self.brackets.columns {
-            TableColumns::Whole => {}
-            TableColumns::One(name) => add_name(name),
-            TableColumns::Span(first, last) => {
-                add_name(first);
-                add_name(last);
-            }
-        }
-    }
 }
 
 /// The rows a bound reference covers, from the first on. None when the table

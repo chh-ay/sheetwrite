@@ -6,7 +6,6 @@ import { cloneColumnFilter } from "../plain-data.js";
 import type { CellScalar, ColumnFilter } from "../types/cell.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { RowGroup, Sheet, SortKey } from "../types/document.js";
-import type { ResourceOwnerBytes } from "../types/store.js";
 import {
   type EditOrigin,
   keptAfterEdit,
@@ -413,62 +412,6 @@ export class StoreViewState {
     this.order_by_sheet.delete(sheet);
     this.row_index_by_sheet.delete(sheet);
     this.engine_hidden_rows.removeSheet(sheet);
-  }
-
-  resourceOwners(): ResourceOwnerBytes[] {
-    let order_bytes = 0;
-    let order_entries = 0;
-
-    // The shown rows can be the kept or the sorted ones themselves.
-    const row_lists = new Set(this.order_by_sheet.values());
-    for (const { applied } of this.state_by_sheet.values()) {
-      if (applied.kept) row_lists.add(applied.kept);
-      if (applied.sorted) row_lists.add(applied.sorted);
-    }
-
-    for (const rows of row_lists) {
-      order_bytes += rows.byteLength;
-      order_entries += rows.length;
-    }
-
-    let inverse_bytes = 0;
-    let inverse_entries = 0;
-
-    for (const index of this.row_index_by_sheet.values()) {
-      inverse_bytes += index.storage.byteLength;
-      inverse_entries += index.storage.length;
-    }
-
-    let config_entries = 0;
-
-    for (const state of this.state_by_sheet.values()) {
-      config_entries +=
-        state.sortKeys.length + state.filters.size + state.hiddenRows.size + state.groups.length;
-    }
-
-    return [
-      {
-        owner: "js.view.order",
-        logicalBytes: order_bytes,
-        allocatedBytes: order_bytes,
-        entries: order_entries,
-        measurement: "typed-array-byte-length",
-      },
-      {
-        owner: "js.view.inverse-index",
-        logicalBytes: inverse_bytes,
-        allocatedBytes: inverse_bytes,
-        entries: inverse_entries,
-        measurement: "typed-array-byte-length",
-      },
-      {
-        owner: "js.view.configuration",
-        logicalBytes: 0,
-        allocatedBytes: 0,
-        entries: config_entries,
-        measurement: "entry-count-only",
-      },
-    ];
   }
 
   dispose(): void {

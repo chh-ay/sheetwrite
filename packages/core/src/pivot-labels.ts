@@ -3,7 +3,7 @@
 // lists dates, not serial numbers, and a currency field lists amounts. Value
 // cells take their value field's format instead (see `PivotValueField`).
 
-import { numberFormatDateKind } from "./number-format-kind.js";
+import { numberFormatDateKind } from "./number-texts.js";
 import { PIVOT_GROUP_FIELD_BASE } from "./pivot-calculations.js";
 import { sourceFieldSpan } from "./pivot-source-cells.js";
 import type { Column } from "./types/cell.js";

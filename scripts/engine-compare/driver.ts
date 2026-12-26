@@ -22,6 +22,7 @@ import { formulaTextFacts } from "./formula-text.js";
 import {
   ChangeReport,
   cellName,
+  columnName,
   inputFact,
   readRanges,
   readSaved,
@@ -35,6 +36,7 @@ import { type MarkedCells, SpillMarks } from "./spill-marks.js";
 import type {
   AreaReading,
   CellInput,
+  ConditionalRule,
   Facts,
   Observation,
   Query,
@@ -61,6 +63,21 @@ interface OneNameStore {
     bottom: number,
     right: number,
   ): boolean;
+}
+
+/** The call that the document's conditional formats replaced after 0.8. */
+interface PackedRulesStore {
+  setConditionalRules(
+    sheet: number,
+    kinds: Uint8Array,
+    bounds: Uint32Array,
+    numbers: Float64Array,
+    texts: string[],
+    flags: Uint8Array,
+    thresholds: Float64Array,
+    threshold_formulas: string[],
+    areas: Uint32Array,
+  ): void;
 }
 const REFUSED = "refused";
 const PAGED_CHUNK_ROWS = 8;
@@ -447,30 +464,36 @@ export class CaseDriver {
   }
 
   private set_rules({ sheet, rules }: Extract<Step, { op: "rules" }>): void {
-    const corners = ({ row, col, rows, cols }: Rect) => [row, col, row + rows - 1, col + cols - 1];
-    const bounds = rules.flatMap(({ areas }) => {
-      const each = areas.map(corners);
-      return [0, 1, 2, 3].map((side) =>
-        (side < 2 ? Math.min : Math.max)(...each.map((corner) => corner[side] ?? 0)),
-      );
-    });
+    const { handle, index } = this.sheet(sheet);
+    const older = this.store as object as Partial<PackedRulesStore>;
+    if (older.setConditionalRules) {
+      set_packed_rules(older as PackedRulesStore, handle, rules);
+      return;
+    }
 
-    this.store.setConditionalRules(
-      this.sheet(sheet).handle,
-      Uint8Array.from(rules, ({ kind }) => kind),
-      Uint32Array.from(bounds),
-      Float64Array.from(rules, ({ number }) => number),
-      rules.map(({ text }) => text),
-      Uint8Array.from(rules, ({ flags }) => flags),
-      new Float64Array(),
-      [],
-      // A rule over one area is sent by its bounds alone.
-      Uint32Array.from(
-        rules.flatMap(({ areas }) =>
-          areas.length === 1 ? [0] : [areas.length, ...areas.flatMap(corners)],
+    const id = sheetId(index);
+    const type = "conditionalFormat";
+    const there = JSON.parse(this.store.sheetObjects(handle, type) ?? "[]") as { id: string }[];
+    const removals = there
+      .slice(rules.length)
+      .map((rule) => ({ type, sheetId: id, remove: rule.id }));
+    const puts = rules.map(({ condition, stop, areas }, position) => ({
+      type,
+      sheetId: id,
+      put: {
+        id: `rule-${position}`,
+        areas: areas.map(
+          ({ row, col, rows, cols }) =>
+            `${columnName(col)}${row + 1}:${columnName(col + cols - 1)}${row + rows}`,
         ),
-      ),
-    );
+        priority: position + 1,
+        condition,
+        style: {},
+        stop,
+      },
+    }));
+
+    this.store.changeObjects(JSON.stringify([...puts, ...removals]), true);
   }
 
   private write_cell(handle: number, { row, col, input, style }: PlacedCell): unknown {
@@ -1453,4 +1476,43 @@ function lost_cells(losses: Uint32Array | MoveLosses): Uint32Array {
   losses.free();
 
   return cells;
+}
+
+function set_packed_rules(
+  older: PackedRulesStore,
+  handle: number,
+  rules: readonly ConditionalRule[],
+): void {
+  const corners = ({ row, col, rows, cols }: Rect) => [row, col, row + rows - 1, col + cols - 1];
+  const bounds = rules.flatMap(({ areas }) => {
+    const each = areas.map(corners);
+    return [0, 1, 2, 3].map((side) =>
+      (side < 2 ? Math.min : Math.max)(...each.map((corner) => corner[side] ?? 0)),
+    );
+  });
+  const packed = rules.map(({ condition }) => {
+    if ("formula" in condition) return { kind: 6, number: 0, text: condition.formula };
+    if ("cellValue" in condition) {
+      return { kind: 0, number: condition.cellValue.greater, text: "" };
+    }
+
+    return { kind: 9, number: 0, text: "" };
+  });
+
+  older.setConditionalRules(
+    handle,
+    Uint8Array.from(packed, ({ kind }) => kind),
+    Uint32Array.from(bounds),
+    Float64Array.from(packed, ({ number }) => number),
+    packed.map(({ text }) => text),
+    Uint8Array.from(rules, ({ stop }) => (stop ? 2 : 0)),
+    new Float64Array(),
+    [],
+    // A rule over one area is sent by its bounds alone.
+    Uint32Array.from(
+      rules.flatMap(({ areas }) =>
+        areas.length === 1 ? [0] : [areas.length, ...areas.flatMap(corners)],
+      ),
+    ),
+  );
 }
