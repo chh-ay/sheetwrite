@@ -723,7 +723,8 @@ impl Written<'_> {
 
         let mut table = table_without_rows(query.source.columns())
             .map_err(|issue| Unwritable { step: None, issue })?;
-        for (position, step) in query.steps.as_slice().iter().enumerate() {
+        for (position, saved) in query.steps.as_slice().iter().enumerate() {
+            let step = &saved.step;
             let in_step = |issue| Unwritable {
                 step: Some(position),
                 issue,

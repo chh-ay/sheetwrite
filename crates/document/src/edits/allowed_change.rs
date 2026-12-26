@@ -175,24 +175,24 @@ impl EditedObject {
         workbook: &dyn ProtectedWorkbook,
         asked: &Asked<'_>,
     ) -> Vec<RefusedCells> {
-        let Some(sheet) = sheet else {
+        let Some(own_sheet) = sheet else {
             return Vec::new();
         };
         let forbidden = locks
             .action()
-            .and_then(|action| refused_on_sheet(sheet, action, workbook, asked));
+            .and_then(|action| refused_on_sheet(own_sheet, action, workbook, asked));
         if let Some(on_sheet) = forbidden {
             return vec![on_sheet];
         }
 
         match locks {
             LocksOfObject::ItsCells { of_cells, .. } => {
-                of_cells.refused(sheet, areas, workbook, asked)
+                of_cells.refused(own_sheet, areas, workbook, asked)
             }
             LocksOfObject::ItsPermission => {
                 let before = self.before().into_iter();
                 before
-                    .filter_map(|range| refused_range(range, &sheet.sheet_id, workbook, asked))
+                    .filter_map(|range| refused_range(range, &own_sheet.sheet_id, workbook, asked))
                     .collect()
             }
             LocksOfObject::Sheet(_) | LocksOfObject::None => Vec::new(),

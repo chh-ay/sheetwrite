@@ -713,8 +713,8 @@ fn with_names() -> Workbook {
     workbook
 }
 
-fn names_seen_from(workbook: &Workbook, row: usize) -> [f64; 3] {
-    [(row, 0), (row, 2), (row + 7, 1)]
+fn names_seen_from(workbook: &Workbook, first_row: usize) -> [f64; 3] {
+    [(first_row, 0), (first_row, 2), (first_row + 7, 1)]
         .map(|(row, column)| workbook.store().get_cell(0, row, column).num())
 }
 

@@ -24,6 +24,10 @@ fn edit_of(action: &str, object_type: &str, rest: &str) -> String {
     format!(r#"{{"action":"{action}","sheetName":"Data","type":"{object_type}",{rest}}}"#)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one table of edits for every kind of object"
+)]
 #[test]
 fn edits_of_objects_are_undone_and_redone() {
     let changed_rule = r#""id":"o","object":{"condition":{"formula":"=$A2>5"}}"#;

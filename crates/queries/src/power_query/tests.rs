@@ -154,7 +154,7 @@ fn exported_sections_import_to_the_same_queries() {
 fn a_query_with_a_step_that_cannot_run_is_exported_as_an_error() {
     let join = r#"{"join":{"queryId":"Rates","kind":"inner","keys":[{"leftColumnId":"A","rightColumnId":"A"}]}}"#;
     for step in [join, r#"{"select":["B"]}"#] {
-        let section = emit_section(&[query("Q", ONE_HOST_COLUMN, step)]);
+        let section = emit_section(&[query("Q", ONE_HOST_COLUMN, &[step])]);
 
         assert!(section.losses.contains(&Loss {
             query: 0,
