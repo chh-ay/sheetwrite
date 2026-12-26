@@ -139,7 +139,8 @@ function slop_areas(rule: ConditionalFormatRule): string[] {
 /**
  * Replaces the conditional formats of a sheet in the engine. Returns whether it has them now:
  * it doesn't while their code is loading, which this has asked for. A format that the engine
- * refuses is left out with a warning, and the others are kept.
+ * refuses never holds and gives a warning. It keeps its place, because a window names the
+ * formats by their position.
  */
 export function slop_send_conditional_formats(
   store: CellStore,
@@ -184,15 +185,15 @@ export function slop_send_conditional_formats(
   if (refused === undefined) return true;
 
   if (removals.length > 0) refusal(removals);
-  const known = new Set(there.map(({ id }) => id));
   for (const change of puts) {
     const code = refusal([change]);
     if (code === undefined) continue;
 
-    const { id, priority } = change.put;
-    if (known.has(id)) refusal([{ type, sheetId, remove: id }]);
+    const { put } = change;
+    const never = { areas: put.areas.slice(0, 1), condition: { formula: "=FALSE" }, stop: false };
+    refusal([{ ...change, put: { ...put, ...never } }]);
     console.warn(
-      `Sheetwrite: conditional format ${priority} of sheet "${sheetId}" was left out (${code})`,
+      `Sheetwrite: conditional format ${put.priority} of sheet "${sheetId}" was left out (${code})`,
     );
   }
 
