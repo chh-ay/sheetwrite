@@ -61,7 +61,6 @@ mod formula_slots;
 mod formula_tokens;
 mod formula_xlsx;
 mod graph;
-mod memory;
 mod permute;
 mod pivot;
 mod query;

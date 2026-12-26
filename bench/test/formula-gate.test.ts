@@ -11,7 +11,7 @@ import { must } from "./gate-fixtures.js";
 
 const MATRIX = expectedFormulaWorkloadKeys("full");
 const WORKLOAD = "workload=xlookup-many;size=1000";
-const BYTE_ROW = `${WORKLOAD}.allocation.retainedBytes`;
+const BYTE_ROW = `${WORKLOAD}.allocation.peakTransientBytes`;
 const ENGINE_DIGEST = "a".repeat(64);
 const BASE_BYTES = 1024;
 const PAIRS = 7;
@@ -23,7 +23,7 @@ function capture(duration_ms: number, workload_ms = duration_ms): FormulaGateCap
   const bytes: Record<string, number> = {};
   for (const key of MATRIX) {
     timings[key] = key === WORKLOAD ? workload_ms : duration_ms;
-    bytes[`${key}.allocation.retainedBytes`] = BASE_BYTES;
+    bytes[`${key}.allocation.peakTransientBytes`] = BASE_BYTES;
   }
   return { engineDigest: ENGINE_DIGEST, timings, bytes, skipped: {} };
 }

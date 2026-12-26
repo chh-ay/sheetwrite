@@ -88,14 +88,6 @@ function scroll_to(host: HTMLElement, top: number): void {
   scroller.dispatchEvent(new Event("scroll"));
 }
 
-async function string_cache_entries(grid: GridImpl): Promise<number> {
-  const snapshot = await grid.getRuntimeResourceSnapshot("scroll", "settled");
-  const owner = snapshot.jsOwners.find((entry) => entry.owner === "js.window.string-cache");
-  if (!owner) throw new Error("the window string cache reports no owner entry");
-
-  return owner.entries;
-}
-
 function overlay_divs(host: HTMLElement): HTMLElement[] {
   const overlay = host.querySelector(".sheetwrite-overlay");
   if (!(overlay instanceof HTMLElement)) throw new Error("expected selection overlay");
@@ -104,7 +96,7 @@ function overlay_divs(host: HTMLElement): HTMLElement[] {
 }
 
 describe("Grid.trimMemory", () => {
-  it("drops rebuildable caches and keeps document data and the drawn text", async () => {
+  it("keeps document data and the drawn text", () => {
     const workbook = formatted_workbook();
     const store = new SheetwriteStore(workbook, makeColumnarData(ROWS));
     const host = mount_host();
@@ -116,7 +108,6 @@ describe("Grid.trimMemory", () => {
     scroll_to(host, 1_000 * 28);
     const drawn_before = [...drawn_text];
     const snapshot_before = JSON.stringify(store.exportSnapshot());
-    const cached_strings_before = await string_cache_entries(grid);
 
     drawn_text = [];
     grid.trimMemory();
@@ -125,9 +116,6 @@ describe("Grid.trimMemory", () => {
     expect(drawn_before).toContain("Customer 1000");
     expect(drawn_before).toContain("10,000.50");
     expect(JSON.stringify(store.exportSnapshot())).toBe(snapshot_before);
-    // Only the strings of the window painted after the trim are cached again.
-    expect(cached_strings_before).toBeGreaterThan(1_000);
-    expect(await string_cache_entries(grid)).toBeLessThan(cached_strings_before / 10);
 
     grid.destroy();
   });

@@ -659,8 +659,4 @@ impl HashIndex {
             .iter()
             .map(|&entry| usize_from_u32(key_index(u128::from(entry))))
     }
-
-    pub(super) const fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
-        stats.add_vec::<u64>(self.entries.len(), self.entries.capacity());
-    }
 }

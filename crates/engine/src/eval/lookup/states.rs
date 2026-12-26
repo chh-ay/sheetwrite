@@ -1,7 +1,5 @@
 //! What one pass knows about the lists its lookups search.
 
-use std::cell::OnceCell;
-
 use super::ListPart;
 use super::SearchState;
 use super::StorageRange;
@@ -74,13 +72,6 @@ impl LookupRangeState {
     pub(crate) const fn index_bytes(&mut self) -> &mut usize {
         &mut self.index_bytes
     }
-
-    fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
-        let indexes = [&self.search.equal, &self.search.letters];
-        for index in indexes.into_iter().filter_map(OnceCell::get) {
-            index.add_memory_stats(stats);
-        }
-    }
 }
 
 impl RememberedLists {
@@ -128,13 +119,6 @@ impl RememberedLists {
         self.lists.clear();
         self.oldest = 0;
     }
-
-    pub(crate) fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
-        stats.add_vec::<RememberedList>(self.lists.len(), self.lists.capacity());
-        for state in self.lists.iter().flat_map(|list| &list.parts) {
-            state.add_memory_stats(stats);
-        }
-    }
 }
 
 impl LookupStates {
@@ -175,13 +159,5 @@ impl LookupStates {
     /// keeps it.
     pub(crate) fn release(&mut self) {
         self.states = Vec::new();
-    }
-
-    pub(crate) fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
-        stats.add_vec::<u32>(self.slots.len(), self.slots.capacity());
-        stats.add_vec::<(u32, LookupRangeState)>(self.states.len(), self.states.capacity());
-        for (_, state) in &self.states {
-            state.add_memory_stats(stats);
-        }
     }
 }

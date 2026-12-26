@@ -138,8 +138,8 @@ impl Workbook {
         then: impl FnOnce(OpenWorkbook<'_>) -> T,
     ) -> (T, Option<MadeEdit>) {
         let numbers = &self.numbers;
-        let read_typing = |text: &str, is_text_cell: bool, locale: &str| {
-            numbers.typed_input(text, is_text_cell, locale)
+        let read_typing = |text: &str, cell_format: Option<&str>, locale: &str| {
+            numbers.typed_input(text, cell_format, locale)
         };
 
         let mut made = None;

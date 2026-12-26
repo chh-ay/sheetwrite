@@ -135,6 +135,8 @@ export interface BeginEditOptions {
    * where arrows move the caret. F2 switches between the two.
    */
   entering: boolean;
+  /** The cell has a percent format, so a new entry gets its sign with the first digit. */
+  percent: boolean;
   rect: EditRect;
   /** Accessible name derived from the semantic or positional column header. */
   label: string;
@@ -206,6 +208,9 @@ function is_edit_surface(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(`[${EDIT_SURFACE_ATTRIBUTE}]`) !== null;
 }
 
+/** A text whose first digit has nothing before it but a sign. */
+const STARTS_WITH_DIGIT = /^[-+]?\d/;
+
 /** Whether `event` typed text, not deleted, pasted or composed it. */
 function typed_text(event: Event): boolean {
   return event instanceof InputEvent && !event.isComposing && event.inputType === "insertText";
@@ -240,6 +245,8 @@ export class EditController {
    * then stores the entry's own letter case, as Excel does.
    */
   private completion: string | null = null;
+  /** Excel's `%` of a new entry in a percent cell, which the first digit brings. */
+  private percent_sign: "none" | "waiting" | "added" = "none";
   /** The mode `onMode` last reported. */
   private reported_mode: EditorMode | null = null;
   /** A refused formula's message is open: commits and blur wait for it. */
@@ -337,7 +344,15 @@ export class EditController {
       ta.setSelectionRange(end, end);
       this.reveal_line_end(ta, opts);
     }
+    // Typing over a cell starts a new entry, F2 and Backspace don't. A phone has no key
+    // to type over a cell, so there a tap that opens an empty one counts.
+    const is_new = (): boolean =>
+      opts.entering
+        ? opts.initial.length === 1
+        : opts.initial === "" && matchMedia("(pointer: coarse)").matches;
+    this.percent_sign = opts.percent && opts.focus && is_new() ? "waiting" : "none";
     // The key that opened the editor is the first typed character.
+    this.write_percent_sign(ta);
     if (opts.focus && opts.entering) this.auto_complete(ta);
     if (opts.focus) this.attach_assist();
     this.report_mode();
@@ -666,6 +681,7 @@ export class EditController {
     this.before_reference = null;
     this.completion = null;
     if (!this.composing) {
+      this.write_percent_sign(ta);
       if (typed_text(event)) this.auto_complete(ta);
       else this.opts?.complete?.complete(ta, false);
     }
@@ -675,6 +691,26 @@ export class EditController {
     this.picker?.sync(ta.value);
     this.report_mode();
   };
+
+  /**
+   * Adds Excel's `%` behind the caret with the first digit, so `7` is 7% in a percent
+   * cell, and lets a typed `%` take its place.
+   */
+  private write_percent_sign(ta: HTMLTextAreaElement): void {
+    const { value, selectionStart: caret } = ta;
+    if (this.percent_sign === "added" && value.endsWith("%%")) {
+      this.percent_sign = "none";
+      ta.value = value.slice(0, -1);
+      ta.setSelectionRange(caret, caret);
+    } else if (this.percent_sign === "waiting" && /\d/.test(value)) {
+      this.percent_sign = "none";
+      if (!STARTS_WITH_DIGIT.test(value) || value.includes("%")) return;
+
+      this.percent_sign = "added";
+      ta.value = `${value}%`;
+      ta.setSelectionRange(caret, caret);
+    }
+  }
 
   /** AutoComplete (`autocomplete.ts`): complete the text, with the added text selected. */
   private auto_complete(ta: HTMLTextAreaElement): void {
@@ -732,6 +768,8 @@ export class EditController {
     const opts = this.opts;
     const ta = this.textarea;
     if (!opts || !ta || this.refusing) return false;
+    // A phone's keyboard may still be composing the number.
+    this.write_percent_sign(ta);
     const completion = this.completion;
     let value =
       completion !== null && ta.value.toLowerCase() === completion.toLowerCase()
@@ -818,6 +856,7 @@ export class EditController {
     const ta = this.textarea;
     if (ta === null || this.composing || this.completion !== null) return;
     const before = ta.value;
+    this.write_percent_sign(ta);
     this.auto_complete(ta);
     if (ta.value === before) return;
     this.resize();
