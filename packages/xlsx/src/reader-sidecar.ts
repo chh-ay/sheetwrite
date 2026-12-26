@@ -83,6 +83,8 @@ export interface SheetwriteMetadata {
    * 0.8. That version wrote a `text` column as General, so General in the file isn't an edit there.
    */
   readonly formatsFromType: ReadonlySet<Column>;
+  /** Another program has saved the file since. It may have moved cells, and deleted things on purpose. */
+  readonly savedByOthers: boolean;
 }
 
 export function metadataFromSheet(
@@ -111,7 +113,11 @@ export function metadataFromSheet(
     const read = readableMetadata(today, context);
     if ("snapshot" in read) {
       const formats_from_type = columnsWithNewFormat(saved, read.snapshot);
-      return { snapshot: read.snapshot, formatsFromType: formats_from_type };
+      return {
+        snapshot: read.snapshot,
+        formatsFromType: formats_from_type,
+        savedByOthers: !sheet.beginsAsMetadata,
+      };
     }
     reason = read.fault;
   } catch (error) {
