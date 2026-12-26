@@ -8,6 +8,7 @@ use sheetwrite_base::{Area, CellPos, Cut, Shift};
 
 use crate::cell_block::CellBlock;
 use crate::change::Change;
+use crate::document::without_cells::{without_cells, WithoutCells};
 use crate::document::DocumentChanges;
 use crate::edits::apply::Permissions;
 use crate::edits::closed_cells::{
@@ -19,10 +20,12 @@ use crate::edits::target::Target;
 use crate::edits::workbook::{
     area_of_block, CalculatedCells, EditedSheet, EditedWorkbook, ProtectedWorkbook,
 };
+use crate::formula::FormulaReferences;
 use crate::ids::ObjectScope;
 use crate::moved_cells::MadeBy;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::patch::ObjectPatch;
+use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::objects::for_each_area;
@@ -294,11 +297,30 @@ impl AllowedChange {
         })
     }
 
-    /// For an object that loses only cells whose locks were asked. The others that it is on
-    /// can be locked, because nothing changes for them.
-    pub(super) fn object_without(object: EditedObject, taken: &AskedCells<'_>) -> Self {
-        let scope = ObjectScope::Sheet(taken.cells().sheet_id.clone());
-        Self::of_this_person(Change::Document(object.into_changes(scope)))
+    /// Takes the cells, all of one sheet, from an object. `None` if it isn't on them. Its other
+    /// cells can be locked, because nothing changes for them.
+    pub(super) fn without_cells(
+        before: DocumentObject,
+        taken: &[AskedCells<'_>],
+        formulas: &dyn FormulaReferences,
+    ) -> Result<Option<Self>, ObjectRefusal> {
+        let Some(first) = taken.first() else {
+            return Ok(None);
+        };
+
+        let scope = ObjectScope::Sheet(first.cells().sheet_id.clone());
+        let areas: Vec<_> = taken.iter().map(|asked| asked.cells().area).collect();
+        let key = ObjectKey::of(&before, &scope);
+        let edited = match without_cells(&before, &areas, &key, formulas)? {
+            WithoutCells::Same => None,
+            WithoutCells::Gone => Some(EditedObject::Removed(before)),
+            WithoutCells::Smaller(rest) => {
+                ObjectPatch::between(scope.clone(), &before, rest.into())
+                    .map(|patch| EditedObject::Changed { before, patch })
+            }
+        };
+
+        Ok(edited.map(|object| Self::of_this_person(Change::Document(object.into_changes(scope)))))
     }
 }
 

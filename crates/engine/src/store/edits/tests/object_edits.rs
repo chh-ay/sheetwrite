@@ -464,6 +464,7 @@ fn a_locked_cell_of_the_first_rule_doesnt_stop_a_second_one_beside_it() {
 }
 
 /// `session-protected-things`: whether Excel makes the edit on a locked cell and on an open one.
+#[expect(clippy::too_many_lines, reason = "one table of recorded edits")]
 #[test]
 fn a_protected_sheet_allows_the_edits_of_objects_that_excel_allows() {
     const CELL_FORMATS: &str = "allowsFormattingCells";

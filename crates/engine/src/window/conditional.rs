@@ -77,19 +77,15 @@ pub(super) fn cond_matches_for_window<F: Fn(usize) -> u32>(
 
     let first_col = columns.iter().copied().min().unwrap_or_default();
     let last_col = columns.iter().copied().max().unwrap_or_default();
-    let mut active = Vec::new();
-    let mut reaching = Vec::new();
-    for (index, rule) in rules.iter().enumerate() {
+    let in_window = rules.iter().enumerate().filter(|(_, rule)| {
         let (first, last) = (rule.bounds.first(), rule.bounds.last());
-        if first.row.index() <= rows.last
+        first.row.index() <= rows.last
             && last.row.index() >= rows.first
             && first.col.index() <= last_col
             && last.col.index() >= first_col
-        {
-            active.push(index as u32);
-            reaching.push(rule);
-        }
-    }
+    });
+    let (active, reaching): (Vec<u32>, Vec<_>) =
+        in_window.map(|(index, rule)| (index as u32, rule)).unzip();
     if active.is_empty() {
         return CondWindow::default();
     }
@@ -124,17 +120,11 @@ pub(super) fn cond_matches_for_window<F: Fn(usize) -> u32>(
         if let Some(RangeStats::Thresholds(thresholds)) = stats.as_deref() {
             values.extend_from_slice(thresholds);
         }
-        let own_columns = rule.bounds.lines(Axis::Column);
-        let covered = window.columns.iter().copied();
-        let columns = at_most(
-            window.columns.len(),
-            covered.filter(|(_, column)| own_columns.contains(column.index())),
-        );
         let reaching_rule = ReachingRule {
             local,
             rule,
             stats,
-            columns,
+            columns: window.columns_under(rule),
         };
         window.mark(&reaching_rule, &mut results, &mut marks);
     }
@@ -198,6 +188,15 @@ struct ShownWindow<'a> {
 }
 
 impl ShownWindow<'_> {
+    fn columns_under(&self, rule: &FormatRule) -> Vec<(usize, Col)> {
+        let own = rule.bounds.lines(Axis::Column);
+        let all = self.columns.iter().copied();
+        at_most(
+            self.columns.len(),
+            all.filter(|(_, column)| own.contains(column.index())),
+        )
+    }
+
     /// Rule by rule, so that the inner loop has little left to do but the test.
     fn mark(&self, reaching: &ReachingRule<'_>, results: &mut FormulaResults, marks: &mut Marks) {
         let own_rows = reaching.rule.bounds.lines(Axis::Row);
