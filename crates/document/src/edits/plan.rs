@@ -201,11 +201,10 @@ impl Planner<'_> {
                 return Ok(());
             }
             CellInputs::One(value) => {
-                for &area in address.areas() {
-                    let area = self.used_part(&sheet, area, sheet.stored);
+                for &named in address.areas() {
                     let target = Target {
                         sheet: &sheet,
-                        area,
+                        area: self.used_part(&sheet, named, sheet.stored),
                     };
                     is_all_there &= self.write_one(&target, &value)?;
                 }
@@ -292,11 +291,10 @@ impl Planner<'_> {
         let written_at = address.areas().first().map(|area| area.first());
         let mut is_all_there = true;
 
-        for &area in address.areas() {
-            let area = self.used_part(&sheet, area, sheet.stored);
+        for &named in address.areas() {
             let target = Target {
                 sheet: &sheet,
-                area,
+                area: self.used_part(&sheet, named, sheet.stored),
             };
             is_all_there &= self.type_into(&target, text, written_at)?;
         }
