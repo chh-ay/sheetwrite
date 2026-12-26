@@ -2,9 +2,10 @@
 //! Excel file, which has only names. Only the engine can do it, because the names stand in DAX, too.
 
 use sheetwrite_document::{
-    CalculatedColumn, ColumnId, DateTable, DaxFormula, Hierarchy, HierarchyLevels, Measure,
-    ModelColumn, ModelName, ObjectId, ObjectType, Problem, ProblemCode, ProblemObject,
-    Relationship,
+    CalculatedColumn, ColumnId, DateTable, DaxFormula, Document, DocumentRefusal, Hierarchy,
+    HierarchyLevels, MadeBy, Measure, ModelColumn, ModelName, ObjectChange, ObjectChanges,
+    ObjectId, ObjectRefusal, ObjectScope, ObjectType, OnDemandObject, Problem, ProblemCode,
+    ProblemObject, Relationship,
 };
 use sheetwrite_xlsx::{
     ColumnName, Definitions, FormulaDefinition, HierarchyDefinition, RelationshipDefinition,
@@ -52,70 +53,129 @@ struct FromExcel<'a> {
     tables: &'a [ModelTable],
     /// What this program saved beside Excel's model: from here an object has its old id.
     saved: &'a ModelObjects,
-    objects: ModelObjects,
-    problems: Vec<Problem>,
+    /// Has only the objects of the model, to ask its rules.
+    document: Document,
+    read: ReadModel,
 }
 
-/// The objects of a file, and what can't be used of it. Such an object costs only itself.
+/// The model of a file. An object that can't be used costs only itself.
+#[derive(Debug, Default)]
+pub(crate) struct ReadModel {
+    pub(crate) objects: ModelObjects,
+    /// What can't be used, as the file has it. A file that is written anew has to have it again.
+    pub(crate) unread: Definitions,
+    /// Why, for each of them.
+    pub(crate) problems: Vec<Problem>,
+}
+
 pub(crate) fn objects_from_excel(
     definitions: &Definitions,
     tables: &[ModelTable],
     saved: &ModelObjects,
-) -> (ModelObjects, Vec<Problem>) {
+) -> ReadModel {
     let mut reader = FromExcel {
         tables,
         saved,
-        objects: ModelObjects::default(),
-        problems: Vec::new(),
+        document: Document::default(),
+        read: ReadModel::default(),
     };
     reader.read(definitions);
-    (reader.objects, reader.problems)
+    reader.read
 }
 
 impl FromExcel<'_> {
     fn read(&mut self, definitions: &Definitions) {
         // Hierarchies can name calculated columns, so those come first.
         for table in &definitions.tables {
+            self.read.unread.tables.push(TableDefinition {
+                name: table.name.clone(),
+                ..TableDefinition::default()
+            });
             for (position, column) in (0..).zip(&table.calculated_columns) {
-                let read = self.calculated_column(column, position);
-                self.keep(read, |objects| &mut objects.calculated_columns);
+                let what = || format!("The calculated column {}[{}]", column.table, column.name);
+                let read = self.calculated_column(column, position, &what);
+                if let Some(object) = self.allowed(read, &what, OnDemandObject::CalculatedColumn) {
+                    self.read.objects.calculated_columns.push(object);
+                } else if let Some(unread) = self.read.unread.tables.last_mut() {
+                    unread.calculated_columns.push(column.clone());
+                }
             }
         }
 
-        for table in &definitions.tables {
+        for (index, table) in definitions.tables.iter().enumerate() {
             for hierarchy in &table.hierarchies {
-                let read = self.hierarchy(&table.name, hierarchy);
-                self.keep(read, |objects| &mut objects.hierarchies);
+                let what = || format!("The hierarchy {}[{}]", table.name, hierarchy.name);
+                let read = self.hierarchy(&table.name, hierarchy, &what);
+                match self.allowed(read, &what, OnDemandObject::Hierarchy) {
+                    Some(object) => self.read.objects.hierarchies.push(object),
+                    None => self.read.unread.tables[index]
+                        .hierarchies
+                        .push(hierarchy.clone()),
+                }
             }
             if let Some(column) = &table.date_column {
-                let read = self.date_table(&table.name, column);
-                self.keep(read, |objects| &mut objects.date_tables);
+                let what = || format!("The mark of the date table {}", table.name);
+                let read = self.date_table(&table.name, column, &what);
+                match self.allowed(read, &what, OnDemandObject::DateTable) {
+                    Some(object) => self.read.objects.date_tables.push(object),
+                    None => self.read.unread.tables[index].date_column = Some(column.clone()),
+                }
             }
         }
         for relationship in &definitions.relationships {
-            let read = self.relationship(relationship);
-            self.keep(read, |objects| &mut objects.relationships);
+            let what = || {
+                let (foreign, primary) = (&relationship.foreign_key, &relationship.primary_key);
+                format!(
+                    "The relationship from {}[{}] to {}[{}]",
+                    foreign.table, foreign.column, primary.table, primary.column
+                )
+            };
+            let read = self.relationship(relationship, &what);
+            match self.allowed(read, &what, OnDemandObject::Relationship) {
+                Some(object) => self.read.objects.relationships.push(object),
+                None => self.read.unread.relationships.push(relationship.clone()),
+            }
         }
         for measure in &definitions.measures {
-            let read = self.measure(measure);
-            self.keep(read, |objects| &mut objects.measures);
+            let what = || format!("The measure {}", measure.name);
+            let read = self.measure(measure, &what);
+            match self.allowed(read, &what, OnDemandObject::Measure) {
+                Some(object) => self.read.objects.measures.push(object),
+                None => self.read.unread.measures.push(measure.clone()),
+            }
         }
     }
 
-    fn keep<T>(&mut self, read: Translated<T>, list: fn(&mut ModelObjects) -> &mut Vec<T>) {
-        match read {
-            Ok(object) => list(&mut self.objects).push(object),
-            Err(problem) => self.problems.push(problem),
-        }
+    /// `None` for an object that can't be used, whose problem is noted.
+    fn allowed<T: Clone>(
+        &mut self,
+        read: Translated<T>,
+        what: &dyn Fn() -> String,
+        into_object: fn(T) -> OnDemandObject,
+    ) -> Option<T> {
+        let allowed = read.and_then(|object| {
+            let change = ObjectChange::Put {
+                scope: ObjectScope::Workbook,
+                object: into_object(object.clone()).into(),
+            };
+            let changes = ObjectChanges::new(vec![change]).unwrap_or_default();
+            self.document
+                .change_tabs_and_objects(Vec::new(), changes, MadeBy::ThisPerson)
+                .map_err(|refusal| unused(what, reason(&refusal)))?;
+            Ok(object)
+        });
+        allowed
+            .map_err(|problem| self.read.problems.push(problem))
+            .ok()
     }
 
     fn calculated_column(
         &self,
         column: &FormulaDefinition,
         position: u32,
+        what: &dyn Fn() -> String,
     ) -> Translated<CalculatedColumn> {
-        let what = || format!("The calculated column {}[{}]", column.table, column.name);
-        let table_id = self.table(&column.table, &what)?.id.clone();
+        let table_id = self.table(&column.table, what)?.id.clone();
         let is_it =
             |one: &&CalculatedColumn| one.table_id == table_id && one.name.as_str() == column.name;
         let known = self.saved.calculated_columns.iter().find(is_it);
@@ -123,41 +183,42 @@ impl FromExcel<'_> {
 
         Ok(CalculatedColumn {
             id: id.unwrap_or_else(|| self.new_id("calculated-column"))?,
-            name: model_name(&column.name, &what)?,
-            formula: self.formula_from_excel(&column.formula, &what)?,
+            name: model_name(&column.name, what)?,
+            formula: self.formula_from_excel(&column.formula, what)?,
             table_id,
             position,
         })
     }
 
-    fn measure(&self, measure: &FormulaDefinition) -> Translated<Measure> {
-        let what = || format!("The measure {}", measure.name);
+    fn measure(
+        &self,
+        measure: &FormulaDefinition,
+        what: &dyn Fn() -> String,
+    ) -> Translated<Measure> {
         let is_it = |one: &&Measure| same_name(one.name.as_str(), &measure.name);
         let known = self.saved.measures.iter().find(is_it);
         let id = known.map(|one| Ok(one.id.clone()));
 
         Ok(Measure {
             id: id.unwrap_or_else(|| self.new_id("measure"))?,
-            name: model_name(&measure.name, &what)?,
-            table_id: self.table(&measure.table, &what)?.id.clone(),
-            formula: self.formula_from_excel(&measure.formula, &what)?,
+            name: model_name(&measure.name, what)?,
+            table_id: self.table(&measure.table, what)?.id.clone(),
+            formula: self.formula_from_excel(&measure.formula, what)?,
         })
     }
 
-    fn relationship(&self, relationship: &RelationshipDefinition) -> Translated<Relationship> {
+    fn relationship(
+        &self,
+        relationship: &RelationshipDefinition,
+        what: &dyn Fn() -> String,
+    ) -> Translated<Relationship> {
         let RelationshipDefinition {
             foreign_key,
             primary_key,
             is_inactive,
         } = relationship;
-        let what = || {
-            format!(
-                "The relationship from {}[{}] to {}[{}]",
-                foreign_key.table, foreign_key.column, primary_key.table, primary_key.column
-            )
-        };
-        let foreign = self.column(foreign_key, &what)?;
-        let primary = self.column(primary_key, &what)?;
+        let foreign = self.column(foreign_key, what)?;
+        let primary = self.column(primary_key, what)?;
         let is_it = |one: &&Relationship| one.foreign_key == foreign && one.primary_key == primary;
         let known = self.saved.relationships.iter().find(is_it);
         let id = known.map(|one| Ok(one.id.clone()));
@@ -170,29 +231,37 @@ impl FromExcel<'_> {
         })
     }
 
-    fn date_table(&self, table: &str, column: &str) -> Translated<DateTable> {
-        let what = || format!("The mark of the date table {table}");
+    fn date_table(
+        &self,
+        table: &str,
+        column: &str,
+        what: &dyn Fn() -> String,
+    ) -> Translated<DateTable> {
         let name = ColumnName {
             table: table.to_owned(),
             column: column.to_owned(),
         };
-        let found = self.column(&name, &what)?;
+        let found = self.column(&name, what)?;
         Ok(DateTable {
             id: found.table_id,
             column_id: found.column_id,
         })
     }
 
-    fn hierarchy(&self, table: &str, hierarchy: &HierarchyDefinition) -> Translated<Hierarchy> {
+    fn hierarchy(
+        &self,
+        table: &str,
+        hierarchy: &HierarchyDefinition,
+        what: &dyn Fn() -> String,
+    ) -> Translated<Hierarchy> {
         let HierarchyDefinition { name, levels } = hierarchy;
-        let what = || format!("The hierarchy {table}[{name}]");
-        let table_id = self.table(table, &what)?.id.clone();
+        let table_id = self.table(table, what)?.id.clone();
         let level = |column: &String| {
             let place = ColumnName {
                 table: table.to_owned(),
                 column: column.clone(),
             };
-            Ok(self.column(&place, &what)?.column_id)
+            Ok(self.column(&place, what)?.column_id)
         };
         let columns = levels.iter().map(level).collect::<Translated<Vec<_>>>()?;
         let is_it = |one: &&Hierarchy| one.table_id == table_id && one.name.as_str() == name;
@@ -201,9 +270,9 @@ impl FromExcel<'_> {
 
         Ok(Hierarchy {
             id: id.unwrap_or_else(|| self.new_id("hierarchy"))?,
-            name: model_name(name, &what)?,
+            name: model_name(name, what)?,
             levels: HierarchyLevels::new(columns)
-                .ok_or_else(|| unused(&what, "has a column twice, or too many of them"))?,
+                .ok_or_else(|| unused(what, "has a column twice, or too many of them"))?,
             table_id,
         })
     }
@@ -217,7 +286,7 @@ impl FromExcel<'_> {
         let table = self.table(&name.table, what)?;
         let of_table = table.columns.iter().find(|one| one.name == name.column);
         let calculated = || {
-            let mut columns = self.objects.calculated_columns.iter();
+            let mut columns = self.read.objects.calculated_columns.iter();
             let found =
                 columns.find(|one| one.table_id == table.id && one.name.as_str() == name.column)?;
             ColumnId::new(found.id.as_str())
@@ -252,7 +321,7 @@ impl FromExcel<'_> {
     /// An id that nothing saved and nothing read so far has.
     fn new_id(&self, kind: &str) -> Translated<ObjectId> {
         let is_free = |id: &ObjectId| {
-            let known = [self.saved, &self.objects];
+            let known = [self.saved, &self.read.objects];
             known.iter().all(|objects| !objects.has_id(id))
         };
         let mut ids = (1_u32..).filter_map(|number| ObjectId::new(&format!("{kind}-{number}")));
@@ -275,6 +344,22 @@ impl ModelObjects {
             || measures.iter().any(|one| one.id == *id)
             || calculated_columns.iter().any(|one| one.id == *id)
             || hierarchies.iter().any(|one| one.id == *id)
+    }
+}
+
+const fn reason(refusal: &DocumentRefusal) -> &'static str {
+    match refusal {
+        DocumentRefusal::Object(ObjectRefusal::NameTaken(_)) => "has the name of another one",
+        DocumentRefusal::Object(ObjectRefusal::RelatesTableToItself(_)) => {
+            "leads from a table to itself"
+        }
+        DocumentRefusal::Object(
+            ObjectRefusal::ColumnsAlreadyRelated(_)
+            | ObjectRefusal::TablesAlreadyRelated(_)
+            | ObjectRefusal::ClosesRelationshipCycle(_),
+        ) => "would connect two tables a second time",
+        DocumentRefusal::Object(ObjectRefusal::TooMany(_)) => "is one too many",
+        _ => "can't be used here",
     }
 }
 

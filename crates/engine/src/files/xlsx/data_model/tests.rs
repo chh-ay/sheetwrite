@@ -91,9 +91,9 @@ fn a_model_comes_back_from_the_names_of_a_file_as_it_was() {
         "VAR Loaded2 = 1 RETURN SUMX('Größe', Loaded2) + COUNTA('Größe'[Area])"
     );
 
-    let (read, problems) = objects_from_excel(&written, &tables, &objects());
-    assert_eq!(read, objects());
-    assert_eq!(messages(&problems), [""; 0]);
+    let read = objects_from_excel(&written, &tables, &objects());
+    assert_eq!(read.objects, objects());
+    assert_eq!(messages(&read.problems), [""; 0]);
 }
 
 #[test]
@@ -103,29 +103,35 @@ fn an_object_of_a_file_that_cannot_be_used_costs_only_itself() {
         name: name.to_owned(),
         formula: formula.to_owned(),
     };
+    let relationship = |foreign: &str, primary: &str| RelationshipDefinition {
+        foreign_key: ColumnName {
+            table: "Sales".to_owned(),
+            column: foreign.to_owned(),
+        },
+        primary_key: ColumnName {
+            table: "Größe".to_owned(),
+            column: primary.to_owned(),
+        },
+        is_inactive: false,
+    };
     let definitions = Definitions {
         measures: vec![
             measure("New", "SUM(Sales[Units])"),
             measure("Odd", "NOSUCHFUNCTION(Sales[Units])"),
             measure("Newer", "COUNTROWS('Größe')"),
         ],
-        relationships: vec![RelationshipDefinition {
-            foreign_key: ColumnName {
-                table: "Sales".to_owned(),
-                column: "Gone".to_owned(),
-            },
-            primary_key: ColumnName {
-                table: "Größe".to_owned(),
-                column: "Region".to_owned(),
-            },
-            is_inactive: false,
-        }],
+        relationships: vec![
+            relationship("Gone", "Region"),
+            relationship("Region", "Region"),
+            relationship("Units", "Area"),
+        ],
         ..Definitions::default()
     };
-    let (read, problems) = objects_from_excel(&definitions, &tables(), &objects());
+    let read = objects_from_excel(&definitions, &tables(), &objects());
 
     // `measure-1` belongs to a measure that was saved beside the model.
     let measures: Vec<_> = read
+        .objects
         .measures
         .iter()
         .map(|one| [one.id.as_str(), one.formula.as_str()])
@@ -138,12 +144,19 @@ fn an_object_of_a_file_that_cannot_be_used_costs_only_itself() {
         ]
     );
     assert_eq!(
-        messages(&problems),
+        messages(&read.problems),
         [
             "The relationship from Sales[Gone] to Größe[Region] names a column that isn't there, so it was left out.",
+            "The relationship from Sales[Units] to Größe[Area] would connect two tables a second time, so it was left out.",
             "The measure Odd has a formula that can't be calculated here, so it was left out.",
         ]
     );
+    let unread = &definitions.relationships;
+    assert_eq!(
+        read.unread.relationships,
+        [unread[0].clone(), unread[2].clone()]
+    );
+    assert_eq!(read.unread.measures, [definitions.measures[1].clone()]);
 }
 
 #[test]
