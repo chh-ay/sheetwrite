@@ -209,6 +209,16 @@ fn parts_below(file: &[u8]) -> Vec<String> {
     parts
 }
 
+/// A frame that stands alone declares the prefixes that its drawing declared before.
+fn without_declarations(xml: &[u8]) -> String {
+    let text = std::str::from_utf8(xml).unwrap();
+    let (first, declared) = text.split_once(" xmlns:").unwrap();
+    let rest = declared
+        .split(" xmlns:")
+        .map(|piece| piece.splitn(3, '"').nth(2).unwrap());
+    std::iter::once(first).chain(rest).collect()
+}
+
 #[test]
 fn every_drawing_in_the_repository_is_saved_with_all_its_parts() {
     for name in [
@@ -237,8 +247,12 @@ fn every_drawing_in_the_repository_is_saved_with_all_its_parts() {
         let places = |opened: &Opened| -> Vec<_> {
             let kept = kept_frames(&opened.objects).into_iter();
             let shown = pictures(&opened.objects).into_iter();
-            kept.map(|frame| (frame.anchor, frame.layer))
-                .chain(shown.map(|picture| (picture.anchor, picture.layer)))
+            let xml_of = |frame: &KeptFrame| {
+                let xml = opened.contents.get(frame.frame.piece.content).unwrap();
+                without_declarations(xml)
+            };
+            kept.map(|frame| (xml_of(&frame), frame.anchor, frame.layer))
+                .chain(shown.map(|picture| (String::new(), picture.anchor, picture.layer)))
                 .collect()
         };
         assert_eq!(places(&first), places(&second), "{name}");
