@@ -122,7 +122,8 @@ choice! {
         PivotTableNotRead = "pivot-table-not-read",
         /// The names under which Excel keeps print areas, print titles and filters.
         ExcelNameNotRead = "excel-name-not-read",
-        SheetProtectionNotRead = "sheet-protection-not-read",
+        /// The sheet stays locked, and no password opens it.
+        DamagedPassword = "damaged-password",
         /// Rules and merged cells, against which Excel would check an edit.
         EditRulesNotRead = "edit-rules-not-read",
     }
@@ -210,7 +211,7 @@ impl ProblemCode {
             | Self::HiddenRowsNotRead
             | Self::PivotTableNotRead
             | Self::ExcelNameNotRead
-            | Self::SheetProtectionNotRead
+            | Self::DamagedPassword
             | Self::EditRulesNotRead => ProblemSeverity::Warning,
             Self::NoSavedResult | Self::NoChange => ProblemSeverity::Info,
         }
@@ -229,7 +230,7 @@ impl ProblemCode {
                 | Self::Apostrophe
                 | Self::UnknownTotal
                 | Self::ContentNotRead
-                | Self::SheetProtectionNotRead
+                | Self::DamagedPassword
                 | Self::EditRulesNotRead
         ) {
             return AffectedFormulas::None;
@@ -321,7 +322,8 @@ impl ProblemCode {
             Self::RefusedFormula => "Correct the formula and save again.",
             Self::LiveDataFormula => "Enter the formula again in Excel.",
             Self::GettingData => "Wait until the data is there, and save again.",
-            Self::ContentNotRead | Self::CalculationContentNotRead | Self::HiddenRowsNotRead | Self::PivotTableNotRead | Self::ExcelNameNotRead | Self::SheetProtectionNotRead | Self::EditRulesNotRead => "Look at them in Excel.",
+            Self::ContentNotRead | Self::CalculationContentNotRead | Self::HiddenRowsNotRead | Self::PivotTableNotRead | Self::ExcelNameNotRead | Self::EditRulesNotRead => "Look at them in Excel.",
+            Self::DamagedPassword => "Take the protection off in Excel, or use a copy from before.",
         }
     }
 }

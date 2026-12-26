@@ -41,6 +41,7 @@ impl PasswordCheck {
                 expected: stored.get().to_be_bytes().to_vec(),
                 rounds_left: 0..0,
             }),
+            Self::Damaged(_) => Err(PasswordCheckFault::Damaged),
         }
     }
 }

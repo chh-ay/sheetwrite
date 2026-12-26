@@ -40,6 +40,7 @@ pub(crate) struct FileSheet {
     pub(crate) name: String,
     pub(crate) visibility: Visibility,
     pub(crate) problems: Vec<Problem>,
+    pub(crate) is_protected: bool,
     /// The smallest area with every value and formula; `None` for an empty sheet.
     pub(crate) used_area: Option<Area>,
     /// The same before any edit.
@@ -205,6 +206,7 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
             name: sheet.name,
             visibility: sheet.visibility,
             problems: Vec::new(),
+            is_protected: false,
             used_area: None,
             used_area_in_file: None,
             counts: CellCounts::default(),
@@ -223,6 +225,7 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
 
             read.find_filled_areas(&formulas.old_arrays);
             read.problems = cells.problems().to_vec();
+            read.is_protected = cells.protection().is_some();
             read.problems.extend(hidden_rows(cells.rows()));
         }
 

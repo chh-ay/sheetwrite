@@ -387,7 +387,7 @@ fn a_protected_sheet_is_changed_only_when_asked() {
         after_sheets: "",
         sheets: &[(
             "Data",
-            &format!("<sheetData>{ROWS}</sheetData><sheetProtection sheet=\"1\"/>"),
+            &format!("<sheetData>{ROWS}</sheetData><sheetProtection sheet=\"1\" password=\"?\"/>"),
         )],
         table: None,
     });

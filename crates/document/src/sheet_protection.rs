@@ -1,4 +1,5 @@
 use crate::record::{checked_text, one_of, record, whole_number};
+use crate::short_text::ShortText;
 
 record! {
     /// What people can't do on a sheet, besides changing locked cells. It guards
@@ -85,6 +86,20 @@ one_of! {
         Hash(PasswordHash) = "hash",
         /// Of files from before Excel 2013. Many passwords have the same one.
         LegacyHash(LegacyHash) = "legacyHash",
+        /// Of an entry that can't be read. No password opens it.
+        Damaged(DamagedPassword) = "damaged",
+    }
+}
+
+record! {
+    /// The words of the file, so that saving keeps them.
+    #[derive(Default)]
+    DamagedPassword {
+        algorithm: Option<ShortText> = "algorithm",
+        salt: Option<ShortText> = "salt",
+        hash: Option<ShortText> = "hash",
+        round_count: Option<ShortText> = "roundCount",
+        legacy_hash: Option<ShortText> = "legacyHash",
     }
 }
 

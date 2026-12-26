@@ -6,7 +6,7 @@ mod written_cell;
 use std::fmt;
 
 use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Row};
-use sheetwrite_document::{BlockSize, FileProblems, Problem};
+use sheetwrite_document::{BlockSize, FileProblems, Problem, SheetProtection};
 
 pub use self::changed_cells::{CellChange, NewContent};
 use self::filled_columns::FilledColumns;
@@ -31,6 +31,7 @@ use crate::problem::{
 use crate::rich_errors::RichErrors;
 use crate::rows::RowSettings;
 use crate::shared_strings::SharedStrings;
+use crate::sheet_settings::read_sheet_protection;
 use crate::skipped;
 use crate::spreadsheet::{check_root, parse_error, read_text, Rich};
 use crate::subjects::WORKSHEETS;
@@ -86,6 +87,7 @@ pub struct SheetReader<'a, I> {
     columns: Vec<ColumnSettings>,
     rows: Vec<RowSettings>,
     filtered_area: Option<Area>,
+    protection: Option<SheetProtection>,
     problems: FileProblems,
 }
 
@@ -146,6 +148,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
             columns: Vec::new(),
             rows: Vec::new(),
             filtered_area: None,
+            protection: None,
             problems: FileProblems::on_sheet(name),
         })
     }
@@ -179,6 +182,11 @@ impl<'a, I: Input> SheetReader<'a, I> {
     /// gave `None`. Tables have filters of their own.
     pub const fn filtered_area(&self) -> Option<Area> {
         self.filtered_area
+    }
+
+    /// `None` for a sheet that isn't protected. It is known once [`Self::next_block`] gave `None`.
+    pub const fn protection(&self) -> Option<&SheetProtection> {
+        self.protection.as_ref()
     }
 
     /// The part as the file has it, but without its rows, once [`Self::next_block`] gave `None`.
@@ -251,6 +259,10 @@ impl<'a, I: Input> SheetReader<'a, I> {
                 Token::Start(tag) if tag.local_name() == b"autoFilter" => {
                     let area = filter_area(tag);
                     self.read_filter(area)?;
+                }
+                Token::Start(tag) if tag.local_name() == b"sheetProtection" => {
+                    self.protection = read_sheet_protection(tag, &mut self.problems);
+                    self.xml.skip_element()?;
                 }
                 Token::Start(tag) => {
                     let rest = skipped::add_sheet_element(&mut self.problems, tag);

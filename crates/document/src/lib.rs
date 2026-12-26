@@ -517,6 +517,7 @@ pub use sheet_name::SheetName;
 pub use sheet_name::SheetNameFault;
 pub use sheet_protection::AlgorithmName;
 pub use sheet_protection::Base64Text;
+pub use sheet_protection::DamagedPassword;
 pub use sheet_protection::LegacyHash;
 pub use sheet_protection::PasswordCheck;
 pub use sheet_protection::PasswordHash;
