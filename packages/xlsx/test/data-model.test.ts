@@ -1235,27 +1235,32 @@ it("keeps Excel's data model when a table that it loads gets another name, and n
     '<definedName name="_xlcn.WorksheetConnection_Customers" hidden="1">Buyers[]</definedName>',
   );
 
-  const { saved: without } = await saved_after(file, (snapshot) => {
+  const { saved: without, warnings } = await saved_after(file, (snapshot) => {
     const data = sheetAt(snapshot, 0);
     data.tables = data.tables?.filter((table) => table.name !== "Customers");
     delete snapshot.workbook.dataModel;
   });
   expect(packageProblems(without)).toEqual([]);
+  expect(warnings.map(({ message }) => message)).toContain(
+    "The saved file has no data model for Excel any more, because a table that it takes its rows from was removed.",
+  );
   expect(partText(without, "xl/workbook.xml")).toContain(
     '<definedName name="_xlcn.WorksheetConnection_Customers" hidden="1">#REF!</definedName>',
   );
 });
 
+/** The pivot cache definition in the file. */
+function cache_of(bytes: Uint8Array): string {
+  const name = Object.keys(unzipSync(bytes)).find((part) =>
+    /pivotCacheDefinition\d+\.xml$/u.test(part),
+  );
+  return partText(bytes, name ?? "");
+}
+
 it("writes a pivot over Excel's data model without touching the model, with the model's own names", async () => {
   const file = await sheetwriteWorkbookBackend.toXlsxWorkbook(
     authored({ relationships: [orders_to_customers] }, [by_region]),
   );
-  const cache_of = (bytes: Uint8Array) => {
-    const name = Object.keys(unzipSync(bytes)).find((part) =>
-      /pivotCacheDefinition\d+\.xml$/u.test(part),
-    );
-    return partText(bytes, name ?? "");
-  };
   expect(cache_of(file)).toContain("[Customers].[Region]");
 
   const { saved, warnings } = await saved_after(file, (snapshot) => {
@@ -1279,6 +1284,32 @@ it("writes a pivot over Excel's data model without touching the model, with the 
   });
   expect(unzipSync(renamed)[MODEL_PART]).not.toEqual(unzipSync(file)[MODEL_PART]);
   expect(cache_of(renamed)).toContain("[Customers].[Area]");
+});
+
+it("writes a pivot over Excel's data model whose calculated column has no values here", async () => {
+  const file = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    authored(
+      {
+        relationships: [orders_to_customers],
+        calculatedColumns: [
+          { id: "double", table: "orders", name: "Double", formula: "=[Amount]*2" },
+        ],
+      },
+      [by_region],
+    ),
+    {},
+    { calculatedColumns: new Map([["double", [20, 10]]]) },
+  );
+
+  const { saved, warnings } = await saved_after(file, (snapshot) => {
+    const [column] = sheetAt(snapshot, 0).columns;
+    if (column) column.width = 240;
+  });
+
+  expect(packageProblems(saved)).toEqual([]);
+  expect(unzipSync(saved)[MODEL_PART]).toEqual(unzipSync(file)[MODEL_PART]);
+  expect(cache_of(saved)).toBe(cache_of(file));
+  expect(warnings).toEqual([]);
 });
 
 it("keeps a pivot over Excel's data model that Sheetwrite can't show when a number changes", async () => {

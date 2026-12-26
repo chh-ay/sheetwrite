@@ -854,6 +854,38 @@ function written_pivots(
 }
 
 /**
+ * The workbook with a data model of names alone, as a pivot needs no more of a model that Excel
+ * wrote: no formula that only Excel can read, and no calculated column without values.
+ */
+function without_formulas(
+  snapshot: WorkbookSnapshot,
+  content: XlsxWorkbookExportContext,
+): [WorkbookSnapshot, XlsxWorkbookExportContext] {
+  const model = snapshot.workbook.dataModel;
+  if (model === undefined) return [snapshot, content];
+
+  const rows = new Map((model.storedTables ?? []).map((table) => [table.id, table.rows]));
+  for (const { range, id, totalsRow } of snapshot.sheets.flatMap((sheet) => sheet.tables ?? [])) {
+    rows.set(id, range.end.row - range.start.row - (totalsRow ? 1 : 0));
+  }
+  const blanks = (model.calculatedColumns ?? []).map(({ id, table }): [string, null[]] => [
+    id,
+    new Array<null>(rows.get(table) ?? 0).fill(null),
+  ]);
+  const named = <Entry extends { readonly formula: string }>(entries?: readonly Entry[]) =>
+    entries?.map((entry) => ({ ...entry, formula: "=0" }));
+  const dataModel: DataModel = {
+    ...model,
+    measures: named(model.measures),
+    calculatedColumns: named(model.calculatedColumns),
+  };
+  return [
+    { ...snapshot, workbook: { ...snapshot.workbook, dataModel } },
+    { ...content, calculatedColumns: new Map([...blanks, ...(content.calculatedColumns ?? [])]) },
+  ];
+}
+
+/**
  * `preserved`, which keeps Excel's data model `kept`, plus the pivots over it. They name the
  * tables as Excel's model does, because a worksheet table can have another name.
  */
@@ -868,7 +900,8 @@ export function slop_pivots_over_kept_model(
 ): WorkbookWriteHook {
   const retained = retainedModelConnections(snapshot, context);
   if (retained === undefined || retained === "other") return preserved;
-  const built = build_model(snapshot, content, retained.tableNames, stored);
+  const [names_only, values] = without_formulas(snapshot, content);
+  const built = build_model(names_only, values, retained.tableNames, stored);
   if (built instanceof ModelRefusal) return preserved;
 
   const names = new Map(

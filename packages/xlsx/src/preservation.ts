@@ -212,10 +212,17 @@ const X15_NS = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
  * don't matter: Excel leaves its model as it is too, until the next Refresh All.
  */
 function kept_model_fresh(model: XlsxSourceDataModel, snapshot: WorkbookSnapshot): boolean {
+  return model.digest === modelDigest(snapshot) && has_its_tables(model, snapshot);
+}
+
+/** Whether the worksheet tables that `model` takes its rows from are there. */
+function has_its_tables(
+  model: XlsxSourceDataModel | undefined,
+  snapshot: WorkbookSnapshot,
+): boolean {
   const tables = worksheet_tables(snapshot);
-  return (
-    model.digest === modelDigest(snapshot) &&
-    model.names.every(({ worksheetTable: table }) => table === undefined || tables.has(table))
+  return (model?.names ?? []).every(
+    ({ worksheetTable: table }) => table === undefined || tables.has(table),
   );
 }
 
@@ -266,8 +273,11 @@ function model_loss(
   if (model_only.length === 0 && !writes_model) {
     emitWarning(context, {
       code: "model-loss",
-      message:
-        "The saved file has no data model for Excel any more, because the data model was changed and has no relationship and no measure left.",
+      message: `The saved file has no data model for Excel any more, because ${
+        has_its_tables(graph.dataModel, snapshot)
+          ? "the data model was changed and has no relationship and no measure left"
+          : "a table that it takes its rows from was removed"
+      }.`,
       lost: "Excel's data model",
       part: graph.target,
     });
