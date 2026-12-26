@@ -69,6 +69,7 @@ pub(crate) fn run(asked: &InspectArguments) -> Result<Outcome, Failure> {
         status: ExitStatus::Done,
         report,
         missing_zone: None,
+        saved_to: None,
     })
 }
 

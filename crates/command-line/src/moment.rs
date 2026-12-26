@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::fmt;
 use std::str::FromStr;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
@@ -73,16 +73,13 @@ impl fmt::Display for MissingZone {
     }
 }
 
-static MOMENT: OnceLock<f64> = OnceLock::new();
-static CLOCK: Clock = Clock::new(|| {
-    *MOMENT
-        .get()
-        .expect("stop_clock_at sets the moment before it chooses this clock")
-});
+/// The bits of the time in milliseconds.
+static MOMENT: AtomicU64 = AtomicU64::new(0);
+static CLOCK: Clock = Clock::new(|| f64::from_bits(MOMENT.load(Ordering::Relaxed)));
 
-/// Stops the engine's clock at `moment`. A process has one clock, so a later call keeps the first
-/// moment.
+/// Stops the engine's clock at `moment`. A process has one clock, so two commands of one process
+/// can't run at the same time.
 pub(crate) fn stop_clock_at(moment: Moment) -> Result<ChosenClock, ClockConflict> {
-    MOMENT.get_or_init(|| moment.milliseconds());
+    MOMENT.store(moment.milliseconds().to_bits(), Ordering::Relaxed);
     ChosenClock::choose(&CLOCK)
 }

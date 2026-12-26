@@ -47,6 +47,9 @@ mod cell_reads;
 mod circular;
 #[cfg(test)]
 mod dax_measure_tests;
+mod dependents;
+#[cfg(test)]
+mod dependents_tests;
 mod edit_state;
 pub(crate) mod edits;
 mod external_links;

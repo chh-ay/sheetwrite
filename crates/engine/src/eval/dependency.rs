@@ -19,6 +19,7 @@ mod order;
 mod spill_edges;
 
 pub(super) use circular::circular_components;
+pub(crate) use dirty_walk::all_readers;
 pub(crate) use dirty_walk::always_calculated_formulas;
 pub(super) use dirty_walk::collect_affected_formulas;
 pub(crate) use dirty_walk::visit_direct_readers;

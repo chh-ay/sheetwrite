@@ -5,6 +5,7 @@
 #[path = "commands/support.rs"]
 mod support;
 
+use std::io;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -328,6 +329,15 @@ fn a_zone_that_is_not_found_is_named_once_when_a_formula_asks_for_the_date() {
     assert_eq!(lost.exit_code, 0);
     assert!(!lost.output.contains("zone"), "{}", lost.output);
 
+    let (_, closed_pipe) = io::pipe().unwrap();
+    let unheard = Command::new(env!("CARGO_BIN_EXE_sheetwrite"))
+        .env("TZ", "Not/AZone")
+        .args(["recalc", &with_date])
+        .stderr(closed_pipe)
+        .output()
+        .unwrap();
+    assert_ne!(unheard.stdout, b"", "the report comes without the warning");
+
     for unasked in [
         run_in_zone("Not/AZone", &["recalc", &without_date]),
         run_in_zone("Not/AZone", &["recalc", &with_date, "--now", "2026-12-24"]),
@@ -611,4 +621,15 @@ fn failures_have_their_own_exit_codes() {
         );
         assert_eq!(ran.output, "", "{arguments:?}");
     }
+}
+
+#[test]
+fn help_that_nobody_reads_to_the_end_is_no_failure() {
+    let (_, closed_pipe) = io::pipe().unwrap();
+    let status = Command::new(env!("CARGO_BIN_EXE_sheetwrite"))
+        .arg("--help")
+        .stdout(closed_pipe)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(0));
 }

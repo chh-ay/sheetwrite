@@ -10,7 +10,9 @@ mod support;
 mod files;
 
 use std::fs;
+use std::io;
 use std::path::PathBuf;
+use std::process::Command;
 
 use serde_json::{json, Value};
 
@@ -34,7 +36,7 @@ fn edits_show_every_changed_cell_and_save_only_when_asked() {
     );
     let expected = |saved_to: Value| {
         json!({
-            "savedTo": saved_to, "status": "changed", "problems": [],
+            "savedTo": saved_to, "status": "changed", "problems": [], "omittedProblemCount": 0,
             "writtenCount": 4, "omittedWrittenCount": 0,
             "written": [
                 {"cell": "Data!A1", "before": 1, "after": 5},
@@ -113,6 +115,204 @@ fn recalc_and_edit_can_save_in_place() {
     assert_eq!(ran.exit_code, 0);
     assert!(ran.output.contains("Nothing to save"), "{}", ran.output);
     assert_eq!(fs::read(&book).unwrap(), bytes);
+}
+
+/// The file's result of a replaced formula is what the others read, also where ours is another one.
+/// `F9` has a wrong result too, but it reads nothing that changes.
+#[test]
+fn an_edit_renews_every_result_that_depends_on_it() {
+    let stale = "<row r=\"9\"><c r=\"F9\"><f>1+1</f><v>99</v></c></row>";
+    for (name, rows, edited, values, emptied, renewed) in [
+        (
+            "replaced",
+            "<row r=\"1\"><c r=\"A1\"><f>1+1</f><v>99</v></c>\
+             <c r=\"B1\"><f>A1*2</f><v>198</v></c></row>",
+            "A1",
+            json!(2),
+            json!([]),
+            json!([["Data!B1", 198, 4]]),
+        ),
+        (
+            "same-result",
+            "<row r=\"1\"><c r=\"A1\"><v>1</v></c>\
+             <c r=\"B1\"><f>IF(A1&gt;0,5,6)</f><v>7</v></c></row>",
+            "A1",
+            json!(2),
+            json!([]),
+            json!([["Data!B1", 7, 5]]),
+        ),
+        (
+            "chosen-while-running",
+            "<row r=\"1\"><c r=\"A1\"><v>1</v></c>\
+             <c r=\"B1\"><f>IF(INDIRECT(\"A1\")&gt;0,5,6)</f><v>7</v></c></row>",
+            "A1",
+            json!(2),
+            json!([]),
+            json!([["Data!B1", 7, 5]]),
+        ),
+        (
+            "hidden-row",
+            "<row r=\"1\"><c r=\"A1\"><v>10</v></c></row>\
+             <row r=\"2\" hidden=\"1\"><c r=\"A2\"><v>5</v></c></row>\
+             <row r=\"3\"><c r=\"A3\"><f>SUBTOTAL(109,A1:A2)</f><v>10</v></c>\
+             <c r=\"B3\"><f>A3*2</f><v>20</v></c></row>",
+            "A3",
+            json!(15),
+            json!([]),
+            json!([["Data!B3", 20, 30]]),
+        ),
+        (
+            "old-array",
+            "<row r=\"1\"><c r=\"A1\"><f t=\"array\" ref=\"A1:A2\">1+2</f><v>3</v></c>\
+             <c r=\"B1\"><f>A2+1</f><v>4</v></c></row><row r=\"2\"><c r=\"A2\"><v>3</v></c></row>",
+            "A1:A2",
+            json!([[3], [null]]),
+            json!([["Data!A2", 3]]),
+            json!([["Data!B1", 4, 1]]),
+        ),
+        (
+            "unknown-array",
+            "<row r=\"1\"><c r=\"A1\" cm=\"1\"><f t=\"array\" ref=\"A1:A2\">MYMACRO(1)</f><v>1</v></c>\
+             <c r=\"B1\"><f>A2+1</f><v>3</v></c></row><row r=\"2\"><c r=\"A2\"><v>2</v></c></row>",
+            "A1",
+            json!(1),
+            json!([["Data!A2", 2]]),
+            json!([["Data!B1", 3, 1]]),
+        ),
+    ] {
+        let edits = json!([{
+            "action": "writeCells", "target": format!("Data!{edited}"), "values": values
+        }]);
+        let all_rows = format!("{rows}{stale}");
+        let (report, xml) = edit_and_save(&format!("depends-{name}"), &all_rows, &edits);
+
+        let written = report["written"].as_array().unwrap().iter();
+        let blank = written.filter(|one| one["after"].is_null());
+        let found_empty: Vec<_> = blank.map(|one| json!([one["cell"], one["before"]])).collect();
+        let changes = report["results"]["changes"].as_array().unwrap().iter();
+        let found: Vec<_> = changes
+            .map(|one| json!([one["cell"], one["saved"], one["calculated"]]))
+            .collect();
+        assert_eq!((json!(found_empty), json!(found)), (emptied, renewed), "{name}");
+        assert!(xml.contains(stale), "{name}: {xml}");
+    }
+}
+
+/// `B3` shows 3 before and after, but then it holds a value of its own that blocks the array.
+/// `C2` is wrong in the file, behind a first cell that is right.
+#[test]
+fn the_cells_that_arrays_fill_are_compared_and_reported() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><v>1</v></c>\
+                <c r=\"B1\" cm=\"1\"><f t=\"array\" ref=\"B1:B3\">A1*{1;2;3}</f><v>1</v></c>\
+                <c r=\"C1\" cm=\"1\"><f t=\"array\" ref=\"C1:C2\">{1;2}</f><v>1</v></c></row>\
+                <row r=\"2\"><c r=\"B2\"><v>2</v></c><c r=\"C2\"><v>9</v></c></row>\
+                <row r=\"3\"><c r=\"B3\"><v>3</v></c></row>";
+    let edits = json!([{"action": "writeCells", "target": "Data!B3", "values": 3}]);
+    let (report, _) = edit_and_save("filled-cells", rows, &edits);
+
+    assert_eq!(
+        report["written"],
+        json!([{"cell": "Data!B3", "before": 3, "after": 3}])
+    );
+    let problem = &report["problems"][0];
+    assert_eq!(
+        (&problem["location"], &problem["message"]),
+        (
+            &json!("Data!C2"),
+            &json!(
+                "This program gets 2 where the file has 9. The cell doesn't depend on the edits, \
+                 so it stays as it was."
+            )
+        )
+    );
+}
+
+/// Whoever names a new file opens it next.
+#[test]
+fn an_edit_that_changes_nothing_still_writes_the_named_file() {
+    let stale = ROWS.replace("<v>4</v>", "<v>99</v>");
+    let book = one_sheet("same-values.xlsx", &stale);
+    let edits = write_edits(
+        "same-values.json",
+        &json!([{"action": "writeCells", "target": "Data!A1", "values": 1}]),
+    );
+    let output = new_path("same-values-saved.xlsx");
+
+    let (exit_code, report) =
+        run_for_json(&["edit", &book, "--edits", &edits, "--output", &output]);
+    assert_eq!(
+        (exit_code, &report["status"], &report["savedTo"]),
+        (0, &json!("unchanged"), &json!(output))
+    );
+    assert_eq!(fs::read(&output).unwrap(), fs::read(&book).unwrap());
+}
+
+#[test]
+fn the_report_counts_only_cells_that_hold_something_else_now() {
+    let book = one_sheet("partly-same.xlsx", ROWS);
+    let edits = write_edits(
+        "partly-same.json",
+        &json!([{"action": "writeCells", "target": "Data!A1:A2", "values": [[1], [7]]}]),
+    );
+
+    let (_, report) = run_for_json(&["edit", &book, "--edits", &edits]);
+    let expected = json!([{"cell": "Data!A2", "before": 2, "after": 7}]);
+    assert_eq!(
+        (&report["writtenCount"], &report["written"]),
+        (&json!(1), &expected)
+    );
+}
+
+#[test]
+fn a_saved_file_is_no_failure_when_nobody_reads_the_report() {
+    let book = one_sheet("closed-output.xlsx", ROWS);
+    let edits = write_edits(
+        "closed-output.json",
+        &json!([{"action": "writeCells", "target": "Data!A1", "values": 5}]),
+    );
+    let output = new_path("closed-output-saved.xlsx");
+
+    let (_, closed_pipe) = io::pipe().unwrap();
+    let status = Command::new(env!("CARGO_BIN_EXE_sheetwrite"))
+        .args(["edit", &book, "--edits", &edits, "--output", &output])
+        .stdout(closed_pipe)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(0));
+    assert!(sheet_xml(&output).contains("<f>B1*A2</f><v>12</v>"));
+}
+
+/// Both runs are in one process, whose clock no other test here may set.
+#[test]
+fn each_run_calculates_with_its_own_time() {
+    let book = one_sheet(
+        "two-times.xlsx",
+        "<row r=\"1\"><c r=\"A1\"><f>YEAR(NOW())</f></c></row>",
+    );
+    for year in [2020, 2031] {
+        let now = format!("{year}-05-01T00:00");
+        let command_line = ["sheetwrite", "recalc", &book, "--now", &now, "--json"];
+        let mut output = Vec::new();
+        sheetwrite_command_line::run(command_line.map(Into::into), &mut output, &mut io::sink());
+        let report: Value = serde_json::from_slice(&output).unwrap();
+        assert_eq!(report["changes"][0]["calculated"], json!(year));
+    }
+}
+
+#[test]
+fn a_refusal_says_how_many_problems_it_leaves_out() {
+    let book = one_sheet("many-problems.xlsx", ROWS);
+    let edit = json!({"action": "writeCells", "target": "Other!A1", "values": 1});
+    let edits = write_edits("many-problems.json", &json!(vec![edit; 1_003]));
+    let command = ["edit", &book, "--edits", &edits];
+
+    let (exit_code, report) = run_for_json(&command);
+    let listed_count = report["problems"].as_array().unwrap().len();
+    assert_eq!(
+        (exit_code, listed_count, &report["omittedProblemCount"]),
+        (4, 1_000, &json!(3))
+    );
+    assert!(run(&command).messages.ends_with("and 3 more problems\n"));
 }
 
 /// Each refusal leaves no new file.
@@ -540,7 +740,14 @@ fn a_new_result_is_doubtful_where_the_old_one_already_differed() {
                 &json!("saved-result-differs"),
                 &json!(
                     "Before the edits this program already got 3 where the file has 100, so the new \
-                     result 4 may be wrong too."
+                     result may be wrong too."
+                )
+            ),
+            (
+                &json!("saved-result-differs"),
+                &json!(
+                    "This program gets 2 where the file has 99. The cell doesn't depend on the \
+                     edits, so it stays as it was."
                 )
             ),
             (
@@ -553,19 +760,21 @@ fn a_new_result_is_doubtful_where_the_old_one_already_differed() {
 
 /// `NOW()` differs from the file at any time, which says nothing about the engine.
 #[test]
-fn a_new_formula_is_doubtful_where_the_file_has_other_results() {
+fn a_result_that_no_edit_reaches_stays_and_is_named_when_ours_differs() {
     let rows = "<row r=\"1\"><c r=\"A1\"><f>NOW()</f><v>1</v></c>\
                 <c r=\"B1\"><f>1+1</f><v>99</v></c></row>";
     let book = one_sheet("doubtful-new.xlsx", rows);
 
-    for (values, messages) in [
-        (json!(5), vec![]),
+    for (values, message) in [
+        (
+            json!(5),
+            "This program gets 2 where the file has 99. The cell doesn't depend on the edits, so \
+             it stays as it was.",
+        ),
         (
             json!({"formula": "=B1*2"}),
-            vec![
-                "This program gets 2 where the file has 99, so a new formula that reads this cell \
-                 may have a wrong result.",
-            ],
+            "This program gets 2 where the file has 99. The cell doesn't depend on the edits, so \
+             it stays as it was. A new formula that reads it may have a wrong result.",
         ),
     ] {
         let edits = write_edits(
@@ -580,6 +789,6 @@ fn a_new_formula_is_doubtful_where_the_file_has_other_results() {
         let found: Vec<_> = problems
             .map(|problem| problem["message"].as_str().unwrap())
             .collect();
-        assert_eq!(found, messages);
+        assert_eq!(found, [message]);
     }
 }

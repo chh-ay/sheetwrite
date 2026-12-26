@@ -2,7 +2,7 @@
 //! anew, so what this program doesn't know stays in it.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Cursor, Write};
 use std::path::{Path, PathBuf};
 
@@ -12,7 +12,7 @@ use sheetwrite_document::{A1Reference, BlockCell, Problem, ProblemCode};
 use sheetwrite_xlsx::{CellChange, Limits, NewContent, SheetChanges, WorkbookReader, WrittenValue};
 
 use crate::arguments::{FileArguments, SaveArguments};
-use crate::calculation::{cell_at, CalculatedFormula, Calculation, ResultKind, Spill};
+use crate::calculation::{cells_of_area, CalculatedFormula, Calculation, ResultKind, Spill};
 use crate::cell_content::CellContent;
 use crate::formula_text::{formula_in_file, moved_formula, FormulaInFile};
 use crate::report::{ExitStatus, Failure};
@@ -99,6 +99,20 @@ impl SaveTarget {
         Ok(self.path.display().to_string())
     }
 
+    /// For edits that change nothing: whoever named a new file gets it, as the workbook is. `None`
+    /// when the workbook itself was to be written.
+    pub(crate) fn save_unchanged(
+        &self,
+        workbook: &WorkbookFile,
+    ) -> Result<Option<String>, Failure> {
+        if self.is_source {
+            return Ok(None);
+        }
+
+        write_new_file(&self.path, &workbook.bytes).map_err(|error| self.failure(&error))?;
+        Ok(Some(self.path.display().to_string()))
+    }
+
     /// Writes beside the file and then puts the new one in its place, so that a failure leaves the
     /// old one whole.
     fn replace_source(&self, workbook: &WorkbookFile, bytes: &[u8]) -> Result<(), Failure> {
@@ -136,9 +150,29 @@ impl SaveTarget {
 }
 
 fn write_new_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()
+    make_new_file(path, |file| {
+        file.write_all(bytes)?;
+        file.sync_all()
+    })
+}
+
+/// Leaves no file behind when it can't be filled, on a full disk for example.
+fn make_new_file(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+    let mut options = OpenOptions::new();
+    let opened = options.write(true).create_new(true).open(path);
+    // The file is closed before it is removed, because Windows removes no open one.
+    let filled = opened.map(|mut file| fill(&mut file))?;
+    let Err(error) = filled else {
+        return Ok(());
+    };
+
+    match fs::remove_file(path) {
+        Ok(()) => Err(error),
+        Err(left_over) => Err(io::Error::new(
+            error.kind(),
+            format!("{error}. An incomplete file is left there: {left_over}"),
+        )),
+    }
 }
 
 fn file_failure(path: &Path, error: &io::Error) -> Failure {
@@ -254,7 +288,7 @@ fn changes_of<'a>(
         let alone = Area::new(first, first);
         let area = spills.get(&first).map_or(alone, |spill| spill.area);
         for left in filled.area.without(area) {
-            for at in cells_of(left) {
+            for at in cells_of_area(left) {
                 contents
                     .entry(at)
                     .or_insert(NewContent::Value(WrittenValue::Blank));
@@ -315,16 +349,6 @@ impl<'a> SheetFormulas<'a> {
     }
 }
 
-fn cells_of(area: Area) -> impl Iterator<Item = CellPos> {
-    let (first, last) = (area.first(), area.last());
-    let columns = first.col.index()..=last.col.index();
-    let rows = first.row.index()..=last.row.index();
-    rows.flat_map(move |row| {
-        let in_row = columns.clone();
-        in_row.filter_map(move |column| cell_at(row, column))
-    })
-}
-
 const fn typed_value(cell: BlockCell<'_>) -> WrittenValue<'_> {
     match cell {
         BlockCell::Blank | BlockCell::NotLoaded | BlockCell::Formula(_) => WrittenValue::Blank,
@@ -345,3 +369,6 @@ fn result_value(result: &CellContent) -> WrittenValue<'_> {
         CellContent::Error(error) => WrittenValue::Error(*error),
     }
 }
+
+#[cfg(test)]
+mod tests;
