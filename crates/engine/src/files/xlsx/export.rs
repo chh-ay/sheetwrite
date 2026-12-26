@@ -12,27 +12,11 @@ use sheetwrite_document::{FileProblems, Loss, ProblemCode};
 use sheetwrite_xlsx::{ErrorReason, SpillObstacle, WrittenFormula};
 
 pub use self::workbook_cells::WorkbookCells;
-pub use sheetwrite_xlsx::DeflatedBytes;
-pub use sheetwrite_xlsx::Error;
-pub use sheetwrite_xlsx::ErrorKind;
-pub use sheetwrite_xlsx::Excess;
-pub use sheetwrite_xlsx::ExtraPart;
-pub use sheetwrite_xlsx::Limits;
-pub use sheetwrite_xlsx::NewFormats;
-pub use sheetwrite_xlsx::NewRelationship;
-pub use sheetwrite_xlsx::NewSheet;
-pub use sheetwrite_xlsx::NewWorkbook;
-pub use sheetwrite_xlsx::Relationship;
-pub use sheetwrite_xlsx::RowHeight;
-pub use sheetwrite_xlsx::RowSettings;
-pub use sheetwrite_xlsx::SheetPieces;
-pub use sheetwrite_xlsx::SheetWriter;
-pub use sheetwrite_xlsx::Target;
-pub use sheetwrite_xlsx::Visibility;
-pub use sheetwrite_xlsx::WorkbookPieces;
-pub use sheetwrite_xlsx::WorkbookWriter;
-pub use sheetwrite_xlsx::WrittenCell;
-pub use sheetwrite_xlsx::WrittenValue;
+pub use sheetwrite_xlsx::{
+    DeflatedBytes, Error, ErrorKind, Excess, ExtraPart, Limits, NewFormats, NewRelationship,
+    NewSheet, NewWorkbook, Relationship, RowHeight, RowSettings, SheetPieces, SheetWriter, Target,
+    Visibility, WorkbookPieces, WorkbookWriter, WrittenCell, WrittenValue,
+};
 
 use self::taken_cells::{Blocked, Content, Spilling, TakenCell, TakenCells};
 use self::workbook_cells::WorkbookFacts;

@@ -25,13 +25,13 @@ use crate::store::CellStore;
 use crate::types::{
     CellRange, EvalResult, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT,
 };
+use accumulate::{reduce, reduce_produces_array, scan};
+use resolve::valid_parameters;
 
 mod accumulate;
 mod resolve;
 
-use accumulate::{reduce, reduce_produces_array, scan};
 pub(crate) use resolve::resolve_parameters;
-use resolve::valid_parameters;
 
 family_functions! {
     #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]

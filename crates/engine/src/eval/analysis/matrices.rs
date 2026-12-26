@@ -9,8 +9,7 @@ use super::super::lift::ValueArgs;
 use super::super::matrix::{EvalMatrix, SPILL_MAX_CELLS};
 use super::super::shape::SizeBound;
 use super::super::value::number_from_value;
-use super::super::Shapes;
-use super::super::{EvalAt, EvalPass};
+use super::super::{EvalAt, EvalPass, Shapes};
 use super::strict_number;
 
 family_functions! {

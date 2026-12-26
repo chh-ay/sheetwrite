@@ -397,7 +397,7 @@ impl CellStore {
                 for (at, style) in styled_cells(styles) {
                     let (row, column) = (usize_from_u32(at.0), usize_from_u32(at.1));
                     let is_written = cells.write_style(row, column, style, revision);
-                    debug_assert!(is_written, "room for the style is reserved");
+                    assert!(is_written, "room for the style is reserved");
                 }
             }
             WrittenCells::Cleared(area) => {
@@ -455,7 +455,7 @@ impl CellStore {
                 cell.copied().unwrap_or(StyledCell::EMPTY)
             },
         );
-        debug_assert!(is_written, "room for the block is reserved");
+        assert!(is_written, "room for the block is reserved");
 
         self.unload(sheet, &not_loaded);
     }
@@ -496,7 +496,7 @@ impl CellStore {
             source,
             mode: WriteMode::Edit { revision },
         });
-        debug_assert!(is_written, "room for the cell is reserved");
+        assert!(is_written, "room for the cell is reserved");
     }
 
     fn held_style(&self, sheet: SheetHandle, (row, column): Place) -> u32 {

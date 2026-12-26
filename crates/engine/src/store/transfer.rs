@@ -4,8 +4,7 @@ use super::*;
 use sheetwrite_document::{from_json, style_problem, to_json};
 
 use crate::calc::NamedRangeRef;
-use crate::transfer::Writer;
-use crate::transfer::{Reader, TransferResult, TransferSource};
+use crate::transfer::{Reader, TransferResult, TransferSource, Writer};
 use crate::types::{CellRange, ReadSet};
 
 const STORE_TAG: u32 = 0x3352_4d53;

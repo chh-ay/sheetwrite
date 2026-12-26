@@ -2,8 +2,7 @@
 
 use super::*;
 use crate::derived::ABSENT_TAG;
-use crate::transfer::Writer;
-use crate::transfer::{Reader, TransferResult};
+use crate::transfer::{Reader, TransferResult, Writer};
 use crate::types::is_source_kind;
 
 /// The error of a transferred kind that [`source_kind`] refuses.

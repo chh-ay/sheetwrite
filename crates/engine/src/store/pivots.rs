@@ -33,16 +33,15 @@ use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
 use crate::tables::{Table, TableColumn};
 use crate::types::{AbsCellKey, CellKey, FormulaError, StringStorage, Value, KIND_EMPTY};
+use answers::AnswersOnDemand;
+use shown::{note_pivot, PivotsBeforeEdit};
+use source::{SourceRect, StoreSource};
 
 mod answers;
 mod moved;
 mod payload;
 pub(super) mod shown;
 pub(super) mod source;
-
-use answers::AnswersOnDemand;
-use shown::{note_pivot, PivotsBeforeEdit};
-use source::{SourceRect, StoreSource};
 
 /// Its field slot names a measure ID in the string payload.
 const MEASURE_VALUE_CODE: u32 = 7;

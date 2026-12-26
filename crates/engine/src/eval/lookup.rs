@@ -11,18 +11,24 @@ use crate::cells::{payload_num, CellStorage, RawCells};
 use crate::convert::u32_from_usize;
 use crate::sheet_handle::SheetHandle;
 use crate::types::{
-    string_from_pool_ref, FormulaError, FormulaResult, StringStorage, Value, KIND_BOOL, KIND_ERROR,
-    KIND_NUMBER, KIND_STRING,
+    string_from_pool_ref, CellRange, EvalResult, FormulaError, FormulaResult, StringStorage, Value,
+    FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_ERROR, KIND_NUMBER, KIND_STRING, LITERAL_KIND_BITS,
 };
 
 use super::almost_whole::position_from;
 use super::analysis::{lookup_pattern_end_family, lookup_pattern_family, LookupPattern};
 use super::argument::{Argument, Reference};
+use super::clipped_range::ClippedRange;
 use super::criteria::{sum_range_extent, WildcardPattern};
 use super::info::error_number;
 use super::lift::LiftedCall;
+use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES};
 use super::settled_columns::SettledRange;
 use super::value::{case_hash, differ_only_in_case, number_from_value};
+use super::{bool_from_value, EvalAt, EvalPass};
+use crate::calc::{Ast, Func};
+use crate::store::CellStore;
+use search::{find_match, find_stored_number, Fallback, Occurrence, PagedList, Search};
 use sheetwrite_base::compare_texts;
 
 mod search;
@@ -33,11 +39,7 @@ pub(super) use search::ENTRIES_INDEXED;
 mod search_tests;
 
 pub(crate) use search::SearchState;
-use search::{find_match, find_stored_number, Fallback, Occurrence, PagedList, Search};
-pub(crate) use states::KnownList;
-pub(crate) use states::LookupRangeState;
-pub(crate) use states::LookupStates;
-pub(crate) use states::RememberedLists;
+pub(crate) use states::{KnownList, LookupRangeState, LookupStates, RememberedLists};
 
 /// A position, a count or a mode. Excel rounds it down, so `CHOOSE(1.5,…)`
 /// picks the first choice and a row of -0.1 is as wrong as one of -1.
@@ -329,13 +331,6 @@ impl StorageRange {
         (cells.index(self.row, self.column), step, count)
     }
 }
-
-use super::clipped_range::ClippedRange;
-use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES};
-use super::{bool_from_value, EvalAt, EvalPass};
-use crate::calc::{Ast, Func};
-use crate::store::CellStore;
-use crate::types::{CellRange, EvalResult, FORMULA_RECURSION_LIMIT, LITERAL_KIND_BITS};
 
 enum LookupArg {
     Storage {

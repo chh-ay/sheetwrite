@@ -2,8 +2,7 @@
 //! A name whose contract is the same as its newer function evaluates with that function.
 
 use super::super::almost_whole::almost_whole;
-use super::super::functions::ensure;
-use super::super::functions::{apply_func, require_arity, FuncAccumulator};
+use super::super::functions::{apply_func, ensure, require_arity, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::arguments::number_arg;
 use super::discrete;

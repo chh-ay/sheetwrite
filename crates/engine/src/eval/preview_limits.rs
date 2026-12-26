@@ -4,8 +4,7 @@
 use std::cell::Cell;
 
 use crate::sheet::SheetData;
-use crate::types::{FormulaError, LITERAL_KIND_BITS};
-use crate::types::{KIND_EMPTY, KIND_NUMBER};
+use crate::types::{FormulaError, KIND_EMPTY, KIND_NUMBER, LITERAL_KIND_BITS};
 
 /// The limit for cells read through typed scans of kind and payload arrays.
 pub(super) const PREVIEW_TYPED_CELLS: usize = 1_000_000;

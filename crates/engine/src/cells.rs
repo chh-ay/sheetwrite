@@ -11,10 +11,8 @@ use crate::types::{
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use dense_or_pages::local_chunk_rows;
-pub(crate) use paged::UnsavedCell;
-pub(crate) use paged::NEEDS_NO_ROOM;
-pub(crate) use paged::TAKEN_BACK;
 use paged::{PagedCell, PagedStorage};
+pub(crate) use paged::{UnsavedCell, NEEDS_NO_ROOM, TAKEN_BACK};
 
 mod dense_or_pages;
 mod filled;

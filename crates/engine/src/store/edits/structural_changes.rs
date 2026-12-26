@@ -16,8 +16,7 @@ use sheetwrite_document::{
     NewFormula, NoRoom, ObjectChanges, ScatteredCells, SheetId,
 };
 
-use crate::cell_area::area_between;
-use crate::cell_area::cell_at;
+use crate::cell_area::{area_between, cell_at};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::blocks::BLOCK_OK;

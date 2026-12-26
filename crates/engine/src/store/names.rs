@@ -10,7 +10,30 @@
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 
+use super::CellStore;
+use crate::calc::{
+    bind_defined_names, for_each_table_ref, is_external_sheet, relative_reach,
+    resolve_structured_refs, sheet_name_needs_quotes, translate_name_refs, workbook_name_key,
+    write_sheet_name, Ast, NameId, NameKey, NameUse, NamedRangeRef, NodeVisit, RangeFlags,
+    RefFlags, SheetRef, WrittenNames, SHEET_COLS, SHEET_ROWS,
+};
+use crate::eval::place::{current_formula_origin, shifted_cell, shifted_range};
+use crate::formula_slots::{FormulaId, FormulaStore};
+use crate::graph::SheetFormulas;
+use crate::sheet_handle::SheetHandle;
+use crate::tables::TableSlots;
+use crate::types::{AbsCellKey, CellRange, FormulaEntry, FormulaError};
+use definition::{set_bound_expression, Definition, SheetFacts};
+use from_document::is_linked;
+use order::FormulaPosition;
+use read::{FollowedName, NameRead, NameView};
 use rustc_hash::{FxHashMap, FxHashSet};
+use size::levels;
+use users::Links;
+use uses::{
+    follows_names, holds_lambda, is_positional, name_use, name_users_family, reference_target,
+    ChangeEffect, ChangedNames,
+};
 
 mod binding;
 #[cfg(test)]
@@ -28,40 +51,10 @@ mod users;
 mod uses;
 mod values;
 
-pub use defining::NameInput;
-pub use defining::NameRefusal;
-pub use defining::NameTarget;
-pub use defining::RefusedName;
+pub use defining::{NameInput, NameRefusal, NameTarget, RefusedName};
 pub(super) use definition::DefinedName;
 pub(crate) use definition::NameFacts;
-pub(crate) use values::NameValues;
-pub(crate) use values::NamesByValues;
-pub(crate) use values::NamesOnSheet;
-
-use definition::{set_bound_expression, Definition, SheetFacts};
-use from_document::is_linked;
-use order::FormulaPosition;
-use read::{FollowedName, NameRead, NameView};
-use size::levels;
-use users::Links;
-use uses::{
-    follows_names, holds_lambda, is_positional, name_use, name_users_family, reference_target,
-    ChangeEffect, ChangedNames,
-};
-
-use super::CellStore;
-use crate::calc::{
-    bind_defined_names, for_each_table_ref, is_external_sheet, relative_reach,
-    resolve_structured_refs, sheet_name_needs_quotes, translate_name_refs, workbook_name_key,
-    write_sheet_name, Ast, NameId, NameKey, NameUse, NamedRangeRef, NodeVisit, RangeFlags,
-    RefFlags, SheetRef, WrittenNames, SHEET_COLS, SHEET_ROWS,
-};
-use crate::eval::place::{current_formula_origin, shifted_cell, shifted_range};
-use crate::formula_slots::{FormulaId, FormulaStore};
-use crate::graph::SheetFormulas;
-use crate::sheet_handle::SheetHandle;
-use crate::tables::TableSlots;
-use crate::types::{AbsCellKey, CellRange, FormulaEntry, FormulaError};
+pub(crate) use values::{NameValues, NamesByValues, NamesOnSheet};
 
 #[cfg(test)]
 thread_local! {

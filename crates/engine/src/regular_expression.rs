@@ -13,10 +13,7 @@ mod syntax;
 mod tests;
 
 pub(crate) use program::Program;
-pub(crate) use search::Detail;
-pub(crate) use search::Match;
-pub(crate) use search::Search;
-pub(crate) use search::TooManySteps;
+pub(crate) use search::{Detail, Match, Search, TooManySteps};
 
 /// The pattern has a fault, uses syntax that isn't supported or is too large.
 #[derive(Clone, Copy, Debug)]
