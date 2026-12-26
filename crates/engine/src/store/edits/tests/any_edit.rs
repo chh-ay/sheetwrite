@@ -1,11 +1,19 @@
 //! Random edits of every kind over every kind of lock.
 
-use sheetwrite_document::{edits_from_json, EditStatus, ProblemCode};
+use std::collections::BTreeSet;
+
+use sheetwrite_document::{
+    edits_from_json, BlockCells, CellChange, EditOptions, EditStatus, OnRefusedCell, ProblemCode,
+    SheetId, UndoOptions,
+};
 
 use super::locks::protect;
-use super::{apply, check, put, store, write};
+use super::{apply, put, size, store, write};
+use crate::convert::usize_from_u32;
+use crate::store::edits::held_cells::cells_of;
+use crate::store::edits::made_changes::tests::{at, block, Content};
 use crate::store::CellStore;
-use crate::types::KIND_NUMBER;
+use crate::workbook::Workbook;
 
 const ROUNDS: u32 = 150;
 
@@ -138,8 +146,9 @@ fn locked_workbook(kind: &str) -> CellStore {
     }
     store.commit_sources();
 
-    let range = |lock: &str| format!(r#"{{"id":"r1","areas":["A1:D6"]{lock}}}"#);
-    let of_status = r#"{"id":"r2","areas":["H1:H12"]}"#;
+    let range =
+        |lock: &str| format!(r#"{{"id":"r1","permission":"boss","areas":["A1:D6"]{lock}}}"#);
+    let of_status = r#"{"id":"r2","permission":"boss","areas":["H1:H12"]}"#;
     match kind {
         "sheet" => {
             let open = r#"[{"action":"setCellStyle","target":"Data!A2:D2,A5:H12","style":{"protection":{"locked":false}}}]"#;
@@ -157,74 +166,188 @@ fn locked_workbook(kind: &str) -> CellStore {
                 &[("protectedRange", &own), ("protectedRange", of_status)],
             );
         }
+        // Whoever may write a state can open its row, so the rows of the states are locked, too.
         _ => {
-            let own = range(r#","lockedWhen":"=Status!$A1=\"Done\"""#);
-            put(&mut store, &[("protectedRange", &own)]);
+            let on_status = r#"[{"type":"protectedRange","sheetId":"s2","put":{"id":"r3","permission":"boss","areas":["A1:B12"],"lockedWhen":"=$A1=\"Done\""}}]"#;
+            let answer = store.change_objects(on_status);
+            assert!(!answer.contains("\"code\""), "{answer}");
+
+            if kind == "formula on another sheet" {
+                let own = range(r#","lockedWhen":"=Status!$A1=\"Done\"""#);
+                put(&mut store, &[("protectedRange", &own)]);
+            } else {
+                let states = (1..=12).map(|row| format!(r#"[{{"formula":"=Status!$A{row}"}}]"#));
+                let column = format!("[{}]", states.collect::<Vec<_>>().join(","));
+                let repeated = apply(&mut store, &write("Data!H1:H12", &column)).0;
+                assert_eq!(repeated.status, EditStatus::Changed);
+                let own = range(r#","lockedWhen":"=$H1=\"Done\"""#);
+                put(
+                    &mut store,
+                    &[("protectedRange", &own), ("protectedRange", of_status)],
+                );
+            }
         }
     }
     store
 }
 
-fn name_of(row: usize, column: usize) -> String {
-    let letter = char::from(b'A' + u8::try_from(column).unwrap());
-    format!("Data!{letter}{}", row + 1)
+/// Its kind, the bits of its number, its text or formula, and its style.
+type Cell = (u32, u64, Option<String>, u32);
+
+/// What each cell of A1:H12 holds and looks like, and whether it is closed. The result of a
+/// formula isn't held, because it changes with the cells that it reads.
+#[derive(Debug, PartialEq)]
+struct State {
+    cells: Vec<Cell>,
+    is_closed: Vec<bool>,
 }
 
-/// The numbers from 1,000 on in cells that nobody may write into, in order.
-fn closed_numbers(store: &mut CellStore) -> Vec<u32> {
-    let (rows, columns) = (
-        store.sheets[0].cells.row_count(),
-        store.sheets[0].cells.n_cols(),
-    );
-    let mut closed = Vec::new();
-    for (row, column) in (0..rows).flat_map(|row| (0..columns).map(move |column| (row, column))) {
-        let cell = store.get_cell(0, row, column);
-        if cell.kind() != KIND_NUMBER || cell.num() < 1_000.0 {
-            continue;
+impl State {
+    fn of(workbook: &mut Workbook) -> Self {
+        let (columns, rows) = size();
+        let places = (0..rows).flat_map(|row| (0..columns).map(move |column| (row, column)));
+        let store = workbook.store();
+        let held = places.map(|(row, column)| {
+            let cell = store.get_cell(0, row, column);
+            let kind = u32::from(cell.kind());
+            match store.formula_source(0, row, column) {
+                Some(formula) => (0, 0, Some(formula), cell.style()),
+                None => (kind, cell.num().to_bits(), cell.string(), cell.style()),
+            }
+        });
+        let cells = held.collect();
+
+        let mut is_closed = vec![false; rows * columns];
+        let options = EditOptions {
+            on_refused_cell: OnRefusedCell::Skip,
+            ..EditOptions::default()
+        };
+        let everywhere = edits_from_json(&write("Data!A1:H12", "-1")).unwrap();
+        for problem in workbook.check(everywhere, &options).problems {
+            let places = problem.places.as_ref().map_or_else(
+                || problem.location.iter().cloned().collect(),
+                |places| places.as_slice().to_vec(),
+            );
+            let areas = places.iter().flat_map(|place| place.areas());
+            for (row, column) in areas.flat_map(|area| cells_of(*area)) {
+                is_closed[usize_from_u32(row) * columns + usize_from_u32(column)] = true;
+            }
         }
-        let number = cell.num();
-        let tried = check(store, &write(&name_of(row, column), "-1"));
-        if tried.status == EditStatus::Refused {
-            closed.push(format!("{number}").parse().unwrap());
-        }
+        Self { cells, is_closed }
     }
-    closed.sort_unstable();
-    closed.dedup();
-    closed
+
+    fn closed_cells(&self) -> impl Iterator<Item = &Cell> {
+        let cells = self.cells.iter().zip(&self.is_closed);
+        cells.filter_map(|(cell, is_closed)| is_closed.then_some(cell))
+    }
+
+    /// The numbers from 1,000 on, which stand in only one cell each.
+    fn closed_numbers(&self) -> BTreeSet<u64> {
+        let numbers = self.closed_cells().map(|(_, bits, _, _)| *bits);
+        numbers
+            .filter(|bits| f64::from_bits(*bits) >= 1_000.0)
+            .collect()
+    }
 }
 
-/// The numbers that stood in closed cells and don't any more, `None` if the edit changed
-/// nothing.
-fn lost_numbers(kind: &str, edit: &str) -> Option<Vec<u32>> {
-    let mut store = locked_workbook(kind);
-    let mut numbers = closed_numbers(&mut store);
-    let result = apply(&mut store, &format!("[{edit}]")).0;
-    if result.status != EditStatus::Changed {
+/// These leave every cell in its place.
+const IN_PLACE: [&str; 6] = [
+    "writeCells",
+    "enterText",
+    "setCellStyle",
+    "clearCells",
+    "copyCells",
+    "fillCells",
+];
+
+/// Somebody else, whom no lock stops, says that all rows are done.
+fn lock_all_rows(workbook: &mut Workbook, kind: &str) {
+    let on_other_sheet = kind == "formula on another sheet";
+    let (sheet, column) = if on_other_sheet { ("s2", 0) } else { ("s1", 7) };
+    let done = vec![Content::Text("Done"); 12];
+    let states = CellChange::Block {
+        sheet: SheetId::new(sheet).unwrap(),
+        cells: BlockCells::at(at(0, column), block(12, 1, &done, None)).unwrap(),
+    };
+    workbook.make_confirmed(vec![states.into()]).unwrap();
+}
+
+/// What an edit did wrong, `None` if it changed nothing.
+fn faults(kind: &str, action: &str, edit: &str) -> Option<Vec<String>> {
+    let mut workbook = Workbook::new(locked_workbook(kind));
+    let before = State::of(&mut workbook);
+    let edits = edits_from_json(&format!("[{edit}]")).unwrap();
+    if workbook.edit(edits, &EditOptions::default()).status != EditStatus::Changed {
         return None;
     }
 
-    let after = closed_numbers(&mut store);
-    numbers.retain(|number| after.binary_search(number).is_err());
-    Some(numbers)
+    let after = State::of(&mut workbook);
+    let mut faults = Vec::new();
+    let mut opened = before.closed_numbers();
+    opened.retain(|number| !after.closed_numbers().contains(number));
+    if !opened.is_empty() {
+        let numbers: Vec<f64> = opened.into_iter().map(f64::from_bits).collect();
+        faults.push(format!("loses or opens {numbers:?}"));
+    }
+    if IN_PLACE.contains(&action) {
+        let mut cells = before.cells.iter().zip(&after.cells).zip(&before.is_closed);
+        // The protected sheet allows new formats, but none that opens a cell.
+        let is_same = |old: &Cell, new: &Cell| {
+            (old.0, old.1, &old.2) == (new.0, new.1, &new.2) && (kind == "sheet" || old.3 == new.3)
+        };
+        if cells.any(|((old, new), is_closed)| *is_closed && !is_same(old, new)) {
+            faults.push("changes a closed cell".to_owned());
+        }
+    }
+
+    let undone = workbook.undo(&UndoOptions::default());
+    if undone.status != EditStatus::Changed || State::of(&mut workbook) != before {
+        faults.push(format!("isn't undone: {:?}", undone.problems));
+    }
+    let redone = workbook.redo(&UndoOptions::default());
+    if redone.status != EditStatus::Changed || State::of(&mut workbook) != after {
+        faults.push(format!("isn't made again: {:?}", redone.problems));
+    }
+
+    if kind.starts_with("formula") {
+        lock_all_rows(&mut workbook, kind);
+        let own = State::of(&mut workbook).is_closed;
+        let closed = own.chunks(8).flat_map(|row| &row[..4]);
+        let count = closed.filter(|is_closed| **is_closed).count();
+        if count < 24 {
+            faults.push(format!("leaves {count} of 24 cells in the range"));
+        }
+    }
+    Some(faults)
 }
 
 /// How many random edits of a kind changed a locked workbook, and what they did wrong.
 fn try_edits(action: &str, random: &mut Random, wrong: &mut Vec<String>) -> usize {
     let mut changed = 0;
-    for kind in ["sheet", "range", "formula", "formula on another sheet"] {
-        for edit in (0..ROUNDS).map(|_| random.edit(action)) {
-            let lost = lost_numbers(kind, &edit);
-            changed += usize::from(lost.is_some());
-            if let Some(numbers) = lost.filter(|numbers| !numbers.is_empty()) {
-                wrong.push(format!("{kind}: {edit} loses or opens {numbers:?}"));
+    for kind in [
+        "sheet",
+        "range",
+        "formula",
+        "formula on another sheet",
+        "formula through another sheet",
+    ] {
+        for _ in 0..ROUNDS {
+            let mut edit = random.edit(action);
+            if random.below(4) == 0 {
+                edit = edit.replace("Data!", "Status!");
             }
+            let found = faults(kind, action, &edit);
+            changed += usize::from(found.is_some());
+            let each = found.into_iter().flatten();
+            wrong.extend(each.map(|fault| format!("{kind}: {edit} {fault}")));
         }
     }
     changed
 }
 
 /// Nobody has a permission here. So each number in a closed cell is still there afterwards,
-/// perhaps in another place, and its cell is still closed.
+/// perhaps in another place, and its cell is still closed. The range has all its cells, also
+/// when other rows are locked later. Undo and redo bring back exactly what was there.
 #[test]
 fn no_edit_changes_a_locked_cell_or_opens_it() {
     let mut random = Random(0x2545_F491);
