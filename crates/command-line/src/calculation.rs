@@ -148,17 +148,30 @@ impl<'a> Calculation<'a> {
         let spills_before = spills_of(workbook, &earlier);
         let before = spills_by_place(&spills_before);
         let now = spills_by_place(&self.spills);
+        let sheets = workbook.sheets.iter();
+        let filled_in_file: Vec<_> = sheets.map(FileSheet::filled_by_cell).collect();
         let results = self.formulas.iter().map(|formula| {
             let place = (usize_from_u32(formula.sheet_index), formula.at);
+            let spill = before.get(&place).copied();
+            let result = read_result(&earlier, formula.sheet_index, formula.at);
+            let fills_other = spill != now.get(&place).copied();
+            let is_changed = result != formula.calculated || fills_other;
+            let filled = &filled_in_file[place.0];
+            let is_stale = !is_changed && is_other_than_file(formula, &result, spill, filled);
             EarlierResult {
-                result: read_result(&earlier, formula.sheet_index, formula.at),
-                spill: before.get(&place).copied(),
-                fills_other: before.get(&place) != now.get(&place),
+                result,
+                is_changed,
+                fills_other,
+                is_stale,
             }
         });
         let earlier_results: Vec<_> = results.collect();
-        let dependent =
-            dependent_on_edits(workbook, &self.formulas, &earlier_results, &mut earlier);
+        // Only then does it matter which formulas depend on the edits.
+        let dependent = if earlier_results.iter().any(|was| was.is_stale) {
+            dependent_on_edits(workbook, &self.formulas, &earlier_results, &mut earlier)
+        } else {
+            FxHashSet::default()
+        };
 
         for (formula, was) in self.formulas.iter_mut().zip(earlier_results) {
             let Some(saved) = &formula.saved else {
@@ -168,20 +181,19 @@ impl<'a> Calculation<'a> {
                 continue;
             }
 
-            let is_stale = !saved.is_nearly(&was.result);
-            let is_dependent = dependent.contains(&(formula.sheet_index, formula.at));
-            let fills_stale = is_dependent && was.fills_other_than_file(formula);
-            let is_reached = was.is_changed(formula) || is_dependent && is_stale || fills_stale;
             // The clock explains the other differences.
-            if is_stale && formula.kind != ResultKind::ChangesByItself {
+            let is_doubtful =
+                !saved.is_nearly(&was.result) && formula.kind != ResultKind::ChangesByItself;
+            if is_doubtful {
                 formula.doubtful_before = Some(was.result);
             }
-            if !is_reached {
+            let is_renewed = was.is_stale && dependent.contains(&(formula.sheet_index, formula.at));
+            if !was.is_changed && !is_renewed {
                 formula.kind = ResultKind::NotReached;
             }
             let is_small_change = formula.kind == ResultKind::OtherLastDigits;
             let is_in_other_cells =
-                formula.kind == ResultKind::Same && (was.fills_other || fills_stale);
+                formula.kind == ResultKind::Same && (was.fills_other || is_renewed);
             if is_small_change || is_in_other_cells {
                 formula.kind = ResultKind::Different;
             }
@@ -249,31 +261,39 @@ impl<'a> Calculation<'a> {
 }
 
 /// What a formula gave before the edits.
-struct EarlierResult<'a> {
+struct EarlierResult {
     result: CellContent,
-    spill: Option<&'a Spill>,
+    /// Its result or the cells that it fills.
+    is_changed: bool,
     /// It fills other cells now, or the same with other values.
     fills_other: bool,
+    /// Not changed, but the file has something else.
+    is_stale: bool,
 }
 
-impl EarlierResult<'_> {
-    fn is_changed(&self, formula: &CalculatedFormula<'_>) -> bool {
-        self.result != formula.calculated || self.fills_other
+/// Whether the file saved another result for the formula, or for one of the cells that it fills.
+fn is_other_than_file(
+    formula: &CalculatedFormula<'_>,
+    result: &CellContent,
+    spill: Option<&Spill>,
+    filled_in_file: &FxHashMap<CellPos, BlockCell<'_>>,
+) -> bool {
+    let Some(saved) = &formula.saved else {
+        return false;
+    };
+    let own_cell = Area::new(formula.at, formula.at);
+    let area = spill.map_or(own_cell, |filled| filled.area);
+    if !saved.is_nearly(result) || area != formula.saved_area {
+        return true;
     }
 
-    /// Whether the cells that it filled, apart from its own, differ from those in the file.
-    fn fills_other_than_file(&self, formula: &CalculatedFormula<'_>) -> bool {
-        let own_cell = Area::new(formula.at, formula.at);
-        if self.spill.map_or(own_cell, |spill| spill.area) != formula.saved_area {
-            return true;
-        }
-
-        let mut filled = self.spill.iter().flat_map(|spill| &spill.results);
-        filled.any(|(at, value)| {
-            let in_file = CellContent::value_of(formula.sheet.shown_in_file(*at));
-            !in_file.unwrap_or(CellContent::Blank).is_nearly(value)
-        })
-    }
+    let mut filled = spill.into_iter().flat_map(|own| &own.results);
+    filled.any(|(at, value)| {
+        let in_file = filled_in_file
+            .get(at)
+            .and_then(|cell| CellContent::value_of(*cell));
+        !in_file.unwrap_or(CellContent::Blank).is_nearly(value)
+    })
 }
 
 /// The formulas that read a cell that the edits changed, directly or through others.
@@ -283,7 +303,7 @@ impl EarlierResult<'_> {
 fn dependent_on_edits(
     workbook: &WorkbookFile,
     formulas: &[CalculatedFormula<'_>],
-    earlier_results: &[EarlierResult<'_>],
+    earlier_results: &[EarlierResult],
     earlier: &mut CellStore,
 ) -> FxHashSet<(u32, CellPos)> {
     let mut changed = Vec::new();
@@ -293,7 +313,7 @@ fn dependent_on_edits(
         changed.extend(cells.map(|(at, _)| (sheet_index, at)));
     }
     for (formula, was) in formulas.iter().zip(earlier_results) {
-        if was.is_changed(formula) {
+        if was.is_changed {
             let areas = [formula.saved_area, formula.area];
             let cells = areas.into_iter().flat_map(cells_of_area);
             changed.extend(cells.map(|at| (formula.sheet_index, at)));
@@ -317,8 +337,6 @@ fn cells_of_area(area: Area) -> impl Iterator<Item = CellPos> {
 #[derive(Clone, Copy)]
 enum Version {
     Edited,
-    /// As the file has them. Where edits replaced a formula, or a cell that it fills, the file's
-    /// results stand in for it: they are what the other formulas read, and ours may differ.
     BeforeEdits,
 }
 
@@ -357,18 +375,8 @@ fn fill_store(
                 }
             }
             Version::BeforeEdits => {
-                for (at, cell) in sheet.cells_of_file() {
-                    let area = Area::new(at, last_filled_by(at, cell));
-                    let saved = saved_result(cell).filter(|_| sheet.has_changes_in(area));
-                    let Some(result) = saved else {
-                        write(at, cell)?;
-                        continue;
-                    };
-
-                    write(at, result)?;
-                    for (filled_at, value) in sheet.filled_in(area) {
-                        write(filled_at, value)?;
-                    }
+                for (at, cell) in sheet.cells_before_edits() {
+                    write(at, cell)?;
                 }
             }
         }
@@ -381,13 +389,6 @@ fn fill_store(
         )),
         None => Ok(store),
     }
-}
-
-fn saved_result(cell: BlockCell<'_>) -> Option<BlockCell<'_>> {
-    let BlockCell::Formula(formula) = cell else {
-        return None;
-    };
-    formula.saved()
 }
 
 /// Whether the store took the cell. It refuses a formula when it has no room for one more.

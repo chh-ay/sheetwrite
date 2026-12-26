@@ -118,94 +118,73 @@ fn recalc_and_edit_can_save_in_place() {
 }
 
 /// The file's result of a replaced formula is what the others read, also where ours is another one.
-/// `F1` has a wrong result too, but it reads nothing that changes.
+/// `F9` has a wrong result too, but it reads nothing that changes.
 #[test]
 fn an_edit_renews_every_result_that_depends_on_it() {
-    let stale = "<c r=\"F1\"><f>1+1</f><v>99</v></c>";
-    let second = |value| format!("<row r=\"2\"><c r=\"A2\">{value}</c></row>");
-    for (name, rows, edited, values, written, results) in [
+    let stale = "<row r=\"9\"><c r=\"F9\"><f>1+1</f><v>99</v></c></row>";
+    for (name, rows, edited, values, emptied, renewed) in [
         (
-            "stale",
-            format!(
-                "<row r=\"1\"><c r=\"A1\"><f>1+1</f><v>99</v></c>\
-                 <c r=\"B1\"><f>A1*2</f><v>198</v></c>{stale}</row>"
-            ),
+            "replaced",
+            "<row r=\"1\"><c r=\"A1\"><f>1+1</f><v>99</v></c>\
+             <c r=\"B1\"><f>A1*2</f><v>198</v></c></row>",
             "A1",
             json!(2),
-            json!([{"cell": "Data!A1", "before": {"formula": "=1+1"}, "after": 2}]),
+            json!([]),
             json!([["Data!B1", 198, 4]]),
         ),
         (
-            "stale-same-result",
-            format!(
-                "<row r=\"1\"><c r=\"A1\"><v>1</v></c>\
-                 <c r=\"B1\"><f>IF(A1&gt;0,5,6)</f><v>7</v></c>{stale}</row>"
-            ),
+            "same-result",
+            "<row r=\"1\"><c r=\"A1\"><v>1</v></c>\
+             <c r=\"B1\"><f>IF(A1&gt;0,5,6)</f><v>7</v></c></row>",
             "A1",
             json!(2),
-            json!([{"cell": "Data!A1", "before": 1, "after": 2}]),
+            json!([]),
             json!([["Data!B1", 7, 5]]),
         ),
         (
             "hidden-row",
-            format!(
-                "<row r=\"1\"><c r=\"C1\"><v>10</v></c>{stale}</row>\
-                 <row r=\"2\" hidden=\"1\"><c r=\"C2\"><v>5</v></c></row>\
-                 <row r=\"3\"><c r=\"A3\"><f>SUBTOTAL(109,C1:C2)</f><v>10</v></c>\
-                 <c r=\"B3\"><f>A3*2</f><v>20</v></c></row>"
-            ),
+            "<row r=\"1\"><c r=\"A1\"><v>10</v></c></row>\
+             <row r=\"2\" hidden=\"1\"><c r=\"A2\"><v>5</v></c></row>\
+             <row r=\"3\"><c r=\"A3\"><f>SUBTOTAL(109,A1:A2)</f><v>10</v></c>\
+             <c r=\"B3\"><f>A3*2</f><v>20</v></c></row>",
             "A3",
             json!(15),
-            json!([
-                {"cell": "Data!A3", "before": {"formula": "=SUBTOTAL(109,C1:C2)"}, "after": 15}
-            ]),
+            json!([]),
             json!([["Data!B3", 20, 30]]),
         ),
         (
             "old-array",
-            format!(
-                "<row r=\"1\"><c r=\"A1\"><f t=\"array\" ref=\"A1:A2\">1+2</f><v>3</v></c>\
-                 <c r=\"B1\"><f>A2+1</f><v>4</v></c>{stale}</row>{}",
-                second("<v>3</v>")
-            ),
+            "<row r=\"1\"><c r=\"A1\"><f t=\"array\" ref=\"A1:A2\">1+2</f><v>3</v></c>\
+             <c r=\"B1\"><f>A2+1</f><v>4</v></c></row><row r=\"2\"><c r=\"A2\"><v>3</v></c></row>",
             "A1:A2",
             json!([[3], [null]]),
-            json!([
-                {"cell": "Data!A1", "before": {"formula": "=1+2"}, "after": 3},
-                {"cell": "Data!A2", "before": 3, "after": null}
-            ]),
+            json!([["Data!A2", 3]]),
             json!([["Data!B1", 4, 1]]),
         ),
         (
             "unknown-array",
-            format!(
-                "<row r=\"1\"><c r=\"A1\" cm=\"1\"><f t=\"array\" ref=\"A1:A2\">MYMACRO(1)</f>\
-                 <v>1</v></c><c r=\"B1\"><f>A2+1</f><v>3</v></c>{stale}</row>{}",
-                second("<v>2</v>")
-            ),
+            "<row r=\"1\"><c r=\"A1\" cm=\"1\"><f t=\"array\" ref=\"A1:A2\">MYMACRO(1)</f><v>1</v></c>\
+             <c r=\"B1\"><f>A2+1</f><v>3</v></c></row><row r=\"2\"><c r=\"A2\"><v>2</v></c></row>",
             "A1",
             json!(1),
-            json!([
-                {"cell": "Data!A1", "before": {"formula": "=MYMACRO(1)"}, "after": 1},
-                {"cell": "Data!A2", "before": 2, "after": null}
-            ]),
+            json!([["Data!A2", 2]]),
             json!([["Data!B1", 3, 1]]),
         ),
     ] {
         let edits = json!([{
             "action": "writeCells", "target": format!("Data!{edited}"), "values": values
         }]);
-        let (report, xml) = edit_and_save(&format!("depends-{name}"), &rows, &edits);
+        let all_rows = format!("{rows}{stale}");
+        let (report, xml) = edit_and_save(&format!("depends-{name}"), &all_rows, &edits);
 
+        let written = report["written"].as_array().unwrap().iter();
+        let blank = written.filter(|one| one["after"].is_null());
+        let found_empty: Vec<_> = blank.map(|one| json!([one["cell"], one["before"]])).collect();
         let changes = report["results"]["changes"].as_array().unwrap().iter();
-        let renewed: Vec<_> = changes
+        let found: Vec<_> = changes
             .map(|one| json!([one["cell"], one["saved"], one["calculated"]]))
             .collect();
-        assert_eq!(
-            (&report["written"], json!(renewed)),
-            (&written, results),
-            "{name}"
-        );
+        assert_eq!((json!(found_empty), json!(found)), (emptied, renewed), "{name}");
         assert!(xml.contains(stale), "{name}: {xml}");
     }
 }

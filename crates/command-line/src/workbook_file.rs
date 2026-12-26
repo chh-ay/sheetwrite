@@ -354,6 +354,28 @@ impl FileSheet {
         blocks.flat_map(|placed| cells_of(placed.first, &placed.block, area_of(placed)))
     }
 
+    /// The cells as the file has them, to calculate what the edits change. Where they replaced a
+    /// formula, or a cell that it fills, the file's results stand in for it: they are what the
+    /// other formulas read, and ours may differ.
+    pub(crate) fn cells_before_edits(&self) -> impl Iterator<Item = (CellPos, BlockCell<'_>)> {
+        self.cells_of_file().flat_map(|(at, cell)| {
+            let area = Area::new(at, last_filled_by(at, cell));
+            let saved = if let BlockCell::Formula(formula) = cell {
+                formula.saved()
+            } else {
+                None
+            };
+            let result = if self.has_changes_in(area) {
+                saved
+            } else {
+                None
+            };
+            let filled = result.map(|_| self.filled_in(area));
+            let own = std::iter::once((at, result.unwrap_or(cell)));
+            own.chain(filled.into_iter().flatten())
+        })
+    }
+
     /// What the file saved in the cells that formulas fill, for the formulas that no edit replaced.
     pub(crate) fn filled_cells(&self) -> impl Iterator<Item = FilledCell<'_>> {
         self.filled_areas.iter().flat_map(|filled| {
@@ -374,6 +396,12 @@ impl FileSheet {
                 cells_of(placed.first, block, shared)
             })
         })
+    }
+
+    /// All of those values at once, which is faster than asking for each area.
+    pub(crate) fn filled_by_cell(&self) -> FxHashMap<CellPos, BlockCell<'_>> {
+        let area = self.used_area_in_file.into_iter();
+        area.flat_map(|used| self.filled_in(used)).collect()
     }
 
     /// The cells that the replaced formulas filled in the file and that no edit wrote.
@@ -422,13 +450,13 @@ impl FileSheet {
 
     /// What the file shows in the cell, also when a formula in another one fills it.
     pub(crate) fn shown_in_file(&self, at: CellPos) -> BlockCell<'_> {
-        match self.cell_in_file(at) {
-            BlockCell::Blank => {
-                let filled = self.filled_in(Area::new(at, at)).next();
-                filled.map_or(BlockCell::Blank, |(_, value)| value)
-            }
-            own => own,
+        let own = self.cell_in_file(at);
+        if !matches!(own, BlockCell::Blank) {
+            return own;
         }
+
+        let filled = self.filled_in(Area::new(at, at)).next();
+        filled.map_or(BlockCell::Blank, |(_, value)| value)
     }
 
     /// The formulas of the file in cells that edits wrote or cleared.
