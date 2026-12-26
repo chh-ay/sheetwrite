@@ -10,6 +10,7 @@
 mod answers;
 mod built_from;
 mod changed_rows;
+mod from_document;
 mod moved;
 mod output;
 mod payload;
@@ -66,6 +67,8 @@ struct SheetPivot {
     id: String,
     anchor: CellKey,
     plan: Rc<PivotPlan>,
+    /// `setPivots` sent the others, until all pivots are in the document.
+    is_of_document: bool,
 }
 
 pub(super) struct Pivot {
@@ -91,7 +94,7 @@ pub(super) struct Pivot {
 // The registry's `Vec<Pivot>` keeps spare slots, so every byte here is retained several times over.
 // Native test builds carry test-only fields.
 #[cfg(target_arch = "wasm32")]
-assert_size!(Pivot, 816);
+assert_size!(Pivot, 820);
 
 impl Pivot {
     fn new(saved: SheetPivot) -> Self {
@@ -122,6 +125,8 @@ pub(crate) struct PivotRegistry {
     /// order, and the anchor counts of one sheet.
     footprints: Vec<Footprint>,
     anchor_counts: FxHashMap<CellKey, usize>,
+    /// Of the document's pivots and tables, when the pivots got their plans.
+    planned_revision: Option<u64>,
     /// While an edit may be taken back.
     before_edit: Option<PivotsBeforeEdit>,
 }
@@ -160,18 +165,22 @@ impl CellStore {
         let Some(definitions) = decode_definitions(numbers, &strings) else {
             return false;
         };
+        if definitions
+            .iter()
+            .any(|sent| self.pivot_of_document(&sent.id).is_some())
+        {
+            return false;
+        }
         if definitions.is_empty() && self.pivots.is_none() {
             return true;
         }
 
         let mut registry = self.pivots.take().unwrap_or_default();
-        let mut previous: Vec<Option<Pivot>> = registry
-            .sheets
-            .remove(&handle)
-            .unwrap_or_default()
+        let on_sheet = registry.sheets.remove(&handle).unwrap_or_default();
+        let (of_document, sent): (Vec<_>, Vec<_>) = on_sheet
             .into_iter()
-            .map(Some)
-            .collect();
+            .partition(|pivot| pivot.saved.is_of_document);
+        let mut previous: Vec<Option<Pivot>> = sent.into_iter().map(Some).collect();
         let mut next = Vec::with_capacity(definitions.len());
         for definition in definitions {
             let kept = previous
@@ -202,6 +211,8 @@ impl CellStore {
             self.remove_pivot_output(handle, removed.saved.anchor);
         }
 
+        // The questions name a sent pivot by its place, so those come first.
+        next.extend(of_document);
         if !next.is_empty() {
             registry.sheets.insert(handle, next);
         }

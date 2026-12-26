@@ -64,14 +64,14 @@ impl CellStore {
         };
 
         for (&owner, pivots) in &mut registry.sheets {
-            for (index, pivot) in pivots.iter_mut().enumerate() {
+            for pivot in pivots {
                 let was_waiting = !pivot.pending.is_empty();
                 capture_pivot_change(pivot, owner, changes, &finished);
                 let notes = registry
                     .before_edit
                     .as_mut()
                     .filter(|_| !pivot.pending.is_empty());
-                note_pivot(notes, (owner, index), pivot, was_waiting);
+                note_pivot(notes, owner, pivot, was_waiting);
             }
         }
     }

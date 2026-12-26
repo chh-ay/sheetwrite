@@ -155,14 +155,14 @@ impl CellStore {
             // Dashboard pivots place no output, so their anchors never collide.
             let detached = self.sheets[owner].cells.n_cols() == 0;
             let mut owner_changed = false;
-            for (place, pivot) in pivots.iter_mut().enumerate() {
+            for pivot in pivots {
                 let collided = !detached && anchor_counts[&pivot.saved.anchor] > 1;
                 let is_waiting = !pivot.pending.is_empty();
                 let notes = registry
                     .before_edit
                     .as_mut()
                     .filter(|_| collided || is_waiting);
-                note_pivot(notes, (owner, place), pivot, is_waiting);
+                note_pivot(notes, owner, pivot, is_waiting);
 
                 owner_changed |= (collided
                     && self.show_anchor_collision(owner, pivot, &mut registry.footprints[index]))

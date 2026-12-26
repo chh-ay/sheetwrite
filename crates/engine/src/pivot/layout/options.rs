@@ -118,7 +118,7 @@ pub(in crate::pivot) fn same_item(item: &Value, label: &Value) -> bool {
     same_group_value(item, label)
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct OutputOptions {
     /// The levels are outermost first.
     pub(crate) row_levels: Vec<LevelOptions>,

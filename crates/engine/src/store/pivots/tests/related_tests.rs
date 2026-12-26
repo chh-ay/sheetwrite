@@ -269,6 +269,71 @@ fn related_pivots_equal_a_lookup_flattened_range_through_key_and_value_edits() {
     }
 }
 
+/// In place of the model pivot that was sent.
+fn put_into_document(fixture: &mut RelatedFixture, source: &str, row: &str, value: &str) {
+    assert!(fixture
+        .store
+        .set_pivots(fixture.model_output, &[], Vec::new()));
+    let sheet_id = format!("Unnamed{}", fixture.model_output);
+    let pivot = format!(
+        r#"{{"id":"p","name":"P","source":{source},"startCell":{{"sheetId":"{sheet_id}","cell":"A1"}},"fields":[{{"id":"row","source":{row}}},{{"id":"value","source":{value}}}],"filters":[],"axes":{{"reportFilters":[],"rows":["row"],"columns":[]}},"values":[{{"id":"v","order":0,"source":{{"field":{{"fieldId":"value","aggregation":"sum"}}}}}}]}}"#
+    );
+    let changes = format!(r#"[{{"type":"pivot","put":{pivot}}}]"#);
+    let answer = fixture.store.change_objects(&changes);
+    assert!(answer.contains(r#""changed""#), "{answer}");
+}
+
+#[test]
+fn pivots_of_the_document_read_the_data_model_and_a_table_by_the_ids_of_their_columns() {
+    let mut fixture = RelatedFixture::new(199);
+    fixture.install(2, &[SUM]);
+    let column = |table: &str, id: &str| {
+        format!(r#"{{"modelColumn":{{"tableId":"{table}","columnId":"{id}"}}}}"#)
+    };
+    put_into_document(
+        &mut fixture,
+        r#"{"modelTableId":"orders"}"#,
+        &column("regions", "name"),
+        &column("orders", "amount"),
+    );
+    fixture.assert_equal();
+
+    fixture.customer_regions[3] = Some(2);
+    fixture.store.set_number(fixture.customers, 4, 1, 2.0, 0);
+    fixture.flatten();
+    fixture.store.recompute_changed();
+    fixture.assert_equal();
+
+    let by_customer = PivotPayload {
+        source: fixture.flat,
+        last_row: fixture.keys.len(),
+        last_col: 3,
+        rows: &[3],
+        value_field: 2,
+        aggregations: &[SUM],
+        ..PivotPayload::default()
+    };
+    let sent = by_customer.numbers();
+    assert!(fixture
+        .store
+        .set_pivots(fixture.flat_output, &sent, vec!["flat".into()]));
+    put_into_document(
+        &mut fixture,
+        r#"{"tableId":"orders"}"#,
+        r#"{"columnId":"customer"}"#,
+        r#"{"columnId":"amount"}"#,
+    );
+    fixture.store.recompute_changed();
+    fixture.assert_equal();
+
+    // The amounts are in the third column of the table then.
+    fixture.store.insert_cols(fixture.orders, 1, 1);
+    fixture.store.set_number(fixture.orders, 14, 2, 500.0, 0);
+    fixture.store.set_number(fixture.flat, 14, 2, 500.0, 0);
+    fixture.store.recompute_changed();
+    fixture.assert_equal();
+}
+
 #[test]
 fn related_pivot_key_failures_recover_and_missing_relationships_show_ref() {
     let mut fixture = RelatedFixture::new(31);

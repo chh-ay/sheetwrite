@@ -213,6 +213,7 @@ impl Payload<'_> {
             id,
             anchor,
             plan: Rc::new(PivotPlan { source, definition }),
+            is_of_document: false,
         })
     }
 }

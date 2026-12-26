@@ -9,7 +9,7 @@ use sheetwrite_document::{ModelColumn, ObjectType};
 
 use super::shown::note_pivot;
 use super::source::{PivotSourceArea, SourceRect};
-use super::{Pivot, SourceRef};
+use super::{Pivot, SheetPivot, SourceRef};
 use crate::eval::date::host_clock_year;
 use crate::pivot::PivotDefinition;
 use crate::store::model_rows::KeysSeen;
@@ -25,6 +25,14 @@ pub(super) struct PivotPlan {
 }
 
 impl PivotPlan {
+    /// Of a pivot whose own plan is made before the next calculation.
+    pub(super) fn nothing() -> Self {
+        Self {
+            source: SourceRef::Invalid,
+            definition: PivotDefinition::default(),
+        }
+    }
+
     /// Whether the cache only has to add or drop the rows that other row filters keep, as after a
     /// click on a slicer.
     fn refilters_to(&self, next: &Self) -> bool {
@@ -132,6 +140,15 @@ impl CellStore {
             })
     }
 
+    /// The old plan stays when there is an error, which the pivot shows then.
+    fn renew_plan(&self, saved: &mut SheetPivot) -> Result<(), FormulaError> {
+        let plan = self.plan_of_document(&saved.id)?;
+        if plan != *saved.plan {
+            saved.plan = Rc::new(plan);
+        }
+        Ok(())
+    }
+
     /// The only place that says which pivots have to be built again, besides those whose cells
     /// changed.
     pub(super) fn find_pivots_out_of_date(&mut self) {
@@ -139,16 +156,33 @@ impl CellStore {
             return;
         };
 
+        // A table says where the columns are that a pivot names.
+        let revision = self.document().objects().revision_of_types(|object_type| {
+            matches!(object_type, ObjectType::Pivot | ObjectType::Table)
+        });
+        let has_old_plans = registry.planned_revision != Some(revision);
+        registry.planned_revision = Some(revision);
+
         let model = OnceCell::new();
         let places = registry.sheets.iter_mut().flat_map(|(&owner, pivots)| {
-            let own = pivots.iter_mut().enumerate();
-            own.map(move |(index, pivot)| ((owner, index), pivot))
+            let own = pivots.iter_mut();
+            own.map(move |pivot| (owner, pivot))
         });
-        for (key, pivot) in places {
+        for (owner, pivot) in places {
+            let failure = if has_old_plans && pivot.saved.is_of_document {
+                self.renew_plan(&mut pivot.saved).err()
+            } else {
+                None
+            };
+            if failure.is_some() {
+                registry.planned_revision = None;
+            }
+
             let plan = &pivot.saved.plan;
             let built_plan = &pivot.built_from.plan;
             let is_same_plan = Rc::ptr_eq(plan, built_plan) || plan == built_plan;
-            let can_stay = !pivot.pending.rebuild
+            let can_stay = failure.is_none()
+                && !pivot.pending.rebuild
                 && (is_same_plan || (pivot.cache.is_some() && built_plan.refilters_to(plan)))
                 && self.reads_the_same(pivot, &model);
             if can_stay && is_same_plan {
@@ -156,7 +190,7 @@ impl CellStore {
             }
 
             let was_waiting = !pivot.pending.is_empty();
-            note_pivot(registry.before_edit.as_mut(), key, pivot, was_waiting);
+            note_pivot(registry.before_edit.as_mut(), owner, pivot, was_waiting);
             if can_stay {
                 pivot.pending.refilter = true;
                 pivot.built_from = Rc::new(BuiltFrom {
@@ -166,7 +200,8 @@ impl CellStore {
                 continue;
             }
 
-            let area = self.resolve_pivot_source(&pivot.saved.plan.source);
+            let resolved = self.resolve_pivot_source(&pivot.saved.plan.source);
+            let area = failure.map_or(resolved, Err);
             let reads_model = matches!(pivot.saved.plan.source, SourceRef::Model { .. });
             let read_model = || {
                 let now = model.get_or_init(|| self.model_inputs());

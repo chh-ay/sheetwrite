@@ -209,6 +209,7 @@ impl CellStore {
         self.spill_holders_changed(undo);
         self.objects.note_merges(undo);
         self.tables_have_changed(undo);
+        self.follow_pivots(Some(undo));
     }
 
     pub(super) const fn document(&self) -> &Document {
@@ -358,6 +359,7 @@ impl CellStore {
         moved_tables.extend(self.read_last_moved_tables());
         self.after_table_edits(&moved_tables);
         self.settings_follow(sheets, cells);
+        self.follow_pivots(None);
 
         Ok(moved)
     }

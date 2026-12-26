@@ -20,14 +20,17 @@ struct PivotShift {
 impl PivotShift {
     fn apply(self, owner: SheetHandle, pivot: &mut Pivot) {
         let saved = &mut pivot.saved;
-        let source_moved = self.move_source(&mut saved.plan);
+        // The document moves its own; its new plan and place come before the next calculation.
+        let source_moved = !saved.is_of_document && self.move_source(&mut saved.plan);
 
-        if owner == self.sheet {
+        if owner == self.sheet && !saved.is_of_document {
             let coordinate = match self.shift.axis() {
                 Axis::Row => &mut saved.anchor.0,
                 Axis::Column => &mut saved.anchor.1,
             };
             *coordinate = shift_anchor(*coordinate, self.shift, self.extent_after);
+        }
+        if owner == self.sheet {
             pivot.layout = None;
             pivot.attempt = None;
         }
@@ -90,10 +93,10 @@ impl CellStore {
         };
 
         for (&owner, pivots) in &mut registry.sheets {
-            for (index, pivot) in pivots.iter_mut().enumerate() {
+            for pivot in pivots {
                 let was_waiting = !pivot.pending.is_empty();
                 let notes = registry.before_edit.as_mut();
-                note_pivot(notes, (owner, index), pivot, was_waiting);
+                note_pivot(notes, owner, pivot, was_waiting);
                 edit.apply(owner, pivot);
             }
         }

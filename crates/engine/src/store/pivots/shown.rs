@@ -9,7 +9,8 @@ use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
 use crate::types::{CellKey, FormulaError};
 
-type PivotKey = (SheetHandle, usize);
+/// By its id, because pivots can come and go in the same edit.
+type PivotKey = (SheetHandle, String);
 
 #[derive(Default)]
 pub(super) struct PivotsBeforeEdit(BTreeMap<PivotKey, ShownPivot>);
@@ -29,13 +30,14 @@ struct ShownPivot {
 /// pivot in an edit calls this first.
 pub(super) fn note_pivot(
     notes: Option<&mut PivotsBeforeEdit>,
-    key: PivotKey,
+    sheet: SheetHandle,
     pivot: &Pivot,
     was_waiting: bool,
 ) {
     let Some(noted) = notes else {
         return;
     };
+    let key = (sheet, pivot.saved.id.clone());
     noted.0.entry(key).or_insert_with(|| ShownPivot {
         built_from: Rc::clone(&pivot.built_from),
         source: pivot.source,
@@ -68,7 +70,12 @@ impl Pivot {
             attempt,
             pending,
         } = self;
-        let super::SheetPivot { id, anchor, plan } = saved;
+        let super::SheetPivot {
+            id,
+            anchor,
+            plan,
+            is_of_document,
+        } = saved;
         // No edit changes the definition: it comes from the sheet's owner.
         let saved_source = &plan.source;
 
@@ -76,17 +83,19 @@ impl Pivot {
             .as_ref()
             .map(|shown| (shown.rows, shown.columns, shown.header_rows));
         format!(
-            "{id} at {anchor:?} of {saved_source:?}: reads {source:?} {related:?}, shows {lines:?} {error:?} in {attempt:?}, waits {}",
+            "{id} at {anchor:?} of {saved_source:?} (document {is_of_document}): reads {source:?} {related:?}, shows {lines:?} {error:?} in {attempt:?}, waits {}",
             !pending.is_empty()
         )
     }
 }
 
 impl PivotRegistry {
-    /// In the order of the registry.
+    /// Of those that `setPivots` sent, in the order of the registry. The document puts its own
+    /// back.
     pub(crate) fn places(&self) -> Vec<PivotPlace> {
         let pivots = self.sheets.values().flatten();
         pivots
+            .filter(|pivot| !pivot.saved.is_of_document)
             .map(|pivot| PivotPlace {
                 anchor: pivot.saved.anchor,
                 plan: Rc::clone(&pivot.saved.plan),
@@ -95,7 +104,10 @@ impl PivotRegistry {
     }
 
     pub(crate) fn restore_places(&mut self, places: Vec<PivotPlace>) {
-        for (pivot, before) in self.pivots_mut().zip(places) {
+        let sent = self
+            .pivots_mut()
+            .filter(|pivot| !pivot.saved.is_of_document);
+        for (pivot, before) in sent.zip(places) {
             let saved = &mut pivot.saved;
             if saved.anchor != before.anchor || !Rc::ptr_eq(&saved.plan, &before.plan) {
                 saved.anchor = before.anchor;
@@ -119,8 +131,9 @@ impl PivotRegistry {
     pub(crate) fn described(&self) -> Vec<String> {
         let Self {
             sheets,
-            footprints: _,    // filled anew by each pass
-            anchor_counts: _, // likewise
+            footprints: _,       // filled anew by each pass
+            anchor_counts: _,    // likewise
+            planned_revision: _, // it only says when to plan again
             before_edit,
         } = self;
 
@@ -146,9 +159,9 @@ impl PivotRegistry {
     /// may not fit, so each is made again at the next change of its source.
     pub(crate) fn restore_changes(&mut self) {
         let noted = self.before_edit.take().unwrap_or_default();
-        for ((sheet, index), before) in noted.0 {
-            let pivots = self.sheets.get_mut(&sheet);
-            let Some(pivot) = pivots.and_then(|on_sheet| on_sheet.get_mut(index)) else {
+        for ((sheet, id), before) in noted.0 {
+            let mut pivots = self.sheets.get_mut(&sheet).into_iter().flatten();
+            let Some(pivot) = pivots.find(|pivot| pivot.saved.id == id) else {
                 continue;
             };
             pivot.built_from = before.built_from;

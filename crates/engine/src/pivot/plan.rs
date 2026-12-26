@@ -1,12 +1,5 @@
 //! What a pivot shows, in the form that its calculation reads: fields by number, items as keys.
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the store plans the document's pivots with it from the next commit on"
-    )
-)]
 mod of_pivot;
 
 use super::calc::CalculatedField;
@@ -145,7 +138,7 @@ pub(crate) struct ValueSort {
 }
 
 /// All the cache needs to group and aggregate. The source and anchor are the store's.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct PivotDefinition {
     pub(crate) rows: Vec<usize>,
     pub(crate) columns: Vec<usize>,

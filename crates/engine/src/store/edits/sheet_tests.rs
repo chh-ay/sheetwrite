@@ -200,9 +200,15 @@ fn a_renamed_and_moved_sheet_keeps_its_readers() {
 #[test]
 fn a_refused_list_leaves_everything_as_it_was() {
     let mut store = two_sheets();
+    let pivot = r#"{"id":"p","name":"P","source":{"cells":{"sheetId":"s1","area":"A1:A3"}},"startCell":{"sheetId":"s2","cell":"C2"},"fields":[{"id":"f","source":{"sheetColumn":{"sheetId":"s1","column":"A"}}}],"filters":[],"axes":{"reportFilters":[],"rows":["f"],"columns":[]},"values":[]}"#;
+    let answer = store.change_objects(&format!(r#"[{{"type":"pivot","put":{pivot}}}]"#));
+    assert!(answer.contains(r#""changed""#), "{answer}");
+
     let before = whole_store(&store);
     for edits in [
         r#"{"action":"removeSheet","sheetName":"Data"}"#,
+        r#"{"action":"removeSheet","sheetName":"Sum"}"#,
+        r#"{"action":"insertCells","target":"Sum!1:1"}"#,
         r#"{"action":"addSheet","sheetName":"Later"}"#,
         r#"{"action":"removeSheet","sheetName":"Sum"},{"action":"addSheet","sheetName":"Sum"}"#,
         r#"{"action":"updateSheetSettings","sheetName":"Data","settings":{"name":"Later"}}"#,
