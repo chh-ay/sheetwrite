@@ -254,7 +254,8 @@ impl CellStore {
         }
 
         let (rows, columns) = self.size_to_hold(sheet, (row, column))?;
-        let fits_dense = self.dense_cells_fit(Some(sheet), rows.saturating_mul(columns));
+        let cells_max = self.dense_cells_left(Some(sheet));
+        let fits_dense = rows.saturating_mul(columns) <= cells_max;
         let cells = &mut self.sheets[sheet].cells;
         let made_pages = if cells.is_paged() || fits_dense {
             Ok(())
@@ -262,7 +263,7 @@ impl CellStore {
             cells.convert_to_local_paged()
         };
         made_pages
-            .and_then(|()| cells.grow(rows, columns))
+            .and_then(|()| cells.grow(rows, columns, cells_max))
             .map_err(|_no_memory| NoRoom::Memory)?;
 
         // Formulas read cells past the end as empty, so they stay as they are. Only in a

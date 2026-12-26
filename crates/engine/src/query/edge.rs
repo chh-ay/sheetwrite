@@ -28,7 +28,7 @@ impl CellStore {
         };
 
         // The layout is column-major: vertical scans walk a contiguous column slice, horizontal
-        // scans stride by `row_count`.
+        // scans stride by the rows that a column has room for.
         let occupied = |scan_position: usize| {
             let index = if vertical {
                 data.cells.column_start(column) + scan_position

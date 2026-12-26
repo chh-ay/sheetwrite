@@ -545,14 +545,14 @@ fn reports_only_the_names_that_are_lost() {
          Sheet1!$A$1</definedName><definedName name=\"_xlnm.Criteria\" localSheetId=\"0\">\
          Sheet1!$A$1</definedName>";
     let file = write_workbook_with(
-        &["<row r=\"1\"><c r=\"A1\"><v>4</v></c></row>"],
+        &["<row r=\"1\"><c r=\"A1\"><v>4</v></c><c r=\"B1\"><v>5</v></c></row>"],
         &Extras {
             names,
             ..Extras::default()
         },
     );
 
-    let (store, attached) = load(file);
+    let (mut store, attached) = load(file);
     assert_eq!(
         problems(&attached),
         [(
@@ -561,8 +561,9 @@ fn reports_only_the_names_that_are_lost() {
         )]
     );
     let sheet = attached.sheets[0];
-    let area = store.named_formula_source("Print_Area", sheet.cast_signed());
-    assert_eq!(area.as_deref(), Some("=Sheet1!$A$1:$A$900"));
+    store.set_formula(sheet, 0, 1, "=ROWS(Print_Area)", 0);
+    store.recompute(sheet);
+    assert_eq!(store.get_cell(sheet, 0, 1).num(), 900.0);
     assert_eq!(
         store.sheets[SheetHandle::from_raw(sheet)].cells.row_count(),
         1

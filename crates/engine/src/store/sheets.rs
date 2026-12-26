@@ -397,13 +397,16 @@ impl CellStore {
     /// Whether dense sheets fit the dense-cell limit with one sheet, `sheet`
     /// when it exists already, holding `cells` cells densely.
     pub(super) fn dense_cells_fit(&self, sheet: Option<SheetHandle>, cells: usize) -> bool {
+        cells <= self.dense_cells_left(sheet)
+    }
+
+    /// How many dense cells `sheet` can have beside those of the others.
+    pub(super) fn dense_cells_left(&self, sheet: Option<SheetHandle>) -> usize {
         let others = SheetHandle::enumerate(self.sheets.iter())
-            .filter(|&(other, data)| {
-                Some(other) != sheet && self.tabs.is_live(other) && !data.cells.is_paged()
-            })
-            .map(|(_, data)| data.cells.row_count().saturating_mul(data.cells.n_cols()))
+            .filter(|&(other, _)| Some(other) != sheet && self.tabs.is_live(other))
+            .map(|(_, data)| data.cells.dense_cells())
             .fold(0usize, usize::saturating_add);
-        self.limits.admit_dense(others.saturating_add(cells))
+        self.limits.dense_cells_left(others)
     }
 
     /// Writes the formulas of `sheets` that an edit has marked again, after a

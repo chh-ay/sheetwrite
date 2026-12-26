@@ -103,10 +103,11 @@ impl CellStore {
         let has_room = self.has_room_for_spill(range.cells(), freed);
         let meets_merge = self.spill_meets_merge(owner, range);
         let anchor_at = (anchor.0 as usize, anchor.1 as usize);
-        let is_on_sheet = self.sheets[owner].cells.is_inside(anchor_at.0, anchor_at.1)
-            && self.grow_to_hold(owner, anchor_at).is_ok();
-        if !is_on_sheet {
+        if !self.sheets[owner].cells.is_inside(anchor_at.0, anchor_at.1) {
             return OutputPlacement::refused(Vec::new(), FormulaError::Ref);
+        }
+        if self.grow_to_hold(owner, anchor_at).is_err() {
+            return OutputPlacement::refused(Vec::new(), FormulaError::Spill);
         }
 
         let data = &mut self.sheets[owner];

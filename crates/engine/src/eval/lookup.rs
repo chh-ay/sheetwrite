@@ -322,10 +322,9 @@ impl StorageRange {
     const fn entries(&self, cells: &CellStorage, part: ListPart) -> (usize, usize, usize) {
         let next_column = cells.column_start(1);
         let (step, count) = match part {
-            ListPart::FirstColumn => (1, self.rows),
             ListPart::FirstRow => (next_column, self.columns),
             ListPart::Whole if self.rows == 1 => (next_column, self.columns),
-            ListPart::Whole => (1, self.rows * self.columns),
+            ListPart::FirstColumn | ListPart::Whole => (1, self.rows),
         };
         (cells.index(self.row, self.column), step, count)
     }

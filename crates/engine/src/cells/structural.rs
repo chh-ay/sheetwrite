@@ -2,9 +2,7 @@
 //! columns. Dense storage copies each run of rows or each column into new
 //! buffers; paged storage renumbers its pages and blocks without copying.
 
-use super::{
-    checked_dense_cell_count, try_dense_buffers, CellStorage, RowRun, KIND_EMPTY, MAX_DENSE_CELLS,
-};
+use super::{try_dense_buffers, CellStorage, RowRun, KIND_EMPTY};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct StorageSize {
@@ -13,13 +11,16 @@ pub(crate) struct StorageSize {
     is_paged: bool,
 }
 
-/// `rows` and an eighth more, as far as the dense limit allows. So a sheet that grows
-/// row by row copies its cells only now and then.
-fn room_with_spare(rows: usize, n_cols: usize) -> usize {
+/// `rows` and an eighth more, as far as `cells_max` allows. So a sheet that grows row by row
+/// copies its cells only now and then.
+fn room_with_spare(rows: usize, n_cols: usize, cells_max: usize) -> usize {
     const SPARE_ROWS_MIN: usize = 64;
+    /// A wide sheet would otherwise fill megabytes for its first rows.
+    const SPARE_CELLS_MIN: usize = 4_096;
 
-    let wanted = rows + rows.div_euclid(8).max(SPARE_ROWS_MIN);
-    MAX_DENSE_CELLS
+    let least = SPARE_CELLS_MIN.checked_div(n_cols).unwrap_or(0);
+    let wanted = rows + rows.div_euclid(8).max(least.min(SPARE_ROWS_MIN));
+    cells_max
         .checked_div(n_cols)
         .map_or(rows, |most| wanted.min(most).max(rows))
 }
@@ -52,8 +53,14 @@ impl CellStorage {
     }
 
     /// Gives the sheet more rows and columns at its end, if it has fewer. They are
-    /// empty, and every cell keeps its place and its result. On error nothing changes.
-    pub(crate) fn grow(&mut self, row_count: usize, n_cols: usize) -> Result<(), String> {
+    /// empty, and every cell keeps its place and its result. A dense sheet takes at most
+    /// `cells_max`, with its spare rows. On error nothing changes.
+    pub(crate) fn grow(
+        &mut self,
+        row_count: usize,
+        n_cols: usize,
+        cells_max: usize,
+    ) -> Result<(), String> {
         self.changed();
         let rows = self.row_count.max(row_count);
         let columns = self.n_cols.max(n_cols);
@@ -64,14 +71,24 @@ impl CellStorage {
             return Ok(());
         }
 
-        let is_within_limit = checked_dense_cell_count(columns, self.column_room).is_some();
-        if rows > self.column_room || !is_within_limit {
-            self.set_column_room(room_with_spare(rows, columns), columns)?;
-        } else {
+        let has_room =
+            rows <= self.column_room && columns.saturating_mul(self.column_room) <= cells_max;
+        if has_room {
             self.add_dense_columns(columns)?;
+        } else {
+            self.set_column_room(room_with_spare(rows, columns, cells_max), columns)?;
         }
         self.row_count = rows;
         Ok(())
+    }
+
+    /// How many dense cells the sheet holds memory for, with its spare rows. None in pages.
+    pub(crate) const fn dense_cells(&self) -> usize {
+        if self.is_paged() {
+            0
+        } else {
+            self.column_start(self.n_cols)
+        }
     }
 
     /// Takes back what [`Self::grow`] and pages for it have changed, once the lines past this

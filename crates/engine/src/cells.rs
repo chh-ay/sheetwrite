@@ -1605,7 +1605,7 @@ mod lifecycle_tests {
 
 #[cfg(test)]
 mod local_paged_tests {
-    use super::{CellStorage, SourceCell, KIND_EMPTY, KIND_FORMULA, KIND_NUMBER};
+    use super::{CellStorage, SourceCell, KIND_EMPTY, KIND_FORMULA, KIND_NUMBER, MAX_DENSE_CELLS};
     use crate::tests::support::xorshift as next;
     use crate::types::CellKey;
 
@@ -1735,7 +1735,11 @@ mod local_paged_tests {
                 cells.delete_cols(column, 1).unwrap();
             }
             Edit::Grow(rows, columns) => cells
-                .grow(cells.row_count() + rows, cells.n_cols() + columns)
+                .grow(
+                    cells.row_count() + rows,
+                    cells.n_cols() + columns,
+                    MAX_DENSE_CELLS,
+                )
                 .unwrap(),
             Edit::Clear => assert!(
                 cells.write_cell(row, column, SourceCell::new(KIND_EMPTY, 0, 0), revision),
