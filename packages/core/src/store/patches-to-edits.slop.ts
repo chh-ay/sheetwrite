@@ -300,7 +300,10 @@ const TRANSLATIONS: { readonly [Kind in DocumentOp["op"]]: Translation<Kind> } =
   permuteRows: (patch, sheets) => {
     const sort = asked_sorts.get(patch);
     if (sort === undefined) {
-      return { edits: [], refused: "Rows can't be put in an order of your own. Use sortRange." };
+      return {
+        edits: [],
+        refused: "Rows can't be put in an order of your own. Sort them with sortRows.",
+      };
     }
 
     const keys = sort.keys.map(({ col, ascending, customList }) => ({
