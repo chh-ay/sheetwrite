@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it, spyOn } from "bun:test";
 
 import { MAX_CONDITIONAL_FORMAT_RULES } from "../src/conditional-format.js";
 import { conditionalPaint } from "../src/conditional-paint-loader.js";
@@ -239,6 +239,33 @@ describe("conditional formula formats", () => {
     const [top, formula] = store.exportSnapshot().sheets[0]!.conditionalFormats!;
     expect([top!.range, top!.ranges]).toEqual([area(0, 1), undefined]);
     expect(formula!.when).toEqual({ kind: "formula", source: "=B1>1" });
+  });
+
+  it("shows the other formats when the engine refuses one, and warns once", () => {
+    const workbook = makeWorkbook(2);
+    const range = { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 1, col: 1 } };
+    workbook.sheets[0]!.conditionalFormats = [
+      {
+        range,
+        when: { kind: "equal", value: "x".repeat(9_000) },
+        style: { font: { italic: true } },
+      },
+      { range, when: { kind: "greaterThan", value: 5 }, style: { font: { bold: true } } },
+    ];
+    const store = new SheetwriteStore(workbook);
+    store.applyTransaction({
+      patches: [
+        { op: "set", addr: { sheet: "s1", row: 1, col: 1 }, value: { kind: "literal", value: 8 } },
+      ],
+    });
+
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect([0, 1].map((row) => style_at(store, row).bold === true)).toEqual([false, true]);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("rejects rules past the limit before snapshot allocation", () => {

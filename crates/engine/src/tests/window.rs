@@ -329,6 +329,82 @@ fn conditions_hold_where_excel_shows_their_format() {
     }
 }
 
+/// `session-text-rules` and `session-text-rules-2`: a number, a date, a logical value and an
+/// error, then texts.
+#[test]
+fn a_text_is_searched_in_the_value_of_a_cell_as_excel_does() {
+    for (text, expected) in [
+        ("2", "1100000000"),
+        ("1.25", "0100000000"),
+        ("3", "0000000000"),
+        ("46", "0010000000"),
+        ("-", "0000000000"),
+        ("ru", "0001000000"),
+        ("div", "0000000000"),
+        ("a*b", "0000010000"),
+        ("a?b", "0000010000"),
+        ("É", "0000001000"),
+        ("e", "0001000100"),
+        ("SS", "0000000001"),
+        ("ẞ", "0000000010"),
+    ] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(1, 10);
+        store.set_number(sheet, 0, 0, 12.0, 0);
+        store.set_number(sheet, 1, 0, 1.25, 0);
+        store.set_number(sheet, 2, 0, 46065.0, 0);
+        store.set_bool(sheet, 3, 0, true, 0);
+        store.set_formula(sheet, 4, 0, "=1/0", 0);
+        store.set_string(sheet, 5, 0, "axb", 0);
+        store.set_string(sheet, 6, 0, "é", 0);
+        store.set_string(sheet, 7, 0, "e\u{301}", 0);
+        store.set_string(sheet, 8, 0, "ß", 0);
+        store.set_string(sheet, 9, 0, "ss", 0);
+        store.recompute(sheet);
+
+        let condition = format!(r#"{{"text":{{"test":"contains","text":"{text}"}}}}"#);
+        assert_eq!(marks(&mut store, sheet, &condition), expected, "{text}");
+    }
+}
+
+/// `session-text-rules` and `session-text-rules-2`: marked where COUNTIF is above 1.
+#[test]
+fn duplicate_values_are_counted_as_countif_counts_them() {
+    let number = Value::Number;
+    let text = |written: &str| Value::Text(written.into());
+    for (values, expected) in [
+        (
+            vec![number(5.0), text("5"), text("05"), number(7.0)],
+            "1110",
+        ),
+        (vec![number(5.0), text("05"), number(7.0)], "110"),
+        (vec![text("5"), text("05"), number(7.0)], "110"),
+        (vec![text("a~*b"), text("a*b")], "01"),
+        (vec![text("a~*b"), text("a*b"), text("axb")], "010"),
+        (vec![text("*"), text("x"), text("other")], "100"),
+        (vec![Value::Bool(true), text("TRUE"), number(1.0)], "000"),
+        (vec![Value::Blank, Value::Blank, number(1.0)], "000"),
+        (vec![text("North"), text("north")], "11"),
+        (vec![text("ß"), text("ss")], "11"),
+        (vec![text("é"), text("e\u{301}")], "11"),
+        (vec![text("e"), text("é")], "00"),
+    ] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(1, 10);
+        for (row, value) in (0..).zip(&values) {
+            match value {
+                Value::Number(number) => store.set_number(sheet, row, 0, *number, 0),
+                Value::Text(written) => store.set_string(sheet, row, 0, written, 0),
+                Value::Bool(flag) => store.set_bool(sheet, row, 0, *flag, 0),
+                Value::Blank | Value::Error(_) => {}
+            }
+        }
+
+        let marked = marks(&mut store, sheet, r#"{"is":"duplicate"}"#);
+        assert_eq!(&marked[..values.len()], expected, "{values:?}");
+    }
+}
+
 fn marks(store: &mut CellStore, sheet: u32, condition: &str) -> String {
     put_formats(
         store,

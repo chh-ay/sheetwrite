@@ -19,8 +19,11 @@ use super::{EvalAt, EvalPass};
 use scan::{count_area, count_matching, CriteriaCall, CriteriaFold};
 use sheetwrite_base::compare_texts;
 
+mod counted_values;
 mod marks;
 mod scan;
+
+pub(crate) use counted_values::{CountedValues, TextCounts};
 
 #[derive(Debug)]
 pub(super) enum CriterionOperand {

@@ -10,12 +10,11 @@ use crate::sheet_handle::SheetHandle;
 
 use crate::calc::{relative_reach, translate_relative_refs, Ast, Func, SHEET_COLS, SHEET_ROWS};
 use crate::cells::{payload_num, payload_str_id, DenseColumn, StyledCell};
-use crate::query::find::TextNeedle;
 use crate::sheet::{formula_error_kind, formula_error_with_entry, SheetData};
 use crate::store::CellStore;
 use crate::types::{
-    cell_key, FormulaError, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
-    KIND_NUMBER, KIND_STRING, NO_STRING,
+    cell_key, FormulaError, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER,
+    KIND_STRING, NO_STRING,
 };
 
 mod conditional;

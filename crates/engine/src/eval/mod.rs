@@ -118,7 +118,7 @@ pub(crate) use array::{
     Shapes,
 };
 use clipped_range::ClippedRange;
-pub(crate) use criteria::{sum_range_extent, Criterion};
+pub(crate) use criteria::{sum_range_extent, CountedValues, Criterion, TextCounts};
 pub(crate) use date::excel_date_parts;
 pub(crate) use dependency::{
     always_calculated_formulas, build_dep_index, direct_readers, DepIndex,
@@ -161,6 +161,7 @@ use shape::Extent;
 use statistic_args::StatisticCall;
 pub(crate) use statistic_args::{OrderedRange, OrderedRanges};
 pub(crate) use subtotal::ast_calls_subtotal;
+pub(crate) use text::SearchedText;
 pub(crate) use unfinished::UnfinishedFormulas;
 pub(crate) use value::boolean_text;
 pub(crate) use value::calculated_slot;

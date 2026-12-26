@@ -12,6 +12,7 @@ use sheetwrite_document::{
 use super::rules::{Constants, FormatRule, PointValue, ScalePoint, Test};
 use super::{conditional_formula, same_across_row, FormulaRule};
 use crate::calc::{Ast, CmpOp};
+use crate::eval::SearchedText;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::Value;
@@ -88,12 +89,7 @@ impl ReadFormulas<'_> {
                 }
                 Test::Formula(self.formula(&comparison_formula(&self.cell, comparison)))
             }
-            FormatCondition::Text(text) if text.test == TextTest::Contains => {
-                Test::Contains(text.clone())
-            }
-            FormatCondition::Text(text) => {
-                Test::Formula(self.formula(&text_formula(&self.cell, text)))
-            }
+            FormatCondition::Text(text) => self.text(text),
 
             FormatCondition::Is(CellState::Duplicate) => Test::Duplicate,
             FormatCondition::Is(CellState::Unique) => Test::Unique,
@@ -115,6 +111,16 @@ impl ReadFormulas<'_> {
             FormatCondition::IconSet(icons) => {
                 self.scale(icons.bands().iter().map(|band| &band.threshold))
             }
+        }
+    }
+
+    fn text(&self, condition: &TextCondition) -> Test {
+        let as_formula = || Test::Formula(self.formula(&text_formula(&self.cell, condition)));
+        match condition.test {
+            // What SEARCH refuses to look for is an error in the formula, too.
+            TextTest::Contains => SearchedText::new(&condition.text, condition.matches_case)
+                .map_or_else(|_| as_formula(), Test::Contains),
+            TextTest::NotContains | TextTest::BeginsWith | TextTest::EndsWith => as_formula(),
         }
     }
 

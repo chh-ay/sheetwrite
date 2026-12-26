@@ -138,7 +138,8 @@ function slop_areas(rule: ConditionalFormatRule): string[] {
 
 /**
  * Replaces the conditional formats of a sheet in the engine. Returns whether it has them now:
- * it doesn't while their code is loading, which this has asked for.
+ * it doesn't while their code is loading, which this has asked for. A format that the engine
+ * refuses is left out with a warning, and the others are kept.
  */
 export function slop_send_conditional_formats(
   store: CellStore,
@@ -166,19 +167,33 @@ export function slop_send_conditional_formats(
     .map(({ id }) => ({ type, sheetId, remove: id }));
   if (puts.length === 0 && removals.length === 0) return true;
 
-  const changes = JSON.stringify([...puts, ...removals]);
-  const answer = JSON.parse(store.changeObjects(changes, true)) as {
-    refused?: { code: string };
+  const refusal = (changes: readonly object[]): string | undefined => {
+    const answer = JSON.parse(store.changeObjects(JSON.stringify(changes), true)) as {
+      refused?: { code: string };
+    };
+    return answer.refused?.code;
   };
-  if (answer.refused?.code === "not-loaded") {
+  const refused = refusal([...removals, ...puts]);
+  if (refused === "not-loaded") {
     // At the same time, so that neither waits for the other.
     for (const { when } of rules)
       if (when.kind === "formula") getEngine().requestCodeOf(when.source);
     requestEngineFamilies();
     return false;
   }
-  if (answer.refused) {
-    throw new Error(`The engine refused the conditional formats: ${answer.refused.code}`);
+  if (refused === undefined) return true;
+
+  if (removals.length > 0) refusal(removals);
+  const known = new Set(there.map(({ id }) => id));
+  for (const change of puts) {
+    const code = refusal([change]);
+    if (code === undefined) continue;
+
+    const { id, priority } = change.put;
+    if (known.has(id)) refusal([{ type, sheetId, remove: id }]);
+    console.warn(
+      `Sheetwrite: conditional format ${priority} of sheet "${sheetId}" was left out (${code})`,
+    );
   }
 
   return true;
