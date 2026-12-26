@@ -10,6 +10,7 @@ import type {
 import { sheetNameKey } from "@sheetwrite/core/codec";
 
 import { META_MARKER, META_STEM } from "./format.js";
+import type { SavedMarks } from "./marks.slop.js";
 import { columnsWithNewFormat } from "./reader-columns.js";
 import type { ParsedSheet } from "./reader-types.js";
 import { boundedErrorText, emitWarning, type XlsxCodecContext } from "./resources.js";
@@ -85,6 +86,8 @@ export interface SheetwriteMetadata {
   readonly formatsFromType: ReadonlySet<Column>;
   /** Another program has saved the file since. It may have moved cells, and deleted things on purpose. */
   readonly savedByOthers: boolean;
+  /** What the areas of the hidden names are, which moved along with the cells. */
+  readonly marks: SavedMarks;
 }
 
 export function metadataFromSheet(
@@ -102,7 +105,7 @@ export function metadataFromSheet(
   }
   let reason = "";
   try {
-    const saved = JSON.parse(json);
+    const { marks = {}, ...saved } = JSON.parse(json);
     const today = sidecarFromVersion1(saved, (lost_in, message) =>
       emitWarning(context, {
         code: "format-loss",
@@ -117,6 +120,7 @@ export function metadataFromSheet(
         snapshot: read.snapshot,
         formatsFromType: formats_from_type,
         savedByOthers: !sheet.beginsAsMetadata,
+        marks,
       };
     }
     reason = read.fault;
