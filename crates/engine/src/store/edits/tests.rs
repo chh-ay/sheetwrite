@@ -17,6 +17,10 @@ use crate::store::CellStore;
 use crate::types::KIND_EMPTY;
 use crate::{translate_formula, KIND_BOOL, KIND_FORMULA};
 
+mod challenge;
+mod challenge_back;
+mod challenge_more;
+mod challenge_names;
 mod copies;
 mod fills;
 mod header_names;

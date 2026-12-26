@@ -1,3 +1,4 @@
+mod challenge_tables;
 mod copies;
 mod undo;
 mod undone_objects;
