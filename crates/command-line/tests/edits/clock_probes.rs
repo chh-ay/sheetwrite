@@ -12,6 +12,9 @@ fn probe_the_clock() {
         _xlfn.SEQUENCE(DAY(TODAY()))</f><v>1</v></c><c r=\"D1\"><f>COUNT(C1:C3)</f><v>3</v></c></row>\
         <row r=\"2\"><c r=\"C2\"><v>2</v></c><c r=\"D2\"><f>C2+1</f><v>3</v></c></row>\
         <row r=\"3\"><c r=\"C3\"><v>3</v></c><c r=\"D3\"><f>C3+1</f><v>4</v></c></row>";
+    let growing = "<row r=\"1\"><c r=\"C1\" cm=\"1\"><f t=\"array\" ref=\"C1\">\
+        _xlfn.SEQUENCE(DAY(TODAY()))</f><v>1</v></c></row>\
+        <row r=\"2\"><c r=\"D2\"><f>C2+1</f><v>1</v></c></row>";
     let onto_a_value = "<row r=\"1\"><c r=\"C1\" cm=\"1\"><f t=\"array\" ref=\"C1\">\
         _xlfn.SEQUENCE(DAY(TODAY()))</f><v>1</v></c><c r=\"D1\"><f>C1+1</f><v>2</v></c></row>\
         <row r=\"2\"><c r=\"C2\"><v>77</v></c></row>";
@@ -29,6 +32,7 @@ fn probe_the_clock() {
 
     for (name, rows) in [
         ("array gets smaller", shrinking),
+        ("array gets larger", growing),
         ("array grows onto a value", onto_a_value),
         ("a real difference beside a clock that is not read", real_difference),
         ("TODAY() in a text", in_a_text),
