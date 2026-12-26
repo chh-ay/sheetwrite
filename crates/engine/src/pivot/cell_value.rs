@@ -383,16 +383,16 @@ impl PivotCache {
         }
     }
 
+    pub(super) fn custom_name(&self, field: usize) -> Option<&str> {
+        let mut names = self.definition.options.field_names.iter();
+        let (_, name) = names.find(|(named, _)| *named == field)?;
+        Some(name)
+    }
+
     /// A blank header gives `ColumnN`.
     pub(super) fn field_caption(&self, field: usize) -> Value {
-        if let Some((_, name)) = self
-            .definition
-            .options
-            .field_names
-            .iter()
-            .find(|(named, _)| *named == field)
-        {
-            return Value::text(name.as_str());
+        if let Some(name) = self.custom_name(field) {
+            return Value::text(name);
         }
         match self.headers.get(field) {
             Some(Value::Blank) | None => Value::text(field_name(&Value::Blank, field)),

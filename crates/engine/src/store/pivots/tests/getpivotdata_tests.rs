@@ -135,6 +135,33 @@ fn getpivotdata_shows_ref_for_what_the_pivot_does_not_show() {
     );
 }
 
+/// Verified in Excel, 26 December 2026: after a Custom Name the old name gives `#REF!`.
+#[test]
+fn getpivotdata_knows_a_field_only_by_its_custom_name() {
+    let (mut store, source, output, report) = pivot_data_fixture();
+    let named = PivotPayload {
+        // One name: field 0, `Region`, has the string in slot 1.
+        field_names: &[1.0, 0.0, 1.0],
+        ..fixture_pivot(source, 12, &[SUM])
+    };
+    let strings = vec!["pivot".into(), "Area".into()];
+    assert!(store.set_pivots(output, &named.numbers(), strings));
+    store.recompute(output);
+
+    for (formula, expected) in [
+        ("=GETPIVOTDATA(\"Sales\",Output!A1,\"area\",1)", "36"),
+        (
+            "=GETPIVOTDATA(\"Sales\",Output!A1,\"Quarter\",2,\"Area\",1)",
+            "16",
+        ),
+        ("=GETPIVOTDATA(\"Sales\",Output!A1,\"Region\",1)", "#REF!"),
+    ] {
+        let cell = report_cell(&mut store, report, formula);
+        let shown = cell.string().unwrap_or_else(|| cell.num().to_string());
+        assert_eq!(shown, expected, "{formula}");
+    }
+}
+
 /// GETPIVOTDATA depends on its pivot, as in Excel; it is not volatile. An
 /// edit that changes no pivot output does not recalculate it, so it reads
 /// no output cell.

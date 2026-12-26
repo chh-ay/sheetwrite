@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use super::axis::{key_hash, Axis, ROOT};
 use super::cache::PivotCache;
 use super::group_pair::GroupPair;
@@ -37,9 +39,7 @@ impl PivotCache {
             row: self.named_group(true, items)?,
             column: self.named_group(false, items)?,
         };
-        let names = |field: &str, index: usize| {
-            same_name(&field_name_ref(&self.headers[index], index), field)
-        };
+        let names = |field: &str, index: usize| same_name(&self.current_name(index), field);
         for (field, item) in items {
             let on_axis = |fields: &[usize]| fields.iter().any(|&index| names(field, index));
             if on_axis(&definition.rows) || on_axis(&definition.columns) {
@@ -68,6 +68,15 @@ impl PivotCache {
         }
     }
 
+    /// A Custom Name replaces the field's own: Excel then no longer knows the old one (verified in
+    /// Excel, 26 December 2026).
+    fn current_name(&self, field: usize) -> Cow<'_, str> {
+        self.custom_name(field).map_or_else(
+            || field_name_ref(&self.headers[field], field),
+            Cow::Borrowed,
+        )
+    }
+
     /// A filter that shows "(All)" or several items shows none.
     fn page_shows(&self, layout: &PivotLayout, page: usize, item: &Value) -> bool {
         let kept = self.items_kept_on_page(page, layout.pages[page]);
@@ -84,7 +93,7 @@ impl PivotCache {
         let mut group = ROOT;
         let mut ended = false;
         for (level, &field) in fields.iter().enumerate() {
-            let name = field_name_ref(&self.headers[field], field);
+            let name = self.current_name(field);
             let mut matching = items
                 .iter()
                 .filter(|(item_field, _)| same_name(&name, item_field));

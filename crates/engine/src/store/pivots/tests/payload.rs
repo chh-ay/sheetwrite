@@ -50,6 +50,8 @@ pub(in crate::store) struct PivotPayload<'a> {
     pub(in crate::store) values_on_rows: Option<usize>,
     /// String slots of the empty-cell and error captions, or `NO_NAME`.
     pub(in crate::store) captions: [f64; 2],
+    /// The custom names of fields in the wire layout, their count first; empty for none.
+    pub(in crate::store) field_names: &'a [f64],
     /// The collapsed items in the wire layout, their count first; empty for none.
     pub(in crate::store) collapsed: &'a [f64],
     /// The manual item orders in the wire layout, their count first; empty for none.
@@ -96,6 +98,7 @@ impl Default for PivotPayload<'_> {
             row_levels: &[],
             values_on_rows: None,
             captions: [NO_NAME; 2],
+            field_names: &[],
             collapsed: &[],
             item_orders: &[],
         }
@@ -175,7 +178,8 @@ impl PivotPayload<'_> {
     }
 
     /// The output options: the levels `flags` or `row_levels` name, the
-    /// captions, no custom names, the collapsed items and the item orders.
+    /// captions, the custom names of fields but not of items, the collapsed items and the item
+    /// orders.
     fn push_output_options(&self, numbers: &mut Vec<f64>) {
         let level = level_bits(self.flags);
         let output_flags = OUTPUT_FIELD_HEADERS
@@ -200,8 +204,13 @@ impl PivotPayload<'_> {
         }
 
         numbers.extend(self.columns.iter().map(|_| f64::from(level)));
-        numbers.extend([0.0, 0.0]);
-        for list in [self.collapsed, self.item_orders] {
+        let item_names: &[f64] = &[];
+        for list in [
+            self.field_names,
+            item_names,
+            self.collapsed,
+            self.item_orders,
+        ] {
             if list.is_empty() {
                 numbers.push(0.0);
             } else {
