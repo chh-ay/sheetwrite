@@ -1,4 +1,4 @@
-import type { CellAddress, Grid } from "@sheetwrite/core";
+import type { CellAddress, Grid, SheetId } from "@sheetwrite/core";
 
 import { rowGutterWidth } from "../column-fit.js";
 
@@ -51,7 +51,9 @@ function share(room: number, columns: readonly { width: number; need: number }[]
 
 /** Gives the sheet the keyboard, so that the next key goes to it, also Ctrl+Z. */
 export function focusSheet(): void {
-  document.querySelector<HTMLElement>(".sw-stack__app .sheetwrite")?.focus({ preventScroll: true });
+  document
+    .querySelector<HTMLElement>(".sw-stack__app .sheetwrite:not([inert])")
+    ?.focus({ preventScroll: true });
 }
 
 /**
@@ -60,16 +62,22 @@ export function focusSheet(): void {
  * has the same columns, and lets the sheet end where its rows end. With
  * `leaving`, each column is at least as wide as its widest text, and where that
  * doesn't fit, those columns go, the first one first. A sheet whose rows come
- * later names the `longest` text of each column. No step to undo.
+ * later names the `longest` text of each column. In a workbook whose sheets
+ * differ, each sheet is fitted by itself, as `only`. No step to undo.
  */
 export function fitSheet(
   grid: Grid,
   leaving: readonly number[] = [],
   longest?: readonly string[],
+  only?: SheetId,
 ): void {
   const scroller = document.querySelector(".sw-stack__app .sheetwrite-scroller");
   const frame = scroller?.closest("main");
-  const sheet = grid.store.getWorkbook().sheets[0];
+  const fitted = () => {
+    const { sheets } = grid.store.getWorkbook();
+    return only === undefined ? sheets[0] : sheets.find(({ id }) => id === only);
+  };
+  const sheet = fitted();
   if (!scroller || !frame || sheet === undefined) return;
   const declared = sheet.columns.flatMap(({ visible, width, header }, col) =>
     visible === false ? [] : [{ col, width, header }],
@@ -77,9 +85,12 @@ export function fitSheet(
   const { rowHeaderWidth } = grid.getTheme();
   const rowNumbers = rowHeaderWidth === 0 ? 0 : rowGutterWidth(sheet.rowCount, rowHeaderWidth);
 
+  const is_measured = leaving.length > 0 || only !== undefined;
+
   const endWithRows = () => {
+    if (only !== undefined && grid.getActiveSheet() !== only) return;
     const { headerHeight, rowHeight } = grid.getTheme();
-    const { rowCount = 0, hiddenRows } = grid.store.getWorkbook().sheets[0] ?? {};
+    const { rowCount = 0, hiddenRows } = fitted() ?? {};
     const rows = rowCount - (hiddenRows?.size ?? 0);
     const others = frame.offsetHeight - scroller.clientHeight; // The sheet tabs and the border
     frame.style.height = `${headerHeight + rows * rowHeight + others}px`;
@@ -88,9 +99,9 @@ export function fitSheet(
   /** What a column needs for all of its texts, and what it needs for its numbers: a cut number is no number. */
   const needed = (columns: typeof declared) =>
     columns.map(({ col, width, header }, i) => {
-      if (leaving.length === 0) return { col, width, need: 0, least: 0 };
+      if (!is_measured) return { col, width, need: 0, least: 0 };
       const next = columns[i + 1]?.col;
-      const rows = Math.min(MEASURED_ROWS, grid.store.getWorkbook().sheets[0]?.rowCount ?? 0);
+      const rows = Math.min(MEASURED_ROWS, fitted()?.rowCount ?? 0);
       if (pen !== null) pen.font = theme_font(grid).replace(/^\d+/, "700");
       const head = header.trim() === "" ? 0 : (pen?.measureText(header).width ?? 0) + CELL_SPACE;
       let [need, least] = [head, head];
@@ -111,7 +122,7 @@ export function fitSheet(
 
   const fit = () => {
     const room = scroller.clientWidth - rowNumbers;
-    if (room <= 0) return;
+    if (room <= 0 || fitted() === undefined) return;
     const gone = new Set<number>();
     const kept = () => needed(declared.filter(({ col }) => !gone.has(col)));
     const fits = (columns: ReturnType<typeof kept>) =>
@@ -127,7 +138,9 @@ export function fitSheet(
     const widths = new Map(share(room, columns).map((width, i) => [columns[i]?.col, width]));
     const patches = grid.store
       .getWorkbook()
-      .sheets.filter(({ columns: own }) => own.length === sheet.columns.length)
+      .sheets.filter(({ id, columns: own }) =>
+        only === undefined ? own.length === sheet.columns.length : id === only,
+      )
       .flatMap(({ id, columns: own }) =>
         declared.flatMap(({ col }) => {
           const width = widths.get(col);
@@ -153,9 +166,9 @@ export function fitSheet(
   // Not at once: the observer would watch its own change, and a longer number is not in its cell yet.
   grid.on("change", () =>
     requestAnimationFrame(() => {
-      if (!scroller.isConnected) return;
+      if (!scroller.isConnected || fitted() === undefined) return;
       endWithRows();
-      if (leaving.length > 0) fit();
+      if (is_measured) fit();
     }),
   );
 }

@@ -1,111 +1,27 @@
 import { pageMeta } from "@docs/lib/seo.js";
-import {
-  FEED_BATCH_ROWS,
-  LARGE_ORDER_AMOUNT,
-  REGION_TOTALS_NAME,
-} from "@docs/showcases/scenarios/queries.js";
-import QueriesSnippet from "@docs/showcases/snippets/queries.mdx";
-import QueriesSnippetSource from "@docs/showcases/snippets/queries.mdx?source";
 import { createFileRoute } from "@tanstack/solid-router";
 import { NoHydration } from "solid-js/web";
 
-import { Island } from "../islands/Island.js";
-import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
-import { ShowcasePage } from "../showcases/layout/ShowcasePage.js";
-import { QueriesStage } from "../showcases/queries/QueriesStage.js";
-import { ExcelDownload } from "../showcases/ui/ExcelDownload.js";
-
-import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
-import featureStylesheet from "@docs/styles/feature-showcases.css?url";
-import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
-import workbookStylesheet from "@docs/styles/showcase-workbook.css?url";
+import SignupsCode from "../showcases/stack/signups/code.mdx";
+import { stackLinks, StackPage } from "../showcases/stack/StackPage.js";
 
 export const Route = createFileRoute("/showcases/queries")({
   head: () => ({
     meta: pageMeta(
       "Saved queries — Sheetwrite showcases",
-      "Saved queries shape a CSV order feed and a JSON region list into workbook tables. Refresh them, change a step, and open Queries & Connections.",
+      "A class trip's sign-ups come as a CSV file with tests and duplicates. A saved query tidies them up in four steps, and the sheet counts the meals.",
       "/showcases/queries/",
     ),
-    links: [
-      { rel: "stylesheet", href: targetsStylesheet },
-      { rel: "stylesheet", href: layoutStylesheet },
-      { rel: "stylesheet", href: featureStylesheet },
-      { rel: "stylesheet", href: workbookStylesheet },
-    ],
+    links: stackLinks,
   }),
-  component: QueriesShowcase,
-});
-
-function QueriesShowcase() {
-  return (
+  component: () => (
     <NoHydration>
-      <ShowcasePage
-        explain={
-          <ShowcaseSection id="queries-rules" title="What a refresh does">
-            <ul>
-              <li>
-                The session loads sources only through your <code>fetchSource</code> callback, so
-                your app applies its own credentials and network rules.
-              </li>
-              <li>
-                Undo and redo restore the written values without another source load: watch Source
-                loads stay the same.
-              </li>
-              <li>
-                Large orders keeps orders of ${LARGE_ORDER_AMOUNT.toLocaleString("en")} or more. A
-                refresh that would grow a table over other cells writes nothing.
-              </li>
-              <li>
-                XLSX export writes the saved queries as Power Query parts for Excel, and import
-                reads them back, once the Power Query codec is loaded: the queries add-on loads it,
-                or call <code>loadPowerQueryCodec()</code>. See{" "}
-                <a href="/docs/features/data/data-operations/#power-query-in-xlsx">
-                  Power Query in XLSX
-                </a>
-                .
-              </li>
-            </ul>
-          </ShowcaseSection>
-        }
-        code={{
-          title: "The code behind it",
-          Snippet: QueriesSnippet,
-          source: QueriesSnippetSource,
-        }}
-        guide={{
-          href: "/docs/features/data/data-operations/#saved-queries-and-refresh",
-          label: "Read the queries guide",
-        }}
-        id="queries"
-        stage={
-          <>
-            <Island
-              component={QueriesStage}
-              name="showcase-queries"
-              props={{ batchRows: FEED_BATCH_ROWS, queryName: REGION_TOTALS_NAME }}
-            />
-            <Island
-              component={ExcelDownload}
-              hydrate="visible"
-              name="showcase-excel-download"
-              props={{
-                filename: "sheetwrite-queries.xlsx",
-                opens:
-                  "Excel lists the saved queries in Data › Queries & Connections as Power Query queries, with the tables they last loaded; this page's sources come from the host, so a refresh in Excel stops with an error.",
-                check: "showcase-download-queries",
-                powerQuery: true,
-              }}
-            />
-          </>
-        }
-        task={
-          <>
-            Open a saved query, change one of its steps and refresh: the tables on the sheet update.
-            New orders show up only after a refresh.
-          </>
-        }
-      ></ShowcasePage>
+      <StackPage
+        Code={SignupsCode}
+        app="signups"
+        text="A class trip's sign-ups, tidied up in four steps. Switch one off to see what it does."
+        title="Saved queries"
+      />
     </NoHydration>
-  );
-}
+  ),
+});
