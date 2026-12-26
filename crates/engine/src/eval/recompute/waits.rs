@@ -187,13 +187,22 @@ impl Waits {
     /// Records that `cause` has `id` run again, and returns the formulas on the circle
     /// that they send each other around, if this isn't the first time.
     pub(super) fn note_sent(&mut self, id: FormulaId, cause: FormulaId) -> Vec<FormulaId> {
-        let causes = self.sent_by.get_or_insert(id, Vec::new());
-        if causes.contains(&cause) {
-            return self.way_back(id, cause);
+        if self.add_cause(id, cause) {
+            Vec::new()
+        } else {
+            self.way_back(id, cause)
         }
-        causes.push(cause);
-        self.runs = 0;
-        Vec::new()
+    }
+
+    /// Records that `cause` has `id` run again. `false` when it did before.
+    pub(super) fn add_cause(&mut self, id: FormulaId, cause: FormulaId) -> bool {
+        let causes = self.sent_by.get_or_insert(id, Vec::new());
+        let is_new = !causes.contains(&cause);
+        if is_new {
+            causes.push(cause);
+            self.runs = 0;
+        }
+        is_new
     }
 
     /// The formulas from `cause` to the group of `id`, each sent by the one after it, or
@@ -261,12 +270,11 @@ impl Waits {
         if self.loops.are_together(id, cause) {
             return Vec::new();
         }
-        let causes = self.sent_by.get_or_insert(id, Vec::new());
-        let is_known = causes.contains(&cause);
-        if !is_known {
-            causes.push(cause);
-        }
-        let joining = if is_known { vec![id, cause] } else { vec![id] };
+        let joining = if self.add_cause(id, cause) {
+            vec![id]
+        } else {
+            vec![id, cause]
+        };
         let formulas = self.join_loops(&joining).to_vec();
         for &member in &formulas {
             self.fixed.remove(member);

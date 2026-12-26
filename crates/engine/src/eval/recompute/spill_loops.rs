@@ -152,6 +152,10 @@ impl CellStore {
             }
         };
         for id in resting.ids() {
+            let spill_pass = results.spill_pass();
+            if spill_pass.spills.ids.contains(id) && !spill_pass.waits.are_together(id, chain[0]) {
+                spill_pass.waits.add_cause(id, chain[0]);
+            }
             self.take_back(id, affected, results);
         }
 

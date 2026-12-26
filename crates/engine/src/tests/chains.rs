@@ -310,7 +310,14 @@ fn a_loop_that_a_blocked_spill_would_close_shows_what_excel_shows() {
     }
 }
 
-const LOOP_SHEETS: [&[TypedCell]; 18] = [
+const LOOP_SHEETS: [&[TypedCell]; 19] = [
+    &[
+        (3, 1, "=INDIRECT(\"E\"&IF(ISERROR(B8#),2,1))"),
+        (0, 1, "=HSTACK(A3:A6,A2:A6)"),
+        (1, 2, "=OFFSET(C3,0,0,COUNT(B2:B6)+1,1)"),
+        (6, 3, "=IFERROR(E5/A6,1)"),
+        (3, 0, "=OFFSET(D7,0,0,IF(B1>2,1,3),1)"),
+    ],
     &[
         (1, 1, "=SUM(OFFSET(A9,1,0,2,1))"),
         (1, 2, "=D3+H3"),
