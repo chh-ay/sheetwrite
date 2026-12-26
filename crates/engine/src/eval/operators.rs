@@ -297,8 +297,11 @@ impl CellStore {
             self.size_bound(ast, sheet).refuse_too_large()?;
         }
 
-        self.operator_result(ast, sheet, pass, depth)
-            .map(EvalMatrix::from)
+        let result = self.operator_result(ast, sheet, pass, depth)?;
+        if let Operand::Scalar(Value::Error(error)) = result {
+            return Err(error);
+        }
+        Ok(EvalMatrix::from(result))
     }
 
     #[expect(
