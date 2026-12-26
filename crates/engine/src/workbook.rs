@@ -80,6 +80,18 @@ impl Workbook {
         self.take_step(Direction::Redo, options)
     }
 
+    /// Whether there is a step to take back. A lock can still refuse it.
+    #[must_use]
+    pub const fn can_undo(&self) -> bool {
+        self.steps.has(Direction::Undo)
+    }
+
+    /// As [`Self::can_undo`], for [`Self::redo`].
+    #[must_use]
+    pub const fn can_redo(&self) -> bool {
+        self.steps.has(Direction::Redo)
+    }
+
     fn take_step(&mut self, direction: Direction, options: &UndoOptions) -> EditResult {
         let Some(step) = self.steps.take(direction) else {
             return EditResult::unchanged(self.store.local_revision());
