@@ -86,6 +86,8 @@ pub(crate) enum NotMoved {
     /// [`CellStore::take_side_effects`] says by which object.
     Refused,
     NoRoom,
+    /// The sheet doesn't have the lines.
+    Invalid,
 }
 
 pub(crate) const fn status_of_move(moved: Result<(), NotMoved>) -> u32 {
@@ -93,6 +95,7 @@ pub(crate) const fn status_of_move(moved: Result<(), NotMoved>) -> u32 {
         Ok(()) => BLOCK_OK,
         Err(NotMoved::Refused) => REFUSED_BY_OBJECT,
         Err(NotMoved::NoRoom) => BLOCK_RESOURCE_LIMIT,
+        Err(NotMoved::Invalid) => BLOCK_INVALID,
     }
 }
 
@@ -112,6 +115,11 @@ pub(crate) enum ObjectMove<'a> {
 }
 
 impl CellStore {
+    pub(crate) fn has_spill_holders(&self) -> bool {
+        let objects = self.objects.document.objects();
+        objects.has(ObjectType::SpillHolder)
+    }
+
     /// The formulas with a [`sheetwrite_document::SpillHolder`], and the cells that
     /// have one but no formula any more, each once.
     pub(crate) fn spill_holders(&self) -> (FormulaBits, Vec<AbsCellKey>) {

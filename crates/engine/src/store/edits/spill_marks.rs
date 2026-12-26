@@ -23,8 +23,13 @@ impl CellStore {
         &self,
         new_ids: &NewIds,
     ) -> Result<Option<ObjectChanges>, ChangeRefusal> {
+        let missing = self.missing_spill_holder_changes();
+        if missing.is_empty() {
+            return Ok(None);
+        }
+
         let mut list = Vec::new();
-        for change in self.missing_spill_holder_changes() {
+        for change in missing {
             let (SpillHolderChange::Mark(key) | SpillHolderChange::RemoveMark(key)) = change;
             // Nobody else has a sheet without an id.
             let Some(sheet_id) = self.tabs.id(key.sheet) else {

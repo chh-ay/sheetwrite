@@ -69,15 +69,16 @@ pub(super) fn cond_matches_for_window<F: Fn(usize) -> u32>(
     cells: &WindowCells,
 ) -> CondWindow {
     let n_rows = cells.n_rows;
-    if n_rows == 0 || columns.is_empty() {
+    if n_rows == 0 {
         return CondWindow::default();
     }
     let Some(rules) = store.rules_of(sheet_index) else {
         return CondWindow::default();
     };
 
-    let first_col = columns.iter().copied().min().unwrap_or_default();
-    let last_col = columns.iter().copied().max().unwrap_or_default();
+    let (Some(&first_col), Some(&last_col)) = (columns.iter().min(), columns.iter().max()) else {
+        return CondWindow::default();
+    };
     let in_window = rules.iter().enumerate().filter(|(_, rule)| {
         let (first, last) = (rule.bounds.first(), rule.bounds.last());
         first.row.index() <= rows.last
