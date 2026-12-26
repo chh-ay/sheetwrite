@@ -9,7 +9,7 @@ use self::copies::NewStyles;
 use crate::address::A1Reference;
 use crate::block_area::{area_of_block, cells_of, offset_in, size_of};
 use crate::cell_block::builder::{BlockError, BlockParts, CellBlockBuilder, CellSource};
-use crate::cell_block::{BlockCell, BlockSize, CellBlock};
+use crate::cell_block::{BlockCell, BlockContent, BlockSize, CellBlock};
 use crate::change::ChangeRefusal;
 use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
@@ -559,8 +559,10 @@ impl Planner<'_> {
     ) -> Result<bool, Refusal> {
         self.check_size(target)?;
         let value_at = |at| cell_of(&block, target.area, at).and_then(CellInput::from_block);
-        for at in cells_of(target.area) {
-            if let Some(value) = value_at(at) {
+        let has_formulas = |content: BlockContent<'_>| content.formula_count() > 0;
+        if block.content().is_some_and(has_formulas) {
+            let values = cells_of(target.area).filter_map(|at| Some((at, value_at(at)?)));
+            for (at, value) in values {
                 self.check_formula(target, &value, at)?;
             }
         }
