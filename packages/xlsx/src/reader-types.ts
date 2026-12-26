@@ -81,6 +81,8 @@ export interface ParsedSheet {
   readonly hasValidationCollection: boolean;
   readonly hasComments: boolean;
   readonly hasHyperlinks: boolean;
+  /** The part begins as Sheetwrite's own hidden sheet does. */
+  readonly beginsAsMetadata: boolean;
 }
 
 export interface WorkbookSheetReference {

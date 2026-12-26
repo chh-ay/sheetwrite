@@ -4,7 +4,6 @@ import { colToA1 } from "@sheetwrite/core/codec";
 import { areaA1 } from "./cell-reference.js";
 import {
   boundedErrorText,
-  emitLockWarning,
   emitWarning,
   validateCodecSnapshot,
   type XlsxCodecContext,
@@ -120,6 +119,14 @@ function needed_of_column(saved: unknown, steps: readonly Step[]): string | numb
   return field === "width" ? USUAL_WIDTH : undefined;
 }
 
+/** `["sheets", 2, "charts"]` as the check writes it, `sheets[2].charts`. */
+function path_of(steps: readonly Step[]): string {
+  return steps
+    .map((step) => (typeof step === "number" ? `[${step}]` : `.${step}`))
+    .join("")
+    .slice(1);
+}
+
 /**
  * The entries of the list at `steps` that the check refuses, found by trying one after the other.
  * For charts, pictures and slicers it names only the list. Empty when no single one is to blame.
@@ -127,13 +134,13 @@ function needed_of_column(saved: unknown, steps: readonly Step[]): string | numb
 function refused_entries(
   saved: unknown,
   steps: readonly Step[],
-  path: string,
   context: XlsxCodecContext,
 ): (readonly Step[])[] {
   // An entry can be a list itself, as a row with its height is.
   const list = typeof steps.at(-1) === "string" ? value_at(saved, steps) : undefined;
   if (!Array.isArray(list) || list.length > TRIED_MAX) return [];
 
+  const path = path_of(steps);
   const entries = [...list];
   const refused: (readonly Step[])[] = [];
   list.length = 0;
@@ -186,11 +193,12 @@ function warn_of(left_out: readonly LeftOut[], context: XlsxCodecContext): void 
     const names = locks.map(({ what, sheet }) =>
       sheet === undefined ? what : `${sheet}: ${what}`,
     );
-    emitLockWarning(context, {
+    emitWarning(context, {
       code: "invalid-metadata",
       message: boundedErrorText(
         `These areas are no longer protected, because Sheetwrite's own data about them can't be read: ${names.join("; ")}`,
       ),
+      lost: boundedErrorText(`Protection: ${names.join("; ")}`),
     });
   }
 
@@ -228,11 +236,16 @@ export function readableMetadata(
     const [first] = checked.errors;
     fault ||= first ? `: ${first.path}: ${first.message}` : "";
     const places = new Map<string, readonly Step[]>();
+    const tried = new Set<string>();
     for (const { path, message } of checked.errors) {
       const whole = place_to_leave_out(saved, steps_of(path));
       if (whole === undefined) return { fault };
 
-      const single = refused_entries(saved, whole, path, context);
+      const place = path_of(whole);
+      if (tried.has(place)) continue;
+
+      tried.add(place);
+      const single = refused_entries(saved, whole, context);
       for (const steps of single.length > 0 ? single : [whole]) {
         const entry = value_at(saved, steps);
         if (entry === undefined && needed_of_column(saved, steps) === undefined) return { fault };

@@ -31,7 +31,7 @@ import {
   ExternalLinkExport,
   externalLinkPartXml,
 } from "./external-links.js";
-import { META_MARKER, META_STEM, sheetPrintName } from "./format.js";
+import { META_MARKER, META_STEM, metadataSheetHead, sheetPrintName } from "./format.js";
 import { exportWorkbookFormulas, formulaSpelling } from "./formula.js";
 import type { ModelPivotParts } from "./model/model-pivot.js";
 import {
@@ -681,7 +681,7 @@ function* write_workbook(
     visibility: "veryHidden",
     rows: [],
     properties: "",
-    beforeCells: `<dimension ref="A1:A${metadata.length}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/>`,
+    beforeCells: metadataSheetHead(metadata.length),
     afterCells: "",
     extensions: "",
     relationships: [],

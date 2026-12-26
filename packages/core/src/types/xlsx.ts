@@ -117,7 +117,8 @@ export interface XlsxWorkbookWarning {
    * What the export drops that the opened file held, in words a user reads,
    * such as `Data Model table from Excel: Query`, when the warning loses
    * data. Pass the warnings to `Grid.confirmXlsxExport` before writing the
-   * file, so the user can choose not to save.
+   * file, so the user can choose not to save. An import names protection here
+   * that it lost, or that may be on other cells now.
    */
   lost?: string;
   /** Path of the package part inside the `.xlsx` file, such as `xl/comments1.xml`. */

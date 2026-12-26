@@ -177,6 +177,7 @@ function snapshot_validations(
 function snapshot_hyperlinks(
   source: ParsedSheet,
   meta: SheetSnapshot | undefined,
+  only_ours: SheetSnapshot | undefined,
   id: string,
   order: number,
   sheet_ids: ReadonlyMap<string, string>,
@@ -218,8 +219,55 @@ function snapshot_hyperlinks(
   );
   const hyperlinks = source.hasHyperlinks
     ? native_hyperlinks
-    : (structuredClone(meta?.hyperlinks) ?? []);
+    : (structuredClone(only_ours?.hyperlinks) ?? []);
   return hyperlinks;
+}
+
+/**
+ * The saved column of each column of the file's table: the one of its name. A renamed one is found by
+ * the number that the file has for it. Sheetwrite writes 1, 2, 3, and Excel keeps the number when a
+ * column moves. A program that numbers anew gives itself away by the columns whose names are left.
+ */
+function saved_table_columns(
+  native_table: ParsedSheet["tables"][number],
+  saved: WorkbookTable["columns"],
+): (WorkbookTable["columns"][number] | undefined)[] {
+  const by_name = new Map(
+    saved.map(({ name }, place) => [workbookTableNameKey(name), place] as const),
+  );
+  const places = native_table.columns.map(({ name }) => by_name.get(workbookTableNameKey(name)));
+  const has_number = (column: { readonly id: string }, place: number): boolean =>
+    column.id === `${native_table.id}-column-${place + 1}`;
+  const keeps_numbers = native_table.columns.every((column, index) => {
+    const place = places[index];
+    return place === undefined || has_number(column, place);
+  });
+
+  const taken = new Set(places);
+  return native_table.columns.map((column, index) => {
+    const place = places[index];
+    if (place !== undefined) return saved[place];
+    return keeps_numbers
+      ? saved.find((_, candidate) => !taken.has(candidate) && has_number(column, candidate))
+      : undefined;
+  });
+}
+
+/** The IDs of a table's columns: the saved ones, and for new columns some that no other one has. */
+function table_column_ids(
+  columns: readonly { readonly id: string }[],
+  saved: readonly ({ readonly id: string } | undefined)[],
+): string[] {
+  const used = new Set(saved.map((column) => column?.id));
+  return columns.map((column, index) => {
+    const known = saved[index]?.id;
+    if (known !== undefined) return known;
+
+    let id = column.id;
+    for (let suffix = 2; used.has(id); suffix++) id = `${column.id}-${suffix}`;
+    used.add(id);
+    return id;
+  });
 }
 
 /**
@@ -231,15 +279,15 @@ function snapshot_hyperlinks(
 function table_column_filters(
   native_table: ParsedSheet["tables"][number],
   meta_table: WorkbookTable | undefined,
+  saved_columns: readonly (WorkbookTable["columns"][number] | undefined)[],
   values_in: ParsedSheet["valuesIn"],
   columns: readonly Column[],
   context: XlsxCodecContext,
 ): (ColumnFilter | undefined)[] {
   const { start, end } = native_table.range;
-  const saved = meta_table?.columns.map((column) => column.filter);
+  const saved = saved_columns.map((column) => column?.filter);
   if (
     meta_table &&
-    saved &&
     meta_table.range.start.row === start.row &&
     meta_table.range.start.col === start.col &&
     meta_table.range.end.row === end.row &&
@@ -276,12 +324,17 @@ function snapshot_tables(
   columns: readonly Column[],
   context: XlsxCodecContext,
 ) {
+  const names_in_file = new Set(source.tables.map(({ name }) => workbookTableNameKey(name)));
   const tables: WorkbookTable[] = source.tables.map((native_table, table_index) => {
+    const at_place = meta?.tables?.[table_index];
     const meta_table =
       meta?.tables?.find(
         (candidate) =>
           workbookTableNameKey(candidate.name) === workbookTableNameKey(native_table.name),
-      ) ?? meta?.tables?.[table_index];
+      ) ??
+      (at_place && !names_in_file.has(workbookTableNameKey(at_place.name)) ? at_place : undefined);
+    const saved_columns = saved_table_columns(native_table, meta_table?.columns ?? []);
+    const column_ids = table_column_ids(native_table.columns, saved_columns);
     const table_id = meta_table?.id ?? native_table.id;
     const table_name_key = workbookTableNameKey(native_table.name);
     if (used_table_ids.has(table_id) || used_table_names.has(table_name_key)) {
@@ -292,6 +345,7 @@ function snapshot_tables(
     const filters = table_column_filters(
       native_table,
       meta_table,
+      saved_columns,
       source.valuesIn,
       columns,
       context,
@@ -305,7 +359,7 @@ function snapshot_tables(
         const filter = filters[column_index];
         return {
           ...structuredClone(column),
-          id: meta_table?.columns[column_index]?.id ?? column.id,
+          id: column_ids[column_index] ?? column.id,
           ...(filter ? { filter } : {}),
         };
       }),
@@ -318,11 +372,32 @@ function snapshot_tables(
   return tables;
 }
 
+/** Locks come back on the cells they had. Another program may have moved those. */
+function warn_of_locks(sheets: readonly SheetSnapshot[], context: XlsxCodecContext): void {
+  const locks = sheets.flatMap(({ name, protectedRanges: ranges }) =>
+    (ranges ?? []).map(
+      (lock) => `${name}: ${lock.label ?? lock.id} (${lock.ranges.map(areaA1).join(", ")})`,
+    ),
+  );
+  if (locks.length === 0) return;
+
+  emitWarning(context, {
+    code: "invalid-metadata",
+    message: boundedErrorText(
+      `Another program has saved the file since, and may have moved cells. Check that these areas are still the ones to protect: ${locks.join("; ")}`,
+    ),
+    lost: boundedErrorText(`Protection may be on other cells now: ${locks.join("; ")}`),
+  });
+}
+
 export function buildWorkbookSheets(
   sourceSheets: readonly ParsedSheet[],
-  { snapshot: metadata, formatsFromType: formats_from_type }: SheetwriteMetadata,
+  {
+    snapshot: metadata,
+    formatsFromType: formats_from_type,
+    savedByOthers: saved_by_others,
+  }: SheetwriteMetadata,
   styles: ParsedStyles,
-  saved_by_others: boolean,
   context: XlsxCodecContext,
 ) {
   const sheet_ids = new Map<string, string>();
@@ -349,6 +424,9 @@ export function buildWorkbookSheets(
       sheets.push(restoredDashboard(meta, id, source.name, order, source.state));
       continue;
     }
+    // A file has a place for notes, links, conditional formats and row groups. Without any, after
+    // another program's save, somebody has deleted them.
+    const only_ours = saved_by_others ? undefined : meta;
     const columns = snapshot_columns(source, meta, formats_from_type, styles, context);
     for (const [col, column] of columns.entries()) {
       const saved = meta?.columns[col];
@@ -367,8 +445,8 @@ export function buildWorkbookSheets(
       text: note.text,
       ...(note.visible ? { visible: true } : {}),
     }));
-    const notes = source.hasComments ? native_notes : (structuredClone(meta?.notes) ?? []);
-    const hyperlinks = snapshot_hyperlinks(source, meta, id, order, sheet_ids, context);
+    const notes = source.hasComments ? native_notes : (structuredClone(only_ours?.notes) ?? []);
+    const hyperlinks = snapshot_hyperlinks(source, meta, only_ours, id, order, sheet_ids, context);
     const native_conditional_formats = source.conditionalFormats.map((rule) => ({
       ...structuredClone(rule),
       range: { ...structuredClone(rule.range), sheet: id },
@@ -378,7 +456,7 @@ export function buildWorkbookSheets(
     }));
     const conditional_formats = source.hasConditionalFormatting
       ? native_conditional_formats
-      : (structuredClone(meta?.conditionalFormats) ?? []);
+      : (structuredClone(only_ours?.conditionalFormats) ?? []);
     // A live view sort comes only from Sheetwrite's own metadata. The
     // worksheet sortState is kept unapplied, unless it is the export of that
     // view sort.
@@ -430,13 +508,11 @@ export function buildWorkbookSheets(
       ...(hyperlinks.length > 0 ? { hyperlinks } : {}),
       ...(source.hasRowOutlines
         ? { rowGroups: source.rowGroups }
-        : meta?.rowGroups
-          ? { rowGroups: structuredClone(meta.rowGroups) }
+        : only_ours?.rowGroups
+          ? { rowGroups: structuredClone(only_ours.rowGroups) }
           : {}),
       ...(validations.length > 0 ? { validationRules: validations } : {}),
-      ...(!source.hasProtection && meta?.protectedRanges
-        ? { protectedRanges: structuredClone(meta.protectedRanges) }
-        : {}),
+      ...(meta?.protectedRanges ? { protectedRanges: structuredClone(meta.protectedRanges) } : {}),
       ...(source.spillHolders.length > 0 ? { spillHolders: [...source.spillHolders] } : {}),
       ...(notes.length > 0 ? { notes } : {}),
       ...(sort_keys.length > 0 ? { sortKeys: sort_keys } : {}),
@@ -454,6 +530,7 @@ export function buildWorkbookSheets(
       cells: [],
     });
   }
+  if (saved_by_others) warn_of_locks(sheets, context);
   for (const owner of sheets) {
     // The file doesn't count the rows of what only the metadata has.
     const saved_areas = [
