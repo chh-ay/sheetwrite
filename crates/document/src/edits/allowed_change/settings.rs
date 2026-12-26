@@ -159,9 +159,11 @@ fn actions_of(change: &SettingsChange) -> Vec<SheetAction> {
             vec![SheetAction::FormatRows, SheetAction::FormatColumns]
         }
         SettingsChange::Filter(_) => vec![SheetAction::Filter],
-        // Excel allows the first three on every protected sheet. Whoever may open the
+        // Only programs see it.
+        SettingsChange::ColumnNames(_)
+        // Excel allows the next three on every protected sheet. Whoever may open the
         // workbook can take a protection off.
-        SettingsChange::Frozen(_)
+        | SettingsChange::Frozen(_)
         | SettingsChange::View(_)
         | SettingsChange::PageSetup(_)
         | SettingsChange::Protection(_) => Vec::new(),

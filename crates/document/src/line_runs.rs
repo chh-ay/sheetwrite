@@ -93,6 +93,7 @@ impl<T: LineValue> Values<T> {
     fn value_of(&self, number: u32) -> T {
         self.get(number).cloned().unwrap_or_default()
     }
+
     fn number_of(&mut self, value: T) -> u32 {
         if value == T::default() {
             0

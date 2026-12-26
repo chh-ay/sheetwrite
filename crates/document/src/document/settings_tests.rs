@@ -5,6 +5,8 @@ use super::{Document, DocumentChanges, DocumentRefusal};
 use crate::areas::Areas;
 use crate::change::after_earlier_lines::{AfterEarlier, EarlierLines};
 use crate::change::Change;
+use crate::column_id::ColumnName;
+use crate::column_names::{ColumnNameChange, ColumnNamePatch, NamedColumn};
 use crate::filter::{DynamicFilter, FilterCondition};
 use crate::formula::a1_text::A1Text;
 use crate::frozen_panes::{FrozenColumnCount, FrozenPanes, FrozenRowCount};
@@ -342,7 +344,7 @@ impl Random {
     }
 
     fn settings(&mut self) -> SettingsChange {
-        match self.below(6) {
+        match self.below(8) {
             0 => {
                 let points = HeightInPoints::new([12.5, 40.0][usize::from(self.may())]).unwrap();
                 let height = RowHeight {
@@ -369,8 +371,22 @@ impl Random {
             }
             2 => frozen(self.below(5), self.below(4)),
             3 => SettingsChange::PageSetup(Box::new(self.page_setup())),
+            4 | 5 => SettingsChange::ColumnNames(self.column_name()),
             _ => SettingsChange::Filter(Some(self.filter())),
         }
+    }
+
+    fn column_name(&mut self) -> ColumnNamePatch {
+        let text = ["price", "stock", "unit"][usize::try_from(self.below(3)).unwrap()];
+        let name = ColumnName::new(text).unwrap();
+        let change = if self.below(5) == 0 {
+            ColumnNameChange::Remove(name)
+        } else {
+            let column = Col::new(self.below(10)).unwrap();
+            ColumnNameChange::Put(NamedColumn { name, column })
+        };
+
+        ColumnNamePatch::new(vec![change]).unwrap()
     }
 
     fn view(&mut self) -> DocumentObject {

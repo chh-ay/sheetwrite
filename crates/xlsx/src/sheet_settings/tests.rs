@@ -210,6 +210,8 @@ fn what_is_written_is_read_again() {
     let SheetSettings {
         rows,
         columns,
+        // Only for programs: Excel has no place for them.
+        column_names: _,
         line_defaults,
         view,
         frozen,

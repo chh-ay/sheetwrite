@@ -3,15 +3,15 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 
-use sheetwrite_base::{Area, CellPos, Lines};
+use sheetwrite_base::{Area, CellPos, Col, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CalculationSettings, CellBlock, CellInput, Change,
-    ChangeRefusal, CopiedCells, CopiedStyles, DocumentObject, EditableWorkbook, EditedSheet,
-    EditedWorkbook, FillRule, FinishedEdit, Font, Formula, FormulaReference, FormulaReferences,
-    FrozenPanes, LockState, NewIds, NoOrder, NoTyping, ObjectId, ObjectKey, ObjectScope,
-    ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer,
-    RuleValue, SettingsChange, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns,
-    Table, Tabs, TriedCell, TypedCells, UndoList, UndoableWorkbook,
+    ChangeRefusal, ColumnName, CopiedCells, CopiedStyles, DocumentObject, EditableWorkbook,
+    EditedSheet, EditedWorkbook, FillRule, FinishedEdit, Font, Formula, FormulaReference,
+    FormulaReferences, FrozenPanes, LockState, NewIds, NoOrder, NoTyping, ObjectId, ObjectKey,
+    ObjectScope, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder,
+    RowsToRemove, RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId, SheetProtection,
+    SortKeys, Style, StyleRuns, Table, Tabs, TriedCell, TypedCells, UndoList, UndoableWorkbook,
 };
 
 use crate::calc::parse;
@@ -183,6 +183,13 @@ impl EditedWorkbook for OpenWorkbook<'_> {
 
     fn plain_font(&self) -> Font {
         self.read(|store| store.styles.plain().font.clone())
+    }
+
+    fn column_name(&self, sheet_id: &SheetId, column: Col) -> Option<ColumnName> {
+        self.read(|store| {
+            let settings = store.document().settings(sheet_id)?;
+            settings.column_names.name_of(column).cloned()
+        })
     }
 
     fn has_settings(&self, sheet_id: &SheetId, change: &SettingsChange) -> bool {

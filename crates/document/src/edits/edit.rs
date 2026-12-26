@@ -2,6 +2,7 @@ use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::JsonKind;
 
 use crate::address::A1Reference;
+use crate::column_id::ColumnName;
 use crate::column_width::WidthInPixels;
 use crate::edits::cell_input::{name_of, CellInputs};
 use crate::edits::cell_styles::CellStyles;
@@ -187,9 +188,10 @@ pub enum Edit {
         target: A1Reference,
         patch: RowPatch,
     },
-    /// The target is whole columns.
+    /// The target is whole columns, for a name only one.
     SetColumnLayout {
         target: A1Reference,
+        name: Option<NewColumnName>,
         width: Option<NewWidth>,
         /// The rest of what changes.
         patch: ColumnPatch,
@@ -383,6 +385,23 @@ impl NewWidth {
     }
 }
 
+/// By which a program finds the column again, wherever it moves.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NewColumnName {
+    /// `null` in JSON: the column loses its name.
+    Nothing,
+    Name(ColumnName),
+}
+
+impl NewColumnName {
+    fn from_fields(fields: &Fields<'_, '_>) -> Option<Self> {
+        fields.has("name").then(|| {
+            let name: Option<ColumnName> = fields.field("name");
+            name.map_or(Self::Nothing, Self::Name)
+        })
+    }
+}
+
 const ACTION_CHARACTERS_MAX: usize = 64;
 
 /// Why an entry of the list is no edit.
@@ -487,6 +506,7 @@ impl Edit {
                 let names = [
                     "action",
                     "target",
+                    "name",
                     "widthInPixels",
                     "hidden",
                     "groupDepth",
@@ -495,6 +515,7 @@ impl Edit {
                 let fields = Fields::open(input, &names);
                 Self::SetColumnLayout {
                     target: fields.field("target"),
+                    name: NewColumnName::from_fields(&fields),
                     width: NewWidth::from_fields(&fields),
                     patch: ColumnPatch {
                         is_hidden: given(&fields, "hidden"),

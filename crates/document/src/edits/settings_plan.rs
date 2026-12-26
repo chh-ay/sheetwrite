@@ -1,11 +1,12 @@
 //! Edits of what rows and sheets have besides their cells.
 
-use sheetwrite_base::{Axis, Lines};
+use sheetwrite_base::{Axis, Col, Lines};
 
 use crate::address::A1Reference;
+use crate::column_names::{ColumnNameChange, ColumnNamePatch, NamedColumn};
 use crate::column_width::DigitWidth;
 use crate::edits::allowed_change::AllowedChange;
-use crate::edits::edit::NewWidth;
+use crate::edits::edit::{NewColumnName, NewWidth};
 use crate::edits::plan::Planner;
 use crate::edits::target::{sheet_of, Refusal};
 use crate::edits::workbook::EditedSheet;
@@ -32,11 +33,18 @@ impl Planner<'_> {
     pub(super) fn add_column_layout(
         &mut self,
         address: &A1Reference,
+        name: Option<NewColumnName>,
         width: Option<NewWidth>,
         mut patch: ColumnPatch,
     ) -> Result<(), Refusal> {
         let sheet = sheet_of(self.workbook, address)?;
         let columns = lines_named_by(address, Axis::Column)?;
+        let names = name.map(|new_name| {
+            let column =
+                only_column(&columns).ok_or_else(|| Box::new(too_many_to_name(address)))?;
+            Ok::<_, Refusal>(self.new_names(&sheet, column, new_name))
+        });
+        let new_names = names.transpose()?.flatten();
         if let Some(new_width) = width {
             patch.width = Some(match new_width {
                 NewWidth::Usual => None,
@@ -51,9 +59,35 @@ impl Planner<'_> {
         }
 
         let change = SettingsChange::Columns(LineRuns::alike(columns, patch));
-        let is_there = !self.add_settings(&sheet, change);
-        self.report_unchanged(address, is_there);
+        let changes_layout = self.add_settings(&sheet, change);
+        let changes_name = new_names
+            .is_some_and(|own| self.add_settings(&sheet, SettingsChange::ColumnNames(own)));
+        self.report_unchanged(address, !changes_layout && !changes_name);
         Ok(())
+    }
+
+    /// `None` when there is no name to take away.
+    fn new_names(
+        &self,
+        sheet: &EditedSheet,
+        column: Col,
+        new_name: NewColumnName,
+    ) -> Option<ColumnNamePatch> {
+        let before = self.workbook.column_name(&sheet.sheet_id, column);
+        let changes = match new_name {
+            NewColumnName::Nothing => vec![ColumnNameChange::Remove(before?)],
+            NewColumnName::Name(name) => {
+                let replaced = before.filter(|old| *old != name);
+                let put = ColumnNameChange::Put(NamedColumn { name, column });
+                replaced
+                    .map(ColumnNameChange::Remove)
+                    .into_iter()
+                    .chain([put])
+                    .collect()
+            }
+        };
+
+        ColumnNamePatch::new(changes)
     }
 
     /// Returns `false` for a change that would change nothing.
@@ -69,6 +103,18 @@ impl Planner<'_> {
         }
         true
     }
+}
+
+const fn only_column(columns: &[Lines]) -> Option<Col> {
+    match columns {
+        [only] if only.count() == 1 => Col::new(only.first()),
+        _ => None,
+    }
+}
+
+fn too_many_to_name(columns: &A1Reference) -> Problem {
+    let message = "A name is for one column, so the target must be one, as in Data!B:B.";
+    Problem::new(ProblemCode::InvalidEdit, message).at(columns.clone())
 }
 
 fn too_wide(columns: &A1Reference) -> Problem {

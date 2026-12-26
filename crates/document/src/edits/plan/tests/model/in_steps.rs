@@ -2,11 +2,12 @@
 
 use std::borrow::Cow;
 
-use sheetwrite_base::{Area, CellPos, Lines};
+use sheetwrite_base::{Area, CellPos, Col, Lines};
 
 use super::Model;
 use crate::cell_block::CellBlock;
 use crate::change::{ChangeRefusal, NoRoom};
+use crate::column_id::ColumnName;
 use crate::document::RowsToRemove;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::Permissions;
@@ -113,6 +114,10 @@ impl EditedWorkbook for ModelInSteps<'_> {
 
     fn plain_font(&self) -> Font {
         Font::default()
+    }
+
+    fn column_name(&self, _sheet_id: &SheetId, _column: Col) -> Option<ColumnName> {
+        None
     }
 
     fn has_settings(&self, _sheet_id: &SheetId, _change: &SettingsChange) -> bool {

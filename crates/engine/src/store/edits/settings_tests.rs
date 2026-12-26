@@ -1,8 +1,8 @@
 //! Edits of rows and of a sheet's settings on a real store.
 
 use sheetwrite_document::{
-    ColumnSettings, EditStatus, FrozenColumnCount, FrozenPanes, FrozenRowCount, ProblemCode,
-    RowSettings, SheetId, SheetSettings,
+    to_json, ColumnSettings, EditStatus, FrozenColumnCount, FrozenPanes, FrozenRowCount,
+    ProblemCode, RowSettings, SheetId, SheetSettings,
 };
 
 use super::tests::{apply, codes, put, store};
@@ -151,6 +151,44 @@ fn columns_get_a_width_in_digits_of_the_default_font() {
     assert_eq!(settings(&store), SheetSettings::default());
 }
 
+/// A program finds the column by its name, wherever it is by then.
+#[test]
+fn a_column_keeps_its_name_when_it_moves() {
+    let name = |target: &str, name: &str| {
+        format!(r#"[{{"action":"setColumnLayout","target":"{target}","name":{name}}}]"#)
+    };
+    let names = |store: &CellStore| to_json(&settings(store).column_names);
+    let mut store = store();
+
+    let (_, first) = apply(&mut store, &name("Data!B:B", r#""price""#));
+    let (_, other) = apply(&mut store, &name("Data!B:B", r#""cost""#));
+    assert_eq!(names(&store), r#"[{"name":"cost","column":"B"}]"#);
+    let (again, _) = apply(&mut store, &name("Data!B:B", r#""cost""#));
+    assert_eq!(codes(&again)[0].0, ProblemCode::NoChange);
+
+    let insert = r#"[{"action":"insertCells","target":"Data!A:A"}]"#;
+    let (_, inserted) = apply(&mut store, insert);
+    assert_eq!(names(&store), r#"[{"name":"cost","column":"C"}]"#);
+    let delete = r#"[{"action":"deleteCells","target":"Data!C:C"}]"#;
+    let (_, deleted) = apply(&mut store, delete);
+    assert_eq!(names(&store), "[]");
+
+    let undo = deleted.unwrap().changes.undo;
+    store.make_confirmed(undo.changes()).unwrap();
+    assert_eq!(names(&store), r#"[{"name":"cost","column":"C"}]"#);
+    let (_, unnamed) = apply(&mut store, &name("Data!C:C", "null"));
+    assert_eq!(names(&store), "[]");
+
+    for step in [unnamed, inserted, other] {
+        let undo = step.unwrap().changes.undo;
+        store.make_confirmed(undo.changes()).unwrap();
+    }
+    assert_eq!(names(&store), r#"[{"name":"price","column":"B"}]"#);
+    let undo = first.unwrap().changes.undo;
+    store.make_confirmed(undo.changes()).unwrap();
+    assert_eq!(settings(&store), SheetSettings::default());
+}
+
 /// How typed numbers read is part of what cells hold, and a width isn't.
 #[test]
 fn a_locked_cell_keeps_the_number_locale_of_its_column() {
@@ -203,6 +241,10 @@ fn an_edit_of_settings_says_what_is_wrong_with_it() {
         ),
         (
             r#"{"action":"setColumnLayout","target":"Data!2:3","hidden":true}"#,
+            ProblemCode::InvalidEdit,
+        ),
+        (
+            r#"{"action":"setColumnLayout","target":"Data!A:B","name":"price"}"#,
             ProblemCode::InvalidEdit,
         ),
         // Excel's widest column has 256 digits of 7 pixels here.

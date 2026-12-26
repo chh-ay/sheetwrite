@@ -11,6 +11,7 @@ use crate::areas::Areas;
 use crate::block_area::{area_of_block, cells_of, offset_in};
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
 use crate::change::{Change, ChangeRefusal, NoRoom};
+use crate::column_id::ColumnName;
 use crate::document::RowsToRemove;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::{apply_edits, check_edits, EditOptions, OnRefusedCell, Permissions};
@@ -482,6 +483,10 @@ impl EditedWorkbook for Model {
 
     fn plain_font(&self) -> Font {
         Font::default()
+    }
+
+    fn column_name(&self, _sheet_id: &SheetId, _column: Col) -> Option<ColumnName> {
+        None
     }
 
     fn has_settings(&self, _sheet_id: &SheetId, _change: &SettingsChange) -> bool {

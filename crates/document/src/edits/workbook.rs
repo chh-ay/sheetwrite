@@ -1,10 +1,11 @@
 use std::borrow::Cow;
 
-use sheetwrite_base::{Area, CellError, CellPos, Lines};
+use sheetwrite_base::{Area, CellError, CellPos, Col, Lines};
 
 use crate::block_area::area_of_block;
 use crate::cell_block::{BlockSize, CellBlock};
 use crate::change::{Change, ChangeRefusal};
+use crate::column_id::ColumnName;
 use crate::document::RowsToRemove;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::Permissions;
@@ -217,6 +218,8 @@ pub trait EditedWorkbook: ProtectedWorkbook {
 
     /// Of the workbook's plain style. Widths of columns count in its digits.
     fn plain_font(&self) -> Font;
+
+    fn column_name(&self, sheet_id: &SheetId, column: Col) -> Option<ColumnName>;
 
     /// Whether the change would leave the settings of the sheet as they are.
     fn has_settings(&self, sheet_id: &SheetId, change: &SettingsChange) -> bool;

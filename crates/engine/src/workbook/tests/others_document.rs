@@ -90,6 +90,30 @@ fn redo(workbook: &mut Workbook) -> EditStatus {
     workbook.redo(&UndoOptions::default()).status
 }
 
+#[test]
+fn a_column_that_somebody_else_has_named_since_keeps_their_name() {
+    let mut workbook = empty();
+    let edit = |name: &str| {
+        format!(r#"{{"action":"setColumnLayout","target":"Data!B:B","name":"{name}"}}"#)
+    };
+    make(&mut workbook, &edit("price"));
+    make(&mut workbook, &edit("cost"));
+
+    // Sent before my second name arrived there, so it doesn't know that one.
+    let theirs = r#"[{"type":"settings","sheetId":"s1","put":{"columnNames":[
+        {"put":{"name":"stock","column":"B"}}]}}]"#;
+    as_other(&mut workbook, from_json(theirs).unwrap());
+
+    for _ in 0..2 {
+        undo(&mut workbook);
+        let data = id_of(&workbook, "Data");
+        let settings = workbook.store().document().settings(&data).unwrap();
+        let names = settings.column_names.as_slice();
+        assert_eq!(names.len(), 1);
+        assert_eq!(names[0].name.as_str(), "stock");
+    }
+}
+
 /// The name stays theirs, and the formula that comes back means the same sheet.
 #[test]
 fn a_formula_that_comes_back_names_a_renamed_sheet_as_it_is_called_now() {

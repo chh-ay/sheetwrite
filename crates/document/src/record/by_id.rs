@@ -9,14 +9,20 @@ use crate::sorted_positions::sorted_positions;
 ///
 /// `Name` is kept sorted by key, and no two entries have the same one. `Patch` names whole
 /// entries: `{"put":{…}}` for a new or changed one, `{"remove":key}` for one that goes.
+///
+/// Before `changed by` can stand `left out if empty`, for a field that JSON needn't have,
+/// and `if rule`, for what has to be true of all entries together.
 macro_rules! by_id {
     (
         $(#[$attribute:meta])*
         $list:ident of $entry:ident, by $field:ident: $key:ty, up to $count_max:expr,
+        $(left out if $empty:ident,)?
+        $(if $is_valid:ident,)?
         changed by $change:ident in $patch:ident $(,)?
     ) => {
         $crate::record::by_id! {
-            @sorted $(#[$attribute])* $list of $entry, up to $count_max, |entry| &entry.$field
+            @sorted $(#[$attribute])*
+            $list of $entry, up to $count_max, [$($empty)?] [$($is_valid)?] |entry| &entry.$field
         }
 
         $crate::record::one_of! {
@@ -29,7 +35,7 @@ macro_rules! by_id {
         $crate::record::by_id! {
             @sorted
             /// Equal patches are equal JSON.
-            $patch of $change, up to $count_max, |change| change.key()
+            $patch of $change, up to $count_max, [] [] |change| change.key()
         }
 
         impl $change {
@@ -99,25 +105,33 @@ macro_rules! by_id {
 
     (
         @sorted $(#[$attribute:meta])*
-        $list:ident of $item:ident, up to $count_max:expr, |$own:ident| $key:expr
+        $list:ident of $item:ident, up to $count_max:expr,
+        [$($empty:ident)?] [$($is_valid:ident)?] |$own:ident| $key:expr
     ) => {
         $(#[$attribute])*
         #[derive(Clone, Debug, Default, PartialEq, Eq)]
         pub struct $list(Vec<$item>);
 
         impl $list {
-            /// Takes them in any order. `None` for too many, or for two with the same key.
+            /// Takes them in any order. `None` for too many, for two with the same key, or
+            /// when they break the rule of the list.
             #[must_use]
             pub fn new(items: Vec<$item>) -> Option<Self> {
                 if items.len() > $count_max {
                     return None;
                 }
 
-                $crate::record::sorted_by_key(items, |one, other| {
+                let sorted = $crate::record::sorted_by_key(items, |one, other| {
                     let key = |$own: &$item| $key.clone();
                     key(one).cmp(&key(other))
-                })
-                .map(Self)
+                })?;
+                $(
+                    if !$is_valid(&sorted) {
+                        return None;
+                    }
+                )?
+
+                Some(Self(sorted))
             }
 
             #[must_use]
@@ -127,7 +141,13 @@ macro_rules! by_id {
         }
 
         impl $crate::record::Record for $list {
+            $crate::record::by_id! { @left_out $($empty)? }
+
             fn read(input: &mut $crate::record::Input<'_, '_>) -> Self {
+                if Self::CAN_BE_LEFT_OUT && input.is_null() {
+                    return Self::default();
+                }
+
                 let items = input.list($count_max);
                 input.checked(Self::new(items), Self::default)
             }
@@ -135,6 +155,16 @@ macro_rules! by_id {
             fn write(&self, out: &mut String) {
                 $crate::record::write_list(out, &self.0);
             }
+        }
+    };
+
+    (@left_out) => {};
+
+    (@left_out empty) => {
+        const CAN_BE_LEFT_OUT: bool = true;
+
+        fn is_left_out(&self) -> bool {
+            self.0.is_empty()
         }
     };
 }

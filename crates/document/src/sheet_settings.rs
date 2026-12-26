@@ -1,5 +1,6 @@
 use sheetwrite_base::{Axis, Cut, LineShift, Lines, Shift};
 
+use crate::column_names::{ColumnNamePatch, ColumnNames};
 use crate::frozen_panes::FrozenPanes;
 use crate::line_runs::{LineRuns, SummaryPlace};
 use crate::line_settings::{
@@ -17,6 +18,7 @@ record! {
     SheetSettings {
         rows: LineRuns<RowSettings> = "rows",
         columns: LineRuns<ColumnSettings> = "columns",
+        column_names: ColumnNames = "columnNames",
         line_defaults: LineDefaults = "lineDefaults",
         view: SheetView = "view",
         frozen: FrozenPanes = "frozen",
@@ -46,6 +48,7 @@ record! {
 pub enum SettingsChange {
     Rows(LineRuns<RowPatch>),
     Columns(LineRuns<ColumnPatch>),
+    ColumnNames(ColumnNamePatch),
     LineDefaults(LineDefaults),
     View(SheetView),
     Frozen(FrozenPanes),
@@ -68,7 +71,8 @@ impl SettingsChange {
                 .filter(|(_, patch)| patch.format.is_some() || patch.number_locale.is_some())
                 .map(|(lines, _)| lines)
                 .collect(),
-            Self::LineDefaults(_)
+            Self::ColumnNames(_)
+            | Self::LineDefaults(_)
             | Self::View(_)
             | Self::Frozen(_)
             | Self::Filter(_)
@@ -90,6 +94,10 @@ impl SettingsChange {
                 let (after, has_lost) = patches.after_shift(shift);
                 let left = (!after.is_empty()).then_some(Self::Columns(after));
                 (left, has_lost)
+            }
+            Self::ColumnNames(patch) => {
+                let (after, has_lost) = patch.after_shift(Shift::Lines(shift));
+                (Some(Self::ColumnNames(after)), has_lost)
             }
             Self::Frozen(frozen) => (Some(Self::Frozen(frozen.after_shift(shift))), false),
             Self::Filter(Some(filter)) => {
@@ -123,6 +131,10 @@ impl SettingsChange {
                 let columns = own.without_fields_of(others);
                 (!columns.is_empty()).then_some(Self::Columns(columns))
             }
+            (Self::ColumnNames(own), Self::ColumnNames(others)) => {
+                let names = own.without_names_of(others);
+                (!names.is_empty()).then_some(Self::ColumnNames(names))
+            }
             // One value, and it's theirs now.
             _ => None,
         }
@@ -132,6 +144,7 @@ impl SettingsChange {
         match self {
             Self::Rows(_)
             | Self::Columns(_)
+            | Self::ColumnNames(_)
             | Self::LineDefaults(_)
             | Self::Frozen(_)
             | Self::Filter(_) => true,
@@ -144,6 +157,7 @@ impl SettingsChange {
 pub(crate) struct CutSettings {
     rows: Option<LineRuns<RowSettings>>,
     columns: Option<LineRuns<ColumnSettings>>,
+    column_names: Option<ColumnNames>,
 }
 
 impl LineDefaults {
@@ -179,6 +193,10 @@ impl SheetSettings {
                 let undo = self.columns.change_with_groups(&patches, place);
                 (!undo.is_empty()).then_some(SettingsChange::Columns(undo))
             }
+            SettingsChange::ColumnNames(patch) => {
+                let undo = self.column_names.change(&patch)?;
+                (!undo.is_empty()).then_some(SettingsChange::ColumnNames(undo))
+            }
             SettingsChange::LineDefaults(defaults) => {
                 replace_if_new(&mut self.line_defaults, defaults).map(SettingsChange::LineDefaults)
             }
@@ -205,6 +223,7 @@ impl SheetSettings {
         match change {
             SettingsChange::Rows(patches) => self.rows.has(patches),
             SettingsChange::Columns(patches) => self.columns.has(patches),
+            SettingsChange::ColumnNames(patch) => self.column_names.has(patch),
             SettingsChange::LineDefaults(defaults) => self.line_defaults == *defaults,
             SettingsChange::View(view) => self.view == *view,
             SettingsChange::Frozen(frozen) => self.frozen == *frozen,
@@ -228,6 +247,10 @@ impl SheetSettings {
             differs(
                 !self.columns.is_empty(),
                 SettingsChange::Columns(self.columns.to_patches()),
+            ),
+            differs(
+                !self.column_names.is_empty(),
+                SettingsChange::ColumnNames(self.column_names.to_patch()),
             ),
             differs(
                 self.line_defaults != plain.line_defaults,
@@ -262,6 +285,10 @@ impl SheetSettings {
             Shift::Cut(cut) => self.cut_and_paste(cut, &mut undo),
             Shift::Part(_) => {}
         }
+
+        let (column_names, lost_names) = self.column_names.after_shift(shift);
+        self.column_names = column_names;
+        undo.extend((!lost_names.is_empty()).then_some(SettingsChange::ColumnNames(lost_names)));
 
         let filter = self
             .filter
@@ -346,10 +373,18 @@ impl SheetSettings {
             undo.extend((!lost.is_empty()).then_some(SettingsChange::Columns(lost)));
             taken
         });
+        let cut_names = rows.is_whole_sheet().then(|| {
+            let taken = self.column_names.cut(columns);
+            // All of them: the other sheet doesn't take a name that it has already.
+            let own = taken.to_patch();
+            undo.extend((!own.is_empty()).then_some(SettingsChange::ColumnNames(own)));
+            taken
+        });
 
         let settings = CutSettings {
             rows: cut_rows,
             columns: cut_columns,
+            column_names: cut_names,
         };
         (settings, undo)
     }
@@ -371,6 +406,11 @@ impl SheetSettings {
             undo.extend((!lost.is_empty()).then_some(SettingsChange::Columns(lost)));
         }
 
+        if let Some(names) = settings.column_names {
+            let lost = self.column_names.paste(&names, cut);
+            undo.extend((!lost.is_empty()).then_some(SettingsChange::ColumnNames(lost)));
+        }
+
         undo
     }
 }
@@ -380,9 +420,10 @@ fn replace_if_new<T: PartialEq>(value: &mut T, new_value: T) -> Option<T> {
     (*value != new_value).then(|| std::mem::replace(value, new_value))
 }
 
-const CHANGE_NAMES: [&str; 8] = [
+const CHANGE_NAMES: [&str; 9] = [
     "rows",
     "columns",
+    "columnNames",
     "lineDefaults",
     "view",
     "frozen",
@@ -404,6 +445,7 @@ impl Record for SettingsChange {
 
         match name {
             Some("columns") => Self::Columns(fields.field("columns")),
+            Some("columnNames") => Self::ColumnNames(fields.field("columnNames")),
             Some("lineDefaults") => Self::LineDefaults(fields.field("lineDefaults")),
             Some("view") => Self::View(fields.field("view")),
             Some("frozen") => Self::Frozen(fields.field("frozen")),
@@ -426,6 +468,7 @@ impl Record for SettingsChange {
         match self {
             Self::Rows(patches) => object.field_always("rows", patches),
             Self::Columns(patches) => object.field_always("columns", patches),
+            Self::ColumnNames(patch) => object.field_always("columnNames", patch),
             Self::LineDefaults(defaults) => object.field_always("lineDefaults", defaults),
             Self::View(view) => object.field_always("view", view),
             Self::Frozen(frozen) => object.field_always("frozen", frozen),

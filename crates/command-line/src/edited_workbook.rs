@@ -3,16 +3,16 @@
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
-use sheetwrite_base::{Area, Axis, CellPos, Lines};
+use sheetwrite_base::{Area, Axis, CellPos, Col, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockSize, CalculatedCells, CalculationSettings, CellBlock,
-    CellInput, Change, ChangeRefusal, CopiedCells, CopiedStyles, DocumentObject, EditOptions,
-    EditableWorkbook, EditedSheet, EditedWorkbook, FillRule, FinishedEdit, Font, Formula,
-    FormulaReference, FormulaReferences, FrozenPanes, LockState, NewIds, NoOrder, NoTyping,
-    ObjectChanges, ObjectId, ObjectKey, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook,
-    RowOrder, RowsToRemove, RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId, SheetKind,
-    SheetName, SheetProtection, SheetVisibility, SortKeys, Style, StyleRuns, Tab, Table, Tabs,
-    TriedCell, TypedCells, UndoList,
+    CellInput, Change, ChangeRefusal, ColumnName, CopiedCells, CopiedStyles, DocumentObject,
+    EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook, FillRule, FinishedEdit, Font,
+    Formula, FormulaReference, FormulaReferences, FrozenPanes, LockState, NewIds, NoOrder,
+    NoTyping, ObjectChanges, ObjectId, ObjectKey, ObjectType, Permissions, ProtectedRange,
+    ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SettingsChange, SheetArea,
+    SheetId, SheetKind, SheetName, SheetProtection, SheetVisibility, SortKeys, Style, StyleRuns,
+    Tab, Table, Tabs, TriedCell, TypedCells, UndoList,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -163,6 +163,10 @@ impl EditedWorkbook for FileEdits<'_> {
 
     fn plain_font(&self) -> Font {
         Font::default()
+    }
+
+    fn column_name(&self, _sheet_id: &SheetId, _column: Col) -> Option<ColumnName> {
+        None
     }
 
     fn has_settings(&self, _sheet_id: &SheetId, _change: &SettingsChange) -> bool {
