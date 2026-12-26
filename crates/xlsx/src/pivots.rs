@@ -232,3 +232,55 @@ file_words! {
         Sum = "sum",
     }
 }
+
+/// Throwaway: what this reader makes of each file, one line of JSON for each.
+#[cfg(test)]
+#[test]
+fn zz_read_recorded_files() {
+    use sheetwrite_document::{from_json, to_json, DefinedName, ObjectId, Table, Tab, Tabs};
+    use std::fmt::Write as _;
+    let quoted = |text: &str| to_json(&sheetwrite_document::CellText::new(text).unwrap());
+    let mut out = String::new();
+    for file in std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../recorded/files.txt")).unwrap().lines() {
+        let read = std::panic::catch_unwind(|| {
+            let mut one = String::new();
+        let opened = crate::WorkbookReader::open(std::fs::File::open(format!("{}/../../recorded/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap(), &crate::Limits::default());
+        let mut book = match opened {
+            Ok(book) => book,
+            Err(error) => { writeln!(one, "{{\"file\":{},\"error\":{}}}", quoted(file), quoted(&error.to_string())).unwrap(); return one; }
+        };
+        let sheet_names: Vec<String> = book.sheets().iter().map(|one| one.name.clone()).collect();
+        let tabs = Tabs::of_file(sheet_names.iter().enumerate().map(|(at, name)| {
+            from_json::<Tab>(&format!(r#"{{"sheetId":"s{at}","name":{},"visibility":"visible","kind":"worksheet"}}"#, quoted(name))).unwrap()
+        }));
+        let tables: Vec<Table> = book.tables().iter().map(|table| {
+            let columns: Vec<_> = table.columns.iter().enumerate().map(|(at, column)| format!(r#"{{"id":"c{at}","name":{}}}"#, quoted(&column.name))).collect();
+            from_json(&format!(r#"{{"id":{0},"name":{0},"area":{1},"columns":[{2}]}}"#, quoted(&table.name), to_json(&table.area), columns.join(","))).unwrap()
+        }).collect();
+        let names: Vec<DefinedName> = book.names().iter().filter(|name| name.sheet.is_none()).filter_map(|name| {
+            let (sheet, area) = name.formula.rsplit_once('!')?;
+            let sheet = sheet.trim_matches('\'').replace("''", "'");
+            let at = sheet_names.iter().position(|one| *one == sheet)?;
+            from_json(&format!(r#"{{"id":"n","name":{},"target":{{"cells":{{"sheetId":"s{at}","area":"{}"}}}}}}"#, quoted(&name.name), area.replace('$', ""))).ok()
+        }).collect();
+        let sources = PivotSources { tabs: &tabs, tables: &tables, names: &names };
+        let mut pivots = Vec::new();
+        for (at, name) in sheet_names.iter().enumerate() {
+            let sheet_id = SheetId::new(&format!("s{at}")).unwrap();
+            for pivot in book.pivots(at, &sheet_id, sources, || ObjectId::new("p").unwrap()).unwrap() {
+                pivots.push(match pivot {
+                    FilePivot::Read(read) => format!(r#"{{"sheet":{},"document":{}}}"#, quoted(name), to_json(&read.pivot)),
+                    FilePivot::NotRead(unread) => format!(r#"{{"sheet":{},"name":{},"obstacle":"{:?}"}}"#, quoted(name), quoted(&unread.name), unread.obstacle),
+                });
+            }
+        }
+        writeln!(one, r#"{{"file":{},"pivots":[{}]}}"#, quoted(file), pivots.join(",")).unwrap();
+            one
+        });
+        match read {
+            Ok(line) => out.push_str(&line),
+            Err(_) => writeln!(out, "{{\"file\":{},\"error\":\"panic\"}}", quoted(file)).unwrap(),
+        }
+    }
+    std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../../recorded/rust.jsonl"), out).unwrap();
+}
