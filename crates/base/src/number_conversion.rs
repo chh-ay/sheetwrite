@@ -73,6 +73,16 @@ pub fn u16_from_u32(value: u32) -> u16 {
 
 const SMALL_COUNT: &str = "a limit keeps this count below 65,536";
 
+/// For counts far below `i32::MAX`.
+#[inline(always)]
+#[must_use]
+pub fn i32_from_usize(value: usize) -> i32 {
+    fits(
+        i32::try_from(value),
+        "a limit keeps this count below 2,147,483,648",
+    )
+}
+
 #[inline(always)]
 #[must_use]
 pub const fn f64_from_usize(value: usize) -> f64 {
