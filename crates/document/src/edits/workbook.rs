@@ -96,8 +96,11 @@ pub enum NoTyping {
 #[derive(Clone, Debug)]
 pub struct CopiedCells {
     pub content: CellBlock,
-    /// The style that each cell shows, also where that is the one of its column.
+    /// The style that each cell shows, also where that is the one of its row or column.
     pub styles: StyleRuns,
+    /// For each row, the style that its cells without one of their own show. `None` leaves them
+    /// their column's.
+    pub row_styles: Vec<Option<u32>>,
     /// For each column, the style that its cells without one of their own show.
     pub column_styles: Vec<u32>,
 }

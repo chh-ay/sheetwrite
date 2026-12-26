@@ -1,5 +1,7 @@
 //! What a copy of cells takes along, and what a paste makes of the formats.
 
+use sheetwrite_base::number_conversion::usize_from_u32;
+use sheetwrite_base::Axis;
 use sheetwrite_document::{
     CopiedCells, CopiedStyles, SheetArea, SheetId, Style, StyleId, StyleRuns,
 };
@@ -26,12 +28,20 @@ impl CellStore {
             }
         }
         let styles = StyleRuns::new(area, shown)?;
+        let rows = area.lines(Axis::Row);
+        let mut row_styles = vec![None; usize_from_u32(rows.count())];
+        for (formatted, style) in self.styles_of_rows(&cells.sheet_id, rows) {
+            let start = usize_from_u32(formatted.first() - rows.first());
+            let end = start + usize_from_u32(formatted.count());
+            row_styles[start..end].fill(Some(style.number()));
+        }
         let column_styles = columns_of(area)
             .map(|column| self.style_of_column(&cells.sheet_id, column).number())
             .collect();
         Some(CopiedCells {
             content,
             styles,
+            row_styles,
             column_styles,
         })
     }

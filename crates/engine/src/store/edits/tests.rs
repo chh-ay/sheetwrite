@@ -314,6 +314,52 @@ fn a_typed_text_and_a_format_start_from_what_the_cell_shows() {
     assert!(codes(&cleared).is_empty());
 }
 
+/// Row 2 has two decimals, B has dollars, and D2 a link. `Wide` has more columns than `Data`.
+#[test]
+fn a_cell_without_a_format_shows_that_of_its_row_before_that_of_its_column() {
+    let mut store = store();
+    let wide = store.add_sheet(10, 12);
+    store.set_sheet_name(wide, "s2", "Wide");
+    let rows = r#"[{"firstIndex":1,"lastIndex":1,
+        "settings":{"format":{"numberFormat":{"code":"0.00"}}}}]"#;
+    let columns = r#"[{"firstIndex":1,"lastIndex":1,
+        "settings":{"format":{"numberFormat":{"code":"$0.00"}}}}]"#;
+    let sheet = SheetId::new("s1").unwrap();
+    let of_sheet = DocumentChanges {
+        settings: vec![
+            (
+                sheet.clone(),
+                SettingsChange::Rows(from_json(rows).unwrap()),
+            ),
+            (sheet, SettingsChange::Columns(from_json(columns).unwrap())),
+        ],
+        ..DocumentChanges::default()
+    };
+    store.make_confirmed(&[Change::Document(of_sheet)]).unwrap();
+    let link = r#"{"id":"l1","areas":["D2"],"target":{"web":"https://example.com"}}"#;
+    put(&mut store, &[("link", link)]);
+
+    let bold = r#"[{"action":"setCellStyle","target":"Data!A2:D3","style":{"font":{"bold":true}}},
+        {"action":"copyCells","source":"Data!2:2","target":"Wide!1:1"}]"#;
+    let (result, _) = apply(&mut store, bold);
+    assert_eq!(result.status, EditStatus::Changed, "{:?}", codes(&result));
+
+    let style_of = |sheet, row, column| {
+        let number = store.get_cell(sheet, row, column).style();
+        store.styles_as_json(&[number])
+    };
+    let has = |style: &str, code: &str| style.contains(&format!("\"{code}\""));
+    assert!(has(&style_of(0, 1, 0), "0.00"));
+    assert!(has(&style_of(0, 1, 1), "0.00"), "the row goes first");
+    assert!(has(&style_of(0, 2, 1), "$0.00"), "row 3 has no format");
+    let linked = style_of(0, 1, 3);
+    assert!(
+        linked.contains("#0563c1") && has(&linked, "0.00"),
+        "{linked}"
+    );
+    assert!(has(&style_of(wide, 0, 9), "0.00"), "Data has no column J");
+}
+
 /// B is German, whose signs the engine knows, and C is Italian.
 #[test]
 fn a_text_typed_in_an_unknown_language_is_refused_with_a_way_out() {

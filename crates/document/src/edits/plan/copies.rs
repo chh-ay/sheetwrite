@@ -79,6 +79,11 @@ impl CopiedPiece {
             return self.styles.get(place_in(self.area, at)?).copied()?;
         }
 
+        let row = usize::try_from(at.row.index() - self.area.first().row.index()).ok()?;
+        if let Some(of_row) = self.cells.row_styles.get(row).copied().flatten() {
+            return Some(of_row);
+        }
+
         // A column that isn't stored has no style.
         let column = at.col.index() - self.area.first().col.index();
         let of_column = self.cells.column_styles.get(usize::try_from(column).ok()?);

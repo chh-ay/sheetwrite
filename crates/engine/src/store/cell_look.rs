@@ -1,4 +1,5 @@
-//! Which style a cell shows: its own, else that of its link on that of its column.
+//! Which style a cell shows: its own, else that of its row, else that of its column. The last two
+//! have the look of a link on top where the cell has one. As in Excel, two are never mixed.
 
 use sheetwrite_base::{Area, Axis, CellPos, Col, Lines};
 use sheetwrite_document::{
@@ -46,17 +47,41 @@ impl CellStore {
             .collect();
 
         let asked = Area::new(first, last);
-        let linked = self.linked_areas(&cells.sheet_id, asked);
-        if !linked.is_empty() {
-            let of_link = self.styles.changed(of_column, &link_style());
-            for area in linked {
-                show_as_link(&mut looks, asked, area, of_link);
+        let rows = asked.lines(Axis::Row);
+        for (formatted, style) in self.styles_of_rows(&cells.sheet_id, rows) {
+            for look in without_own(&mut looks, rows, formatted) {
+                look.shown = style;
+            }
+        }
+        for area in self.linked_areas(&cells.sheet_id, asked) {
+            let link = link_style();
+            for look in without_own(&mut looks, rows, area.lines(Axis::Row)) {
+                look.shown = self.styles.changed(look.shown, &link);
             }
         }
         alike_cells(&looks, asked)
     }
 
-    /// What a cell without a format of its own shows there.
+    /// Those of `rows` with a format, which their cells without one of their own show.
+    pub(in crate::store) fn styles_of_rows(
+        &mut self,
+        sheet_id: &SheetId,
+        rows: Lines,
+    ) -> Vec<(Lines, StyleId)> {
+        let Some(settings) = self.objects.document().settings(sheet_id) else {
+            return Vec::new();
+        };
+        let runs = settings.rows.iter_in(rows);
+        let formats: Vec<_> = runs
+            .filter_map(|(run, own)| Some((run, own.format.as_deref()?.clone())))
+            .collect();
+        formats
+            .into_iter()
+            .map(|(run, format)| (run, self.styles.add(format)))
+            .collect()
+    }
+
+    /// What a cell without a format of its own shows there, in a row that has none either.
     pub(in crate::store) fn style_of_column(&mut self, sheet_id: &SheetId, column: Col) -> StyleId {
         let settings = self.objects.document().settings(sheet_id);
         let format = settings
@@ -133,14 +158,14 @@ fn link_style() -> Style {
     }
 }
 
-fn show_as_link(looks: &mut [Look], asked: Area, linked: Area, of_link: StyleId) {
-    let start = usize_from_u32(linked.first().row.index() - asked.first().row.index());
-    let row_count = usize_from_u32(linked.lines(Axis::Row).count());
-
-    let rows = looks.iter_mut().skip(start).take(row_count);
-    for look in rows.filter(|look| look.own == StyleId::NOT_LISTED) {
-        look.shown = of_link;
-    }
+/// The cells in `wanted` that have no format of their own. `looks` has one for each of `rows`.
+fn without_own(looks: &mut [Look], rows: Lines, wanted: Lines) -> impl Iterator<Item = &mut Look> {
+    let start = usize_from_u32(wanted.first() - rows.first());
+    let within = looks
+        .iter_mut()
+        .skip(start)
+        .take(usize_from_u32(wanted.count()));
+    within.filter(|look| look.own == StyleId::NOT_LISTED)
 }
 
 /// `looks` has one for each row of `asked`, which is one column.
