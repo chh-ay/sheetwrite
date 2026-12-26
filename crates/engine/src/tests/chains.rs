@@ -1122,3 +1122,62 @@ fn a_loop_through_a_branch_not_taken_is_no_loop() {
         assert_eq!(shown, [5.0, 1.0, 6.0], "iterates {iterates}");
     }
 }
+
+/// A spill may name one of its own cells where its run doesn't read it.
+#[test]
+fn a_spill_that_names_its_own_cell_in_an_unused_branch_fills_its_cells() {
+    for (formula, expected) in [
+        ("=SEQUENCE(IF(D1,2,A1))", ["1", "2"]),
+        ("=SEQUENCE(2,1,IF(D1,2,A1),0)", ["2", "2"]),
+        ("=SEQUENCE(2,1,IF(D1,2,A2),0)", ["2", "2"]),
+        ("=SEQUENCE(2,1,SUM(IF(D1,4,A1:A2))+2,1)", ["6", "7"]),
+    ] {
+        for iterates in [false, true] {
+            let mut store = CellStore::new();
+            let sheet = store.add_sheet(4, 5);
+            store.set_iterative_calculation(iterates, 100, 0.001);
+            store.set_formula(sheet, 0, 0, formula, 0);
+            let mut loops = Vec::new();
+            for branch in [1.0, 0.0, 1.0] {
+                store.set_number(sheet, 0, 3, branch, 0);
+                store.commit_sources();
+                loops.push(store.circular_references());
+            }
+            let values = [0, 1].map(|row| shown(&store, sheet, row, 0));
+            assert_eq!(values, expected, "{formula}, {iterates}");
+            let itself = [1, sheet, 0, 0];
+            assert_eq!(loops, [&[][..], &itself, &[]], "{formula}, {iterates}");
+        }
+    }
+}
+
+/// The list of loops takes no longer for each formula when all read one range.
+#[test]
+fn formulas_over_ranges_that_hold_them_are_listed_as_one_loop() {
+    const ROWS: usize = 20_000;
+    for (range, choice) in [
+        ("A$1:A$20000", false),
+        ("A$1:A{row}", false),
+        ("A$1:A$20000", true),
+    ] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(1, ROWS);
+        for row in 0..ROWS {
+            let range = range.replace("{row}", &(row + 1).to_string());
+            let formula = if choice {
+                format!("=IF(SUM({range})>0,1,0)")
+            } else {
+                format!("=SUM({range})")
+            };
+            store.set_formula(sheet, row, 0, &formula, 0);
+        }
+        store.commit_sources();
+        let listed = store.circular_references();
+        let counts = if range.contains("{row}") {
+            (1, ROWS * 4)
+        } else {
+            (ROWS, ROWS * 3 + 1)
+        };
+        assert_eq!((listed[0] as usize, listed.len()), counts, "{range}");
+    }
+}

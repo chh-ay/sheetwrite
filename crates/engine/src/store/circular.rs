@@ -300,7 +300,7 @@ impl CellStore {
         true
     }
 
-    pub fn circular_references(&self) -> Vec<u32> {
+    pub fn circular_references(&mut self) -> Vec<u32> {
         self.circular_loops()
     }
 

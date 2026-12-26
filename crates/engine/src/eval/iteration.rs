@@ -89,7 +89,7 @@ impl CellStore {
     /// The circular references among the formulas that show one, as one
     /// run per loop: its cell count, then each cell's sheet, row and column,
     /// in row-major order. A formula that only reads a loop is in none of them.
-    pub(crate) fn circular_loops(&self) -> Vec<u32> {
+    pub(crate) fn circular_loops(&mut self) -> Vec<u32> {
         // One that iterates is no circular reference; its formulas hold a value.
         let shows_0 = |formulas: &&Vec<FormulaId>| {
             let mut ids = formulas.iter();

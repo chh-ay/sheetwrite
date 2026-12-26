@@ -86,7 +86,7 @@ impl CellStore {
 
         let (given, changed) = match result {
             Ok(matrix) if !can_be_one_value || matrix.cell_count() > 1 => {
-                self.install_spill(anchor, matrix, spill_pass)
+                self.install_spill(anchor, matrix, affected, results)
             }
             // A reference that resolved to one cell is a plain value, as in
             // Excel: it owns no spill cell and spends none of the spill-owner
@@ -112,6 +112,7 @@ impl CellStore {
         let cells = &self.sheets[key.sheet].cells;
         let shown_before = cells
             .calculated_cell_at(cells.index(usize_from_u32(key.row), usize_from_u32(key.column)));
+        let spill_pass = results.spill_pass();
         // With iteration, a loop's value differs each time it runs.
         let counts = !self.circular.is_iterating()
             || spill_pass.vacated_spill.range().is_some()
@@ -389,7 +390,8 @@ impl CellStore {
         &mut self,
         anchor: PendingAnchor,
         matrix: EvalMatrix,
-        spill_pass: &mut SpillPass,
+        affected: &FormulaWork,
+        results: &mut FormulaResults,
     ) -> (EvalResult, Vec<CellKey>) {
         let key = anchor.key;
         let refused = |error| (Value::Error(error), Vec::new());
@@ -404,16 +406,16 @@ impl CellStore {
         // INDIRECT chose are none: it runs without its own.
         let data = &self.sheets[key.sheet];
         let others = SpillState::collision(range, &data.cells, &data.formulas);
+        let wanted = spill_cells(key.sheet, range);
+        let spill_pass = results.spill_pass();
         if others.is_ok() && spill_pass.waits.group_of(anchor.id).is_some() {
-            spill_pass
-                .waits
-                .want(anchor.id, spill_cells(key.sheet, range));
+            spill_pass.waits.want(anchor.id, wanted);
         }
         let obstacle = if self.spill_meets_table(key.sheet, range)
             || self.spill_meets_merge(key.sheet, range)
         {
             Some(FormulaError::Spill)
-        } else if others.is_ok() && self.reads_written(anchor.id, spill_cells(key.sheet, range)) {
+        } else if others.is_ok() && self.reads_own_cells(anchor.id, wanted, affected, results) {
             Some(FormulaError::Circular)
         } else {
             None
@@ -425,6 +427,7 @@ impl CellStore {
         }
 
         // It removes only other spills, so `others` still holds.
+        let spill_pass = results.spill_pass();
         self.make_room(key, range, spill_pass);
         let data = &mut self.sheets[key.sheet];
         if let Err(error) = data.spill.admit(range, &mut data.cells, others) {

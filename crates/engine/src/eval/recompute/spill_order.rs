@@ -102,7 +102,7 @@ impl CellStore {
 
     /// Covers the cells of `areas` for a run of `id`, blank and filled ones, except
     /// those of its own spill, which it empties itself. [`Self::uncover`] ends it.
-    pub(super) fn cover(
+    pub(in crate::eval) fn cover(
         &mut self,
         id: FormulaId,
         areas: &[(CellRange, FormulaId)],
@@ -133,7 +133,7 @@ impl CellStore {
         covered
     }
 
-    pub(super) fn uncover(&mut self, covered: Vec<CoveredCell>) {
+    pub(in crate::eval) fn uncover(&mut self, covered: Vec<CoveredCell>) {
         for (cell, value) in covered {
             let cells = &mut self.sheets[cell.sheet].cells;
             let index = cells.index(cell.row as usize, cell.column as usize);

@@ -6,10 +6,10 @@
 //! of the loop, see [`LoopStart`]. What it reads after that counts. So the members
 //! follow from the sheet, not from the order of typing.
 
-use rustc_hash::FxHashSet;
+mod listed;
 
 use super::matrix::EvalMatrix;
-use super::recompute::{spill_cells, PendingAnchor};
+use super::recompute::PendingAnchor;
 use super::reference::RuntimeReads;
 use super::unfinished::{CoveredCell, LoopStart};
 use super::EvalPass;
@@ -106,39 +106,24 @@ pub(super) struct SearchRun {
 }
 
 impl CellStore {
-    /// The loops that `formulas` form with each other, outside a pass.
-    pub(super) fn loops_among(&self, formulas: &FormulaWork) -> Vec<Vec<FormulaId>> {
-        let mut results = FormulaResults::default();
-        results.spill_pass().spills = self.spills_of(formulas);
-        let roots: Vec<FormulaId> = formulas.ids().collect();
-        let draws = self.random.replace_state(0);
-        let reads = OpenReads::from_roots(&roots, &mut |id| {
-            let mut pass = EvalPass {
-                affected: formulas,
-                results: &mut results,
-            };
-            let run = self.search_run(id, LoopStart::Empty, Default::default(), &mut pass);
-            run.read
-        });
-        let mut loops = reads.loops();
-        self.random.replace_state(draws);
-
-        // A spill over cells that it reads was refused, so no run meets them.
-        let in_loop: FxHashSet<FormulaId> = loops.iter().flatten().copied().collect();
-        let refused = roots
-            .into_iter()
-            .filter(|&id| !in_loop.contains(&id) && self.wants_cells_it_reads(id));
-        loops.extend(refused.map(|id| vec![id]));
-        loops
-    }
-
-    fn wants_cells_it_reads(&self, id: FormulaId) -> bool {
-        let cell = self.formula_slots.location(id);
-        let wanted = cell.and_then(|key| {
-            let range = self.sheets[key.sheet].spill.attempt(key.local())?;
-            Some(spill_cells(key.sheet, range))
-        });
-        wanted.is_some_and(|area| self.reads_written(id, area))
+    /// Whether a run of the spill `id` reads one of the cells `own` that it wants, by a
+    /// reference written in it. One in a branch that isn't taken is not read.
+    pub(super) fn reads_own_cells(
+        &mut self,
+        id: FormulaId,
+        own: CellRange,
+        affected: &FormulaWork,
+        results: &mut FormulaResults,
+    ) -> bool {
+        if !self.reads_written(id, own) {
+            return false;
+        }
+        let watched = vec![(own, id)];
+        let covered = self.cover(id, &watched);
+        let mut pass = EvalPass { affected, results };
+        let run = self.search_run(id, LoopStart::Shown, (watched, covered), &mut pass);
+        self.uncover(run.covered);
+        run.read.contains(id)
     }
 
     /// The cells that the spill `anchor` wants as the loop starts, unless a filled cell
