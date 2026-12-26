@@ -142,22 +142,6 @@ impl NameFacts {
     }
 }
 
-pub(super) fn add_definition_memory(definition: &DefinedName, metadata: &mut MemoryOwnerStats) {
-    match definition {
-        DefinedName::Range(range) => {
-            metadata.add_payload(range.name.len(), range.name.capacity());
-        }
-        DefinedName::Formula(formula) => {
-            let bytes = size_of::<Definition>();
-            metadata.add_payload(bytes, bytes);
-            metadata.add_payload(formula.name.len(), formula.name.capacity());
-            metadata.add_payload(formula.source.len(), formula.source.capacity());
-            formula.ast.heap_memory_stats(metadata);
-            formula.expression.heap_memory_stats(metadata);
-        }
-    }
-}
-
 pub(super) fn set_bound_expression(formula: &mut Definition, expression: Ast) {
     formula.expression = expression;
     formula.positional = is_positional(&formula.expression);

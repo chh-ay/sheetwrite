@@ -8,6 +8,7 @@ pub mod calendar;
 mod cell_error;
 mod cell_kind;
 mod excel_decimal;
+pub mod format_code;
 mod json;
 mod lines;
 mod name_key;
@@ -64,6 +65,7 @@ pub use shift::LineShift;
 pub use shift::PartShift;
 pub use shift::Shift;
 pub use text_order::compare_texts;
+pub use text_order::equal_texts;
 pub use text_order::push_text_key;
 
 // These go when the engine's storage takes a `CellKind`.

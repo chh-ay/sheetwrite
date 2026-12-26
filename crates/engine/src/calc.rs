@@ -58,7 +58,6 @@
 use sheetwrite_base::Axis;
 
 use crate::float_text::NumberText;
-use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
 use crate::tables::TableSlots;
 use crate::types::{FormulaError, Value, FORMULA_RECURSION_LIMIT};

@@ -17,20 +17,6 @@ pub struct NameKey(Box<[u8]>);
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SheetNameKey(Box<str>);
 
-impl NameKey {
-    #[must_use]
-    pub const fn heap_bytes(&self) -> usize {
-        self.0.len()
-    }
-}
-
-impl SheetNameKey {
-    #[must_use]
-    pub const fn heap_bytes(&self) -> usize {
-        self.0.len()
-    }
-}
-
 #[must_use]
 pub fn name_key(name: &str) -> NameKey {
     let mut key = Vec::with_capacity(name.len() + 1);

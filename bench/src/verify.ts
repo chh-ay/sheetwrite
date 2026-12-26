@@ -14,7 +14,6 @@ import { validatePagedBenchmark } from "./paged-bench.js";
 import { validateRangeArtifact } from "./range-gate.js";
 import { validateRenderGateArtifact } from "./render-gate.js";
 import { renderBenchmarkMarkdown } from "./render-protocol.js";
-import { validateResourceBenchmark } from "./resource-protocol.js";
 import { BENCH_SUITES } from "./suites.js";
 import { validateXlsxBenchmarkArtifact } from "./xlsx-bench.js";
 
@@ -119,9 +118,6 @@ function validate_family(family: string, value: unknown): void {
       break;
     case "range":
       validateRangeArtifact(value, "smoke", "range smoke output");
-      break;
-    case "resource":
-      validateResourceBenchmark(value, "smoke", "resource smoke output");
       break;
     case "datasource-prefetch":
       validateDatasourcePrefetchReport(value as PrefetchBenchmarkReport);

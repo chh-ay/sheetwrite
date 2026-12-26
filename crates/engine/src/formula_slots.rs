@@ -11,7 +11,6 @@ use saved_formulas::SavedFormulas;
 
 use crate::calc::{for_each_table_ref, unresolved_sheet_names, Ast, SheetNameKey, TableRows};
 use crate::convert::{div_floor, rem_floor};
-use crate::memory::{StoreMemoryStats, FORMULAS};
 use crate::sheet_handle::SheetHandle;
 use crate::types::{
     AbsCellKey, CellKey, CellRange, EvalResult, FormulaEntry, FormulaError, FormulaResult,
@@ -174,11 +173,6 @@ impl FormulaBits {
             self.words = Vec::new();
         }
     }
-
-    /// Count owned capacity separately from allocator-private overhead.
-    pub(crate) const fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
-        stats.add_vec::<u64>(self.words.len(), self.words.capacity());
-    }
 }
 
 struct FormulaBitIds<'a> {
@@ -325,13 +319,6 @@ impl TableUsers {
             self.by_formula.insert(id, uses);
         }
     }
-
-    fn add_memory_stats(&self, formulas: &mut crate::memory::MemoryOwnerStats) {
-        formulas.add_hash_table::<FormulaId, TableUses>(
-            self.by_formula.len(),
-            self.by_formula.capacity(),
-        );
-    }
 }
 
 /// The formulas an edit elsewhere has to find: those that name a sheet the
@@ -348,22 +335,6 @@ struct ReferenceUsers {
 }
 
 impl ReferenceUsers {
-    fn add_memory_stats(&self, formulas: &mut crate::memory::MemoryOwnerStats) {
-        formulas.add_payload(size_of::<Self>(), size_of::<Self>());
-        formulas.add_hash_table::<FormulaId, Vec<SheetNameKey>>(
-            self.missing_sheets.len(),
-            self.missing_sheets.capacity(),
-        );
-        for names in self.missing_sheets.values() {
-            formulas.add_vec::<SheetNameKey>(names.len(), names.capacity());
-            for name in names {
-                formulas.add_payload(name.heap_bytes(), name.heap_bytes());
-            }
-        }
-        self.tables.add_memory_stats(formulas);
-        self.pivot_readers.add_memory_stats(formulas);
-    }
-
     fn is_empty(&self) -> bool {
         if !self.pivot_readers.is_empty() {
             return false;
@@ -727,26 +698,6 @@ impl FormulaStore {
             .flat_map(|index| index.pivot_readers.ids())
             .filter_map(|id| Some((self.location(id)?, self.get(id)?)))
     }
-
-    /// Include page tables and vacant capacity in the formula owner's bytes.
-    pub(crate) fn add_memory_stats(&self, stats: &mut StoreMemoryStats) {
-        let formulas = stats.owner_mut(FORMULAS);
-        formulas.add_vec::<AbsCellKey>(self.locations.len(), self.locations.capacity());
-        formulas.add_vec::<Vec<FormulaSlot>>(self.entries.len(), self.entries.capacity());
-        self.volatile.add_memory_stats(formulas);
-        self.subtotals.add_memory_stats(formulas);
-        if let Some(index) = &self.references {
-            index.add_memory_stats(formulas);
-        }
-        for page in &self.entries {
-            formulas.add_vec::<FormulaSlot>(page.len(), page.capacity());
-        }
-        for slot in self.entries.iter().flatten() {
-            if let FormulaSlot::Occupied(entry) = slot {
-                entry.heap_memory_stats(formulas);
-            }
-        }
-    }
 }
 
 /// `names` without repeats, in first-seen order. A formula names few
@@ -875,11 +826,6 @@ impl FormulaWork {
         if self.ids.capacity() > SLOT_PAGE_LEN {
             self.ids = Vec::new();
         }
-    }
-
-    const fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
-        self.bits.add_memory_stats(stats);
-        stats.add_vec::<FormulaId>(self.ids.len(), self.ids.capacity());
     }
 }
 
@@ -1414,34 +1360,5 @@ impl FormulaResults {
         // Reuse primary pass storage, never formula values or selected ids.
         work.clear();
         self.work = work;
-    }
-
-    /// Count buffers here; the store accounts for this workspace's boxed header.
-    pub(crate) fn add_memory_stats(&self, stats: &mut StoreMemoryStats) {
-        let formulas = stats.owner_mut(FORMULAS);
-        self.settled.add_memory_stats(formulas);
-        self.pulled_bits.add_memory_stats(formulas);
-        formulas.add_vec::<(FormulaId, EvalResult)>(self.pulled.len(), self.pulled.capacity());
-        formulas.add_vec::<FormulaId>(self.order.len(), self.order.capacity());
-        formulas.add_vec::<FormulaId>(self.circular.len(), self.circular.capacity());
-        self.visiting.add_memory_stats(formulas);
-        self.work.add_memory_stats(formulas);
-        self.lookups.add_memory_stats(formulas);
-
-        if let Some(scratch) = &self.scratch {
-            scratch.settled_ranges.add_memory_stats(formulas);
-            scratch.remembered_lists.add_memory_stats(formulas);
-        }
-        if let Some(frame) = self.let_frame() {
-            frame.add_memory_stats(formulas);
-        }
-        if let Some(frame) = self.call_frame() {
-            frame.add_memory_stats(formulas);
-        }
-        formulas.add_vec::<u32>(
-            self.range_sums.slots.len(),
-            self.range_sums.slots.capacity(),
-        );
-        formulas.add_vec::<GroupSum>(self.range_sums.sums.len(), self.range_sums.sums.capacity());
     }
 }

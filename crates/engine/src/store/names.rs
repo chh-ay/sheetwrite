@@ -38,7 +38,7 @@ pub(crate) use values::NameValues;
 pub(crate) use values::NamesByValues;
 pub(crate) use values::NamesOnSheet;
 
-use definition::{add_definition_memory, set_bound_expression, Definition, SheetFacts};
+use definition::{set_bound_expression, Definition, SheetFacts};
 use from_document::is_linked;
 use order::FormulaPosition;
 use read::{FollowedName, NameRead, NameView};
@@ -59,7 +59,6 @@ use crate::calc::{
 use crate::eval::place::{current_formula_origin, shifted_cell, shifted_range};
 use crate::formula_slots::{FormulaId, FormulaStore};
 use crate::graph::SheetFormulas;
-use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
 use crate::tables::TableSlots;
 use crate::types::{AbsCellKey, CellRange, FormulaEntry, FormulaError};
@@ -696,36 +695,11 @@ impl NameTable {
             out.push_str(spelling);
         }
     }
-
-    fn add_memory(&self, metadata: &mut MemoryOwnerStats) {
-        let Some(parts) = self.parts.as_deref() else {
-            return;
-        };
-        metadata.add_payload(size_of::<NameParts>(), size_of::<NameParts>());
-        metadata.add_hash_table::<NameKey, NameId>(parts.ids.len(), parts.ids.capacity());
-        for key in parts.ids.keys() {
-            metadata.add_payload(key.heap_bytes(), key.heap_bytes());
-        }
-        let bytes = parts.entries.capacity() * size_of::<NameEntry>();
-        metadata.add_payload(parts.entries.len() * size_of::<NameEntry>(), bytes);
-        for entry in &parts.entries {
-            metadata.add_payload(entry.spelling.len(), entry.spelling.len());
-            let bytes = entry.definitions.capacity() * size_of::<ScopedDefinition>();
-            metadata.add_payload(bytes, bytes);
-            for (_, definition) in &entry.definitions {
-                add_definition_memory(definition, metadata);
-            }
-        }
-    }
 }
 
 impl CellStore {
     pub(crate) const fn name_scope(&self, sheet: SheetHandle) -> NameScope<'_> {
         NameScope::new(&self.bindings, sheet)
-    }
-
-    pub(super) fn add_defined_name_memory(&self, metadata: &mut MemoryOwnerStats) {
-        self.bindings.names.add_memory(metadata);
     }
 
     /// The names of linked workbooks, which the document doesn't have. Each stands for cells.

@@ -120,6 +120,8 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../types/pivot.ts",
     "../types/store.ts",
     "../types/style.ts",
+    // Goes with the grid's own list of conditional formats.
+    "conditional-formats.slop.ts",
     "pivot-status.ts",
     "sheet-registry.ts",
     // What the engine paints for each style number, and conditional formats over it.
@@ -561,7 +563,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "QueryCapability",
       "ResolvedCell",
       "Store",
-      "ResourceOwnerBytes",
+      "TransientResourcePeak",
       "PaintedWindow",
       "VisibleWindowView",
       "WindowNumbers",

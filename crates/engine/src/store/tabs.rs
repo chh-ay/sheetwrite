@@ -1,6 +1,5 @@
 use super::transfer::sheet_handle;
 use crate::calc::{is_external_sheet, sheet_name_key, SheetNameKey};
-use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
 use crate::transfer::{Reader, TransferResult, Writer};
 use rustc_hash::FxHashMap;
@@ -36,7 +35,7 @@ impl Tabs {
         &self.by_name
     }
 
-    pub(super) fn id(&self, sheet: SheetHandle) -> Option<&SheetId> {
+    pub(crate) fn id(&self, sheet: SheetHandle) -> Option<&SheetId> {
         self.ids.get(sheet.index())?.as_ref()
     }
 
@@ -174,27 +173,6 @@ impl Tabs {
         let tabs = order.iter().copied().map(SheetHandle::from_raw).collect();
         self.order = Some(Box::new(tabs));
         Some(true)
-    }
-
-    pub(super) fn add_memory_stats(&self, stats: &mut MemoryOwnerStats) {
-        stats.add_vec::<String>(self.names.len(), self.names.capacity());
-        for name in &self.names {
-            stats.add_payload(name.len(), name.capacity());
-        }
-        stats.add_vec::<bool>(self.alive.len(), self.alive.capacity());
-        if let Some(order) = &self.order {
-            stats.add_payload(size_of::<Vec<u32>>(), size_of::<Vec<u32>>());
-            stats.add_vec::<u32>(order.len(), order.capacity());
-        }
-
-        stats.add_vec::<Option<SheetId>>(self.ids.len(), self.ids.capacity());
-        for id in self.ids.iter().flatten() {
-            stats.add_payload(id.as_str().len(), id.as_str().len());
-        }
-        stats.add_hash_table::<SheetNameKey, usize>(self.by_name.len(), self.by_name.capacity());
-        for key in self.by_name.keys() {
-            stats.add_payload(key.heap_bytes(), key.heap_bytes());
-        }
     }
 
     pub(super) fn read_transfer(input: &mut Reader<'_>) -> TransferResult<Self> {

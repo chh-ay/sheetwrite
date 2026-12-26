@@ -98,7 +98,7 @@
   "memory": {
     "paths": [],
     "entries": [
-      "^cellstore_(importMemoryState|exportMemoryState|memoryStats)\\b",
+      "^cellstore_(importMemoryState|exportMemoryState)\\b",
       "^(undosteps_exportMemoryState|(undosteps|rangesnapshot)_fromMemoryState)\\b"
     ]
   },
@@ -121,11 +121,12 @@
     "entries": ["^(__wbg_)?csv(import|sheet|export)_", "^csvUsedSize\\b"]
   },
   "objects": {
-    "paths": [],
+    "paths": ["window::made_rules::"],
     "entries": [
       "^<sheetwrite_document::on_demand_object::OnDemandObject as sheetwrite_document::on_demand_object::OnDemand>::",
       "^core::ptr::drop_glue::<sheetwrite_document::on_demand_object::OnDemandObject>$",
       "^sheetwrite_document::(on_demand_object::read|rules::check_on_demand|document::on_demand_move::follow)_family$",
+      "window::made_rules::format_rules_family$",
       "^<{0,2}(sheetwrite_engine::store::object_formulas::|sheetwrite_document::document::(moved_formulas|moved_rules)::|dyn sheetwrite_document::formula::FormulaReferences>::)"
     ]
   },

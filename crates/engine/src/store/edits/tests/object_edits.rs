@@ -1,6 +1,8 @@
 //! Notes, links and merges as edits of the store.
 
-use sheetwrite_document::{EditStatus, ProblemCode};
+use sheetwrite_document::{
+    from_json, Change, DocumentChanges, EditStatus, ProblemCode, SettingsChange, SheetId,
+};
 
 use super::{apply, check, clear, codes, put, store, write};
 use crate::store::CellStore;
@@ -459,4 +461,159 @@ fn a_locked_cell_of_the_first_rule_doesnt_stop_a_second_one_beside_it() {
     assert_eq!(codes(&beside), []);
     let (onto, _) = apply(&mut store, &rule("B8:B9"));
     assert_eq!(onto.status, EditStatus::Refused);
+}
+
+/// `session-protected-things`: whether Excel makes the edit on a locked cell and on an open one.
+#[expect(clippy::too_many_lines, reason = "one table of recorded edits")]
+#[test]
+fn a_protected_sheet_allows_the_edits_of_objects_that_excel_allows() {
+    const CELL_FORMATS: &str = "allowsFormattingCells";
+    const LINKS: &str = "allowsInsertingLinks";
+    const OBJECTS: &str = "allowsEditingObjects";
+    let on_both = |object_type: &str, objects: [&str; 2]| {
+        objects.map(|object| add_object(object_type, object))
+    };
+    let removed = |object_type: &str| ["locked", "open"].map(|id| remove_object(object_type, id));
+
+    let link = [
+        r#"{"areas":["D8"],"target":{"web":"https://example.com/"}}"#,
+        r#"{"areas":["B4"],"target":{"web":"https://example.com/"}}"#,
+    ];
+    let rule = [
+        r#"{"areas":["D8"],"condition":{"formula":"=D8>1"},"alert":{"style":"stop"}}"#,
+        r#"{"areas":["B4"],"condition":{"formula":"=B4>1"},"alert":{"style":"stop"}}"#,
+    ];
+    let format = [
+        r#"{"areas":["D8"],"priority":1,"condition":{"formula":"=D8>1"},"style":{}}"#,
+        r#"{"areas":["B4"],"priority":1,"condition":{"formula":"=B4>1"},"style":{}}"#,
+    ];
+    let note = [
+        r#"{"cell":"D8","text":"New"}"#,
+        r#"{"cell":"B4","text":"New"}"#,
+    ];
+    let table = [
+        r#"{"name":"One","area":"D7:D8","columns":[{"id":"a","name":"H"}]}"#,
+        r#"{"name":"Two","area":"B4:B5","columns":[{"id":"a","name":"H"}]}"#,
+    ];
+    let name = [
+        r#"{"name":"Rate","target":{"formula":"=D8"}}"#,
+        r#"{"name":"Tax","target":{"formula":"=B4"}}"#,
+    ];
+    let renamed = |object_type: &str| {
+        ["locked", "open"].map(|id| {
+            let other = format!(r#"{{"name":"Other_{id}"}}"#);
+            change_object(object_type, id, &other)
+        })
+    };
+
+    // The objects that are there already, the edits, what the sheet allows, who can do it.
+    for (held, edits, allowed, expected) in [
+        (
+            None,
+            ["Data!D7:D8", "Data!B4:B5"].map(merge),
+            "",
+            [false; 2],
+        ),
+        (
+            None,
+            ["Data!D7:D8", "Data!B4:B5"].map(merge),
+            CELL_FORMATS,
+            [false; 2],
+        ),
+        (None, on_both("link", link), "", [false; 2]),
+        (None, on_both("link", link), LINKS, [false, true]),
+        (Some(("link", link)), removed("link"), "", [false, true]),
+        (
+            None,
+            on_both("validationRule", rule),
+            CELL_FORMATS,
+            [false; 2],
+        ),
+        (
+            Some(("validationRule", rule)),
+            removed("validationRule"),
+            "",
+            [true; 2],
+        ),
+        (None, on_both("conditionalFormat", format), "", [false; 2]),
+        (
+            None,
+            on_both("conditionalFormat", format),
+            CELL_FORMATS,
+            [true; 2],
+        ),
+        (
+            Some(("conditionalFormat", format)),
+            removed("conditionalFormat"),
+            "",
+            [false; 2],
+        ),
+        (
+            Some(("conditionalFormat", format)),
+            removed("conditionalFormat"),
+            CELL_FORMATS,
+            [true; 2],
+        ),
+        (None, on_both("note", note), CELL_FORMATS, [false; 2]),
+        (None, on_both("note", note), OBJECTS, [true; 2]),
+        (
+            Some(("note", note)),
+            ["locked", "open"].map(|id| change_object("note", id, r#"{"text":"Other"}"#)),
+            "",
+            [true; 2],
+        ),
+        (Some(("note", note)), removed("note"), "", [true; 2]),
+        (Some(("table", table)), renamed("table"), "", [false; 2]),
+        (
+            Some(("table", table)),
+            renamed("table"),
+            OBJECTS,
+            [false; 2],
+        ),
+        (None, on_both("definedName", name), "", [true; 2]),
+        (
+            Some(("definedName", name)),
+            renamed("definedName"),
+            "",
+            [true; 2],
+        ),
+        (
+            Some(("definedName", name)),
+            removed("definedName"),
+            "",
+            [true; 2],
+        ),
+    ] {
+        let mut store = store();
+        let open_cells = r#"[{"action":"setCellStyle","target":"Data!B4:B5","style":{"protection":{"locked":false}}}]"#;
+        apply(&mut store, open_cells);
+        if let Some((object_type, objects)) = held {
+            for (id, object) in ["locked", "open"].into_iter().zip(objects) {
+                let with_id = object.replacen('{', &format!(r#"{{"id":"{id}","#), 1);
+                put(&mut store, &[(object_type, &with_id)]);
+            }
+        }
+        protect(&mut store, allowed);
+
+        let made = edits
+            .each_ref()
+            .map(|edit| check(&mut store, edit).status == EditStatus::Changed);
+
+        assert_eq!(made, expected, "{edits:?} with {allowed:?}");
+    }
+}
+
+/// `allowed` is a field of the protection, or nothing.
+fn protect(store: &mut CellStore, allowed: &str) {
+    let fields = if allowed.is_empty() {
+        "{}".to_owned()
+    } else {
+        format!(r#"{{"{allowed}":true}}"#)
+    };
+    let protection = SettingsChange::Protection(Some(from_json(&fields).unwrap()));
+    let of_sheet = DocumentChanges {
+        settings: vec![(SheetId::new("s1").unwrap(), protection)],
+        ..DocumentChanges::default()
+    };
+    store.make_confirmed(&[Change::Document(of_sheet)]).unwrap();
 }

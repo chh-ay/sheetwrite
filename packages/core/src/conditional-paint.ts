@@ -4,7 +4,6 @@
 // `conditionalPaint` in conditional-paint-loader.ts.
 
 import type { ConditionalBarPaint, ConditionalPaint } from "./conditional-draw.js";
-import { CONDITIONAL_THRESHOLD_KINDS } from "./store/wire-tags.js";
 import type {
   ConditionalFormatPredicate,
   ConditionalFormatRule,
@@ -26,23 +25,6 @@ function predicate_thresholds(when: ConditionalFormatPredicate): readonly Condit
   if (when.kind === "dataBar") return [when.min, when.max];
   if (when.kind === "iconSet") return when.thresholds;
   return [];
-}
-
-/**
- * Appends the thresholds of `when` to the `setConditionalRules` inputs: its
- * count, then a kind and a number per threshold to `nums`, and its formula,
- * or "" for a number, to `formulas`.
- */
-export function encodeThresholds(when: VisualPredicate, nums: number[], formulas: string[]): void {
-  const points = predicate_thresholds(when);
-  nums.push(points.length);
-  for (const point of points) {
-    nums.push(
-      CONDITIONAL_THRESHOLD_KINDS[point.type],
-      typeof point.value === "number" ? point.value : 0,
-    );
-    formulas.push(typeof point.value === "string" ? point.value : "");
-  }
 }
 
 /**

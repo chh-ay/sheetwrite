@@ -1,8 +1,3 @@
-import {
-  CONDITIONAL_DUPLICATES,
-  CONDITIONAL_FORMULA,
-  CONDITIONAL_GREATER_THAN,
-} from "../../packages/core/src/store/wire-tags.js";
 import { columnName } from "./observe.js";
 import type { Random } from "./random.js";
 import type { CellInput, ConditionalRule, EngineCase, Rect, Step } from "./types.js";
@@ -14,7 +9,6 @@ const ROWS = 32;
 const COLS = 18;
 const LAST_ROW = 1_048_576;
 const LAST_COL = 16_384;
-const STOP_IF_TRUE = 2;
 const FIELDS = ["Item", "Units", "Price", "Day", "Note"];
 const WORDS = ["pen", "Ink 12", "pad", "a-7", "", "north"];
 const PREFIXES = ["", "", "", "", "Main!", "Other!", "'Third sheet'!", "Main:Other!", "Gone!"];
@@ -253,19 +247,27 @@ class CopiedFormulas {
       };
 
       const kind = random.weighted([
-        [8, CONDITIONAL_FORMULA],
-        [1, CONDITIONAL_GREATER_THAN],
-        [1, CONDITIONAL_DUPLICATES],
+        [8, "formula"],
+        [1, "greater"],
+        [1, "duplicate"],
       ] as const);
-      const rule_formula = random.chance(0.5) ? `${this.formula()}>1` : this.formula();
+      const formula = random.chance(0.5) ? `${this.formula()}>1` : this.formula();
+      const conditions = {
+        formula: { formula },
+        greater: { cellValue: { greater: random.between(0, 6) } },
+        duplicate: { is: "duplicate" },
+      } as const;
 
       return {
-        kind,
-        number: random.between(0, 6),
-        text: kind === CONDITIONAL_FORMULA ? rule_formula : "",
-        flags: random.chance(0.15) ? STOP_IF_TRUE : 0,
+        condition: conditions[kind],
+        stop: random.chance(0.15),
         areas: random.chance(0.3)
-          ? [area, this.rect(4), { row: 0, col: 0, rows: 3, cols: 2 }]
+          ? [
+              area,
+              // Below the first one: the areas of a format never overlap.
+              { row: 20, col: random.between(0, 10), rows: 4, cols: 3 },
+              { row: 26, col: 0, rows: 3, cols: 2 },
+            ]
           : [area],
       };
     });
