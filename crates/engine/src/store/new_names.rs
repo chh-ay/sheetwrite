@@ -10,7 +10,7 @@ use sheetwrite_document::{
     ObjectType, Table,
 };
 
-use crate::calc::{WrittenTableRef};
+use crate::calc::WrittenTableRef;
 use crate::formula_rewrite::{rename_tables, tables_to_cells};
 use crate::sheet_handle::SheetHandle;
 use crate::tables::TableSlots;

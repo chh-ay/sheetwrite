@@ -16,6 +16,9 @@ use crate::edits::problems::{
 use crate::edits::result::{EditResult, NewPlace};
 use crate::edits::workbook::{EditedSheet, UndoList, UndoableWorkbook};
 use crate::ids::SheetId;
+use crate::object::change::ObjectKey;
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::record;
 use crate::sheet_area::SheetArea;

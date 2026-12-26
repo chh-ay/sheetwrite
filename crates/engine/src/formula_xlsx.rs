@@ -726,7 +726,8 @@ fn optional_parameter<'a>(token: &'a Spanned<'_>) -> Option<&'a str> {
 /// Whether token `index` is the LET or LAMBDA name `name`.
 fn is_local(bindings: &[Binding<'_>], index: usize, name: &str) -> bool {
     bindings.iter().any(|binding| {
-        same_local_name(binding.name, name) && (binding.declaration == index || binding.covers(index))
+        same_local_name(binding.name, name)
+            && (binding.declaration == index || binding.covers(index))
     })
 }
 

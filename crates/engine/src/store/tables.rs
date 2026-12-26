@@ -7,7 +7,7 @@ mod saved_headers;
 
 pub(in crate::store) use header_text::header_text;
 
-use sheetwrite_base::{Axis, LineShift, same_name};
+use sheetwrite_base::{same_name, Axis, LineShift};
 use sheetwrite_document::{
     ColumnId, DocumentObject, DocumentRefusal, HeaderText, MadeBy, ObjectChange, ObjectChanges,
     ObjectId, ObjectKey, ObjectScope, ObjectType, Table as TableInDocument,

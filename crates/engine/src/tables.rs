@@ -8,9 +8,7 @@ use std::cell::Cell;
 
 use rustc_hash::FxHashMap;
 
-use crate::calc::{
-    RowSpan, StructuredRef, TableColumns, TableRefForm, TableRows, WrittenTableRef,
-};
+use crate::calc::{RowSpan, StructuredRef, TableColumns, TableRefForm, TableRows, WrittenTableRef};
 use crate::convert::{u16_from_u32, u16_from_usize};
 use crate::sheet_handle::SheetHandle;
 use crate::types::AbsCellKey;

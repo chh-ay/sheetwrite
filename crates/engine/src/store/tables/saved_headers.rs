@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use sheetwrite_base::{Area, CellPos, same_name};
+use sheetwrite_base::{same_name, Area, CellPos};
 use sheetwrite_document::{
     A1Reference, BlockCell, BlockParts, CellBlock, CellOffset, DocumentObject, HeaderText, MadeBy,
     ObjectChange, ObjectChanges, ObjectKey, ObjectType, Problem, ProblemCode, ProblemObject,
