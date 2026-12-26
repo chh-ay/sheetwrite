@@ -240,14 +240,15 @@ impl CellStore {
                 || results.spill_pass().has_run(id)
                 || results.spill_pass().waits.group_of(id).is_some();
 
-            if has_had_one {
-                open.extend(self.open_readers(id, results));
-            } else if self.held_cells(id).is_some() {
-                // It joined the pass later, so some may rest on its cells from the last one.
-                let mut readers = self.open_readers(id, results);
-                readers.retain(|&reader| results.has(reader) || !affected.contains(reader));
-                open.extend(readers);
+            if !has_had_one && self.held_cells(id).is_none() {
+                continue;
             }
+            let mut readers = self.open_readers(id, results);
+            if !has_had_one {
+                // It joined the pass later, so some may rest on its cells from the last one.
+                readers.retain(|&reader| results.has(reader) || !affected.contains(reader));
+            }
+            open.extend(readers);
         }
     }
 

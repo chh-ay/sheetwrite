@@ -342,7 +342,9 @@ impl CellStore {
             }
             if is_known {
                 before.known.push(other);
-            } else if !results.visiting.contains(other) {
+                continue;
+            }
+            if !results.visiting.contains(other) {
                 before.possible.push(other);
             }
         }
