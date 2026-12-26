@@ -313,6 +313,12 @@ impl CellStore {
         self.objects.document.settings(sheet_id)
     }
 
+    /// All sheets in the order of their tabs, hidden ones too.
+    #[must_use]
+    pub const fn document_tabs(&self) -> &sheetwrite_document::Tabs {
+        self.objects.document.tabs()
+    }
+
     /// What the last edit that moved cells did, as [`Self::change_objects`]
     /// answers, with `afterMovingBack`; `None` when it touched no object.
     pub fn take_moved_objects(&mut self) -> Option<String> {

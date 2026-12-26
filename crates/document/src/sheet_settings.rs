@@ -107,6 +107,27 @@ impl SettingsChange {
         }
     }
 
+    /// What is left of this change once somebody else has made `theirs` on the same sheet:
+    /// what they set stays theirs.
+    pub(crate) fn without_fields_of(&self, theirs: &Self) -> Option<Self> {
+        if std::mem::discriminant(self) != std::mem::discriminant(theirs) {
+            return Some(self.clone());
+        }
+
+        match (self, theirs) {
+            (Self::Rows(own), Self::Rows(others)) => {
+                let rows = own.without_fields_of(others);
+                (!rows.is_empty()).then_some(Self::Rows(rows))
+            }
+            (Self::Columns(own), Self::Columns(others)) => {
+                let columns = own.without_fields_of(others);
+                (!columns.is_empty()).then_some(Self::Columns(columns))
+            }
+            // One value, and it's theirs now.
+            _ => None,
+        }
+    }
+
     pub(crate) const fn is_about_cells(&self) -> bool {
         match self {
             Self::Rows(_)

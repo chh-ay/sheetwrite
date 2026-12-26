@@ -1,3 +1,4 @@
+mod beside_others;
 mod changes_as_json;
 pub(crate) mod moved_formulas;
 mod moved_rules;

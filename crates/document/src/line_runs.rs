@@ -26,7 +26,7 @@ pub trait LineValue: Clone + Default + PartialEq + Record {
 pub trait LineSettings: LineValue {
     /// New values for some of the settings, so that two people can change
     /// different settings of a line at once. The default changes none.
-    type Patch: LineValue;
+    type Patch: LinePatch;
 
     /// Returns the patch that undoes this one.
     fn change(&mut self, patch: &Self::Patch) -> Self::Patch;
@@ -38,6 +38,12 @@ pub trait LineSettings: LineValue {
     /// What lines get that are inserted next to one with these settings.
     #[must_use]
     fn for_inserted_line(&self) -> Self;
+}
+
+pub trait LinePatch: LineValue {
+    /// What is left of it beside a patch that sets some of the same settings.
+    #[must_use]
+    fn without_fields_of(&self, other: &Self) -> Self;
 }
 
 /// A value for each row or each column of a sheet, as runs of neighbouring lines
@@ -338,6 +344,21 @@ impl<T: LineValue> LineRuns<T> {
         self.numbers = used.numbers_for(&self.numbers, &self.values, T::clone);
         used.sweep_at = SWEEP_AT_LEAST.max(2 * used.listed.count());
         self.values = used;
+    }
+}
+
+impl<T: LinePatch> LineRuns<T> {
+    /// What is left of these patches where `others` set the same settings of the same lines.
+    pub(crate) fn without_fields_of(&self, others: &Self) -> Self {
+        let mut left = self.clone();
+        for (lines, other) in others.iter() {
+            for (both, own) in self.iter_in(lines) {
+                let number = left.values.number_of(own.without_fields_of(other));
+                left.numbers.set(range(both), number);
+            }
+        }
+
+        left
     }
 }
 

@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use sheetwrite_document::{Direction, FormulaReferences, OthersChange, StepLimits, UndoStep};
+use sheetwrite_document::{Direction, FormulaSheetNames, OthersChange, StepLimits, UndoStep};
 
 /// The newest step is the last one of each list.
 #[derive(Debug, Default)]
@@ -34,7 +34,7 @@ pub(super) enum Finished {
 }
 
 impl Steps {
-    pub(super) fn take_in(&mut self, change: Finished, formulas: &dyn FormulaReferences) {
+    pub(super) fn take_in(&mut self, change: Finished, formulas: &dyn FormulaSheetNames) {
         match change {
             // After a new edit, nothing can be done again.
             Finished::NewStep(step) => {
@@ -96,7 +96,7 @@ impl Steps {
         &mut self,
         direction: Direction,
         rest: Vec<OthersChange>,
-        formulas: &dyn FormulaReferences,
+        formulas: &dyn FormulaSheetNames,
     ) {
         go_past(self.list(direction), rest, formulas);
         self.count_bytes();
@@ -129,7 +129,7 @@ impl Steps {
 fn go_past(
     steps: &mut VecDeque<UndoStep>,
     mut theirs: Vec<OthersChange>,
-    formulas: &dyn FormulaReferences,
+    formulas: &dyn FormulaSheetNames,
 ) {
     let mut not_fitted = steps.len();
     for step in steps.iter_mut().rev() {

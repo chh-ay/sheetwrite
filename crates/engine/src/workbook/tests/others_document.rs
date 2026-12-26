@@ -1,0 +1,276 @@
+//! Undo after somebody else has changed tabs and settings.
+
+use sheetwrite_document::{
+    from_json, Change, DocumentChanges, EditStatus, ProblemCode, RowSettings, SheetId, SheetName,
+    TabChange, UndoOptions,
+};
+
+use super::{block, cells, codes, empty, make, write, write_as_other, Content};
+use crate::workbook::Workbook;
+
+/// "Data" and "Plan", which has a 7 in its first cell.
+fn with_plan() -> Workbook {
+    let mut workbook = empty();
+    let plan = workbook.store.add_sheet(4, 8);
+    workbook.store.set_sheet_name(plan, "s2", "Plan");
+    workbook.store.set_number(plan, 0, 0, 7.0, 0);
+    workbook
+}
+
+fn as_other(workbook: &mut Workbook, changes: DocumentChanges) {
+    let made = workbook.make_confirmed(vec![Change::Document(changes)]);
+    assert!(made.is_ok(), "{made:?}");
+}
+
+fn tabs_as_other(workbook: &mut Workbook, change: TabChange) {
+    let changes = DocumentChanges {
+        tabs: vec![change],
+        ..DocumentChanges::default()
+    };
+    as_other(workbook, changes);
+}
+
+fn rename_as_other(workbook: &mut Workbook, sheet_id: SheetId, new_name: &str) {
+    let name = SheetName::new(new_name).unwrap();
+    tabs_as_other(workbook, TabChange::Rename { sheet_id, name });
+}
+
+/// `rows` is the settings of the row with this index, in JSON.
+fn set_row_as_other(workbook: &mut Workbook, index: u32, settings: &str) {
+    let changes = format!(
+        r#"[{{"type":"settings","sheetId":"s1","put":{{"rows":[
+            {{"firstIndex":{index},"lastIndex":{index},"settings":{settings}}}]}}}}]"#
+    );
+    as_other(workbook, from_json(&changes).unwrap());
+}
+
+fn rename(workbook: &mut Workbook, from: &str, to: &str) {
+    let edit = format!(
+        r#"{{"action":"updateSheetSettings","sheetName":"{from}","settings":{{"name":"{to}"}}}}"#
+    );
+    make(workbook, &edit);
+}
+
+fn place(workbook: &mut Workbook, name: &str, index: usize) {
+    let edit = format!(
+        r#"{{"action":"updateSheetSettings","sheetName":"{name}","settings":{{"tabIndex":{index}}}}}"#
+    );
+    make(workbook, &edit);
+}
+
+fn names(workbook: &Workbook) -> Vec<&str> {
+    let tabs = workbook.store().document().tabs().as_slice().iter();
+    tabs.map(|tab| tab.name.as_str()).collect()
+}
+
+fn id_of(workbook: &Workbook, name: &str) -> SheetId {
+    let mut tabs = workbook.store().document().tabs().as_slice().iter();
+    let tab = tabs.find(|tab| tab.name.as_str() == name);
+    tab.unwrap().sheet_id.clone()
+}
+
+fn row(workbook: &Workbook, index: u32) -> RowSettings {
+    let settings = workbook
+        .store()
+        .document()
+        .settings(&id_of(workbook, "Data"));
+    let own = settings.and_then(|all| all.rows.get(index).cloned());
+    own.unwrap_or_default()
+}
+
+fn formula_in_a1(workbook: &Workbook) -> Option<String> {
+    workbook.store().formula_source(0, 0, 0)
+}
+
+fn undo(workbook: &mut Workbook) -> EditStatus {
+    workbook.undo(&UndoOptions::default()).status
+}
+
+fn redo(workbook: &mut Workbook) -> EditStatus {
+    workbook.redo(&UndoOptions::default()).status
+}
+
+/// The name stays theirs, and the formula that comes back means the same sheet.
+#[test]
+fn a_formula_that_comes_back_names_a_renamed_sheet_as_it_is_called_now() {
+    for renames_it_too in [false, true] {
+        let mut workbook = with_plan();
+        write(&mut workbook, "Data!A1", r#"[[{"formula":"=Plan!A1"}]]"#);
+        write(&mut workbook, "Data!A1", "[[1]]");
+        if renames_it_too {
+            rename(&mut workbook, "Plan", "Budget");
+        }
+        rename_as_other(&mut workbook, SheetId::new("s2").unwrap(), "O'Neil");
+
+        while formula_in_a1(&workbook).is_none() {
+            assert_eq!(undo(&mut workbook), EditStatus::Changed);
+        }
+
+        assert_eq!(formula_in_a1(&workbook).unwrap(), "='O''Neil'!A1");
+        assert_eq!(
+            workbook.store().get_cell(0, 0, 0).num().to_bits(),
+            7_f64.to_bits()
+        );
+        assert_eq!(names(&workbook), ["Data", "O'Neil"]);
+    }
+}
+
+#[test]
+fn a_formula_that_a_redo_writes_names_a_renamed_sheet_as_it_is_called_now() {
+    let mut workbook = with_plan();
+    write(&mut workbook, "Data!A1", r#"[[{"formula":"=Plan!A1"}]]"#);
+    undo(&mut workbook);
+
+    rename_as_other(&mut workbook, SheetId::new("s2").unwrap(), "Budget");
+
+    assert_eq!(redo(&mut workbook), EditStatus::Changed);
+    assert_eq!(formula_in_a1(&workbook).unwrap(), "=Budget!A1");
+}
+
+/// My rename lies between the two, so the older step knows the sheet by its first name.
+#[test]
+fn an_own_rename_is_undone_and_done_again() {
+    let mut workbook = with_plan();
+    write(&mut workbook, "Data!A1", r#"[[{"formula":"=Plan!A1"}]]"#);
+    write(&mut workbook, "Data!A1", "[[1]]");
+    rename(&mut workbook, "Plan", "Budget");
+
+    assert_eq!(undo(&mut workbook), EditStatus::Changed);
+    assert_eq!(names(&workbook), ["Data", "Plan"]);
+    undo(&mut workbook);
+    assert_eq!(formula_in_a1(&workbook).unwrap(), "=Plan!A1");
+
+    redo(&mut workbook);
+    assert_eq!(redo(&mut workbook), EditStatus::Changed);
+    assert_eq!(names(&workbook), ["Data", "Budget"]);
+}
+
+/// Height is theirs now, and hiding the row is still mine.
+#[test]
+fn an_undo_leaves_the_height_that_somebody_else_set() {
+    let mut workbook = empty();
+    let mine = r#"{"action":"setRowLayout","target":"Data!2:3","heightInPixels":40,"hidden":true}"#;
+    make(&mut workbook, mine);
+    let theirs = r#"{"height":{"points":60,"source":"set"}}"#;
+    set_row_as_other(&mut workbook, 1, theirs);
+
+    assert_eq!(undo(&mut workbook), EditStatus::Changed);
+
+    let height = row(&workbook, 1).height.unwrap().points.get();
+    assert_eq!(height.to_bits(), 60_f64.to_bits());
+    assert!(!row(&workbook, 1).is_hidden);
+    assert_eq!(row(&workbook, 2), RowSettings::default());
+}
+
+/// They set the row that is the third one after my insertion, and the second one before it.
+#[test]
+fn a_setting_of_somebody_else_moves_with_the_row_that_an_undo_takes_away() {
+    let mut workbook = empty();
+    make(
+        &mut workbook,
+        r#"{"action":"setRowLayout","target":"Data!2:3","heightInPixels":40}"#,
+    );
+    make(
+        &mut workbook,
+        r#"{"action":"insertCells","target":"Data!1:1"}"#,
+    );
+    let theirs = r#"{"height":{"points":60,"source":"set"}}"#;
+    set_row_as_other(&mut workbook, 2, theirs);
+
+    undo(&mut workbook);
+    assert_eq!(undo(&mut workbook), EditStatus::Changed);
+
+    let height = row(&workbook, 1).height.unwrap().points.get();
+    assert_eq!(height.to_bits(), 60_f64.to_bits());
+    assert_eq!(row(&workbook, 2), RowSettings::default());
+}
+
+#[test]
+fn a_sheet_that_somebody_else_uses_is_not_taken_away_again() {
+    let mut workbook = empty();
+    make(&mut workbook, r#"{"action":"addSheet","sheetName":"New"}"#);
+    let sheet = id_of(&workbook, "New");
+    let Change::Cells { first, block, .. } =
+        cells((0, 0), block(1, 1, &[Content::Number(5.0)], None))
+    else {
+        panic!("cells");
+    };
+    let theirs = Change::Cells {
+        sheet,
+        first,
+        block,
+    };
+    workbook.make_confirmed(vec![theirs]).unwrap();
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Refused);
+    assert_eq!(codes(&undone), [ProblemCode::ChangedByOther]);
+    assert_eq!(names(&workbook), ["Data", "New"]);
+}
+
+/// Another name for its tab is nothing on the sheet.
+#[test]
+fn a_sheet_that_somebody_else_renamed_is_taken_away_again() {
+    let mut workbook = empty();
+    make(&mut workbook, r#"{"action":"addSheet","sheetName":"New"}"#);
+    let sheet = id_of(&workbook, "New");
+    rename_as_other(&mut workbook, sheet, "Theirs");
+
+    assert_eq!(undo(&mut workbook), EditStatus::Changed);
+
+    assert_eq!(names(&workbook), ["Data"]);
+}
+
+/// What I did there is gone with it, and what I did elsewhere can still be undone.
+#[test]
+fn steps_on_a_sheet_that_somebody_else_removed_go() {
+    let mut workbook = with_plan();
+    write(&mut workbook, "Data!A1", r#"[[{"formula":"=Plan!A1"}]]"#);
+    write(&mut workbook, "Data!A1", "[[1]]");
+    write(&mut workbook, "Plan!A1", "[[2]]");
+    rename(&mut workbook, "Plan", "Budget");
+    let sheet_id = SheetId::new("s2").unwrap();
+    tabs_as_other(&mut workbook, TabChange::Remove { sheet_id });
+
+    assert_eq!(undo(&mut workbook), EditStatus::Changed);
+
+    assert_eq!(names(&workbook), ["Data"]);
+    assert_eq!(formula_in_a1(&workbook).unwrap(), "=#REF!");
+}
+
+/// They put a sheet in front of all others, so mine goes back to one place further on.
+#[test]
+fn a_moved_tab_goes_back_between_the_same_tabs() {
+    let mut workbook = with_plan();
+    make(&mut workbook, r#"{"action":"addSheet","sheetName":"Last"}"#);
+    place(&mut workbook, "Last", 0);
+    assert_eq!(names(&workbook), ["Last", "Data", "Plan"]);
+    tabs_as_other(
+        &mut workbook,
+        TabChange::Move {
+            sheet_id: SheetId::new("s2").unwrap(),
+            place: 0,
+        },
+    );
+    assert_eq!(names(&workbook), ["Plan", "Last", "Data"]);
+
+    assert_eq!(undo(&mut workbook), EditStatus::Changed);
+    assert_eq!(names(&workbook), ["Plan", "Data", "Last"]);
+}
+
+/// Somebody else's tab used to empty the whole list.
+#[test]
+fn a_change_of_tabs_leaves_the_steps_before_it() {
+    let mut workbook = with_plan();
+    write(&mut workbook, "Data!A1", "[[1]]");
+    write_as_other(&mut workbook, (1, 1), Content::Number(3.0));
+    rename_as_other(&mut workbook, SheetId::new("s2").unwrap(), "Budget");
+
+    assert_eq!(undo(&mut workbook), EditStatus::Changed);
+
+    assert_eq!(
+        workbook.store().get_cell(0, 0, 0).num().to_bits(),
+        0_f64.to_bits()
+    );
+}

@@ -80,6 +80,19 @@ pub enum TabChange {
     },
 }
 
+impl TabChange {
+    pub(crate) const fn sheet_id(&self) -> &SheetId {
+        match self {
+            Self::Add { tab, .. } => &tab.sheet_id,
+            Self::Remove { sheet_id }
+            | Self::Rename { sheet_id, .. }
+            | Self::Move { sheet_id, .. }
+            | Self::Show { sheet_id, .. }
+            | Self::Paint { sheet_id, .. } => sheet_id,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TabRefusal {
     NotFound(SheetId),
@@ -198,8 +211,9 @@ impl Tabs {
         }
     }
 
-    /// Checks only what the change itself needs, and leaves the names alone.
-    fn apply(&mut self, change: TabChange) -> Result<TabChange, TabRefusal> {
+    /// Checks only what the change itself needs, and leaves the names alone. Returns the
+    /// change that undoes it.
+    pub(crate) fn apply(&mut self, change: TabChange) -> Result<TabChange, TabRefusal> {
         match change {
             TabChange::Add { place, tab } => {
                 // Before the search, which takes long among so many.

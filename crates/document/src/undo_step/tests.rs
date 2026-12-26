@@ -7,6 +7,7 @@ use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::patch::ObjectPatch;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
+use crate::tabs::Tabs;
 
 #[test]
 fn an_undo_leaves_alone_a_note_that_somebody_else_changed() {
@@ -19,7 +20,8 @@ fn an_undo_leaves_alone_a_note_that_somebody_else_changed() {
         objects: ObjectChanges::default().removing(vec![note("n1"), note("n2")]),
         ..DocumentChanges::default()
     };
-    let mut step = UndoStep::new(Undo::new(vec![Change::Document(removes_both)]), 1);
+    let undo = Undo::new(vec![Change::Document(removes_both)]);
+    let mut step = UndoStep::new(undo, 1, &Tabs::default());
 
     let theirs = vec![OthersChange::Object(note("n1"))];
     let for_step_before = step.go_past(theirs, &A1Text).unwrap();
@@ -49,8 +51,9 @@ fn an_undo_gives_up_only_the_fields_that_somebody_else_changed() {
     };
     let mine = patch(r#"{"text":"Old","shown":true}"#);
     let left_of = |fields: &str| {
-        let mut step = UndoStep::new(Undo::new(vec![change(mine.clone())]), 1);
-        let theirs = OthersChange::of(&change(patch(fields)));
+        let undo = Undo::new(vec![change(mine.clone())]);
+        let mut step = UndoStep::new(undo, 1, &Tabs::default());
+        let theirs = OthersChange::of_all(&[change(patch(fields))], &Tabs::default());
         step.go_past(theirs, &A1Text).unwrap();
         step
     };

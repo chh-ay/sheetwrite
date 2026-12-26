@@ -110,6 +110,33 @@ pub fn apply_undo(
     }
 }
 
+/// What others have left of the step, and the cells that they wrote since.
+#[expect(
+    clippy::type_complexity,
+    reason = "two plain lists; the limit for this lint goes up"
+)]
+fn changes_left(
+    step: &UndoStep,
+    workbook: &impl UndoableWorkbook,
+    list: &mut PlannedList,
+) -> Result<(Vec<Change>, Vec<SheetArea>), NotMade> {
+    let Ok(left) = step.left() else {
+        return Err(ChangeRefusal::NoRoom(NoRoom::Memory).into());
+    };
+    let problems = match left {
+        LeftOfStep::Changes { changes, others } => return Ok((changes, others)),
+        LeftOfStep::HeldBy(cells) => problems_of(&[cells], workbook, changed_by_other),
+        LeftOfStep::HeldSheet(sheet_id) => {
+            let sheet = workbook.sheet_with_id(&sheet_id);
+            let held = sheet.and_then(|own| changed_by_other(&own, &[own.cells]));
+            held.into_iter().collect()
+        }
+        LeftOfStep::Torn(cells) => problems_of(&cells, workbook, torn_by_other),
+    };
+    list.refuse_all(problems);
+    Err(NotMade::Closed(StepAfter::Dropped))
+}
+
 /// Returns the closed cells that it left out.
 fn make_left_of(
     step: &UndoStep,
@@ -117,20 +144,7 @@ fn make_left_of(
     options: &UndoOptions,
     list: &mut PlannedList,
 ) -> Result<Vec<SheetArea>, NotMade> {
-    let Ok(left) = step.left() else {
-        return Err(ChangeRefusal::NoRoom(NoRoom::Memory).into());
-    };
-    let (changes, others) = match left {
-        LeftOfStep::Changes { changes, others } => (changes, others),
-        LeftOfStep::HeldBy(cells) => {
-            list.refuse_all(problems_of(&[cells], workbook, changed_by_other));
-            return Err(NotMade::Closed(StepAfter::Dropped));
-        }
-        LeftOfStep::Torn(cells) => {
-            list.refuse_all(problems_of(&cells, workbook, torn_by_other));
-            return Err(NotMade::Closed(StepAfter::Dropped));
-        }
-    };
+    let (changes, others) = changes_left(step, workbook, list)?;
     let warnings = problems_of(&others, workbook, changed_by_other).into_iter();
     list.problems.extend(warnings.map(Problem::as_warning));
 

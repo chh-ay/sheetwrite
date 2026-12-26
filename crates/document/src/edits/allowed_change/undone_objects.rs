@@ -1,4 +1,4 @@
-//! What locks say about taking back an edit of notes, rules and the like.
+//! What locks say about taking back an edit of notes, rules, settings and tabs.
 
 use sheetwrite_base::Area;
 
@@ -8,8 +8,9 @@ use crate::change::{Change, ChangeRefusal};
 use crate::document::without_cells::{without_cells, WithoutCells};
 use crate::document::DocumentChanges;
 use crate::edits::apply::Permissions;
+use crate::edits::problems::locked_sheets_problem;
 use crate::edits::workbook::{EditedSheet, UndoableWorkbook};
-use crate::ids::ObjectScope;
+use crate::ids::{ObjectScope, SheetId};
 use crate::object::change::ObjectKey;
 use crate::object::patch::ObjectPatch;
 use crate::object::shared::SharedObject;
@@ -17,6 +18,42 @@ use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::objects::for_each_area;
 use crate::problem::Problem;
+use crate::sheet_settings::SettingsChange;
+use crate::tabs::TabChange;
+
+/// One part of an undo, which asks the same locks as the edit did.
+enum UndonePart {
+    Object(UndoneObject),
+    Settings {
+        sheet: EditedSheet,
+        change: SettingsChange,
+    },
+    Tab {
+        sheet: EditedSheet,
+        change: TabChange,
+    },
+    /// Its sheet isn't there, so only the workbook can say no.
+    ReturningSheet,
+}
+
+impl UndonePart {
+    fn problems(&self, workbook: &impl UndoableWorkbook, given: &Permissions) -> Vec<Problem> {
+        let allowed = match self {
+            Self::Object(object) => return object.problems(workbook, given),
+            Self::Settings { sheet, change } => {
+                AllowedChange::settings(sheet, change.clone(), workbook, given)
+            }
+            Self::Tab { sheet, change } => {
+                AllowedChange::tabs(sheet, vec![change.clone()], workbook, given)
+            }
+            Self::ReturningSheet => {
+                let locked = workbook.locks_sheets().then(locked_sheets_problem);
+                return locked.into_iter().collect();
+            }
+        };
+        allowed.err().unwrap_or_default()
+    }
+}
 
 /// What an undo makes of one object: the reverse of the edit, on the workbook as it is now.
 struct UndoneObject {
@@ -37,7 +74,7 @@ impl AllowedChange {
         let mut undone = Vec::new();
         for change in changes {
             if let Change::Document(own) = change {
-                undone.extend(undone_objects(own, workbook)?);
+                undone.extend(undone_parts(own, workbook)?);
             }
         }
 
@@ -61,7 +98,7 @@ impl AllowedChange {
 }
 
 fn problems_of_each(
-    undone: &[UndoneObject],
+    undone: &[UndonePart],
     workbook: &impl UndoableWorkbook,
     given: &Permissions,
 ) -> Vec<Vec<Problem>> {
@@ -116,37 +153,61 @@ impl UndoneObject {
 }
 
 /// Every field is named, so that a new one doesn't compile until somebody decides about it.
-fn undone_objects(
+fn undone_parts(
     changes: &DocumentChanges,
     workbook: &impl UndoableWorkbook,
-) -> Result<Vec<UndoneObject>, ChangeRefusal> {
+) -> Result<Vec<UndonePart>, ChangeRefusal> {
     let DocumentChanges {
-        workbook: workbook_settings,
+        // Whoever may open the workbook can protect it and take that back.
+        workbook: _,
         tabs,
         settings,
         objects,
         patches,
     } = changes;
-    if !workbook_settings.is_empty() || !tabs.is_empty() || !settings.is_empty() {
-        return Err(ChangeRefusal::NotMadeHere);
-    }
+
+    let returns = |sheet_id: &SheetId| {
+        let adds_it = |change: &TabChange| matches!(change, TabChange::Add { tab, .. } if tab.sheet_id == *sheet_id);
+        tabs.iter().any(adds_it)
+    };
+    let sheet = |sheet_id: &SheetId| {
+        let found = workbook.sheet_with_id(sheet_id);
+        found.ok_or_else(|| ChangeRefusal::NoSuchSheet(sheet_id.clone()))
+    };
 
     let mut undone = Vec::new();
-    for (key, object) in objects.iter().filter(|(key, _)| asks_locks(key)) {
+    for change in tabs {
+        undone.push(if returns(change.sheet_id()) {
+            UndonePart::ReturningSheet
+        } else {
+            UndonePart::Tab {
+                sheet: sheet(change.sheet_id())?,
+                change: change.clone(),
+            }
+        });
+    }
+    // What comes back with its sheet was judged when the sheet was.
+    for (sheet_id, change) in settings.iter().filter(|(own, _)| !returns(own)) {
+        undone.push(UndonePart::Settings {
+            sheet: sheet(sheet_id)?,
+            change: change.clone(),
+        });
+    }
+
+    let comes_back =
+        |key: &ObjectKey| matches!(&key.scope, ObjectScope::Sheet(own) if returns(own));
+    let asked = |key: &ObjectKey| asks_locks(key) && !comes_back(key);
+    for (key, object) in objects.iter().filter(|(key, _)| asked(key)) {
         let after = object.cloned().map(SharedObject::from);
         let one = UndoneObject::new(key, workbook.object(key), after, workbook)?;
-        undone.extend(one);
+        undone.extend(one.map(UndonePart::Object));
     }
     for patch in patches {
         let key = patch.key();
         let before = workbook.object(&key).filter(|_| asks_locks(&key));
         let after = before.as_ref().and_then(|own| patch.applied_to(own));
-        undone.extend(UndoneObject::new(
-            &key,
-            before,
-            after.map(Into::into),
-            workbook,
-        )?);
+        let one = UndoneObject::new(&key, before, after.map(Into::into), workbook)?;
+        undone.extend(one.map(UndonePart::Object));
     }
 
     Ok(undone)
