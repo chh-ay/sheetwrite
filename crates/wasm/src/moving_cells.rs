@@ -41,10 +41,6 @@ impl CellStore {
     /// Status: `0` success, `1` invalid block, `3` resource limit (dirty
     /// capacity, or a cell write that failed), `5` an object that refuses the move.
     #[wasm_bindgen(js_name = moveCells)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the block as numbers, without building an object per call"
-    )]
     pub fn move_cells(
         &mut self,
         sheet: u32,
@@ -66,10 +62,6 @@ impl CellStore {
     /// restore: a reference that became `#REF!`, or a range whose edge moved.
     /// Undo restores them, and both blocks, from a capture.
     #[wasm_bindgen(js_name = moveCellsLosses)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the block as numbers, without building an object per call"
-    )]
     pub fn move_cells_losses(
         &self,
         sheet: u32,
