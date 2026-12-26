@@ -78,6 +78,18 @@ pub(super) fn plotted_chart(
     })
 }
 
+/// The first of the worst ones.
+fn worst_problem(problems: [Option<SourceProblem>; 3]) -> Option<SourceProblem> {
+    problems
+        .into_iter()
+        .flatten()
+        .min_by_key(|problem| match problem {
+            SourceProblem::Gone => 0,
+            SourceProblem::NoArea(_) => 1,
+            SourceProblem::NotCalculated => 2,
+        })
+}
+
 /// The cells, and what each line of them is: one level of labels, or nothing for one level that
 /// goes through all of them.
 type CategorySource<'c> = (&'c SeriesSource, Option<Axis>);
@@ -150,13 +162,14 @@ impl ChartReader<'_> {
 
         let categories = series.categories.as_ref().map(|source| {
             let labels = self.cells_of_source(source);
-            categories_problem = labels.problem;
             let lines = level_lines(chart_type, &cells, &labels);
-            let place = known.iter().position(|(from, _)| *from == (source, lines));
-            CategoriesPlace(place.unwrap_or_else(|| {
+            let known_place = known.iter().position(|(from, _)| *from == (source, lines));
+            let place = known_place.unwrap_or_else(|| {
                 known.push(((source, lines), self.categories(source, &labels, lines)));
                 known.len() - 1
-            }))
+            });
+            categories_problem = labels.problem;
+            CategoriesPlace(place)
         });
 
         PlottedSeries {
@@ -168,7 +181,7 @@ impl ChartReader<'_> {
             number_locale: self.locale_of(&cells),
             categories,
             point_count,
-            source_problem: cells.problem.max(name_problem).max(categories_problem),
+            source_problem: worst_problem([cells.problem, categories_problem, name_problem]),
         }
     }
 
@@ -182,7 +195,7 @@ impl ChartReader<'_> {
             }
             Some(SeriesName::Cells(reference)) => self.cells_of(reference),
         };
-        if cells.problem == Some(SourceProblem::Gone) {
+        if let Some(SourceProblem::Gone | SourceProblem::NoArea(_)) = cells.problem {
             let error = FormulaError::Ref.shown_text();
             let label = self.typed_label(ScalarValue::Text(shortened(error)));
             return (Some(vec![label]), cells.problem);
@@ -274,12 +287,12 @@ impl ChartReader<'_> {
                             .ok_or(SourceProblem::Gone)
                     }
                     NamedCells::Calculated => Err(SourceProblem::NotCalculated),
-                    NamedCells::NoCells => Err(SourceProblem::Gone),
+                    NamedCells::NoCells => Err(SourceProblem::NoArea(name.as_str().to_owned())),
                 }]
             }
         };
 
-        let problem = found.iter().filter_map(|place| place.err()).max();
+        let problem = found.iter().find_map(|place| place.as_ref().err().cloned());
         let on_sheets = found.into_iter().flatten();
         SourceCells {
             areas: on_sheets

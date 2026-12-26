@@ -255,6 +255,10 @@ fn labels_in_several_lines_are_levels() {
     );
 }
 
+fn no_area(name: &str) -> Option<SourceProblem> {
+    Some(SourceProblem::NoArea(name.to_owned()))
+}
+
 #[test]
 fn a_name_stands_for_its_cells() {
     let mut store = store();
@@ -279,12 +283,12 @@ fn a_name_stands_for_its_cells() {
         assert_eq!(series.values, [Some(1.5), Some(2.5), Some(4.0)]);
         assert_eq!(name(series), [r#""Jan""#, r#""Feb""#]);
     }
-    assert_eq!(chart.series[2].source_problem, Some(SourceProblem::Gone));
+    assert_eq!(chart.series[2].source_problem, no_area("Gone"));
     assert_eq!(chart.series[2].values, []);
 }
 
 #[test]
-fn a_name_without_cells_is_gone() {
+fn a_name_without_cells_is_named() {
     let mut store = store();
     let names = [("Sales", "=Data!$B$1:$B$3"), ("Five", "=5")];
     let answer = store.set_names(&names.map(|(name, formula)| crate::NameInput {
@@ -302,10 +306,28 @@ fn a_name_without_cells_is_gone() {
 
     // The name stays, and its formula is `=#REF!` now.
     assert!(store.remove_rows(0, 0, 3).is_some());
-    for series in &plotted(&store, ALL).series {
-        assert_eq!(series.source_problem, Some(SourceProblem::Gone));
+    for (series, unusable) in plotted(&store, ALL).series.iter().zip(["Sales", "Five"]) {
+        assert_eq!(series.source_problem, no_area(unusable));
         assert_eq!(name(series), [r##""#REF!""##]);
     }
+}
+
+#[test]
+fn the_worst_problem_counts_and_the_values_come_first() {
+    let named = |text: &str| format!(r#"{{"cells":{{"name":"{text}"}}}}"#);
+    let gone = r#"{"cells":{"areas":[null]}}"#;
+    let problem = |values: &str, categories: &str, name: &str| {
+        let mut store = store();
+        let series = format!(r#"{{"values":{values},"categories":{categories},"name":{name}}}"#);
+        put_series(&mut store, "column", &[series]);
+        plotted(&store, ALL).series[0].source_problem.clone()
+    };
+    // In the order of the alphabet, the name would come first or last.
+    let [first, second, last] = ["A", "B", "Z"].map(named);
+
+    assert_eq!(problem(&second, &last, &first), no_area("B"));
+    assert_eq!(problem(&cells("B1:B2"), &second, &last), no_area("B"));
+    assert_eq!(problem(&first, &second, gone), Some(SourceProblem::Gone));
 }
 
 #[test]
@@ -358,9 +380,9 @@ fn a_series_stays_without_its_cells() {
     put_series(&mut store, "column", &series);
 
     let chart = plotted(&store, ALL);
-    let problems = chart.series.iter().map(|own| own.source_problem);
-    let gone = Some(SourceProblem::Gone);
-    assert_eq!(problems.collect::<Vec<_>>(), [gone, gone, gone, None]);
+    let problems = chart.series.iter().map(|own| own.source_problem.clone());
+    let gone = || Some(SourceProblem::Gone);
+    assert_eq!(problems.collect::<Vec<_>>(), [gone(), gone(), gone(), None]);
     assert_eq!(name(&chart.series[1]), [r##""#REF!""##]);
     assert_eq!(name(&chart.series[3]), [r#""All""#]);
     assert_eq!(chart.series[3].point_count, 12);

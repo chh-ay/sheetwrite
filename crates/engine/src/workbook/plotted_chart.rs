@@ -48,17 +48,18 @@ pub struct PlottedSeries {
     /// More than there are in `values` when the reader asked for fewer. Rows and columns after
     /// the sheet's last stored ones don't count.
     pub point_count: u64,
-    /// Of the name, the values or the categories, the worst one.
+    /// The worst one. Of two equal ones, that of the values, then that of the categories.
     pub source_problem: Option<SourceProblem>,
 }
 
-/// The worst last: a series names the greatest of its problems.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SourceProblem {
+    /// The cells were deleted.
+    Gone,
+    /// This name doesn't exist or stands for no cells.
+    NoArea(String),
     /// A name whose formula calculates the cells, such as `OFFSET`. Nobody calculates it yet.
     NotCalculated,
-    /// The cells were deleted, or the name doesn't exist or stands for no cells.
-    Gone,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
