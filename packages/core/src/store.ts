@@ -97,7 +97,10 @@ import {
   viewSortPatch,
 } from "./store/view-patches.js";
 import { withoutStaleXlsxGraphs } from "./store/xlsx-graphs.js";
-import { setTransactionStorageRevision } from "./transaction-admission.js";
+import {
+  setTransactionStorageRevision,
+  transactionStorageRevision,
+} from "./transaction-admission.js";
 import type { InverseApplicationOptions, TransactionInverses } from "./transaction-inverses.js";
 import { TransactionPreparation } from "./transaction-preparation.js";
 import { appliedTransaction, rollbackPrefix, takeBackApplied } from "./transaction-rollback.js";
@@ -153,6 +156,9 @@ export { IncompleteDataError };
 
 /** Rows `cellValues` reads per engine call: few calls, and an early stop reads little. */
 const CELL_VALUES_ROWS = 4_096;
+
+/** The storage revisions of undo and redo start here; the engine calls it `NEEDS_NO_ROOM`. */
+const HISTORY_REVISION = 1n << 63n;
 
 /** Storage layout plus snapshot and transaction resource ceilings for one store. */
 export interface SheetwriteStoreOptions extends StoreDataEngineOptions {
@@ -478,11 +484,26 @@ export class SheetwriteStore implements Store {
         return { end: index, reason };
       }
     }
+    // A save of the changes that were left out can still arrive, and mustn't confirm a newer edit.
+    const last = changes.findLast((change) => transactionStorageRevision(change));
+    if (last) store.data_engine.repeatRevision(transactionStorageRevision(last)! + 1n);
     return store;
   }
 
-  private make_again({ patches }: Transaction): void {
-    const result = this.applyTransaction({ patches }, { source: "remote", localReplay: true });
+  /** The change keeps its storage revision, by which the data source confirms it. */
+  private make_again(change: Transaction): void {
+    const revision = transactionStorageRevision(change);
+    if (revision) this.data_engine.repeatRevision(revision);
+    const result = this.applyTransaction(
+      { patches: change.patches },
+      {
+        source: "remote",
+        // In paged storage, a change without a revision came from the server.
+        localReplay: this.options.storage !== "paged" || Boolean(revision),
+        // Undo and redo have a bit in their revision, for which the reason decides.
+        commitReason: revision && revision >= HISTORY_REVISION ? "undo" : undefined,
+      },
+    );
     if (result.status === "applied") return;
     throw new Error("Sheetwrite: a restart can't make a change again", { cause: result });
   }

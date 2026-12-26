@@ -41,7 +41,7 @@
     },
     {
       "file": "packages/core/src/store.ts",
-      "lines": 1733,
+      "lines": 1754,
       "reason": "the store keeps its document outside the engine and makes it again after a stop"
     },
     {

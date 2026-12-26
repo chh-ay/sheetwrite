@@ -361,6 +361,12 @@ impl CellStore {
         }
     }
 
+    /// The next edit gets `revision`, as it had in an engine that stopped, so that the host can
+    /// still confirm it.
+    pub const fn repeat_revision(&mut self, revision: u64) {
+        self.edit.repeat_edit(revision);
+    }
+
     pub fn acknowledge_revision(&mut self, revision: u64) {
         if revision == 0 {
             return;

@@ -106,6 +106,12 @@ impl CellStore {
             .mark_range_clean(sheet, start_row, end_row, start_col, end_col)
     }
 
+    /// The next edit gets `revision`: a new engine makes it again after its own one stopped.
+    #[wasm_bindgen(js_name = repeatRevision)]
+    pub fn repeat_revision(&mut self, revision: u64) {
+        self.0.store_for_old_calls().repeat_revision(revision)
+    }
+
     /// Marks every cell that `revision` still owns clean, once the host has
     /// stored that revision. Revision 0 does nothing.
     #[wasm_bindgen(js_name = acknowledgeRevision)]

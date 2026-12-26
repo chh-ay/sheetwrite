@@ -13,7 +13,7 @@ import { encodeRowOrder, ROW_ORDER_ENCODING } from "../src/row-order.js";
 import { StoreDataEngine } from "../src/store/data-engine.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { transactionStorageRevision } from "../src/transaction-admission.js";
-import type { Grid, Range, Workbook } from "../src/types.js";
+import type { Grid, Range, Transaction, Workbook } from "../src/types.js";
 
 const ROWS = 12;
 const BOLD_ROW = 4;
@@ -94,7 +94,7 @@ function new_server(): SheetwriteStore {
 }
 
 /** A grid whose pages hold what the server had when they were asked for, however late they come. */
-function open_grid(mode: "paged" | "dense", saves = true) {
+function open_grid(mode: "paged" | "dense", saves: "at once" | "late" | "never" = "at once") {
   const server = new_server();
   let answers: Array<{ signal: AbortSignal; send: () => Promise<DataSourcePage> }> = [];
   const datasource: DataSource = {
@@ -138,10 +138,17 @@ function open_grid(mode: "paged" | "dense", saves = true) {
   const { store } = grid;
   if (!(store instanceof SheetwriteStore)) throw new Error("the grid made another store");
 
+  const unsaved: Transaction[] = [];
+  const save = () => {
+    for (const transaction of unsaved.splice(0)) {
+      expect(server.applyTransaction({ patches: transaction.patches }).status).toBe("applied");
+      store.acknowledgeOperations(transaction.patches, transactionStorageRevision(transaction));
+    }
+  };
   store.on("change", ({ source, transaction }) => {
-    if (source !== "local" || !saves) return;
-    expect(server.applyTransaction({ patches: transaction.patches }).status).toBe("applied");
-    store.acknowledgeOperations(transaction.patches, transactionStorageRevision(transaction));
+    if (source !== "local") return;
+    unsaved.push(transaction);
+    if (saves === "at once") save();
   });
 
   flush_frames();
@@ -157,6 +164,8 @@ function open_grid(mode: "paged" | "dense", saves = true) {
     grid,
     server,
     store,
+    unsaved,
+    save,
     answer,
     /** A saved edit of this grid's user. */
     edit: (patch: DocumentOp) =>
@@ -321,14 +330,18 @@ describe.each(["paged", "dense"] as const)("pages that arrive late in a %s sheet
         edit({ op: "removeRows", sheet: "s", at: ROWS, count: 1 });
       },
     ],
+  ];
+  // The server of these tests stops with the engine, so it can save nothing after that.
+  const with_restart: typeof interruptions = [
+    ...interruptions,
     ["a restart of the engine", ({ grid }) => restart(grid, typed)],
   ];
   it.each(
     refused_edits.flatMap(([edit, patch]) =>
-      interruptions.map(([interruption, run]) => ({ edit, patch, interruption, run })),
+      with_restart.map(([interruption, run]) => ({ edit, patch, interruption, run })),
     ),
   )("leave $edit that the server refused, also after $interruption", async ({ patch, run }) => {
-    const opened = open_grid(mode, false);
+    const opened = open_grid(mode, "never");
     const { store, answer_until_quiet } = opened;
     await answer_until_quiet();
     await loadEngineFamilies(["memory"]);
@@ -342,8 +355,29 @@ describe.each(["paged", "dense"] as const)("pages that arrive late in a %s sheet
     expect(shown_cells(store)).toEqual(edited);
   });
 
+  it.each(
+    (["at once", "late"] as const).flatMap((saves) =>
+      interruptions.map(([interruption, run]) => ({ saves, interruption, run })),
+    ),
+  )("leave a value that the server saves $saves, also after $interruption", async (given) => {
+    const opened = open_grid(mode, given.saves);
+    const { server, store, save, answer_until_quiet } = opened;
+    await answer_until_quiet();
+    await loadEngineFamilies(["memory"]);
+    await store.keepDocument();
+    opened.edit(typed);
+
+    await given.run(opened);
+    await answer_until_quiet();
+    save();
+    await answer_until_quiet();
+
+    expect(shown_cells(store)[BOLD_ROW]![0]!.value).toBe(999);
+    expect(shown_cells(store)).toEqual(shown_cells(server));
+  });
+
   it("leave an edit in rows of which only some are there", async () => {
-    const { grid, store, answer_until_quiet, edit } = open_grid(mode, false);
+    const { grid, store, answer_until_quiet, edit } = open_grid(mode, "never");
     // The app has loaded two of three columns, down to the edited row.
     const row = { a: "x", b: "y" } as DataSourcePage["rows"][number];
     const columns = [{ start: 0, end: 2, keys: ["a", "b"] }];
@@ -373,4 +407,45 @@ describe.each(["paged", "dense"] as const)("pages that arrive late in a %s sheet
       expect(shown_cells(store)).toEqual(shown_cells(server));
     },
   );
+});
+
+it("a restart of the engine leaves a paged sheet with its unsaved edits, and only those", async () => {
+  const { grid, store, unsaved, answer_until_quiet, edit, receive } = open_grid("paged", "late");
+  await answer_until_quiet();
+  await loadEngineFamilies(["memory"]);
+  const type = (row: number, value: string): DocumentOp => ({
+    op: "set",
+    addr: { sheet: "s", row, col: 0 },
+    value: { kind: "literal", value },
+  });
+  edit(type(0, "before the copy"));
+  await store.keepDocument();
+  // It counts as an edit, but there is nothing of it to repeat.
+  expect(grid.applyTransaction({ patches: [type(ROWS, "outside")] }).status).toBe("noop");
+  edit(type(1, "after it"));
+  receive(type(2, "from somebody else"));
+  edit(type(3, "taken back"));
+  grid.undo();
+  grid.redo();
+
+  await restart(grid, typed);
+  const older = unsaved.splice(0);
+  edit(type(5, "newer"));
+  // The server confirms the older edits only now, and then sends all rows.
+  for (const transaction of older) {
+    store.acknowledgeOperations(transaction.patches, transactionStorageRevision(transaction));
+  }
+  const columns = [{ start: 0, end: 1, keys: ["a"] }];
+  const row = { a: "from the server" } as DataSourcePage["rows"][number];
+  store.loadPage("s", { start: 0, columns, rows: Array.from({ length: 6 }, () => row) });
+
+  const shown = shown_cells(store).slice(0, 6);
+  expect(shown.map(([first]) => first!.value === "from the server")).toEqual([
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+  ]);
 });

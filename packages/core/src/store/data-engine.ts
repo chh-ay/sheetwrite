@@ -5258,6 +5258,11 @@ export class StoreDataEngine {
     return formula == null && Object.is(current.resolved, literal);
   }
 
+  /** The next edit gets `revision`; it needs the engine family `memory`. */
+  repeatRevision(revision: bigint): void {
+    this.wasm.repeatRevision(revision);
+  }
+
   acknowledgeOperations(operations: readonly DocumentOp[], storageRevision?: bigint): void {
     if (storageRevision !== undefined && storageRevision !== 0n) {
       this.wasm.acknowledgeRevision(storageRevision);
