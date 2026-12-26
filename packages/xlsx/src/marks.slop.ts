@@ -82,21 +82,24 @@ const rect_of = ({ start, end }: ProtectedRange["ranges"][number]): CellRect => 
 
 const column_area = (col: number): CellRect => ({ r0: 0, c0: col, r1: ROWS - 1, c1: col });
 
+/** What every column has, or the file says itself. */
+const NO_REASON_FOR_A_MARK: ReadonlySet<string> = new Set<keyof Column>([
+  "key",
+  "header",
+  "width",
+  "visible",
+  "numberFormat",
+  "cellStyle",
+]);
+
 /** Whether the hidden sheet knows something about the column that the file can't say. */
 function is_own_column(sheet: SheetSnapshot, column: Column, col: number): boolean {
-  const {
-    key,
-    header,
-    width: _width,
-    visible: _visible,
-    numberFormat: _number_format,
-    cellStyle: _cell_style,
-    ...only_ours
-  } = column;
   return (
-    key !== `column${col + 1}` ||
-    header !== colToA1(col) ||
-    Object.values(only_ours).some((value) => value !== undefined) ||
+    column.key !== `column${col + 1}` ||
+    column.header !== colToA1(col) ||
+    Object.entries(column).some(
+      ([field, value]) => value !== undefined && !NO_REASON_FOR_A_MARK.has(field),
+    ) ||
     (sheet.sortKeys ?? []).some((sort_key) => sort_key.col === col) ||
     (sheet.filters ?? []).some(([filtered]) => filtered === col)
   );
