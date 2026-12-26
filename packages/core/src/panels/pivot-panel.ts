@@ -1057,8 +1057,7 @@ function filter_settings(
 ): () => PivotDefinition | string {
   const choice = choiceOf(pivot.filters?.[index]);
   const labels = new Map(actions.items(field).map((item) => [item.key, item.label]));
-  // Also the listed ones that the source no longer has.
-  const all = sortScalars(new Set([...labels.keys(), ...(choice?.only ?? choice?.allBut ?? [])]));
+  const all = sortScalars(new Set(labels.keys()));
   const kept = new Set(chosenItems(choice, all));
   const group = h("div", {
     class: "sheetwrite-pivot-filter-values",

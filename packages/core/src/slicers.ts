@@ -5,8 +5,8 @@
 // keeps its items in step with the fields of its PivotTables.
 
 import { type ChartAxisEdit, rebaseChartAnchor, sanitizeChartAnchor } from "./chart-definition.js";
-import { itemChoice } from "./pivot-item-choice.js";
-import { dataProperties, hasControlCharacters } from "./plain-data.js";
+import { itemChoice, listedItems } from "./pivot-item-choice.js";
+import { dataProperties, hasControlCharacters, isPlainRecord, ownValue } from "./plain-data.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { DocumentOp, Sheet } from "./types/document.js";
 import type { PivotDateFilter, PivotDefinition, PivotItemChoice } from "./types/pivot.js";
@@ -273,6 +273,23 @@ export function timelineSelection(
 
 /** The items that a slicer keeps, or the first and last day of a timeline. */
 export type SlicerChoice = PivotItemChoice | { start: number; end: number };
+
+/** Why `selection` can't be one of a slicer of `kind`. A list of items alone would otherwise clear the filter. */
+export function selectionProblem(
+  kind: SheetSlicer["kind"],
+  selection: unknown,
+): string | undefined {
+  if (kind === "timeline") {
+    const has_days =
+      isPlainRecord(selection) &&
+      typeof ownValue(selection, "start") === "number" &&
+      typeof ownValue(selection, "end") === "number";
+    return has_days ? undefined : "The selection of a timeline has a start and an end, or is null";
+  }
+  const listed = isPlainRecord(selection) ? listedItems(selection) : undefined;
+  if (typeof listed === "string") return listed;
+  return listed ? undefined : "The selection of a slicer has only or allBut, or is null";
+}
 
 /** `pivot` with the selection of a slicer or timeline on `field`; `undefined` clears it. */
 function with_selection(

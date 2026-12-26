@@ -5,6 +5,14 @@ import { ownValue, type PlainRecord } from "./plain-data.js";
 import type { CellScalar } from "./types/cell.js";
 import type { PivotDefinition, PivotFilter, PivotItemChoice } from "./types/pivot.js";
 
+/** An item as the engine groups it: blank, `FALSE`, 0 and "" are one item, text without case. */
+export function itemKey(value: CellScalar): string {
+  if (value === null || value === false || value === 0 || value === "") return "";
+  if (typeof value === "number") return `n${value}`;
+  if (typeof value === "boolean") return "t";
+  return `s${value.toLowerCase()}`;
+}
+
 /** The list that an unchecked filter holds: none at "(All)", or why it isn't a choice. */
 export function listedItems(
   filter: PlainRecord,
@@ -56,8 +64,8 @@ export function chosenItems(
   items: readonly CellScalar[],
 ): CellScalar[] {
   if (choice === undefined) return [...items];
-  const listed = new Set(choice.only ?? choice.allBut);
-  return items.filter((item) => listed.has(item) === (choice.only !== undefined));
+  const listed = new Set((choice.only ?? choice.allBut).map(itemKey));
+  return items.filter((item) => listed.has(itemKey(item)) === (choice.only !== undefined));
 }
 
 /** Every item ticked: "(All)", or `allBut` nothing where new items were let in before. */
@@ -66,21 +74,23 @@ export function everyItem(before: PivotItemChoice | undefined): PivotItemChoice 
 }
 
 /**
- * The choice after somebody ticks `kept` of all the `items`. It stays of the
- * kind that `before` is, so new items stay in or out as they were.
+ * The choice after somebody ticks `kept` of the `items` that the source has.
+ * It stays of the kind that `before` is, so new items stay in or out as they
+ * were, and so do listed items that the source doesn't have now.
  */
 export function tickedItems(
   before: PivotItemChoice | undefined,
   items: readonly CellScalar[],
   kept: readonly CellScalar[],
 ): PivotItemChoice | undefined {
+  const known = new Set(items.map(itemKey));
+  const gone = (before?.only ?? before?.allBut ?? []).filter((item) => !known.has(itemKey(item)));
+  const ticked = new Set(kept.map(itemKey));
+  const unticked = items.filter((item) => !ticked.has(itemKey(item)));
+  if (before?.allBut) return { allBut: [...gone, ...unticked] };
   // Without the items nobody knows whether these are all.
-  if (items.length === 0) return { only: [...kept] };
-
-  const ticked = new Set(kept);
-  const unticked = items.filter((item) => !ticked.has(item));
-  if (unticked.length === 0) return everyItem(before);
-  return before?.allBut ? { allBut: unticked } : { only: [...kept] };
+  if (items.length > 0 && unticked.length === 0) return undefined;
+  return { only: [...kept, ...gone.filter((item) => !ticked.has(itemKey(item)))] };
 }
 
 /** The choice after somebody names the `kept` ones themselves, as a click on one button of a slicer does. */
@@ -95,7 +105,7 @@ export function namedItems(
 /**
  * `pivot` after somebody ticks `kept` of the `items` of `field`, or why it
  * can't be. `items` has one more than {@link LISTED_ITEMS_MAX} when there are
- * more: nobody saw those, so they must not drop out silently.
+ * more: nobody saw those, so what becomes of them must not be a guess.
  */
 export function withTickedItems(
   pivot: PivotDefinition,
@@ -104,9 +114,14 @@ export function withTickedItems(
   kept: readonly CellScalar[],
 ): PivotDefinition | string {
   const before = itemChoice(pivot, field);
-  const drops_unseen =
+  const were_ticked = new Set(chosenItems(before, items));
+  const are_ticked = new Set(kept);
+  const same = items.every((item) => were_ticked.has(item) === are_ticked.has(item));
+  if (items.length > 0 && same) return pivot;
+
+  const moves_unseen =
     items.length > LISTED_ITEMS_MAX && kept.length < items.length && before?.only === undefined;
-  if (drops_unseen) return TOO_MANY_ITEMS;
+  if (moves_unseen) return TOO_MANY_ITEMS;
   return withItemChoice(pivot, field, tickedItems(before, items, kept));
 }
 

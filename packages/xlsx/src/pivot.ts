@@ -75,7 +75,7 @@ import {
   readRangePr,
   samePivotItem,
 } from "./pivot-groups.js";
-import { chosenItemTest, readItemChoice } from "./pivot-item-filter.js";
+import { readItemChoice, writtenItemChoice } from "./pivot-item-filter.js";
 import { markMissingPivotSources, pivotSourceExists } from "./pivot-source.js";
 import { lostModelPivot } from "./preservation.js";
 import { checkAbort, emitWarning, isAbort, type XlsxCodecContext } from "./resources.js";
@@ -1214,6 +1214,8 @@ export interface PivotReadInput {
   /** `sheetParts[i]` is the worksheet part of `snapshot.sheets[i]`. */
   readonly sheetParts: readonly string[];
   readonly metadata: WorkbookSnapshot | null;
+  /** The pivots of `metadata` that were never in the file, though it could have them now. */
+  readonly pivotsLeftOut: ReadonlySet<PivotDefinition>;
   /** The cells of `snapshot.sheets[i]`; the snapshot has none yet. */
   cellsOf(index: number): PivotSheetCells;
   /** Grows a sheet so a reference past its last cell stays inside it. */
@@ -1256,6 +1258,7 @@ export async function readPivots(
     snapshot,
     sheetParts,
     metadata,
+    pivotsLeftOut: pivots_left_out,
     cellsOf,
     extendSheet,
     numberFormat,
@@ -1390,8 +1393,10 @@ export async function readPivots(
     // A natively writable pivot missing from the file was deleted in another
     // application; only pivots the writer kept in metadata come back from it.
     for (const meta of meta_pivots) {
-      if (matched.has(meta) || native_write_blocker(snapshot, meta, cellsOf) === undefined)
-        continue;
+      if (matched.has(meta)) continue;
+      const was_native =
+        !pivots_left_out.has(meta) && native_write_blocker(snapshot, meta, cellsOf) === undefined;
+      if (was_native) continue;
       // A model pivot written natively has no saved output in metadata; missing
       // from the file, it was deleted in another application.
       if ("model" in meta.source && meta.savedOutput === undefined) continue;
@@ -2428,9 +2433,8 @@ function pivot_table_xml(
         : page_set.has(field)
           ? ' axis="axisPage"'
           : "";
-    const filter = filters.get(field);
-    const single = page_set.has(field) && filter?.only?.length === 1 ? filter.only[0] : undefined;
-    const hides_items = single === undefined && (filter?.only ?? filter?.allBut ?? []).length > 0;
+    const items = axis ? layout.items_of(field) : undefined;
+    const choice = writtenItemChoice(filters.get(field), items ?? [], page_set.has(field));
     const form = form_of(field);
     const settings = settings_of.get(field);
     const sort = sorts.get(field);
@@ -2441,8 +2445,7 @@ function pivot_table_xml(
       axis,
       values.has(field) ? ' dataField="1"' : "",
       form === "tabular" ? ' compact="0" outline="0"' : form === "outline" ? ' compact="0"' : "",
-      page_set.has(field) && hides_items ? ' multipleItemSelectionAllowed="1"' : "",
-      filter?.allBut ? ' includeNewItemsInFilter="1"' : "",
+      choice.attributes,
       ' showAll="0"',
       // A manual item order is Excel's default sort type, manual, so it writes
       // none. Nor does Excel for a date or number grouping it lists in item
@@ -2464,7 +2467,6 @@ function pivot_table_xml(
       settings?.repeatLabels === undefined
         ? ""
         : `<extLst><ext uri="${PIVOT_FIELD_EXT}" xmlns:x14="${X14_NS}"><x14:pivotField fillDownLabels="${settings.repeatLabels ? 1 : 0}"/></ext></extLst>`;
-    const items = axis ? layout.items_of(field) : undefined;
     if (!items) {
       xml.append(
         field_extension
@@ -2473,16 +2475,13 @@ function pivot_table_xml(
       );
       continue;
     }
-    const is_chosen = chosenItemTest(filter);
     const with_default = subtotal_of(field) || page_set.has(field);
     const collapsed = pivot.collapsed?.find((entry) => cache_of(entry.field) === field);
     xml.append(`<pivotField${attributes}><items count="${items.length + Number(with_default)}">`);
-    let hides_one = false;
     for (const [position, index] of item_order(items, manual_of(field)).entries()) {
       const item = items[index] ?? null;
-      const hidden = hides_items && !is_chosen(item);
-      hides_one ||= hidden;
-      if (single !== undefined && samePivotItem(item, single)) page_items.set(field, position);
+      const hidden = choice.isHidden(item);
+      if (choice.isPageItem(item)) page_items.set(field, position);
       const name = pivot.itemNames?.find(
         (entry) => cache_of(entry.field) === field && samePivotItem(entry.item, item),
       )?.name;
@@ -2491,7 +2490,7 @@ function pivot_table_xml(
         `<item${name !== undefined ? ` n="${escapeXml(encodeXstring(name))}"` : ""} x="${index}"${hidden ? ' h="1"' : ""}${folded ? ' sd="0"' : ""}/>`,
       );
     }
-    if (filter?.only && single === undefined && !hides_one) {
+    if (choice.readsAsAll) {
       emitWarning(context, {
         code: "unsupported-feature",
         message: `Pivot table ${pivot.name} keeps chosen items of ${layout.names[field] ?? "a field"}, and its source has no others now; Excel opens that filter with every item`,

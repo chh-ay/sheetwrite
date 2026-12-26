@@ -15,7 +15,7 @@ import {
 } from "../src/index.js";
 // Worksheet slicers and timelines filter PivotTables through the engine.
 import { gridFromSnapshot } from "../src/persistence.js";
-import { reportConnectionOps } from "../src/slicers.js";
+import { reportConnectionOps, type SlicerChoice } from "../src/slicers.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { snapshotLiteral } from "./fixtures.js";
 
@@ -171,6 +171,20 @@ describe("worksheet slicers", () => {
       [[], []],
       [[], []],
     ]);
+  });
+
+  it("refuse a selection of another form, which would clear the filter", () => {
+    const grid = mount();
+    grid.setSlicerSelection("segment", { only: ["Retail"] });
+    const before = filters_of(grid);
+
+    for (const selection of [["Online"], { values: ["Online"] }, { start: 1, end: 2 }, {}]) {
+      const { status } = grid.setSlicerSelection("segment", selection as unknown as SlicerChoice);
+      expect(status).toBe("rejected");
+    }
+    const { status } = grid.setSlicerSelection("dates", { only: ["Online"] });
+    expect(status).toBe("rejected");
+    expect(filters_of(grid)).toEqual(before);
   });
 
   it("list their items and mark the ones no row has under the other filters", () => {

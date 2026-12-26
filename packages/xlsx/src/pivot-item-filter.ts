@@ -20,6 +20,26 @@ export function chosenItemTest(filter: PivotFilter | undefined): (item: CellScal
   return (item) => listed.has(key(item)) === is_kept;
 }
 
+/** How a `pivotField` with `items` says the choice of `filter`; `is_page` for a report filter. */
+export function writtenItemChoice(
+  filter: PivotFilter | undefined,
+  items: readonly CellScalar[],
+  is_page: boolean,
+) {
+  const is_chosen = chosenItemTest(filter);
+  const names_item = is_page && filter?.only?.length === 1 && items.some(is_chosen);
+  const hides_items = !names_item && (filter?.only ?? filter?.allBut ?? []).length > 0;
+  const is_hidden = (item: CellScalar) => hides_items && !is_chosen(item);
+  return {
+    attributes: `${is_page && hides_items ? ' multipleItemSelectionAllowed="1"' : ""}${filter?.allBut ? ' includeNewItemsInFilter="1"' : ""}`,
+    isHidden: is_hidden,
+    /** Whether the page field names this item. */
+    isPageItem: (item: CellScalar) => names_item && is_chosen(item),
+    /** Whether the file can only say "(All)", though items are chosen: no other item is left to hide. */
+    readsAsAll: filter?.only !== undefined && !names_item && !items.some(is_hidden),
+  };
+}
+
 /**
  * The choice of `pivot_field`: undefined at "(All)", or why it can't be read.
  * `page_item` is the position that its page field names, and `value_of` the
@@ -49,14 +69,12 @@ export function readItemChoice(
   const data_items = items.filter((item) => xmlAttribute(item, "t") === undefined);
   const is_hidden = (item: XmlElement) => xmlBoolean(xmlAttribute(item, "h"));
   const hidden = data_items.filter(is_hidden);
-  if (hidden.length > 0 && hidden.length === data_items.length) {
-    return "it filters out every value";
-  }
   if (xmlBoolean(xmlAttribute(pivot_field, "includeNewItemsInFilter"))) {
     const all_but = values_of(hidden);
     return all_but ? { allBut: all_but } : unknown_item;
   }
   if (hidden.length === 0) return undefined;
+  if (hidden.length === data_items.length) return "it filters out every value";
   const only = values_of(data_items.filter((item) => !is_hidden(item)));
   return only ? { only } : unknown_item;
 }

@@ -13,9 +13,10 @@ import { AGGREGATION_LABELS, pivotValueCaption } from "../pivot-calculations.js"
 import { pivotDialogsOf } from "../pivot-dialog-host.js";
 import {
   chosenItems,
+  everyItem,
   itemChoice,
   LISTED_ITEMS_MAX,
-  namedItems,
+  takesAll,
   withItemChoice,
   withTickedItems,
 } from "../pivot-item-choice.js";
@@ -170,11 +171,11 @@ function filter_rows(
   const { pivot } = cell;
   const field = cell.field?.field;
   if (field === undefined) return [];
+  const choice = itemChoice(pivot, field);
   const filtered =
-    (pivot.filters ?? []).some((filter) => filter.field === field) ||
+    !takesAll(choice) ||
     (pivot.labelFilters ?? []).some((filter) => filter.field === field) ||
     (pivot.valueFilters ?? []).some((filter) => filter.field === field);
-  const choice = itemChoice(pivot, field);
   return [
     {
       id: "pivotClearFilter",
@@ -183,8 +184,7 @@ function filter_rows(
       disabled: !filtered,
       onClick: () =>
         commit(grid, cell, {
-          ...pivot,
-          filters: (pivot.filters ?? []).filter((filter) => filter.field !== field),
+          ...withItemChoice(pivot, field, everyItem(choice)),
           labelFilters: (pivot.labelFilters ?? []).filter((filter) => filter.field !== field),
           valueFilters: (pivot.valueFilters ?? []).filter((filter) => filter.field !== field),
         }),
@@ -194,9 +194,14 @@ function filter_rows(
       label: "Keep Only Selected Items",
       icon: "filter",
       onClick: () => {
-        const items = field_values(grid, pivot, field);
-        const kept = namedItems(choice, items, selected_items(grid, cell, address));
-        commit(grid, cell, withItemChoice(pivot, field, kept));
+        const only = selected_items(grid, cell, address);
+        commit(
+          grid,
+          cell,
+          choice?.allBut
+            ? withTickedItems(pivot, field, field_values(grid, pivot, field), only)
+            : withItemChoice(pivot, field, { only }),
+        );
       },
     },
     {

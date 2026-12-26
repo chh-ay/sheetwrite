@@ -255,6 +255,13 @@ describe("XLSX pivot tables", () => {
       '<pageField fld="0" hier="-1"/>',
     ],
     [
+      "none of today's items, new ones included",
+      { field: 0, allBut: ["East", "North", "West"] },
+      ' multipleItemSelectionAllowed="1" includeNewItemsInFilter="1"',
+      '<item x="0" h="1"/><item x="1" h="1"/><item x="2" h="1"/>',
+      '<pageField fld="0" hier="-1"/>',
+    ],
+    [
       "every item, new ones included",
       { field: 0, allBut: [] },
       ' includeNewItemsInFilter="1"',
@@ -896,6 +903,19 @@ const items_xml = (count: number) =>
 const X14 = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 
 describe("XLSX pivot grouping, Show Values As, calculated fields and sorts by value", () => {
+  it("doesn't open a filter at (All) whose only year has no rows any more", async () => {
+    const pivot = sales_pivot({
+      groups: [{ field: 0, dates: { by: "years" } }],
+      filters: [{ field: GROUP, only: [2020] }],
+    });
+    const xml = partText(await toXlsxWorkbook(dated([pivot])), TABLE_ONE);
+
+    const years = /<pivotField axis="axisPage"[^>]*>.*?<\/pivotField>/u.exec(xml)?.[0] ?? "";
+    const items = years.match(/<item [^>]*x="\d+"[^>]*>/gu) ?? [];
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.filter((item) => !item.includes('h="1"'))).toEqual([]);
+  });
+
   it.each<[string, PivotDefinition]>([
     [
       "a date field grouped by months and a years field",
