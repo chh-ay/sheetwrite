@@ -90,6 +90,13 @@ impl CellStore {
 }
 
 impl CellStore {
+    /// `scope` is a sheet handle, or a negative number for the workbook.
+    pub(crate) fn has_name(&self, name: &str, scope: i32) -> bool {
+        let name_scope = u32::try_from(scope).ok().map(SheetHandle::from_raw);
+        let key = workbook_name_key(name);
+        self.bindings.names.get(name_scope, &key).is_some()
+    }
+
     pub(crate) fn insert_name(&mut self, input: &NameInput<'_>) -> Result<NameId, NameRefusal> {
         let scope = self.defined_name_scope(input.name, input.scope)?;
         if !is_linked(input.name) {

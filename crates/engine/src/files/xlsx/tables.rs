@@ -6,22 +6,34 @@ use super::linked_workbooks::LinkedWorkbooks;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
-/// Puts the tables in. The names of the workbook are there already. A formula can name any of the
-/// tables, so the formulas come when all of them are there.
+/// Puts the tables in. One that the sheet has already, by its name, keeps its ids and gets all that
+/// the file says. The names of the workbook are there already. A formula can name any of the tables,
+/// so the formulas come when all of them are there.
 pub(super) fn attach(
     tables: &[FileTable],
     links: &LinkedWorkbooks,
     store: &mut CellStore,
-    sheets: &[SheetHandle],
+    sheets: &[Option<SheetHandle>],
     problems: &mut FileProblems,
 ) {
     let mut with_formulas = Vec::new();
     for table in tables {
         let own_sheet = sheets.get(table.sheet).copied();
-        let set_on =
-            own_sheet.filter(|sheet| store.put_table(*sheet, table.table.clone(), MadeBy::Peer));
+        if own_sheet == Some(None) {
+            // Its sheet was left out.
+            continue;
+        }
+
+        let mut own = table.clone();
+        let set_on = own_sheet.flatten().filter(|sheet| {
+            let known = store.table_on(*sheet, table.table.name.as_str());
+            if let Some(same) = known.and_then(|known| table.table.with_ids_of(known)) {
+                own.table = same;
+            }
+            store.put_table(*sheet, own.table.clone(), MadeBy::Peer)
+        });
         match set_on {
-            Some(sheet) if table.has_formulas() => with_formulas.push((sheet, table)),
+            Some(sheet) if own.has_formulas() => with_formulas.push((sheet, own)),
             Some(_) => {}
             None => {
                 let message = format!(
@@ -37,7 +49,7 @@ pub(super) fn attach(
     let complete: Vec<_> = with_formulas
         .into_iter()
         .map(|(sheet, table)| {
-            let complete = with_its_formulas(table, sheet, &formulas, problems);
+            let complete = with_its_formulas(&table, sheet, &formulas, problems);
             (sheet, complete)
         })
         .collect();

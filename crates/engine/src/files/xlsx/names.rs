@@ -50,19 +50,30 @@ fn is_query_name(name: &str) -> bool {
         })
 }
 
-/// Inserts the names, and returns those to bind.
+/// Inserts the names that aren't there yet, and returns those to bind.
 pub(super) fn attach(
     names: &[DefinedName],
     store: &mut CellStore,
-    sheets: &[SheetHandle],
+    sheets: &[Option<SheetHandle>],
     links: &LinkedWorkbooks,
     problems: &mut FileProblems,
 ) -> Vec<NameId> {
     let mut ids = Vec::with_capacity(names.len());
     for name in names {
+        let own_sheet = name.sheet.map(|index| sheets.get(index).copied());
+        let scope = match own_sheet {
+            None => Some(-1),
+            Some(Some(Some(sheet))) => Some(sheet.raw().cast_signed()),
+            // Its sheet was left out.
+            Some(Some(None)) => continue,
+            Some(None) => None,
+        };
         let inserted = match read_name(name) {
-            Reading::Name(shown) => insert(shown, name, store, sheets, links),
             Reading::Derived => continue,
+            Reading::Name(shown) if scope.is_some_and(|own| store.has_name(shown, own)) => continue,
+            Reading::Name(shown) => {
+                scope.and_then(|own| insert(shown, own, &name.formula, store, links))
+            }
             Reading::Unsupported => None,
         };
         match inserted {
@@ -76,17 +87,12 @@ pub(super) fn attach(
 
 fn insert(
     shown: &str,
-    name: &DefinedName,
+    scope: i32,
+    formula: &str,
     store: &mut CellStore,
-    sheets: &[SheetHandle],
     links: &LinkedWorkbooks,
 ) -> Option<NameId> {
-    let scope = match name.sheet {
-        None => -1,
-        Some(index) => sheets.get(index)?.raw().cast_signed(),
-    };
-
-    let range = parse(&name.formula).ok().and_then(|ast| fixed_range(&ast));
+    let range = parse(formula).ok().and_then(|ast| fixed_range(&ast));
     if let Some(FixedRange { sheet, corners }) = range {
         // A range past the sheet's last cell stays a formula, so that it doesn't make the sheet
         // larger.
@@ -100,7 +106,7 @@ fn insert(
         }
     }
 
-    let linked = links.spell(&name.formula);
+    let linked = links.spell(formula);
     if linked.has_unread_link {
         return None;
     }

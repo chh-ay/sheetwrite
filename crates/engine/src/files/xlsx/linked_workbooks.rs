@@ -139,7 +139,10 @@ impl Linked {
     ) -> Result<(), ImportError> {
         // A formula that reads a sheet that isn't there is `#REF!`, as it is in Excel.
         for sheet in self.workbook.sheets.iter().filter(|sheet| !sheet.is_unread) {
-            if !attach_sheet(&self.name, sheet, store)? {
+            let is_there = store
+                .sheet_called(&format!("[{}]{}", self.name, sheet.name))
+                .is_some();
+            if !is_there && !attach_sheet(&self.name, sheet, store)? {
                 let message = format!(
                     "The saved values of [{}]{} take too much space and were left out.",
                     self.name, sheet.name

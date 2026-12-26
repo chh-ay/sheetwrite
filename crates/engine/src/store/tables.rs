@@ -187,6 +187,16 @@ impl CellStore {
         is_set
     }
 
+    pub(crate) fn table_on(&self, sheet: SheetHandle, name: &str) -> Option<&TableInDocument> {
+        let (_, found) = self.bindings.tables.named(name)?;
+        let key = self.table_key(sheet, &found.id)?;
+        let DocumentObject::Table(table) = self.document().objects().object(&key)? else {
+            return None;
+        };
+
+        Some(table)
+    }
+
     pub fn has_table(&self, id: &str) -> bool {
         self.bindings.tables.with_id(id).is_some()
     }

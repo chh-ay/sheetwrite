@@ -152,13 +152,6 @@ pub enum FoundValue {
     Error(&'static str),
 }
 
-#[derive(Debug)]
-pub struct AttachedWorkbook {
-    pub sheets: Vec<u32>,
-    /// What the store couldn't take: first what belongs to no sheet, then a list for each sheet.
-    pub problems: Vec<FileProblems>,
-}
-
 /// A workbook that was read and isn't in a store yet.
 #[derive(Debug)]
 pub struct LoadedWorkbook {
@@ -306,49 +299,29 @@ impl LoadedWorkbook {
         formulas().fold(always, |modules, sheet| modules | sheet.modules())
     }
 
-    /// How many styles [`Self::attach`] takes.
+    /// How many styles [`Self::fill`] takes.
     #[must_use]
     pub const fn format_count(&self) -> u32 {
         self.format_count
     }
 
-    /// Adds the sheets with all that formulas refer to, and fills them. `styles` has the store's
-    /// style of each cell format of the file. After an error the store has a part of the workbook,
-    /// so it is of no more use.
-    pub fn attach(
-        self,
-        store: &mut CellStore,
-        styles: &[u32],
-    ) -> Result<AttachedWorkbook, ImportError> {
-        store.begin_page_load();
-        let mut of_workbook = FileProblems::default();
-        let handles = self.add_sheets(store, &mut of_workbook)?;
-        for (sheet, handle) in self.sheets.iter().zip(&handles) {
-            let holders: Vec<_> = sheet.spill_holders().collect();
-            store.open_spill_holders(*handle, &holders);
-        }
-
-        let mut problems = vec![of_workbook];
-        problems.extend(self.fill_and_calculate(store, &handles, styles)?);
-        Ok(AttachedWorkbook {
-            sheets: handles.iter().map(|handle| handle.raw()).collect(),
-            problems,
-        })
-    }
-
     /// Fills sheets that the store has already, in the order of the file; `None` leaves one out.
-    /// They hold nothing yet, and names, tables and linked workbooks are there, so that formulas
-    /// bind. After an error the store has a part of the workbook, so it is of no more use. Gives for
-    /// each sheet of the file what the store couldn't take.
+    /// They hold nothing yet. Names, tables and linked workbooks come with them; a name or a linked
+    /// sheet that the store has already stays as it is. `styles` has the store's style of each cell
+    /// format of the file. After an error the store has a part of the workbook, so it is of no more
+    /// use. Gives what the store couldn't take, in the order of [`Self::problems`].
     pub fn fill(
         mut self,
         store: &mut CellStore,
         sheets: &[Option<u32>],
         styles: &[u32],
     ) -> Result<Vec<FileProblems>, ImportError> {
-        let all = std::mem::take(&mut self.sheets).into_iter().zip(sheets);
-        let wanted =
-            all.filter_map(|(sheet, target)| Some((sheet, SheetHandle::from_raw((*target)?))));
+        let targets: Vec<_> = sheets
+            .iter()
+            .map(|target| target.map(SheetHandle::from_raw))
+            .collect();
+        let all = std::mem::take(&mut self.sheets).into_iter().zip(&targets);
+        let wanted = all.filter_map(|(sheet, target)| Some((sheet, (*target)?)));
         let (loaded, handles): (Vec<_>, Vec<_>) = wanted.unzip();
         self.sheets = loaded;
         for (sheet, handle) in self.sheets.iter().zip(&handles) {
@@ -356,16 +329,17 @@ impl LoadedWorkbook {
         }
 
         store.begin_page_load();
+        let of_workbook = self.define_what_formulas_name(store, &targets)?;
         let mut filled = self
             .fill_and_calculate(store, &handles, styles)?
             .into_iter();
-        let of_sheets = sheets.iter().map(|target| match target {
+        let of_sheets = targets.iter().map(|target| match target {
             Some(_) => filled
                 .next()
                 .ok_or_else(|| ImportError::Store("A sheet wasn't filled.".to_owned())),
             None => Ok(FileProblems::default()),
         });
-        of_sheets.collect()
+        std::iter::once(Ok(of_workbook)).chain(of_sheets).collect()
     }
 
     /// Gives for each sheet what the store couldn't take.
@@ -384,27 +358,24 @@ impl LoadedWorkbook {
         Ok(problems)
     }
 
-    fn add_sheets(
+    /// `sheets` has the store's sheet for each one of the file.
+    fn define_what_formulas_name(
         &self,
         store: &mut CellStore,
-        problems: &mut FileProblems,
-    ) -> Result<Vec<SheetHandle>, ImportError> {
-        let mut handles = Vec::with_capacity(self.sheets.len());
-        for (index, sheet) in self.sheets.iter().enumerate() {
-            handles.push(sheet.add_to(store, index)?);
-        }
-
-        let mut names = self.links.attach(store, problems)?;
+        sheets: &[Option<SheetHandle>],
+    ) -> Result<FileProblems, ImportError> {
+        let mut problems = FileProblems::default();
+        let mut names = self.links.attach(store, &mut problems)?;
         names.extend(names::attach(
             &self.names,
             store,
-            &handles,
+            sheets,
             &self.links,
-            problems,
+            &mut problems,
         ));
         store.bind_inserted_names(&names);
-        tables::attach(&self.tables, &self.links, store, &handles, problems);
-        Ok(handles)
+        tables::attach(&self.tables, &self.links, store, sheets, &mut problems);
+        Ok(problems)
     }
 
     #[inline(never)]

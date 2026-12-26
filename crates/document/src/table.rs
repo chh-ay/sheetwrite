@@ -257,6 +257,54 @@ impl Table {
         self.with_columns(after, &touched_ids)
     }
 
+    /// This table under the ids of `known`, which is the same one from somewhere else. `None` when
+    /// they don't have equally many columns.
+    #[must_use]
+    pub fn with_ids_of(&self, known: &Self) -> Option<Self> {
+        let own = self.columns.as_slice();
+        let others = known.columns.as_slice();
+        if own.len() != others.len() {
+            return None;
+        }
+
+        let id_now = |id: &ColumnId| {
+            let mut pairs = own.iter().zip(others);
+            let (_, other) = pairs.find(|(column, _)| column.id == *id)?;
+            Some(other.id.clone())
+        };
+        let columns = own.iter().zip(others).map(|(column, other)| TableColumn {
+            id: other.id.clone(),
+            ..column.clone()
+        });
+        let filter = self.filter.as_ref().and_then(|filter| {
+            let entries = filter.columns.as_slice().iter().filter_map(|entry| {
+                Some(TableFilterColumn {
+                    column_id: id_now(&entry.column_id)?,
+                    ..entry.clone()
+                })
+            });
+            let columns = TableFilterColumns::new(entries.collect())?;
+            Some(TableFilter { columns })
+        });
+        let sort_keys = self.sort_keys.as_ref().and_then(|keys| {
+            let renamed = keys.as_slice().iter().filter_map(|key| {
+                Some(TableSortKey {
+                    column_id: id_now(&key.column_id)?,
+                    ..key.clone()
+                })
+            });
+            TableSortKeys::new(renamed.collect())
+        });
+
+        Some(Self {
+            id: known.id.clone(),
+            columns: TableColumns::new(columns.collect())?,
+            filter,
+            sort_keys,
+            ..self.clone()
+        })
+    }
+
     /// The table when other columns come, such as from a query's new result. It keeps its rows and
     /// its first column. A column whose name comes again stays the same one, so formulas go on
     /// reading it. `None` without names, or when they need more columns than a sheet has.

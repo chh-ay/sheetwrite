@@ -320,25 +320,6 @@ impl LoadedSheet {
         }
     }
 
-    pub(super) fn add_to(
-        &self,
-        store: &mut CellStore,
-        index: usize,
-    ) -> Result<SheetHandle, ImportError> {
-        let size = self.size();
-        let handle = store
-            .add_sheet_for(size.columns, size.rows, Some(self.cell_count()))
-            .map_err(ImportError::Store)?;
-        if !store.set_sheet_name(handle.raw(), &format!("sheet-{}", index + 1), &self.name) {
-            return Err(ImportError::Store(format!(
-                "the name of the sheet \"{}\" is taken",
-                self.name
-            )));
-        }
-
-        Ok(handle)
-    }
-
     pub(super) fn make_room(
         &self,
         store: &mut CellStore,
