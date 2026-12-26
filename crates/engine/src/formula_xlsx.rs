@@ -981,6 +981,31 @@ pub fn convert_xlsx_formulas(
     changed_formula_batch(joined, ends, conversion, &tables, changed_indices)
 }
 
+/// The formula of a file in the editor's spelling, or `None` when it is spelled the same.
+/// `is_legacy` is for one that Excel reads with implicit intersection.
+#[must_use]
+pub fn typed_formula(source: &str, is_legacy: bool) -> Option<String> {
+    let tables = FormulaTables::default();
+    if !is_legacy {
+        return changed_formula_from_xlsx(source, &tables);
+    }
+
+    // With no workbook, a name stands for nothing.
+    let bindings = Bindings::default();
+    let shapes = Shapes::top(NameScope::new(&bindings, SheetHandle::from_raw(0)));
+    changed_formula_from_legacy_xlsx(source, &tables, shapes)
+}
+
+/// The formula in the spelling of a file, or `None` when it is spelled the same, and whether Excel
+/// must read it as a dynamic array.
+#[must_use]
+pub fn formula_for_file(source: &str) -> (Option<String>, bool) {
+    let bindings = Bindings::default();
+    let shapes = Shapes::top(NameScope::new(&bindings, SheetHandle::from_raw(0)));
+    let cell = FormulaCell::outside_workbook(shapes);
+    export_formula(source, &FormulaTables::default(), cell)
+}
+
 /// The formula of a file with the array mark as Excel shows it, or `None` when it is spelled the
 /// same. `table` is the name of the table that its cell is in, which Excel leaves out, or empty.
 pub(crate) fn formula_from_file(source: &str, table: &str) -> Option<String> {

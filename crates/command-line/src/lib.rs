@@ -48,13 +48,27 @@ pub fn run(
         Command::Edit(asked) => edit::run(asked),
     };
 
-    let written = match result {
-        Ok(outcome) => write_outcome(&outcome, arguments.json, output, messages),
-        Err(failure) => write_failure(&failure, arguments.json, output, messages),
+    let (status, written) = match result {
+        Ok(outcome) => {
+            let written = write_outcome(&outcome, arguments.json, output, messages);
+            (outcome.status, written)
+        }
+        Err(failure) => {
+            let written = write_failure(&failure, arguments.json, output, messages);
+            (failure.status, written)
+        }
     };
 
-    // Whoever reads the output stopped reading, as `head` does.
-    written.unwrap_or(ExitStatus::FileFailed)
+    match written {
+        Ok(()) => status,
+        // Whoever reads the report stopped reading, as `head` does. The command itself is done.
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => status,
+        Err(error) => {
+            // The messages can be closed too, and then only the status is left.
+            let _is_read = writeln!(messages, "The report couldn't be written: {error}");
+            ExitStatus::FileFailed
+        }
+    }
 }
 
 /// Help and the version are asked for, so they are output and no failure.
@@ -78,7 +92,7 @@ fn write_outcome(
     is_json: bool,
     output: &mut impl Write,
     messages: &mut impl Write,
-) -> io::Result<ExitStatus> {
+) -> io::Result<()> {
     if let Some(missing) = &outcome.missing_zone {
         let warning = format!("warning: {missing}\n");
         messages.write_all(without_controls(warning.as_bytes()).as_bytes())?;
@@ -91,8 +105,7 @@ fn write_outcome(
         output.write_all(without_controls(&text).as_bytes())?;
     }
 
-    output.flush()?;
-    Ok(outcome.status)
+    output.flush()
 }
 
 /// A workbook may hold characters that a terminal takes for commands. They are shown as `\u{1b}`.
@@ -114,15 +127,13 @@ fn write_failure(
     is_json: bool,
     output: &mut impl Write,
     messages: &mut impl Write,
-) -> io::Result<ExitStatus> {
+) -> io::Result<()> {
     if is_json {
         failure.write_json(output)?;
-        output.flush()?;
+        output.flush()
     } else {
         let mut text = Vec::new();
         failure.write_text(&mut text)?;
-        messages.write_all(without_controls(&text).as_bytes())?;
+        messages.write_all(without_controls(&text).as_bytes())
     }
-
-    Ok(failure.status)
 }

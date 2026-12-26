@@ -350,7 +350,7 @@ impl FileSheet {
     pub(crate) fn cells_in(&self, area: Area) -> impl Iterator<Item = (CellPos, BlockCell<'_>)> {
         let blocks = self.blocks.iter();
         let of_file = blocks.flat_map(move |placed| {
-            let shared = area_of(placed).and_then(|own| shared_area(own, area));
+            let shared = area_of(placed).and_then(|own| own.intersection(area));
             cells_of(placed, shared)
         });
         let changed = self.changed.range(area.first()..=area.last());
@@ -505,18 +505,6 @@ fn area_of(placed: &PlacedBlock) -> Option<Area> {
     let size = placed.block.size();
     let last = moved(placed.first, size.rows.get() - 1, size.columns.get() - 1)?;
     Some(Area::new(placed.first, last))
-}
-
-fn shared_area(one: Area, other: Area) -> Option<Area> {
-    let first = CellPos {
-        row: one.first().row.max(other.first().row),
-        col: one.first().col.max(other.first().col),
-    };
-    let last = CellPos {
-        row: one.last().row.min(other.last().row),
-        col: one.last().col.min(other.last().col),
-    };
-    (first.row <= last.row && first.col <= last.col).then(|| Area::new(first, last))
 }
 
 /// The cells of the block that hold something, in a part of its area.

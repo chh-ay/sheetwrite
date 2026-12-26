@@ -43,11 +43,15 @@ pub(crate) fn check_formulas(workbook: &WorkbookFile) -> Result<bool, Vec<Proble
     }
 }
 
-/// The formulas of the file that edits replaced and that can't be calculated. `None` when one of
-/// them fills several cells, because only the result of its first cell is known here.
+/// The formulas of the file that edits replaced and that can't be calculated.
+///
+/// # Errors
+///
+/// When one of them fills several cells. Only the result of its first cell is known here, so nobody
+/// can tell which other results the edits change.
 pub(crate) fn replaced_formulas_without_result(
     workbook: &WorkbookFile,
-) -> Option<FxHashSet<SheetCell>> {
+) -> Result<FxHashSet<SheetCell>, Problem> {
     let mut reasons = FormulaReasons::new(workbook);
     let mut found = FxHashSet::default();
     for (index, sheet) in workbook.sheets.iter().enumerate() {
@@ -58,14 +62,18 @@ pub(crate) fn replaced_formulas_without_result(
                 continue;
             }
             if formula.held_spill().is_some() {
-                return None;
+                let message = "This program can't calculate the array formula that the edit \
+                               replaces, so it can't tell which results change.";
+                let problem = Problem::new(ProblemCode::NotCalculated, message);
+                let hint = "Clear the array in Excel and save the workbook first.";
+                return Err(problem.at(sheet.location_of(at)).with_hint(hint));
             }
 
             found.insert((index, at));
         }
     }
 
-    Some(found)
+    Ok(found)
 }
 
 /// What the formulas themselves say.

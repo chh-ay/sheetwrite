@@ -10,7 +10,9 @@ mod support;
 mod files;
 
 use std::fs;
+use std::io;
 use std::path::PathBuf;
+use std::process::Command;
 
 use serde_json::{json, Value};
 
@@ -34,7 +36,7 @@ fn edits_show_every_changed_cell_and_save_only_when_asked() {
     );
     let expected = |saved_to: Value| {
         json!({
-            "savedTo": saved_to, "status": "changed", "problems": [],
+            "savedTo": saved_to, "status": "changed", "problems": [], "omittedProblemCount": 0,
             "writtenCount": 4, "omittedWrittenCount": 0,
             "written": [
                 {"cell": "Data!A1", "before": 1, "after": 5},
@@ -113,6 +115,100 @@ fn recalc_and_edit_can_save_in_place() {
     assert_eq!(ran.exit_code, 0);
     assert!(ran.output.contains("Nothing to save"), "{}", ran.output);
     assert_eq!(fs::read(&book).unwrap(), bytes);
+}
+
+/// `B1` has another result here than in the file, and nothing says whether the edit reaches it.
+#[test]
+fn an_edit_whose_reach_nobody_can_tell_is_refused() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><f t=\"array\" ref=\"A1:A2\">MYMACRO(1)</f><v>1</v></c>\
+                <c r=\"B1\"><f>1+1</f><v>99</v></c></row><row r=\"2\"><c r=\"A2\"><v>2</v></c></row>";
+    let book = one_sheet("unknown-reach.xlsx", rows);
+    let edits = write_edits(
+        "unknown-reach.json",
+        &json!([{"action": "writeCells", "target": "Data!A1:A2", "values": [[1], [2]]}]),
+    );
+    let output = new_path("unknown-reach-saved.xlsx");
+
+    let (exit_code, report) =
+        run_for_json(&["edit", &book, "--edits", &edits, "--output", &output]);
+    let problem = &report["problems"][0];
+    assert_eq!(
+        (exit_code, &problem["code"], &problem["location"]),
+        (4, &json!("not-calculated"), &json!("Data!A1"))
+    );
+    assert!(!fs::exists(&output).unwrap());
+}
+
+/// Whoever names a new file opens it next.
+#[test]
+fn an_edit_that_changes_nothing_still_writes_the_named_file() {
+    let stale = ROWS.replace("<v>4</v>", "<v>99</v>");
+    let book = one_sheet("same-values.xlsx", &stale);
+    let edits = write_edits(
+        "same-values.json",
+        &json!([{"action": "writeCells", "target": "Data!A1", "values": 1}]),
+    );
+    let output = new_path("same-values-saved.xlsx");
+
+    let (exit_code, report) =
+        run_for_json(&["edit", &book, "--edits", &edits, "--output", &output]);
+    assert_eq!(
+        (exit_code, &report["status"], &report["savedTo"]),
+        (0, &json!("unchanged"), &json!(output))
+    );
+    assert_eq!(fs::read(&output).unwrap(), fs::read(&book).unwrap());
+}
+
+#[test]
+fn the_report_counts_only_cells_that_hold_something_else_now() {
+    let book = one_sheet("partly-same.xlsx", ROWS);
+    let edits = write_edits(
+        "partly-same.json",
+        &json!([{"action": "writeCells", "target": "Data!A1:A2", "values": [[1], [7]]}]),
+    );
+
+    let (_, report) = run_for_json(&["edit", &book, "--edits", &edits]);
+    let expected = json!([{"cell": "Data!A2", "before": 2, "after": 7}]);
+    assert_eq!(
+        (&report["writtenCount"], &report["written"]),
+        (&json!(1), &expected)
+    );
+}
+
+#[test]
+fn a_saved_file_is_no_failure_when_nobody_reads_the_report() {
+    let book = one_sheet("closed-output.xlsx", ROWS);
+    let edits = write_edits(
+        "closed-output.json",
+        &json!([{"action": "writeCells", "target": "Data!A1", "values": 5}]),
+    );
+    let output = new_path("closed-output-saved.xlsx");
+
+    let (_, closed_pipe) = io::pipe().unwrap();
+    let status = Command::new(env!("CARGO_BIN_EXE_sheetwrite"))
+        .args(["edit", &book, "--edits", &edits, "--output", &output])
+        .stdout(closed_pipe)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(0));
+    assert!(sheet_xml(&output).contains("<f>B1*A2</f><v>12</v>"));
+}
+
+/// Both runs are in one process, whose clock no other test here may set.
+#[test]
+fn each_run_calculates_with_its_own_time() {
+    let book = one_sheet(
+        "two-times.xlsx",
+        "<row r=\"1\"><c r=\"A1\"><f>YEAR(NOW())</f></c></row>",
+    );
+    for year in [2020, 2031] {
+        let now = format!("{year}-05-01T00:00");
+        let command_line = ["sheetwrite", "recalc", &book, "--now", &now, "--json"];
+        let mut output = Vec::new();
+        sheetwrite_command_line::run(command_line.map(Into::into), &mut output, &mut io::sink());
+        let report: Value = serde_json::from_slice(&output).unwrap();
+        assert_eq!(report["changes"][0]["calculated"], json!(year));
+    }
 }
 
 /// Each refusal leaves no new file.

@@ -113,10 +113,9 @@ impl<'a> Calculation<'a> {
         };
         calculation.take_results(workbook, fill(&Version::Edited)?)?;
 
-        let replaced = workbook
-            .has_edits()
-            .then(|| replaced_formulas_without_result(workbook));
-        if let Some(without_result) = &replaced.flatten() {
+        if workbook.has_edits() {
+            let without_result =
+                &replaced_formulas_without_result(workbook).map_err(|problem| vec![problem])?;
             let earlier = fill(&Version::BeforeEdits { without_result })?;
             calculation.leave_unreached(workbook, &earlier);
         }
@@ -265,16 +264,23 @@ fn fill_store(
     store.begin_page_load();
     for (index, sheet) in workbook.sheets.iter().enumerate() {
         let handle = u32_from_usize(index);
+        let mut write = |at, cell| {
+            if set_cell(&mut store, handle, at, cell) {
+                return Ok(());
+            }
+            let place = sheet.location_of(at);
+            Err(format!("There is no room for the formula in {place}."))
+        };
         match version {
             Version::Edited => {
                 for (at, cell) in sheet.cells() {
-                    set_cell(&mut store, handle, at, cell);
+                    write(at, cell)?;
                 }
             }
             Version::BeforeEdits { without_result } => {
                 for (at, cell) in sheet.cells_of_file() {
                     let has_no_result = without_result.contains(&(index, at));
-                    set_cell(&mut store, handle, at, shown_before(cell, has_no_result));
+                    write(at, shown_before(cell, has_no_result))?;
                 }
             }
         }
@@ -305,7 +311,8 @@ fn shown_before(cell: BlockCell<'_>, has_no_result: bool) -> BlockCell<'_> {
     }
 }
 
-fn set_cell(store: &mut CellStore, sheet_index: u32, at: CellPos, cell: BlockCell<'_>) {
+/// Whether the store took the cell. It refuses a formula when it has no room for one more.
+fn set_cell(store: &mut CellStore, sheet_index: u32, at: CellPos, cell: BlockCell<'_>) -> bool {
     let (row, column) = (
         usize_from_u32(at.row.index()),
         usize_from_u32(at.col.index()),
@@ -327,9 +334,11 @@ fn set_cell(store: &mut CellStore, sheet_index: u32, at: CellPos, cell: BlockCel
             store.set_error(sheet_index, row, column, slot, NO_STYLE);
         }
         BlockCell::Formula(formula) => {
-            store.set_formula(sheet_index, row, column, formula.text(), NO_STYLE);
+            let result = store.set_formula(sheet_index, row, column, formula.text(), NO_STYLE);
+            return !result.is_nan();
         }
     }
+    true
 }
 
 fn read_result(store: &CellStore, sheet_index: u32, at: CellPos) -> CellContent {

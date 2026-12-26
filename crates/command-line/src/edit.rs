@@ -26,13 +26,15 @@ struct EditReport {
     saved_to: Option<String>,
     status: &'static str,
     problems: ProblemList,
+    /// Of the edits themselves, when there are too many to name each.
+    omitted_problem_count: u32,
     written_count: usize,
     omitted_written_count: usize,
     written: Vec<WrittenCell>,
     results: ChangedResults,
 }
 
-/// A cell that an edit wrote or cleared, in the form that edits take.
+/// A cell that holds something else after the edits, in the form that edits take.
 #[derive(Debug, Serialize)]
 struct WrittenCell {
     cell: String,
@@ -48,6 +50,7 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
 
     let result = apply_edits(edits, FileEdits(&mut workbook), &EditOptions::default());
     let mut problems = result.problems.as_slice().to_vec();
+    let omitted_counts = result.effects.omitted_counts;
     if result.status == EditStatus::Refused {
         return Err(Failure::new(ExitStatus::Refused, problems));
     }
@@ -70,22 +73,21 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     let is_changed = result.status == EditStatus::Changed;
     let saved_to = match target {
         Some(place) if is_changed => Some(place.save(&workbook, &calculation)?),
-        Some(_) | None => None,
+        Some(place) => place.save_unchanged(&workbook)?,
+        None => None,
     };
 
-    let written_count = workbook
-        .sheets
-        .iter()
-        .map(|sheet| sheet.changed_cells().count())
-        .sum();
-    let written = written_cells(&workbook, asked.calculation.limit);
+    let mut others = written_cells(&workbook);
+    let written: Vec<_> = others.by_ref().take(asked.calculation.limit).collect();
+    let omitted_written_count = others.count();
     let report = EditReport {
         file: workbook.name.clone(),
         saved_to,
         status: if is_changed { "changed" } else { "unchanged" },
         problems: ProblemList(problems),
-        written_count,
-        omitted_written_count: written_count - written.len(),
+        omitted_problem_count: omitted_counts.problems.unwrap_or(0),
+        written_count: written.len() + omitted_written_count,
+        omitted_written_count,
         written,
         results: ChangedResults::of(&calculation, asked.calculation.limit),
     };
@@ -178,15 +180,19 @@ fn unchecked_content(workbook: &WorkbookFile) -> Vec<Problem> {
     problems
 }
 
-fn written_cells(workbook: &WorkbookFile, limit: usize) -> Vec<WrittenCell> {
-    let of_sheets = workbook.sheets.iter().flat_map(|sheet| {
-        sheet.changed_cells().map(move |(at, cell)| WrittenCell {
-            cell: sheet.location_of(at).to_string(),
-            before: CellContent::input_of(sheet.cell_in_file(at)),
-            after: CellContent::input_of(cell),
+/// Without the cells of a written block that held the same before.
+fn written_cells(workbook: &WorkbookFile) -> impl Iterator<Item = WrittenCell> + '_ {
+    workbook.sheets.iter().flat_map(|sheet| {
+        sheet.changed_cells().filter_map(move |(at, cell)| {
+            let before = CellContent::input_of(sheet.cell_in_file(at));
+            let after = CellContent::input_of(cell);
+            (before != after).then(|| WrittenCell {
+                cell: sheet.location_of(at).to_string(),
+                before,
+                after,
+            })
         })
-    });
-    of_sheets.take(limit).collect()
+    })
 }
 
 fn shown(content: &CellContent) -> String {
@@ -214,7 +220,17 @@ impl Report for EditReport {
 
         self.results.write_text(output)?;
         write_problems(&self.problems.0, output)?;
+        if self.omitted_problem_count > 0 {
+            writeln!(output, "and {} more problems", self.omitted_problem_count)?;
+        }
+
         match &self.saved_to {
+            Some(path) if self.status == "unchanged" => {
+                writeln!(
+                    output,
+                    "The cells hold this already. Saved to {path} as it was."
+                )
+            }
             Some(path) => writeln!(
                 output,
                 "{} written. Saved to {path}.",
