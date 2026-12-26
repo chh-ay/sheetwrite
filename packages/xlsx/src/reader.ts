@@ -51,7 +51,6 @@ import {
   parseNativeDefinedNames,
   coverDefinedNames,
   workbookCalculation,
-  extendSheet,
 } from "./reader-workbook.js";
 import {
   boundedErrorText,
@@ -61,6 +60,7 @@ import {
   warnRepairs,
   type XlsxCodecContext,
 } from "./resources.js";
+import type { SheetRooms } from "./sheet-room.js";
 import { xmlAttribute, xmlChild, xmlDescendants } from "./xml.js";
 
 /** Excel links customXml items from the workbook part; other writers may link them from the root. */
@@ -303,6 +303,7 @@ async function load_workbook_objects(
   metadata: WorkbookSnapshot | null,
   read_pivots: PivotReadResult,
   chart_reader: Promise<ChartReader> | undefined,
+  rooms: SheetRooms,
   context: XlsxCodecContext,
   read_options: { readonly preserveOpaqueParts?: boolean; readonly hasCells: boolean },
 ): Promise<void> {
@@ -317,7 +318,7 @@ async function load_workbook_objects(
       workbookPart: package_file.officeDocumentPart(),
       tables: read_pivots.tables,
       metadata,
-      extendSheet,
+      extendSheet: rooms.extend,
     },
     context,
   );
@@ -327,7 +328,7 @@ async function load_workbook_objects(
       snapshot,
       sheetParts: sheet_parts,
       metadata: metadata ?? undefined,
-      extendSheet,
+      extendSheet: rooms.extend,
       pivots: [...read_pivots.tables.values()],
       chartReader: chart_reader,
     },
@@ -467,6 +468,7 @@ async function assemble_loaded(
 
   const {
     sheets,
+    rooms,
     sheetIds: sheet_ids,
     resolvedMetadata: resolved_metadata,
     formatsFromType: formats_from_type,
@@ -481,7 +483,7 @@ async function assemble_loaded(
   const named_ranges = xmlChild(workbook_root, "definedNames")
     ? native_named_ranges
     : metadata?.workbook.namedRanges;
-  coverDefinedNames(named_ranges, sheets);
+  coverDefinedNames(named_ranges, sheets, rooms.extend);
 
   const calculation = workbookCalculation(workbook_root);
   const default_font = workbook_default_font(loaded.styles.defaultFont, metadata);
@@ -539,7 +541,7 @@ async function assemble_loaded(
           },
         };
       },
-      extendSheet,
+      extendSheet: rooms.extend,
       numberFormat: (num_fmt_id) => loaded.styles.numberFormat(num_fmt_id),
       sheetIds: sheet_ids_in_file(loaded, source_references),
       modelTables: model_tables,
@@ -565,6 +567,7 @@ async function assemble_loaded(
     metadata,
     read_pivots,
     chart_reader,
+    rooms,
     context,
     { ...read_options, hasCells: !goes_to_store },
   );
