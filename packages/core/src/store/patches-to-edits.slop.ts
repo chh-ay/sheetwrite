@@ -3,12 +3,14 @@
 
 import { packCellBlock } from "@sheetwrite/wasm";
 
-import { colToA1, rangeA1 } from "../a1.js";
+import { cellA1, colToA1, rangeA1 } from "../a1.js";
 import type { CellValue } from "../types/cell.js";
 import type { CellAddress, Range, SheetId } from "../types/coordinates.js";
 import type { DocumentOp, PackedCellBlock, SnapshotCell, SortKey } from "../types/document.js";
 import type { Style } from "../types/style.js";
+import { linkObject, mergeArea, protectedRangeObject } from "./object-changes.js";
 import { normalizedRange } from "./ranges.js";
+import { slopValidationRule } from "./validation-rules.slop.js";
 import {
   ERROR_SENTINELS,
   KIND_BOOL,
@@ -40,7 +42,29 @@ export type SlopEdit =
       startCell: string;
       destinationMode?: "replace" | "insert";
     }
-  | { action: "sortRows"; target: string; keys: SlopSortKey[]; hasHeaderRow: boolean };
+  | { action: "sortRows"; target: string; keys: SlopSortKey[]; hasHeaderRow: boolean }
+  | { action: "mergeCells"; target: string }
+  | SlopObjectEdit
+  | { action: "removeObject"; sheetName?: string; type: SlopObjectType; id: string };
+
+interface SlopObjectEdit {
+  action: "setObject";
+  sheetName?: string;
+  type: SlopObjectType;
+  /** A new object has none: the workbook gives it one. */
+  id?: string;
+  /** Of an object that is there, only what changes. `null` takes a field away. */
+  object: Record<string, unknown>;
+}
+
+export type SlopObjectType = "note" | "link" | "merge" | "protectedRange" | "validationRule";
+
+/** An object as the engine writes it. */
+export interface SlopHeldObject {
+  readonly id: string;
+  readonly cell?: string;
+  readonly area?: string;
+}
 
 interface SlopSortKey {
   column: string;
@@ -53,7 +77,7 @@ export type SlopSubject =
   | "charts"
   | "columns and rows"
   | "linked workbooks"
-  | "notes, links, merges and rules"
+  | "conditional formats"
   | "pictures"
   | "pivots, slicers and dashboards"
   | "saved queries"
@@ -76,6 +100,7 @@ type Translation<Kind extends DocumentOp["op"]> = (
   sheets: SheetNames,
   /** Where a translation puts the blocks that its edits name. */
   blocks: Uint8Array[],
+  objects: SlopObjects,
 ) => SlopEdits;
 
 const waits = (waitsFor: SlopSubject) => (): SlopEdits => ({ edits: [], waitsFor });
@@ -93,11 +118,15 @@ class SheetNames {
     this.names.set(sheet, name);
   }
 
-  at(sheet: SheetId, place: string): string {
+  nameOf(sheet: SheetId): string {
     const name = this.names.get(sheet);
     if (name === undefined) throw new Error(`There is no sheet "${sheet}"`);
 
-    return `'${name.replaceAll("'", "''")}'!${place}`;
+    return name;
+  }
+
+  at(sheet: SheetId, place: string): string {
+    return `'${this.nameOf(sheet).replaceAll("'", "''")}'!${place}`;
   }
 
   range({ sheet, start, end }: Range): string {
@@ -114,6 +143,78 @@ class SheetNames {
 
   columns(sheet: SheetId, first: number, count: number): string {
     return this.at(sheet, `${colToA1(first)}:${colToA1(first + count - 1)}`);
+  }
+}
+
+/** An object in the answer to an edit. */
+type SlopChangedObject = { readonly type: string; readonly sheetId?: SheetId } & (
+  | { readonly put: { readonly id: string } }
+  | { readonly remove: string }
+);
+
+interface NewObject {
+  readonly type: SlopObjectType;
+  readonly sheet: SheetId;
+  /** What the patch calls it. Notes and merges are named by their place instead. */
+  readonly patch_id: string;
+  readonly ids_before: ReadonlySet<string>;
+}
+
+// Really wanted: nothing. The workbook gives each new object its id, and the grid reads it from the
+// answer. Until then an app chooses ids, and this keeps which one became which.
+export class SlopObjects {
+  private readonly ids = new Map<string, string>();
+  private made: NewObject[] = [];
+  private have_cells_moved = false;
+
+  /** `held` gives the objects of a type on a sheet as they are now. */
+  constructor(
+    private readonly held: (sheet: SheetId, type: SlopObjectType) => readonly SlopHeldObject[],
+  ) {}
+
+  /** A list starts from what the workbook holds now. */
+  startList(): void {
+    this.made = [];
+    this.have_cells_moved = false;
+  }
+
+  cellsMoved(): void {
+    this.have_cells_moved = true;
+  }
+
+  withId(sheet: SheetId, type: SlopObjectType, patch_id: string): string | undefined {
+    const id = this.ids.get(`${type} ${sheet} ${patch_id}`) ?? patch_id;
+    return this.held(sheet, type).find((object) => object.id === id)?.id;
+  }
+
+  at(sheet: SheetId, type: "note" | "merge", place: string): string | undefined {
+    if (this.have_cells_moved) {
+      throw new Error("A list names a note or merge by its place after cells have moved");
+    }
+    return this.held(sheet, type).find(({ cell, area }) => (cell ?? area) === place)?.id;
+  }
+
+  willMake(sheet: SheetId, type: SlopObjectType, patch_id: string): void {
+    if (this.made.some((one) => one.type === type && one.patch_id === patch_id)) {
+      throw new Error("A list makes the same object twice");
+    }
+    const ids_before = new Set(this.held(sheet, type).map(({ id }) => id));
+    this.made.push({ type, sheet, patch_id, ids_before });
+  }
+
+  /** Takes the `changedObjects` of the answer to the list. New ids count up in its order. */
+  readAnswer(changed: readonly SlopChangedObject[]): void {
+    const taken = new Set<string>();
+    for (const { type, sheet, patch_id, ids_before } of this.made) {
+      const ids = changed.flatMap((change) =>
+        "put" in change && change.type === type && change.sheetId === sheet ? [change.put.id] : [],
+      );
+      const id = ids.toSorted().find((one) => !ids_before.has(one) && !taken.has(one));
+      if (id === undefined) continue;
+
+      taken.add(id);
+      this.ids.set(`${type} ${sheet} ${patch_id}`, id);
+    }
   }
 }
 
@@ -275,6 +376,43 @@ function shifted_cells(range: Range, to: CellAddress, sheets: SheetNames): SlopE
   if (last > first)
     return ready({ action: "insertCells", target, shift: is_down ? "down" : "right" });
   return ready({ action: "deleteCells", target, shift: is_down ? "up" : "left" });
+}
+
+/** A patch holds a whole object, so a field that it leaves out goes. */
+function put_with_id(
+  sheet: SheetId,
+  type: "link" | "protectedRange" | "validationRule",
+  { id: patch_id, ...fields }: { readonly id: string; readonly [field: string]: unknown },
+  left_out: Record<string, null>,
+  sheets: SheetNames,
+  objects: SlopObjects,
+): SlopEdits {
+  const id = objects.withId(sheet, type, patch_id);
+  const sheetName = sheets.nameOf(sheet);
+  if (id !== undefined) {
+    return ready({
+      action: "setObject",
+      sheetName,
+      type,
+      id,
+      object: { ...left_out, ...fields },
+    });
+  }
+
+  objects.willMake(sheet, type, patch_id);
+  return ready({ action: "setObject", sheetName, type, object: fields });
+}
+
+/** Without an id there is nothing to remove, and today's patch is refused for it. */
+function removed(
+  sheet: SheetId,
+  type: SlopObjectType,
+  id: string | undefined,
+  sheets: SheetNames,
+): SlopEdits {
+  if (id === undefined) return { edits: [], refused: "There is no such object." };
+
+  return ready({ action: "removeObject", sheetName: sheets.nameOf(sheet), type, id });
 }
 
 const TRANSLATIONS: { readonly [Kind in DocumentOp["op"]]: Translation<Kind> } = {
@@ -447,23 +585,51 @@ const TRANSLATIONS: { readonly [Kind in DocumentOp["op"]]: Translation<Kind> } =
   setExternalLinks: waits("linked workbooks"),
 
   // Really wanted: mergeCells.
-  addMerge: waits("notes, links, merges and rules"),
+  addMerge: ({ sheet, merge }, sheets) =>
+    ready({ action: "mergeCells", target: sheets.at(sheet, mergeArea(merge)) }),
   // Really wanted: removeObject.
-  removeMerge: waits("notes, links, merges and rules"),
+  removeMerge: ({ sheet, merge }, sheets, _blocks, objects) =>
+    removed(sheet, "merge", objects.at(sheet, "merge", mergeArea(merge)), sheets),
   // Really wanted: setObject with a note, or removeObject.
-  setNote: waits("notes, links, merges and rules"),
+  setNote: ({ addr, text, visible }, sheets, _blocks, objects) => {
+    const { sheet, row, col } = addr;
+    const id = objects.at(sheet, "note", cellA1(row, col));
+    if (!text) return removed(sheet, "note", id, sheets);
+
+    const fields = {
+      text: text.toWellFormed(),
+      ...(visible === undefined ? {} : { shown: visible }),
+    };
+    const edit = { action: "setObject", sheetName: sheets.nameOf(sheet), type: "note" } as const;
+    return ready(
+      id === undefined
+        ? { ...edit, object: { cell: cellA1(row, col), ...fields } }
+        : { ...edit, id, object: fields },
+    );
+  },
   // Really wanted: setObject with a link.
-  setHyperlink: waits("notes, links, merges and rules"),
+  setHyperlink: ({ sheet, hyperlink }, sheets, _blocks, objects) =>
+    put_with_id(sheet, "link", { ...linkObject(hyperlink) }, { label: null }, sheets, objects),
   // Really wanted: removeObject.
-  removeHyperlink: waits("notes, links, merges and rules"),
+  removeHyperlink: ({ sheet, id }, sheets, _blocks, objects) =>
+    removed(sheet, "link", objects.withId(sheet, "link", id), sheets),
   // Really wanted: setObject with a validation rule.
-  setValidationRule: waits("notes, links, merges and rules"),
+  setValidationRule: ({ sheet, rule }, sheets, _blocks, objects) => {
+    const fields = { id: rule.id, ...slopValidationRule(rule) };
+    return put_with_id(sheet, "validationRule", fields, {}, sheets, objects);
+  },
   // Really wanted: removeObject.
-  removeValidationRule: waits("notes, links, merges and rules"),
+  removeValidationRule: ({ sheet, id }, sheets, _blocks, objects) =>
+    removed(sheet, "validationRule", objects.withId(sheet, "validationRule", id), sheets),
   // Really wanted: setObject with a protected range.
-  setProtectedRange: waits("notes, links, merges and rules"),
+  setProtectedRange: ({ sheet, protectedRange }, sheets, _blocks, objects) => {
+    const fields = { ...protectedRangeObject(protectedRange) };
+    const left_out = { label: null, permission: null };
+    return put_with_id(sheet, "protectedRange", fields, left_out, sheets, objects);
+  },
   // Really wanted: removeObject.
-  removeProtectedRange: waits("notes, links, merges and rules"),
+  removeProtectedRange: ({ sheet, id }, sheets, _blocks, objects) =>
+    removed(sheet, "protectedRange", objects.withId(sheet, "protectedRange", id), sheets),
   // Really wanted: nothing. Workbook::edit makes the marks itself.
   setSpillHolders: () => ready(),
 
@@ -530,13 +696,25 @@ const TRANSLATIONS: { readonly [Kind in DocumentOp["op"]]: Translation<Kind> } =
   removeQuery: waits("saved queries"),
 };
 
+const MOVES_CELLS: { readonly [Kind in DocumentOp["op"]]?: true } = {
+  addColumns: true,
+  addRows: true,
+  moveCells: true,
+  moveColumns: true,
+  moveRows: true,
+  permuteRows: true,
+  removeColumns: true,
+  removeRows: true,
+};
+
 function translated<Kind extends DocumentOp["op"]>(
   op: Kind,
   patch: PatchOf<Kind>,
   sheets: SheetNames,
   blocks: Uint8Array[],
+  objects: SlopObjects,
 ): SlopEdits {
-  return TRANSLATIONS[op](patch, sheets, blocks);
+  return TRANSLATIONS[op](patch, sheets, blocks, objects);
 }
 
 /**
@@ -546,10 +724,16 @@ function translated<Kind extends DocumentOp["op"]>(
 export function slopEditsOf(
   patches: readonly DocumentOp[],
   sheets: readonly { readonly id: SheetId; readonly name: string }[],
+  objects: SlopObjects,
 ): { edits: SlopEdit[]; blocks: Uint8Array[]; waitsFor: SlopSubject[]; refused: string[] } {
   const names = new SheetNames(sheets);
   const blocks: Uint8Array[] = [];
-  const all = patches.map((patch) => translated(patch.op, patch, names, blocks));
+  objects.startList();
+  const all = patches.map((patch) => {
+    const translation = translated(patch.op, patch, names, blocks, objects);
+    if (MOVES_CELLS[patch.op]) objects.cellsMoved();
+    return translation;
+  });
 
   return {
     edits: all.flatMap(({ edits }) => edits),

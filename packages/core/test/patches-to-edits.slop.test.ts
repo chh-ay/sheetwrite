@@ -9,9 +9,11 @@ import type { CellStore } from "@sheetwrite/wasm";
 import { DocumentController } from "../src/document-controller.js";
 import { initSheetwrite, SheetwriteStore } from "../src/index.js";
 import { storeEngine } from "../src/store/engine-registry.js";
-import { slopEditsOf } from "../src/store/patches-to-edits.slop.js";
-import type { Range } from "../src/types/coordinates.js";
-import type { DocumentOp, Sheet } from "../src/types/document.js";
+import { rangeOf } from "../src/store/object-changes.js";
+import { slopEditsOf, SlopObjects } from "../src/store/patches-to-edits.slop.js";
+import { slopValidationRule } from "../src/store/validation-rules.slop.js";
+import type { MergeRange, Range } from "../src/types/coordinates.js";
+import type { DataValidationCondition, DocumentOp, Sheet } from "../src/types/document.js";
 
 const FIRST_SEED = Number(process.env.SEED ?? 1);
 const STORIES = Number(process.env.STORIES ?? 150);
@@ -25,7 +27,7 @@ const OBJECT_TYPES = ["note", "link", "merge", "protectedRange", "spillHolder"];
 const EDIT_OPTIONS = JSON.stringify({
   onRefusedCell: "rejectBatch",
   permissions: [],
-  ignoreValidation: true,
+  ignoreValidation: false,
 });
 const UNDO_OPTIONS = JSON.stringify({ onRefusedCell: "skip", permissions: [] });
 
@@ -34,6 +36,10 @@ interface Step {
   readonly was_applied: boolean;
   readonly status: string;
   readonly codes: readonly string[];
+  /** Whether a new merge lies over notes, links or other merges. */
+  readonly merges_objects?: boolean;
+  /** Whether content is cleared under a link. */
+  readonly clears_links?: boolean;
 }
 
 /** Each names what was recorded in Excel or decided. "The new way does it so" is no reason. */
@@ -62,6 +68,35 @@ const KNOWN_DIFFERENCES: readonly { why: string; holds: (step: Step) => boolean 
     why: "recorded in Excel: a cut from another sheet doesn't land on closed cells",
     holds: ({ kind, was_applied, codes }) =>
       kind === "moveCells" && was_applied && codes.includes("protected"),
+  },
+  {
+    why: "recorded in Excel: a merge takes in other merges, and covered cells lose notes and links",
+    holds: ({ kind, status, merges_objects }) =>
+      kind === "addMerge" && status === "changed" && merges_objects === true,
+  },
+  {
+    why: "recorded in Excel: clearing the content of cells takes their links",
+    holds: ({ status, clears_links }) => status === "changed" && clears_links === true,
+  },
+  {
+    why: "recorded in Excel: a lock never decides about notes",
+    holds: ({ kind, was_applied, status }) =>
+      /^(set|remove)Note$/.test(kind) && !was_applied && status === "changed",
+  },
+  {
+    why: "decided: a link doesn't leave closed cells, and today only its new cells are asked",
+    holds: ({ kind, was_applied, codes }) =>
+      kind === "setHyperlink" && was_applied && codes.includes("protected"),
+  },
+  {
+    why: "decided: changing or removing a protected range needs its permission",
+    holds: ({ kind, was_applied, codes }) =>
+      /^(set|remove)ProtectedRange$/.test(kind) && was_applied && codes.includes("protected"),
+  },
+  {
+    why: "asked on Dec 26, 2026: a person can't undo a lock of their own that has no permission",
+    holds: ({ kind, was_applied, codes }) =>
+      kind === "undo" && was_applied && codes.includes("protected"),
   },
   {
     why: "being recorded in Excel: a sort over a spill that fills cells of one row",
@@ -182,6 +217,11 @@ const clearRange: Make = (below, sheet) => {
   return [{ op: "clearRange", range: area(below, sheet), ...parts }];
 };
 
+/** The ids that patches gave, not those that the workbook gave to the same objects. */
+function given_id(below: Below, ids: readonly (string | undefined)[], fresh: string): string {
+  return one_of(below, [...ids, fresh]) ?? fresh;
+}
+
 /** Makes one step of each kind. The ones that aren't here wait for their edit. */
 const KINDS: Record<string, Make> = {
   set,
@@ -276,10 +316,125 @@ const KINDS: Record<string, Make> = {
   moveColumns: (below, { id: sheet, columns }) => [
     { op: "moveColumns", sheet, from: below(columns.length), count: 1, to: below(columns.length) },
   ],
+  setNote: (below, sheet) => {
+    const addr = { sheet: sheet.id, ...area(below, sheet).start };
+    const shown = one_of(below, [{}, { visible: true }, { visible: false }]);
+    return [{ op: "setNote", addr, text: `note ${below(1_000)}`, ...shown }];
+  },
+  removeNote: (below, { id: sheet, notes = [] }) =>
+    notes.length === 0
+      ? []
+      : [{ op: "setNote", addr: { ...one_of(below, notes).addr, sheet }, text: null }],
+  setHyperlink: (below, sheet) => {
+    const ids = (sheet.hyperlinks ?? []).map(({ id }) => id);
+    const target = one_of(below, [
+      { kind: "external", url: `https://example.com/${below(1_000)}` } as const,
+      { kind: "internal", range: area(below, sheet) } as const,
+    ]);
+    const label = one_of(below, [{}, { display: `label ${below(1_000)}` }]);
+    const id = given_id(below, ids, `link ${below(1_000_000)}`);
+    const hyperlink = { id, ranges: [area(below, sheet)], target, ...label };
+    return [{ op: "setHyperlink", sheet: sheet.id, hyperlink }];
+  },
+  removeHyperlink: (below, { id: sheet, hyperlinks = [] }) =>
+    hyperlinks.length === 0
+      ? []
+      : [{ op: "removeHyperlink", sheet, id: one_of(below, hyperlinks).id }],
+  // As the grid merges: the first content stays, in the first cell.
+  addMerge: (below, sheet) => {
+    const { start } = area(below, sheet);
+    const end = { row: start.row + 1, col: start.col + 1 };
+    const range = { sheet: sheet.id, start, end };
+    const cells = [below(100), null, null, null].map((value, offset) => ({
+      rowOffset: offset >> 1,
+      colOffset: offset & 1,
+      value: { kind: "literal", value } as const,
+    }));
+    const merge = { r0: start.row, c0: start.col, r1: end.row, c1: end.col };
+    return [
+      { op: "addMerge", sheet: sheet.id, merge },
+      { op: "setRange", range, cells },
+    ];
+  },
+  removeMerge: (below, { id: sheet, merges = [] }) =>
+    merges.length === 0 ? [] : [{ op: "removeMerge", sheet, merge: one_of(below, merges) }],
+  setProtectedRange: (below, sheet) => {
+    const ids = (sheet.protectedRanges ?? []).map(({ id }) => id);
+    const id = given_id(below, ids, `closed ${below(1_000_000)}`);
+    const label = one_of(below, [{}, { label: "closed" }]);
+    const protectedRange = { id, ranges: [area(below, sheet)], ...label };
+    return [{ op: "setProtectedRange", sheet: sheet.id, protectedRange }];
+  },
+  removeProtectedRange: (below, { id: sheet, protectedRanges = [] }) =>
+    protectedRanges.length === 0
+      ? []
+      : [{ op: "removeProtectedRange", sheet, id: one_of(below, protectedRanges).id }],
+  setValidationRule: (below, sheet) => {
+    const ids = (sheet.validationRules ?? []).map(({ id }) => id);
+    const conditions: DataValidationCondition[] = [
+      { kind: "any" },
+      { kind: "list", values: ["a", 1, true], allowCustom: true },
+      { kind: "list", source: "=$A$1:$A$3" },
+      { kind: "number", integer: true, comparison: { operator: "between", min: 1, max: "=B2" } },
+      { kind: "number" },
+      { kind: "date", comparison: { operator: "greaterThan", value: 40_000 } },
+      { kind: "time", comparison: { operator: "lessThanOrEqual", value: 0.5 } },
+      { kind: "textLength", comparison: { operator: "notEqual", value: 3 } },
+      { kind: "custom", formula: "=A1>0" },
+      { kind: "checkbox", checkedValue: "yes", uncheckedValue: "no" },
+    ];
+    const rule = {
+      id: given_id(below, ids, `rule ${below(1_000_000)}`),
+      range: area(below, sheet),
+      condition: one_of(below, conditions),
+      policy: one_of(below, ["reject", "warn", "allow"] as const),
+      ...one_of(below, [{}, { allowBlank: false }, { inCellDropdown: false }]),
+      ...one_of(below, [{}, { helpText: "no", errorTitle: "Stop" }]),
+      ...one_of(below, [{}, { inputTitle: "Here", inputMessage: "type", showInputMessage: false }]),
+    };
+    return [{ op: "setValidationRule", sheet: sheet.id, rule }];
+  },
+  removeValidationRule: (below, { id: sheet, validationRules = [] }) =>
+    validationRules.length === 0
+      ? []
+      : [{ op: "removeValidationRule", sheet, id: one_of(below, validationRules).id }],
 };
 
+const meet = (one: MergeRange, other: MergeRange) =>
+  one.r0 <= other.r1 && one.r1 >= other.r0 && one.c0 <= other.c1 && one.c1 >= other.c0;
+const bounds = ({ start, end }: Pick<Range, "start" | "end">): MergeRange => ({
+  r0: start.row,
+  c0: start.col,
+  r1: end.row,
+  c1: end.col,
+});
+
+const lies_over_links = (area: MergeRange, { hyperlinks = [] }: Sheet) =>
+  hyperlinks.some(({ ranges }) => ranges.some((range) => meet(area, bounds(range))));
+
+const lies_over_objects = (area: MergeRange, sheet: Sheet) =>
+  lies_over_links(area, sheet) ||
+  (sheet.notes ?? []).some(({ addr }) => meet(area, bounds({ start: addr, end: addr }))) ||
+  (sheet.merges ?? []).some((other) => meet(area, other));
+
+interface HeldRule {
+  readonly areas: readonly string[];
+  readonly id?: string;
+}
+
+function without_defaults(_key: string, value: unknown): unknown {
+  if (value === null || value === false) return undefined;
+  if (typeof value !== "object" || Array.isArray(value)) return value;
+
+  return Object.fromEntries(Object.entries(value).sort(([one], [other]) => (one < other ? -1 : 1)));
+}
+
 /** The cells and objects of the engine, by place. Objects are compared without their ids. */
-function held(store: SheetwriteStore, sheets: readonly Sheet[]): Map<string, string> {
+function held(
+  store: SheetwriteStore,
+  sheets: readonly Sheet[],
+  rules_of: (sheet: Sheet) => readonly HeldRule[],
+): Map<string, string> {
   const { engine, wasm } = engine_of(store);
   const seen = new Map<string, string>();
   const plain_order = (_key: string, value: unknown): unknown =>
@@ -287,7 +442,9 @@ function held(store: SheetwriteStore, sheets: readonly Sheet[]): Map<string, str
       ? value
       : Object.fromEntries(Object.entries(value).sort(([one], [other]) => (one < other ? -1 : 1)));
 
-  for (const { id, rowCount, columns } of sheets) {
+  for (const shown of sheets) {
+    const { id, rowCount, columns } = shown;
+    seen.set(`${id} rules`, ruled_cells(rules_of(shown)));
     const sheet = engine.sheets.handleOf(id);
     for (let row = 0; row < rowCount; row++) {
       for (let col = 0; col < columns.length; col++) {
@@ -300,11 +457,28 @@ function held(store: SheetwriteStore, sheets: readonly Sheet[]): Map<string, str
     }
     for (const type of OBJECT_TYPES) {
       const objects: object[] = JSON.parse(wasm.sheetObjects(sheet, type) ?? "[]");
-      const shown = objects.map((object) => JSON.stringify({ ...object, id: "" }, plain_order));
-      seen.set(`${id} ${type}`, shown.sort().join());
+      const texts = objects.map((object) => JSON.stringify({ ...object, id: "" }, plain_order));
+      seen.set(`${id} ${type}`, texts.sort().join());
     }
   }
   return seen;
+}
+
+/** Today's grid holds the rules itself, so both are compared as cells with their rule. */
+function ruled_cells(rules: readonly HeldRule[]): string {
+  const cells = rules.flatMap(({ areas, id: _own, ...rule }) => {
+    const written_for = areas[0]?.split(":")[0];
+    const text = JSON.stringify(rule, without_defaults);
+    return areas.flatMap((written) => {
+      const { start, end } = rangeOf("", written);
+      const width = end.col - start.col + 1;
+      return Array.from({ length: width * (end.row - start.row + 1) }, (_cell, offset) => {
+        const row = start.row + Math.floor(offset / width);
+        return `${row},${start.col + (offset % width)} for ${written_for}: ${text}`;
+      });
+    });
+  });
+  return cells.sort().join("; ");
 }
 
 function open_store(): SheetwriteStore {
@@ -328,7 +502,10 @@ function run_story(seed: number, tally: Map<string, number>): string | undefined
   const below = random_from(seed);
   const patched = open_store();
   const edited = open_store();
-  const { wasm } = engine_of(edited);
+  const { engine, wasm } = engine_of(edited);
+  const objects = new SlopObjects((sheet, type) =>
+    JSON.parse(wasm.sheetObjects(engine.sheets.handleOf(sheet), type) ?? "[]"),
+  );
   let history_count = 0;
   const refusals: string[] = [];
   const controller = new DocumentController({
@@ -370,16 +547,28 @@ function run_story(seed: number, tally: Map<string, number>): string | undefined
       patches.push(...one_of(below, [set, setRangeStyle, clearRange])(below, corner, patched));
     }
 
-    const { edits, blocks, waitsFor, refused } = slopEditsOf(patches, sheets);
+    const { edits, blocks, waitsFor, refused } = slopEditsOf(patches, sheets, objects);
     expect([...waitsFor, ...refused]).toEqual([]);
     const list = JSON.stringify(edits);
     // Today an edit that changes nothing is a step to undo. In Excel and in the workbook it isn't.
     if (read(wasm.check(list, EDIT_OPTIONS, blocks)).status === "unchanged") return undefined;
 
     steps.push(JSON.stringify(patches));
+    const merges_objects = patches.some(
+      (patch) => patch.op === "addMerge" && lies_over_objects(patch.merge, sheet),
+    );
+    // A later patch of a step can meet a link that an earlier one has moved or set.
+    const has_links = sheet.hyperlinks?.length || patches.some(({ op }) => op === "setHyperlink");
+    const clears_links = patches.some(
+      (patch, at) =>
+        patch.op === "clearRange" &&
+        patch.contents !== false &&
+        (at > 0 ? Boolean(has_links) : lies_over_links(bounds(patch.range), sheet)),
+    );
     const { status } = controller.commit(patches, "api");
-    const answer = read(wasm.edit(list, EDIT_OPTIONS, blocks));
-    return { kind, was_applied: status === "applied", ...answer };
+    const { changed, ...answer } = read(wasm.edit(list, EDIT_OPTIONS, blocks));
+    objects.readAnswer(changed);
+    return { kind, was_applied: status === "applied", merges_objects, clears_links, ...answer };
   };
 
   const tell = (what: string) =>
@@ -398,11 +587,17 @@ function run_story(seed: number, tally: Map<string, number>): string | undefined
       if (step.was_applied !== (step.status === "changed")) return tell(JSON.stringify(step));
 
       const { sheets } = patched.getWorkbook();
-      const now = held(edited, sheets);
-      for (const [place, was] of held(patched, sheets)) {
+      const now = held(edited, sheets, ({ id }) =>
+        JSON.parse(wasm.sheetObjects(engine.sheets.handleOf(id), "validationRule") ?? "[]"),
+      );
+      const before = held(patched, sheets, ({ validationRules = [] }) =>
+        validationRules.map(slopValidationRule),
+      );
+      for (const [place, was] of before) {
         if (now.get(place) !== was) return tell(`${place}: ${was} | ${now.get(place)}`);
       }
       count("states");
+      if (sheets.some(({ id }) => before.get(`${id} rules`))) count("states with rules");
     }
     return undefined;
   } finally {
@@ -412,9 +607,15 @@ function run_story(seed: number, tally: Map<string, number>): string | undefined
   }
 }
 
-function read(answer: string): { status: string; codes: string[] } {
-  const { status, problems }: { status: string; problems: { code: string }[] } = JSON.parse(answer);
-  return { status, codes: problems.map(({ code }) => code) };
+interface Answer {
+  readonly status: string;
+  readonly problems: readonly { readonly code: string }[];
+  readonly changedObjects: Parameters<SlopObjects["readAnswer"]>[0];
+}
+
+function read(answer: string) {
+  const { status, problems, changedObjects }: Answer = JSON.parse(answer);
+  return { status, codes: problems.map(({ code }) => code), changed: changedObjects };
 }
 
 beforeAll(async () => {
@@ -426,11 +627,13 @@ test("edits end as today's patches do", () => {
   const seeds = Array.from({ length: STORIES }, (_, at) => FIRST_SEED + at);
   const different = seeds.flatMap((seed) => run_story(seed, tally) ?? []);
 
-  if (process.env.TELL === "1") process.stdout.write(`${JSON.stringify([...tally], null, 1)}\n`);
+  if (process.env.TELL === "1") {
+    process.stdout.write(`${[...different, JSON.stringify([...tally])].join("\n")}\n`);
+  }
   expect(different).toEqual([]);
   // A single story, run again for a failure, doesn't reach every kind.
   if (STORIES < 100) return;
-  for (const kind of [...Object.keys(KINDS), "undo", "redo"]) {
+  for (const kind of [...Object.keys(KINDS), "undo", "redo", "states with rules"]) {
     expect(tally.get(kind) ?? 0, kind).toBeGreaterThan(0);
   }
 }, 600_000);
