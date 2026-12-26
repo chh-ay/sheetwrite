@@ -243,9 +243,14 @@ impl Planner<'_> {
 
     /// Of the place, only the first cell counts.
     fn cut(&mut self, from: &Target<'_>, to: &Target<'_>) -> Result<(), Refusal> {
+        // Whole lines replace whole ones, also where only the target's sheet stores cells.
+        let [mut last, last_of_target] = [from, to].map(|cells| cells.sheet.stored.last());
+        last.row = last.row.max(last_of_target.row);
+        last.col = last.col.max(last_of_target.col);
+        let stored = Area::new(from.sheet.stored.first(), last);
         let source = Target {
             sheet: from.sheet,
-            area: without_unused_lines(from.area, from.sheet.stored),
+            area: without_unused_lines(from.area, stored),
         };
         self.check_size(&source)?;
         let Some(cut) = Cut::new(source.area, to.area.first()) else {
