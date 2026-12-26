@@ -108,6 +108,8 @@ fn an_array_expression_may_end_in_one_value_or_fail() {
             ("=ROWS(VSTACK(IF(TRUE,B1,A1:A3),1))", "2"),
             ("=ROWS(VSTACK(LET(p,A1:A3,B1),1))", "2"),
             ("=ROWS(VSTACK(LET(p,A1:A3,NA()),1))", "#N/A"),
+            ("=EXPAND(LET(p,A1:A3,B1),1,2,0)", "#N/A"),
+            ("=EXPAND(B1,1,2,0)", "#N/A"),
             ("=LAMBDA(x,IFERROR(x,0))(FILTER(A1:A3,A1:A3>99))", "0"),
             ("=LAMBDA(x,5)(FILTER(A1:A3,A1:A3>99))", "5"),
             ("=LAMBDA(x,TYPE(x))(FILTER(A1:A3,A1:A3>99))", "16"),

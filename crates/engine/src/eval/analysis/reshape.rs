@@ -697,6 +697,11 @@ fn expand(
     inputs: &Inputs,
 ) -> Result<EvalMatrix, FormulaError> {
     let source = &inputs.matrices[0];
+    // One cell with an error is that error, and VSTACK keeps it as an element.
+    if let Some(error) = source.lone_error() {
+        return Err(error);
+    }
+
     let rows = expand_size(evaluation.scalar(1), source.rows)?;
     let columns = expand_size(evaluation.scalar(2), source.columns)?;
     EvalMatrix::validate_shape(rows, columns, 1, inputs.bytes)?;
