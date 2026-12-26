@@ -13,9 +13,9 @@ use crate::eval::text_entry::TypedInput;
 use crate::store::cell_look::AlikeCells;
 use crate::store::CellStore;
 
-/// Reads a typed text for a cell that may be a text cell, in a number locale. `None` when
-/// nobody knows the locale.
-pub(crate) type ReadTyping<'r> = dyn Fn(&str, bool, &str) -> Option<TypedInput> + 'r;
+/// Reads a typed text for a cell with a number format, `None` for General, in a number locale.
+/// The answer is `None` when nobody knows the locale.
+pub(crate) type ReadTyping<'r> = dyn Fn(&str, Option<&str>, &str) -> Option<TypedInput> + 'r;
 
 impl CellStore {
     pub(super) fn typed_cells(
@@ -60,7 +60,7 @@ impl CellStore {
             .unwrap_or_else(|| self.styles.plain());
         let format = style.number_format.as_ref();
         let shown_code = format.and_then(NumberFormat::shown_code);
-        let (input, entry_code) = read_typing(text, shown_code == Some("@"), locale)?;
+        let (input, entry_code) = read_typing(text, shown_code, locale)?;
 
         let entry_format = FormatCode::new(&entry_code).filter(|_| shown_code.is_none());
         let after = entry_format.map(|code| {

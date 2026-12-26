@@ -335,8 +335,8 @@ impl Dress {
     }
 
     /// The format Excel gives a cell whose entry has these marks around
-    /// `body`: an exponent wins, then a fraction, the marks and a group
-    /// separator.
+    /// `body`: an exponent wins, then a fraction without `%`, the marks and a
+    /// group separator.
     fn format(&self, body: &str) -> EntryFormat {
         let has_decimals = body.contains('.');
         let pick = |whole, decimals| if has_decimals { decimals } else { whole };
@@ -345,7 +345,9 @@ impl Dress {
         }
 
         if let Some((_, denominator)) = body.split_once('/') {
-            return if denominator.len() > 1 {
+            return if self.percent {
+                EntryFormat::PercentDecimals
+            } else if denominator.len() > 1 {
                 EntryFormat::FractionTwoDigits
             } else {
                 EntryFormat::Fraction
