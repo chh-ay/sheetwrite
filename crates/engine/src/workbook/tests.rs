@@ -1,5 +1,6 @@
 mod copies;
 mod restore;
+mod restore_cases;
 mod restore_refusals;
 mod undo;
 

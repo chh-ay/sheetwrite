@@ -24,4 +24,4 @@ mod confirmed_changes;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod whole_store;
+pub(crate) mod whole_store;

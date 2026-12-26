@@ -349,7 +349,7 @@ fn a_redo_asks_the_locks_for_a_value_in_an_inserted_row() {
     assert_eq!(shown(&workbook), ["1", "", "2", ""]);
 }
 
-fn change_row_as_other(workbook: &mut Workbook, row: u32, edit: fn(Lines) -> LineShift) {
+pub(super) fn change_row_as_other(workbook: &mut Workbook, row: u32, edit: fn(Lines) -> LineShift) {
     let lines = Lines::new(Axis::Row, row, 1).unwrap();
     let shift = Change::Move(MoveChange::Shift {
         sheet: SheetId::new("s1").unwrap(),
