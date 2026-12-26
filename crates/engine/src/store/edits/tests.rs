@@ -16,6 +16,8 @@ use crate::store::CellStore;
 use crate::types::KIND_EMPTY;
 use crate::{translate_formula, KIND_BOOL, KIND_FORMULA};
 
+mod copies;
+mod fills;
 mod moves;
 
 const ROW_COUNT: u32 = 12;
