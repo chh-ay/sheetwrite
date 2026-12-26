@@ -349,10 +349,10 @@ impl CellStore {
 
         for _ in 0..sweeps {
             let mut converged = true;
-            // A refuted guess makes the loop void.
             let is_void = members.iter().any(|&key| {
                 converged &= self.sweep_member(key, affected, results);
-                !results.unfinished.is_run_complete()
+                self.formula_id(key)
+                    .is_some_and(|id| Self::is_sweep_void(id, results))
             });
             if converged || is_void || take_joined_members(&mut members) {
                 break;
@@ -364,6 +364,12 @@ impl CellStore {
             }
         });
         members
+    }
+
+    /// Whether the sweep of the loop of `id` is void: a member refuted a guess, or its
+    /// group started again meanwhile.
+    pub(super) fn is_sweep_void(id: FormulaId, results: &mut FormulaResults) -> bool {
+        !results.unfinished.is_run_complete() || !results.spill_pass().waits.is_fixed(id)
     }
 
     /// Evaluates `key` once in a sweep and settles its new value. Whether it

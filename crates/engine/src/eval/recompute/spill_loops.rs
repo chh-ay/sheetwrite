@@ -526,8 +526,7 @@ impl CellStore {
 
     /// Sweeps a loop from empty cells until it settles, and keeps its values for
     /// the rest of the pass, so the result doesn't depend on what the loop held
-    /// before. `false` when a member refuted a guess: the loop is found again
-    /// without it.
+    /// before. `false` when a sweep was void: the loop is found again.
     fn iterate_spill_loop(
         &mut self,
         open: &mut OpenLoop,
@@ -535,21 +534,23 @@ impl CellStore {
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) -> bool {
-        loop {
+        let enclosing = results.spill_pass().waits.swept;
+        let is_settled = loop {
             let waits = &mut results.spill_pass().waits;
             waits.swept = Some(waits.join(&open.formulas).0);
             let swept = self.sweep_from_start(open, limits, affected, results);
-            if swept.len() == open.formulas.len() || !results.unfinished.is_run_complete() {
-                break;
+            let mut formulas = open.formulas.iter();
+            let is_void = formulas.any(|&id| Self::is_sweep_void(id, results));
+            if is_void || swept.len() == open.formulas.len() {
+                break !is_void;
             }
             // What a formula reads can change with the values. One that joins has the
             // loop start over with all of them.
             let members: Vec<_> = self.formula_ids(&swept).collect();
             *open = self.open_loop(self.swept_as_one(&members, results), results);
-        }
-        results.spill_pass().waits.swept = None;
+        };
+        results.spill_pass().waits.swept = enclosing;
 
-        let is_settled = results.unfinished.is_run_complete();
         for &id in &open.formulas {
             self.note_result_change(id, results.spill_pass());
             if !is_settled {

@@ -448,6 +448,15 @@ impl CellStore {
     ) {
         while let Some((id, cause)) = sent.pop() {
             if !self.has_used(id, affected, results) {
+                // It was sent back before, but a loop that rests on it kept its result.
+                if results.spill_pass().waits.has_groups() {
+                    let mut users = self.users_of(&[id], results.spill_pass());
+                    users.retain(|&(user, _)| {
+                        results.spill_pass().waits.is_fixed(user)
+                            && self.has_used(user, affected, results)
+                    });
+                    sent.extend(users.into_iter().map(|(user, _)| (user, cause)));
+                }
                 continue;
             }
             let own_group = self.group_with_known_loop(id, results);
@@ -459,12 +468,12 @@ impl CellStore {
                 let formulas = if !waits.is_fixed(id) {
                     vec![id]
                 } else if self.circular.is_iterating() && !is_swept {
+                    self.circular.take_spill_loop_of(id);
                     waits.open_loop(id, cause)
                 } else {
                     continue;
                 };
                 for &id in &formulas {
-                    self.circular.take_spill_loop_of(id);
                     self.take_back(id, affected, results);
                 }
                 sent.append(&mut self.users_of(&formulas, results.spill_pass()));

@@ -282,22 +282,30 @@ impl CellStore {
         let cell = AbsCellKey::from_local(sheet, local);
         let filler = Self::open_filler(&self.sheets[sheet], row, column, pass);
         let results = &mut *pass.results;
-        let mut watched = results.unfinished.watched.iter();
-        let late = watched.find(|&&(area, spill)| {
+        let watched = results.unfinished.watched.iter();
+        let late = watched.filter(|&&(area, spill)| {
             area.contains(cell) && pass.affected.contains(spill) && !results.has(spill)
         });
-        let open = filler.or_else(|| late.map(|&(_, spill)| spill));
+        let mut open = filler.into_iter().chain(late.map(|&(_, spill)| spill));
+        let first = open.next();
+        // Only a search asks for all that can fill the cell.
+        let others: Vec<FormulaId> = if results.unfinished.is_search() {
+            open.collect()
+        } else {
+            Vec::new()
+        };
 
         let unfinished = &mut results.unfinished;
         if unfinished.is_watched() {
             unfinished.note_watched_read(cell);
         }
-        let Some(spill) = open else {
+        let Some(spill) = first else {
             return false;
         };
 
-        if unfinished.search.is_some() {
+        if unfinished.is_search() {
             unfinished.missing.insert(spill);
+            unfinished.missing.extend(others);
             return true;
         }
         // A spill gives up its old cells itself when it reads them.
@@ -734,6 +742,8 @@ impl CellStore {
     /// started. Of the results after the first `pulled_before`, those that still
     /// wait for a loop go too.
     fn drop_from(&self, position: usize, pulled_before: usize, results: &mut FormulaResults) {
+        let refuted = &mut results.unfinished.refuted_guess;
+        *refuted = refuted.filter(|&guess| guess < position);
         for id in results.pulled_since(pulled_before) {
             let cell = self.formula_slots.location(id);
             if cell.is_some_and(iteration::leave_pending_loop) {
