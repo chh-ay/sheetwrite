@@ -294,6 +294,7 @@ function model_extension(model: XlsxSourceDataModel): string {
 /** A kept PivotTable part: a pivot Sheetwrite cannot represent, such as one over Excel's data model. */
 const PIVOT_TABLE_PART = /^xl\/pivotTables\/pivotTable\d+\.xml$/u;
 const PIVOT_CACHE_PART = /\/pivotCacheDefinition\d+\.xml$/u;
+const QUERY_TABLE_PART = /^xl\/queryTables\/queryTable\d+\.xml$/u;
 const MODEL_PART = /^xl\/model\/[^/]+\.data$/u;
 
 /** Report that the data model in `part` isn't in the saved file as Excel wrote it. */
@@ -331,6 +332,7 @@ function drop_warning(context: XlsxCodecContext, part: string, reason: string): 
     code: "unsupported-feature",
     message: `Preserved XLSX part graph ${part} was dropped: ${reason}`,
     part,
+    ...(QUERY_TABLE_PART.test(part) ? { lost: "The query that fills a table" } : {}),
   });
 }
 
