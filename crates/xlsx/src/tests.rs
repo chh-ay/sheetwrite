@@ -29,7 +29,7 @@ fn folder(path: &str) -> PathBuf {
         .join(path)
 }
 
-fn fixture(name: &str) -> Vec<u8> {
+pub(crate) fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(folder(FIXTURES).join(name)).unwrap()
 }
 

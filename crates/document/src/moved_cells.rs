@@ -265,7 +265,7 @@ impl<T> AfterMove<T> {
         }
     }
 
-    const fn on_own_sheet(on_own_sheet: Option<T>) -> Self {
+    pub(crate) const fn on_own_sheet(on_own_sheet: Option<T>) -> Self {
         Self::Changed {
             on_own_sheet,
             on_target_sheet: None,

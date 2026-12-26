@@ -59,6 +59,18 @@ one_of! {
 /// A row or a column, and the distance into it.
 type Place = (u32, Emu);
 
+impl Anchor {
+    /// The cell under its top left corner. `None` for a fixed one, which is on no cell.
+    #[must_use]
+    pub const fn first_cell(&self) -> Option<CellPos> {
+        match self {
+            Self::Span(span) => Some(span.from.cell),
+            Self::Cell(at_cell) => Some(at_cell.corner.cell),
+            Self::Fixed(_) => None,
+        }
+    }
+}
+
 impl Corner {
     const fn place(&self, axis: Axis) -> Place {
         match axis {

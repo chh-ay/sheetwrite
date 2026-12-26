@@ -3,11 +3,15 @@ mod changed;
 use std::io::{Read, Seek};
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_document::{FileProblems, Problem, Style};
+use sheetwrite_base::sheet_name_key;
+use sheetwrite_document::{FileProblems, OnDemandObject, Problem, Style};
 
 pub use self::changed::SheetChanges;
 use crate::date_system::DateSystem;
 use crate::defined_names::{DefinedName, DefinedNames};
+use crate::drawings::read::{DrawingPart, DrawingTarget};
+use crate::drawings::SheetNames;
+use crate::drawn_objects::reader_of_frame;
 use crate::error::{Error, PackageFault, Result, SheetFault};
 use crate::formats::{Palette, Styles};
 use crate::input::Input;
@@ -42,6 +46,8 @@ pub struct WorkbookReader<F> {
     package: PackageReader<F>,
     main_part: String,
     sheets: Vec<Sheet>,
+    /// By the keys of their names.
+    sheet_places: FxHashMap<String, usize>,
     date_system: DateSystem,
     strings: SharedStrings,
     rich_errors: RichErrors,
@@ -128,10 +134,15 @@ impl<F: Read + Seek> WorkbookReader<F> {
             linked_workbooks.push(linked);
         }
 
+        let named = listed.sheets.iter().enumerate();
+        let sheet_places = named
+            .map(|(place, sheet)| (sheet_name_key(&sheet.name), place))
+            .collect();
         Ok(Self {
             package,
             main_part,
             sheets: listed.sheets,
+            sheet_places,
             date_system: listed.date_system,
             strings,
             rich_errors,
@@ -216,6 +227,38 @@ impl<F: Read + Seek> WorkbookReader<F> {
         };
 
         SheetReader::new(self.package.xml(part)?, name, shared).map(Some)
+    }
+}
+
+impl<F: Read + Seek> WorkbookReader<F> {
+    /// What floats over the cells of the sheet at `index`, from the lowest to the highest. Read it
+    /// after the sheet, whose rows and columns say how large some objects are.
+    pub fn drawn_objects(
+        &mut self,
+        index: usize,
+        target: &mut DrawingTarget<'_>,
+        problems: &mut FileProblems,
+    ) -> Result<Vec<OnDemandObject>> {
+        let Some(Sheet {
+            part: Some(sheet_part),
+            ..
+        }) = self.sheets.get(index)
+        else {
+            return Ok(Vec::new());
+        };
+
+        let relationships = self.package.relationships(sheet_part)?;
+        let Some(part) = related_part(&relationships, "drawing") else {
+            return Ok(Vec::new());
+        };
+
+        let sheets = SheetNames {
+            places: &self.sheet_places,
+            ids: target.sheet_ids,
+            own: index,
+        };
+        let drawing = DrawingPart::open(&mut self.package, part, sheets)?;
+        drawing.objects(&mut self.package, reader_of_frame, target, problems)
     }
 }
 

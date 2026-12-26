@@ -736,6 +736,7 @@ fn undoing_a_move_restores_every_object() {
         assert!(rules::check(
             document.objects(),
             document.images(),
+            document.contents(),
             &outcome.previous_objects
         )
         .is_ok());

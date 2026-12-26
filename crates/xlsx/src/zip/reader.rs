@@ -62,6 +62,17 @@ impl<F: Read + Seek> Archive<F> {
         self.entries.iter().map(|entry| entry.name.as_str())
     }
 
+    pub(crate) fn own_name(&self, name: &str) -> Option<&str> {
+        let index = self.place_of(name)?;
+        Some(&self.entries[index].name)
+    }
+
+    fn place_of(&self, name: &str) -> Option<usize> {
+        self.entries
+            .binary_search_by(|entry| compare_part_names(&entry.name, name))
+            .ok()
+    }
+
     /// All entries with their raw bytes, in the order in which they lie in the file.
     pub(crate) fn raw_entries(&mut self) -> Result<Vec<RawEntry>> {
         let end = EndRecord::find(&mut self.file)?;
@@ -105,10 +116,7 @@ impl<F: Read + Seek> Archive<F> {
     }
 
     pub(crate) fn part(&mut self, name: &str) -> Result<Option<PartReader<'_, F>>> {
-        let found = self
-            .entries
-            .binary_search_by(|entry| compare_part_names(&entry.name, name));
-        let Ok(index) = found else {
+        let Some(index) = self.place_of(name) else {
             return Ok(None);
         };
 
@@ -167,6 +175,11 @@ impl<F> PartReader<'_, F> {
     #[must_use]
     pub fn name(&self) -> &str {
         &self.entry.name
+    }
+
+    /// As the archive declares it. Reading fails for a part of another size.
+    pub(crate) const fn inflated_bytes(&self) -> usize {
+        usize_from_u32(self.entry.inflated_bytes)
     }
 }
 

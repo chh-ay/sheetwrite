@@ -47,6 +47,7 @@ impl Planner<'_> {
             let object = DocumentObject::read_new(given.object_type, &id, &given.fields)
                 .map_err(|error| self.unreadable_object("", &error))?;
 
+            check_kept_content(None, &object)?;
             check_cells(place.sheet.as_ref(), &object)?;
             return self.put_object(&place, &id, EditedObject::New(object));
         };
@@ -61,6 +62,7 @@ impl Planner<'_> {
             return Ok(());
         }
 
+        check_kept_content(Some(&before), patch.whole())?;
         check_cells(place.sheet.as_ref(), patch.whole())?;
         let id = before.id().clone();
         self.put_object(&place, &id, EditedObject::Changed { before, patch })
@@ -175,6 +177,19 @@ impl Planner<'_> {
             error,
         ))
     }
+}
+
+/// Nobody here can check what a file had, so no edit makes or changes it.
+fn check_kept_content(
+    before: Option<&DocumentObject>,
+    after: &DocumentObject,
+) -> Result<(), Refusal> {
+    if before.and_then(DocumentObject::from_file) == after.from_file() {
+        return Ok(());
+    }
+
+    let message = "Only opening a file brings content that Sheetwrite doesn't read.";
+    Err(Box::new(Problem::new(ProblemCode::InvalidEdit, message)))
 }
 
 /// An object can reach past the last cell of a sheet, as a whole column does, but it has

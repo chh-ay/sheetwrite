@@ -4,6 +4,7 @@ use std::ops::Range;
 use miniz_oxide::deflate::core::{compress, CompressorOxide, TDEFLFlush, TDEFLStatus};
 use miniz_oxide::deflate::CompressionLevel;
 use miniz_oxide::DataFormat;
+use rustc_hash::FxHashSet;
 
 use super::checksum::{Checksum, ChecksumTables};
 use super::{
@@ -12,7 +13,6 @@ use super::{
 };
 use crate::error::{Result, ZipFault};
 use crate::limits::Limits;
-use crate::part_name::compare_part_names;
 use sheetwrite_base::number_conversion::u64_from_usize;
 
 const COMPRESSED_BYTES: usize = 64 * 1024;
@@ -30,15 +30,13 @@ pub(crate) struct ArchiveWriter<W> {
     offset: u64,
     limits: Limits,
     inflated_bytes: u64,
-    written: Vec<WrittenEntry>,
+    /// In lower case, because names that differ only there are the same.
+    names: FxHashSet<String>,
+    /// What the directory at the end says about each entry.
+    records: Vec<Vec<u8>>,
     compressor: Box<CompressorOxide>,
     compressed: Vec<u8>,
     tables: ChecksumTables,
-}
-
-struct WrittenEntry {
-    name: Option<String>,
-    record: Vec<u8>,
 }
 
 /// To be copied byte for byte.
@@ -76,7 +74,8 @@ impl<W: Write> ArchiveWriter<W> {
             offset: 0,
             limits,
             inflated_bytes: 0,
-            written: Vec::new(),
+            names: FxHashSet::default(),
+            records: Vec::new(),
             compressor: Box::new(CompressorOxide::with_format_and_level(
                 DataFormat::Raw,
                 CompressionLevel::DefaultLevel,
@@ -88,11 +87,7 @@ impl<W: Write> ArchiveWriter<W> {
 
     /// Starts an entry under `name` as it stands in the archive: a part's name percent-encoded.
     pub(crate) fn start(mut self, name: String) -> Result<EntryWriter<W>> {
-        let repeated = |entry: &WrittenEntry| {
-            let written_name = entry.name.as_ref();
-            written_name.is_some_and(|written| compare_part_names(written, &name).is_eq())
-        };
-        if self.written.iter().any(repeated) {
+        if !self.names.insert(name.to_ascii_lowercase()) {
             return Err(ZipFault::Name.into());
         }
 
@@ -133,23 +128,22 @@ impl<W: Write> ArchiveWriter<W> {
         }
 
         self.offset += copied;
-        self.written.push(WrittenEntry {
-            name: entry.name,
-            record,
-        });
+        self.names
+            .extend(entry.name.map(|name| name.to_ascii_lowercase()));
+        self.records.push(record);
         Ok(())
     }
 
     pub(crate) fn finish(mut self) -> Result<W> {
         let directory_offset = zip_size(self.offset)?;
         let mut directory = Vec::new();
-        for entry in &self.written {
-            directory.extend_from_slice(&entry.record);
+        for record in &self.records {
+            directory.extend_from_slice(record);
         }
 
         let directory_bytes = zip_size(u64_from_usize(directory.len()))?;
         // `u16::MAX` would announce a ZIP64 record.
-        let entry_count = u16::try_from(self.written.len())
+        let entry_count = u16::try_from(self.records.len())
             .ok()
             .filter(|count| *count < u16::MAX)
             .ok_or(io::ErrorKind::FileTooLarge)
@@ -245,10 +239,7 @@ impl<W: Write> EntryWriter<W> {
         record.extend_from_slice(self.name.as_bytes());
 
         self.archive.inflated_bytes += self.inflated_bytes;
-        self.archive.written.push(WrittenEntry {
-            name: Some(self.name),
-            record,
-        });
+        self.archive.records.push(record);
         Ok(self.archive)
     }
 }

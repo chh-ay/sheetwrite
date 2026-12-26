@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 use sheetwrite_base::a1_notation::write_area;
 use sheetwrite_base::Area;
 
+use super::kept_element::CheckedXml;
 use super::text::push_escaped;
 use super::XML_DECLARATION;
 use crate::distinct_texts::DistinctTexts;
@@ -48,7 +49,7 @@ macro_rules! whole_numbers {
         }
     )*};
 }
-whole_numbers!(u8, i8, u32, usize);
+whole_numbers!(u8, i8, u32, u64, usize);
 
 /// An element that takes attributes. It ends by itself when it goes out of scope.
 pub(crate) struct OpenTag<'x>(Unfinished<'x>);
@@ -157,6 +158,10 @@ impl Element<'_> {
         if !xml.is_empty() {
             self.0.content().push_str(xml);
         }
+    }
+
+    pub(crate) fn kept(&mut self, element: &CheckedXml) {
+        self.0.content().push_str(element.as_str());
     }
 
     /// For the functions of `sheet/written_cell.rs`.

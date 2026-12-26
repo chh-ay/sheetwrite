@@ -75,6 +75,7 @@ macro_rules! object_kinds {
                 ConditionalFormat(Box<crate::conditional_format::ConditionalFormat>) = "conditionalFormat" on Sheet, moved by NamedSheets,
                 NamedView(crate::named_view::NamedView) = "namedView" on Sheet, moved by AnySheet,
                 Picture(Box<crate::picture::Picture>) = "picture" on Sheet, moved by AnySheet,
+                KeptFrame(Box<crate::kept_frame::KeptFrame>) = "keptFrame" on Sheet, moved by AnySheet,
                 SparklineGroup(Box<crate::sparkline::SparklineGroup>) = "sparklineGroup" on Sheet, moved by AnySheet,
                 Chart(Box<crate::chart::Chart>) = "chart" on Sheet, moved by AnySheet,
                 Slicer(Box<crate::slicer::Slicer>) = "slicer" on Sheet, moved by AnySheet,
@@ -88,6 +89,7 @@ macro_rules! object_kinds {
                 StoredTable(crate::data_model::StoredTable) = "storedTable" on Workbook, moved by AnySheet,
                 SavedQuery(Box<crate::saved_query::SavedQuery>) = "savedQuery" on Workbook, moved by AnySheet,
                 Pivot(Box<crate::pivot::Pivot>) = "pivot" on Workbook, moved by AnySheet,
+                KeptPart(Box<crate::kept_part::KeptPart>) = "keptPart" on Sheet | Workbook, moved by ItsOwnSheet,
             }
         }
     };

@@ -27,6 +27,7 @@ impl InCopy {
             ObjectType::SparklineGroup => Self::StaysBehind("sparklines"),
             ObjectType::Table => Self::StaysBehind("tables"),
             ObjectType::Picture => Self::StaysBehind("pictures"),
+            ObjectType::KeptFrame => Self::StaysBehind("shapes"),
             ObjectType::Chart => Self::StaysBehind("charts"),
             ObjectType::Slicer => Self::StaysBehind("slicers"),
             ObjectType::Timeline => Self::StaysBehind("timelines"),
@@ -41,7 +42,8 @@ impl InCopy {
             | ObjectType::Hierarchy
             | ObjectType::StoredTable
             | ObjectType::SavedQuery
-            | ObjectType::Pivot => Self::NotOfCells,
+            | ObjectType::Pivot
+            | ObjectType::KeptPart => Self::NotOfCells,
         }
     }
 }

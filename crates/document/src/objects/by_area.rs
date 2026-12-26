@@ -201,6 +201,7 @@ fn for_each_on_demand_area(object: &OnDemandObject, visit: &mut dyn FnMut(Area))
         }
         OnDemandObject::NamedView(_)
         | OnDemandObject::Picture(_)
+        | OnDemandObject::KeptFrame(_)
         | OnDemandObject::Chart(_)
         | OnDemandObject::Slicer(_)
         | OnDemandObject::Timeline(_)
@@ -212,7 +213,8 @@ fn for_each_on_demand_area(object: &OnDemandObject, visit: &mut dyn FnMut(Area))
         | OnDemandObject::Hierarchy(_)
         | OnDemandObject::StoredTable(_)
         | OnDemandObject::SavedQuery(_)
-        | OnDemandObject::Pivot(_) => return,
+        | OnDemandObject::Pivot(_)
+        | OnDemandObject::KeptPart(_) => return,
     };
 
     areas.as_slice().iter().copied().for_each(visit);

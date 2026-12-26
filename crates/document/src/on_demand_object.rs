@@ -9,9 +9,11 @@ use std::fmt;
 
 use crate::anchor::Anchor;
 use crate::areas::Areas;
+use crate::contents::ContentId;
 use crate::formula::FormulaChange;
 use crate::ids::{ObjectId, ObjectScope};
-use crate::images::ImageId;
+use crate::kept_frame::{Original, SealedFrame};
+use crate::kept_part::{KeptPart, SealedPiece};
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, OwnFormulas, WithoutMissingSheets};
 use crate::object_type::{object_kinds, ObjectType};
 use crate::record::{
@@ -25,7 +27,8 @@ trait OnDemand {
     fn object_type(&self) -> ObjectType;
     fn id(&self) -> &ObjectId;
     fn set_id(&mut self, id: ObjectId);
-    fn image_id(&self) -> Option<ImageId>;
+    fn image_id(&self) -> Option<ContentId>;
+    fn content_ids(&self) -> Vec<ContentId>;
     fn boxed_clone(&self) -> BoxedOnDemandObject;
     fn equals(&self, other: &OnDemandObject) -> bool;
     fn read_onto(&self, text: &str) -> Result<ReadFields<BoxedOnDemandObject>, RecordError>;
@@ -88,12 +91,16 @@ macro_rules! on_demand_objects {
                 }
             }
 
-            fn image_id(&self) -> Option<ImageId> {
+            fn image_id(&self) -> Option<ContentId> {
                 if let Self::Picture(picture) = self {
                     Some(picture.image_id)
                 } else {
                     None
                 }
+            }
+
+            fn content_ids(&self) -> Vec<ContentId> {
+                content_ids(self)
             }
 
             fn boxed_clone(&self) -> BoxedOnDemandObject {
@@ -248,6 +255,59 @@ macro_rules! on_demand_objects {
 
 object_kinds!(on_demand_objects);
 
+/// What an object has from a file and nobody here reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FromFile<'o> {
+    Frame(&'o SealedFrame),
+    Original(&'o Original),
+    Part(&'o KeptPart),
+}
+
+impl<'o> FromFile<'o> {
+    pub(crate) const fn piece(self) -> &'o SealedPiece {
+        match self {
+            Self::Frame(frame) => &frame.piece,
+            Self::Original(original) => &original.frame.piece,
+            Self::Part(part) => &part.piece,
+        }
+    }
+}
+
+/// The bytes that a saved file needs.
+fn content_ids(object: &OnDemandObject) -> Vec<ContentId> {
+    let kept = object.from_file().map(FromFile::piece);
+    let of_piece = kept.into_iter().flat_map(SealedPiece::content_ids);
+    of_piece.chain(object.image_id()).collect()
+}
+
+impl OnDemandObject {
+    /// A type that keeps something says so here, or its bytes are lost and any edit could bring
+    /// them.
+    pub(crate) fn from_file(&self) -> Option<FromFile<'_>> {
+        match self {
+            Self::Picture(picture) => picture.original.as_deref().map(FromFile::Original),
+            Self::KeptFrame(kept) => Some(FromFile::Frame(&kept.frame)),
+            Self::KeptPart(part) => Some(FromFile::Part(part)),
+            Self::ValidationRule(_)
+            | Self::ConditionalFormat(_)
+            | Self::NamedView(_)
+            | Self::SparklineGroup(_)
+            | Self::Chart(_)
+            | Self::Slicer(_)
+            | Self::Timeline(_)
+            | Self::DashboardItem(_)
+            | Self::Relationship(_)
+            | Self::Measure(_)
+            | Self::CalculatedColumn(_)
+            | Self::DateTable(_)
+            | Self::Hierarchy(_)
+            | Self::StoredTable(_)
+            | Self::SavedQuery(_)
+            | Self::Pivot(_) => None,
+        }
+    }
+}
+
 pub struct BoxedOnDemandObject(Box<dyn OnDemand>);
 
 impl fmt::Debug for BoxedOnDemandObject {
@@ -278,8 +338,12 @@ impl BoxedOnDemandObject {
         self.0.set_id(id);
     }
 
-    pub(crate) fn image_id(&self) -> Option<ImageId> {
+    pub(crate) fn image_id(&self) -> Option<ContentId> {
         self.0.image_id()
+    }
+
+    pub(crate) fn content_ids(&self) -> Vec<ContentId> {
+        self.0.content_ids()
     }
 
     pub(crate) fn read_onto(&self, text: &str) -> Result<ReadFields<Self>, RecordError> {

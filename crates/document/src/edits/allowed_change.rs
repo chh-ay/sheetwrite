@@ -34,6 +34,7 @@ use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::objects::for_each_area;
+use crate::on_demand_object::OnDemandObject;
 use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
 use crate::sheet_protection::SheetAction;
@@ -112,6 +113,15 @@ impl EditedObject {
         }
     }
 
+    /// Whether it was there and has "Locked" turned off.
+    fn was_unlocked(&self) -> bool {
+        match self.before().and_then(DocumentObject::on_demand) {
+            Some(OnDemandObject::Picture(picture)) => picture.is_unlocked,
+            Some(OnDemandObject::KeptFrame(kept)) => kept.is_unlocked,
+            Some(_) | None => false,
+        }
+    }
+
     /// The cells that it is on before or after the edit.
     fn areas(&self) -> Vec<Area> {
         let (mut areas, mut after) = (Vec::new(), Vec::new());
@@ -167,7 +177,8 @@ impl EditedObject {
                 ProblemCode::EditNotSupported,
                 "Objects of this type can't be edited here yet.",
             )],
-            (LocksOfObject::Sheet(_), _) | (LocksOfObject::ItsCells { .. }, None) => Vec::new(),
+            (LocksOfObject::Sheet(_) | LocksOfObject::None, _)
+            | (LocksOfObject::ItsCells { .. }, None) => Vec::new(),
         }
     }
 
@@ -205,6 +216,8 @@ enum LocksOfObject {
     ItsPermission,
     /// Only whether a protected sheet allows it.
     Sheet(SheetAction),
+    /// The object has "Locked" turned off.
+    None,
     /// Nobody has decided it yet.
     Unknown,
 }
@@ -214,7 +227,7 @@ impl LocksOfObject {
         match self {
             Self::ItsCells { action, .. } => action,
             Self::Sheet(action) => Some(action),
-            Self::ItsPermission | Self::Unknown => None,
+            Self::ItsPermission | Self::None | Self::Unknown => None,
         }
     }
 }
@@ -259,11 +272,16 @@ fn locks_of(object: &EditedObject) -> LocksOfObject {
         ObjectType::ConditionalFormat => its_cells(AskedLocks::Format, None),
         ObjectType::ProtectedRange => LocksOfObject::ItsPermission,
         ObjectType::Note => LocksOfObject::Sheet(SheetAction::EditObjects),
+        // Recorded for pictures and text boxes: only a new one asks the sheet if this one
+        // isn't locked itself.
+        ObjectType::Picture | ObjectType::KeptFrame if object.was_unlocked() => LocksOfObject::None,
+        ObjectType::Picture | ObjectType::KeptFrame => {
+            LocksOfObject::Sheet(SheetAction::EditObjects)
+        }
         ObjectType::SpillHolder
         | ObjectType::Table
         | ObjectType::DefinedName
         | ObjectType::NamedView
-        | ObjectType::Picture
         | ObjectType::SparklineGroup
         | ObjectType::Chart
         | ObjectType::Slicer
@@ -276,7 +294,8 @@ fn locks_of(object: &EditedObject) -> LocksOfObject {
         | ObjectType::Hierarchy
         | ObjectType::StoredTable
         | ObjectType::SavedQuery
-        | ObjectType::Pivot => LocksOfObject::Unknown,
+        | ObjectType::Pivot
+        | ObjectType::KeptPart => LocksOfObject::Unknown,
     }
 }
 

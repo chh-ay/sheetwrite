@@ -3,9 +3,9 @@
 mod steps;
 
 use sheetwrite_document::{
-    apply_edits, apply_undo, check_edits, AllowedChange, Change, ChangeRefusal, Direction, Edit,
-    EditOptions, EditResult, NewIds, OthersChange, Permissions, StepAfter, UndoList, UndoOptions,
-    UndoStep,
+    apply_edits, apply_undo, check_edits, AllowedChange, Change, ChangeRefusal, ContentId,
+    Direction, Edit, EditOptions, EditResult, ImageRefusal, NewIds, NewImage, OthersChange,
+    Permissions, StepAfter, UndoList, UndoOptions, UndoStep,
 };
 
 use crate::shown_numbers::NumberFormatter;
@@ -71,6 +71,12 @@ impl Workbook {
             |workbook| check_edits(edits, workbook, options),
         )
         .0
+    }
+
+    /// Gives the id by which a picture names the image. It is no edit: nobody sees the image
+    /// before a picture shows it, and there is nothing to undo.
+    pub fn add_image(&mut self, image: NewImage) -> Result<ContentId, ImageRefusal> {
+        self.store.add_image(image)
     }
 
     /// Takes back the person's last edit. Cells that are locked before and after it stay as

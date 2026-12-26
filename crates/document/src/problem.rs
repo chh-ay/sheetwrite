@@ -86,6 +86,8 @@ choice! {
         PivotsReadDifferentSources = "pivots-read-different-sources",
         OverlapsDashboardItem = "overlaps-dashboard-item",
         ImageNotFound = "image-not-found",
+        ContentNotFound = "content-not-found",
+        KeptPartIsDamaged = "kept-part-is-damaged",
         /// Text with formatting of its own inside the cell; only the text is kept.
         RichText = "rich-text",
         /// A reading aid over the text, as Japanese workbooks have.
@@ -147,6 +149,13 @@ choice! {
         SheetProtectionNotRead = "sheet-protection-not-read",
         /// Rules and merged cells, against which Excel would check an edit.
         EditRulesNotRead = "edit-rules-not-read",
+        /// Something in a drawing that no file can have in this form.
+        DrawingNotSaved = "drawing-not-saved",
+        /// A connector ends at a chart or picture that is written anew.
+        ConnectorEnd = "connector-end",
+        /// Excel showed or did more with the object than Sheetwrite knows, such as a macro. After a
+        /// change of the object that can't be saved with it.
+        OriginalNotKept = "original-not-kept",
     }
 }
 
@@ -223,7 +232,9 @@ impl ProblemCode {
             | Self::PivotHasProblem
             | Self::PivotsReadDifferentSources
             | Self::OverlapsDashboardItem
-            | Self::ImageNotFound => ProblemSeverity::Error,
+            | Self::ImageNotFound
+            | Self::ContentNotFound
+            | Self::KeptPartIsDamaged => ProblemSeverity::Error,
             Self::CircularReference
             | Self::SavedResultDiffers
             | Self::NotChecked
@@ -257,7 +268,10 @@ impl ProblemCode {
             | Self::PivotTableNotRead
             | Self::ExcelNameNotRead
             | Self::SheetProtectionNotRead
-            | Self::EditRulesNotRead => ProblemSeverity::Warning,
+            | Self::EditRulesNotRead
+            | Self::DrawingNotSaved
+            | Self::ConnectorEnd
+            | Self::OriginalNotKept => ProblemSeverity::Warning,
             Self::NoSavedResult | Self::NoChange => ProblemSeverity::Info,
         }
     }
@@ -277,6 +291,9 @@ impl ProblemCode {
                 | Self::ContentNotRead
                 | Self::SheetProtectionNotRead
                 | Self::EditRulesNotRead
+                | Self::DrawingNotSaved
+                | Self::ConnectorEnd
+                | Self::OriginalNotKept
         ) {
             return AffectedFormulas::None;
         }
@@ -369,7 +386,11 @@ impl ProblemCode {
             Self::PivotsReadDifferentSources => "Choose pivot tables with one source.",
             Self::OverlapsDashboardItem => "Choose a free place.",
             Self::ImageNotFound => "Add the image first.",
-            Self::RichText | Self::PhoneticText => "Keep the original file if you need it.",
+            Self::ContentNotFound => "Add the bytes first.",
+            Self::KeptPartIsDamaged => "Open the original file again.",
+            Self::RichText | Self::PhoneticText | Self::DrawingNotSaved => {
+                "Keep the original file if you need it."
+            }
             Self::DateText => "Type the date again.",
             Self::UnknownErrorValue => "Check the cell in Excel.",
             Self::DataTable => "Keep the original file if you need it to recalculate.",
@@ -390,6 +411,8 @@ impl ProblemCode {
             Self::RefusedFormula => "Correct the formula and save again.",
             Self::LiveDataFormula => "Enter the formula again in Excel.",
             Self::GettingData => "Wait until the data is there, and save again.",
+            Self::ConnectorEnd => "Connect it again in Excel.",
+            Self::OriginalNotKept => "Undo the change to keep it.",
             Self::ContentNotRead | Self::CalculationContentNotRead | Self::HiddenRowsNotRead | Self::PivotTableNotRead | Self::ExcelNameNotRead | Self::SheetProtectionNotRead | Self::EditRulesNotRead => "Look at them in Excel.",
         }
     }
