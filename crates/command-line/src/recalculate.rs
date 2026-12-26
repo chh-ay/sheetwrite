@@ -72,7 +72,7 @@ pub(crate) fn run(asked: &RecalculationArguments) -> Result<Outcome, Failure> {
     };
     let report = RecalculationReport {
         file: workbook.name.clone(),
-        saved_to,
+        saved_to: saved_to.clone(),
         results: ChangedResults::of(&calculation, asked.calculation.limit),
     };
 
@@ -80,6 +80,7 @@ pub(crate) fn run(asked: &RecalculationArguments) -> Result<Outcome, Failure> {
         status: ExitStatus::Done,
         report: Box::new(report),
         missing_zone: calculation.missing_zone,
+        saved_to,
     })
 }
 

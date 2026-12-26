@@ -37,13 +37,6 @@ checked_list! {
     Problems of Problem, up to LISTED_MAX
 }
 
-impl Problems {
-    pub(super) fn first_of(mut problems: Vec<Problem>) -> Self {
-        problems.truncate(LISTED_MAX);
-        Self(problems)
-    }
-}
-
 record! {
     OmittedCounts {
         written_cells: Option<u32> = "writtenCells",

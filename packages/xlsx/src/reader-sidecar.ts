@@ -86,6 +86,8 @@ export interface SheetwriteMetadata {
   readonly formatsFromType: ReadonlySet<Column>;
   /** The pivots of `snapshot` that 0.8 left out of the file, though it could have them now. */
   readonly pivotsLeftOut: ReadonlySet<PivotDefinition>;
+  /** Another program has saved the file since. It may have moved cells, and deleted things on purpose. */
+  readonly savedByOthers: boolean;
 }
 
 export function metadataFromSheet(
@@ -118,6 +120,7 @@ export function metadataFromSheet(
         snapshot: read.snapshot,
         formatsFromType: formats_from_type,
         pivotsLeftOut: pivotsLeftOutByVersion1(saved, read.snapshot),
+        savedByOthers: !sheet.beginsAsMetadata,
       };
     }
     reason = read.fault;
