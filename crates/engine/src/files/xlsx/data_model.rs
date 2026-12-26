@@ -2,10 +2,10 @@
 //! Excel file, which has only names. Only the engine can do it, because the names stand in DAX, too.
 
 use sheetwrite_document::{
-    CalculatedColumn, ColumnId, DateTable, DaxFormula, Document, DocumentRefusal, Hierarchy,
-    HierarchyLevels, MadeBy, Measure, ModelColumn, ModelName, ObjectChange, ObjectChanges,
-    ObjectId, ObjectRefusal, ObjectScope, ObjectType, OnDemandObject, Problem, ProblemCode,
-    ProblemObject, Relationship,
+    CalculatedColumn, ChangeError, ColumnId, DateTable, DaxFormula, Document, DocumentObject,
+    DocumentRefusal, Hierarchy, HierarchyLevels, MadeBy, Measure, ModelColumn, ModelName,
+    ObjectChange, ObjectChanges, ObjectId, ObjectRefusal, ObjectScope, ObjectType, OnDemandObject,
+    Problem, ProblemCode, ProblemObject, Relationship,
 };
 use sheetwrite_xlsx::{
     ColumnName, Definitions, FormulaDefinition, HierarchyDefinition, RelationshipDefinition,
@@ -15,23 +15,24 @@ use sheetwrite_xlsx::{
 use crate::calc::same_name;
 use crate::dax::names::DaxName;
 use crate::dax::{check_dax_syntax, with_dax_names};
+use crate::families::{is_loaded, is_resident, Module};
 
 /// A table of the model: one on a sheet, or one that only the model holds.
 #[derive(Debug, Clone)]
-pub(crate) struct ModelTable {
-    pub(crate) id: ObjectId,
+pub struct ModelTable {
+    pub id: ObjectId,
     /// What formulas here call it.
-    pub(crate) name: String,
+    pub name: String,
     /// What Excel's model calls it. A query that fills a table on a sheet has a name of its own.
-    pub(crate) excel_name: String,
+    pub excel_name: String,
     /// Without the calculated ones.
-    pub(crate) columns: Vec<TableColumn>,
+    pub columns: Vec<TableColumn>,
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct TableColumn {
-    pub(crate) id: ColumnId,
-    pub(crate) name: String,
+pub struct TableColumn {
+    pub id: ColumnId,
+    pub name: String,
 }
 
 /// What a workbook's data model holds besides its tables.
@@ -44,6 +45,61 @@ pub(crate) struct ModelObjects {
     pub(crate) hierarchies: Vec<Hierarchy>,
 }
 
+impl ModelObjects {
+    fn of(document: &Document) -> Self {
+        let mut all = Self::default();
+        let scope = ObjectScope::Workbook;
+        let types = [
+            ObjectType::Relationship,
+            ObjectType::Measure,
+            ObjectType::CalculatedColumn,
+            ObjectType::DateTable,
+            ObjectType::Hierarchy,
+        ];
+        let lists = types.map(|object_type| document.objects().iter(&scope, object_type));
+        for object in lists
+            .into_iter()
+            .flatten()
+            .filter_map(DocumentObject::on_demand)
+        {
+            match object {
+                OnDemandObject::Relationship(one) => all.relationships.push(one.clone()),
+                OnDemandObject::Measure(one) => all.measures.push(one.clone()),
+                OnDemandObject::CalculatedColumn(one) => all.calculated_columns.push(one.clone()),
+                OnDemandObject::DateTable(one) => all.date_tables.push(one.clone()),
+                OnDemandObject::Hierarchy(one) => all.hierarchies.push(one.clone()),
+                _ => {}
+            }
+        }
+        all
+    }
+}
+
+/// The model of a file as a document that has nothing else, and what of it can't be used here.
+/// `saved` has the objects that this program wrote beside Excel's model, as changes. `None` while
+/// the code for it isn't loaded.
+///
+/// # Errors
+///
+/// `saved` breaks a rule of the document. Without its ids, other objects would lose this model's.
+pub fn model_from_excel(
+    definitions: &Definitions,
+    tables: &[ModelTable],
+    saved: &str,
+) -> Option<Result<(Document, Vec<Problem>), ChangeError>> {
+    if !is_loaded(Module::Objects) || !is_resident(Module::Dax) {
+        return None;
+    }
+
+    let mut document = Document::default();
+    Some(document.change_from_json(saved).map(|_| {
+        let ReadModel {
+            document, problems, ..
+        } = read_model(definitions, tables, &ModelObjects::of(&document));
+        (document, problems)
+    }))
+}
+
 /// Characters that the names of Excel's files inside the model can't have.
 const NOT_IN_FILE_NAMES: [char; 10] = ['\\', '/', ':', '*', '?', '"', '<', '>', '|', '.'];
 
@@ -53,8 +109,6 @@ struct FromExcel<'a> {
     tables: &'a [ModelTable],
     /// What this program saved beside Excel's model: from here an object has its old id.
     saved: &'a ModelObjects,
-    /// Has only the objects of the model, to ask its rules.
-    document: Document,
     read: ReadModel,
 }
 
@@ -62,13 +116,15 @@ struct FromExcel<'a> {
 #[derive(Debug, Default)]
 pub(crate) struct ReadModel {
     pub(crate) objects: ModelObjects,
+    /// Has the same objects and nothing else. Its rules decide what can be used.
+    document: Document,
     /// What can't be used, as the file has it. A file that is written anew has to have it again.
     pub(crate) unread: Definitions,
     /// Why, for each of them.
     pub(crate) problems: Vec<Problem>,
 }
 
-pub(crate) fn objects_from_excel(
+pub(crate) fn read_model(
     definitions: &Definitions,
     tables: &[ModelTable],
     saved: &ModelObjects,
@@ -76,7 +132,6 @@ pub(crate) fn objects_from_excel(
     let mut reader = FromExcel {
         tables,
         saved,
-        document: Document::default(),
         read: ReadModel::default(),
     };
     reader.read(definitions);
@@ -159,7 +214,8 @@ impl FromExcel<'_> {
                 object: into_object(object.clone()).into(),
             };
             let changes = ObjectChanges::new(vec![change]).unwrap_or_default();
-            self.document
+            self.read
+                .document
                 .change_tabs_and_objects(Vec::new(), changes, MadeBy::ThisPerson)
                 .map_err(|refusal| unused(what, reason(&refusal)))?;
             Ok(object)

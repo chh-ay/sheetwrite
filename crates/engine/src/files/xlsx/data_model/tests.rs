@@ -91,7 +91,7 @@ fn a_model_comes_back_from_the_names_of_a_file_as_it_was() {
         "VAR Loaded2 = 1 RETURN SUMX('Größe', Loaded2) + COUNTA('Größe'[Area])"
     );
 
-    let read = objects_from_excel(&written, &tables, &objects());
+    let read = read_model(&written, &tables, &objects());
     assert_eq!(read.objects, objects());
     assert_eq!(messages(&read.problems), [""; 0]);
 }
@@ -127,7 +127,7 @@ fn an_object_of_a_file_that_cannot_be_used_costs_only_itself() {
         ],
         ..Definitions::default()
     };
-    let read = objects_from_excel(&definitions, &tables(), &objects());
+    let read = read_model(&definitions, &tables(), &objects());
 
     // `measure-1` belongs to a measure that was saved beside the model.
     let measures: Vec<_> = read

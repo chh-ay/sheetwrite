@@ -10,7 +10,8 @@ import {
 } from "./engine.js";
 import { SheetwriteError } from "./errors.js";
 import { PageTurns } from "./page-turns.js";
-import type { StoredColumnType, StoredTable } from "./types/data-model.js";
+import { slopModelChanges, slopModelOf } from "./store/data-model.slop.js";
+import type { DataModel, StoredColumnType, StoredTable } from "./types/data-model.js";
 import { DEFAULT_XLSX_RESOURCE_LIMITS } from "./xlsx-resource-limits.js";
 
 /** A column of a model table as Excel stores it: a number for each row, and each distinct value once. */
@@ -28,6 +29,15 @@ export interface ExcelModelColumn {
 export interface ArrivedTable {
   readonly table: StoredTable;
   readonly rows: StoredTableImport;
+}
+
+/** A table of the workbook that Excel's model has, by its name there. */
+export interface SlopModelTable {
+  readonly id: string;
+  readonly name: string;
+  readonly excelName: string;
+  /** Without the calculated ones. */
+  readonly columns: readonly { readonly id: string; readonly name: string }[];
 }
 
 /** Whether the engine refused the part or something in it, and not that the engine stopped. */
@@ -78,6 +88,34 @@ export class OpenExcelModel {
   /** Whether Sheetwrite wrote the model and Excel hasn't loaded it since. */
   isFromSheetwrite(): boolean {
     return this.#call((model) => model.isFromSheetwrite());
+  }
+
+  /**
+   * The relationships, measures, calculated columns, date tables and hierarchies, with the ids
+   * that they have in `saved`, and a sentence for each one that can't be used here.
+   */
+  async slopObjects(
+    tables: readonly SlopModelTable[],
+    saved: DataModel | undefined,
+  ): Promise<{ readonly model: DataModel; readonly problems: readonly string[] }> {
+    await loadEngineFamilies(["dax", "objects"]);
+    return this.#call((model) => {
+      const known = new (availableEngine().ExcelModelTables)();
+      try {
+        for (const { id, name, excelName, columns } of tables) {
+          const ids = columns.map((column) => column.id);
+          const names = columns.map((column) => column.name);
+          // What names a table without a usable ID is told as a problem.
+          known.add(id, name, excelName, ids, names);
+        }
+        const read = model.objects(known, slopModelChanges(saved));
+        if (read === undefined) throw new Error("The code for the data model isn't loaded");
+        const [changes = "[]", ...problems] = read;
+        return { model: slopModelOf(changes), problems };
+      } finally {
+        known.free();
+      }
+    });
   }
 
   /** The files whose path `isWanted` accepts, unpacked. Folders end with `\`. */

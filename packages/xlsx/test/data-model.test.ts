@@ -707,16 +707,16 @@ it("imports the measures of Excel's model part, as far as the measure language e
       table: table_names.get(table),
     })),
   ).toEqual([
-    { id: "excel-measure-1", name: "Total", table: "Orders", formula: "=SUM(Orders[Amount])" },
+    { id: "measure-1", name: "Total", table: "Orders", formula: "=SUM(Orders[Amount])" },
     {
-      id: "excel-measure-2",
+      id: "measure-2",
       name: "East total",
       table: "Customers",
       formula: '=CALCULATE([Total], Customers[Region]="East")',
     },
   ]);
   expect(warnings.map((warning) => warning.message)).toContain(
-    "Excel data model measure Picked was not imported because it calls SELECTEDVALUE, which Sheetwrite's measures do not evaluate",
+    "The measure Picked has a formula that can't be calculated here, so it was left out.",
   );
 
   const with_metadata = await fromXlsxWorkbook(saved);
@@ -787,7 +787,7 @@ it("writes an inactive relationship as Excel does, and reads it back from Excel'
       active: relationship.active,
     })),
   ).toEqual([
-    { id: "excel-relationship-1", from: "Orders[Customer]", to: "Customers[ID]", active: false },
+    { id: "relationship-1", from: "Orders[Customer]", to: "Customers[ID]", active: false },
   ]);
   expect(from_excel.workbook.dataModel?.measures?.[0]?.formula).toBe(
     data_model.measures[0]?.formula,
@@ -889,7 +889,12 @@ it("writes a calculated column as Excel's model keeps one, and reads it back fro
   const from_excel = await sheetwriteWorkbookBackend.fromXlsxWorkbook(withoutSidecar(saved));
   const orders_table = sheetAt(from_excel).tables?.find((entry) => entry.name === "Orders");
   expect(from_excel.workbook.dataModel?.calculatedColumns).toEqual([
-    { id: "excel-column-1", table: orders_table?.id ?? "", name: "Double", formula: "=[Amount]*2" },
+    {
+      id: "calculated-column-1",
+      table: orders_table?.id ?? "",
+      name: "Double",
+      formula: "=[Amount]*2",
+    },
   ]);
   expect((await fromXlsxWorkbook(saved)).workbook.dataModel).toEqual(data_model);
 
@@ -962,7 +967,7 @@ it("writes a hierarchy as Excel's model keeps one, and reads it back from it", a
       ),
     })),
   ).toEqual([
-    { id: "excel-hierarchy-1", table: "Customers", name: "Geography", levels: ["Region", "ID"] },
+    { id: "hierarchy-1", table: "Customers", name: "Geography", levels: ["Region", "ID"] },
   ]);
   expect((await fromXlsxWorkbook(saved)).workbook.dataModel).toEqual(data_model);
 

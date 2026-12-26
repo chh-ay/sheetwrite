@@ -38,7 +38,67 @@ function slop_objects(
     const { id, name, table, formula } = column;
     add("calculatedColumn", id, { id, name, tableId: table, formula, position });
   }
+  for (const { id, name, table, levels } of model?.hierarchies ?? []) {
+    add("hierarchy", id, { id, name, tableId: table, levels });
+  }
   return objects;
+}
+
+/** The objects of `model` as changes for the document. */
+export function slopModelChanges(model: DataModel | undefined): string {
+  return JSON.stringify(
+    [...slop_objects(model, []).values()].map(({ type, put }) => ({ type, put })),
+  );
+}
+
+interface SlopColumn {
+  tableId: string;
+  columnId: string;
+}
+
+type SlopObject = SlopColumn & {
+  id: string;
+  name: string;
+  formula: string;
+  position: number;
+  levels: string[];
+  foreignKey: SlopColumn;
+  primaryKey: SlopColumn;
+  inactive?: boolean;
+};
+
+/** The way back from `slopModelChanges`. */
+export function slopModelOf(changes: string): DataModel {
+  const objects = JSON.parse(changes) as { type: string; put: SlopObject }[];
+  const all = (type: string) => objects.filter((one) => one.type === type).map(({ put }) => put);
+  const column = ({ tableId, columnId }: SlopColumn) => ({ table: tableId, column: columnId });
+  const lists = {
+    measures: all("measure").map(({ id, name, tableId, formula }) => ({
+      id,
+      name,
+      table: tableId,
+      formula,
+    })),
+    calculatedColumns: all("calculatedColumn")
+      .sort((one, other) => one.position - other.position)
+      .map(({ id, name, tableId, formula }) => ({ id, name, table: tableId, formula })),
+    dateTables: all("dateTable").map(column),
+    hierarchies: all("hierarchy").map(({ id, name, tableId, levels }) => ({
+      id,
+      name,
+      table: tableId,
+      levels,
+    })),
+  };
+  return {
+    relationships: all("relationship").map(({ id, foreignKey, primaryKey, inactive }) => ({
+      id,
+      from: column(foreignKey),
+      to: column(primaryKey),
+      ...(inactive ? { active: false } : {}),
+    })),
+    ...Object.fromEntries(Object.entries(lists).filter(([, list]) => list.length > 0)),
+  };
 }
 
 /** Sends the document what changed since the last model. */

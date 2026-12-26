@@ -25,6 +25,7 @@ mod test_workbook;
 
 use std::io::{Read, Seek};
 
+pub use self::data_model::{model_from_excel, ModelTable, TableColumn};
 pub use crate::store::bulk_load::LoadRefusal;
 use sheetwrite_base::Area;
 use sheetwrite_document::{FileProblems, Loss, Problem, ProblemCode};

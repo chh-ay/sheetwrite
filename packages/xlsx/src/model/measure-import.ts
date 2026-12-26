@@ -11,9 +11,6 @@
 
 import type { OpenExcelModel } from "@sheetwrite/core/codec";
 
-import { DAX_FUNCTIONS } from "./dax-functions.js";
-import { DAX_PIECES, daxTable } from "./dax-pieces.js";
-
 /** A measure of Excel's data model, by Excel's names. */
 export interface ExcelMeasure {
   /** The model table the measure belongs to. */
@@ -96,39 +93,4 @@ export function readExcelSummaries(part: Pick<OpenExcelModel, "files">): ExcelSu
       { name, summary, table: table.replaceAll("''", "'"), column: column.replaceAll("]]", "]") },
     ];
   });
-}
-
-/**
- * The Sheetwrite formula of a measure of Excel's model, `=` and its DAX with
- * each model table named by its worksheet table (`tables`, by lower-case
- * model table name), or why the measure language cannot evaluate it.
- */
-export function measureFormula(
-  measure: ExcelMeasure,
-  tables: ReadonlyMap<string, string>,
-): { readonly formula: string } | { readonly reason: string } {
-  let formula = "=";
-  for (const match of measure.expression.matchAll(DAX_PIECES)) {
-    const [piece, quoted_table, name, opener] = match;
-    // A name before `[` is a table; a bare name is a whole table when the model has it.
-    const table_name =
-      quoted_table?.replaceAll("''", "'") ??
-      (name !== undefined &&
-      (opener === "[" || (opener === undefined && tables.has(name.toLowerCase())))
-        ? name
-        : undefined);
-    if (table_name !== undefined) {
-      const sheet_table = tables.get(table_name.toLowerCase());
-      if (sheet_table === undefined) {
-        return { reason: `it names ${table_name}, which is not a worksheet table` };
-      }
-      formula += daxTable(sheet_table);
-      continue;
-    }
-    if (name !== undefined && opener === "(" && DAX_FUNCTIONS[name.toUpperCase()] !== true) {
-      return { reason: `it calls ${name}, which Sheetwrite's measures do not evaluate` };
-    }
-    formula += piece;
-  }
-  return { formula };
 }

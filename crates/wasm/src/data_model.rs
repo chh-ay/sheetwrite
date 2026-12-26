@@ -2,8 +2,13 @@
 
 use js_sys::{Float64Array, Int32Array};
 use sheetwrite_base::number_conversion::u32_from_usize;
-use sheetwrite_document::{PackedColumn, PackedValues, StoredColumnType};
-use sheetwrite_engine::files::xlsx::{Error, Limits, ModelFault, ModelReader, TableLayout};
+use sheetwrite_document::{
+    document_as_changes, refusal_answer, ColumnId, ObjectId, PackedColumn, PackedValues,
+    StoredColumnType,
+};
+use sheetwrite_engine::files::xlsx::{
+    model_from_excel, Error, Limits, ModelFault, ModelReader, ModelTable, TableColumn, TableLayout,
+};
 use sheetwrite_engine::{StoredColumn, StoredTable};
 use wasm_bindgen::prelude::*;
 
@@ -25,6 +30,47 @@ pub struct ExcelModelTable(TableLayout);
 #[wasm_bindgen]
 #[derive(Debug)]
 pub struct ExcelModelColumn(PackedColumn);
+
+/// The tables of the workbook that a model has, by the names that Excel gives them.
+#[wasm_bindgen]
+#[derive(Debug, Default)]
+pub struct ExcelModelTables(Vec<ModelTable>);
+
+#[wasm_bindgen]
+impl ExcelModelTables {
+    #[wasm_bindgen(constructor)]
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Without the calculated columns. False if an id can't be one.
+    #[wasm_bindgen(js_name = add)]
+    pub fn add(
+        &mut self,
+        id: &str,
+        name: String,
+        excel_name: String,
+        column_ids: Vec<String>,
+        column_names: Vec<String>,
+    ) -> bool {
+        let columns = column_ids.iter().zip(column_names).map(|(id, name)| {
+            let id = ColumnId::new(id)?;
+            Some(TableColumn { id, name })
+        });
+        let table = ObjectId::new(id)
+            .zip(columns.collect())
+            .map(|(id, columns)| ModelTable {
+                id,
+                name,
+                excel_name,
+                columns,
+            });
+        let is_table = table.is_some();
+        self.0.extend(table);
+        is_table
+    }
+}
 
 /// A table on its way into a store. It is read column by column, so a page can draw in between.
 #[wasm_bindgen]
@@ -59,6 +105,25 @@ impl ExcelModel {
             part_bytes_max: bytes_max,
         };
         Ok(Self(ModelReader::open(part, &limits)?))
+    }
+
+    /// First the relationships, measures, calculated columns, date tables and hierarchies, as the
+    /// changes that `changeObjects` takes. Then a sentence for each one that can't be used. `saved` has the objects that Sheetwrite wrote beside the model, as changes too.
+    /// `undefined` while the families `dax` and `objects` aren't loaded.
+    #[wasm_bindgen(js_name = objects)]
+    pub fn objects(
+        &self,
+        tables: &ExcelModelTables,
+        saved: &str,
+    ) -> Result<Option<Vec<String>>, JsError> {
+        let (definitions, _) = self.0.definitions()?;
+        let Some(read) = model_from_excel(&definitions, &tables.0, saved) else {
+            return Ok(None);
+        };
+        let (document, problems) = read.map_err(|error| JsError::new(&refusal_answer(&error)))?;
+        let messages = problems.into_iter().map(|problem| problem.message);
+        let changes = std::iter::once(document_as_changes(&document));
+        Ok(Some(changes.chain(messages).collect()))
     }
 
     /// The path of each file in the part, with `\\` between the folders.
