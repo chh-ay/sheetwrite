@@ -62,6 +62,11 @@ fn as_the_app(workbook: &mut Workbook, edit: &str) {
     assert_eq!(result.status, EditStatus::Changed, "{result:?}");
 }
 
+fn all_or_nothing(workbook: &mut Workbook, edit: &str) -> EditResult {
+    let edits = edits_from_json(&format!("[{edit}]")).unwrap();
+    workbook.edit(edits, &EditOptions::default())
+}
+
 /// Writes the cells that may be changed and names the others.
 fn in_part(workbook: &mut Workbook, edits: &str) -> EditResult {
     let options = EditOptions {
@@ -240,4 +245,111 @@ fn a_locked_row_gets_no_warning_about_the_value_it_does_not_take() {
             (ProblemCode::ValidationAlert, of("A1")),
         ]
     );
+}
+
+/// Whole rows, sorted by the first column, the last text first.
+const SORT_ROWS: &str = r#"{"action":"sortRows","target":"Data!A1:H5","keys":[{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":true}]}"#;
+
+#[test]
+fn nobody_without_the_permission_changes_a_state() {
+    let mut workbook = with_locked_rows(&[3]);
+    let states = column(&workbook, 7);
+
+    let alone = SORT_ROWS
+        .replace("A1:H5", "H1:H5")
+        .replace(r#""A""#, r#""H""#);
+    let without_a_column = SORT_ROWS
+        .replace("A1:H5", "B1:H5")
+        .replace(r#""A""#, r#""H""#);
+    for edit in [
+        r#"{"action":"writeCells","target":"Data!H3","values":"Open"}"#,
+        r#"{"action":"clearCells","target":"Data!H1:H5"}"#,
+        r#"{"action":"moveCells","source":"Data!H3","startCell":"Data!I3"}"#,
+        r#"{"action":"copyCells","source":"Data!H1","target":"Data!H3"}"#,
+        r#"{"action":"insertCells","target":"Data!H3","shift":"down"}"#,
+        r#"{"action":"deleteCells","target":"Data!3:3"}"#,
+        r#"{"action":"deleteCells","target":"Data!H:H"}"#,
+        &alone,
+        &without_a_column,
+    ] {
+        let result = all_or_nothing(&mut workbook, edit);
+        assert_eq!(result.status, EditStatus::Refused, "{edit}: {result:?}");
+        assert_eq!(column(&workbook, 7), states, "{edit}");
+    }
+
+    // Without a locked row, a state would still part from its row.
+    let mut open = with_locked_rows(&[]);
+    set_status(&mut open, "H2", r#""Waiting""#);
+    for edit in [&alone, &without_a_column] {
+        let result = all_or_nothing(&mut open, edit);
+        assert_eq!(result.status, EditStatus::Refused, "{edit}: {result:?}");
+    }
+
+    set_status(&mut workbook, "H3", r#""Open""#);
+    let written = in_part(&mut workbook, &paste(LETTERS));
+    assert_eq!(codes(&written), []);
+}
+
+/// "kept 3" is locked before and afterwards, and no other row.
+#[test]
+fn a_lock_goes_with_its_row_through_inserts_deletions_and_sorts() {
+    let insert = r#"{"action":"insertCells","target":"Data!2:2"}"#;
+    let delete = r#"{"action":"deleteCells","target":"Data!1:1"}"#;
+    // The last text comes first.
+    for (edit, row) in [(insert, 4), (delete, 2), (SORT_ROWS, 2)] {
+        let mut workbook = with_locked_rows(&[3]);
+        if edit == delete {
+            as_the_app(&mut workbook, edit);
+        } else {
+            write(&mut workbook, "Data!A1", r#""kept 0""#);
+            write(&mut workbook, "Data!A5", r#""kept 2""#);
+            make(&mut workbook, edit);
+        }
+
+        let result = in_part(&mut workbook, &paste(LETTERS));
+
+        let place = format!("Data!A{row}");
+        assert_eq!(
+            refused(&result),
+            [("rows".to_owned(), vec![place])],
+            "{edit}"
+        );
+        assert_eq!(column(&workbook, 0)[row - 1], "kept 3", "{edit}");
+    }
+}
+
+#[test]
+fn a_sort_that_leaves_out_the_states_is_refused() {
+    let mut workbook = with_locked_rows(&[3]);
+    let without = SORT_ROWS.replace("A1:H5", "A1:G5");
+    let result = all_or_nothing(&mut workbook, &without);
+    assert_eq!(result.status, EditStatus::Refused);
+    assert!(
+        result.problems[0].message.contains("column H"),
+        "{result:?}"
+    );
+}
+
+/// Rows 1 and 2 are loaded, and nobody knows the states of the others.
+#[test]
+fn a_row_that_is_not_loaded_is_locked_and_says_so() {
+    let mut store = CellStore::new();
+    let sheet = store.new_paged_sheet(8, 5, 0, 1 << 20, 100).unwrap();
+    store.set_sheet_name(sheet, "s1", "Data");
+    store.begin_page_load();
+    for (row, column) in (0..2).flat_map(|row| (0..8).map(move |column| (row, column))) {
+        store.clear_cell(sheet, row, column, 0);
+    }
+    store.commit_sources();
+    let mut workbook = Workbook::new(store);
+    put_on_sheet(&mut workbook, "s1", "protectedRange", ROWS);
+
+    let result = in_part(&mut workbook, &paste(LETTERS));
+
+    assert_eq!(codes(&result), [ProblemCode::NotLoaded]);
+    assert_eq!(
+        refused(&result),
+        [("rows".to_owned(), vec!["Data!A3:A5".to_owned()])]
+    );
+    assert_eq!(column(&workbook, 0)[..2], ["a", "b"]);
 }

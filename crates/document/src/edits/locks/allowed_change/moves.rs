@@ -448,6 +448,10 @@ pub(super) fn refused_sort(
             continue;
         }
 
+        if says_what_is_sorted(range, area, sheet, workbook) {
+            continue;
+        }
+
         let is_sortable = closed
             .iter()
             .all(|cells| matches!(cells.reason, ClosedBy::Lock(_)));
@@ -466,6 +470,33 @@ pub(super) fn refused_sort(
     }
 
     refused
+}
+
+/// Whether the cells of the range only say which of these rows another range locks. They may
+/// be closed to whoever sorts: each stays beside its row, and in the range.
+fn says_what_is_sorted(
+    range: &ProtectedRange,
+    sorted: Area,
+    sheet: &EditedSheet,
+    workbook: &dyn ProtectedWorkbook,
+) -> bool {
+    let says_for = |rows: &RangeOnSheet<'_>| {
+        let own = range.areas.as_slice().iter();
+        own.filter(|area| area.intersects(sorted)).all(|area| {
+            let columns = area.lines(Axis::Column);
+            area.lines(Axis::Row).covers(sorted.lines(Axis::Row))
+                && rows
+                    .read_beside
+                    .iter()
+                    .any(|read| read.axis() == Axis::Column && read.covers(columns))
+        })
+    };
+
+    let ranges = workbook.protected_ranges(&sheet.sheet_id, &[sorted]);
+    let mut others = ranges
+        .iter()
+        .map(|other| RangeOnSheet::new(other, sheet, workbook));
+    others.any(|rows| says_for(&rows) && rows.unsorted_by(sorted, workbook).is_empty())
 }
 
 /// A protected range and the lines that its lock reads.
