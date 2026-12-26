@@ -5,6 +5,10 @@
 //! - its entry here, with [`Handling::Read`], and a test that opens a file with it;
 //! - a field and a step where the workbook or the sheet is read;
 //! - a field in `NewWorkbook` or `NewSheet`, which doesn't compile until its step writes it.
+//!
+//! No compiler knows what a file can hold. Parts, extensions and the elements of a workbook or a
+//! sheet that aren't listed here are reported as unknown when a file with them is opened. So is
+//! what a subject has inside and its reader doesn't ask for: the XML reader collects that itself.
 
 use std::fmt::Display;
 
@@ -128,6 +132,9 @@ const SUBJECTS: [Subject; 41] = [
             "{841E416B-1EF1-43b6-AB56-02D37102CBD5}",
             "{983426D0-5260-488c-9760-48F4B6AC55F4}",
             "{FCE2AD5D-F65C-4FA6-A056-5C36A1767C68}",
+            // The looks of slicers and timelines, which every file has.
+            "{EB79DEF2-80B8-43e5-95BD-54CBDDF9020C}",
+            "{9260A510-F301-46a8-8635-F512D64BE5F5}",
             // Slicers and timelines on a sheet.
             "{A8765BA9-456A-4dab-B4F3-ACF838C121DE}",
             "{3A4CF648-6AED-40f4-86FF-DC5316D8AED3}",

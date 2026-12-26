@@ -11,7 +11,7 @@ use crate::input::Input;
 use crate::number::{parse_flag, parse_index, parse_number};
 use crate::problem::known;
 use crate::problem::UNKNOWN_SETTING;
-use crate::spreadsheet::{has_flag, read_children};
+use crate::spreadsheet::{has_flag, read_children, Child};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
@@ -107,6 +107,8 @@ impl FoundSettings {
                 if has_flag(tag, b"transitionEvaluation") {
                     problems.report(LOTUS_SETTING, None);
                 }
+                // A name for macros, and that a filter is on. Both are reported themselves.
+                tag.leave_out(&[b"codeName", b"filterMode"]);
                 SettingsContent::Properties
             }
             b"sheetViews" => SettingsContent::Views,
@@ -148,7 +150,7 @@ impl FoundSettings {
         problems: &mut FileProblems,
     ) -> Result<()> {
         match content {
-            SettingsContent::Nothing => xml.skip_element(),
+            SettingsContent::Nothing => xml.finish_element(),
             SettingsContent::Properties => self.read_properties(xml, palette, problems),
             SettingsContent::Views => self.read_views(xml, problems),
             SettingsContent::PageTexts(own) => self.read_page_texts(xml, own, problems),
@@ -162,20 +164,34 @@ impl FoundSettings {
         palette: &Palette,
         problems: &mut FileProblems,
     ) -> Result<()> {
-        read_children(xml, |tag| match tag.local_name() {
-            b"tabColor" => self.tab_color = known(problems, palette.parse_color(tag)),
-            b"outlinePr" => {
-                let defaults = &mut self.settings.line_defaults;
-                defaults.sums_up_above = is_turned_off(tag, b"summaryBelow");
-                defaults.sums_up_at_the_left = is_turned_off(tag, b"summaryRight");
+        read_children(xml, |tag| {
+            match tag.local_name() {
+                b"tabColor" => self.tab_color = known(problems, palette.parse_color(tag)),
+                b"outlinePr" => {
+                    let defaults = &mut self.settings.line_defaults;
+                    defaults.sums_up_above = is_turned_off(tag, b"summaryBelow");
+                    defaults.sums_up_at_the_left = is_turned_off(tag, b"summaryRight");
+                }
+                b"pageSetUpPr" => self.read_fit(tag),
+                _ => return Child::Unknown,
             }
-            b"pageSetUpPr" if has_flag(tag, b"fitToPage") => self.fit_on_one_page(),
-            _ => {}
+            Child::Read
         })
+    }
+
+    fn read_fit(&mut self, tag: StartTag<'_>) {
+        if has_flag(tag, b"fitToPage") {
+            self.fit_on_one_page();
+        }
     }
 
     /// Excel ignores a height that isn't marked as set, and fits those rows to the usual font.
     fn read_line_defaults(&mut self, tag: StartTag<'_>, problems: &mut FileProblems) {
+        // A height counts only with `customHeight`. The rows and columns say how deep they are
+        // grouped.
+        tag.leave_out(&[b"defaultRowHeight", b"outlineLevelRow", b"outlineLevelCol"]);
+        tag.leave_out_usual(b"baseColWidth", b"8");
+
         let defaults = &mut self.settings.line_defaults;
         defaults.hides_rows = has_flag(tag, b"zeroHeight");
         if defaults.hides_rows {
@@ -206,7 +222,7 @@ impl FoundSettings {
                     let view = read_view(tag, problems);
                     views.push((is_of_first, view, read_frozen_panes(xml, problems)?));
                 }
-                Token::Start(_) => xml.skip_element()?,
+                Token::Start(_) => xml.skip_unread()?,
                 Token::End | Token::Finish => break,
                 Token::Text(_) => {}
             }
@@ -225,6 +241,8 @@ impl FoundSettings {
 }
 
 fn read_view(tag: StartTag<'_>, problems: &mut FileProblems) -> SheetView {
+    // Which tab was open is a setting of the window, and those are reported.
+    tag.leave_out(&[b"tabSelected"]);
     let has_own_grid_color = is_turned_off(tag, b"defaultGridColor");
     SheetView {
         layout: setting_unless(b"normal", tag, b"view", problems, ViewLayout::from_word),
@@ -254,9 +272,12 @@ fn read_frozen_panes(
 ) -> Result<FrozenPanes> {
     let mut frozen = FrozenPanes::default();
     read_children(xml, |tag| {
-        if tag.local_name() == b"pane" {
-            frozen = parse_frozen_panes(tag, problems);
+        if tag.local_name() != b"pane" {
+            return Child::Unknown;
         }
+
+        frozen = parse_frozen_panes(tag, problems);
+        Child::Read
     })?;
     Ok(frozen)
 }

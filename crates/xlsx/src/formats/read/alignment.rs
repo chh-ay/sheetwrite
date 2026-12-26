@@ -33,7 +33,7 @@ pub(super) fn parse_alignment(tag: StartTag<'_>, problems: &mut FileProblems) ->
             b"readingOrder" => {
                 alignment.reading_order = known(problems, FileWord::from_word(value))
             }
-            _ => {}
+            _ => tag.set_attribute_unread(attribute.name),
         }
     }
 

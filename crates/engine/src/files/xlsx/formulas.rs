@@ -274,11 +274,10 @@ impl SheetFormulas {
             }
 
             let keeps_formula = !is_unreadable || result.is_none();
-            let own_style = styles.get(usize_from_u32(style)).copied();
             bound.push(LoadedFormula {
                 at,
                 entry: entry.filter(|_| keeps_formula),
-                style: own_style.unwrap_or(style),
+                style: styles[usize_from_u32(style)],
                 saved: result,
             });
         }

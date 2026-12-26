@@ -1,7 +1,8 @@
 use std::io::Cursor;
 
 use sheetwrite_document::{
-    from_json, to_json, ColumnSettings, LineRuns, Problem, SheetSettings, Style, WorkbookSettings,
+    from_json, to_json, ColumnSettings, LineRuns, Problem, RowSettings, SheetSettings, Style,
+    WorkbookSettings,
 };
 
 use crate::workbook_tests::{write_workbook, Spelled};
@@ -134,7 +135,8 @@ fn names_what_it_cannot_read() {
 
 const EVERYTHING: &str = r#"{
     "rows":[{"firstIndex":1,"lastIndex":2,"settings":{"height":{"points":30.5,"source":"set"},"groupDepth":2}},
-        {"firstIndex":3,"lastIndex":3,"settings":{"height":{"points":18,"source":"fitsText"},"isHidden":true,"hasCollapsedGroup":true}}],
+        {"firstIndex":3,"lastIndex":3,"settings":{"height":{"points":18,"source":"fitsText"},"isHidden":true,"hasCollapsedGroup":true}},
+        {"firstIndex":6,"lastIndex":8,"settings":{"format":{"font":{"italic":true}}}}],
     "columns":[{"firstIndex":0,"lastIndex":4999,"settings":{"width":11.5}},
         {"firstIndex":5000,"lastIndex":5000,"settings":{"width":9.5,"widthFitsNumbers":true,"groupDepth":7,"format":{"font":{"bold":true}}}},
         {"firstIndex":5001,"lastIndex":16383,"settings":{"isHidden":true,"hasCollapsedGroup":true}}],
@@ -174,18 +176,27 @@ fn written_and_read(settings: &SheetSettings, of_workbook: &WorkbookSettings) ->
 
 /// `None` is the usual format of a workbook, and a file always spells it out.
 fn with_plain_formats(settings: &SheetSettings) -> SheetSettings {
+    let spelled_out = |format: &Option<Box<Style>>| {
+        let own = format.as_deref();
+        own.map(|style| Box::new(shown(style, &Style::default())))
+    };
+
+    let rows = settings.rows.iter().map(|(lines, its)| {
+        let shown_settings = RowSettings {
+            format: spelled_out(&its.format),
+            ..its.clone()
+        };
+        (lines, shown_settings)
+    });
     let columns = settings.columns.iter().map(|(lines, its)| {
-        let format = its
-            .format
-            .as_deref()
-            .map(|own| shown(own, &Style::default()));
         let shown_settings = ColumnSettings {
-            format: format.map(Box::new),
+            format: spelled_out(&its.format),
             ..its.clone()
         };
         (lines, shown_settings)
     });
     SheetSettings {
+        rows: LineRuns::new(rows).unwrap(),
         columns: LineRuns::new(columns).unwrap(),
         ..settings.clone()
     }

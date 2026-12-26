@@ -9,6 +9,7 @@ pub use self::changed::SheetChanges;
 use crate::date_system::DateSystem;
 use crate::defined_names::{DefinedName, DefinedNames};
 use crate::error::{Error, PackageFault, Result, SheetFault};
+use crate::file_words::{file_words, FileWord};
 use crate::formats::{Palette, Styles};
 use crate::input::Input;
 use crate::limits::Limits;
@@ -25,6 +26,7 @@ use crate::subjects::{FORMATS, LINKED_WORKBOOKS, SHARED_STRINGS, TABLES, WORKSHE
 use crate::tables::{Table, TakenNames};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
+use crate::xml::unread::Unread;
 use crate::zip::reader::PartReader;
 
 /// The second is that of files saved as "Strict Open XML", the third that of newer parts.
@@ -53,6 +55,7 @@ pub struct WorkbookReader<F> {
     tables: Vec<Table>,
     linked_workbooks: Vec<Option<LinkedWorkbook>>,
     problems: FileProblems,
+    unread: Unread,
     keeps_sheet_markup: bool,
 }
 
@@ -73,6 +76,14 @@ pub enum Visibility {
     VeryHidden,
 }
 
+file_words! {
+    Visibility {
+        Visible = "visible",
+        Hidden = "hidden",
+        VeryHidden = "veryHidden",
+    }
+}
+
 impl<F: Read + Seek> WorkbookReader<F> {
     pub fn open(file: F, limits: &Limits) -> Result<Self> {
         Self::open_family(file, limits)
@@ -87,8 +98,10 @@ impl<F: Read + Seek> WorkbookReader<F> {
             .to_owned();
         let relationships = package.relationships(&main_part)?;
 
-        let mut xml = package.xml(&main_part)?;
-        let mut listed = Listed::read(&mut xml, &relationships)?;
+        let mut unread = Unread::default();
+        let mut listed = read_part(&mut package, &main_part, &mut unread, |xml| {
+            Listed::read(xml, &relationships)
+        })?;
 
         let strings_part = related_part(&relationships, SHARED_STRINGS.word);
         let styles_part = related_part(&relationships, FORMATS.word);
@@ -109,7 +122,9 @@ impl<F: Read + Seek> WorkbookReader<F> {
         }
 
         let strings = match strings_part {
-            Some(part) => SharedStrings::read(package.xml(part)?)?,
+            Some(part) => read_part(&mut package, part, &mut unread, |xml| {
+                SharedStrings::read(xml)
+            })?,
             None => SharedStrings::default(),
         };
 
@@ -118,7 +133,9 @@ impl<F: Read + Seek> WorkbookReader<F> {
             None => Palette::default(),
         };
         let styles = match styles_part {
-            Some(part) => Styles::read(package.xml(part)?, &palette)?,
+            Some(part) => read_part(&mut package, part, &mut unread, |xml| {
+                Styles::read(xml, &palette)
+            })?,
             None => Styles::default(),
         };
 
@@ -128,7 +145,9 @@ impl<F: Read + Seek> WorkbookReader<F> {
         let mut linked_workbooks = Vec::new();
         for part in &listed.links {
             let related = package.relationships(part)?;
-            let linked = LinkedWorkbook::read(package.xml(part)?, &related, &mut problems)?;
+            let linked = read_part(&mut package, part, &mut unread, |xml| {
+                LinkedWorkbook::read(xml, &related, &mut problems)
+            })?;
             linked_workbooks.push(linked);
         }
 
@@ -146,6 +165,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
             tables,
             linked_workbooks,
             problems,
+            unread,
             keeps_sheet_markup: false,
         })
     }
@@ -184,6 +204,11 @@ impl<F: Read + Seek> WorkbookReader<F> {
         of_texts
             .chain(self.styles.problems())
             .chain(self.problems.as_slice())
+    }
+
+    /// What no code asked for in the parts that belong to no sheet. Each sheet has its own list.
+    pub const fn unread(&self) -> &Unread {
+        &self.unread
     }
 
     pub fn cell_format_count(&self) -> u32 {
@@ -289,7 +314,12 @@ impl Listed {
                 Token::Start(tag) => match tag.local_name() {
                     b"workbookPr" => {
                         listed.date_system = DateSystem::parse(tag);
-                        skipped::add_date_system(&mut listed.problems, listed.date_system);
+                        // Which theme Excel began with, while the theme itself is a part. A name
+                        // for macros, which are reported. Whether Excel leaves the author out.
+                        tag.leave_out(&[b"defaultThemeVersion", b"codeName", b"filterPrivacy"]);
+                        // LibreOffice writes these into every file.
+                        tag.leave_out_usual(b"showObjects", b"all");
+                        tag.leave_out_usual(b"backupFile", b"false");
                     }
                     b"workbookProtection" => {
                         listed.protection = read_workbook_protection(tag, &mut listed.problems);
@@ -329,13 +359,17 @@ impl Listed {
 impl Sheet {
     fn parse(tag: StartTag<'_>, unlisted: &mut Unlisted<'_>) -> Result<Self> {
         let name = tag.attribute(b"name").ok_or(SheetFault::Listing)?;
+        // A number that Excel gives each sheet anew when it saves.
+        tag.leave_out(&[b"sheetId"]);
         let relationship = unlisted.take(tag).ok_or(PackageFault::Relationship)?;
 
-        let visibility = match tag.attribute(b"state").map(|state| state.bytes()) {
-            Some(b"hidden") => Visibility::Hidden,
-            Some(b"veryHidden") => Visibility::VeryHidden,
-            Some(_) | None => Visibility::Visible,
-        };
+        let state = tag.attribute(b"state");
+        let visibility = state.map_or(Some(Visibility::Visible), |word| {
+            Visibility::from_word(word.bytes())
+        });
+        if visibility.is_none() {
+            tag.set_attribute_unread(b"state");
+        }
 
         if matches!(relationship.target, Target::Unusable(_)) {
             return Err(PackageFault::Relationship.into());
@@ -348,10 +382,24 @@ impl Sheet {
 
         Ok(Self {
             name: name.decode().into_owned(),
-            visibility,
+            visibility: visibility.unwrap_or_default(),
             part: part.map(str::to_owned),
         })
     }
+}
+
+/// Reads a part that belongs to no sheet, and adds what no code asked for to `unread`.
+fn read_part<F: Read + Seek, T>(
+    package: &mut PackageReader<F>,
+    name: &str,
+    unread: &mut Unread,
+    read: impl FnOnce(&mut XmlReader<PartReader<'_, F>>) -> Result<T>,
+) -> Result<T> {
+    let mut xml = package.xml(name)?;
+    xml.collect_unread();
+    let content = read(&mut xml)?;
+    unread.extend(xml.take_unread());
+    Ok(content)
 }
 
 /// Excel also refuses tables that overlap and names it doesn't allow; whoever puts the tables into a document checks those.

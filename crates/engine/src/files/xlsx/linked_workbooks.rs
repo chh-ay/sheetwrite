@@ -1,13 +1,14 @@
 use std::borrow::Cow;
 
 use rustc_hash::FxHashSet;
+use sheetwrite_base::sheet_name_key;
 use sheetwrite_document::{FileProblems, ProblemCode};
 use sheetwrite_xlsx::{LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook};
 
-use super::names::{fixed_range, insert_as, report_name, FixedRange};
+use super::names::{fixed_range, insert_as, insert_range, report_name, FixedRange};
 use super::sheet_size::SheetSize;
 use super::{cell_values, ImportError};
-use crate::calc::{parse, NameId};
+use crate::calc::{parse, write_ast, write_sheet_name, NameId};
 use crate::cells::MAX_DENSE_CELLS;
 use crate::formula_xlsx::renamed_workbooks;
 use crate::sheet_handle::SheetHandle;
@@ -17,6 +18,20 @@ use crate::store::CellStore;
 
 /// Excel's Euro Currency Tools.
 const EURO_TOOLS: &str = "EUROTOOL.XLAM";
+
+fn more_workbooks(count: u32) -> String {
+    match count {
+        1 => "1 more linked workbook can't be used.".to_owned(),
+        _ => format!("{count} more linked workbooks can't be used."),
+    }
+}
+
+fn more_linked_sheets(count: u32) -> String {
+    match count {
+        1 => "The saved values of 1 more linked sheet were left out.".to_owned(),
+        _ => format!("The saved values of {count} more linked sheets were left out."),
+    }
+}
 
 /// The other workbooks that formulas read.
 #[derive(Debug, Default)]
@@ -51,7 +66,9 @@ impl LinkedWorkbooks {
                 name: file_name(&workbook.address),
                 workbook: workbook.clone(),
             });
-            let is_new = |linked: &Linked| taken.insert(linked.name.to_lowercase());
+            // As the store finds a sheet of another workbook.
+            let is_new =
+                |linked: &Linked| taken.insert(sheet_name_key(&format!("[{}]", linked.name)));
             let is_ambiguous = !named.as_ref().is_none_or(is_new);
 
             let (read, left_out) = if is_ambiguous {
@@ -118,7 +135,8 @@ impl LinkedWorkbooks {
             let message = format!(
                 "Two linked workbooks have the same file name, so {address} can't be used."
             );
-            problems.report((ProblemCode::LinkedWorkbookNotLoaded, &message), None);
+            let loss = (ProblemCode::LinkedWorkbookNotLoaded, message.as_str());
+            problems.report_own(loss, more_workbooks, None);
         }
 
         let mut inserted = Vec::new();
@@ -144,7 +162,8 @@ impl Linked {
                     "The saved values of [{}]{} take too much space and were left out.",
                     self.name, sheet.name
                 );
-                problems.report((ProblemCode::LinkedValuesNotLoaded, &message), None);
+                let loss = (ProblemCode::LinkedValuesNotLoaded, message.as_str());
+                problems.report_own(loss, more_linked_sheets, None);
             }
         }
 
@@ -180,23 +199,22 @@ impl Linked {
         );
 
         // The file keeps values only for cells, so a name of anything else can't be calculated.
+        let parsed = parse(&name.formula).ok()?;
         let FixedRange {
-            sheet: saved_sheet,
-            corners: saved,
-        } = fixed_range(&parse(&name.formula).ok()?)?;
-        let [first_row, first_column, last_row, last_column] = saved;
-        let handle = store.sheet_called(&format!("[{}]{saved_sheet}", self.name))?;
+            sheet,
+            cells,
+            corners,
+        } = fixed_range(&parsed)?;
+        let linked_sheet = format!("[{}]{sheet}", self.name);
+        let handle = store.sheet_called(&linked_sheet)?;
 
-        // Cells past the last one with a value are blank.
-        let cells = &store.sheets[handle].cells;
-        let corners = [
-            first_row,
-            first_column,
-            last_row.min(cells.row_count() - 1).max(first_row),
-            last_column.min(cells.n_cols() - 1).max(first_column),
-        ];
-        let sheet = handle.raw();
-        insert_as(&shown, -1, NameTarget::Range { sheet, corners }, store)
+        insert_range(&shown, -1, handle, corners, store).or_else(|| {
+            let mut formula = String::from("=");
+            write_sheet_name(&linked_sheet, true, &mut formula);
+            formula.push('!');
+            write_ast(cells, &mut formula);
+            insert_as(&shown, -1, NameTarget::Formula(&formula), store)
+        })
     }
 }
 

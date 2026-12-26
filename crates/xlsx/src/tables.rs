@@ -94,7 +94,7 @@ impl Table {
                 Token::Start(tag) if tag.local_name() == b"autoFilter" => {
                     table.is_filtered = has_condition(&mut xml)?;
                 }
-                Token::Start(_) => xml.skip_element()?,
+                Token::Start(_) => xml.skip_unread()?,
                 Token::Finish if table.has_fitting_columns() => return Ok(table),
                 Token::Finish => return Err(xml.locate(SheetFault::Table)),
                 Token::End | Token::Text(_) => {}
@@ -204,7 +204,7 @@ impl TableColumn {
                     let formula = ColumnFormula::read(is_array(tag), xml)?;
                     self.total = Some(ColumnTotal::Formula(formula));
                 }
-                Token::Start(_) => xml.skip_element()?,
+                Token::Start(_) => xml.skip_unread()?,
                 Token::End | Token::Finish => return Ok(()),
                 Token::Text(_) => {}
             }

@@ -134,7 +134,8 @@ impl Rewriter<'_, '_> {
             match self.reader.next_token()? {
                 Token::Start(tag) => match read(tag) {
                     Some(child) => return Ok(Some(child)),
-                    None => self.reader.skip_element()?,
+                    // It stays in the file as it is.
+                    None => self.reader.leave_out()?,
                 },
                 Token::End | Token::Finish => return Ok(None),
                 Token::Text(_) => {}
@@ -150,7 +151,7 @@ impl Rewriter<'_, '_> {
             let place = self.place_of(shape);
             match child {
                 SheetChild::Dimension { tag_name, area } => {
-                    self.reader.skip_element()?;
+                    self.reader.finish_element()?;
                     self.widen_dimension(&tag_name, place, area, changed);
                 }
                 SheetChild::Columns => self.read_column_styles()?,
@@ -182,7 +183,7 @@ impl Rewriter<'_, '_> {
     fn read_column_styles(&mut self) -> Result<()> {
         while let Some(style) = self.next_child(ColumnStyle::of)? {
             self.column_styles.push(style);
-            self.reader.skip_element()?;
+            self.reader.finish_element()?;
         }
 
         Ok(())
@@ -190,7 +191,7 @@ impl Rewriter<'_, '_> {
 
     fn rewrite_rows(&mut self, sheet_data: TagPlace) -> Result<()> {
         if sheet_data.is_self_closing {
-            self.reader.skip_element()?;
+            self.reader.finish_element()?;
             if self.changes.peek().is_some() {
                 self.open_element(sheet_data);
                 self.write_new_rows(None)?;
@@ -225,7 +226,7 @@ impl Rewriter<'_, '_> {
 
     fn rewrite_row(&mut self, row: Row, place: TagPlace, style: Option<u32>) -> Result<()> {
         if place.is_self_closing {
-            self.reader.skip_element()?;
+            self.reader.finish_element()?;
             if self.has_change_in(row, None) {
                 self.open_element(place);
                 self.write_new_cells(row, None, style)?;
@@ -501,7 +502,8 @@ impl<'a> Rewriter<'a, '_> {
     fn outer_style(&self, row_style: Option<u32>, at: CellPos) -> u32 {
         let column = at.col.index();
         let of_column = || {
-            let mut runs = self.column_styles.iter();
+            // As `Columns` reads them: of two that overlap, the later one counts.
+            let mut runs = self.column_styles.iter().rev();
             runs.find(|run| run.columns.contains(&column))
         };
 

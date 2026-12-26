@@ -10,8 +10,8 @@ use sheetwrite_document::{
     A1Reference, BlockCell, BlockFormula, CellBlock, CellOffset, Problem, ProblemCode,
 };
 use sheetwrite_xlsx::{
-    DefinedName, Error, ErrorKind, Excess, Limits, PlacedBlock, RowSettings, Visibility,
-    WorkbookReader,
+    DateSystem, DefinedName, Error, ErrorKind, Excess, Limits, PlacedBlock, RowSettings,
+    Visibility, WorkbookReader,
 };
 
 use crate::arguments::FileArguments;
@@ -187,31 +187,8 @@ fn read_bytes(path: &Path, limits: &Limits) -> Result<Vec<u8>, Error> {
 fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
     let bytes = read_bytes(path, limits)?;
     let mut workbook = WorkbookReader::open(Cursor::new(bytes.as_slice()), limits)?;
-    let mut problems: Vec<Problem> = workbook.problems().cloned().collect();
+    let problems = problems_of(&workbook);
     let own_names = names_defined_by(&workbook);
-    let names = workbook.names();
-    let excels_own_count = names.iter().filter(|name| is_excels_own(name)).count();
-    let link_count = workbook.linked_workbooks().len();
-    for (code, message, count) in [
-        (
-            ProblemCode::CalculationContentNotRead,
-            "Defined names can't be read here.",
-            names.len() - excels_own_count,
-        ),
-        // A formula that uses one directly has a name that this program doesn't know.
-        (
-            ProblemCode::ExcelNameNotRead,
-            "Print areas, print titles and filter ranges can't be read here.",
-            excels_own_count,
-        ),
-        (
-            ProblemCode::CalculationContentNotRead,
-            "Links to other workbooks can't be read here.",
-            link_count,
-        ),
-    ] {
-        problems.extend(not_calculated(code, message, count));
-    }
     let table_sheets: Vec<usize> = workbook.tables().iter().map(|table| table.sheet).collect();
 
     let listed = workbook.sheets().to_vec();
@@ -262,6 +239,44 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
         problems,
         own_names,
     })
+}
+
+/// What belongs to no sheet. What nothing asked for (`WorkbookReader::unread`) stays in the file,
+/// which is only changed.
+fn problems_of<F: Read + Seek>(workbook: &WorkbookReader<F>) -> Vec<Problem> {
+    let names = workbook.names();
+    let excels_own_count = names.iter().filter(|name| is_excels_own(name)).count();
+    let has_other_dates = workbook.date_system() == DateSystem::From1904;
+
+    let not_read = [
+        (
+            ProblemCode::CalculationContentNotRead,
+            "The 1904 date system can't be read here.",
+            usize::from(has_other_dates),
+        ),
+        (
+            ProblemCode::CalculationContentNotRead,
+            "Defined names can't be read here.",
+            names.len() - excels_own_count,
+        ),
+        // A formula that uses one directly has a name that this program doesn't know.
+        (
+            ProblemCode::ExcelNameNotRead,
+            "Print areas, print titles and filter ranges can't be read here.",
+            excels_own_count,
+        ),
+        (
+            ProblemCode::CalculationContentNotRead,
+            "Links to other workbooks can't be read here.",
+            workbook.linked_workbooks().len(),
+        ),
+    ];
+
+    let mut problems: Vec<Problem> = workbook.problems().cloned().collect();
+    for (code, message, count) in not_read {
+        problems.extend(not_calculated(code, message, count));
+    }
+    problems
 }
 
 /// Excel keeps print areas, print titles and filters under names of its own.

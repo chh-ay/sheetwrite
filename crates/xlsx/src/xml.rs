@@ -4,6 +4,7 @@
 pub(crate) mod reader;
 pub(crate) mod tag;
 pub(crate) mod text;
+pub(crate) mod unread;
 pub(crate) mod writer;
 
 pub(crate) const XML_DECLARATION: &str =

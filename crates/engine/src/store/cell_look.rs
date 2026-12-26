@@ -1,4 +1,5 @@
-//! Which style a cell shows: its own, else that of its link on that of its column.
+//! Which style a cell shows: its own, else that of its row, else that of its column. The last two
+//! have the look of a link on top where the cell has one. As in Excel, two are never mixed.
 
 use sheetwrite_base::{Area, Axis, CellPos, Col, Lines};
 use sheetwrite_document::{
@@ -12,6 +13,8 @@ use crate::store::CellStore;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::store) struct Look {
     pub own: StyleId,
+    /// That of the row or column.
+    pub of_line: StyleId,
     pub shown: StyleId,
 }
 
@@ -22,7 +25,13 @@ pub(in crate::store) struct AlikeCells {
 }
 
 impl CellStore {
-    pub(in crate::store) fn looks(&mut self, cells: &SheetArea, column: Col) -> Vec<AlikeCells> {
+    /// `of_rows` is what [`Self::styles_of_rows`] gave for the rows of `cells`.
+    pub(in crate::store) fn looks(
+        &mut self,
+        cells: &SheetArea,
+        column: Col,
+        of_rows: &[(Lines, StyleId)],
+    ) -> Vec<AlikeCells> {
         let Some(sheet) = self.tabs.with_id(&cells.sheet_id) else {
             return Vec::new();
         };
@@ -35,28 +44,63 @@ impl CellStore {
             .map(|row| {
                 let place = (usize_from_u32(row), usize_from_u32(column.index()));
                 let cell = self.get_cell(sheet.raw(), place.0, place.1);
-                let own = StyleId::from_number(cell.style());
-                let shown = if own == StyleId::NOT_LISTED {
-                    of_column
-                } else {
-                    own
-                };
-                Look { own, shown }
+                Look {
+                    own: StyleId::from_number(cell.style()),
+                    of_line: of_column,
+                    shown: of_column,
+                }
             })
             .collect();
 
         let asked = Area::new(first, last);
-        let linked = self.linked_areas(&cells.sheet_id, asked);
-        if !linked.is_empty() {
-            let of_link = self.styles.changed(of_column, &link_style());
-            for area in linked {
-                show_as_link(&mut looks, asked, area, of_link);
+        let rows = asked.lines(Axis::Row);
+        for &(formatted, style) in of_rows {
+            for look in looks_in(&mut looks, rows, formatted) {
+                look.of_line = style;
+                look.shown = style;
+            }
+        }
+
+        // Cells below each other mostly show one style.
+        let mut last = None;
+        for area in self.linked_areas(&cells.sheet_id, asked) {
+            for look in looks_in(&mut looks, rows, area.lines(Axis::Row)) {
+                let of_link = match last {
+                    Some((shown, linked)) if shown == look.shown => linked,
+                    _ => self.styles.changed(look.shown, &link_style()),
+                };
+                last = Some((look.shown, of_link));
+                look.shown = of_link;
+            }
+        }
+        for look in &mut looks {
+            if look.own != StyleId::NOT_LISTED {
+                look.shown = look.own;
             }
         }
         alike_cells(&looks, asked)
     }
 
-    /// What a cell without a format of its own shows there.
+    /// Those of `rows` with a format, which their cells without one of their own show.
+    pub(in crate::store) fn styles_of_rows(
+        &mut self,
+        sheet_id: &SheetId,
+        rows: Lines,
+    ) -> Vec<(Lines, StyleId)> {
+        let Some(settings) = self.objects.document().settings(sheet_id) else {
+            return Vec::new();
+        };
+        let runs = settings.rows.iter_in(rows);
+        let formats: Vec<_> = runs
+            .filter_map(|(run, own)| Some((run, own.format.as_deref()?.clone())))
+            .collect();
+        formats
+            .into_iter()
+            .map(|(run, format)| (run, self.styles.add(format)))
+            .collect()
+    }
+
+    /// What a cell without a format of its own shows there, in a row that has none either.
     pub(in crate::store) fn style_of_column(&mut self, sheet_id: &SheetId, column: Col) -> StyleId {
         let settings = self.objects.document().settings(sheet_id);
         let format = settings
@@ -70,9 +114,10 @@ impl CellStore {
     pub(in crate::store) fn locked_by_format(&mut self, cells: &SheetArea) -> Vec<Area> {
         let mut locked: Vec<Area> = Vec::new();
         let mut in_last_column = Vec::new();
+        let of_rows = self.styles_of_rows(&cells.sheet_id, cells.area.lines(Axis::Row));
         let columns = cells.area.lines(Axis::Column);
         for column in (columns.first()..=columns.last()).filter_map(Col::new) {
-            let looks = self.looks(cells, column).into_iter();
+            let looks = self.looks(cells, column, &of_rows).into_iter();
             let shown = looks.filter(|alike| self.is_locked_by(alike.look.shown));
             let in_column = joined_rows(shown.map(|alike| alike.area));
 
@@ -133,14 +178,11 @@ fn link_style() -> Style {
     }
 }
 
-fn show_as_link(looks: &mut [Look], asked: Area, linked: Area, of_link: StyleId) {
-    let start = usize_from_u32(linked.first().row.index() - asked.first().row.index());
-    let row_count = usize_from_u32(linked.lines(Axis::Row).count());
-
-    let rows = looks.iter_mut().skip(start).take(row_count);
-    for look in rows.filter(|look| look.own == StyleId::NOT_LISTED) {
-        look.shown = of_link;
-    }
+/// Those of the cells in `wanted`. `looks` has one for each of `rows`.
+fn looks_in(looks: &mut [Look], rows: Lines, wanted: Lines) -> impl Iterator<Item = &mut Look> {
+    let start = usize_from_u32(wanted.first() - rows.first());
+    let within = looks.iter_mut().skip(start);
+    within.take(usize_from_u32(wanted.count()))
 }
 
 /// `looks` has one for each row of `asked`, which is one column.

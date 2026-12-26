@@ -1,4 +1,5 @@
 use rustc_hash::FxHashMap;
+use sheetwrite_base::name_key;
 use sheetwrite_base::number_conversion::usize_from_u32;
 
 use crate::error::{Result, SheetFault};
@@ -32,7 +33,7 @@ impl DefinedName {
     }
 
     pub(crate) fn key(&self) -> NameKey {
-        (self.sheet, self.name.to_lowercase())
+        (self.sheet, name_key(&self.name))
     }
 
     pub(crate) fn parse(tag: StartTag<'_>, problems: &mut FileProblems) -> Option<Self> {

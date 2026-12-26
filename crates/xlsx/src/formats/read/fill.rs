@@ -48,7 +48,7 @@ pub(super) fn read_fill(
                     fill = gradient
                         .map(|(shape, stops)| Fill::Gradient(Box::new(Gradient { shape, stops })));
                 }
-                _ => xml.skip_element()?,
+                _ => xml.skip_unread()?,
             },
             Token::End | Token::Finish => return Ok(fill),
             Token::Text(_) => {}
@@ -73,13 +73,13 @@ impl PatternColors {
             match xml.next_token()? {
                 Token::Start(tag) if tag.local_name() == b"fgColor" => {
                     colors.foreground = known(problems, palette.parse_color(tag));
-                    xml.skip_element()?;
+                    xml.finish_element()?;
                 }
                 Token::Start(tag) if tag.local_name() == b"bgColor" => {
                     colors.background = known(problems, palette.parse_color(tag));
-                    xml.skip_element()?;
+                    xml.finish_element()?;
                 }
-                Token::Start(_) => xml.skip_element()?,
+                Token::Start(_) => xml.skip_unread()?,
                 Token::End | Token::Finish => return Ok(colors),
                 Token::Text(_) => {}
             }
@@ -161,7 +161,7 @@ fn read_stops(
                     stops.extend(stop.map(|(position, color)| GradientStop { position, color }));
                 }
             }
-            Token::Start(_) => xml.skip_element()?,
+            Token::Start(_) => xml.skip_unread()?,
             Token::End | Token::Finish => return Ok(stops),
             Token::Text(_) => {}
         }

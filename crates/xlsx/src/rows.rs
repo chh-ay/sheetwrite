@@ -5,11 +5,12 @@ use sheetwrite_document::{
 
 use crate::columns::OUTLINE_LEVEL_MAX;
 use crate::error::SheetFault;
-use crate::number::parse_number;
+use crate::formats::{NewFormats, Styles};
+use crate::number::{parse_flag, parse_index, parse_number};
 use crate::problem::UNKNOWN_SETTING;
-use crate::spreadsheet::{has_flag, number_or_zero};
 use crate::xml::tag::StartTag;
 
+/// The document keeps the format, and the grid doesn't draw it yet.
 const FORMATTED_ROW: Loss<'static> = (
     ProblemCode::ContentNotRead,
     "A row has a format of its own. Its empty cells don't show it here.",
@@ -35,37 +36,80 @@ pub struct RowHeight {
     pub is_custom: bool,
 }
 
-impl RowSettings {
+/// What the start tag of a row says.
+pub(crate) struct RowTag {
+    pub(crate) row: Row,
+    pub(crate) settings: RowSettings,
+}
+
+impl RowTag {
     pub(crate) fn parse(
         tag: StartTag<'_>,
-        row: Row,
+        next_row: u32,
         cell_format_count: u32,
     ) -> Result<Self, SheetFault> {
-        let is_known = |style: &u32| *style < cell_format_count;
-        let style = if has_flag(tag, b"customFormat") {
-            let written = number_or_zero(tag, b"s").filter(is_known);
-            Some(written.ok_or(SheetFault::Style)?)
+        let mut written_row = None;
+        let mut points = None;
+        let mut has_set_height = false;
+        let mut written_style = Some(0);
+        let mut has_format = false;
+        let mut is_hidden = false;
+        let mut outline_level = 0;
+        let mut is_collapsed = false;
+
+        for attribute in tag.attributes() {
+            let value = attribute.value.bytes();
+            match attribute.name {
+                b"r" => written_row = Some(value),
+                b"ht" => points = Some(parse_height(value).ok_or(SheetFault::Row)?),
+                b"customHeight" => has_set_height = parse_flag(value),
+                b"s" => written_style = parse_index(value),
+                b"customFormat" => has_format = parse_flag(value),
+                b"hidden" => is_hidden = parse_flag(value),
+                b"outlineLevel" => {
+                    let level = parse_index(value).filter(|level| *level <= OUTLINE_LEVEL_MAX);
+                    outline_level = level.ok_or(SheetFault::Row)?;
+                }
+                b"collapsed" => is_collapsed = parse_flag(value),
+                // Borders for which Excel made the row higher, and its height says that.
+                b"thickTop" | b"thickBot" => {}
+                _ => tag.set_attribute_unread(attribute.name),
+            }
+        }
+
+        let row = row_at(written_row, next_row)?;
+        // The number alone doesn't count.
+        let style = if has_format {
+            let known = written_style.filter(|style| *style < cell_format_count);
+            Some(known.ok_or(SheetFault::Style)?)
         } else {
             None
         };
-        let is_allowed = |level: &u32| *level <= OUTLINE_LEVEL_MAX;
         // Excel shows a row without height like a hidden one.
-        let height = RowHeight::parse(tag)?;
-        let has_no_height = height.is_some_and(|own| own.points == 0.0);
+        let has_no_height = points == Some(0.0);
+        let height = points.filter(|_| !has_no_height).map(|own| RowHeight {
+            points: own,
+            is_custom: has_set_height,
+        });
 
-        Ok(Self {
+        let settings = RowSettings {
             rows: Lines::between(Axis::Row, row.index(), row.index()).ok_or(SheetFault::Address)?,
-            height: height.filter(|_| !has_no_height),
+            height,
             style,
-            is_hidden: has_flag(tag, b"hidden") || has_no_height,
-            outline_level: number_or_zero(tag, b"outlineLevel")
-                .filter(is_allowed)
-                .ok_or(SheetFault::Row)?,
-            is_collapsed: has_flag(tag, b"collapsed"),
-        })
+            is_hidden: is_hidden || has_no_height,
+            outline_level,
+            is_collapsed,
+        };
+        Ok(Self { row, settings })
     }
+}
 
-    fn for_document(&self, problems: &mut FileProblems) -> sheetwrite_document::RowSettings {
+impl RowSettings {
+    fn for_document(
+        &self,
+        styles: &Styles,
+        problems: &mut FileProblems,
+    ) -> sheetwrite_document::RowSettings {
         if self.style.is_some_and(|style| style != 0) {
             problems.report(FORMATTED_ROW, None);
         }
@@ -76,8 +120,10 @@ impl RowSettings {
             is_hidden: self.is_hidden,
             group_depth: depth.and_then(GroupDepth::new),
             has_collapsed_group: self.is_collapsed,
-            // Reported above.
-            format: None,
+            format: self
+                .style
+                .and_then(|own| styles.cell_format(own))
+                .map(Box::new),
         }
     }
 
@@ -116,6 +162,28 @@ impl RowSettings {
     }
 }
 
+/// The row a `<row>` starts, whose `r` is `written`; without it the row follows the one before.
+/// Rows must ascend, as every program writes them: otherwise a small file could make the reader
+/// start block after block.
+pub(crate) fn row_at(written: Option<&[u8]>, next_row: u32) -> Result<Row, SheetFault> {
+    let index = match written {
+        Some(value) => parse_index(value)
+            .and_then(|number| number.checked_sub(1))
+            .ok_or(SheetFault::Address)?,
+        None => next_row,
+    };
+
+    if index < next_row {
+        return Err(SheetFault::RowOrder);
+    }
+
+    Row::new(index).ok_or(SheetFault::Address)
+}
+
+fn parse_height(written: &[u8]) -> Option<f64> {
+    parse_number(written).filter(|points| *points >= 0.0)
+}
+
 /// `rows` in the order of the file.
 #[expect(
     clippy::expect_used,
@@ -123,17 +191,18 @@ impl RowSettings {
 )]
 pub(crate) fn runs_for_document(
     rows: &[RowSettings],
+    styles: &Styles,
     problems: &mut FileProblems,
 ) -> LineRuns<sheetwrite_document::RowSettings> {
     let runs = rows
         .iter()
-        .map(|run| (run.rows, run.for_document(problems)));
+        .map(|run| (run.rows, run.for_document(styles, problems)));
     LineRuns::new(runs).expect("the rows are in order")
 }
 
-/// For a sheet whose rows have no formats of their own.
 pub(crate) fn runs_of_document(
     rows: &LineRuns<sheetwrite_document::RowSettings>,
+    formats: &mut NewFormats,
 ) -> Vec<RowSettings> {
     let runs = rows.iter().map(|(lines, its)| {
         let sheetwrite_document::RowSettings {
@@ -143,7 +212,6 @@ pub(crate) fn runs_of_document(
             has_collapsed_group,
             format,
         } = its;
-        assert!(format.is_none(), "a row's format isn't written yet");
 
         RowSettings {
             rows: lines,
@@ -151,7 +219,7 @@ pub(crate) fn runs_of_document(
                 points: own.points.get(),
                 is_custom: own.source == HeightSource::Set,
             }),
-            style: None,
+            style: format.as_deref().map(|own| formats.place_of(own.clone())),
             is_hidden: *is_hidden,
             outline_level: group_depth.map_or(0, |depth| u32::from(depth.get())),
             is_collapsed: *has_collapsed_group,
@@ -173,17 +241,5 @@ impl RowHeight {
             HeightSource::FitsText
         };
         known.map(|points| sheetwrite_document::RowHeight { points, source })
-    }
-
-    fn parse(tag: StartTag<'_>) -> Result<Option<Self>, SheetFault> {
-        let Some(written) = tag.attribute(b"ht") else {
-            return Ok(None);
-        };
-
-        let points = parse_number(written.bytes()).filter(|points| *points >= 0.0);
-        Ok(Some(Self {
-            points: points.ok_or(SheetFault::Row)?,
-            is_custom: has_flag(tag, b"customHeight"),
-        }))
     }
 }

@@ -97,11 +97,15 @@ describe("a saved document opens again", () => {
       },
     ],
     ["with more than 512 MiB of JSON", () => long_texts(2_800)],
-  ])("%s", (_what, make) => {
-    const saved = make().exportSnapshot();
-    const again = track(SheetwriteStore.fromSnapshot(saved));
-    expect(again.getWorkbook().sheets).toHaveLength(saved.sheets.length);
-  }, 30_000);
+  ])(
+    "%s",
+    (_what, make) => {
+      const saved = make().exportSnapshot();
+      const again = track(SheetwriteStore.fromSnapshot(saved));
+      expect(again.getWorkbook().sheets).toHaveLength(saved.sheets.length);
+    },
+    30_000,
+  );
 
   it.each<[keyof SnapshotResourceLimits, number]>([
     ["maxSheets", 0],

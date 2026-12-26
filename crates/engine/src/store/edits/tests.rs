@@ -5,7 +5,7 @@ use sheetwrite_document::{
     apply_edits, check_edits, edits_from_json, from_json, AllowedChange, CellInput, Change,
     DocumentChanges, EditOptions, EditResult, EditStatus, EditableWorkbook, EditedWorkbook,
     Formula, NewIds, Permissions, ProblemCode, RuleAnswer, RuleValue, SettingsChange, SheetArea,
-    SheetId, TriedCell, UndoList,
+    SheetId, StyleId, TriedCell, UndoList,
 };
 
 use super::changes_in_steps::WholeEdit;
@@ -312,6 +312,67 @@ fn a_typed_text_and_a_format_start_from_what_the_cell_shows() {
     let cleared = apply(&mut store, both).0;
     assert_eq!(cleared.status, EditStatus::Changed);
     assert!(codes(&cleared).is_empty());
+}
+
+/// Row 2 has two decimals, B has dollars, and D2 a link. `Wide` has more columns than `Data`.
+#[test]
+fn a_cell_without_a_format_shows_that_of_its_row_before_that_of_its_column() {
+    let mut store = store();
+    let wide = store.add_sheet(10, 12);
+    store.set_sheet_name(wide, "s2", "Wide");
+    let rows = r#"[{"firstIndex":1,"lastIndex":1,
+        "settings":{"format":{"numberFormat":{"code":"0.00"}}}}]"#;
+    let columns = r#"[{"firstIndex":1,"lastIndex":1,
+        "settings":{"format":{"numberFormat":{"code":"$0.00"}}}}]"#;
+    let sheet = SheetId::new("s1").unwrap();
+    let of_sheet = DocumentChanges {
+        settings: vec![
+            (
+                sheet.clone(),
+                SettingsChange::Rows(from_json(rows).unwrap()),
+            ),
+            (sheet, SettingsChange::Columns(from_json(columns).unwrap())),
+        ],
+        ..DocumentChanges::default()
+    };
+    store.make_confirmed(&[Change::Document(of_sheet)]).unwrap();
+    let link = r#"{"id":"l1","areas":["D2"],"target":{"web":"https://example.com"}}"#;
+    put(&mut store, &[("link", link)]);
+
+    let bold = r#"[{"action":"setCellStyle","target":"Data!A2:D3","style":{"font":{"bold":true}}},
+        {"action":"copyCells","source":"Data!2:2","target":"Wide!1:1"}]"#;
+    let (result, _) = apply(&mut store, bold);
+    assert_eq!(result.status, EditStatus::Changed, "{:?}", codes(&result));
+
+    let style_of = |sheet, row, column| {
+        let number = store.get_cell(sheet, row, column).style();
+        store.styles_as_json(&[number])
+    };
+    let has = |style: &str, code: &str| style.contains(&format!("\"{code}\""));
+    assert!(has(&style_of(0, 1, 0), "0.00"));
+    assert!(has(&style_of(0, 1, 1), "0.00"), "the row goes first");
+    assert!(has(&style_of(0, 2, 1), "$0.00"), "row 3 has no format");
+    let linked = style_of(0, 1, 3);
+    assert!(
+        linked.contains("#0563c1") && has(&linked, "0.00"),
+        "{linked}"
+    );
+    assert!(has(&style_of(wide, 0, 9), "0.00"), "Data has no column J");
+
+    // As in Excel, a cleared cell is plain and doesn't get the format of its row or column back.
+    let clear = r#"[{"action":"clearCells","target":"Data!A2:C3","parts":["styles"]}]"#;
+    for (edits, status) in [
+        (clear, EditStatus::Changed),
+        (clear, EditStatus::Unchanged),
+        (&clear.replace("A2:C3", "E2"), EditStatus::Changed),
+    ] {
+        assert_eq!(apply(&mut store, edits).0.status, status, "{edits}");
+    }
+    let own_of = |row, column| StyleId::from_number(store.get_cell(0, row, column).style());
+    assert_eq!(own_of(1, 2), StyleId::PLAIN, "in the row");
+    assert_eq!(own_of(1, 4), StyleId::PLAIN, "it had no format of its own");
+    assert_eq!(own_of(2, 1), StyleId::PLAIN, "in the column");
+    assert_eq!(own_of(2, 0), StyleId::NOT_LISTED, "nothing would come back");
 }
 
 /// B is German, whose signs the engine knows, and C is Italian.

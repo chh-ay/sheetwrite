@@ -21,13 +21,24 @@ use crate::error::{Result, SheetFault};
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index};
 use crate::problem::{known, APOSTROPHE, NAMED_STYLE};
-use crate::spreadsheet::{check_root, read_children};
+use crate::skipped::{skip, Rest};
+use crate::spreadsheet::{check_root, read_children, Child};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
 /// More than Excel takes, so that no file of another program is refused for its formats alone.
 const ENTRIES_MAX: usize = 65_536;
 const GENERAL: NumberFormat = NumberFormat::BuiltIn(BuiltInFormat::GENERAL);
+/// They only say what a named style may change later, so Excel shows the parts of a cell's format
+/// whatever they are.
+const APPLY_FLAGS: [&[u8]; 6] = [
+    b"applyNumberFormat",
+    b"applyFont",
+    b"applyFill",
+    b"applyBorder",
+    b"applyAlignment",
+    b"applyProtection",
+];
 
 #[derive(Debug, Default)]
 pub(crate) struct Styles {
@@ -53,8 +64,8 @@ struct CellFormat {
 }
 
 impl Styles {
-    pub(crate) fn read(mut xml: XmlReader<impl Input>, palette: &Palette) -> Result<Self> {
-        check_root(&mut xml, b"styleSheet")?;
+    pub(crate) fn read(xml: &mut XmlReader<impl Input>, palette: &Palette) -> Result<Self> {
+        check_root(xml, b"styleSheet")?;
         let mut styles = Self::default();
 
         loop {
@@ -65,40 +76,46 @@ impl Styles {
                         added.map_err(|fault| xml.locate(fault))?;
                     }
                     b"font" => {
-                        let font = read_font(&mut xml, palette, &mut styles.problems)?;
-                        push(&mut styles.fonts, font, &xml)?;
+                        let font = read_font(xml, palette, &mut styles.problems)?;
+                        push(&mut styles.fonts, font, xml)?;
                     }
                     b"fill" => {
-                        let fill = read_fill(&mut xml, Use::Cell, palette, &mut styles.problems)?;
-                        push(&mut styles.fills, fill, &xml)?;
+                        let fill = read_fill(xml, Use::Cell, palette, &mut styles.problems)?;
+                        push(&mut styles.fills, fill, xml)?;
                     }
                     b"border" => {
                         let mut borders = Borders {
                             diagonal: border::parse_diagonal(tag),
                             ..Borders::default()
                         };
-                        read_borders(
-                            &mut xml,
-                            &mut borders,
-                            Use::Cell,
-                            palette,
-                            &mut styles.problems,
-                        )?;
-                        push(&mut styles.borders, borders, &xml)?;
+                        read_borders(xml, &mut borders, Use::Cell, palette, &mut styles.problems)?;
+                        push(&mut styles.borders, borders, xml)?;
                     }
                     b"xf" => {
                         let parsed = CellFormat::parse(tag, &mut styles.problems);
                         let mut format = parsed.map_err(|fault| xml.locate(fault))?;
-                        format.read_children(&mut xml, &mut styles.problems)?;
+                        format.read_children(xml, &mut styles.problems)?;
                         styles.check(&format).map_err(|fault| xml.locate(fault))?;
-                        push(&mut styles.cell_formats, format, &xml)?;
+                        push(&mut styles.cell_formats, format, xml)?;
                     }
                     b"dxf" => {
-                        let change = styles.read_change(&mut xml, palette)?;
-                        push(&mut styles.changes, change, &xml)?;
+                        let change = styles.read_change(xml, palette)?;
+                        push(&mut styles.changes, change, xml)?;
                     }
                     b"numFmts" | b"fonts" | b"fills" | b"borders" | b"cellXfs" | b"dxfs" => {}
-                    _ => xml.skip_element()?,
+
+                    // Each cell format repeats what it takes from a named style. `Palette::read`
+                    // reads the colours that formats use; the others are those picked last.
+                    b"cellStyleXfs" | b"colors" => xml.leave_out()?,
+                    b"cellStyles" => read_children(xml, pass_named_style)?,
+                    // Excel lists none unless somebody made one. What it takes for a new table
+                    // changes no cell.
+                    b"tableStyles" => {
+                        tag.leave_out(&[b"defaultTableStyle", b"defaultPivotStyle"]);
+                        xml.finish_element()?;
+                    }
+                    b"extLst" => skip(&mut styles.problems, Rest::Extensions, xml)?,
+                    _ => xml.skip_unread()?,
                 },
                 Token::Finish => return Ok(styles),
                 Token::End | Token::Text(_) => {}
@@ -190,14 +207,16 @@ impl Styles {
                     b"font" => change.font = read_font(xml, palette, &mut self.problems)?,
                     b"numFmt" => {
                         change.number_format = known(&mut self.problems, parse_format_code(tag));
-                        xml.skip_element()?;
+                        // Only the format's code counts here.
+                        tag.leave_out(&[b"numFmtId"]);
+                        xml.finish_element()?;
                     }
                     b"fill" => {
                         change.fill = read_fill(xml, Use::Change, palette, &mut self.problems)?;
                     }
                     b"alignment" => {
                         change.alignment = parse_alignment(tag, &mut self.problems);
-                        xml.skip_element()?;
+                        xml.finish_element()?;
                     }
                     b"border" => {
                         change.borders.diagonal = border::parse_diagonal(tag);
@@ -211,9 +230,9 @@ impl Styles {
                     }
                     b"protection" => {
                         change.protection = parse_protection(tag);
-                        xml.skip_element()?;
+                        xml.finish_element()?;
                     }
-                    _ => xml.skip_element()?,
+                    _ => xml.skip_unread()?,
                 },
                 Token::End | Token::Finish => return Ok(change),
                 Token::Text(_) => {}
@@ -223,8 +242,6 @@ impl Styles {
 }
 
 impl CellFormat {
-    /// The `apply…` flags only say what a named style may change later, so Excel shows the parts of
-    /// a cell's format whatever they are.
     fn parse(tag: StartTag<'_>, problems: &mut FileProblems) -> Result<Self, SheetFault> {
         let place = |name: &[u8]| match tag.attribute(name) {
             Some(value) => parse_index(value.bytes()).ok_or(SheetFault::Style),
@@ -238,6 +255,10 @@ impl CellFormat {
         if flag(tag, b"quotePrefix") == Some(true) {
             problems.report(APOSTROPHE, None);
         }
+
+        tag.leave_out(&APPLY_FLAGS);
+        // A button of a pivot table, and those are reported as a whole.
+        tag.leave_out(&[b"pivotButton"]);
 
         Ok(Self {
             number_format: place(b"numFmtId")?,
@@ -254,12 +275,27 @@ impl CellFormat {
         xml: &mut XmlReader<impl Input>,
         problems: &mut FileProblems,
     ) -> Result<()> {
-        read_children(xml, |tag| match tag.local_name() {
-            b"alignment" => self.alignment = parse_alignment(tag, problems),
-            b"protection" => self.protection = parse_protection(tag),
-            _ => {}
+        read_children(xml, |tag| {
+            match tag.local_name() {
+                b"alignment" => self.alignment = parse_alignment(tag, problems),
+                b"protection" => self.protection = parse_protection(tag),
+                _ => return Child::Unknown,
+            }
+            Child::Read
         })
     }
+}
+
+/// Excel's own named styles are in every file. One of a person's own is lost even while no cell
+/// uses it, and so is a change of Excel's own (`customBuiltin`).
+fn pass_named_style(tag: StartTag<'_>) -> Child {
+    if tag.attribute(b"builtinId").is_none() {
+        return Child::Unknown;
+    }
+
+    tag.leave_out(&[b"name", b"xfId", b"iLevel", b"hidden"]);
+    tag.leave_out_usual(b"customBuiltin", b"0");
+    Child::Read
 }
 
 /// Some programs list General as a format of the workbook's own.

@@ -21,8 +21,16 @@ pub(super) fn attach(
                 "The table {} can't be used here. Its cells were kept.",
                 table.name
             );
-            problems.report((ProblemCode::TableNotLoaded, &message), None);
+            let loss = (ProblemCode::TableNotLoaded, message.as_str());
+            problems.report_own(loss, more_tables, None);
         }
+    }
+}
+
+fn more_tables(count: u32) -> String {
+    match count {
+        1 => "1 more table can't be used here. Its cells were kept.".to_owned(),
+        _ => format!("{count} more tables can't be used here. Their cells were kept."),
     }
 }
 

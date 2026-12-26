@@ -39,7 +39,7 @@ pub(super) fn read_borders(
                     b"vertical" => &mut borders.inner_vertical,
                     b"horizontal" => &mut borders.inner_horizontal,
                     _ => {
-                        xml.skip_element()?;
+                        xml.skip_unread()?;
                         continue;
                     }
                 };

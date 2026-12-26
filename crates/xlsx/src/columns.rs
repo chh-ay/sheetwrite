@@ -49,9 +49,9 @@ impl Columns {
                 Token::Start(tag) if tag.local_name() == b"col" => {
                     let entry = parse_entry(tag, cell_format_count, usual_width, problems);
                     self.0.push(entry.map_err(|fault| xml.locate(fault))?);
-                    xml.skip_element()?;
+                    xml.finish_element()?;
                 }
-                Token::Start(_) => xml.skip_element()?,
+                Token::Start(_) => xml.skip_unread()?,
                 Token::End | Token::Finish => return Ok(()),
                 Token::Text(_) => {}
             }

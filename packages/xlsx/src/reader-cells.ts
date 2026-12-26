@@ -126,7 +126,9 @@ const SLOP_PROBLEM_WARNINGS: Readonly<Partial<Record<string, XlsxWorkbookWarning
     "getting-data": "unsupported-feature",
     // The text is the same, and nobody can do anything about it.
     apostrophe: null,
-    // TypeScript reads all of these itself and reports what it can't keep.
+    // TypeScript reads all of these itself and reports what it can't keep. Once `Workbook::open`
+    // reads a subject in its place, that subject's problems must be shown here: also the details
+    // that nothing reads, which come as "content-not-read".
     "unknown-format": null,
     "macro-name": null,
     "program-link": null,

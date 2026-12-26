@@ -3,7 +3,6 @@
 
 use sheetwrite_document::{FileProblems, Loss, ProblemCode};
 
-use crate::date_system::DateSystem;
 use crate::error::Result;
 use crate::input::Input;
 use crate::number::parse_flag;
@@ -27,7 +26,10 @@ fn more_unknown(count: u32) -> String {
 /// What is left to pass over after an element's start tag.
 #[must_use]
 pub(crate) enum Rest {
+    /// The element is reported or not missed as a whole.
     Whole,
+    /// Its attributes were read, and it has nothing inside.
+    Nothing,
     /// A list, whose entries count one by one.
     Entries(&'static Subject),
     /// Settings and features of newer versions of Excel, each under an address of its own.
@@ -63,15 +65,6 @@ pub(crate) fn add_part(problems: &mut FileProblems, name: &str) {
     }
 }
 
-pub(crate) fn add_date_system(problems: &mut FileProblems, date_system: DateSystem) {
-    if date_system == DateSystem::From1904 {
-        problems.report(
-            changes_results("The 1904 date system can't be read here."),
-            None,
-        );
-    }
-}
-
 /// A picture or a data type such as Stocks. The file has `#VALUE!` in such a cell.
 pub(crate) fn add_rich_value(problems: &mut FileProblems) {
     let loss = changes_results("Pictures and data types in cells can't be read here.");
@@ -99,6 +92,22 @@ pub(crate) fn add_workbook_element(problems: &mut FileProblems, tag: StartTag<'_
                     changes_results("Calculation with displayed precision can't be read here.");
                 problems.report(loss, None);
             }
+
+            // How Excel divides its work, and the limits of iterative calculation.
+            tag.leave_out(&[
+                b"calcId",
+                b"calcCompleted",
+                b"calcOnSave",
+                b"concurrentCalc",
+                b"concurrentManualCount",
+                b"forceFullCalc",
+                b"fullCalcOnLoad",
+                b"iterateCount",
+                b"iterateDelta",
+            ]);
+            tag.leave_out_usual(b"calcMode", b"auto");
+            tag.leave_out_usual(b"refMode", b"A1");
+            return Rest::Nothing;
         }
         name => add(problems, subjects::of_workbook_element(name), || {
             element("workbook", name)
@@ -130,19 +139,21 @@ pub(crate) fn skip(
     rest: Rest,
     xml: &mut XmlReader<impl Input>,
 ) -> Result<()> {
-    if matches!(rest, Rest::Whole) {
-        return xml.skip_element();
+    match rest {
+        Rest::Whole => return xml.leave_out(),
+        Rest::Nothing => return xml.finish_element(),
+        Rest::Entries(_) | Rest::Extensions => {}
     }
 
     loop {
         match xml.next_token()? {
             Token::Start(tag) => {
                 match rest {
-                    Rest::Whole => {}
+                    Rest::Whole | Rest::Nothing => {}
                     Rest::Entries(list) => add(problems, Some(list), String::new),
                     Rest::Extensions => add_extension(problems, tag),
                 }
-                xml.skip_element()?;
+                xml.leave_out()?;
             }
             Token::End | Token::Finish => return Ok(()),
             Token::Text(_) => {}

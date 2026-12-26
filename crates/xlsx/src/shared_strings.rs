@@ -16,17 +16,17 @@ pub(crate) struct SharedStrings {
 }
 
 impl SharedStrings {
-    pub(crate) fn read(mut xml: XmlReader<impl Input>) -> Result<Self> {
-        check_root(&mut xml, b"sst")?;
+    pub(crate) fn read(xml: &mut XmlReader<impl Input>) -> Result<Self> {
+        check_root(xml, b"sst")?;
 
         let mut strings = Self::default();
         loop {
             match xml.next_token()? {
                 Token::Start(tag) if tag.local_name() == b"si" => {
-                    let rich = Rich::read(&mut xml, &mut strings.text)?;
+                    let rich = Rich::read(xml, &mut strings.text)?;
                     strings.end_text(rich);
                 }
-                Token::Start(_) => xml.skip_element()?,
+                Token::Start(_) => xml.skip_unread()?,
                 Token::Finish => return Ok(strings),
                 Token::End | Token::Text(_) => {}
             }

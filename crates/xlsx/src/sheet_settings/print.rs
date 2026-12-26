@@ -14,7 +14,7 @@ use crate::file_words::FileWord;
 use crate::input::Input;
 use crate::number::{parse_index, parse_number};
 use crate::problem::UNKNOWN_SETTING;
-use crate::spreadsheet::{has_flag, read_children, read_text};
+use crate::spreadsheet::{has_flag, read_children, read_text, Child};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 use crate::xml::writer::{Element, OpenTag};
@@ -73,6 +73,17 @@ impl FoundSettings {
         if tag.attribute(b"paperHeight").is_some() || tag.attribute(b"paperWidth").is_some() {
             problems.report(OWN_PAPER_SIZE, None);
         }
+
+        // The printer's own, whose settings are a part that is reported.
+        tag.leave_out(&[
+            b"r:id",
+            b"horizontalDpi",
+            b"verticalDpi",
+            b"usePrinterDefaults",
+        ]);
+        // Either the pages or the scale count, and a first number only with its flag.
+        tag.leave_out(&[b"fitToWidth", b"fitToHeight", b"scale", b"firstPageNumber"]);
+        tag.leave_out_usual(b"copies", b"1");
 
         let size = match self.settings.page_setup.size {
             Some(PrintSize::FitPages(_)) => {
@@ -160,7 +171,7 @@ impl FoundSettings {
                     b"firstHeader" => &mut first.header,
                     b"firstFooter" => &mut first.footer,
                     _ => {
-                        xml.skip_element()?;
+                        xml.skip_unread()?;
                         continue;
                     }
                 },
@@ -190,11 +201,23 @@ impl FoundSettings {
         problems: &mut FileProblems,
     ) -> Result<()> {
         let mut lines = Vec::new();
+        // A break can also be for a part of the line only.
+        let last_across: &[u8] = match axis {
+            Axis::Row => b"16383",
+            Axis::Column => b"1048575",
+        };
         read_children(xml, |tag| {
-            if tag.local_name() == b"brk" && has_flag(tag, b"man") {
-                let line = setting(tag, b"id", problems, parse_index);
+            if tag.local_name() != b"brk" {
+                return Child::Unknown;
+            }
+
+            tag.leave_out_usual(b"min", b"0");
+            tag.leave_out_usual(b"max", last_across);
+            let line = setting(tag, b"id", problems, parse_index);
+            if has_flag(tag, b"man") {
                 lines.extend(line.filter(|&after| 0 < after && after < axis.length()));
             }
+            Child::Read
         })?;
 
         lines.sort_unstable();

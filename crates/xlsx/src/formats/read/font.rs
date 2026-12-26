@@ -6,7 +6,8 @@ use crate::file_words::FileWord;
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index, parse_number};
 use crate::problem::known;
-use crate::xml::reader::{Token, XmlReader};
+use crate::spreadsheet::{read_children, Child};
+use crate::xml::reader::XmlReader;
 use crate::xml::tag::StartTag;
 
 pub(super) fn read_font(
@@ -15,16 +16,8 @@ pub(super) fn read_font(
     problems: &mut FileProblems,
 ) -> Result<Font> {
     let mut font = Font::default();
-    loop {
-        match xml.next_token()? {
-            Token::Start(tag) => {
-                set_property(&mut font, tag, palette, problems);
-                xml.skip_element()?;
-            }
-            Token::End | Token::Finish => return Ok(font),
-            Token::Text(_) => {}
-        }
-    }
+    read_children(xml, |tag| set_property(&mut font, tag, palette, problems))?;
+    Ok(font)
 }
 
 fn set_property(
@@ -32,7 +25,7 @@ fn set_property(
     tag: StartTag<'_>,
     palette: &Palette,
     problems: &mut FileProblems,
-) {
+) -> Child {
     let written = tag.attribute(b"val");
     let value = written.map_or(&b""[..], |text| text.bytes());
     // `<b/>` is on.
@@ -65,6 +58,7 @@ fn set_property(
             font.character_set = known(problems, set);
         }
         b"scheme" => font.theme_font = known(problems, FileWord::from_word(value)),
-        _ => {}
+        _ => return Child::Unknown,
     }
+    Child::Read
 }

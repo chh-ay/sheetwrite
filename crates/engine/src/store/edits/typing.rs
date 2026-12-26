@@ -24,12 +24,13 @@ impl CellStore {
         text: &str,
         read_typing: &ReadTyping<'_>,
     ) -> Result<Vec<TypedCells>, NoTyping> {
+        let of_rows = self.styles_of_rows(&cells.sheet_id, cells.area.lines(Axis::Row));
         let mut typed = Vec::new();
         for column in columns_of(cells.area) {
             let locale = self.number_locale(cells, column);
             let mut known: FxHashMap<StyleId, Option<TypedCells>> = FxHashMap::default();
 
-            for alike in self.looks(cells, column) {
+            for alike in self.looks(cells, column, &of_rows) {
                 let first = known
                     .entry(alike.look.shown)
                     .or_insert_with(|| self.typed_into(&alike, text, &locale, read_typing))
@@ -82,15 +83,19 @@ impl CellStore {
         cells: &SheetArea,
         change: Option<&Style>,
     ) -> Option<StyleRuns> {
+        let of_rows = self.styles_of_rows(&cells.sheet_id, cells.area.lines(Axis::Row));
         let mut known: FxHashMap<StyleId, StyleId> = FxHashMap::default();
         let mut after = Vec::new();
         for column in columns_of(cells.area) {
-            for AlikeCells { area, look } in self.looks(cells, column) {
-                let entry = known.entry(look.shown);
-                let style = *entry.or_insert_with(|| match change {
-                    Some(laid_over) => self.styles.changed(look.shown, laid_over),
-                    None => StyleId::NOT_LISTED,
-                });
+            for AlikeCells { area, look } in self.looks(cells, column, &of_rows) {
+                let style = match change {
+                    Some(laid_over) => *known
+                        .entry(look.shown)
+                        .or_insert_with(|| self.styles.changed(look.shown, laid_over)),
+                    None if look.of_line == StyleId::PLAIN => StyleId::NOT_LISTED,
+                    // The format of the row or column would come back.
+                    None => StyleId::PLAIN,
+                };
                 let changed = (style != look.own).then_some(style.number());
                 after.extend(repeat_n(
                     changed,
