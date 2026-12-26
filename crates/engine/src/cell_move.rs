@@ -343,6 +343,7 @@ impl CellStore {
         ) else {
             return BLOCK_INVALID;
         };
+
         let no_changes = ObjectChanges::default();
         let objects = match edit.follows {
             Shift::Cut(cut) => ObjectMove::Cut(cut, &no_changes),
@@ -353,6 +354,7 @@ impl CellStore {
             },
             shift @ Shift::Lines(_) => ObjectMove::Shift(shift),
         };
+
         self.make_cell_move(&edit, objects, MadeBy::ThisPerson)
     }
 
