@@ -6,7 +6,7 @@ use crate::address::A1Reference;
 use crate::edits::allowed_change::{AskedCells, EditedObject, WritableCells};
 use crate::edits::edit::EditAction;
 use crate::edits::object_plan::ObjectPlace;
-use crate::edits::plan::{allowed, not_possible, Planner};
+use crate::edits::plan::{allowed, no_answer, Planner};
 use crate::edits::target::{sheet_of, Refusal, Target};
 use crate::edits::workbook::EditedSheet;
 use crate::ids::SheetId;
@@ -21,7 +21,7 @@ impl Planner<'_> {
         let sheet = sheet_of(self.workbook, address)?;
 
         for &named in address.areas() {
-            if !sheet.cells.covers(named) {
+            if !sheet.whole.covers(named) {
                 let message = format!("{address} reaches past the end of the sheet.");
                 let problem = Problem::new(ProblemCode::OutsideSheet, message);
                 return Err(Box::new(problem.at(address.clone())));
@@ -155,7 +155,7 @@ impl Planner<'_> {
             let styles = self
                 .workbook
                 .styles_after(part.open().cells(), None)
-                .ok_or_else(|| not_possible(EditAction::MergeCells))?;
+                .map_err(|reason| no_answer(EditAction::MergeCells, reason))?;
             if !styles.changes_nothing() {
                 let plain = allowed(part.restyle_along(styles), &reference)?;
                 self.list.changes.push(plain);

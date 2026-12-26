@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 
 use super::ascii::ASCII_WEIGHTS;
 use super::ascii::LAST_ASCII_WEIGHT;
+use crate::number_conversion::fits;
 use crate::number_conversion::u32_from_usize;
 use crate::number_conversion::usize_from_u32;
 
@@ -105,13 +106,16 @@ impl Reader {
         }
     }
 
-    fn small<Small: TryFrom<u32> + Default>(&mut self) -> Small {
-        Small::try_from(self.number()).unwrap_or_default()
+    fn small<Small: TryFrom<u32>>(&mut self) -> Small {
+        fits(
+            Small::try_from(self.number()),
+            "order.bin has no larger accent or form",
+        )
     }
 
     fn stream(&mut self) -> Self {
         let length = usize_from_u32(self.number());
-        let (stream, rest) = self.0.split_at(length.min(self.0.len()));
+        let (stream, rest) = self.0.split_at(length);
         self.0 = rest;
         Self(stream)
     }
@@ -197,7 +201,8 @@ impl Table {
 
     /// The generator leaves out a capital that weighs what its small letter weighs.
     fn add_capitals(&mut self, listed: &[u32]) {
-        for character in listed.iter().filter_map(|&code| char::from_u32(code)) {
+        for &code in listed {
+            let character = char::from_u32(code).expect("order.bin lists only characters");
             let mut capitals = character.to_uppercase();
             let (Some(capital), None) = (capitals.next(), capitals.next()) else {
                 continue;
@@ -223,7 +228,8 @@ impl Table {
             self.set(code, entry);
             for _ in 0..stream.number() {
                 letter = stream.step(letter);
-                self.several.extend(char::from_u32(letter).map(Some));
+                let read_as = char::from_u32(letter).expect("order.bin lists only characters");
+                self.several.push(Some(read_as));
             }
             self.several.push(None);
         }
@@ -234,9 +240,13 @@ impl Table {
         while !stream.0.is_empty() {
             code = stream.step(code);
             value = stream.step(value);
-            let accent = u16::try_from(value).unwrap_or_default();
+
+            let accent = fits(u16::try_from(value), "order.bin has no mark above 255");
             let form = if kind == Kind::Last {
-                u8::try_from(value).unwrap_or(u8::MAX)
+                fits(
+                    u8::try_from(value),
+                    "order.bin ranks fewer than 50 last characters",
+                )
             } else {
                 0
             };
@@ -253,9 +263,7 @@ impl Table {
     }
 
     fn set(&mut self, code: u32, entry: Entry) {
-        let Some(page) = self.pages.get_mut(usize_from_u32(code >> PAGE_BITS)) else {
-            return;
-        };
+        let page = &mut self.pages[usize_from_u32(code >> PAGE_BITS)];
         if *page == EMPTY_PAGE {
             *page = u32_from_usize(self.entries.len() >> PAGE_BITS);
             self.entries

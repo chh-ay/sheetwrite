@@ -17,14 +17,8 @@ impl NumberFormat {
     /// Whether it shows a day, month or year.
     #[must_use]
     pub fn shows_date(&self) -> bool {
-        match self {
-            // 14 to 17 and 22 are dates everywhere, the others in East Asian versions of Excel. The
-            // numbers between them are times.
-            Self::BuiltIn(number) => {
-                matches!(number.get(), 14..=17 | 22 | 27..=31 | 36 | 50..=54 | 57 | 58)
-            }
-            Self::Code(code) => NumberForm::of_code(code.as_str()) == NumberForm::Date,
-        }
+        self.shown_code()
+            .is_some_and(|code| NumberForm::of_code(code) == NumberForm::Date)
     }
 }
 

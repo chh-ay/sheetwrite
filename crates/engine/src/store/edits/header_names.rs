@@ -9,13 +9,12 @@ use std::borrow::Cow;
 use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, Axis, CellPos, Shift};
 use sheetwrite_document::{
-    AllowedChange, BlockCell, BlockError, BlockParts, BlockSize, CellBlock, CellBlockBuilder,
-    CellOffset, CellSource, Change, DocumentObject, HeaderText, ObjectChange, ObjectScope,
-    ObjectType, ScatteredCells, SheetArea, SheetId, TypedHeaders,
+    AllowedChange, BlockCell, BlockCells, BlockError, BlockParts, BlockSize, CellBlockBuilder,
+    CellChange, CellOffset, CellSource, Change, DocumentObject, HeaderText, MoveChange,
+    ObjectChange, ObjectScope, ObjectType, ScatteredCells, SheetArea, SheetId, TypedHeaders,
 };
 
 use crate::calc::same_name;
-use crate::cell_area::area_at;
 use crate::convert::u32_from_usize;
 use crate::formula_rewrite::rename_columns;
 use crate::store::tables::header_text;
@@ -27,7 +26,7 @@ pub(super) struct NamedHeaders {
     /// The tables with their new names.
     pub(super) tables: Vec<ObjectChange>,
     /// The names, for header cells that got something else.
-    pub(super) cells: Vec<Change>,
+    pub(super) cells: Vec<CellChange>,
 }
 
 struct TypedHeader<'c> {
@@ -56,7 +55,7 @@ impl CellStore {
     /// Changes nothing yet, so that an edit can still be refused.
     pub(super) fn headers_named_by<'c>(
         &self,
-        changes: impl IntoIterator<Item = &'c Change>,
+        changes: impl IntoIterator<Item = &'c CellChange>,
     ) -> Result<NamedHeaders, BlockError> {
         let mut named = NamedHeaders::default();
         for HeadersOfSheet { sheet_id, typed } in self.typed_headers(changes) {
@@ -99,27 +98,22 @@ impl CellStore {
     }
 
     /// What the header cells hold where a cut has taken cells away or put them, as if it
-    /// were written there. Empty for any other change.
-    pub(super) fn headers_after_cut(&self, change: &Change) -> Result<Vec<Change>, BlockError> {
-        let places = match change {
-            Change::Shift {
+    /// were written there. Empty for any other move.
+    pub(super) fn headers_after_cut(
+        &self,
+        moved: &MoveChange,
+    ) -> Result<Vec<CellChange>, BlockError> {
+        let places = match moved {
+            MoveChange::Shift {
                 sheet,
                 shift: Shift::Cut(cut),
             } => [(sheet, cut.source()), (sheet, cut.target())],
-            Change::CutToSheet {
+            MoveChange::CutToSheet {
                 source,
                 target,
                 cut,
             } => [(source, cut.source()), (target, cut.target())],
-            Change::Shift { .. }
-            | Change::Permute(_)
-            | Change::Cells { .. }
-            | Change::ScatteredCells { .. }
-            | Change::ClearCells(_)
-            | Change::Styles { .. }
-            | Change::Document(_)
-            | Change::FollowedFormulas { .. }
-            | Change::FollowedObjects(_) => return Ok(Vec::new()),
+            MoveChange::Shift { .. } | MoveChange::Permute(_) => return Ok(Vec::new()),
         };
 
         let mut contents = Vec::new();
@@ -129,10 +123,10 @@ impl CellStore {
             };
             for header in self.document().headers_in(sheet_id, area) {
                 let block = self.block_before(sheet, header, BlockParts::Content)?;
-                contents.push(Change::Cells {
+                let cells = BlockCells::new(header, block).ok_or(BlockError::InvalidContent)?;
+                contents.push(CellChange::Block {
                     sheet: sheet_id.clone(),
-                    first: header.first(),
-                    block: Box::new(block),
+                    cells,
                 });
             }
         }
@@ -146,7 +140,11 @@ impl CellStore {
         &self,
         allowed: Vec<AllowedChange>,
     ) -> Result<Vec<AllowedChange>, BlockError> {
-        let named = self.headers_named_by(allowed.iter().map(AllowedChange::change))?;
+        let written = allowed.iter().filter_map(|own| match own.change() {
+            Change::Cells(cells) => Some(cells),
+            Change::Move(_) | Change::Document(_) => None,
+        });
+        let named = self.headers_named_by(written)?;
         let tables = named.tables.iter();
         let renamed: Vec<_> = tables
             .filter_map(|change| self.renamed_table(change))
@@ -200,27 +198,17 @@ impl CellStore {
     /// What the changes put into header cells.
     fn typed_headers<'c>(
         &self,
-        changes: impl IntoIterator<Item = &'c Change>,
+        changes: impl IntoIterator<Item = &'c CellChange>,
     ) -> Vec<HeadersOfSheet<'c>> {
         let mut by_sheet: Vec<HeadersOfSheet<'_>> = Vec::new();
         for change in changes {
             let (sheet_id, typed) = match change {
-                Change::Cells {
-                    sheet,
-                    first,
-                    block,
-                } => (sheet, self.typed_in_block(sheet, *first, block)),
-                Change::ScatteredCells { sheet, cells } => {
+                CellChange::Block { sheet, cells } => (sheet, self.typed_in_block(sheet, cells)),
+                CellChange::ScatteredCells { sheet, cells } => {
                     (sheet, self.typed_in_places(sheet, cells))
                 }
-                Change::ClearCells(area) => (&area.sheet_id, self.cleared(area)),
-                Change::Shift { .. }
-                | Change::CutToSheet { .. }
-                | Change::Permute(_)
-                | Change::Styles { .. }
-                | Change::Document(_)
-                | Change::FollowedFormulas { .. }
-                | Change::FollowedObjects(_) => continue,
+                CellChange::ClearCells(area) => (&area.sheet_id, self.cleared(area)),
+                CellChange::Styles { .. } | CellChange::FollowedFormulas { .. } => continue,
             };
             if typed.is_empty() {
                 continue;
@@ -238,18 +226,18 @@ impl CellStore {
     fn typed_in_block<'c>(
         &self,
         sheet_id: &SheetId,
-        first: CellPos,
-        block: &'c CellBlock,
+        cells: &'c BlockCells,
     ) -> Vec<TypedHeader<'c>> {
-        let size = block.size();
-        let corner = (first.row.index(), first.col.index());
-        let written = area_at(corner, (size.rows.get(), size.columns.get()));
-        // A block of formats types nothing, and no block reaches beyond the grid.
-        let Some((content, area)) = block.content().zip(written) else {
+        // A block of formats types nothing.
+        let Some(content) = cells.block().content() else {
             return Vec::new();
         };
 
-        let headers = self.document().headers_in(sheet_id, area).into_iter();
+        let first = cells.area().first();
+        let headers = self
+            .document()
+            .headers_in(sheet_id, cells.area())
+            .into_iter();
         headers
             .flat_map(Area::cells)
             .filter_map(|at| {
@@ -356,7 +344,7 @@ fn with_new_names(
 fn texts_in_cells(
     sheet_id: &SheetId,
     names: &[(CellPos, HeaderText)],
-) -> Result<Option<Change>, BlockError> {
+) -> Result<Option<CellChange>, BlockError> {
     let Some(size) = BlockSize::new(u32_from_usize(names.len()), 1) else {
         return Ok(None);
     };
@@ -369,7 +357,7 @@ fn texts_in_cells(
 
     let places = names.iter().map(|(at, _)| *at).collect();
     let scattered = ScatteredCells::new(places, block.finish());
-    Ok(scattered.map(|cells| Change::ScatteredCells {
+    Ok(scattered.map(|cells| CellChange::ScatteredCells {
         sheet: sheet_id.clone(),
         cells,
     }))

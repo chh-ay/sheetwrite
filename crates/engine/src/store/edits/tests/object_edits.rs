@@ -4,7 +4,7 @@ use sheetwrite_document::{
     from_json, Change, DocumentChanges, EditStatus, ProblemCode, SettingsChange, SheetId,
 };
 
-use super::{apply, check, clear, codes, put, store, write};
+use super::{apply, check, clear, codes, paged_store, put, store, write};
 use crate::store::CellStore;
 
 const NOTE: &str = r#"{"id":"o1","cell":"B2","text":"Old"}"#;
@@ -94,10 +94,6 @@ fn a_refused_edit_of_an_object_says_why_and_changes_nothing() {
         (
             change_object("note", "o1", r#"{"text":null}"#),
             ProblemCode::InvalidEdit,
-        ),
-        (
-            add_object("note", r#"{"cell":"B99","text":"New"}"#),
-            ProblemCode::OutsideSheet,
         ),
         (
             r#"[{"action":"setObject","type":"note","object":{"cell":"B3","text":"New"}}]"#
@@ -284,6 +280,22 @@ fn a_merge_inside_a_spill_stops_it() {
     assert_eq!(store.get_cell(0, 1, 1).string().as_deref(), Some("#SPILL!"));
 }
 
+/// Rows that a data source counts aren't there before it has them.
+#[test]
+fn objects_go_below_the_stored_rows_where_the_sheet_can_grow() {
+    for edits in [
+        add_object("note", r#"{"cell":"B99","text":"New"}"#),
+        merge("Data!B2:B99"),
+    ] {
+        let (grown, _) = apply(&mut store(), &edits);
+        assert_eq!(grown.status, EditStatus::Changed, "{edits}: {grown:?}");
+
+        let (refused, _) = apply(&mut paged_store(100, |_| {}), &edits);
+        let found: Vec<_> = codes(&refused).into_iter().map(|(code, _)| code).collect();
+        assert_eq!(found, [ProblemCode::OutsideSheet], "{edits}");
+    }
+}
+
 #[test]
 fn a_refused_merge_changes_nothing() {
     let table = r#"{"id":"t","name":"Sales","area":"C3:D5","columns":[{"id":"1","name":"a"},{"id":"2","name":"b"}]}"#;
@@ -302,11 +314,6 @@ fn a_refused_merge_changes_nothing() {
             ProblemCode::Protected,
         ),
         (("merge", merged), merge("Data!C3"), ProblemCode::NoChange),
-        (
-            ("merge", merged),
-            merge("Data!B2:B99"),
-            ProblemCode::OutsideSheet,
-        ),
         (
             ("merge", merged),
             add_object("merge", r#"{"area":"F2:G3"}"#),

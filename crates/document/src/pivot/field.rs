@@ -111,11 +111,49 @@ checked_list! {
     PivotItemNames of PivotItemName, up to ITEM_COUNT_MAX
 }
 
+/// [`PivotItems`] with at least one item: an empty list could be taken for all of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OneOrMorePivotItems(PivotItems);
+
+impl OneOrMorePivotItems {
+    #[must_use]
+    pub fn new(items: PivotItems) -> Option<Self> {
+        (!items.as_slice().is_empty()).then_some(Self(items))
+    }
+}
+
+impl Record for OneOrMorePivotItems {
+    fn read(input: &mut Input<'_, '_>) -> Self {
+        let items = PivotItems::read(input);
+        input.checked(Self::new(items), || {
+            Self(PivotItems(Rc::from([ScalarValue::Null])))
+        })
+    }
+
+    fn write(&self, out: &mut String) {
+        self.0.write(out);
+    }
+}
+
 one_of! {
-    /// Items that show one line with their totals and hide what is in them.
-    PivotCollapsedItems {
-        Only(PivotItems) = "only",
+    /// Names some items of a field. What happens to them, and what it means when nothing is
+    /// chosen, stands where the choice does. It counts as a whole: a mix of two people's choices
+    /// would be one that nobody made.
+    PivotItemChoice {
+        Only(OneOrMorePivotItems) = "only",
+        /// Also the items that come later. Without any item it names all of them.
         AllBut(PivotItems) = "allBut",
+    }
+}
+
+impl PivotItemChoice {
+    /// Those that are listed, not those that are chosen.
+    #[must_use]
+    pub fn listed(&self) -> &[ScalarValue] {
+        match self {
+            Self::Only(items) => items.0.as_slice(),
+            Self::AllBut(items) => items.as_slice(),
+        }
     }
 }
 
@@ -126,8 +164,9 @@ record! {
         source: PivotFieldSource = "source",
         /// `None` shows the name of the column or group.
         caption: Option<PivotCaption> = "caption",
-        /// Rows of the source with another value don't count.
-        kept_items: Option<PivotItems> = "keptItems",
+        /// Rows of the source with another item don't count. `None` is Excel's "(All)"; `AllBut` is
+        /// what Excel calls "Include new items in manual filter".
+        kept_items: Option<PivotItemChoice> = "keptItems",
         /// Rows of the source with another date, or none, don't count.
         kept_dates: Option<PivotDateSpan> = "keptDates",
         label_filter: Option<PivotLabelFilter> = "labelFilter",
@@ -138,7 +177,8 @@ record! {
         /// a `sort` counts before it.
         item_order: Option<PivotItems> = "itemOrder",
         item_names: Option<PivotItemNames> = "itemNames",
-        collapsed_items: Option<PivotCollapsedItems> = "collapsedItems",
+        /// These show one line with their totals and hide what is in them. `None` hides nothing.
+        collapsed_items: Option<PivotItemChoice> = "collapsedItems",
         layout: PivotFieldLayout = "layout",
     }
 }

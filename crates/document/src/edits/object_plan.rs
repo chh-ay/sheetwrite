@@ -239,7 +239,7 @@ fn check_cells(sheet: Option<&EditedSheet>, object: &DocumentObject) -> Result<(
 
     let mut outside: Option<Area> = None;
     for_each_area(object, &mut |area| {
-        if !own.cells.contains(area.first()) {
+        if !own.whole.contains(area.first()) {
             outside.get_or_insert(area);
         }
     });

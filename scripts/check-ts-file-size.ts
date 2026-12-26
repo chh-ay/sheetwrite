@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
  * `scripts/rust-lint.ts`: a source file under `packages/*\/src` has at most
  * FILE_LINES_CAP lines. The files that were over it when the rule came in are
  * listed in `ts-file-size-ceilings.json` under `ceilings`, with their size
- * then, and the list never gains a file. Tests, declaration files and files a
+ * rounded up to the next CEILING_STEP lines, so that a few lines need no entry.
+ * The list never gains a file. Tests, declaration files and files a
  * script writes (`src/generated`) are not counted.
  *
  * A listed file may grow past its ceiling only with an entry in `raises`
@@ -15,7 +16,7 @@ import { fileURLToPath } from "node:url";
  * requests never edit `ceilings`.
  *
  *   bun scripts/check-ts-file-size.ts            fail on a file over its ceiling
- *   bun scripts/check-ts-file-size.ts --update   set each ceiling to today's size
+ *   bun scripts/check-ts-file-size.ts --update   set each ceiling from today's size
  *                                                and clear the raises
  *
  * One `--update` after each merge batch records the lower ceilings and folds
@@ -26,6 +27,7 @@ const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const CEILINGS_PATH = fileURLToPath(new URL("./ts-file-size-ceilings.json", import.meta.url));
 /** A source file's hard cap, the Rust cap for a source file. */
 const FILE_LINES_CAP = 1_500;
+const CEILING_STEP = 100;
 const SOURCES = new Bun.Glob("packages/*/src/**/*.{ts,tsx}");
 const NOT_COUNTED = /\.test\.tsx?$|\.d\.ts$|\/src\/generated\//;
 
@@ -93,7 +95,8 @@ const measured: Record<string, number> = Object.fromEntries(
     .sort()
     .flatMap((path) => {
       const lines = sizes[path];
-      return lines === undefined ? [] : [[path, lines] as const];
+      if (lines === undefined) return [];
+      return [[path, Math.ceil(lines / CEILING_STEP) * CEILING_STEP] as const];
     }),
 );
 const stale = Object.entries(ceilings).flatMap(([path, ceiling]) =>

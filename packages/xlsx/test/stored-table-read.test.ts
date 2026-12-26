@@ -63,6 +63,23 @@ function value(column: DecodedStoredColumn, row: number): string | number | null
   return values.text.slice(values.ends[id - 4] ?? 0, values.ends[id - 3]);
 }
 
+/** The table after `change` of the rows of its column Note. */
+function read_with_note(change: (note: Uint8Array) => Uint8Array): DecodedStoredTable {
+  const name = Object.keys(STORE).find((file) => file.endsWith(".Note.0.idf"));
+  const note = STORE[name ?? ""];
+  if (TABLE === undefined || name === undefined || note === undefined) {
+    throw new Error("the fixture has no rows of Note");
+  }
+  const part = model_part({ ...STORE, [name]: change(note) });
+  const [table] = decodeStoredTables(
+    part,
+    readStoredTables(part, [{ id: TABLE, name: "Sales" }], MAX_BYTES),
+    MAX_BYTES,
+  );
+  if (table === undefined) throw new Error("no table");
+  return table;
+}
+
 function decoded(): DecodedStoredTable {
   if (TABLE === undefined) throw new Error("the fixture has no table store");
   const part = model_part(STORE);
@@ -158,14 +175,23 @@ describe("stored tables", () => {
     expect(ids.size).toBe(1500);
   });
 
-  it("refuses a column data file that ends before its rows", () => {
-    if (TABLE === undefined) throw new Error("the fixture has no table store");
-    const data = Object.keys(STORE).find((name) => name.endsWith(".Note.0.idf"));
-    if (data === undefined) throw new Error("no Note data file");
-    const cut = { ...STORE, [data]: (STORE[data] ?? new Uint8Array()).subarray(0, 64) };
-    const part = model_part(cut);
-    const tables = readStoredTables(part, [{ id: TABLE, name: "Sales" }], MAX_BYTES);
-    expect(() => decodeStoredTables(part, tables, MAX_BYTES)).toThrow();
+  it("refuses a column data file that ends before its rows, already when the workbook is opened", () => {
+    expect(() => read_with_note((note) => note.subarray(0, 64))).toThrow("a file ends early");
+  });
+
+  it("reads rows that Excel packed in several pieces", () => {
+    // Excel numbers each piece by the packed rows before it: the second one here follows 1,000.
+    const in_pieces = (second: number) => (note: Uint8Array) => {
+      const changed = note.slice();
+      const runs = new Int32Array(changed.buffer, 8, 4);
+      expect([...runs]).toEqual([-1, 1500, 0, 0]);
+      runs.set([-1, 1000, second, 500]);
+      return changed;
+    };
+
+    expect(read_with_note(in_pieces(-1001))).toEqual(decoded());
+    // A piece that doesn't fit is an error, so its rows are never taken for blanks.
+    expect(() => read_with_note(in_pieces(-7))).toThrow("out of place");
   });
 
   it("answers a worker request with the rows and transfers every buffer behind them", () => {

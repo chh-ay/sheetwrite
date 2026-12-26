@@ -52,7 +52,7 @@ fn columns_take_the_names_of_their_header_cells() {
 
         let problems = store.load_problems().iter();
         let counts: Vec<_> = problems.map(|problem| problem.count).collect();
-        assert_eq!(counts, [Some(count)], "{shown}");
+        assert_eq!(counts, [count], "{shown}");
         assert_eq!(
             store.formula_source(sheet, 4, 1),
             Some(format!("=SUM(Sales[{shown}])"))
@@ -141,5 +141,5 @@ fn a_header_that_is_not_loaded_is_no_empty_one() {
     store.set_string(sheet, 0, 1, "Pieces", 0);
     store.commit_sources();
     let counts: Vec<_> = store.load_problems().iter().map(|own| own.count).collect();
-    assert_eq!(counts, [Some(1)]);
+    assert_eq!(counts, [1]);
 }

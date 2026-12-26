@@ -41,7 +41,12 @@ import type {
 import type { Notice, NoticeOptions, ProgressOptions, ProgressTask } from "./notice.js";
 import type { PaintedStyle } from "./painted-style.js";
 import type { PictureRef, SheetPicture } from "./picture.js";
-import type { PivotDefinition, PivotResultView, PivotSourceField } from "./pivot.js";
+import type {
+  PivotDefinition,
+  PivotItemChoice,
+  PivotResultView,
+  PivotSourceField,
+} from "./pivot.js";
 import type { Problem } from "./problem.js";
 import type { CellRenderer, Theme } from "./render.js";
 import type { SheetSlicer } from "./slicer.js";
@@ -52,6 +57,7 @@ import type {
   ChangeEvent,
   GridTransaction,
   RemoteOperationOptions,
+  Transaction,
 } from "./transaction.js";
 import type { GridViewState, ScrollPosition } from "./view-state.js";
 import type { XlsxWorkbookWarning } from "./xlsx.js";
@@ -1258,6 +1264,18 @@ interface HyperlinkActivationEvent {
   preventDefault(): void;
 }
 
+/** The engine stopped; see `GridEvents`. */
+interface EngineFailedEvent {
+  /** `error.message` names the reason, and `error.cause` holds it. */
+  readonly error: SheetwriteError;
+  /** The change that was being made, which the workbook doesn't have; null when it was no change. */
+  readonly change: Transaction | null;
+  /** True once a listener called `preventDefault()`. */
+  readonly defaultPrevented: boolean;
+  /** Keep the grid from restarting and from showing a message; your app does both. */
+  preventDefault(): void;
+}
+
 /** Payload map for events emitted by a Grid. */
 export interface GridEvents {
   /** A transaction committed, from a user edit, the API, undo, or a remote source. */
@@ -1347,13 +1365,22 @@ export interface GridEvents {
   /** A picture on the active sheet was selected; `null` when no picture is selected. */
   "picture-select": PictureRef | null;
   /**
-   * Emitted once when the engine stopped after a WASM trap, or when an edit of this grid
-   * could be neither applied nor taken back; `error.message` names the reason. `error.code`
-   * is `engine-failed`. The grid keeps its last frame, is read-only and does not read its
-   * store again; `setReadOnly(false)` does not undo this. To continue, destroy the grid,
+   * Emitted when the engine stopped after a WASM trap, or when an edit of this grid
+   * could be neither applied nor taken back. `error.code` is `engine-failed`. The grid
+   * keeps its last frame, is read-only and does not read its store.
+   *
+   * A grid that can be edited then restarts by itself: all changes are there but the one
+   * that was being made, undo starts anew, and a message says so. A read-only grid shows a
+   * message. After `preventDefault()` nothing of that happens: destroy the grid,
    * `await initSheetwrite()` and create a new grid from a saved document.
    */
-  "engine-failed": { error: SheetwriteError };
+  "engine-failed": EngineFailedEvent;
+  /**
+   * Emitted after the grid restarted by itself. `notMade` is empty when the
+   * workbook has every finished change. When one of them can't be made again,
+   * it holds that one and every change after it, in their order.
+   */
+  "engine-restarted": { notMade: readonly Transaction[] };
   /**
    * Engine families that cells wait for can't be loaded, for example without a
    * network, or because a cache holds a file of another version: `error.cause`
@@ -2071,12 +2098,13 @@ export interface Grid extends Disposable {
   removeSlicer(id: string): ApplyTransactionResult;
   /**
    * Select items of slicer `id` on every PivotTable it filters, or days of
-   * a timeline, as one undo entry: the items to keep for a slicer, the first
-   * and last day serials for a timeline, or `null` for Clear Filter.
+   * a timeline, as one undo entry: `only` some items or `allBut` some for a
+   * slicer, the first and last day serials for a timeline, or `null` for
+   * Clear Filter.
    */
   setSlicerSelection(
     id: string,
-    selection: readonly CellScalar[] | { start: number; end: number } | null,
+    selection: PivotItemChoice | { start: number; end: number } | null,
   ): ApplyTransactionResult;
   /**
    * Show `panel` on the grid's right edge and shrink the cells to make room;

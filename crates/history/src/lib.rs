@@ -1,101 +1,98 @@
 //! Compares two versions of a workbook, sheet by sheet. The log between them says how
 //! rows and columns moved and who wrote where, so cells are compared with the cells they
 //! were, and not with those at the same address.
+//!
+//! An answer covers exactly the cells that were asked for. What can't be compared is a
+//! [`CompareFault`] or a [`LogMismatch`], never "no change".
 
 mod compare;
 mod line_origins;
+mod log_mismatch;
+mod moved_lines;
+mod sheet_log;
 #[cfg(test)]
 mod test_blocks;
 mod writers;
 
+pub use compare::CompareFault;
 pub use compare::Difference;
 pub use compare::Presence;
 pub use compare::Window;
-pub use line_origins::KeptLines;
+pub use line_origins::LineChange;
+pub use line_origins::LineChangeKind;
+pub use log_mismatch::LogMismatch;
+pub use sheet_log::LogStart;
+pub use sheet_log::SheetLog;
+pub use sheet_log::SheetSize;
 pub use writers::Writer;
 
-use compare::difference;
-use line_origins::LineOrigins;
-use sheetwrite_base::{Area, Axis, CellPos, Col, LineShift, Row};
-use sheetwrite_document::{BlockSize, CellOffset};
+use compare::{added, difference, removed};
+use line_origins::{LineOrigin, LineOrigins, RemovedLines};
+use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
+use sheetwrite_base::{Area, Axis, CellPos, Col, Row};
+use sheetwrite_document::KeptLines;
 use writers::Writes;
 
-/// A sheet of the later version, as the log between the versions tells it.
+/// A sheet of the later version, with all that the log says about it.
 #[derive(Debug)]
 pub struct Sheet {
     rows: LineOrigins,
     columns: LineOrigins,
     writes: Writes,
-}
-
-/// Cells of the later version to compare.
-#[derive(Clone, Copy, Debug)]
-pub struct Piece<'a> {
-    pub area: Area,
-    pub window: Window<'a>,
-    /// Where the area starts in the window.
-    pub first: CellOffset,
+    is_added: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Change {
     pub cell: CellPos,
+    /// Where the cell was; `None` on a new row or column.
+    pub earlier: Option<CellPos>,
     pub difference: Difference,
     pub last_writer: Option<Writer>,
 }
 
-#[derive(Debug)]
-pub struct Changes {
-    /// Row by row.
-    pub list: Vec<Change>,
+/// A filled or formatted cell on a row or column that the later version lacks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RemovedCell {
+    pub earlier: CellPos,
+    pub difference: Difference,
+    pub remover: Option<Writer>,
+}
+
+/// Which part of an area's changes to list.
+#[derive(Clone, Copy, Debug)]
+pub struct Part {
+    /// The cell to start with, counted row by row.
+    pub from: u32,
+    pub count_max: usize,
+}
+
+/// Row by row.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Changes<T> {
+    pub list: Vec<T>,
     /// The cell to go on with, counted row by row. All cells are done when it is their
     /// count.
     pub next: u32,
 }
 
 impl Sheet {
-    /// A sheet that the earlier version had, before anything in the log.
-    #[must_use]
-    pub fn of_both(row_count: u32, column_count: u32) -> Self {
-        Self {
-            rows: LineOrigins::unchanged(row_count),
-            columns: LineOrigins::unchanged(column_count),
-            writes: Writes::default(),
-        }
-    }
-
-    #[must_use]
-    pub fn added(row_count: u32, column_count: u32) -> Self {
-        Self {
-            rows: LineOrigins::all_new(row_count),
-            columns: LineOrigins::all_new(column_count),
-            writes: Writes::default(),
-        }
-    }
-
-    /// Without effect when the shift does not fit the sheet, as the edit had none.
-    pub fn shift(&mut self, shift: LineShift) {
-        let lines = match shift.axis() {
-            Axis::Row => &mut self.rows,
-            Axis::Column => &mut self.columns,
-        };
-
-        if lines.apply(shift) {
-            self.writes.apply(shift);
-        }
-    }
-
-    pub fn note_write(&mut self, area: Area, writer: Writer) {
-        self.writes.add(area, writer);
-    }
-
     /// From the first line to the last, without gaps.
     #[must_use]
-    pub fn kept_lines(&self, axis: Axis) -> &[KeptLines] {
-        match axis {
-            Axis::Row => self.rows.runs(),
-            Axis::Column => self.columns.runs(),
+    pub fn kept_lines(&self, axis: Axis) -> Vec<KeptLines> {
+        self.lines(axis).kept_lines()
+    }
+
+    /// Empty for a sheet that the earlier version lacks, where every line is new.
+    #[must_use]
+    pub fn line_changes(&self) -> Vec<LineChange> {
+        if self.is_added {
+            return Vec::new();
         }
+
+        let mut changes = self.rows.changes();
+        changes.extend(self.columns.changes());
+        changes
     }
 
     /// Everyone who wrote the cell, in the order of their first write.
@@ -104,69 +101,133 @@ impl Sheet {
         self.writes.writers_of(cell)
     }
 
-    /// Compares the cells of `piece` from the cell `from` on, and stops after `count_max`
-    /// changes. `earlier` starts with the cell that the first one was; it is `None` for
-    /// cells that the earlier version did not have. `None` when a window does not hold
-    /// all the cells.
-    #[must_use]
+    /// Compares the cells of `area` in the later version with the cells they were. `earlier`
+    /// may be left out when all cells are on new rows or columns.
     pub fn compare(
         &self,
-        piece: &Piece<'_>,
+        area: Area,
+        later: &Window<'_>,
         earlier: Option<&Window<'_>>,
-        from: u32,
-        count_max: usize,
-    ) -> Option<Changes> {
-        let (rows, columns) = (piece.area.lines(Axis::Row), piece.area.lines(Axis::Column));
-        let size = BlockSize::new(rows.count(), columns.count())?;
-        let cell_count = size.cell_count()?;
-        let start = CellOffset { row: 0, column: 0 };
-        let is_held = piece.window.holds(piece.first, size)
-            && earlier.is_none_or(|window| window.holds(start, size));
-        if !is_held {
-            return None;
-        }
+        part: Part,
+    ) -> Result<Changes<Change>, CompareFault> {
+        let outside = CompareFault::OutsideSheet(area.last());
+        let column_origins = area
+            .columns()
+            .map(|column| match self.columns.origin_of(column.index())? {
+                LineOrigin::Earlier(earlier_column) => Col::new(earlier_column).map(Some),
+                LineOrigin::New => Some(None),
+            })
+            .collect::<Option<Vec<Option<Col>>>>()
+            .ok_or(outside)?;
+        let origin_of_row = |row: Row| match self.rows.origin_of(row.index()).ok_or(outside)? {
+            LineOrigin::Earlier(earlier_row) => Row::new(earlier_row).map(Some).ok_or(outside),
+            LineOrigin::New => Ok(None),
+        };
 
-        let mut cells = Vec::new();
-        let mut differences = Vec::new();
-        let mut next = from;
-        while next < cell_count && cells.len() < count_max {
-            let (row, column) = (
-                u32::div_euclid(next, size.columns.get()),
-                next % size.columns,
-            );
-            next += 1;
-
-            let later = piece.window.cell(CellOffset {
-                row: piece.first.row + row,
-                column: piece.first.column + column,
-            })?;
-            let before = earlier.and_then(|window| window.cell(CellOffset { row, column }));
-            let found = difference(before, later);
-            if found.is_none() {
-                continue;
-            }
-
-            cells.push(CellPos {
-                row: Row::new(rows.first() + row)?,
-                col: Col::new(columns.first() + column)?,
+        // An origin is `None` for a new row or column.
+        let find = |row_origin: Option<Row>, place: usize, cell| {
+            let after = later.cell(cell)?;
+            let origin = row_origin.zip(column_origins[place]).map(|corner| CellPos {
+                row: corner.0,
+                col: corner.1,
             });
-            differences.push(found);
+            let found = if let Some(origin_cell) = origin {
+                let window = earlier.ok_or(CompareFault::OutsideWindow(origin_cell))?;
+                difference(window.cell(origin_cell)?, after)
+            } else {
+                added(after)
+            };
+
+            Ok((!found.is_none()).then_some(Change {
+                cell,
+                earlier: origin,
+                difference: found,
+                last_writer: None,
+            }))
+        };
+        let mut changes = scan(area, part, origin_of_row, find)?;
+
+        let cells: Vec<CellPos> = changes.list.iter().map(|change| change.cell).collect();
+        for (change, writer) in changes
+            .list
+            .iter_mut()
+            .zip(self.writes.last_writers(&cells))
+        {
+            change.last_writer = writer;
         }
 
-        let writers = self.writes.last_writers(&cells);
-        let list = cells.into_iter().zip(differences).zip(writers);
+        Ok(changes)
+    }
 
-        Some(Changes {
-            list: list
-                .map(|((cell, difference), last_writer)| Change {
-                    cell,
-                    difference,
-                    last_writer,
-                })
-                .collect(),
-            next,
+    /// The cells of `area` in the earlier version whose row or column is gone.
+    pub fn removed_cells(
+        &self,
+        area: Area,
+        earlier: &Window<'_>,
+        part: Part,
+    ) -> Result<Changes<RemovedCell>, CompareFault> {
+        let column_removals: Vec<Option<RemovedLines>> = area
+            .columns()
+            .map(|column| self.columns.removal_of(column.index()))
+            .collect();
+        let removal_of_row = |row: Row| Ok(self.rows.removal_of(row.index()));
+
+        scan(area, part, removal_of_row, |row_removal, place, cell| {
+            let Some(lines) = row_removal.or(column_removals[place]) else {
+                return Ok(None);
+            };
+
+            let found = removed(earlier.cell(cell)?);
+            Ok((!found.is_none()).then_some(RemovedCell {
+                earlier: cell,
+                difference: found,
+                remover: lines.author,
+            }))
         })
     }
+
+    const fn lines(&self, axis: Axis) -> &LineOrigins {
+        match axis {
+            Axis::Row => &self.rows,
+            Axis::Column => &self.columns,
+        }
+    }
+}
+
+/// Asks `find` for each cell of `area` until the part is full. `find` gets what `of_row` says
+/// about the row, and the column's place in the area.
+fn scan<R: Copy, T>(
+    area: Area,
+    part: Part,
+    of_row: impl Fn(Row) -> Result<R, CompareFault>,
+    find: impl Fn(R, usize, CellPos) -> Result<Option<T>, CompareFault>,
+) -> Result<Changes<T>, CompareFault> {
+    let width = usize_from_u32(area.lines(Axis::Column).count());
+    let start = usize_from_u32(part.from);
+    let mut skipped = start % width;
+    let mut list = Vec::new();
+    let mut next = start;
+
+    for row in area.rows().skip(start / width) {
+        let about_row = of_row(row)?;
+        for (place, column) in area.columns().enumerate().skip(skipped) {
+            if list.len() == part.count_max {
+                return Ok(Changes {
+                    list,
+                    next: u32_from_usize(next),
+                });
+            }
+
+            list.extend(find(about_row, place, CellPos { row, col: column })?);
+            next += 1;
+        }
+        skipped = 0;
+    }
+
+    Ok(Changes {
+        list,
+        next: u32_from_usize(next),
+    })
 }
 
 #[cfg(test)]

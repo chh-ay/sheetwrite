@@ -5,6 +5,7 @@
 #[path = "commands/support.rs"]
 mod support;
 
+use std::io;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -79,6 +80,79 @@ fn inspect_shows_the_cells_of_a_range() {
     assert_eq!(formulas.output, "Data!A2:B2\n=x\t=B1*2\n");
 }
 
+/// The file has the results of `=HSTACK(…)` in A1:B3, and `C3` was typed.
+#[test]
+fn cells_that_a_formula_fills_show_what_the_file_saved_in_them() {
+    let path = one_sheet(
+        "filled.xlsx",
+        "<row r=\"1\"><c r=\"A1\" cm=\"1\"><f t=\"array\" ref=\"A1:B3\">_xlfn.HSTACK({1;2;3},{\"a\";#N/A;#N/A})</f><v>1</v></c>\
+         <c r=\"B1\" t=\"str\"><v>a</v></c></row>\
+         <row r=\"2\"><c r=\"A2\"><v>2</v></c><c r=\"B2\" t=\"e\"><v>#N/A</v></c></row>\
+         <row r=\"3\"><c r=\"A3\"><v>3</v></c><c r=\"B3\" t=\"e\"><v>#N/A</v></c>\
+         <c r=\"C3\"><v>9</v></c></row>",
+    );
+
+    let (_, sheets) = run_for_json(&["inspect", &path]);
+    let sheet = &sheets["sheets"][0];
+    assert_eq!(
+        json!([
+            sheet["cellCount"],
+            sheet["formulaCount"],
+            sheet["errorCount"]
+        ]),
+        json!([7, 1, 2])
+    );
+
+    let (_, values) = run_for_json(&["inspect", &path, "A1:C3"]);
+    let missing = json!({"error": "#N/A"});
+    assert_eq!(
+        values["ranges"][0]["rows"],
+        json!([[1, "a", null], [2, missing, null], [3, missing, 9]])
+    );
+    let formulas = run(&["inspect", &path, "A2:C3", "--formulas"]);
+    assert_eq!(formulas.output, "Data!A2:C3\n\t\t\n\t\t9\n");
+
+    let (_, report) = run_for_json(&["validate", &path]);
+    let problem = &report["problems"][0];
+    assert_eq!(
+        json!([problem["location"], problem["count"], problem["message"]]),
+        json!([
+            "Data!B2:B3",
+            2,
+            "=HSTACK({1;2;3},{\"a\";#N/A;#N/A}) shows #N/A."
+        ])
+    );
+}
+
+#[test]
+fn validate_names_each_formula_that_fills_cells_with_errors() {
+    let missing = "<v>#N/A</v></c></row>";
+    let path = one_sheet(
+        "errors-below-each-other.xlsx",
+        &format!(
+            "<row r=\"1\"><c r=\"A1\" t=\"e\" cm=\"1\"><f t=\"array\" ref=\"A1:A2\">NA()*{{1;1}}</f>{missing}\
+             <row r=\"2\"><c r=\"A2\" t=\"e\">{missing}\
+             <row r=\"3\"><c r=\"A3\" t=\"e\" cm=\"1\"><f t=\"array\" ref=\"A3:A4\">MATCH({{7;8}},{{1}},0)</f>{missing}\
+             <row r=\"4\"><c r=\"A4\" t=\"e\">{missing}\
+             <row r=\"5\"><c r=\"A5\" t=\"e\">{missing}"
+        ),
+    );
+
+    let (_, report) = run_for_json(&["validate", &path]);
+    let problems = report["problems"].as_array().unwrap();
+    let found = problems
+        .iter()
+        .map(|one| (&one["location"], &one["message"]));
+    assert_eq!(
+        json!(found.collect::<Vec<_>>()),
+        json!([
+            ["Data!A1:A2", "=NA()*{1;1} shows #N/A."],
+            ["Data!A3:A4", "=MATCH({7;8},{1},0) shows #N/A."],
+            ["Data!A5", "#N/A was entered."]
+        ])
+    );
+}
+
 #[test]
 fn validate_finds_errors_circles_and_results_that_are_out_of_date() {
     let path = one_sheet(
@@ -118,13 +192,13 @@ fn validate_finds_errors_circles_and_results_that_are_out_of_date() {
             json!([
                 "no-saved-result",
                 "Data!C2",
-                null,
+                1,
                 "The program that wrote the file saved no results for its formulas."
             ]),
             json!([
                 "saved-result-differs",
                 "Data!A2",
-                null,
+                1,
                 "=A1*2 gives 4, but the file has 5."
             ]),
             json!(["cell-error", "Data!B1:B2", 2, "=A1/0 shows #DIV/0!."]),
@@ -190,6 +264,18 @@ fn recalc_lists_the_results_that_change_but_not_those_that_follow_the_clock() {
 }
 
 #[test]
+fn the_clock_can_stand_at_excels_last_day() {
+    let path = one_sheet(
+        "last-day.xlsx",
+        "<row r=\"1\"><c r=\"A1\"><f>TODAY()</f></c></row>",
+    );
+
+    let (_, report) = run_for_json(&["recalc", &path, "--now", "9999-12-31"]);
+
+    assert_eq!(report["changes"][0]["calculated"], json!(2_958_465));
+}
+
+#[test]
 fn the_seed_decides_the_random_numbers() {
     let path = one_sheet(
         "random.xlsx",
@@ -242,6 +328,15 @@ fn a_zone_that_is_not_found_is_named_once_when_a_formula_asks_for_the_date() {
     );
     assert_eq!(lost.exit_code, 0);
     assert!(!lost.output.contains("zone"), "{}", lost.output);
+
+    let (_, closed_pipe) = io::pipe().unwrap();
+    let unheard = Command::new(env!("CARGO_BIN_EXE_sheetwrite"))
+        .env("TZ", "Not/AZone")
+        .args(["recalc", &with_date])
+        .stderr(closed_pipe)
+        .output()
+        .unwrap();
+    assert_ne!(unheard.stdout, b"", "the report comes without the warning");
 
     for unasked in [
         run_in_zone("Not/AZone", &["recalc", &without_date]),
@@ -526,4 +621,15 @@ fn failures_have_their_own_exit_codes() {
         );
         assert_eq!(ran.output, "", "{arguments:?}");
     }
+}
+
+#[test]
+fn help_that_nobody_reads_to_the_end_is_no_failure() {
+    let (_, closed_pipe) = io::pipe().unwrap();
+    let status = Command::new(env!("CARGO_BIN_EXE_sheetwrite"))
+        .arg("--help")
+        .stdout(closed_pipe)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(0));
 }

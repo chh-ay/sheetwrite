@@ -2,6 +2,8 @@
 //! shows in place of the number's own. The host passes them for each searched sheet
 //! ([`FindSession::set_formats`]) before a search, and again when any of them changes.
 
+use std::cell::Cell;
+
 use super::*;
 use crate::eval::number_locale::{formula_bar_shows, NumberLocale, NumberLocales};
 

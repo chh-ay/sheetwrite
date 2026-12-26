@@ -1,7 +1,7 @@
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 
-use crate::change::passed_edits::PassedEdit;
 use crate::change::Change;
+use crate::change::{passed_edits::PassedEdit, MoveChange};
 use crate::document::tests::on_sheet;
 use crate::document::{Document, DocumentChanges, DocumentRefusal};
 use crate::formula::a1_text::A1Text;
@@ -144,10 +144,10 @@ fn an_undo_brings_back_cells_where_they_are_after_rows_came_in_above() {
             .move_cells(&moved, ObjectChanges::default(), &A1Text)
             .unwrap();
 
-        let theirs = Change::Shift {
+        let theirs = Change::Move(MoveChange::Shift {
             sheet: sheet.clone(),
             shift,
-        };
+        });
         let waiting = [Change::Document(undo)];
         let passed = PassedEdit::new(&waiting, vec![theirs], &A1Text).unwrap();
         for change in passed.left {
@@ -183,7 +183,8 @@ fn a_text_outlives_the_old_place_of_its_note() {
             .unwrap();
 
         let waiting = [Change::Document(mine)];
-        let theirs = vec![Change::Document(away), Change::Shift { sheet, shift }];
+        let moved_lines = Change::Move(MoveChange::Shift { sheet, shift });
+        let theirs = vec![Change::Document(away), moved_lines];
         let passed = PassedEdit::new(&waiting, theirs, &A1Text).unwrap();
         for change in passed.left {
             let Change::Document(changes) = change else {

@@ -164,9 +164,7 @@ impl PagedStorage {
                 next: SlabId::from_raw(next),
                 last_access: Cell::new(input.u64()?),
                 state: PageState::from_transfer(state).ok_or("invalid transferred page state")?,
-                pins: u8::try_from(pins)
-                    .ok()
-                    .ok_or("invalid transferred page pins")?,
+                pins: u8::try_from(pins).map_err(|_| "invalid transferred page pins")?,
             });
         }
         self.free_records = input.ids()?;
@@ -228,7 +226,7 @@ impl PagedStorage {
             block.offsets = input
                 .ints()?
                 .into_iter()
-                .map(|offset| u16::try_from(offset).ok().ok_or(INVALID_DIRTY_ROW))
+                .map(|offset| u16::try_from(offset).map_err(|_| INVALID_DIRTY_ROW))
                 .collect::<Result<_, _>>()?;
             block.slots = input.ids()?;
 
@@ -262,7 +260,7 @@ impl PagedStorage {
                 style,
                 block,
                 revision_index,
-                offset: u16::try_from(offset).ok().ok_or(INVALID_DIRTY_ROW)?,
+                offset: u16::try_from(offset).map_err(|_| INVALID_DIRTY_ROW)?,
                 kind: source_kind(kind).ok_or(INVALID_SOURCE_KIND)?,
             });
         }

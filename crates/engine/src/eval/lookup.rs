@@ -306,27 +306,27 @@ impl SearchList for ListView<'_> {
     }
 }
 
-/// A clamped range of literal sources, which lookups read in place. `first` is the slot of its
-/// top-left cell.
+/// A clamped range of literal sources, which lookups read in place. It is kept for a whole
+/// calculation, in which a spill can move the cells of its sheet. So it holds no slot.
 #[derive(Clone, Copy)]
 pub(crate) struct StorageRange {
     pub(super) sheet: SheetHandle,
-    pub(super) first: usize,
+    pub(super) row: usize,
+    pub(super) column: usize,
     pub(super) rows: usize,
     pub(super) columns: usize,
-    pub(super) row_count: usize,
 }
 
 impl StorageRange {
-    /// Returns the first entry, the distance between two, and their number.
-    const fn entries(&self, part: ListPart) -> (usize, usize, usize) {
+    /// Returns the slot of the first entry, the distance between two, and their number.
+    const fn entries(&self, cells: &CellStorage, part: ListPart) -> (usize, usize, usize) {
+        let next_column = cells.column_start(1);
         let (step, count) = match part {
-            ListPart::FirstColumn => (1, self.rows),
-            ListPart::FirstRow => (self.row_count, self.columns),
-            ListPart::Whole if self.rows == 1 => (self.row_count, self.columns),
-            ListPart::Whole => (1, self.rows * self.columns),
+            ListPart::FirstRow => (next_column, self.columns),
+            ListPart::Whole if self.rows == 1 => (next_column, self.columns),
+            ListPart::FirstColumn | ListPart::Whole => (1, self.rows),
         };
-        (self.first, step, count)
+        (cells.index(self.row, self.column), step, count)
     }
 }
 
@@ -424,7 +424,7 @@ impl LookupArg {
         match self {
             Self::Storage { range, .. } => {
                 let cells = &store.sheets[range.sheet].cells;
-                let index = range.first + column * range.row_count + row;
+                let index = cells.index(range.row + row, range.column + column);
                 let (kind, payload) = match cells.dense_sources() {
                     Some(sources) => {
                         let RawCells { kinds, payloads } = sources.raw();
@@ -688,7 +688,7 @@ impl CellStore {
             .written_out()
             .into_iter()
             .map(|number| {
-                let whole = position_from(&number).ok().ok_or(FormulaError::Ref)?;
+                let whole = position_from(&number).map_err(|_| FormulaError::Ref)?;
                 lookup.value(self, whole)
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -851,7 +851,7 @@ impl CellStore {
                 written,
             } => {
                 let cells = &self.sheets[range.sheet].cells;
-                let entries = range.entries(part);
+                let entries = range.entries(cells, part);
                 let state = pass.results.list_index((*known, part), None);
                 let Some(sources) = cells.dense_sources() else {
                     let list = PagedList {
@@ -1066,10 +1066,10 @@ impl CellStore {
 
         Ok(Some(StorageRange {
             sheet,
-            first: data.cells.index(row_start, col_start),
+            row: row_start,
+            column: col_start,
             rows,
             columns,
-            row_count: data.cells.row_count(),
         }))
     }
 }
@@ -1116,10 +1116,10 @@ impl CellStore {
 
         Ok(Some(StorageRange {
             sheet,
-            first: cells.index(row_start, col_start),
+            row: row_start,
+            column: col_start,
             rows,
             columns,
-            row_count: cells.row_count(),
         }))
     }
 }

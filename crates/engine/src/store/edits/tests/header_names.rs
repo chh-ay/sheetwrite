@@ -1,10 +1,11 @@
 use sheetwrite_base::{Area, Cut};
 use sheetwrite_document::{
-    apply_edits, edits_from_json, A1Reference, Change, EditOptions, NewIds, SheetId,
+    apply_edits, edits_from_json, A1Reference, Change, EditOptions, MoveChange, NewIds, SheetId,
 };
 
 use super::{apply, open, put, store};
 use crate::store::edits::changes_in_steps::WholeEdit;
+use crate::store::edits::confirmed_changes::changes_of;
 use crate::store::edits::whole_store::whole_store;
 use crate::store::CellStore;
 use crate::tests::support::{formula_text, string};
@@ -116,7 +117,7 @@ fn an_edit_that_is_taken_back_leaves_every_name_and_result() {
     for edit in edits {
         let mut store = sales();
         let before = whole_store(&store);
-        let list = edits_from_json(&format!("[{edit},{}]", write("Data!Z99", "1"))).unwrap();
+        let list = edits_from_json(&format!("[{edit},{}]", write("Missing!A1", "1"))).unwrap();
         let (_, made) = open(&mut store, &NewIds::new(1), |workbook| {
             apply_edits(list, workbook, &EditOptions::default())
         });
@@ -173,7 +174,7 @@ fn a_cut_names_the_headers_that_it_empties_or_fills() {
         let whole = whole_store(&store);
         let sheet = SheetId::new("s1").unwrap();
         let cut = Cut::new(area_named(source), area_named(target).first()).unwrap();
-        let change = [Change::cut_between(&sheet, &sheet, cut)];
+        let change = [Change::Move(MoveChange::cut_between(&sheet, &sheet, cut))];
 
         let mut steps = store.changes_in_steps(WholeEdit::MadeBefore);
         steps.make_confirmed(&change).unwrap();
@@ -207,6 +208,6 @@ fn what_others_write_becomes_the_name_as_well() {
     let sent = author.make_undo(&back).unwrap().undo;
 
     let mut store = sales();
-    store.make_confirmed(sent.changes()).unwrap();
+    store.make_confirmed(&changes_of(&sent)).unwrap();
     assert_eq!(headers(&store), ["Item", "0.5", "Price"]);
 }

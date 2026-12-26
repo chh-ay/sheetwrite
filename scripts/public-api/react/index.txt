@@ -167,7 +167,7 @@ interface Grid
     getSlicers(sheet?: SheetId): readonly SheetSlicer[];
     setSlicer(slicer: SheetSlicer, sheet?: SheetId): ApplyTransactionResult;
     removeSlicer(id: string): ApplyTransactionResult;
-    setSlicerSelection(id: string, selection: readonly CellScalar[] | {
+    setSlicerSelection(id: string, selection: PivotItemChoice | {
       start: number;
       end: number;
     } | null): ApplyTransactionResult;

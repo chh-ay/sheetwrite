@@ -7,7 +7,8 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, Col};
 use sheetwrite_document::{
-    CellInput, FormatCode, NoTyping, NumberFormat, SheetArea, Style, StyleId, StyleRuns, TypedCells,
+    CellInput, ChangeRefusal, FormatCode, NoTyping, NumberFormat, SheetArea, Style, StyleId,
+    StyleRuns, TypedCells,
 };
 
 use crate::eval::text_entry::TypedInput;
@@ -87,7 +88,7 @@ impl CellStore {
         &mut self,
         cells: &SheetArea,
         change: Option<&Style>,
-    ) -> Option<StyleRuns> {
+    ) -> Result<StyleRuns, ChangeRefusal> {
         let mut known: FxHashMap<StyleId, StyleId> = FxHashMap::default();
         let mut after = Vec::new();
         for column in columns_of(cells.area) {
@@ -106,6 +107,7 @@ impl CellStore {
         }
 
         StyleRuns::new(cells.area, after)
+            .ok_or(ChangeRefusal::Fault("the styles after a change of them"))
     }
 
     fn number_locale(&self, cells: &SheetArea, column: Col) -> String {

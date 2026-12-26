@@ -31,6 +31,7 @@ use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::objects::Objects;
 use crate::problem::Problem;
+use crate::record::ChangedFields;
 use crate::rules;
 use crate::sheet_settings::{SettingsChange, SheetSettings};
 use crate::tabs::{TabChange, TabRefusal, Tabs};
@@ -78,6 +79,40 @@ impl DocumentChanges {
             all.insert(patch.key(), Some(patch.shared().clone()));
         }
         Cow::Owned(all)
+    }
+
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        let Self {
+            tabs,
+            settings,
+            objects,
+            patches,
+        } = self;
+        tabs.is_empty() && settings.is_empty() && objects.is_empty() && patches.is_empty()
+    }
+
+    /// Whatever it makes of this object.
+    pub(crate) fn leave_out(&mut self, key: &ObjectKey) {
+        self.objects.remove(key);
+        self.patches.retain(|patch| patch.key() != *key);
+    }
+
+    /// Somebody else has changed these fields of the object. One that this would remove stays,
+    /// with what they changed.
+    pub(crate) fn leave_out_fields(&mut self, key: &ObjectKey, fields: &ChangedFields) {
+        if matches!(self.objects.get(key), Some(None)) {
+            self.objects.remove(key);
+        }
+        let patches = std::mem::take(&mut self.patches).into_iter();
+        let left = patches.filter_map(|patch| {
+            if patch.key() == *key {
+                patch.without_fields(fields)
+            } else {
+                Some(patch)
+            }
+        });
+        self.patches = left.collect();
     }
 
     /// Of an undo: takes back first what was changed after it. An object that it gives
@@ -197,6 +232,14 @@ impl Document {
     pub fn settings(&self, sheet_id: &SheetId) -> Option<&SheetSettings> {
         let place = self.place_of_settings(sheet_id).ok()?;
         self.settings.get(place).map(|(_, settings)| settings)
+    }
+
+    /// Whether a protected range or a protected sheet can keep anybody from a cell.
+    #[must_use]
+    pub fn closes_cells(&self) -> bool {
+        let mut settings = self.settings.iter();
+        self.objects.has(ObjectType::ProtectedRange)
+            || settings.any(|(_, on_sheet)| on_sheet.protection.is_some())
     }
 
     #[must_use]

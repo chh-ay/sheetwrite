@@ -126,8 +126,9 @@ of the range hold no formula and are not saved on their own. `store.getSpillAnch
 the anchor for either the anchor or a child, and returns `null` for an ordinary cell.
 
 A spill appears all at once or not at all. If any cell it needs is not empty, is merged, holds
-another spill or has not loaded yet, or the range would go past the edge of the sheet, the anchor
-shows `#SPILL!` and none of the range appears. A formula in a merged cell can't spill either.
+another spill or has not loaded yet, or the range would go past row 1,048,576 or column XFD, the
+anchor shows `#SPILL!` and none of the range appears. A formula in a merged cell can't spill either.
+A sheet with fewer rows or columns than the range needs still calculates and exports all of it.
 Styles, conditional formatting, data validation, protected ranges and hidden rows or columns do not
 block it.
 Typing a value into a cell of the range, or filling or pasting into one, keeps the new value.
@@ -198,9 +199,8 @@ spill ownership, and formula references unchanged and support undo and redo.
 Each array dimension is capped at Excel's row/column limits, one spill is capped at 1,048,576
 cells (one full column) and 64 MiB of bounded value/intermediate storage, and one dynamic
 recompute pass is capped at 2,000,000 cell operations. As in Excel, `SEQUENCE` and `RANDARRAY`
-return `#VALUE!` when asked for more than 1,048,576 rows. Materialized spill ownership
-across the complete store is also capped at 2,097,152 cells and 128 MiB, including per-child
-error metadata. Installation
+return `#VALUE!` when asked for more than 1,048,576 rows. All spills of a workbook together are
+capped at 8,388,608 cells, eight full columns. Installation
 checks that cumulative budget atomically; clearing, shrinking, or removing a spill releases its
 ownership. Oversized work returns stable `#NUM!` without partial children, while unstable or
 colliding shapes return an explicit error rather than truncating.

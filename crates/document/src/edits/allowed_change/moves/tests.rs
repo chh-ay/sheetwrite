@@ -8,6 +8,7 @@ use crate::block_area::cells_of;
 use crate::document::tests::Random;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::Permissions;
+use crate::edits::closed_cells::Asked;
 use crate::edits::plan::tests::model::{
     area, position, Model, COLUMN_COUNT, READS_BY_ROW, ROW_COUNT,
 };
@@ -42,7 +43,12 @@ fn area_of(cells: &str) -> Area {
 
 fn shift(model: &Model, shift: Shift) -> Vec<Problem> {
     let sheet = sheet_of(model, &on_data("A1")).unwrap();
-    let judged = AllowedChange::shift(&sheet, shift, model, &Permissions::default());
+    let judged = AllowedChange::shift(
+        &sheet,
+        shift,
+        model,
+        &Asked::for_edit(&Permissions::default()),
+    );
     judged.err().unwrap_or_default()
 }
 
@@ -65,7 +71,13 @@ fn sort(model: &Model, rows: Area, order: RowOrder) -> Vec<Problem> {
         area: rows,
     };
     let keys = SortKeys::default();
-    let judged = AllowedChange::sort(&target, order, &keys, model, &Permissions::default());
+    let judged = AllowedChange::sort(
+        &target,
+        order,
+        &keys,
+        model,
+        &Asked::for_edit(&Permissions::default()),
+    );
     judged.err().unwrap_or_default()
 }
 

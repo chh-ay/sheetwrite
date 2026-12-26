@@ -119,20 +119,40 @@ function moved_blocks(patch: Extract<DocumentOp, { op: "moveCells" | "permuteRow
   return patch.op === "moveCells" ? movedCellBounds(patch) : [normalizedRange(patch.range)];
 }
 
+type CellsBySheet = Map<SheetId, SparseColumnIntervals>;
+
+/** What a {@link CellLoads} knew at one moment. */
+export interface KnownCells {
+  readonly complete: ReadonlySet<SheetId>;
+  readonly blanks: CellsBySheet | null;
+  readonly unformatted: CellsBySheet;
+  readonly awaitsPages: boolean;
+}
+
+function copy_of(cells: CellsBySheet): CellsBySheet {
+  return new Map([...cells].map(([sheet, columns]) => [sheet, columns.copy()]));
+}
+
+/**
+ * Which cells of each sheet came from its data source or an edit. The engine and a snapshot show a
+ * blank cell and a row that never came alike; only this knows the difference.
+ */
 export class CellLoads {
-  private readonly complete = new Set<SheetId>();
+  private complete = new Set<SheetId>();
   /**
-   * Blank cells that are known although the engine cannot say so: in a paged sheet the cells
-   * made here that nothing wrote yet, in a dense one every cell a page or an edit brought.
-   * `null` when every cell is known.
+   * Cells that are known although the engine cannot say so: in a paged sheet the blank ones
+   * made here that nothing wrote yet, in a dense one every cell a page or an edit brought. In a
+   * dense sheet from a snapshot, no other cell is from the data source, which still has to be
+   * asked for it. `null` when every cell is known.
    */
-  private blanks: Map<SheetId, SparseColumnIntervals> | null;
+  private blanks: CellsBySheet | null;
   /** Cells whose value someone else wrote before their page came, so their format is unknown. */
-  private readonly unformatted = new Map<SheetId, SparseColumnIntervals>();
+  private unformatted: CellsBySheet = new Map();
   /** Whether the cut or sort that applies now moves and covers only known cells. */
   private moves_known_cells = false;
   /** Whether it moves or covers a cell whose format is unknown. */
   private moves_unformatted_cells = false;
+  private awaits_pages = false;
 
   constructor(
     private wasm: CellStore,
@@ -146,13 +166,56 @@ export class CellLoads {
     this.wasm = wasm;
   }
 
+  copyKnown(): KnownCells {
+    const { complete, blanks, unformatted } = this;
+    return {
+      complete: new Set(complete),
+      blanks: blanks && copy_of(blanks),
+      unformatted: copy_of(unformatted),
+      awaitsPages: this.awaits_pages,
+    };
+  }
+
+  /** For an engine that took the state in which `known` was copied. */
+  takeKnown({ complete, blanks, unformatted, awaitsPages }: KnownCells): void {
+    this.complete = new Set(complete);
+    this.blanks = blanks && copy_of(blanks);
+    this.unformatted = copy_of(unformatted);
+    this.awaits_pages = awaitsPages;
+  }
+
+  /** Whether a grid asks its data source for the rows that aren't here. */
+  get awaitsPages(): boolean {
+    return this.awaits_pages;
+  }
+
   /** A blank cell of a dense sheet is known only once a page brought it. */
   awaitPages(): void {
+    this.awaits_pages = true;
     this.blanks ??= new Map(
-      this.sheets.workbook.sheets
-        .filter((sheet) => !this.complete.has(sheet.id))
-        .map((sheet) => [sheet.id, new SparseColumnIntervals()]),
+      this.sheets.workbook.sheets.map((sheet) => [sheet.id, new SparseColumnIntervals()]),
     );
+  }
+
+  /**
+   * Adds to `loaded` what a page or an edit brought into a dense sheet, which keeps all of it.
+   * Asking for it again would put the source's values over edits that it hasn't saved.
+   */
+  addArrived(
+    loaded: SparseColumnIntervals,
+    sheet: SheetId,
+    columns: readonly number[],
+    start: number,
+    end: number,
+  ): void {
+    const arrived = this.blanks?.get(sheet);
+    if (!arrived) return;
+    for (const column of columns) {
+      for (const rows of arrived.rows(column)?.intersections(start, end) ?? []) {
+        loaded.add([column], rows.start, rows.end);
+      }
+    }
+    this.removeUnformatted(loaded, sheet, columns, start, end);
   }
 
   snapshotLoaded(sheet: SheetId): void {
@@ -212,6 +275,12 @@ export class CellLoads {
 
       this.removeUnformatted(loaded, sheet, column_indices(band.start, band.end), start, end);
     }
+  }
+
+  /** Whether an edit wrote the value of a cell in a dense sheet whose format is still unknown. */
+  needsFormatOnly(sheet: SheetId, row: number, col: number): boolean {
+    const rows = this.paged ? undefined : this.unformatted.get(sheet)?.rows(col);
+    return rows?.intersects(row, row + 1) === true;
   }
 
   /** Takes the cells whose value is known and whose format is not out of `loaded`. */
@@ -593,8 +662,19 @@ export class CellLoads {
         this.unformatted_in(sheet).add(columns, start.row, end.row + 1);
       }
 
-      if (this.moves_known_cells) this.blanksWritten(block);
-      else this.blanks?.get(sheet)?.remove(columns, start.row, end.row + 1);
+      if (this.moves_known_cells) {
+        this.blanksWritten(block);
+        continue;
+      }
+      this.blanks?.get(sheet)?.remove(columns, start.row, end.row + 1);
+      if (this.paged) continue;
+      // What moved with its value stays; only the others can be asked for again.
+      const unread = this.within(block, Number.POSITIVE_INFINITY)?.ranges ?? [];
+      this.blanksWritten(block);
+      for (const { start: from, end: to } of unread) {
+        const unread_columns = column_indices(from.col, to.col + 1);
+        this.blanks?.get(sheet)?.remove(unread_columns, from.row, to.row + 1);
+      }
     }
   }
 }

@@ -7,8 +7,8 @@
 use rustc_hash::FxHashMap;
 
 use super::{
-    same_group_value, sort_indices_by, Axis, AxisOrder, Changes, PivotCache, PivotDefinition,
-    PivotSource, ValueOrder, MAX_PIVOT_OUTPUT_CELLS, NO_GROUP, ROOT,
+    same_group_value, sort_indices_by, Axis, AxisOrder, Changes, PivotCache, ValueOrder,
+    MAX_PIVOT_OUTPUT_CELLS, NO_GROUP, ROOT,
 };
 use crate::convert::{u16_from_usize, u32_from_usize, usize_from_u32};
 use crate::types::{FormulaError, Value};
@@ -141,9 +141,9 @@ pub(crate) struct OutputOptions {
     pub(crate) values_form: Form,
     /// This shows the "Row Labels", "Column Labels" and field-name captions.
     pub(crate) field_headers: bool,
-    /// Excel shows these rows for filters of fields off both axes; a dashboard's slicers filter
-    /// without them.
-    pub(crate) report_filter_rows: bool,
+    /// The fields whose filters show above the report, in their order. A dashboard's slicers
+    /// filter without being shown.
+    pub(crate) report_filters: Vec<usize>,
     /// The pivot table options call this "For empty cells show".
     pub(crate) empty_text: Option<String>,
     /// The pivot table options call this "For error values show".
@@ -175,7 +175,7 @@ impl OutputOptions {
             values_position: usize::MAX,
             values_form: level.form,
             field_headers: true,
-            report_filter_rows: true,
+            report_filters: Vec::new(),
             empty_text: None,
             error_text: None,
             row_caption: None,
@@ -470,6 +470,7 @@ pub(crate) struct PivotLayout {
     /// when none does, so a changed pair finds its cells without a scan. Group ids are dense.
     row_positions: Vec<u32>,
     col_positions: Vec<u32>,
+    /// The fields of the report filters.
     pub(super) pages: Vec<usize>,
     /// Each output slot has its Show Values As results at `shown_rows[row group] * shown_width +
     /// shown_cols[column group]`; a slot that shows its aggregates has none.
@@ -578,24 +579,6 @@ fn shown_groups(lines: &[Line], groups: usize) -> ShownGroups {
         }
     }
     (index, shown)
-}
-
-/// These are the filters on fields off both axes, in page order, as indices into the definition's
-/// filters. A dashboard's pivot shows none.
-pub(super) fn report_filters(definition: &PivotDefinition) -> Vec<usize> {
-    if !definition.options.report_filter_rows {
-        return Vec::new();
-    }
-    (0..definition.filters.len())
-        .filter(|&index| {
-            let field = definition.filters[index].field;
-            !definition.rows.contains(&field) && !definition.columns.contains(&field)
-        })
-        .collect()
-}
-
-pub(super) const fn page_words(pages: usize) -> usize {
-    pages.div_ceil(usize_from_u32(u64::BITS))
 }
 
 fn line_positions(lines: &[Line], groups: usize, slots: usize) -> Vec<u32> {
@@ -760,7 +743,7 @@ impl PivotCache {
         }
         let values_shown_on_columns = col_values > 0;
         let col_header_levels: Vec<u16> = (0..u16_from_usize(col_levels.len())).collect();
-        let pages = self.pages.clone();
+        let pages = self.definition.options.report_filters.clone();
         let shape = output_shape(
             pages.len(),
             label_cols,
@@ -918,32 +901,8 @@ impl PivotCache {
             .map(|entry| entry.depth)
     }
 
-    /// A filter that no row fails has the caption "(All)".
-    pub(super) fn track_pages(&mut self, row: usize, source: &impl PivotSource) {
-        let words = page_words(self.pages.len());
-        for (page, &index) in self.pages.iter().enumerate() {
-            let filter = &self.definition.filters[index];
-            let fails = !filter.keeps(&source.value(row, filter.field), &mut self.folded);
-            let word = row * words + page.div_euclid(usize_from_u32(u64::BITS));
-            let bit = 1u64 << (page % usize_from_u32(u64::BITS));
-            let Some(bits) = self.page_bits.get_mut(word) else {
-                continue;
-            };
-            if fails == (*bits & bit != 0) {
-                continue;
-            }
-            *bits ^= bit;
-            if fails {
-                self.page_misses[page] += 1;
-            } else {
-                self.page_misses[page] -= 1;
-            }
-        }
-    }
-
     /// Returns ascending row-major offsets, or `None` when the output needs a new layout. Report
-    /// filter captions are always among them: they follow both the filter and the rows it leaves
-    /// out.
+    /// filter captions are always among them, because they follow the filter.
     pub(crate) fn changed_offsets(
         &self,
         layout: &PivotLayout,

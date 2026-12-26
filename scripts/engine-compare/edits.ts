@@ -334,7 +334,7 @@ export class EditSequence {
           ...(random.chance(0.2) ? { showValuesAs: { calculation: random.pick(SHOWN_AS) } } : {}),
         },
       ],
-      ...(random.chance(0.3) ? { filters: [{ field: 0, values: ["pen", "Ink", null] }] } : {}),
+      ...(random.chance(0.3) ? { filters: [{ field: 0, only: ["pen", "Ink", null] }] } : {}),
       ...(random.chance(0.3)
         ? { sort: [{ axis: "rows" as const, field: row_field, descending: true }] }
         : {}),

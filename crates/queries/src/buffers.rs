@@ -15,6 +15,15 @@ pub struct TextParts {
     pub offsets: Vec<u32>,
 }
 
+impl TextParts {
+    pub(crate) fn empty() -> Self {
+        Self {
+            bytes: Vec::new(),
+            offsets: vec![0],
+        }
+    }
+}
+
 impl From<TryFromIntError> for Diagnostic {
     fn from(_: TryFromIntError) -> Self {
         Self::limit()

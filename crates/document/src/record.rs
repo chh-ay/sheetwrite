@@ -28,7 +28,7 @@ pub(crate) use patch::are_all_fields;
 pub(crate) use patch::change_between;
 pub(crate) use patch::read_onto;
 pub(crate) use patch::ChangedByField;
-pub(crate) use patch::ChangedFields;
+pub use patch::ChangedFields;
 pub(crate) use patch::EntryChange;
 pub use patch::EntryKeys;
 pub use patch::FieldChange;

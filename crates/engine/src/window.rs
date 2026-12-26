@@ -3,6 +3,7 @@
 
 use sheetwrite_document::{is_within, Formula};
 
+use crate::convert::u32_from_usize;
 use crate::eval::statistics::percentile;
 use crate::eval::ConditionalPlace;
 use crate::formula_slots::{FormulaResults, FormulaStore};
@@ -283,7 +284,7 @@ impl CellStore {
         }
 
         let window_rows = WindowRows {
-            at: |ri: usize| rows.get(ri).copied().unwrap_or(u32::MAX),
+            at: |ri: usize| rows[ri],
             first: rows.iter().copied().min().unwrap_or_default(),
             last: rows.iter().copied().max().unwrap_or_default(),
         };
@@ -315,7 +316,7 @@ fn visit_column_cells(
     while start < end {
         let run = sheet.cells.run(start, end);
         run.visit_paged(|cell_index, resolved| {
-            visit(cell_index - column * sheet.cells.row_count(), resolved);
+            visit(cell_index - sheet.cells.column_start(column), resolved);
         });
         start = run.end;
     }
@@ -496,9 +497,7 @@ impl WindowCells {
     }
 
     fn set_kind(&mut self, slot: usize, kind: u8) {
-        if let Some(kind_byte) = self.packed.get_mut(WINDOW_PACKED_HEADER_BYTES + slot) {
-            *kind_byte = kind;
-        }
+        self.packed[WINDOW_PACKED_HEADER_BYTES + slot] = kind;
     }
 
     /// Show an error's sentinel in the cell at `slot`, of its kind (`SheetData::stored_error`).
@@ -512,32 +511,27 @@ impl WindowCells {
     #[inline(always)]
     fn write<const N: usize>(&mut self, section_start: usize, slot: usize, bytes: [u8; N]) {
         let at = section_start + slot * N;
-        if let Some(value_bytes) = self.packed.get_mut(at..at + N) {
-            value_bytes.copy_from_slice(&bytes);
-        }
+        self.packed[at..at + N].copy_from_slice(&bytes);
     }
 
     /// The `N`-byte value of the cell at `slot` in the section at `section_start`.
-    fn read<const N: usize>(&self, section_start: usize, slot: usize) -> Option<[u8; N]> {
+    fn read<const N: usize>(&self, section_start: usize, slot: usize) -> [u8; N] {
         let at = section_start + slot * N;
-        self.packed.get(at..at + N)?.try_into().ok()
+        let mut bytes = [0; N];
+        bytes.copy_from_slice(&self.packed[at..at + N]);
+        bytes
     }
 
     fn kind(&self, slot: usize) -> u8 {
-        self.packed
-            .get(WINDOW_PACKED_HEADER_BYTES + slot)
-            .copied()
-            .unwrap_or(KIND_EMPTY)
+        self.packed[WINDOW_PACKED_HEADER_BYTES + slot]
     }
 
     fn number(&self, slot: usize) -> f64 {
-        self.read(self.numbers_start, slot)
-            .map_or(0.0, f64::from_le_bytes)
+        f64::from_le_bytes(self.read(self.numbers_start, slot))
     }
 
     fn pool_string_id(&self, slot: usize) -> u32 {
-        self.read(self.string_ids_start, slot)
-            .map_or(NO_STRING, u32::from_le_bytes)
+        u32::from_le_bytes(self.read(self.string_ids_start, slot))
     }
 
     /// The packed window with the conditional section of `cond` and the
@@ -672,9 +666,10 @@ pub struct WindowView {
 
 impl WindowView {
     fn new(string_pool_epoch: u32, mut cells: WindowCells, cond: CondWindow) -> Self {
-        let n_rows = cells.n_rows.try_into().unwrap_or_default();
-        let n_cols = cells.n_cols.try_into().unwrap_or_default();
+        let n_rows = u32_from_usize(cells.n_rows);
+        let n_cols = u32_from_usize(cells.n_cols);
         let strings = std::mem::take(&mut cells.strings);
+        // The host refuses a window without a header.
         let packed = cells.into_packed(&cond, strings.len()).unwrap_or_default();
         Self {
             string_pool_epoch,

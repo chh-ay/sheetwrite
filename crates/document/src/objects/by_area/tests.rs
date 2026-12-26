@@ -98,7 +98,7 @@ fn put_links(document: &mut Document, random: &mut Random) {
 fn remove_a_link(document: &mut Document, random: &mut Random) {
     let id = random.below(20);
     let removal = format!(r#"[{{"type":"link","sheetId":"s1","remove":"l{id}"}}]"#);
-    let _maybe_missing = document.change_from_json(&removal);
+    _ = document.change_from_json(&removal);
 }
 
 fn shift_rows(document: &mut Document, random: &mut Random) {

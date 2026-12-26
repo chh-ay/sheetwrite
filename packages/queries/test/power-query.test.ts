@@ -86,7 +86,11 @@ in
   const imported = codec.decode(section);
 
   expect(imported.unsupported).toEqual([]);
-  expect(imported.losses).toEqual([{ query: "Orders", step: 0, code: "number-type" }]);
+  expect(imported.losses).toEqual([
+    { query: "Orders", step: null, code: "conversion-culture" },
+    { query: "Orders", step: 0, code: "number-type" },
+    { query: "Orders", step: 0, code: "conversion-culture" },
+  ]);
   expect(imported.queries[0]?.steps).toEqual([
     { kind: "changeType", column: "Tax", type: "number", onError: "error" },
     { kind: "filter", predicate: { kind: "not", predicate: { kind: "isTrue", column: "Paid" } } },

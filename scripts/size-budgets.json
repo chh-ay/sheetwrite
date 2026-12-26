@@ -1,28 +1,28 @@
 {
-  "reason": "The sizes CI measured on develop at 4cbe5f0f3, plus the headroom of 8,192 B until 0.9.0. It was 4,096 B: more of the engine moves to Rust, and an engine that stops after a mistake of ours will say why, which alone needs about 4,000 B.",
+  "reason": "The sizes CI measured on develop at 4cbe5f0f3, plus the headroom of 8,192 B until 0.9.0. It was 4,096 B: more of the engine moves to Rust, and an engine that stops after a mistake of ours will say why, which alone needs about 4,000 B. Raised since: primary by 3,588 B and the first load by 3,802 B, for that stop with its reason and the restart after it (#2400).",
   "engine": {
-    "firstLoadBrotliBytes": 686571,
+    "firstLoadBrotliBytes": 690373,
     "modules": {
-      "primary": 667758,
+      "primary": 671346,
       "stats": 34566,
       "finance": 29688,
       "engineering": 23840,
-      "math": 24362,
+      "math": 24348,
       "array": 43408,
       "lambda": 15942,
-      "text": 69454,
+      "text": 69323,
       "dates": 14306,
-      "database": 12762,
+      "database": 12622,
       "pivot": 118577,
       "xlsx": 36625,
-      "memory": 43498,
+      "memory": 36009,
       "dax": 61338,
       "forecast": 29917,
-      "csv": 39229,
+      "csv": 38936,
       "objects": 95700,
       "search": 18661,
       "xlsxExport": 75534,
-      "xlsxImport": 99692
+      "xlsxImport": 99309
     }
   }
 }

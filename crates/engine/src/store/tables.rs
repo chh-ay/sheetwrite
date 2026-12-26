@@ -200,9 +200,10 @@ impl CellStore {
 
         let cells = &self.sheets[sheet].cells;
         let last = table.area.last();
-        let is_on_sheet = usize_from_u32(last.row.index()) < cells.row_count()
-            && usize_from_u32(last.col.index()) < cells.n_cols();
-        if !is_on_sheet {
+        if !cells.is_inside(
+            usize_from_u32(last.row.index()),
+            usize_from_u32(last.col.index()),
+        ) {
             return Err(TableRefusal::BeyondSheet);
         }
 

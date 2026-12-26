@@ -80,6 +80,15 @@ pub(super) struct OutputPlacement {
     pub(super) placed: FormulaResult<()>,
 }
 
+impl OutputPlacement {
+    const fn refused(changed: Vec<CellKey>, error: FormulaError) -> Self {
+        Self {
+            changed,
+            placed: Err(error),
+        }
+    }
+}
+
 impl CellStore {
     /// Places the cells as a formula spill does. `value_at(offset)` is row-major.
     pub(super) fn place_pivot_output<V: Borrow<Value>>(
@@ -93,17 +102,15 @@ impl CellStore {
         let freed = held.map_or(0, SpillRange::cells);
         let has_room = self.has_room_for_spill(range.cells(), freed);
         let meets_merge = self.spill_meets_merge(owner, range);
-        let data = &mut self.sheets[owner];
-        if !data
-            .cells
-            .contains_cell(anchor.0 as usize, anchor.1 as usize)
-        {
-            return OutputPlacement {
-                changed: Vec::new(),
-                placed: Err(FormulaError::Ref),
-            };
+        let anchor_at = (anchor.0 as usize, anchor.1 as usize);
+        if !self.sheets[owner].cells.is_inside(anchor_at.0, anchor_at.1) {
+            return OutputPlacement::refused(Vec::new(), FormulaError::Ref);
+        }
+        if self.grow_to_hold(owner, anchor_at).is_err() {
+            return OutputPlacement::refused(Vec::new(), FormulaError::Spill);
         }
 
+        let data = &mut self.sheets[owner];
         let mut vacated_spill = VacatedSpill::default();
         let vacated_range = data
             .spill
@@ -120,32 +127,29 @@ impl CellStore {
         let anchor_index = data.cells.index(anchor.0 as usize, anchor.1 as usize);
         if data.formulas.contains(anchor) || data.cells.source_kind_at(anchor_index) != KIND_EMPTY {
             vacated_cells(&mut changed);
-            return OutputPlacement {
-                changed,
-                placed: Err(FormulaError::Spill),
-            };
+            return OutputPlacement::refused(changed, FormulaError::Spill);
         }
         let admitted = if meets_merge {
-            data.spill.refuse(range, &mut data.cells);
             Err(FormulaError::Spill)
         } else {
             data.spill.admit(range, &mut data.cells, &data.formulas)
         };
-        if let Err(error) = admitted {
+        let last = (range.row_end as usize, range.col_end as usize);
+        let has_grown = admitted.and_then(|()| {
+            self.grow_to_hold(owner, last)
+                .map_err(|_no_room| FormulaError::Spill)
+        });
+        let data = &mut self.sheets[owner];
+        if let Err(error) = has_grown {
+            data.spill.refuse(range, &mut data.cells);
             vacated_cells(&mut changed);
-            return OutputPlacement {
-                changed,
-                placed: Err(error),
-            };
+            return OutputPlacement::refused(changed, error);
         }
 
         if !has_room || !data.spill.reserve(range, &mut data.cells) {
             data.spill.compact(&mut data.cells);
             vacated_cells(&mut changed);
-            return OutputPlacement {
-                changed,
-                placed: Err(FormulaError::Num),
-            };
+            return OutputPlacement::refused(changed, FormulaError::Num);
         }
 
         // The anchor just before the row-major body keeps the cells in ascending order, so the

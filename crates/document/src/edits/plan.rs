@@ -11,7 +11,7 @@ use crate::address::A1Reference;
 use crate::block_area::{area_of_block, cells_of, offset_in, size_of};
 use crate::cell_block::builder::{BlockError, BlockParts, CellBlockBuilder, CellSource};
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
-use crate::change::NoRoom;
+use crate::change::ChangeRefusal;
 use crate::edits::allowed_change::{
     AllowedChange, AskedCells, ClearableCells, JudgedCells, OpenCells, RestylableCells,
     WritableCells,
@@ -19,12 +19,13 @@ use crate::edits::allowed_change::{
 use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
 use crate::edits::cell_styles::CellStyles;
+use crate::edits::closed_cells::Asked;
 use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::{ClearedPart, ClearedParts, Edit, EditAction};
 use crate::edits::object_plan::ObjectPlace;
 use crate::edits::plan::moves::LinesEdit;
 use crate::edits::problems::{
-    change_problem, fixed_problem, no_room_problem, no_typing_problem, not_loaded_problem,
+    change_problem, fixed_problem, no_answer_problem, no_typing_problem, not_loaded_problem,
     not_possible_problem,
 };
 use crate::edits::result::NewPlace;
@@ -76,6 +77,11 @@ impl PlannedList {
     }
 
     /// Moves too, also when no cell moved: rows can go from the end of a sheet.
+    pub(super) fn add_moves(&mut self, moved: impl IntoIterator<Item = NewPlace>) {
+        self.has_changes = true;
+        self.moved_cells.extend(moved);
+    }
+
     pub(super) const fn has_changes(&self) -> bool {
         !self.is_refused && self.has_changes
     }
@@ -83,6 +89,13 @@ impl PlannedList {
     /// For what is made without being planned, as an undo is.
     pub(super) const fn note_change(&mut self) {
         self.has_changes = true;
+    }
+
+    /// Nothing of it stays: only the problems are reported.
+    pub(super) fn forget_changes(&mut self) {
+        self.written_cells.clear();
+        self.moved_cells.clear();
+        self.has_changes = false;
     }
 
     /// For the whole list, whatever its other edits are.
@@ -261,7 +274,7 @@ impl Planner<'_> {
                 for &area in address.areas() {
                     let target = Target {
                         sheet: &sheet,
-                        area: without_unused_lines(area, sheet.cells),
+                        area: without_unused_lines(area, sheet.stored),
                     };
                     is_all_there &= self.write_one(&target, &value)?;
                 }
@@ -292,7 +305,7 @@ impl Planner<'_> {
             area: area_for_block(address, styles.size())?,
         };
         let added = self.workbook.add_styles(&styles.styles);
-        let numbers = added.ok_or_else(|| not_possible(EditAction::SetCellStyle))?;
+        let numbers = added.map_err(|reason| no_answer(EditAction::SetCellStyle, reason))?;
         let style_at = |at| {
             let place = styles.place(offset_in(target.area, at))?;
             numbers.get(place).copied()
@@ -317,12 +330,13 @@ impl Planner<'_> {
         let mut is_all_there = true;
         let mut pieces = Vec::new();
 
-        // Past the end of the sheet there is nothing to clear.
         for area in address.areas() {
-            if let Some(inside) = sheet.cells.intersection(*area) {
+            if let Some(inside) = sheet.whole.intersection(*area) {
                 let open = self.open_cells(&sheet, inside, NewContent::Cleared);
                 is_all_there &= is_whole(&open, inside);
-                pieces.extend(open);
+                // Behind the stored cells there is nothing to clear.
+                let stored = open.into_iter();
+                pieces.extend(stored.filter_map(|cells| cells.inside(sheet.stored)));
             }
         }
 
@@ -358,7 +372,7 @@ impl Planner<'_> {
         for &area in address.areas() {
             let target = Target {
                 sheet: &sheet,
-                area: without_unused_lines(area, sheet.cells),
+                area: without_unused_lines(area, sheet.stored),
             };
             pieces.extend(self.ask_locks(&target).open());
         }
@@ -382,7 +396,7 @@ impl Planner<'_> {
         for &area in address.areas() {
             let target = Target {
                 sheet: &sheet,
-                area: without_unused_lines(area, sheet.cells),
+                area: without_unused_lines(area, sheet.stored),
             };
             is_all_there &= self.type_into(&target, text, written_at)?;
         }
@@ -484,7 +498,7 @@ impl Planner<'_> {
         for &area in address.areas() {
             let target = Target {
                 sheet: &sheet,
-                area: without_unused_lines(area, sheet.cells),
+                area: without_unused_lines(area, sheet.stored),
             };
             is_all_there &= self.restyle(&target, change)?;
         }
@@ -495,9 +509,9 @@ impl Planner<'_> {
     /// Returns whether every cell has the style already.
     fn restyle(&mut self, target: &Target<'_>, change: Option<&Style>) -> Result<bool, Refusal> {
         self.check_size(target)?;
-        let given = &self.options.permissions;
+        let asked = &Asked::for_edit(&self.options.permissions);
         let is_clear = change.is_none();
-        let (pieces, problems) = RestylableCells::ask(target, self.workbook, given, is_clear);
+        let (pieces, problems) = RestylableCells::ask(target, self.workbook, asked, is_clear);
         self.refuse(problems);
         let mut is_all_there =
             matches!(pieces.as_slice(), [whole] if whole.cells().area == target.area);
@@ -511,7 +525,7 @@ impl Planner<'_> {
             let styles = self
                 .workbook
                 .styles_after(open.cells(), change)
-                .ok_or_else(|| not_possible(EditAction::SetCellStyle))?;
+                .map_err(|reason| no_answer(EditAction::SetCellStyle, reason))?;
             if styles.changes_nothing() {
                 continue;
             }
@@ -582,7 +596,7 @@ impl Planner<'_> {
         written_at: CellPos,
     ) -> Result<CellBlock, Refusal> {
         let mut block = new_block(piece)?;
-        let shared = value.source(&mut block).map_err(no_memory)?;
+        let shared = value.source(&mut block).map_err(no_block)?;
 
         for at in cells_of(piece) {
             let own_text = match value {
@@ -602,7 +616,7 @@ impl Planner<'_> {
                 Some(text) => {
                     self.count_formula_bytes(target, text.len())?;
                     let own = CellInput::Formula(Cow::Owned(text));
-                    own.source(&mut block).map_err(no_memory)?
+                    own.source(&mut block).map_err(no_block)?
                 }
             };
             set(&mut block, piece, at, source)?;
@@ -635,7 +649,7 @@ impl Planner<'_> {
             let places: Vec<_> = cells_of(own).map(|at| offset_in(target.area, at)).collect();
             let part = block
                 .selected(size_of(own), &places, &mut str::to_owned)
-                .map_err(no_memory)?;
+                .map_err(no_block)?;
             self.keep_cells(target, piece, part, styles)?;
         }
 
@@ -750,8 +764,8 @@ impl Planner<'_> {
 
     /// Reports the cells that protected ranges close.
     pub(super) fn ask_locks(&mut self, target: &Target<'_>) -> JudgedCells {
-        let given = &self.options.permissions;
-        let (judged, problems) = JudgedCells::ask(target, self.workbook, given);
+        let asked = &Asked::for_edit(&self.options.permissions);
+        let (judged, problems) = JudgedCells::ask(target, self.workbook, asked);
         self.refuse(problems);
         judged
     }
@@ -861,20 +875,20 @@ fn area_for_block(address: &A1Reference, size: BlockSize) -> Result<Area, Refusa
     }
 }
 
-/// Excel's way to write to a whole column or row: `B:B` ends where the sheet
-/// ends. A column that the sheet doesn't have stays an error.
-fn without_unused_lines(area: Area, whole_sheet: Area) -> Area {
+/// Whole columns and rows end with the last line that the sheet stores: `B:B` with its last
+/// row. A smaller area stays as it is, also where it goes past the stored cells.
+fn without_unused_lines(area: Area, stored: Area) -> Area {
     let used = [Axis::Row, Axis::Column].into_iter().filter_map(|axis| {
         let lines = area.lines(axis);
         let is_whole = lines.count() == axis.length();
-        is_whole.then(|| whole_sheet.lines(axis))
+        is_whole.then(|| stored.lines(axis))
     });
 
     used.fold(area, Area::with_lines)
 }
 
 fn check_inside(target: &Target<'_>) -> Result<(), Refusal> {
-    let all = target.sheet.cells;
+    let all = target.sheet.whole;
     if all.covers(target.area) {
         return Ok(());
     }
@@ -893,7 +907,7 @@ fn cell_of(block: &CellBlock, area: Area, at: CellPos) -> Option<BlockCell<'_>> 
 }
 
 fn new_block(area: Area) -> Result<CellBlockBuilder, Refusal> {
-    CellBlockBuilder::new(size_of(area), BlockParts::Content).map_err(no_memory)
+    CellBlockBuilder::new(size_of(area), BlockParts::Content).map_err(no_block)
 }
 
 fn set(
@@ -904,7 +918,7 @@ fn set(
 ) -> Result<(), Refusal> {
     block
         .set_content(offset_in(area, at), source)
-        .map_err(no_memory)
+        .map_err(no_block)
 }
 
 pub(super) fn invalid(message: String, hint: &str, place: &A1Reference) -> Refusal {
@@ -916,8 +930,17 @@ pub(super) fn not_possible(action: EditAction) -> Refusal {
     Box::new(not_possible_problem(action))
 }
 
-pub(super) fn no_memory(_: BlockError) -> Refusal {
-    Box::new(no_room_problem(NoRoom::Memory))
+pub(super) fn no_answer(action: EditAction, reason: ChangeRefusal) -> Refusal {
+    Box::new(no_answer_problem(action, reason))
+}
+
+/// A mistake of our own in a plan.
+fn fault(subject: &'static str) -> Refusal {
+    Box::new(change_problem(ChangeRefusal::Fault(subject)))
+}
+
+pub(super) fn no_block(error: BlockError) -> Refusal {
+    Box::new(change_problem(error.into()))
 }
 
 fn too_much(message: String, target: &Target<'_>) -> Refusal {

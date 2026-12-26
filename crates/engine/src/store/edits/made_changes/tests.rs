@@ -1,7 +1,8 @@
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{
-    BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset, CellSource, Change,
-    ChangeRefusal, NewFormula, NoRoom, ScatteredCells, SheetArea, SheetId, Undo,
+    BlockCells, BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellChange, CellOffset,
+    CellSource, Change, ChangeRefusal, NewFormula, NoRoom, ScatteredCells, SheetArea, SheetId,
+    Undo,
 };
 
 use crate::sheet_handle::SheetHandle;
@@ -9,6 +10,9 @@ use crate::store::CellStore;
 
 pub(in crate::store) const ROWS: usize = 9;
 pub(in crate::store) const COLUMNS: usize = 5;
+/// Of Excel's sheet.
+pub(in crate::store) const LAST_ROW: usize = 1_048_575;
+pub(in crate::store) const LAST_COLUMN: usize = 16_383;
 
 /// Repeats for the same seed.
 pub(in crate::store) struct Random(pub(in crate::store) u64);
@@ -153,11 +157,11 @@ pub(crate) fn block(
 }
 
 pub(crate) fn cells(first: (usize, usize), block: CellBlock) -> Change {
-    Change::Cells {
+    let write = CellChange::Block {
         sheet: sheet_id(),
-        first: at(first.0, first.1),
-        block: Box::new(block),
-    }
+        cells: BlockCells::at(at(first.0, first.1), block).unwrap(),
+    };
+    write.into()
 }
 
 /// Makes the change to `store` with one call for each cell.
@@ -207,7 +211,7 @@ pub(in crate::store) fn random_change(random: &mut Random, by_cell: &mut CellSto
                 by_cell.clear_cell(0, row, column, style);
             }
         }
-        return Change::ClearCells(area(first, last));
+        return Change::Cells(CellChange::ClearCells(area(first, last)));
     }
 
     let write = RandomWrite {
@@ -238,7 +242,7 @@ fn changes_do_what_single_writes_do_and_undo_and_redo_lead_back_and_forth() {
                     .collect();
                 by_cell.commit_sources();
 
-                undos.push(store.make_confirmed(&changes).unwrap().undo);
+                undos.push(store.make_own(&changes).unwrap().undo);
                 assert_eq!(seen(&store), seen(&by_cell), "round {round}");
                 states.push(seen(&store));
             }
@@ -282,10 +286,7 @@ fn take_back(store: &mut CellStore, undo: &Undo) -> Undo {
 fn an_undo_brings_back_what_is_there_now_and_not_what_the_edit_saw() {
     let mut store = store(None);
     let one = |number| block(1, 1, &[Content::Number(number)], None);
-    let undo = store
-        .make_confirmed(&[cells((0, 0), one(1.0))])
-        .unwrap()
-        .undo;
+    let undo = store.make_own(&[cells((0, 0), one(1.0))]).unwrap().undo;
 
     // Someone else writes the cell in between.
     store.set_number(0, 0, 0, 7.0, 0);
@@ -308,21 +309,23 @@ fn a_refused_list_changes_nothing() {
 
     for (mut store, bad, refusal) in [
         (
-            store(None),
+            // A sheet with a data source is as large as its source.
+            store(Some(3)),
             cells((ROWS - 1, 0), two.clone()),
             ChangeRefusal::OutsideSheet(area((ROWS - 1, 0), (ROWS, 0))),
         ),
         (
             store(None),
-            Change::ScatteredCells {
+            Change::Cells(CellChange::ScatteredCells {
                 sheet: sheet_id(),
-                cells: ScatteredCells::new(vec![at(1, 1), at(ROWS, 0)], two.clone()).unwrap(),
-            },
-            ChangeRefusal::OutsideSheet(area((ROWS, 0), (ROWS, 0))),
+                cells: ScatteredCells::new(vec![at(0, LAST_COLUMN), at(LAST_ROW, 0)], two.clone())
+                    .unwrap(),
+            }),
+            ChangeRefusal::NoRoom(NoRoom::FarCell),
         ),
         (
             store(None),
-            Change::ClearCells(elsewhere.clone()),
+            Change::Cells(CellChange::ClearCells(elsewhere.clone())),
             ChangeRefusal::NoSuchSheet(elsewhere.sheet_id),
         ),
         (
@@ -332,10 +335,52 @@ fn a_refused_list_changes_nothing() {
         ),
     ] {
         let before = seen(&store);
-        let outcome = store.make_confirmed(&[good.clone(), bad]);
+        let outcome = store.make_own(&[good.clone(), bad]);
         assert_eq!(outcome.map(|made| made.revision).err(), Some(refusal));
         assert_eq!(seen(&store), before);
     }
+}
+
+#[test]
+fn a_sheet_grows_for_a_write_and_shows_the_same_when_it_is_taken_back() {
+    let mut store = store(None);
+    for (row, formula) in ["=SUM(A:A)", "=A1048576", "=COUNTBLANK(A:A)", "=ROWS(A:A)"]
+        .into_iter()
+        .enumerate()
+    {
+        store.set_formula(0, row, 1, formula, 0);
+    }
+    store.commit_sources();
+    let shown = |store: &CellStore| [0, 1, 2, 3].map(|row| store.get_cell(0, row, 1).num());
+    let before = shown(&store);
+    assert_eq!(before, [0.0, 0.0, 1_048_576.0, 1_048_576.0]);
+
+    let seven = block(1, 1, &[Content::Number(7.0)], None);
+    let undo = store
+        .make_confirmed(&[cells((LAST_ROW, 0), seven)])
+        .unwrap()
+        .undo;
+    let after = [7.0, 7.0, 1_048_575.0, 1_048_576.0];
+    assert_eq!(shown(&store), after);
+
+    let redo = take_back(&mut store, &undo);
+    assert_eq!(shown(&store), before);
+    take_back(&mut store, &redo);
+    assert_eq!(shown(&store), after);
+}
+
+/// Somebody whose sheet stores more rows can send such a clear.
+#[test]
+fn a_clear_past_the_stored_cells_is_undone() {
+    let mut store = store(None);
+    store.set_number(0, ROWS - 1, 0, 7.0, 0);
+    let before = seen(&store);
+
+    let clear = Change::Cells(CellChange::ClearCells(area((ROWS - 1, 0), (ROWS, 0))));
+    let undo = store.make_own(&[clear]).unwrap().undo;
+    assert_ne!(seen(&store), before);
+    take_back(&mut store, &undo);
+    assert_eq!(seen(&store), before);
 }
 
 /// Such as after a write over cells that nobody has scrolled to.
@@ -345,7 +390,7 @@ fn cells_that_were_not_loaded_are_not_loaded_after_the_undo() {
     let before = seen(&store);
     let write = block(2, 1, &[Content::Number(1.0), Content::Text("a")], None);
 
-    let undo = store.make_confirmed(&[cells((3, 3), write)]).unwrap().undo;
+    let undo = store.make_own(&[cells((3, 3), write)]).unwrap().undo;
     assert_eq!(store.get_cell(0, 3, 3).num(), 1.0);
     let redo = take_back(&mut store, &undo);
     assert_eq!(seen(&store), before);
@@ -363,7 +408,10 @@ fn a_clear_needs_room_only_for_filled_cells() {
     load_all(&mut store);
 
     let undo = store
-        .make_confirmed(&[Change::ClearCells(area((0, 0), (ROWS - 1, COLUMNS - 1)))])
+        .make_own(&[Change::Cells(CellChange::ClearCells(area(
+            (0, 0),
+            (ROWS - 1, COLUMNS - 1),
+        )))])
         .unwrap()
         .undo;
     assert_eq!(store.unsaved_cells(SheetHandle::from_raw(0)).len(), 2);
@@ -387,9 +435,9 @@ fn a_list_is_saved_as_one() {
     let changes = [
         cells((3, 1), two(1.0)),
         cells((4, 1), two(2.0)),
-        Change::ClearCells(area((0, 0), (0, 1))),
+        Change::Cells(CellChange::ClearCells(area((0, 0), (0, 1)))),
     ];
-    let made = store.make_confirmed(&changes).unwrap();
+    let made = store.make_own(&changes).unwrap();
     assert_eq!(store.unsaved_cells(SheetHandle::from_raw(0)).len(), 4);
 
     store.acknowledge_revision(made.revision);
@@ -408,10 +456,10 @@ fn colour(number: u32) -> CellBlock {
 #[test]
 fn a_cell_that_is_not_loaded_gets_no_colour() {
     let number = block(1, 1, &[Content::Number(1.0)], None);
-    let scattered = Change::ScatteredCells {
+    let scattered = Change::Cells(CellChange::ScatteredCells {
         sheet: sheet_id(),
         cells: ScatteredCells::new(vec![at(1, 1)], colour(7)).unwrap(),
-    };
+    });
 
     for changes in [
         vec![cells((1, 1), colour(7))],
@@ -420,14 +468,14 @@ fn a_cell_that_is_not_loaded_gets_no_colour() {
     ] {
         let mut store = store(Some(100));
         let before = seen(&store);
-        let refused = store.make_confirmed(&changes).map(|made| made.revision);
+        let refused = store.make_own(&changes).map(|made| made.revision);
         let not_loaded = ChangeRefusal::NotLoaded(area((1, 1), (1, 1)));
         assert_eq!(refused, Err(not_loaded));
         assert_eq!(seen(&store), before);
         assert!(store.unsaved_cells(SheetHandle::from_raw(0)).is_empty());
 
         load_all(&mut store);
-        let undo = store.make_confirmed(&changes).unwrap().undo;
+        let undo = store.make_own(&changes).unwrap().undo;
         assert_eq!(store.cell_style_id(0, 1, 1), 7);
         take_back(&mut store, &undo);
         let text = store.get_cell(0, 1, 1).string();
@@ -441,10 +489,7 @@ fn a_cell_that_is_not_loaded_gets_no_colour() {
 fn an_undo_leaves_the_parts_alone_that_the_change_did_not_write() {
     let mut store = store(None);
     store.set_number(0, 0, 0, 1.0, 3);
-    let undo = store
-        .make_confirmed(&[cells((0, 0), colour(7))])
-        .unwrap()
-        .undo;
+    let undo = store.make_own(&[cells((0, 0), colour(7))]).unwrap().undo;
     assert_eq!(store.cell_style_id(0, 0, 0), 7);
     store.set_number(0, 0, 0, 2.0, 7);
     take_back(&mut store, &undo);

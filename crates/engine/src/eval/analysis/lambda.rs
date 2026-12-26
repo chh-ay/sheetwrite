@@ -946,7 +946,6 @@ impl<'a, 'p> Context<'a, 'p> {
                 }
             }
             Argument::Array(matrix) => Slot::array(matrix, None),
-            Argument::Value(Value::Error(error)) if is_array => return Err(error),
             // The body was shaped for an array here.
             Argument::Value(value) if is_array => Slot::OneCell(value, None),
             // The body can handle an error: `LAMBDA(x,IFERROR(x,0))(1/0)` is 0.

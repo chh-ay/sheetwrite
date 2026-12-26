@@ -14,7 +14,10 @@ mod syntax;
 pub use import::{import_section, SectionImport, Unsupported};
 pub use section_text::{emit_section, Section};
 
-use sheetwrite_document::QueryJoinKind;
+use sheetwrite_document::{QueryColumn, QueryColumnType, QueryColumns, QueryJoinKind, QuerySource};
+
+use crate::column::{Batch, Column};
+use crate::limits::{Diagnostic, Limits};
 
 /// Culture of every exported type conversion, so a refresh does not depend on the user's locale.
 const CULTURE: &str = "en-US";
@@ -26,6 +29,9 @@ const RIGHT_ROW: &str = "Sheetwrite.RightRow";
 const MATCHES: &str = "Sheetwrite.Matches";
 const HOST_SOURCE_REASON: &str = "Sheetwrite.HostSource";
 const HOST_SOURCE_MESSAGE: &str = "The host application supplies this source.";
+
+/// M converts by the rules of a culture and knows forms that a run does not read, such as `1,000`.
+const CONVERSION_LOSS: &str = "conversion-culture";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Loss {
@@ -42,6 +48,32 @@ enum JoinForm<'a> {
     Both(&'a str),
     KeepsLeft(&'a str),
     KeepsRight(&'a str),
+}
+
+/// Whether a conversion can give another value in M than in a run.
+fn conversion_loss(from: QueryColumnType, to: QueryColumnType) -> Option<&'static str> {
+    (from != to && to != QueryColumnType::Mixed).then_some(CONVERSION_LOSS)
+}
+
+/// The type that the values of a source have before its columns get theirs.
+const fn unconverted_type(source: &QuerySource) -> QueryColumnType {
+    match source {
+        QuerySource::Csv(_) => QueryColumnType::Text,
+        QuerySource::Json(_) | QuerySource::Host(_) => QueryColumnType::Mixed,
+    }
+}
+
+fn source_loss(source: &QuerySource) -> Option<&'static str> {
+    let own = unconverted_type(source);
+    let columns = source.columns().as_slice().iter();
+    columns
+        .map(|column: &QueryColumn| conversion_loss(own, column.column_type))
+        .find_map(|loss| loss)
+}
+
+fn table_without_rows(columns: &QueryColumns) -> Result<Batch, Diagnostic> {
+    let empty = columns.as_slice().iter().cloned().map(Column::new);
+    Batch::new(empty.collect(), 0, &Limits::default())
 }
 
 const fn join_form(join: QueryJoinKind) -> JoinForm<'static> {

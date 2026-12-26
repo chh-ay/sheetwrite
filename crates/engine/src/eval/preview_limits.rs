@@ -156,8 +156,8 @@ fn charge_range(
     let mut computed = 0usize;
     for column in col_start..col_start + columns {
         let start = data.cells.index(row_start, column);
-        let column_kinds = kinds.get(start..start + rows).unwrap_or_default();
-        computed += column_kinds
+        // Every reader clips its range to the sheet before it charges it.
+        computed += kinds[start..start + rows]
             .iter()
             .filter(|&&kind| match read {
                 RangeRead::Typed => kind & !LITERAL_KIND_BITS != 0,

@@ -5,7 +5,7 @@ use sheetwrite_base::{sheet_name_key, Area, Axis, CellPos};
 
 use crate::address::A1Reference;
 use crate::edits::object_plan::ObjectPlace;
-use crate::edits::plan::{invalid, no_memory, Planner};
+use crate::edits::plan::{invalid, no_block, Planner};
 use crate::edits::target::{Refusal, Target};
 use crate::edits::workbook::EditedSheet;
 use crate::object::DocumentObject;
@@ -98,7 +98,7 @@ impl Planner<'_> {
     fn header_texts(&self, target: &Target<'_>) -> Result<Vec<String>, Refusal> {
         let header = target.sheet_area(first_row(target.area));
         self.check_loaded(target, &header)?;
-        self.workbook.header_texts(&header).map_err(no_memory)
+        self.workbook.header_texts(&header).map_err(no_block)
     }
 
     /// Writes the names that the header cells don't show yet.

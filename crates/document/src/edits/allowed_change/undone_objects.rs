@@ -2,12 +2,12 @@
 
 use sheetwrite_base::Area;
 
-use super::undo::NotUndone;
-use super::{AllowedChange, EditedObject};
-use crate::change::{Change, ChangeRefusal};
+use super::{locks_of, EditedObject, LocksOfObject};
+use crate::change::ChangeRefusal;
 use crate::document::without_cells::{without_cells, WithoutCells};
 use crate::document::DocumentChanges;
-use crate::edits::apply::Permissions;
+use crate::edits::closed_cells::Asked;
+use crate::edits::problems::RefusedCells;
 use crate::edits::workbook::{EditedSheet, UndoableWorkbook};
 use crate::ids::ObjectScope;
 use crate::object::change::ObjectKey;
@@ -16,57 +16,15 @@ use crate::object::shared::SharedObject;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::objects::for_each_area;
-use crate::problem::Problem;
 
 /// What an undo makes of one object: the reverse of the edit, on the workbook as it is now.
-struct UndoneObject {
+pub(super) struct UndoneObject {
+    pub(super) key: ObjectKey,
     sheet: Option<EditedSheet>,
     edited: EditedObject,
+    locks: LocksOfObject,
     /// Set if it only gives these cells back to the object, or takes them again.
     only_cells: Option<Vec<Area>>,
-}
-
-impl AllowedChange {
-    /// `Err` if an object is closed to the caller, before the undo and once it is made. No
-    /// part of the step is made then.
-    pub(in crate::edits) fn judge_undone_objects(
-        changes: &[Change],
-        workbook: &mut impl UndoableWorkbook,
-        given: &Permissions,
-    ) -> Result<(), NotUndone> {
-        let mut undone = Vec::new();
-        for change in changes {
-            if let Change::Document(own) = change {
-                undone.extend(undone_objects(own, workbook)?);
-            }
-        }
-
-        let before = problems_of_each(&undone, workbook, given);
-        if before.iter().all(Vec::is_empty) {
-            return Ok(());
-        }
-
-        let after = workbook.on_trial(changes, |tried| problems_of_each(&undone, tried, given))?;
-        let both_times = before.into_iter().zip(after);
-        let closed: Vec<_> = both_times
-            .filter(|(_, later)| !later.is_empty())
-            .flat_map(|(problems, _)| problems)
-            .collect();
-        if closed.is_empty() {
-            Ok(())
-        } else {
-            Err(NotUndone::Closed(closed))
-        }
-    }
-}
-
-fn problems_of_each(
-    undone: &[UndoneObject],
-    workbook: &impl UndoableWorkbook,
-    given: &Permissions,
-) -> Vec<Vec<Problem>> {
-    let problems = undone.iter().map(|one| one.problems(workbook, given));
-    problems.collect()
 }
 
 impl UndoneObject {
@@ -77,6 +35,7 @@ impl UndoneObject {
         undone: Option<SharedObject>,
         workbook: &impl UndoableWorkbook,
     ) -> Result<Option<Self>, ChangeRefusal> {
+        let locks = locks_of(key.object_type).ok_or(ChangeRefusal::NotMadeHere)?;
         let sheet = match &key.scope {
             ObjectScope::Workbook => None,
             ObjectScope::Sheet(id) => {
@@ -100,23 +59,28 @@ impl UndoneObject {
         };
 
         Ok(Some(Self {
+            key: key.clone(),
             sheet,
             edited,
+            locks,
             only_cells,
         }))
     }
 
-    /// What the sheet has to allow is asked for the whole step.
-    fn problems(&self, workbook: &impl UndoableWorkbook, given: &Permissions) -> Vec<Problem> {
+    pub(super) fn refused(
+        &self,
+        workbook: &impl UndoableWorkbook,
+        asked: &Asked<'_>,
+    ) -> Vec<RefusedCells> {
         let cells = self.only_cells.clone();
         let areas = cells.unwrap_or_else(|| self.edited.areas());
         self.edited
-            .closed(self.sheet.as_ref(), areas, workbook, given)
+            .refused(self.locks, self.sheet.as_ref(), areas, workbook, asked)
     }
 }
 
 /// Every field is named, so that a new one doesn't compile until somebody decides about it.
-fn undone_objects(
+pub(super) fn undone_objects(
     changes: &DocumentChanges,
     workbook: &impl UndoableWorkbook,
 ) -> Result<Vec<UndoneObject>, ChangeRefusal> {
@@ -130,15 +94,17 @@ fn undone_objects(
         return Err(ChangeRefusal::NotMadeHere);
     }
 
+    // The marks of spills say what the sheet shows already.
+    let is_mark = |key: &ObjectKey| key.object_type == ObjectType::SpillHolder;
     let mut undone = Vec::new();
-    for (key, object) in objects.iter().filter(|(key, _)| asks_locks(key)) {
+    for (key, object) in objects.iter().filter(|(key, _)| !is_mark(key)) {
         let after = object.cloned().map(SharedObject::from);
         let one = UndoneObject::new(key, workbook.object(key), after, workbook)?;
         undone.extend(one);
     }
     for patch in patches {
         let key = patch.key();
-        let before = workbook.object(&key).filter(|_| asks_locks(&key));
+        let before = workbook.object(&key);
         let after = before.as_ref().and_then(|own| patch.applied_to(own));
         undone.extend(UndoneObject::new(
             &key,
@@ -149,12 +115,6 @@ fn undone_objects(
     }
 
     Ok(undone)
-}
-
-/// The mark of a spill says what the sheet shows already, and a table remembers the keys of a
-/// sort, whose move asks.
-const fn asks_locks(key: &ObjectKey) -> bool {
-    !matches!(key.object_type, ObjectType::SpillHolder | ObjectType::Table)
 }
 
 /// The cells that one of the two has more, if nothing else is different.

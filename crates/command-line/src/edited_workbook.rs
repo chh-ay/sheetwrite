@@ -5,13 +5,13 @@ use std::sync::LazyLock;
 
 use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, BlockCell, BlockError, BlockSize, CalculatedCells, CellBlock, CellInput, Change,
-    ChangeRefusal, CopiedCells, CopiedStyles, DocumentObject, EditOptions, EditableWorkbook,
-    EditedSheet, EditedWorkbook, FillRule, FinishedEdit, Formula, FormulaReference,
-    FormulaReferences, LockState, NewIds, NoOrder, NoTyping, ObjectChanges, ObjectId, ObjectKey,
-    ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer,
-    RuleValue, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell,
-    TypedCells, UndoList,
+    AllowedChange, BlockCell, BlockError, BlockSize, CalculatedCells, CellBlock, CellChange,
+    CellInput, Change, ChangeRefusal, CopiedCells, CopiedStyles, DocumentObject, EditOptions,
+    EditableWorkbook, EditedSheet, EditedWorkbook, FillRule, FinishedEdit, Formula,
+    FormulaReference, FormulaReferences, LockState, NewIds, NoCells, NoOrder, NoTyping,
+    ObjectChanges, ObjectId, ObjectKey, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook,
+    RowOrder, RowsToRemove, RuleAnswer, RuleValue, SeriesCells, SheetArea, SheetId,
+    SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -98,6 +98,10 @@ impl ProtectedWorkbook for FileEdits<'_> {
         false
     }
 
+    fn first_blank_line(&self, axis: Axis) -> u32 {
+        axis.length()
+    }
+
     fn lock_states(
         &self,
         _sheet_id: &SheetId,
@@ -115,13 +119,16 @@ impl EditedWorkbook for FileEdits<'_> {
         0
     }
 
-    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
-        let index = self.0.sheet_indexes().index_of_name(typed_name)?;
-        EditedSheet::new(
-            SheetId::new(&format!("{ID_START}{index}"))?,
-            self.0.sheets.get(index)?.name.clone(),
-            BlockSize::new(Axis::Row.length(), Axis::Column.length())?,
-        )
+    fn sheet(&self, typed_name: &str) -> Result<EditedSheet, NoCells> {
+        let find = || {
+            let index = self.0.sheet_indexes().index_of_name(typed_name)?;
+            EditedSheet::new(
+                SheetId::new(&format!("{ID_START}{index}"))?,
+                self.0.sheets.get(index)?.name.clone(),
+                BlockSize::new(Axis::Row.length(), Axis::Column.length())?,
+            )
+        };
+        find().ok_or(NoCells::NoSuchSheet)
     }
 
     /// Asked only for a query's result, and [`Self::object`] gives no query.
@@ -253,7 +260,7 @@ impl EditedWorkbook for FileEdits<'_> {
     }
 
     fn sorted_rows(&self, _rows: &SheetArea, _keys: &SortKeys) -> Result<RowOrder, NoOrder> {
-        Err(NoOrder::NotHere)
+        Err(NoOrder::Refused(ChangeRefusal::NotMadeHere))
     }
 
     fn has_nothing(&self, area: &SheetArea) -> bool {
@@ -264,12 +271,16 @@ impl EditedWorkbook for FileEdits<'_> {
         false
     }
 
-    fn add_styles(&self, _styles: &[Style]) -> Option<Vec<u32>> {
-        None
+    fn add_styles(&self, _styles: &[Style]) -> Result<Vec<u32>, ChangeRefusal> {
+        Err(ChangeRefusal::NotMadeHere)
     }
 
-    fn copied_cells(&self, _cells: &SheetArea, _is_values: bool) -> Option<CopiedCells> {
-        None
+    fn copied_cells(
+        &self,
+        _cells: &SheetArea,
+        _is_values: bool,
+    ) -> Result<CopiedCells, ChangeRefusal> {
+        Err(ChangeRefusal::NotMadeHere)
     }
 
     fn series_after(
@@ -278,8 +289,8 @@ impl EditedWorkbook for FileEdits<'_> {
         _copied: &CopiedCells,
         _target: Area,
         _rule: &FillRule,
-    ) -> Option<Vec<Option<CellInput<'static>>>> {
-        None
+    ) -> Result<SeriesCells, ChangeRefusal> {
+        Err(ChangeRefusal::NotMadeHere)
     }
 
     fn styles_after_paste(
@@ -288,8 +299,8 @@ impl EditedWorkbook for FileEdits<'_> {
         _pasted: &StyleRuns,
         _parts: CopiedStyles,
         _keeps_locks: bool,
-    ) -> Option<StyleRuns> {
-        None
+    ) -> Result<StyleRuns, ChangeRefusal> {
+        Err(ChangeRefusal::NotMadeHere)
     }
 
     fn formula_at<'t>(
@@ -311,11 +322,15 @@ impl EditedWorkbook for FileEdits<'_> {
     }
 
     fn typed_cells(&self, _cells: &SheetArea, _text: &str) -> Result<Vec<TypedCells>, NoTyping> {
-        Err(NoTyping::NotHere)
+        Err(NoTyping::Refused(ChangeRefusal::NotMadeHere))
     }
 
-    fn styles_after(&self, _cells: &SheetArea, _change: Option<&Style>) -> Option<StyleRuns> {
-        None
+    fn styles_after(
+        &self,
+        _cells: &SheetArea,
+        _change: Option<&Style>,
+    ) -> Result<StyleRuns, ChangeRefusal> {
+        Err(ChangeRefusal::NotMadeHere)
     }
 
     fn check_changes(&self, _changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
@@ -327,20 +342,21 @@ impl EditableWorkbook for FileEdits<'_> {
     fn make(&mut self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
         for change in changes {
             let (sheet_id, cells) = match change.into_change() {
-                Change::Cells {
-                    sheet,
-                    first,
-                    block,
-                } => (sheet, ChangedCells::Written { first, block }),
-                Change::ClearCells(area) => (area.sheet_id, ChangedCells::Cleared(area.area)),
-                Change::Shift { .. }
-                | Change::CutToSheet { .. }
-                | Change::Permute { .. }
-                | Change::ScatteredCells { .. }
-                | Change::FollowedFormulas { .. }
-                | Change::Styles { .. }
-                | Change::Document(_)
-                | Change::FollowedObjects(_) => return Err(ChangeRefusal::NotMadeHere),
+                Change::Cells(CellChange::Block { sheet, cells }) => {
+                    let first = cells.area().first();
+                    let block = cells.into_block();
+                    (sheet, ChangedCells::Written { first, block })
+                }
+                Change::Cells(CellChange::ClearCells(area)) => {
+                    (area.sheet_id, ChangedCells::Cleared(area.area))
+                }
+                Change::Move(_)
+                | Change::Cells(
+                    CellChange::ScatteredCells { .. }
+                    | CellChange::FollowedFormulas { .. }
+                    | CellChange::Styles { .. },
+                )
+                | Change::Document(_) => return Err(ChangeRefusal::NotMadeHere),
             };
             if let Some(sheet) = self.0.sheet_with_id_mut(&sheet_id) {
                 sheet.change(cells);

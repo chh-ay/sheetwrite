@@ -216,7 +216,7 @@ impl CellStore {
                 let sheet_id = self.tabs.id(on).ok_or(NameRefusal::Sheet)?;
                 let cells = &self.sheets[on].cells;
                 let [first_row, first_column, last_row, last_column] = corners;
-                if last_row >= cells.row_count() || last_column >= cells.n_cols() {
+                if !cells.is_inside(last_row, last_column) {
                     return Err(NameRefusal::Range);
                 }
 

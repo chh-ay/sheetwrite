@@ -2,7 +2,7 @@
 
 use std::iter::repeat;
 
-use sheetwrite_base::{Area, Axis, CellPos};
+use sheetwrite_base::{Area, Axis, Lines};
 
 use crate::block_area::cells_of;
 use crate::edits::apply::Permissions;
@@ -19,6 +19,45 @@ use crate::problem::{Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
 use crate::sheet_protection::SheetAction;
 use crate::short_text::KeptText;
+use crate::undo_step::already_closed::{AlreadyClosed, Closer};
+
+/// For whom the locks are asked, and what they said before.
+#[derive(Clone, Copy)]
+pub(super) struct Asked<'a> {
+    /// For this call, besides the permissions of the workbook.
+    given: &'a Permissions,
+    already: Option<&'a AlreadyClosed>,
+}
+
+impl<'a> Asked<'a> {
+    pub(super) const fn for_edit(given: &'a Permissions) -> Self {
+        Self {
+            given,
+            already: None,
+        }
+    }
+
+    pub(super) const fn for_undo(given: &'a Permissions, already: &'a AlreadyClosed) -> Self {
+        Self {
+            given,
+            already: Some(already),
+        }
+    }
+
+    /// The parts of the areas that count. For an undo, those that were closed right after
+    /// its edit don't.
+    pub(super) fn closed_since(
+        &self,
+        closer: &Closer,
+        sheet_id: &SheetId,
+        areas: Vec<Area>,
+    ) -> Vec<Area> {
+        match self.already {
+            Some(already) => already.others_of(closer, sheet_id, &areas),
+            None => areas,
+        }
+    }
+}
 
 /// Cells that lie together and are closed for the same reason.
 pub(super) struct ClosedCells {
@@ -58,19 +97,30 @@ pub(super) fn refused_on_sheet(
     sheet: &EditedSheet,
     action: SheetAction,
     workbook: &dyn ProtectedWorkbook,
-) -> Option<Problem> {
+    asked: &Asked<'_>,
+) -> Option<RefusedCells> {
     let protection = workbook.sheet_protection(&sheet.sheet_id)?;
-    (!protection.allows(action)).then(|| sheet_problem(sheet, action))
+    if protection.allows(action) {
+        return None;
+    }
+
+    let closer = Closer::ForbiddenAction(action);
+    let areas = asked.closed_since(&closer, &sheet.sheet_id, vec![sheet.whole]);
+    (!areas.is_empty()).then(|| RefusedCells {
+        problem: sheet_problem(sheet, action),
+        areas,
+        closer,
+    })
 }
 
 /// The cells of the target whose content the caller may not change, by range and reason.
 pub(super) fn refused_content(
     target: &Target<'_>,
     workbook: &dyn ProtectedWorkbook,
-    given: &Permissions,
+    asked: &Asked<'_>,
 ) -> Vec<RefusedCells> {
-    let mut refused = refused_by_ranges(target, workbook, given);
-    refused.extend(locked_on_sheet(target, workbook));
+    let mut refused = refused_by_ranges(target, workbook, asked);
+    refused.extend(locked_on_sheet(target, workbook, asked));
     refused
 }
 
@@ -78,9 +128,12 @@ pub(super) fn refused_content(
 pub(super) fn locked_on_sheet(
     target: &Target<'_>,
     workbook: &dyn ProtectedWorkbook,
+    asked: &Asked<'_>,
 ) -> Option<RefusedCells> {
-    workbook.sheet_protection(&target.sheet.sheet_id)?;
-    let areas = workbook.locked_by_format(&target.sheet_area(target.area));
+    let sheet_id = &target.sheet.sheet_id;
+    workbook.sheet_protection(sheet_id)?;
+    let locked = workbook.locked_by_format(&target.sheet_area(target.area));
+    let areas = asked.closed_since(&Closer::ProtectedSheet, sheet_id, locked);
     locked_by_format_problem(target.sheet, areas)
 }
 
@@ -89,20 +142,21 @@ pub(super) fn locked_on_sheet(
 pub(super) fn refused_formats(
     target: &Target<'_>,
     workbook: &dyn ProtectedWorkbook,
-    given: &Permissions,
+    asked: &Asked<'_>,
     is_clear: bool,
 ) -> Vec<RefusedCells> {
-    let mut refused = refused_by_ranges(target, workbook, given);
-    let on_sheet = refused_on_sheet(target.sheet, SheetAction::FormatCells, workbook);
-    let Some(problem) = on_sheet else {
+    let mut refused = refused_by_ranges(target, workbook, asked);
+    let forbidden = refused_on_sheet(target.sheet, SheetAction::FormatCells, workbook, asked);
+    let Some(on_sheet) = forbidden else {
         return refused;
     };
     if is_clear {
-        refused.extend(locked_on_sheet(target, workbook));
+        refused.extend(locked_on_sheet(target, workbook, asked));
     } else {
         refused.push(RefusedCells {
-            problem: problem.at(target.reference(target.area)),
+            problem: on_sheet.problem.at(target.reference(target.area)),
             areas: vec![target.area],
+            ..on_sheet
         });
     }
 
@@ -112,15 +166,15 @@ pub(super) fn refused_formats(
 fn refused_by_ranges(
     target: &Target<'_>,
     workbook: &dyn ProtectedWorkbook,
-    given: &Permissions,
+    asked: &Asked<'_>,
 ) -> Vec<RefusedCells> {
     let formulas = workbook.formula_references();
     let sheet_id = &target.sheet.sheet_id;
 
-    closed_ranges(workbook, given, sheet_id, &[target.area])
+    closed_ranges(workbook, asked, sheet_id, &[target.area])
         .iter()
         .flat_map(|range| {
-            let closed = closed_cells(workbook, sheet_id, range, target.area);
+            let closed = closed_cells(workbook, sheet_id, range, target.area, asked);
             refused_by_reason(range, target.sheet, &closed, formulas)
         })
         .collect()
@@ -130,52 +184,57 @@ fn refused_by_ranges(
 /// workbook nor `given` for this call.
 pub(super) fn closed_ranges(
     workbook: &dyn ProtectedWorkbook,
-    given: &Permissions,
+    asked: &Asked<'_>,
     sheet_id: &SheetId,
     areas: &[Area],
 ) -> Vec<ProtectedRange> {
     let mut ranges = workbook.protected_ranges(sheet_id, areas);
-    ranges.retain(|range| is_closed(range, workbook, given));
+    ranges.retain(|range| is_closed(range, workbook, asked));
 
     ranges
 }
 
 /// Whether its cells are closed to the caller: to everyone without a permission.
-fn is_closed(
-    range: &ProtectedRange,
-    workbook: &dyn ProtectedWorkbook,
-    given: &Permissions,
-) -> bool {
+fn is_closed(range: &ProtectedRange, workbook: &dyn ProtectedWorkbook, asked: &Asked<'_>) -> bool {
     let permission = range.permission.as_ref();
-    permission.is_none_or(|needed| is_missing(needed, workbook, given))
+    permission.is_none_or(|needed| is_missing(needed, workbook, asked))
 }
 
-fn is_missing(needed: &KeptText, workbook: &dyn ProtectedWorkbook, given: &Permissions) -> bool {
-    !workbook.permissions().contains(needed) && !given.contains(needed)
+fn is_missing(needed: &KeptText, workbook: &dyn ProtectedWorkbook, asked: &Asked<'_>) -> bool {
+    !workbook.permissions().contains(needed) && !asked.given.contains(needed)
 }
 
 /// Why the caller may not change or remove this object: a protected range with a permission
 /// needs it. Without one, everyone may. `None` for any other object.
-pub(super) fn closed_range_problem(
+pub(super) fn refused_range(
     object: &DocumentObject,
+    sheet_id: &SheetId,
     workbook: &dyn ProtectedWorkbook,
-    given: &Permissions,
-) -> Option<Problem> {
+    asked: &Asked<'_>,
+) -> Option<RefusedCells> {
     let DocumentObject::ProtectedRange(range) = object else {
         return None;
     };
 
-    let permission = range.permission.as_ref();
-    let is_refused = permission.is_some_and(|needed| is_missing(needed, workbook, given));
-    is_refused.then(|| {
-        let message = "The protected range can only be changed with its permission.";
-        Problem::new(ProblemCode::Protected, message)
-            .with_hint("Add the range's permission to those of the workbook.")
-            .about(ProblemObject {
-                object_type: ObjectType::ProtectedRange,
-                id: range.id.clone(),
-                name: range.label.as_ref().map(|label| label.as_str().to_owned()),
-            })
+    let needed = range.permission.as_ref()?;
+    if !is_missing(needed, workbook, asked) {
+        return None;
+    }
+
+    let closer = Closer::PermissionOf(range.id.clone());
+    let areas = asked.closed_since(&closer, sheet_id, range.areas.as_slice().to_vec());
+    let message = "The protected range can only be changed with its permission.";
+    let problem = Problem::new(ProblemCode::Protected, message)
+        .with_hint("Add the range's permission to those of the workbook.")
+        .about(ProblemObject {
+            object_type: ObjectType::ProtectedRange,
+            id: range.id.clone(),
+            name: range.label.as_ref().map(|label| label.as_str().to_owned()),
+        });
+    (!areas.is_empty()).then_some(RefusedCells {
+        problem,
+        areas,
+        closer,
     })
 }
 
@@ -185,10 +244,28 @@ pub(super) fn closed_cells(
     sheet_id: &SheetId,
     range: &ProtectedRange,
     area: Area,
+    asked: &Asked<'_>,
+) -> Vec<ClosedCells> {
+    let closer = Closer::Range(range.id.clone());
+    let closed = closed_cells_now(workbook, sheet_id, range, area).into_iter();
+    let since = closed.flat_map(|ClosedCells { area, reason }| {
+        let areas = asked
+            .closed_since(&closer, sheet_id, vec![area])
+            .into_iter();
+        areas.map(move |area| ClosedCells { area, reason })
+    });
+    since.collect()
+}
+
+fn closed_cells_now(
+    workbook: &dyn ProtectedWorkbook,
+    sheet_id: &SheetId,
+    range: &ProtectedRange,
+    area: Area,
 ) -> Vec<ClosedCells> {
     let own = range.areas.as_slice().iter();
     let places = own.filter_map(|cells| cells.intersection(area));
-    let lock = match lock_of_each_cell(workbook, range) {
+    let LockOfEachCell { lock, references } = match lock_of_each_cell(workbook, range) {
         Err(reason) => {
             let closed = places.map(|place| ClosedCells {
                 area: place,
@@ -196,42 +273,68 @@ pub(super) fn closed_cells(
             });
             return closed.collect();
         }
-        Ok(lock) => lock,
+        Ok(found) => found,
     };
 
     let first_cell = range.areas.first_cell();
-    let is_same_across_row = workbook.is_same_across_row(lock);
+    // Every cell of a row that says the same for all, and behind the stored cells of all
+    // sheets every line: the lock reads the same there.
+    let speaks_from = [
+        reads_one_row(&references).then(|| workbook.first_blank_line(Axis::Row)),
+        if workbook.is_same_across_row(lock) {
+            Some(0)
+        } else {
+            reads_one_column(&references).then(|| workbook.first_blank_line(Axis::Column))
+        },
+    ];
     places
         .flat_map(|place| {
-            // One cell of a row can speak for all of them.
-            let asked = if is_same_across_row {
-                let first = place.first();
-                Area::new(
-                    first,
-                    CellPos {
-                        row: place.last().row,
-                        col: first.col,
-                    },
-                )
-            } else {
-                place
-            };
+            let read = [Axis::Row, Axis::Column].into_iter().zip(speaks_from).fold(
+                place,
+                |area, (axis, from)| {
+                    let lines = place.lines(axis);
+                    let place_end = lines.last();
+                    let last = from.map_or(place_end, |line| line.clamp(lines.first(), place_end));
+                    Lines::between(axis, lines.first(), last)
+                        .map_or(area, |some| area.with_lines(some))
+                },
+            );
 
-            let states = workbook.lock_states(sheet_id, lock, first_cell, asked);
-            let mut closed = locked_runs(asked, &states);
-            for run in closed.iter_mut().filter(|_| is_same_across_row) {
-                run.area = place.with_lines(run.area.lines(Axis::Row));
+            let states = workbook.lock_states(sheet_id, lock, first_cell, read);
+            let mut closed = locked_runs(read, &states);
+            for run in &mut closed {
+                run.area = said_for_all(run.area, read, place);
             }
             closed
         })
         .collect()
 }
 
+/// `run` with the lines of `place` for which the last ones of `asked` speak.
+fn said_for_all(run: Area, asked: Area, place: Area) -> Area {
+    [Axis::Row, Axis::Column]
+        .into_iter()
+        .fold(run, |area, axis| {
+            let lines = run.lines(axis);
+            if lines.last() != asked.lines(axis).last() {
+                return area;
+            }
+            Lines::between(axis, lines.first(), place.lines(axis).last())
+                .map_or(area, |all| area.with_lines(all))
+        })
+}
+
+struct LockOfEachCell<'r> {
+    lock: &'r Formula,
+    /// What it reads, as seen from the cell.
+    references: Vec<ReferenceFromCell>,
+}
+
 /// The lock that says for each cell whether it is closed, or why all of them are.
 fn lock_of_each_cell<'r>(
     workbook: &dyn ProtectedWorkbook,
     range: &'r ProtectedRange,
-) -> Result<&'r Formula, ClosedBy> {
+) -> Result<LockOfEachCell<'r>, ClosedBy> {
     let lock = range.locked_when.as_ref().ok_or(ClosedBy::Range)?;
     if !workbook.names_all_it_reads(lock) {
         return Err(ClosedBy::LockOfUnknownCells);
@@ -242,7 +345,28 @@ fn lock_of_each_cell<'r>(
         return Err(ClosedBy::LockOfOtherLines);
     }
 
-    Ok(lock)
+    Ok(LockOfEachCell { lock, references })
+}
+
+/// Whether each reference stays in the cell's own row or in rows that are the same for all
+/// cells. `$A$1:$A5` in row 5 doesn't: it grows with the row, and so does the count of its
+/// blank cells.
+fn reads_one_row(references: &[ReferenceFromCell]) -> bool {
+    references
+        .iter()
+        .all(|reference| goes_along(&reference.rows))
+}
+
+fn reads_one_column(references: &[ReferenceFromCell]) -> bool {
+    references
+        .iter()
+        .all(|reference| goes_along(&reference.columns))
+}
+
+fn goes_along(ends: &[EndFromCell]) -> bool {
+    let mut own = ends.iter().map(|end| end.distance().is_some());
+    let first = own.next();
+    own.all(|one| Some(one) == first)
 }
 
 /// What the lock reads, as seen from each cell. Not all of it when the workbook

@@ -15,10 +15,6 @@ use crate::store::CellStore;
 use crate::types::{cell_key, CellKey, CellRange};
 
 impl CellStore {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn formula_read_bands(
         &self,
         sheet: u32,

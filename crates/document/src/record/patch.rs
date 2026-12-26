@@ -66,7 +66,7 @@ impl FieldChange {
 
 /// What a patch changes in each field of a record, in the order of its `FIELDS`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ChangedFields(Vec<FieldChange>);
+pub struct ChangedFields(Vec<FieldChange>);
 
 impl ChangedFields {
     pub(crate) const fn new(changes: Vec<FieldChange>) -> Self {

@@ -1,5 +1,7 @@
 //! SHA-256 as in FIPS 180-4, for the ids of images.
 
+use sheetwrite_base::number_conversion::u64_from_usize;
+
 const INITIAL_STATE: [u32; 8] = [
     0x6a09_e667,
     0xbb67_ae85,
@@ -92,7 +94,7 @@ pub(crate) fn sha256(bytes: &[u8]) -> [u8; 32] {
         end.push(0);
     }
 
-    let bit_count = u64::try_from(bytes.len()).unwrap_or(u64::MAX) * 8;
+    let bit_count = u64_from_usize(bytes.len()) * 8;
     end.extend(bit_count.to_be_bytes());
 
     let state = end.as_chunks().0.iter().fold(before_end, compressed);

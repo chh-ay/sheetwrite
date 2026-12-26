@@ -114,11 +114,11 @@ fn an_undo_asks_the_locks_of_the_cells_that_it_gives_to_an_object() {
     );
 
     for (edit, closed, status) in [
-        (clear, "B4", EditStatus::Refused),
+        (clear, "B4", EditStatus::Unchanged),
         // The rule had this cell all the time.
         (clear, "B5", EditStatus::Changed),
-        (remove.as_str(), "B5", EditStatus::Refused),
-        (change.as_str(), "B5", EditStatus::Refused),
+        (remove.as_str(), "B5", EditStatus::Unchanged),
+        (change.as_str(), "B5", EditStatus::Unchanged),
     ] {
         let mut workbook = with("validationRule", RULE);
         make(&mut workbook, edit);
@@ -131,7 +131,7 @@ fn an_undo_asks_the_locks_of_the_cells_that_it_gives_to_an_object() {
         let undone = workbook.undo(&skipping());
 
         assert_eq!(undone.status, status, "{edit} with {closed}: {undone:?}");
-        if status == EditStatus::Refused {
+        if status == EditStatus::Unchanged {
             assert_eq!(codes(&undone), [ProblemCode::Protected], "{edit}");
             assert_eq!(objects(&workbook, "validationRule"), after, "{edit}");
         }

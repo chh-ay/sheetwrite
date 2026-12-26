@@ -272,14 +272,14 @@ impl ShownCell<'_> {
         results: &mut FormulaResults,
     ) -> bool {
         let is_number = self.kind == KIND_NUMBER;
-        let occurrences = || Some(stats?.count_if(self.counted_value()?));
+        let range = || stats.expect("`RangeStats::read` reads the range of this rule");
+        let occurrences = || Some(range().count_if(self.counted_value()?));
 
         match &rule.test {
             Test::CellValue(constants) => constants.pass(|op, value| self.compares(op, value)),
             Test::Contains(searched) => self.contains(searched),
             Test::Top(_) | Test::Average(_) => {
-                is_number
-                    && stats.is_some_and(|read| read.number_holds(self.cells.number(self.slot)))
+                is_number && range().number_holds(self.cells.number(self.slot))
             }
             Test::Duplicate => occurrences().is_some_and(|count| count > 1),
             Test::Unique => occurrences() == Some(1),

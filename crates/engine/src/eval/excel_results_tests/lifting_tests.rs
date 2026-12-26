@@ -426,6 +426,24 @@ fn a_computed_list_is_the_same_for_every_element() {
     ]);
 }
 
+/// `RAND` takes no argument, so these two are all that can run for each element. Results of up to 64
+/// cells, of one row and of several have a loop of their own.
+#[test]
+fn a_function_with_random_results_draws_for_every_element() {
+    for zeros in [
+        "{0,0;0,0}",
+        "EXPAND(0,9,9,0)",
+        "EXPAND(0,1,81,0)",
+        "EXPAND(0,81,1,0)",
+    ] {
+        for call in ["RANDBETWEEN(#,1E+15)", "RANDARRAY(1,1,#)"] {
+            let drawn = call.replace('#', zeros);
+            let formula = format!("=ROWS(UNIQUE(TOCOL({drawn})))=ROWS(TOCOL({zeros}))");
+            assert_results(&[(&formula, "TRUE")]);
+        }
+    }
+}
+
 /// Each element would build a million cells to show one of them.
 #[test]
 fn a_call_that_builds_too_much_for_its_elements_is_an_error() {

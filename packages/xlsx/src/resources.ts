@@ -312,9 +312,9 @@ export function warnRepairs(
   }
 }
 
-/** Report a fidelity warning. Warnings after the first `MAX_WARNINGS` are not reported. */
+/** Report a fidelity warning. After the first `MAX_WARNINGS`, only those that name a loss are reported. */
 export function emitWarning(context: XlsxCodecContext, warning: XlsxWorkbookWarning): void {
-  if (context.warningCount >= MAX_WARNINGS) return;
+  if (context.warningCount >= MAX_WARNINGS && warning.lost === undefined) return;
   context.warningCount += 1;
   context.options?.onWarning?.(warning);
 }

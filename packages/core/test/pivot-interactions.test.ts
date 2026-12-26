@@ -542,7 +542,7 @@ describe("report layouts", () => {
       by_segment({
         layout: "tabular",
         subtotals: "bottom",
-        filters: [{ field: QUARTER, values: ["Q1", "Q2"] }],
+        filters: [{ field: QUARTER, only: ["Q1", "Q2"] }],
         columns: [],
       }),
     );

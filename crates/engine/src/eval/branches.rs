@@ -345,16 +345,17 @@ impl CellStore {
         let picked = kind.pick(arguments, |index| {
             self.eval_ast(&arguments[index], sheet, pass, depth + 1)
         });
-        let value = match picked {
-            Pick::Argument(index) => {
-                match self.branch_operand(&arguments[index], sheet, pass, depth) {
-                    Operand::Array(matrix) => return Ok(matrix),
-                    Operand::Scalar(value) => value,
-                }
+        match picked {
+            // An empty argument stays empty.
+            Pick::Argument(index) if matches!(arguments[index], Ast::Missing) => {
+                Ok(EvalMatrix::one_value(Value::Blank))
             }
-            Pick::Value(value) => value,
-        };
-        Ok(EvalMatrix::one_value(value))
+            Pick::Argument(index) => {
+                self.eval_array_matrix_arg(&arguments[index], sheet, pass, depth)
+            }
+            Pick::Value(Value::Error(error)) => Err(error),
+            Pick::Value(value) => Ok(EvalMatrix::one_value(value)),
+        }
     }
 
     pub(super) fn branches_bound(
@@ -373,25 +374,6 @@ impl CellStore {
 
         self.broadcast_bound(returnable_arguments(func, arguments), sheet)
             .or_smaller()
-    }
-
-    /// An empty argument stays empty. An array that fails is that error as a value, which IFERROR
-    /// and IFNA test.
-    fn branch_operand(
-        &self,
-        argument: &Ast,
-        sheet: SheetHandle,
-        pass: &mut EvalPass<'_>,
-        depth: usize,
-    ) -> Operand {
-        if matches!(argument, Ast::Missing) {
-            return Operand::Scalar(Value::Blank);
-        }
-        match self.eval_dynamic_array(argument, sheet, pass, depth + 1) {
-            Some(Ok(matrix)) => matrix.into(),
-            Some(Err(error)) => Operand::Scalar(Value::Error(error)),
-            None => Operand::Scalar(self.eval_ast(argument, sheet, pass, depth + 1)),
-        }
     }
 
     /// Every argument is evaluated and broadcast to one shape.
@@ -413,7 +395,7 @@ impl CellStore {
             let operand = if matches!(argument, Ast::Missing) {
                 Operand::Scalar(Value::number(0.0))
             } else {
-                self.branch_operand(argument, sheet, pass, depth)
+                self.operand_beside_array(argument, sheet, pass, depth)
             };
             let (operand_rows, operand_cols) = operand.shape();
             rows = rows.max(operand_rows);

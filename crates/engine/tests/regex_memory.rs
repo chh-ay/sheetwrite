@@ -45,10 +45,6 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 /// Builds a workbook with one formula per REGEX function, all using
 /// `pattern`, recalculates it, checks its results and drops it.
-#[expect(
-    clippy::expect_used,
-    reason = "a failure here is a failure of the test"
-)]
 fn evaluate_and_drop(pattern: &str) {
     let clock = ChosenClock::choose(&STOPPED_CLOCK).expect("the test chooses one clock");
     let mut store = CellStore::for_host(clock, 0);

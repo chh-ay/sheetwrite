@@ -196,12 +196,10 @@ fn named_by_cells(
         id: table.id.clone(),
         name: Some(table.name.as_str().to_owned()),
     };
-    let problem = Problem {
-        count: Some(count),
-        ..Problem::new(ProblemCode::Repaired, message)
-            .at(location)
-            .about(object)
-    };
+    let problem = Problem::new(ProblemCode::Repaired, message)
+        .at(location)
+        .about(object)
+        .in_places(count);
     NamedByCells {
         table: named,
         shown,

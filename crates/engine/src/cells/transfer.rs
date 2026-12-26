@@ -30,6 +30,7 @@ impl CellStorage {
     pub(crate) fn write_transfer(&self, out: &mut Writer) {
         out.usize(self.n_cols);
         out.usize(self.row_count);
+        out.usize(self.column_room);
         out.bytes(&self.kind);
         out.words(&self.payload);
         out.ints(&self.style);
@@ -43,6 +44,7 @@ impl CellStorage {
     pub(crate) fn read_transfer(input: &mut Reader<'_>) -> TransferResult<Self> {
         let n_cols = input.usize()?;
         let row_count = input.usize()?;
+        let column_room = input.usize()?;
         let kind = input.bytes()?;
         let payload = input.words()?;
         let style = input.ints()?;
@@ -54,7 +56,7 @@ impl CellStorage {
         let paged = if input.bool()? {
             Some(Box::new(PagedStorage::read_transfer(input)?))
         } else {
-            if n_cols.checked_mul(row_count) != Some(kind.len()) {
+            if row_count > column_room || n_cols.checked_mul(column_room) != Some(kind.len()) {
                 return Err("invalid transferred dense dimensions".into());
             }
 
@@ -81,6 +83,7 @@ impl CellStorage {
         Ok(Self {
             n_cols,
             row_count,
+            column_room,
             kind,
             payload,
             style,

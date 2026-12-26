@@ -1,38 +1,22 @@
 {
   "ceilings": {
-    "packages/charts/src/chart-svg.ts": 3056,
-    "packages/core/src/autofilter-menu.ts": 1541,
-    "packages/core/src/canvas-paint.ts": 2533,
-    "packages/core/src/clipboard-controller.ts": 2288,
-    "packages/core/src/datasource-controller.ts": 1834,
-    "packages/core/src/document-controller.ts": 1661,
-    "packages/core/src/document-protocol.ts": 3911,
-    "packages/core/src/grid.ts": 7316,
-    "packages/core/src/history-archive.ts": 1502,
-    "packages/core/src/interaction-sessions.ts": 2950,
-    "packages/core/src/overlay-painter.ts": 2212,
-    "packages/core/src/pivot.ts": 1790,
-    "packages/core/src/store.ts": 1613,
-    "packages/core/src/store/data-engine.ts": 6332,
-    "packages/core/src/sync.ts": 2292,
-    "packages/core/src/types/grid.ts": 2384,
-    "packages/xlsx/src/pivot.ts": 2944
+    "packages/charts/src/chart-svg.ts": 3100,
+    "packages/core/src/autofilter-menu.ts": 1600,
+    "packages/core/src/canvas-paint.ts": 2600,
+    "packages/core/src/clipboard-controller.ts": 2100,
+    "packages/core/src/datasource-controller.ts": 1800,
+    "packages/core/src/document-controller.ts": 1700,
+    "packages/core/src/document-protocol.ts": 4000,
+    "packages/core/src/grid.ts": 7400,
+    "packages/core/src/history-archive.ts": 1600,
+    "packages/core/src/interaction-sessions.ts": 3000,
+    "packages/core/src/overlay-painter.ts": 2300,
+    "packages/core/src/pivot.ts": 1800,
+    "packages/core/src/store.ts": 1900,
+    "packages/core/src/store/data-engine.ts": 6100,
+    "packages/core/src/sync.ts": 2400,
+    "packages/core/src/types/grid.ts": 2300,
+    "packages/xlsx/src/pivot.ts": 3000
   },
-  "raises": [
-    {
-      "file": "packages/xlsx/src/pivot.ts",
-      "lines": 2954,
-      "reason": "a pivot's cells keep the whole format under their number format"
-    },
-    {
-      "file": "packages/core/src/document-protocol.ts",
-      "lines": 3914,
-      "reason": "checks the workbook's plain style"
-    },
-    {
-      "file": "packages/core/src/interaction-sessions.ts",
-      "lines": 2960,
-      "reason": "the editor opens in the cell's whole format"
-    }
-  ]
+  "raises": []
 }

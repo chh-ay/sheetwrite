@@ -39,10 +39,6 @@ impl CellStore {
         spans
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn unload_range(&mut self, sheet: u32, r0: usize, c0: usize, r1: usize, c1: usize) {
         let handle = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get_mut(handle.index()) else {

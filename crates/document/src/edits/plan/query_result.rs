@@ -10,7 +10,7 @@ use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{name_key, Area, Axis, CellPos, Lines};
 
 use super::moves::LinesEdit;
-use super::{new_block, no_memory, not_possible, set, Planner};
+use super::{new_block, no_block, not_possible, set, Planner};
 use crate::address::A1Reference;
 use crate::block_area::{area_of_block, cells_of, offset_in, size_of};
 use crate::cell_block::{BlockSize, CellBlock};
@@ -485,7 +485,7 @@ impl Planner<'_> {
             let header = table.columns.as_slice().get(position);
             let text = header.map_or("", |column| column.name.as_str());
             let input = CellInput::Text(Cow::Borrowed(text));
-            let source = input.source(&mut block).map_err(no_memory)?;
+            let source = input.source(&mut block).map_err(no_block)?;
             set(&mut block, area, at, source)?;
         }
 
@@ -708,7 +708,7 @@ fn part_in_columns(block: &CellBlock, first: usize, count: usize) -> Result<Cell
     let places: Vec<_> = cells_of(part).map(|at| offset_in(area, at)).collect();
     block
         .selected(size_of(part), &places, &mut str::to_owned)
-        .map_err(no_memory)
+        .map_err(no_block)
 }
 
 fn new_table(output: &QueryOutput, area: Area, names: &[ColumnName]) -> Option<Table> {

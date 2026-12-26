@@ -65,7 +65,7 @@ impl CellStore {
         }
 
         let row_count = data.cells.row_count();
-        let base = column * row_count;
+        let base = data.cells.column_start(column);
         let mut accumulator = NumericAccumulator::new();
 
         // Dense columns scan their slices directly. A run read per cell adds a dirty-overlay probe,

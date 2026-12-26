@@ -20,7 +20,7 @@ import type {
 } from "../types/document.js";
 import type { Store } from "../types/store.js";
 import { HistoryError } from "./codec.js";
-import type { HistoryDiffRequest } from "./diff.js";
+import type { HistoryDiffRequest, Rect } from "./diff.js";
 import type { RowComparer } from "./row-compare.js";
 
 /** Cells captured per restore block: large enough to amortize capture, small enough to band. */
@@ -76,14 +76,6 @@ interface RestorePlan {
   content: DocumentOp[];
   additions: DocumentOp[];
   visibility: DocumentOp[];
-}
-
-/** A rectangle of cells, inclusive. */
-export interface Rect {
-  r0: number;
-  c0: number;
-  r1: number;
-  c1: number;
 }
 
 function empty_plan(): RestorePlan {
