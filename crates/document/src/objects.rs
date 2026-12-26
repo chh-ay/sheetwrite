@@ -1,6 +1,7 @@
 mod by_area;
 mod by_name;
 mod by_named_sheet;
+mod difference;
 mod sorted_blocks;
 
 use sheetwrite_base::Area;

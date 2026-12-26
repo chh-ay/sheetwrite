@@ -365,6 +365,7 @@ dependencies = [
  "sheetwrite-base",
  "sheetwrite-delimited",
  "sheetwrite-document",
+ "sheetwrite-history",
  "sheetwrite-xlsx",
 ]
 
