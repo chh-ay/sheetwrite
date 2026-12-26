@@ -20,7 +20,7 @@ use crate::edits::edit::{DeleteShift, EditAction, InsertShift};
 use crate::edits::object_plan::ObjectPlace;
 use crate::edits::target::{cells_of, Refusal, Target};
 use crate::edits::workbook::{area_of_block, EditedSheet};
-use crate::ids::{ObjectId, ObjectScope};
+use crate::ids::ObjectId;
 use crate::object::patch::ObjectPatch;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
@@ -139,6 +139,31 @@ impl Slots {
     }
 }
 
+/// A query whose result comes in.
+struct Refreshed<'e> {
+    query: &'e SavedQuery,
+    output: &'e QueryOutput,
+    given: &'e GivenQueryResult,
+}
+
+impl Refreshed<'_> {
+    fn names(&self) -> &[ColumnName] {
+        &self.given.column_names
+    }
+
+    /// A table has at least one row.
+    fn row_count(&self) -> u32 {
+        let rows = self.given.rows.as_ref();
+        rows.map_or(1, |cells| cells.size().rows.get())
+    }
+}
+
+/// Neighbours in the table and in the result.
+struct Run {
+    first_in_result: usize,
+    places: Range<usize>,
+}
+
 /// The table as the result needs it.
 struct FittedTable {
     /// Where its columns are, one for each of the result.
@@ -160,12 +185,14 @@ impl Planner<'_> {
             .ok_or_else(|| invalid("The query loads to no table.", "Give it an output first."))?;
         check_shape(given)?;
 
-        let row_count = given.rows.as_ref().map_or(1, |rows| rows.size().rows.get());
+        let refreshed = Refreshed {
+            query,
+            output,
+            given,
+        };
         let fitted = match self.workbook.table_with_id(&output.table_id) {
-            Some((sheet, table)) => {
-                self.fit_table(&sheet, &table, output, &given.column_names, row_count)?
-            }
-            None => self.add_output_table(output, &given.column_names, row_count)?,
+            Some((sheet, table)) => self.fit_table(&sheet, &table, &refreshed)?,
+            None => self.add_output_table(&refreshed)?,
         };
         if self.list.is_refused {
             return Ok(());
@@ -175,14 +202,9 @@ impl Planner<'_> {
         let made = self.workbook.table_with_id(&output.table_id);
         let (sheet, table) = made.ok_or_else(|| not_possible(EditAction::SetQueryResult))?;
         self.write_result(&sheet, &table, &fitted, given.rows.as_ref())?;
-        self.keep_output_columns(
-            &place,
-            &before,
-            query,
-            output,
-            given,
-            (&table, &fitted.places),
-        );
+        let after = with_output_columns(&refreshed, &table, &fitted.places);
+        let whole = DocumentObject::from(OnDemandObject::SavedQuery(Box::new(after)));
+        self.keep_changed(&place, before.clone(), whole);
         Ok(())
     }
 
@@ -197,8 +219,9 @@ impl Planner<'_> {
         let mut position = 0;
         while let Some(stored) = needed.get(position).cloned() {
             position += 1;
-            let ran = given.iter().find(|definition| definition.id == stored.id);
-            let ran = ran.ok_or_else(|| {
+            let mut all = given.iter();
+            let found = all.find(|definition| definition.id == stored.id);
+            let ran = found.ok_or_else(|| {
                 let message = format!(
                     "definitions doesn't have the query {}.",
                     stored.name.as_str()
@@ -219,23 +242,19 @@ impl Planner<'_> {
                 return Err(Box::new(problem.with_hint("Refresh it again.")));
             }
 
-            for id in stored.joined_query_ids() {
-                if needed.iter().all(|other| other.id != *id) {
-                    let joined = self.object(&place, ObjectType::SavedQuery, id.clone())?;
-                    needed.extend(joined.saved_query().cloned());
-                }
+            let is_new = |id: &&ObjectId| needed.iter().all(|other| other.id != **id);
+            let joined: Vec<_> = stored.joined_query_ids().filter(is_new).collect();
+            for id in joined {
+                let query = self.object(&place, ObjectType::SavedQuery, id.clone())?;
+                needed.extend(query.saved_query().cloned());
             }
         }
 
         Ok(())
     }
 
-    fn add_output_table(
-        &mut self,
-        output: &QueryOutput,
-        names: &[ColumnName],
-        row_count: u32,
-    ) -> Result<FittedTable, Refusal> {
+    fn add_output_table(&mut self, refreshed: &Refreshed<'_>) -> Result<FittedTable, Refusal> {
+        let (output, names) = (refreshed.output, refreshed.names());
         let start = &output.start_cell;
         let sheet = self
             .workbook
@@ -245,7 +264,7 @@ impl Planner<'_> {
                 Box::new(Problem::new(ProblemCode::SheetNotFound, message))
             })?;
         let column_count = u32_from_usize(names.len());
-        let area = BlockSize::new(row_count + 1, column_count)
+        let area = BlockSize::new(refreshed.row_count() + 1, column_count)
             .and_then(|size| area_of_block(start.cell, size))
             .ok_or_else(|| outside_sheet(&sheet, start.cell))?;
         let target = Target {
@@ -278,10 +297,9 @@ impl Planner<'_> {
         &mut self,
         sheet: &EditedSheet,
         table: &Table,
-        output: &QueryOutput,
-        names: &[ColumnName],
-        row_count: u32,
+        refreshed: &Refreshed<'_>,
     ) -> Result<FittedTable, Refusal> {
+        let (output, names) = (refreshed.output, refreshed.names());
         let shown: Vec<_> = names
             .iter()
             .map(|name| shown_column(table, output, name))
@@ -291,20 +309,16 @@ impl Planner<'_> {
 
         self.make_planned()?;
         let shifted = self.workbook.table_with_id(&table.id);
-        let (sheet, shifted) = shifted.ok_or_else(|| not_possible(EditAction::SetQueryResult))?;
+        let (own_sheet, now) = shifted.ok_or_else(|| not_possible(EditAction::SetQueryResult))?;
         let headers = headers_of(&slots, names);
-        let after = renewed(&shifted, &slots, &shown, &headers)
-            .ok_or_else(|| outside_sheet(&sheet, shifted.area.first()))?;
-        let whole = DocumentObject::Table(Box::new(after.clone()));
-        let scope = ObjectScope::Sheet(sheet.sheet_id.clone());
-        let before = DocumentObject::Table(Box::new(shifted));
-        let between = ObjectPatch::between(scope, &before, whole.into());
-        if let Some(patch) = between.filter(|changed| !changed.is_empty()) {
-            let place = ObjectPlace::on_sheet(sheet.clone());
-            self.keep_object(&place, EditedObject::Changed { before, patch });
-        }
+        let after = renewed(&now, &slots, &shown, &headers)
+            .ok_or_else(|| outside_sheet(&own_sheet, now.area.first()))?;
+        let [before, whole] =
+            [now, after.clone()].map(|table| DocumentObject::Table(Box::new(table)));
+        let place = ObjectPlace::on_sheet(own_sheet.clone());
+        self.keep_changed(&place, before, whole);
 
-        let new_rows = self.fit_rows(&sheet, &after, row_count)?;
+        let new_rows = self.fit_rows(&own_sheet, &after, refreshed.row_count())?;
         Ok(FittedTable { places, new_rows })
     }
 
@@ -430,8 +444,8 @@ impl Planner<'_> {
             return Ok(());
         }
 
-        for (first, places) in runs(&fitted.places) {
-            let columns = table_columns(table, &places)?;
+        for run in runs(&fitted.places) {
+            let columns = table_columns(table, &run.places)?;
             if !table.hides_header {
                 self.write_headers(sheet, table, columns)?;
             }
@@ -440,7 +454,7 @@ impl Planner<'_> {
             let target = Target { sheet, area };
             match rows {
                 Some(all) => {
-                    let part = part_in_columns(all, first, places.len())?;
+                    let part = part_in_columns(all, run.first_in_result, run.places.len())?;
                     self.write_block(&target, part)?;
                 }
                 None => {
@@ -507,38 +521,32 @@ impl Planner<'_> {
         Ok(())
     }
 
-    /// So that the next refresh finds them again, also under another header.
-    fn keep_output_columns(
-        &mut self,
-        place: &ObjectPlace,
-        before: &DocumentObject,
-        query: &SavedQuery,
-        output: &QueryOutput,
-        given: &GivenQueryResult,
-        (table, places): (&Table, &[usize]),
-    ) {
-        let columns = table.columns.as_slice();
-        let pairs = given.column_names.iter().zip(places);
-        let shown = pairs.filter_map(|(name, &position)| {
-            Some(QueryOutputColumn {
-                name: name.clone(),
-                column_id: columns.get(position)?.id.clone(),
-            })
-        });
-        let after = SavedQuery {
-            output: Some(QueryOutput {
-                columns: QueryOutputColumns::new(shown.collect()),
-                ..output.clone()
-            }),
-            ..query.clone()
-        };
-
-        let whole = DocumentObject::from(OnDemandObject::SavedQuery(Box::new(after)));
-        let between = ObjectPatch::between(ObjectScope::Workbook, before, whole.into());
+    /// Nothing when both are the same.
+    fn keep_changed(&mut self, place: &ObjectPlace, before: DocumentObject, after: DocumentObject) {
+        let between = ObjectPatch::between(place.scope(), &before, after.into());
         if let Some(patch) = between.filter(|changed| !changed.is_empty()) {
-            let before = before.clone();
             self.keep_object(place, EditedObject::Changed { before, patch });
         }
+    }
+}
+
+/// So that the next refresh finds them again, also under another header.
+fn with_output_columns(refreshed: &Refreshed<'_>, table: &Table, places: &[usize]) -> SavedQuery {
+    let columns = table.columns.as_slice();
+    let pairs = refreshed.names().iter().zip(places);
+    let shown = pairs.filter_map(|(name, &position)| {
+        Some(QueryOutputColumn {
+            name: name.clone(),
+            column_id: columns.get(position)?.id.clone(),
+        })
+    });
+
+    SavedQuery {
+        output: Some(QueryOutput {
+            columns: QueryOutputColumns::new(shown.collect()),
+            ..refreshed.output.clone()
+        }),
+        ..refreshed.query.clone()
     }
 }
 
@@ -617,7 +625,7 @@ fn headers_of(slots: &Slots, names: &[ColumnName]) -> Vec<String> {
 
     let texts = names.iter().map(|name| {
         let numbered = (2_u32..).map(|number| format!("{}{number}", name.as_str()));
-        let mut tried = [name.as_str().to_owned()].into_iter().chain(numbered);
+        let mut tried = std::iter::once(name.as_str().to_owned()).chain(numbered);
         tried.find(|other| !is_own(other)).unwrap_or_default()
     });
     texts.collect()
@@ -651,13 +659,15 @@ fn renewed(
     table.with_headers(&known).with_columns_named(&names)
 }
 
-/// Neighbours together: the index of the first in the result, and their places.
-fn runs(places: &[usize]) -> Vec<(usize, Range<usize>)> {
-    let mut runs: Vec<(usize, Range<usize>)> = Vec::new();
+fn runs(places: &[usize]) -> Vec<Run> {
+    let mut runs: Vec<Run> = Vec::new();
     for (index, &place) in places.iter().enumerate() {
         match runs.last_mut() {
-            Some((_, run)) if run.end == place => run.end += 1,
-            Some(_) | None => runs.push((index, place..place + 1)),
+            Some(run) if run.places.end == place => run.places.end += 1,
+            Some(_) | None => runs.push(Run {
+                first_in_result: index,
+                places: place..place + 1,
+            }),
         }
     }
 
@@ -709,6 +719,6 @@ fn new_table(output: &QueryOutput, area: Area, names: &[ColumnName]) -> Option<T
         sort_keys: None,
     };
 
-    let names: Vec<_> = names.iter().map(ColumnName::as_str).collect();
-    start.with_columns_named(&names)
+    let headers: Vec<_> = names.iter().map(ColumnName::as_str).collect();
+    start.with_columns_named(&headers)
 }

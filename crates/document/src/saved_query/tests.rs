@@ -236,6 +236,11 @@ fn two_people_who_change_different_steps_both_keep_their_change() {
 
     let bens = ObjectPatch::read(ObjectScope::Workbook, &before, &ben).unwrap();
     assert_eq!(bens.applied_to(&patched(&before, &ana)), Some(both));
+
+    let without = patched(&before, r#"{"steps":[{"remove":"keep"}]}"#);
+    assert_eq!(without, whole(&[step("choose", 10, chosen)]));
+    let of_a_gone_step = ObjectPatch::read(ObjectScope::Workbook, &before, &ana).unwrap();
+    assert_eq!(of_a_gone_step.applied_to(&without), Some(without.clone()));
 }
 
 /// A place is a sheet, a row and a column.

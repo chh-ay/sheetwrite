@@ -24,6 +24,10 @@ pub(super) struct ObjectPlace {
 }
 
 impl ObjectPlace {
+    pub(super) fn scope(&self) -> ObjectScope {
+        self.scope.clone()
+    }
+
     pub(super) fn on_sheet(sheet: EditedSheet) -> Self {
         let scope = ObjectScope::Sheet(sheet.sheet_id.clone());
         Self {

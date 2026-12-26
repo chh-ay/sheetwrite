@@ -12,12 +12,12 @@ fn query(name: &str, source: &str, steps: &[&str]) -> SavedQuery {
     let json = format!(r#"{{"id":"{name}","name":"{name}","source":{source},"steps":[]}}"#);
     let without_steps: SavedQuery =
         from_json(&json).unwrap_or_else(|error| panic!("{error:?}: {json}"));
-    let steps = steps
+    let parsed = steps
         .iter()
         .map(|step| from_json(step).unwrap_or_else(|error| panic!("{error:?}: {step}")));
 
     SavedQuery {
-        steps: QuerySteps::in_this_order(steps.collect()).unwrap(),
+        steps: QuerySteps::in_this_order(parsed.collect()).unwrap(),
         ..without_steps
     }
 }

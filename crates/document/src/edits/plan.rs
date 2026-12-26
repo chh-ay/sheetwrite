@@ -167,7 +167,20 @@ impl Planner<'_> {
                 keys,
                 has_header_row,
             } => self.sort_rows(&target, &keys, has_header_row == Some(true)),
-            Edit::SetQueryResult(result) => self.set_query_result(&result),
+            Edit::SetQueryResult(result) => {
+                // Part of a result would be wrong. And as when it pastes, Excel asks no rule.
+                let options = EditOptions {
+                    on_refused_cell: OnRefusedCell::RejectBatch,
+                    ignores_validation: true,
+                    ..self.options.clone()
+                };
+                let mut strict = Planner {
+                    workbook: &mut *self.workbook,
+                    options: &options,
+                    list: &mut *self.list,
+                };
+                strict.set_query_result(&result)
+            }
             Edit::NotSupported(action) => Err(not_possible(action)),
         }
     }

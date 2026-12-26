@@ -1,8 +1,10 @@
 //! A query's result in its table, as recorded in Excel 16.0 (build 20625).
 
-use sheetwrite_document::{EditStatus, ProblemCode};
+use sheetwrite_document::{
+    apply_edits, edits_from_json, EditOptions, EditStatus, NewIds, OnRefusedCell, ProblemCode,
+};
 
-use super::{apply, codes, put, store, write};
+use super::{apply, codes, open, put, store, write};
 use crate::store::edits::whole_store::whole_store;
 use crate::store::CellStore;
 use crate::tests::support::shown;
@@ -301,6 +303,36 @@ fn a_result_of_another_definition_is_refused() {
     }
 }
 
+/// The result of a query is as old as the oldest query that it joins.
+#[test]
+fn a_result_needs_the_definition_of_every_joined_query() {
+    const JOIN: &str = r#"{"join":{"queryId":"q2","kind":"left","keys":[]}}"#;
+    let joining = |text: &str| text.replace(r#"{"filter":{"isNull":"a"}}"#, JOIN);
+    let mut store = store();
+    let renamed = save("b").replace(
+        r#""id":"q1","name":"Signups""#,
+        r#""id":"q2","name":"Meals""#,
+    );
+    let second = renamed.replace(r#""tableId":"t1""#, r#""tableId":"t2""#);
+    let answer = store.change_objects(&format!("[{},{second}]", joining(&save("a"))));
+    assert!(!answer.contains("\"code\""), "{answer}");
+
+    let first_alone = joining(&refresh(&NAMES, TWO_ROWS));
+    let with_second = |filtered_by: &str| {
+        let own = definition(filtered_by);
+        let end = r#"}],"columnNames""#;
+        first_alone.replacen(end, &format!(r#"}},{{"id":"q2","object":{own}{end}"#), 1)
+    };
+    for (edits, code) in [
+        (first_alone.clone(), ProblemCode::InvalidEdit),
+        (with_second("c"), ProblemCode::WorkbookChanged),
+    ] {
+        let refused = apply(&mut store, &edits).0;
+        assert_eq!(codes(&refused), [(code, String::new())], "{edits}");
+    }
+    made(&mut store, &with_second("b"));
+}
+
 #[test]
 fn a_totals_row_moves_with_the_last_row() {
     let mut store = store_with_result();
@@ -324,10 +356,19 @@ fn a_locked_cell_keeps_the_whole_result_out() {
     put(&mut store, &[("protectedRange", range)]);
     let before = whole_store(&store);
 
+    let skipping = EditOptions {
+        on_refused_cell: OnRefusedCell::Skip,
+        ..EditOptions::default()
+    };
     for rows in [TWO_ROWS, FOUR_ROWS] {
-        let changed = rows.replace("Ana", "Eva");
-        let refused = apply(&mut store, &refresh(&NAMES, &changed)).0;
-        assert_eq!(refused.status, EditStatus::Refused, "{rows}");
-        assert_eq!(whole_store(&store), before, "{rows}");
+        let changed = refresh(&NAMES, &rows.replace("Ana", "Eva"));
+        for options in [&EditOptions::default(), &skipping] {
+            let list = edits_from_json(&changed).unwrap();
+            let refused = open(&mut store, &NewIds::new(1), |workbook| {
+                apply_edits(list, workbook, options)
+            });
+            assert_eq!(refused.0.status, EditStatus::Refused, "{rows}");
+            assert_eq!(whole_store(&store), before, "{rows}");
+        }
     }
 }
