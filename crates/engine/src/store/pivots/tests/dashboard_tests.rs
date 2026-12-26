@@ -5,6 +5,7 @@ use sheetwrite_document::{from_json, ObjectId, ObjectKey, ObjectScope, ObjectTyp
 use super::*;
 use crate::store::edits::tests::apply;
 use crate::store::pivots::{DashboardChoice, PivotMemory, ShownDashboardItem};
+use crate::tests::support::xorshift;
 use crate::types::Value;
 
 /// Customer 4 is the only one in the West and has no order.
@@ -126,6 +127,15 @@ impl Board {
     /// `regions` is what the viewer has chosen there. The answer doesn't depend on what the reader
     /// has asked before.
     fn shown(&mut self, id: &str, regions: Option<&str>) -> ShownDashboardItem {
+        let kept = self.ask(id, regions);
+        let reader = std::mem::take(&mut self.memory);
+        let anew = self.ask(id, regions);
+        self.memory = reader;
+        assert_eq!(kept, anew, "{id} {regions:?}");
+        kept
+    }
+
+    fn ask(&mut self, id: &str, regions: Option<&str>) -> ShownDashboardItem {
         let choices: Vec<_> = regions
             .map(|list| DashboardChoice {
                 item_id: ObjectId::new("regions").unwrap(),
@@ -139,15 +149,9 @@ impl Board {
             id: ObjectId::new(id).unwrap(),
         };
 
-        let shown = self
-            .store
+        self.store
             .dashboard_item(&item, &choices, &mut self.memory)
-            .unwrap_or_else(|| panic!("{id} shows nothing"));
-        let anew = self
-            .store
-            .dashboard_item(&item, &choices, &mut PivotMemory::default());
-        assert_eq!(Some(&shown), anew.as_ref(), "{id} {regions:?}");
-        shown
+            .unwrap_or_else(|| panic!("{id} shows nothing"))
     }
 
     /// The numbers of the chart, the values of the pivot below its header, and the measure.
@@ -212,6 +216,57 @@ fn a_slicer_filters_the_items_that_reach_its_table() {
     assert_eq!(board.numbers(north), (vec![41.0], vec![41.0, 41.0], 41.0));
     let south = (vec![20.0, 40.0], vec![20.0, 40.0, 60.0], 60.0);
     assert_eq!(board.numbers(None), south);
+}
+
+/// A reader asks some items at any time, also before a calculation. After it, [`Board::shown`]
+/// compares each answer with that of a new reader.
+#[test]
+fn a_reader_never_falls_behind() {
+    let mut board = Board::new();
+    let items = ["pivot", "chart", "measure", "regions", "customers"];
+    let choices = [None, Some(r#"["North"]"#), Some(r#"["South","West"]"#)];
+    let mut seed = 0x9E37_79B9;
+
+    for _ in 0..600 {
+        let row = 1 + xorshift(&mut seed, 4);
+        let number = xorshift(&mut seed, 5) as f64;
+        match xorshift(&mut seed, 4) {
+            0 => board.store.set_number(board.orders, row, 0, number, 0),
+            1 | 2 => board.store.set_number(board.orders, row, 1, number, 0),
+            _ => {
+                let region = REGIONS[xorshift(&mut seed, 4)];
+                board.store.set_string(board.customers, row, 1, region, 0);
+            }
+        }
+
+        let item = items[xorshift(&mut seed, items.len())];
+        let choice = choices[xorshift(&mut seed, choices.len())];
+        if xorshift(&mut seed, 3) == 0 {
+            board.ask(item, choice);
+            continue;
+        }
+        board.store.recompute(board.orders);
+        board.store.recompute(board.customers);
+        board.shown(item, choice);
+    }
+}
+
+#[test]
+fn a_reader_forgets_an_item_that_is_gone() {
+    let mut board = Board::new();
+    board.shown("measure", None);
+    board.shown("pivot", None);
+    let sheet = board.id.as_str().to_owned();
+    board.change(&format!(
+        r#"{{"type":"dashboardItem","sheetId":"{sheet}","remove":"measure"}}"#
+    ));
+
+    board.shown("pivot", None);
+    let kept = format!("{:?}", board.memory);
+    assert!(
+        kept.contains("pivot") && !kept.contains("measure"),
+        "{kept}"
+    );
 }
 
 #[test]

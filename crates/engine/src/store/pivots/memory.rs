@@ -6,7 +6,7 @@ use std::cell::OnceCell;
 use std::rc::Rc;
 
 use sheetwrite_document::{
-    ItemsWithoutData, ListOrder, ObjectKey, OnDemandObject, Pivot as DocumentPivot,
+    ItemsWithoutData, ListOrder, ObjectKey, ObjectType, OnDemandObject, Pivot as DocumentPivot,
     PivotAggregation, PivotAxes, PivotAxis, PivotFieldFilter, PivotFieldId, PivotFieldSummary,
     PivotFilters, PivotValue, PivotValueId, PivotValueSource, PivotValues, SlicerConnections,
 };
@@ -25,6 +25,8 @@ use crate::types::Value;
 #[derive(Default)]
 pub struct PivotMemory {
     kept: Vec<Kept>,
+    /// Of the objects that can ask, when the ones that are gone were dropped.
+    askers_revision: u64,
 }
 
 impl std::fmt::Debug for PivotMemory {
@@ -224,6 +226,7 @@ impl CellStore {
         asked: Asked,
         plan: PivotPlan,
     ) -> &'m PivotCalculation {
+        self.forget_removed(memory);
         let now = values_revision();
         let found = memory.kept.iter().position(|kept| kept.asked == asked);
         let place = found.unwrap_or_else(|| {
@@ -269,6 +272,22 @@ impl CellStore {
             calculation.pending.clear();
         }
         calculation
+    }
+
+    fn forget_removed(&self, memory: &mut PivotMemory) {
+        let objects = self.document().objects();
+        let revision = objects.revision_of_types(|object_type| {
+            matches!(
+                object_type,
+                ObjectType::DashboardItem | ObjectType::Slicer | ObjectType::Timeline
+            )
+        });
+        if memory.askers_revision != revision {
+            memory.askers_revision = revision;
+            memory
+                .kept
+                .retain(|kept| objects.object(&kept.asked.by).is_some());
+        }
     }
 
     /// The rows of its source that have changed since, and until when they are known: a pivot in

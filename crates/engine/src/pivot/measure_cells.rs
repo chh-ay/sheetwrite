@@ -163,6 +163,16 @@ fn counting_sort(rows: Vec<u32>, keys: usize, key_of: &[u32]) -> Vec<u32> {
 }
 
 impl PivotCache {
+    /// Those that the filters keep, ascending.
+    pub(crate) fn kept_rows(&self) -> Vec<u32> {
+        let leaves = self.row_leaf.iter().zip(&self.col_leaf);
+        (0..)
+            .zip(leaves)
+            .filter(|(_, (&row_leaf, &col_leaf))| row_leaf != NO_GROUP && col_leaf != NO_GROUP)
+            .map(|(row, _)| row)
+            .collect()
+    }
+
     /// See [`AncestorRows`].
     #[inline(never)]
     pub(crate) fn ancestor_rows(&self, depths: (u32, u32)) -> AncestorRows {

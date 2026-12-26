@@ -639,29 +639,70 @@ fn dax_measure_cells_family(
     output
 }
 
+/// The value of the measure `id` for all rows that the filters of `cache` keep.
+pub(super) fn measure_of_kept_rows(
+    rows: ModelRows<'_>,
+    cache: &PivotCache,
+    base: &str,
+    fields: &[ModelColumn],
+    id: &str,
+) -> Value {
+    if is_resident(Module::Dax) {
+        let (value, asked) =
+            AwaitedModules::of(|| kept_rows_measure_family(rows, cache, base, fields, id));
+        if asked.is_empty() {
+            return value.unwrap_or_else(Value::Error);
+        }
+    }
+    Value::Error(FormulaError::Loading)
+}
+
+/// Stays in the DAX family, as [`dax_measure_cells_family`] does.
+#[inline(never)]
+fn kept_rows_measure_family(
+    rows: ModelRows<'_>,
+    cache: &PivotCache,
+    base: &str,
+    fields: &[ModelColumn],
+    id: &str,
+) -> Result<Value, FormulaError> {
+    let model = Model::build(rows);
+    let mut program = Program::new(rows.measure_sources());
+    let measure = bound_measure(id, &model, &mut program)?;
+    let table = model.table_by_id(base).ok_or(FormulaError::Ref)?;
+    let filter = PivotCells::new(&model, cache, table, fields)?;
+
+    let cell = MeasureCell {
+        offset: 0,
+        slot: 0,
+        rows: &cache.kept_rows(),
+        groups: GroupPair { row: 0, column: 0 },
+    };
+    let mut evaluator = Evaluator::new(&model, &program, &filter);
+    Ok(measure_cell(&filter, &mut evaluator, &cell, measure))
+}
+
 /// Binds each measure with every measure it reaches, or gives the error a cell of it shows.
 fn prepare_measures(
     cache: &PivotCache,
     model: &Model<'_>,
     program: &mut Program,
 ) -> Vec<Result<u32, FormulaError>> {
-    cache
-        .values()
-        .iter()
-        .map(|value| {
-            let id = value.measure.as_deref().ok_or(FormulaError::Ref)?;
-            let index = model
-                .rows()
-                .measures()
-                .position(|measure| measure.id.as_str() == id)
-                .map(u32_from_usize)
-                .ok_or(FormulaError::Ref)?;
-            program
-                .bind_measure(model, index)
-                .map(|_| index)
-                .map_err(crate::dax::DaxError::formula_error)
-        })
+    let ids = cache.values().iter().map(|value| value.measure.as_deref());
+    ids.map(|id| bound_measure(id.ok_or(FormulaError::Ref)?, model, program))
         .collect()
+}
+
+fn bound_measure(id: &str, model: &Model<'_>, program: &mut Program) -> Result<u32, FormulaError> {
+    let place = model
+        .rows()
+        .measures()
+        .position(|measure| measure.id.as_str() == id);
+    let index = place.map(u32_from_usize).ok_or(FormulaError::Ref)?;
+    program
+        .bind_measure(model, index)
+        .map(|_| index)
+        .map_err(crate::dax::DaxError::formula_error)
 }
 
 impl ModelRows<'_> {

@@ -3,16 +3,17 @@
 
 use sheetwrite_base::CellPos;
 use sheetwrite_document::{
-    ChartData, DashboardContent, DashboardMeasure, DashboardSlicer, ListOrder, ModelColumn,
+    ChartData, DashboardContent, DashboardItem, DashboardMeasure, DashboardSlicer, ModelColumn,
     ObjectId, ObjectKey, ObjectScope, ObjectType, OnDemandObject, Pivot as DocumentPivot,
     PivotAxes, PivotAxis, PivotCaption, PivotField, PivotFieldFilter, PivotFieldId,
     PivotFieldLayout, PivotFieldSource, PivotFields, PivotFilters, PivotItems, PivotSource,
-    PivotValue, PivotValueId, PivotValueSource, PivotValues, SheetCell,
+    PivotValues, SheetCell,
 };
 
 use super::memory::{Asked, ListedField, PivotMemory, SlicerItem, What};
-use super::PivotCalculation;
+use super::{PivotCalculation, SourceRef};
 use crate::pivot::{LayoutFor, PivotChartData};
+use crate::store::measures::measure_of_kept_rows;
 use crate::store::model_layout::{pivot_layout, LaidOutPivot};
 use crate::store::model_source::model_routes;
 use crate::store::CellStore;
@@ -98,12 +99,7 @@ impl CellStore {
         dashboard: &ObjectScope,
         choices: &'s [DashboardChoice],
     ) -> Vec<SetFilter<'s>> {
-        let objects = self.document().objects();
-        let items = objects.iter(dashboard, ObjectType::DashboardItem);
-        let filters = items.filter_map(|object| {
-            let OnDemandObject::DashboardItem(item) = object.on_demand()? else {
-                return None;
-            };
+        let filters = self.items_on(dashboard).filter_map(|item| {
             let DashboardContent::Slicer(slicer) = &item.content else {
                 return None;
             };
@@ -180,7 +176,8 @@ impl CellStore {
         self.chart_data_of(calculation.cache.as_ref()?, source, is_plotted)
     }
 
-    /// The value of the only cell of a pivot that shows nothing but the measure.
+    /// All measures over one table see the same rows, so they share a calculation: a pivot that
+    /// shows nothing.
     fn dashboard_measure(
         &self,
         item: &ObjectKey,
@@ -188,28 +185,52 @@ impl CellStore {
         filters: &[SetFilter<'_>],
         memory: &mut PivotMemory,
     ) -> Option<Value> {
-        let table_id = &self
-            .model_rows()
-            .measure(shown.measure_id.as_str())?
-            .table_id;
-        let value = PivotValue {
-            id: PivotValueId::new("measure")?,
-            order: ListOrder::new(0)?,
-            source: PivotValueSource::Measure(shown.measure_id.clone()),
-            caption: None,
-            number_format: None,
+        let table_id = self.table_of_measure(shown)?;
+        let owner = ObjectKey {
+            id: self.first_measure_over(&item.scope, table_id)?.clone(),
+            ..item.clone()
         };
-        let alone = DocumentPivot {
-            values: PivotValues::new(vec![value])?,
-            ..pivot_over(PivotSource::Model(table_id.clone()), item, None)?
-        };
+        let without_values = pivot_over(PivotSource::Model(table_id.clone()), item, None)?;
 
-        let calculation = self.content_of(item, &alone, filters, memory)?;
+        let calculation = self.content_of(&owner, &without_values, filters, memory)?;
+        let SourceRef::Model { table, fields } = &calculation.built_from.plan.source else {
+            return None;
+        };
         let cache = calculation.cache.as_ref()?;
-        let source = &calculation.built_from.plan.source;
-        let laid_out = pivot_layout(self.model_rows(), cache, source, LayoutFor::Cells).ok()?;
-        let mut values = laid_out.measures.into_iter().map(|cell| cell.value);
-        Some(values.next().unwrap_or(Value::Blank))
+        let id = shown.measure_id.as_str();
+        Some(measure_of_kept_rows(
+            self.model_rows(),
+            cache,
+            table,
+            fields,
+            id,
+        ))
+    }
+
+    fn table_of_measure(&self, shown: &DashboardMeasure) -> Option<&ObjectId> {
+        let measure = self.model_rows().measure(shown.measure_id.as_str())?;
+        Some(&measure.table_id)
+    }
+
+    fn first_measure_over(&self, dashboard: &ObjectScope, table: &ObjectId) -> Option<&ObjectId> {
+        let found = self.items_on(dashboard).find(|item| {
+            let DashboardContent::Measure(shown) = &item.content else {
+                return false;
+            };
+            self.table_of_measure(shown) == Some(table)
+        });
+        found.map(|item| &item.id)
+    }
+
+    fn items_on(&self, dashboard: &ObjectScope) -> impl Iterator<Item = &DashboardItem> {
+        let objects = self.document().objects();
+        let items = objects.iter(dashboard, ObjectType::DashboardItem);
+        items.filter_map(|object| {
+            let OnDemandObject::DashboardItem(item) = object.on_demand()? else {
+                return None;
+            };
+            Some(&**item)
+        })
     }
 
     fn dashboard_slicer(
