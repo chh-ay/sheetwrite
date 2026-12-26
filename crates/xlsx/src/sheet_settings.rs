@@ -7,14 +7,21 @@ mod protection;
 mod read;
 #[cfg(test)]
 mod tests;
+mod write;
 
 use sheetwrite_document::{
     Loss, PageOrientation, PrintedErrors, PrintedNotes, ProblemCode, ViewLayout,
 };
 
+pub(crate) use self::page_names::page_names;
 pub(crate) use self::protection::read_workbook_protection;
+pub(crate) use self::protection::write_workbook_protection;
 pub(crate) use self::read::FoundSettings;
 pub(crate) use self::read::SettingsContent;
+pub(crate) use self::write::write_after_rows;
+pub(crate) use self::write::write_before_rows;
+pub(crate) use self::write::write_print;
+pub(crate) use self::write::write_properties;
 use crate::file_words::file_words;
 
 file_words! {

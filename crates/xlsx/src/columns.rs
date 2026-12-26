@@ -3,6 +3,7 @@ use sheetwrite_base::{Axis, Lines};
 use sheetwrite_document::{ColumnSettings, FileProblems, GroupDepth, LineRuns, WidthInDigits};
 
 use crate::error::{Result, SheetFault};
+use crate::formats::Styles;
 use crate::input::Input;
 use crate::number::parse_number;
 use crate::sheet_settings::UNKNOWN_SETTING;
@@ -13,6 +14,9 @@ use crate::xml::tag::StartTag;
 /// Every column could have settings of its own.
 const RUNS_MAX: usize = usize_from_u32(Axis::Column.length());
 pub(crate) const OUTLINE_LEVEL_MAX: u32 = 7;
+
+/// Excel's own, in digits of Calibri with 11 points, for a sheet that names none.
+pub(crate) const USUAL_WIDTH: f64 = 9.140_625;
 
 /// What a sheet says about its columns. A sheet can have several `<cols>`, and where two of their
 /// entries overlap, the later one counts.
@@ -66,8 +70,12 @@ impl Columns {
         holder.map_or(0, |entry| entry.style)
     }
 
-    pub(crate) fn take_runs(&mut self) -> LineRuns<ColumnSettings> {
-        let entries = std::mem::take(&mut self.0);
+    pub(crate) fn take_runs(&mut self, styles: &Styles) -> LineRuns<ColumnSettings> {
+        let mut entries = std::mem::take(&mut self.0);
+        for entry in entries.iter_mut().filter(|entry| entry.style != 0) {
+            entry.settings.format = styles.cell_format(entry.style).map(Box::new);
+        }
+
         let runs = entries
             .iter()
             .map(|entry| (entry.columns, entry.settings.clone()));
@@ -122,13 +130,14 @@ fn parse_entry(
         }
         known
     });
+    let usual = usual_width.map_or(USUAL_WIDTH, WidthInDigits::get);
     let is_set = has_flag(tag, b"customWidth") || has_flag(tag, b"bestFit");
 
     Ok(Entry {
         columns: columns.ok_or(SheetFault::Column)?,
         style: style.ok_or(SheetFault::Style)?,
         settings: ColumnSettings {
-            width: width.filter(|_| is_set || width != usual_width),
+            width: width.filter(|own| is_set || own.get() != usual),
             width_fits_numbers: has_flag(tag, b"bestFit"),
             is_hidden: has_flag(tag, b"hidden") || has_no_width,
             group_depth: group_depth(tag, SheetFault::Column)?,

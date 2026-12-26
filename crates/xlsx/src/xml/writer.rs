@@ -48,7 +48,7 @@ macro_rules! whole_numbers {
         }
     )*};
 }
-whole_numbers!(u8, i8, u32, usize);
+whole_numbers!(u8, i8, u16, u32, usize);
 
 /// An element that takes attributes. It ends by itself when it goes out of scope.
 pub(crate) struct OpenTag<'x>(Unfinished<'x>);

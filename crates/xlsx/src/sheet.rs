@@ -30,7 +30,7 @@ use crate::date_text::parse_date;
 use crate::defined_names::DefinedName;
 use crate::error::{Result, SheetFault};
 use crate::escaped_text::decode_escapes;
-use crate::formats::Palette;
+use crate::formats::{Palette, Styles};
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index, parse_number};
 use crate::problem::{
@@ -78,7 +78,7 @@ pub(crate) struct Shared<'a> {
     pub(crate) rich_errors: &'a RichErrors,
     pub(crate) palette: &'a Palette,
     pub(crate) date_system: DateSystem,
-    pub(crate) cell_format_count: u32,
+    pub(crate) styles: &'a Styles,
     pub(crate) keeps_sheet_markup: bool,
 }
 
@@ -208,7 +208,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
     pub fn take_settings(&mut self) -> SheetSettings {
         SheetSettings {
             rows: rows::runs_for_document(&self.rows, &mut self.problems),
-            columns: self.columns.take_runs(),
+            columns: self.columns.take_runs(self.shared.styles),
             ..std::mem::take(&mut self.settings.settings)
         }
     }
@@ -252,7 +252,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
                 Token::Start(tag) if tag.local_name() == b"cols" => {
                     self.columns.read(
                         &mut self.xml,
-                        self.shared.cell_format_count,
+                        self.shared.styles.cell_format_count(),
                         self.settings.settings.line_defaults.width,
                         &mut self.problems,
                     )?;
@@ -274,7 +274,8 @@ impl<'a, I: Input> SheetReader<'a, I> {
         match self.xml.next_token()? {
             Token::Start(tag) if tag.local_name() == b"row" => {
                 let parsed = parse_row(tag, self.next_row).and_then(|row| {
-                    let settings = RowSettings::parse(tag, row, self.shared.cell_format_count)?;
+                    let settings =
+                        RowSettings::parse(tag, row, self.shared.styles.cell_format_count())?;
                     Ok((row, settings))
                 });
                 let (row, settings) = parsed.map_err(|fault| self.xml.locate(fault))?;
@@ -419,7 +420,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
         tag: Option<FormulaTag>,
         formulas: &mut impl FormulaText,
     ) -> Result<()> {
-        if cell.style >= self.shared.cell_format_count {
+        if cell.style >= self.shared.styles.cell_format_count() {
             return Err(self.xml.locate(SheetFault::Style));
         }
 

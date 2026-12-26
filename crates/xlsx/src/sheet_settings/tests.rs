@@ -1,9 +1,12 @@
 use std::io::Cursor;
 
-use sheetwrite_document::{from_json, to_json, Problem, SheetSettings, WorkbookSettings};
+use sheetwrite_document::{
+    from_json, to_json, ColumnSettings, LineRuns, Problem, SheetSettings, Style, WorkbookSettings,
+};
 
 use crate::workbook_tests::{write_workbook, Spelled};
-use crate::{Limits, WorkbookReader};
+use crate::workbook_writer::tests::{inside, part, plain_sheet, shown, write_sheet};
+use crate::{Limits, NewSheet, NewWorkbook, WorkbookReader};
 
 struct Read {
     settings: SheetSettings,
@@ -17,7 +20,10 @@ fn read(workbook_elements: &str, before_rows: &str, after_rows: &str) -> Read {
         "<sheets><sheet name=\"It's, all\" sheetId=\"1\" r:id=\"rId1\"/></sheets>{workbook_elements}"
     );
     let sheet = format!("{before_rows}<sheetData/>{after_rows}");
-    let file = write_workbook(&listed, "", &sheet);
+    read_file(write_workbook(&listed, "", &sheet))
+}
+
+fn read_file(file: Vec<u8>) -> Read {
     let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap();
     let of_workbook = workbook.settings();
 
@@ -40,10 +46,13 @@ const NAMES: &str = "<definedNames>\
     <definedName name=\"_xlnm.Print_Titles\" localSheetId=\"0\">'It''s, all'!$B:$C,'It''s, all'!$1:$2</definedName>\
     </definedNames>";
 
-#[test]
-fn reads_every_setting_of_a_sheet() {
-    let read = read(
-        NAMES,
+const PROTECTION: &str =
+    "<workbookProtection lockStructure=\"1\" workbookAlgorithmName=\"SHA-512\" \
+    workbookHashValue=\"aGFzaA==\" workbookSaltValue=\"c2FsdA==\" workbookSpinCount=\"100000\"/>";
+
+fn full_sheet() -> Read {
+    read(
+        &format!("{NAMES}{PROTECTION}"),
         "<sheetPr><tabColor rgb=\"FFFF0000\"/><outlinePr summaryBelow=\"0\"/><pageSetUpPr fitToPage=\"1\"/></sheetPr>\
          <sheetViews><sheetView showGridLines=\"0\" showZeros=\"0\" rightToLeft=\"1\" view=\"pageLayout\" zoomScale=\"85\" workbookViewId=\"0\">\
          <pane xSplit=\"1\" ySplit=\"2\" topLeftCell=\"B3\" state=\"frozen\"/><selection sqref=\"D4\"/></sheetView></sheetViews>\
@@ -54,7 +63,12 @@ fn reads_every_setting_of_a_sheet() {
          <pageSetup paperSize=\"9\" scale=\"70\" fitToHeight=\"0\" orientation=\"landscape\" errors=\"NA\" firstPageNumber=\"3\" useFirstPageNumber=\"1\"/>\
          <headerFooter differentFirst=\"1\" scaleWithDoc=\"0\"><oddHeader>&amp;P</oddHeader><evenHeader>off</evenHeader><firstFooter>one</firstFooter></headerFooter>\
          <rowBreaks count=\"2\"><brk id=\"30\" man=\"1\"/><brk id=\"40\"/></rowBreaks>",
-    );
+    )
+}
+
+#[test]
+fn reads_every_setting_of_a_sheet() {
+    let read = full_sheet();
 
     let expected = r#"{
         "lineDefaults":{"height":20,"width":12,"sumsUpAbove":true},
@@ -93,12 +107,7 @@ fn a_sheet_that_says_nothing_has_the_default_settings() {
 
 #[test]
 fn reads_the_protection_of_a_workbook() {
-    let read = read(
-        "<workbookProtection lockStructure=\"1\" workbookAlgorithmName=\"SHA-512\" \
-          workbookHashValue=\"aGFzaA==\" workbookSaltValue=\"c2FsdA==\" workbookSpinCount=\"100000\"/>",
-        "",
-        "",
-    );
+    let read = read(PROTECTION, "", "");
 
     let expected = r#"{"protection":{"locksSheets":true,"password":{"hash":{"algorithm":"SHA-512",
         "salt":"c2FsdA==","hash":"aGFzaA==","roundCount":100000}}}}"#;
@@ -121,4 +130,116 @@ fn names_what_it_cannot_read() {
         assert_eq!(read.messages.len(), 1, "{expected}");
         assert!(read.messages[0].starts_with(expected), "{:?}", read.messages);
     }
+}
+
+const EVERYTHING: &str = r#"{
+    "rows":[{"firstIndex":1,"lastIndex":2,"settings":{"height":{"points":30.5,"source":"set"},"groupDepth":2}},
+        {"firstIndex":3,"lastIndex":3,"settings":{"height":{"points":18,"source":"fitsText"},"isHidden":true,"hasCollapsedGroup":true}}],
+    "columns":[{"firstIndex":0,"lastIndex":4999,"settings":{"width":11.5}},
+        {"firstIndex":5000,"lastIndex":5000,"settings":{"width":9.5,"widthFitsNumbers":true,"groupDepth":7,"format":{"font":{"bold":true}}}},
+        {"firstIndex":5001,"lastIndex":16383,"settings":{"isHidden":true,"hasCollapsedGroup":true}}],
+    "lineDefaults":{"height":20,"width":12.5,"hidesRows":true,"sumsUpAbove":true,"sumsUpAtTheLeft":true},
+    "view":{"layout":"pageBreaks","zoomPercent":85,"isRightToLeft":true,"hidesGridLines":true,
+        "gridLineColor":10,"hidesHeadings":true,"hidesZeros":true,"hidesOutlineButtons":true,"showsFormulas":true},
+    "frozen":{"rowCount":2,"columnCount":1},
+    "pageSetup":{"areas":["A1:C9","E:F"],"titleRows":{"firstIndex":0,"lastIndex":1},
+        "titleColumns":{"firstIndex":1,"lastIndex":2},"rowBreaks":[30,40],"columnBreaks":[3],"paper":9,
+        "orientation":"landscape","size":{"fitPages":{"wide":2}},
+        "margins":{"left":0.5,"right":0.25,"top":1,"bottom":1.5,"header":0.3,"footer":0.2},
+        "isCenteredHorizontally":true,"isCenteredVertically":true,"printsGridLines":true,
+        "printsHeadings":true,"isBlackAndWhite":true,"isDraft":true,"goesRightBeforeDown":true,
+        "firstPageNumber":3,"notes":"asShown","errors":"dashes",
+        "texts":{"allOrOddPages":{"header":"&P <&& \"a\""},"evenPages":{"footer":"even"},
+            "firstPage":{"header":"one"},"keepsItsSize":true,"ignoresPageMargins":true}},
+    "protection":{"password":{"hash":{"algorithm":"SHA-512","salt":"c2FsdA==","hash":"aGFzaA==",
+        "roundCount":100000}},"allowsFormattingCells":true,"allowsSorting":true,"allowsPivots":true,
+        "allowsEditingObjects":true,"refusesSelectingLockedCells":true,"refusesSelectingUnlockedCells":true}}"#;
+
+fn written_and_read(settings: &SheetSettings, of_workbook: &WorkbookSettings) -> Read {
+    let sheet = NewSheet {
+        name: "It's, all".to_owned(),
+        settings: settings.clone(),
+        tab_color: from_json("\"#ff0000\"").unwrap(),
+        ..NewSheet::default()
+    };
+    let workbook = NewWorkbook {
+        sheets: vec![sheet],
+        settings: of_workbook.clone(),
+        ..NewWorkbook::default()
+    };
+    let writer = workbook.write_to(Vec::new()).unwrap();
+    let file = writer.start_sheet().unwrap().finish().unwrap().finish();
+    read_file(file.unwrap())
+}
+
+/// `None` is the usual format of a workbook, and a file always spells it out.
+fn with_plain_formats(settings: &SheetSettings) -> SheetSettings {
+    let columns = settings.columns.iter().map(|(lines, its)| {
+        let format = its
+            .format
+            .as_deref()
+            .map(|own| shown(own, &Style::default()));
+        let shown_settings = ColumnSettings {
+            format: format.map(Box::new),
+            ..its.clone()
+        };
+        (lines, shown_settings)
+    });
+    SheetSettings {
+        columns: LineRuns::new(columns).unwrap(),
+        ..settings.clone()
+    }
+}
+
+#[test]
+fn what_is_written_is_read_again() {
+    let everything: SheetSettings = from_json(EVERYTHING).unwrap();
+    // A new setting has to come into the text above, or this doesn't compile.
+    let SheetSettings {
+        rows,
+        columns,
+        line_defaults,
+        view,
+        frozen,
+        // Written with the filters, by its own subject.
+        filter: _,
+        page_setup,
+        protection,
+    } = &everything;
+    assert!(!rows.is_empty() && !columns.is_empty() && protection.is_some());
+    let plain = SheetSettings::default();
+    assert_ne!(*line_defaults, plain.line_defaults);
+    assert_ne!(*view, plain.view);
+    assert_ne!(*frozen, plain.frozen);
+    assert_ne!(*page_setup, plain.page_setup);
+
+    let other_choices = r#"{"view":{"layout":"pages"},"frozen":{"rowCount":1},
+        "pageSetup":{"titleRows":{"firstIndex":4,"lastIndex":4},"orientation":"portrait",
+            "size":{"percent":70},"notes":"atTheEnd","errors":"blank"},
+        "protection":{"password":{"legacyHash":26},"allowsEditingScenarios":true}}"#;
+    let locked = from_json(r#"{"protection":{"locksSheets":true,"locksWindows":true}}"#).unwrap();
+    for (settings, of_workbook) in [
+        (everything, locked),
+        (
+            from_json(other_choices).unwrap(),
+            WorkbookSettings::default(),
+        ),
+        (plain, WorkbookSettings::default()),
+    ] {
+        let read = written_and_read(&settings, &of_workbook);
+        let expected = with_plain_formats(&settings);
+        assert_eq!(to_json(&read.settings.columns), to_json(&expected.columns));
+        assert_eq!(to_json(&read.settings), to_json(&expected));
+        assert_eq!(read.of_workbook, of_workbook);
+        assert_eq!(read.tab_color, "\"#ff0000\"");
+    }
+}
+
+#[test]
+fn default_settings_leave_no_trace_in_a_file() {
+    let file = write_sheet(&plain_sheet(), &[]).unwrap();
+    let sheet = part(&file, "xl/worksheets/sheet1.xml");
+
+    assert_eq!(inside(&sheet, "sheetData"), "<sheetData></sheetData>");
+    assert_eq!(sheet.matches('<').count(), 5, "{sheet}");
 }

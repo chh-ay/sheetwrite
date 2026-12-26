@@ -1,12 +1,13 @@
 use sheetwrite_base::Axis;
 use sheetwrite_document::{
     FileProblems, HeaderAndFooter, Inches, Loss, PageBreaks, PageCount, PageCounts, PageMargins,
-    PageNumber, PageOrientation, PageText, PageTexts, PaperNumber, PrintPercent, PrintSize,
-    PrintedErrors, PrintedNotes, ProblemCode,
+    PageNumber, PageOrientation, PageSetup, PageText, PageTexts, PaperNumber, PrintPercent,
+    PrintSize, PrintedErrors, PrintedNotes, ProblemCode,
 };
 
 use super::read::OwnPageTexts;
 use super::read::{is_turned_off, setting, setting_unless};
+use super::write::{if_off, if_on};
 use super::{FoundSettings, SettingsContent, UNKNOWN_SETTING};
 use crate::error::Result;
 use crate::file_words::FileWord;
@@ -15,6 +16,7 @@ use crate::number::{parse_index, parse_number};
 use crate::spreadsheet::{has_flag, read_children, read_text};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
+use crate::xml::writer::{Element, OpenTag};
 
 const OWN_PAPER_SIZE: Loss<'static> = (
     ProblemCode::ContentNotRead,
@@ -249,5 +251,134 @@ fn read_page_counts(tag: StartTag<'_>, problems: &mut FileProblems) -> PageCount
     PageCounts {
         wide: count(b"fitToWidth"),
         tall: count(b"fitToHeight"),
+    }
+}
+
+/// A mark in `<sheetPr>` says so; without it, Excel takes the percent.
+pub(super) const fn fits_pages(setup: &PageSetup) -> bool {
+    matches!(setup.size, Some(PrintSize::FitPages(_)))
+}
+
+pub(super) fn write_print_settings(sheet: &mut Element<'_>, setup: &PageSetup) {
+    let has_options = setup.is_centered_horizontally
+        || setup.is_centered_vertically
+        || setup.prints_grid_lines
+        || setup.prints_headings;
+    if has_options {
+        sheet
+            .child("printOptions")
+            .optional_attribute("horizontalCentered", if_on(setup.is_centered_horizontally))
+            .optional_attribute("verticalCentered", if_on(setup.is_centered_vertically))
+            .optional_attribute("headings", if_on(setup.prints_headings))
+            .optional_attribute("gridLines", if_on(setup.prints_grid_lines));
+    }
+
+    if let Some(margins) = &setup.margins {
+        sheet
+            .child("pageMargins")
+            .attribute("left", margins.left.get())
+            .attribute("right", margins.right.get())
+            .attribute("top", margins.top.get())
+            .attribute("bottom", margins.bottom.get())
+            .attribute("header", margins.header.get())
+            .attribute("footer", margins.footer.get());
+    }
+
+    write_page(sheet, setup);
+    if let Some(texts) = &setup.texts {
+        write_page_texts(sheet, texts);
+    }
+    write_page_breaks(sheet, "rowBreaks", Axis::Column, setup.row_breaks.as_ref());
+    write_page_breaks(sheet, "colBreaks", Axis::Row, setup.column_breaks.as_ref());
+}
+
+fn write_page(sheet: &mut Element<'_>, setup: &PageSetup) {
+    let (percent, pages) = match &setup.size {
+        Some(PrintSize::Percent(percent)) => (Some(percent.get()), None),
+        Some(PrintSize::FitPages(pages)) => (None, Some(pages)),
+        None => (None, None),
+    };
+    // 1 is what Excel takes without the attribute, and 0 stands for as many as it takes.
+    let written = |count: Option<PageCount>| match count.map(PageCount::get) {
+        Some(1) => None,
+        Some(own) => Some(own),
+        None => Some(0),
+    };
+    let first_page = setup.first_page_number.map(PageNumber::get);
+    let order = setup.goes_right_before_down.then_some("overThenDown");
+
+    let mut xml = String::new();
+    OpenTag::new(&mut xml, "pageSetup")
+        .optional_attribute("paperSize", setup.paper.map(PaperNumber::get))
+        .optional_attribute("scale", percent)
+        .optional_attribute("firstPageNumber", first_page)
+        .optional_attribute("fitToWidth", pages.and_then(|counts| written(counts.wide)))
+        .optional_attribute("fitToHeight", pages.and_then(|counts| written(counts.tall)))
+        .optional_attribute("pageOrder", order)
+        .optional_attribute("orientation", setup.orientation)
+        .optional_attribute("blackAndWhite", if_on(setup.is_black_and_white))
+        .optional_attribute("draft", if_on(setup.is_draft))
+        .optional_attribute("cellComments", setup.notes)
+        .optional_attribute("useFirstPageNumber", if_on(first_page.is_some()))
+        .optional_attribute("errors", setup.errors);
+    if xml != "<pageSetup/>" {
+        sheet.piece(&xml);
+    }
+}
+
+fn write_page_texts(sheet: &mut Element<'_>, texts: &PageTexts) {
+    let PageTexts {
+        all_or_odd_pages,
+        even_pages,
+        first_page,
+        keeps_its_size,
+        ignores_page_margins,
+    } = texts;
+    let mut element = sheet
+        .child("headerFooter")
+        .optional_attribute("differentOddEven", if_on(even_pages.is_some()))
+        .optional_attribute("differentFirst", if_on(first_page.is_some()))
+        .optional_attribute("scaleWithDoc", if_off(*keeps_its_size))
+        .optional_attribute("alignWithMargins", if_off(*ignores_page_margins))
+        .content();
+
+    for (own, header, footer) in [
+        (all_or_odd_pages, "oddHeader", "oddFooter"),
+        (even_pages, "evenHeader", "evenFooter"),
+        (first_page, "firstHeader", "firstFooter"),
+    ] {
+        let Some(pair) = own else {
+            continue;
+        };
+        for (name, text) in [(header, &pair.header), (footer, &pair.footer)] {
+            if let Some(written) = text {
+                element.child(name).text(written.as_str());
+            }
+        }
+    }
+}
+
+/// `across` is the axis along which each break goes, from the first to the last line.
+fn write_page_breaks(
+    sheet: &mut Element<'_>,
+    name: &'static str,
+    across: Axis,
+    breaks: Option<&PageBreaks>,
+) {
+    let Some(lines) = breaks
+        .map(PageBreaks::as_slice)
+        .filter(|all| !all.is_empty())
+    else {
+        return;
+    };
+
+    let list = sheet.child(name).attribute("count", lines.len());
+    let mut element = list.attribute("manualBreakCount", lines.len()).content();
+    for line in lines {
+        element
+            .child("brk")
+            .attribute("id", *line)
+            .attribute("max", across.length() - 1)
+            .attribute("man", true);
     }
 }
