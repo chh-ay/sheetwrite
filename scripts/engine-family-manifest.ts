@@ -122,8 +122,16 @@ function reachable(graph: CallGraph, roots: Iterable<string>, stop: Set<string>)
   return seen;
 }
 
-/** The evaluator hooks and the functions the rules name, with their families. */
-function guarded_entries(graph: CallGraph, rules: FamilyRules): Map<string, string> {
+/**
+ * The evaluator hooks and the functions the rules name, with their families. The linker makes one
+ * function of two with the same code, so a function can have an export that belongs to nobody's
+ * family. Such a function stays in the primary: the host calls it before the family arrives.
+ */
+function guarded_entries(
+  graph: CallGraph,
+  rules: FamilyRules,
+  joined_exports: JoinedExports,
+): Map<string, string> {
   const entries = new Map<string, string>();
   for (const name of graph.table) {
     const rust_family = EVALUATOR_HOOK.exec(readable_name(name))?.[1];
@@ -135,8 +143,10 @@ function guarded_entries(graph: CallGraph, rules: FamilyRules): Map<string, stri
 
   for (const [family, rule] of Object.entries(rules)) {
     const patterns = (rule.entries ?? []).map((pattern) => new RegExp(pattern, "u"));
+    const is_named = (name: string): boolean =>
+      patterns.some((pattern) => pattern.test(readable_name(name)));
     for (const name of graph.defined) {
-      if (patterns.some((pattern) => pattern.test(readable_name(name)))) entries.set(name, family);
+      if ((joined_exports.get(name) ?? [name]).every(is_named)) entries.set(name, family);
     }
   }
   return entries;
@@ -209,18 +219,22 @@ function check_calls_into_unasked(
   }
 }
 
+/** By each export's name, all exports of the same function, where there are several. */
+export type JoinedExports = ReadonlyMap<string, readonly string[]>;
+
 /** `asked` are the families that the engine asks for before it calls them. */
 export function familyManifest(
   dot: string,
   rules: FamilyRules,
   asked: ReadonlySet<string>,
+  joined_exports: JoinedExports = new Map(),
 ): FamilyManifest {
   const graph = parse_call_graph(dot);
   const primary_of = (stops: Map<string, string>): Set<string> => {
     const roots = [...graph.exported, ...graph.table].filter((name) => !stops.has(name));
     return reachable(graph, roots, new Set(stops.keys()));
   };
-  const guarded = guarded_entries(graph, rules);
+  const guarded = guarded_entries(graph, rules, joined_exports);
   const entries = new Map([...guarded, ...closure_entries(graph, rules, primary_of(guarded))]);
   const primary = primary_of(entries);
 
