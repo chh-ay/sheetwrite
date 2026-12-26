@@ -1,97 +1,149 @@
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Axis, Lines};
+use sheetwrite_document::{ColumnSettings, FileProblems, GroupDepth, LineRuns, WidthInDigits};
 
 use crate::error::{Result, SheetFault};
 use crate::input::Input;
 use crate::number::parse_number;
+use crate::sheet_settings::UNKNOWN_SETTING;
 use crate::spreadsheet::{has_flag, number_or_zero};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
 /// Every column could have settings of its own.
 const RUNS_MAX: usize = usize_from_u32(Axis::Column.length());
-const OUTLINE_LEVEL_MAX: u32 = 7;
+pub(crate) const OUTLINE_LEVEL_MAX: u32 = 7;
 
-/// What a sheet says about columns side by side. Columns that it doesn't name are as the sheet's
-/// default has them.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ColumnSettings {
-    pub columns: Lines,
-    pub width: Option<ColumnWidth>,
+/// What a sheet says about its columns. A sheet can have several `<cols>`, and where two of their
+/// entries overlap, the later one counts.
+#[derive(Debug, Default)]
+pub(crate) struct Columns(Vec<Entry>);
+
+#[derive(Debug)]
+struct Entry {
+    columns: Lines,
     /// The cell format of its blank cells.
-    pub style: u32,
-    pub is_hidden: bool,
-    pub outline_level: u32,
-    pub is_collapsed: bool,
+    style: u32,
+    settings: ColumnSettings,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ColumnWidth {
-    /// In digits of the workbook's default font, with Excel's padding, exactly as the file has it.
-    pub digits: f64,
-    pub is_custom: bool,
-    pub is_fitted: bool,
-}
-
-/// Adds the runs of the open `<cols>`, up to its end tag. A sheet can have several `<cols>`, and
-/// where two runs overlap, the later one counts.
-pub(crate) fn read_columns(
-    xml: &mut XmlReader<impl Input>,
-    cell_format_count: u32,
-    runs: &mut Vec<ColumnSettings>,
-) -> Result<()> {
-    loop {
-        match xml.next_token()? {
-            Token::Start(_) if runs.len() == RUNS_MAX => {
-                return Err(xml.locate(SheetFault::Column));
+impl Columns {
+    /// Adds what the open `<cols>` has, up to its end tag. `usual_width` is that of the columns
+    /// without an entry.
+    pub(crate) fn read(
+        &mut self,
+        xml: &mut XmlReader<impl Input>,
+        cell_format_count: u32,
+        usual_width: Option<WidthInDigits>,
+        problems: &mut FileProblems,
+    ) -> Result<()> {
+        loop {
+            match xml.next_token()? {
+                Token::Start(_) if self.0.len() == RUNS_MAX => {
+                    return Err(xml.locate(SheetFault::Column));
+                }
+                Token::Start(tag) if tag.local_name() == b"col" => {
+                    let entry = parse_entry(tag, cell_format_count, usual_width, problems);
+                    self.0.push(entry.map_err(|fault| xml.locate(fault))?);
+                    xml.skip_element()?;
+                }
+                Token::Start(_) => xml.skip_element()?,
+                Token::End | Token::Finish => return Ok(()),
+                Token::Text(_) => {}
             }
-            Token::Start(tag) if tag.local_name() == b"col" => {
-                let run = ColumnSettings::parse(tag, cell_format_count);
-                runs.push(run.map_err(|fault| xml.locate(fault))?);
-                xml.skip_element()?;
-            }
-            Token::Start(_) => xml.skip_element()?,
-            Token::End | Token::Finish => return Ok(()),
-            Token::Text(_) => {}
         }
     }
-}
 
-impl ColumnSettings {
-    fn parse(tag: StartTag<'_>, cell_format_count: u32) -> Result<Self, SheetFault> {
-        let column = |name| number_or_zero(tag, name)?.checked_sub(1);
-        let columns = column(b"min")
-            .zip(column(b"max"))
-            .and_then(|(first, last)| Lines::between(Axis::Column, first, last));
-        let is_known = |style: &u32| *style < cell_format_count;
-        let is_allowed = |level: &u32| *level <= OUTLINE_LEVEL_MAX;
+    /// The last column with a width or a format of its own.
+    pub(crate) fn last(&self) -> Option<u32> {
+        self.0.iter().map(|entry| entry.columns.last()).max()
+    }
 
-        Ok(Self {
-            columns: columns.ok_or(SheetFault::Column)?,
-            width: ColumnWidth::parse(tag)?,
-            style: number_or_zero(tag, b"style")
-                .filter(is_known)
-                .ok_or(SheetFault::Style)?,
-            is_hidden: has_flag(tag, b"hidden"),
-            outline_level: number_or_zero(tag, b"outlineLevel")
-                .filter(is_allowed)
-                .ok_or(SheetFault::Column)?,
-            is_collapsed: has_flag(tag, b"collapsed"),
-        })
+    pub(crate) fn style_of(&self, column: u32) -> u32 {
+        let mut entries = self.0.iter().rev();
+        let holder =
+            entries.find(|entry| (entry.columns.first()..=entry.columns.last()).contains(&column));
+        holder.map_or(0, |entry| entry.style)
+    }
+
+    pub(crate) fn take_runs(&mut self) -> LineRuns<ColumnSettings> {
+        let entries = std::mem::take(&mut self.0);
+        let runs = entries
+            .iter()
+            .map(|entry| (entry.columns, entry.settings.clone()));
+        LineRuns::new(runs).unwrap_or_else(|| overlapped(&entries))
     }
 }
 
-impl ColumnWidth {
-    fn parse(tag: StartTag<'_>) -> Result<Option<Self>, SheetFault> {
-        let Some(written) = tag.attribute(b"width") else {
-            return Ok(None);
-        };
-
-        let digits = parse_number(written.bytes()).filter(|digits| *digits >= 0.0);
-        Ok(Some(Self {
-            digits: digits.ok_or(SheetFault::Column)?,
-            is_custom: has_flag(tag, b"customWidth"),
-            is_fitted: has_flag(tag, b"bestFit"),
-        }))
+/// For entries that Excel doesn't write: they overlap or aren't in order.
+#[expect(clippy::expect_used, reason = "each column comes once and in order")]
+fn overlapped(entries: &[Entry]) -> LineRuns<ColumnSettings> {
+    let mut settled = vec![None; RUNS_MAX];
+    for Entry {
+        columns, settings, ..
+    } in entries
+    {
+        settled[usize_from_u32(columns.first())..=usize_from_u32(columns.last())]
+            .fill(Some(settings));
     }
+
+    let each = (0..).zip(settled).filter_map(|(column, own)| {
+        let one = Lines::between(Axis::Column, column, column)?;
+        Some((one, own?.clone()))
+    });
+    LineRuns::new(each).expect("each column comes once and in order")
+}
+
+fn parse_entry(
+    tag: StartTag<'_>,
+    cell_format_count: u32,
+    usual_width: Option<WidthInDigits>,
+    problems: &mut FileProblems,
+) -> Result<Entry, SheetFault> {
+    let column = |name| number_or_zero(tag, name)?.checked_sub(1);
+    let columns = column(b"min")
+        .zip(column(b"max"))
+        .and_then(|(first, last)| Lines::between(Axis::Column, first, last));
+    let style = number_or_zero(tag, b"style").filter(|&index| index < cell_format_count);
+
+    let digits = match tag.attribute(b"width") {
+        Some(written) => {
+            let number = parse_number(written.bytes()).filter(|digits| *digits >= 0.0);
+            Some(number.ok_or(SheetFault::Column)?)
+        }
+        None => None,
+    };
+    // Excel shows a column without width like a hidden one.
+    let has_no_width = digits == Some(0.0);
+    let width = digits.filter(|_| !has_no_width).and_then(|number| {
+        let known = WidthInDigits::new(number);
+        if known.is_none() {
+            problems.report(UNKNOWN_SETTING, None);
+        }
+        known
+    });
+    let is_set = has_flag(tag, b"customWidth") || has_flag(tag, b"bestFit");
+
+    Ok(Entry {
+        columns: columns.ok_or(SheetFault::Column)?,
+        style: style.ok_or(SheetFault::Style)?,
+        settings: ColumnSettings {
+            width: width.filter(|_| is_set || width != usual_width),
+            width_fits_numbers: has_flag(tag, b"bestFit"),
+            is_hidden: has_flag(tag, b"hidden") || has_no_width,
+            group_depth: group_depth(tag, SheetFault::Column)?,
+            has_collapsed_group: has_flag(tag, b"collapsed"),
+            ..ColumnSettings::default()
+        },
+    })
+}
+
+/// Fails with `fault` for more groups than Excel has.
+pub(crate) fn group_depth(
+    tag: StartTag<'_>,
+    fault: SheetFault,
+) -> Result<Option<GroupDepth>, SheetFault> {
+    let level = number_or_zero(tag, b"outlineLevel").filter(|&level| level <= OUTLINE_LEVEL_MAX);
+    let number = u8::try_from(level.ok_or(fault)?);
+    Ok(number.ok().and_then(GroupDepth::new))
 }

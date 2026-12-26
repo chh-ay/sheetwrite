@@ -51,6 +51,23 @@ pub(crate) fn has_flag(tag: StartTag<'_>, name: &[u8]) -> bool {
         .is_some_and(|flag| parse_flag(flag.bytes()))
 }
 
+/// Gives the start tag of each element in the open one, up to its end. What is inside them is skipped.
+pub(crate) fn read_children(
+    xml: &mut XmlReader<impl Input>,
+    mut read: impl FnMut(StartTag<'_>),
+) -> Result<()> {
+    loop {
+        match xml.next_token()? {
+            Token::Start(tag) => {
+                read(tag);
+                xml.skip_element()?;
+            }
+            Token::End | Token::Finish => return Ok(()),
+            Token::Text(_) => {}
+        }
+    }
+}
+
 /// 0 without the attribute, `None` for one that is no number.
 pub(crate) fn number_or_zero(tag: StartTag<'_>, name: &[u8]) -> Option<u32> {
     match tag.attribute(name) {

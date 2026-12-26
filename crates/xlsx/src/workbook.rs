@@ -3,7 +3,7 @@ mod changed;
 use std::io::{Read, Seek};
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_document::{FileProblems, Problem, Style};
+use sheetwrite_document::{FileProblems, Problem, Style, WorkbookProtection, WorkbookSettings};
 
 pub use self::changed::SheetChanges;
 use crate::date_system::DateSystem;
@@ -18,6 +18,7 @@ use crate::package::PackageReader;
 use crate::rich_errors::{RichErrors, RichValueKinds, RichValues};
 use crate::shared_strings::SharedStrings;
 use crate::sheet::{Shared, SheetReader};
+use crate::sheet_settings::read_workbook_protection;
 use crate::skipped;
 use crate::spreadsheet::{check_root, relationship_id};
 use crate::subjects::{FORMATS, LINKED_WORKBOOKS, SHARED_STRINGS, TABLES, WORKSHEETS};
@@ -43,8 +44,10 @@ pub struct WorkbookReader<F> {
     main_part: String,
     sheets: Vec<Sheet>,
     date_system: DateSystem,
+    protection: Option<WorkbookProtection>,
     strings: SharedStrings,
     rich_errors: RichErrors,
+    palette: Palette,
     styles: Styles,
     names: Vec<DefinedName>,
     tables: Vec<Table>,
@@ -110,11 +113,12 @@ impl<F: Read + Seek> WorkbookReader<F> {
             None => SharedStrings::default(),
         };
 
+        let palette = match styles_part {
+            Some(part) => Palette::read(package.xml(part)?)?,
+            None => Palette::default(),
+        };
         let styles = match styles_part {
-            Some(part) => {
-                let palette = Palette::read(package.xml(part)?)?;
-                Styles::read(package.xml(part)?, &palette)?
-            }
+            Some(part) => Styles::read(package.xml(part)?, &palette)?,
             None => Styles::default(),
         };
 
@@ -133,8 +137,10 @@ impl<F: Read + Seek> WorkbookReader<F> {
             main_part,
             sheets: listed.sheets,
             date_system: listed.date_system,
+            protection: listed.protection,
             strings,
             rich_errors,
+            palette,
             styles,
             names: listed.names,
             tables,
@@ -150,6 +156,12 @@ impl<F: Read + Seek> WorkbookReader<F> {
 
     pub const fn date_system(&self) -> DateSystem {
         self.date_system
+    }
+
+    pub fn settings(&self) -> WorkbookSettings {
+        WorkbookSettings {
+            protection: self.protection.clone(),
+        }
     }
 
     pub fn names(&self) -> &[DefinedName] {
@@ -210,12 +222,15 @@ impl<F: Read + Seek> WorkbookReader<F> {
         let shared = Shared {
             strings: &self.strings,
             rich_errors: &self.rich_errors,
+            palette: &self.palette,
             date_system: self.date_system,
             cell_format_count: self.styles.cell_format_count(),
             keeps_sheet_markup: self.keeps_sheet_markup,
         };
 
-        SheetReader::new(self.package.xml(part)?, name, shared).map(Some)
+        let mut reader = SheetReader::new(self.package.xml(part)?, name, shared)?;
+        reader.read_page_names(&self.names, index);
+        Ok(Some(reader))
     }
 }
 
@@ -256,6 +271,7 @@ impl<'a> Unlisted<'a> {
 struct Listed {
     sheets: Vec<Sheet>,
     date_system: DateSystem,
+    protection: Option<WorkbookProtection>,
     names: Vec<DefinedName>,
     links: Vec<String>,
     problems: FileProblems,
@@ -274,6 +290,9 @@ impl Listed {
                     b"workbookPr" => {
                         listed.date_system = DateSystem::parse(tag);
                         skipped::add_date_system(&mut listed.problems, listed.date_system);
+                    }
+                    b"workbookProtection" => {
+                        listed.protection = read_workbook_protection(tag, &mut listed.problems);
                     }
                     b"sheet" => {
                         let sheet = Sheet::parse(tag, &mut unlisted);

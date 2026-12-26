@@ -2,18 +2,19 @@ use std::fmt::Write;
 use std::io::Cursor;
 
 use sheetwrite_base::{Axis, CellPos, Lines};
-use sheetwrite_document::{AffectedFormulas, BlockCell, CellOffset, Problem, ProblemCode};
+use sheetwrite_document::{
+    from_json, AffectedFormulas, BlockCell, CellOffset, Problem, ProblemCode, SheetSettings,
+};
 
 use crate::{
-    ColumnSettings, ColumnWidth, DateSystem, Error, ErrorKind, FileFormula, FormulaKind,
-    FormulaText, Limits, PackageFault, PackageWriter, Result, RowHeight, RowSettings, SheetFault,
-    Target, Visibility, WorkbookReader,
+    DateSystem, Error, ErrorKind, FileFormula, FormulaKind, FormulaText, Limits, PackageFault,
+    PackageWriter, Result, RowHeight, RowSettings, SheetFault, Target, Visibility, WorkbookReader,
 };
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
-struct Spelled;
+pub(crate) struct Spelled;
 
 impl FormulaText for Spelled {
     fn convert(&mut self, _at: CellPos, formula: FileFormula<'_>, text: &mut String) {
@@ -33,7 +34,7 @@ impl FormulaText for Spelled {
 /// Six formats that are all the same.
 const STYLES: &str = "<cellXfs><xf/><xf/><xf/><xf/><xf/><xf/></cellXfs>";
 
-fn write_workbook(workbook: &str, strings: &str, sheet: &str) -> Vec<u8> {
+pub(crate) fn write_workbook(workbook: &str, strings: &str, sheet: &str) -> Vec<u8> {
     write_styled_workbook(workbook, strings, STYLES, sheet)
 }
 
@@ -524,11 +525,11 @@ fn says_what_it_skipped_and_what_that_can_change() {
     let mut sheet = workbook.sheet(0).unwrap().unwrap();
     while sheet.next_block(&mut Spelled).unwrap().is_some() {}
 
-    let hidden = sheet.rows().iter().filter(|run| run.hides_cells());
+    let hidden = sheet.rows().iter().filter(|run| run.is_hidden);
     let hidden_rows: Vec<_> = hidden
         .map(|run| (run.rows.first(), run.rows.last()))
         .collect();
-    assert_eq!(hidden_rows, [(0, 0), (2, 2), (3, 3)]);
+    assert_eq!(hidden_rows, [(0, 0), (2, 3)]);
     assert_eq!(
         spell(sheet.problems()),
         [
@@ -717,50 +718,30 @@ fn refuses_impossible_rows() {
     }
 }
 
-fn read_column_settings(columns: &str) -> Result<Vec<ColumnSettings>> {
-    let sheet = format!("<cols>{columns}</cols><sheetData/>");
-    let file = write_workbook(ONE_SHEET, "", &sheet);
+fn read_sheet_settings(before_rows: &str) -> Result<SheetSettings> {
+    let file = write_workbook(ONE_SHEET, "", &format!("{before_rows}<sheetData/>"));
     let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default())?;
     let mut sheet = workbook.sheet(0)?.unwrap();
     while sheet.next_block(&mut Spelled)?.is_some() {}
 
-    Ok(sheet.columns().to_vec())
+    Ok(sheet.take_settings())
 }
 
 #[test]
 fn reads_columns_as_the_file_has_them() {
-    let columns = |first, last| Lines::between(Axis::Column, first, last).unwrap();
-    let read = read_column_settings(
-        "<col min=\"1\" max=\"2\" width=\"11.42578125\" style=\"1\" customWidth=\"1\"/></cols><cols>\
-         <col min=\"4\" max=\"16384\" width=\"0\" hidden=\"1\" bestFit=\"1\" outlineLevel=\"7\" \
-          collapsed=\"1\"/>",
+    let read = read_sheet_settings(
+        "<sheetFormatPr defaultColWidth=\"9.5\"/>\
+         <cols><col min=\"1\" max=\"2\" width=\"11.42578125\" style=\"1\" customWidth=\"1\"/>\
+         <col min=\"3\" max=\"3\" width=\"9.5\" style=\"1\"/></cols><cols>\
+         <col min=\"4\" max=\"16384\" width=\"0\" bestFit=\"1\" outlineLevel=\"7\" \
+          collapsed=\"1\"/><col min=\"2\" max=\"2\" width=\"5\" hidden=\"1\"/></cols>",
     );
 
-    let set = ColumnSettings {
-        columns: columns(0, 1),
-        width: Some(ColumnWidth {
-            digits: 11.425_781_25,
-            is_custom: true,
-            is_fitted: false,
-        }),
-        style: 1,
-        is_hidden: false,
-        outline_level: 0,
-        is_collapsed: false,
-    };
-    let hidden = ColumnSettings {
-        columns: columns(3, 16_383),
-        width: Some(ColumnWidth {
-            digits: 0.0,
-            is_custom: false,
-            is_fitted: true,
-        }),
-        style: 0,
-        is_hidden: true,
-        outline_level: 7,
-        is_collapsed: true,
-    };
-    assert_eq!(read.unwrap(), [set, hidden]);
+    let expected = r#"[{"firstIndex":0,"lastIndex":0,"settings":{"width":11.42578125}},
+        {"firstIndex":1,"lastIndex":1,"settings":{"width":5,"isHidden":true}},
+        {"firstIndex":3,"lastIndex":16383,"settings":{"widthFitsNumbers":true,"isHidden":true,
+        "groupDepth":7,"hasCollapsedGroup":true}}]"#;
+    assert_eq!(read.unwrap().columns, from_json(expected).unwrap());
 }
 
 #[test]
@@ -789,7 +770,7 @@ fn refuses_impossible_columns() {
     ];
 
     for (columns, fault) in cases {
-        let refused = read_column_settings(columns).unwrap_err();
+        let refused = read_sheet_settings(&format!("<cols>{columns}</cols>")).unwrap_err();
         assert_eq!(refused.kind(), ErrorKind::Sheet(fault));
     }
 }

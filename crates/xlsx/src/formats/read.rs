@@ -21,7 +21,7 @@ use crate::error::{Result, SheetFault};
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index};
 use crate::problem::{known, APOSTROPHE, NAMED_STYLE};
-use crate::spreadsheet::check_root;
+use crate::spreadsheet::{check_root, read_children};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
@@ -251,21 +251,11 @@ impl CellFormat {
         xml: &mut XmlReader<impl Input>,
         problems: &mut FileProblems,
     ) -> Result<()> {
-        loop {
-            match xml.next_token()? {
-                Token::Start(tag) if tag.local_name() == b"alignment" => {
-                    self.alignment = parse_alignment(tag, problems);
-                    xml.skip_element()?;
-                }
-                Token::Start(tag) if tag.local_name() == b"protection" => {
-                    self.protection = parse_protection(tag);
-                    xml.skip_element()?;
-                }
-                Token::Start(_) => xml.skip_element()?,
-                Token::End | Token::Finish => return Ok(()),
-                Token::Text(_) => {}
-            }
-        }
+        read_children(xml, |tag| match tag.local_name() {
+            b"alignment" => self.alignment = parse_alignment(tag, problems),
+            b"protection" => self.protection = parse_protection(tag),
+            _ => {}
+        })
     }
 }
 

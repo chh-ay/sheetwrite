@@ -140,7 +140,6 @@ const SLOP_PROBLEM_WARNINGS: Readonly<Partial<Record<string, XlsxWorkbookWarning
     "hidden-rows-not-read": null,
     "pivot-table-not-read": null,
     "excel-name-not-read": null,
-    "sheet-protection-not-read": null,
     "edit-rules-not-read": null,
   };
 
