@@ -10,6 +10,8 @@ use wasm_bindgen::prelude::*;
 use crate::cell_store::CellStore;
 use crate::javascript::{chosen_clock, javascript_error, random_seed, JavaScriptBytes};
 
+type ReadCall = (Vec<Edit>, EditOptions);
+
 #[wasm_bindgen]
 impl CellStore {
     /// An empty workbook with no sheets.
@@ -103,11 +105,7 @@ impl CellStore {
     }
 }
 
-fn read_call(
-    edits: &str,
-    options: &str,
-    blocks: &[Uint8Array],
-) -> Result<(Vec<Edit>, EditOptions), Vec<Problem>> {
+fn read_call(edits: &str, options: &str, blocks: &[Uint8Array]) -> Result<ReadCall, Vec<Problem>> {
     let received = blocks_from_bytes(blocks.iter().map(Uint8Array::to_vec))?;
 
     Ok((

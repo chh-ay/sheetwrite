@@ -3,7 +3,7 @@
 use sheetwrite_base::{Area, Axis};
 use sheetwrite_document::{
     apply_edits, edits_from_json, from_json, Change, DocumentChanges, EditOptions, EditStatus,
-    OnRefusedCell, ProblemCode, SettingsChange, SheetId,
+    NewIds, OnRefusedCell, ProblemCode, SettingsChange, SheetId,
 };
 
 use super::{apply, check, codes, open, put, store};
@@ -458,7 +458,9 @@ fn a_protected_sheet_can_leave_out_the_formats_and_never_takes_the_lock() {
         ..EditOptions::default()
     };
     let list = edits_from_json(&copy("A1", "B2:C2", ""), Vec::new()).unwrap();
-    let (result, _) = open(&mut store, |workbook| apply_edits(list, workbook, &options));
+    let (result, _) = open(&mut store, &NewIds::new(1), |workbook| {
+        apply_edits(list, workbook, &options)
+    });
     assert_eq!(result.status, EditStatus::Changed);
     assert_eq!(store.get_cell(0, 1, 1).num().to_bits(), 1.5f64.to_bits());
     let locked = store.get_cell(0, 1, 2).style();
