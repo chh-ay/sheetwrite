@@ -1,14 +1,15 @@
-//! The plan of a pivot in the document. Every `match` names all that a pivot can have, so
-//! something new there doesn't compile before it is planned.
+//! The plan of a pivot in the document. Every `match` names all kinds, and each record is
+//! taken apart with all its fields, so something new there doesn't compile before it is
+//! planned, or left out with a reason.
 
 use std::collections::BTreeMap;
 
 use sheetwrite_document::{
     FiniteNumber, Pivot, PivotAggregation, PivotAxis, PivotBaseItem, PivotCollapsedItems,
-    PivotComparison, PivotDatePart, PivotField, PivotFieldId, PivotFieldSource,
-    PivotFieldSubtotals, PivotForm, PivotGrouping, PivotItems, PivotNumberRange, PivotOwnText,
-    PivotRank, PivotRankUnit, PivotShownAs, PivotSubtotals, PivotValueCondition, PivotValueId,
-    PivotValueSource, ScalarValue,
+    PivotComparison, PivotDatePart, PivotField, PivotFieldFilter, PivotFieldId, PivotFieldLayout,
+    PivotFieldSource, PivotFieldSubtotals, PivotForm, PivotGrouping, PivotItems, PivotNumberRange,
+    PivotOwnText, PivotRank, PivotRankUnit, PivotShownAs, PivotSubtotals, PivotValueCondition,
+    PivotValueId, PivotValueSource, ScalarValue,
 };
 
 use super::{
@@ -37,6 +38,14 @@ impl PivotDefinition {
     ) -> Result<Self, FormulaError> {
         Planner::new(pivot, number_of).plan()
     }
+}
+
+#[derive(Default)]
+struct PlannedFilters {
+    by_item: Vec<PivotFilter>,
+    by_date: Vec<DateFilter>,
+    by_label: Vec<LabelFilter>,
+    by_value: Vec<ValueFilter>,
 }
 
 struct Planner<'p> {
@@ -90,7 +99,7 @@ impl<'p> Planner<'p> {
             groups.push(FieldGroup::new(base, name, group_rule(&group.grouping)));
         }
 
-        let on_axis = |axis: &PivotAxis| {
+        let on_axis = |axis: &PivotAxis| -> Vec<&PivotField> {
             let ids = axis.as_slice().iter();
             let planned = ids.filter(|id| numbers.contains_key(id));
             planned.filter_map(|id| pivot.fields.get(id)).collect()
@@ -120,51 +129,17 @@ impl<'p> Planner<'p> {
     }
 
     fn plan(self) -> Result<PivotDefinition, FormulaError> {
-        let filters = self.pivot.filters.as_slice();
-        let planned = || {
-            let numbered = |id| self.numbers.get(id).copied();
-            filters
-                .iter()
-                .filter_map(move |filter| Some((numbered(&filter.field_id)?, filter)))
-        };
-        // They filter items, which only a field on an axis has.
-        let on_axes = || planned().filter(|(_, filter)| self.level_of(&filter.field_id).is_some());
-
-        let label_filters = on_axes()
-            .filter_map(|(field, filter)| Some(LabelFilter::new(field, filter.by_label.as_ref()?)));
-        let value_filters = on_axes().filter_map(|(field, filter)| {
-            let by_value = filter.by_value.as_ref()?;
-            Some(ValueFilter {
-                field,
-                slot: *self.slots.get(&by_value.value_id)?,
-                rule: value_rule(&by_value.condition),
-            })
-        });
-
+        let filters = self.filters()?;
         let value_sorts = self.value_sorts();
 
         Ok(PivotDefinition {
             rows: self.numbers_of(&self.rows),
             columns: self.numbers_of(&self.columns),
             values: self.values(),
-            filters: planned()
-                .filter_map(|(field, filter)| {
-                    let kept = filter.kept_items.as_ref()?;
-                    Some(PivotFilter::new(field, items(kept)))
-                })
-                .collect(),
-            date_filters: planned()
-                .filter_map(|(field, filter)| {
-                    let span = filter.kept_dates.as_ref()?;
-                    Some(DateFilter {
-                        field,
-                        start: f64::from(span.first.get()),
-                        end: f64::from(span.last.get()),
-                    })
-                })
-                .collect(),
-            label_filters: label_filters.collect::<Result<_, _>>()?,
-            value_filters: value_filters.collect(),
+            filters: filters.by_item,
+            date_filters: filters.by_date,
+            label_filters: filters.by_label,
+            value_filters: filters.by_value,
             row_descending: self.rows.iter().map(|field| is_descending(field)).collect(),
             column_descending: self
                 .columns
@@ -178,6 +153,51 @@ impl<'p> Planner<'p> {
             calculated: self.calculated,
             value_sorts,
         })
+    }
+
+    fn filters(&self) -> Result<PlannedFilters, FormulaError> {
+        let mut planned = PlannedFilters::default();
+        for filter in self.pivot.filters.as_slice() {
+            let PivotFieldFilter {
+                field_id,
+                kept_items,
+                kept_dates,
+                by_label,
+                by_value,
+            } = filter;
+            let Some(&field) = self.numbers.get(field_id) else {
+                continue;
+            };
+
+            let by_item = kept_items
+                .as_ref()
+                .map(|kept| PivotFilter::new(field, items(kept)));
+            planned.by_item.extend(by_item);
+            planned
+                .by_date
+                .extend(kept_dates.as_ref().map(|span| DateFilter {
+                    field,
+                    start: f64::from(span.first.get()),
+                    end: f64::from(span.last.get()),
+                }));
+
+            // The others filter items, which only a field on an axis has.
+            if self.level_of(field_id).is_none() {
+                continue;
+            }
+            if let Some(condition) = by_label {
+                planned.by_label.push(LabelFilter::new(field, condition)?);
+            }
+            planned.by_value.extend(by_value.as_ref().and_then(|own| {
+                Some(ValueFilter {
+                    field,
+                    slot: *self.slots.get(&own.value_id)?,
+                    rule: value_rule(&own.condition),
+                })
+            }));
+        }
+
+        Ok(planned)
     }
 
     fn numbers_of(&self, fields: &[&PivotField]) -> Vec<usize> {
@@ -200,8 +220,15 @@ impl<'p> Planner<'p> {
     }
 
     fn value(&self, value: &sheetwrite_document::PivotValue) -> Option<PivotValue> {
-        let name = value.caption.as_ref().map(|text| text.as_str().to_owned());
-        let summary = match &value.source {
+        let sheetwrite_document::PivotValue {
+            id: _,
+            order: _,         // `values` has them in their order
+            number_format: _, // the grid formats the cells
+            source,
+            caption,
+        } = value;
+        let name = caption.as_ref().map(|text| text.as_str().to_owned());
+        let summary = match source {
             PivotValueSource::Field(summary) => summary,
             PivotValueSource::Measure(id) => {
                 return Some(PivotValue {
@@ -286,31 +313,62 @@ impl<'p> Planner<'p> {
     }
 
     fn options(&self) -> OutputOptions {
-        let pivot = self.pivot;
+        let Pivot {
+            // The store reads the source and places the output.
+            id: _,
+            name: _,
+            source: _,
+            start_cell: _,
+            // In the rest of the plan.
+            filters: _,
+            values: _,
+            hides_grand_total_row: _,
+            hides_grand_total_column: _,
+            values_position: _,
+            subtotals: _,
+            repeats_labels: _,
+            has_blank_line_after_items: _,
+            // They change how the grid shows or updates it, not what is in its cells.
+            indent: _,
+            hides_expand_buttons: _,
+            keeps_column_widths: _,
+            resets_formats: _,
+            hides_details: _,
+            style: _,
+            fields,
+            axes,
+            form,
+            has_values_on_rows,
+            hides_field_headers,
+            row_header,
+            column_header,
+            empty_text,
+            error_text,
+        } = self.pivot;
         let text = |own: &Option<PivotOwnText>| own.as_ref().map(|text| text.as_str().to_owned());
-        let report_filters = pivot.axes.report_filters.as_slice().iter();
+        let report_filters = axes.report_filters.as_slice().iter();
 
         let mut options = OutputOptions {
             row_levels: self.levels(&self.rows),
             column_levels: self.levels(&self.columns),
-            values_on_rows: pivot.has_values_on_rows,
+            values_on_rows: *has_values_on_rows,
             values_position: self.values_position(),
-            values_form: form(pivot.form),
-            field_headers: !pivot.hides_field_headers,
+            values_form: form_of(*form),
+            field_headers: !hides_field_headers,
             report_filters: report_filters
                 .filter_map(|id| self.numbers.get(id).copied())
                 .collect(),
-            empty_text: text(&pivot.empty_text),
-            error_text: text(&pivot.error_text),
-            row_caption: text(&pivot.row_header),
-            column_caption: text(&pivot.column_header),
+            empty_text: text(empty_text),
+            error_text: text(error_text),
+            row_caption: text(row_header),
+            column_caption: text(column_header),
             field_names: Vec::new(),
             item_names: Vec::new(),
             collapsed: Vec::new(),
             item_orders: Vec::new(),
         };
 
-        for field in pivot.fields.as_slice() {
+        for field in fields.as_slice() {
             // A calculated field is only a value, which has a caption of its own.
             match self.numbers.get(&field.id) {
                 Some(&number) if number < CALC_FIELD_BASE => {
@@ -356,8 +414,15 @@ impl<'p> Planner<'p> {
     }
 
     fn level(&self, field: &PivotField) -> LevelOptions {
-        let (pivot, own) = (self.pivot, &field.layout);
-        let (subtotal, subtotal_top) = match own.subtotals {
+        let pivot = self.pivot;
+        let PivotFieldLayout {
+            form,
+            subtotals,
+            repeats_labels,
+            has_blank_line_after_items,
+            has_page_break_after_items: _, // only on paper
+        } = &field.layout;
+        let (subtotal, subtotal_top) = match subtotals {
             None => match pivot.subtotals {
                 None | Some(PivotSubtotals::Top) => (true, true),
                 Some(PivotSubtotals::Bottom) => (true, false),
@@ -369,32 +434,39 @@ impl<'p> Planner<'p> {
         };
 
         LevelOptions {
-            form: form(own.form.or(pivot.form)),
+            form: form_of(form.or(pivot.form)),
             subtotal,
             subtotal_top,
-            repeat_labels: own.repeats_labels.unwrap_or(pivot.repeats_labels),
-            blank_after: own
-                .has_blank_line_after_items
-                .unwrap_or(pivot.has_blank_line_after_items),
+            repeat_labels: repeats_labels.unwrap_or(pivot.repeats_labels),
+            blank_after: has_blank_line_after_items.unwrap_or(pivot.has_blank_line_after_items),
         }
     }
 }
 
 fn add_field_options(options: &mut OutputOptions, field: &PivotField, number: usize) {
-    if let Some(caption) = &field.caption {
-        let named = (number, caption.as_str().to_owned());
-        options.field_names.push(named);
-    }
+    let PivotField {
+        id: _,
+        source: _, // it gave the number
+        layout: _, // in `level`, for fields on an axis
+        caption,
+        sort,
+        item_order,
+        item_names,
+        collapsed_items,
+    } = field;
 
-    let item_names = field.item_names.iter().flat_map(|names| names.as_slice());
-    options.item_names.extend(item_names.map(|named| ItemName {
+    let named = caption.as_ref().map(|text| text.as_str().to_owned());
+    options.field_names.extend(named.map(|name| (number, name)));
+
+    let names = item_names.iter().flat_map(|names| names.as_slice());
+    options.item_names.extend(names.map(|named| ItemName {
         field: number,
         item: value_of(&named.item),
         name: named.name.as_str().to_owned(),
     }));
 
-    let collapsed_items = field.collapsed_items.as_ref();
-    options.collapsed.extend(collapsed_items.map(|collapsed| {
+    let collapsing = collapsed_items.as_ref();
+    options.collapsed.extend(collapsing.map(|collapsed| {
         let (all, named) = match collapsed {
             PivotCollapsedItems::Only(named) => (false, named),
             PivotCollapsedItems::AllBut(named) => (true, named),
@@ -406,14 +478,13 @@ fn add_field_options(options: &mut OutputOptions, field: &PivotField, number: us
         }
     }));
 
-    if field.sort.is_none() {
-        let item_order = field.item_order.as_ref();
-        options
-            .item_orders
-            .extend(item_order.map(|order| ItemOrder {
-                field: number,
-                items: items(order),
-            }));
+    // A sort counts before an order made by hand.
+    if sort.is_none() {
+        let by_hand = item_order.as_ref();
+        options.item_orders.extend(by_hand.map(|order| ItemOrder {
+            field: number,
+            items: items(order),
+        }));
     }
 }
 
@@ -421,7 +492,7 @@ fn is_descending(field: &PivotField) -> bool {
     field.sort.as_ref().is_some_and(|sort| sort.is_descending)
 }
 
-const fn form(form: Option<PivotForm>) -> Form {
+const fn form_of(form: Option<PivotForm>) -> Form {
     match form {
         None | Some(PivotForm::Compact) => Form::Compact,
         Some(PivotForm::Outline) => Form::Outline,
