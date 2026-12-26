@@ -36,6 +36,13 @@ impl<'a> Pieces<'a> {
         Self { code, at: 0 }
     }
 
+    /// The pieces of a code with a `mark` in it, and none of any other. For a question about that
+    /// mark: TEXT asks several of them for every number, and most codes have few marks.
+    #[must_use]
+    pub fn of_code_with(mark: u8, code: &'a [u8]) -> Self {
+        Self::of(if code.contains(&mark) { code } else { &[] })
+    }
+
     /// Where the next piece starts.
     #[must_use]
     pub const fn at(&self) -> usize {
@@ -60,14 +67,9 @@ impl<'a> Pieces<'a> {
         let length = self.code[start..].iter().position(|&byte| byte == end)?;
         Some(start..start + length)
     }
-}
 
-impl Iterator for Pieces<'_> {
-    type Item = (usize, Piece);
-
-    fn next(&mut self) -> Option<(usize, Piece)> {
-        let start = self.at;
-        let byte = *self.code.get(start)?;
+    /// The piece that starts at `start` with `byte`: a mark, or a character of several bytes.
+    fn take_long(&mut self, start: usize, byte: u8) -> Piece {
         let behind = start + 1;
 
         let (piece, end) = match byte {
@@ -100,13 +102,30 @@ impl Iterator for Pieces<'_> {
         };
 
         self.at = end;
-        Some((start, piece))
+        piece
+    }
+}
+
+impl Iterator for Pieces<'_> {
+    type Item = (usize, Piece);
+
+    #[inline]
+    fn next(&mut self) -> Option<(usize, Piece)> {
+        let start = self.at;
+        let byte = *self.code.get(start)?;
+        let is_long = !byte.is_ascii() || matches!(byte, b'"' | b'\\' | b'_' | b'*' | b'[' | b';');
+        if is_long {
+            return Some((start, self.take_long(start, byte)));
+        }
+
+        self.at = start + 1;
+        Some((start, Piece::Character(byte)))
     }
 }
 
 /// What stands in the brackets of a code, in order.
 pub fn brackets(code: &str) -> impl Iterator<Item = &str> {
-    Pieces::of(code.as_bytes()).filter_map(|(_, piece)| match piece {
+    Pieces::of_code_with(b'[', code.as_bytes()).filter_map(|(_, piece)| match piece {
         Piece::Bracket(inside) => Some(&code[inside]),
         Piece::Text(_)
         | Piece::Gap(_)

@@ -591,7 +591,7 @@ pub(super) fn whole_text(number: f64) -> String {
 }
 
 fn has_text_placeholder(section: &str) -> bool {
-    Pieces::of(section.as_bytes()).any(|(_, piece)| piece == Piece::Character(b'@'))
+    Pieces::of_code_with(b'@', section.as_bytes()).any(|(_, piece)| piece == Piece::Character(b'@'))
 }
 
 /// Excel shows no numerator from here on.

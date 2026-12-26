@@ -36,13 +36,13 @@ enum Mark {
 }
 
 impl Mark {
-    fn of(byte: u8, rest: &str) -> Self {
+    const fn of(byte: u8, next: Option<u8>) -> Self {
         match byte {
             b'0'..=b'9' | b'#' | b'?' => Self::Digit,
             b',' => Self::Comma,
             b'.' => Self::Point,
             b'/' => Self::Slash,
-            b'E' | b'e' if rest.starts_with(['+', '-']) => Self::Exponent,
+            b'E' | b'e' if is_sign(next) => Self::Exponent,
             _ => Self::Literal,
         }
     }
@@ -136,17 +136,15 @@ impl SectionParts {
     }
 
     /// Refuses a second exponent, and one without digits on both sides.
-    /// `rest` starts with the exponent's sign.
-    fn accept_exponent(&mut self, rest: &str) -> bool {
+    /// `behind_sign` is the byte behind the exponent's sign.
+    fn accept_exponent(&mut self, behind_sign: Option<u8>) -> bool {
         let is_first = !std::mem::replace(&mut self.exponent, true);
-        let has_digit = rest[1..].starts_with(['0', '#', '?']);
-        is_first && has_digit && (self.digits || self.point)
+        is_first && behind_sign.is_some_and(is_place) && (self.digits || self.point)
     }
 
     /// Refuses a comma between two places of an exponent, as `0E+0,0`, but
     /// not after a point, as `0.0E+0,0`, nor at the end, as `0E+0,`.
-    fn refuses_comma(&self, previous: Option<u8>, rest: &str) -> bool {
-        let next = rest.bytes().next();
+    fn refuses_comma(&self, previous: Option<u8>, next: Option<u8>) -> bool {
         self.exponent && !self.point && previous.is_some_and(is_place) && next.is_some_and(is_place)
     }
 
@@ -159,36 +157,38 @@ impl SectionParts {
         pieces: &mut Pieces<'_>,
         previous: Option<u8>,
     ) -> bool {
-        let here = &code[start..];
-        let rest = &code[pieces.at()..];
+        let bytes = code.as_bytes();
+        let next = bytes.get(pieces.at()).copied();
 
-        match code.as_bytes()[start] {
+        match bytes[start] {
             b'@' => self.text = true,
             // Not digits of a number: `ss.00`, and `h.0` writes its zero as it is.
             b'.' if self.date && previous.is_some_and(continues_date) => {
-                let zeros = rest.bytes().take_while(|&byte| byte == b'0').count();
+                let rest = &bytes[pieces.at()..];
+                let zeros = rest.iter().take_while(|&&byte| byte == b'0').count();
                 pieces.skip_to(pieces.at() + zeros);
             }
-            b',' if self.refuses_comma(previous, rest) => return false,
+            b',' if self.refuses_comma(previous, next) => return false,
             b'0' | b'#' | b'?' => self.digits = true,
             b':' => self.colon = true,
             b'/' if self.has_no_code() => return false,
             b'.' => self.point = true,
-            b'G' | b'g' if starts_with_general(here) => {
+            b'G' | b'g' if starts_with_general(&code[start..]) => {
                 self.general = true;
                 pieces.skip_to(start + GENERAL.len());
             }
-            b'A' | b'a' if meridiem_len(here.as_bytes()) > 0 => {
+            b'A' | b'a' if meridiem_len(&bytes[start..]) > 0 => {
                 self.late_meridiem = self.elapsed;
                 self.date = true;
-                pieces.skip_to(start + meridiem_len(here.as_bytes()));
+                pieces.skip_to(start + meridiem_len(&bytes[start..]));
             }
-            b'E' | b'e' if !self.date && rest.starts_with(['+', '-']) => {
-                return self.accept_exponent(rest);
+            b'E' | b'e' if !self.date && is_sign(next) => {
+                return self.accept_exponent(bytes.get(pieces.at() + 1).copied());
             }
             b'N' | b'n' | b'E' | b'B' => return false,
             byte => {
-                self.date |= is_date_letter(byte) || here.starts_with(is_foreign_letter);
+                self.date |= is_date_letter(byte)
+                    || (!byte.is_ascii() && code[start..].starts_with(is_foreign_letter));
                 self.hour |= matches!(byte, b'h' | b'H');
             }
         }
@@ -219,6 +219,10 @@ const fn is_place(byte: u8) -> bool {
     matches!(byte, b'0' | b'#' | b'?')
 }
 
+const fn is_sign(next: Option<u8>) -> bool {
+    matches!(next, Some(b'+' | b'-'))
+}
+
 const fn is_foreign_letter(ch: char) -> bool {
     !ch.is_ascii() && (ch.is_lowercase() || ch.is_uppercase())
 }
@@ -229,9 +233,10 @@ pub fn is_malformed(code: &str) -> bool {
     let mut number = 1;
     let mut parts = SectionParts::default();
     let mut previous = None;
-    let mut pieces = Pieces::of(code.as_bytes());
+    let bytes = code.as_bytes();
+    let mut pieces = Pieces::of(bytes);
     while let Some((start, piece)) = pieces.next() {
-        let byte = code.as_bytes()[start];
+        let byte = bytes[start];
         match piece {
             Piece::Text(taken) | Piece::Gap(taken) | Piece::Fill(taken) => {
                 let has_ended = taken.is_empty() && byte != b'"';
@@ -266,7 +271,8 @@ pub fn is_malformed(code: &str) -> bool {
             }
         }
 
-        parts.fraction = parts.fraction.step(Mark::of(byte, &code[pieces.at()..]));
+        let next = bytes.get(pieces.at()).copied();
+        parts.fraction = parts.fraction.step(Mark::of(byte, next));
         previous = Some(byte);
     }
     parts.conflict(number)

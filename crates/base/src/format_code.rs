@@ -36,7 +36,8 @@ pub fn sections(code: &str) -> ([&str; MAX_SECTIONS], usize) {
     let mut parts = [""; MAX_SECTIONS];
     let mut count = 0;
     let mut start = 0;
-    let ends = Pieces::of(code.as_bytes()).filter(|(_, piece)| *piece == Piece::SectionEnd);
+    let ends = Pieces::of_code_with(b';', code.as_bytes())
+        .filter(|(_, piece)| *piece == Piece::SectionEnd);
     for (index, _) in ends {
         parts[count] = &code[start..index];
         count += 1;
