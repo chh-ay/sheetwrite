@@ -237,6 +237,12 @@ pub(crate) struct UnknownStyle {
     pub(crate) style: u32,
 }
 
+/// A block as two. A half that it doesn't hold is `None`.
+pub(crate) struct BlockHalves {
+    pub(crate) content: Option<CellBlock>,
+    pub(crate) styles: Option<CellBlock>,
+}
+
 /// Each list has one entry per cell of the block.
 #[derive(Clone, Debug)]
 enum BlockData {
@@ -251,17 +257,23 @@ impl CellBlock {
         self.size
     }
 
-    /// As two blocks. A half that it doesn't hold is `None`.
-    pub(crate) fn into_content_and_styles(self) -> (Option<Self>, Option<Self>) {
-        let size = self.size;
-        let block = |data| Some(Self { size, data });
-        match self.data {
-            BlockData::Content(content) => (block(BlockData::Content(content)), None),
-            BlockData::Styles(styles) => (None, block(BlockData::Styles(styles))),
-            BlockData::Both(content, styles) => (
-                block(BlockData::Content(content)),
-                block(BlockData::Styles(styles)),
-            ),
+    pub(crate) fn into_halves(self) -> BlockHalves {
+        let Self { size, data } = self;
+        let (content, styles) = match data {
+            BlockData::Content(content) => (Some(content), None),
+            BlockData::Styles(styles) => (None, Some(styles)),
+            BlockData::Both(content, styles) => (Some(content), Some(styles)),
+        };
+
+        BlockHalves {
+            content: content.map(|own| Self {
+                size,
+                data: BlockData::Content(own),
+            }),
+            styles: styles.map(|own| Self {
+                size,
+                data: BlockData::Styles(own),
+            }),
         }
     }
 

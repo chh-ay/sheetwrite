@@ -6,7 +6,7 @@ use sheetwrite_base::{Axis, CellError, JsonKind};
 use crate::cell_block::builder::{
     BlockError, BlockParts, CellBlockBuilder, CellSource, NewFormula,
 };
-use crate::cell_block::{BlockCell, BlockSize, CellBlock, CellOffset};
+use crate::cell_block::{BlockCell, BlockHalves, BlockSize, CellBlock, CellOffset};
 use crate::edits::received_block::{ReceivedBlock, ReceivedBlocks};
 use crate::formula::Formula;
 use crate::record::{Fields, Input, Record};
@@ -205,10 +205,12 @@ impl CellInputs {
         } else {
             blocks.take(place)
         };
-        let parts = named.map(ReceivedBlock::into_content_and_styles);
-        let reason = match parts {
-            Ok((Some(content), styles)) => return (Self::Block(content), styles),
-            Ok((None, _)) => "names a block without content".to_owned(),
+        let reason = match named.map(ReceivedBlock::into_halves) {
+            Ok(BlockHalves {
+                content: Some(content),
+                styles,
+            }) => return (Self::Block(content), styles),
+            Ok(BlockHalves { content: None, .. }) => "names a block without content".to_owned(),
             Err(reason) => reason,
         };
         input.explain(|| reason);

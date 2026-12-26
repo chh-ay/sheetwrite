@@ -2,7 +2,7 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 
 use super::cell_input::CellInput;
 use crate::cell_block::bytes::ReadError;
-use crate::cell_block::{BlockCell, BlockSize, CellBlock, CellOffset, UnknownStyle};
+use crate::cell_block::{BlockCell, BlockHalves, BlockSize, CellBlock, CellOffset, UnknownStyle};
 use crate::problem::{Problem, ProblemCode, Problems};
 
 /// A block that came from outside, for an edit. Its styles are places in the list of that
@@ -38,8 +38,8 @@ impl ReceivedBlock {
     }
 
     /// The styles are places in the list of the edit.
-    pub(crate) fn into_content_and_styles(self) -> (Option<CellBlock>, Option<CellBlock>) {
-        self.0.into_content_and_styles()
+    pub(crate) fn into_halves(self) -> BlockHalves {
+        self.0.into_halves()
     }
 
     /// The block for a workbook that has the number `styles[n]` for the style `n` of the
