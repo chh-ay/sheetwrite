@@ -1,0 +1,170 @@
+//! Changes of tabs and of what sheets have besides their cells and objects.
+
+use super::AllowedChange;
+use crate::change::Change;
+use crate::document::DocumentChanges;
+use crate::edits::apply::Permissions;
+use crate::edits::closed_cells::{refused_by_ranges, refused_formats, refused_on_sheet};
+use crate::edits::target::Target;
+use crate::edits::workbook::{EditedSheet, ProtectedWorkbook};
+use crate::line_settings::{ColumnPatch, RowPatch};
+use crate::problem::Problem;
+use crate::sheet_protection::SheetAction;
+use crate::sheet_settings::SettingsChange;
+use crate::tabs::{Tab, TabChange};
+
+impl AllowedChange {
+    /// Locked cells are closed for their content and their format. Heights, widths, hidden
+    /// and frozen lines change neither, so beside a locked cell they can still change. A
+    /// sheet that is protected as a whole says itself what it allows.
+    ///
+    /// # Errors
+    ///
+    /// The reasons, when the sheet doesn't allow it, or a line that gets another look has
+    /// a closed cell.
+    pub(in crate::edits) fn settings(
+        sheet: &EditedSheet,
+        change: SettingsChange,
+        workbook: &dyn ProtectedWorkbook,
+        given: &Permissions,
+    ) -> Result<Self, Vec<Problem>> {
+        let mut problems: Vec<Problem> = actions_of(&change)
+            .into_iter()
+            .filter_map(|action| refused_on_sheet(sheet, action, workbook))
+            .collect();
+
+        for lines in change.restyled_lines() {
+            let area = sheet.cells.with_lines(lines);
+            let refused = refused_formats(&Target { sheet, area }, workbook, given, false);
+            problems.extend(refused.into_iter().map(|cells| cells.problem));
+        }
+        if !problems.is_empty() {
+            return Err(problems);
+        }
+
+        Ok(Self::of_this_person(Change::Document(DocumentChanges {
+            settings: vec![(sheet.sheet_id.clone(), change)],
+            ..DocumentChanges::default()
+        })))
+    }
+
+    /// `changes` are all of this sheet's tab. As in Excel, a sheet that is protected as a
+    /// whole can be removed, though its rows can't: its protection guards what is on it,
+    /// and that of the workbook guards the tabs.
+    ///
+    /// # Errors
+    ///
+    /// The reasons, when the sheet is removed and a protected range closes one of its cells.
+    pub(in crate::edits) fn tabs(
+        sheet: &EditedSheet,
+        changes: Vec<TabChange>,
+        workbook: &dyn ProtectedWorkbook,
+        given: &Permissions,
+    ) -> Result<Self, Vec<Problem>> {
+        let removes_cells = changes.iter().any(|change| match change {
+            TabChange::Remove { .. } => true,
+            // They change no cell. A sheet that is added has none yet.
+            TabChange::Add { .. }
+            | TabChange::Rename { .. }
+            | TabChange::Move { .. }
+            | TabChange::Show { .. }
+            | TabChange::Paint { .. } => false,
+        });
+        if removes_cells {
+            let all_cells = Target {
+                sheet,
+                area: sheet.cells,
+            };
+            let closed = refused_by_ranges(&all_cells, workbook, given);
+            if !closed.is_empty() {
+                return Err(closed.into_iter().map(|cells| cells.problem).collect());
+            }
+        }
+
+        Ok(Self::of_this_person(Change::Document(DocumentChanges {
+            tabs: changes,
+            ..DocumentChanges::default()
+        })))
+    }
+
+    /// Nothing on it can be closed yet.
+    pub(in crate::edits) fn new_sheet(
+        place: usize,
+        tab: Tab,
+        settings: Vec<SettingsChange>,
+    ) -> Self {
+        let sheet_id = tab.sheet_id.clone();
+        let own_settings = settings
+            .into_iter()
+            .map(|change| (sheet_id.clone(), change));
+
+        Self::of_this_person(Change::Document(DocumentChanges {
+            tabs: vec![TabChange::Add { place, tab }],
+            settings: own_settings.collect(),
+            ..DocumentChanges::default()
+        }))
+    }
+}
+
+/// What a protected sheet is asked about the change. For the look of columns, see
+/// [`refused_formats`].
+fn actions_of(change: &SettingsChange) -> Vec<SheetAction> {
+    let of_lines = |formats: Option<SheetAction>, groups: bool| {
+        let group = groups.then_some(SheetAction::GroupLines);
+        formats.into_iter().chain(group).collect()
+    };
+
+    match change {
+        SettingsChange::Rows(patches) => {
+            let formats = patches.iter().any(|(_, patch)| formats_rows(patch));
+            let groups = patches.iter().any(|(_, patch)| patch.group_depth.is_some());
+            of_lines(formats.then_some(SheetAction::FormatRows), groups)
+        }
+        SettingsChange::Columns(patches) => {
+            let formats = patches.iter().any(|(_, patch)| formats_columns(patch));
+            let groups = patches.iter().any(|(_, patch)| patch.group_depth.is_some());
+            of_lines(formats.then_some(SheetAction::FormatColumns), groups)
+        }
+
+        // The width needs the permission for columns. For the height that isn't recorded.
+        SettingsChange::LineDefaults(_) => {
+            vec![SheetAction::FormatRows, SheetAction::FormatColumns]
+        }
+        SettingsChange::Filter(_) => vec![SheetAction::Filter],
+        // Excel allows the first three on every protected sheet. Whoever may open the
+        // workbook can take a protection off.
+        SettingsChange::Frozen(_)
+        | SettingsChange::View(_)
+        | SettingsChange::PageSetup(_)
+        | SettingsChange::Protection(_) => Vec::new(),
+    }
+}
+
+/// Collapsing a group hides its rows.
+const fn formats_rows(patch: &RowPatch) -> bool {
+    let RowPatch {
+        height,
+        is_hidden,
+        group_depth: _,
+        has_collapsed_group,
+    } = patch;
+
+    height.is_some() || is_hidden.is_some() || has_collapsed_group.is_some()
+}
+
+const fn formats_columns(patch: &ColumnPatch) -> bool {
+    let ColumnPatch {
+        width,
+        width_fits_numbers,
+        is_hidden,
+        group_depth: _,
+        has_collapsed_group,
+        format: _,
+        number_locale: _,
+    } = patch;
+
+    width.is_some()
+        || width_fits_numbers.is_some()
+        || is_hidden.is_some()
+        || has_collapsed_group.is_some()
+}
