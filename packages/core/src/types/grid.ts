@@ -1356,7 +1356,8 @@ export interface GridEvents {
   "engine-failed": { error: SheetwriteError };
   /**
    * Engine families that cells wait for can't be loaded, for example without a
-   * network: `error.cause` tells why. Emitted once per outage, after a few
+   * network, or because a cache holds a file of another version: `error.cause`
+   * tells why. Emitted once per outage, after a few
    * tries; until then and after it the formulas that need them are
    * `#GETTING_DATA`. Sheetwrite tries again when the browser is back online and
    * at the next edit, and the formulas then calculate by themselves.
