@@ -8,7 +8,7 @@
 use std::ptr;
 use std::rc::Rc;
 
-use crate::calc::{Ast, Func};
+use crate::calc::{value_args, Ast, Func};
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
@@ -23,13 +23,18 @@ use super::{ast_produces_array, expand_let_ast, valid_let_name, EvalAt, EvalPass
 
 /// Each outermost LET numbers its slots from zero in tree order, nested LETs included.
 pub(crate) fn resolve_let_names(ast: &mut Ast, names: NameScope<'_>) {
+    resolve_lets(ast, names, true);
+}
+
+/// `is_whole` for the whole formula, whose result a cell takes as a value.
+fn resolve_lets(ast: &mut Ast, names: NameScope<'_>, is_whole: bool) {
     #[cfg(test)]
     if !RESOLVE_LET_NAMES.with(std::cell::Cell::get) {
         return;
     }
 
     if let Ast::Func(Func::Let, arguments, _) = ast {
-        if let_resolvable(arguments, names) {
+        if let_resolvable(arguments, names, is_whole) {
             let mut bindings = Vec::new();
             let mut next = 0;
             resolve_scope(arguments, &mut bindings, &mut next);
@@ -37,7 +42,7 @@ pub(crate) fn resolve_let_names(ast: &mut Ast, names: NameScope<'_>) {
         return;
     }
     ast.fold_children_mut(&mut |child| {
-        resolve_let_names(child, names);
+        resolve_lets(child, names, false);
         false
     });
 }
@@ -49,14 +54,66 @@ thread_local! {
 }
 
 /// Whether every LET in `args` can read its bindings through slots: its expansion succeeds, so its
-/// limits hold; every binding is a scalar computation; and nothing resolves references at run time
-/// (`OFFSET`, `INDIRECT`) or calls an analysis function, `LAMBDA` included.
-pub(crate) fn let_resolvable(arguments: &[Ast], names: NameScope<'_>) -> bool {
+/// limits hold; every binding is a scalar computation; nothing resolves references at run time
+/// (`OFFSET`, `INDIRECT`) or calls an analysis function, `LAMBDA` included; and no use tells a cell
+/// from its value, because a slot holds a value.
+fn let_resolvable(arguments: &[Ast], names: NameScope<'_>, as_value: bool) -> bool {
     expand_let_ast(arguments).is_ok()
         && arguments
             .iter()
             .all(|argument| !ast_contains_runtime_ref(argument, names))
         && lets_have_scalar_bindings(arguments, names)
+        && let_reads_values(arguments, as_value, &mut Vec::new(), names)
+}
+
+/// Whether each use of a name that may be a cell, such as `x` in `LET(x,IF(A1>0,B1,C1),x*2)`, reads
+/// its value. `ROW(x)` and `COUNTA(x)` read the cell. `cells` has the names of the enclosing LETs.
+fn let_reads_values(
+    arguments: &[Ast],
+    as_value: bool,
+    cells: &mut Vec<String>,
+    names: NameScope<'_>,
+) -> bool {
+    let enclosing = cells.len();
+    let (pairs, result) = arguments.as_chunks::<2>();
+    for [name, expression] in pairs {
+        if !reads_values(expression, true, cells, names) {
+            return false;
+        }
+
+        let may_be_cell =
+            can_be_reference(expression, names) || !reads_values(expression, false, cells, names);
+        if let (true, Ast::Name(text)) = (may_be_cell, name) {
+            cells.push(text.to_string());
+        }
+    }
+    let reads = result
+        .iter()
+        .all(|expression| reads_values(expression, as_value, cells, names));
+    cells.truncate(enclosing);
+    reads
+}
+
+/// `as_value` when only the value of `ast` counts where it stands.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other node takes the values of its children"
+)]
+fn reads_values(ast: &Ast, as_value: bool, cells: &mut Vec<String>, names: NameScope<'_>) -> bool {
+    match ast {
+        Ast::Name(used) => as_value || !cells.iter().any(|cell| cell.eq_ignore_ascii_case(used)),
+        Ast::Func(Func::Let, arguments, _) => let_reads_values(arguments, as_value, cells, names),
+        Ast::Func(func, arguments, _) => arguments.iter().enumerate().all(|(index, argument)| {
+            let takes_value = match func {
+                Func::If => index == 0 || as_value,
+                Func::Ifs | Func::Switch | Func::Choose => as_value,
+                Func::IfError | Func::IfNa => true,
+                other => value_args(*other).takes(index),
+            };
+            reads_values(argument, takes_value, cells, names)
+        }),
+        _ => !ast.any_child(&mut |child| !reads_values(child, true, cells, names)),
+    }
 }
 
 /// Whether every binding is scalar and nothing outside the core function set is called.
@@ -160,15 +217,29 @@ fn scalar_operand(ast: &Ast, names: NameScope<'_>) -> bool {
 }
 
 /// Whether `call` is a scalar to every shape check, so a name bound to it reads like the call
-/// itself: no call that can give cells, none that produces an array, no LET, no analysis function,
-/// and no argument with a LET that cannot resolve.
+/// itself: no call that can give several cells or that shape checks see through, none that produces
+/// an array, no analysis function, and no argument with a LET that cannot resolve.
 fn call_has_scalar_result(call: &Ast, names: NameScope<'_>) -> bool {
     let Ast::Func(func, arguments, _) = call else {
         return false;
     };
-    !matches!(func, Func::Analysis(_) | Func::Let)
-        && !can_be_reference(call, names)
-        && !ast_produces_array(call, super::Shapes::top(names))
+    if matches!(
+        func,
+        Func::Analysis(_)
+            | Func::Intersect
+            | Func::Union
+            | Func::Index
+            | Func::Choose
+            | Func::Offset
+            | Func::Indirect
+            | Func::RangeOp
+            | Func::TrimRef(_)
+            | Func::AnchorArray
+            | Func::Let
+    ) {
+        return false;
+    }
+    !ast_produces_array(call, super::Shapes::top(names))
         && arguments
             .iter()
             .all(|argument| nested_lets_scalar(argument, names))
@@ -734,25 +805,28 @@ mod tests {
             "=LET(x,A1*$C$1,y,x+1,z,y*x,x+y+z)",
             "=LET(x,2,LET(y,3,x*y))",
             "=LET(x,1/0,x+1)",
-            "=LET(x,IF(A1>1,2,A3*2),x+1)",
+            "=LET(v,XLOOKUP(2,A1:A3,A1:A3),v*10)",
+            "=LET(x,IF(A1>1,A2,A3),x*2+ROUND(x,1))",
+            "=LET(x,IF(A1>1,A2,A3),y,IF(x>5,x,0),y+1)",
+            "=LET(x,IF(A1>1,A2,A3),x)",
             "=LET(x,1,x,2,x+10)",
             "=LET(x,2,SUM(A1:A3)*x)",
             "=LET(s,SUM(A1:A3),r,ROUND(s/7,2),s+r)",
             "=LET(x,SUM(A1:A3),LET(y,ROUND(x/7,3),x+y))",
         ] {
-            assert!(let_resolvable(&let_args(source), names), "{source}");
+            assert!(let_resolvable(&let_args(source), names, true), "{source}");
         }
         for source in [
             "=LET(x,A1:A3,SUM(x))",
             "=LET(x,A1,x+1)",
-            // These give a cell, and `ROW(x)` or `COUNTA(x)` tells it from its value.
-            "=LET(x,XLOOKUP(2,A1:A3,A1:A3),x+1)",
-            "=LET(x,IF(A1>1,A2,A3),x+1)",
+            "=LET(x,XLOOKUP(2,A1:A3,A1:A3),ROW(x))",
+            "=LET(x,IF(A1>1,A2,A3),x+SUM(x))",
+            "=LET(x,IF(A1>1,A2,A3),y,IF(x>5,x,0),COUNTA(y))",
             "=LET(x,SEQUENCE(3),x)",
             "=LET(x,2,LET(y,A1:A3,SUM(y)*x))",
             "=LET(x,1,OFFSET(A1,1,1)+x)",
         ] {
-            assert!(!let_resolvable(&let_args(source), names), "{source}");
+            assert!(!let_resolvable(&let_args(source), names, true), "{source}");
         }
     }
 
@@ -790,6 +864,8 @@ mod tests {
         "=LET(v,XLOOKUP(2,A1:A3,A1:C3),SUM(v))",
         "=LET(v,VLOOKUP(3,A1:C3,1,FALSE),m,MATCH(2,A1:A3,0),v+m)",
         "=LET(c,IF(A1>1,A2,A3),e,IFERROR(1/0,7),c+e)",
+        "=LET(c,IF(A1>1,A2,E5),d,IF(c>5,c,E4),IFERROR(d,1)&ISBLANK(c)&LEN(d))",
+        "=LET(c,IF(A1>1,A2,E5),c)",
         "=LET(n,LEN(B1),t,TEXT(A3,\"0.0\"),j,CONCAT(B1,B2),n&t&j)",
         // A volatile binding is evaluated once per evaluation of its LET.
         "=LET(r,RAND(),r-r)",
