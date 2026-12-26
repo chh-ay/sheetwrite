@@ -346,4 +346,24 @@ describe("engine families", () => {
       store.dispose();
     }
   });
+
+  it("loads what a saved document needs when it opens, before anybody edits", async () => {
+    expect(isEngineFamilyLoaded("array")).toBe(false);
+    const blank = new SheetwriteStore(makeWorkbook(2));
+    const addr = { sheet: "s1", row: 0, col: 0 };
+    blank.applyTransaction({
+      patches: [{ op: "set", addr, value: { kind: "formula", src: "=LATER" } }],
+    });
+    const saved = JSON.stringify(blank.exportSnapshot()).replace("=LATER", "=SUM(SEQUENCE(4))");
+    blank.dispose();
+
+    const store = SheetwriteStore.fromSnapshot(JSON.parse(saved));
+    try {
+      expect(store.getCell(addr).resolved).toBe(LOADING);
+      await family_arrival(store);
+      expect(store.getCell(addr).resolved).toBe(10);
+    } finally {
+      store.dispose();
+    }
+  });
 });

@@ -54,7 +54,7 @@ grid.styleRange(range, {
 const workbook: Workbook = { ...rest, plainStyle: { alignment: { vertical: "center" } } };
 ```
 
-**Breaking:** 0.9.0 doesn't open workbooks, edits or version histories that 0.8 or older saved. Save each workbook as an XLSX file with 0.8 and open that file. Everything in it comes along except the format of column headers (`headerStyle`), which the import's warnings name. `schemaVersion` in a snapshot is now `2`; one with `1` is refused with a message that says this.
+**Breaking:** 0.9.0 doesn't open workbooks, edits or version histories that 0.8 or older saved. Save each workbook as an XLSX file with 0.8 and open that file. Values, formulas, rules, charts, PivotTables and nearly all formats come along. These don't: the format of column headers (`headerStyle`) and number formats in conditional formats, which the import's warnings name, and colors that aren't written as `#rrggbb`, such as `red`, which 0.8 leaves out of the file without a warning. A border of width 3 gets width 2, and a date column without a number format now shows dates. Keep the old workbook until you have looked at the new one. `schemaVersion` in a snapshot is now `2`; one with `1` is refused with a message that says this.
 
 **Also breaking:**
 

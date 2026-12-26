@@ -7,7 +7,7 @@
 
 import type { PivotDefinition, WorkbookSnapshot } from "@sheetwrite/core";
 
-import { type Model, type ModelAggregation, type ModelImplicitMeasure } from "./item-data.js";
+import { type ModelAggregation, type ModelImplicitMeasure, type ModelNames } from "./item-data.js";
 import type { ModelPivot, ModelPivotField, ModelPivotValue } from "./model-pivot.js";
 
 /** Definition properties an OLAP model pivot writes; any other one keeps the pivot in metadata. */
@@ -57,7 +57,7 @@ class PivotResolver {
   private readonly taken = new Set<string>();
 
   constructor(
-    private readonly model: Model,
+    private readonly model: ModelNames,
     private readonly positions: ReadonlyMap<string, number>,
     private readonly measureNames: ReadonlyMap<string, string>,
   ) {
@@ -88,13 +88,17 @@ class PivotResolver {
     const dated =
       column.type === "date" && (kind.aggregation === "Min" || kind.aggregation === "Max");
     if (!numeric && !dated && kind.aggregation !== "Count") return undefined;
-    const existing = this.implicit.find(
-      (measure) =>
-        measure.table === field.table &&
-        measure.column === field.column &&
-        measure.aggregation === kind.aggregation,
-    );
+    const same = (measure: ModelImplicitMeasure) =>
+      measure.table === field.table &&
+      measure.column === field.column &&
+      measure.aggregation === kind.aggregation;
+    const existing = this.implicit.find(same);
     if (existing) return existing.name;
+    if (this.model.implicitMeasures) {
+      const in_model = this.model.implicitMeasures.find(same);
+      if (in_model) this.implicit.push(in_model);
+      return in_model?.name;
+    }
     // Excel numbers a caption another name already has: Sum of Amount 2.
     let name = `${kind.prefix} ${column.name}`;
     for (let suffix = 2; this.taken.has(name.toLowerCase()); suffix++) {
@@ -202,7 +206,7 @@ class PivotResolver {
 /** The model pivots of `snapshot` against `model`. */
 export function planModelPivots(
   snapshot: WorkbookSnapshot,
-  model: Model,
+  model: ModelNames,
   positions: ReadonlyMap<string, number>,
 ): ModelPivotPlan {
   const measure_names = new Map(
