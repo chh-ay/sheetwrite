@@ -41,7 +41,9 @@ pub(super) fn index_selects_whole_axis(arguments: &[Ast]) -> bool {
         Some(Ast::Str(text)) => {
             number_from_text(text).is_ok_and(|number| almost_whole(number) == 0.0)
         }
-        _ => static_integer(position) == Some(0),
+        // They count from 1.
+        None | Some(Ast::Func(Func::Match | Func::XMatch, ..)) => false,
+        Some(_) => static_integer(position).is_none_or(|number| number == 0),
     };
 
     is_whole(arguments.get(ROW_ARG))
