@@ -75,7 +75,11 @@ export {
   validatePlainWorkbookSnapshot,
   validateWorkbookSnapshot,
 } from "./document-protocol.js";
-export { DEFAULT_SNAPSHOT_RESOURCE_LIMITS } from "./snapshot-limits.js";
+export {
+  columnsThatFit,
+  DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
+  rowsThatFit,
+} from "./snapshot-limits.js";
 export { borrowEngine } from "./engine.js";
 export { errorMessage } from "./error-text.js";
 export { isSheetwriteError, SheetwriteError } from "./errors.js";

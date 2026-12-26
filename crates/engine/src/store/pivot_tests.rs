@@ -5,6 +5,7 @@
 
 use super::pivots::STATUS_STRIDE;
 use super::*;
+use payload::FirstValueFilter;
 
 mod getpivotdata_tests;
 mod layout_tests;
@@ -13,9 +14,7 @@ mod payload;
 mod related_tests;
 mod show_as_tests;
 mod update_tests;
-use payload::FirstValueFilter;
-pub(super) use payload::ModelSource;
-pub(super) use payload::PivotPayload;
+pub(super) use payload::{ModelSource, PivotPayload};
 
 // Wire codes of `setPivots` (see `CellStore::set_pivots`), pinned here so the
 // tests fail when the format changes.
@@ -113,6 +112,13 @@ pub(crate) fn fixture(rows: usize) -> (CellStore, u32, u32) {
     store.commit_sources();
 
     (store, source, output)
+}
+
+/// Fills cells of `output` from A1 on.
+pub(crate) fn make_fixture_pivot(store: &mut CellStore, source: u32, output: u32) {
+    let pivot = fixture_pivot(source, 12, &[SUM]);
+    assert!(store.set_pivots(output, &pivot.numbers(), vec!["pivot".into()]));
+    store.recompute(output);
 }
 
 /// Installs the fixture pivot at A1 of `output` and requires its output.

@@ -395,11 +395,12 @@ fn counts_the_filled_cells_of_all_sheets_and_not_the_empty_ones() {
 fn formulas_use_the_names_of_the_file() {
     let names = "<definedName name=\"Rate\">Sheet2!$A$1</definedName>\
          <definedName name=\"Doubled\">Rate*2</definedName>\
+         <definedName name=\"_sheetwrite_marks_1a_1\" hidden=\"1\">Sheet2!$A$1</definedName>\
          <definedName name=\"Own\" localSheetId=\"1\">Sheet1!$A$1</definedName>";
     let file = write_workbook_with(
         &[
             "<row r=\"1\"><c r=\"A1\"><f>Rate+1</f></c><c r=\"B1\"><f>Doubled</f></c>\
-             <c r=\"C1\"><f>Own</f></c></row>",
+             <c r=\"C1\"><f>Own</f></c><c r=\"D1\"><f>_sheetwrite_marks_1a_1</f></c></row>",
             "<row r=\"1\"><c r=\"A1\"><v>4</v></c><c r=\"B1\"><f>Own</f></c></row>",
         ],
         &Extras {
@@ -410,10 +411,10 @@ fn formulas_use_the_names_of_the_file() {
 
     let (store, attached) = load(file);
     assert_eq!(problems(&attached), []);
-    let first: Vec<String> = (0..3)
+    let first: Vec<String> = (0..4)
         .map(|column| shown(&store, attached.sheets[0], 0, column))
         .collect();
-    assert_eq!(first, ["5", "8", "#NAME?"]);
+    assert_eq!(first, ["5", "8", "#NAME?", "#NAME?"]);
     assert_eq!(shown(&store, attached.sheets[1], 0, 1), "5");
 }
 

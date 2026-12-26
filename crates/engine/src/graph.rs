@@ -9,8 +9,7 @@ use crate::eval::{build_dep_index, DepIndex};
 use crate::formula_slots::{FormulaId, FormulaStore};
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
-use crate::transfer::Writer;
-use crate::transfer::{Reader, TransferResult};
+use crate::transfer::{Reader, TransferResult, Writer};
 use crate::types::{AbsCellKey, CellKey, FormulaEntry};
 use sheetwrite_base::Area;
 

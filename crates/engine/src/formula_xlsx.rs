@@ -12,6 +12,15 @@ use crate::eval::{gives_several, Shapes};
 use crate::formula_tokens::{lex_tolerant, Spanned};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::{Bindings, NameScope, NamesByValues, NamesOnSheet};
+use name_uses::{NameUses, OtherNames};
+use old_style_reading::LegacyReading;
+use prefixes::{
+    future_prefix, is_eta_lambda, strip_optional_prefix, strip_prefix, OPTIONAL_PREFIX,
+};
+use table_references::{
+    bare_table_at, row_of_column, table_ref_from_xlsx, table_ref_to_xlsx, FormulaTables,
+};
+use trim_refs::{trim_ref_from_xlsx, trim_ref_to_xlsx, Respelled};
 
 /// The error of a batch with more sources than a `u32` index counts.
 const TOO_MANY_SOURCES: &str = "XLSX formula batch has too many sources";
@@ -24,16 +33,6 @@ mod table_references;
 mod trim_refs;
 
 pub(crate) use linked_workbooks::renamed_workbooks;
-
-use name_uses::{NameUses, OtherNames};
-use old_style_reading::LegacyReading;
-use prefixes::{
-    future_prefix, is_eta_lambda, strip_optional_prefix, strip_prefix, OPTIONAL_PREFIX,
-};
-use table_references::{
-    bare_table_at, row_of_column, table_ref_from_xlsx, table_ref_to_xlsx, FormulaTables,
-};
-use trim_refs::{trim_ref_from_xlsx, trim_ref_to_xlsx, Respelled};
 
 fn identifier<'a>(token: &'a Spanned<'_>) -> Option<&'a str> {
     match &token.tok {

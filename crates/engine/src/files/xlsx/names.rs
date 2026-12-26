@@ -25,8 +25,9 @@ enum Reading<'a> {
 
 fn read_name(name: &DefinedName) -> Reading<'_> {
     let Some(built_in) = name.name.strip_prefix(BUILT_IN) else {
-        let is_of_query = name.is_hidden && is_query_name(&name.name);
-        return if is_of_query {
+        let is_derived =
+            name.is_hidden && (is_query_name(&name.name) || name.name.starts_with(MARKS));
+        return if is_derived {
             Reading::Derived
         } else {
             Reading::Name(&name.name)
@@ -40,6 +41,10 @@ fn read_name(name: &DefinedName) -> Reading<'_> {
         _ => Reading::Unsupported,
     }
 }
+
+/// Lists the cells that the data in Sheetwrite's own hidden sheet belongs to, so that they move along
+/// in another program.
+const MARKS: &str = "_sheetwrite_marks_";
 
 /// Excel makes these itself for each query table and each connection of the data model.
 fn is_query_name(name: &str) -> bool {

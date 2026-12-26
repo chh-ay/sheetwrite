@@ -3,6 +3,7 @@ use sheetwrite_document::{
     BlockCell, CellBlock, CellOffset, DocumentObject, Link, ObjectType, SheetArea, SheetId,
 };
 
+use super::room::corners;
 use crate::cell_area::area_between;
 use crate::cells::{payload_num, payload_str_id};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -22,17 +23,6 @@ pub(super) fn cells_of(area: Area) -> impl Iterator<Item = (u32, u32)> {
     columns.flat_map(move |column| rows.clone().map(move |row| (row, column)))
 }
 
-fn places_of(area: Area) -> [usize; 4] {
-    let (first, last) = (area.first(), area.last());
-    [
-        first.row.index(),
-        first.col.index(),
-        last.row.index(),
-        last.col.index(),
-    ]
-    .map(usize_from_u32)
-}
-
 const fn link(object: &DocumentObject) -> Option<&Link> {
     if let DocumentObject::Link(own) = object {
         Some(own)
@@ -44,7 +34,7 @@ const fn link(object: &DocumentObject) -> Option<&Link> {
 impl CellStore {
     pub(super) fn first_cell_not_loaded(&self, area: &SheetArea) -> Option<CellPos> {
         let data = self.sheet_data(area)?;
-        let [r0, c0, r1, c1] = places_of(area.area);
+        let [r0, c0, r1, c1] = corners(area.area);
         if data.cells.range_fully_loaded(r0, c0, r1, c1) {
             return None;
         }
@@ -64,7 +54,7 @@ impl CellStore {
         let Some(data) = self.sheet_data(area) else {
             return false;
         };
-        let [r0, c0, r1, c1] = places_of(area.area);
+        let [r0, c0, r1, c1] = corners(area.area);
 
         data.cells.range_fully_loaded(r0, c0, r1, c1)
             && (c0..=c1).all(|column| {
@@ -155,7 +145,7 @@ impl CellStore {
         sheet_id: &SheetId,
         area: Area,
     ) -> impl Iterator<Item = (u32, u32)> + '_ {
-        let [r0, c0, r1, c1] = places_of(area);
+        let [r0, c0, r1, c1] = corners(area);
         let sheet = self.tabs.with_id(sheet_id);
         let data = sheet.and_then(|handle| self.sheets.get(handle.index()));
 

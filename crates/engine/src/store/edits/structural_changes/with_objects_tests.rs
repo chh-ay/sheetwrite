@@ -2,8 +2,8 @@
 
 use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, Shift};
 use sheetwrite_document::{
-    from_json, Change, MadeBy, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope,
-    ObjectType, SheetId,
+    from_json, Change, MadeBy, MoveChange, ObjectChange, ObjectChanges, ObjectId, ObjectKey,
+    ObjectScope, ObjectType, SheetId,
 };
 
 use super::tests::{everything, shift_on};
@@ -66,10 +66,10 @@ fn without_table(id: &str) -> Change {
 fn cut_onto_the_other(first_column: usize) -> Change {
     let source = Area::new(at(1, first_column), at(4, first_column + 1));
     let cut = Cut::new(source, at(1, 3)).unwrap();
-    Change::Shift {
+    Change::Move(MoveChange::Shift {
         sheet: SheetId::new("s1").unwrap(),
         shift: Shift::Cut(cut),
-    }
+    })
 }
 
 #[test]
