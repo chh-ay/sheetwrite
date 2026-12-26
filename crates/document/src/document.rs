@@ -812,22 +812,29 @@ impl Document {
     /// The settings follow their rows and columns. Returns what an undo has to change
     /// after it has moved the cells back.
     pub fn move_settings(&mut self, moved: &MovedCells<'_>) -> Vec<(SheetId, SettingsChange)> {
-        let (sheet_id, undo) = if let Some((sheet_id, shift)) = moved.shift_on_sheet() {
-            let undo = self.with_settings_of(sheet_id, |settings| settings.shift(shift));
-            (sheet_id, undo)
-        } else if let Some(between) = moved.cut_between_sheets() {
-            let (target_id, cut) = (between.target_id, between.cut);
-            let taken = self.with_settings_of(between.source_id, |settings| settings.cut(cut));
-            let undo = self.with_settings_of(target_id, |settings| settings.paste(cut, taken));
-            (target_id, undo)
-        } else {
-            // A sort leaves the settings where they are.
-            return Vec::new();
+        let on_sheet = |sheet_id: &SheetId, undo: Vec<SettingsChange>| {
+            let changes = undo.into_iter();
+            changes
+                .map(|change| (sheet_id.clone(), change))
+                .collect::<Vec<_>>()
         };
 
-        undo.into_iter()
-            .map(|change| (sheet_id.clone(), change))
-            .collect()
+        if let Some((sheet_id, shift)) = moved.shift_on_sheet() {
+            let undo = self.with_settings_of(sheet_id, |settings| settings.shift(shift));
+            on_sheet(sheet_id, undo)
+        } else if let Some(between) = moved.cut_between_sheets() {
+            let (source_id, target_id, cut) = (between.source_id, between.target_id, between.cut);
+            let (taken, undo_at_source) =
+                self.with_settings_of(source_id, |settings| settings.cut(cut));
+            let undo = self.with_settings_of(target_id, |settings| settings.paste(cut, taken));
+
+            let mut all = on_sheet(target_id, undo);
+            all.extend(on_sheet(source_id, undo_at_source));
+            all
+        } else {
+            // A sort leaves the settings where they are.
+            Vec::new()
+        }
     }
 
     fn changes_of_move(

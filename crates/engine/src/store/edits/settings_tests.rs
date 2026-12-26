@@ -59,6 +59,48 @@ fn rows_get_a_height_and_are_hidden_also_beside_a_locked_cell() {
     assert_eq!(settings(&store), SheetSettings::default());
 }
 
+#[test]
+fn rows_are_grouped_and_a_group_closes_when_edits_together_hide_all_of_it() {
+    let mut store = store();
+    let edit = |target: &str, layout: &str| {
+        format!(r#"{{"action":"setRowLayout","target":"Data!{target}",{layout}}}"#)
+    };
+    let group = format!(
+        "[{},{}]",
+        edit("3:6", r#""groupDepth":1"#),
+        edit("4:5", r#""groupDepth":2"#)
+    );
+    let (_, grouped) = apply(&mut store, &group);
+    let depth_of = |number: u32| row(&store, number).group_depth.map_or(0, |own| own.get());
+    let depths = [2, 3, 4, 5, 6, 7].map(depth_of);
+    assert_eq!(depths, [0, 1, 2, 2, 1, 0]);
+
+    let hide = format!(
+        "[{},{}]",
+        edit("3:4", r#""hidden":true"#),
+        edit("5:6", r#""hidden":true"#)
+    );
+    let (result, closed) = apply(&mut store, &hide);
+    assert_eq!(result.status, EditStatus::Changed);
+    assert!(row(&store, 7).has_collapsed_group);
+    assert!(!row(&store, 6).has_collapsed_group, "the inner one is open");
+
+    let undo = closed.unwrap().changes.undo;
+    store.make_confirmed(undo.changes()).unwrap();
+    assert_eq!(row(&store, 7), RowSettings::default());
+
+    let (_, ungrouped) = apply(
+        &mut store,
+        &format!("[{}]", edit("3:6", r#""groupDepth":null"#)),
+    );
+    assert_eq!(settings(&store), SheetSettings::default());
+    for step in [ungrouped, grouped] {
+        let undo = step.unwrap().changes.undo;
+        store.make_confirmed(undo.changes()).unwrap();
+    }
+    assert_eq!(settings(&store), SheetSettings::default());
+}
+
 /// The default font has 11 points, then 22. A digit is twice as wide in it.
 #[test]
 fn columns_get_a_width_in_digits_of_the_default_font() {

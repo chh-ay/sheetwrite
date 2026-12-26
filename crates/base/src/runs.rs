@@ -217,6 +217,19 @@ impl Runs {
         run.map_or(0, |found| found.number)
     }
 
+    /// All lines around this one with the same number, and that number.
+    #[must_use]
+    pub fn run_at(&self, line: u32) -> (Range<u32>, u32) {
+        let block = &self.blocks()[block_at(self.blocks(), line)];
+        let place = block.place(line);
+        let Some(run) = block.runs.get(place) else {
+            return (self.end()..u32::MAX, 0);
+        };
+
+        let start = block.start + block.run_start(place);
+        (start..block.start + run.end, run.number)
+    }
+
     /// All of `lines` in order, those with 0 too.
     pub fn runs_in(&self, lines: Range<u32>) -> impl Iterator<Item = (Range<u32>, u32)> + '_ {
         let first_block = block_at(self.blocks(), lines.start);

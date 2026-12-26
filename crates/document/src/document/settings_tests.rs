@@ -13,7 +13,7 @@ use crate::line_runs::LineRuns;
 use crate::line_settings::{ColumnPatch, HeightInPoints, HeightSource, RowHeight, RowPatch};
 use crate::line_settings::{GroupDepth, WidthInDigits};
 use crate::link::LinkTarget;
-use crate::moved_cells::MovedCells;
+use crate::moved_cells::{MadeBy, MovedCells};
 use crate::named_view::{
     NamedView, SheetCondition, SheetConditions, SheetViewFilter, ViewFilter, ViewFilters,
 };
@@ -446,6 +446,52 @@ impl Random {
         };
 
         Cut::new(source, to).unwrap()
+    }
+}
+
+/// One hides the last visible row, the other makes the group. The server takes them in
+/// one order, and each person has made the own change first.
+#[test]
+fn a_group_that_two_people_close_together_is_closed_for_both() {
+    let of_rows = |first: u32, last: u32, patch: RowPatch| {
+        let lines = Lines::between(Axis::Row, first, last).unwrap();
+        settings_change("s1", SettingsChange::Rows(LineRuns::alike([lines], patch)))
+    };
+    let hide = |first, last| {
+        let patch = RowPatch {
+            is_hidden: Some(true),
+            ..RowPatch::default()
+        };
+        of_rows(first, last, patch)
+    };
+    let group = || {
+        let patch = RowPatch {
+            group_depth: Some(GroupDepth::new(1)),
+            ..RowPatch::default()
+        };
+        of_rows(2, 5, patch)
+    };
+
+    for in_order in [[hide(5, 5), group()], [group(), hide(5, 5)]] {
+        let mut start = two_sheets();
+        start.change_as_this_person(hide(2, 4)).unwrap();
+
+        let screens = [0, 1].map(|own: usize| {
+            let mut screen = start.clone();
+            let undo = screen.change_as_this_person(in_order[own].clone()).unwrap();
+            screen.change_as_this_person(undo).unwrap();
+            assert_eq!(screen, start);
+
+            for (place, change) in in_order.iter().enumerate() {
+                let made_by = [MadeBy::Peer, MadeBy::ThisPerson][usize::from(place == own)];
+                screen.change_made_by(change.clone(), made_by).unwrap();
+            }
+            screen
+        });
+
+        assert_eq!(screens[0], screens[1]);
+        let rows = &screens[0].settings(&sheet("s1")).unwrap().rows;
+        assert!(rows.get(6).unwrap().has_collapsed_group);
     }
 }
 

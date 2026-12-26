@@ -1,6 +1,6 @@
 use sheetwrite_base::Axis;
 
-use crate::line_runs::{LineSettings, LineValue};
+use crate::line_runs::{GroupedLine, LineSettings, LineValue};
 use crate::record::{choice, decimal_number, record, whole_number};
 use crate::record::{Fields, Input, ObjectWriter, Record};
 use crate::style::{Style, POINTS_PER_PIXEL};
@@ -139,6 +139,35 @@ macro_rules! line_settings {
                     is_hidden: false,
                     has_collapsed_group: false,
                     ..self.clone()
+                }
+            }
+        }
+
+        impl GroupedLine for $settings {
+            fn depth(&self) -> u8 {
+                self.group_depth.map_or(0, GroupDepth::get)
+            }
+
+            fn is_hidden(&self) -> bool {
+                self.is_hidden
+            }
+
+            fn has_mark(&self) -> bool {
+                self.has_collapsed_group
+            }
+
+            fn changes_groups(patch: &$patch) -> bool {
+                patch.is_hidden.is_some() || patch.group_depth.is_some()
+            }
+
+            fn sets_mark(patch: &$patch) -> bool {
+                patch.has_collapsed_group.is_some()
+            }
+
+            fn with_mark(patch: $patch, has_mark: bool) -> $patch {
+                $patch {
+                    has_collapsed_group: Some(has_mark),
+                    ..patch
                 }
             }
         }

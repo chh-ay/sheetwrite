@@ -1,3 +1,8 @@
+mod closed_groups;
+
+pub use closed_groups::GroupedLine;
+pub(crate) use closed_groups::SummaryPlace;
+
 use std::ops::Range;
 
 use rustc_hash::FxHashMap;

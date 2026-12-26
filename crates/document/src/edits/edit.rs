@@ -264,9 +264,10 @@ fn given<T: Record>(fields: &Fields<'_, '_>, name: &'static str) -> Option<T> {
     fields.has(name).then(|| fields.field(name))
 }
 
-/// `heightInPixels` is `null` for a row that is to fit its text again.
+/// `heightInPixels` is `null` for a row that is to fit its text again, and `groupDepth`
+/// for one in no group. A group is closed by hiding its rows.
 fn row_patch(fields: &Fields<'_, '_>) -> RowPatch {
-    let (height, hidden) = ("heightInPixels", "hidden");
+    let (height, hidden, depth) = ("heightInPixels", "hidden", "groupDepth");
     let new_height = || {
         let pixels: Option<HeightInPixels> = fields.field(height);
         pixels.map(|given| RowHeight {
@@ -278,6 +279,7 @@ fn row_patch(fields: &Fields<'_, '_>) -> RowPatch {
     RowPatch {
         height: fields.has(height).then(new_height),
         is_hidden: fields.has(hidden).then(|| fields.field(hidden)),
+        group_depth: fields.has(depth).then(|| fields.field(depth)),
         ..RowPatch::default()
     }
 }
@@ -364,7 +366,7 @@ impl Edit {
                 }
             }
             EditAction::SetRowLayout => {
-                let names = ["action", "target", "heightInPixels", "hidden"];
+                let names = ["action", "target", "heightInPixels", "hidden", "groupDepth"];
                 let fields = Fields::open(input, &names);
                 Self::SetRowLayout {
                     target: fields.field("target"),
@@ -377,6 +379,7 @@ impl Edit {
                     "target",
                     "widthInPixels",
                     "hidden",
+                    "groupDepth",
                     "numberLocale",
                 ];
                 let fields = Fields::open(input, &names);
@@ -385,6 +388,7 @@ impl Edit {
                     width: NewWidth::from_fields(&fields),
                     patch: ColumnPatch {
                         is_hidden: given(&fields, "hidden"),
+                        group_depth: given(&fields, "groupDepth"),
                         number_locale: given(&fields, "numberLocale"),
                         ..ColumnPatch::default()
                     },

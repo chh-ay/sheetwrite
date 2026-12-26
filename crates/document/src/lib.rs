@@ -321,6 +321,7 @@ pub use json_answers::refusal_answer;
 pub use json_answers::shifted_areas;
 pub use json_answers::ChangeError;
 pub use layer::Layer;
+pub use line_runs::GroupedLine;
 pub use line_runs::LineRuns;
 pub use line_runs::LineSettings;
 pub use line_runs::LineValue;

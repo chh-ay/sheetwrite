@@ -1,7 +1,7 @@
 use sheetwrite_base::{Axis, Cut, LineShift, Lines, Shift};
 
 use crate::frozen_panes::FrozenPanes;
-use crate::line_runs::LineRuns;
+use crate::line_runs::{LineRuns, SummaryPlace};
 use crate::line_settings::{
     ColumnPatch, ColumnSettings, HeightInPoints, RowPatch, RowSettings, WidthInDigits,
 };
@@ -121,17 +121,37 @@ pub(crate) struct CutSettings {
     columns: Option<LineRuns<ColumnSettings>>,
 }
 
+impl LineDefaults {
+    const fn summary_row(&self) -> SummaryPlace {
+        if self.sums_up_above {
+            SummaryPlace::Before
+        } else {
+            SummaryPlace::After
+        }
+    }
+
+    const fn summary_column(&self) -> SummaryPlace {
+        if self.sums_up_at_the_left {
+            SummaryPlace::Before
+        } else {
+            SummaryPlace::After
+        }
+    }
+}
+
 impl SheetSettings {
     /// Returns the change that undoes this one; `None` when nothing is
     /// different.
     pub(crate) fn change(&mut self, change: SettingsChange) -> Option<SettingsChange> {
         match change {
             SettingsChange::Rows(patches) => {
-                let undo = self.rows.change(&patches);
+                let place = self.line_defaults.summary_row();
+                let undo = self.rows.change_with_groups(&patches, place);
                 (!undo.is_empty()).then_some(SettingsChange::Rows(undo))
             }
             SettingsChange::Columns(patches) => {
-                let undo = self.columns.change(&patches);
+                let place = self.line_defaults.summary_column();
+                let undo = self.columns.change_with_groups(&patches, place);
                 (!undo.is_empty()).then_some(SettingsChange::Columns(undo))
             }
             SettingsChange::LineDefaults(defaults) => {
@@ -214,10 +234,7 @@ impl SheetSettings {
         let back = shift.reversed();
         match shift {
             Shift::Lines(lines) => self.shift_lines(lines, &mut undo),
-            Shift::Cut(cut) => {
-                let cut_settings = self.cut(cut);
-                undo.extend(self.paste(cut, cut_settings));
-            }
+            Shift::Cut(cut) => self.cut_and_paste(cut, &mut undo),
             Shift::Part(_) => {}
         }
 
@@ -241,14 +258,36 @@ impl SheetSettings {
         undo
     }
 
+    /// Only whole rows and columns take their settings along, as in Excel.
+    fn cut_and_paste(&mut self, cut: Cut, undo: &mut Vec<SettingsChange>) {
+        let [source, target] = [cut.source(), cut.target()]
+            .map(|area| [area.lines(Axis::Row), area.lines(Axis::Column)]);
+        if source[1].is_whole_sheet() {
+            let place = self.line_defaults.summary_row();
+            let lost = self
+                .rows
+                .cut_and_paste_with_groups(source[0], target[0], place);
+            undo.extend((!lost.is_empty()).then_some(SettingsChange::Rows(lost)));
+        }
+        if source[0].is_whole_sheet() {
+            let place = self.line_defaults.summary_column();
+            let lost = self
+                .columns
+                .cut_and_paste_with_groups(source[1], target[1], place);
+            undo.extend((!lost.is_empty()).then_some(SettingsChange::Columns(lost)));
+        }
+    }
+
     fn shift_lines(&mut self, shift: LineShift, undo: &mut Vec<SettingsChange>) {
         match shift.axis() {
             Axis::Row => {
-                let lost = self.rows.shift(shift);
+                let place = self.line_defaults.summary_row();
+                let lost = self.rows.shift_with_groups(shift, place);
                 undo.extend((!lost.is_empty()).then_some(SettingsChange::Rows(lost)));
             }
             Axis::Column => {
-                let lost = self.columns.shift(shift);
+                let place = self.line_defaults.summary_column();
+                let lost = self.columns.shift_with_groups(shift, place);
                 undo.extend((!lost.is_empty()).then_some(SettingsChange::Columns(lost)));
             }
         }
@@ -262,16 +301,32 @@ impl SheetSettings {
 }
 
 impl SheetSettings {
-    /// Only whole rows and columns take their settings along, as in Excel.
-    pub(crate) fn cut(&mut self, cut: Cut) -> CutSettings {
+    /// For a cut to another sheet. Returns also what an undo has to change on this sheet
+    /// after it has cut the cells back.
+    pub(crate) fn cut(&mut self, cut: Cut) -> (CutSettings, Vec<SettingsChange>) {
         let (rows, columns) = (
             cut.source().lines(Axis::Row),
             cut.source().lines(Axis::Column),
         );
-        CutSettings {
-            rows: columns.is_whole_sheet().then(|| self.rows.cut(rows)),
-            columns: rows.is_whole_sheet().then(|| self.columns.cut(columns)),
-        }
+        let mut undo = Vec::new();
+        let cut_rows = columns.is_whole_sheet().then(|| {
+            let place = self.line_defaults.summary_row();
+            let (taken, lost) = self.rows.cut_with_groups(rows, place);
+            undo.extend((!lost.is_empty()).then_some(SettingsChange::Rows(lost)));
+            taken
+        });
+        let cut_columns = rows.is_whole_sheet().then(|| {
+            let place = self.line_defaults.summary_column();
+            let (taken, lost) = self.columns.cut_with_groups(columns, place);
+            undo.extend((!lost.is_empty()).then_some(SettingsChange::Columns(lost)));
+            taken
+        });
+
+        let settings = CutSettings {
+            rows: cut_rows,
+            columns: cut_columns,
+        };
+        (settings, undo)
     }
 
     /// Returns what an undo has to change after it has cut the cells back.
@@ -279,12 +334,15 @@ impl SheetSettings {
         let landing = cut.target();
         let mut undo = Vec::new();
         if let Some(rows) = settings.rows {
-            let lost = self.rows.paste(&rows, landing.lines(Axis::Row));
+            let (place, lines) = (self.line_defaults.summary_row(), landing.lines(Axis::Row));
+            let lost = self.rows.paste_with_groups(&rows, lines, place);
             undo.extend((!lost.is_empty()).then_some(SettingsChange::Rows(lost)));
         }
 
         if let Some(columns) = settings.columns {
-            let lost = self.columns.paste(&columns, landing.lines(Axis::Column));
+            let place = self.line_defaults.summary_column();
+            let lines = landing.lines(Axis::Column);
+            let lost = self.columns.paste_with_groups(&columns, lines, place);
             undo.extend((!lost.is_empty()).then_some(SettingsChange::Columns(lost)));
         }
 
