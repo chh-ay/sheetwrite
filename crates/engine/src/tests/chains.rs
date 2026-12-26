@@ -513,9 +513,15 @@ fn a_loop_through_a_spill_ends_beside_one_that_iterates() {
     }
 }
 
-/// All that a sheet shows, and the cells of each loop, after `typed` was entered `count`
-/// cells at a time.
-fn loops_shown(typed: &[TypedCell], count: usize, iterates: bool) -> (Vec<String>, Vec<u32>) {
+/// All that a sheet shows, and the cells of each loop.
+#[derive(Debug, PartialEq)]
+struct Shown {
+    values: Vec<String>,
+    loops: Vec<u32>,
+}
+
+/// What a sheet shows after `typed` was entered `count` cells at a time.
+fn loops_shown(typed: &[TypedCell], count: usize, iterates: bool) -> Shown {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(8, 14);
     assert!(store.set_iterative_calculation(iterates, 60, 0.0001));
@@ -525,7 +531,10 @@ fn loops_shown(typed: &[TypedCell], count: usize, iterates: bool) -> (Vec<String
 
     let cells = (0..14).flat_map(|row| (0..8).map(move |column| (row, column)));
     let values = cells.map(|(row, column)| shown(&store, sheet, row, column));
-    (values.collect(), store.circular_references())
+    Shown {
+        values: values.collect(),
+        loops: store.circular_references(),
+    }
 }
 
 /// A group only says which formulas start again together, so one of all formulas
