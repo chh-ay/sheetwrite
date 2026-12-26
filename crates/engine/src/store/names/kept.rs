@@ -27,6 +27,30 @@ impl NameTable {
             .collect()
     }
 
+    /// Scope, name and meaning of each definition, with the names of sheets in place of their
+    /// numbers, which another store can give to other sheets.
+    pub(in crate::store) fn in_words(&self, sheet_names: &[String]) -> Vec<[String; 3]> {
+        let named =
+            |sheet: SheetHandle| sheet_names.get(sheet.index()).cloned().unwrap_or_default();
+        let definitions = self.definitions().map(|(scope, _, definition)| {
+            let (name, meaning) = match definition {
+                DefinedName::Formula(formula) => (&formula.name, formula.source.clone()),
+                DefinedName::Range(range) => {
+                    let rows = (range.row_start, range.row_end);
+                    let columns = (range.col_start, range.col_end);
+                    (
+                        &range.name,
+                        format!("{} {rows:?} {columns:?}", named(range.sheet)),
+                    )
+                }
+            };
+            [scope.map(named).unwrap_or_default(), name.clone(), meaning]
+        });
+        let mut words: Vec<_> = definitions.collect();
+        words.sort_unstable();
+        words
+    }
+
     pub(in crate::store) fn kept(&self) -> KeptNames {
         let entries = self.entries().iter();
         let names = entries.map(|entry| KeptName {

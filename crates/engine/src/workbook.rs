@@ -5,9 +5,9 @@ mod steps;
 use rustc_hash::FxHashMap;
 use sheetwrite_base::Axis;
 use sheetwrite_document::{
-    apply_edits, apply_undo, check_edits, steps_lost, AllowedChange, Change, ChangeRefusal,
-    Direction, Edit, EditOptions, EditResult, OthersChange, Permissions, Problem, StepAfter,
-    UndoList, UndoOptions, UndoStep,
+    apply_edits, apply_restore, apply_undo, check_edits, steps_lost, AllowedChange, Change,
+    ChangeRefusal, Direction, Edit, EditOptions, EditResult, KeptLines, OthersChange, Permissions,
+    Problem, SheetId, StepAfter, UndoList, UndoOptions, UndoStep,
 };
 
 use crate::shown_numbers::NumberFormatter;

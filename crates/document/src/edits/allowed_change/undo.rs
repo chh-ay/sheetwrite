@@ -36,6 +36,37 @@ impl AllowedUndo {
         &self.0
     }
 
+    /// Whether an undo can take back a change of such an object without a move beside it.
+    pub(crate) const fn brings_back_kind(kind: ObjectType) -> bool {
+        match kind {
+            // The marks of spills say what the sheet shows already, and a table remembers the keys
+            // of a sort that moved no row.
+            ObjectType::SpillHolder | ObjectType::Table => true,
+            ObjectType::Note
+            | ObjectType::Link
+            | ObjectType::Merge
+            | ObjectType::ProtectedRange
+            | ObjectType::ValidationRule
+            | ObjectType::ConditionalFormat
+            | ObjectType::DefinedName
+            | ObjectType::NamedView
+            | ObjectType::Picture
+            | ObjectType::SparklineGroup
+            | ObjectType::Chart
+            | ObjectType::Slicer
+            | ObjectType::Timeline
+            | ObjectType::DashboardItem
+            | ObjectType::Relationship
+            | ObjectType::Measure
+            | ObjectType::CalculatedColumn
+            | ObjectType::DateTable
+            | ObjectType::Hierarchy
+            | ObjectType::StoredTable
+            | ObjectType::SavedQuery
+            | ObjectType::Pivot => false,
+        }
+    }
+
     #[must_use]
     pub fn into_part(self) -> EditPart {
         self.0

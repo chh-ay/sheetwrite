@@ -284,6 +284,19 @@ pub(crate) struct PivotRegistry {
 }
 
 impl PivotRegistry {
+    /// As they are defined, whatever they show. A sheet that another store gives another number
+    /// counts as another one.
+    pub(crate) fn defines_the_same(now: Option<&Self>, other: Option<&Self>) -> bool {
+        let defined = |registry: Option<&Self>| -> Vec<(SheetHandle, SheetPivot)> {
+            let sheets = registry.into_iter().flat_map(|own| &own.sheets);
+            let pivots = sheets.flat_map(|(&sheet, all)| all.iter().map(move |own| (sheet, own)));
+            pivots
+                .map(|(sheet, own)| (sheet, own.saved.clone()))
+                .collect()
+        };
+        defined(now) == defined(other)
+    }
+
     fn pivots_mut(&mut self) -> impl Iterator<Item = &mut Pivot> {
         self.sheets.values_mut().flatten()
     }
