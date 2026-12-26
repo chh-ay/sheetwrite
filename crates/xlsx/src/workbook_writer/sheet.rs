@@ -7,13 +7,14 @@ use rustc_hash::FxHashSet;
 use sheetwrite_base::a1_notation::write_area;
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, CellPos, Row};
-use sheetwrite_document::{is_within, CellText};
+use sheetwrite_document::{is_within, CellText, FileProblems};
 
 use super::pieces::{Ids, SheetPieces};
 use super::tables::{NewTable, TableRow};
 use super::{
     content_type, relate_all, relationship, Contents, NewWorkbook, WorkbookWriter, BUFFER_BYTES,
 };
+use crate::drawings::DrawnObjects;
 use crate::error::{Error, Result, SheetFault};
 use crate::formats::NewFormats;
 use crate::package::relationships::Target;
@@ -27,6 +28,8 @@ use crate::subjects::{TABLES, WORKSHEETS};
 use crate::workbook::Visibility;
 use crate::xml::writer::LeftOpen;
 
+const DRAWING_STEM: &str = "xl/drawings/drawing";
+
 #[derive(Debug, Clone, Default)]
 pub struct NewSheet {
     pub name: String,
@@ -35,6 +38,7 @@ pub struct NewSheet {
     pub used_area: Option<Area>,
     /// From the top down. Excel takes all hidden ones for rows that a person hid, not a filter.
     pub rows: Vec<RowSettings>,
+    pub drawn: DrawnObjects,
     pub pieces: SheetPieces,
 }
 
@@ -67,7 +71,9 @@ pub struct SheetWriter<W> {
     index: usize,
     ids: Ids,
     after_cells: String,
+    after_drawing: String,
     extensions: String,
+    drawn: DrawnObjects,
     contents: Contents,
     xml: String,
     /// `<worksheet>` and in it `<sheetData>`, which last until the end.
@@ -93,6 +99,7 @@ impl<W: Write> SheetWriter<W> {
         let NewSheet {
             used_area,
             rows,
+            drawn,
             pieces,
             // Written by `workbook_xml`.
             name: _,
@@ -106,9 +113,11 @@ impl<W: Write> SheetWriter<W> {
             properties,
             before_cells,
             after_cells,
+            after_drawing,
             extensions,
             relationships,
         } = std::mem::take(pieces);
+        let own_drawn = std::mem::take(drawn);
         let ids = relate_all(&mut part, relationships)?;
 
         let mut xml = String::new();
@@ -130,7 +139,9 @@ impl<W: Write> SheetWriter<W> {
             index,
             ids,
             after_cells,
+            after_drawing,
             extensions,
+            drawn: own_drawn,
             contents,
             xml,
             worksheet,
@@ -283,6 +294,20 @@ impl<W: Write> SheetWriter<W> {
         let mut worksheet = self.worksheet.resume(&mut self.xml);
         worksheet.piece(&self.ids.put_into(&self.after_cells)?);
 
+        let sheet_name = &self.workbook.sheets[self.index].name;
+        let mut problems = FileProblems::on_sheet(sheet_name);
+        let drawing = self.drawn.to_drawing(&self.workbook.images, &mut problems);
+        let drawing_name = if drawing.is_empty() {
+            None
+        } else {
+            let name = self.part.claim_numbered_name(DRAWING_STEM, ".xml");
+            let target = Target::Part(name.as_str().to_owned());
+            let id = self.part.relate(&relationship("drawing"), target)?;
+            worksheet.child("drawing").attribute("r:id", id.as_str());
+            Some(name)
+        };
+        worksheet.piece(&self.ids.put_into(&self.after_drawing)?);
+
         let mut table_parts = Vec::with_capacity(self.tables.len());
         if !self.tables.is_empty() {
             let list = worksheet.child("tableParts");
@@ -310,6 +335,14 @@ impl<W: Write> SheetWriter<W> {
             let mut part = package.start_part(&name, &content_type(TABLES.word))?;
             part.write(xml.as_bytes())?;
             package = part.finish()?;
+        }
+
+        if let Some(name) = drawing_name {
+            let contents = &self.workbook.contents;
+            package = drawing.write(package, name, contents, &mut problems)?;
+        }
+        if !problems.as_slice().is_empty() {
+            self.contents.problems.push(problems);
         }
 
         Ok(WorkbookWriter {

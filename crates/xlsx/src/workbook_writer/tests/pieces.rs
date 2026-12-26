@@ -29,6 +29,7 @@ fn sheet_with_drawing() -> NewSheet {
             after_cells: "<drawing r:id=\"\u{1}drawing\u{1}\"/>".to_owned(),
             extensions: "<ext/>".to_owned(),
             relationships: vec![drawing()],
+            ..SheetPieces::default()
         },
         ..plain_sheet()
     }

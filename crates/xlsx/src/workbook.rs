@@ -3,11 +3,12 @@ mod changed;
 use std::io::{Read, Seek};
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_document::{FileProblems, Problem, Style};
+use sheetwrite_document::{FileProblems, OnDemandObject, Problem, Style};
 
 pub use self::changed::SheetChanges;
 use crate::date_system::DateSystem;
 use crate::defined_names::{DefinedName, DefinedNames};
+use crate::drawings::read::{read_drawing, DrawingTarget};
 use crate::error::{Error, PackageFault, Result, SheetFault};
 use crate::formats::{Palette, Styles};
 use crate::input::Input;
@@ -216,6 +217,30 @@ impl<F: Read + Seek> WorkbookReader<F> {
         };
 
         SheetReader::new(self.package.xml(part)?, name, shared).map(Some)
+    }
+}
+
+impl<F: Read + Seek> WorkbookReader<F> {
+    /// What floats over the cells of the sheet at `index`, from the lowest to the highest. Read it
+    /// after the sheet, whose rows and columns say how large some objects are.
+    pub fn drawn_objects(
+        &mut self,
+        index: usize,
+        target: &mut DrawingTarget<'_>,
+        problems: &mut FileProblems,
+    ) -> Result<Vec<OnDemandObject>> {
+        let sheet_part = self.sheets.get(index).and_then(|sheet| sheet.part.as_ref());
+        let Some(sheet_part) = sheet_part else {
+            return Ok(Vec::new());
+        };
+
+        let relationships = self.package.relationships(sheet_part)?;
+        let Some(part) = related_part(&relationships, "drawing") else {
+            return Ok(Vec::new());
+        };
+
+        let names: Vec<String> = self.sheets.iter().map(|sheet| sheet.name.clone()).collect();
+        read_drawing(&mut self.package, part, (&names, index), target, problems)
     }
 }
 

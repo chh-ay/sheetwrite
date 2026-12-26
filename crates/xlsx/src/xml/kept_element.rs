@@ -1,0 +1,140 @@
+//! An element that goes from one file to the next as it is, but for ids that another one of its part
+//! has already.
+
+use std::ops::Range;
+
+use rustc_hash::FxHashMap;
+use sheetwrite_base::number_conversion::usize_from_u64;
+
+use super::reader::{Token, XmlReader};
+use super::tag::StartTag;
+use crate::error::{Result, XmlFault};
+use crate::number::parse_index;
+
+/// The second is that of files saved as "Strict Open XML".
+const RELATIONSHIP_NAMESPACES: [&str; 2] = [
+    crate::spreadsheet::OFFICE_RELATIONSHIPS,
+    "http://purl.oclc.org/ooxml/officeDocument/relationships",
+];
+
+/// One whole element, checked, with the places of all ids in it.
+#[derive(Debug)]
+pub(crate) struct KeptElement<'x> {
+    xml: &'x str,
+    ids: Vec<(Range<usize>, IdInXml)>,
+}
+
+/// XML that was read to its end without a fault.
+#[derive(Debug)]
+pub(crate) struct CheckedXml(String);
+
+impl CheckedXml {
+    pub(super) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum IdInXml {
+    /// The number of a shape in this element.
+    Shape(u32),
+    /// The number of a shape that a connector ends at, of this element or another one.
+    ConnectorEnd(u32),
+    Link(String),
+}
+
+impl<'x> KeptElement<'x> {
+    /// `part` names it in an error.
+    pub(crate) fn check(bytes: &'x [u8], part: &str) -> Result<Self> {
+        #[expect(clippy::map_err_ignore, reason = "the fault says the same")]
+        let xml = std::str::from_utf8(bytes).map_err(|_| XmlFault::Encoding)?;
+        let mut reader = XmlReader::new(bytes, part);
+        let mut link_prefixes = Vec::new();
+        let mut ids = Vec::new();
+
+        loop {
+            let (in_tag, tag_bytes) = match reader.next_token()? {
+                Token::Start(tag) => {
+                    add_link_prefixes(tag, &mut link_prefixes);
+                    (ids_in(tag, &link_prefixes), tag.byte_count())
+                }
+                Token::End | Token::Text(_) => continue,
+                Token::Finish => return Ok(Self { xml, ids }),
+            };
+
+            let tag_start = usize_from_u64(reader.offset()) - tag_bytes;
+            ids.extend(in_tag.into_iter().map(|(place, id)| {
+                let place_in_xml = tag_start + place.start..tag_start + place.end;
+                (place_in_xml, id)
+            }));
+        }
+    }
+
+    pub(crate) fn ids(&self) -> impl Iterator<Item = &IdInXml> {
+        self.ids.iter().map(|(_, id)| id)
+    }
+
+    /// With the new ids in place of those that they are listed under.
+    pub(crate) fn with_ids(
+        &self,
+        shapes: &FxHashMap<u32, u32>,
+        links: &FxHashMap<&str, String>,
+    ) -> CheckedXml {
+        let mut changed = String::with_capacity(self.xml.len());
+        let mut copied_end = 0;
+        for (place, id) in &self.ids {
+            let new_id = match id {
+                IdInXml::Shape(number) | IdInXml::ConnectorEnd(number) => {
+                    shapes.get(number).map(u32::to_string)
+                }
+                IdInXml::Link(link) => links.get(link.as_str()).cloned(),
+            };
+            if let Some(written) = new_id {
+                changed.push_str(&self.xml[copied_end..place.start]);
+                changed.push_str(&written);
+                copied_end = place.end;
+            }
+        }
+
+        changed.push_str(&self.xml[copied_end..]);
+        CheckedXml(changed)
+    }
+}
+
+/// A prefix keeps its meaning in the whole frame: no program gives one two meanings.
+fn add_link_prefixes(tag: StartTag<'_>, prefixes: &mut Vec<Vec<u8>>) {
+    for attribute in tag.attributes() {
+        let Some(prefix) = attribute.name.strip_prefix(b"xmlns:") else {
+            continue;
+        };
+
+        let namespace = attribute.value.decode();
+        if RELATIONSHIP_NAMESPACES.contains(&&*namespace) && !prefixes.iter().any(|p| p == prefix) {
+            prefixes.push(prefix.to_vec());
+        }
+    }
+}
+
+fn ids_in(tag: StartTag<'_>, link_prefixes: &[Vec<u8>]) -> Vec<(Range<usize>, IdInXml)> {
+    let number = |place: Range<usize>, id: fn(u32) -> IdInXml, written: &[u8]| {
+        parse_index(written).map(|known| (place, id(known)))
+    };
+
+    let mut ids = Vec::new();
+    for (attribute, place) in tag.attributes_with_places() {
+        let written = attribute.value.bytes();
+        let id = match (tag.local_name(), attribute.name) {
+            (b"cNvPr", b"id") => number(place, IdInXml::Shape, written),
+            (b"stCxn" | b"endCxn", b"id") => number(place, IdInXml::ConnectorEnd, written),
+            (_, name) => {
+                let colon = name.iter().position(|byte| *byte == b':');
+                let prefix = colon.map(|end| &name[..end]);
+                let is_link = prefix.is_some_and(|own| link_prefixes.iter().any(|p| p == own));
+                is_link.then(|| (place, IdInXml::Link(attribute.value.decode().into_owned())))
+            }
+        };
+        ids.extend(id);
+    }
+
+    ids
+}

@@ -10,6 +10,9 @@ use std::fmt::Display;
 
 use sheetwrite_document::{Loss, ProblemCode};
 
+use crate::drawings::read::ReadFrame;
+use crate::pictures;
+
 #[derive(Clone, Copy)]
 pub(crate) enum Handling {
     Read,
@@ -341,6 +344,17 @@ pub(crate) const FILTER_SETTINGS: Subject = Subject {
     handling: kept("Filter and sort settings can't be read here."),
     ..NOTHING
 };
+
+/// Who reads a frame of a drawing: by the namespace of a graphic, such as a chart's, or by the
+/// element of anything else.
+const FRAMES: [(&str, ReadFrame); 1] = [("pic", pictures::read_frame)];
+
+pub(crate) fn reader_of_frame(kind: &str) -> Option<ReadFrame> {
+    let mut frames = FRAMES.iter();
+    frames
+        .find(|(known, _)| *known == kind)
+        .map(|(_, read_frame)| *read_frame)
+}
 
 fn find(is_it: impl Fn(&Subject) -> bool) -> Option<&'static Subject> {
     SUBJECTS.iter().find(|subject| is_it(subject))

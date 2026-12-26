@@ -35,6 +35,8 @@ use crate::spreadsheet::{spreadsheet_part, OFFICE_RELATIONSHIPS};
 use crate::subjects::{FORMATS, LINKED_WORKBOOKS, SHARED_STRINGS, WORKSHEETS};
 use crate::tables::Table;
 use crate::workbook::Visibility;
+use sheetwrite_document::{Contents as SealedContents, FileProblems, Images, Problem};
+
 use crate::xml::writer::Element;
 use crate::zip::writer::DeflatedBytes;
 
@@ -57,6 +59,9 @@ pub struct NewWorkbook {
     /// Formulas refer to them by number: `[1]` is the first. A link to a running program, `None`,
     /// can't be written.
     pub linked_workbooks: Vec<Option<LinkedWorkbook>>,
+    /// Those that the pictures of the sheets show. Their bytes are in `contents`.
+    pub images: Images,
+    pub contents: SealedContents,
     pub recalculates_on_open: bool,
     /// Whether one of its parts has macros. Excel opens such a file only as what it is.
     pub has_macros: bool,
@@ -99,6 +104,8 @@ pub struct WorkbookWriter<W> {
 /// What the sheets so far leave to write at the end.
 #[derive(Default)]
 struct Contents {
+    /// A list for each sheet that lost something.
+    problems: Vec<FileProblems>,
     sheet_count: usize,
     strings: DistinctTexts,
     table_count: u32,
@@ -131,6 +138,14 @@ impl<W: Write> WorkbookWriter<W> {
 
     pub const fn formats(&mut self) -> &mut NewFormats {
         &mut self.workbook.formats
+    }
+
+    /// What the file couldn't take from the sheets so far. Formats have their own list.
+    pub fn problems(&self) -> impl Iterator<Item = &Problem> {
+        self.contents
+            .problems
+            .iter()
+            .flat_map(FileProblems::as_slice)
     }
 
     /// Writes a part that isn't this crate's own. Everything that refers to it may come later.
@@ -196,6 +211,8 @@ impl<W: Write> WorkbookWriter<W> {
             recalculates_on_open: _,
             // Written with their sheets.
             tables: _,
+            images: _,
+            contents: _,
             // The package keeps to them.
             limits: _,
         } = &mut workbook;

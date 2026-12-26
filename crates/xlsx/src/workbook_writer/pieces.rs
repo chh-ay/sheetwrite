@@ -25,8 +25,10 @@ pub struct SheetPieces {
     pub properties: String,
     /// From `<sheetViews>` to `<cols>`.
     pub before_cells: String,
-    /// From `<sheetCalcPr>` to `<controls>`.
+    /// From `<sheetCalcPr>` to `<smartTags>`.
     pub after_cells: String,
+    /// From `<legacyDrawing>` to `<controls>`.
+    pub after_drawing: String,
     /// The content of `<extLst>`.
     pub extensions: String,
     pub relationships: Vec<NewRelationship>,

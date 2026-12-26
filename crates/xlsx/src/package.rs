@@ -1,13 +1,17 @@
+mod content_types;
 pub(crate) mod relationships;
+pub(crate) mod sealed;
 
 use std::fmt;
 use std::io::{Read, Seek, Write};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use self::content_types::ContentTypes;
 use self::relationships::{
     parse_relationships, relationships_part_name, NewRelationships, Relationship, Target,
 };
+use self::sealed::WrittenParts;
 use crate::error::{Error, PackageFault, Result, XmlFault, ZipFault};
 use crate::input::Input;
 use crate::limits::Limits;
@@ -27,17 +31,36 @@ const RELATIONSHIPS_CONTENT_TYPE: &str = "application/vnd.openxmlformats-package
 /// An open `.xlsx` file. It holds the archive's directory, never the file.
 pub struct PackageReader<F> {
     archive: Archive<F>,
+    /// Read when somebody first asks.
+    content_types: Option<ContentTypes>,
 }
 
 impl<F: Read + Seek> PackageReader<F> {
     pub fn open(file: F, limits: &Limits) -> Result<Self> {
         Ok(Self {
             archive: Archive::open(file, limits)?,
+            content_types: None,
         })
     }
 
     pub fn part_names(&self) -> impl Iterator<Item = &str> {
         self.archive.part_names()
+    }
+
+    /// A part's name as the archive spells it.
+    fn own_name(&self, name: &str) -> Option<&str> {
+        self.archive.own_name(name)
+    }
+
+    fn content_type(&mut self, part: &str) -> Result<Option<String>> {
+        let types = match self.content_types.take() {
+            Some(known) => known,
+            None => ContentTypes::read(self.xml(CONTENT_TYPES_ENTRY)?)?,
+        };
+
+        let content_type = types.of(part).map(str::to_owned);
+        self.content_types = Some(types);
+        Ok(content_type)
     }
 
     /// Reads the bytes of a part. Names compare without regard to ASCII case.
@@ -111,8 +134,23 @@ struct Contents {
     types: Vec<PartType>,
     /// In small letters, because names that differ only there are the same.
     names: FxHashSet<String>,
+    /// Names of parts that come later, spelled as in `names`.
+    claimed_names: FxHashSet<String>,
+    /// By the start of a name.
+    last_numbers: FxHashMap<&'static str, u32>,
+    written: WrittenParts,
     relationships: NewRelationships,
     needed_parts: FxHashSet<String>,
+}
+
+/// A name that no other part of the file can take any more.
+#[must_use = "the part has to be written"]
+pub(crate) struct PartName(String);
+
+impl PartName {
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 struct PartType {
@@ -138,6 +176,9 @@ impl<W: Write> PackageWriter<W> {
             contents: Contents {
                 types: Vec::new(),
                 names: FxHashSet::default(),
+                claimed_names: FxHashSet::default(),
+                last_numbers: FxHashMap::default(),
+                written: WrittenParts::default(),
                 relationships: NewRelationships::default(),
                 needed_parts: FxHashSet::default(),
             },
@@ -150,14 +191,36 @@ impl<W: Write> PackageWriter<W> {
         Ok(())
     }
 
+    /// For a part that had this name in another file.
+    pub(crate) fn claim_free_name(&mut self, wanted: &str) -> PartName {
+        self.contents.claim_free_name(wanted)
+    }
+
+    /// Such as `xl/charts/chart3.xml` for the third part with this start and end.
+    pub(crate) fn claim_numbered_name(&mut self, stem: &'static str, extension: &str) -> PartName {
+        self.contents.claim_numbered_name(stem, extension)
+    }
+
+    pub(crate) fn start_claimed(
+        mut self,
+        name: PartName,
+        content_type: &str,
+    ) -> Result<NewPart<W>> {
+        self.contents
+            .claimed_names
+            .remove(&name.0.to_ascii_lowercase());
+        self.start_part(&name.0, content_type)
+    }
+
     /// Excel opens no file with a part name outside ASCII, so such a name is refused.
     pub fn start_part(mut self, name: &str, content_type: &str) -> Result<NewPart<W>> {
         check_part_name(name).map_err(|error| error.at(name, None))?;
-        let is_new = self.contents.names.insert(name.to_ascii_lowercase());
-        if !name.is_ascii() || !is_new {
+        let is_free = self.contents.is_free(name);
+        if !name.is_ascii() || !is_free {
             return Err(Error::from(ZipFault::Name).at(name, None));
         }
 
+        self.contents.names.insert(name.to_ascii_lowercase());
         self.contents.types.push(PartType {
             part: name.to_owned(),
             content_type: content_type.to_owned(),
@@ -195,6 +258,11 @@ impl<W: Write> NewPart<W> {
         self.entry.write_deflated(bytes)
     }
 
+    /// For a part that comes after this one.
+    pub(crate) fn claim_numbered_name(&mut self, stem: &'static str, extension: &str) -> PartName {
+        self.contents.claim_numbered_name(stem, extension)
+    }
+
     /// Relates this part to `target` and gives the id by which its XML refers to it. `kind` is a
     /// URI.
     pub fn relate(&mut self, kind: &str, target: Target) -> Result<String> {
@@ -217,6 +285,47 @@ impl<W: Write> NewPart<W> {
 }
 
 impl Contents {
+    fn is_free(&self, name: &str) -> bool {
+        let key = name.to_ascii_lowercase();
+        !self.names.contains(&key) && !self.claimed_names.contains(&key)
+    }
+
+    fn claim(&mut self, name: String) -> PartName {
+        self.claimed_names.insert(name.to_ascii_lowercase());
+        PartName(name)
+    }
+
+    fn claim_numbered_name(&mut self, stem: &'static str, extension: &str) -> PartName {
+        let mut number = self.last_numbers.get(stem).copied().unwrap_or(0);
+        loop {
+            number += 1;
+            let name = format!("{stem}{number}{extension}");
+            if self.is_free(&name) {
+                self.last_numbers.insert(stem, number);
+                return self.claim(name);
+            }
+        }
+    }
+
+    /// `wanted`, or with a number behind it if another part has that name. Excel refuses names
+    /// outside ASCII.
+    fn claim_free_name(&mut self, wanted: &str) -> PartName {
+        let ascii: String = wanted
+            .chars()
+            .map(|letter| if letter.is_ascii() { letter } else { '_' })
+            .collect();
+        if self.is_free(&ascii) {
+            return self.claim(ascii);
+        }
+
+        let folder_end = ascii.rfind('/').map_or(0, |slash| slash + 1);
+        let dot = ascii[folder_end..].rfind('.');
+        let (stem, extension) = ascii.split_at(dot.map_or(ascii.len(), |place| folder_end + place));
+        let mut names = (2_u32..).map(|number| format!("{stem}-{number}{extension}"));
+        let free = names.find(|name| self.is_free(name));
+        self.claim(free.expect("a file has fewer parts than there are numbers"))
+    }
+
     /// Without `of_part`, for the package itself.
     fn need(&mut self, of_part: Option<&NewRelationships>) {
         let relationships = of_part.unwrap_or(&self.relationships);

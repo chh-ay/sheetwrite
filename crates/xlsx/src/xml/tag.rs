@@ -68,6 +68,14 @@ impl<'a> StartTag<'a> {
         }
     }
 
+    /// Each with the bytes of the tag that its value takes.
+    pub(super) fn attributes_with_places(
+        self,
+    ) -> impl Iterator<Item = (Attribute<'a>, Range<usize>)> {
+        let places = self.spans.iter().map(|span| span.value.clone());
+        self.attributes().zip(places)
+    }
+
     /// The value of the attribute written `name`, prefix included.
     #[must_use]
     pub fn attribute(self, name: &[u8]) -> Option<RawText<'a>> {

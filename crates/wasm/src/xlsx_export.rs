@@ -334,7 +334,9 @@ impl XlsxExport {
                 after_cells: piece(&mut pieces, 2),
                 extensions: piece(&mut pieces, 3),
                 relationships: relationships(&relationship_fields)?,
+                ..SheetPieces::default()
             },
+            ..NewSheet::default()
         });
         Ok(())
     }
