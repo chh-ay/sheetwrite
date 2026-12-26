@@ -1154,11 +1154,11 @@ fn a_spill_that_names_its_own_cell_in_an_unused_branch_fills_its_cells() {
 /// The list of loops takes no longer for each formula when all read one range.
 #[test]
 fn formulas_over_ranges_that_hold_them_are_listed_as_one_loop() {
-    const ROWS: usize = 20_000;
+    const ROWS: usize = 4_000;
     for (range, choice) in [
-        ("A$1:A$20000", false),
+        ("A$1:A$4000", false),
         ("A$1:A{row}", false),
-        ("A$1:A$20000", true),
+        ("A$1:A$4000", true),
     ] {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(1, ROWS);

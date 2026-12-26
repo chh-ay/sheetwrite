@@ -74,6 +74,11 @@ impl UnfinishedFormulas {
         let Some(place) = self.sweep_of(id) else {
             return true;
         };
+        // What is below the running formula joined with it.
+        let running = self.stack.last().filter(|top| top.sweep.is_none());
+        if running.is_some_and(|top| self.sweep_of(top.id) == Some(place)) {
+            return true;
+        }
         let above = &self.stack[place + 1..];
         let guess = above
             .iter()
@@ -187,6 +192,10 @@ impl UnfinishedFormulas {
     pub(super) fn join_loop_of(&mut self, id: FormulaId) -> bool {
         if !self.open_loop.contains(&id) {
             return self.join_sweep_of(id);
+        }
+        let running = self.stack.last();
+        if running.is_some_and(|top| self.open_loop.contains(&top.id)) {
+            return true;
         }
         let Some(start) = self.open_loop_start() else {
             return true;
