@@ -9,8 +9,7 @@ use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 use super::super::lift::ValueArgs;
 use super::super::matrix::EvalMatrix;
 use super::super::value::{number_from_text, text_from_value};
-use super::super::Shapes;
-use super::super::{EvalAt, EvalPass};
+use super::super::{EvalAt, EvalPass, Shapes};
 use evaluate::{Evaluator, Failure};
 use xml::{is_xml_space, Document, Kind};
 
