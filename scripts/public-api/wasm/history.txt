@@ -2,30 +2,44 @@ class DiffKernel
   class DiffKernel {
     constructor(limit: number);
     [Symbol.dispose]: () => void;
-    addSheet: (rows: number, columns: number, earlier: boolean) => number;
+    addEarlierSheet: (rows: number, columns: number, is_log_complete: boolean) => number;
+    addNewSheet: (rows: number, columns: number) => number;
+    addReplacedSheet: (earlier_rows: number, earlier_columns: number, rows: number, columns: number) => number;
+    addUnloggedSheet: () => number;
     cellAuthors: (slot: number, row: number, column: number) => Uint32Array;
     colSegments: (slot: number) => Uint32Array;
-    compare: (slot: number, earlier: boolean, piece_row: number, piece_col: number, rows: number, columns: number, row0: number, col0: number, before_row0: number, before_col0: number, from: number) => number;
+    compare: (slot: number, row: number, column: number, rows: number, columns: number, from: number) => number;
+    findRemoved: (slot: number, row: number, column: number, rows: number, columns: number, from: number) => number;
+    finishSheet: (slot: number, rows: number, columns: number) => void;
     free: () => void;
-    insertCols: (slot: number, at: number, count: number) => void;
-    insertRows: (slot: number, at: number, count: number) => void;
-    loadAfter: (bytes: Uint8Array | number[]) => boolean;
-    loadBefore: (bytes: Uint8Array | number[]) => boolean;
-    moveCols: (slot: number, from: number, count: number, to: number) => void;
-    moveRows: (slot: number, from: number, count: number, to: number) => void;
-    pageAuthors: () => Uint32Array;
-    pageBeforeCols: () => Uint32Array;
-    pageBeforeRows: () => Uint32Array;
-    pageCols: () => Uint32Array;
-    pageFlags: () => Uint8Array;
-    pageRows: () => Uint32Array;
-    pageSheets: () => Uint32Array;
-    removeCols: (slot: number, at: number, count: number) => void;
-    removeRows: (slot: number, at: number, count: number) => void;
+    insertCols: (slot: number, at: number, count: number, author: number) => void;
+    insertRows: (slot: number, at: number, count: number, author: number) => void;
+    lineChanges: (slot: number) => string;
+    loadAfter: (slot: number, row: number, column: number, bytes: Uint8Array | number[]) => void;
+    loadBefore: (slot: number, row: number, column: number, bytes: Uint8Array | number[]) => void;
+    moveCols: (slot: number, from: number, count: number, to: number, author: number) => void;
+    moveRows: (slot: number, from: number, count: number, to: number, author: number) => void;
+    removeCols: (slot: number, at: number, count: number, author: number) => void;
+    removeRows: (slot: number, at: number, count: number, author: number) => void;
     removeSheet: (slot: number) => void;
     rowSegments: (slot: number) => Uint32Array;
     setStyles: (before: Uint32Array | number[], after: Uint32Array | number[]) => void;
+    takeChanged: () => PageCells;
+    takeRemoved: () => PageCells;
     touch: (slot: number, r0: number, c0: number, r1: number, c1: number, author: number) => void
+  }
+
+class PageCells
+  class PageCells {
+    [Symbol.dispose]: () => void;
+    free: () => void;
+    takeAuthors: () => Uint32Array;
+    takeBeforeCols: () => Uint32Array;
+    takeBeforeRows: () => Uint32Array;
+    takeCols: () => Uint32Array;
+    takeFlags: () => Uint8Array;
+    takeRows: () => Uint32Array;
+    takeSheets: () => Uint32Array
   }
 
 function loadHistoryKernel

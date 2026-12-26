@@ -5,6 +5,9 @@ use crate::name_index::NameIndex;
 use crate::power_query::syntax::{Expr, Kind};
 use crate::power_query::CULTURE;
 
+/// A step keeps the number but not that M rounds it or reads `50%` as 0.5.
+const NUMBER_TYPE_LOSS: &str = "number-type";
+
 type ExprPair<'a> = (&'a Expr, &'a Expr);
 type ColumnPair<'a> = (&'a str, &'a Expr);
 pub(super) type Conversion<'a> = (&'a str, TypeMapping);
@@ -78,31 +81,34 @@ pub(super) fn column_pairs(expression: &Expr) -> Option<Vec<ColumnPair<'_>>> {
 
 pub(super) struct TypeMapping {
     pub column_type: QueryColumnType,
-    /// Whether M converts to this type as the engine does. Whole-number and currency types also
-    /// round, and a percentage reads `50%` as 0.5, which no plan type says.
-    pub is_exact: bool,
+    /// What M's type says and no type of a saved query does.
+    pub loss: Option<&'static str>,
 }
 
 pub(super) fn type_mapping(expression: &Expr) -> Outcome<TypeMapping> {
-    let (column_type, is_exact) = match expression.read() {
+    let mut loss = None;
+    let column_type = match expression.read() {
         Kind::Type(name) => match name.as_str() {
-            "number" => (QueryColumnType::Number, true),
-            "text" => (QueryColumnType::Text, true),
-            "logical" => (QueryColumnType::Logical, true),
-            "date" => (QueryColumnType::Date, true),
-            "datetime" => (QueryColumnType::DateTime, true),
-            "any" => (QueryColumnType::Mixed, true),
+            "number" => QueryColumnType::Number,
+            "text" => QueryColumnType::Text,
+            "logical" => QueryColumnType::Logical,
+            "date" => QueryColumnType::Date,
+            "datetime" => QueryColumnType::DateTime,
+            "any" => QueryColumnType::Mixed,
             _ => return refuse("type", name),
         },
         Kind::Identifier(name) => match name.as_str() {
-            "Number.Type" | "Double.Type" | "Decimal.Type" => (QueryColumnType::Number, true),
+            "Number.Type" | "Double.Type" | "Decimal.Type" => QueryColumnType::Number,
             "Int64.Type" | "Int32.Type" | "Int16.Type" | "Int8.Type" | "Currency.Type"
-            | "Percentage.Type" | "Single.Type" => (QueryColumnType::Number, false),
-            "Text.Type" => (QueryColumnType::Text, true),
-            "Logical.Type" => (QueryColumnType::Logical, true),
-            "Date.Type" => (QueryColumnType::Date, true),
-            "DateTime.Type" => (QueryColumnType::DateTime, true),
-            "Any.Type" => (QueryColumnType::Mixed, true),
+            | "Percentage.Type" | "Single.Type" => {
+                loss = Some(NUMBER_TYPE_LOSS);
+                QueryColumnType::Number
+            }
+            "Text.Type" => QueryColumnType::Text,
+            "Logical.Type" => QueryColumnType::Logical,
+            "Date.Type" => QueryColumnType::Date,
+            "DateTime.Type" => QueryColumnType::DateTime,
+            "Any.Type" => QueryColumnType::Mixed,
             _ => return refuse("type", name),
         },
         Kind::Null
@@ -124,10 +130,7 @@ pub(super) fn type_mapping(expression: &Expr) -> Outcome<TypeMapping> {
         | Kind::Error(_) => return refuse("type", expression.function_name()),
     };
 
-    Ok(TypeMapping {
-        column_type,
-        is_exact,
-    })
+    Ok(TypeMapping { column_type, loss })
 }
 
 pub(super) fn conversions(arguments: &[Expr]) -> Outcome<Vec<Conversion<'_>>> {
@@ -154,8 +157,8 @@ pub(super) fn conversions(arguments: &[Expr]) -> Outcome<Vec<Conversion<'_>>> {
         .collect()
 }
 
-/// The engine converts in one way, which is the `en-US` form of numbers and ISO dates. Without
-/// a culture M uses the reader's, which the text of a query cannot tell.
+/// A run converts in one way. What M reads beside it is a [`super::super::CONVERSION_LOSS`], also
+/// without a culture, where M takes the reader's.
 fn check_culture(expression: &Expr) -> Outcome<()> {
     let name = match expression.read() {
         Kind::Null => return Ok(()),
