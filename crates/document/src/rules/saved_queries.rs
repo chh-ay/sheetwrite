@@ -9,8 +9,6 @@ use crate::on_demand_object::OnDemandObject;
 use crate::repeats::first_repeat;
 use crate::saved_query::SavedQuery;
 
-const COUNT_MAX: usize = 1_024;
-
 pub(super) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
     let is_concerned = previous
         .iter()
@@ -19,13 +17,13 @@ pub(super) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), O
         return Ok(());
     }
 
-    if objects.count(&ObjectScope::Workbook, ObjectType::SavedQuery) > COUNT_MAX {
+    if objects.count(&ObjectScope::Workbook, ObjectType::SavedQuery) > SavedQuery::COUNT_MAX {
         return Err(ObjectRefusal::TooMany(ObjectType::SavedQuery));
     }
 
     check_names(objects, previous, &[ObjectType::SavedQuery], &|_, _| true)?;
 
-    // A cycle can go through all of them, and there are at most `COUNT_MAX`.
+    // A cycle can go through all of them, and there are at most `SavedQuery::COUNT_MAX`.
     let queries: Vec<&SavedQuery> = objects
         .iter(&ObjectScope::Workbook, ObjectType::SavedQuery)
         .filter_map(|object| {

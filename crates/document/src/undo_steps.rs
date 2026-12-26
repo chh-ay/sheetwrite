@@ -515,8 +515,8 @@ impl UndoSteps {
         }
     }
 
-    /// Removes the actions that someone else's edit left empty. A step that can't be undone and redone any more does
-    /// nothing. It stays, so that undoing it doesn't undo the one before it.
+    /// Removes the actions that someone else's edit left empty. A step that can't be undone and
+    /// redone any more does nothing. It stays, so that undoing it doesn't undo the one before it.
     pub fn remove_emptied(&mut self, id: StepId, emptied: &[ActionId]) {
         let Some(step) = self.step_mut(id) else {
             return;

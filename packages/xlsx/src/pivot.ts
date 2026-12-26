@@ -75,7 +75,9 @@ import {
   readRangePr,
   samePivotItem,
 } from "./pivot-groups.js";
+import { readItemChoice, writtenItemChoice } from "./pivot-item-filter.js";
 import { markMissingPivotSources, pivotSourceExists } from "./pivot-source.js";
+import { lostModelPivot } from "./preservation.js";
 import { checkAbort, emitWarning, isAbort, type XlsxCodecContext } from "./resources.js";
 import type { StylesRegistry } from "./styles.js";
 import {
@@ -920,29 +922,12 @@ function pivot_from_xml(
     if (items.some((item) => (xmlAttribute(item, "t") ?? "default") !== "default")) {
       return "it uses custom subtotals";
     }
-    const selected = selected_page_items.get(field);
-    // A report filter at "(All)" stays in the Filters area: it keeps every
-    // cached item. `kept` is null then.
-    let kept: XmlElement[] | null;
-    if (selected !== undefined) {
-      const item = items[Number(selected)];
-      if (!item || xmlAttribute(item, "t") !== undefined)
-        return "its page filter names a missing item";
-      kept = [item];
-    } else {
-      const data_items = items.filter((item) => xmlAttribute(item, "t") === undefined);
-      const hides = data_items.some((item) => xmlBoolean(xmlAttribute(item, "h")));
-      if (!hides && !pages.includes(field)) continue;
-      kept = hides ? data_items.filter((item) => !xmlBoolean(xmlAttribute(item, "h"))) : null;
-    }
-    const keep: CellScalar[] = [];
-    for (const item of kept ?? items.filter((entry) => xmlAttribute(entry, "t") === undefined)) {
-      const value = item_key(field, xmlAttribute(item, "x"));
-      if (value === undefined) return "its filter keeps an item Sheetwrite cannot represent";
-      keep.push(value);
-    }
-    if (keep.length === 0) return "it filters out every value";
-    filters.push({ field: model_field(field), values: sortScalars(keep) });
+    const choice = readItemChoice(pivot_field, items, selected_page_items.get(field), (item) =>
+      item_key(field, xmlAttribute(item, "x")),
+    );
+    if (typeof choice === "string") return choice;
+    // A report filter at "(All)" stays in the Filters area.
+    if (choice || pages.includes(field)) filters.push({ field: model_field(field), ...choice });
   }
 
   const sort: PivotSort[] = [];
@@ -1229,6 +1214,8 @@ export interface PivotReadInput {
   /** `sheetParts[i]` is the worksheet part of `snapshot.sheets[i]`. */
   readonly sheetParts: readonly string[];
   readonly metadata: WorkbookSnapshot | null;
+  /** The pivots of `metadata` that were never in the file, though it could have them now. */
+  readonly pivotsLeftOut: ReadonlySet<PivotDefinition>;
   /** The cells of `snapshot.sheets[i]`; the snapshot has none yet. */
   cellsOf(index: number): PivotSheetCells;
   /** Grows a sheet so a reference past its last cell stays inside it. */
@@ -1271,6 +1258,7 @@ export async function readPivots(
     snapshot,
     sheetParts,
     metadata,
+    pivotsLeftOut: pivots_left_out,
     cellsOf,
     extendSheet,
     numberFormat,
@@ -1405,8 +1393,10 @@ export async function readPivots(
     // A natively writable pivot missing from the file was deleted in another
     // application; only pivots the writer kept in metadata come back from it.
     for (const meta of meta_pivots) {
-      if (matched.has(meta) || native_write_blocker(snapshot, meta, cellsOf) === undefined)
-        continue;
+      if (matched.has(meta)) continue;
+      const was_native =
+        !pivots_left_out.has(meta) && native_write_blocker(snapshot, meta, cellsOf) === undefined;
+      if (was_native) continue;
       // A model pivot written natively has no saved output in metadata; missing
       // from the file, it was deleted in another application.
       if ("model" in meta.source && meta.savedOutput === undefined) continue;
@@ -1562,9 +1552,6 @@ function definition_blocker(pivot: PivotDefinition, width: number): string | und
   }
   if (values.some((value) => !SUBTOTAL_BY_AGGREGATION.has(value.aggregation))) {
     return "Excel pivot caches have no distinct count";
-  }
-  if (pivot.filters?.some((filter) => filter.values.length === 0)) {
-    return "it filters out every value";
   }
   if (
     pivot.sort?.some(
@@ -1838,7 +1825,7 @@ interface CacheLayout {
 function cache_layout(plan: WritePlan, source_names: readonly string[]): CacheLayout | string {
   const { pivot, fields: stats } = plan;
   for (const filter of pivot.filters ?? []) {
-    for (const value of filter.values) stats[filter.field]?.noteValue(value);
+    for (const value of filter.only ?? filter.allBut ?? []) stats[filter.field]?.noteValue(value);
   }
   for (const group of pivot.groups ?? []) {
     if (!("items" in group)) continue;
@@ -2086,14 +2073,14 @@ interface PivotPlacement {
   readonly output: DashboardItemExport | undefined;
 }
 
-/** The engine's current output of the pivot that `plan` writes, if core sent one. */
+/** The engine's current output of `pivot`, if core sent one. */
 function output_of(
   outputs: readonly DashboardExport[],
-  plan: WritePlan,
+  { owner, pivot }: Pick<WritePlan, "owner" | "pivot">,
 ): DashboardItemExport | undefined {
   return outputs
-    .find((entry) => entry.sheet === plan.owner.id)
-    ?.items.find((item) => item.id === plan.pivot.id);
+    .find((entry) => entry.sheet === owner.id)
+    ?.items.find((item) => item.id === pivot.id);
 }
 
 /**
@@ -2114,6 +2101,8 @@ function location_attributes(
   const { saved, output } = placement;
   const body_rows = output ? output.cells.length - above : 0;
   const body_cols = output?.reportCols ?? 0;
+  const values_on_columns = pivot.values.length > 1 && pivot.valuesOnRows !== true;
+  const header_row = pivot.columns.length === 0 && values_on_columns ? 0 : 1;
   if (
     output?.headerRows !== undefined &&
     output.labelCols !== undefined &&
@@ -2121,8 +2110,6 @@ function location_attributes(
     body_rows > output.headerRows - above &&
     body_cols > 0
   ) {
-    const values_on_columns = pivot.values.length > 1 && pivot.valuesOnRows !== true;
-    const header_row = pivot.columns.length === 0 && values_on_columns ? 0 : 1;
     const ref = rectA1({
       r0: top,
       c0: pivot.anchor.col,
@@ -2131,12 +2118,15 @@ function location_attributes(
     });
     return `ref="${ref}" firstHeaderRow="${header_row}" firstDataRow="${output.headerRows - above}" firstDataCol="${output.labelCols}"`;
   }
-  // Saved output is written as the rendered cells, so the location covers them.
+  // Saved output is written as the rendered cells, so the location covers them. Its header has
+  // the caption row and one for each field in the columns, and for several values one more.
+  const levels = pivot.columns.length;
+  const header_rows = saved && levels > 0 ? 1 + levels + (values_on_columns ? 1 : 0) : 1;
   const ref =
     saved && saved.r1 >= saved.r0 + above
       ? rectA1({ ...saved, r0: saved.r0 + above })
       : cellA1(top, pivot.anchor.col);
-  return `ref="${ref}" firstHeaderRow="1" firstDataRow="1" firstDataCol="1"`;
+  return `ref="${ref}" firstHeaderRow="${saved ? header_row : 1}" firstDataRow="${header_rows}" firstDataCol="1"`;
 }
 
 /**
@@ -2374,6 +2364,8 @@ function pivot_table_xml(
   );
   const pages = [...filters.keys()].filter((field) => !rows.has(field) && !columns.has(field));
   const page_set = new Set(pages);
+  /** The position of the one item that a report filter shows, which Excel names in its page field. */
+  const page_items = new Map<number, number>();
   const sorts = new Map(
     (pivot.sort ?? [])
       .filter((sort) => (sort.axis === "rows" ? rows : columns).has(cache_of(sort.field)))
@@ -2441,7 +2433,8 @@ function pivot_table_xml(
         : page_set.has(field)
           ? ' axis="axisPage"'
           : "";
-    const filter = filters.get(field);
+    const items = axis ? layout.items_of(field) : undefined;
+    const choice = writtenItemChoice(filters.get(field), items ?? [], page_set.has(field));
     const form = form_of(field);
     const settings = settings_of.get(field);
     const sort = sorts.get(field);
@@ -2452,7 +2445,7 @@ function pivot_table_xml(
       axis,
       values.has(field) ? ' dataField="1"' : "",
       form === "tabular" ? ' compact="0" outline="0"' : form === "outline" ? ' compact="0"' : "",
-      page_set.has(field) && filter ? ' multipleItemSelectionAllowed="1"' : "",
+      choice.attributes,
       ' showAll="0"',
       // A manual item order is Excel's default sort type, manual, so it writes
       // none. Nor does Excel for a date or number grouping it lists in item
@@ -2474,7 +2467,6 @@ function pivot_table_xml(
       settings?.repeatLabels === undefined
         ? ""
         : `<extLst><ext uri="${PIVOT_FIELD_EXT}" xmlns:x14="${X14_NS}"><x14:pivotField fillDownLabels="${settings.repeatLabels ? 1 : 0}"/></ext></extLst>`;
-    const items = axis ? layout.items_of(field) : undefined;
     if (!items) {
       xml.append(
         field_extension
@@ -2483,13 +2475,13 @@ function pivot_table_xml(
       );
       continue;
     }
-    const keep = filter ? new Set(filter.values) : undefined;
     const with_default = subtotal_of(field) || page_set.has(field);
     const collapsed = pivot.collapsed?.find((entry) => cache_of(entry.field) === field);
     xml.append(`<pivotField${attributes}><items count="${items.length + Number(with_default)}">`);
-    for (const index of item_order(items, manual_of(field))) {
+    for (const [position, index] of item_order(items, manual_of(field)).entries()) {
       const item = items[index] ?? null;
-      const hidden = keep !== undefined && !keep.has(item);
+      const hidden = choice.isHidden(item);
+      if (choice.isPageItem(item)) page_items.set(field, position);
       const name = pivot.itemNames?.find(
         (entry) => cache_of(entry.field) === field && samePivotItem(entry.item, item),
       )?.name;
@@ -2497,6 +2489,12 @@ function pivot_table_xml(
       xml.append(
         `<item${name !== undefined ? ` n="${escapeXml(encodeXstring(name))}"` : ""} x="${index}"${hidden ? ' h="1"' : ""}${folded ? ' sd="0"' : ""}/>`,
       );
+    }
+    if (choice.loss) {
+      emitWarning(context, {
+        code: "unsupported-feature",
+        message: `Pivot table ${pivot.name} keeps chosen items of ${layout.names[field] ?? "a field"}, and ${choice.loss}`,
+      });
     }
     if (with_default) xml.append('<item t="default"/>');
     xml.append(`</items>${sortScopeXml(pivot, sort, areas)}${field_extension}</pivotField>`);
@@ -2527,7 +2525,12 @@ function pivot_table_xml(
   xml.append(axisItemsXml("colItems", column_axis, placement.output?.columnLines ?? [], areas));
   if (pages.length > 0) {
     xml.append(`<pageFields count="${pages.length}">`);
-    for (const field of pages) xml.append(`<pageField fld="${field}" hier="-1"/>`);
+    for (const field of pages) {
+      const item = page_items.get(field);
+      xml.append(
+        `<pageField fld="${field}"${item === undefined ? "" : ` item="${item}"`} hier="-1"/>`,
+      );
+    }
     xml.append("</pageFields>");
   }
   if (data_fields.length > 0) {
@@ -2626,6 +2629,8 @@ export interface PivotWriteInput {
    * model as Excel's own; a reason when the pivot stays in metadata.
    */
   readonly modelPivot?: (pivot: PivotDefinition) => ModelPivotParts | string | undefined;
+  /** Whether the file keeps Excel's own data model, whose numbers a pivot over it saved. */
+  readonly keepsModel?: boolean;
 }
 
 /** A pivot over the data model that the save writes as an OLAP pivot. */
@@ -2664,29 +2669,33 @@ export function preparePivots(
   ordered: readonly SheetSnapshot[],
   styles: StylesRegistry,
   context: XlsxCodecContext,
-  { outputs = [], itemizedFields: itemized_fields, modelPivot: model_pivot }: PivotWriteInput = {},
+  {
+    outputs = [],
+    itemizedFields: itemized_fields,
+    modelPivot: model_pivot,
+    keepsModel: keeps_model,
+  }: PivotWriteInput = {},
 ): PivotWrite | undefined {
   if (!ordered.some((sheet) => (sheet.pivots?.length ?? 0) > 0)) return undefined;
 
   const plans: WritePlan[] = [];
   const saved_blocks = new Map<string, CellBlock[]>();
   const kept_outputs = new Map<string, NonNullable<PivotDefinition["savedOutput"]>>();
+  const show_cells = ({ id }: SheetSnapshot, block: CellBlock) =>
+    saved_blocks.set(id, [...(saved_blocks.get(id) ?? []), block]);
   // A pivot kept in metadata writes its current output as cells, as Excel
   // files carry every pivot's output, so Excel shows the values.
   const keep_in_metadata = (sheet: SheetSnapshot, pivot: PivotDefinition, reason: string) => {
-    const output = outputs
-      .find((entry) => entry.sheet === sheet.id)
-      ?.items.find((item) => item.id === pivot.id);
+    const output = output_of(outputs, { owner: sheet, pivot });
     emitWarning(context, {
       code: "unsupported-feature",
       message: `Pivot table ${pivot.name} was not written as a native pivot because ${reason}; ${output ? "its current values were written as cells and " : ""}it remains in Sheetwrite metadata`,
       sheet: sheet.name,
+      lost: lostModelPivot(snapshot, pivot),
     });
     if (output === undefined) return;
     const block = output_block(pivot, output);
-    const blocks = saved_blocks.get(sheet.id) ?? [];
-    blocks.push(block);
-    saved_blocks.set(sheet.id, blocks);
+    show_cells(sheet, block);
     if (block.rowCount * block.colCount <= MAX_SAVED_OUTPUT_CELLS) {
       kept_outputs.set(pivot.id, {
         rows: block.rowCount,
@@ -2767,7 +2776,7 @@ export function preparePivots(
       continue;
     }
     for (const filter of plan.pivot.filters ?? []) {
-      if (plan.fields[filter.field]?.hasFormula) {
+      if (filter.only && plan.fields[filter.field]?.hasFormula) {
         emitWarning(context, {
           code: "unsupported-feature",
           message: `Pivot table ${plan.pivot.name} filters a field whose source has formulas; Excel shows new formula results that the filter does not list`,
@@ -2789,8 +2798,7 @@ export function preparePivots(
     const saved = plan.pivot.savedOutput;
     // The table part names the place of the current output.
     if (saved_rect && saved && !output_of(outputs, plan)) {
-      const earlier = saved_blocks.get(plan.owner.id) ?? [];
-      saved_blocks.set(plan.owner.id, [...earlier, saved_output_block(saved, saved_rect)]);
+      show_cells(plan.owner, saved_output_block(saved, saved_rect));
     }
     if (!saved || saved_rect) native_ids.add(plan.pivot.id);
 
@@ -2869,21 +2877,20 @@ export function preparePivots(
     while (taken_cache_ids.has(String(cache_id))) cache_id += 1;
     // Excel lays the pivot out from the model on load; until then, and in an
     // application without the model, its current output shows as cells.
-    const output = outputs
-      .find((entry) => entry.sheet === plan.owner.id)
-      ?.items.find((item) => item.id === plan.pivot.id);
-    if (output) {
-      const blocks = saved_blocks.get(plan.owner.id) ?? [];
-      blocks.push(output_block(plan.pivot, output));
-      saved_blocks.set(plan.owner.id, blocks);
-    }
+    const output = output_of(outputs, plan);
+    // Excel's own model still has the rows that the saved values come from.
+    const saved_rect =
+      output || !keeps_model ? undefined : saved_output_rect(plan.owner, plan.pivot);
+    const saved = plan.pivot.savedOutput;
+    if (output) show_cells(plan.owner, output_block(plan.pivot, output));
+    else if (saved && saved_rect) show_cells(plan.owner, saved_output_block(saved, saved_rect));
     native_ids.add(plan.pivot.id);
     const pages = (plan.pivot.filters ?? []).filter(
       (filter) =>
         !plan.pivot.rows.includes(filter.field) && !plan.pivot.columns.includes(filter.field),
     ).length;
     const above = pages > 0 ? pages + PAGE_FILTER_GAP_ROWS : 0;
-    const location = location_attributes(plan.pivot, { saved: undefined, output }, above);
+    const location = location_attributes(plan.pivot, { saved: saved_rect, output }, above);
     parts.push(
       {
         name: `xl/pivotCache/pivotCacheDefinition${cache_number}.xml`,

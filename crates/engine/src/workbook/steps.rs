@@ -2,7 +2,9 @@
 
 use std::collections::VecDeque;
 
-use sheetwrite_document::{Direction, FormulaReferences, OthersChange, StepLimits, UndoStep};
+use sheetwrite_document::{
+    ChangeRefusal, Direction, FormulaReferences, OthersChange, PassingChanges, StepLimits, UndoStep,
+};
 
 /// The newest step is the last one of each list.
 #[derive(Debug, Default)]
@@ -34,24 +36,35 @@ pub(super) enum Finished {
 }
 
 impl Steps {
-    pub(super) fn take_in(&mut self, change: Finished, formulas: &dyn FormulaReferences) {
+    /// Returns why steps are gone that couldn't follow it.
+    #[must_use]
+    pub(super) fn take_in(
+        &mut self,
+        change: Finished,
+        formulas: &dyn FormulaReferences,
+    ) -> Option<ChangeRefusal> {
         match change {
             // After a new edit, nothing can be done again.
             Finished::NewStep(step) => {
                 self.redo.clear();
                 self.put(Direction::Undo, step);
+                None
             }
             Finished::RestOfNewest(rest) => {
-                go_past(&mut self.redo, rest.what_stays(), formulas);
+                let lost = go_past(&mut self.redo, rest.what_stays(), formulas);
+
                 if let Some(mut newest) = self.take(Direction::Undo) {
                     newest.join(rest);
                     self.put(Direction::Undo, newest);
                 }
+                lost
             }
             Finished::WithoutStep(done) => {
-                go_past(&mut self.redo, done.clone(), formulas);
-                go_past(&mut self.undo, done, formulas);
+                let lost_redo = go_past(&mut self.redo, done.clone(), formulas);
+                let lost_undo = go_past(&mut self.undo, done, formulas);
                 self.count_bytes();
+
+                lost_undo.or(lost_redo)
             }
         }
     }
@@ -91,15 +104,17 @@ impl Steps {
     }
 
     /// Something of the step that was taken last stays as it is. The steps behind it were
-    /// made for a workbook without it.
+    /// made for a workbook without it. Returns why steps are gone that couldn't follow it.
+    #[must_use]
     pub(super) fn go_past_rest(
         &mut self,
         direction: Direction,
         rest: Vec<OthersChange>,
         formulas: &dyn FormulaReferences,
-    ) {
-        go_past(self.list(direction), rest, formulas);
+    ) -> Option<ChangeRefusal> {
+        let lost = go_past(self.list(direction), rest, formulas);
         self.count_bytes();
+        lost
     }
 
     const fn list(&mut self, direction: Direction) -> &mut VecDeque<UndoStep> {
@@ -126,21 +141,23 @@ impl Steps {
     }
 }
 
+/// A step that can't follow the changes would write to the wrong cells. It goes with all older
+/// ones, and the reason is returned.
 fn go_past(
     steps: &mut VecDeque<UndoStep>,
-    mut theirs: Vec<OthersChange>,
+    changes: Vec<OthersChange>,
     formulas: &dyn FormulaReferences,
-) {
-    let mut not_fitted = steps.len();
-    for step in steps.iter_mut().rev() {
-        let Some(for_step_before) = step.go_past(theirs, formulas) else {
-            break;
-        };
-        theirs = for_step_before;
-        not_fitted -= 1;
+) -> Option<ChangeRefusal> {
+    if changes.is_empty() {
+        return None;
     }
 
-    // These couldn't be fitted. They would write to the wrong cells.
-    steps.drain(..not_fitted);
-    steps.retain(|step| !step.is_empty());
+    let mut theirs = PassingChanges::from(changes);
+    let (place, reason) = (0..steps.len()).rev().find_map(|place| {
+        let gone = steps[place].go_past(&mut theirs, formulas).err();
+        gone.map(|reason| (place, reason))
+    })?;
+
+    steps.drain(..=place);
+    Some(reason)
 }

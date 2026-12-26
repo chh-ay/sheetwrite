@@ -170,7 +170,7 @@ impl<'a> FindScan<'a> {
     fn mark_column(&mut self, slot: usize, previous: Option<&[u64]>) {
         let cells = &self.data.cells;
         let column = usize_from_u32(self.columns[slot]);
-        let base = column * cells.row_count();
+        let base = cells.column_start(column);
         let end = base + cells.row_count();
         let earlier =
             previous.map(|marks| &marks[slot * self.words_per_column..][..self.words_per_column]);
@@ -231,7 +231,7 @@ impl<'a> FindScan<'a> {
         rows: impl Iterator<Item = usize>,
     ) {
         let column = usize_from_u32(self.columns[slot]);
-        let base = column * self.data.cells.row_count();
+        let base = self.data.cells.column_start(column);
         let Some((sources, first)) = literal else {
             for row in rows {
                 let matched = self.cell_matches(base + row);
@@ -264,7 +264,7 @@ impl<'a> FindScan<'a> {
             }
         }
         let column = usize_from_u32(self.columns[slot]);
-        let base = column * self.data.cells.row_count();
+        let base = self.data.cells.column_start(column);
         let held = rows.start - first..sources.kinds.len().min(rows.end - first);
         let (kinds, payloads) = (&sources.kinds[held.clone()], &sources.payloads[held]);
         let mut walk = self
@@ -316,7 +316,7 @@ impl<'a> FindScan<'a> {
         (row, walk): (usize, Option<&mut TextWalk<'_>>),
     ) -> bool {
         let cells = &self.data.cells;
-        let index = column * cells.row_count() + row;
+        let index = cells.index(row, column);
         let style = cells.style_at(index);
         if !formats.formatted(style, column) {
             return self.cell_matches(index);

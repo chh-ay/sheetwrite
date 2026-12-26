@@ -276,7 +276,7 @@ impl Conventions {
         }
 
         let (before, from) = text.split_at(index);
-        let after = from.get(sign.len_utf8()..).unwrap_or_default();
+        let after = &from[sign.len_utf8()..];
         before.ends_with(|last: char| last.is_ascii_digit())
             && after.bytes().take_while(u8::is_ascii_digit).count() == GROUP_DIGITS
     }

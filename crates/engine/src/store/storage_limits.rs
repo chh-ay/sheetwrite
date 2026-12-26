@@ -39,8 +39,8 @@ impl StorageLimits {
         cells <= self.spilled
     }
 
-    pub(super) const fn admit_dense(self, cells: usize) -> bool {
-        cells <= self.dense
+    pub(super) const fn dense_cells_left(self, taken: usize) -> usize {
+        self.dense.saturating_sub(taken)
     }
 
     pub(super) fn read_transfer(input: &mut Reader<'_>) -> TransferResult<Self> {

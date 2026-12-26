@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use super::{PlannedList, Planner};
 use crate::address::A1Reference;
 use crate::cell_block::{BlockCell, BlockSize};
-use crate::change::Change;
+use crate::change::{CellChange, Change, ChangeRefusal, NoRoom};
 use crate::edits::apply::{EditOptions, Permissions};
 use crate::edits::edit::edits_from_json;
 use crate::edits::result::{EditResult, EditStatus};
@@ -221,6 +221,32 @@ fn refuses_edits_that_there_is_no_room_for() {
     }
 }
 
+/// Only what the workbook really can't do may read as "isn't possible here yet".
+#[test]
+fn a_question_that_gets_no_answer_says_why() {
+    for (refusal, code) in [
+        (ChangeRefusal::NotMadeHere, ProblemCode::EditNotSupported),
+        (ChangeRefusal::NoRoom(NoRoom::Memory), ProblemCode::NoRoom),
+        (ChangeRefusal::Fault("a test"), ProblemCode::InternalFault),
+    ] {
+        for edit in [
+            r#"{"action":"copyCells","source":"Data!A1","target":"Data!B1"}"#,
+            r#"{"action":"sortRows","target":"Data!A1:B3","keys":[{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":false}]}"#,
+            r#"{"action":"enterText","target":"Data!A1","text":"no number"}"#,
+            r#"{"action":"writeCells","target":"Data!A1","styles":{"head":{"font":{"bold":true}}},"cellStyles":[["head"]]}"#,
+        ] {
+            let mut model = Model {
+                refusal: refusal.clone(),
+                ..Model::default()
+            };
+            let result = model.apply_json(&format!("[{edit}]"), &EditOptions::default());
+
+            let codes: Vec<_> = result.problems.iter().map(|problem| problem.code).collect();
+            assert_eq!(codes, [code], "{edit}");
+        }
+    }
+}
+
 #[test]
 fn the_number_of_cells_is_checked_before_they_are_made() {
     let mut huge = Model {
@@ -266,7 +292,7 @@ fn a_protected_range_refuses_the_list_and_says_why() {
     let problem = &result.problems[0];
     let places: Vec<_> = places_of(problem).iter().map(ToString::to_string).collect();
     assert_eq!(places, ["Data!B2:C2", "Data!B4"]);
-    assert_eq!(problem.count, Some(2));
+    assert_eq!(problem.count, 2);
     assert_eq!(problem.severity, ProblemSeverity::Error);
     assert_eq!(
         problem.message,
@@ -409,11 +435,12 @@ fn one_value_is_stored_once_for_all_its_cells() {
         for edit in edits_from_json(&edits).unwrap() {
             planner.plan(0, edit);
         }
-        let Change::Cells { block, .. } = list.changes[0].change() else {
+        let Change::Cells(CellChange::Block { cells: placed, .. }) = list.changes[0].change()
+        else {
             panic!("a write");
         };
 
-        let cells = block.content().unwrap().columns().flatten();
+        let cells = placed.block().content().unwrap().columns().flatten();
         let texts: BTreeSet<_> = cells
             .map(|cell| match cell {
                 BlockCell::Text(text) => text.as_ptr(),

@@ -16,19 +16,12 @@ pub(in crate::eval) fn collect_affected_formulas(
     affected: FormulaWork,
 ) -> FormulaWork {
     with_group_marks(index, |fired| {
-        let mut walk = DirtyWalk {
-            sheets,
-            slots,
-            index,
-            affected,
-            range_matches: Vec::new(),
-            row_matches: Vec::new(),
-            fired,
-        };
+        let mut walk = DirtyWalk::new(sheets, slots, index, fired);
+        walk.affected = affected;
         for &seed in seeds {
             walk.seed_sheet(seed);
         }
-        walk.follow_readers();
+        walk.follow_readers(FilledCells::Ignored);
         walk.affected
     })
 }
@@ -60,21 +53,39 @@ pub(crate) fn always_calculated_formulas(
         }
     }
     with_group_marks(index, |fired| {
-        let mut walk = DirtyWalk {
-            sheets,
-            slots,
-            index,
-            affected: FormulaWork::default(),
-            range_matches: Vec::new(),
-            row_matches: Vec::new(),
-            fired,
-        };
+        let mut walk = DirtyWalk::new(sheets, slots, index, fired);
         for &seed in &seeds {
             walk.select_cell(seed);
         }
-        walk.follow_readers();
+        walk.follow_readers(FilledCells::Ignored);
         walk.affected
     })
+}
+
+/// Every formula that reads one of `cells`, directly or through other formulas and the cells that
+/// their spills fill.
+pub(crate) fn all_readers(
+    sheets: &[SheetData],
+    slots: &FormulaStore,
+    index: &DepIndex,
+    cells: impl IntoIterator<Item = AbsCellKey>,
+) -> FormulaWork {
+    with_group_marks(index, |fired| {
+        let mut walk = DirtyWalk::new(sheets, slots, index, fired);
+        for cell in cells {
+            walk.readers(cell);
+        }
+        walk.follow_readers(FilledCells::Followed);
+        walk.affected
+    })
+}
+
+/// Whether a walk goes on from the cells that a formula's spill fills.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FilledCells {
+    Followed,
+    /// Only from the formula's own cell.
+    Ignored,
 }
 
 struct DirtyWalk<'a> {
@@ -88,16 +99,51 @@ struct DirtyWalk<'a> {
     fired: &'a mut GroupMarks,
 }
 
-impl DirtyWalk<'_> {
+impl<'a> DirtyWalk<'a> {
+    fn new(
+        sheets: &'a [SheetData],
+        slots: &'a FormulaStore,
+        index: &'a DepIndex,
+        fired: &'a mut GroupMarks,
+    ) -> Self {
+        Self {
+            sheets,
+            slots,
+            index,
+            affected: FormulaWork::default(),
+            range_matches: Vec::new(),
+            row_matches: Vec::new(),
+            fired,
+        }
+    }
+
     /// Selects every formula that reads a selected one, directly or through
     /// other formulas; the selected ids are the worklist.
-    fn follow_readers(&mut self) {
+    fn follow_readers(&mut self, filled: FilledCells) {
         let mut cursor = 0;
         while let Some(id) = self.affected.id_at(cursor) {
             cursor += 1;
-            if let Some(key) = self.slots.location(id) {
-                self.readers(key);
+            let Some(formula) = self.slots.location(id) else {
+                continue;
+            };
+            self.readers(formula);
+            if filled == FilledCells::Followed {
+                self.readers_of_filled_cells(formula);
             }
+        }
+    }
+
+    fn readers_of_filled_cells(&mut self, formula: AbsCellKey) {
+        let sheet = self.sheets.get(formula.sheet.index());
+        let Some(spill) = sheet.and_then(|data| data.spill.installed(formula.local())) else {
+            return;
+        };
+
+        let columns = spill.anchor.1..=spill.col_end;
+        let cells = (spill.anchor.0..=spill.row_end)
+            .flat_map(|row| columns.clone().map(move |column| (row, column)));
+        for cell in cells {
+            self.readers(AbsCellKey::from_local(formula.sheet, cell));
         }
     }
 
@@ -252,25 +298,9 @@ impl DirtyWalk<'_> {
     }
 }
 
-/// Formulas that read any of `cells` directly, by cell or by range. Unlike
-/// [`collect_affected_formulas`], this does not follow dependents further.
-pub(crate) fn direct_readers(
-    index: &DepIndex,
-    sheet: SheetHandle,
-    cells: &[(u32, u32)],
-) -> FxHashSet<FormulaId> {
-    let key = |&cell: &(u32, u32)| (AbsCellKey::from_local(sheet, cell), 0);
-    let keys: Vec<_> = cells.iter().map(key).collect();
-    let mut readers = FxHashSet::default();
-    visit_direct_readers(index, &keys, &mut |id, _| {
-        readers.insert(id);
-    });
-    readers
-}
-
 /// Calls `visit` for each formula that reads one of `cells` directly, with the
 /// number beside that cell. The readers of a range come once, for the first
-/// cell in it.
+/// cell in it. Unlike [`collect_affected_formulas`], it doesn't follow them further.
 pub(crate) fn visit_direct_readers(
     index: &DepIndex,
     cells: &[(AbsCellKey, u32)],

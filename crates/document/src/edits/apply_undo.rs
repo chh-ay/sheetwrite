@@ -3,21 +3,25 @@
 use sheetwrite_base::{Area, Cut, LineShift, Shift};
 
 use crate::address::A1Reference;
-use crate::block_area::cells_not_left_alone;
-use crate::change::{on_sheet, Change, ChangeRefusal, NoRoom};
-use crate::edits::allowed_change::{
-    changes_table, count_of_first_part, has_unknown_objects, AllowedChange, NotUndone, UndoneCells,
-};
+use crate::block_area::cells_that_shift;
+use crate::change::edit_part::{EditPart, InPlaceChange};
+use crate::change::{on_sheet, CellChange, ChangeRefusal, MoveChange, NoRoom};
+use crate::edits::allowed_change::AllowedUndo;
 use crate::edits::apply::{changed_since, OnRefusedCell, Permissions};
+use crate::edits::closed_cells::Asked;
 use crate::edits::plan::PlannedList;
-use crate::edits::problems::{change_problem, changed_by_other, torn_by_other};
+use crate::edits::problems::{
+    change_problem, changed_by_other, nothing_left_to_undo, torn_by_other,
+};
 use crate::edits::result::{EditResult, NewPlace};
 use crate::edits::workbook::{EditedSheet, UndoList, UndoableWorkbook};
 use crate::ids::SheetId;
-use crate::problem::Problem;
+use crate::problem::{Problem, ProblemCode};
 use crate::record::record;
 use crate::sheet_area::SheetArea;
+use crate::undo_step::undo::UndoPart;
 use crate::undo_step::{LeftOfStep, UndoStep};
+use crate::undo_steps::others_cells::OthersCells;
 
 /// What becomes of the step that was to be undone or done again.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,7 +66,7 @@ impl Default for UndoOptions {
     }
 }
 
-/// Leaves out what somebody else wrote since, and what is closed to the person. A step that
+/// Leaves out what somebody else wrote since, and what somebody has closed since. A step that
 /// moves cells is made whole or not at all.
 pub fn apply_undo(
     step: &UndoStep,
@@ -79,13 +83,14 @@ pub fn apply_undo(
 
     let made = make_left_of(step, &mut workbook, options, &mut list);
     let finished = match made {
-        Ok(_) if !list.has_changes() => {
+        Ok(Some(left_out)) => workbook
+            .finish(UndoList::Added)
+            .map(|revision| (revision, StepAfter::Made { left_out })),
+        // Others wrote or closed all of its cells.
+        Ok(None) => {
             workbook.take_back();
             return (EditResult::new(list, revision_before), StepAfter::Dropped);
         }
-        Ok(left_out) => workbook
-            .finish(UndoList::Added)
-            .map(|revision| (revision, StepAfter::Made { left_out })),
         Err(NotMade::Closed(after)) => {
             workbook.take_back();
             return (EditResult::new(list, revision_before), after);
@@ -110,18 +115,29 @@ pub fn apply_undo(
     }
 }
 
-/// Returns the closed cells that it left out.
+/// The closed cells that an undo left out.
+type LeftOut = Vec<SheetArea>;
+
+/// Returns `None` when nothing was left to make.
+///
+/// It waits as a whole until everything that a lock reads is loaded, also when closed cells are
+/// left out: the cells that wait would have no step any more.
+///
+/// Each part is asked when the ones before it are made: their cells can hold what a lock of
+/// the next part reads.
 fn make_left_of(
     step: &UndoStep,
     workbook: &mut impl UndoableWorkbook,
     options: &UndoOptions,
     list: &mut PlannedList,
-) -> Result<Vec<SheetArea>, NotMade> {
-    let Ok(left) = step.left() else {
-        return Err(ChangeRefusal::NoRoom(NoRoom::Memory).into());
-    };
-    let (changes, others) = match left {
-        LeftOfStep::Changes { changes, others } => (changes, others),
+) -> Result<Option<LeftOut>, NotMade> {
+    if step.is_empty() {
+        list.problems.push(nothing_left_to_undo().as_warning());
+        return Ok(None);
+    }
+    let left = step.left().map_err(ChangeRefusal::from)?;
+    let (parts, others) = match left {
+        LeftOfStep::Parts { parts, others } => (parts, others),
         LeftOfStep::HeldBy(cells) => {
             list.refuse_all(problems_of(&[cells], workbook, changed_by_other));
             return Err(NotMade::Closed(StepAfter::Dropped));
@@ -131,63 +147,89 @@ fn make_left_of(
             return Err(NotMade::Closed(StepAfter::Dropped));
         }
     };
-    if has_unknown_objects(&changes) {
-        return Err(ChangeRefusal::NotMadeHere.into());
-    }
     let warnings = problems_of(&others, workbook, changed_by_other).into_iter();
     list.problems.extend(warnings.map(Problem::as_warning));
 
-    let is_whole = changes.iter().any(Change::moves_cells);
+    let is_whole = parts.iter().any(|own| own.part.moves_cells());
     let is_skipping = !is_whole && options.on_refused_cell == OnRefusedCell::Skip;
-    let mut all_left_out = Vec::new();
-    let mut rest = changes.as_slice();
-    while !rest.is_empty() {
-        let (part, behind) = rest.split_at(count_of_first_part(rest));
-        rest = behind;
-
-        if let Some(moved) = part.first().filter(|change| change.moves_cells()) {
-            let allowed = match AllowedChange::undo_move(part, workbook, &options.permissions) {
-                Ok(allowed) => allowed,
-                Err(NotUndone::Refused(refusal)) => return Err(refusal.into()),
-                Err(NotUndone::Closed(problems)) => {
-                    list.refuse_all(problems);
-                    return Err(NotMade::Closed(StepAfter::Dropped));
-                }
-            };
-            list_moves(moved, workbook, list);
-            workbook.make(allowed)?;
-            continue;
+    let mut left_out = Vec::new();
+    let mut stopped = Vec::new();
+    let mut has_made_any = false;
+    let mut written = OthersCells::default();
+    for UndoPart {
+        part,
+        already_closed,
+    } in parts
+    {
+        let asked = Asked::for_undo(&options.permissions, &already_closed);
+        let undone = AllowedUndo::ask(part, workbook, &asked)?;
+        left_out.extend(undone.left_out);
+        stopped.extend(undone.problems);
+        if is_whole && !stopped.is_empty() {
+            break;
         }
-
-        let UndoneCells {
-            allowed,
-            left_out,
-            problems,
-        } = AllowedChange::undo_cells(part, workbook, &options.permissions)?;
-        if is_skipping || left_out.is_empty() {
-            list.problems
-                .extend(problems.into_iter().map(Problem::as_warning));
-        } else {
-            list.refuse_all(problems);
-            let has_open_cells = !is_whole && !allowed.is_empty();
-            return Err(NotMade::Closed(if has_open_cells {
-                StepAfter::Kept
-            } else {
-                StepAfter::Dropped
-            }));
+        if let Some(allowed) = undone.allowed {
+            // When a cell is refused, the rest is only made to ask about all of them. Then
+            // it's taken back.
+            list_made(&allowed, workbook, list, &mut written);
+            workbook.make_undo(allowed)?;
+            has_made_any = true;
         }
-
-        if allowed.iter().any(|one| changes_table(one.change())) {
-            list.add_moves([]);
-        }
-        let written = allowed.iter().flat_map(|one| one.change().touched_areas());
-        list.written_cells
-            .extend(written.map(|cells| reference(&cells, workbook)));
-        workbook.make(allowed)?;
-        all_left_out.extend(left_out);
     }
 
-    Ok(all_left_out)
+    let is_unknown = |problem: &Problem| problem.code == ProblemCode::NotLoaded;
+    let is_unjudged = stopped.iter().any(is_unknown);
+    if stopped.is_empty() || (is_skipping && !is_unjudged) {
+        let warnings = stopped.into_iter().map(Problem::as_warning);
+        list.problems.extend(warnings);
+        let references = written.areas().into_iter();
+        list.written_cells = references
+            .map(|cells| reference(&cells, workbook))
+            .collect();
+        return Ok(has_made_any.then_some(left_out));
+    }
+
+    let can_work_later = (has_made_any && !is_whole) || is_unjudged;
+    list.forget_changes();
+    list.refuse_all(stopped);
+    Err(NotMade::Closed(if can_work_later {
+        StepAfter::Kept
+    } else {
+        StepAfter::Dropped
+    }))
+}
+
+/// What the part writes and moves, as an edit reports it. What only comes back beside a move
+/// isn't named.
+fn list_made(
+    allowed: &AllowedUndo,
+    workbook: &impl UndoableWorkbook,
+    list: &mut PlannedList,
+    written: &mut OthersCells,
+) {
+    match allowed.part() {
+        EditPart::Move(own) => list_moves(&own.moved, workbook, list, written),
+        EditPart::InPlace(changes) => {
+            let cells = changes.iter().filter_map(|change| match change {
+                InPlaceChange::Cells(CellChange::FollowedFormulas { .. })
+                | InPlaceChange::Objects(_) => None,
+                InPlaceChange::Cells(cells) => Some(cells),
+            });
+
+            for cells in cells {
+                for area in cells.written_areas() {
+                    written.add(cells.sheet_id().clone(), area);
+                }
+            }
+
+            if changes
+                .iter()
+                .any(|change| matches!(change, InPlaceChange::Objects(_)))
+            {
+                list.add_unnamed_change();
+            }
+        }
+    }
 }
 
 /// Nobody has judged the step yet: its cells aren't loaded, or edits have to be saved
@@ -195,15 +237,17 @@ fn make_left_of(
 const fn can_work_later(refusal: &ChangeRefusal) -> bool {
     match refusal {
         ChangeRefusal::NotLoaded(_) | ChangeRefusal::NoRoom(NoRoom::UnsavedCells { .. }) => true,
-        ChangeRefusal::NoRoom(NoRoom::Formulas | NoRoom::Memory)
+        ChangeRefusal::NoRoom(NoRoom::Formulas | NoRoom::FarCell | NoRoom::Memory)
         | ChangeRefusal::NoSuchSheet(_)
         | ChangeRefusal::OutsideSheet(_)
         | ChangeRefusal::Document(_)
-        | ChangeRefusal::NotMadeHere => false,
+        | ChangeRefusal::NotMadeHere
+        | ChangeRefusal::Fault(_) => false,
     }
 }
 
-/// One problem for each sheet, so that a table that somebody filled is one of them.
+/// One problem for each sheet, so that a table that somebody filled is one of them. Never empty
+/// for cells: a sheet can be gone.
 fn problems_of(
     cells: &[SheetArea],
     workbook: &impl UndoableWorkbook,
@@ -211,7 +255,9 @@ fn problems_of(
 ) -> Vec<Problem> {
     let by_sheet = cells.chunk_by(|one, next| one.sheet_id == next.sheet_id);
     let problems = by_sheet.filter_map(|on_sheet| {
-        let sheet = workbook.sheet_with_id(&on_sheet.first()?.sheet_id)?;
+        let Some(sheet) = workbook.sheet_with_id(&on_sheet.first()?.sheet_id) else {
+            return Some(nothing_left_to_undo());
+        };
         let areas: Vec<_> = on_sheet.iter().map(|cells| cells.area).collect();
         problem(&sheet, &areas)
     });
@@ -219,7 +265,12 @@ fn problems_of(
 }
 
 /// As an edit names what it moves and sorts.
-fn list_moves(moved: &Change, workbook: &impl UndoableWorkbook, list: &mut PlannedList) {
+fn list_moves(
+    moved: &MoveChange,
+    workbook: &impl UndoableWorkbook,
+    list: &mut PlannedList,
+    written: &mut OthersCells,
+) {
     let named = |sheet_id: &SheetId, area| reference(&on_sheet(sheet_id, area), workbook);
     let shifted = |sheet_id: &SheetId, edit: LineShift, cells: Option<Area>| {
         let parts = cells.into_iter().flat_map(|area| edit.split(area));
@@ -236,33 +287,30 @@ fn list_moves(moved: &Change, workbook: &impl UndoableWorkbook, list: &mut Plann
             target: named(target, cut.target()),
         }]
     };
-    let cells_of = |sheet_id| workbook.sheet_with_id(sheet_id).map(|sheet| sheet.cells);
 
     match moved {
-        Change::Shift { sheet, shift } => list.add_moves(match *shift {
-            Shift::Lines(edit) => shifted(sheet, edit, cells_of(sheet)),
+        MoveChange::Shift { sheet, shift } => list.add_moves(match *shift {
+            Shift::Lines(edit) => {
+                let found = workbook.sheet_with_id(sheet);
+                shifted(sheet, edit, found.map(|own| own.stored))
+            }
             Shift::Part(part) => {
-                let pushed = cells_of(sheet).and_then(|cells| cells_not_left_alone(cells, part));
+                let found = workbook.sheet_with_id(sheet);
+                let pushed = found.and_then(|own| cells_that_shift(own.cells_for(part), part));
                 shifted(sheet, part.shift(), pushed)
             }
             Shift::Cut(cut) => cut_from_to(sheet, sheet, cut),
         }),
-        Change::CutToSheet {
+        MoveChange::CutToSheet {
             source,
             target,
             cut,
         } => list.add_moves(cut_from_to(source, target, *cut)),
-        Change::Permute(sort) => {
-            let areas = sort.areas().into_iter();
-            let sorted = areas.map(|area| named(sort.sheet_id(), area));
-            list.written_cells.extend(sorted);
+        MoveChange::Permute(sort) => {
+            for area in sort.areas() {
+                written.add(sort.sheet_id().clone(), area);
+            }
         }
-
-        Change::Cells { .. }
-        | Change::ScatteredCells { .. }
-        | Change::ClearCells(_)
-        | Change::Styles { .. }
-        | Change::Document(_) => {}
     }
 }
 

@@ -43,7 +43,7 @@ const PIVOT: PivotDefinition = {
   rows: [REGION],
   columns: [],
   values: [{ field: 1, aggregation: "SUM" }],
-  filters: [{ field: REGION, values: ["East", "West"] }],
+  filters: [{ field: REGION, only: ["East", "West"] }],
   labelFilters: [{ field: REGION, op: "contains", value: "st" }],
   dateFilters: [{ field: REGION, start: 45_658, end: 45_688 }],
   valueFilters: [{ field: REGION, valueField: 0, top: "top", count: 1, by: "items" }],

@@ -2,7 +2,7 @@ use std::io::{self, Write};
 
 use serde::Serialize;
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, Axis};
+use sheetwrite_base::{Area, Axis, CellPos};
 use sheetwrite_document::{A1Reference, AffectedFormulas, Problem, ProblemCode};
 use sheetwrite_xlsx::Visibility;
 
@@ -69,6 +69,7 @@ pub(crate) fn run(asked: &InspectArguments) -> Result<Outcome, Failure> {
         status: ExitStatus::Done,
         report,
         missing_zone: None,
+        saved_to: None,
     })
 }
 
@@ -81,6 +82,12 @@ fn describe_workbook(workbook: WorkbookFile) -> WorkbookReport {
 }
 
 fn describe_sheet(sheet: &FileSheet) -> SheetReport {
+    let filled = sheet.filled_cells();
+    let filled_values: Vec<_> = filled
+        .filter_map(|cell| CellContent::value_of(cell.value))
+        .collect();
+    let filled_errors = filled_values.iter().filter(|value| value.is_error());
+
     SheetReport {
         name: sheet.name.clone(),
         visibility: match sheet.visibility {
@@ -91,9 +98,9 @@ fn describe_sheet(sheet: &FileSheet) -> SheetReport {
         used_range: sheet
             .used_area
             .map(|area| A1Reference::new(None, area).to_string()),
-        cell_count: sheet.counts.cells,
+        cell_count: sheet.counts.cells + filled_values.len(),
         formula_count: sheet.counts.formulas,
-        error_count: sheet.counts.errors,
+        error_count: sheet.counts.errors + filled_errors.count(),
         not_read: sheet.problems.iter().map(NotRead::of).collect(),
     }
 }
@@ -102,7 +109,7 @@ impl NotRead {
     fn of(content: &Problem) -> Self {
         Self {
             message: content.message.clone(),
-            count: content.count.unwrap_or(1),
+            count: content.count,
             can_change_results: content.code.affected_formulas() != AffectedFormulas::None,
         }
     }
@@ -179,16 +186,26 @@ fn rows_of(sheet: &FileSheet, area: Area, wants_formulas: bool) -> Vec<Vec<CellC
     let (row_count, column_count) = size_of(area);
     let mut rows = vec![vec![CellContent::Blank; column_count]; row_count];
 
-    for (at, cell) in sheet.cells().filter(|(at, _)| area.contains(*at)) {
+    let mut show = |at: CellPos, content| {
         let row = usize_from_u32(at.row.index() - area.first().row.index());
         let column = usize_from_u32(at.col.index() - area.first().col.index());
-        let content = if wants_formulas {
-            CellContent::input_of(cell)
-        } else {
-            CellContent::value_of(cell).unwrap_or(CellContent::Blank)
-        };
-
         rows[row][column] = content;
+    };
+
+    if wants_formulas {
+        for (at, cell) in sheet.cells().filter(|(at, _)| area.contains(*at)) {
+            show(at, CellContent::input_of(cell));
+        }
+        return rows;
+    }
+
+    let filled = sheet.filled_cells().map(|cell| (cell.at, cell.value));
+    let cells = sheet.cells().chain(filled);
+    for (at, cell) in cells.filter(|(at, _)| area.contains(*at)) {
+        show(
+            at,
+            CellContent::value_of(cell).unwrap_or(CellContent::Blank),
+        );
     }
 
     rows

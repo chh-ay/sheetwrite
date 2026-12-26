@@ -254,7 +254,7 @@ type PageCase = (&'static [f64], &'static str, &'static str, &'static str);
 #[test]
 fn pivot_report_filters_show_their_selection_above_the_report() {
     let cases: [PageCase; 3] = [
-        (&[2023.0, 2024.0, 2025.0], "(All)", "65", "#REF!"),
+        (&[], "(All)", "65", "#REF!"),
         (&[2024.0], "2024", "25", "25"),
         (&[2023.0, 2024.0], "(Multiple Items)", "35", "#REF!"),
     ];
@@ -267,6 +267,7 @@ fn pivot_report_filters_show_their_selection_above_the_report() {
         "=GETPIVOTDATA(\"Sales\",A3,\"Year\",2024)",
         0,
     );
+
     for (keep, caption, total, year_sales) in cases {
         let filters = [(LAYOUT_YEAR, keep)];
         let payload = PivotPayload {
@@ -291,17 +292,6 @@ fn pivot_report_filters_show_their_selection_above_the_report() {
             year_sales
         );
     }
-
-    // A source edit that brings a hidden year in changes "(All)".
-    let filters = [(LAYOUT_YEAR, &[2023.0, 2024.0, 2025.0][..])];
-    let payload = PivotPayload {
-        filters: &filters,
-        ..layout_pivot(source, &[LAYOUT_REGION])
-    };
-    installed_grid(&mut store, output, &payload, &["pivot"]);
-    store.set_number(source, 4, LAYOUT_YEAR, 2026.0, 0);
-    store.recompute(source);
-    assert_eq!(shown(&store, output, 0, 1), "(Multiple Items)");
 }
 
 /// A pivot without a row field: its column fields, value fields and the kept

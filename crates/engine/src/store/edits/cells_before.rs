@@ -115,7 +115,11 @@ impl CellStore {
             .cells
             .loaded_source_at(row, column)
             .is_some_and(|(kind, _)| kind == KIND_FORMULA || kind == KIND_EMPTY);
-        let result = data.cells.calculated_cell_at(data.cells.index(row, column));
+        let result = data
+            .cells
+            .contains_cell(row, column)
+            .then(|| data.cells.index(row, column))
+            .and_then(|index| data.cells.calculated_cell_at(index));
         let Some((kind, payload)) = result.filter(|_| is_calculated) else {
             let own = self.source_before(data, place, before)?;
             let is_formula = matches!(own, CellSource::Formula(_));

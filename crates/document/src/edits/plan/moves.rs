@@ -4,10 +4,12 @@ use std::cmp::Reverse;
 
 use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, PartShift, Shift};
 
-use super::{invalid, not_possible, Planner};
+use super::{fault, invalid, without_unused_lines, Planner};
 use crate::address::A1Reference;
+use crate::block_area::cells_that_shift;
 use crate::edits::allowed_change::{AllowedChange, Judged};
-use crate::edits::edit::{DeleteShift, DestinationMode, EditAction, InsertShift};
+use crate::edits::closed_cells::Asked;
+use crate::edits::edit::{DeleteShift, DestinationMode, InsertShift};
 use crate::edits::problems::no_order_problem;
 use crate::edits::result::NewPlace;
 use crate::edits::target::{sheet_of, Refusal, Target};
@@ -18,7 +20,6 @@ use crate::sort_keys::{SortBy, SortKeys};
 /// Lines or single cells that come or go.
 #[derive(Clone, Copy)]
 pub(super) struct LinesEdit {
-    action: EditAction,
     /// Along which single cells are pushed or pulled up.
     along: Option<Axis>,
     shift: fn(Lines) -> LineShift,
@@ -27,7 +28,6 @@ pub(super) struct LinesEdit {
 impl LinesEdit {
     pub(super) fn insert(to: Option<InsertShift>) -> Self {
         Self {
-            action: EditAction::InsertCells,
             along: to.map(|direction| match direction {
                 InsertShift::Down => Axis::Row,
                 InsertShift::Right => Axis::Column,
@@ -38,7 +38,6 @@ impl LinesEdit {
 
     pub(super) fn delete(to: Option<DeleteShift>) -> Self {
         Self {
-            action: EditAction::DeleteCells,
             along: to.map(|direction| match direction {
                 DeleteShift::Up => Axis::Row,
                 DeleteShift::Left => Axis::Column,
@@ -137,60 +136,49 @@ impl Planner<'_> {
     }
 
     fn shift_lines(&mut self, sheet: &EditedSheet, shift: LineShift) {
-        self.keep_shift(sheet, Shift::Lines(shift), shift.split(sheet.cells));
+        self.keep_shift(sheet, Shift::Lines(shift), shift.split(sheet.stored));
     }
 
     /// Excel's Shift cells: the cells up to the end of the sheet go along.
     fn shift_part(&mut self, target: &Target<'_>, part: PartShift) -> Result<(), Refusal> {
         self.check_size(target)?;
         let axis = part.shift().axis();
-        let last = target.sheet.cells.lines(axis).last();
+        let last = target.sheet.cells_for(part).lines(axis).last();
         let from_here = Lines::between(axis, target.area.lines(axis).first(), last)
-            .ok_or_else(|| not_possible(EditAction::MoveCells))?;
+            .ok_or_else(|| fault("the cells that a shift moves"))?;
         self.check_loaded(
             target,
             &target.sheet_area(target.area.with_lines(from_here)),
         )?;
 
         match part.shift() {
-            LineShift::Insert(inserted) => {
-                self.push_cells(target, part, inserted, last);
+            LineShift::Insert(_) => {
+                self.push_cells(target, part);
                 Ok(())
             }
-            LineShift::Remove(removed) => self.pull_cells(target, part, removed, last),
-            LineShift::Move(_) => Err(not_possible(EditAction::MoveCells)),
+            LineShift::Remove(_) => self.pull_cells(target, part),
+            LineShift::Move(_) => Err(fault("the kind of a shift")),
         }
     }
 
-    fn push_cells(&mut self, target: &Target<'_>, part: PartShift, inserted: Lines, last: u32) {
+    fn push_cells(&mut self, target: &Target<'_>, part: PartShift) {
         let shift = Shift::Part(part);
-        let pushed = last
-            .checked_sub(inserted.count())
-            .and_then(|end| Lines::between(inserted.axis(), inserted.first(), end));
-        if let Some(along) = pushed {
-            let places = part.shift().split(target.area.with_lines(along));
-            self.keep_shift(target.sheet, shift, places);
+        if let Some(pushed) = cells_that_shift(target.sheet.cells_for(part), part) {
+            self.keep_shift(target.sheet, shift, part.shift().split(pushed));
             return;
         }
 
         // Up to the end of the sheet, blank cells would take the place of blank ones.
-        let given = &self.options.permissions;
-        match AllowedChange::shift(target.sheet, shift, self.workbook, given) {
+        let asked = &Asked::for_edit(&self.options.permissions);
+        match AllowedChange::shift(target.sheet, shift, self.workbook, asked) {
             Ok(_) => self.report_unchanged(&target.reference(target.area), true),
             Err(problems) => self.refuse(problems),
         }
     }
 
-    fn pull_cells(
-        &mut self,
-        target: &Target<'_>,
-        part: PartShift,
-        removed: Lines,
-        last: u32,
-    ) -> Result<(), Refusal> {
-        if let Some(behind) = Lines::between(removed.axis(), removed.last() + 1, last) {
-            let places = part.shift().split(target.area.with_lines(behind));
-            self.keep_shift(target.sheet, Shift::Part(part), places);
+    fn pull_cells(&mut self, target: &Target<'_>, part: PartShift) -> Result<(), Refusal> {
+        if let Some(behind) = cells_that_shift(target.sheet.cells_for(part), part) {
+            self.keep_shift(target.sheet, Shift::Part(part), part.shift().split(behind));
             return Ok(());
         }
 
@@ -247,11 +235,9 @@ impl Planner<'_> {
 
     /// Of the place, only the first cell counts.
     fn cut(&mut self, from: &Target<'_>, to: &Target<'_>) -> Result<(), Refusal> {
-        // Whole rows and columns end where the sheet does.
-        let inside = from.sheet.cells.intersection(from.area);
         let source = Target {
             sheet: from.sheet,
-            area: inside.unwrap_or(from.area),
+            area: without_unused_lines(from.area, from.sheet.stored),
         };
         self.check_size(&source)?;
         let Some(cut) = Cut::new(source.area, to.area.first()) else {
@@ -276,8 +262,8 @@ impl Planner<'_> {
         for cells in [&source, &target] {
             self.check_loaded(cells, &cells.sheet_area(cells.area))?;
         }
-        let given = &self.options.permissions;
-        let judged = AllowedChange::cut_to_sheet(from.sheet, to.sheet, cut, self.workbook, given);
+        let asked = &Asked::for_edit(&self.options.permissions);
+        let judged = AllowedChange::cut_to_sheet(from.sheet, to.sheet, cut, self.workbook, asked);
         let moved = NewPlace {
             source: source.reference(source.area),
             target: target.reference(target.area),
@@ -310,9 +296,9 @@ impl Planner<'_> {
         } else {
             place
         };
-        let moved = LineMove::new(from, to).ok_or_else(|| not_possible(EditAction::MoveCells))?;
+        let moved = LineMove::new(from, to).ok_or_else(|| fault("the new place of moved lines"))?;
         let shift = LineShift::Move(moved);
-        self.keep_shift(sheet, Shift::Lines(shift), shift.split(sheet.cells));
+        self.keep_shift(sheet, Shift::Lines(shift), shift.split(sheet.stored));
         Ok(())
     }
 
@@ -330,7 +316,7 @@ impl Planner<'_> {
                 address,
             ));
         };
-        let all = sheet.cells.intersection(named).unwrap_or(named);
+        let all = without_unused_lines(named, sheet.stored);
         let rows = all.lines(Axis::Row);
         let first = rows.first() + u32::from(has_header_row);
         let Some(data) = Lines::between(Axis::Row, first, rows.last()) else {
@@ -352,8 +338,8 @@ impl Planner<'_> {
             Box::new(no_order_problem(reason, place))
         })?;
 
-        let given = &self.options.permissions;
-        match AllowedChange::sort(&target, order, keys, self.workbook, given) {
+        let asked = &Asked::for_edit(&self.options.permissions);
+        match AllowedChange::sort(&target, order, keys, self.workbook, asked) {
             Ok(changes) if changes.is_empty() => self.report_unchanged(address, true),
             Ok(changes) => {
                 self.list.changes.extend(changes);
@@ -370,8 +356,8 @@ impl Planner<'_> {
         shift: Shift,
         places: impl IntoIterator<Item = (Area, Area)>,
     ) {
-        let given = &self.options.permissions;
-        let judged = AllowedChange::shift(sheet, shift, self.workbook, given);
+        let asked = &Asked::for_edit(&self.options.permissions);
+        let judged = AllowedChange::shift(sheet, shift, self.workbook, asked);
         let place = |area| A1Reference::new(Some(&sheet.name), area);
         let moved = places
             .into_iter()
@@ -420,7 +406,7 @@ fn shift_for(area: Area, edit: LinesEdit, address: &A1Reference) -> Result<AreaS
         )),
         (None, Some(along)) => PartShift::new(shift(along), area.lines(along.other()))
             .map(AreaShift::Part)
-            .ok_or_else(|| not_possible(edit.action)),
+            .ok_or_else(|| fault("the lines of a shift")),
         (None, None) => Err(invalid(
             format!("{address} is no whole row or column, and shift is missing."),
             "Say in shift where the cells go, or name whole rows or columns, as in Data!3:4.",

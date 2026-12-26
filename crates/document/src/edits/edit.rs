@@ -311,7 +311,7 @@ fn read_copied_parts(fields: &Fields<'_, '_>) -> Option<CopiedParts> {
 ///
 /// # Errors
 ///
-/// One problem for each edit that can't be read.
+/// Says why, for each edit that can't be read.
 pub fn edits_from_json(text: &str) -> Result<Vec<Edit>, Problems> {
     let entries = entries_from_json(text, Edit::COUNT_MAX, Edit::read)
         .map_err(|error| vec![unreadable("edits", &error)])?;

@@ -222,16 +222,17 @@ describe("dynamic arrays in XLSX", () => {
       "colOffset=0 errorType=8 rwOffset=1 subType=1",
     ],
     [
-      "a spill past the sheet's edge, with no size",
-      "=SEQUENCE(3)",
+      "a spill past the rows and columns of the snapshot",
+      "=SEQUENCE(3,2)",
       null,
-      '<c r="A1" vm="1" cm="1" t="e"><f t="array" aca="1" ca="1" ref="A1">_xlfn.SEQUENCE(3)</f><v>#VALUE!</v></c>',
-      "colOffset=0 errorType=8 rwOffset=0 subType=3",
+      '<c r="A1" cm="1"><f t="array" ref="A1:B3">_xlfn.SEQUENCE(3,2)</f><v>1</v></c><c r="B1"><v>2</v></c>',
+      undefined,
     ],
     [
       "a reader of a blocked spill",
       "=A2",
-      formula("=SEQUENCE(3)"),
+      // One row too many from A2.
+      formula("=SEQUENCE(1048576)"),
       '<c r="A1" vm="1" t="e"><f ca="1">A2</f><v>#VALUE!</v></c>',
       "errorType=8 propagated=1",
     ],

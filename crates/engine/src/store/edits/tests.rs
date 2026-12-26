@@ -4,13 +4,14 @@ use sheetwrite_base::{Area, Axis, CellPos, Col, LineShift, Lines, Row, Shift};
 use sheetwrite_document::{
     apply_edits, check_edits, edits_from_json, from_json, AllowedChange, CellInput, Change,
     DocumentChanges, EditOptions, EditResult, EditStatus, EditableWorkbook, EditedWorkbook,
-    Formula, Permissions, ProblemCode, RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId,
-    TriedCell, UndoList,
+    Formula, MoveChange, Permissions, ProblemCode, RuleAnswer, RuleValue, SettingsChange,
+    SheetArea, SheetId, TriedCell, UndoList,
 };
 
 use super::changes_in_steps::WholeEdit;
 use super::open_workbook::{MadeEdit, OpenWorkbook};
 use crate::shown_numbers::NumberFormatter;
+use crate::store::edits::confirmed_changes::changes_of;
 use crate::store::pivot_tests::{fixture, PivotPayload, SUM};
 use crate::store::CellStore;
 use crate::types::KIND_EMPTY;
@@ -19,6 +20,7 @@ use crate::{translate_formula, KIND_BOOL, KIND_FORMULA};
 mod copies;
 mod fills;
 mod moves;
+mod past_the_end;
 
 const ROW_COUNT: u32 = 12;
 const COLUMN_COUNT: u32 = 8;
@@ -93,14 +95,22 @@ fn check(store: &mut CellStore, edits: &str) -> EditResult {
         check_edits(list, workbook, &EditOptions::default())
     });
     assert!(made.is_none());
-    result
+    without_fault(result)
 }
 
 pub(super) fn apply(store: &mut CellStore, edits: &str) -> (EditResult, Option<MadeEdit>) {
     let list = edits_from_json(edits).unwrap();
     open(store, |workbook| {
-        apply_edits(list, workbook, &EditOptions::default())
+        without_fault(apply_edits(list, workbook, &EditOptions::default()))
     })
+}
+
+/// No test expects a mistake of our own, so each of them finds one.
+fn without_fault(result: EditResult) -> EditResult {
+    let mut problems = result.problems.iter();
+    let fault = problems.find(|problem| problem.code == ProblemCode::InternalFault);
+    assert!(fault.is_none(), "{fault:?}");
+    result
 }
 
 fn write(target: &str, values: &str) -> String {
@@ -174,9 +184,11 @@ fn a_lock_and_a_rule_decide_with_the_cells_of_the_store() {
             write("Data!E1", r#"{"formula":"=SUM("}"#),
             vec![(ProblemCode::FormulaSyntax, "Data!E1")],
         ),
+        (write("Data!H13:I14", "1"), vec![]),
+        // Together with the first cells, the sheet can't store this one.
         (
-            write("Data!H12:H13", "1"),
-            vec![(ProblemCode::OutsideSheet, "Data!H12:H13")],
+            write("Data!XFD1048576", "1"),
+            vec![(ProblemCode::NoRoom, "")],
         ),
         (
             write("Gone!A1", "1"),
@@ -237,7 +249,9 @@ fn an_edit_is_judged_after_the_ones_before_it() {
     assert_eq!(made.undo_list, UndoList::Added);
 
     // One undo takes back both edits. It is a change that the next edit hears of.
-    store.make_confirmed(made.changes.undo.changes()).unwrap();
+    store
+        .make_confirmed(&changes_of(&made.changes.undo))
+        .unwrap();
     assert!(is_untouched(&store));
     let changed = apply(&mut store, &row).0;
     assert_eq!(changed.status, EditStatus::Changed);
@@ -344,10 +358,10 @@ fn a_lock_goes_with_its_row_when_a_row_is_inserted_above() {
     let mut write_after_insert = |cell: &str| {
         let list = edits_from_json(&write(cell, "7")).unwrap();
         let first_row = Lines::new(Axis::Row, 0, 1).unwrap();
-        let insert = Change::Shift {
+        let insert = Change::Move(MoveChange::Shift {
             sheet: SheetId::new("s1").unwrap(),
             shift: Shift::Lines(LineShift::Insert(first_row)),
-        };
+        });
 
         let (result, _) = open(&mut store, |mut workbook| {
             workbook

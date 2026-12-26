@@ -137,7 +137,8 @@ fn reads_every_part_of_a_format() {
     assert_eq!(date, BuiltInFormat::new(14).map(NumberFormat::BuiltIn));
     assert_eq!(workbook.cell_format(3), Some(Style::default()));
     assert_eq!(workbook.cell_format(4), None);
-    assert_eq!(problems(&workbook), []);
+    // The file has no number format 999.
+    assert_eq!(problems(&workbook), [ProblemCode::UnknownFormat]);
 }
 
 /// What Excel 16 kept of each.

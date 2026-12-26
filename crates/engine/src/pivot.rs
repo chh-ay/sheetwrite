@@ -23,6 +23,7 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use rustc_hash::{FxHashMap, FxHasher};
+use sheetwrite_document::{PivotItemChoice, ScalarValue};
 
 use crate::convert::usize_from_u32;
 use crate::eval::analysis::grouping::{
@@ -47,7 +48,7 @@ pub(crate) const CALC_FIELD_BASE: usize = 32_768;
 
 pub(crate) use cell_path::{CellArea, CellPath};
 pub(crate) use layout::Form;
-use layout::{page_words, report_filters, Siblings};
+use layout::Siblings;
 pub(crate) use layout::{
     Collapsed, ItemName, ItemOrder, LevelOptions, LineKind, OutputOptions, PivotLayout,
 };
@@ -212,33 +213,52 @@ impl PivotValue {
     }
 }
 
-/// A row stays when its value equals one of `keep`.
+pub(crate) fn item_value(item: &ScalarValue) -> Value {
+    match item {
+        ScalarValue::Null => Value::Blank,
+        ScalarValue::Logical(is_true) => Value::Bool(*is_true),
+        ScalarValue::Number(number) => Value::number(number.get()),
+        ScalarValue::Text(text) => Value::text(text.as_str()),
+    }
+}
+
+/// What a report filter shows of its choice.
+enum ShownChoice<'f> {
+    All,
+    One(&'f Value),
+    Several,
+}
+
+/// A row stays when `choice` names its value.
 #[derive(Clone, Debug)]
 pub(crate) struct PivotFilter {
     pub(crate) field: usize,
-    keep: Vec<Value>,
-    /// Indices into `keep` by key bucket, so checking a row costs one lookup instead of a scan of
-    /// every kept value. Kept errors cannot be keys and match no row, so no bucket holds them.
+    choice: PivotItemChoice,
+    /// The items that `choice` lists.
+    listed: Vec<Value>,
+    /// Indices into `listed` by key bucket, so checking a row costs one lookup instead of a scan
+    /// of every item.
     buckets: FxHashMap<KeyPart, Vec<usize>>,
     /// Nonempty text has buckets of its own by case fold, so a text row looks up its borrowed fold
     /// instead of building an owned key.
     text_buckets: FxHashMap<String, Vec<usize>>,
 }
 
-/// The buckets derive from `keep`, so the keep-list alone decides equality, which decides whether a
+/// The rest derives from `choice`, so that alone decides equality, which decides whether a
 /// redefined pivot keeps its cache.
 impl PartialEq for PivotFilter {
     fn eq(&self, other: &Self) -> bool {
-        self.field == other.field && self.keep == other.keep
+        self.field == other.field && self.choice == other.choice
     }
 }
 
 impl PivotFilter {
-    pub(crate) fn new(field: usize, keep: Vec<Value>) -> Self {
+    pub(crate) fn new(field: usize, choice: PivotItemChoice) -> Self {
+        let listed: Vec<_> = choice.listed().iter().map(item_value).collect();
         let mut buckets: FxHashMap<KeyPart, Vec<usize>> = FxHashMap::default();
         let mut text_buckets: FxHashMap<String, Vec<usize>> = FxHashMap::default();
-        for (index, kept) in keep.iter().enumerate() {
-            match key_part(kept) {
+        for (index, item) in listed.iter().enumerate() {
+            match key_part(item) {
                 Ok(KeyPart::Text(folded)) => text_buckets.entry(folded).or_default().push(index),
                 Ok(part) => buckets.entry(part).or_default().push(index),
                 Err(_) => {}
@@ -247,7 +267,8 @@ impl PivotFilter {
 
         Self {
             field,
-            keep,
+            choice,
+            listed,
             buckets,
             text_buckets,
         }
@@ -255,6 +276,24 @@ impl PivotFilter {
 
     /// `folded` is a reused case-fold buffer.
     pub(crate) fn keeps(&self, value: &Value, folded: &mut String) -> bool {
+        match self.choice {
+            PivotItemChoice::Only(_) => self.lists(value, folded),
+            PivotItemChoice::AllBut(_) => !self.lists(value, folded),
+        }
+    }
+
+    /// What was chosen decides, not what the source holds now: with only East chosen, Excel shows
+    /// East also when there is nothing else.
+    const fn shown_as(&self) -> ShownChoice<'_> {
+        match (&self.choice, self.listed.as_slice()) {
+            (PivotItemChoice::AllBut(_), []) => ShownChoice::All,
+            (PivotItemChoice::Only(_), [item]) => ShownChoice::One(item),
+            (PivotItemChoice::Only(_) | PivotItemChoice::AllBut(_), _) => ShownChoice::Several,
+        }
+    }
+
+    /// An error is no item, so nothing lists it.
+    fn lists(&self, value: &Value, folded: &mut String) -> bool {
         let indices = match value {
             Value::Text(text) => {
                 folded.clear();
@@ -274,7 +313,7 @@ impl PivotFilter {
         indices.is_some_and(|bucket| {
             bucket
                 .iter()
-                .any(|&index| compare_group_values(&self.keep[index], value).is_eq())
+                .any(|&index| compare_group_values(&self.listed[index], value).is_eq())
         })
     }
 }
@@ -633,6 +672,11 @@ pub(crate) struct PivotDefinition {
 }
 
 impl PivotDefinition {
+    /// A field has one filter, except in the copies that a dashboard makes for its slicers.
+    fn filter_on(&self, field: usize) -> Option<&PivotFilter> {
+        self.filters.iter().find(|filter| filter.field == field)
+    }
+
     const fn has_row_filters(&self) -> bool {
         !self.filters.is_empty() || !self.date_filters.is_empty() || !self.label_filters.is_empty()
     }
@@ -649,6 +693,7 @@ impl PivotDefinition {
                     .map(|value| &value.field),
             )
             .chain(self.filters.iter().map(|filter| &filter.field))
+            .chain(&self.options.report_filters)
             .chain(self.date_filters.iter().map(|filter| &filter.field))
             .copied()
             .filter(|&field| field < GROUP_FIELD_BASE)
@@ -728,6 +773,7 @@ impl PivotDefinition {
             renumber(&mut filter.field);
         }
         let options = &mut definition.options;
+        options.report_filters.iter_mut().for_each(&renumber);
         for (field, _) in &mut options.field_names {
             renumber(field);
         }
@@ -1107,14 +1153,14 @@ struct Partial {
     nonblank: u32,
     /// The first error by source row is the aggregate's error.
     #[expect(
-        clippy::type_complexity,
-        reason = "an optional boxed map: error-free partials keep one pointer, not an inline tree header; a named wrapper would add nothing"
+        clippy::box_collection,
+        reason = "error-free partials keep one pointer, not an inline tree header"
     )]
     errors: Option<Box<BTreeMap<u32, FormulaError>>>,
     /// `(tag, key) → rows` of the aggregations that keep a multiset.
     #[expect(
-        clippy::type_complexity,
-        reason = "an optional boxed map: SUM, COUNT and AVERAGE partials keep one pointer, not an unused tree header; a named wrapper would add nothing"
+        clippy::box_collection,
+        reason = "SUM, COUNT and AVERAGE partials keep one pointer, not an unused tree header"
     )]
     multiset: Option<Box<BTreeMap<(u8, u64), u32>>>,
 }
@@ -1538,13 +1584,6 @@ pub(crate) struct PivotCache {
     aggregated: Vec<Option<u32>>,
     /// A formula that does not parse is `None`.
     formulas: Vec<Option<ParsedField>>,
-    /// Filters on fields off both axes, as indices into the definition's filters, in page order.
-    pages: Vec<usize>,
-    /// How many source rows each report filter leaves out; with none it shows "(All)".
-    page_misses: Vec<u32>,
-    /// The report filters each source row fails, as bits, `page_words` words per row; empty without
-    /// report filters.
-    page_bits: Vec<u64>,
     /// Only a pivot with value filters has one.
     ranking: Option<Box<Ranking>>,
     /// Measures are included here. `definition.values` holds only the aggregated value fields, so
@@ -2116,7 +2155,7 @@ impl PivotCache {
         let mut unfiltered = definition.clone();
         unfiltered.value_filters.clear();
         // The twin only ranks: it shows no output, so it needs no report filters.
-        unfiltered.options.report_filter_rows = false;
+        unfiltered.options.report_filters.clear();
         let twin = Self::build_leaving_out(&unfiltered, source, Rc::clone(&groups), Vec::new())?;
         let hidden = twin.hidden_groups(&definition.value_filters);
         let left_out = (0..twin.row_leaf.len())
@@ -2151,6 +2190,7 @@ impl PivotCache {
         let mut definition = requested.clone();
         definition.values = plan.values;
         let values = definition.values.len();
+
         let mut cache = Self {
             headers,
             row_axis: Axis::new(definition.rows.len()),
@@ -2175,9 +2215,6 @@ impl PivotCache {
             source_width,
             aggregated: plan.aggregated,
             formulas: plan.formulas,
-            pages: report_filters(&definition),
-            page_misses: Vec::new(),
-            page_bits: Vec::new(),
             ranking: None,
             outputs,
             definition,
@@ -2186,16 +2223,7 @@ impl PivotCache {
             #[cfg(test)]
             output_reads: std::cell::Cell::new(0),
         };
-        cache.page_misses = vec![0; cache.pages.len()];
-        cache.page_bits = vec![0; rows * page_words(cache.pages.len())];
 
-        // Report filters have their own pass, so the grouping loop is the same with or without
-        // them.
-        if !cache.pages.is_empty() {
-            for row in 0..rows {
-                cache.track_pages(row, source);
-            }
-        }
         // The first layout reads every pair, so a build records none.
         let mut changes = Changes::Layout;
         for row in 0..rows {
@@ -2547,6 +2575,7 @@ impl PivotCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sheetwrite_document::{CellText, FiniteNumber, OneOrMorePivotItems, PivotItems};
     use std::cell::Cell;
 
     struct Source {
@@ -2660,19 +2689,19 @@ mod tests {
         assert!(matches!(cache.layout(), Err(FormulaError::Num)));
     }
 
-    /// The reference filter check: a scan of every value in `keep`.
-    fn scanned_keeps(keep: &[Value], value: &Value) -> bool {
+    /// The reference check: a scan of every item.
+    fn scan_finds(items: &[Value], value: &Value) -> bool {
         let Ok(part) = key_part(value) else {
             return false;
         };
-        keep.iter().any(|kept| {
-            key_part(kept).is_ok_and(|kept_part| kept_part == part)
-                && compare_group_values(kept, value).is_eq()
+        items.iter().any(|item| {
+            key_part(item).is_ok_and(|item_part| item_part == part)
+                && compare_group_values(item, value).is_eq()
         })
     }
 
     #[test]
-    fn bucketed_filter_keeps_the_rows_a_keep_list_scan_keeps() {
+    fn bucketed_filter_keeps_the_rows_that_a_scan_of_its_items_keeps() {
         let values = [
             Value::Blank,
             Value::Number(0.0),
@@ -2690,41 +2719,36 @@ mod tests {
             Value::Bool(true),
             Value::Error(FormulaError::DivZero),
         ];
-        let keep_lists = [
-            Vec::new(),
-            values.to_vec(),
-            vec![Value::Blank],
-            vec![Value::Number(0.0)],
-            vec![Value::Number(-0.0)],
-            vec![Value::Bool(false)],
-            vec![Value::text("")],
-            vec![Value::text("Apple")],
-            vec![Value::text("ΣΑΣ")],
-            vec![
-                Value::Error(FormulaError::DivZero),
-                Value::Number(f64::INFINITY),
-            ],
-            vec![Value::Number(1.0), Value::text("BANANA"), Value::Bool(true)],
+        let number = |number| ScalarValue::Number(FiniteNumber::new(number).unwrap());
+        let text = |text| ScalarValue::Text(CellText::new(text).unwrap());
+        let lists = [
+            vec![ScalarValue::Null],
+            vec![number(0.0)],
+            vec![number(-0.0)],
+            vec![ScalarValue::Logical(false)],
+            vec![text("")],
+            vec![text("Apple")],
+            vec![text("ΣΑΣ")],
+            vec![number(1.0), text("BANANA"), ScalarValue::Logical(true)],
         ];
 
         let mut folded = String::new();
-        for keep in keep_lists {
-            let filter = PivotFilter::new(0, keep.clone());
+        for list in lists {
+            let expected: Vec<_> = list.iter().map(item_value).collect();
+            let items = PivotItems::new(list).unwrap();
+            let some = OneOrMorePivotItems::new(items.clone()).unwrap();
+            let only = PivotFilter::new(0, PivotItemChoice::Only(some));
+            let all_but = PivotFilter::new(0, PivotItemChoice::AllBut(items));
             for value in &values {
+                let is_listed = scan_finds(&expected, value);
+                let kept = [&only, &all_but].map(|filter| filter.keeps(value, &mut folded));
                 assert_eq!(
-                    filter.keeps(value, &mut folded),
-                    scanned_keeps(&keep, value),
-                    "keep {keep:?}, value {value:?}"
+                    kept,
+                    [is_listed, !is_listed],
+                    "{expected:?}, value {value:?}"
                 );
             }
         }
-
-        let apple = PivotFilter::new(0, vec![Value::text("Apple")]);
-        assert!(apple.keeps(&Value::text("APPLE"), &mut folded));
-        let zero = PivotFilter::new(0, vec![Value::Number(0.0)]);
-        assert!(zero.keeps(&Value::Number(-0.0), &mut folded));
-        let error = PivotFilter::new(0, vec![Value::Error(FormulaError::DivZero)]);
-        assert!(!error.keeps(&Value::Error(FormulaError::DivZero), &mut folded));
     }
 
     /// 2^53: past it, consecutive numbers are 2 apart.

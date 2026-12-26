@@ -305,16 +305,19 @@ impl Evaluation<'_, '_> {
             let value = self
                 .store
                 .eval_ast(ast, self.sheet, self.pass, self.depth + 1);
-            let is_lambda = matches!(
-                self.store.name_scope(self.sheet).bound_value(ast),
-                Ast::Lambda(_)
-            );
-            if let (Value::Error(error), false) = (&value, is_lambda) {
+            if let (Value::Error(error), false) = (&value, self.is_lambda(ast)) {
                 return Err(*error);
             }
 
             Ok(EvalMatrix::new(1, 1, vec![value]))
         }
+    }
+
+    fn is_lambda(&self, ast: &Ast) -> bool {
+        matches!(
+            self.store.name_scope(self.sheet).bound_value(ast),
+            Ast::Lambda(_)
+        )
     }
 
     /// The pad value; a blank stays blank, as a blank source cell does, and
@@ -375,7 +378,7 @@ impl Inputs {
     }
 
     /// Refuses a result that is too large together with its sources.
-    fn result(&self, cells: Cells<'static>) -> FormulaResult<EvalMatrix> {
+    fn result(&self, cells: Cells) -> FormulaResult<EvalMatrix> {
         let matrix = EvalMatrix::from(cells);
         if self.bytes + matrix.bytes() > SPILL_MAX_BYTES {
             return Err(FormulaError::Num);
@@ -697,6 +700,15 @@ fn expand(
     inputs: &Inputs,
 ) -> Result<EvalMatrix, FormulaError> {
     let source = &inputs.matrices[0];
+    // One cell with an error is that error, and VSTACK keeps it as an element.
+    // A LAMBDA that nobody calls stays an element here too.
+    if let (false, Some(error)) = (
+        evaluation.is_lambda(&evaluation.args[0]),
+        source.lone_error(),
+    ) {
+        return Err(error);
+    }
+
     let rows = expand_size(evaluation.scalar(1), source.rows)?;
     let columns = expand_size(evaluation.scalar(2), source.columns)?;
     EvalMatrix::validate_shape(rows, columns, 1, inputs.bytes)?;
@@ -722,7 +734,7 @@ fn stack(function: Function, inputs: &Inputs) -> Result<EvalMatrix, FormulaError
     }
 
     let pad = Value::Error(FormulaError::Na);
-    let arrays: Vec<&Cells<'static>> = inputs.matrices.iter().map(EvalMatrix::cells).collect();
+    let arrays: Vec<&Cells> = inputs.matrices.iter().map(EvalMatrix::cells).collect();
     inputs.result(if function == Function::HSTACK {
         Cells::side_by_side(&arrays, size, &pad)
     } else {

@@ -5,30 +5,23 @@
 // items out with their totals and without their inner items.
 // https://support.microsoft.com/en-us/excel/expand-collapse-or-show-details-in-a-pivottable-or-pivotchart
 
+import { itemKey } from "../pivot-item-choice.js";
 import type { CellScalar } from "../types/cell.js";
 import type { ContextMenuItem } from "../types/grid.js";
 import type { PivotCollapsed, PivotDefinition } from "../types/pivot.js";
 import type { PivotCell } from "./pivot-cell.js";
 
-/** An item as the engine groups it: blank, `FALSE`, 0 and "" are one item, text without case. */
-function item_key(value: CellScalar): string {
-  if (value === null || value === false || value === 0 || value === "") return "";
-  if (typeof value === "number") return `n${value}`;
-  if (typeof value === "boolean") return "t";
-  return `s${value.toLowerCase()}`;
-}
-
 /** Whether two items of a field are one item, as the engine groups them. */
 export function isSamePivotItem(a: CellScalar, b: CellScalar): boolean {
-  return item_key(a) === item_key(b);
+  return itemKey(a) === itemKey(b);
 }
 
 /** Whether `item` of axis field `field` is collapsed in `pivot`. */
 function is_item_collapsed(pivot: PivotDefinition, field: number, item: CellScalar): boolean {
   const entry = pivot.collapsed?.find((candidate) => candidate.field === field);
   if (entry === undefined) return false;
-  const key = item_key(item);
-  const listed = (entry.items ?? []).some((other) => item_key(other) === key);
+  const key = itemKey(item);
+  const listed = (entry.items ?? []).some((other) => itemKey(other) === key);
   return entry.all === true ? !listed : listed;
 }
 
@@ -58,12 +51,12 @@ function set_item_collapsed(
   if (is_item_collapsed(pivot, field, item) === collapsed) return pivot;
   const entry = pivot.collapsed?.find((candidate) => candidate.field === field);
   const all = entry?.all === true;
-  const key = item_key(item);
+  const key = itemKey(item);
   // Under `all` the items are the expanded ones, so collapsing takes one out.
   const items =
     collapsed !== all
       ? [...(entry?.items ?? []), item]
-      : (entry?.items ?? []).filter((other) => item_key(other) !== key);
+      : (entry?.items ?? []).filter((other) => itemKey(other) !== key);
   if (!all && items.length === 0) return with_entry(pivot, field, null);
   return with_entry(pivot, field, {
     field,

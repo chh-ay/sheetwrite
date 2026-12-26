@@ -47,6 +47,9 @@ mod cell_reads;
 mod circular;
 #[cfg(test)]
 mod dax_measure_tests;
+mod dependents;
+#[cfg(test)]
+mod dependents_tests;
 mod edit_state;
 pub(crate) mod edits;
 mod external_links;
@@ -77,9 +80,6 @@ pub(crate) mod pivot_output;
 pub(crate) mod pivot_tests;
 pub(crate) mod pivots;
 pub(crate) mod planned_unsaved_cells;
-mod precedents;
-#[cfg(test)]
-mod precedents_tests;
 pub(crate) mod range_transfer;
 mod recalculation;
 #[cfg(test)]
@@ -306,10 +306,6 @@ impl CellStore {
         self.sheets[sheet].cells.unsaved_places().collect()
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn range_fully_loaded(
         &self,
         sheet: u32,
@@ -349,10 +345,6 @@ impl CellStore {
         })
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn mark_range_clean(
         &mut self,
         sheet: u32,
@@ -368,6 +360,12 @@ impl CellStore {
         }
     }
 
+    /// The next edit gets `revision`, as it had in an engine that stopped, so that the host can
+    /// still confirm it.
+    pub const fn repeat_revision(&mut self, revision: u64) {
+        self.edit.repeat_edit(revision);
+    }
+
     pub fn acknowledge_revision(&mut self, revision: u64) {
         if revision == 0 {
             return;
@@ -378,10 +376,6 @@ impl CellStore {
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn pin_read_window(
         &mut self,
         sheet: u32,
@@ -440,10 +434,6 @@ impl CellStore {
         self.edit.begin_peer_edit();
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn set_number(&mut self, sheet: u32, row: usize, column: usize, value: f64, style: u32) {
         let handle = SheetHandle::from_raw(sheet);
         let revision = self.edit.next_cell_revision();
@@ -460,10 +450,6 @@ impl CellStore {
         });
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn set_bool(&mut self, sheet: u32, row: usize, column: usize, value: bool, style: u32) {
         let handle = SheetHandle::from_raw(sheet);
         let revision = self.edit.next_cell_revision();
@@ -480,10 +466,6 @@ impl CellStore {
         });
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn set_error(
         &mut self,
         sheet: u32,
@@ -511,10 +493,6 @@ impl CellStore {
         true
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn set_string(&mut self, sheet: u32, row: usize, column: usize, value: &str, style: u32) {
         let handle = SheetHandle::from_raw(sheet);
         if cell_key(row, column).is_none() {
@@ -638,10 +616,6 @@ impl CellStore {
         true
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn range_style_ids(
         &self,
         sheet: u32,
@@ -667,7 +641,7 @@ impl CellStore {
                 continue;
             }
 
-            let base = column * data.cells.row_count();
+            let base = data.cells.column_start(column);
             let loaded = (r0..=r1).filter(|&row| data.cells.is_loaded(row, column));
             ids.extend(loaded.map(|row| data.cells.style_at(base + row)));
         }
@@ -820,10 +794,6 @@ impl CellStore {
         true
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn set_formula(
         &mut self,
         sheet: u32,
@@ -923,10 +893,6 @@ impl CellStore {
         self.recalculated_rect_count()
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn admit_source_range(
         &self,
         sheet: u32,

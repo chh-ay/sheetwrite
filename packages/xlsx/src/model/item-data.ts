@@ -68,12 +68,6 @@ export type ModelColumn = {
   | { readonly encoded: HashEncodedColumn; readonly values?: undefined }
 );
 
-/** Every value a column holds, each at least once, a blank as `null`. */
-export function heldValues(column: ModelColumn): readonly ModelValue[] {
-  if (column.encoded === undefined) return column.values;
-  return column.encoded.hasBlanks ? [...column.encoded.values, null] : column.encoded.values;
-}
-
 /** The Power Query query that loads a model table, and the connection that names it. */
 interface ModelQuery {
   /** The query's name in the workbook's mashup, which the connection string's `Location=` names. */
@@ -161,8 +155,17 @@ export interface Model {
   readonly hierarchies?: readonly ModelHierarchy[];
 }
 
+/** What a pivot over the model names: also Excel's own model, of which only the names are known. */
+export interface ModelNames {
+  readonly tables: readonly Pick<ModelTable, "name" | "columns">[];
+  readonly relationships: readonly Pick<ModelRelationship, "fromTable" | "toTable" | "active">[];
+  readonly measures: readonly Pick<ModelMeasure, "name" | "table">[];
+  /** In Excel's own model, all it has: a pivot can name no other. */
+  readonly implicitMeasures?: readonly ModelImplicitMeasure[];
+}
+
 /** The DAX function of each implicit aggregation. */
-const AGGREGATION_FUNCTIONS: Readonly<Record<ModelAggregation, string>> = {
+export const AGGREGATION_FUNCTIONS: Readonly<Record<ModelAggregation, string>> = {
   Sum: "SUM",
   Count: "COUNTA",
   Average: "AVERAGE",

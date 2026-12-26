@@ -1,35 +1,42 @@
 //! What is left of a change to cells when some of its cells can't be written any more.
 
 use sheetwrite_base::number_conversion::u32_from_usize;
-use sheetwrite_base::{Area, Axis, CellPos};
+use sheetwrite_base::{Area, Axis};
 
-use super::after_earlier_lines::AfterEarlier;
-use super::{Change, ScatteredCells};
-use crate::block_area::{area_of_block, cells_of, offset_in, size_of};
+use super::{BlockCells, CellChange, ScatteredCells};
+use crate::area_index::AreaIndex;
+use crate::block_area::{cells_of, offset_in, size_of};
 use crate::cell_block::builder::BlockError;
-use crate::cell_block::{BlockSize, CellBlock, CellOffset};
+use crate::cell_block::{BlockSize, CellOffset};
 use crate::ids::SheetId;
 use crate::sheet_area::SheetArea;
 use crate::style_runs::StyleRuns;
 
-/// The change goes on without these cells of its sheet, and nothing has moved.
-struct Without<'a>(&'a [Area]);
+#[derive(Debug)]
+pub(crate) struct CellsLeft {
+    /// Empty when none of the cells is left.
+    pub changes: Vec<CellChange>,
+    pub is_shortened: bool,
+}
 
-impl Change {
-    /// What is left without the cells in `areas`. A change that isn't only to cells stays
-    /// whole.
+/// The change goes on without these cells of its sheet, and nothing has moved.
+struct Without(AreaIndex);
+
+impl CellChange {
+    /// What is left without the cells in `areas`.
     ///
     /// # Errors
     ///
     /// When there is no room for the cells that are left.
-    pub(crate) fn without(&self, areas: &[Area]) -> Result<AfterEarlier, BlockError> {
-        Without(areas).left_of(self)
+    pub(crate) fn without(&self, areas: &[Area]) -> Result<CellsLeft, BlockError> {
+        Without(areas.iter().copied().collect()).left_of(self)
     }
 }
 
-impl LeftCells for Without<'_> {
+impl LeftCells for Without {
     fn parts(&self, _sheet: &SheetId, area: Area) -> Vec<(Area, Area)> {
-        let parts = area.without_all(self.0).into_iter();
+        let gone: Vec<Area> = self.0.meeting(area).collect();
+        let parts = area.without_all(&gone).into_iter();
         parts.map(|part| (part, part)).collect()
     }
 
@@ -46,55 +53,58 @@ pub(super) trait LeftCells {
     /// What a formula on the sheet says now.
     fn formula(&self, sheet: &SheetId, text: &str) -> String;
 
-    /// A change that isn't only to cells stays whole.
-    fn left_of(&self, change: &Change) -> Result<AfterEarlier, BlockError> {
+    fn left_of(&self, change: &CellChange) -> Result<CellsLeft, BlockError> {
         match change {
-            Change::Cells {
-                sheet,
-                first,
-                block,
-            } => self.cells(sheet, *first, block),
-            Change::ScatteredCells { sheet, cells } => self.scattered_cells(sheet, cells),
-            Change::ClearCells(area) => Ok(self.cleared_cells(area)),
-            Change::Styles { sheet, styles } => self.styles(sheet, styles),
-            Change::Shift { .. }
-            | Change::CutToSheet { .. }
-            | Change::Permute(_)
-            | Change::Document(_) => Ok(AfterEarlier::whole(Some(change.clone()))),
+            CellChange::Block { sheet, cells } => self.block(sheet, cells),
+            CellChange::ScatteredCells { sheet, cells } => {
+                self.scattered_cells(sheet, cells, |on_sheet, left| CellChange::ScatteredCells {
+                    sheet: on_sheet,
+                    cells: left,
+                })
+            }
+            CellChange::FollowedFormulas { sheet, cells } => {
+                self.scattered_cells(sheet, cells, |on_sheet, left| {
+                    CellChange::FollowedFormulas {
+                        sheet: on_sheet,
+                        cells: left,
+                    }
+                })
+            }
+            CellChange::ClearCells(area) => Ok(self.cleared_cells(area)),
+            CellChange::Styles { sheet, styles } => self.styles(sheet, styles),
         }
     }
 
-    fn cells(
-        &self,
-        sheet: &SheetId,
-        first: CellPos,
-        block: &CellBlock,
-    ) -> Result<AfterEarlier, BlockError> {
-        let size = block.size();
-        let whole = area_of_block(first, size).ok_or(BlockError::TooLarge)?;
+    fn block(&self, sheet: &SheetId, cells: &BlockCells) -> Result<CellsLeft, BlockError> {
+        let whole = cells.area();
         let parts = self.parts(sheet, whole);
 
         let mut changes = Vec::with_capacity(parts.len());
         for &(before, after) in &parts {
             let places: Vec<_> = offsets_in(whole, before).collect();
-            let part = block.selected(size_of(before), &places, &mut |text| {
-                self.formula(sheet, text)
-            })?;
-            changes.push(Change::Cells {
+            let part = cells
+                .block()
+                .selected(size_of(before), &places, &mut |text| {
+                    self.formula(sheet, text)
+                })?;
+            changes.push(CellChange::Block {
                 sheet: sheet.clone(),
-                first: after.first(),
-                block: Box::new(part),
+                cells: BlockCells::new(after, part).ok_or(BlockError::OutsideBlock)?,
             });
         }
 
-        Ok(AfterEarlier::of(changes, is_shortened(whole, &parts)))
+        Ok(CellsLeft {
+            changes,
+            is_shortened: is_shortened(whole, &parts),
+        })
     }
 
     fn scattered_cells(
         &self,
         sheet: &SheetId,
         cells: &ScatteredCells,
-    ) -> Result<AfterEarlier, BlockError> {
+        change: impl FnOnce(SheetId, ScatteredCells) -> CellChange,
+    ) -> Result<CellsLeft, BlockError> {
         let count = cells.places().len();
         let mut rows = Vec::with_capacity(count);
         let mut places = Vec::with_capacity(count);
@@ -104,52 +114,54 @@ pub(super) trait LeftCells {
                 places.push(after.first());
             }
         }
+        let is_shortened = places.len() < count;
         if places.is_empty() {
-            return Ok(AfterEarlier::NoLongerFits);
+            return Ok(CellsLeft {
+                changes: Vec::new(),
+                is_shortened,
+            });
         }
 
-        let is_shortened = places.len() < count;
         let size = BlockSize::new(u32_from_usize(places.len()), 1).ok_or(BlockError::TooLarge)?;
         let block = cells
             .block()
             .selected(size, &rows, &mut |text| self.formula(sheet, text))?;
-        let change = ScatteredCells::new(places, block).map(|left| Change::ScatteredCells {
-            sheet: sheet.clone(),
-            cells: left,
-        });
-
-        Ok(AfterEarlier::of(change.into_iter().collect(), is_shortened))
+        let left = ScatteredCells::new(places, block).ok_or(BlockError::OutsideBlock)?;
+        Ok(CellsLeft {
+            changes: vec![change(sheet.clone(), left)],
+            is_shortened,
+        })
     }
 
-    fn cleared_cells(&self, area: &SheetArea) -> AfterEarlier {
+    fn cleared_cells(&self, area: &SheetArea) -> CellsLeft {
         let parts = self.parts(&area.sheet_id, area.area);
         let is_shortened = is_shortened(area.area, &parts);
         let changes = parts.into_iter().map(|(_, after)| {
-            Change::ClearCells(SheetArea {
+            CellChange::ClearCells(SheetArea {
                 sheet_id: area.sheet_id.clone(),
                 area: after,
             })
         });
 
-        AfterEarlier::of(changes.collect(), is_shortened)
+        CellsLeft {
+            changes: changes.collect(),
+            is_shortened,
+        }
     }
 
-    fn styles(&self, sheet: &SheetId, styles: &StyleRuns) -> Result<AfterEarlier, BlockError> {
+    fn styles(&self, sheet: &SheetId, styles: &StyleRuns) -> Result<CellsLeft, BlockError> {
         let whole = styles.area();
         let parts = self.parts(sheet, whole);
+        let left = styles.of_parts(&parts).ok_or(BlockError::TooLarge)?;
+        let changes = left.into_iter().map(|styles| CellChange::Styles {
+            sheet: sheet.clone(),
+            styles,
+        });
 
-        let mut changes = Vec::with_capacity(parts.len());
-        for &(before, after) in &parts {
-            let of_each_cell = cells_of(whole).zip(styles.styles());
-            let inside = of_each_cell.filter(|(cell, _)| before.contains(*cell));
-            let part = StyleRuns::new(after, inside.map(|(_, style)| style));
-            changes.push(Change::Styles {
-                sheet: sheet.clone(),
-                styles: part.ok_or(BlockError::TooLarge)?,
-            });
-        }
-
-        Ok(AfterEarlier::of(changes, is_shortened(whole, &parts)))
+        Ok(CellsLeft {
+            changes: changes.collect(),
+            is_shortened: is_shortened(whole, &parts),
+        })
     }
 }
 

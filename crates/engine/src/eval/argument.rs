@@ -352,9 +352,11 @@ impl CellStore {
         let EvalAt { sheet, depth } = at;
         if ast_produces_array(argument, pass.shapes(self.name_scope(sheet))) {
             if let Some(result) = self.eval_dynamic_array(argument, sheet, pass, depth) {
-                return result
-                    .and_then(|matrix| matrix.validate_copies(2).map(|()| matrix))
-                    .map_or_else(Argument::error, Argument::Array);
+                return match result.and_then(|matrix| matrix.validate_copies(2).map(|()| matrix)) {
+                    Ok(matrix) if matrix.is_one_value() => Argument::Value(matrix.into_first()),
+                    Ok(matrix) => Argument::Array(matrix),
+                    Err(error) => Argument::error(error),
+                };
             }
         }
 
