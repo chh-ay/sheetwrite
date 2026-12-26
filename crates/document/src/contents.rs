@@ -1,6 +1,7 @@
 //! Bytes that a workbook holds and never changes: images, and what it keeps from a file without
 //! reading it. They are in no undo and in no list of objects, which only name them.
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use crate::record::{write_string, Input, Record};
@@ -77,8 +78,7 @@ pub enum ContentRefusal {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Contents {
-    /// In the order of their ids.
-    held: Vec<(ContentId, SharedBytes)>,
+    held: BTreeMap<ContentId, SharedBytes>,
     byte_count: usize,
 }
 
@@ -88,15 +88,10 @@ impl Contents {
 
     #[must_use]
     pub fn get(&self, id: ContentId) -> Option<&SharedBytes> {
-        let place = self.place_of(id).ok()?;
-        self.held.get(place).map(|(_, bytes)| bytes)
+        self.held.get(&id)
     }
 
-    /// Where the bytes are, or where they would go.
-    fn place_of(&self, id: ContentId) -> Result<usize, usize> {
-        self.held.binary_search_by_key(&id, |(held, _)| *held)
-    }
-
+    /// In the order of their ids.
     pub fn iter(&self) -> impl Iterator<Item = (ContentId, &SharedBytes)> {
         self.held.iter().map(|(id, bytes)| (*id, bytes))
     }
@@ -116,9 +111,9 @@ impl Contents {
     }
 
     fn hold(&mut self, id: ContentId, bytes: SharedBytes) -> Result<(), ContentRefusal> {
-        let Err(place) = self.place_of(id) else {
+        if self.held.contains_key(&id) {
             return Ok(());
-        };
+        }
 
         let byte_count = self.byte_count + bytes.len();
         if byte_count > Self::BYTES_MAX {
@@ -126,7 +121,7 @@ impl Contents {
         }
 
         self.byte_count = byte_count;
-        self.held.insert(place, (id, bytes));
+        self.held.insert(id, bytes);
         Ok(())
     }
 }
