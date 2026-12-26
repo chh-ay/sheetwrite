@@ -3,6 +3,7 @@ mod copies;
 mod locked_by_status;
 mod opened_locks;
 mod undo;
+mod probe_names;
 mod undone_objects;
 mod whole_edits;
 

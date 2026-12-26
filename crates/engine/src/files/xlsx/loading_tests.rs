@@ -17,6 +17,7 @@ use crate::types::{FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER,
 mod names;
 
 mod spills;
+mod probes_open;
 mod tables;
 
 fn read(file: Vec<u8>, filled_cells_max: usize) -> Result<LoadedWorkbook, ImportError> {
