@@ -1148,13 +1148,13 @@ export class HistoryArchive {
 
         const log = await interval_log(later, earlier.revision, read, this.limits);
         const commits = commits_after(log.transactions, earlier.revision, read, this.limits);
-        const tracked = { logComplete: log.complete, request };
+        const tracked = { logComplete: log.complete, request, commits };
 
         const by_page = await this.page_inputs(earlier, read_earlier, later, read);
         if (!by_page) {
           return this.with_rebuilt_version(earlier, read_earlier, signal, false, (before) =>
             this.with_rebuilt_version(later, read, signal, false, (after) =>
-              diffStores({ ...tracked, before: before.store, after: after.store, commits }),
+              diffStores({ ...tracked, before: before.store, after: after.store }),
             ),
           );
         }
@@ -1162,7 +1162,7 @@ export class HistoryArchive {
         const state = await trackLog(
           manifestShapes(by_page.earlier),
           manifestShapes(by_page.later),
-          commits,
+          tracked,
           request,
         );
         try {
@@ -1316,8 +1316,8 @@ export class HistoryArchive {
     }
 
     await this.with_rebuilt_version(version, read, signal, false, ({ store }) => {
-      for (const { detail, sheet, row, col } of cells) {
-        detail[side] = cellIn(store, sheet, row, col);
+      for (const { sheet, row, col, replace } of cells) {
+        replace(cellIn(store, sheet, row, col));
       }
     });
   }

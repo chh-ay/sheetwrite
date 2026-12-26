@@ -354,6 +354,103 @@ describe("history diff", () => {
     ]);
   });
 
+  it("names a deleted row and its values, also when an added row keeps the row count", async () => {
+    const authority = await Authority.open();
+    const start = await authority.save("Start");
+    const { rowCount: row_count } = authority.store.getWorkbook().sheets[0] ?? { rowCount: 0 };
+    const value = authority.store.getCell({ sheet: "data", row: 2, col: 0 }).resolved;
+
+    await authority.commit("alice", [{ op: "removeRows", sheet: "data", at: 2, count: 1 }]);
+    await authority.commit("bob", [{ op: "addRows", sheet: "data", at: row_count - 1, count: 1 }]);
+    const end = await authority.save("End");
+
+    const page = await diff(authority, { from: start.id, to: end.id });
+
+    expect(rows(page)).toEqual([]);
+    expect(page.lines).toEqual([
+      { sheet: "data", axis: "row", change: "added", first: row_count - 1, count: 1, author: 1 },
+      { sheet: "data", axis: "row", change: "removed", beforeFirst: 2, count: 1, author: 0 },
+    ]);
+    const { removedCells: removed } = page;
+    const at = removed.col.indexOf(0);
+    expect([removed.row[at], removed.flags[at], removed.author[at]]).toEqual([
+      2,
+      HistoryDiffFlag.removed,
+      0,
+    ]);
+    expect(page.removedDetails[at]?.before.value).toBe(value);
+  });
+
+  it("names a moved row whose cells all stayed the same", async () => {
+    const authority = await Authority.open();
+    const start = await authority.save("Start");
+    await authority.commit("bob", [{ op: "moveRows", sheet: "data", from: 0, count: 1, to: 3 }]);
+    const end = await authority.save("End");
+
+    const page = await diff(authority, { from: start.id, to: end.id });
+
+    expect(rows(page)).toEqual([]);
+    expect(page.lines).toEqual([
+      {
+        sheet: "data",
+        axis: "row",
+        change: "moved",
+        first: 3,
+        beforeFirst: 0,
+        count: 1,
+        author: 0,
+      },
+    ]);
+  });
+
+  it.each([
+    ["row", 4, 2, 3, 0],
+    ["column", 2, 4, 0, 3],
+  ] as const)(
+    "compares the cells on a %s that the lost part of the log added",
+    async (axis, row_count, columns, row, col) => {
+      const small = grid(2, 2, () => 1);
+      const large = grid(row_count, columns, (at_row, at_col) => {
+        if (at_row < 2 && at_col < 2) return 1;
+        return at_row === row && at_col === col ? 9 : undefined;
+      });
+      const before = SheetwriteStore.fromSnapshot(small);
+      const after = SheetwriteStore.fromSnapshot(large);
+
+      const page = await diffStores({
+        before,
+        after,
+        commits: each([]),
+        logComplete: false,
+        request: { from: "before", to: "after" },
+      });
+      before.dispose();
+      after.dispose();
+
+      expect(rows(page)).toEqual([
+        ["data", row, col, HISTORY_DIFF_NONE, HistoryDiffFlag.added, null],
+      ]);
+      expect(page.lines).toMatchObject([{ axis, change: "added", first: 2, count: 2 }]);
+    },
+  );
+
+  it("refuses a log that does not lead to the later version", async () => {
+    const before = SheetwriteStore.fromSnapshot(grid(4, 2));
+    const after = SheetwriteStore.fromSnapshot(grid(6, 2));
+
+    const compared = diffStores({
+      before,
+      after,
+      commits: each([]),
+      logComplete: true,
+      request: { from: "before", to: "after" },
+    });
+
+    await expect(compared).rejects.toMatchObject({ code: "integrity" });
+    before.dispose();
+    after.dispose();
+  });
+
   it("reports a clear as a removal and keeps every writer of a cell", async () => {
     const authority = await Authority.open();
     const start = await authority.save("Start");
