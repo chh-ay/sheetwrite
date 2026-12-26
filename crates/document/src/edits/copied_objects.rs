@@ -41,6 +41,7 @@ impl InCopy {
             | ObjectType::Hierarchy
             | ObjectType::StoredTable
             | ObjectType::SavedQuery
+            | ObjectType::KeptPart
             | ObjectType::Pivot => Self::NotOfCells,
         }
     }
