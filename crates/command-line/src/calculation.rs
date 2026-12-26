@@ -169,10 +169,9 @@ impl<'a> Calculation<'a> {
             }
 
             let is_stale = !saved.is_nearly(&was.result);
-            let fills_stale = was.fills_other_than_file(formula);
-            let is_reached = was.is_changed(formula)
-                || (is_stale || fills_stale)
-                    && dependent.contains(&(formula.sheet_index, formula.at));
+            let is_dependent = dependent.contains(&(formula.sheet_index, formula.at));
+            let fills_stale = is_dependent && was.fills_other_than_file(formula);
+            let is_reached = was.is_changed(formula) || is_dependent && is_stale || fills_stale;
             // The clock explains the other differences.
             if is_stale && formula.kind != ResultKind::ChangesByItself {
                 formula.doubtful_before = Some(was.result);

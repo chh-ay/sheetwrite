@@ -111,10 +111,11 @@ pub(crate) fn all_readers(
             let Some(spill) = sheet.and_then(|data| data.spill.installed(formula.local())) else {
                 continue;
             };
-            for row in spill.anchor.0..=spill.row_end {
-                for column in spill.anchor.1..=spill.col_end {
-                    walk.readers(AbsCellKey::from_local(formula.sheet, (row, column)));
-                }
+            let columns = spill.anchor.1..=spill.col_end;
+            let filled = (spill.anchor.0..=spill.row_end)
+                .flat_map(|row| columns.clone().map(move |column| (row, column)));
+            for cell in filled {
+                walk.readers(AbsCellKey::from_local(formula.sheet, cell));
             }
         }
         walk.affected

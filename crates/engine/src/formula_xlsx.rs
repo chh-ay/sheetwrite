@@ -949,13 +949,14 @@ fn changed_formula_batch(
                     changed_formula_from_legacy_xlsx(source, tables, shapes)
                 }
             };
-            if let Some(converted) = changed {
-                let Some(slot) = changed_indices.get_mut(formulas.len()) else {
-                    return Err("XLSX changed formula indices are shorter than the batch");
-                };
-                *slot = u32::try_from(index).ok().ok_or(TOO_MANY_SOURCES)?;
-                formulas.push(converted);
-            }
+            let Some(converted) = changed else {
+                continue;
+            };
+            let Some(slot) = changed_indices.get_mut(formulas.len()) else {
+                return Err("XLSX changed formula indices are shorter than the batch");
+            };
+            *slot = u32::try_from(index).ok().ok_or(TOO_MANY_SOURCES)?;
+            formulas.push(converted);
         }
         if previous.0 != joined.len() {
             return Err("XLSX formula ends do not cover the joined source");
@@ -1247,13 +1248,14 @@ fn export_formula_batch(
             let cell = FormulaCell::outside_workbook(shapes);
             let (changed, dynamic) = export_formula(source, tables, cell);
             *dynamic_slot = u8::from(dynamic);
-            if let Some(converted) = changed {
-                let Some(slot) = changed_indices.get_mut(formulas.len()) else {
-                    return Err("XLSX export formula buffers are shorter than the batch");
-                };
-                *slot = u32::try_from(index).ok().ok_or(TOO_MANY_SOURCES)?;
-                formulas.push(converted);
-            }
+            let Some(converted) = changed else {
+                continue;
+            };
+            let Some(slot) = changed_indices.get_mut(formulas.len()) else {
+                return Err("XLSX export formula buffers are shorter than the batch");
+            };
+            *slot = u32::try_from(index).ok().ok_or(TOO_MANY_SOURCES)?;
+            formulas.push(converted);
         }
         if previous.0 != joined.len() {
             return Err("XLSX formula ends do not cover the joined source");
