@@ -5,12 +5,13 @@ use std::cell::RefCell;
 
 use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal, DocumentObject,
-    EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit, Formula, FormulaReference,
-    FormulaReferences, LockState, NewIds, NoOrder, NoTyping, ObjectId, ObjectKey, ObjectScope,
-    ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer,
-    RuleValue, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell,
-    TypedCells, UndoList, UndoableWorkbook,
+    AllowedChange, BlockSize, CalculatedCells, CellBlock, CellInput, Change, ChangeRefusal,
+    CopiedCells, CopiedStyles, DocumentObject, EditableWorkbook, EditedSheet, EditedWorkbook,
+    FillRule, FinishedEdit, Formula, FormulaReference, FormulaReferences, LockState, NewIds,
+    NoOrder, NoTyping, ObjectId, ObjectKey, ObjectScope, ObjectType, Permissions, ProtectedRange,
+    ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId,
+    SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
+    UndoableWorkbook,
 };
 
 use crate::calc::parse;
@@ -24,7 +25,6 @@ use crate::store::edits::room::rect_of;
 use crate::store::edits::typing::ReadTyping;
 use crate::store::pivots::STATUS_STRIDE;
 use crate::store::CellStore;
-use crate::types::AbsCellKey;
 
 /// The workbook while a list of edits is planned and made. Dropped before
 /// [`EditableWorkbook::finish`], it leaves everything as it was.
@@ -291,6 +291,21 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read(|store| store.has_nothing(area))
     }
 
+    fn has_object(&self, cells: &SheetArea, object_type: ObjectType) -> bool {
+        let scope = ObjectScope::Sheet(cells.sheet_id.clone());
+        self.read(|store| {
+            let objects = store.objects.document().objects();
+            objects.go_with(&scope, object_type, cells.area)
+        })
+    }
+
+    fn add_styles(&self, styles: &[Style]) -> Option<Vec<u32>> {
+        let mut steps = self.steps.borrow_mut();
+        let table = &mut steps.calculated_store().styles;
+        let numbers = styles.iter().map(|style| table.add(style.clone()).number());
+        Some(numbers.collect())
+    }
+
     fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Result<RowOrder, NoOrder> {
         self.read_results(|store| store.sorted_rows(rows, keys))
     }
@@ -301,6 +316,30 @@ impl EditedWorkbook for OpenWorkbook<'_> {
 
     fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns> {
         self.read_results(|store| store.styles_after(cells, change))
+    }
+
+    fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells> {
+        self.read_results(|store| store.copied_cells(cells, is_values))
+    }
+
+    fn series_after(
+        &self,
+        source: Area,
+        copied: &CopiedCells,
+        target: Area,
+        rule: &FillRule,
+    ) -> Option<Vec<Option<CellInput<'static>>>> {
+        self.read(|store| store.series_after(source, copied, target, rule))
+    }
+
+    fn styles_after_paste(
+        &self,
+        sheet_id: &SheetId,
+        pasted: &StyleRuns,
+        parts: CopiedStyles,
+        keeps_locks: bool,
+    ) -> Option<StyleRuns> {
+        self.read_results(|store| store.styles_after_paste(sheet_id, pasted, parts, keeps_locks))
     }
 
     fn formula_at<'t>(
@@ -361,16 +400,6 @@ impl EditableWorkbook for OpenWorkbook<'_> {
 impl UndoableWorkbook for OpenWorkbook<'_> {
     fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet> {
         self.read(|store| store.edited_sheet(store.tabs.with_id(sheet_id)?))
-    }
-
-    fn has_formula(&self, sheet_id: &SheetId, at: CellPos) -> bool {
-        self.read(|store| {
-            let sheet = store.tabs.with_id(sheet_id);
-            sheet.is_some_and(|handle| {
-                let key = AbsCellKey::new(handle, at.row.index(), at.col.index());
-                store.formula_id(key).is_some()
-            })
-        })
     }
 
     fn on_trial<T>(
@@ -450,7 +479,11 @@ impl CellStore {
             .collect()
     }
 
-    fn spills_over(&self, sheet: SheetHandle, area: Area) -> impl Iterator<Item = Area> + '_ {
+    pub(super) fn spills_over(
+        &self,
+        sheet: SheetHandle,
+        area: Area,
+    ) -> impl Iterator<Item = Area> + '_ {
         let data = self.sheets.get(sheet.index()).into_iter();
         let installed = data.flat_map(move |own| own.spill.installed_over(rect_of(area)));
 

@@ -70,6 +70,7 @@ impl Change {
         match self {
             Self::Cells { .. }
             | Self::ScatteredCells { .. }
+            | Self::FollowedFormulas { .. }
             | Self::ClearCells(_)
             | Self::Styles { .. } => earlier.left_of(self),
             Self::Shift {

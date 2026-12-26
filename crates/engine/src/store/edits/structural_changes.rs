@@ -118,6 +118,7 @@ impl CellStore {
             Change::Document(changes) => self.make_document_change(changes, made_by),
             Change::Cells { .. }
             | Change::ScatteredCells { .. }
+            | Change::FollowedFormulas { .. }
             | Change::ClearCells(_)
             | Change::Styles { .. } => Err(ChangeRefusal::NotMadeHere),
         }
@@ -133,6 +134,7 @@ impl CellStore {
             Change::Document(_)
             | Change::Cells { .. }
             | Change::ScatteredCells { .. }
+            | Change::FollowedFormulas { .. }
             | Change::ClearCells(_)
             | Change::Styles { .. } => Vec::new(),
         };
@@ -289,7 +291,7 @@ impl CellStore {
                 .scattered_before(on_sheet, lost, BlockParts::Content)
                 .map_err(no_memory)?;
             if let Some(sheet_id) = self.tabs.id(on_sheet).cloned() {
-                undo.push(Change::ScatteredCells {
+                undo.push(Change::FollowedFormulas {
                     sheet: sheet_id,
                     cells,
                 });
@@ -310,7 +312,7 @@ impl CellStore {
         for (sheet, cells) in by_sheet {
             // Nobody can undo an edit on a sheet that is gone.
             if let Some(sheet_id) = self.tabs.id(SheetHandle::from_raw(sheet)) {
-                changes.push(Change::ScatteredCells {
+                changes.push(Change::FollowedFormulas {
                     sheet: sheet_id.clone(),
                     cells: scattered_formulas(&cells).map_err(no_memory)?,
                 });

@@ -24,7 +24,7 @@ pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
         graph: _,             // compared by the edits made after it
         conditional_rules: _, // read from the document again
         custom_functions: _,  // likewise
-        styles: _,            // likewise: edits only use the numbers of styles
+        styles: _,            // an undo leaves the numbers of new styles, which no cell has then
         regex_patterns: _,    // compiled again when needed
         edit,
         unsaved_before,

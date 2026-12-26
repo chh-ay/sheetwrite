@@ -220,13 +220,13 @@ pub fn to_json(record: &impl Record) -> String {
 #[derive(Clone, Copy)]
 struct Path<'p> {
     parent: Option<&'p Self>,
-    step: Step,
+    step: Step<'p>,
 }
 
 #[derive(Clone, Copy)]
-enum Step {
+enum Step<'p> {
     Whole,
-    Field(&'static str),
+    Field(&'p str),
     Entry(usize),
 }
 
@@ -402,6 +402,43 @@ impl<'a> Input<'a, '_> {
             } else {
                 self.json = entry.json;
             }
+        }
+    }
+
+    /// As [`Self::each_entry`], for an object whose names the caller chose.
+    pub(crate) fn each_member(
+        &mut self,
+        count_max: usize,
+        mut read: impl FnMut(&str, &mut Input<'a, '_>),
+    ) {
+        if self.json.enter_object().is_err() {
+            self.refuse();
+            return;
+        }
+
+        let mut count = 0;
+        while let Ok(Some(name)) = self.json.next_key() {
+            if count == count_max {
+                keep_first(self.fault, || RecordError::TooManyEntries {
+                    field: self.path.to_string(),
+                    count_max,
+                });
+                return;
+            }
+
+            let mut member = Input {
+                json: self.json.clone(),
+                path: Path {
+                    parent: Some(&self.path),
+                    step: Step::Field(&name),
+                },
+                fault: self.fault,
+            };
+            read(&name, &mut member);
+            count += 1;
+
+            let skipped = self.json.skip();
+            self.or_refuse(skipped);
         }
     }
 

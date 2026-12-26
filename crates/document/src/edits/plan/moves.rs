@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 
 use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, PartShift, Shift};
 
-use super::{not_possible, Planner};
+use super::{invalid, not_possible, Planner};
 use crate::address::A1Reference;
 use crate::edits::allowed_change::{AllowedChange, Judged};
 use crate::edits::edit::{DeleteShift, DestinationMode, EditAction, InsertShift};
@@ -468,9 +468,4 @@ fn one_start_cell(start: &A1Reference) -> Refusal {
         "Give only the first cell of the place, as in Data!B2.",
         start,
     )
-}
-
-fn invalid(message: String, hint: &str, place: &A1Reference) -> Refusal {
-    let problem = Problem::new(ProblemCode::InvalidEdit, message);
-    Box::new(problem.with_hint(hint).at(place.clone()))
 }

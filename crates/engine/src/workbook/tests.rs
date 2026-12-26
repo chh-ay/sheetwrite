@@ -1,12 +1,14 @@
+mod copies;
+
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
     edits_from_json, Change, DocumentChanges, EditOptions, EditResult, EditStatus, NewIds,
-    OnRefusedCell, OthersChange, ProblemCode, SettingsChange, SheetId, UndoOptions,
+    OnRefusedCell, OthersChange, ProblemCode, ScatteredCells, SettingsChange, SheetId, UndoOptions,
 };
 
 use super::steps::Finished;
 use super::Workbook;
-use crate::store::edits::made_changes::tests::{block, cells, Content};
+use crate::store::edits::made_changes::tests::{at, block, cells, Content};
 use crate::store::pivot_tests::{fixture, make_fixture_pivot};
 use crate::store::CellStore;
 
@@ -206,6 +208,56 @@ fn nobody_can_take_back_what_somebody_else_wrote() {
     assert_eq!(redone.status, EditStatus::Unchanged);
     assert_eq!(codes(&redone), [ProblemCode::ChangedByOther]);
     assert_eq!(shown(&workbook), ["9", "8", "", ""]);
+}
+
+/// `text` in A1.
+fn formula_in_a1(text: &'static str) -> (SheetId, ScatteredCells) {
+    let formula = block(1, 1, &[Content::Formula(text)], None);
+    let cells = ScatteredCells::new(vec![at(0, 0)], formula).unwrap();
+    (SheetId::new("s1").unwrap(), cells)
+}
+
+#[test]
+fn a_formula_that_somebody_else_wrote_over_mine_stays() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1", r#"{"formula":"=1+1"}"#);
+    write(&mut workbook, "Data!A1", r#"{"formula":"=2+2"}"#);
+    let (sheet, cells) = formula_in_a1("=3+3");
+    let theirs = Change::ScatteredCells { sheet, cells };
+    workbook.make_confirmed(vec![theirs]).unwrap();
+
+    let undone = workbook.undo(&UndoOptions::default());
+    assert_eq!(codes(&undone), [ProblemCode::ChangedByOther]);
+    assert_eq!(shown(&workbook), ["6", "", "", ""]);
+}
+
+/// Somebody else removes row 5 and takes that back.
+fn remove_row_5_and_undo(workbook: &mut Workbook, a1: &'static str) {
+    let row_5 = Lines::new(Axis::Row, 4, 1).unwrap();
+    let [remove, insert] = [LineShift::Remove(row_5), LineShift::Insert(row_5)].map(|edit| {
+        let sheet = SheetId::new("s1").unwrap();
+        let shift = Shift::Lines(edit);
+        Change::Shift { sheet, shift }
+    });
+    let b5 = cells((4, 1), block(1, 1, &[Content::Number(7.0)], None));
+    let (sheet, cells) = formula_in_a1(a1);
+    let followed = Change::FollowedFormulas { sheet, cells };
+    workbook.make_confirmed(vec![remove]).unwrap();
+    workbook.make_confirmed(vec![insert, b5, followed]).unwrap();
+}
+
+#[test]
+fn a_formula_that_only_followed_their_rows_is_still_mine() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!B5", "7");
+    write(&mut workbook, "Data!A1", "3");
+    write(&mut workbook, "Data!A1", r#"{"formula":"=B5"}"#);
+    remove_row_5_and_undo(&mut workbook, "=B5");
+    assert_eq!(shown(&workbook), ["7", "", "", ""]);
+
+    let undone = workbook.undo(&UndoOptions::default());
+    assert_eq!(codes(&undone), []);
+    assert_eq!(shown(&workbook), ["3", "", "", ""]);
 }
 
 #[test]

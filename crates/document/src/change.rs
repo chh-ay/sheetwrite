@@ -77,6 +77,12 @@ pub enum Change {
         sheet: SheetId,
         cells: ScatteredCells,
     },
+    /// Formulas whose text changes only because what they name has moved. It belongs to a
+    /// move, so it asks no lock and nobody has written there.
+    FollowedFormulas {
+        sheet: SheetId,
+        cells: ScatteredCells,
+    },
     /// Empties the cells and keeps their styles.
     ClearCells(SheetArea),
     /// Gives each cell its own style and keeps the content.
@@ -104,7 +110,7 @@ impl Change {
                 first,
                 block,
             } => (sheet, vec![area_of_block(*first, block.size())?]),
-            Self::ScatteredCells { sheet, cells } => {
+            Self::ScatteredCells { sheet, cells } | Self::FollowedFormulas { sheet, cells } => {
                 let places = cells.places().iter();
                 (sheet, places.map(|&at| Area::new(at, at)).collect())
             }
@@ -175,6 +181,7 @@ impl Change {
             }
             | Self::Cells { .. }
             | Self::ScatteredCells { .. }
+            | Self::FollowedFormulas { .. }
             | Self::ClearCells(_)
             | Self::Styles { .. }
             | Self::Document(_) => Vec::new(),
@@ -185,7 +192,7 @@ impl Change {
     fn byte_length(&self) -> usize {
         let held = match self {
             Self::Cells { block, .. } => block.byte_length(),
-            Self::ScatteredCells { cells, .. } => {
+            Self::ScatteredCells { cells, .. } | Self::FollowedFormulas { cells, .. } => {
                 size_of_val(cells.places()) + cells.block().byte_length()
             }
             Self::Styles { styles, .. } => size_of_val(styles.runs()),
@@ -208,6 +215,7 @@ impl Change {
             }
             Self::Cells { .. }
             | Self::ScatteredCells { .. }
+            | Self::FollowedFormulas { .. }
             | Self::ClearCells(_)
             | Self::Styles { .. } => false,
         }
