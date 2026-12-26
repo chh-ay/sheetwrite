@@ -12,32 +12,12 @@ mod scanner;
 mod windows_1252;
 mod writer;
 
-pub use dialect::is_delimiter;
-pub use dialect::DelimiterSource;
-pub use encoding::Encoding;
-pub use encoding::EncodingSource;
-pub use problem::Limit;
-pub use problem::Limits;
-pub use problem::Occurrences;
-pub use problem::Place;
-pub use problem::ProblemKind;
-pub use problem::Problems;
-pub use problem::ReadError;
-pub use reader::read_text;
-pub use reader::Dialect;
-pub use reader::FileSink;
-pub use reader::ReadOptions;
-pub use reader::Reader;
-pub use reader::Sample;
-pub use reader::SeparatorLine;
-pub use scanner::Field;
-pub use scanner::QuotedBreak;
-pub use scanner::RecordSink;
-pub use writer::ByteOrderMark;
-pub use writer::LineEnd;
-pub use writer::Quotes;
-pub use writer::WriteOptions;
-pub use writer::Writer;
+pub use dialect::{is_delimiter, DelimiterSource};
+pub use encoding::{Encoding, EncodingSource};
+pub use problem::{Limit, Limits, Occurrences, Place, ProblemKind, Problems, ReadError};
+pub use reader::{read_text, Dialect, FileSink, ReadOptions, Reader, Sample, SeparatorLine};
+pub use scanner::{Field, QuotedBreak, RecordSink};
+pub use writer::{ByteOrderMark, LineEnd, Quotes, WriteOptions, Writer};
 
 #[cfg(test)]
 mod tests;

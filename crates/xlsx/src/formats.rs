@@ -8,8 +8,7 @@ use sheetwrite_document::{
     TextPosition, TextRotation, ThemeColor, ThemeFont, Underline, VerticalAlignment,
 };
 
-pub(crate) use self::read::Palette;
-pub(crate) use self::read::Styles;
+pub(crate) use self::read::{Palette, Styles};
 pub use self::write::NewFormats;
 use crate::file_words::file_words;
 

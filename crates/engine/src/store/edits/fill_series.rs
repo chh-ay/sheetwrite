@@ -7,8 +7,8 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::number_conversion::{f64_from_i64, u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Area, Axis};
 use sheetwrite_document::{
-    in_letters_of, BlockCell, CellInput, CellOffset, CopiedCells, CountedText, FillKind, FillLists,
-    FillRule, NumberFormat, StyleId, WORD_LISTS,
+    in_letters_of, BlockCell, CellInput, CellOffset, ChangeRefusal, CopiedCells, CountedText,
+    FillKind, FillLists, FillRule, NumberFormat, SeriesCells, StyleId, WORD_LISTS,
 };
 
 use super::held_cells::cells_of;
@@ -161,21 +161,24 @@ impl<'t> Series<'t> {
 
     /// `place` counts from the first cell of the source, and is negative before it.
     /// `None` for a copy.
-    fn at(&self, place: i64) -> Option<CellInput<'static>> {
+    fn at(&self, place: i64) -> Result<Option<CellInput<'static>>, ChangeRefusal> {
         let within = place.rem_euclid(self.count);
         let begun = self.runs.partition_point(|run| run.start <= within);
-        let run = self.runs[..begun].last()?;
+        let run = self.runs[..begun]
+            .last()
+            .ok_or(ChangeRefusal::Fault("the runs of a series"))?;
         let step = place.div_euclid(self.count) * run.count + within - run.start;
         run.steps.at(step)
     }
 }
 
 impl Steps<'_> {
-    fn at(&self, place: i64) -> Option<CellInput<'static>> {
+    /// `None` for a copy, also where the next number would be too large.
+    fn at(&self, place: i64) -> Result<Option<CellInput<'static>>, ChangeRefusal> {
         let text = |shown: String| Some(CellInput::Text(shown.into()));
         let number = |value: f64| value.is_finite().then_some(CellInput::Number(value));
 
-        match self {
+        Ok(match self {
             Self::Copied => None,
             Self::Line { first, step } => number(first + step * f64_from_i64(place)),
             Self::Months {
@@ -192,12 +195,17 @@ impl Steps<'_> {
                 sample,
             } => {
                 let position = (first + step * place).rem_euclid(length(list));
-                let word = list.get(usize::try_from(position).ok()?)?;
+                let word = entry_at(list, position)
+                    .ok_or(ChangeRefusal::Fault("the words of a series"))?;
                 text(in_letters_of(word, sample))
             }
             Self::Counted { text: own, step } => text(own.with_number(own.number + step * place)),
-        }
+        })
     }
+}
+
+fn entry_at<T>(list: &[T], position: i64) -> Option<&T> {
+    list.get(usize::try_from(position).ok()?)
 }
 
 fn length<T>(list: &[T]) -> i64 {
@@ -379,19 +387,32 @@ impl CellStore {
         copied: &CopiedCells,
         target: Area,
         rule: &FillRule,
-    ) -> Option<Vec<Option<CellInput<'static>>>> {
-        let content = copied.content.content()?;
+    ) -> Result<SeriesCells, ChangeRefusal> {
+        let content = copied
+            .content
+            .content()
+            .ok_or(ChangeRefusal::Fault("the content of a copy"))?;
         let shown_styles: Vec<_> = copied.styles.styles().collect();
         let row_count = source.lines(Axis::Row).count();
-        let cell_at = |row: u32, column: u32| match content.cell(CellOffset { row, column }) {
-            Some(BlockCell::Number(value)) => {
-                let place = usize_from_u32(column * row_count + row);
-                let style = shown_styles.get(place).copied().flatten();
-                let form = style.map_or(NumberForm::Decimal, |own| self.number_form(own));
-                FilledCell::Number(ShownNumber { value, form })
-            }
-            Some(BlockCell::Text(text)) => FilledCell::Text(text),
-            _ => FilledCell::Other,
+        let cell_at = |row: u32, column: u32| -> Result<FilledCell<'_>, ChangeRefusal> {
+            let cell = content
+                .cell(CellOffset { row, column })
+                .ok_or(ChangeRefusal::Fault("the source cell of a series"))?;
+            Ok(match cell {
+                BlockCell::Number(value) => {
+                    let place = usize_from_u32(column * row_count + row);
+                    let style = shown_styles.get(place).copied().flatten();
+                    let form = self
+                        .number_form(style.ok_or(ChangeRefusal::Fault("the format of a series"))?);
+                    FilledCell::Number(ShownNumber { value, form })
+                }
+                BlockCell::Text(text) => FilledCell::Text(text),
+                BlockCell::Blank
+                | BlockCell::Bool(_)
+                | BlockCell::Error(_)
+                | BlockCell::Formula(_)
+                | BlockCell::NotLoaded => FilledCell::Other,
+            })
         };
 
         let is_down = target.lines(Axis::Column) == source.lines(Axis::Column);
@@ -410,10 +431,10 @@ impl CellStore {
                         Axis::Row => cell_at(place, line),
                         Axis::Column => cell_at(line, place),
                     })
-                    .collect();
-                Series::new(&cells, rule.kind, &words)
+                    .collect::<Result<_, ChangeRefusal>>()?;
+                Ok(Series::new(&cells, rule.kind, &words))
             })
-            .collect();
+            .collect::<Result<_, ChangeRefusal>>()?;
 
         let first = source.first();
         let filled = cells_of(target).map(|(row, column)| {
@@ -424,9 +445,12 @@ impl CellStore {
             } else {
                 (right, down)
             };
-            series.get(usize::try_from(line).ok()?)?.at(place)
+            let of_line = entry_at(&series, line);
+            of_line
+                .ok_or(ChangeRefusal::Fault("the line of a series"))?
+                .at(place)
         });
-        Some(filled.collect())
+        filled.collect()
     }
 
     fn number_form(&self, style: u32) -> NumberForm {

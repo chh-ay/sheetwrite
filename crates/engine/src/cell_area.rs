@@ -5,24 +5,22 @@ use sheetwrite_base::{Area, Axis, CellPos, Col, Lines, Row};
 /// The area between two corners, each a row and a column; `None` past Excel's
 /// sheet.
 pub(crate) const fn area_between(first: (u32, u32), last: (u32, u32)) -> Option<Area> {
-    let (Some(top), Some(left), Some(bottom), Some(right)) = (
-        Row::new(first.0),
-        Col::new(first.1),
-        Row::new(last.0),
-        Col::new(last.1),
-    ) else {
+    let (Some(first_cell), Some(last_cell)) = (cell_at(first.0, first.1), cell_at(last.0, last.1))
+    else {
         return None;
     };
-    Some(Area::new(
-        CellPos {
-            row: top,
-            col: left,
-        },
-        CellPos {
-            row: bottom,
-            col: right,
-        },
-    ))
+    Some(Area::new(first_cell, last_cell))
+}
+
+/// `None` past Excel's sheet.
+pub(crate) const fn cell_at(row: u32, column: u32) -> Option<CellPos> {
+    let (Some(on_row), Some(on_column)) = (Row::new(row), Col::new(column)) else {
+        return None;
+    };
+    Some(CellPos {
+        row: on_row,
+        col: on_column,
+    })
 }
 
 /// `rows` by `columns` cells from (`row`, `column`); `None` for none and for

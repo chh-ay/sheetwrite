@@ -1,5 +1,5 @@
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Axis, Lines};
+use sheetwrite_base::{Area, Axis, CellPos, Lines};
 
 use crate::ids::SheetId;
 use crate::sheet_area::SheetArea;
@@ -46,6 +46,14 @@ impl RowSort {
     #[must_use]
     pub fn columns(&self) -> &[Lines] {
         &self.columns
+    }
+
+    /// The sorted cells, one area for each part of the columns.
+    #[must_use]
+    pub fn areas(&self) -> Vec<Area> {
+        let any = Area::new(CellPos::A1, CellPos::A1).with_lines(self.rows);
+        let columns = self.columns.iter();
+        columns.map(|&lines| any.with_lines(lines)).collect()
     }
 
     #[must_use]

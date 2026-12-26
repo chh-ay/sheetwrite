@@ -14,10 +14,9 @@ use super::cells::{
 };
 use super::math::excel_power;
 use super::matrix::{add_text_bytes, range_from_ast, EvalMatrix};
-use super::near_zero;
 use super::shape::Extent;
 use super::value::{compare_operands, number_from_value, text_from_value};
-use super::EvalPass;
+use super::{near_zero, EvalPass};
 
 #[derive(Clone, Copy)]
 pub(super) enum UnaryOp {
