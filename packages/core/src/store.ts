@@ -502,25 +502,24 @@ export class SheetwriteStore implements Store {
     cells: Uint8Array,
     end: number,
   ): SheetwriteStore | { readonly end: number; readonly reason: unknown } {
-    const { snapshot, changes, confirmations } = kept;
+    const { snapshot, changes, steps } = kept;
     const store = new SheetwriteStore(workbookOf(snapshot), undefined, this.options);
     store.document_id = snapshot.documentId;
     store.document_version = snapshot.version;
     store.data_engine.restoreCells(cells, kept, this.data_engine);
     store.load_stored_tables();
 
-    let confirmed = 0;
-    const confirm_until = (made: number): void => {
-      for (; confirmations[confirmed] && confirmations[confirmed]!.after <= made; confirmed++) {
-        const { operations, revision } = confirmations[confirmed]!;
-        store.engine.acknowledgeOperations(operations, revision);
+    let step = 0;
+    const make_steps_until = (made: number): void => {
+      for (; step < steps.length && steps[step]!.after <= made; step++) {
+        steps[step]!.make(store.engine);
       }
     };
     for (let index = 0; index < end; index++) {
       const change = changes[index]!;
       const is_from_others = kept.others.has(change);
       try {
-        confirm_until(index);
+        make_steps_until(index);
         // A cut or a sort of rows that came after the copy would move blank cells now.
         // That can happen without a mistake of ours, so it has no reason to report.
         if (!is_from_others && store.engine.loads.refusal(change.patches)) {
@@ -534,8 +533,16 @@ export class SheetwriteStore implements Store {
         return { end: index, reason };
       }
     }
+    make_steps_until(end);
     // Those after a change that is left out can be of one before it.
-    confirm_until(Infinity);
+    for (const { make } of steps.slice(step)) {
+      try {
+        make(store.engine);
+      } catch (error) {
+        // It can name a sheet that only a change that is left out had made.
+        if (store.generation !== engineGeneration()) throw error;
+      }
+    }
     // A save of the changes that were left out can still arrive, and mustn't confirm a newer edit.
     const last = changes.findLast((change) => transactionStorageRevision(change));
     if (last) store.data_engine.repeatRevision(transactionStorageRevision(last)! + 1n);
@@ -1294,6 +1301,7 @@ export class SheetwriteStore implements Store {
   ensureColumns(sheet: SheetId, columns: readonly Column[]): void {
     this.load_count += 1;
     this.engine.ensureColumns(sheet, columns);
+    this.kept?.widen(sheet, columns);
   }
 
   applyTransaction(

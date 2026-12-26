@@ -430,6 +430,28 @@ describe("restart after an engine failure", () => {
     },
   );
 
+  it("keeps what was typed into columns that the app added after the copy", async () => {
+    const { grid, store } = await mount_kept_grid();
+    const { columns } = store.getWorkbook().sheets[0]!;
+    store.ensureColumns("s1", [...columns, { key: "added", header: "Added", width: 80 }]);
+    const set_in_column = (col: number, text: string): DocumentOp => ({
+      op: "set",
+      addr: { sheet: "s1", row: 0, col },
+      value: { kind: "literal", value: text },
+    });
+    for (const patch of [set_in_column(3, "in the added column"), set_in_column(0, "after it")]) {
+      expect(grid.applyTransaction({ patches: [patch] }).status).toBe("applied");
+    }
+
+    const notice = notice_with(grid, "had to restart");
+    stop_through(grid);
+
+    expect(await notice).toContain("The last change wasn't made: “lost”");
+    expect(store.getCell({ sheet: "s1", row: 0, col: 3 }).resolved).toBe("in the added column");
+    expect(text_at(grid, 0)).toBe("after it");
+    grid.destroy();
+  });
+
   it("goes on saving when the workbook can't be made again", async () => {
     const grid = mount_grid();
     const commits: string[] = [];
