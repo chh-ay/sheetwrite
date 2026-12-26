@@ -15,8 +15,7 @@ use sheetwrite_document::{
     MoveChange, MovePart, NoRoom, ObjectChanges, SheetId,
 };
 
-use crate::cell_area::area_between;
-use crate::cell_area::cell_at;
+use crate::cell_area::{area_between, cell_at};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::lost_formulas::MoveLosses;

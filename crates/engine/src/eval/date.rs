@@ -5,8 +5,7 @@ use crate::calc::Func;
 use crate::clock::local_milliseconds;
 use crate::convert::{div_floor_nonnegative, excel_integer, f64_from_i64, rem_floor_nonnegative};
 use crate::families::{is_resident, Module};
-use crate::types::FormulaError;
-use crate::types::{EvalResult, Value};
+use crate::types::{EvalResult, FormulaError, Value};
 
 use super::almost_whole::{almost_whole, position_arg};
 use super::day_count::{days_360_worksheet, Basis, Date};

@@ -25,7 +25,11 @@ fn unsaved(workbook: &Workbook) -> usize {
 }
 
 fn put_as_other(workbook: &mut Workbook, object_type: &str, json: &str) {
-    let change = format!(r#"[{{"type":"{object_type}","sheetId":"s1","put":{json}}}]"#);
+    put_on_sheet(workbook, "s1", object_type, json);
+}
+
+fn put_on_sheet(workbook: &mut Workbook, sheet_id: &str, object_type: &str, json: &str) {
+    let change = format!(r#"[{{"type":"{object_type}","sheetId":"{sheet_id}","put":{json}}}]"#);
     let objects: ObjectChanges = from_json(&change).unwrap();
     let change = Change::Document(DocumentChanges::from(objects));
     workbook.make_confirmed(vec![change]).unwrap();
@@ -79,39 +83,133 @@ fn a_joined_edit_leaves_somebody_elses_value() {
     assert!((0..4).any(holds_it), "{:?}", shown(&workbook));
 }
 
-/// Taking the edit back would remove the cells A1:B1 or paste over them.
+/// "Data" and "Other", with numbers in A1:B3 and D5:E7 of "Data".
+fn two_sheets() -> Workbook {
+    let mut store = CellStore::new();
+    for (id, name) in [("s1", "Data"), ("s2", "Other")] {
+        let sheet = store.add_sheet(6, 12);
+        store.set_sheet_name(sheet, id, name);
+    }
+    let mut workbook = Workbook::new(store);
+    write(&mut workbook, "Data!A1:B3", "[[1,2],[3,4],[5,6]]");
+    write(&mut workbook, "Data!D5:E7", "[[1,2],[3,4],[5,6]]");
+    workbook
+}
+
+fn objects(workbook: &Workbook, object_type: &str) -> [Option<String>; 2] {
+    [0, 1].map(|sheet| workbook.store().sheet_objects(sheet, object_type))
+}
+
+/// Taking the edit back would remove the cells A1:B3 of the sheet, paste over them or move
+/// them.
 #[test]
-fn an_undo_does_not_remove_somebody_elses_object() {
-    for edit in [
-        INSERT_ROW_1,
-        r#"{"action":"insertCells","target":"Data!A1:B1","shift":"down"}"#,
-        r#"{"action":"moveCells","source":"Data!A1:B1","startCell":"Data!D1"}"#,
+fn an_undo_neither_removes_nor_moves_somebody_elses_object() {
+    for (edit, sheet_id) in [
+        (r#"{"action":"insertCells","target":"Data!1:3"}"#, "s1"),
+        (r#"{"action":"insertCells","target":"Data!A:B"}"#, "s1"),
+        (
+            r#"{"action":"insertCells","target":"Data!A1:B3","shift":"down"}"#,
+            "s1",
+        ),
+        (
+            r#"{"action":"insertCells","target":"Data!A1:B3","shift":"right"}"#,
+            "s1",
+        ),
+        (
+            r#"{"action":"moveCells","source":"Data!A1:B3","startCell":"Data!D5"}"#,
+            "s1",
+        ),
+        (
+            r#"{"action":"moveCells","source":"Data!D5:E7","startCell":"Data!A1"}"#,
+            "s1",
+        ),
+        (
+            r#"{"action":"moveCells","source":"Data!A1:B3","startCell":"Other!A1"}"#,
+            "s1",
+        ),
+        (
+            r#"{"action":"moveCells","source":"Data!A1:B3","startCell":"Other!A1"}"#,
+            "s2",
+        ),
     ] {
         for (object_type, json) in [
-            ("note", r#"{"id":"n9","cell":"B1","text":"theirs"}"#),
-            ("merge", r#"{"id":"m9","area":"A1:B1"}"#),
+            ("note", r#"{"id":"o9","cell":"B2","text":"theirs"}"#),
             (
                 "link",
-                r#"{"id":"l9","areas":["B1"],"target":{"web":"https://example.com"}}"#,
+                r#"{"id":"o9","areas":["B2"],"target":{"web":"https://example.com"}}"#,
+            ),
+            ("merge", r#"{"id":"o9","area":"A2:B2"}"#),
+            (
+                "validationRule",
+                r#"{"id":"o9","areas":["A1:B3"],"alert":{"style":"stop"},"condition":{"decimal":{"compare":{"less":"=9"}}}}"#,
+            ),
+            (
+                "conditionalFormat",
+                r#"{"id":"o9","areas":["A1:B3"],"priority":1,"condition":{"formula":"=A1>3"}}"#,
+            ),
+            (
+                "table",
+                r#"{"id":"o9","name":"Theirs","area":"A1:B3","columns":[{"id":"a","name":"a"},{"id":"b","name":"b"}]}"#,
             ),
         ] {
-            let mut workbook = empty();
-            write(&mut workbook, "Data!A1:B1", "[[1,2]]");
+            let mut workbook = two_sheets();
             make(&mut workbook, edit);
-            put_as_other(&mut workbook, object_type, json);
-            let before = workbook.store().sheet_objects(0, object_type);
+            put_on_sheet(&mut workbook, sheet_id, object_type, json);
+            let before = objects(&workbook, object_type);
 
             let undone = workbook.undo(&UndoOptions::default());
 
-            assert_eq!(
-                codes(&undone),
-                [ProblemCode::ChangedByOther],
-                "{edit} {object_type}"
-            );
-            let after = workbook.store().sheet_objects(0, object_type);
-            assert_eq!(after, before, "{edit}");
+            let context = format!("{edit} {object_type}");
+            assert_eq!(codes(&undone), [ProblemCode::ChangedByOther], "{context}");
+            assert_eq!(objects(&workbook, object_type), before, "{context}");
         }
     }
+}
+
+/// Only a piece of the rule would go with the cells. Whole rows leave it as it is.
+#[test]
+fn an_undo_does_not_tear_a_piece_out_of_somebody_elses_rule() {
+    const RULE: &str =
+        r#"{"id":"o9","areas":["A1:B12"],"priority":1,"condition":{"formula":"=$A1>3"}}"#;
+    for (edit, codes_of_undo) in [
+        (
+            r#"{"action":"moveCells","source":"Data!D5:E7","startCell":"Data!A1"}"#,
+            &[ProblemCode::ChangedByOther][..],
+        ),
+        (
+            r#"{"action":"insertCells","target":"Data!A1:A3","shift":"right"}"#,
+            &[ProblemCode::ChangedByOther],
+        ),
+        (r#"{"action":"insertCells","target":"Data!1:3"}"#, &[]),
+    ] {
+        let mut workbook = two_sheets();
+        make(&mut workbook, edit);
+        put_as_other(&mut workbook, "conditionalFormat", RULE);
+
+        let undone = workbook.undo(&UndoOptions::default());
+
+        assert_eq!(codes(&undone), codes_of_undo, "{edit}");
+    }
+}
+
+#[test]
+fn the_undo_of_a_sort_takes_somebody_elses_note_along_with_its_row() {
+    let mut workbook = two_sheets();
+    make(&mut workbook, &SORT_DOWN.replace("A1:B2", "A1:B3"));
+    put_as_other(
+        &mut workbook,
+        "note",
+        r#"{"id":"n9","cell":"B1","text":"theirs"}"#,
+    );
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+    let [notes, _] = objects(&workbook, "note");
+    assert!(
+        notes.as_ref().is_some_and(|own| own.contains("B3")),
+        "{notes:?}"
+    );
 }
 
 #[test]

@@ -8,8 +8,7 @@ use crate::formula_slots::FormulaStore;
 use crate::graph::SheetFormulas;
 use crate::row_visibility::RowVisibility;
 use crate::spill::SpillState;
-use crate::transfer::Writer;
-use crate::transfer::{Reader, TransferResult};
+use crate::transfer::{Reader, TransferResult, Writer};
 use crate::types::{
     CellKey, FormulaEntry, FormulaError, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER,
     KIND_STRING,
