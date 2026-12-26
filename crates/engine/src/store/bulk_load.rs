@@ -8,8 +8,7 @@ mod placed_cells;
 pub(crate) use formulas::{LoadedFormula, SavedResult};
 pub(crate) use placed_cells::PlacedCells;
 
-use crate::cells::{encode_str_id, MAX_DENSE_CELLS};
-use crate::cells::{CellStorage, DirtyRowWrite, StyledCell};
+use crate::cells::{encode_str_id, CellStorage, DirtyRowWrite, StyledCell, MAX_DENSE_CELLS};
 use crate::convert::u32_from_usize;
 use crate::sheet_handle::SheetHandle;
 use crate::types::StringStorage;

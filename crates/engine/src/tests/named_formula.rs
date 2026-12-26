@@ -8,8 +8,9 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::names::NAME_READS;
 use crate::store::CellStore;
 use crate::tests::live_bytes::live_bytes;
-use crate::tests::support::tree_address;
-use crate::tests::support::{evaluations, number, shown as shown_text, string as text};
+use crate::tests::support::{
+    evaluations, number, shown as shown_text, string as text, tree_address,
+};
 
 /// `sheet` as the scope argument of the name functions, where -1 is the
 /// workbook.

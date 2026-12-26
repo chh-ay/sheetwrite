@@ -22,8 +22,7 @@ use super::matrix::{add_text_bytes, count_cells_built, range_from_ast, EvalMatri
 use super::operators::{reads_only_cells, Operand};
 use super::range_view::ValueRows;
 use super::reference::{is_runtime_reference, is_single_cell};
-use super::shape::Extent;
-use super::shape::SizeBound;
+use super::shape::{Extent, SizeBound};
 use super::{EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
 
 /// The first of the two bits that stand for every later argument, one for the

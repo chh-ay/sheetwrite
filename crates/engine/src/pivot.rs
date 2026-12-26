@@ -38,6 +38,7 @@ use crate::sorting::sort_indices_by;
 use crate::store::pivot_output::MAX_PIVOT_OUTPUT_CELLS;
 use crate::types::{FormulaError, Value};
 use exact_sum::ExactSum;
+use layout::Siblings;
 
 /// Grouped field `g` is `GROUP_FIELD_BASE + g` in a definition, past every source field (Excel's
 /// 16,384 columns), so a column added to the source does not renumber it. The cache numbers it
@@ -47,7 +48,6 @@ pub(crate) const GROUP_FIELD_BASE: usize = 16_384;
 pub(crate) const CALC_FIELD_BASE: usize = 32_768;
 
 pub(crate) use cell_path::{CellArea, CellPath};
-use layout::Siblings;
 pub(crate) use layout::{
     Collapsed, Form, ItemName, ItemOrder, LevelOptions, LineKind, OutputOptions, PivotLayout,
 };

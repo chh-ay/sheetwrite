@@ -10,7 +10,33 @@
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 
+use super::CellStore;
+use crate::calc::{
+    bind_defined_names, carry_bounds, for_each_table_ref, is_external_sheet, parse_name,
+    relative_reach, resolve_structured_refs, rewrite_axis, sheet_name_needs_quotes,
+    translate_name_refs, workbook_name_key, write_sheet_name, Ast, AxisEdit, NameId, NameUse,
+    NamedRangeRef, NodeVisit, RangeFlags, RefFlags, SheetRef, WrittenNames, SHEET_COLS, SHEET_ROWS,
+};
+use crate::cell_area::area_between;
+use crate::cell_move::{move_cell_refs, CellMove, Fate};
+use crate::eval::place::{current_formula_origin, shifted_cell, shifted_range};
+use crate::formula_rewrite::{write_references_as, Spelling};
+use crate::formula_slots::{FormulaId, FormulaStore};
+use crate::graph::SheetFormulas;
+use crate::sheet_handle::SheetHandle;
+use crate::tables::TableSlots;
+use crate::types::{AbsCellKey, CellRange, FormulaEntry, FormulaError};
+use definition::{set_bound_expression, Definition, SheetFacts};
+use order::FormulaPosition;
+use read::{FollowedName, NameRead, NameView};
 use rustc_hash::{FxHashMap, FxHashSet};
+use sheetwrite_base::{Axis, LineShift};
+use size::levels;
+use users::Links;
+use uses::{
+    follows_names, holds_lambda, is_positional, name_use, name_users_family, reference_target,
+    ChangeEffect, ChangedNames,
+};
 
 mod binding;
 #[cfg(test)]
@@ -33,35 +59,6 @@ pub(super) use definition::DefinedName;
 pub(crate) use definition::NameFacts;
 pub(super) use kept::KeptNames;
 pub(crate) use values::{NameValues, NamesByValues, NamesOnSheet};
-
-use definition::{set_bound_expression, Definition, SheetFacts};
-use order::FormulaPosition;
-use read::{FollowedName, NameRead, NameView};
-use size::levels;
-use users::Links;
-use uses::{
-    follows_names, holds_lambda, is_positional, name_use, name_users_family, reference_target,
-    ChangeEffect, ChangedNames,
-};
-
-use super::CellStore;
-use crate::calc::{
-    bind_defined_names, carry_bounds, for_each_table_ref, is_external_sheet, parse_name,
-    relative_reach, resolve_structured_refs, rewrite_axis, sheet_name_needs_quotes,
-    translate_name_refs, workbook_name_key, write_sheet_name, Ast, AxisEdit, NameId, NameUse,
-    NamedRangeRef, NodeVisit, RangeFlags, RefFlags, SheetRef, WrittenNames, SHEET_COLS, SHEET_ROWS,
-};
-use crate::cell_area::area_between;
-use crate::cell_move::{move_cell_refs, CellMove, Fate};
-use crate::eval::place::{current_formula_origin, shifted_cell, shifted_range};
-use crate::formula_rewrite::{write_references_as, Spelling};
-use crate::formula_slots::{FormulaId, FormulaStore};
-use crate::graph::SheetFormulas;
-use crate::sheet_handle::SheetHandle;
-use crate::tables::TableSlots;
-use crate::types::{AbsCellKey, CellRange, FormulaEntry, FormulaError};
-use sheetwrite_base::Axis;
-use sheetwrite_base::LineShift;
 
 #[cfg(test)]
 thread_local! {

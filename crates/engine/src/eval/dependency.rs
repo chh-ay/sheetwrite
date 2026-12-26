@@ -10,6 +10,7 @@ use crate::graph::{offset_or_search, DirtyRect, DirtySeeds, FORMULA_INDEX_PAGE_R
 use crate::sheet::SheetData;
 use crate::sorting::{key96, sort_by_key96, sort_cell_formulas_column_major, sort_cells_row_major};
 use crate::types::{AbsCellKey, CellRange, FormulaEntry, ReadSet};
+use node_states::NodeStates;
 
 mod circular;
 mod direct_reads;
@@ -21,7 +22,6 @@ mod spill_edges;
 pub(super) use circular::circular_components;
 pub(super) use dirty_walk::collect_affected_formulas;
 pub(crate) use dirty_walk::{all_readers, always_calculated_formulas, visit_direct_readers};
-use node_states::NodeStates;
 pub(super) use order::{order_formulas, OrderInputs};
 pub(super) use spill_edges::{ChosenReads, Counts, SpillEdges};
 

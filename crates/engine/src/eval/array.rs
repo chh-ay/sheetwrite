@@ -33,6 +33,8 @@ use super::reference::{is_runtime_reference, is_single_cell, RewriteAt, RewriteS
 use super::shape::Extent;
 use super::value::{bool_from_value, number_from_value};
 use super::{EvalAt, EvalPass};
+use items::{item_hash, items_equal};
+use sort_keys::{order_by_keys, SortKey};
 
 mod items;
 mod produces;
@@ -42,13 +44,11 @@ pub(super) mod sort_keys;
 mod spill_reference;
 mod trim;
 
-use items::{item_hash, items_equal};
 pub(crate) use produces::{
     ast_produces_array, call_shape, node_shape, produces_array_with, Shapes,
 };
 pub(super) use produces::{static_integer, xlookup_returns_array};
 pub(crate) use several::{gives_several, written_extent};
-use sort_keys::{order_by_keys, SortKey};
 
 #[derive(Clone, Copy)]
 enum Cut {

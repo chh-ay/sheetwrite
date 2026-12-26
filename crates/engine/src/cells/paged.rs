@@ -14,6 +14,14 @@
 //! Dirty blocks have a fixed size and calculated blocks a bounded one, so
 //! their memory follows the edits and results rather than the sheet extent.
 
+use super::{DirtyRowWrite, SourceCell, MAX_PAGE_CHUNK_ROWS};
+use crate::convert::u32_from_usize;
+use crate::derived::{decode_cell, encode_cell, ABSENT_TAG};
+use crate::graph::DirtyRect;
+use crate::slab_id::{allocate, sort_dedup, SlabId};
+use crate::types::{CellKey, KIND_EMPTY};
+use directory::Directory;
+use sheetwrite_base::{Col, Row};
 use std::cell::Cell;
 
 mod columns;
@@ -24,14 +32,6 @@ mod styles;
 mod transfer;
 mod unsaved;
 
-use super::{DirtyRowWrite, SourceCell, MAX_PAGE_CHUNK_ROWS};
-use crate::convert::u32_from_usize;
-use crate::derived::{decode_cell, encode_cell, ABSENT_TAG};
-use crate::graph::DirtyRect;
-use crate::slab_id::{allocate, sort_dedup, SlabId};
-use crate::types::{CellKey, KIND_EMPTY};
-use directory::Directory;
-use sheetwrite_base::{Col, Row};
 pub(crate) use unsaved::{UnsavedCell, NEEDS_NO_ROOM, TAKEN_BACK};
 
 pub(super) const BITS_PER_WORD: usize = 64;

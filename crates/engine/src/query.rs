@@ -23,7 +23,15 @@ use crate::types::{
     cell_key, string_from_pool_ref, CellKey, FormulaError, FormulaValueKind, StringStorage, Value,
     KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, NO_STRING,
 };
+use cell_reads::{
+    boolean_cell_value, cell_error, resolve_formula_cell, resolved_kind, resolved_text,
+    FormulaShows, CLASS_BOOL, CLASS_EMPTY, CLASS_NUMBER, CLASS_TEXT,
+};
+use distinct::PoolIdStamps;
+use filter::{filter_column, keep_all_rows, FilterCell, FilterInput};
+use find::{cell_matches_text, literal_matches_text, MatchCache, TextNeedle};
 use sheetwrite_base::push_text_key;
+use sort_keys::{ComparableCell, CustomList, SortKeyBuilder, SortKeys};
 
 mod aggregate;
 mod cell_reads;
@@ -32,15 +40,6 @@ mod edge;
 mod filter;
 pub(crate) mod find;
 pub(crate) mod sort_keys;
-
-use cell_reads::{
-    boolean_cell_value, cell_error, resolve_formula_cell, resolved_kind, resolved_text,
-    FormulaShows, CLASS_BOOL, CLASS_EMPTY, CLASS_NUMBER, CLASS_TEXT,
-};
-use distinct::PoolIdStamps;
-use filter::{filter_column, keep_all_rows, FilterCell, FilterInput};
-use find::{cell_matches_text, literal_matches_text, MatchCache, TextNeedle};
-use sort_keys::{ComparableCell, CustomList, SortKeyBuilder, SortKeys};
 
 const FILTER_CASE_INSENSITIVE: bool = true;
 const FILTER_WHOLE_CELL: bool = false;

@@ -5,6 +5,7 @@
 
 use super::pivots::STATUS_STRIDE;
 use super::*;
+use payload::FirstValueFilter;
 
 mod getpivotdata_tests;
 mod layout_tests;
@@ -13,7 +14,6 @@ mod payload;
 mod related_tests;
 mod show_as_tests;
 mod update_tests;
-use payload::FirstValueFilter;
 pub(super) use payload::{ModelSource, PivotPayload};
 
 // Wire codes of `setPivots` (see `CellStore::set_pivots`), pinned here so the

@@ -1,10 +1,9 @@
 use super::look::Look;
 use super::PatternRefused;
+use class::Ranges;
 
 mod class;
 mod node;
-
-use class::Ranges;
 
 pub(super) use class::Class;
 pub(super) use node::{Node, NodeKind};
