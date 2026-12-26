@@ -26,7 +26,8 @@ pub(crate) struct Circular {
     /// The formulas that show a circular reference while iteration is off:
     /// the members of each loop and every formula that reads one. A pass
     /// that does not recalculate one still reads it as circular, so a
-    /// formula entered later that reads a loop shows 0 too, as in Excel.
+    /// formula entered later that reads a loop shows 0 too, as in Excel. A loop
+    /// that kept the value of its file is read as that value, also as in Excel.
     formulas: FormulaBits,
     /// The loops that close through the cells of a spill. No written reference
     /// tells them.

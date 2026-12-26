@@ -134,7 +134,7 @@ impl RangeContext<'_, '_> {
         }
         let index = source.cells.index(row, column);
         match source.cells.kind_at(index) {
-            KIND_EMPTY => Ok(None),
+            KIND_EMPTY if source.cells.holds_nothing_at(index) => Ok(None),
             KIND_NUMBER => {
                 let number = source.cells.num_at(index);
                 if !number.is_finite() || self.depth + 1 > FORMULA_RECURSION_LIMIT {

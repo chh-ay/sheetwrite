@@ -648,6 +648,16 @@ impl CellStorage {
         }
     }
 
+    /// Whether the cell at `index` holds nothing, not even a calculated blank. A read
+    /// of many cells may skip only such a cell: a spill can have changed the others.
+    #[inline]
+    pub(crate) fn holds_nothing_at(&self, index: usize) -> bool {
+        if self.paged.is_none() {
+            return self.kind[index] == KIND_EMPTY;
+        }
+        self.source_kind_at(index) == KIND_EMPTY && self.calculated_cell_at(index).is_none()
+    }
+
     #[inline]
     pub(crate) fn calculated_cell_at(&self, index: usize) -> Option<(u8, u64)> {
         if self.paged.is_none() {

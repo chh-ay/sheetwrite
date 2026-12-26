@@ -313,7 +313,7 @@ impl CellStore {
             Func::Offset => self.offset_reference(arguments, sheet, pass, depth)?,
             Func::Indirect => self.indirect_reference(arguments, sheet, pass, depth)?,
             Func::RangeOp => self.range_operator_range(arguments, at, pass)?,
-            Func::TrimRef(edges) => self.trimmed_range(arguments, edges, sheet)?,
+            Func::TrimRef(edges) => self.trimmed_range(arguments, edges, sheet, pass)?,
             _ => return Err(FormulaError::Ref),
         };
 

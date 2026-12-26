@@ -580,6 +580,54 @@ fn loops_through_spills_end_and_show_the_same_however_they_are_typed() {
     }
 }
 
+/// A2:A6 is filled and emptied again within one calculation, and B1 has to notice
+/// both, also where it only skips empty cells or asks which ones are filled.
+#[test]
+fn a_reader_of_empty_cells_runs_again_when_a_spill_changes_them() {
+    let grows: [TypedCell; 3] = [
+        (
+            0,
+            0,
+            "=SEQUENCE(3+SUM(INDIRECT(\"C2:C3\"))+SUM(INDIRECT(\"D2:D3\")))",
+        ),
+        (0, 2, "=SEQUENCE(2,1,0,4)"),
+        (0, 3, "=SEQUENCE(2,1,0,-2)"),
+    ];
+    let shrinks: [TypedCell; 3] = [
+        (
+            0,
+            0,
+            "=SEQUENCE(7+SUM(INDIRECT(\"C2:C3\"))+SUM(INDIRECT(\"D2:D3\")))",
+        ),
+        (0, 2, "=SEQUENCE(2,1,0,-4)"),
+        (0, 3, "=SEQUENCE(2,1,0,4)"),
+    ];
+    for (reader, others, rows) in [
+        ("=SEQUENCE(ROWS(A2:.A14))", grows, 4),
+        ("=SEQUENCE(1+SUBTOTAL(3,A6:A7))", shrinks, 3),
+        ("=SEQUENCE(1+COUNT(A6:A7))", shrinks, 3),
+        (
+            "=SEQUENCE(1+ROUND(IFERROR(MEDIAN(A6:A7),0)/3,0))",
+            shrinks,
+            3,
+        ),
+        ("=SEQUENCE(1+ROUND(SUMSQ(A6:A7)/43,0))", shrinks, 3),
+    ] {
+        let [first, second, third] = others;
+        let typed = [first, (0, 1, reader), second, third];
+        let backwards: Vec<TypedCell> = typed.iter().rev().copied().collect();
+        for (cells, count) in [(&typed[..], 4), (&typed, 1), (&backwards, 1)] {
+            let mut store = CellStore::new();
+            let sheet = store.add_sheet(8, 14);
+            for some in cells.chunks(count) {
+                enter(&mut store, sheet, some);
+            }
+            let filled = (0..14).filter(|&row| !shown(&store, sheet, row, 1).is_empty());
+            assert_eq!(filled.count(), rows, "{reader}, {count}, {cells:?}");
+        }
+    }
+}
+
 /// D1 reads the loop only while E1 has no result. In the second sheet, E1 also
 /// names a cell of the loop that it never reads.
 #[test]
