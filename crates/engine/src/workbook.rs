@@ -1,7 +1,10 @@
 //! A workbook as everything outside the engine sees it.
 
-use sheetwrite_document::{apply_edits, check_edits, Edit, EditOptions, EditResult, Permissions};
+use sheetwrite_document::{
+    apply_edits, check_edits, Edit, EditOptions, EditResult, ObjectId, Permissions, SheetId,
+};
 
+use crate::plotted_chart::{Answer, NoChartData, PlottedChart};
 use crate::shown_numbers::NumberFormatter;
 use crate::store::edits::open_workbook::OpenWorkbook;
 use crate::store::CellStore;
@@ -35,6 +38,20 @@ impl Workbook {
     /// result that isn't calculated yet.
     pub fn check(&mut self, edits: Vec<Edit>, options: &EditOptions) -> EditResult {
         self.open(|workbook| check_edits(edits, workbook, options))
+    }
+
+    /// What a chart draws, with up to `most_points` points in each series: how many somebody
+    /// draws is his to say, and the answer says how many there are.
+    ///
+    /// Rows that a dense sheet hasn't loaded read as empty in a final answer, because only the
+    /// host knows of them. That ends when loaded rows arrive through the workbook.
+    pub fn chart_data(
+        &self,
+        sheet_id: &SheetId,
+        chart: &ObjectId,
+        most_points: usize,
+    ) -> Result<Answer<PlottedChart>, NoChartData> {
+        self.store.chart_data(sheet_id, chart, most_points)
     }
 
     fn open(&mut self, then: impl FnOnce(OpenWorkbook<'_>) -> EditResult) -> EditResult {

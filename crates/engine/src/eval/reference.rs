@@ -607,7 +607,7 @@ impl CellStore {
         } else {
             converted = match r1c1_to_a1(&text, current_formula_origin().unwrap_or_default()) {
                 Ok(converted) => converted,
-                Err(error) => return self.indirect_named_reference(&text, sheet).ok_or(error),
+                Err(error) => return self.named_cells(&text, sheet).ok_or(error),
             };
             &converted
         };
@@ -634,15 +634,12 @@ impl CellStore {
             .ast
             .as_ref()
             .and_then(|ast| read_shifted((0, 0), || range_from_ast(ast, self.name_scope(sheet))))
-            .or_else(|| self.indirect_named_reference(source, sheet))
+            .or_else(|| self.named_cells(source, sheet))
             .ok_or(FormulaError::Ref)
     }
 
-    fn indirect_named_reference(
-        &self,
-        text: &str,
-        formula_sheet: SheetHandle,
-    ) -> Option<CellRange> {
+    /// The one range that a typed name stands for, such as `Total` or `'Q1 Sales'!Total`.
+    pub(crate) fn named_cells(&self, text: &str, formula_sheet: SheetHandle) -> Option<CellRange> {
         let (sheet, name) = match text.rsplit_once('!') {
             Some((qualifier, name)) => {
                 let unquoted = qualifier

@@ -63,6 +63,7 @@ mod formula_xlsx;
 mod graph;
 mod permute;
 mod pivot;
+mod plotted_chart;
 mod query;
 mod regular_expression;
 mod row_order;
@@ -123,6 +124,10 @@ pub use formula_tokens::{check_formula_syntax, formula_tokens, local_names, Form
 pub use formula_xlsx::{
     convert_xlsx_formulas, export_xlsx_formulas, formula_for_file, typed_formula,
     xlsx_array_formulas, SeveralValues,
+};
+pub use plotted_chart::{
+    Answer, Categories, CategoriesPlace, FormatPlace, Label, Missing, NoChartData, PlottedChart,
+    PlottedSeries,
 };
 pub use query::distinct::DistinctColumn;
 pub use query::find::FindSession;

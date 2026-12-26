@@ -107,20 +107,26 @@ checked_list! {
 }
 
 record! {
-    /// The format of the series that a pivot gives for these items.
-    PivotSeries {
+    /// Which series of a pivot it is. Its name doesn't say that: a renamed item changes it.
+    PivotSeriesKey {
         /// A pivot without column fields has none.
         items: Option<PivotSeriesItems> = "items",
         value_field: ValueFieldPosition = "valueField",
-        format: SeriesFormat = "format",
     }
 }
 
-impl PivotSeries {
-    /// What it is the format of.
-    fn target(&self) -> (ValueFieldPosition, &[ScalarValue]) {
+impl PivotSeriesKey {
+    /// No items and an empty list are the same.
+    fn parts(&self) -> (ValueFieldPosition, &[ScalarValue]) {
         let items = self.items.as_ref().map(PivotSeriesItems::as_slice);
         (self.value_field, items.unwrap_or_default())
+    }
+}
+
+record! {
+    PivotSeries {
+        key: PivotSeriesKey = "key",
+        format: SeriesFormat = "format",
     }
 }
 
@@ -133,7 +139,7 @@ checked_list! {
     up to PIVOT_SERIES_COUNT_MAX,
     if |list: &[PivotSeries]| {
         first_repeat(list.len(), &|one, other| {
-            list[one].target().cmp(&list[other].target())
+            list[one].key.parts().cmp(&list[other].key.parts())
         })
         .is_none()
     }

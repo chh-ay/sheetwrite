@@ -1,0 +1,461 @@
+//! Reads what a chart over cells draws.
+
+use rustc_hash::FxHashMap;
+use sheetwrite_base::{Area, Axis, Col, Lines};
+use sheetwrite_document::{
+    BuiltInFormat, CellReference, CellText, ChartData, ChartSeries, ChartType, DocumentObject,
+    FiniteNumber, NumberFormat, ObjectId, ObjectKey, ObjectScope, ObjectType, OnDemandObject,
+    ScalarValue, SeriesName, SeriesSource, SeriesValue, SheetArea, SheetId, StyleId,
+};
+
+use super::CellStore;
+use crate::cell_area::area_between;
+use crate::convert::{u32_from_usize, u64_from_usize, usize_from_u32};
+use crate::eval::settled_cell_value;
+use crate::plotted_chart::{
+    Answer, Categories, CategoriesPlace, FormatPlace, Label, Missing, NoChartData, PlottedChart,
+    PlottedSeries,
+};
+use crate::sheet_handle::SheetHandle;
+use crate::types::{FormulaError, Value};
+
+/// Nobody can read more below an axis. The innermost ones stay.
+const LEVEL_COUNT_MAX: u32 = 32;
+
+impl CellStore {
+    /// See [`crate::Workbook::chart_data`].
+    pub(crate) fn chart_data(
+        &self,
+        sheet_id: &SheetId,
+        id: &ObjectId,
+        most_points: usize,
+    ) -> Result<Answer<PlottedChart>, NoChartData> {
+        let key = ObjectKey {
+            scope: ObjectScope::Sheet(sheet_id.clone()),
+            object_type: ObjectType::Chart,
+            id: id.clone(),
+        };
+        let object = self.objects.document().objects().object(&key);
+        let (Some(OnDemandObject::Chart(chart)), Some(sheet)) = (
+            object.and_then(DocumentObject::on_demand),
+            self.tabs.with_id(sheet_id),
+        ) else {
+            return Err(NoChartData::NoSuchChart);
+        };
+        let ChartData::Series(list) = &chart.data else {
+            return Err(NoChartData::OverPivot);
+        };
+
+        let mut reader = ChartReader {
+            store: self,
+            sheet,
+            most_points,
+            formats: Vec::new(),
+            formats_of_styles: FxHashMap::default(),
+            waiting: Vec::new(),
+        };
+        let mut categories: Vec<(CategorySource<'_>, Categories)> = Vec::new();
+        let series = list
+            .as_slice()
+            .iter()
+            .map(|series| reader.series(series, chart.chart_type, &mut categories))
+            .collect();
+
+        let plotted = PlottedChart {
+            categories: categories.into_iter().map(|(_, read)| read).collect(),
+            series,
+            series_count: list.as_slice().len(),
+            formats: reader.formats,
+        };
+        Ok(match Missing::new(reader.waiting) {
+            None => Answer::Final(plotted),
+            Some(missing) => Answer::Unfinished {
+                so_far: plotted,
+                missing,
+            },
+        })
+    }
+}
+
+/// The cells, and what each line of them is: one level of labels, or nothing for one level that
+/// goes through all of them.
+type CategorySource<'c> = (&'c SeriesSource, Option<Axis>);
+
+type PlacedArea = (SheetHandle, Area);
+
+struct ChartReader<'s> {
+    store: &'s CellStore,
+    /// The chart's own, where a name without a sheet is looked up first.
+    sheet: SheetHandle,
+    most_points: usize,
+    formats: Vec<NumberFormat>,
+    formats_of_styles: FxHashMap<StyleId, FormatPlace>,
+    waiting: Vec<SheetArea>,
+}
+
+/// The cells of a source that are on a sheet.
+#[derive(Default)]
+struct SourceCells {
+    areas: Vec<PlacedArea>,
+    is_lost: bool,
+}
+
+impl SourceCells {
+    fn count(&self) -> u64 {
+        let counts = self.areas.iter().map(|(_, area)| {
+            u64::from(area.lines(Axis::Row).count()) * u64::from(area.lines(Axis::Column).count())
+        });
+        counts.sum()
+    }
+
+    fn only_area(&self) -> Option<PlacedArea> {
+        match self.areas[..] {
+            [only] => Some(only),
+            _ => None,
+        }
+    }
+}
+
+impl ChartReader<'_> {
+    fn series<'c>(
+        &mut self,
+        series: &'c ChartSeries,
+        chart_type: ChartType,
+        known: &mut Vec<(CategorySource<'c>, Categories)>,
+    ) -> PlottedSeries {
+        let (name, lost_name) = self.name(series.name.as_ref());
+        let cells = self.cells_of_source(&series.values);
+        let mut values = Vec::new();
+        let mut value_formats = Vec::new();
+        let mut lost_categories = false;
+
+        let point_count = if let SeriesSource::Values(typed) = &series.values {
+            let general = self.place_of(None);
+            for value in typed.as_slice().iter().take(self.most_points) {
+                values.push(match value {
+                    Some(SeriesValue::Number(number)) => Some(number.get()),
+                    Some(SeriesValue::Text(_)) | None => None,
+                });
+                value_formats.push(general);
+            }
+            u64_from_usize(typed.as_slice().len())
+        } else {
+            self.read_areas(&cells.areas, |value, format| {
+                values.push(match value {
+                    Value::Number(number) => Some(number),
+                    Value::Text(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => None,
+                });
+                value_formats.push(format);
+            });
+            cells.count()
+        };
+
+        let categories = series.categories.as_ref().map(|source| {
+            let labels = self.cells_of_source(source);
+            lost_categories = labels.is_lost;
+            let lines = level_lines(chart_type, &cells, &labels);
+            let place = known
+                .iter()
+                .position(|(known, _)| *known == (source, lines));
+            CategoriesPlace(place.unwrap_or_else(|| {
+                known.push(((source, lines), self.categories(source, &labels, lines)));
+                known.len() - 1
+            }))
+        });
+
+        PlottedSeries {
+            of_pivot: None,
+            name,
+            look: series.format.clone(),
+            values,
+            value_formats,
+            number_locale: self.locale_of(&cells),
+            categories,
+            point_count,
+            has_lost_source: cells.is_lost || lost_name || lost_categories,
+        }
+    }
+
+    /// Only the first cell names a series. A lost one shows its error, as in Excel's legend.
+    fn name(&mut self, name: Option<&SeriesName>) -> (Vec<Label>, bool) {
+        let cells = match name {
+            None => return (Vec::new(), false),
+            Some(SeriesName::Text(text)) => {
+                let label = self.typed_label(ScalarValue::Text(shortened(text.as_str())));
+                return (vec![label], false);
+            }
+            Some(SeriesName::Cells(reference)) => self.cells_of(reference),
+        };
+        if cells.is_lost {
+            let error = FormulaError::Ref.shown_text();
+            let label = self.typed_label(ScalarValue::Text(shortened(error)));
+            return (vec![label], true);
+        }
+
+        let mut label = None;
+        if let Some(&(sheet, area)) = cells.areas.first() {
+            let first_cell = Area::new(area.first(), area.first());
+            self.read((sheet, first_cell), 1, &mut |value, format| {
+                label = to_label(&value, format);
+            });
+        }
+        (label.into_iter().collect(), false)
+    }
+
+    fn categories(
+        &mut self,
+        source: &SeriesSource,
+        cells: &SourceCells,
+        lines: Option<Axis>,
+    ) -> Categories {
+        let (levels, label_count) = match (source, lines, cells.only_area()) {
+            (SeriesSource::Values(typed), ..) => {
+                let general = self.place_of(None);
+                let labels = typed.as_slice().iter().take(self.most_points);
+                let level = labels.map(|value| {
+                    let value = match value.as_ref()? {
+                        SeriesValue::Number(number) => ScalarValue::Number(*number),
+                        SeriesValue::Text(text) => ScalarValue::Text(shortened(text.as_str())),
+                    };
+                    Some(Label {
+                        value,
+                        format: general,
+                    })
+                });
+                let label_count = u64_from_usize(typed.as_slice().len());
+                (vec![level.collect()], label_count)
+            }
+            (SeriesSource::Cells(_), Some(axis), Some((sheet, area))) => {
+                let all = area.lines(axis);
+                let first = all
+                    .first()
+                    .max(all.last().saturating_sub(LEVEL_COUNT_MAX - 1));
+                let levels = (first..=all.last())
+                    .filter_map(|line| Lines::between(axis, line, line))
+                    .map(|line| self.level(&[(sheet, area.with_lines(line))]))
+                    .collect();
+                (levels, u64::from(area.lines(axis.other()).count()))
+            }
+            (SeriesSource::Cells(_), ..) => (vec![self.level(&cells.areas)], cells.count()),
+        };
+
+        Categories {
+            levels,
+            label_count,
+            number_locale: self.locale_of(cells),
+        }
+    }
+
+    fn level(&mut self, areas: &[PlacedArea]) -> Vec<Option<Label>> {
+        let mut labels = Vec::new();
+        self.read_areas(areas, |value, format| labels.push(to_label(&value, format)));
+        labels
+    }
+
+    fn cells_of_source(&self, source: &SeriesSource) -> SourceCells {
+        match source {
+            SeriesSource::Cells(reference) => self.cells_of(reference),
+            SeriesSource::Values(_) => SourceCells::default(),
+        }
+    }
+
+    fn cells_of(&self, reference: &CellReference) -> SourceCells {
+        let found: Vec<_> = match reference {
+            CellReference::Areas(areas) => {
+                let areas = areas.as_slice().iter();
+                areas
+                    .map(|area| {
+                        let area = area.as_ref()?;
+                        Some((self.store.tabs.with_id(&area.sheet_id)?, area.area))
+                    })
+                    .collect()
+            }
+            CellReference::Name(name) => {
+                let range = self.store.named_cells(name.as_str(), self.sheet);
+                vec![range.and_then(|range| {
+                    let first = (range.row_start, range.col_start);
+                    let area = area_between(first, (range.row_end, range.col_end))?;
+                    Some((range.sheet, area))
+                })]
+            }
+        };
+
+        SourceCells {
+            is_lost: found.iter().any(Option::is_none),
+            areas: found
+                .into_iter()
+                .flatten()
+                .filter_map(|(sheet, area)| self.on_sheet(sheet, area))
+                .collect(),
+        }
+    }
+
+    /// A chart can read whole columns, but the stored cells end earlier.
+    fn on_sheet(&self, sheet: SheetHandle, area: Area) -> Option<PlacedArea> {
+        let cells = &self.store.sheets.get(sheet.index())?.cells;
+        let last_row = u32_from_usize(cells.row_count()).checked_sub(1)?;
+        let last_column = u32_from_usize(cells.n_cols()).checked_sub(1)?;
+        let stored = area_between((0, 0), (last_row, last_column))?;
+        Some((sheet, stored.intersection(area)?))
+    }
+
+    fn read_areas(&mut self, areas: &[PlacedArea], mut each: impl FnMut(Value, FormatPlace)) {
+        let mut left = self.most_points;
+        for &area in areas {
+            left -= self.read(area, left, &mut each);
+        }
+    }
+
+    /// Row by row, and returns how many it read. Hidden rows are read, too.
+    fn read(
+        &mut self,
+        (sheet, area): PlacedArea,
+        most: usize,
+        each: &mut impl FnMut(Value, FormatPlace),
+    ) -> usize {
+        let store = self.store;
+        let (Some(data), Some(sheet_id)) = (store.sheets.get(sheet.index()), store.tabs.id(sheet))
+        else {
+            return 0;
+        };
+        let columns: Vec<_> = area
+            .columns()
+            .take(most)
+            .map(|column| (column, self.format_of_column(sheet_id, column)))
+            .collect();
+        let places = area.rows().flat_map(|row| {
+            columns
+                .iter()
+                .map(move |&(column, format)| (row, column, format))
+        });
+
+        let mut count = 0;
+        let mut waits = false;
+        for (row, column, of_column) in places.take(most) {
+            let (row, column) = (usize_from_u32(row.index()), usize_from_u32(column.index()));
+            let (value, style) = if data.cells.is_loaded(row, column) {
+                let index = data.cells.index(row, column);
+                (
+                    settled_cell_value(data, &store.strings, row, column, &store.formula_slots),
+                    StyleId::from_number(data.cells.style_at(index)),
+                )
+            } else {
+                (Value::Error(FormulaError::Loading), StyleId::NOT_LISTED)
+            };
+            waits |= matches!(value, Value::Error(FormulaError::Loading));
+            count += 1;
+            each(
+                value,
+                if style == StyleId::NOT_LISTED {
+                    of_column
+                } else {
+                    self.format_of_style(style)
+                },
+            );
+        }
+
+        if waits {
+            let area = SheetArea {
+                sheet_id: sheet_id.clone(),
+                area,
+            };
+            if !self.waiting.contains(&area) {
+                self.waiting.push(area);
+            }
+        }
+        count
+    }
+
+    fn format_of_style(&mut self, style: StyleId) -> FormatPlace {
+        if let Some(&known) = self.formats_of_styles.get(&style) {
+            return known;
+        }
+
+        let format = self.store.styles.get(style);
+        let place = self.place_of(format.and_then(|format| format.number_format.as_ref()));
+        self.formats_of_styles.insert(style, place);
+        place
+    }
+
+    fn format_of_column(&mut self, sheet_id: &SheetId, column: Col) -> FormatPlace {
+        let settings = self.store.objects.document().settings(sheet_id);
+        let format = settings
+            .and_then(|sheet| sheet.columns.get(column.index()))
+            .and_then(|own| own.format.as_deref())
+            .and_then(|format| format.number_format.as_ref());
+        self.place_of(format)
+    }
+
+    fn place_of(&mut self, format: Option<&NumberFormat>) -> FormatPlace {
+        let format = format.unwrap_or(&NumberFormat::BuiltIn(BuiltInFormat::GENERAL));
+        let place = self.formats.iter().position(|known| known == format);
+        FormatPlace(place.unwrap_or_else(|| {
+            self.formats.push(format.clone());
+            self.formats.len() - 1
+        }))
+    }
+
+    fn locale_of(&self, cells: &SourceCells) -> Option<String> {
+        let &(sheet, area) = cells.areas.first()?;
+        let sheet_id = self.store.tabs.id(sheet)?;
+        let settings = self.store.objects.document().settings(sheet_id)?;
+        let column = settings.columns.get(area.first().col.index())?;
+        column.number_locale.clone()
+    }
+
+    fn typed_label(&mut self, value: ScalarValue) -> Label {
+        Label {
+            value,
+            format: self.place_of(None),
+        }
+    }
+}
+
+/// As in Excel, labels in several rows and several columns have a level in each column, or in
+/// each row when the values run along a row. A scatter chart reads numbers there, not labels.
+fn level_lines(chart_type: ChartType, values: &SourceCells, labels: &SourceCells) -> Option<Axis> {
+    let has_several = |area: Area, axis| area.lines(axis).count() > 1;
+    let (_, area) = labels.only_area()?;
+    if chart_type == ChartType::Scatter
+        || !has_several(area, Axis::Row)
+        || !has_several(area, Axis::Column)
+    {
+        return None;
+    }
+
+    let run_along_a_row = values.only_area().is_some_and(|(_, values)| {
+        !has_several(values, Axis::Row) && has_several(values, Axis::Column)
+    });
+    Some(if run_along_a_row {
+        Axis::Row
+    } else {
+        Axis::Column
+    })
+}
+
+fn to_label(value: &Value, format: FormatPlace) -> Option<Label> {
+    let value = match value {
+        Value::Blank => return None,
+        Value::Number(number) => ScalarValue::Number(FiniteNumber::new(*number)?),
+        Value::Text(text) => ScalarValue::Text(shortened(text)),
+        Value::Bool(value) => ScalarValue::Logical(*value),
+        Value::Error(error) => ScalarValue::Text(shortened(error.shown_text())),
+    };
+    Some(Label { value, format })
+}
+
+/// A formula can give a longer text than Excel lets a cell hold. No label shows that much.
+fn shortened(text: &str) -> CellText {
+    CellText::new(text).unwrap_or_else(|| {
+        let mut units = 0;
+        let too_far = text.char_indices().find(|(_, character)| {
+            units += character.len_utf16();
+            units > CellText::UNITS_MAX
+        });
+        let end = too_far.map_or(text.len(), |(at, _)| at);
+        CellText::new(&text[..end]).expect("it was cut to what a cell holds")
+    })
+}
+
+#[cfg(test)]
+mod tests;

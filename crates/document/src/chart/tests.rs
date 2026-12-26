@@ -106,29 +106,31 @@ fn a_pivot_series_has_one_format() {
         let data = format!(r#"{{"pivotId":"p1","series":[{series}]}}"#);
         from_json::<PivotChartData>(&data).map(|read| assert_eq!(to_json(&read), data))
     };
-    let north = r#"{"items":["North",null],"valueField":0,"format":{"smooth":true}}"#;
-    let without_items = r#"{"valueField":0}"#;
+    let north = r#"{"key":{"items":["North",null],"valueField":0},"format":{"smooth":true}}"#;
+    let without_items = r#"{"key":{"valueField":0}}"#;
 
     // An empty text isn't an empty cell, and case counts.
     for other in [
-        r#"{"items":["North",""],"valueField":0}"#,
-        r#"{"items":["north",null],"valueField":0}"#,
-        r#"{"items":["North",null],"valueField":1}"#,
-        r#"{"items":["North"],"valueField":0}"#,
+        r#"{"key":{"items":["North",""],"valueField":0}}"#,
+        r#"{"key":{"items":["north",null],"valueField":0}}"#,
+        r#"{"key":{"items":["North",null],"valueField":1}}"#,
+        r#"{"key":{"items":["North"],"valueField":0}}"#,
         without_items,
     ] {
         assert_eq!(read(&format!("{north},{other}")), Ok(()), "{other}");
     }
 
     let repeated = Err(RecordError::InvalidField(String::from("series")));
-    let empty_items = r#"{"items":[],"valueField":0}"#;
+    let empty_items = r#"{"key":{"items":[],"valueField":0}}"#;
     assert_eq!(read(&format!("{north},{north}")), repeated);
     assert_eq!(read(&format!("{without_items},{empty_items}")), repeated);
 
     // One item for each column field, of which a pivot has at most 256.
     let with_items = |count: usize| {
         let items = vec!["1"; count].join(",");
-        read(&format!(r#"{{"items":[{items}],"valueField":0}}"#))
+        read(&format!(
+            r#"{{"key":{{"items":[{items}],"valueField":0}}}}"#
+        ))
     };
     assert_eq!(with_items(256), Ok(()));
     assert!(with_items(257).is_err());
