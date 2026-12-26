@@ -582,26 +582,26 @@ fn loops_through_spills_end_and_show_the_same_however_they_are_typed() {
 
 /// The ways in which functions take a range, `R`. `S` begins before the changed cells.
 const RANGE_ARGUMENTS: [&str; 20] = [
-    "R",
-    "S",
-    "R,1",
-    "1,R",
-    "R,R",
-    "R,1,1",
-    "1,R,R",
-    "6,R,0",
-    "6,R,R",
-    "R,\">5\"",
-    "R,\">5\",R",
-    "R,R,\">5\"",
-    "\",\",TRUE,R",
-    "9,R",
-    "9,4,R",
-    "R,1,1,1",
-    "1,1,R",
-    "R,LAMBDA(x,SUM(x))",
-    "0,R,LAMBDA(a,b,a+b)",
-    "R,6,R,1",
+    "@",
+    "~",
+    "@,1",
+    "1,@",
+    "@,@",
+    "@,1,1",
+    "1,@,@",
+    "6,@,0",
+    "6,@,@",
+    "@,\">5\"",
+    "@,\">5\",@",
+    "@,@,\">5\"",
+    "\",\",TRUE,@",
+    "9,@",
+    "9,4,@",
+    "@,1,1,1",
+    "1,1,@",
+    "@,LAMBDA(x,SUM(x))",
+    "0,@,LAMBDA(a,b,a+b)",
+    "@,6,@,1",
 ];
 
 /// A spill empties and fills cells within one calculation, after B1 has read them. For
@@ -661,10 +661,7 @@ fn every_reader_of_a_range_notices_cells_that_change_late() {
                 continue;
             }
             for arguments in RANGE_ARGUMENTS {
-                let arguments = arguments.replace('R', "A5:A7").replace('S', "A1:A7");
-                let arguments = arguments
-                    .replace("TA5:A7UE", "TRUE")
-                    .replace("A1:A7UM", "SUM");
+                let arguments = arguments.replace('@', "A5:A7").replace('~', "A1:A7");
                 let formula = format!("=VSTACK({name}({arguments}),1)");
                 typed.set_formula(numbers, 0, 1, &formula, 0);
                 typed.commit_sources();
