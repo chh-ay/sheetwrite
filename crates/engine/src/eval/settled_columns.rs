@@ -229,7 +229,7 @@ impl CellStore {
         };
         let kept = pass.results.kept(range)?;
         if kept.settled().get(place, rows * columns).is_none() {
-            self.read_settled(&view, (range, place), pass);
+            self.read_settled(&view, range, place, pass);
         }
 
         let kept = pass.results.kept(range)?;
@@ -247,7 +247,8 @@ impl CellStore {
     fn read_settled(
         &self,
         view: &RangeView<'_>,
-        (range, place): (CellRange, SettledPlace),
+        range: CellRange,
+        place: SettledPlace,
         pass: &mut EvalPass<'_>,
     ) {
         if !self.is_view_loaded(view) {

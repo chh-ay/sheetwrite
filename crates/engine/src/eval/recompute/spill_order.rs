@@ -111,6 +111,7 @@ impl CellStore {
         if areas.is_empty() {
             return covered;
         }
+
         let own = self.held_cells(id);
         let ranges: Vec<_> = areas.iter().map(|&(area, _)| area).collect();
         for cell in cells_in(&ranges) {
@@ -119,6 +120,7 @@ impl CellStore {
             if !cells.contains_cell(row, column) || own.is_some_and(|area| area.contains(cell)) {
                 continue;
             }
+
             let index = cells.index(row, column);
             let value = cells.calculated_cell_at(index);
             // Two areas can share a cell.

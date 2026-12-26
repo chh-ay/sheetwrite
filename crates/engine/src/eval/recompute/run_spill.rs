@@ -355,11 +355,13 @@ impl CellStore {
             let formulas = &mut self.sheets[sheet].formulas;
             formulas.mark_cells_dirty(cells.iter().copied());
             spill_pass.seeded_sheets.insert(sheet);
+
             let areas = cells
                 .iter()
                 .map(|&cell| CellRange::of_cell(AbsCellKey::from_local(sheet, cell)));
             spill_pass.written.extend(areas.reduce(range_union));
         }
+
         let Some(id) = self.formula_id(anchor) else {
             return;
         };
