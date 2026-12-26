@@ -119,11 +119,7 @@ impl<'a> Calculation<'a> {
             check_room(&earlier)?;
             calculation.leave_unreached(workbook, earlier);
         } else {
-            for formula in &mut calculation.formulas {
-                if formula.kind != ResultKind::Circular {
-                    formula.kind = ResultKind::NotReached;
-                }
-            }
+            calculation.leave_all();
         }
         calculation.missing_zone = start.missing_zone.filter(|_| follows_zone);
 
@@ -161,6 +157,14 @@ impl<'a> Calculation<'a> {
 
         find_changing_results(&mut store, &mut self.formulas, self.moment);
         Ok(())
+    }
+
+    /// Without a changed cell, every formula keeps the file's result.
+    fn leave_all(&mut self) {
+        let formulas = self.formulas.iter_mut();
+        for formula in formulas.filter(|formula| formula.kind != ResultKind::Circular) {
+            formula.kind = ResultKind::NotReached;
+        }
     }
 
     /// Marks the formulas that keep the file's result: those that depend neither on the edits nor
