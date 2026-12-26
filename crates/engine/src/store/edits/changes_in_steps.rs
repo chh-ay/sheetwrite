@@ -2,6 +2,7 @@
 //! ones did, and that can be taken back until it is finished.
 
 use std::iter::from_fn;
+use std::slice::from_ref;
 
 use sheetwrite_document::{AllowedChange, Change, ChangeRefusal, MadeBy, SheetId, Undo};
 
@@ -243,15 +244,15 @@ impl ChangesInSteps<'_> {
         self.store
     }
 
+    /// Calculates an own edit and adds the marks that it needs.
     fn add_marks(&mut self) -> Result<Option<Change>, ChangeRefusal> {
-        if self.whole != WholeEdit::New || !self.store.knows_all_spills() {
+        let Some(marks) = self.calculated_store().marks_of_own_edit()? else {
             return Ok(None);
-        }
+        };
 
-        let marks = self.calculated_store().marks_of_own_edit()?;
-        let added = marks.map(|changes| Change::Document(changes.into()));
-        self.all_or_none(|steps| steps.make_parts(added.as_slice(), MadeBy::ThisPerson))?;
-        Ok(added)
+        let added = Change::Document(marks.into());
+        self.all_or_none(|steps| steps.make_parts(from_ref(&added), MadeBy::ThisPerson))?;
+        Ok(Some(added))
     }
 
     /// Whether the edit could be finished as it is now.
@@ -273,10 +274,19 @@ impl ChangesInSteps<'_> {
     /// are taken back then.
     pub(crate) fn finish(mut self) -> Result<MadeChanges, ChangeRefusal> {
         self.check_limits()?;
-        let added = self.add_marks()?;
+        let can_need_marks = self.whole == WholeEdit::New && self.store.knows_all_spills();
+        let added = if can_need_marks {
+            self.add_marks()?
+        } else {
+            None
+        };
         self.before = None;
         self.store.stop_noting();
-        self.store.commit_sources();
+        if can_need_marks && added.is_none() {
+            self.store.commit_calculated();
+        } else {
+            self.store.commit_sources();
+        }
 
         let steps = std::mem::take(&mut self.undo_of_steps);
         Ok(MadeChanges {

@@ -105,12 +105,17 @@ impl CellStore {
     pub(crate) fn spill_holders(&self) -> (FormulaBits, Vec<AbsCellKey>) {
         let mut marked = FormulaBits::default();
         let mut without_formula = Vec::new();
+        let holders = self.objects.document.objects();
+        // Every own edit asks, and few workbooks have a mark.
+        if !holders.has(ObjectType::SpillHolder) {
+            return (marked, without_formula);
+        }
+
         for (sheet, data) in SheetHandle::enumerate(self.sheets.iter()) {
             let Some(id) = self.tabs.id(sheet) else {
                 continue;
             };
             let scope = ObjectScope::Sheet(id.clone());
-            let holders = self.objects.document.objects();
             let cells = holders
                 .iter(&scope, ObjectType::SpillHolder)
                 .filter_map(spill_holder_cell);

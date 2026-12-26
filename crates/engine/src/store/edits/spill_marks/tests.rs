@@ -93,6 +93,44 @@ fn the_spill_that_held_the_cells_keeps_them_for_everyone() {
     }
 }
 
+/// Edits of others bring no mark, so the next own edit does, though it changes no spill.
+#[test]
+fn a_mark_that_was_missing_already_comes_with_any_own_edit() {
+    let mut store = empty(1);
+    let in_the_way = Entry {
+        row: 1,
+        formula: "=7",
+        ..HIGH
+    };
+    let theirs = [WIDE, in_the_way, HIGH].map(|entry| {
+        let content = block(1, 1, &[Content::Formula(entry.formula)], None);
+        cells((entry.row, entry.column), content)
+    });
+    store.make_confirmed(&theirs).unwrap();
+    assert_eq!((shown(&store), mark_count(&store)), ([3.0, 2.0, 7.0], 0));
+
+    for (typed, brings_mark) in [("1", true), ("2", false)] {
+        let edit = format!(r#"[{{"action":"writeCells","target":"Data!D8","values":{typed}}}]"#);
+        let added = apply(&mut store, &edit).1.unwrap().changes.added;
+        assert_eq!((added.is_some(), mark_count(&store)), (brings_mark, 1));
+    }
+}
+
+/// No spill was there before, so the one that starts first has the cells, as for everyone.
+#[test]
+fn two_spills_of_one_edit_want_one_cell() {
+    let mut mine = empty(1);
+    let edit = format!(
+        r#"[{{"action":"writeCells","target":"Data!A3","values":[[{{"formula":"{}"}}]]}},
+            {{"action":"writeCells","target":"Data!C1","values":[[{{"formula":"{}"}}]]}}]"#,
+        WIDE.formula, HIGH.formula
+    );
+    let made = apply(&mut mine, &edit).1.unwrap().changes;
+
+    assert!(made.added.is_none());
+    assert_eq!((shown(&mine), mark_count(&mine)), ([3.0, 0.0, 2.0], 0));
+}
+
 /// Both mark A3, but one of them had put four rows above it.
 #[test]
 fn marks_that_two_people_make_at_the_same_time_stay_apart() {
