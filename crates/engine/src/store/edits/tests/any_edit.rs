@@ -193,6 +193,36 @@ fn closed_numbers(store: &mut CellStore) -> Vec<u32> {
     closed
 }
 
+/// The numbers that stood in closed cells and don't any more, `None` if the edit changed
+/// nothing.
+fn lost_numbers(kind: &str, edit: &str) -> Option<Vec<u32>> {
+    let mut store = locked_workbook(kind);
+    let mut numbers = closed_numbers(&mut store);
+    let result = apply(&mut store, &format!("[{edit}]")).0;
+    if result.status != EditStatus::Changed {
+        return None;
+    }
+
+    let after = closed_numbers(&mut store);
+    numbers.retain(|number| after.binary_search(number).is_err());
+    Some(numbers)
+}
+
+/// How many random edits of a kind changed a locked workbook, and what they did wrong.
+fn try_edits(action: &str, random: &mut Random, wrong: &mut Vec<String>) -> usize {
+    let mut changed = 0;
+    for kind in ["sheet", "range", "formula", "formula on another sheet"] {
+        for edit in (0..ROUNDS).map(|_| random.edit(action)) {
+            let lost = lost_numbers(kind, &edit);
+            changed += usize::from(lost.is_some());
+            if let Some(numbers) = lost.filter(|numbers| !numbers.is_empty()) {
+                wrong.push(format!("{kind}: {edit} loses or opens {numbers:?}"));
+            }
+        }
+    }
+    changed
+}
+
 /// Nobody has a permission here. So each number in a closed cell is still there afterwards,
 /// perhaps in another place, and its cell is still closed.
 #[test]
@@ -201,28 +231,7 @@ fn no_edit_changes_a_locked_cell_or_opens_it() {
     let mut wrong = Vec::new();
 
     for action in all_actions() {
-        let mut changed = 0;
-        for kind in ["sheet", "range", "formula", "formula on another sheet"] {
-            for _ in 0..ROUNDS {
-                let mut store = locked_workbook(kind);
-                let before = closed_numbers(&mut store);
-                let edit = random.edit(&action);
-                let result = apply(&mut store, &format!("[{edit}]")).0;
-                if result.status != EditStatus::Changed {
-                    continue;
-                }
-
-                changed += 1;
-                let after = closed_numbers(&mut store);
-                let lost: Vec<_> = before
-                    .iter()
-                    .filter(|number| after.binary_search(number).is_err())
-                    .collect();
-                if !lost.is_empty() {
-                    wrong.push(format!("{kind}: {edit} loses or opens {lost:?}"));
-                }
-            }
-        }
+        let changed = try_edits(&action, &mut random, &mut wrong);
 
         // A kind that can be made has to be among the edits above.
         let unmade = format!(r#"[{{"action":"{action}"}}]"#);
