@@ -298,18 +298,14 @@ type MergesComingBack = BTreeMap<ObjectKey, (usize, Vec<SheetArea>)>;
 
 fn add_merges(merges: &mut MergesComingBack, part: &EditPart, moves_before: usize) {
     for (changes, moves_before) in part.around_move().into_iter().zip(moves_before..) {
-        for change in changes {
-            let InPlaceChange::Objects(changes) = change else {
-                continue;
-            };
-            let own = changes.objects.iter();
-            for (key, object) in own.filter(|(key, _)| key.object_type == ObjectType::Merge) {
-                if let Some(merge) = object {
-                    let cells = cells_of_object(key, merge);
-                    merges.insert(key.clone(), (moves_before, cells));
-                } else {
-                    merges.remove(key);
-                }
+        let changed = changes.iter().filter_map(InPlaceChange::as_objects);
+        let objects = changed.flat_map(|own| own.objects.iter());
+        for (key, object) in objects.filter(|(key, _)| key.object_type == ObjectType::Merge) {
+            if let Some(merge) = object {
+                let cells = cells_of_object(key, merge);
+                merges.insert(key.clone(), (moves_before, cells));
+            } else {
+                merges.remove(key);
             }
         }
     }

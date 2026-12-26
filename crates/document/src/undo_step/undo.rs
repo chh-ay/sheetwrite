@@ -1,6 +1,7 @@
 //! What takes an edit back.
 
 use super::already_closed::AlreadyClosed;
+use crate::cell_block::builder::BlockParts;
 use crate::change::edit_part::{EditPart, InPlaceChange};
 use crate::change::CellChange;
 use crate::document::DocumentChanges;
@@ -53,6 +54,29 @@ impl ChangedCells {
     }
 }
 
+/// Of the content or of the styles, which are written apart from each other.
+fn are_last_writes_there(
+    last_first: &[&CellChange],
+    has: fn(BlockParts) -> bool,
+    is_there: &impl Fn(&CellChange) -> bool,
+) -> bool {
+    let mut later = OthersCells::default();
+    for cells in last_first.iter().filter(|own| has(own.parts())) {
+        if !is_there(cells) {
+            let areas: Vec<_> = later.on_sheet(cells.sheet_id()).collect();
+            let own = cells.split().into_iter().filter(|part| has(part.parts()));
+            let mut rest = own.map(|part| part.without(&areas));
+            if !rest.all(|made| made.is_ok_and(|left| left.changes.iter().all(is_there))) {
+                return false;
+            }
+        }
+        for area in cells.written_areas() {
+            later.add(cells.sheet_id().clone(), area);
+        }
+    }
+    true
+}
+
 /// The engine sets them by itself for a formula that waits for room.
 fn is_marks_of_spills(changes: &DocumentChanges) -> bool {
     let DocumentChanges {
@@ -96,41 +120,17 @@ impl Undo {
     /// one write. A move or an object counts as a change.
     #[must_use]
     pub fn changes_nothing(&self, is_there: impl Fn(&CellChange) -> bool) -> bool {
-        let mut later_content = OthersCells::default();
-        let mut later_styles = OthersCells::default();
-        for own in self.parts.iter().rev() {
-            if own.part.moves_cells() {
-                return false;
-            }
-            for change in own.part.in_place().rev() {
-                let Some(cells) = change.as_cells() else {
-                    return false;
-                };
-                let ends_so = |written: CellChange| {
-                    let later = if written.parts().has_content() {
-                        &later_content
-                    } else {
-                        &later_styles
-                    };
-                    let areas: Vec<_> = later.on_sheet(written.sheet_id()).collect();
-                    let rest = written.without(&areas);
-                    rest.is_ok_and(|left| left.changes.iter().all(&is_there))
-                };
-                if !is_there(cells) && !cells.split().into_iter().all(ends_so) {
-                    return false;
-                }
-
-                for area in cells.written_areas() {
-                    if cells.parts().has_content() {
-                        later_content.add(cells.sheet_id().clone(), area);
-                    }
-                    if cells.parts().has_styles() {
-                        later_styles.add(cells.sheet_id().clone(), area);
-                    }
-                }
-            }
+        if self.parts.iter().any(|own| own.part.moves_cells()) {
+            return false;
         }
-        true
+
+        let parts = self.parts.iter().rev();
+        let changes = parts.flat_map(|own| own.part.in_place().rev());
+        let last_first: Option<Vec<_>> = changes.map(InPlaceChange::as_cells).collect();
+        last_first.is_some_and(|changes| {
+            let mut kinds = [BlockParts::has_content, BlockParts::has_styles].into_iter();
+            kinds.all(|has| are_last_writes_there(&changes, has, &is_there))
+        })
     }
 
     /// Those of the edit that this takes back.

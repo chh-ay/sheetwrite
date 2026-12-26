@@ -580,9 +580,9 @@ fn a_merge_that_goes_back_to_its_sheet_is_not_missed() {
         &mut workbook,
         r#"{"action":"moveCells","source":"Data!A1:B1","startCell":"Other!A1"}"#,
     );
-    let theirs = r#"[{"type":"merge","sheetId":"s2","put":{"id":"o9","area":"D5:E5"}}]"#;
-    let theirs: ObjectChanges = from_json(theirs).unwrap();
-    let theirs = Change::Document(DocumentChanges::from(theirs));
+    let json = r#"[{"type":"merge","sheetId":"s2","put":{"id":"o9","area":"D5:E5"}}]"#;
+    let merge: ObjectChanges = from_json(json).unwrap();
+    let theirs = Change::Document(DocumentChanges::from(merge));
     workbook.make_confirmed(vec![theirs]).unwrap();
 
     let undone = workbook.undo(&UndoOptions::default());
@@ -671,6 +671,57 @@ fn shown_cells(workbook: &Workbook) -> String {
         }
     }
     cells.join(" ")
+}
+
+/// I delete row 3, which C2 reads. They cut C2 to A5 and then insert or remove a row.
+#[test]
+fn probe_named_places_follow_somebodys_rows() {
+    let cell = |row, column| CellPos {
+        row: Row::new(row).unwrap(),
+        col: Col::new(column).unwrap(),
+    };
+    for is_insert in [true, false] {
+        for row in 0..8 {
+            let mut workbook = empty();
+            write(&mut workbook, "Data!D3", "[[7]]");
+            write(&mut workbook, "Data!C2", r#"[[{"formula":"=D3"}]]"#);
+            make(
+                &mut workbook,
+                r#"{"action":"deleteCells","target":"Data!3:3"}"#,
+            );
+            let cut = Cut::new(Area::new(cell(1, 2), cell(1, 2)), cell(4, 0)).unwrap();
+            let line = Lines::new(Axis::Row, row, 1).unwrap();
+            let lines = if is_insert {
+                LineShift::Insert(line)
+            } else {
+                LineShift::Remove(line)
+            };
+            for shift in [Shift::Cut(cut), Shift::Lines(lines)] {
+                let theirs = Change::Move(MoveChange::Shift {
+                    sheet: SheetId::new("s1").unwrap(),
+                    shift,
+                });
+                workbook.make_confirmed(vec![theirs]).unwrap();
+            }
+
+            let undone = workbook.undo(&UndoOptions::default());
+
+            let broken: Vec<_> = (0..12)
+                .filter(|&at_row| formula(&workbook, at_row, 0) == "=#REF!")
+                .map(|at_row| format!("Data!A{}", at_row + 1))
+                .collect();
+            let named: Vec<_> = places_named(&undone)
+                .into_iter()
+                .map(|(place, _)| place)
+                .collect();
+            let verdict = if broken == named { "SAME" } else { "DIFFERS" };
+            println!(
+                "PLACES insert={is_insert} row={} broken {broken:?} named {named:?} {:?} {verdict}",
+                row + 1,
+                undone.status
+            );
+        }
+    }
 }
 
 /// Column B says which row a value came from, so that every sort shows.

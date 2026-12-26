@@ -27,8 +27,11 @@ FAULTS = [
     ("an older merge can get lost", APPLY,
      "            all.held_by.extend(before);", "            all.held_by.extend(before.into_iter().take(0));"),
     ("a cell counts at each of its writes", UNDO,
-     "if !is_there(cells) && !cells.split().into_iter().all(ends_so) {",
-     "if !is_there(cells) || !cells.split().into_iter().all(ends_so) {"),
+     "later.on_sheet(cells.sheet_id()).collect();",
+     "later.on_sheet(cells.sheet_id()).take(0).collect();"),
+    ("formats don't count as a change", UNDO,
+     "[BlockParts::has_content, BlockParts::has_styles]",
+     "[BlockParts::has_content, BlockParts::has_content]"),
     ("named places follow somebody's lines as they are now", STEP,
      "                self.left_behind.follow_lines(on, &[edit]);",
      "                self.left_behind.follow_lines(on, &[edit, edit]);"),
@@ -36,7 +39,7 @@ FAULTS = [
 
 TESTS = [
     "nice", "cargo", "test", "--no-fail-fast", "-p", "sheetwrite-document", "-p",
-    "sheetwrite-engine", "--lib", "--", "workbook::", "undo", "--skip", "probe_open_fields",
+    "sheetwrite-engine", "--lib", "--", "workbook::", "undo", "--skip", "probe_",
 ]
 
 

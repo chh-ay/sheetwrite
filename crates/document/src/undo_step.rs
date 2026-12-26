@@ -427,28 +427,10 @@ impl UndoOfEdit {
             // What stands before the move of the part, then what stands after it.
             for (changes, passed) in own.part.in_place_lists().zip([None, own_move]) {
                 moves.extend(passed);
-                for change in std::mem::take(changes) {
-                    let Some(cells @ CellChange::FollowedFormulas { .. }) = change.as_cells()
-                    else {
-                        changes.push(change);
-                        continue;
-                    };
-                    let places = places_before(&moves, places_of(cells));
-                    let met = places.iter().flat_map(|own| {
-                        let areas = theirs.among(own);
-                        areas.map(|area| on_sheet(&own.sheet_id, area))
-                    });
-                    let met: Vec<_> = met.collect();
-                    if met.is_empty() {
-                        changes.push(change);
-                        continue;
-                    }
-
-                    let gone = places_after(&moves, met.clone()).into_iter();
-                    let rest = cells.without(&gone.map(|own| own.area).collect::<Vec<_>>())?;
-                    changes.extend(rest.changes.into_iter().map(InPlaceChange::from));
-                    now.extend(cells_taken_along(met, moved));
-                }
+                let all = std::mem::take(changes);
+                let (left, taken) = without_moved_formulas(all, &theirs, &moves)?;
+                *changes = left;
+                now.extend(cells_taken_along(taken, moved));
             }
         }
         parts.retain(|own| !own.part.is_empty());
@@ -635,8 +617,8 @@ pub(crate) fn without_covered(
         }
         EditPart::Move(own) => EditPart::Move(MovePart {
             before: without(&own.before, &covered(before), left_out)?,
-            after: without(&own.after, &covered(after), left_out)?,
             moved: own.moved,
+            after: without(&own.after, &covered(after), left_out)?,
         }),
     })
 }
@@ -866,6 +848,38 @@ fn cells_taken_along(cells: Vec<SheetArea>, moved: &MoveChange) -> Vec<SheetArea
     let on_source = cells.iter().filter(|own| own.sheet_id == *source);
     let landed = on_source.filter_map(|own| cut.moved_part(own.area));
     landed.map(|area| on_sheet(target, area)).collect()
+}
+
+/// The changes without the formulas that followed a move and are now among the cells of
+/// `theirs`, and where those are before `moves`, after which the changes are made.
+fn without_moved_formulas(
+    changes: Vec<InPlaceChange>,
+    theirs: &MarkedAreas,
+    moves: &[MoveChange],
+) -> Result<(Vec<InPlaceChange>, Vec<SheetArea>), BlockError> {
+    let mut left = Vec::with_capacity(changes.len());
+    let mut taken = Vec::new();
+    for change in changes {
+        let Some(cells @ CellChange::FollowedFormulas { .. }) = change.as_cells() else {
+            left.push(change);
+            continue;
+        };
+        let mut met = Vec::new();
+        for own in places_before(moves, places_of(cells)) {
+            let areas = theirs.among(&own);
+            met.extend(areas.map(|area| on_sheet(&own.sheet_id, area)));
+        }
+        if met.is_empty() {
+            left.push(change);
+            continue;
+        }
+
+        let gone = places_after(moves, met.clone()).into_iter();
+        let rest = cells.without(&gone.map(|own| own.area).collect::<Vec<_>>())?;
+        left.extend(rest.changes.into_iter().map(InPlaceChange::from));
+        taken.extend(met);
+    }
+    Ok((left, taken))
 }
 
 /// The changes without formulas that read these cells, and without repairing a formula that is
