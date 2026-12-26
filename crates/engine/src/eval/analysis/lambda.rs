@@ -69,7 +69,7 @@ const LAMBDA_LEVEL_LIMIT: usize = 2048;
 const ENTRY_LEVELS: usize = 4;
 /// What an array inside a call counts beyond its own level: its frames take more stack than those
 /// of one value.
-const ARRAY_LEVELS: usize = 1;
+const ARRAY_LEVELS: usize = 2;
 /// Calls nested inside one another are bounded by [`LAMBDA_LEVEL_LIMIT`] and the stack, not by the
 /// levels of one expression.
 const BODY_DEPTH: usize = 1;
@@ -246,7 +246,8 @@ impl CallFrame {
             .is_ok()
     }
 
-    /// The outermost evaluation starts a new work budget. [`Self::exit`] takes the same `depth`.
+    /// The outermost evaluation starts a new work budget. Only [`in_call`] uses this and
+    /// [`Self::exit`].
     fn enter(&mut self, depth: usize) -> Result<(), FormulaError> {
         if self.work.get() >= CALL_WORK_LIMIT {
             return Err(FormulaError::Num);
@@ -301,15 +302,14 @@ impl CallFrame {
         }
     }
 
-    /// Counts an array that is being calculated inside a call. [`Self::exit_array`] takes it back;
-    /// the calls in progress are the same then.
-    pub(in crate::eval) const fn enter_array(&mut self) {
+    /// Only [`in_array`] uses this and [`Self::exit_array`].
+    const fn enter_array(&mut self) {
         if self.nesting > 0 {
             self.levels += ARRAY_LEVELS;
         }
     }
 
-    pub(in crate::eval) const fn exit_array(&mut self) {
+    const fn exit_array(&mut self) {
         if self.nesting > 0 {
             self.levels -= ARRAY_LEVELS;
         }
@@ -1009,6 +1009,42 @@ impl<'a, 'p> Context<'a, 'p> {
 
 pub(in crate::eval) type EvalBody<'a> = dyn FnMut(&Ast, EvalAt, &mut EvalPass<'_>) -> Argument + 'a;
 
+/// Runs one call or helper and counts its levels while it runs.
+#[inline(always)]
+fn in_call<T>(
+    store: &CellStore,
+    at: EvalAt,
+    pass: &mut EvalPass<'_>,
+    run: impl FnOnce(&mut Context<'_, '_>) -> Result<T, FormulaError>,
+) -> Result<T, FormulaError> {
+    pass.results.call_frame_mut().enter(at.depth)?;
+    let mut context = Context {
+        store,
+        sheet: at.sheet,
+        pass,
+        depth: at.depth,
+    };
+    let result = run(&mut context);
+    context.pass.results.call_frame_mut().exit(at.depth);
+    result
+}
+
+/// Calculates an array. Inside a call it counts [`ARRAY_LEVELS`] while it runs.
+#[inline(always)]
+pub(in crate::eval) fn in_array<T>(
+    pass: &mut EvalPass<'_>,
+    run: impl FnOnce(&mut EvalPass<'_>) -> T,
+) -> T {
+    if let Some(calls) = pass.results.existing_call_frame_mut() {
+        calls.enter_array();
+    }
+    let array = run(pass);
+    if let Some(calls) = pass.results.existing_call_frame_mut() {
+        calls.exit_array();
+    }
+    array
+}
+
 /// It stays in the primary module for the reason [`evaluate_call_family`] gives.
 #[inline(never)]
 pub(in crate::eval) fn call_argument(
@@ -1018,26 +1054,13 @@ pub(in crate::eval) fn call_argument(
     pass: &mut EvalPass<'_>,
     eval_body: &mut EvalBody<'_>,
 ) -> Argument {
-    if let Err(error) = pass.results.call_frame_mut().enter(at.depth) {
-        return Argument::error(error);
-    }
-
-    let mut context = Context {
-        store,
-        sheet: at.sheet,
-        pass,
-        depth: at.depth,
-    };
-    let result = match context.open_with(arguments) {
-        Ok(call) => {
-            let body_at = EvalAt::new(at.sheet, BODY_DEPTH);
-            eval_body(&call.callee.definition.body, body_at, call.context.pass)
-        }
-        Err(error) => Argument::error(error),
-    };
-
-    context.pass.results.call_frame_mut().exit(at.depth);
-    result
+    let result = in_call(store, at, pass, |context| {
+        let call = context.open_with(arguments)?;
+        let body_at = EvalAt::new(at.sheet, BODY_DEPTH);
+        let body = &call.callee.definition.body;
+        Ok(eval_body(body, body_at, call.context.pass))
+    });
+    result.unwrap_or_else(Argument::error)
 }
 
 /// A helper gives `#GETTING_DATA` while the lambda family is not resident; a call runs in the
@@ -1068,17 +1091,7 @@ fn evaluate_call_family(
     at: EvalAt,
     pass: &mut EvalPass<'_>,
 ) -> EvalResult {
-    if let Err(error) = pass.results.call_frame_mut().enter(at.depth) {
-        return Value::Error(error);
-    }
-    let mut context = Context {
-        store,
-        sheet: at.sheet,
-        pass,
-        depth: at.depth,
-    };
-    let result = context.call_value(arguments);
-    context.pass.results.call_frame_mut().exit(at.depth);
+    let result = in_call(store, at, pass, |context| context.call_value(arguments));
     result.unwrap_or_else(Value::Error)
 }
 
@@ -1091,16 +1104,7 @@ fn evaluate_family(
     at: EvalAt,
     pass: &mut EvalPass<'_>,
 ) -> EvalResult {
-    if let Err(error) = pass.results.call_frame_mut().enter(at.depth) {
-        return Value::Error(error);
-    }
-    let mut context = Context {
-        store,
-        sheet: at.sheet,
-        pass,
-        depth: at.depth,
-    };
-    let result = match helper {
+    let result = in_call(store, at, pass, |context| match helper {
         Function::LAMBDA => match arguments.split_last() {
             Some((_, names)) if valid_parameters(names) => Err(CalcReason::Lambda.error()),
             _ => Err(FormulaError::Value),
@@ -1109,17 +1113,14 @@ fn evaluate_family(
             Ok(Value::Bool(context.is_omitted(&arguments[0])))
         }
         Function::ISOMITTED => Err(FormulaError::Value),
-        Function::REDUCE => reduce(&mut context, arguments).map(EvalMatrix::into_first),
+        Function::REDUCE => reduce(context, arguments).map(EvalMatrix::into_first),
         Function::BYCOL
         | Function::BYROW
         | Function::MAKEARRAY
         | Function::MAP
-        | Function::SCAN => {
-            evaluate_with_context(&mut context, Invocation::Helper(helper), arguments)
-                .map(EvalMatrix::into_first)
-        }
-    };
-    context.pass.results.call_frame_mut().exit(at.depth);
+        | Function::SCAN => evaluate_with_context(context, Invocation::Helper(helper), arguments)
+            .map(EvalMatrix::into_first),
+    });
     result.unwrap_or_else(Value::Error)
 }
 
@@ -1149,16 +1150,9 @@ fn evaluate_matrix_family(
     if at.depth > FORMULA_RECURSION_LIMIT {
         return Err(FormulaError::Num);
     }
-    pass.results.call_frame_mut().enter(at.depth)?;
-    let mut context = Context {
-        store,
-        sheet: at.sheet,
-        pass,
-        depth: at.depth,
-    };
-    let result = evaluate_with_context(&mut context, invocation, arguments);
-    context.pass.results.call_frame_mut().exit(at.depth);
-    result
+    in_call(store, at, pass, |context| {
+        evaluate_with_context(context, invocation, arguments)
+    })
 }
 
 fn evaluate_with_context(
@@ -1371,19 +1365,17 @@ impl Context<'_, '_> {
 
 /// GROUPBY and PIVOTBY call a LAMBDA aggregation through this.
 pub(in crate::eval) fn call_with_slots(
-    mut context: Context<'_, '_>,
+    outer: Context<'_, '_>,
     function: &Ast,
     slots: Vec<Slot>,
 ) -> Result<Value, FormulaError> {
-    let depth = context.depth;
-    context.pass.results.call_frame_mut().enter(depth)?;
-    let result = context.callee(function).and_then(|callee| {
+    let at = EvalAt::new(outer.sheet, outer.depth);
+    in_call(outer.store, at, outer.pass, |context| {
+        let callee = context.callee(function)?;
         let mut call = context.open(callee, slots.len())?;
         call.take(slots)?;
         call.context.aggregation_value(&call.callee.definition.body)
-    });
-    context.pass.results.call_frame_mut().exit(depth);
-    result
+    })
 }
 
 /// GROUPBY and PIVOTBY call a built-in aggregation through this: its parameter uses at depth 0 read

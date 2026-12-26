@@ -15,10 +15,11 @@ use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
+use super::argument::{can_be_reference, Argument, Reference};
 use super::array::ArrayResult;
 use super::matrix::{range_from_ast, EvalMatrix};
 use super::reference::ast_contains_runtime_ref;
-use super::{ast_produces_array, expand_let_ast, valid_let_name, EvalPass};
+use super::{ast_produces_array, expand_let_ast, valid_let_name, EvalAt, EvalPass};
 
 /// Each outermost LET numbers its slots from zero in tree order, nested LETs included.
 pub(crate) fn resolve_let_names(ast: &mut Ast, names: NameScope<'_>) {
@@ -297,6 +298,23 @@ pub(crate) struct KeptBinding {
     owner: CallId,
     pub(crate) scalar: Option<EvalResult>,
     pub(crate) array: Option<SharedArray>,
+    /// Set when the name gives cells, such as `IF(A1>0,B1,C1)`.
+    reference: Option<Reference>,
+}
+
+impl KeptBinding {
+    /// What [`CellStore::eval_let_argument`] kept.
+    fn returned(&self) -> Option<Argument> {
+        if let Some(reference) = &self.reference {
+            return Some(Argument::Reference(reference.clone()));
+        }
+
+        Some(match self.array.clone()? {
+            Err(error) => Argument::error(error),
+            Ok(array) if array.is_one_value() => Argument::Value(array.value(0, 0)),
+            Ok(array) => Argument::Array(EvalMatrix::unshared(array)),
+        })
+    }
 }
 
 pub(crate) enum ResolvedScope {
@@ -527,6 +545,13 @@ impl CellStore {
         if let Some(value) = known {
             return value;
         }
+        if self.may_choose_reference(name.expression, sheet) {
+            let at = EvalAt::new(sheet, depth);
+            if let Argument::Value(value) = self.eval_let_argument(name, at, pass) {
+                return value;
+            }
+        }
+
         let value = self.eval_ast(name.expression, sheet, pass, depth);
         if let Some(kept) = pass.results.kept_let_binding_mut(name.slot, owner) {
             kept.scalar = Some(value.clone());
@@ -548,6 +573,52 @@ impl CellStore {
         }
         let shared = self.shared_let_array_family(name, sheet, pass, depth)?;
         Some(shared.and_then(T::shared))
+    }
+
+    /// The name as an argument. The first use, whichever it is, decides whether it
+    /// gives cells or a result, and a result is the same for every use:
+    /// `LET(x,IF(TRUE,RAND(),A1:A3),SUM(x)-x)` is 0.
+    pub(super) fn eval_let_argument(
+        &self,
+        name: LetUse<'_>,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Argument {
+        let owner = pass.results.let_owner(name.lambdas);
+        let known = pass
+            .results
+            .let_frame()
+            .and_then(|frame| frame.kept(name.slot, owner)?.returned());
+        if let Some(argument) = known {
+            return argument;
+        }
+
+        let returned = self.eval_argument(name.expression, at.deeper(), pass);
+        let Some(kept) = pass.results.kept_let_binding_mut(name.slot, owner) else {
+            return returned;
+        };
+        match returned {
+            Argument::Reference(reference) => {
+                kept.reference = Some(reference.clone());
+                Argument::Reference(reference)
+            }
+            Argument::Array(array) => {
+                let shared = Rc::new(array);
+                kept.array = Some(Ok(Rc::clone(&shared)));
+                Argument::Array(EvalMatrix::unshared(shared))
+            }
+            Argument::Value(value) => {
+                kept.scalar = Some(value.clone());
+                kept.array = Some(shared_value(value.clone()));
+                Argument::Value(value)
+            }
+        }
+    }
+
+    /// Whether only the calculation tells if `expression` gives cells or a result.
+    fn may_choose_reference(&self, expression: &Ast, sheet: SheetHandle) -> bool {
+        let names = self.name_scope(sheet);
+        range_from_ast(expression, names).is_none() && can_be_reference(expression, names)
     }
 
     /// Whether evaluating `expression` again costs no more than sharing it.
@@ -576,6 +647,14 @@ impl CellStore {
         if let Some(array) = known {
             return Some(array);
         }
+        if self.may_choose_reference(name.expression, sheet) {
+            match self.eval_let_argument(name, EvalAt::new(sheet, depth), pass) {
+                Argument::Value(value) => return Some(shared_value(value)),
+                Argument::Array(array) => return Some(Ok(Rc::new(array))),
+                Argument::Reference(_) => {}
+            }
+        }
+
         let array = self
             .eval_array::<EvalMatrix>(name.expression, sheet, pass, depth)?
             .map(Rc::new);
@@ -583,6 +662,15 @@ impl CellStore {
             kept.array = Some(array.clone());
         }
         Some(array)
+    }
+}
+
+fn shared_value(value: Value) -> SharedArray {
+    match value {
+        Value::Error(error) => Err(error),
+        Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
+            Ok(Rc::new(EvalMatrix::one_value(value)))
+        }
     }
 }
 

@@ -274,18 +274,15 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<Result<T, FormulaError>> {
-        if let Some(calls) = pass.results.existing_call_frame_mut() {
-            calls.enter_array();
-        }
-        let array = T::calculate(self, ast, EvalAt::new(sheet, depth), pass);
-        debug_assert!(
-            array.is_some() || !ast_produces_array(ast, pass.shapes(self.name_scope(sheet))),
-            "an array expression gives an array, one value or an error"
-        );
-        if let Some(calls) = pass.results.existing_call_frame_mut() {
-            calls.exit_array();
-        }
-        array
+        super::analysis::lambda::in_array(pass, |array_pass| {
+            let array = T::calculate(self, ast, EvalAt::new(sheet, depth), array_pass);
+            debug_assert!(
+                array.is_some()
+                    || !ast_produces_array(ast, array_pass.shapes(self.name_scope(sheet))),
+                "an array expression gives an array, one value or an error"
+            );
+            array
+        })
     }
 
     #[expect(
