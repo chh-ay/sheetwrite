@@ -160,31 +160,15 @@ fn scalar_operand(ast: &Ast, names: NameScope<'_>) -> bool {
 }
 
 /// Whether `call` is a scalar to every shape check, so a name bound to it reads like the call
-/// itself: no call that can return a reference or that shape checks see through, none that produces
-/// an array, no analysis function, and no argument with a LET that cannot resolve.
+/// itself: no call that can give cells, none that produces an array, no LET, no analysis function,
+/// and no argument with a LET that cannot resolve.
 fn call_has_scalar_result(call: &Ast, names: NameScope<'_>) -> bool {
     let Ast::Func(func, arguments, _) = call else {
         return false;
     };
-    if matches!(func, Func::Analysis(_)) {
-        return false;
-    }
-    if matches!(
-        func,
-        Func::Intersect
-            | Func::Union
-            | Func::Index
-            | Func::Choose
-            | Func::Offset
-            | Func::Indirect
-            | Func::RangeOp
-            | Func::TrimRef(_)
-            | Func::AnchorArray
-            | Func::Let
-    ) {
-        return false;
-    }
-    !ast_produces_array(call, super::Shapes::top(names))
+    !matches!(func, Func::Analysis(_) | Func::Let)
+        && !can_be_reference(call, names)
+        && !ast_produces_array(call, super::Shapes::top(names))
         && arguments
             .iter()
             .all(|argument| nested_lets_scalar(argument, names))
@@ -296,24 +280,66 @@ type SharedArray = FormulaResult<Rc<EvalMatrix>>;
 #[derive(Default)]
 pub(crate) struct KeptBinding {
     owner: CallId,
-    pub(crate) scalar: Option<EvalResult>,
-    pub(crate) array: Option<SharedArray>,
-    /// Set when the name gives cells, such as `IF(A1>0,B1,C1)`.
-    reference: Option<Reference>,
+    kept: Kept,
+}
+
+enum Kept {
+    /// The name gives cells, such as `IF(A1>0,B1,C1)`; every use reads them.
+    Cells(Reference),
+    /// The forms of the result that uses asked for so far.
+    Result {
+        scalar: Option<EvalResult>,
+        array: Option<SharedArray>,
+    },
+}
+
+impl Default for Kept {
+    fn default() -> Self {
+        Self::Result {
+            scalar: None,
+            array: None,
+        }
+    }
 }
 
 impl KeptBinding {
+    fn scalar(&self) -> Option<EvalResult> {
+        match &self.kept {
+            Kept::Result { scalar, .. } => scalar.clone(),
+            Kept::Cells(_) => None,
+        }
+    }
+
+    fn array(&self) -> Option<SharedArray> {
+        match &self.kept {
+            Kept::Result { array, .. } => array.clone(),
+            Kept::Cells(_) => None,
+        }
+    }
+
     /// What [`CellStore::eval_let_argument`] kept.
-    fn returned(&self) -> Option<Argument> {
-        if let Some(reference) = &self.reference {
+    fn argument(&self) -> Option<Argument> {
+        if let Kept::Cells(reference) = &self.kept {
             return Some(Argument::Reference(reference.clone()));
         }
 
-        Some(match self.array.clone()? {
+        Some(match self.array()? {
             Err(error) => Argument::error(error),
             Ok(array) if array.is_one_value() => Argument::Value(array.value(0, 0)),
             Ok(array) => Argument::Array(EvalMatrix::unshared(array)),
         })
+    }
+
+    fn keep_scalar(&mut self, value: EvalResult) {
+        if let Kept::Result { scalar, .. } = &mut self.kept {
+            *scalar = Some(value);
+        }
+    }
+
+    fn keep_array(&mut self, shared: SharedArray) {
+        if let Kept::Result { array, .. } = &mut self.kept {
+            *array = Some(shared);
+        }
     }
 }
 
@@ -541,20 +567,23 @@ impl CellStore {
         let known = pass
             .results
             .let_frame()
-            .and_then(|frame| frame.kept(name.slot, owner)?.scalar.clone());
+            .and_then(|frame| frame.kept(name.slot, owner)?.scalar());
         if let Some(value) = known {
             return value;
         }
         if self.may_choose_reference(name.expression, sheet) {
-            let at = EvalAt::new(sheet, depth);
-            if let Argument::Value(value) = self.eval_let_argument(name, at, pass) {
-                return value;
-            }
+            return match self.eval_let_argument(name, EvalAt::new(sheet, depth), pass) {
+                Argument::Value(value) => value,
+                Argument::Array(array) => array.into_first(),
+                cells @ Argument::Reference(_) => {
+                    self.eval_ast(&cells.into_node(), sheet, pass, depth)
+                }
+            };
         }
 
         let value = self.eval_ast(name.expression, sheet, pass, depth);
         if let Some(kept) = pass.results.kept_let_binding_mut(name.slot, owner) {
-            kept.scalar = Some(value.clone());
+            kept.keep_scalar(value.clone());
         }
         value
     }
@@ -575,9 +604,8 @@ impl CellStore {
         Some(shared.and_then(T::shared))
     }
 
-    /// The name as an argument. The first use, whichever it is, decides whether it
-    /// gives cells or a result, and a result is the same for every use:
-    /// `LET(x,IF(TRUE,RAND(),A1:A3),SUM(x)-x)` is 0.
+    /// The name as an argument. The first use, whichever it is, decides which cells or
+    /// result it gives to all of them: `LET(x,IF(TRUE,RAND(),A1:A3),SUM(x)-x)` is 0.
     pub(super) fn eval_let_argument(
         &self,
         name: LetUse<'_>,
@@ -588,7 +616,7 @@ impl CellStore {
         let known = pass
             .results
             .let_frame()
-            .and_then(|frame| frame.kept(name.slot, owner)?.returned());
+            .and_then(|frame| frame.kept(name.slot, owner)?.argument());
         if let Some(argument) = known {
             return argument;
         }
@@ -599,17 +627,16 @@ impl CellStore {
         };
         match returned {
             Argument::Reference(reference) => {
-                kept.reference = Some(reference.clone());
+                kept.kept = Kept::Cells(reference.clone());
                 Argument::Reference(reference)
             }
             Argument::Array(array) => {
                 let shared = Rc::new(array);
-                kept.array = Some(Ok(Rc::clone(&shared)));
+                kept.keep_array(Ok(Rc::clone(&shared)));
                 Argument::Array(EvalMatrix::unshared(shared))
             }
             Argument::Value(value) => {
-                kept.scalar = Some(value.clone());
-                kept.array = Some(shared_value(value.clone()));
+                kept.keep_array(shared_value(value.clone()));
                 Argument::Value(value)
             }
         }
@@ -643,23 +670,25 @@ impl CellStore {
         let known = pass
             .results
             .let_frame()
-            .and_then(|frame| frame.kept(name.slot, owner)?.array.clone());
+            .and_then(|frame| frame.kept(name.slot, owner)?.array());
         if let Some(array) = known {
             return Some(array);
         }
         if self.may_choose_reference(name.expression, sheet) {
-            match self.eval_let_argument(name, EvalAt::new(sheet, depth), pass) {
-                Argument::Value(value) => return Some(shared_value(value)),
-                Argument::Array(array) => return Some(Ok(Rc::new(array))),
-                Argument::Reference(_) => {}
-            }
+            return match self.eval_let_argument(name, EvalAt::new(sheet, depth), pass) {
+                Argument::Value(value) => Some(shared_value(value)),
+                Argument::Array(array) => Some(Ok(Rc::new(array))),
+                cells @ Argument::Reference(_) => self
+                    .eval_array::<EvalMatrix>(&cells.into_node(), sheet, pass, depth)
+                    .map(|array| array.map(Rc::new)),
+            };
         }
 
         let array = self
             .eval_array::<EvalMatrix>(name.expression, sheet, pass, depth)?
             .map(Rc::new);
         if let Some(kept) = pass.results.kept_let_binding_mut(name.slot, owner) {
-            kept.array = Some(array.clone());
+            kept.keep_array(array.clone());
         }
         Some(array)
     }
@@ -705,17 +734,20 @@ mod tests {
             "=LET(x,A1*$C$1,y,x+1,z,y*x,x+y+z)",
             "=LET(x,2,LET(y,3,x*y))",
             "=LET(x,1/0,x+1)",
+            "=LET(x,IF(A1>1,2,A3*2),x+1)",
             "=LET(x,1,x,2,x+10)",
             "=LET(x,2,SUM(A1:A3)*x)",
             "=LET(s,SUM(A1:A3),r,ROUND(s/7,2),s+r)",
             "=LET(x,SUM(A1:A3),LET(y,ROUND(x/7,3),x+y))",
-            "=LET(v,XLOOKUP(2,A1:A3,A1:A3),v*10)",
         ] {
             assert!(let_resolvable(&let_args(source), names), "{source}");
         }
         for source in [
             "=LET(x,A1:A3,SUM(x))",
             "=LET(x,A1,x+1)",
+            // These give a cell, and `ROW(x)` or `COUNTA(x)` tells it from its value.
+            "=LET(x,XLOOKUP(2,A1:A3,A1:A3),x+1)",
+            "=LET(x,IF(A1>1,A2,A3),x+1)",
             "=LET(x,SEQUENCE(3),x)",
             "=LET(x,2,LET(y,A1:A3,SUM(y)*x))",
             "=LET(x,1,OFFSET(A1,1,1)+x)",

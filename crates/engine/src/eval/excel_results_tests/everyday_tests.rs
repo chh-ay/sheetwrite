@@ -140,6 +140,28 @@ fn a_let_name_is_calculated_once_and_its_cells_stay_cells() {
 }
 
 #[test]
+fn a_let_name_for_a_chosen_cell_is_the_cell() {
+    assert_results_on(
+        &[&["5"], &["2"], &["7"]],
+        &[
+            ("=LET(x,IF(A1>1,A2,A3),ISREF(x))", "TRUE"),
+            ("=LET(x,IF(A1>1,A2,A3),MATCH(2,x,0))", "1"),
+            ("=LET(x,IF(A1>1,A2,A3),COUNTBLANK(x))", "0"),
+            (r#"=LET(x,IF(A1>1,A2,A3),SUMIF(x,">1"))"#, "2"),
+            ("=LET(x,IF(A1>1,A2,A3),ROW(x))", "2"),
+            ("=LET(x,XLOOKUP(5,A1:A3,A1:A3),ISREF(x))", "TRUE"),
+            ("=LET(x,XLOOKUP(5,A1:A3,A1:A3),ROW(x))", "1"),
+            ("=LET(x,IF(A1>1,Z1,Z2),COUNTA(x))", "0"),
+            ("=LET(x,IF(TRUE,Z1,1),y,x,COUNTA(y))", "0"),
+            ("=LET(x,CHOOSE(1,Z1,1),COUNTA(x))", "0"),
+            ("=LET(x,IF(TRUE,Z1,1),AVERAGEA(x))", "#DIV/0!"),
+            // `IFERROR` gives the value, not the cell.
+            ("=LET(x,IFERROR(Z1,1),COUNTA(x))", "1"),
+        ],
+    );
+}
+
+#[test]
 fn lookups_read_modes_and_patterns_as_excel_does() {
     assert_results_on(
         LISTS,
