@@ -13,7 +13,7 @@ use crate::{
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
-struct Spelled;
+pub(crate) struct Spelled;
 
 impl FormulaText for Spelled {
     fn convert(&mut self, _at: CellPos, formula: FileFormula<'_>, text: &mut String) {
@@ -33,7 +33,7 @@ impl FormulaText for Spelled {
 /// Six formats that are all the same.
 const STYLES: &str = "<cellXfs><xf/><xf/><xf/><xf/><xf/><xf/></cellXfs>";
 
-fn write_workbook(workbook: &str, strings: &str, sheet: &str) -> Vec<u8> {
+pub(crate) fn write_workbook(workbook: &str, strings: &str, sheet: &str) -> Vec<u8> {
     write_styled_workbook(workbook, strings, STYLES, sheet)
 }
 

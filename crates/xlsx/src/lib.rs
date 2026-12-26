@@ -30,6 +30,7 @@ mod rich_errors;
 mod rows;
 mod shared_strings;
 mod sheet;
+mod sheet_settings;
 mod skipped;
 mod spreadsheet;
 mod subjects;

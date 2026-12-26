@@ -9,7 +9,7 @@ const SPECIAL: [char; 32] = [
 ];
 const SPECIAL_FIRST: u8 = 0x80;
 
-pub(crate) fn decode(bytes: &[u8], text: &mut String) {
+pub fn decode(bytes: &[u8], text: &mut String) {
     text.reserve(bytes.len());
     for run in bytes.chunk_by(|left, right| left.is_ascii() == right.is_ascii()) {
         match std::str::from_utf8(run) {
@@ -25,7 +25,8 @@ fn character(byte: u8) -> char {
         .unwrap_or_else(|| char::from(byte))
 }
 
-pub(crate) fn byte_of(character: char) -> Option<u8> {
+#[must_use]
+pub fn byte_of(character: char) -> Option<u8> {
     if let Some(index) = SPECIAL.iter().position(|&special| special == character) {
         return u8::try_from(index)
             .ok()

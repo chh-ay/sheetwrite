@@ -45,6 +45,7 @@ pub(crate) struct FileSheet {
     pub(crate) name: String,
     pub(crate) visibility: Visibility,
     pub(crate) problems: Vec<Problem>,
+    pub(crate) is_protected: bool,
     /// The smallest area with every value and formula; `None` for an empty sheet.
     pub(crate) used_area: Option<Area>,
     /// The same before any edit.
@@ -194,30 +195,8 @@ fn read_workbook(path: &Path, limits: &Limits, purpose: Purpose) -> Result<Workb
     let mut workbook = WorkbookReader::open(Cursor::new(bytes.as_slice()), limits)?;
     workbook.keep_filled_values();
     let mut problems: Vec<Problem> = workbook.problems().cloned().collect();
+    problems.extend(names_and_links_not_read(&workbook));
     let own_names = names_defined_by(&workbook);
-    let names = workbook.names();
-    let excels_own_count = names.iter().filter(|name| is_excels_own(name)).count();
-    let link_count = workbook.linked_workbooks().len();
-    for (code, message, count) in [
-        (
-            ProblemCode::CalculationContentNotRead,
-            "Defined names can't be read here.",
-            names.len() - excels_own_count,
-        ),
-        // A formula that uses one directly has a name that this program doesn't know.
-        (
-            ProblemCode::ExcelNameNotRead,
-            "Print areas, print titles and filter ranges can't be read here.",
-            excels_own_count,
-        ),
-        (
-            ProblemCode::CalculationContentNotRead,
-            "Links to other workbooks can't be read here.",
-            link_count,
-        ),
-    ] {
-        problems.extend(not_calculated(code, message, count));
-    }
     let table_sheets: Vec<usize> = workbook.tables().iter().map(|table| table.sheet).collect();
 
     let listed = workbook.sheets().to_vec();
@@ -227,6 +206,7 @@ fn read_workbook(path: &Path, limits: &Limits, purpose: Purpose) -> Result<Workb
             name: sheet.name,
             visibility: sheet.visibility,
             problems: Vec::new(),
+            is_protected: false,
             used_area: None,
             used_area_in_file: None,
             counts: CellCounts::default(),
@@ -249,6 +229,7 @@ fn read_workbook(path: &Path, limits: &Limits, purpose: Purpose) -> Result<Workb
 
             read.find_filled_areas(&formulas.old_arrays);
             read.problems = cells.problems().to_vec();
+            read.is_protected = cells.protection().is_some();
             read.problems.extend(hidden_rows(cells.rows()));
         }
 
@@ -270,6 +251,33 @@ fn read_workbook(path: &Path, limits: &Limits, purpose: Purpose) -> Result<Workb
         problems,
         own_names,
     })
+}
+
+fn names_and_links_not_read<F: Read + Seek>(workbook: &WorkbookReader<F>) -> Vec<Problem> {
+    let names = workbook.names();
+    let excels_own_count = names.iter().filter(|name| is_excels_own(name)).count();
+    let not_read = [
+        (
+            ProblemCode::CalculationContentNotRead,
+            "Defined names can't be read here.",
+            names.len() - excels_own_count,
+        ),
+        // A formula that uses one directly has a name that this program doesn't know.
+        (
+            ProblemCode::ExcelNameNotRead,
+            "Print areas, print titles and filter ranges can't be read here.",
+            excels_own_count,
+        ),
+        (
+            ProblemCode::CalculationContentNotRead,
+            "Links to other workbooks can't be read here.",
+            workbook.linked_workbooks().len(),
+        ),
+    ];
+    not_read
+        .into_iter()
+        .filter_map(|(code, message, count)| not_calculated(code, message, count))
+        .collect()
 }
 
 /// Excel keeps print areas, print titles and filters under names of its own.
