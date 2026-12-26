@@ -11,7 +11,7 @@ use sheetwrite_document::{
 use super::carried_along::CarriedAlong;
 use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
-use super::structural_changes::{changes_tabs, make_next, moves_cells};
+use super::structural_changes::{changes_tabs, make_next};
 use crate::eval::{RandomSource, SpillHolderChange};
 use crate::formula_slots::{ChangedFormulas, FormulaId};
 use crate::graph::{DirtyRect, DirtyState};
@@ -25,10 +25,6 @@ pub(crate) enum WholeEdit<'s> {
     /// When two spills want one cell, the one that held it before keeps it, and the edit
     /// gets the mark that tells the others, with a new id.
     New(&'s NewIds),
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "`Workbook::undo` will use it, the next step")
-    )]
     MadeBefore,
 }
 
@@ -65,6 +61,8 @@ struct BeforeSteps {
     random_state: u64,
     spill_holder_changes: Vec<SpillHolderChange>,
     moved_merges: Vec<(SheetId, DirtyRect)>,
+    /// Planning an edit gives numbers to new styles.
+    style_count: usize,
 }
 
 impl CellStore {
@@ -127,18 +125,14 @@ impl ChangesInSteps<'_> {
         })
     }
 
-    /// Makes an undo or a redo as [`Self::make`] makes an edit. It may do what an edit
-    /// may not: a row that was moved into a table can leave it again.
+    /// Makes an undo or a redo that nobody has judged, to ask what it would do. It may do
+    /// what an edit may not: a row that was moved into a table can leave it again.
     ///
     /// # Errors
     ///
     /// Why nothing was changed.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "`Workbook::undo` will use it, the next step")
-    )]
-    pub(crate) fn make_undo(&mut self, undo: &Undo) -> Result<(), ChangeRefusal> {
-        self.all_or_none(|steps| steps.make_parts(undo.changes(), MadeBy::Undo))
+    pub(crate) fn try_undo(&mut self, changes: &[Change]) -> Result<(), ChangeRefusal> {
+        self.all_or_none(|steps| steps.make_parts(changes, MadeBy::Undo))
     }
 
     fn all_or_none(
@@ -176,7 +170,7 @@ impl ChangesInSteps<'_> {
         }
         let moved = part.first().filter(|change| change.is_structural());
         let carried = moved
-            .filter(|change| moves_cells(change) || changes_tabs(change))
+            .filter(|change| change.moves_cells() || changes_tabs(change))
             .map(|_| CarriedAlong::of(self.store));
 
         self.store.formula_slots.begin_saving(std::iter::empty());
@@ -210,7 +204,12 @@ impl ChangesInSteps<'_> {
         Ok(undo)
     }
 
-    fn take_back_to(&mut self, step_count: usize) {
+    pub(crate) const fn step_count(&self) -> usize {
+        self.undo_of_steps.len()
+    }
+
+    /// Leaves only the first `step_count` steps.
+    pub(crate) fn take_back_to(&mut self, step_count: usize) {
         for step in self.undo_of_steps.drain(step_count..).rev() {
             let ChangedFormulas {
                 before,
@@ -262,7 +261,7 @@ impl ChangesInSteps<'_> {
         let changes = self.undo_of_steps.iter().flat_map(|step| &step.changes);
         let mut keys = BTreeSet::new();
         for change in changes {
-            if let Change::Document(undo) = change {
+            if let Change::Document(undo) | Change::FollowedObjects(undo) = change {
                 keys.extend(undo.objects.iter().map(|(key, _)| key.clone()));
                 keys.extend(undo.patches.iter().map(ObjectPatch::key));
             }
@@ -380,6 +379,7 @@ impl BeforeSteps {
             random_state: store.random.state(),
             spill_holder_changes: store.spill_holder_changes.clone(),
             moved_merges: store.objects.moved_merges.clone(),
+            style_count: store.styles.count(),
         }
     }
 
@@ -401,6 +401,7 @@ impl BeforeSteps {
         store.random = RandomSource::from_state(self.random_state);
         store.objects.moved_merges = self.moved_merges;
         store.spill_holder_changes = self.spill_holder_changes;
+        store.styles.truncate(self.style_count);
     }
 }
 

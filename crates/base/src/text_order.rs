@@ -78,6 +78,28 @@ pub fn compare_texts(left: &str, right: &str) -> Ordering {
     }
 }
 
+/// Whether `=` is TRUE for the two texts, as with [`compare_texts`] but without their order.
+#[must_use]
+pub fn equal_texts(left: &str, right: &str) -> bool {
+    let (mut left_bytes, mut right_bytes) = (left.bytes(), right.bytes());
+    loop {
+        match (left_bytes.next(), right_bytes.next()) {
+            (None, None) => return true,
+            (Some(one), Some(other)) if one == other => {}
+            (Some(one), Some(other))
+                if one.is_ascii_alphanumeric() && other.is_ascii_alphanumeric() =>
+            {
+                // The first letters or digits that differ decide, whatever comes after them.
+                if !one.eq_ignore_ascii_case(&other) {
+                    return false;
+                }
+            }
+            (Some(one), None) | (None, Some(one)) if one.is_ascii_alphanumeric() => return false,
+            _ => return compare_texts(left, right).is_eq(),
+        }
+    }
+}
+
 /// How many bytes both texts start with. What stands there weighs the same in
 /// both, so the letters after it decide.
 fn same_start(left: &[u8], right: &[u8]) -> usize {

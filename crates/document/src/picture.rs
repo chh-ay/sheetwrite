@@ -34,6 +34,10 @@ record! {
 impl FollowsCells for Picture {
     const PLACE_FIELDS: &'static [&'static str] = &["anchor"];
 
+    fn anchor(&self) -> Option<&Anchor> {
+        Some(&self.anchor)
+    }
+
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }

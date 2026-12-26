@@ -125,15 +125,11 @@ it("keeps the old document and history when parsing or validation fails", async 
 it("releases the old engine storage after replacement", async () => {
   const old = storeEngine(grid.store);
   if (!old) throw new Error("Expected owned engine");
-  expect(
-    old.getRuntimeResourceSnapshot("teardown", "before").wasm.logicalLiveBytes,
-  ).toBeGreaterThan(0);
+  expect(old.isDisposed).toBe(false);
 
   await grid.importWorkbook(IMPORTED);
   expectDifferent(storeEngine(grid.store), old);
-  const released = old.getRuntimeResourceSnapshot("teardown", "after-destroy");
-  expect(released.wasm.logicalLiveBytes).toBe(0);
-  expect(released.jsOwners).toEqual([]);
+  expect(old.isDisposed).toBe(true);
 });
 
 describe("importing a filled store", () => {

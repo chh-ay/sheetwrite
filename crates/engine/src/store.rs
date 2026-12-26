@@ -17,12 +17,9 @@ use crate::cells::{
 };
 use crate::clock::ChosenClock;
 use crate::eval::date::SharedTime;
-use crate::eval::{IterationLimits, RandomSource, SpillHolderChange};
+use crate::eval::{RandomSource, SpillHolderChange};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, SavedFormula};
 use crate::graph::{DirtyRect, FormulaGraph};
-use crate::memory::{
-    StoreMemoryStats, SHEET_INDEXES_METADATA, STRING_INDEX, STRING_POOL_SPANS, STRING_POOL_UTF8,
-};
 use crate::sheet::{formula_error_at, SheetData};
 use crate::sheet_handle::SheetHandle;
 use crate::sorting::sort_by_key96;
@@ -111,9 +108,8 @@ pub use cell_reads::CellSnapshot;
 use circular::Circular;
 use edit_state::{EditState, WriteMode};
 use edits::room::EditedCells;
-use edits::undo_record::UndoRecorder;
 use sheetwrite_base::Area;
-use sheetwrite_document::{BlockParts, StyleTable};
+use sheetwrite_document::StyleTable;
 use storage_limits::StorageLimits;
 use tabs::Tabs;
 
@@ -141,8 +137,6 @@ pub struct CellStore {
     /// so readers with `&self` can take the index out and put it back.
     regex_patterns: std::cell::Cell<Option<Box<crate::eval::regex_patterns::PatternIndex>>>,
     pub(crate) edit: EditState,
-    /// `None` unless someone wants the undo of the edits.
-    undo_record: Option<Box<UndoRecorder>>,
     unsaved_before: unsaved_before::UnsavedBefore,
     /// Drops the formulas that ingest keeps for reuse with the store; held
     /// only for that.
@@ -201,7 +195,6 @@ impl CellStore {
             custom_functions: None,
             regex_patterns: std::cell::Cell::new(None),
             edit: EditState::default(),
-            undo_record: None,
             unsaved_before: Vec::new(),
             _formula_templates: crate::calc::FormulaTemplatesHold,
             bindings: names::Bindings::default(),
@@ -261,10 +254,6 @@ impl CellStore {
             },
             stats.dirty_bytes as f64,
         ]
-    }
-
-    pub fn memory_stats(&self) -> Vec<f64> {
-        self.store_memory_stats().encode()
     }
 
     pub fn formula_matrix_resource_stats(&self) -> Vec<f64> {
@@ -593,14 +582,11 @@ impl CellStore {
         let Some(area) = self.area_in_sheet(handle, (r0, c0), (r1, c1)) else {
             return false;
         };
-        let parts = match (contents, style) {
-            (true, true) => BlockParts::ContentAndStyles,
-            (true, false) => BlockParts::Content,
-            (false, true) => BlockParts::Styles,
-            (false, false) => return true,
-        };
+        if !contents && !style {
+            return true;
+        }
         if self
-            .prepare_edit(handle, EditedCells::Cleared(area), parts, mode)
+            .prepare_edit(handle, EditedCells::Cleared(area), mode)
             .is_err()
         {
             return false;
@@ -715,7 +701,7 @@ impl CellStore {
             .zip(new_ids.iter().copied())
             .collect();
         if self
-            .prepare_edit(handle, EditedCells::Cleared(area), BlockParts::Styles, mode)
+            .prepare_edit(handle, EditedCells::Cleared(area), mode)
             .is_err()
         {
             return false;
@@ -1217,66 +1203,6 @@ impl CellStore {
             WriteMode::RangeEdit { .. } => {}
         }
         true
-    }
-
-    fn store_memory_stats(&self) -> StoreMemoryStats {
-        let mut stats = StoreMemoryStats::default();
-        for sheet in &self.sheets {
-            sheet.add_memory_stats(&mut stats);
-        }
-
-        let (utf8, spans) = self.strings.memory_stats();
-        stats.owner_mut(STRING_POOL_UTF8).add(utf8);
-        stats.owner_mut(STRING_POOL_SPANS).add(spans);
-
-        stats
-            .owner_mut(STRING_INDEX)
-            .add(self.strings.index_memory_stats());
-        self.formula_slots.add_memory_stats(&mut stats);
-        if let Some(changes) = &self.recalculation {
-            let (used, retained) = changes.bytes();
-            stats
-                .owner_mut(crate::memory::FORMULAS)
-                .add_payload(used, retained);
-        }
-        if let Some(results) = &self.formula_results {
-            let bytes = size_of::<FormulaResults>();
-            stats
-                .owner_mut(crate::memory::FORMULAS)
-                .add_payload(bytes, bytes);
-            results.add_memory_stats(&mut stats);
-        }
-        if let Some(patterns) = self.regex_patterns.take() {
-            patterns.add_memory_stats(stats.owner_mut(crate::memory::FORMULAS));
-            self.regex_patterns.set(Some(patterns));
-        }
-
-        self.graph.add_memory_stats(&mut stats);
-        self.conditional_rules.add_memory_stats(&mut stats);
-        if let Some(pivots) = &self.pivots {
-            let bytes = pivots.retained_bytes();
-            stats
-                .owner_mut(SHEET_INDEXES_METADATA)
-                .add_payload(bytes, bytes);
-        }
-        let bytes: usize = self
-            .stored_table_list()
-            .iter()
-            .map(stored_tables::StoredTable::retained_bytes)
-            .sum();
-        stats
-            .owner_mut(SHEET_INDEXES_METADATA)
-            .add_payload(bytes, bytes);
-
-        let metadata = stats.owner_mut(SHEET_INDEXES_METADATA);
-        metadata.add_payload(size_of::<Self>(), size_of::<Self>());
-        if self.circular.is_iterating() {
-            metadata.add_payload(size_of::<IterationLimits>(), size_of::<IterationLimits>());
-        }
-        metadata.add_vec::<SheetData>(self.sheets.len(), self.sheets.capacity());
-        self.tabs.add_memory_stats(metadata);
-        self.add_defined_name_memory(metadata);
-        stats
     }
 
     #[cfg(test)]

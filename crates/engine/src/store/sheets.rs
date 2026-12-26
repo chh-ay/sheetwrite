@@ -6,7 +6,6 @@ use crate::calc::NameId;
 use crate::calc::{SHEET_COLS, SHEET_ROWS};
 use crate::cells::CellStorage;
 use crate::convert::usize_from_u32;
-use crate::window::CondRule;
 use pivots::Pivot;
 use sheetwrite_base::{CellPos, Col, Row};
 use sheetwrite_document::SheetId;
@@ -22,7 +21,6 @@ pub(super) struct TakenSheet {
 /// What a removed sheet had besides its formulas and its part of the document.
 pub(super) struct KeptSheet {
     data: SheetData,
-    rules: Vec<CondRule>,
     pivots: Vec<Pivot>,
 }
 
@@ -269,9 +267,9 @@ impl CellStore {
         for id in self.sheets[handle].formulas.ids() {
             let _ = self.formula_slots.retire(id);
         }
+        self.conditional_rules.remove_sheet(handle);
         let kept = KeptSheet {
             data: std::mem::replace(&mut self.sheets[handle], SheetData::empty()),
-            rules: self.conditional_rules.remove_sheet(handle),
             pivots: self.forget_pivot_sheet(handle),
         };
         for span_sheet in self.refresh_sheet_spans() {
@@ -290,17 +288,12 @@ impl CellStore {
 
     /// Everything as it was, for a sheet that is there again with its formulas.
     pub(super) fn put_kept_sheet_back(&mut self, handle: SheetHandle, kept: KeptSheet) {
-        let KeptSheet {
-            data,
-            rules,
-            pivots,
-        } = kept;
+        let KeptSheet { data, pivots } = kept;
         let sheet = &mut self.sheets[handle];
         sheet.cells = data.cells;
         sheet.spill = data.spill;
         sheet.visibility = data.visibility;
 
-        self.conditional_rules.put_back(handle, rules);
         self.put_pivots_back(handle, pivots);
         self.graph.invalidate();
     }

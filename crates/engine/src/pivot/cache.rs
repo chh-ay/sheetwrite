@@ -16,7 +16,7 @@ use super::axis::{Axis, NO_GROUP, ROOT};
 use super::calc::CalcFormula;
 use super::grouping::{FieldGroup, GroupedSource};
 use super::layout::{page_words, report_filters};
-use super::plan::{text_bytes, value_bytes, Aggregation, PivotDefinition, PivotValue};
+use super::plan::{Aggregation, PivotDefinition, PivotValue};
 use super::source::{field_name_ref, item_label, same_name, PivotSource};
 use super::totals::{Partial, TextIds, CONTRIBUTION_BLANK};
 use super::update::{Changes, PairLevels};
@@ -483,39 +483,5 @@ impl PivotCache {
             return Some(error);
         }
         (self.group_count() > MAX_PIVOT_GROUPS).then_some(FormulaError::Num)
-    }
-
-    pub(crate) fn retained_bytes(&self) -> usize {
-        size_of::<Self>()
-            + self.row_axis.retained_bytes()
-            + self.col_axis.retained_bytes()
-            + (self.row_leaf.capacity() + self.col_leaf.capacity()) * size_of::<u32>()
-            + self.contribution_kinds.capacity()
-            + self.contribution_payloads.capacity() * size_of::<u64>()
-            + self.key_errors.len() * (size_of::<u32>() + size_of::<FormulaError>())
-            + self.texts.retained_bytes()
-            + self.pairs.capacity() * (size_of::<u64>() + size_of::<u32>() + 1)
-            + (self.pair_rows.capacity() + self.free_pairs.capacity()) * size_of::<u32>()
-            + self.partials.capacity() * size_of::<Partial>()
-            + self
-                .partials
-                .iter()
-                .map(Partial::retained_bytes)
-                .sum::<usize>()
-            + self.headers.capacity() * size_of::<Value>()
-            + text_bytes(&self.headers)
-            + self.definition.retained_bytes()
-            + value_bytes(&self.outputs)
-            + self.keys.capacity() * size_of::<Value>()
-            + (self.row_path.capacity() + self.col_path.capacity()) * size_of::<u32>()
-            + self.folded.capacity()
-            + self.page_misses.capacity() * size_of::<u32>()
-            + self.page_bits.capacity() * size_of::<u64>()
-            + self.pages.capacity() * size_of::<usize>()
-            + self.ranking.as_ref().map_or(0, |ranking| {
-                ranking.twin.retained_bytes()
-                    + ranking.hidden.rows.capacity()
-                    + ranking.hidden.columns.capacity()
-            })
     }
 }

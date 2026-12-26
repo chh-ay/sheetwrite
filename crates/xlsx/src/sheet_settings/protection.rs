@@ -10,7 +10,7 @@ use crate::spreadsheet::has_flag;
 use crate::xml::tag::StartTag;
 use crate::xml::writer::{Element, OpenTag};
 
-use super::UNKNOWN_SETTING;
+use crate::problem::UNKNOWN_SETTING;
 
 /// What a protected sheet can allow. A file says for each whether it is refused.
 struct Permission {

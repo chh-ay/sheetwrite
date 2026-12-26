@@ -4,22 +4,25 @@ use sheetwrite_base::JsonKind;
 use crate::address::A1Reference;
 use crate::column_width::WidthInPixels;
 use crate::edits::cell_input::{name_of, CellInputs};
-use crate::edits::result::Problems;
+use crate::edits::cell_styles::CellStyles;
+use crate::edits::copied_parts::CopiedParts;
 use crate::ids::ObjectId;
 use crate::line_settings::{ColumnPatch, HeightInPixels, HeightSource, RowHeight, RowPatch};
 use crate::object_type::ObjectType;
-use crate::problem::{Problem, ProblemCode};
+use crate::problem::{Problem, ProblemCode, Problems};
 use crate::record::{
     checked_list, choice, entries_from_json, whole_number, Choice, Fields, Input, Record,
     RecordError,
 };
-use crate::sort_keys::SortKeys;
+use crate::sort_keys::{CustomList, SortKeys};
 use crate::style::{place_in_style, Color, Style};
 use crate::tabs::{SheetKind, SheetVisibility, TabIndex};
 
 choice! {
     EditAction {
         WriteCells = "writeCells",
+        CopyCells = "copyCells",
+        FillCells = "fillCells",
         ClearCells = "clearCells",
         EnterText = "enterText",
         SetCellStyle = "setCellStyle",
@@ -58,6 +61,35 @@ impl ClearedParts {
     pub(super) fn has(&self, part: ClearedPart) -> bool {
         self.0.contains(&part)
     }
+}
+
+choice! {
+    /// How a fill goes on from its source.
+    FillKind {
+        /// Repeats the source, as Ctrl+D does.
+        Copy = "copy",
+        /// What dragging the corner does: it goes on with a series, and copies one number.
+        Auto = "auto",
+        /// As `auto`, and counts one number up, too.
+        Series = "series",
+        /// From the first date, by one of these for each cell.
+        Days = "days",
+        Weekdays = "weekdays",
+        Months = "months",
+        Years = "years",
+    }
+}
+
+checked_list! {
+    /// Lists of words that a series goes on with, besides the days and months.
+    #[derive(Default)]
+    FillLists of CustomList, up to 1_000
+}
+
+#[derive(Clone, Debug)]
+pub struct FillRule {
+    pub kind: FillKind,
+    pub lists: FillLists,
 }
 
 choice! {
@@ -108,7 +140,10 @@ pub enum Edit {
     /// A target of one cell is the first cell of a block.
     WriteCells {
         target: A1Reference,
-        values: CellInputs,
+        /// Left out only when there are styles.
+        values: Option<CellInputs>,
+        /// For cells from outside, such as a paste from another program.
+        styles: Option<Box<CellStyles>>,
     },
     /// Reads the text as if someone typed it in each of the cells. A formula is
     /// written for the first one.
@@ -120,6 +155,22 @@ pub enum Edit {
     SetCellStyle {
         target: A1Reference,
         style: Box<Style>,
+    },
+    /// Repeats the source when the target has room for whole copies of it.
+    CopyCells {
+        source: A1Reference,
+        target: A1Reference,
+        /// Everything without it.
+        parts: Option<CopiedParts>,
+    },
+    /// The target has the same rows or the same columns as the source, beside it. Several
+    /// areas leave out the rows between them.
+    FillCells {
+        source: A1Reference,
+        target: A1Reference,
+        rule: FillRule,
+        /// As with [`Self::CopyCells`].
+        parts: Option<CopiedParts>,
     },
     ClearCells {
         target: A1Reference,
@@ -332,10 +383,39 @@ impl Edit {
 
         Ok(match action {
             EditAction::WriteCells => {
-                let fields = Fields::open(input, &["action", "target", "values"]);
+                let known = ["action", "target", "values", "styles", "cellStyles"];
+                let fields = Fields::open(input, &known);
+                let has_styles = fields.has("styles") || fields.has("cellStyles");
+                let values = (fields.has("values") || !has_styles)
+                    .then(|| fields.read("values", CellInputs::read));
                 Self::WriteCells {
                     target: fields.field("target"),
-                    values: fields.read("values", CellInputs::read),
+                    styles: has_styles
+                        .then(|| Box::new(CellStyles::read(&fields, values.as_ref()))),
+                    values,
+                }
+            }
+            EditAction::CopyCells => {
+                let fields = Fields::open(input, &["action", "source", "target", "parts"]);
+                Self::CopyCells {
+                    source: fields.field("source"),
+                    target: fields.field("target"),
+                    parts: read_copied_parts(&fields),
+                }
+            }
+            EditAction::FillCells => {
+                let known = ["action", "source", "target", "fill", "customLists", "parts"];
+                let fields = Fields::open(input, &known);
+                let kind: Option<FillKind> = fields.field("fill");
+                let lists: Option<FillLists> = fields.field("customLists");
+                Self::FillCells {
+                    source: fields.field("source"),
+                    target: fields.field("target"),
+                    rule: FillRule {
+                        kind: kind.unwrap_or(FillKind::Copy),
+                        lists: lists.unwrap_or_default(),
+                    },
+                    parts: read_copied_parts(&fields),
                 }
             }
             EditAction::ClearCells => {
@@ -476,6 +556,11 @@ impl Edit {
     }
 }
 
+fn read_copied_parts(fields: &Fields<'_, '_>) -> Option<CopiedParts> {
+    let has_parts = fields.has("parts");
+    has_parts.then(|| fields.read("parts", CopiedParts::read))?
+}
+
 /// Reads a list of edits.
 ///
 /// # Errors
@@ -483,7 +568,7 @@ impl Edit {
 /// One problem for each edit that can't be read.
 pub fn edits_from_json(text: &str) -> Result<Vec<Edit>, Problems> {
     let entries = entries_from_json(text, Edit::COUNT_MAX, Edit::read)
-        .map_err(|error| Problems::first_of(vec![unreadable("edits", &error)]))?;
+        .map_err(|error| vec![unreadable("edits", &error)])?;
 
     let mut edits = Vec::with_capacity(entries.len());
     let mut problems = Vec::new();
@@ -503,7 +588,7 @@ pub fn edits_from_json(text: &str) -> Result<Vec<Edit>, Problems> {
     if problems.is_empty() {
         Ok(edits)
     } else {
-        Err(Problems::first_of(problems))
+        Err(problems)
     }
 }
 

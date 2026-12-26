@@ -6,7 +6,7 @@ use crate::error::{Result, SheetFault};
 use crate::formats::Styles;
 use crate::input::Input;
 use crate::number::parse_number;
-use crate::sheet_settings::UNKNOWN_SETTING;
+use crate::problem::UNKNOWN_SETTING;
 use crate::spreadsheet::{has_flag, number_or_zero};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;

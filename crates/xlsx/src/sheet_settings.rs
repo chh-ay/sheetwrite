@@ -9,9 +9,7 @@ mod read;
 mod tests;
 mod write;
 
-use sheetwrite_document::{
-    Loss, PageOrientation, PrintedErrors, PrintedNotes, ProblemCode, ViewLayout,
-};
+use sheetwrite_document::{PageOrientation, PrintedErrors, PrintedNotes, ViewLayout};
 
 pub(crate) use self::page_names::page_names;
 pub(crate) use self::protection::read_workbook_protection;
@@ -46,8 +44,3 @@ file_words! {
         NotAvailable = "NA",
     }
 }
-
-pub(crate) const UNKNOWN_SETTING: Loss<'static> = (
-    ProblemCode::ContentNotRead,
-    "A setting of the sheet can't be read. It was left out.",
-);

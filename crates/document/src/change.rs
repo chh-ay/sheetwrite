@@ -1,15 +1,21 @@
 pub(crate) mod after_earlier_lines;
+mod left_cells;
 mod line_order;
 pub(crate) mod passed_edits;
 pub(crate) mod row_sort;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{CellPos, Cut, Shift};
+use sheetwrite_base::{Area, CellPos, Cut, Shift};
 
 use self::row_sort::RowSort;
+use crate::block_area::{area_of_block, cells_not_left_alone, cells_of_lines};
 use crate::cell_block::CellBlock;
 use crate::document::{Document, DocumentChanges, DocumentRefusal};
 use crate::ids::SheetId;
+use crate::object::change::ObjectKey;
+use crate::object::patch::ObjectPatch;
+use crate::object::shared::SharedObject;
+use crate::record::FieldSet;
 use crate::sheet_area::SheetArea;
 use crate::style_runs::StyleRuns;
 
@@ -72,6 +78,12 @@ pub enum Change {
         sheet: SheetId,
         cells: ScatteredCells,
     },
+    /// Formulas whose text changes only because what they name has moved. It belongs to a
+    /// move, so it asks no lock and nobody has written there.
+    FollowedFormulas {
+        sheet: SheetId,
+        cells: ScatteredCells,
+    },
     /// Empties the cells and keeps their styles.
     ClearCells(SheetArea),
     /// Gives each cell its own style and keeps the content.
@@ -81,6 +93,16 @@ pub enum Change {
     },
     /// Tabs, settings of sheets and objects, which change together.
     Document(DocumentChanges),
+    /// Objects that a move changed and that the move back doesn't restore. They belong to
+    /// the move, so they ask no lock of their own.
+    FollowedObjects(DocumentChanges),
+}
+
+/// The cells that a change writes, all on one sheet.
+#[derive(Debug)]
+pub(crate) struct WrittenCells<'c> {
+    pub sheet_id: &'c SheetId,
+    pub areas: Vec<Area>,
 }
 
 impl Change {
@@ -95,10 +117,11 @@ impl Change {
             Self::Shift { sheet, .. }
             | Self::Cells { sheet, .. }
             | Self::ScatteredCells { sheet, .. }
+            | Self::FollowedFormulas { sheet, .. }
             | Self::Styles { sheet, .. } => document.check_has_cells(sheet),
             Self::Permute(sort) => document.check_has_cells(sort.sheet_id()),
             Self::ClearCells(cells) => document.check_has_cells(&cells.sheet_id),
-            Self::Document(changes) => changes
+            Self::Document(changes) | Self::FollowedObjects(changes) => changes
                 .settings
                 .iter()
                 .filter(|(_, change)| change.is_about_cells())
@@ -106,16 +129,126 @@ impl Change {
         }
     }
 
+    /// `None` for a change that isn't only to cells.
+    pub(crate) fn written_cells(&self) -> Option<WrittenCells<'_>> {
+        let (sheet_id, areas) = match self {
+            Self::Cells {
+                sheet,
+                first,
+                block,
+            } => (sheet, vec![area_of_block(*first, block.size())?]),
+            Self::ScatteredCells { sheet, cells } | Self::FollowedFormulas { sheet, cells } => {
+                let places = cells.places().iter();
+                (sheet, places.map(|&at| Area::new(at, at)).collect())
+            }
+            Self::ClearCells(cells) => (&cells.sheet_id, vec![cells.area]),
+            Self::Styles { sheet, styles } => (sheet, vec![styles.area()]),
+            Self::Shift { .. }
+            | Self::CutToSheet { .. }
+            | Self::Permute(_)
+            | Self::Document(_)
+            | Self::FollowedObjects(_) => return None,
+        };
+        Some(WrittenCells { sheet_id, areas })
+    }
+
+    /// Where cells have another content or place afterwards. Empty for whole lines, which
+    /// take their cells along, and for what isn't cells.
+    pub(crate) fn touched_areas(&self) -> Vec<SheetArea> {
+        let Some(written) = self.written_cells() else {
+            return self.moved_areas();
+        };
+
+        let areas = written.areas.into_iter();
+        areas.map(|area| on_sheet(written.sheet_id, area)).collect()
+    }
+
+    /// Whether other cells are in the places of the sheet after the change.
+    #[must_use]
+    pub const fn moves_cells(&self) -> bool {
+        matches!(
+            self,
+            Self::Shift { .. } | Self::CutToSheet { .. } | Self::Permute(_)
+        )
+    }
+
+    /// What a cut, a sort or a shift of cells puts in another place.
+    pub(crate) fn moved_areas(&self) -> Vec<SheetArea> {
+        match self {
+            Self::Shift {
+                sheet,
+                shift: Shift::Part(part),
+            } => {
+                let whole_sheet = cells_of_lines(part.across());
+                let pushed = whole_sheet.and_then(|cells| cells_not_left_alone(cells, *part));
+                pushed
+                    .into_iter()
+                    .map(|area| on_sheet(sheet, area))
+                    .collect()
+            }
+            Self::Shift {
+                sheet,
+                shift: Shift::Cut(cut),
+            } => vec![on_sheet(sheet, cut.source()), on_sheet(sheet, cut.target())],
+
+            Self::CutToSheet {
+                source,
+                target,
+                cut,
+            } => vec![
+                on_sheet(source, cut.source()),
+                on_sheet(target, cut.target()),
+            ],
+            Self::Permute(sort) => {
+                let areas = sort.areas().into_iter();
+                areas.map(|area| on_sheet(sort.sheet_id(), area)).collect()
+            }
+
+            Self::Shift {
+                shift: Shift::Lines(_),
+                ..
+            }
+            | Self::Cells { .. }
+            | Self::ScatteredCells { .. }
+            | Self::FollowedFormulas { .. }
+            | Self::ClearCells(_)
+            | Self::Styles { .. }
+            | Self::Document(_)
+            | Self::FollowedObjects(_) => Vec::new(),
+        }
+    }
+
+    /// Of the cells and styles. Everything else in a change is small.
+    fn byte_length(&self) -> usize {
+        let held = match self {
+            Self::Cells { block, .. } => block.byte_length(),
+            Self::ScatteredCells { cells, .. } | Self::FollowedFormulas { cells, .. } => {
+                size_of_val(cells.places()) + cells.block().byte_length()
+            }
+            Self::Styles { styles, .. } => size_of_val(styles.runs()),
+            Self::Shift { .. }
+            | Self::CutToSheet { .. }
+            | Self::Permute(_)
+            | Self::ClearCells(_)
+            | Self::Document(_)
+            | Self::FollowedObjects(_) => 0,
+        };
+        size_of::<Self>() + held
+    }
+
     /// Whether cells get other places or the document beside them changes. The changes
     /// after it are written in terms of what it leaves.
     #[must_use]
     pub const fn is_structural(&self) -> bool {
         match self {
-            Self::Shift { .. } | Self::CutToSheet { .. } | Self::Permute(_) | Self::Document(_) => {
-                true
-            }
+            Self::Shift { .. }
+            | Self::CutToSheet { .. }
+            | Self::Permute(_)
+            | Self::Document(_)
+            | Self::FollowedObjects(_) => true,
             Self::Cells { .. }
             | Self::ScatteredCells { .. }
+            | Self::FollowedFormulas { .. }
             | Self::ClearCells(_)
             | Self::Styles { .. } => false,
         }
@@ -173,22 +306,86 @@ pub enum ChangeRefusal {
 /// The reverse change, then objects and cells: each is written in terms of the
 /// ones before it.
 #[derive(Clone, Debug, Default)]
-pub struct Undo(Vec<Change>);
+pub struct Undo {
+    changes: Vec<Change>,
+    /// Every new edit asks it of all steps.
+    byte_length: usize,
+}
 
 impl Undo {
     #[must_use]
-    pub const fn new(changes: Vec<Change>) -> Self {
-        Self(changes)
+    pub fn new(changes: Vec<Change>) -> Self {
+        let byte_length = changes.iter().map(Change::byte_length).sum();
+        Self {
+            changes,
+            byte_length,
+        }
     }
 
     #[must_use]
     pub fn changes(&self) -> &[Change] {
-        &self.0
+        &self.changes
+    }
+
+    /// About the memory that it takes.
+    #[must_use]
+    pub const fn byte_length(&self) -> usize {
+        self.byte_length
+    }
+
+    /// Somebody else has added, replaced or removed this object since.
+    pub(crate) fn leave_out(&mut self, key: &ObjectKey) {
+        self.keep_objects(
+            |own, _| own != key,
+            |patch| (patch.key() != *key).then_some(patch),
+        );
+    }
+
+    /// Somebody else has changed these fields of the object since. An object that this would
+    /// remove stays, with what they changed.
+    pub(crate) fn leave_out_fields(&mut self, key: &ObjectKey, fields: FieldSet) {
+        self.keep_objects(
+            |own, object| own != key || object.is_some(),
+            |patch| {
+                if patch.key() == *key {
+                    patch.without_fields(fields)
+                } else {
+                    Some(patch)
+                }
+            },
+        );
+    }
+
+    fn keep_objects(
+        &mut self,
+        keeps: impl Fn(&ObjectKey, Option<&SharedObject>) -> bool,
+        rest_of: impl Fn(ObjectPatch) -> Option<ObjectPatch>,
+    ) {
+        for change in &mut self.changes {
+            if let Change::Document(own) | Change::FollowedObjects(own) = change {
+                own.objects.retain(&keeps);
+                let patches = std::mem::take(&mut own.patches).into_iter();
+                own.patches = patches.filter_map(&rest_of).collect();
+            }
+        }
+        self.changes.retain(|change| {
+            let (Change::Document(own) | Change::FollowedObjects(own)) = change else {
+                return true;
+            };
+            *own != DocumentChanges::default()
+        });
     }
 
     #[must_use]
     pub fn into_changes(self) -> Vec<Change> {
-        self.0
+        self.changes
+    }
+}
+
+pub(crate) fn on_sheet(sheet: &SheetId, area: Area) -> SheetArea {
+    SheetArea {
+        sheet_id: sheet.clone(),
+        area,
     }
 }
 

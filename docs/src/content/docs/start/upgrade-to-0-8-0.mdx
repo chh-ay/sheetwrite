@@ -387,7 +387,7 @@ on an input or render path.
 const report = grid.getRuntimeResourceSnapshot("scroll", "settled");
 ```
 
-```ts prelude="core" partial="requires an initialized grid"
+```js partial="0.8.0 code"
 const report = await grid.getRuntimeResourceSnapshot("scroll", "settled");
 console.info(report.jsOwners);
 ```

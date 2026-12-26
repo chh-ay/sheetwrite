@@ -1,6 +1,7 @@
 //! Pivot updates that must show what a new pivot over the same data shows.
 
 use super::*;
+use crate::tests::live_bytes::live_bytes;
 
 const SHOW_DIFFERENCE: f64 = 1.0;
 const SHOW_RUNNING_TOTAL: f64 = 4.0;
@@ -139,14 +140,14 @@ fn value_filtered_pivot_does_not_grow_with_edits() {
         ..fixture_pivot(source, 60, &[SUM])
     };
     show(&mut store, output, &pivot);
-    let mut bytes_after = |edits: u32| {
+    let mut live_after = |edits: u32| {
         for edit in 0..edits {
             store.set_number(source, 1, SALES, f64::from(edit % 7), 0);
             store.commit_sources();
         }
-        store.pivots.as_ref().map(|pivots| pivots.retained_bytes())
+        live_bytes()
     };
-    assert_eq!(bytes_after(10), bytes_after(2_000));
+    assert_eq!(live_after(10), live_after(2_000));
 }
 
 /// Items with sales 5, 3, 3, 3 and 1, in Excel: a count keeps every item

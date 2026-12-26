@@ -4,7 +4,7 @@
 import type { EngineInstance } from "@sheetwrite/wasm";
 import { createEngineFromModule } from "@sheetwrite/wasm";
 
-import { isEngineTrap } from "./engine.js";
+import { isEngineTrap, memoryBytes } from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 
@@ -18,7 +18,7 @@ const ENGINE_BYTES_PER_INPUT_BYTE = 16;
 const ALLOCATION_MESSAGE = /allocation|capacity|memory|resource limit|out of bounds memory access/i;
 
 function bytes_left(engine: EngineInstance): number {
-  return ENGINE_BYTES_MAX - engine.getMemory().buffer.byteLength;
+  return ENGINE_BYTES_MAX - memoryBytes(engine);
 }
 
 /** Whether a workbook of `inputBytes` could need more memory than `engine` has left. */

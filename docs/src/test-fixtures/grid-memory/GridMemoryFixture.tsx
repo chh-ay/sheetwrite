@@ -55,20 +55,12 @@ async function document_digest(grid: Grid): Promise<string> {
   );
 }
 
-async function cached_strings(grid: Grid): Promise<number> {
-  const snapshot = await grid.getRuntimeResourceSnapshot("scroll", "settled");
-  const owner = snapshot.jsOwners.find((entry) => entry.owner === "js.window.string-cache");
-
-  return owner?.entries ?? 0;
-}
-
 /** The browser spec drives buttons and reads outputs without a global grid hook. */
 export function GridMemoryFixture() {
   let host: HTMLElement | undefined;
   let grid: Grid | undefined;
   const [status, set_status] = createSignal<FixtureStatus>("loading");
   const [digest, set_digest] = createSignal("");
-  const [string_entries, set_string_entries] = createSignal(0);
 
   onMount(() => {
     if (!host) return;
@@ -113,7 +105,6 @@ export function GridMemoryFixture() {
         grid = mounted_grid;
         await settled_frames();
         set_digest(await document_digest(mounted_grid));
-        set_string_entries(await cached_strings(mounted_grid));
         set_status("ready");
       },
       (error: unknown) => {
@@ -140,7 +131,6 @@ export function GridMemoryFixture() {
     set_status("busy");
     await action(active_grid, host);
     set_digest(await document_digest(active_grid));
-    set_string_entries(await cached_strings(active_grid));
     set_status(done);
   };
 
@@ -170,9 +160,6 @@ export function GridMemoryFixture() {
       </output>
       <output data-digest={digest()} id="grid-memory-document" style={OUTPUT_STYLE}>
         {digest()}
-      </output>
-      <output data-entries={string_entries()} id="grid-memory-strings" style={OUTPUT_STYLE}>
-        {string_entries()}
       </output>
       <div style={BUTTONS_STYLE}>
         <button

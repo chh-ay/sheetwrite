@@ -1,30 +1,32 @@
 //! A small workbook that answers the planner's questions.
 
+mod in_steps;
+
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use sheetwrite_base::{Area, CellError, CellPos, Col, Lines, Row};
 
-use super::super::{cells_of, offset_in};
 use crate::areas::Areas;
+use crate::block_area::{area_of_block, cells_of, offset_in};
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
 use crate::change::{Change, ChangeRefusal, NoRoom};
 use crate::document::RowsToRemove;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::{apply_edits, check_edits, EditOptions, OnRefusedCell, Permissions};
 use crate::edits::cell_input::CellInput;
-use crate::edits::edit::{edits_from_json, Edit};
+use crate::edits::copied_parts::CopiedStyles;
+use crate::edits::edit::{edits_from_json, Edit, FillRule};
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
-    area_of_block, CalculatedCells, EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit,
-    LockState, NoOrder, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells,
-    UndoList,
+    CalculatedCells, CopiedCells, EditedSheet, EditedWorkbook, LockState, NoOrder, NoTyping,
+    ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
 use crate::frozen_panes::FrozenPanes;
 use crate::ids::{ObjectId, SheetId};
-use crate::object::change::{ObjectChanges, ObjectKey};
+use crate::object::change::ObjectKey;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::on_demand_object::OnDemandObject;
@@ -41,6 +43,7 @@ use crate::style_runs::StyleRuns;
 use crate::table::Table;
 use crate::tabs::{SheetKind, SheetVisibility, Tab, Tabs};
 use crate::validation_rule::ValidationRule;
+use in_steps::ModelInSteps;
 
 /// A lock that names a range and still depends on the row it is in.
 pub(in crate::edits) const READS_BY_ROW: &str = "=INDEX($A:$A,ROW())=1";
@@ -268,7 +271,9 @@ impl Model {
             | Change::CutToSheet { .. }
             | Change::Permute { .. }
             | Change::ScatteredCells { .. }
-            | Change::Document(_) => panic!("the plan of cell edits gave {change:?}"),
+            | Change::FollowedFormulas { .. }
+            | Change::Document(_)
+            | Change::FollowedObjects(_) => panic!("the plan of cell edits gave {change:?}"),
         }
     }
 
@@ -335,7 +340,7 @@ impl Model {
         if self.has_memory {
             assert_eq!(checked.status, result.status);
             assert_eq!(checked.problems, result.problems);
-            assert_eq!(checked.effects, result.effects);
+            assert_eq!(checked.written_cells, result.written_cells);
         }
         result
     }
@@ -648,8 +653,40 @@ impl EditedWorkbook for Model {
         self.first_content(area).is_none()
     }
 
+    fn has_object(&self, _cells: &SheetArea, _object_type: ObjectType) -> bool {
+        false
+    }
+
+    fn add_styles(&self, _styles: &[Style]) -> Option<Vec<u32>> {
+        None
+    }
+
     fn sorted_rows(&self, _rows: &SheetArea, _keys: &SortKeys) -> Result<RowOrder, NoOrder> {
         Err(NoOrder::NotHere)
+    }
+
+    fn copied_cells(&self, _cells: &SheetArea, _is_values: bool) -> Option<CopiedCells> {
+        None
+    }
+
+    fn series_after(
+        &self,
+        _source: Area,
+        _copied: &CopiedCells,
+        _target: Area,
+        _rule: &FillRule,
+    ) -> Option<Vec<Option<CellInput<'static>>>> {
+        None
+    }
+
+    fn styles_after_paste(
+        &self,
+        _sheet_id: &SheetId,
+        _pasted: &StyleRuns,
+        _parts: CopiedStyles,
+        _keeps_locks: bool,
+    ) -> Option<StyleRuns> {
+        None
     }
 
     /// `=@` stands for a formula with references: it says how far it moved.
@@ -684,228 +721,6 @@ impl EditedWorkbook for Model {
         } else {
             Ok(())
         }
-    }
-}
-
-/// The model while a list of edits is made.
-pub(super) struct ModelInSteps<'m> {
-    before: Model,
-    model: &'m mut Model,
-}
-
-impl ProtectedWorkbook for ModelInSteps<'_> {
-    fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange> {
-        self.model.protected_ranges(sheet_id, areas)
-    }
-
-    fn locks_sheets(&self) -> bool {
-        self.model.locks_sheets()
-    }
-
-    fn sheet_protection(&self, sheet_id: &SheetId) -> Option<SheetProtection> {
-        self.model.sheet_protection(sheet_id)
-    }
-
-    fn locked_by_format(&self, area: &SheetArea) -> Vec<Area> {
-        self.model.locked_by_format(area)
-    }
-
-    fn permissions(&self) -> &Permissions {
-        self.model.permissions()
-    }
-
-    fn formula_references(&self) -> &dyn FormulaReferences {
-        self.model.formula_references()
-    }
-
-    fn names_all_it_reads(&self, formula: &Formula) -> bool {
-        self.model.names_all_it_reads(formula)
-    }
-
-    fn is_same_across_row(&self, formula: &Formula) -> bool {
-        self.model.is_same_across_row(formula)
-    }
-
-    fn lock_states(
-        &self,
-        sheet_id: &SheetId,
-        lock: &Formula,
-        written_at: CellPos,
-        area: Area,
-    ) -> Vec<LockState> {
-        self.model.lock_states(sheet_id, lock, written_at, area)
-    }
-}
-
-impl EditedWorkbook for ModelInSteps<'_> {
-    fn local_revision(&self) -> u32 {
-        self.model.local_revision()
-    }
-
-    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
-        self.model.sheet(typed_name)
-    }
-
-    fn tabs(&self) -> Tabs {
-        self.model.tabs()
-    }
-
-    fn new_sheet_id(&self) -> SheetId {
-        self.model.new_sheet_id()
-    }
-
-    fn frozen_panes(&self, _sheet_id: &SheetId) -> FrozenPanes {
-        FrozenPanes::default()
-    }
-
-    fn plain_font(&self) -> Font {
-        Font::default()
-    }
-
-    fn has_settings(&self, _sheet_id: &SheetId, _change: &SettingsChange) -> bool {
-        false
-    }
-
-    fn object(&self, key: &ObjectKey) -> Option<DocumentObject> {
-        self.model.object(key)
-    }
-
-    fn new_object_id(&self) -> ObjectId {
-        self.model.new_object_id()
-    }
-
-    fn objects_on(
-        &self,
-        sheet_id: &SheetId,
-        object_type: ObjectType,
-        areas: &[Area],
-    ) -> Vec<DocumentObject> {
-        self.model.objects_on(sheet_id, object_type, areas)
-    }
-
-    fn tables(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<Table> {
-        self.model.tables(sheet_id, areas)
-    }
-
-    fn rows_to_remove(&self, sheet_id: &SheetId, rows: Lines) -> RowsToRemove {
-        self.model.rows_to_remove(sheet_id, rows)
-    }
-
-    fn rule_values(
-        &self,
-        sheet_id: &SheetId,
-        formula: &Formula,
-        written_at: CellPos,
-        cells: &[TriedCell<'_>],
-    ) -> Vec<RuleValue> {
-        self.model.rule_values(sheet_id, formula, written_at, cells)
-    }
-
-    fn list_answers(
-        &self,
-        sheet_id: &SheetId,
-        source: &Formula,
-        written_at: CellPos,
-        cells: &[TriedCell<'_>],
-    ) -> Vec<RuleAnswer> {
-        self.model.list_answers(sheet_id, source, written_at, cells)
-    }
-
-    fn fixed_cells(
-        &self,
-        sheet_id: &SheetId,
-        areas: &[Area],
-        is_clear: bool,
-    ) -> Option<CalculatedCells> {
-        self.model.fixed_cells(sheet_id, areas, is_clear)
-    }
-
-    fn spills(&self, cells: &SheetArea) -> Vec<Area> {
-        self.model.spills(cells)
-    }
-
-    fn pivots(&self, sheet_id: &SheetId) -> Vec<Area> {
-        self.model.pivots(sheet_id)
-    }
-
-    fn cells_not_loaded(&self, area: &SheetArea) -> Option<Area> {
-        self.model.cells_not_loaded(area)
-    }
-
-    fn typed_cells(&self, cells: &SheetArea, text: &str) -> Result<Vec<TypedCells>, NoTyping> {
-        self.model.typed_cells(cells, text)
-    }
-
-    fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns> {
-        self.model.styles_after(cells, change)
-    }
-
-    fn holds(&self, area: &SheetArea, block: &CellBlock) -> bool {
-        self.model.holds(area, block)
-    }
-
-    fn first_content(&self, area: &SheetArea) -> Option<CellPos> {
-        self.model.first_content(area)
-    }
-
-    fn has_nothing(&self, area: &SheetArea) -> bool {
-        self.model.has_nothing(area)
-    }
-
-    fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Result<RowOrder, NoOrder> {
-        self.model.sorted_rows(rows, keys)
-    }
-
-    fn formula_at<'t>(
-        &self,
-        sheet_id: &SheetId,
-        text: &'t str,
-        written_at: CellPos,
-        at: CellPos,
-    ) -> Result<Cow<'t, str>, String> {
-        self.model.formula_at(sheet_id, text, written_at, at)
-    }
-
-    fn check_changes(&self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
-        self.model.check_changes(changes)
-    }
-}
-
-impl EditableWorkbook for ModelInSteps<'_> {
-    fn make(&mut self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
-        if !self.model.has_memory {
-            return Err(ChangeRefusal::NoRoom(NoRoom::Memory));
-        }
-
-        for change in changes.iter().map(AllowedChange::change) {
-            for (place, _) in self.model.contents(change) {
-                self.model.unsaved.insert(place);
-            }
-            self.model.make(change);
-        }
-        Ok(())
-    }
-
-    fn finish(self, undo_list: UndoList) -> Result<FinishedEdit, ChangeRefusal> {
-        if let Err(refusal) = self.model.check_changes(Vec::new()) {
-            self.take_back();
-            return Err(refusal);
-        }
-
-        if undo_list == UndoList::Added {
-            self.model.undo.push(self.before.cells);
-        }
-        // Each list of a test has all the room.
-        self.model.unsaved.clear();
-        self.model.revision += 1;
-        Ok(FinishedEdit {
-            local_revision: self.model.revision,
-            changed_objects: ObjectChanges::default(),
-        })
-    }
-
-    fn take_back(self) {
-        *self.model = self.before;
     }
 }
 

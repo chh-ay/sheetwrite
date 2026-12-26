@@ -256,9 +256,6 @@ fn spill_ownership_budget_is_store_wide_atomic_and_released() {
 
     store.clear_cell(first, 0, 1, 0);
     store.recompute(first);
-    let mut stats = StoreMemoryStats::default();
-    store.sheets[SheetHandle::from_raw(first)].add_memory_stats(&mut stats);
-    assert_eq!(stats.owners[SPILL_OWNERS].allocated_bytes, 0);
     store.set_number(second, 0, 0, 1.0, 0);
     store.recompute(second);
     assert_eq!(

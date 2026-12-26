@@ -65,6 +65,18 @@ pub fn u16_from_u32(value: u32) -> u16 {
     u16::try_from(value).unwrap_or(u16::MAX)
 }
 
+/// For counts far below `i32::MAX`. A larger one is a bug: it stops a debug
+/// build and saturates in release.
+#[inline(always)]
+#[must_use]
+pub fn i32_from_usize(value: usize) -> i32 {
+    debug_assert!(
+        i32::try_from(value).is_ok(),
+        "i32_from_usize: {value} does not fit in i32"
+    );
+    i32::try_from(value).unwrap_or(i32::MAX)
+}
+
 #[inline(always)]
 #[must_use]
 pub const fn f64_from_usize(value: usize) -> f64 {

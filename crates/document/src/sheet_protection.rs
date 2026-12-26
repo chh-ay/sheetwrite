@@ -42,6 +42,8 @@ pub enum SheetAction {
     GroupLines,
     Sort,
     Filter,
+    MergeCells,
+    SetValidationRules,
     InsertLinks,
     /// Notes, charts, pictures and the like.
     EditObjects,
@@ -61,7 +63,11 @@ impl SheetProtection {
             SheetAction::DeleteRows => self.allows_deleting_rows,
             SheetAction::DeleteColumns => self.allows_deleting_columns,
             // Never in Excel, whatever is allowed.
-            SheetAction::MoveLines | SheetAction::PushCells | SheetAction::GroupLines => false,
+            SheetAction::MoveLines
+            | SheetAction::PushCells
+            | SheetAction::GroupLines
+            | SheetAction::MergeCells
+            | SheetAction::SetValidationRules => false,
             SheetAction::Sort => self.allows_sorting,
             SheetAction::Filter => self.allows_filtering,
             SheetAction::InsertLinks => self.allows_inserting_links,

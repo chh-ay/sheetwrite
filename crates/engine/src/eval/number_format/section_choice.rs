@@ -1,35 +1,47 @@
 //! Which section of a format code shows a number.
 
-use super::{has_text_placeholder, sections, MAX_SECTIONS};
+use sheetwrite_base::format_code::{code_bytes, sections, starts_with_general, MAX_SECTIONS};
+
+use super::has_text_placeholder;
 
 /// How a code shows one number.
 pub(super) enum Choice<'a> {
     /// A section and the value it shows.
     Section(&'a str, f64),
-    /// As General would: the Text format, `@` alone, and a number that misses the
-    /// condition of the only section.
+    /// As General would: the Text format, `@` alone, a number that misses the
+    /// condition of the only section, and a section of a condition alone.
     General,
-    /// Two sections have a condition, the number meets neither, and there is no third.
+    /// `#VALUE!`: no section takes the number.
     Nothing,
 }
 
 pub(super) fn section_for(number: f64, code: &str) -> Choice<'_> {
-    let (all_parts, mut count) = sections(code);
+    let (all_parts, count) = sections(code);
     // A last section that holds `@` is the text section, which numbers skip.
     // `contains` is a fast byte search; most codes have no `@`.
-    if count < MAX_SECTIONS && code.contains('@') && has_text_placeholder(all_parts[count - 1]) {
-        if count == 1 {
-            return Choice::General;
-        }
-        count -= 1;
+    let skips_text =
+        count < MAX_SECTIONS && code.contains('@') && has_text_placeholder(all_parts[count - 1]);
+    if skips_text && count == 1 {
+        return if section_condition(all_parts[0]).is_some() {
+            Choice::Nothing
+        } else {
+            Choice::General
+        };
     }
-    let parts = &all_parts[..count];
+    let parts = &all_parts[..count - usize::from(skips_text)];
     // `contains` is a fast byte search; most codes have no brackets.
     let conditional = if code.contains('[') {
-        conditional_section(parts, number)
+        conditional_section(parts, number, skips_text)
     } else {
         None
     };
+
+    let is_condition_alone = |part: &str| {
+        part.find(']') == part.len().checked_sub(1) && section_condition(part).is_some()
+    };
+    if matches!(conditional, Some(Choice::Section(part, _)) if is_condition_alone(part)) {
+        return Choice::General;
+    }
 
     conditional.unwrap_or_else(|| match (parts.len(), number) {
         (1, _) => Choice::Section(parts[0], number),
@@ -47,7 +59,7 @@ pub(super) fn section_for(number: f64, code: &str) -> Choice<'_> {
 /// The third takes the rest. A section that only negative numbers meet shows
 /// the magnitude, as the negative section does, and so does a second one after
 /// a condition that parts the numbers at zero or below; the others keep the sign.
-fn conditional_section<'a>(parts: &[&'a str], number: f64) -> Option<Choice<'a>> {
+fn conditional_section<'a>(parts: &[&'a str], number: f64, skips_text: bool) -> Option<Choice<'a>> {
     if !parts.iter().any(|part| section_condition(part).is_some()) {
         return None;
     }
@@ -56,9 +68,17 @@ fn conditional_section<'a>(parts: &[&'a str], number: f64) -> Option<Choice<'a>>
     let first = section_condition(first_part);
     let second = second_part.and_then(section_condition);
 
+    let is_only_general = second_part.is_none() && shows_general(first_part);
+
     match first {
         Some(condition) if condition.meets(number) => {
-            return Some(Choice::Section(first_part, condition.shown(number)));
+            // `[<0]General` keeps the sign, unlike `[<0]0`.
+            let value = if is_only_general {
+                number
+            } else {
+                condition.shown(number)
+            };
+            return Some(Choice::Section(first_part, value));
         }
         None if second.is_some() && number > 0.0 => {
             return Some(Choice::Section(first_part, number));
@@ -78,7 +98,12 @@ fn conditional_section<'a>(parts: &[&'a str], number: f64) -> Option<Choice<'a>>
     }
 
     let Some(part) = second_part else {
-        return Some(Choice::General);
+        // A code of digits falls back to General, and a code of General itself does not.
+        return Some(if skips_text || is_only_general {
+            Choice::Nothing
+        } else {
+            Choice::General
+        });
     };
     let shows_magnitude =
         third_part.is_some() || first.is_some_and(Condition::parts_at_zero_or_below);
@@ -88,6 +113,10 @@ fn conditional_section<'a>(parts: &[&'a str], number: f64) -> Option<Choice<'a>>
         _ if shows_magnitude => Choice::Section(part, number.abs()),
         _ => Choice::Section(part, number),
     })
+}
+
+fn shows_general(part: &str) -> bool {
+    code_bytes(part.as_bytes()).any(|(at, _)| part.get(at..).is_some_and(starts_with_general))
 }
 
 /// A comparison in a section's brackets, such as `[<=100]`.
@@ -167,27 +196,12 @@ impl Condition {
 fn section_condition(section: &str) -> Option<Condition> {
     let mut rest = section;
     loop {
-        let inside = &rest[bracket_start(rest)? + 1..];
+        let (open, _) = code_bytes(rest.as_bytes()).find(|&(_, byte)| byte == b'[')?;
+        let inside = &rest[open + 1..];
         let close = inside.find(']')?;
         if let Some(condition) = Condition::parse(&inside[..close]) {
             return Some(condition);
         }
         rest = &inside[close + 1..];
     }
-}
-
-/// Where the first `[` outside quotes and escapes is.
-fn bracket_start(section: &str) -> Option<usize> {
-    let mut quoted = false;
-    let mut escaped = false;
-    section.char_indices().find_map(|(index, ch)| {
-        let open = !quoted && !escaped && ch == '[';
-        match ch {
-            _ if escaped => escaped = false,
-            '\\' if !quoted => escaped = true,
-            '"' => quoted = !quoted,
-            _ => {}
-        }
-        open.then_some(index)
-    })
 }

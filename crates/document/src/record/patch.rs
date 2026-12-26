@@ -36,6 +36,10 @@ impl FieldSet {
     pub(crate) const fn joined_with(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
+
+    pub(crate) const fn without(self, other: Self) -> Self {
+        Self(self.0 & !other.0)
+    }
 }
 
 /// For lists of names that a type gives in a constant.

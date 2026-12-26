@@ -109,14 +109,6 @@ impl Recalculation {
         self.rects.clear();
         self.overflow = false;
     }
-
-    pub(crate) const fn bytes(&self) -> (usize, usize) {
-        let header = size_of::<Self>();
-        (
-            header + self.rects.len() * 4,
-            header + self.rects.capacity() * 4,
-        )
-    }
 }
 
 /// A large rectangle always may; a small one only when a cell has no source.

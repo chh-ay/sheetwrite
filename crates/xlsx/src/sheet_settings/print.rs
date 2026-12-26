@@ -8,11 +8,12 @@ use sheetwrite_document::{
 use super::read::OwnPageTexts;
 use super::read::{is_turned_off, setting, setting_unless};
 use super::write::{if_off, if_on};
-use super::{FoundSettings, SettingsContent, UNKNOWN_SETTING};
+use super::{FoundSettings, SettingsContent};
 use crate::error::Result;
 use crate::file_words::FileWord;
 use crate::input::Input;
 use crate::number::{parse_index, parse_number};
+use crate::problem::UNKNOWN_SETTING;
 use crate::spreadsheet::{has_flag, read_children, read_text};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;

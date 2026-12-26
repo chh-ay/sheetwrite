@@ -353,6 +353,8 @@ impl Random {
                     height: self.may().then_some(Some(height)),
                     is_hidden: self.may().then_some(true),
                     group_depth: self.may().then_some(GroupDepth::new(1)),
+                    // Formatted as plain, which isn't the same as without a format.
+                    format: self.may().then(|| Some(Box::default())),
                     ..RowPatch::default()
                 };
                 SettingsChange::Rows(LineRuns::new([(self.lines(Axis::Row), patch)]).unwrap())

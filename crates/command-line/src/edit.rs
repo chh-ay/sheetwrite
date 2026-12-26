@@ -4,6 +4,7 @@ use std::path::Path;
 use serde::Serialize;
 use sheetwrite_document::{
     apply_edits, edits_from_json, Edit, EditOptions, EditStatus, Problem, ProblemCode,
+    ProblemSeverity,
 };
 
 use crate::arguments::EditArguments;
@@ -16,6 +17,8 @@ use crate::report::{
 };
 use crate::saved_workbook::SaveTarget;
 use crate::workbook_file::WorkbookFile;
+
+const PROBLEMS_LISTED_MAX: usize = 1_000;
 
 /// What a list of edits does to the workbook.
 #[derive(Debug, Serialize)]
@@ -47,7 +50,7 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     let mut workbook = WorkbookFile::open(source)?;
 
     let result = apply_edits(edits, FileEdits(&mut workbook), &EditOptions::default());
-    let mut problems = result.problems.as_slice().to_vec();
+    let mut problems = listed(result.problems);
     if result.status == EditStatus::Refused {
         return Err(Failure::new(ExitStatus::Refused, problems));
     }
@@ -112,7 +115,16 @@ fn read_edits(path: &Path) -> Result<Vec<Edit>, Failure> {
         Failure::new(ExitStatus::FileFailed, vec![problem])
     })?;
     edits_from_json(&list)
-        .map_err(|problems| Failure::new(ExitStatus::WrongArguments, problems.as_slice().to_vec()))
+        .map_err(|problems| Failure::new(ExitStatus::WrongArguments, listed(problems)))
+}
+
+/// When there are too many to read, errors stay before the others.
+fn listed(mut problems: Vec<Problem>) -> Vec<Problem> {
+    if problems.len() > PROBLEMS_LISTED_MAX {
+        problems.sort_by_key(|problem| problem.severity != ProblemSeverity::Error);
+        problems.truncate(PROBLEMS_LISTED_MAX);
+    }
+    problems
 }
 
 /// A table keeps the names of its columns outside the cells too. Excel repairs a workbook in which

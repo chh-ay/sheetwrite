@@ -28,12 +28,6 @@ const SLICER_FIELD = 3;
 const FILTER_NUMBER = 1;
 const CLICKS_PER_SAMPLE = 10;
 
-function retained_bytes(stats: Float64Array): number {
-  const allocated = stats.at(-1);
-  if (allocated === undefined) throw new Error("Missing memory stats totals");
-  return allocated;
-}
-
 await load();
 const store = new CellStore();
 try {
@@ -48,7 +42,6 @@ try {
     writeNumberColumn(store, source, field, 1, values, 0);
   }
   store.commitSources();
-  const baseline_bytes = retained_bytes(store.memoryStats());
   // Three row fields, one column field, SUM and AVERAGE, all totals/subtotals.
   const definition = new Float64Array([
     0,
@@ -294,9 +287,6 @@ try {
       speedup >= TARGET_SPEEDUP &&
       key_edit_speedup >= TARGET_SPEEDUP &&
       max_edit_speedup >= TARGET_SPEEDUP,
-    retainedBytesBeforePivot: baseline_bytes,
-    retainedBytesWithPivot: retained_bytes(store.memoryStats()),
-    retainedBytesPerPivot: retained_bytes(store.memoryStats()) - baseline_bytes,
     status: Array.from(store.pivotStatus(output)),
   };
   const { values } = parseArgs({ options: { output: { type: "string" } } });

@@ -6,7 +6,7 @@ use sheetwrite_document::{
 use crate::columns::OUTLINE_LEVEL_MAX;
 use crate::error::SheetFault;
 use crate::number::parse_number;
-use crate::sheet_settings::UNKNOWN_SETTING;
+use crate::problem::UNKNOWN_SETTING;
 use crate::spreadsheet::{has_flag, number_or_zero};
 use crate::xml::tag::StartTag;
 
@@ -76,6 +76,8 @@ impl RowSettings {
             is_hidden: self.is_hidden,
             group_depth: depth.and_then(GroupDepth::new),
             has_collapsed_group: self.is_collapsed,
+            // Reported above.
+            format: None,
         }
     }
 
@@ -139,7 +141,9 @@ pub(crate) fn runs_of_document(
             is_hidden,
             group_depth,
             has_collapsed_group,
+            format,
         } = its;
+        assert!(format.is_none(), "a row's format isn't written yet");
         RowSettings {
             rows: lines,
             height: height.as_ref().map(|own| RowHeight {

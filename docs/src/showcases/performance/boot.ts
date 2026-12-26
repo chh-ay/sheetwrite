@@ -26,7 +26,7 @@ export {
   pagedStatsOf,
   queryCapabilityOf,
 } from "@docs/showcases/scenarios/scale.js";
-export { diffRuntimeResourcePhases } from "@sheetwrite/core";
+export { engineMemoryBytes } from "@sheetwrite/core";
 
 /** The site palette under the scale Grid's own font and row sizes. */
 export const scaleTheme = (): Partial<Theme> => ({ ...siteGridTheme(), ...SCALE_THEME });

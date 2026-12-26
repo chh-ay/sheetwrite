@@ -1,3 +1,4 @@
+import { setConditionalFormats } from "./conditional-formats.js";
 import type { FormulaOutput } from "./formula-artifact.js";
 import {
   dependencyClosureFormulas,
@@ -1064,8 +1065,6 @@ const CONDITIONAL_WINDOW_FORMULAS = [
 ] as const;
 /** The window's one value rule: greater than this number. */
 const CONDITIONAL_WINDOW_GREATER_THAN = 4;
-const CONDITIONAL_FORMULA_KIND = 6;
-const CONDITIONAL_GREATER_KIND = 0;
 
 /** The window's cell values; the sheet's one column right of the window is blank. */
 function conditional_window_value(row: number, col: number): number {
@@ -1119,26 +1118,16 @@ function conditional_format_window_fixture(size: number): TimedFixture {
     const values = numeric_column(rows, (row) => conditional_window_value(row, col));
     writeNumberColumn(store, sheet, col, 0, values, 0);
   }
-  const rule_count = CONDITIONAL_WINDOW_FORMULAS.length + 1;
-  const bounds = [0, 0, rows - 1, CONDITIONAL_WINDOW_COLS - 1];
-  store.setConditionalRules(
-    sheet,
-    Uint8Array.from([
-      ...CONDITIONAL_WINDOW_FORMULAS.map(() => CONDITIONAL_FORMULA_KIND),
-      CONDITIONAL_GREATER_KIND,
-    ]),
-    Uint32Array.from(Array.from({ length: rule_count }, () => bounds).flat()),
-    Float64Array.from([
-      ...CONDITIONAL_WINDOW_FORMULAS.map(() => 0),
-      CONDITIONAL_WINDOW_GREATER_THAN,
-    ]),
-    [...CONDITIONAL_WINDOW_FORMULAS, ""],
-    new Uint8Array(rule_count),
-    new Float64Array(0),
-    [],
-    // No rule lists areas beyond its bounds; an older engine ignores this.
-    new Uint32Array(rule_count),
-  );
+  setConditionalFormats(store, sheet, [
+    ...CONDITIONAL_WINDOW_FORMULAS.map((formula) => ({
+      areas: [`A1:CV${rows}`],
+      condition: { formula },
+    })),
+    {
+      areas: [`A1:CV${rows}`],
+      condition: { cellValue: { greater: CONDITIONAL_WINDOW_GREATER_THAN } },
+    },
+  ]);
   const cols = Uint32Array.from({ length: CONDITIONAL_WINDOW_COLS }, (_, col) => col);
   let packed: Uint8Array = new Uint8Array();
   return {

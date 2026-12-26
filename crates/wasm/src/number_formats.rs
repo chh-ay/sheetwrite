@@ -34,6 +34,14 @@ impl NumberFormatter {
             .ok_or_else(|| javascript_error("malformed table of number locales"))
     }
 
+    /// What the format `code` makes of a number: a decimal (0), a percentage
+    /// (1), a date (2) or only a time (3).
+    #[wasm_bindgen(js_name = numberForm)]
+    #[must_use]
+    pub fn number_form(&self, code: &str) -> u32 {
+        self.0.number_form(code)
+    }
+
     /// What a cell shows for a text in the format `code`.
     #[wasm_bindgen(js_name = showText)]
     #[must_use]
@@ -41,8 +49,9 @@ impl NumberFormatter {
         self.0.show_text(text, code)
     }
 
-    /// Reads texts as Excel reads them when they are typed into cells of
-    /// `locale`, empty for US English. They are parts of `text`: `spans`
+    /// Reads texts as Excel reads them when they are typed into cells in the
+    /// format `code`, empty for General, of `locale`, empty for US English.
+    /// They are parts of `text`: `spans`
     /// has where each starts and ends, in order. Two numbers for each: its kind (0 text, 1
     /// number, 2 boolean, 3 error, 4 formula) plus 8 times the place of its
     /// format in `entryFormats`; and its number, or 1 and 0 for TRUE and FALSE.
@@ -51,10 +60,11 @@ impl NumberFormatter {
         &self,
         text: &str,
         spans: &[u32],
+        code: &str,
         locale: &str,
     ) -> Result<Vec<f64>, JsError> {
         self.0
-            .read_entries(text, spans, locale, chosen_clock()?)
+            .read_entries(text, spans, &NumberFormat { code, locale }, chosen_clock()?)
             .ok_or_else(unknown_format)
     }
 

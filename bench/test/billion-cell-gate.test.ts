@@ -60,7 +60,7 @@ it("derives an exact failed artifact when a stated bound is exceeded", () => {
   ]);
 });
 
-it("rejects schema, geometry, traffic, residency, owner-sum and toolchain corruption", () => {
+it("rejects schema, geometry, traffic, residency and toolchain corruption", () => {
   expectRejections(copy, validateBillionCellBenchmark, [
     [(artifact) => artifact.scales.pop()],
     [(artifact) => (first_scenario(artifact).timing.samplesMs[0] = Number.NaN)],
@@ -93,13 +93,6 @@ it("rejects schema, geometry, traffic, residency, owner-sum and toolchain corrup
         resources.residentCells = first_scale(artifact).logicalCells;
       },
     ],
-    [
-      (artifact) => {
-        const { owners } = first_scenario(artifact).resources;
-        owners.push(structuredClone(must(owners[0], "owner")));
-      },
-    ],
-    [(artifact) => (first_scenario(artifact).resources.ownerSums.allocatedBytes += 1)],
     ...(["bunVersion", "typescriptVersion", "platform", "architecture"] as const).map(
       (field) => [(artifact: Artifact) => (artifact.toolchain[field] = "")] as const,
     ),

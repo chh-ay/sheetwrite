@@ -5,7 +5,6 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 
-use super::plan::text_bytes;
 use crate::eval::analysis::grouping::{compare_group_values, key_part, KeyPart};
 use crate::eval::{fold_case_into, Wildcard};
 use crate::float_text::NumberText;
@@ -78,21 +77,6 @@ impl PivotFilter {
                 .iter()
                 .any(|&index| compare_group_values(&self.keep[index], value).is_eq())
         })
-    }
-
-    pub(super) fn retained_bytes(&self) -> usize {
-        let bucket_entry = size_of::<Vec<usize>>() + 1;
-        let indices = |indices: &Vec<usize>| indices.capacity() * size_of::<usize>();
-        self.keep.capacity() * size_of::<Value>()
-            + text_bytes(&self.keep)
-            + self.buckets.capacity() * (size_of::<KeyPart>() + bucket_entry)
-            + self.buckets.values().map(indices).sum::<usize>()
-            + self.text_buckets.capacity() * (size_of::<String>() + bucket_entry)
-            + self
-                .text_buckets
-                .iter()
-                .map(|(text, bucket)| text.capacity() + indices(bucket))
-                .sum::<usize>()
     }
 }
 

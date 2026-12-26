@@ -14,7 +14,6 @@ use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::place::{read_shifted, reference_shift, shifted_cell, shifted_range};
 use crate::eval::{expand_let_reachable_ast, intersection_range, read_envelopes};
 use crate::formula_rewrite::{write_references, write_references_as, Spelling};
-use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::{shapes, InPlace, NameFacts, NameScope};
 use rustc_hash::FxBuildHasher;
@@ -1039,35 +1038,6 @@ impl FormulaEntry {
     ) -> bool {
         self.rewrite_ast(names, |ast| refresh_sheet_spans(ast, order, sheet_names))
     }
-
-    /// Heap allocations owned by this formula entry. The inline entry is
-    /// accounted by the workbook's formula slot array.
-    pub(crate) fn heap_memory_stats(&self, out: &mut MemoryOwnerStats) {
-        out.add_payload(self.source.len(), self.source.capacity());
-        out.add_payload(
-            self.reads
-                .cells
-                .len()
-                .saturating_mul(size_of::<AbsCellKey>()),
-            self.reads
-                .cells
-                .capacity()
-                .saturating_mul(size_of::<AbsCellKey>()),
-        );
-        out.add_payload(
-            self.reads
-                .ranges
-                .len()
-                .saturating_mul(size_of::<CellRange>()),
-            self.reads
-                .ranges
-                .capacity()
-                .saturating_mul(size_of::<CellRange>()),
-        );
-        if let Some(ast) = &self.ast {
-            ast.heap_memory_stats(out);
-        }
-    }
 }
 
 // The largest stored error code is `COUNT` (see `FormulaEntry::flags`), so it
@@ -1296,34 +1266,11 @@ impl StringStorage {
         self.lookup.shrink_to_fit();
     }
 
-    pub(crate) fn index_memory_stats(&self) -> MemoryOwnerStats {
-        let mut stats = MemoryOwnerStats::default();
-        stats.add_hash_table::<u64, InternSlot>(self.lookup.len(), self.lookup.capacity());
-
-        for slot in self.lookup.values() {
-            if let InternSlot::Many(ids) = slot {
-                stats.add_vec::<u32>(ids.len(), ids.capacity());
-            }
-        }
-
-        stats
-    }
-
     /// Lowers the collection threshold to its floor. A destructive bulk
     /// change can leave many dead strings, and no later growth may come to
     /// pass the old threshold.
     pub(crate) const fn request_collection(&mut self) {
         self.next_collection_bytes = STRING_COLLECTION_FLOOR_BYTES;
-    }
-}
-
-impl StringStorage {
-    pub(crate) fn memory_stats(&self) -> (MemoryOwnerStats, MemoryOwnerStats) {
-        let mut utf8 = MemoryOwnerStats::default();
-        utf8.add_vec::<u8>(self.bytes.len(), self.bytes.capacity());
-        let mut spans = MemoryOwnerStats::default();
-        spans.add_vec::<PoolSpan>(self.spans.len(), self.spans.capacity());
-        (utf8, spans)
     }
 }
 

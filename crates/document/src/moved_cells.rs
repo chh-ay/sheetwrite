@@ -33,6 +33,11 @@ pub(crate) trait FollowsCells: Clone {
     /// `tabs`. Its own sheet is.
     fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self>;
 
+    /// Where a drawing is; `None` for every other type.
+    fn anchor(&self) -> Option<&Anchor> {
+        None
+    }
+
     /// Whole again, if these are two parts of one object on two sheets.
     fn joined_with(&self, _part: &Self) -> Option<Self> {
         None
@@ -97,6 +102,10 @@ impl<T: FollowsCells> FollowsCells for Box<T> {
 
     fn joined_with(&self, part: &Self) -> Option<Self> {
         T::joined_with(self, part).map(Self::new)
+    }
+
+    fn anchor(&self) -> Option<&Anchor> {
+        T::anchor(self)
     }
 }
 

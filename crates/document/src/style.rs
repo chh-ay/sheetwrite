@@ -59,6 +59,7 @@ pub use problem::style_problem;
 pub use protection::CellProtection;
 pub use table::StyleId;
 pub use table::StyleTable;
+pub use table::CELL_FORMATS_MAX;
 
 use crate::record::record;
 

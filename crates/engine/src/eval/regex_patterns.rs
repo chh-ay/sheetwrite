@@ -7,7 +7,6 @@ use std::cell::{Cell, OnceCell};
 use std::rc::{Rc, Weak};
 
 use crate::calc::{Ast, Func};
-use crate::memory::MemoryOwnerStats;
 use crate::regular_expression::{compile, CompileError, Program, TooManySteps};
 use crate::types::{FormulaError, FormulaResult};
 
@@ -167,16 +166,6 @@ impl PatternIndex {
             self.bind(child);
             false
         });
-    }
-
-    /// Compiled programs are not counted.
-    pub(crate) fn add_memory_stats(&self, out: &mut MemoryOwnerStats) {
-        let bytes = size_of::<Self>();
-        out.add_payload(bytes, bytes);
-        out.add_vec::<IndexEntry>(self.entries.len(), self.entries.capacity());
-        for IndexEntry { text, .. } in &self.entries {
-            out.add_payload(text.len(), text.len());
-        }
     }
 
     fn bind_pattern(&mut self, arguments: &mut [Ast]) {

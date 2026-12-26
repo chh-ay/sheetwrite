@@ -13,7 +13,6 @@ import {
   type SheetwriteErrorCode,
   type SheetwriteErrorOperation,
 } from "../src/errors.js";
-import { decodeStoreMemoryStats } from "../src/resource-accounting.js";
 import { encodeRestoreBlock } from "../src/restore-block.js";
 import { createRowBridge } from "../src/row-bridge.js";
 import type { Workbook } from "../src/types/document.js";
@@ -177,7 +176,6 @@ describe("typed failures on public paths", () => {
         "invalid-operations",
         "transaction",
       ],
-      [() => decodeStoreMemoryStats([], null), "invalid-argument", "resource-diagnostics"],
       [
         () =>
           createSimpleGridInput({

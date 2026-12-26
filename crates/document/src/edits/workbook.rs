@@ -1,13 +1,16 @@
 use std::borrow::Cow;
 
-use sheetwrite_base::{Area, CellError, CellPos, Col, Lines, Row};
+use sheetwrite_base::{Area, CellError, CellPos, Lines};
 
+use crate::block_area::area_of_block;
 use crate::cell_block::{BlockSize, CellBlock};
-use crate::change::ChangeRefusal;
+use crate::change::{Change, ChangeRefusal};
 use crate::document::RowsToRemove;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::Permissions;
 use crate::edits::cell_input::CellInput;
+use crate::edits::copied_parts::CopiedStyles;
+use crate::edits::edit::FillRule;
 use crate::formula::{Formula, FormulaReferences};
 use crate::frozen_panes::FrozenPanes;
 use crate::ids::{ObjectId, SheetId};
@@ -87,6 +90,16 @@ pub enum NoTyping {
     NotHere,
     /// The number locale of a column that nobody has passed: `1,5` is another number in each.
     UnknownLocale(String),
+}
+
+/// What a copy of some cells takes along.
+#[derive(Clone, Debug)]
+pub struct CopiedCells {
+    pub content: CellBlock,
+    /// The style that each cell shows, also where that is the one of its column.
+    pub styles: StyleRuns,
+    /// For each column, the style that its cells without one of their own show.
+    pub column_styles: Vec<u32>,
 }
 
 /// Cells in which a typed text makes the same.
@@ -271,9 +284,17 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// in the cell. Cells that aren't loaded count as blank.
     fn first_content(&self, area: &SheetArea) -> Option<CellPos>;
 
-    /// Neither content of a cell, nor a note, a link or a merge that has all its cells
-    /// there.
+    /// Neither content of a cell, nor a sparkline, a note, a link or a merge that has all its
+    /// cells there.
     fn has_nothing(&self, area: &SheetArea) -> bool;
+
+    /// Whether an object of the type goes with the cells, as [`Objects::go_with`] says.
+    ///
+    /// [`Objects::go_with`]: crate::objects::Objects::go_with
+    fn has_object(&self, cells: &SheetArea, object_type: ObjectType) -> bool;
+
+    /// The numbers of the styles in this workbook. `None` where cells can't get styles.
+    fn add_styles(&self, styles: &[Style]) -> Option<Vec<u32>>;
 
     /// The rows in the order of the keys, without a header.
     ///
@@ -289,6 +310,30 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// The styles of the cells after a change of what they show, or without a style of
     /// their own. `None` where cells can't get styles.
     fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns>;
+
+    /// The cells are loaded. Without `is_values`, a cell that only shows a part of a spill
+    /// comes as blank. `None` where cells can't be copied.
+    fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells>;
+
+    /// What a fill of the target writes, down one column after the other, with `None` for a
+    /// cell that gets a copy of its source cell. `None` where cells can't be filled.
+    fn series_after(
+        &self,
+        source: Area,
+        copied: &CopiedCells,
+        target: Area,
+        rule: &FillRule,
+    ) -> Option<Vec<Option<CellInput<'static>>>>;
+
+    /// The styles of the cells after a paste of these. With `keeps_locks`, each cell
+    /// stays as locked as it is. `None` where cells can't get styles.
+    fn styles_after_paste(
+        &self,
+        sheet_id: &SheetId,
+        pasted: &StyleRuns,
+        parts: CopiedStyles,
+        keeps_locks: bool,
+    ) -> Option<StyleRuns>;
 
     /// The formula in cell `at` that says what `text` says in `written_at`.
     ///
@@ -340,14 +385,19 @@ pub trait EditableWorkbook: EditedWorkbook {
         Self: Sized;
 }
 
-/// `None` when it goes past Excel's last row or column.
-pub(crate) fn area_of_block(first: CellPos, size: BlockSize) -> Option<Area> {
-    let last_row = first.row.index().checked_add(size.rows.get() - 1)?;
-    let last_column = first.col.index().checked_add(size.columns.get() - 1)?;
-    let last = CellPos {
-        row: Row::new(last_row)?,
-        col: Col::new(last_column)?,
-    };
+/// A workbook in which edits are taken back.
+pub trait UndoableWorkbook: EditableWorkbook {
+    fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet>;
 
-    Some(Area::new(first, last))
+    /// Makes changes after those of earlier calls, asks, and takes them back. Nobody has
+    /// asked their locks.
+    ///
+    /// # Errors
+    ///
+    /// Why they can't be made.
+    fn on_trial<T>(
+        &mut self,
+        changes: &[Change],
+        ask: impl FnOnce(&Self) -> T,
+    ) -> Result<T, ChangeRefusal>;
 }

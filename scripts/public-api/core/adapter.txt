@@ -503,7 +503,6 @@ variable SHEETWRITE_ERROR_OPERATIONS
     "comment",
     "query",
     "row-bridge",
-    "resource-diagnostics",
     "hyperlink-activate",
     "picture-insert",
     "keyboard-configure",
@@ -595,7 +594,6 @@ class SheetwriteError
       | "query"
       | "render"
       | "renderer-worker"
-      | "resource-diagnostics"
       | "row-bridge"
       | "snapshot-allocate"
       | "snapshot-validate"

@@ -114,9 +114,8 @@ that does not import them does not contain them.
 
 A bad argument from your code that has no error class of its own has the code `invalid-argument`:
 simple columns (`create-grid`), row bridge options and row IDs
-(`row-bridge`), a custom `CellRenderer.dom()` result (`render`), store options
-(`store`) and resource reports (`resource-diagnostics`). A sheet ID that no
-sheet has is `not-found` with operation `store` and `context.sheet`. A limit
+(`row-bridge`), a custom `CellRenderer.dom()` result (`render`) and store options
+(`store`). A sheet ID that no sheet has is `not-found` with operation `store` and `context.sheet`. A limit
 override that is not a valid number is `invalid-limits` for transactions,
 snapshots, synchronization and IndexedDB loads.
 

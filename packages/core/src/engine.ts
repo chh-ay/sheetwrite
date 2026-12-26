@@ -166,6 +166,11 @@ export function isEngineLoaded(): boolean {
   return engine_instance !== undefined;
 }
 
+/** The size of an engine's WebAssembly memory. */
+export function memoryBytes(engine: defaultEngine.EngineInstance): number {
+  return engine.getMemory().buffer.byteLength;
+}
+
 export function engineGeneration(): number {
   return generation;
 }
@@ -379,7 +384,7 @@ export function onEngineFamilyFailure(
         "engine",
         errorMessage(
           "engine-family-failed",
-          `Sheetwrite: engine families failed to load: ${names.join(", ")}. Formulas that need them show #GETTING_DATA. Check that the page can reach the files in "families/" next to the engine's .wasm file. Sheetwrite tries again when the browser is back online and at the next edit.`,
+          `Sheetwrite: engine families failed to load: ${names.join(", ")}. Formulas that need them show #GETTING_DATA. Check that the page can reach the files in "families/" next to the engine's .wasm file, and that all are from one version of Sheetwrite. Sheetwrite tries again when the browser is back online and at the next edit.`,
         ),
         { cause, retryable: true },
       ),

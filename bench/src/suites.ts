@@ -109,7 +109,6 @@ export const BENCH_SUITES: readonly BenchSuite[] = [
     verify: "src/xlsx-bench.ts",
   },
   { name: "range", verify: "src/range-bench.ts" },
-  { name: "resource", verify: "src/resource-bench.ts" },
   { name: "datasource-prefetch", verify: "src/datasource-prefetch-bench.ts" },
   { name: "view-index", verify: "src/view-index-bench.ts" },
   {

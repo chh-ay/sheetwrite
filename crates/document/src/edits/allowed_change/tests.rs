@@ -29,7 +29,7 @@ fn nothing_is_changed_beyond_the_open_cells() {
     }
 }
 
-/// Recorded in Excel, but for the last two: a sheet that is protected as a whole, once for
+/// Recorded in Excel, but for the last three: a sheet that is protected as a whole, once for
 /// each permission that it gives.
 #[test]
 fn a_protected_sheet_says_which_settings_can_change() {
@@ -54,6 +54,7 @@ fn a_protected_sheet_says_which_settings_can_change() {
         (of_columns(r#"{"isHidden":true}"#), vec![columns]),
         (of_columns(r#"{"groupDepth":1}"#), vec![]),
         (r#"{"frozen":{"rowCount":2}}"#.to_owned(), all.to_vec()),
+        (of_rows(r#"{"format":{"font":{"bold":true}}}"#), vec![cells]),
         (
             of_columns(r#"{"format":{"font":{"bold":true}}}"#),
             vec![cells],

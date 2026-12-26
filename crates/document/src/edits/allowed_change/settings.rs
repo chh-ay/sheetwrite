@@ -166,6 +166,7 @@ const fn formats_rows(patch: &RowPatch) -> bool {
         is_hidden,
         group_depth: _,
         has_collapsed_group,
+        format: _,
     } = patch;
 
     height.is_some() || is_hidden.is_some() || has_collapsed_group.is_some()

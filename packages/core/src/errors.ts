@@ -103,7 +103,6 @@ export const SHEETWRITE_ERROR_OPERATIONS = [
   "comment",
   "query",
   "row-bridge",
-  "resource-diagnostics",
   "hyperlink-activate",
   "picture-insert",
   "keyboard-configure",

@@ -1,10 +1,10 @@
 use sheetwrite_document::{
     Alignment, Border, Borders, BuiltInFormat, CellProtection, Color, FileProblems, Fill, Font,
     FontName, FontSize, Gradient, GradientShape, Loss, NumberFormat, Pattern, PatternFill,
-    ProblemCode, Rgb, Style,
+    ProblemCode, Rgb, Style, CELL_FORMATS_MAX,
 };
 
-use super::{number_of_rotation, Use, CELL_FORMATS_MAX};
+use super::{number_of_rotation, Use};
 use crate::distinct_texts::DistinctTexts;
 use crate::file_words::FileWord;
 use crate::spreadsheet::spreadsheet_part;
@@ -20,15 +20,20 @@ const LOCAL_AMOUNTS: [u8; 8] = [5, 6, 7, 8, 41, 42, 43, 44];
 const USUAL_FONT: &str = "Calibri";
 const USUAL_FONT_POINTS: f64 = 11.0;
 
+/// Each number format, with its cells locked or not and their formulas hidden or not.
+const SIMPLIFIED_FORMATS_MAX: usize = (OWN_NUMBER_FORMATS_MAX + 164) * 4;
 /// From here on, a new format keeps only its number format, so that dates and amounts stay
-/// readable, and its protection. The rest up to [`CELL_FORMATS_MAX`] is for those.
-const WHOLE_FORMATS_MAX: usize = 64_000;
+/// readable, and its protection.
+const WHOLE_FORMATS_MAX: usize = CELL_FORMATS_MAX - SIMPLIFIED_FORMATS_MAX;
 const SIMPLIFIED: Loss<'static> = (
     ProblemCode::SimplifiedFormat,
     "The workbook has more cell formats than Excel can open. Some cells keep only their number \
-     format and protection, or no format.",
+     format and protection.",
 );
-const USUAL_FORMAT: u32 = 0;
+
+/// Recorded in Excel 16 in English: 206 different codes open, 207 don't. Microsoft's list of
+/// limits says 200 to 250, depending on the language.
+const OWN_NUMBER_FORMATS_MAX: usize = 206;
 
 /// The formats of a new workbook. Each gets its place when it is asked for, and all are written
 /// at the end.
@@ -36,6 +41,8 @@ const USUAL_FORMAT: u32 = 0;
 pub struct NewFormats {
     /// The codes of the workbook's own number formats.
     number_formats: DistinctTexts,
+    /// The codes for which there was no room.
+    replaced_number_formats: DistinctTexts,
     fonts: DistinctElements,
     fills: DistinctElements,
     borders: DistinctElements,
@@ -62,7 +69,7 @@ impl Default for NewFormats {
 }
 
 impl NewFormats {
-    /// `usual` is the format of cells that name none. Its place is [`USUAL_FORMAT`].
+    /// `usual` is the format of cells that name none. Its place is 0.
     #[must_use]
     pub fn new(usual: Style) -> Self {
         let mut fills = DistinctElements::new("fill");
@@ -78,6 +85,7 @@ impl NewFormats {
 
         let mut formats = Self {
             number_formats: DistinctTexts::default(),
+            replaced_number_formats: DistinctTexts::default(),
             fonts: DistinctElements::new("font"),
             fills,
             borders: DistinctElements::new("border"),
@@ -107,27 +115,54 @@ impl NewFormats {
             protection: whole.protection,
             ..Style::default()
         };
-        if self.count() < CELL_FORMATS_MAX {
-            self.add(&simplified)
-        } else {
-            self.find(&simplified).unwrap_or(USUAL_FORMAT)
-        }
+        self.add(&simplified)
     }
 
     /// The place of what a conditional format or a table style changes. There, "off" turns
     /// something off.
     pub fn place_of_change(&mut self, change: &Style) -> u32 {
-        let number_format = change.number_format.as_ref();
-        let id = number_format.map(|format| self.number_format_id(format));
-        self.changes.place_of(|tag| write_change(tag, change, id))
+        let number_format = change.number_format.clone().map(|format| self.kept(format));
+        let id = number_format
+            .as_ref()
+            .map(|format| self.number_format_id(format));
+        let kept = Style {
+            number_format,
+            ..change.clone()
+        };
+        self.changes.place_of(|tag| write_change(tag, &kept, id))
     }
 
     /// By what number the file knows a number format.
     pub fn number_format_id(&mut self, format: &NumberFormat) -> u32 {
-        match excel_number(format) {
+        match excel_number(&self.kept(format.clone())) {
             Ok(number) => number,
             Err(code) => FIRST_OWN_NUMBER_FORMAT + self.number_formats.index_of(code),
         }
+    }
+
+    /// `format`, or a similar one of Excel's if there is no room for it.
+    fn kept(&mut self, format: NumberFormat) -> NumberFormat {
+        let Err(code) = excel_number(&format) else {
+            return format;
+        };
+        if self.number_formats.len() < OWN_NUMBER_FORMATS_MAX
+            || self.number_formats.find(code).is_some()
+        {
+            return format;
+        }
+
+        if self.replaced_number_formats.find(code).is_none() {
+            self.replaced_number_formats.index_of(code);
+            let first = self.replaced_number_formats.iter().next().unwrap_or(code);
+            let message = format!(
+                "Excel can't open a workbook with more than {OWN_NUMBER_FORMATS_MAX} number \
+                 formats of its own. Cells with one of the others, from {first} on, show their \
+                 value in a similar format."
+            );
+            self.problems
+                .report((ProblemCode::SimplifiedFormat, &message), None);
+        }
+        NumberFormat::BuiltIn(BuiltInFormat::similar_to(code))
     }
 
     #[must_use]

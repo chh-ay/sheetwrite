@@ -82,9 +82,6 @@
   "maxExtremeEditSpeedup": 22020.408597930327,
   "targetSpeedup": 100,
   "meetsTarget": true,
-  "retainedBytesBeforePivot": 9465385,
-  "retainedBytesWithPivot": 13773657,
-  "retainedBytesPerPivot": 4308272,
   "status": [
     0,
     0,

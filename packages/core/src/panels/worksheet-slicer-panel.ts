@@ -6,7 +6,7 @@
 // transaction, so one undo takes it back.
 
 import { h } from "../dom.js";
-import { numberFormatDateKind } from "../number-format-kind.js";
+import { numberFormatDateKind } from "../number-texts.js";
 import { reportConnectionOps, slicerPivots, workbookSlicers } from "../slicers.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { ChartAnchor } from "../types/chart.js";

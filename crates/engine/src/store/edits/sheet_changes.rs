@@ -10,8 +10,8 @@ use sheetwrite_document::{
 };
 
 use super::made_changes::no_memory;
-use super::undo_record::cell_at;
 use crate::calc::invalidate_sheet_refs;
+use crate::cell_area::cell_at;
 use crate::convert::usize_from_u32;
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;

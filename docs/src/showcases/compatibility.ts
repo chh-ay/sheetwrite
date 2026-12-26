@@ -1,4 +1,4 @@
-import type { STORE_MEMORY_PROTOCOL_VERSION, XlsxWorkbookWarning } from "@sheetwrite/core";
+import type { XlsxWorkbookWarning } from "@sheetwrite/core";
 
 export type CompatibilityArea =
   | "formula"
@@ -78,7 +78,6 @@ export interface CompatibilityRecord {
   readonly importBehavior: string;
   readonly exportBehavior: string;
   readonly warningCode: CompatibilityWarningCode | null;
-  readonly lastVerifiedProtocolVersion: typeof STORE_MEMORY_PROTOCOL_VERSION;
 }
 
 const POI_COMMIT = "Apache POI commit 913c78891bd0cd20945b050c63abfb8c66c88009";
@@ -452,7 +451,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
       "Formula source is preserved and evaluated when every token is in the portable subset.",
     exportBehavior: "Canonical formula source is emitted to XLSX without cached-value fabrication.",
     warningCode: null,
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "formula.dynamic-arrays",
@@ -482,7 +480,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     exportBehavior:
       "A formula whose result is an array, or that reads a range as an array where Excel would intersect it, such as =SUM(A1:A3*B1:B3), is written as an Excel dynamic array with the xl/metadata.xml part; a grid export also writes the spill range and the values it shows. An @ that Excel would show anyway is left out; any other is written as _xlfn.SINGLE. AVG and POW are written as AVERAGE and POWER.",
     warningCode: "unsupported-feature",
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "formula.let",
@@ -507,7 +504,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     exportBehavior:
       "The exact formula source is preserved and emitted without a fabricated cached result.",
     warningCode: null,
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "formula.let-lambda",
@@ -535,7 +531,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     exportBehavior:
       "Native definedName elements keep formula names and scope, with Excel future-function and LAMBDA parameter prefixes and no fabricated cached result.",
     warningCode: null,
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "reference.cross-sheet-stable-id",
@@ -559,7 +554,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     exportBehavior:
       "References are rendered using the current canonical sheet name and quoting rules.",
     warningCode: null,
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "reference.external-workbook-links",
@@ -584,7 +578,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     exportBehavior:
       "Formulas are written back in the [n] form. An unchanged link part is written byte for byte, and a changed link is written from its saved values.",
     warningCode: "external-formula",
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "worksheet.lifecycle",
@@ -608,7 +601,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     exportBehavior:
       "Current Grid active state, ordinary visibility, and tab colors are emitted without mutating shared navigation history.",
     warningCode: null,
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "worksheet.very-hidden",
@@ -629,7 +621,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     importBehavior: "The visibility token is retained as host-only state.",
     exportBehavior: "The token is emitted when retained by the canonical workbook.",
     warningCode: null,
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "xlsx.basic-values",
@@ -650,7 +641,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     importBehavior: "Expected cells import with zero warnings.",
     exportBehavior: "Equivalent Sheetwrite scalar cells export through the optional XLSX package.",
     warningCode: null,
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "xlsx.rich-workbook",
@@ -676,7 +666,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     exportBehavior:
       "Canonical supported parts export. Other parts are written back only when they are of a retained kind (see the preserved-parts record).",
     warningCode: "rich-text",
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "xlsx.shared-formulas",
@@ -699,7 +688,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     exportBehavior:
       "Equivalent formulas export semantically, not byte-for-byte or record-for-record.",
     warningCode: "unsupported-feature",
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "validation.native-subset",
@@ -723,7 +711,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
       "Supported rules import; a dropped rule does not masquerade as a broader validation.",
     exportBehavior: "Rules emit native dataValidation records with their alerts and messages.",
     warningCode: "validation-loss",
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "table.native-subset",
@@ -749,7 +736,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     exportBehavior:
       "Canonical tables emit native worksheet relationships and table parts without fabricating unsupported features.",
     warningCode: "unsupported-feature",
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "xlsx.autofilter",
@@ -771,7 +757,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     importBehavior: "The range and each supported column filter import exactly.",
     exportBehavior: "The range and every condition round-trip exactly.",
     warningCode: "unsupported-feature",
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "xlsx.sort-state",
@@ -793,7 +778,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     importBehavior: "A worksheet sortState is kept as sheet metadata without re-sorting the rows.",
     exportBehavior: "Sort state is written natively for worksheets and tables.",
     warningCode: "unsupported-feature",
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "hyperlink.safe-subset",
@@ -818,7 +802,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     exportBehavior:
       "Safe external targets emit OPC relationships and internal targets emit stable worksheet locations.",
     warningCode: "hyperlink",
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "conditional-format.native-subset",
@@ -843,7 +826,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     exportBehavior:
       "Supported rules emit native differential styles and conditional-format records.",
     warningCode: "format-loss",
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "xlsx.charts",
@@ -867,7 +849,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     importBehavior: "Supported DrawingML charts become Sheet.charts.",
     exportBehavior: "Sheet.charts are written as native chart parts.",
     warningCode: "unsupported-feature",
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "xlsx.pivots",
@@ -890,7 +871,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     importBehavior: "Expressible pivots become definitions; the rest stay opaque with a warning.",
     exportBehavior: "Definitions are written as native pivot parts with a record-free cache.",
     warningCode: "unsupported-feature",
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "xlsx.data-model-queries",
@@ -911,7 +891,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     exportBehavior:
       "Relationships and measures stay in Sheetwrite metadata; queries become native Power Query parts when a codec is passed.",
     warningCode: "query-loss",
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "xlsx.dashboards",
@@ -930,7 +909,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     importBehavior: "Sheetwrite metadata restores the dashboard and its items.",
     exportBehavior: "Item values are written as cells at each item's box.",
     warningCode: "unsupported-feature",
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "xlsx.preserved-parts",
@@ -949,7 +927,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     importBehavior: "Retained part graphs are stored in workbook.xlsxSource.",
     exportBehavior: "Retained parts are written back byte for byte with a valid package.",
     warningCode: "unsupported-feature",
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "xlsx.slicers-timelines",
@@ -973,7 +950,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     exportBehavior:
       "Kept slicers and timelines are written back, renumbered to the saved file; dropped ones lose their drawing shapes.",
     warningCode: "unsupported-feature",
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "xlsx.advanced-unsupported",
@@ -992,7 +968,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     importBehavior: "Other unread parts have no checked result.",
     exportBehavior: "Sheetwrite does not fabricate these application parts.",
     warningCode: "unsupported-feature",
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "clipboard.delimited",
@@ -1016,7 +991,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     exportBehavior:
       "Only the selected/active rectangular data is emitted. Formula-like text is written as it is; CSV export puts `'` before it when `prefixFormulaLikeText` is set.",
     warningCode: null,
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "producer.microsoft-excel",
@@ -1042,7 +1016,6 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
       "The committed samples import as their records state. When separately supplied bytes match their recorded hashes, the scheduled check compares exact expected results and warnings; no such result exists in the default checkout.",
     exportBehavior: "No Excel resave claim is made until a maintainer records the Excel checks.",
     warningCode: PRODUCER_EVIDENCE_WARNING,
-    lastVerifiedProtocolVersion: 3,
   },
   {
     id: "producer.google-sheets",
@@ -1065,6 +1038,5 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
       "Separately supplied bytes may verify only the declared export when the file hash matches; missing bytes display unavailable status.",
     exportBehavior: "No Google Sheets import or resave behavior is claimed.",
     warningCode: PRODUCER_EVIDENCE_WARNING,
-    lastVerifiedProtocolVersion: 3,
   },
 ] as const;
