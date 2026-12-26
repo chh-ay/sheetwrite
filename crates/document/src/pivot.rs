@@ -8,13 +8,14 @@ mod problem;
 mod value;
 
 pub use field::ColumnOffset;
+pub use field::OneOrMorePivotItems;
 pub use field::PivotCalculation;
-pub use field::PivotCollapsedItems;
 pub use field::PivotField;
 pub use field::PivotFieldId;
 pub use field::PivotFieldSource;
 pub use field::PivotFields;
 pub use field::PivotFormula;
+pub use field::PivotItemChoice;
 pub use field::PivotItemName;
 pub use field::PivotItemNames;
 pub use field::PivotItems;

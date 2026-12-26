@@ -778,11 +778,7 @@ export async function openMovePivot(grid: Grid, sheet: SheetId, id: string): Pro
 export async function clearPivotFilters(grid: Grid, sheet: SheetId, id: string): Promise<void> {
   const context = await context_of(grid, sheet, id);
   if (context === null) return;
-  await commit(
-    context,
-    withoutFilters(context.pivot, (field) => pivotFieldItems(grid, context.pivot, field)),
-    "Clear Filters",
-  );
+  await commit(context, withoutFilters(context.pivot), "Clear Filters");
 }
 
 const RECOMMENDED = "Recommended PivotTables";
