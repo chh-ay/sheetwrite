@@ -151,7 +151,7 @@ pub use types::Value;
 pub use window::WindowView;
 pub use workbook::{
     Answer, Categories, CategoriesPlace, FormatPlace, Label, Missing, NoChartData, PlottedChart,
-    PlottedSeries, Workbook,
+    PlottedSeries, SourceProblem, Workbook,
 };
 
 #[must_use]

@@ -5,7 +5,7 @@ use sheetwrite_document::{
 
 use super::plotted_chart;
 use crate::store::CellStore;
-use crate::workbook::{Answer, Label, NoChartData, PlottedChart, PlottedSeries};
+use crate::workbook::{Answer, Label, NoChartData, PlottedChart, PlottedSeries, SourceProblem};
 
 const ALL: usize = usize::MAX;
 
@@ -118,7 +118,7 @@ fn a_cell_without_a_number_is_a_gap_or_zero_as_in_excel() {
     assert_eq!(series.values[..3], [Some(1.5), Some(2.5), Some(4.0)]);
     assert_eq!(series.values[3..], formulas);
     assert_eq!(series.name, None);
-    assert!(!series.has_lost_source);
+    assert_eq!(series.source_problem, None);
     assert_eq!(levels(&chart), [r##""Jan" "Feb" "Mar" "#N/A" -"##]);
 }
 
@@ -279,8 +279,34 @@ fn a_name_stands_for_its_cells() {
         assert_eq!(series.values, [Some(1.5), Some(2.5), Some(4.0)]);
         assert_eq!(name(series), [r#""Jan""#, r#""Feb""#]);
     }
-    assert!(chart.series[2].has_lost_source);
+    assert_eq!(chart.series[2].source_problem, Some(SourceProblem::Gone));
     assert_eq!(chart.series[2].values, []);
+}
+
+#[test]
+fn a_name_that_calculates_its_cells_is_not_gone() {
+    let mut store = store();
+    let answer = store.set_names(&[crate::NameInput {
+        name: "Moving",
+        scope: -1,
+        target: crate::NameTarget::Formula("=OFFSET(Data!$B$1,0,0,COUNT(Data!$B:$B),1)"),
+    }]);
+    assert!(answer.is_empty(), "{answer:?}");
+    let moving = r#"{"cells":{"name":"Moving"}}"#;
+    let series = [
+        format!(r#"{{"values":{moving},"name":{moving}}}"#),
+        format!(r#"{{"values":{moving},"name":{{"cells":{{"areas":[null]}}}}}}"#),
+    ];
+    put_series(&mut store, "column", &series);
+
+    let chart = plotted(&store, ALL);
+    let [moving, without_name] = &*chart.series else {
+        panic!("two series");
+    };
+    assert_eq!(moving.source_problem, Some(SourceProblem::NotCalculated));
+    assert_eq!(moving.name, Some(Vec::new()));
+    assert_eq!(moving.values, []);
+    assert_eq!(without_name.source_problem, Some(SourceProblem::Gone));
 }
 
 #[test]
@@ -307,8 +333,9 @@ fn a_series_stays_without_its_cells() {
     put_series(&mut store, "column", &series);
 
     let chart = plotted(&store, ALL);
-    let lost: Vec<_> = chart.series.iter().map(|own| own.has_lost_source).collect();
-    assert_eq!(lost, [true, true, true, false]);
+    let problems = chart.series.iter().map(|own| own.source_problem);
+    let gone = Some(SourceProblem::Gone);
+    assert_eq!(problems.collect::<Vec<_>>(), [gone, gone, gone, None]);
     assert_eq!(name(&chart.series[1]), [r##""#REF!""##]);
     assert_eq!(name(&chart.series[3]), [r#""All""#]);
     assert_eq!(chart.series[3].point_count, 12);

@@ -45,6 +45,24 @@ use super::{address_text, sheet_envelopes, EvalAt, EvalPass};
 const OFFSET_MIN_ARGS: usize = 3;
 const OFFSET_MAX_ARGS: usize = 5;
 
+/// What [`CellStore::named_cells`] finds.
+#[derive(Clone, Copy)]
+pub(crate) enum NamedCells {
+    Range(CellRange),
+    /// Its formula has to be calculated first, as with `OFFSET`.
+    Calculated,
+    NoSuchName,
+}
+
+impl NamedCells {
+    const fn range(self) -> Option<CellRange> {
+        match self {
+            Self::Range(range) => Some(range),
+            Self::Calculated | Self::NoSuchName => None,
+        }
+    }
+}
+
 /// Where a call sits in the tree that the formula-cell rewrite walks.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum RewriteScope {
@@ -607,7 +625,7 @@ impl CellStore {
         } else {
             converted = match r1c1_to_a1(&text, current_formula_origin().unwrap_or_default()) {
                 Ok(converted) => converted,
-                Err(error) => return self.named_cells(&text, sheet).ok_or(error),
+                Err(error) => return self.named_cells(&text, sheet).range().ok_or(error),
             };
             &converted
         };
@@ -634,12 +652,17 @@ impl CellStore {
             .ast
             .as_ref()
             .and_then(|ast| read_shifted((0, 0), || range_from_ast(ast, self.name_scope(sheet))))
-            .or_else(|| self.named_cells(source, sheet))
+            .or_else(|| self.named_cells(source, sheet).range())
             .ok_or(FormulaError::Ref)
     }
 
-    /// The one range that a typed name stands for, such as `Total` or `'Q1 Sales'!Total`.
-    pub(crate) fn named_cells(&self, text: &str, formula_sheet: SheetHandle) -> Option<CellRange> {
+    /// What a typed name stands for, such as `Total` or `'Q1 Sales'!Total`.
+    pub(crate) fn named_cells(&self, text: &str, formula_sheet: SheetHandle) -> NamedCells {
+        self.found_name(text, formula_sheet)
+            .unwrap_or(NamedCells::NoSuchName)
+    }
+
+    fn found_name(&self, text: &str, formula_sheet: SheetHandle) -> Option<NamedCells> {
         let (sheet, name) = match text.rsplit_once('!') {
             Some((qualifier, name)) => {
                 let unquoted = qualifier
@@ -653,8 +676,14 @@ impl CellStore {
         let (row, column) = current_formula_origin().unwrap_or_default();
         let entry = self.parse_formula_entry(name, sheet, row, column);
         match entry.ast.as_ref()? {
-            Ast::Structured(_) => range_from_ast(entry.ast.as_ref()?, self.name_scope(sheet)),
-            Ast::DefinedName(used, _) => self.name_scope(sheet).read(*used).range(),
+            Ast::Structured(_) => {
+                range_from_ast(entry.ast.as_ref()?, self.name_scope(sheet)).map(NamedCells::Range)
+            }
+            Ast::DefinedName(used, _) => {
+                let name = self.name_scope(sheet).read(*used);
+                let calculated = || name.formula().map(|_| NamedCells::Calculated);
+                name.range().map(NamedCells::Range).or_else(calculated)
+            }
             Ast::Num(_)
             | Ast::Str(_)
             | Ast::Bool(_)

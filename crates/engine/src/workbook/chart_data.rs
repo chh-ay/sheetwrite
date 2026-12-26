@@ -11,10 +11,11 @@ use sheetwrite_document::{
 use super::answer::{Answer, Missing};
 use super::plotted_chart::{
     Categories, CategoriesPlace, FormatPlace, Label, NoChartData, PlottedChart, PlottedSeries,
+    SourceProblem,
 };
 use crate::cell_area::area_between;
 use crate::convert::{u32_from_usize, u64_from_usize, usize_from_u32};
-use crate::eval::settled_cell_value;
+use crate::eval::{settled_cell_value, NamedCells};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, Value};
@@ -97,7 +98,7 @@ struct ChartReader<'s> {
 #[derive(Default)]
 struct SourceCells {
     areas: Vec<PlacedArea>,
-    is_lost: bool,
+    problem: Option<SourceProblem>,
 }
 
 impl SourceCells {
@@ -123,17 +124,18 @@ impl ChartReader<'_> {
         chart_type: ChartType,
         known: &mut Vec<(CategorySource<'c>, Categories)>,
     ) -> PlottedSeries {
-        let (name, lost_name) = self.name(series.name.as_ref());
+        let (name, name_problem) = self.name(series.name.as_ref());
         let cells = self.cells_of_source(&series.values);
         let mut values = Vec::new();
         let mut value_formats = Vec::new();
-        let mut lost_categories = false;
+        let mut categories_problem = None;
 
         let point_count = if let SeriesSource::Values(typed) = &series.values {
             let general = self.place_of(None);
             for value in typed.as_slice().iter().take(self.most_points) {
                 values.push(value.as_ref().map(|point| match point {
                     SeriesValue::Number(number) => number.get(),
+                    // As a text in a cell; for a typed one, this isn't recorded in Excel.
                     SeriesValue::Text(_) => 0.0,
                 }));
                 value_formats.push(general);
@@ -149,7 +151,7 @@ impl ChartReader<'_> {
 
         let categories = series.categories.as_ref().map(|source| {
             let labels = self.cells_of_source(source);
-            lost_categories = labels.is_lost;
+            categories_problem = labels.problem;
             let lines = level_lines(chart_type, &cells, &labels);
             let place = known.iter().position(|(from, _)| *from == (source, lines));
             CategoriesPlace(place.unwrap_or_else(|| {
@@ -167,31 +169,31 @@ impl ChartReader<'_> {
             number_locale: self.locale_of(&cells),
             categories,
             point_count,
-            has_lost_source: cells.is_lost || lost_name || lost_categories,
+            source_problem: cells.problem.max(name_problem).max(categories_problem),
         }
     }
 
-    /// And whether its cells are lost, which shows their error, as in Excel's legend.
-    fn name(&mut self, name: Option<&SeriesName>) -> (Option<Vec<Label>>, bool) {
+    /// Without its cells, it shows their error, as in Excel's legend.
+    fn name(&mut self, name: Option<&SeriesName>) -> (Option<Vec<Label>>, Option<SourceProblem>) {
         let cells = match name {
-            None => return (None, false),
+            None => return (None, None),
             Some(SeriesName::Text(text)) => {
                 let label = self.typed_label(ScalarValue::Text(shortened(text.as_str())));
-                return (Some(vec![label]), false);
+                return (Some(vec![label]), None);
             }
             Some(SeriesName::Cells(reference)) => self.cells_of(reference),
         };
-        if cells.is_lost {
+        if cells.problem == Some(SourceProblem::Gone) {
             let error = FormulaError::Ref.shown_text();
             let label = self.typed_label(ScalarValue::Text(shortened(error)));
-            return (Some(vec![label]), true);
+            return (Some(vec![label]), cells.problem);
         }
 
         let mut parts = Vec::new();
         self.read_areas(&cells.areas, NAME_CELL_COUNT_MAX, |value, format| {
             parts.extend(to_label(&value, format));
         });
-        (Some(parts), false)
+        (Some(parts), cells.problem)
     }
 
     fn categories(
@@ -254,31 +256,37 @@ impl ChartReader<'_> {
     }
 
     fn cells_of(&self, reference: &CellReference) -> SourceCells {
-        let found: Vec<_> = match reference {
+        let found: Vec<Result<PlacedArea, SourceProblem>> = match reference {
             CellReference::Areas(areas) => {
                 let on_sheets = areas.as_slice().iter().map(|source| {
                     let SheetArea { sheet_id, area } = source.as_ref()?;
                     Some((self.store.tabs.with_id(sheet_id)?, *area))
                 });
-                on_sheets.collect()
+                on_sheets
+                    .map(|place| place.ok_or(SourceProblem::Gone))
+                    .collect()
             }
             CellReference::Name(name) => {
-                let named = self.store.named_cells(name.as_str(), self.sheet);
-                vec![named.and_then(|range| {
-                    let first = (range.row_start, range.col_start);
-                    let area = area_between(first, (range.row_end, range.col_end))?;
-                    Some((range.sheet, area))
-                })]
+                vec![match self.store.named_cells(name.as_str(), self.sheet) {
+                    NamedCells::Range(range) => {
+                        let first = (range.row_start, range.col_start);
+                        area_between(first, (range.row_end, range.col_end))
+                            .map(|area| (range.sheet, area))
+                            .ok_or(SourceProblem::Gone)
+                    }
+                    NamedCells::Calculated => Err(SourceProblem::NotCalculated),
+                    NamedCells::NoSuchName => Err(SourceProblem::Gone),
+                }]
             }
         };
 
-        let is_lost = found.iter().any(Option::is_none);
+        let problem = found.iter().filter_map(|place| place.err()).max();
         let on_sheets = found.into_iter().flatten();
         SourceCells {
             areas: on_sheets
                 .filter_map(|(sheet, area)| self.on_sheet(sheet, area))
                 .collect(),
-            is_lost,
+            problem,
         }
     }
 

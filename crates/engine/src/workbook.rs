@@ -15,6 +15,7 @@ mod plotted_chart;
 pub use answer::{Answer, Missing};
 pub use plotted_chart::{
     Categories, CategoriesPlace, FormatPlace, Label, NoChartData, PlottedChart, PlottedSeries,
+    SourceProblem,
 };
 
 /// Whoever wants to change it says what they want, never which cells to write: locks,

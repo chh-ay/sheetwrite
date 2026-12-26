@@ -146,6 +146,7 @@ use read_size::ReadSize;
 
 pub use recompute::SpillHolderChange;
 pub(crate) use recompute::Waves;
+pub(crate) use reference::NamedCells;
 use reference::{RewriteAt, RewriteScope};
 pub(crate) use settled_columns::SettledStore;
 pub(crate) use settled_columns::INDEX_ENTRY_BYTES;

@@ -47,8 +47,16 @@ pub struct PlottedSeries {
     /// More than there are in `values` when the reader asked for fewer. Rows and columns after
     /// the sheet's last stored ones don't count.
     pub point_count: u64,
-    /// A source was deleted, or it is a name that isn't one range.
-    pub has_lost_source: bool,
+    /// Of the name, the values or the categories, the worst one.
+    pub source_problem: Option<SourceProblem>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SourceProblem {
+    /// A name whose formula calculates the cells, such as `OFFSET`. Nobody calculates it yet.
+    NotCalculated,
+    /// The cells were deleted, or the name doesn't exist.
+    Gone,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
