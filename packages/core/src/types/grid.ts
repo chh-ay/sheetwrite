@@ -41,7 +41,12 @@ import type {
 import type { Notice, NoticeOptions, ProgressOptions, ProgressTask } from "./notice.js";
 import type { PaintedStyle } from "./painted-style.js";
 import type { PictureRef, SheetPicture } from "./picture.js";
-import type { PivotDefinition, PivotResultView, PivotSourceField } from "./pivot.js";
+import type {
+  PivotDefinition,
+  PivotItemChoice,
+  PivotResultView,
+  PivotSourceField,
+} from "./pivot.js";
 import type { Problem } from "./problem.js";
 import type { CellRenderer, Theme } from "./render.js";
 import type { SheetSlicer } from "./slicer.js";
@@ -2093,12 +2098,13 @@ export interface Grid extends Disposable {
   removeSlicer(id: string): ApplyTransactionResult;
   /**
    * Select items of slicer `id` on every PivotTable it filters, or days of
-   * a timeline, as one undo entry: the items to keep for a slicer, the first
-   * and last day serials for a timeline, or `null` for Clear Filter.
+   * a timeline, as one undo entry: `only` some items or `allBut` some for a
+   * slicer, the first and last day serials for a timeline, or `null` for
+   * Clear Filter.
    */
   setSlicerSelection(
     id: string,
-    selection: readonly CellScalar[] | { start: number; end: number } | null,
+    selection: PivotItemChoice | { start: number; end: number } | null,
   ): ApplyTransactionResult;
   /**
    * Show `panel` on the grid's right edge and shrink the cells to make room;

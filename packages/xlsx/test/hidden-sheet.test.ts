@@ -83,6 +83,31 @@ describe("the hidden sheet of an XLSX file", () => {
     ]);
   });
 
+  // Made by 0.8.1 as well: a locked header, four pivots with a filter, and a dashboard with two slicers.
+  it("keeps the locks, pivot filters and slicers that 0.8 kept there", async () => {
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const file = new URL("../../../test/fixtures/pivot-filters-by-0.8.1.xlsx", import.meta.url);
+    const imported = await backend.fromXlsxWorkbook(await Bun.file(file).bytes(), {
+      onWarning: on_warning,
+    });
+
+    const [data, report, board] = imported.sheets;
+    expect(data?.protectedRanges).toMatchObject([{ id: "lock" }]);
+    // 0.8 kept these two only in its hidden sheet. Excel has no filter without any item.
+    const filters_of = (id: string) => report?.pivots?.find((pivot) => pivot.id === id)?.filters;
+    expect(filters_of("hidden")).toEqual([{ field: 1, only: ["Pen"] }]);
+    expect(filters_of("none")).toEqual([{ field: 1 }]);
+    expect(filters_of("some")).toEqual([{ field: 1, only: ["Pen"] }]);
+    expect(board?.dashboard?.items).toMatchObject([{ id: "s1" }, { id: "s2", selected: ["Pen"] }]);
+    expect(board?.dashboard?.items[0]).not.toHaveProperty("selected");
+    const about_empty =
+      "PivotTables and slicers whose filter kept no item, saved by Sheetwrite 0.8";
+    expect(warnings.filter(({ message }) => message.startsWith(about_empty))).toMatchObject([
+      { sheet: "Report", message: `${about_empty}, show all items now: 1` },
+      { sheet: "Board", message: `${about_empty}, show all items now: 1` },
+    ]);
+  });
+
   it("gives rules back what a file has no word for, also after another save", async () => {
     const imported = await backend.fromXlsxWorkbook(await file_of_0_8());
     const again = await backend.fromXlsxWorkbook(await backend.toXlsxWorkbook(imported));

@@ -386,17 +386,17 @@ class ExcelPivotReader {
     }
     if (selected.length === 0) return undefined;
     const kept = await this.keep_list(field, selected);
-    return typeof kept === "string" ? kept : { field, values: kept };
+    return typeof kept === "string" ? kept : { field, only: kept };
   }
 
-  /** A report filter: one member, the members a multiple selection keeps, or every value at (All). */
+  /** A report filter: one member, the members a multiple selection keeps, or "(All)". */
   private async page_filter(page: XmlElement, field: number): Promise<PivotFilter | string> {
     const parts = name_parts(decoded_attribute(page, "name") ?? "");
     const last = parts?.at(-1);
     if (parts?.length !== 3 || last === undefined) return "a report filter names a level";
     if (last.isKey) {
       const kept = await this.keep_list(field, [last.text]);
-      return typeof kept === "string" ? kept : { field, values: kept };
+      return typeof kept === "string" ? kept : { field, only: kept };
     }
     const hierarchy = children_of(this.table, "pivotHierarchies", "pivotHierarchy")[
       Number(xmlAttribute(page, "hier") ?? -1)
@@ -410,13 +410,10 @@ class ExcelPivotReader {
         keys.push(key.text);
       }
       const kept = await this.keep_list(field, keys);
-      return typeof kept === "string" ? kept : { field, values: kept };
+      return typeof kept === "string" ? kept : { field, only: kept };
     }
-    const ref = this.fields[field];
-    const all = ref === undefined ? undefined : await this.model.values(ref);
-    return all === undefined || all.length === 0
-      ? "a report filter shows every item of a column Sheetwrite does not hold"
-      : { field, values: [...all] };
+    // `[Table].[Column].[All]` without members (verified in Excel 16.0.20625).
+    return { field };
   }
 
   /** Why a pivot hierarchy carries more than the writer writes. */
