@@ -13,6 +13,7 @@ pub(crate) mod live_bytes;
 pub(crate) mod support;
 
 mod cell_shift;
+pub(crate) mod challenge_order;
 mod chains;
 mod circular;
 mod external_reference;
