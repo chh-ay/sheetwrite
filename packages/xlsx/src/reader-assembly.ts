@@ -52,9 +52,14 @@ function snapshot_columns(
   assertResource(context, "maxColumnsPerSheet", column_count);
   const columns: Column[] = [];
   const keys = new Set<string>();
+  // The saved keys first, as a new column further left would take one of them.
+  const saved_keys = Array.from({ length: column_count }, (_, col) => {
+    const saved = meta?.columns[col];
+    return saved && claimColumnKey(saved.key, keys);
+  });
   for (let col = 0; col < column_count; col++) {
     const meta_column = meta?.columns[col];
-    const key = claimColumnKey(meta_column?.key ?? `column${col + 1}`, keys);
+    const key = saved_keys[col] ?? claimColumnKey(`column${col + 1}`, keys);
     const native_column = columnFromParsed(source, styles, col, key);
     if (!meta_column) {
       columns.push(native_column);

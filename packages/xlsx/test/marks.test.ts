@@ -155,6 +155,30 @@ describe("marks of Sheetwrite's own data", () => {
     expect(warnings).toEqual([]);
   });
 
+  it("keep the key of a column that looks like a new column's", async () => {
+    const amounts = sheet("s", "Orders", [["a", "b", "c"]]);
+    amounts.columns = [
+      { key: "column1", header: "A", width: 75 },
+      { key: "column2", header: "Amount", width: 75 },
+      { key: "column3", header: "C", width: 75 },
+    ];
+    const written = await backend.toXlsxWorkbook(book([amounts]));
+    for (const [place, keys] of [
+      // A column was inserted before it.
+      ["$C:$C", ["column1", "column2_2", "column2"]],
+      // It was cut to the left.
+      ["$A:$A", ["column2", "column2_2", "column3"]],
+    ] as const) {
+      const { workbook, lost } = await read(
+        saved_by_another(written, (xml) => xml.replace("Orders!$B:$B", `Orders!${place}`)),
+      );
+      const columns = workbook.sheets[0]?.columns ?? [];
+      expect(columns.map(({ key }) => key)).toEqual([...keys]);
+      expect(columns.find(({ key }) => key === "column2")?.header).toBe("Amount");
+      expect(lost).toEqual([]);
+    }
+  });
+
   it("name a lock whose cells were deleted, and keep the rest of it", async () => {
     const written = await backend.toXlsxWorkbook(book([orders()]));
     for (const gone of ["Orders!#REF!", "#REF!"]) {
