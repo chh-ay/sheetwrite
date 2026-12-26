@@ -251,8 +251,8 @@ impl EditedWorkbook for FileEdits<'_> {
         &self,
         _operation: CopyOperation,
         _operands: &[Operands<'_>],
-    ) -> Option<Vec<Option<CellInput<'static>>>> {
-        None
+    ) -> Vec<Option<CellInput<'static>>> {
+        Vec::new()
     }
 
     fn series_after(
@@ -275,8 +275,8 @@ impl EditedWorkbook for FileEdits<'_> {
         None
     }
 
-    fn styles_when_emptied(&self, _cells: &SheetArea) -> Option<StyleRuns> {
-        None
+    fn styles_when_emptied(&self, _cells: &SheetArea) -> Vec<Option<u32>> {
+        Vec::new()
     }
 
     fn formula_at<'t>(

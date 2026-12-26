@@ -299,17 +299,18 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// comes as blank. `None` where cells can't be copied.
     fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells>;
 
-    /// What the cells hold, with formulas as texts. `None` where a paste can't ask that.
+    /// What the cells hold, with formulas as texts. `None` when a block of them can't be
+    /// made, such as without the memory for it.
     fn content_of(&self, cells: &SheetArea) -> Option<CellBlock>;
 
     /// The result for each pair, or the number on the right where there is no left side.
     /// `None` for a pair whose right side is no number, although a text can be one and a
-    /// blank counts as 0. `None` for all where cells can't be calculated.
+    /// blank counts as 0.
     fn calculated(
         &self,
         operation: CopyOperation,
         operands: &[Operands<'_>],
-    ) -> Option<Vec<Option<CellInput<'static>>>>;
+    ) -> Vec<Option<CellInput<'static>>>;
 
     /// What a fill of the target writes, down one column after the other, with `None` for a
     /// cell that gets a copy of its source cell. `None` where cells can't be filled.
@@ -331,9 +332,9 @@ pub trait EditedWorkbook: ProtectedWorkbook {
         keeps_locks: bool,
     ) -> Option<StyleRuns>;
 
-    /// What the cells need to keep their locks when a cut empties them. `None` where cells
-    /// can't get styles.
-    fn styles_when_emptied(&self, cells: &SheetArea) -> Option<StyleRuns>;
+    /// The style that each cell needs to keep its lock when a cut empties it, down one
+    /// column after the other. `None` for a cell that needs none.
+    fn styles_when_emptied(&self, cells: &SheetArea) -> Vec<Option<u32>>;
 
     /// The formula in cell `at` that says what `text` says in `written_at`.
     ///

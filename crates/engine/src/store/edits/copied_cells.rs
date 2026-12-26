@@ -78,18 +78,18 @@ impl CellStore {
     }
 
     /// Only a cell whose lock differs from that beneath it needs a format.
-    pub(super) fn styles_when_emptied(&mut self, cells: &SheetArea) -> Option<StyleRuns> {
+    pub(super) fn styles_when_emptied(&mut self, cells: &SheetArea) -> Vec<Option<u32>> {
         let mut after = Vec::new();
         for column in columns_of(cells.area) {
             for alike in self.looks(cells, column) {
                 let (none, whole) = (StyleId::NOT_LISTED, CopiedStyles::Whole);
-                let style = self.pasted_style(none, alike.look, whole, true)?;
-                let needed = (style != none).then(|| style.number());
+                let style = self.pasted_style(none, alike.look, whole, true);
+                let needed = style.filter(|own| *own != none).map(StyleId::number);
                 after.extend(cells_of(alike.area).map(|_| needed));
             }
         }
 
-        StyleRuns::new(cells.area, after)
+        after
     }
 
     /// `None` for a number that this workbook hasn't given.

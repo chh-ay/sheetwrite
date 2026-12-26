@@ -342,9 +342,9 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         &self,
         operation: CopyOperation,
         operands: &[Operands<'_>],
-    ) -> Option<Vec<Option<CellInput<'static>>>> {
+    ) -> Vec<Option<CellInput<'static>>> {
         let results = operands.iter().map(|pair| calculated(operation, pair));
-        Some(results.collect())
+        results.collect()
     }
 
     fn series_after(
@@ -367,7 +367,7 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read_results(|store| store.styles_after_paste(sheet_id, pasted, parts, keeps_locks))
     }
 
-    fn styles_when_emptied(&self, cells: &SheetArea) -> Option<StyleRuns> {
+    fn styles_when_emptied(&self, cells: &SheetArea) -> Vec<Option<u32>> {
         self.read_results(|store| store.styles_when_emptied(cells))
     }
 
