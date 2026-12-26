@@ -2,6 +2,7 @@
 //! and columns come first: written back in other rows, every cell below an inserted one
 //! would change, and nobody else could undo what they did there.
 
+use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, Axis, CellPos, Shift};
 use sheetwrite_document::{
     BlockParts, CellOffset, Change, ChangeRefusal, KeptLines, SheetArea, SheetId, StyleId,
@@ -13,6 +14,7 @@ use super::held_cells::cells_of;
 use super::made_changes::no_memory;
 use crate::cell_area::area_between;
 use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
 /// The cells that are read and compared together.
@@ -34,18 +36,16 @@ impl CellStore {
         kept: &[KeptLines],
     ) -> Result<Vec<Change>, ChangeRefusal> {
         let count_in = |workbook: &Self| {
-            let sheet = workbook.tabs.with_id(sheet_id);
-            let sheet = sheet.ok_or_else(|| ChangeRefusal::NoSuchSheet(sheet_id.clone()))?;
-            let cells = &workbook.sheets[sheet].cells;
+            let cells = &workbook.sheets[workbook.handle_of(sheet_id)?].cells;
             Ok(u32_from_usize(match axis {
                 Axis::Row => cells.row_count(),
                 Axis::Column => cells.n_cols(),
             }))
         };
 
-        let edits = KeptLines::way_back(kept, axis, count_in(self)?, count_in(version)?);
-        let edits = edits.ok_or(ChangeRefusal::NotMadeHere)?.into_iter();
-        let changes = edits.map(|edit| Change::Shift {
+        let edits = KeptLines::way_back(kept, axis, count_in(self)?, count_in(version)?)
+            .ok_or(ChangeRefusal::NotMadeHere)?;
+        let changes = edits.into_iter().map(|edit| Change::Shift {
             sheet: sheet_id.clone(),
             shift: Shift::Lines(edit),
         });
@@ -76,6 +76,12 @@ impl CellStore {
         Ok(changes)
     }
 
+    fn handle_of(&self, sheet_id: &SheetId) -> Result<SheetHandle, ChangeRefusal> {
+        self.tabs
+            .with_id(sheet_id)
+            .ok_or_else(|| ChangeRefusal::NoSuchSheet(sheet_id.clone()))
+    }
+
     /// For each style of `version`, by its number there, the number of the same style here.
     fn own_styles_of(&mut self, version: &Self) -> Vec<u32> {
         let listed = version.styles.formats();
@@ -86,9 +92,7 @@ impl CellStore {
 
     /// Whole rows, from the first to the last.
     fn pieces_of(&self, sheet_id: &SheetId) -> Result<Vec<Area>, ChangeRefusal> {
-        let sheet = self.tabs.with_id(sheet_id);
-        let sheet = sheet.ok_or_else(|| ChangeRefusal::NoSuchSheet(sheet_id.clone()))?;
-        let cells = &self.sheets[sheet].cells;
+        let cells = &self.sheets[self.handle_of(sheet_id)?].cells;
         let (row_count, column_count) = (cells.row_count(), cells.n_cols());
         let Some(last_column) = column_count.checked_sub(1).map(u32_from_usize) else {
             return Ok(Vec::new());
@@ -120,12 +124,12 @@ impl CellStore {
         }
 
         let read = |workbook: &Self| {
-            let sheet = workbook.tabs.with_id(&cells.sheet_id);
-            let sheet = sheet.ok_or_else(|| ChangeRefusal::NoSuchSheet(cells.sheet_id.clone()))?;
-            let block = workbook.block_before(sheet, cells.area, BlockParts::ContentAndStyles);
-            block.map(|block| (sheet, block)).map_err(no_memory)
+            let sheet = workbook.handle_of(&cells.sheet_id)?;
+            workbook
+                .block_before(sheet, cells.area, BlockParts::ContentAndStyles)
+                .map_err(no_memory)
         };
-        let ((_, now), (there, then)) = (read(self)?, read(version)?);
+        let (now, then) = (read(self)?, read(version)?);
         let windows = (Window::new(&now, &[]), Window::new(&then, own_styles));
         let (Some(window), Some(earlier)) = windows else {
             return Err(ChangeRefusal::NotMadeHere);
@@ -138,15 +142,17 @@ impl CellStore {
             first,
         };
         let last = cells.area.last();
-        let sheet = Sheet::of_both(last.row.index() + 1, last.col.index() + 1);
-        let found = sheet.compare(&piece, Some(&earlier), 0, usize::MAX);
-        let found = found.ok_or(ChangeRefusal::NotMadeHere)?.list;
+        let differing = Sheet::of_both(last.row.index() + 1, last.col.index() + 1)
+            .compare(&piece, Some(&earlier), 0, usize::MAX)
+            .ok_or(ChangeRefusal::NotMadeHere)?
+            .list;
 
+        let there = version.handle_of(&cells.sheet_id)?;
         let mut changes = Vec::new();
         let has_other_content = |difference: sheetwrite_history::Difference| {
             difference.value || difference.formula || difference.presence.is_some()
         };
-        let places: Vec<CellPos> = found
+        let places: Vec<CellPos> = differing
             .iter()
             .filter(|change| has_other_content(change.difference))
             .map(|change| change.cell)
@@ -159,31 +165,26 @@ impl CellStore {
             });
         }
 
-        let restyled = found.iter().filter(|change| change.difference.style);
-        let corners = restyled.fold(None, |around: Option<[u32; 4]>, change| {
-            let (row, column) = (change.cell.row.index(), change.cell.col.index());
-            let [top, left, bottom, right] = around.unwrap_or([row, column, row, column]);
-            Some([
-                top.min(row),
-                left.min(column),
-                bottom.max(row),
-                right.max(column),
-            ])
-        });
-        let around = corners
-            .and_then(|[top, left, bottom, right]| area_between((top, left), (bottom, right)));
-        if let Some(area) = around {
-            let data = &version.sheets[there].cells;
-            let styles = cells_of(area).map(|(row, column)| {
+        let data = &version.sheets[there].cells;
+        let restyled = differing.iter().filter(|change| change.difference.style);
+        let styles = restyled
+            .map(|change| {
+                let (row, column) = (change.cell.row.index(), change.cell.col.index());
                 let index = data.index(usize_from_u32(row), usize_from_u32(column));
                 own_styles
                     .get(usize_from_u32(data.style_at(index)))
-                    .copied()
-            });
-            let styles = StyleRuns::new(area, styles).ok_or(ChangeRefusal::NotMadeHere)?;
+                    .map(|&own| ((row, column), own))
+                    .ok_or(ChangeRefusal::NotMadeHere)
+            })
+            .collect::<Result<FxHashMap<_, _>, _>>()?;
+        if !styles.is_empty() {
+            // The other cells stay out: a lock on one of them can't stop the step then, and
+            // others can still undo what they did there.
+            let of_each_cell = cells_of(cells.area).map(|at| styles.get(&at).copied());
             changes.push(Change::Styles {
                 sheet: cells.sheet_id.clone(),
-                styles,
+                styles: StyleRuns::new(cells.area, of_each_cell)
+                    .ok_or(ChangeRefusal::NotMadeHere)?,
             });
         }
 

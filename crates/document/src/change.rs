@@ -107,7 +107,7 @@ impl Change {
                 (sheet, places.map(|&at| Area::new(at, at)).collect())
             }
             Self::ClearCells(cells) => (&cells.sheet_id, vec![cells.area]),
-            Self::Styles { sheet, styles } => (sheet, vec![styles.area()]),
+            Self::Styles { sheet, styles } => (sheet, styles.written_areas()),
             Self::Shift { .. } | Self::CutToSheet { .. } | Self::Permute(_) | Self::Document(_) => {
                 return None
             }

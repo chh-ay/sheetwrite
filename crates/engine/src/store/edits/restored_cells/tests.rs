@@ -1,6 +1,7 @@
 use sheetwrite_base::Axis;
-use sheetwrite_document::{Change, ChangeRefusal, KeptLines, SheetId, Undo};
+use sheetwrite_document::{Change, ChangeRefusal, KeptLines, OthersChange, SheetId, Undo};
 
+use crate::convert::usize_from_u32;
 use crate::store::edits::tests::apply;
 use crate::store::edits::whole_store::whole_store;
 use crate::store::pivot_tests::{fixture, make_fixture_pivot};
@@ -48,7 +49,7 @@ fn cells(store: &CellStore) -> Vec<String> {
             let style = data.style_at(data.index(row, column));
             let look = style
                 .checked_sub(2)
-                .and_then(|place| store.styles.formats().nth(place as usize));
+                .and_then(|place| store.styles.formats().nth(usize_from_u32(place)));
             format!(
                 "{row},{column}: {:?} {} {look:?}",
                 cell.string(),
@@ -113,6 +114,34 @@ fn only_the_cells_that_differ_are_written() {
     assert_eq!(places, [(1, 1)]);
 }
 
+/// Others keep their undo steps for the cells between, and a lock there stops nothing.
+#[test]
+fn of_two_restyled_corners_only_the_corners_get_a_style() {
+    let version = workbook(&BEFORE);
+    let mut now = workbook(&BEFORE);
+    for corner in ["A1", "E12"] {
+        let edit = format!(
+            r#"[{{"action":"setCellStyle","target":"Data!{corner}","style":{{"font":{{"italic":true}}}}}}]"#
+        );
+        apply(&mut now, &edit);
+    }
+
+    let changes = difference(&mut now, &version).unwrap();
+
+    let written = changes.iter().flat_map(OthersChange::of);
+    let areas: Vec<_> = written
+        .map(|change| {
+            let OthersChange::Cells(cells) = change else {
+                panic!("only cells change, not {change:?}");
+            };
+            [cells.area.first(), cells.area.last()].map(|at| (at.row.index(), at.col.index()))
+        })
+        .collect();
+    assert_eq!(areas, [[(0, 0); 2], [(11, 4); 2]]);
+    now.make_confirmed(&changes).unwrap();
+    assert_eq!(cells(&now), cells(&version));
+}
+
 const fn kept(first: u32, count: u32, earlier_first: u32) -> KeptLines {
     KeptLines {
         first,
@@ -161,15 +190,10 @@ fn inserted_and_deleted_lines_go_back_with_any_hint() {
 
             let mut undos: Vec<Undo> = Vec::new();
             for axis_now in [Axis::Row, Axis::Column] {
-                let own_hint = if axis_now == axis {
-                    hint.as_slice()
-                } else {
-                    &[]
-                };
-                let lines = now
-                    .lines_as_in(&version, &sheet_id, axis_now, own_hint)
-                    .unwrap();
-                undos.push(now.make_confirmed(&lines).unwrap().undo);
+                let of_this_axis = hint.iter().copied().filter(|_| axis_now == axis);
+                let own_hint = of_this_axis.collect::<Vec<_>>();
+                let lines = now.lines_as_in(&version, &sheet_id, axis_now, &own_hint);
+                undos.push(now.make_confirmed(&lines.unwrap()).unwrap().undo);
             }
             let changes = difference(&mut now, &version).unwrap();
             if is_true {
@@ -192,9 +216,11 @@ fn inserted_and_deleted_lines_go_back_with_any_hint() {
 
 /// Their contents, by the changes that write them.
 fn written_places(changes: &[Change]) -> Vec<(u32, u32)> {
-    let written = changes.iter().flat_map(|change| match change {
-        Change::ScatteredCells { cells, .. } => cells.places().to_vec(),
-        other => panic!("only content differs, not {other:?}"),
+    let written = changes.iter().flat_map(|change| {
+        let Change::ScatteredCells { cells, .. } = change else {
+            panic!("only content differs, not {change:?}");
+        };
+        cells.places().to_vec()
     });
     written.map(|at| (at.row.index(), at.col.index())).collect()
 }

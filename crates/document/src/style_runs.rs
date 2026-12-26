@@ -1,4 +1,7 @@
-use sheetwrite_base::Area;
+use rustc_hash::FxHashMap;
+use sheetwrite_base::{Area, Axis};
+
+use crate::block_area::cells_of;
 
 /// Neighbouring cells with one style.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +74,47 @@ impl StyleRuns {
             .iter()
             .flat_map(|run| (0..run.cell_count).map(|_| run.style))
     }
+
+    /// The cells that get a style. Neighbouring columns are one area where they get it in
+    /// the same rows.
+    pub(crate) fn written_areas(&self) -> Vec<Area> {
+        if self.runs.iter().all(|run| run.style.is_some()) {
+            return vec![self.area];
+        }
+
+        let mut down_columns: Vec<Area> = Vec::new();
+        for (cell, style) in cells_of(self.area).zip(self.styles()) {
+            if style.is_none() {
+                continue;
+            }
+            let above = down_columns.last_mut().filter(|area| {
+                let end = area.last();
+                end.col == cell.col && end.row.index() + 1 == cell.row.index()
+            });
+            match above {
+                Some(area) => *area = Area::new(area.first(), cell),
+                None => down_columns.push(Area::new(cell, cell)),
+            }
+        }
+
+        let mut areas: Vec<Area> = Vec::new();
+        let mut last_with_rows = FxHashMap::default();
+        for part in down_columns {
+            let rows = (part.first().row.index(), part.last().row.index());
+            let alike = last_with_rows.get(&rows).and_then(|&at| areas.get_mut(at));
+            let on_the_left = alike.filter(|area: &&mut Area| {
+                area.lines(Axis::Column).last() + 1 == part.lines(Axis::Column).first()
+            });
+            if let Some(area) = on_the_left {
+                *area = Area::new(area.first(), part.last());
+            } else {
+                last_with_rows.insert(rows, areas.len());
+                areas.push(part);
+            }
+        }
+
+        areas
+    }
 }
 
 fn cells_in(area: Area) -> u64 {
@@ -80,3 +124,6 @@ fn cells_in(area: Area) -> u64 {
 
     rows * columns
 }
+
+#[cfg(test)]
+mod tests;
