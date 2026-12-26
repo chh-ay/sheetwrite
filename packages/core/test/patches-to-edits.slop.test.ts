@@ -146,9 +146,9 @@ const KNOWN_DIFFERENCES: readonly { why: string; holds: (step: Step) => boolean 
       kind === "setRowMeta" && !was_applied && status === "changed",
   },
   {
-    why: "being built: undo of a step with settings of rows, sheets or tabs",
+    why: "decided: a rule doesn't leave closed cells, and today only its undo is refused",
     holds: ({ kind, was_applied, codes }) =>
-      /^(un|re)do$/.test(kind) && was_applied && codes.includes("edit-not-supported"),
+      /^(set|remove)ValidationRule$/.test(kind) && was_applied && codes.includes("protected"),
   },
   {
     why: "being recorded in Excel: a sort over a spill that fills cells of one row",
@@ -517,6 +517,17 @@ const KINDS: Record<string, Make> = {
     { op: "renameSheet", sheet, name: `Sheet ${sheet} ${below(1_000)}` },
   ],
   moveSheet: (below, { id: sheet }) => [{ op: "moveSheet", sheet, to: below(2) }],
+  addSheet: (below) => {
+    const columns = Array.from({ length: COLUMNS }, (_, at) => ({
+      key: `n${at}`,
+      header: "h",
+      width: 80,
+    }));
+    const settings = one_of(below, [{}, { tabColor: "#778899" }, { frozenRows: 1 }]);
+    const sheet = { id: "c", name: "New", order: below(3), rowCount: ROWS, columns, cells: [] };
+    return [{ op: "addSheet", sheet: { ...sheet, ...settings } }];
+  },
+  removeSheet: (_below, { id: sheet }) => [{ op: "removeSheet", sheet }],
   setSheetVisibility: (below, { id: sheet }) => [
     { op: "setSheetVisibility", sheet, visibility: one_of(below, ["visible", "hidden"] as const) },
   ],
@@ -700,20 +711,38 @@ function open_store(): SheetwriteStore {
   });
 }
 
+interface Tab {
+  readonly name: string;
+  readonly visibility?: string | undefined;
+  readonly color?: string | undefined;
+}
+
+const shown_tabs = (tabs: readonly Tab[]) =>
+  tabs
+    .map(({ name, visibility = "visible", color = "no color" }) => `${name} ${visibility} ${color}`)
+    .join(", ");
+
+/** What the glue asks a workbook that is changed by edits. */
+function held_by(store: SheetwriteStore, sheets: () => readonly Sheet[]): SlopHeld {
+  const { engine, wasm } = engine_of(store);
+
+  return new SlopHeld({
+    objects: (sheet, type) =>
+      JSON.parse(wasm.sheetObjects(engine.sheets.handleOf(sheet), type) ?? "[]"),
+    rowRuns: (sheet) => readRowRuns(wasm, engine.sheets.handleOf(sheet), 0, ROWS * 2),
+    conditionalFormats: (sheet) =>
+      sheets().find(({ id }) => id === sheet)?.conditionalFormats ?? [],
+  });
+}
+
 /** Tells what differs first, or `undefined`. Counts each step by its kind. */
 function run_story(seed: number, tally: Map<string, number>): string | undefined {
   const below = random_from(seed);
   const patched = open_store();
   const edited = open_store();
   const { engine, wasm } = engine_of(edited);
-  const objects = new SlopHeld({
-    objects: (sheet, type) =>
-      JSON.parse(wasm.sheetObjects(engine.sheets.handleOf(sheet), type) ?? "[]"),
-    rowRuns: (sheet) => readRowRuns(wasm, engine.sheets.handleOf(sheet), 0, ROWS * 2),
-    // Both ways hold the same, or the story has ended.
-    conditionalFormats: (sheet) =>
-      patched.getWorkbook().sheets.find(({ id }) => id === sheet)?.conditionalFormats ?? [],
-  });
+  // Both ways hold the same, or the story has ended.
+  const objects = held_by(edited, () => patched.getWorkbook().sheets);
   let history_count = 0;
   const refusals: string[] = [];
   const controller = new DocumentController({
@@ -732,7 +761,7 @@ function run_story(seed: number, tally: Map<string, number>): string | undefined
     for (const patches of start) store.applyTransaction({ patches });
   }
 
-  const story = { frozen_merge: false };
+  let had_frozen_merge = false;
   const steps: string[] = [];
   const count = (what: string) => tally.set(what, (tally.get(what) ?? 0) + 1);
   const make_step = (): Step | undefined => {
@@ -803,11 +832,17 @@ function run_story(seed: number, tally: Map<string, number>): string | undefined
       if (step.was_applied !== (step.status === "changed")) return tell(JSON.stringify(step));
 
       const { sheets } = patched.getWorkbook();
-      story.frozen_merge ||= sheets.some(({ merges = [], frozenRows = 0, frozenCols = 0 }) =>
+      had_frozen_merge ||= sheets.some(({ merges = [], frozenRows = 0, frozenCols = 0 }) =>
         merges.some((merge) => crosses_frozen(merge, frozenRows, frozenCols)),
       );
       const read_rules = (id: string, type: string) =>
         JSON.parse(wasm.sheetObjects(engine.sheets.handleOf(id), type) ?? "[]");
+      const tabs = shown_tabs(sheets.map(({ tabColor: color, ...tab }) => ({ ...tab, color })));
+      const tabs_now = shown_tabs(JSON.parse(wasm.tabs()));
+      if (tabs !== tabs_now) return tell(`tabs: ${tabs} | ${tabs_now}`);
+      // The grid gives a new sheet its number, and the workbook doesn't tell its own yet.
+      if (/^(add|remove)Sheet$/.test(step.kind)) return undefined;
+
       const now = held(edited, sheets, ({ id }) => ({
         validation: read_rules(id, "validationRule"),
         formats: read_rules(id, "conditionalFormat"),
@@ -827,8 +862,7 @@ function run_story(seed: number, tally: Map<string, number>): string | undefined
     return undefined;
   } catch (error) {
     // Today's undo can't put back a merge that lies across frozen lines.
-    const { frozen_merge } = story;
-    if (frozen_merge && String(error).includes("this workbook stopped")) {
+    if (had_frozen_merge && String(error).includes("this workbook stopped")) {
       count("a bug of today's grid: undo beside a merge across frozen lines stops it");
       return undefined;
     }
@@ -853,6 +887,107 @@ function read(answer: string) {
 
 beforeAll(async () => {
   await initSheetwrite();
+});
+
+const merge = { r0: 1, c0: 4, r1: 2, c1: 5 };
+const cells = (r0: number, c0: number, r1: number, c1: number): Range => ({
+  sheet: "a",
+  start: { row: r0, col: c0 },
+  end: { row: r1, col: c1 },
+});
+const FROZEN_MERGE: DocumentOp[] = [
+  { op: "addMerge", sheet: "a", merge },
+  { op: "setSheetMeta", sheet: "a", patch: { frozenRows: 2, frozenCols: 5 } },
+];
+const RULE: DocumentOp = {
+  op: "setValidationRule",
+  sheet: "a",
+  rule: { id: "rule", range: cells(1, 4, 3, 5), condition: { kind: "number" }, policy: "reject" },
+};
+
+/** Today, the first two stop the whole grid, and the others can't be undone. */
+const UNDONE: readonly [what: string, before: DocumentOp[], step: DocumentOp][] = [
+  ["a deleted column", FROZEN_MERGE, { op: "removeColumns", sheet: "a", at: 4, count: 1 }],
+  ["a deleted row", FROZEN_MERGE, { op: "removeRows", sheet: "a", at: 2, count: 1 }],
+  ["both columns", FROZEN_MERGE, { op: "removeColumns", sheet: "a", at: 4, count: 2 }],
+  ["all its rows", FROZEN_MERGE, { op: "removeRows", sheet: "a", at: 1, count: 4 }],
+  [
+    "a cut merge",
+    FROZEN_MERGE,
+    { op: "moveCells", range: cells(1, 4, 4, 5), to: { sheet: "a", row: 5, col: 0 } },
+  ],
+  [
+    "cells cut over it",
+    FROZEN_MERGE,
+    { op: "moveCells", range: cells(5, 0, 8, 1), to: { sheet: "a", row: 1, col: 4 } },
+  ],
+  [
+    "a merge cut to another sheet",
+    FROZEN_MERGE,
+    { op: "moveCells", range: cells(1, 4, 4, 5), to: { sheet: "b", row: 0, col: 0 } },
+  ],
+  ["cells taken apart", FROZEN_MERGE, { op: "removeMerge", sheet: "a", merge }],
+];
+
+/** A workbook that is changed by edits alone, with a value in most cells. */
+function open_edited() {
+  const store = open_store();
+  const { engine, wasm } = engine_of(store);
+  const { sheets } = store.getWorkbook();
+  const objects = held_by(store, () => []);
+  const rules_of = ({ id }: Sheet): Rules => ({
+    validation: JSON.parse(wasm.sheetObjects(engine.sheets.handleOf(id), "validationRule") ?? "[]"),
+    formats: [],
+  });
+  const make = (patches: DocumentOp[]) => {
+    const { edits, blocks } = slopEditsOf(patches, sheets, objects);
+    const answer = read(wasm.edit(JSON.stringify(edits), EDIT_OPTIONS, blocks));
+    objects.readAnswer(answer.changed);
+    return answer;
+  };
+
+  const filled = first_cells(random_from(1)).filter(
+    (patch) => patch.op !== "set" || patch.value.kind === "literal",
+  );
+  expect(make(filled).status).toBe("changed");
+
+  return {
+    make,
+    undo: () => read(wasm.undo(UNDO_OPTIONS)),
+    now: () => held(store, sheets, rules_of),
+    dispose: () => store.dispose(),
+  };
+}
+
+const DONE = { status: "changed", codes: [] };
+
+test.each(UNDONE)("undo brings back %s", (_what, before, step) => {
+  const { make, undo, now, dispose } = open_edited();
+  expect(make(before)).toMatchObject(DONE);
+  const was = now();
+
+  expect(make([step])).toMatchObject(DONE);
+  expect(now()).not.toEqual(was);
+  expect(undo()).toMatchObject(DONE);
+  expect(now()).toEqual(was);
+  dispose();
+});
+
+/** Today the rule goes, and its undo is refused, so nothing brings it back. */
+test.each([
+  ["all its cells", cells(0, 0, 11, 7)],
+  ["one of its cells", cells(2, 5, 2, 5)],
+])("a rule stays while a lock closes %s", (_what, locked) => {
+  const { make, now, dispose } = open_edited();
+  expect(make([RULE])).toMatchObject(DONE);
+  const protectedRange = { id: "lock", ranges: [locked] };
+  expect(make([{ op: "setProtectedRange", sheet: "a", protectedRange }])).toMatchObject(DONE);
+  const was = now();
+
+  const answer = make([{ op: "removeValidationRule", sheet: "a", id: "rule" }]);
+  expect(answer).toMatchObject({ status: "refused", codes: ["protected"] });
+  expect(now()).toEqual(was);
+  dispose();
 });
 
 test("edits end as today's patches do", () => {
