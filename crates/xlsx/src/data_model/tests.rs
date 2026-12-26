@@ -45,7 +45,7 @@ fn stored_table() -> Files {
 fn part_of(files: &Files) -> Vec<u8> {
     let file = |(name, content): &(String, Vec<u8>)| NewFile {
         path: format!(r"db.0.db\Sales.0.dim\{name}"),
-        content: content.clone(),
+        content: content.clone().into(),
     };
     let group = FileGroup {
         class: 100_006,

@@ -55,7 +55,7 @@ impl<'m, 'a, 'r> TableFiles<'m, 'a, 'r> {
 
     fn add(&mut self, name: String, content: Vec<u8>) {
         let path = format!(r"{}\{name}", self.folder);
-        self.files.push(NewFile { path, content });
+        self.files.push(NewFile::new(path, content));
     }
 
     fn rows(&self, column: usize) -> Cow<'r, PackedColumn> {

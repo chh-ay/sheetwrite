@@ -34,13 +34,27 @@ struct GroupWriter<'a> {
     groups: Vec<FileGroup>,
 }
 
+/// A new `xl/model/item.data` with all its rows. It needs nothing of the workbook any more, so the
+/// workbook can change before the part is written.
+#[derive(Debug)]
+pub struct BuiltModel(NewBackup);
+
+impl BuiltModel {
+    /// # Errors
+    ///
+    /// `out` fails.
+    pub fn write_to(&self, out: &mut impl Write) -> Result<()> {
+        self.0.write_to(out)
+    }
+}
+
 impl NewModel<'_> {
-    /// Writes `xl/model/item.data`. `rows_of` is asked for one column at a time.
+    /// `rows_of` is asked for one column at a time.
     ///
     /// # Errors
     ///
-    /// A definition names a table or a column that the model doesn't have, or `out` fails.
-    pub fn write_to(&self, rows_of: &RowsOf<'_>, out: &mut impl Write) -> Result<()> {
+    /// A definition names a table or a column that the model doesn't have.
+    pub fn build(&self, rows_of: &RowsOf<'_>) -> Result<BuiltModel> {
         let model = PlacedModel::new(self)?;
         let database_folder = format!("{}.0.db", model.id);
         let mut writer = GroupWriter {
@@ -67,12 +81,11 @@ impl NewModel<'_> {
             object_path: format!("LocalCube.{}.Model.{1}.{1}", model.id, table.name),
             name: table.name.to_owned(),
         });
-        let backup = NewBackup {
+        Ok(BuiltModel(NewBackup {
             database: model.id.clone(),
             partitions: partitions.collect(),
             groups: writer.groups,
-        };
-        backup.write_to(out)
+        }))
     }
 }
 
@@ -98,14 +111,11 @@ impl GroupWriter<'_> {
     fn add_database(&mut self) {
         let folder = self.database_folder.clone();
         let files = vec![
-            NewFile {
-                path: format!("{folder}.xml"),
-                content: database_xml(self.model, &self.new_id()),
-            },
-            NewFile {
-                path: format!(r"{folder}\0.CryptKey.bin"),
-                content: KEY_FILE.to_vec(),
-            },
+            NewFile::new(
+                format!("{folder}.xml"),
+                database_xml(self.model, &self.new_id()),
+            ),
+            NewFile::new(format!(r"{folder}\0.CryptKey.bin"), KEY_FILE.to_vec()),
         ];
         self.add(DATABASE, &self.model.id, folder, files).name =
             "Microsoft_SQLServer_AnalysisServices".to_owned();
@@ -113,42 +123,42 @@ impl GroupWriter<'_> {
 
     fn add_cube(&mut self) {
         let folder = self.cube_folder.clone();
-        let file = NewFile {
-            path: format!("{folder}.xml"),
-            content: cube_xml(self.model, &self.new_id()),
-        };
+        let file = NewFile::new(
+            format!("{folder}.xml"),
+            cube_xml(self.model, &self.new_id()),
+        );
         self.add(CUBE, "Model", folder, vec![file]);
     }
 
     fn add_measure_group(&mut self, table: usize) {
         let name = self.model.tables[table].name;
         let folder = format!(r"{}\{name}.0.det", self.cube_folder);
-        let group = NewFile {
-            path: format!("{folder}.xml"),
-            content: measure_group_xml(self.model, table, &self.new_id()),
-        };
+        let group = NewFile::new(
+            format!("{folder}.xml"),
+            measure_group_xml(self.model, table, &self.new_id()),
+        );
         self.add(MEASURE_GROUP, name, folder.clone(), vec![group]);
 
         let partition_folder = format!(r"{folder}\{name}.0.prt");
         let files = vec![
-            NewFile {
-                path: format!(r"{folder}\{name}.1.prt.xml"),
-                content: partition_xml(self.model, table, &self.new_id()),
-            },
-            NewFile {
-                path: format!(r"{partition_folder}\info.1.xml"),
-                content: partition_info_xml(),
-            },
+            NewFile::new(
+                format!(r"{folder}\{name}.1.prt.xml"),
+                partition_xml(self.model, table, &self.new_id()),
+            ),
+            NewFile::new(
+                format!(r"{partition_folder}\info.1.xml"),
+                partition_info_xml(),
+            ),
         ];
         self.add(PARTITION, name, partition_folder, files);
     }
 
     fn add_script(&mut self) {
         let folder = self.cube_folder.clone();
-        let file = NewFile {
-            path: format!(r"{folder}\MdxScript.0.scr.xml"),
-            content: script_xml(self.model, &self.new_id()),
-        };
+        let file = NewFile::new(
+            format!(r"{folder}\MdxScript.0.scr.xml"),
+            script_xml(self.model, &self.new_id()),
+        );
         self.add(SCRIPT, "MdxScript", folder, vec![file]);
     }
 
@@ -165,14 +175,14 @@ impl GroupWriter<'_> {
         let definition = dimension_xml(self.model, table, &self.new_id(), &names.join(";"), size);
 
         let mut files = vec![
-            NewFile {
-                path: format!(r"{}\{name}.1.dim.xml", self.database_folder),
-                content: definition,
-            },
-            NewFile {
-                path: format!(r"{folder}\info.1.xml"),
-                content: dimension_info_xml(placed.columns.len() + 1),
-            },
+            NewFile::new(
+                format!(r"{}\{name}.1.dim.xml", self.database_folder),
+                definition,
+            ),
+            NewFile::new(
+                format!(r"{folder}\info.1.xml"),
+                dimension_info_xml(placed.columns.len() + 1),
+            ),
         ];
         files.extend(data);
         self.add(DIMENSION, name, folder, files);
@@ -187,10 +197,10 @@ impl GroupWriter<'_> {
             connection: sealed_connection(&query.name, 2 * number),
             password: sealed_empty_password(2 * number + 1),
         };
-        let file = NewFile {
-            path: format!("{folder}.xml"),
-            content: data_source_xml(self.model, query, &self.new_id(), &sealed),
-        };
+        let file = NewFile::new(
+            format!("{folder}.xml"),
+            data_source_xml(self.model, query, &self.new_id(), &sealed),
+        );
         self.add(DATA_SOURCE, &query.data_source, folder, vec![file])
             .name
             .clone_from(&query.connection);
@@ -200,7 +210,7 @@ impl GroupWriter<'_> {
         if let Some(content) = view_xml(self.model, &self.new_id()) {
             let folder = self.database_folder.clone();
             let path = format!(r"{folder}\Sandbox.0.dsv.xml");
-            self.add(VIEW, "Sandbox", folder, vec![NewFile { path, content }]);
+            self.add(VIEW, "Sandbox", folder, vec![NewFile::new(path, content)]);
         }
     }
 }

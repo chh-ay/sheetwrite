@@ -7,7 +7,7 @@ pub(crate) mod definitions;
 mod dictionary;
 mod hierarchy_members;
 mod lz77;
-mod model_writer;
+pub(crate) mod model_writer;
 pub(crate) mod new_model;
 mod packing;
 mod segments;

@@ -135,7 +135,8 @@ fn a_written_model_reads_back_as_it_was() {
     let rows_of = |place: ColumnPlace| Cow::Borrowed(&stored[place.table][place.column]);
     let written = |model: &NewModel<'_>| {
         let mut part = Vec::new();
-        model.write_to(&rows_of, &mut part).unwrap();
+        let built = model.build(&rows_of).unwrap();
+        built.write_to(&mut part).unwrap();
         ModelReader::open(part, &Limits::default()).unwrap()
     };
     let mut reader = written(&model);

@@ -21,18 +21,21 @@ const FILE_TIME: &str = "134116992000000000";
 const HEADER_ID: &str = "53DAF767-F2EC-11F1-B1D7-9511A5CB87E2";
 
 /// The paths are relative to the server's folder, with `\\` between the folders.
+#[derive(Debug)]
 pub(super) struct NewBackup {
     pub(super) database: String,
     pub(super) partitions: Vec<NewPartition>,
     pub(super) groups: Vec<FileGroup>,
 }
 
+#[derive(Debug)]
 pub(super) struct NewPartition {
     pub(super) object_path: String,
     pub(super) name: String,
 }
 
 /// The files of one object of the server, such as a table or the measures.
+#[derive(Debug)]
 pub(super) struct FileGroup {
     /// The number of `SdfFileGroupClassEnum`.
     pub(super) class: u32,
@@ -44,9 +47,18 @@ pub(super) struct FileGroup {
     pub(super) files: Vec<NewFile>,
 }
 
+#[derive(Debug)]
 pub(super) struct NewFile {
     pub(super) path: String,
-    pub(super) content: Vec<u8>,
+    /// All files are held until the last one is packed, so none keeps spare room.
+    pub(super) content: Box<[u8]>,
+}
+
+impl NewFile {
+    pub(super) fn new(path: String, content: Vec<u8>) -> Self {
+        let content = content.into_boxed_slice();
+        Self { path, content }
+    }
 }
 
 struct Listed {
