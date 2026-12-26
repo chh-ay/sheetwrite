@@ -1,7 +1,7 @@
 use sheetwrite_document::{
     Alignment, Border, Borders, BuiltInFormat, CellProtection, Color, FileProblems, Fill, Font,
     FontName, FontSize, Gradient, GradientShape, Loss, NumberFormat, Pattern, PatternFill,
-    ProblemCode, Rgb, Style,
+    ProblemCode, Rgb, Style, CELL_FORMATS_MAX,
 };
 
 use super::{number_of_rotation, Use};
@@ -20,8 +20,6 @@ const LOCAL_AMOUNTS: [u8; 8] = [5, 6, 7, 8, 41, 42, 43, 44];
 const USUAL_FONT: &str = "Calibri";
 const USUAL_FONT_POINTS: f64 = 11.0;
 
-/// Recorded: Excel opens a workbook with 65,430 cell formats and refuses one with 65,431.
-const CELL_FORMATS_MAX: usize = 65_430;
 /// Each number format, with its cells locked or not and their formulas hidden or not.
 const SIMPLIFIED_FORMATS_MAX: usize = (OWN_NUMBER_FORMATS_MAX + 164) * 4;
 /// From here on, a new format keeps only its number format, so that dates and amounts stay

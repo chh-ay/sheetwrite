@@ -57,6 +57,8 @@ calculate again.
   grid emits [`engine-family-error`](/docs/reference/events/) once, and the waiting formulas show
   the text `#GETTING_DATA` instead of the loading bar. In a sheet with a `DataSource` they keep the
   bar.
+- A family from another version of Sheetwrite, such as an old file in a cache, counts as failed too.
+  It never runs with this engine. The next try goes past the browser's cache.
 - Pivot tables and the data model wait until `pivot` arrives. It starts loading as soon as a
   workbook has a pivot table or a data model; then the pivot tables compute. `dax` starts loading
   as soon as a workbook has a measure; until it arrives, measure cells show `#GETTING_DATA`.

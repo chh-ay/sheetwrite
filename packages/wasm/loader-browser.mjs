@@ -6,7 +6,7 @@ import {
   adoptPublishedModule,
   createInstance,
   engineUrl,
-  setFamilyHook,
+  setFamilyHooks,
 } from "./pkg/sheetwrite_wasm_factory.js";
 
 export * from "./pkg/sheetwrite_wasm.js";
@@ -25,12 +25,14 @@ let handed_over;
 /**
  * Fetches and compiles one family. It compiles while the bytes arrive when the server sends
  * them as `application/wasm`, which streaming compilation requires, and after they arrive
- * otherwise. @param {string} name
+ * otherwise. A second try goes past the browser's cache, which may hold a file of another build;
+ * a file that the host handed over is used again.
+ * @param {string} name @param {boolean} isRetry
  */
-async function compile_family(name) {
+async function compile_family(name, isRetry) {
   const compiled = handed_over?.[name];
   if (compiled !== undefined) return compiled;
-  const response = await fetch(FAMILY_URLS[name]());
+  const response = await fetch(FAMILY_URLS[name](), isRetry ? { cache: "reload" } : undefined);
   const type = response.headers.get("Content-Type");
   // Many servers answer a missing file with the app's own page and status 200.
   if (!response.ok || type?.startsWith("text/html")) {
@@ -46,7 +48,7 @@ async function compile_family(name) {
 }
 
 export const families = createFamilyLoader({ compile: compile_family });
-setFamilyHook(families.attach);
+setFamilyHooks(families.attach, families.noteAsked);
 
 /**
  * The primary's source for wasm-bindgen's `init`; a compiled engine also hands its families to

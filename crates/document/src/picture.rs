@@ -32,6 +32,10 @@ record! {
 }
 
 impl FollowsCells for Picture {
+    fn anchor(&self) -> Option<&Anchor> {
+        Some(&self.anchor)
+    }
+
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }

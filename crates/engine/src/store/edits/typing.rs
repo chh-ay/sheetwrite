@@ -111,6 +111,6 @@ impl CellStore {
     }
 }
 
-fn columns_of(area: Area) -> impl Iterator<Item = Col> {
+pub(super) fn columns_of(area: Area) -> impl Iterator<Item = Col> {
     (area.first().col.index()..=area.last().col.index()).filter_map(Col::new)
 }
