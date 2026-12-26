@@ -10,6 +10,7 @@ use crate::calc::{
     parse_bound_with_features, place_span, sheet_name_key, workbook_name_key, Ast, ParseFeatures,
     ParsedFormula, StructuredRef, WrittenNames,
 };
+use crate::cell_area::area_between;
 use crate::cell_move::CellMove;
 use crate::cells::{
     encode_num, encode_str_id, payload_num, payload_str_id, DirtyRowWrite, PagedShape, SourceCell,
@@ -30,8 +31,15 @@ use crate::types::{
     NO_STRING,
 };
 use crate::window::ConditionalRules;
+use circular::Circular;
+use edit_state::{EditState, WriteMode};
+use edits::room::EditedCells;
 use names::NameScope;
 use objects::WorkbookObjects;
+use sheetwrite_base::Area;
+use sheetwrite_document::StyleTable;
+use storage_limits::StorageLimits;
+use tabs::Tabs;
 
 mod always_calculated;
 #[cfg(test)]
@@ -103,17 +111,8 @@ mod undo_tests;
 mod unloaded_cells;
 mod unsaved_before;
 
-use crate::cell_area::area_between;
 pub(crate) use blocks::{BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
-pub use cell_reads::CellOut;
-pub use cell_reads::CellSnapshot;
-use circular::Circular;
-use edit_state::{EditState, WriteMode};
-use edits::room::EditedCells;
-use sheetwrite_base::Area;
-use sheetwrite_document::StyleTable;
-use storage_limits::StorageLimits;
-use tabs::Tabs;
+pub use cell_reads::{CellOut, CellSnapshot};
 
 /// The workbook-wide store: every sheet, one string pool.
 pub struct CellStore {

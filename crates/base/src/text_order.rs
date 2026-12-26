@@ -14,22 +14,12 @@ mod table;
 use std::cmp::Ordering;
 use std::str::Chars;
 
-use crate::number_conversion::u32_from_usize;
-use crate::number_conversion::usize_from_u32;
-use ascii::ASCII_LAST_RANKS;
-use ascii::ASCII_WEIGHTS;
-use ascii::LAST_ASCII_WEIGHT;
-use table::lead_of;
-use table::weight_by_code;
-use table::Entry;
-use table::Kind;
-use table::Table;
-use table::LEAD_HANGUL;
-use table::LEAD_IDEOGRAPH;
-use table::LEAD_IDEOGRAPH_EXTENSION;
-use table::LEAD_LOWEST;
-use table::LOWEST_WEIGHT;
-use table::VOICED_MARK;
+use crate::number_conversion::{u32_from_usize, usize_from_u32};
+use ascii::{ASCII_LAST_RANKS, ASCII_WEIGHTS, LAST_ASCII_WEIGHT};
+use table::{
+    lead_of, weight_by_code, Entry, Kind, Table, LEAD_HANGUL, LEAD_IDEOGRAPH,
+    LEAD_IDEOGRAPH_EXTENSION, LEAD_LOWEST, LOWEST_WEIGHT, VOICED_MARK,
+};
 
 /// Below every weight, so a text sorts before any longer one it starts.
 const LEVEL_END: u8 = 0;
