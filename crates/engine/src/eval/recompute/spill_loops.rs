@@ -31,6 +31,8 @@ pub(in crate::eval) struct OpenLoop {
     spills: Vec<FormulaId>,
     /// Whether one of its spills gives an array.
     has_array: bool,
+    /// Whether each of its formulas gives an array. Such a loop isn't swept.
+    is_of_arrays: bool,
 }
 
 impl CellStore {
@@ -363,8 +365,7 @@ impl CellStore {
             formulas = known;
         }
         let open = self.open_loop(formulas, results);
-        let is_alone = open.has_array && open.spills.len() == open.formulas.len();
-        let is_swept = !is_alone && !results.spill_pass().waits.has_given_up;
+        let is_swept = !open.is_of_arrays && !results.spill_pass().waits.has_given_up;
         if let Some(limits) = self.circular.limits().filter(|_| is_swept) {
             self.sweep_spill_loop(open, limits, results);
             return;
@@ -439,11 +440,13 @@ impl CellStore {
         let all = &results.spill_pass().spills.ids;
         let of_loop = formulas.iter().copied();
         let spills: Vec<_> = of_loop.filter(|&id| all.contains(id)).collect();
-        let has_array = spills.iter().any(|&id| self.has_array(id, results));
+        let arrays = spills.iter().filter(|&&id| self.has_array(id, results));
+        let arrays = arrays.count();
         OpenLoop {
+            has_array: arrays > 0,
+            is_of_arrays: arrays == formulas.len(),
             formulas,
             spills,
-            has_array,
         }
     }
 
