@@ -246,9 +246,11 @@ pub(super) fn not_restored_problem(kind: NotRestored) -> Problem {
     let what = match kind {
         NotRestored::Tabs => "other sheets, or sheets with other names or in another order",
         NotRestored::SheetSettings => "other settings of rows, columns or sheets",
+        NotRestored::HiddenRows => "other hidden rows",
         NotRestored::PlainStyle => "another look of cells without a format",
         NotRestored::CalculationSettings => "other settings for circular formulas",
         NotRestored::DataModel => "another data model",
+        NotRestored::LinkedValues => "other values from linked workbooks",
         NotRestored::Object(object_type) => {
             let message = format!(
                 "The older version has other objects of the type {}, and those can't be brought \
@@ -264,13 +266,10 @@ pub(super) fn not_restored_problem(kind: NotRestored) -> Problem {
     Problem::new(ProblemCode::EditNotSupported, message)
 }
 
-pub(super) fn closed_sheet_problem(sheet: &EditedSheet) -> Problem {
-    let message = format!(
-        "The older version has other objects on the sheet {}, and a part of that sheet is \
-         protected.",
-        sheet.name
-    );
-    Problem::new(ProblemCode::ProtectedSheet, message)
+pub(super) fn only_whole_restore_problem() -> Problem {
+    let message = "An older version comes back whole or not at all, so a restore can't leave out \
+                   the cells that are closed.";
+    Problem::new(ProblemCode::EditNotSupported, message)
 }
 
 /// Cells that an undo can't move back.

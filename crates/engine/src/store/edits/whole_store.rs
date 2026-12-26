@@ -4,6 +4,8 @@
 //! Each type is taken apart without `..`, so a new field doesn't compile until it is
 //! compared or left out here with its reason.
 
+use sheetwrite_document::SheetId;
+
 use crate::convert::u32_from_usize;
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
@@ -46,7 +48,11 @@ pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
         format!("edit {edit:?}"),
         format!("random numbers {}", random.state()),
         format!("limits {limits:?}"),
-        format!("tabs {:?}", tabs.names()),
+        format!(
+            "tabs {:?} in order {:?}",
+            tabs.names(),
+            tab_ids_in_order(store)
+        ),
         format!("objects {}", objects.as_transfer()),
         format!("merges to look at {:?}", objects.moved_merges),
         format!("spill holders {keeps_spill_holders} {spill_holder_changes:?}"),
@@ -70,6 +76,12 @@ pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
     }
 
     lines
+}
+
+/// `None` for a sheet that nobody has given an id.
+fn tab_ids_in_order(store: &CellStore) -> Vec<Option<&SheetId>> {
+    let order = store.tabs.order();
+    order.iter().map(|&sheet| store.tabs.id(sheet)).collect()
 }
 
 fn sheet_lines(store: &CellStore, sheet: SheetHandle, data: &SheetData) -> Vec<String> {

@@ -260,7 +260,6 @@ pub use edits::problems::steps_lost;
 pub use edits::restore::apply_restore;
 pub use edits::restore::NotRestored;
 pub use edits::restore::OlderVersion;
-pub use edits::restore::VersionDifference;
 pub use edits::result::EditResult;
 pub use edits::result::EditStatus;
 pub use edits::result::NewPlace;

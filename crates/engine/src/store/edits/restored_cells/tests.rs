@@ -281,7 +281,11 @@ fn sheets_that_store_different_sizes_are_the_same_sheet() {
     let undo = now.make_confirmed(&there).unwrap().undo;
     assert_eq!(now.get_cell(0, 39, 6).string().as_deref(), Some("far away"));
     let back = difference(&mut now, &near).unwrap();
-    assert!(written_places(&back[..1]).contains(&(39, 6)));
+    let contents: Vec<_> = back
+        .into_iter()
+        .filter(|change| matches!(change, Change::Cells(CellChange::ScatteredCells { .. })))
+        .collect();
+    assert!(written_places(&contents).contains(&(39, 6)));
     now.make_undo(&undo).unwrap();
     assert_eq!(now.get_cell(0, 39, 6).string(), None);
 }
@@ -311,4 +315,30 @@ fn styles_are_compared_by_what_they_say() {
     let mut now = workbook(&[italic, bold]);
 
     assert!(difference(&mut now, &version).unwrap().is_empty());
+}
+
+/// One stores a long column and the other a long row. Between them is nothing to compare.
+#[test]
+fn only_cells_that_one_of_the_two_stores_are_compared() {
+    let of_size = |column_count: usize, row_count: usize| {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(column_count, row_count);
+        store.set_sheet_name(sheet, "s1", "Data");
+        store
+    };
+    let sheet_id = SheetId::new("s1").unwrap();
+    let (long, wide) = (of_size(1, 100_000), of_size(2_000, 3));
+
+    for (now, version) in [(&long, &wide), (&wide, &long)] {
+        let pieces = now.pieces_of(version, &sheet_id).unwrap();
+        let cell_count: u64 = pieces
+            .iter()
+            .map(|area| {
+                let (first, last) = (area.first(), area.last());
+                let rows = u64::from(last.row.index() - first.row.index() + 1);
+                rows * u64::from(last.col.index() - first.col.index() + 1)
+            })
+            .sum();
+        assert_eq!(cell_count, 100_000 + 3 * 1_999);
+    }
 }

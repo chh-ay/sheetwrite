@@ -108,23 +108,31 @@ impl CellStore {
         }
     }
 
-    /// Whole rows, from the first to the last that one of the two stores.
+    /// All cells that one of the two stores, without those between a long column and a wide row.
     fn pieces_of(&self, version: &Self, sheet_id: &SheetId) -> Result<Vec<Area>, ChangeRefusal> {
         let (own, there) = (self.stored_size(sheet_id)?, version.stored_size(sheet_id)?);
-        let (row_count, column_count) = (own.0.max(there.0), own.1.max(there.1));
-        let Some(last_column) = column_count.checked_sub(1).map(u32_from_usize) else {
-            return Ok(Vec::new());
+        let (short, long) = if own.0 <= there.0 {
+            (own, there)
+        } else {
+            (there, own)
         };
 
-        let height = usize_from_u32(PIECE_CELL_COUNT)
-            .div_euclid(column_count)
-            .max(1);
-        let starts = (0..row_count).step_by(height);
-        let pieces = starts.filter_map(|start| {
-            let last_row = u32_from_usize(row_count.min(start + height) - 1);
-            area_between((u32_from_usize(start), 0), (last_row, last_column))
-        });
-        Ok(pieces.collect())
+        let mut pieces = Vec::new();
+        for (rows, column_count) in [(0..short.0, short.1.max(long.1)), (short.0..long.0, long.1)] {
+            let Some(last_column) = column_count.checked_sub(1).map(u32_from_usize) else {
+                continue;
+            };
+            let height = usize_from_u32(PIECE_CELL_COUNT)
+                .div_euclid(column_count)
+                .max(1);
+            let end = rows.end;
+            let of_rows = rows.step_by(height).filter_map(|start| {
+                let last_row = u32_from_usize(end.min(start + height) - 1);
+                area_between((u32_from_usize(start), 0), (last_row, last_column))
+            });
+            pieces.extend(of_rows);
+        }
+        Ok(pieces)
     }
 
     fn block_to_compare(&self, cells: &SheetArea) -> Result<CellBlock, ChangeRefusal> {

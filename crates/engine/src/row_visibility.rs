@@ -31,7 +31,7 @@ pub(crate) enum SkippedRows {
     Hidden,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct RowVisibility(Option<Box<HiddenRuns>>);
 
 /// The hidden rows of one walk, as merged runs, with the position of the

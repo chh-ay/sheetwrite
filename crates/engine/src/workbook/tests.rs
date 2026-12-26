@@ -1,5 +1,6 @@
 mod copies;
 mod restore;
+mod restore_refusals;
 mod undo;
 
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};

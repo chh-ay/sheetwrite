@@ -8,18 +8,20 @@ use crate::document::{DocumentChanges, DocumentDifference};
 use crate::edits::allowed_change::AllowedUndo;
 use crate::edits::apply::{changed_since, OnRefusedCell, Permissions};
 use crate::edits::apply_undo::{list_made, reference, UndoOptions};
-use crate::edits::closed_cells::{closed_ranges, Asked};
+use crate::edits::closed_cells::Asked;
 use crate::edits::plan::PlannedList;
-use crate::edits::problems::{change_problem, closed_sheet_problem, not_restored_problem};
+use crate::edits::problems::{change_problem, not_restored_problem, only_whole_restore_problem};
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{UndoList, UndoableWorkbook};
-use crate::ids::{ObjectScope, SheetId};
+use crate::ids::SheetId;
+use crate::object::change::ObjectChanges;
 use crate::object_type::ObjectType;
-use crate::problem::Problem;
 use crate::undo_steps::others_cells::OthersCells;
 
-/// Something that differs between two versions and that no edit can bring back yet. A
-/// restore that has one is refused, so that nobody takes it for the older version.
+/// Something that differs between two versions and that a restore can't bring back yet. A
+/// restore that has one is refused, so that nobody takes it for the older version. Each of them
+/// goes when an edit can bring it back and its undo gives back everything that changed along
+/// with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotRestored {
     /// A sheet was added, removed, renamed, moved, hidden or shown.
@@ -27,47 +29,16 @@ pub enum NotRestored {
     /// Of a sheet: widths, heights, groups, titles, number formats of columns, protection.
     SheetSettings,
     Object(ObjectType),
+    /// Rows that are hidden by hand or that a filter leaves out.
+    HiddenRows,
     /// How cells without a format look.
     PlainStyle,
     /// How circular formulas are calculated.
     CalculationSettings,
     /// The relationships and measures between tables, and tables that only the model holds.
     DataModel,
-}
-
-/// What two versions have beside their cells, as a restore sees it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct VersionDifference {
-    pub changes: DocumentChanges,
-    pub not_restored: Vec<NotRestored>,
-}
-
-impl From<DocumentDifference> for VersionDifference {
-    fn from(found: DocumentDifference) -> Self {
-        let mut difference = Self::default();
-        if found.has_other_tabs {
-            difference.add(NotRestored::Tabs);
-        }
-        if found.has_other_settings {
-            difference.add(NotRestored::SheetSettings);
-        }
-        let kinds = found.objects.iter().map(|(key, _)| key.object_type);
-        for kind in kinds.filter(|&kind| !AllowedUndo::brings_back_kind(kind)) {
-            difference.add(NotRestored::Object(kind));
-        }
-
-        difference.changes = found.objects.into();
-        difference
-    }
-}
-
-impl VersionDifference {
-    /// Each kind once.
-    pub fn add(&mut self, kind: NotRestored) {
-        if !self.not_restored.contains(&kind) {
-            self.not_restored.push(kind);
-        }
-    }
+    /// The saved values of linked workbooks.
+    LinkedValues,
 }
 
 /// An older version, beside the workbook `W` that is to be like it again.
@@ -86,11 +57,11 @@ pub trait OlderVersion<W> {
         axis: Axis,
     ) -> Result<Vec<Change>, ChangeRefusal>;
 
-    /// Asked once the lines are back, because objects move with them.
-    fn difference_from(&self, workbook: &W) -> VersionDifference;
+    fn document_difference(&self, workbook: &W) -> DocumentDifference;
 
-    /// Asked once the objects are back, because some of them fill cells.
-    ///
+    /// Of everything that the workbook holds beside its document and its cells.
+    fn other_differences(&self, workbook: &W) -> Vec<NotRestored>;
+
     /// # Errors
     ///
     /// Why the cells can't be compared.
@@ -126,7 +97,7 @@ pub fn apply_restore<W: UndoableWorkbook>(
     if let Some(problem) = changed_since(options.expected_local_revision, &workbook) {
         list.refuse(problem);
     } else if options.on_refused_cell == OnRefusedCell::Skip {
-        list.refuse(change_problem(ChangeRefusal::NotMadeHere));
+        list.refuse(only_whole_restore_problem());
     }
     if list.is_refused {
         workbook.take_back();
@@ -155,7 +126,7 @@ pub fn apply_restore<W: UndoableWorkbook>(
     }
 }
 
-/// Lines, then objects, then cells: each of them compares what the ones before it left.
+/// Lines, then the marks of spills, then cells: each compares what the ones before it left.
 fn make_as_before<W: UndoableWorkbook>(
     version: &impl OlderVersion<W>,
     workbook: &mut W,
@@ -164,65 +135,101 @@ fn make_as_before<W: UndoableWorkbook>(
 ) -> Result<(), NotMade> {
     let mut written = OthersCells::default();
     let sheets = version.sheet_ids();
-    // First, or a sheet that is gone would be reported as one that nobody knows.
-    refuse_what_stays(
-        &version.difference_from(workbook),
-        &[NotRestored::Tabs],
-        list,
-    )?;
+    if version.document_difference(workbook).has_other_tabs {
+        return refuse(&[NotRestored::Tabs], list);
+    }
+    // Asked before the first step and after each one that moves lines. The undo wouldn't give
+    // back what a step changed of it, also when a later one changes it back.
+    refuse(&version.other_differences(workbook), list)?;
 
     for sheet_id in &sheets {
         for axis in [Axis::Row, Axis::Column] {
             for change in version.lines_as_before(workbook, sheet_id, axis)? {
                 make_allowed([change], workbook, permissions, list, &mut written)?;
+                refuse(&version.other_differences(workbook), list)?;
             }
         }
     }
 
-    let difference = version.difference_from(workbook);
-    refuse_what_stays(&difference, &difference.not_restored, list)?;
-    if !difference.changes.is_empty() {
-        let closed = closed_sheets(&difference.changes, workbook, permissions);
-        if !closed.is_empty() {
-            list.forget_changes();
-            list.refuse_all(closed);
-            return Err(NotMade::Listed);
-        }
-        let objects = Change::Document(difference.changes);
-        make_allowed([objects], workbook, permissions, list, &mut written)?;
+    let difference = version.document_difference(workbook);
+    refuse(&not_restored_of(&difference), list)?;
+    if !difference.objects.is_empty() {
+        let marks = Change::Document(DocumentChanges::from(difference.objects));
+        make_allowed([marks], workbook, permissions, list, &mut written)?;
     }
 
+    // Those of all sheets are asked together. Otherwise a cell of the first sheet that closes
+    // cells of the second would be back before they are asked.
+    let mut cells = Vec::new();
     for sheet_id in &sheets {
-        let cells = version.cells_as_before(workbook, sheet_id)?;
-        make_allowed(cells, workbook, permissions, list, &mut written)?;
+        cells.extend(version.cells_as_before(workbook, sheet_id)?);
     }
+    make_allowed(cells, workbook, permissions, list, &mut written)?;
 
     let areas = written.areas().into_iter();
     list.written_cells = areas.map(|cells| reference(&cells, workbook)).collect();
     Ok(())
 }
 
-/// One problem for each of `asked` that differs.
-fn refuse_what_stays(
-    difference: &VersionDifference,
-    asked: &[NotRestored],
-    list: &mut PlannedList,
-) -> Result<(), NotMade> {
-    let stays = asked
-        .iter()
-        .filter(|kind| difference.not_restored.contains(kind));
-    let problems: Vec<_> = stays.map(|&kind| not_restored_problem(kind)).collect();
-    if problems.is_empty() {
+/// Each kind once.
+fn not_restored_of(difference: &DocumentDifference) -> Vec<NotRestored> {
+    let mut found = Vec::new();
+    if difference.has_other_settings {
+        found.push(NotRestored::SheetSettings);
+    }
+    for kind in refused_kinds(&difference.objects) {
+        let object = NotRestored::Object(kind);
+        if !found.contains(&object) {
+            found.push(object);
+        }
+    }
+    found
+}
+
+fn refused_kinds(objects: &ObjectChanges) -> impl Iterator<Item = ObjectType> + '_ {
+    let kinds = objects.iter().map(|(key, _)| key.object_type);
+    kinds.filter(|kind| match kind {
+        // They say what the cells show already.
+        ObjectType::SpillHolder => false,
+        ObjectType::Table
+        | ObjectType::Note
+        | ObjectType::Link
+        | ObjectType::Merge
+        | ObjectType::ProtectedRange
+        | ObjectType::ValidationRule
+        | ObjectType::ConditionalFormat
+        | ObjectType::DefinedName
+        | ObjectType::NamedView
+        | ObjectType::Picture
+        | ObjectType::SparklineGroup
+        | ObjectType::Chart
+        | ObjectType::Slicer
+        | ObjectType::Timeline
+        | ObjectType::DashboardItem
+        | ObjectType::Relationship
+        | ObjectType::Measure
+        | ObjectType::CalculatedColumn
+        | ObjectType::DateTable
+        | ObjectType::Hierarchy
+        | ObjectType::StoredTable
+        | ObjectType::SavedQuery
+        | ObjectType::Pivot => true,
+    })
+}
+
+/// With one problem for each of `kinds`. Without any, everything goes on.
+fn refuse(kinds: &[NotRestored], list: &mut PlannedList) -> Result<(), NotMade> {
+    if kinds.is_empty() {
         return Ok(());
     }
 
     list.forget_changes();
-    list.refuse_all(problems);
+    list.refuse_all(kinds.iter().copied().map(not_restored_problem).collect());
     Err(NotMade::Listed)
 }
 
-/// Each part is asked when the ones before it are made: their cells can hold what a lock of
-/// this one reads.
+/// Lines are asked one after the other, each when the ones before it are made. Changes that
+/// stay in place are asked together, before the first of them is made.
 fn make_allowed(
     changes: impl IntoIterator<Item = Change>,
     workbook: &mut impl UndoableWorkbook,
@@ -243,31 +250,4 @@ fn make_allowed(
         }
     }
     Ok(())
-}
-
-/// Stricter than an edit of one object: whoever lacks a permission on a sheet restores none of
-/// its objects. The marks of spills belong to nobody.
-fn closed_sheets(
-    changes: &DocumentChanges,
-    workbook: &impl UndoableWorkbook,
-    permissions: &Permissions,
-) -> Vec<Problem> {
-    let own = changes.objects.iter();
-    let mut scopes: Vec<_> = own
-        .filter(|(key, _)| key.object_type != ObjectType::SpillHolder)
-        .filter_map(|(key, _)| match &key.scope {
-            ObjectScope::Sheet(sheet_id) => Some(sheet_id),
-            ObjectScope::Workbook => None,
-        })
-        .collect();
-    scopes.dedup();
-
-    let asked = Asked::for_edit(permissions);
-    let closed = scopes.into_iter().filter_map(|sheet_id| {
-        let sheet = workbook.sheet_with_id(sheet_id)?;
-        let is_closed = workbook.sheet_protection(sheet_id).is_some()
-            || !closed_ranges(workbook, &asked, sheet_id, &[sheet.whole]).is_empty();
-        is_closed.then(|| closed_sheet_problem(&sheet))
-    });
-    closed.collect()
 }

@@ -7,8 +7,8 @@ use sheetwrite_base::{Axis, LineShift, Lines};
 /// Neighbouring rows or columns of the later version that were neighbours in the
 /// earlier one too, or that are all new.
 ///
-/// For whoever makes one version into the other, this is a hint: a wrong one costs work,
-/// because the cells are compared afterwards.
+/// For whoever makes one version into the other, this is a hint. A wrong one never gives wrong
+/// cells, because they are compared afterwards.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeptLines {
     pub first: u32,

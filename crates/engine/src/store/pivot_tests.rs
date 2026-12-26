@@ -51,7 +51,7 @@ const OUTPUT_REPORT_FILTER_ROWS: u32 = 1 << 2;
 const VALUES_INNERMOST: usize = u16::MAX as usize;
 
 /// Aggregation codes of a value field.
-pub(super) const SUM: u32 = 0;
+pub(crate) const SUM: u32 = 0;
 const COUNT: u32 = 1;
 const AVERAGE: u32 = 2;
 const MIN: u32 = 3;

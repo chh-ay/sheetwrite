@@ -1,9 +1,10 @@
 use sheetwrite_base::Axis;
 use sheetwrite_document::{EditStatus, KeptLines, ProblemCode, SheetId, UndoOptions};
 
-use super::{codes, empty, make, protect, shown, with_table, write, write_as_other, INSERT_ROW_1};
+use super::{codes, empty, make, protect, shown, skipping, write, write_as_other, INSERT_ROW_1};
 use crate::store::edits::made_changes::tests::Content;
 use crate::store::pivot_tests::{fixture, make_fixture_pivot};
+use crate::store::CellStore;
 use crate::workbook::Workbook;
 use crate::KeptLinesOfSheets;
 
@@ -22,7 +23,7 @@ fn restore(workbook: &mut Workbook, version: &Workbook) -> sheetwrite_document::
 }
 
 /// The rows behind an inserted first one.
-fn below_row_1() -> KeptLinesOfSheets {
+pub(super) fn below_row_1() -> KeptLinesOfSheets {
     let kept = KeptLines {
         first: 1,
         count: 8,
@@ -142,18 +143,56 @@ fn a_changed_number_goes_back_beside_a_pivot_that_reads_it() {
     assert!(refused.problems[0].message.contains("pivot"), "{refused:?}");
 }
 
+/// `Status!A1` closes `Data!A1` when it says "Done", as it did in the version.
 #[test]
-fn a_table_that_was_removed_comes_back_and_goes_with_the_undo() {
-    let version = with_table();
-    let mut workbook = with_table();
-    let remove = r#"[{"type":"table","sheetId":"s1","remove":"t1"}]"#;
-    let answer = workbook.store.change_objects(remove);
-    assert!(!answer.contains("\"code\""), "{answer}");
-    let tables = |workbook: &Workbook| format!("{:?}", workbook.store.sheet_objects(0, "table"));
-    let without = tables(&workbook);
+fn a_restore_asks_the_locks_of_all_sheets_before_it_writes_a_cell() {
+    let workbook = |tabs: [&str; 2], status: &str, number: f64| {
+        let mut store = CellStore::new();
+        for name in tabs {
+            let sheet = store.add_sheet(4, 8);
+            store.set_sheet_name(sheet, name, name);
+            if name == "Status" {
+                store.set_string(sheet, 0, 0, status, 0);
+            } else {
+                store.set_number(sheet, 0, 0, number, 0);
+            }
+        }
+        let range = r#"[{"type":"protectedRange","sheetId":"Data","put":
+            {"id":"r1","areas":["A1"],"lockedWhen":"=Status!$A1=\"Done\""}}]"#;
+        let answer = store.change_objects(range);
+        assert!(!answer.contains("\"code\""), "{answer}");
+        store.commit_sources();
+        Workbook::new(store)
+    };
 
-    assert_eq!(restore(&mut workbook, &version).status, EditStatus::Changed);
-    assert_eq!(tables(&workbook), tables(&version));
-    workbook.undo(&UndoOptions::default());
-    assert_eq!(tables(&workbook), without);
+    for tabs in [["Status", "Data"], ["Data", "Status"]] {
+        let version = workbook(tabs, "Done", 1.0);
+        let mut open = workbook(tabs, "Open", 2.0);
+        let result = restore(&mut open, &version);
+        assert_eq!(result.status, EditStatus::Changed, "{tabs:?} {result:?}");
+        let sheet = u32::from(tabs[1] == "Data");
+        assert_eq!(open.store().get_cell(sheet, 0, 0).num(), 1.0, "{tabs:?}");
+
+        let version = workbook(tabs, "Open", 1.0);
+        let mut closed = workbook(tabs, "Done", 2.0);
+        let result = restore(&mut closed, &version);
+        assert_eq!(codes(&result), [ProblemCode::Locked], "{tabs:?}");
+        assert_eq!(closed.store().get_cell(sheet, 0, 0).num(), 2.0, "{tabs:?}");
+    }
+}
+
+#[test]
+fn a_restore_never_leaves_out_closed_cells() {
+    let version = version();
+    let mut workbook = self::version();
+    write(&mut workbook, "Data!A1", "[[9]]");
+
+    let result = workbook.restore(&version, &KeptLinesOfSheets::default(), &skipping());
+
+    assert_eq!(result.status, EditStatus::Refused);
+    assert!(
+        result.problems[0].message.contains("whole or not at all"),
+        "{result:?}"
+    );
+    assert_eq!(shown(&workbook)[0], "9");
 }

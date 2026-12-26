@@ -11,7 +11,7 @@ struct KeptName {
 
 impl NameTable {
     #[cfg(test)]
-    pub(in crate::store) fn described(&self) -> Vec<String> {
+    pub(crate) fn described(&self) -> Vec<String> {
         let entries = self.entries().iter();
         let names = entries.filter(|entry| !entry.definitions.is_empty());
         names

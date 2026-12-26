@@ -160,6 +160,25 @@ impl TableSlots {
     }
 
     /// Live tables in slot order.
+    /// Each table in the order of the ids, with the name of its sheet in place of the number,
+    /// which another store can give to another sheet.
+    pub(crate) fn in_words<'t>(&'t self, sheet_names: &'t [String]) -> Vec<(&'t str, Table)> {
+        let first = SheetHandle::from_raw(0);
+        let mut words: Vec<_> = self
+            .iter()
+            .map(|(_, table)| {
+                let sheet = sheet_names.get(table.sheet.index());
+                let own = Table {
+                    sheet: first,
+                    ..table.clone()
+                };
+                (sheet.map_or("", String::as_str), own)
+            })
+            .collect();
+        words.sort_by(|(_, one), (_, other)| one.id.cmp(&other.id));
+        words
+    }
+
     pub(crate) fn iter(&self) -> impl Iterator<Item = (u16, &Table)> {
         self.slots
             .iter()

@@ -69,6 +69,17 @@ impl Tabs {
         }
     }
 
+    /// A sheet without an id can't be found in another store.
+    pub(super) fn all_have_ids(&self) -> bool {
+        self.order().iter().all(|&sheet| self.id(sheet).is_some())
+    }
+
+    pub(super) fn same_order(&self, other: &Self) -> bool {
+        let (own, theirs) = (self.order(), other.order());
+        let own_ids = own.iter().map(|&sheet| self.id(sheet));
+        own_ids.eq(theirs.iter().map(|&sheet| other.id(sheet)))
+    }
+
     /// Returns the name's lookup key, or `None` unless the sheet is live and the name is nonempty
     /// and held by no other sheet, case-insensitively.
     pub(super) fn admitted_name_key(&self, sheet: SheetHandle, name: &str) -> Option<String> {
