@@ -72,7 +72,11 @@ fn reshape_functions() {
                 r#"{3,"-","-";"-","-","-";"-","-","-"}"#,
             ),
             ("=ARRAYTOTEXT(EXPAND(A3:B4,,3),1)", "{3,4,#N/A;5,6,#N/A}"),
-            ("=ARRAYTOTEXT(EXPAND(A3:B4,G3,G3),1)", "{3,4;5,6}"),
+            // An empty cell is 0 here, and only an argument left out keeps the size.
+            ("=EXPAND(A3:B4,G3)", "#VALUE!"),
+            ("=ARRAYTOTEXT(EXPAND(A3:B4,,),1)", "{3,4;5,6}"),
+            ("=ARRAYTOTEXT(EXPAND(A3:B4,IF(TRUE,),2),1)", "{3,4;5,6}"),
+            ("=ARRAYTOTEXT(EXPAND(A3:B4,LET(p,,p),2),1)", "{3,4;5,6}"),
             (
                 "=ARRAYTOTEXT(HSTACK(A5:C6,E5:G6),1)",
                 r#"{"A","B","C","AA","BB","CC";"D","E","F","DD","EE","FF"}"#,

@@ -1355,16 +1355,17 @@ fn by_line(
 }
 
 impl Context<'_, '_> {
-    /// An array must hold one cell; a scalar is kept, errors included.
-    fn aggregation_value(&mut self, expression: &Ast) -> Result<Value, FormulaError> {
-        if ast_produces_array(expression, self.shapes()) {
-            let matrix = self.matrix(expression)?;
-            if matrix.cell_count() != 1 {
-                return Err(CalcReason::NestedArray.error());
-            }
-            Ok(matrix.into_first())
-        } else {
-            Ok(self.scalar(expression))
+    /// An array is `#VALUE!`, even with one cell, which BYROW takes. An error, that one included, is
+    /// the value of its group.
+    fn aggregation_value(&mut self, expression: &Ast) -> Value {
+        if !ast_produces_array(expression, self.shapes()) {
+            return self.scalar(expression);
+        }
+
+        match self.matrix(expression) {
+            Ok(matrix) if matrix.is_one_value() => matrix.into_first(),
+            Ok(_) => Value::Error(FormulaError::Value),
+            Err(error) => Value::Error(error),
         }
     }
 }
@@ -1380,7 +1381,7 @@ pub(in crate::eval) fn call_with_slots(
     let result = context.callee(function).and_then(|callee| {
         let mut call = context.open(callee, slots.len())?;
         call.take(slots)?;
-        call.context.aggregation_value(&call.callee.definition.body)
+        Ok(call.context.aggregation_value(&call.callee.definition.body))
     });
     context.pass.results.call_frame_mut().exit(depth);
     result
@@ -1392,7 +1393,7 @@ pub(in crate::eval) fn evaluate_with_slots(
     mut context: Context<'_, '_>,
     expression: &Ast,
     slots: Vec<Slot>,
-) -> Result<Value, FormulaError> {
+) -> Value {
     bind_slots(context.pass.results, slots);
     let result = context.aggregation_value(expression);
     unbind_slots(context.pass.results);

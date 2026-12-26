@@ -115,6 +115,26 @@ fn an_array_expression_may_end_in_one_value_or_fail() {
             ("=LAMBDA(x,5)(FILTER(A1:A3,A1:A3>99))", "5"),
             ("=LAMBDA(x,TYPE(x))(FILTER(A1:A3,A1:A3>99))", "16"),
             ("=LAMBDA(x,ROWS(x))(FILTER(A1:A3,A1:A3>99))", "#CALC!"),
+            (
+                "=ARRAYTOTEXT(GROUPBY(A1:A3,A1:A3,LAMBDA(v,IF(TRUE,NA(),v))),1)",
+                "{1,#N/A;2,#N/A;3,#N/A;\"Total\",#N/A}",
+            ),
+            (
+                "=ARRAYTOTEXT(GROUPBY(A1:A3,A1:A3,LAMBDA(v,TAKE(v,1))),1)",
+                "{1,#VALUE!;2,#VALUE!;3,#VALUE!;\"Total\",#VALUE!}",
+            ),
+            (
+                "=ARRAYTOTEXT(GROUPBY(A1:A3,A1:A3,LAMBDA(v,XLOOKUP(2,v,v,0))),1)",
+                "{1,0;2,2;3,0;\"Total\",2}",
+            ),
+            (
+                "=ARRAYTOTEXT(GROUPBY(A1:A3,A1:A3,LAMBDA(v,INDEX(v,1,1))),1)",
+                "{1,1;2,2;3,3;\"Total\",1}",
+            ),
+            (
+                "=ARRAYTOTEXT(GROUPBY(A1:A3,A1:A3,LAMBDA(v,IF(SUM(v)=2,NA(),SUM(v)))),1)",
+                "{1,1;2,#N/A;3,3;\"Total\",6}",
+            ),
         ],
     );
 }
