@@ -19,7 +19,7 @@ const DAYS: &str = r#"<Load><ObjectDefinition><Dimension><ID>Days_1</ID><Name>Da
 <Level><SourceAttributeID>Year_1</SourceAttributeID></Level><Level><SourceAttributeID>Day_1</SourceAttributeID></Level>
 </Levels></Hierarchy></Hierarchies></Dimension></ObjectDefinition></Load>"#;
 
-fn read(measure_groups: &[&str], script: &str) -> Definitions {
+fn read(measure_groups: &[&str], script: &str) -> (Definitions, LeftOuts) {
     let commands = format!(
         "<Load><ObjectDefinition><MdxScript><Commands><Command><Text>{script}</Text></Command></Commands></MdxScript></ObjectDefinition></Load>"
     );
@@ -33,7 +33,7 @@ fn read(measure_groups: &[&str], script: &str) -> Definitions {
 }
 
 fn measures(script: &str) -> Vec<[String; 3]> {
-    let found = read(&[], script).measures.into_iter();
+    let found = read(&[], script).0.measures.into_iter();
     found
         .map(|measure| [measure.table, measure.name, measure.formula])
         .collect()
@@ -41,7 +41,7 @@ fn measures(script: &str) -> Vec<[String; 3]> {
 
 #[test]
 fn tables_and_columns_have_the_names_that_people_see() {
-    let found = read(&[], "");
+    let (found, _) = read(&[], "");
     let [sales, days] = &*found.tables else {
         panic!("two tables, not {:?}", found.tables);
     };
@@ -64,21 +64,21 @@ fn tables_and_columns_have_the_names_that_people_see() {
 fn a_relationship_is_active_if_a_measure_group_uses_it() {
     let group = "<Load><ObjectDefinition><MeasureGroup><Dimensions><Dimension><RelationshipID>r1</RelationshipID></Dimension></Dimensions></MeasureGroup></ObjectDefinition></Load>";
 
-    assert!(!read(&[group], "").relationships[0].is_inactive);
-    assert!(read(&[], "").relationships[0].is_inactive);
+    assert!(!read(&[group], "").0.relationships[0].is_inactive);
+    assert!(read(&[], "").0.relationships[0].is_inactive);
 }
 
 #[test]
 fn what_is_not_read_is_counted() {
     let script = "CREATE KPI CURRENTCUBE.[Total] AS Measures.[Total]; CALCULATE;";
-    let left_out: Vec<_> = read(&[], script).left_out.into_iter().collect();
+    let (_, left_out) = read(&[], script);
 
     let expected = [
         (LeftOut::HiddenColumn, 1),
         (LeftOut::Statement("CREATE KPI".into()), 1),
         (LeftOut::Element("Novelty".into()), 1),
     ];
-    assert_eq!(left_out, expected);
+    assert_eq!(left_out, LeftOuts::from(expected));
 }
 
 #[test]
@@ -95,11 +95,10 @@ fn a_measure_ends_at_the_semicolon_that_ends_its_statement() {
 #[test]
 fn a_measure_that_excel_made_for_a_pivot_is_no_measure() {
     let script = "CREATE MEASURE [Model].'Sales'[Sum of Amount]=SUM('Sales'[Amount]);";
-    let found = read(&[], script);
+    let (found, left_out) = read(&[], script);
 
     assert!(found.measures.is_empty());
-    assert!(!found
-        .left_out
+    assert!(!left_out
         .keys()
         .any(|what| matches!(what, LeftOut::Statement(_))));
 }

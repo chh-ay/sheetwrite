@@ -35,13 +35,6 @@ pub struct StoredTable {
 }
 
 impl StoredTable {
-    pub(crate) fn retained_bytes(&self) -> usize {
-        let columns = self.columns.iter().map(|column| {
-            size_of::<StoredColumn>() + column.id.len() + column.rows.retained_bytes()
-        });
-        self.id.len() + self.name.len() + columns.sum::<usize>()
-    }
-
     pub(crate) fn column_by_id(&self, id: &str) -> Option<(u32, &StoredColumn)> {
         let index = self.columns.iter().position(|column| &*column.id == id)?;
         Some((u32_from_usize(index), &self.columns[index]))

@@ -12,17 +12,15 @@ use self::script::read_script;
 use crate::error::Result;
 use crate::xml::reader::{Token, XmlReader};
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Definitions {
     pub tables: Vec<TableDefinition>,
     pub relationships: Vec<RelationshipDefinition>,
     /// Without those that Excel made for a value field of a pivot.
     pub measures: Vec<FormulaDefinition>,
-    /// What isn't read, and how often. A part that is kept still has it; one written anew doesn't.
-    pub left_out: LeftOuts,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TableDefinition {
     pub name: String,
     pub calculated_columns: Vec<FormulaDefinition>,
@@ -32,7 +30,7 @@ pub struct TableDefinition {
 }
 
 /// A measure or a calculated column.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FormulaDefinition {
     pub table: String,
     pub name: String,
@@ -40,14 +38,14 @@ pub struct FormulaDefinition {
     pub formula: String,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HierarchyDefinition {
     pub name: String,
     /// The columns, outermost first.
     pub levels: Vec<String>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RelationshipDefinition {
     pub foreign_key: ColumnName,
     pub primary_key: ColumnName,
@@ -82,6 +80,7 @@ pub enum LeftOut {
     Element(String),
 }
 
+/// What isn't read, and how often. A part that is kept still has it; one written anew doesn't.
 pub type LeftOuts = BTreeMap<LeftOut, u32>;
 
 fn leave_out(left_out: &mut LeftOuts, what: LeftOut) {
@@ -101,9 +100,10 @@ pub(super) struct DefinitionFiles {
     pub(super) scripts: Vec<Vec<u8>>,
 }
 
-pub(super) fn read_definitions(files: &DefinitionFiles) -> Result<Definitions> {
+pub(super) fn read_definitions(files: &DefinitionFiles) -> Result<(Definitions, LeftOuts)> {
     let mut definitions = Definitions::default();
-    let left_out = &mut definitions.left_out;
+    let mut left_outs = LeftOuts::new();
+    let left_out = &mut left_outs;
 
     let mut active = FxHashSet::default();
     for xml in &files.measure_groups {
@@ -144,7 +144,7 @@ pub(super) fn read_definitions(files: &DefinitionFiles) -> Result<Definitions> {
             _ => {}
         })?;
     }
-    Ok(definitions)
+    Ok((definitions, left_outs))
 }
 
 /// Takes the path and the text of an element when it ends.

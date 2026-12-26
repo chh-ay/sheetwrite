@@ -216,9 +216,12 @@ fn rows_are_packed_in_several_runs() {
     let runs = [[-1, 2], [9, 3], [-3, 2]];
     let packed = 0b11_10_01_00_u64;
     let file = |runs: [[i32; 2]; 3]| -> Vec<u8> {
-        let runs = runs.iter().flatten().flat_map(|half| half.to_le_bytes());
         let mut bytes = 3_i64.to_le_bytes().to_vec();
-        bytes.extend(runs);
+        bytes.extend(
+            runs.as_flattened()
+                .iter()
+                .flat_map(|half| half.to_le_bytes()),
+        );
         bytes.extend(1_i64.to_le_bytes());
         bytes.extend(packed.to_le_bytes());
         bytes

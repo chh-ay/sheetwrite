@@ -8,7 +8,7 @@ import type { ChartView } from "./chart.js";
 import type { SheetId } from "./coordinates.js";
 import type { DashboardExport } from "./dashboard.js";
 import type { ColumnarData } from "./data.js";
-import type { Workbook, WorkbookSnapshot, XlsxSourcePart } from "./document.js";
+import type { Workbook, WorkbookSnapshot } from "./document.js";
 import type { PowerQueryCodec } from "./query.js";
 import type { Store } from "./store.js";
 

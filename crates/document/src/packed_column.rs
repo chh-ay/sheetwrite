@@ -102,20 +102,6 @@ impl PackedColumn {
             | StoredColumnType::Date => PackedValue::Number(number),
         }
     }
-
-    #[must_use]
-    pub fn retained_bytes(&self) -> usize {
-        let values = match &self.values {
-            PackedValues::Texts(texts) => texts
-                .iter()
-                // An `Rc<str>` holds two counts beside its text.
-                .map(|text| size_of::<Rc<str>>() + 2 * size_of::<usize>() + text.len())
-                .sum(),
-            PackedValues::Numbers(numbers) => size_of_val::<[f64]>(numbers),
-            PackedValues::Scaled { .. } => 0,
-        };
-        size_of_val::<[i32]>(&self.ids) + values
-    }
 }
 
 fn index_of(id: i32) -> Option<usize> {

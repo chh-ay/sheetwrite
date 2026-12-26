@@ -61,8 +61,17 @@ impl<'a> Iterator for Blocks<'a> {
 
 impl<B: AsRef<[u8]>> Backup<B> {
     pub(super) fn open(part: B) -> Result<Self> {
-        let (log, files) = list_files(part.as_ref())?;
+        let places = stored_places(part.as_ref())?;
+        let log_place = places.get(LOG).ok_or(ModelFault::Archive)?;
+        let log = list_xml(slice(part.as_ref(), log_place)?)?;
         let roots = records(&log, b"BackupLog", [b"ServerRoot"])?;
+
+        let mut files = Vec::new();
+        for [path, name] in records(&log, b"BackupFile", [b"Path", b"StoragePath"])? {
+            let place = places.get(&name).ok_or(ModelFault::Archive)?.clone();
+            slice(part.as_ref(), &place)?;
+            files.push(StoredFile { path, place });
+        }
         Ok(Self {
             part,
             files,
@@ -102,8 +111,10 @@ fn unpack_blocks(stored: &[u8], limits: &Limits) -> Result<Vec<u8>> {
     Ok(content)
 }
 
-/// The log, and the files that it names.
-fn list_files(part: &[u8]) -> Result<(String, Vec<StoredFile>)> {
+/// Where each file is, by the name that the directory gives it.
+type StoredPlaces = FxHashMap<String, Range<usize>>;
+
+fn stored_places(part: &[u8]) -> Result<StoredPlaces> {
     let header = part.get(..HEADER_BYTES).ok_or(ModelFault::Archive)?;
     let sizes = records(
         &list_xml(header)?,
@@ -113,7 +124,7 @@ fn list_files(part: &[u8]) -> Result<(String, Vec<StoredFile>)> {
     let [directory_offset, directory_size] = sizes.first().ok_or(ModelFault::Archive)?;
     let directory = list_xml(slice(part, &place(directory_offset, directory_size)?)?)?;
 
-    let mut places = FxHashMap::default();
+    let mut places = StoredPlaces::default();
     let fields = [b"Path".as_slice(), b"m_cbOffsetHeader", b"Size"];
     for [name, offset, size] in records(&directory, b"BackupFile", fields)? {
         let mut content = place(&offset, &size)?;
@@ -125,16 +136,7 @@ fn list_files(part: &[u8]) -> Result<(String, Vec<StoredFile>)> {
         places.insert(name, content);
     }
 
-    let log_place = places.get(LOG).ok_or(ModelFault::Archive)?;
-    let log = list_xml(slice(part, log_place)?)?;
-    let logged = records(&log, b"BackupFile", [b"Path", b"StoragePath"])?;
-    let files = logged.into_iter().map(|[path, name]| {
-        let place = places.get(&name).ok_or(ModelFault::Archive)?.clone();
-        slice(part, &place)?;
-        Ok(StoredFile { path, place })
-    });
-    let files = files.collect::<Result<_>>()?;
-    Ok((log, files))
+    Ok(places)
 }
 
 fn slice<'a>(part: &'a [u8], place: &Range<usize>) -> Result<&'a [u8]> {
