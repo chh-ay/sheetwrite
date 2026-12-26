@@ -133,7 +133,7 @@ fn after_each_edit_every_formula_shows_what_it_gives_alone() {
                 checked += alone.checked;
             }
 
-            let mut fresh = sheet_with(&inputs);
+            let fresh = sheet_with(&inputs);
             if !is_contested(&store) && !is_contested(&fresh) {
                 assert_eq!(all_shown(&store), all_shown(&fresh), "{inputs:?}");
                 assert_eq!(loops, fresh.circular_references(), "{inputs:?}");
@@ -246,6 +246,25 @@ fn a_reader_of_a_whole_column_sees_a_spill_become_blocked() {
             store.commit_own_edit();
         }
         assert_eq!(all_shown(&store), all_shown(&sheet_of(&typed)), "{reader}");
+    }
+}
+
+/// B2 wants C2, which the spill in C1 holds, and B3, which isn't loaded.
+#[test]
+fn a_spill_kept_out_twice_shows_the_same_whichever_was_typed_first() {
+    let typed = [((1, 1), "=SEQUENCE(2,2)"), ((0, 2), "=SEQUENCE(2)")];
+    for order in [[0, 1], [1, 0]] {
+        let mut store = CellStore::new();
+        let sheet = store.add_paged_sheet(5, 8, 4, 1_000_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
+        for (row, column) in [(1, 2), (2, 2)] {
+            store.clear_cell(sheet, row, column, 0);
+        }
+        for ((row, column), formula) in order.map(|at| typed[at]) {
+            store.set_formula(sheet, row, column, formula, 0);
+            store.commit_sources();
+        }
+        assert_eq!(shown(&store, sheet, 1, 1), "#GETTING_DATA", "{order:?}");
+        assert_eq!(shown(&store, sheet, 1, 2), "2", "{order:?}");
     }
 }
 
@@ -435,7 +454,7 @@ fn a_loop_that_changes_no_cell_is_found() {
             ("C7", "=SUM(B6:B6)"),
             ("B3", last),
         ];
-        let mut at_once = sheet_of(&cells);
+        let at_once = sheet_of(&cells);
         let mut typed = sheet_of(&cells[..2]);
         write(&mut typed, cell_named("B3"), last);
         typed.commit_sources();

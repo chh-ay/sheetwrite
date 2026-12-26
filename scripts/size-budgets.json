@@ -1,9 +1,9 @@
 {
-  "reason": "The sizes CI measured on develop at 4cbe5f0f3, plus the headroom of 8,192 B until 0.9.0. It was 4,096 B: more of the engine moves to Rust, and an engine that stops after a mistake of ours will say why, which alone needs about 4,000 B. Raised since: primary by 3,588 B and the first load by 3,802 B, for that stop with its reason and the restart after it (#2400).",
+  "reason": "The sizes CI measured on develop at 4cbe5f0f3, plus the headroom of 8,192 B until 0.9.0. It was 4,096 B: more of the engine moves to Rust, and an engine that stops after a mistake of ours will say why, which alone needs about 4,000 B. Raised since: primary by 3,588 B and the first load by 3,802 B, for that stop with its reason and the restart after it (#2400), and both by 16,656 B for the one calculation order: the search for loops through spills, what makes them end, and the rule that no reader keeps or misses a cell that a spill changes late (#2353).",
   "engine": {
-    "firstLoadBrotliBytes": 690373,
+    "firstLoadBrotliBytes": 707029,
     "modules": {
-      "primary": 671346,
+      "primary": 688002,
       "stats": 34566,
       "finance": 29688,
       "engineering": 23840,

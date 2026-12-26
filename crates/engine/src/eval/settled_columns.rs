@@ -227,16 +227,13 @@ impl CellStore {
             columns,
             row_start: view.row_start,
         };
-        if pass
-            .results
-            .settled_store()
-            .get(place, rows * columns)
-            .is_none()
-        {
-            self.read_settled(&view, place, pass);
+        let kept = pass.results.kept(range)?;
+        if kept.settled().get(place, rows * columns).is_none() {
+            self.read_settled(&view, range, place, pass);
         }
 
-        let values = pass.results.settled_store().get(place, rows * columns)?;
+        let kept = pass.results.kept(range)?;
+        let values = kept.settled().get(place, rows * columns)?;
         values.is_within_array_budget().then(|| SettledRange {
             values: Rc::clone(values),
             rows,
@@ -247,17 +244,30 @@ impl CellStore {
     /// Reads the rows of `view` that the settled columns at `place` lack. Rows
     /// from the first cell on that still waits stay for the next reader.
     #[inline(never)]
-    fn read_settled(&self, view: &RangeView<'_>, place: SettledPlace, pass: &mut EvalPass<'_>) {
+    fn read_settled(
+        &self,
+        view: &RangeView<'_>,
+        range: CellRange,
+        place: SettledPlace,
+        pass: &mut EvalPass<'_>,
+    ) {
         if !self.is_view_loaded(view) {
             return;
         }
 
-        let mut values = pass.results.settled_store().take(place);
+        let Some(kept) = pass.results.kept(range) else {
+            return;
+        };
+        let mut store = std::mem::take(kept.settled());
+        let mut values = store.take(place);
         // `None` while a formula still reads a shorter part of these columns.
         if let Some(settled) = Rc::get_mut(&mut values) {
-            self.extend_settled(view, settled, pass);
+            self.extend_settled(view, settled, &mut store, pass);
         }
-        pass.results.settled_store().put(place, values);
+        store.put(place, values);
+        if let Some(kept) = pass.results.kept(range) {
+            *kept.settled() = store;
+        }
     }
 
     /// Makes room for the rows that `settled` lacks and appends them.
@@ -265,10 +275,10 @@ impl CellStore {
         &self,
         view: &RangeView<'_>,
         settled: &mut SettledColumns,
-        pass: &mut EvalPass<'_>,
+        store: &mut SettledStore,
+        pass: &EvalPass<'_>,
     ) {
         let (rows, columns) = view.shape();
-        let store = pass.results.settled_store();
         let Some(bytes) = settled.grow(rows * columns, store.room) else {
             return;
         };
@@ -278,7 +288,7 @@ impl CellStore {
         // The first cell still waits, so nothing is kept.
         if settled.cell_count() == 0 {
             *settled = SettledColumns::default();
-            pass.results.settled_store().give_back(bytes);
+            store.give_back(bytes);
         }
     }
 
@@ -347,11 +357,11 @@ impl CellStore {
         let index = data.cells.index(row, column);
         let (source_kind, source_payload) = data.cells.source_at(index);
         if source_kind == KIND_EMPTY {
-            return Some(
-                data.cells
-                    .calculated_cell_at(index)
-                    .unwrap_or((KIND_EMPTY, 0)),
-            );
+            let filled = data.cells.calculated_cell_at(index);
+            if filled.is_some() && Self::open_filler(data, row, column, pass).is_some() {
+                return None;
+            }
+            return Some(filled.unwrap_or((KIND_EMPTY, 0)));
         }
         if source_kind != KIND_FORMULA {
             return Some((source_kind, source_payload));

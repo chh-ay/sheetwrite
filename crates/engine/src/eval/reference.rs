@@ -230,6 +230,9 @@ pub(super) const fn is_single_cell(range: CellRange) -> bool {
     range.row_start == range.row_end && range.col_start == range.col_end
 }
 
+/// What OFFSET and INDIRECT had each formula read last.
+pub(super) type ChosenReads = crate::formula_slots::FormulaMap<RuntimeReads>;
+
 /// The ranges runtime references resolved to in one anchor evaluation.
 #[derive(Clone, Default)]
 pub(super) struct RuntimeReads {
@@ -310,7 +313,7 @@ impl CellStore {
             Func::Offset => self.offset_reference(arguments, sheet, pass, depth)?,
             Func::Indirect => self.indirect_reference(arguments, sheet, pass, depth)?,
             Func::RangeOp => self.range_operator_range(arguments, at, pass)?,
-            Func::TrimRef(edges) => self.trimmed_range(arguments, edges, sheet)?,
+            Func::TrimRef(edges) => self.trimmed_range(arguments, edges, sheet, pass)?,
             _ => return Err(FormulaError::Ref),
         };
 
@@ -418,7 +421,12 @@ impl CellStore {
         }
         match ast {
             Ast::Func(Func::AnchorArray, arguments, _) => {
-                *ast = self.spill_reference(arguments, sheet)
+                *ast = self.spill_reference(arguments, sheet);
+                if let Ast::AbsRange(at, row, column, ..) = ast {
+                    // Its size alone is a read of the anchor.
+                    let at_anchor = EvalAt::new(at.handle, depth + 1);
+                    self.eval_at(at_anchor, *row as usize, *column as usize, pass);
+                }
             }
             Ast::Func(func, arguments, _) if is_runtime_reference(*func) => {
                 if let Some(node) = self.rewritten_runtime_call(*func, arguments, rewrite, pass) {

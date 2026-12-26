@@ -104,6 +104,7 @@ impl CellStore {
         arguments: &[Ast],
         edges: TrimEdges,
         sheet: SheetHandle,
+        pass: &mut EvalPass<'_>,
     ) -> Result<CellRange, FormulaError> {
         let [written] = arguments else {
             return Err(FormulaError::Value);
@@ -117,14 +118,20 @@ impl CellStore {
 
         let (rows, columns) = view.shape();
         let cells = &view.data.cells;
-        let filled = |row: usize, column: usize| {
+        let mut filled = |row: usize, column: usize| {
             let (sheet_row, sheet_col) = (view.row_start + row, view.col_start + column);
             if !cells.is_loaded(sheet_row, sheet_col) {
                 return Err(not_loaded::unread_cell());
             }
-            Ok(cells.kind_at(cells.index(sheet_row, sheet_col)) != KIND_EMPTY)
+            // A spill can still fill or empty the cell, so asking for it is a read.
+            if self.waits_for_filler(range.sheet, sheet_row, sheet_col, pass) {
+                return Ok(false);
+            }
+            let index = cells.index(sheet_row, sheet_col);
+            Ok(cells.source_kind_at(index) != KIND_EMPTY
+                || pass.spilled_value(cells.calculated_cell_at(index)).0 != KIND_EMPTY)
         };
-        let row_filled = |row| first_filled(0..columns, |column| filled(row, column));
+        let mut row_filled = |row| first_filled(0..columns, |column| filled(row, column));
         let first_row = first_filled(0..rows, |row| Ok(row_filled(row)?.is_some()))?
             .ok_or(FormulaError::Ref)?;
         let last_row = first_filled(
@@ -132,7 +139,8 @@ impl CellStore {
             |row| Ok(row_filled(row)?.is_some()),
         )?
         .unwrap_or(first_row);
-        let column_filled = |column| first_filled(first_row..=last_row, |row| filled(row, column));
+        let mut column_filled =
+            |column| first_filled(first_row..=last_row, |row| filled(row, column));
         let first_col =
             first_filled(0..columns, |column| Ok(column_filled(column)?.is_some()))?.unwrap_or(0);
         let last_col = first_filled((first_col..columns).rev(), |column| {

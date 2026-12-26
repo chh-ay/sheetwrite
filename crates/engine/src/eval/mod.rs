@@ -27,12 +27,14 @@ mod functions;
 mod index;
 mod info;
 mod iteration;
+mod kept_ranges;
 mod let_expansion;
 mod let_slots;
 mod lift;
 mod lookup;
 #[cfg(test)]
 mod lookup_rule_tests;
+mod loop_members;
 mod math;
 pub(crate) mod matrix;
 mod near_zero;
@@ -116,22 +118,20 @@ pub(crate) use array::{
 use clipped_range::ClippedRange;
 pub(crate) use criteria::{sum_range_extent, Criterion};
 pub(crate) use date::excel_date_parts;
+use dependency::collect_affected_formulas;
 pub(crate) use dependency::{all_readers, always_calculated_formulas, build_dep_index, DepIndex};
-use dependency::{collect_affected_formulas, order_formulas, OrderInputs};
 use functions::{
     apply_func_inline, counts_empty_value, empty_is_left_out, refuses_logical_value,
     treats_cell_as_reference, FuncAccumulator,
 };
 pub(crate) use iteration::IterationLimits;
 use iteration::IterationPassGuard;
+pub(crate) use kept_ranges::{KeptRanges, RangeStores};
 pub(crate) use let_expansion::expand_let_reachable_ast;
 use let_expansion::{expand_let_ast, valid_let_name};
 pub(crate) use let_slots::{resolve_let_names, CallId, KeptBinding, LetFrame};
 pub(crate) use lift::ValueArgs;
-pub(crate) use lookup::{
-    lookup_result_extent, KnownList, ListPart, LookupRangeState, LookupStates, RememberedLists,
-    SearchState,
-};
+pub(crate) use lookup::lookup_result_extent;
 use matrix::{argument_range, range_from_ast, EvalMatrix};
 pub(crate) use matrix::{
     intersection_range, matrix_resource_stats, range_from_ast as static_range,
@@ -144,12 +144,10 @@ use range_view::RangeView;
 use read_size::ReadSize;
 
 pub use recompute::SpillHolderChange;
-pub(crate) use recompute::Waves;
+pub(crate) use recompute::SpillPass;
 use reference::{RewriteAt, RewriteScope};
-pub(crate) use settled_columns::{SettledStore, INDEX_ENTRY_BYTES};
 use shape::Extent;
 use statistic_args::StatisticCall;
-pub(crate) use statistic_args::{OrderedRange, OrderedRanges};
 pub(crate) use subtotal::ast_calls_subtotal;
 pub(crate) use unfinished::UnfinishedFormulas;
 use value::{bool_from_value, cached_formula_value, compare_operands};
@@ -163,6 +161,18 @@ thread_local! {
     /// Formula evaluations on this thread. Tests read it to count how often a
     /// formula ran, which no value can show.
     pub(crate) static FORMULA_EVALUATIONS: Cell<usize> = const { Cell::new(0) };
+    /// How the loops of the next passes on this thread are put to the test.
+    pub(crate) static LOOP_TRIAL: Cell<LoopTrial> = const { Cell::new(LoopTrial::Off) };
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum LoopTrial {
+    Off,
+    /// All formulas of a pass are one group from the start.
+    OneGroup,
+    /// A pass takes the first group for one that never ends.
+    GivesUp,
 }
 
 /// State shared by every evaluation in one recompute pass: the formulas the
@@ -421,7 +431,10 @@ impl CellStore {
         // Literal sources cannot be shadowed by calculated output. Decode their
         // payload directly instead of resolving the overlay a second time.
         let (kind, payload) = if source_kind == KIND_EMPTY {
-            data.cells.calculated_cell_at(i).unwrap_or((KIND_EMPTY, 0))
+            match data.cells.calculated_cell_at(i) {
+                Some(_) if self.waits_for_filler(sheet, row, column, pass) => (KIND_EMPTY, 0),
+                filled => pass.spilled_value(filled),
+            }
         } else {
             (source_kind, source_payload)
         };
@@ -435,45 +448,7 @@ impl CellStore {
             return literal_cell_value(&self.strings, kind, payload);
         }
 
-        // A `KIND_FORMULA` cell without a formula entry keeps its last number.
-        let Some(key) = cell_key(row, column) else {
-            return Value::number(data.cells.num_at(i));
-        };
-        let Some(id) = data.formulas.id(key) else {
-            return match data.cells.calculated_error_at(i) {
-                Some(error) => Value::Error(error),
-                None => Value::number(data.cells.num_at(i)),
-            };
-        };
-        if !pass.affected.contains(id) {
-            let error = formula_error_with_entry(data, key, self.formula_slots.get(id));
-            if let Some(shown) = error {
-                not_loaded::read_error(shown);
-            }
-
-            return cached_formula_value(data, &self.strings, i, error);
-        }
-
-        // A formula this pass settled has its result in its cell already;
-        // iteration still records the read.
-        if !pass.results.is_settled(id) {
-            return self.read_unfinished(id, AbsCellKey::from_local(sheet, key), pass);
-        }
-        if self.circular.is_iterating() && pass.results.unfinished.is_run_complete() {
-            iteration::record_iteration_read(AbsCellKey::from_local(sheet, key));
-        }
-        // This pass wrote the whole result, errors included, to the
-        // calculated slot, so no source-error lookup is needed.
-        match data.cells.calculated_cell_at(i) {
-            Some((kind, payload)) => {
-                if kind == KIND_ERROR {
-                    not_loaded::read_error(FormulaError::from_calculated_or_value_error(payload));
-                }
-
-                literal_cell_value(&self.strings, kind, payload)
-            }
-            None => Value::number(data.cells.num_at(i)),
-        }
+        self.formula_cell_value(sheet, row, column, pass)
     }
 
     /// Evaluates a formula without consulting or filling its pass result.
@@ -494,9 +469,10 @@ impl CellStore {
         };
         let _origin = place::FormulaOriginGuard::push(local);
         let calculation = not_loaded::Calculation::start();
-        let recorded = match pass.results.waves.as_deref_mut() {
-            Some(waves) if entry.volatile() || entry.reads_at_runtime() => {
-                Some(Box::new(waves.start(id, entry, &self.random)))
+        debug_assert!(!pass.results.unfinished.met_loop, "each run clears it");
+        let recorded = match pass.results.spill_pass.as_deref_mut() {
+            Some(spill_pass) if entry.volatile() || entry.reads_at_runtime() => {
+                Some(Box::new(spill_pass.start(id, entry, &self.random)))
             }
             _ => None,
         };
@@ -513,11 +489,17 @@ impl CellStore {
             self.eval_ast(ast, sheet, pass, 1)
         };
         if let Some(run) = recorded {
-            if let Some(waves) = pass.results.waves.as_deref_mut() {
-                waves.finish(*run, &self.random);
+            if let Some(spill_pass) = pass.results.spill_pass.as_deref_mut() {
+                spill_pass.finish(*run, &self.random);
             }
         }
 
+        if pass.results.unfinished.met_loop {
+            pass.results.unfinished.met_loop = false;
+            if !self.circular.is_iterating() {
+                return Value::Error(FormulaError::Circular);
+            }
+        }
         if calculation.waits() {
             return Value::Error(FormulaError::Loading);
         }

@@ -1,29 +1,20 @@
-//! Formula dependency indexes, affected-set growth, and the order of a pass.
+//! Formula dependency indexes, affected-set growth, and the loops among formulas.
 
 use std::cell::RefCell;
 use std::cmp::Ordering;
 
-use crate::formula_slots::{FormulaBits, FormulaId, FormulaResults, FormulaStore, FormulaWork};
+use crate::formula_slots::{FormulaBits, FormulaId, FormulaStore, FormulaWork};
 use crate::sheet_handle::SheetHandle;
 
 use crate::graph::{offset_or_search, DirtyRect, DirtySeeds, FORMULA_INDEX_PAGE_ROWS};
 use crate::sheet::SheetData;
-use crate::sorting::{key96, sort_by_key96, sort_cell_formulas_column_major, sort_cells_row_major};
+use crate::sorting::{key96, sort_by_key96, sort_cell_formulas_column_major};
 use crate::types::{AbsCellKey, CellRange, FormulaEntry, ReadSet};
-use node_states::NodeStates;
 
-mod circular;
-mod direct_reads;
 mod dirty_walk;
-mod node_states;
-mod order;
-mod spill_edges;
 
-pub(super) use circular::circular_components;
 pub(super) use dirty_walk::collect_affected_formulas;
 pub(crate) use dirty_walk::{all_readers, always_calculated_formulas, visit_direct_readers};
-pub(super) use order::{order_formulas, OrderInputs};
-pub(super) use spill_edges::{ChosenReads, Counts, SpillEdges};
 
 /// Queued formula changes always patch the index below this count. Above it, a
 /// batch changing more than `1 / PATCH_FORMULA_DIVISOR` of the workbook's
@@ -1212,159 +1203,6 @@ fn formula_exists(sheets: &[SheetData], key: AbsCellKey) -> bool {
         .is_some_and(|sheet| sheet.formulas.contains(key.local()))
 }
 
-/// A node of the dependency graph. A range read is one node shared by all of
-/// its readers instead of an edge from every reader to every formula inside it,
-/// so the graph grows with formulas plus distinct ranges, not with readers times
-/// range members.
-///
-/// A formula node is its position in the walk's column-major formula list; a
-/// range node is its group id. Both index plain state vectors.
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum DependencyNode {
-    Formula(usize),
-    Range(usize),
-}
-
-/// The walked formulas in column-major order with their ids, so a range finds
-/// its members by binary search and a formula address finds its node.
-struct WalkFormulas(Vec<(AbsCellKey, FormulaId)>);
-
-impl WalkFormulas {
-    fn new(mut formulas: Vec<(AbsCellKey, FormulaId)>) -> Self {
-        sort_cell_formulas_column_major(&mut formulas);
-        Self(formulas)
-    }
-
-    const fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    fn node(&self, key: AbsCellKey) -> Option<usize> {
-        self.0
-            .binary_search_by_key(&column_major(key), |&(node_key, _)| column_major(node_key))
-            .ok()
-    }
-
-    /// Where the formulas of `range` start.
-    fn start_of(&self, range: CellRange) -> usize {
-        let first = (range.sheet, range.col_start, range.row_start);
-        self.0
-            .partition_point(|&(key, _)| column_major(key) < first)
-    }
-
-    /// The first formula of `range` at `next` or later.
-    fn next_in(&self, range: CellRange, next: usize) -> Option<usize> {
-        self.next_member(range, next.max(self.start_of(range)))
-    }
-
-    /// [`Self::next_in`] for a `next` at the start of `range` or later.
-    ///
-    /// Members are contiguous per column, so rows outside the range and the
-    /// rest of a column are skipped by binary search rather than scanned.
-    fn next_member(&self, range: CellRange, mut next: usize) -> Option<usize> {
-        let members = &self.0;
-        while let Some(&(key, _)) = members.get(next) {
-            let past_range = key.column > range.col_end;
-            if key.sheet != range.sheet || past_range {
-                return None;
-            }
-            if key.row < range.row_start {
-                let range_start = (key.sheet, key.column, range.row_start);
-                next +=
-                    members[next..].partition_point(|&(cell, _)| column_major(cell) < range_start);
-            } else if key.row > range.row_end {
-                let key_column = (key.sheet, key.column);
-                next += members[next..]
-                    .partition_point(|&(cell, _)| (cell.sheet, cell.column) <= key_column);
-            } else {
-                return Some(next);
-            }
-        }
-        None
-    }
-}
-
-impl std::ops::Index<usize> for WalkFormulas {
-    type Output = (AbsCellKey, FormulaId);
-
-    fn index(&self, node: usize) -> &Self::Output {
-        &self.0[node]
-    }
-}
-
-/// The outgoing edges of one graph node, read from the formula entry in place.
-struct EdgeCursor<'a> {
-    node: DependencyNode,
-    /// The formula's direct reads; empty for a range node.
-    cells: &'a [AbsCellKey],
-    /// The formula's range reads; empty for a range node.
-    ranges: &'a [CellRange],
-    /// For a range node, the range it covers.
-    range: Option<CellRange>,
-    /// For a formula, the index into `cells` then `ranges`; for a range, the
-    /// index into the walk's column-major formula list.
-    next: usize,
-}
-
-impl<'a> EdgeCursor<'a> {
-    fn new(
-        slots: &'a FormulaStore,
-        index: &DepIndex,
-        formulas: &WalkFormulas,
-        node: DependencyNode,
-    ) -> Self {
-        let mut cursor = Self::at(slots, index, formulas, node, 0);
-        if let Some(range) = cursor.range {
-            cursor.next = formulas.start_of(range);
-        }
-        cursor
-    }
-
-    /// The cursor of a node whose edges before `next` are walked.
-    fn at(
-        slots: &'a FormulaStore,
-        index: &DepIndex,
-        formulas: &WalkFormulas,
-        node: DependencyNode,
-        next: usize,
-    ) -> Self {
-        let (reads, range) = match node {
-            DependencyNode::Formula(position) => (
-                slots.get(formulas[position].1).map(|entry| &entry.reads),
-                None,
-            ),
-            DependencyNode::Range(group) => (
-                None,
-                index.range_groups.get(group).map(|stored| stored.range),
-            ),
-        };
-        Self {
-            node,
-            cells: reads.map_or(&[], |found| &*found.cells),
-            ranges: reads.map_or(&[], |found| &*found.ranges),
-            range,
-            next,
-        }
-    }
-
-    /// The next dependency inside the walked graph: direct reads of walked
-    /// formulas, every indexed range read, and the members of a range.
-    fn next_dependency(
-        &mut self,
-        slots: &FormulaStore,
-        index: &DepIndex,
-        formulas: &WalkFormulas,
-    ) -> Option<DependencyNode> {
-        let Some(range) = self.range else {
-            return self.next_direct_read(slots, index, formulas);
-        };
-
-        let node = formulas.next_member(range, self.next)?;
-        self.next = node + 1;
-        Some(DependencyNode::Formula(node))
-    }
-}
-
 const fn column_major(key: AbsCellKey) -> (SheetHandle, u32, u32) {
     (key.sheet, key.column, key.row)
 }
@@ -1637,7 +1475,7 @@ mod tests {
     }
 
     #[test]
-    fn a_long_chain_is_ordered_or_circular_without_the_native_stack() {
+    fn a_long_chain_calculates_or_is_circular_without_the_native_stack() {
         const CHAIN_ROWS: usize = 16_384;
         // Far below what a native recursion over CHAIN_ROWS formulas needs.
         const NATIVE_STACK_BYTES: usize = 512 * 1024;
@@ -1670,47 +1508,23 @@ mod tests {
         }
     }
 
-    /// A chain of `ROWS` formulas, each reading the one below, which the walk
+    /// A chain of `ROWS` formulas, each reading the one below, which the pass
     /// has to follow to its end, and then closed into a cycle.
     fn check_long_chain<const ROWS: usize>(reads_range: bool) {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(1, ROWS);
-        let mut affected = FormulaWork::default();
-        store.set_formula(sheet, ROWS - 1, 0, "=1", 0);
-        for row in 0..ROWS {
-            if row < ROWS - 1 {
-                store.set_formula(sheet, row, 0, &read_of_row(reads_range, row + 2), 0);
-            }
-            affected.select(
-                &store.sheets,
-                AbsCellKey::new(SheetHandle::from_raw(sheet), row as u32, 0),
-            );
+        store.set_formula(sheet, ROWS - 1, 0, "=7", 0);
+        for row in 0..ROWS - 1 {
+            store.set_formula(sheet, row, 0, &read_of_row(reads_range, row + 2), 0);
         }
-
-        let ordered = order_of(&store, &affected);
-        assert!(ordered.circular.is_empty());
-        let rows: Vec<u32> = ordered
-            .order
-            .iter()
-            .filter_map(|&id| Some(store.formula_slots.location(id)?.row))
-            .collect();
-        assert!(rows.iter().copied().eq((0..ROWS as u32).rev()));
+        store.commit_sources();
+        assert_eq!(store.get_cell(sheet, 0, 0).num(), 7.0);
+        assert!(store.circular_references().is_empty());
 
         store.set_formula(sheet, ROWS - 1, 0, "=A1", 0);
-        assert_eq!(order_of(&store, &affected).circular.len(), ROWS);
-    }
-
-    fn order_of(store: &CellStore, affected: &FormulaWork) -> FormulaResults {
-        let index = build_dep_index(&store.sheets, &store.formula_slots);
-        let mut results = FormulaResults::default();
-        let inputs = OrderInputs {
-            sheets: &store.sheets,
-            slots: &store.formula_slots,
-            affected,
-            index: &index,
-            circular: &FormulaBits::default(),
-        };
-        order_formulas(inputs, &mut results);
-        results
+        store.commit_sources();
+        assert_eq!(store.get_cell(sheet, 0, 0).num(), 0.0);
+        // One loop, which starts with the number of its cells.
+        assert_eq!(store.circular_references().first(), Some(&(ROWS as u32)));
     }
 }

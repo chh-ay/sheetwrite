@@ -169,11 +169,13 @@ fn a_spill_reads_the_end_of_a_chain() {
                 runs_up,
                 ..down("a chain", |row, previous| format!("={previous}+$A{row}"))
             };
+
             let mut sheets = chain.enter();
             let sheet = sheets.ids[0];
             sheets.store.set_formula(sheet, 0, 3, formula, 0);
             sheets.store.commit_sources();
             chain.assert_balances(&sheets, |_| 0.0, formula);
+
             let spilled = [0, 1].map(|row| number(&sheets.store, sheet, row, 3));
             let expected = match (runs_up, formula.starts_with("=SEQ")) {
                 (false, true) => [3_001.0, 3_002.0],
@@ -236,33 +238,581 @@ fn a_formula_that_waits_does_not_repeat_its_host_calls() {
 }
 
 /// E1 and F1 iterate while A1 waits for D1, and F1 reads A1 only after a few
-/// rounds.
+/// rounds. The values are Excel's, 16.0 build 20625, with the formulas typed one
+/// after the other: 100 rounds when F1 closes the loop and 100 more for C1.
 #[test]
 fn a_loop_that_grows_while_a_formula_waits_for_it_ends() {
-    for (first, expected) in [
-        (
-            "=INDIRECT(\"C1\")+INDIRECT(\"D1\")",
-            [100.0, 99.0, 99.0, 99.0],
-        ),
-        ("=INDIRECT(\"D1\")", [99.0, 99.0, 99.0, 99.0]),
-    ] {
+    const EXCEL: [f64; 4] = [
+        6.032_012_245_012_549e32,
+        8.840_343_616_618_79e32,
+        1.295_615_328_442_192_4e33,
+        1.898_816_552_943_447_4e33,
+    ];
+    for first in ["=INDIRECT(\"C1\")+INDIRECT(\"D1\")", "=INDIRECT(\"D1\")"] {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(7, 1);
         assert!(store.set_iterative_calculation(true, 100, 0.001));
         store.set_number(sheet, 0, 6, 1.0, 0);
+
         let formulas = [
             (0, first),
             (3, "=INDIRECT(\"E1\")"),
             (4, "=INDIRECT(\"F1\")+1"),
             (5, "=IF(E1>5,INDIRECT(\"A1\"),0)+E1"),
         ];
-        for (column, formula) in formulas {
+        for (column, formula) in formulas.into_iter().chain([(2, "=INDIRECT(\"G1\")")]) {
             store.set_formula(sheet, 0, column, formula, 0);
+            store.commit_sources();
         }
-        store.set_formula(sheet, 0, 2, "=INDIRECT(\"G1\")", 0);
-        store.commit_sources();
+
         let shown = formulas.map(|(column, _)| number(&store, sheet, 0, column));
-        assert_eq!(shown, expected, "{first}");
+        let is_same = |(ours, excel): (&f64, &f64)| (ours / excel - 1.0).abs() < 1e-12;
+        assert!(shown.iter().zip(&EXCEL).all(is_same), "{first}: {shown:?}");
+    }
+}
+
+type TypedCell = (usize, usize, &'static str);
+
+fn enter(store: &mut CellStore, sheet: u32, typed: &[TypedCell]) {
+    for &(row, column, formula) in typed {
+        store.set_formula(sheet, row, column, formula, 0);
+    }
+    store.commit_sources();
+}
+
+/// C4 would fill D5, which B11 reads, if D4 didn't block it. The values are Excel's,
+/// 16.0 build 20625, in both orders.
+#[test]
+fn a_loop_that_a_blocked_spill_would_close_shows_what_excel_shows() {
+    let typed: [TypedCell; 5] = [
+        (10, 1, "=SEQUENCE(IF(ISERROR(D5),1,3),1,N(B3))"),
+        (9, 5, "=INDIRECT(\"F3:G5\")"),
+        (3, 6, "=A10:B11*2"),
+        (3, 2, "=INDIRECT(\"C4:D5\")"),
+        (3, 3, "=IFERROR(SUM(F10#),-1)"),
+    ];
+    let backwards: Vec<TypedCell> = typed.iter().rev().copied().collect();
+    for (order, count) in [(&typed[..], 5), (&typed, 1), (&backwards, 1)] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(8, 14);
+        assert!(store.set_iterative_calculation(true, 100, 0.001));
+        for cells in order.chunks(count) {
+            enter(&mut store, sheet, cells);
+        }
+
+        let values = [(10, 1), (11, 1), (12, 1), (3, 2), (3, 3), (9, 5), (3, 6)]
+            .map(|(row, column)| shown(&store, sheet, row, column));
+        assert_eq!(
+            values,
+            ["0", "1", "2", "#SPILL!", "0", "0", "0"],
+            "{order:?}"
+        );
+    }
+}
+
+/// Several spills of each sheet want the same cells, so while the loops iterate, what
+/// they show also depends on who had the cells first.
+const CONTESTED_LOOPS: [&[TypedCell]; 6] = [
+    &[
+        (1, 0, "=SORT(D4:E5)"),
+        (0, 1, "=A3:A4+1"),
+        (2, 3, "=SEQUENCE(COUNTA(A2:C5))"),
+    ],
+    &[
+        (0, 1, "=EXPAND(E7,COUNTA(B1:D3),1,0)"),
+        (0, 2, "=TAKE(A2:A4,IF(B2>2,1,3))"),
+        (2, 1, "=TRANSPOSE(E5:E6)"),
+    ],
+    &[
+        (3, 4, "=HSTACK(B3:B4,B1:B5)"),
+        (0, 1, "=F5:F9+1"),
+        (1, 0, "=SEQUENCE(IF(ISERROR(F3#),2,1),IF(ISERROR(E7#),2,1))"),
+    ],
+    &[
+        (1, 0, "=TRANSPOSE(C4:C6)"),
+        (
+            2,
+            0,
+            "=INDIRECT(\"C\"&IF(ISERROR(E8#),2,1)&\":A\"&COUNTA(A2:C3))",
+        ),
+        (2, 3, "=SORT(A2:B3)"),
+        (3, 2, "=INDIRECT(\"A\"&COUNT(E1:E3)+1)"),
+        (3, 0, "=TRANSPOSE(C3:C5)"),
+    ],
+    // Each formula that waits for the others would try E8 again, and each try fails.
+    &[
+        (5, 3, "=SUM(A5#)"),
+        (4, 4, "=IF(C2>1,D1:D3,F7)"),
+        (5, 4, "=COUNTIF(E1:E4,\">1\")"),
+        (5, 2, "=SORT(D5:F6)"),
+        (7, 4, "=VSTACK(E8#,D1)"),
+        (2, 0, "=SEQUENCE(COUNTA(C5:E7),COUNTA(C5:E8))"),
+        (2, 5, "=TAKE(C5:C7,2)"),
+        (0, 3, "=INDEX(A3:A6,MAX(1,MIN(4,SUM(F4:F7))))"),
+        (6, 5, "=3"),
+        (2, 4, "=C5+1"),
+        (4, 0, "=SORT(D4:F7)"),
+    ],
+    &[
+        (3, 4, "=D2#"),
+        (4, 4, "=F4#"),
+        (3, 1, "=INDIRECT(\"D\"&IFERROR(E2,2)&\":C\"&COUNT(E1:E5)+1)"),
+        (3, 5, "=IF(E4>1,D1:D5,C2)"),
+        (2, 3, "=TRANSPOSE(E1:E5)"),
+        (1, 4, "=C3:C7+1"),
+    ],
+];
+
+const LOOP_SHEETS: [&[TypedCell]; 19] = [
+    &[
+        (3, 1, "=INDIRECT(\"E\"&IF(ISERROR(B8#),2,1))"),
+        (0, 1, "=HSTACK(A3:A6,A2:A6)"),
+        (1, 2, "=OFFSET(C3,0,0,COUNT(B2:B6)+1,1)"),
+        (6, 3, "=IFERROR(E5/A6,1)"),
+        (3, 0, "=OFFSET(D7,0,0,IF(B1>2,1,3),1)"),
+    ],
+    &[
+        (1, 1, "=SUM(OFFSET(A9,1,0,2,1))"),
+        (1, 2, "=D3+H3"),
+        (1, 3, "=SEQUENCE(3)+C2*0"),
+        (2, 7, "=IF(B2>1,C2,B2)"),
+        (8, 0, "=SEQUENCE(2,1,5,0)"),
+    ],
+    &[(3, 0, "=OFFSET(B1,0,0,COUNT(A4:B5)+1,1)")],
+    &[
+        (2, 3, "=SEQUENCE(3)+A3*0+F4"),
+        (2, 0, "=D4+F4"),
+        (2, 1, "=INDIRECT(\"C10\")"),
+        (8, 2, "=SEQUENCE(2)+F4"),
+        (3, 5, "=IF(B3=5,7,A3)"),
+    ],
+    &[
+        (1, 0, "=H3"),
+        (2, 5, "=IF(D9>1,A2,D9)"),
+        (1, 7, "=SEQUENCE(2)+A2+F3"),
+        (7, 3, "=SEQUENCE(2)+F3"),
+    ],
+    &[
+        (4, 2, "=E7:F10*2"),
+        (8, 4, "=INDIRECT(\"F11:F12\")"),
+        (10, 5, "=C7:C7*2"),
+        (1, 7, "=B8:B8*2"),
+        (5, 4, "=INDIRECT(\"D5:E8\")"),
+        (7, 1, "=SEQUENCE(MOD(SUM(F11:F14),3)+1,1)"),
+    ],
+    &[
+        (2, 2, "=INDIRECT(\"B4:C6\")"),
+        (5, 1, "=OFFSET(D1,0,0,IF(ISERROR(B6),1,3),1)"),
+        (5, 2, "=SORT(D4:E5)"),
+    ],
+    &[
+        (2, 5, "=SEQUENCE(COUNT(D7:E8)+1,1,N(D5))"),
+        (3, 4, "=SORT(D2:E5)"),
+        (4, 3, "=SEQUENCE(MOD(SUM(A10:B11),3)+1,1)"),
+        (7, 0, "=INDIRECT(\"E2:F5\")"),
+    ],
+    &[
+        (3, 0, "=INDIRECT(\"F11:G12\")"),
+        (9, 6, "=SEQUENCE(3,1,N(H1))"),
+        (10, 5, "=MAX(A4:A4)"),
+    ],
+    &[
+        (8, 6, "=SEQUENCE(COUNT(C8:D9)+1)"),
+        (4, 7, "=OFFSET(F2,0,0,MOD(SUM(F10:G13),3)+1,1)"),
+        (6, 2, "=SEQUENCE(3,1,N(H5))"),
+        (5, 7, "=H1+1"),
+    ],
+    &[
+        (6, 4, "=SUMIFS(A1:A5,B1:B5,\">1\")"),
+        (2, 0, "=UNIQUE(A6:B9)"),
+        (8, 0, "=OFFSET(D5,0,0,COUNT(D5:E7),1)"),
+    ],
+    &[
+        (3, 2, "=FILTER(C4:C6,{1;1;0;1;1;0})"),
+        (2, 4, "=SEQUENCE(COUNT(B7:C9))"),
+        (4, 2, "=SEQUENCE(1+COUNTIF(E3:E7,\">2\"))"),
+        (7, 1, "=SUM(B3:C7)"),
+        (4, 3, "=UNIQUE(G13:H14)"),
+    ],
+    &[
+        (1, 3, "=FILTER(A3:A5,{1;1;0;1;1;0})"),
+        (7, 0, "=INDIRECT(\"E\"&COUNT(A2:A5))"),
+        (5, 4, "=IFERROR(A8/E2,0)"),
+        (2, 0, "=SORT(C1:D5)"),
+        (0, 5, "=OFFSET(D5,0,1,2,1)"),
+    ],
+    &[
+        (6, 3, "=SORT(E3:F5)"),
+        (1, 4, "=SEQUENCE(COUNT(E7:F9))"),
+        (3, 3, "=E7:F9*2"),
+        (7, 5, "=OFFSET(D3,COUNT(C4:C8),0)"),
+    ],
+    &[
+        (0, 0, "=SEQUENCE(3)+B1*0+D1"),
+        (0, 1, "=A2"),
+        (0, 3, "=IF(A2>5,C1,B1)"),
+    ],
+    &[
+        (1, 4, "=SORT(D3:E4)"),
+        (2, 7, "=IF(F2>1,E2,F2)"),
+        (1, 3, "=SEQUENCE(2)+E2*0+H3"),
+        (9, 6, "=SEQUENCE(2)+H3"),
+        (1, 5, "=INDIRECT(\"G11\")"),
+    ],
+    &[
+        (3, 0, "=SEQUENCE(2)+B4*0"),
+        (3, 1, "=A5+E5"),
+        (4, 4, "=IF(H8>1,B4,H8)"),
+        (5, 6, "=SEQUENCE(IF(ISERROR(E13),1,3),2)"),
+        (6, 7, "=SEQUENCE(2,1,5,0)"),
+    ],
+    &[
+        (3, 2, "=SEQUENCE(MOD(SUM(A1:B4),3)+1)"),
+        (2, 1, "=INDIRECT(\"B11:C14\")"),
+        (4, 3, "=C4+1"),
+        (3, 1, "=SEQUENCE(3)+H4*0+D5"),
+        (3, 7, "=B5"),
+    ],
+    // E1 needs D4's cells to reach E4, and D4 needs E4.
+    &[
+        (3, 3, "=INDIRECT(\"B4:C7\")"),
+        (4, 6, "=D4+1"),
+        (3, 7, "=A5+G5"),
+        (0, 4, "=SEQUENCE(COUNT(D5:D7)+1,2)"),
+        (6, 1, "=SEQUENCE(IF(H4=0,2,3),1,5,0)"),
+    ],
+];
+
+/// The spill's loop asks for a formula beside it, whose own loop is never final.
+#[test]
+fn a_loop_through_a_spill_ends_beside_one_that_iterates() {
+    let sheets: [&[TypedCell]; 2] = [
+        &[
+            (2, 2, "=MAX(B2:C4)"),
+            (3, 1, "=IF(C3>1,H3,C3)"),
+            (2, 7, "=F4"),
+            (2, 5, "=SEQUENCE(2)+H3+B4"),
+        ],
+        &[
+            (1, 4, "=N(INDIRECT(\"E2\"))+1"),
+            (1, 3, "=SEQUENCE(2,1,N(G13))"),
+            (12, 6, "=SORT(D2:E4)"),
+        ],
+    ];
+    for formulas in sheets {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(8, 14);
+        assert!(store.set_iterative_calculation(true, 60, 0.0001));
+        for cells in formulas.chunks(1) {
+            enter(&mut store, sheet, cells);
+        }
+
+        for &(row, column, formula) in formulas {
+            assert_ne!(shown(&store, sheet, row, column), "", "{formula}");
+        }
+    }
+}
+
+/// All that a sheet shows, and the cells of each loop.
+#[derive(Debug, PartialEq)]
+struct Shown {
+    values: Vec<String>,
+    loops: Vec<u32>,
+}
+
+/// What a sheet shows after `typed` was entered `count` cells at a time.
+fn loops_shown(typed: &[TypedCell], count: usize, iterates: bool) -> Shown {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(8, 14);
+    assert!(store.set_iterative_calculation(iterates, 60, 0.0001));
+    for cells in typed.chunks(count) {
+        enter(&mut store, sheet, cells);
+    }
+
+    let cells = (0..14).flat_map(|row| (0..8).map(move |column| (row, column)));
+    let values = cells.map(|(row, column)| shown(&store, sheet, row, column));
+    Shown {
+        values: values.collect(),
+        loops: store.circular_references(),
+    }
+}
+
+/// A group only says which formulas start again together, so one of all formulas
+/// changes nothing. And a pass that gives up still ends.
+#[test]
+fn groups_of_formulas_never_show() {
+    for formulas in LOOP_SHEETS.into_iter().chain(CONTESTED_LOOPS) {
+        let expected = loops_shown(formulas, formulas.len(), false);
+        eval::LOOP_TRIAL.set(eval::LoopTrial::OneGroup);
+        let in_one = loops_shown(formulas, formulas.len(), false);
+        eval::LOOP_TRIAL.set(eval::LoopTrial::GivesUp);
+        for iterates in [false, true] {
+            loops_shown(formulas, 1, iterates);
+        }
+        eval::LOOP_TRIAL.set(eval::LoopTrial::Off);
+        assert_eq!(in_one, expected, "{formulas:?}");
+    }
+}
+
+/// Loops through spills whose size follows from the loop.
+#[test]
+fn loops_through_spills_end_and_show_the_same_however_they_are_typed() {
+    let sheets = LOOP_SHEETS.into_iter().chain(CONTESTED_LOOPS);
+    for (formulas, iterates) in sheets.flat_map(|sheet| [(sheet, false), (sheet, true)]) {
+        let backwards: Vec<TypedCell> = formulas.iter().rev().copied().collect();
+        let [at_once, one_by_one, last_first] =
+            [(formulas, formulas.len()), (formulas, 1), (&backwards, 1)]
+                .map(|(typed, count)| loops_shown(typed, count, iterates));
+        // A document is opened at once, and may list its cells in any order.
+        let mut in_rows = backwards.clone();
+        in_rows.sort_by_key(|&(row, column, _)| (row, column));
+        for listed in [&backwards, &in_rows] {
+            let opened = loops_shown(listed, listed.len(), iterates);
+            assert_eq!(at_once, opened, "{iterates}, listed {listed:?}");
+        }
+        if !iterates || !CONTESTED_LOOPS.contains(&formulas) {
+            assert_eq!(at_once, one_by_one, "{iterates}, {formulas:?}");
+        }
+        // While they iterate, a few loops still depend on what was typed first.
+        if !iterates {
+            assert_eq!(at_once, last_first, "last first, {formulas:?}");
+        }
+    }
+}
+
+/// The ways in which functions take the range `@`. `~` begins before the changed cells.
+const RANGE_ARGUMENTS: [&str; 20] = [
+    "@",
+    "~",
+    "@,1",
+    "1,@",
+    "@,@",
+    "@,1,1",
+    "1,@,@",
+    "6,@,0",
+    "6,@,@",
+    "@,\">5\"",
+    "@,\">5\",@",
+    "@,@,\">5\"",
+    "\",\",TRUE,@",
+    "9,@",
+    "9,4,@",
+    "@,1,1,1",
+    "1,1,@",
+    "@,LAMBDA(x,SUM(x))",
+    "0,@,LAMBDA(a,b,a+b)",
+    "@,6,@,1",
+];
+
+/// Readers of the same ranges, so that each finds what the pass kept for another one.
+const READERS_BESIDE: [(usize, &str); 4] = [
+    (4, "=SUM(A5:A7)"),
+    (5, "=LARGE(A5:A7,1)"),
+    (6, "=MATCH(6,A5:A7,0)"),
+    (7, "=SUM(A1:A7)"),
+];
+
+/// Every function over the range, in every way that it could take one. Not those that
+/// give random numbers or the time, or ask for the formula of a cell.
+fn formulas_over_a_range() -> Vec<String> {
+    let left_out = [
+        "RAND",
+        "RANDARRAY",
+        "RANDBETWEEN",
+        "NOW",
+        "TODAY",
+        "ISFORMULA",
+        "FORMULATEXT",
+    ];
+    let names = calc::function_names();
+    names
+        .iter()
+        .filter(|name| !left_out.contains(&name.as_str()))
+        .flat_map(|name| {
+            RANGE_ARGUMENTS.map(|arguments| {
+                let ranges = arguments.replace('@', "A5:A7").replace('~', "A1:A7");
+                format!("=VSTACK({name}({ranges}),1)")
+            })
+        })
+        .collect()
+}
+
+fn shown_by_readers(store: &CellStore, sheet: u32) -> Vec<String> {
+    let spilled = (0..19).map(|row| shown(store, sheet, row, 1));
+    let beside = READERS_BESIDE.map(|(column, _)| shown(store, sheet, 0, column));
+    spilled.chain(beside).collect()
+}
+
+/// What `formula` in B1 and the readers beside it show, when the spill of A1 first has
+/// the size `rows`, then `change` rows more, then `rows` again, all in one calculation.
+fn read_while_cells_change(
+    formula: &str,
+    (rows, change): (usize, i32),
+    in_pages: bool,
+) -> Vec<String> {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(8, 40);
+    if in_pages {
+        store.convert_sheet_to_local_paged(SheetHandle::from_raw(sheet));
+    }
+
+    let size = format!("=SEQUENCE({rows}+SUM(INDIRECT(\"C21:C22\"))+SUM(INDIRECT(\"D21:D22\")))");
+    store.set_formula(sheet, 0, 0, &size, 0);
+    store.set_formula(sheet, 19, 2, &format!("=SEQUENCE(2,1,0,{change})"), 0);
+    store.set_formula(sheet, 19, 3, &format!("=SEQUENCE(2,1,0,{})", -change), 0);
+    store.set_formula(sheet, 0, 1, formula, 0);
+    for (column, beside) in READERS_BESIDE {
+        store.set_formula(sheet, 0, column, beside, 0);
+    }
+    store.commit_sources();
+    shown_by_readers(&store, sheet)
+}
+
+/// A spill empties and fills cells within one calculation, after B1 has read them. For
+/// every function, B1 has to show the same as over typed numbers, however it reads the
+/// range, also where the sheet is kept in pages.
+#[test]
+fn every_reader_of_a_range_notices_cells_that_change_late() {
+    let formulas = formulas_over_a_range();
+    let mut wrong = Vec::new();
+    let mut compared = 0;
+    for size in [(7, -4), (3, 4)] {
+        let mut typed = CellStore::new();
+        let numbers = typed.add_sheet(8, 40);
+        for row in 0..size.0 {
+            typed.set_number(numbers, row, 0, (row + 1) as f64, 0);
+        }
+        for (column, beside) in READERS_BESIDE {
+            typed.set_formula(numbers, 0, column, beside, 0);
+        }
+
+        for formula in &formulas {
+            typed.set_formula(numbers, 0, 1, formula, 0);
+            typed.commit_sources();
+            let expected = shown_by_readers(&typed, numbers);
+            if expected[0].starts_with('#') {
+                continue;
+            }
+
+            compared += 2;
+            wrong.extend([false, true].into_iter().filter_map(|in_pages| {
+                let late = read_while_cells_change(formula, size, in_pages);
+                (late != expected)
+                    .then(|| format!("{formula}, {size:?}, pages {in_pages}: {late:?}"))
+            }));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {compared}: {wrong:#?}",
+        wrong.len()
+    );
+    assert!(compared > 4_000, "only {compared} formulas gave a result");
+}
+
+/// D1 reads the loop only while E1 has no result. In the second sheet, E1 also
+/// names a cell of the loop that it never reads.
+#[test]
+fn a_formula_beside_a_loop_is_not_taken_for_a_member() {
+    for beside in ["=C1-2", "=IF(C1=7,5,A1)"] {
+        let formulas = [
+            (0, 0, "=SEQUENCE(3)+B1*0+D1"),
+            (0, 1, "=A2"),
+            (0, 3, "=IF(E1=5,C1,B1)"),
+            (0, 4, beside),
+        ];
+        let backwards: Vec<TypedCell> = formulas.iter().rev().copied().collect();
+        for (typed, count) in [(&formulas[..], 4), (&formulas, 1), (&backwards, 1)] {
+            let mut store = CellStore::new();
+            let sheet = store.add_sheet(5, 4);
+            store.set_number(sheet, 0, 2, 7.0, 0);
+            for cells in typed.chunks(count) {
+                enter(&mut store, sheet, cells);
+            }
+            let values = [0, 1, 3, 4].map(|column| shown(&store, sheet, 0, column));
+            assert_eq!(values, ["8", "0", "7", "5"], "{beside}, {count}, {typed:?}");
+        }
+    }
+}
+
+/// All orders of `items`.
+fn orders<T: Copy>(items: &[T]) -> Vec<Vec<T>> {
+    let Some((&last, others)) = items.split_last() else {
+        return vec![Vec::new()];
+    };
+    let mut found = Vec::new();
+    for order in orders(others) {
+        for place in 0..=order.len() {
+            let mut longer = order.clone();
+            longer.insert(place, last);
+            found.push(longer);
+        }
+    }
+    found
+}
+
+/// The spill in E4 runs last and fills E5, which a formula in or beside the loop
+/// reads. C1 is 7. Then what row 1 shows, and the cells of each loop.
+#[test]
+fn a_late_spill_reaches_a_loop_in_every_order_of_typing() {
+    type Case = (&'static [TypedCell], [&'static str; 5], &'static [u32]);
+    let cases: [Case; 4] = [
+        (
+            &[
+                (0, 0, "=SEQUENCE(3)+B1*0+D1"),
+                (0, 1, "=A2"),
+                (0, 3, "=IF(E1=5,C1,B1)"),
+                (0, 4, "=INDIRECT(\"E5\")"),
+                (3, 4, "=SEQUENCE(2,1,5,0)"),
+            ],
+            ["8", "0", "7", "7", "5"],
+            &[2, 0, 0, 0, 0, 0, 1],
+        ),
+        (
+            &[
+                (0, 0, "=SEQUENCE(3)+B1*0+D1"),
+                (0, 1, "=A2"),
+                (0, 3, "=IF(E1=5,C1,B1)"),
+                (0, 4, "=E5"),
+                (3, 4, "=SEQUENCE(2,1,5,0)"),
+            ],
+            ["8", "0", "7", "7", "5"],
+            &[2, 0, 0, 0, 0, 0, 1],
+        ),
+        (
+            &[
+                (0, 0, "=SEQUENCE(3)+B1*0+D1"),
+                (0, 1, "=A2"),
+                (0, 3, "=IF(E5=5,C1,B1)"),
+                (3, 4, "=SEQUENCE(2,1,5,0)"),
+            ],
+            ["8", "0", "7", "7", ""],
+            &[2, 0, 0, 0, 0, 0, 1],
+        ),
+        (
+            &[
+                (0, 0, "=SEQUENCE(3)+B1"),
+                (0, 1, "=A2+D1"),
+                (0, 3, "=E5+1"),
+                (3, 4, "=SEQUENCE(2)+B1"),
+            ],
+            ["1", "0", "7", "0", ""],
+            &[4, 0, 0, 0, 0, 0, 1, 0, 0, 3, 0, 3, 4],
+        ),
+    ];
+    for (formulas, expected, listed) in cases {
+        let ways = orders(formulas).into_iter();
+        for (typed, step) in ways.flat_map(|typed| [(typed.clone(), 1), (typed, formulas.len())]) {
+            let mut store = CellStore::new();
+            let sheet = store.add_sheet(5, 8);
+            store.set_number(sheet, 0, 2, 7.0, 0);
+            for cells in typed.chunks(step) {
+                enter(&mut store, sheet, cells);
+            }
+            let values = [0, 1, 2, 3, 4].map(|column| shown(&store, sheet, 0, column));
+            assert_eq!(values, expected, "{step} at a time: {typed:?}");
+            assert_eq!(store.circular_references(), listed, "{typed:?}");
+        }
     }
 }
 

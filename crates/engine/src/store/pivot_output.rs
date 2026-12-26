@@ -9,7 +9,7 @@ use crate::eval::calculated_slot;
 use crate::graph::{DirtyRect, DirtySeeds};
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
-use crate::spill::{SpillRange, VacatedSpill};
+use crate::spill::{SpillRange, SpillState, VacatedSpill};
 use crate::types::{CellKey, FormulaError, FormulaResult, StringStorage, Value, KIND_EMPTY};
 use sheetwrite_base::LineShift;
 
@@ -132,7 +132,8 @@ impl CellStore {
         let admitted = if meets_merge {
             Err(FormulaError::Spill)
         } else {
-            data.spill.admit(range, &mut data.cells, &data.formulas)
+            let others = SpillState::collision(range, &data.cells, &data.formulas);
+            data.spill.admit(range, &mut data.cells, others)
         };
         let last = (range.row_end as usize, range.col_end as usize);
         let has_grown = admitted.and_then(|()| {
