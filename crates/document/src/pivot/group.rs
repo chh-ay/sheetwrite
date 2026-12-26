@@ -15,6 +15,22 @@ choice! {
     }
 }
 
+impl PivotDatePart {
+    /// How the caption of a group starts that has none of its own: "Months" in "Months (Date)".
+    #[must_use]
+    pub const fn caption(self) -> &'static str {
+        match self {
+            Self::Year => "Years",
+            Self::Quarter => "Quarters",
+            Self::Month => "Months",
+            Self::Day => "Days",
+            Self::Hour => "Hours",
+            Self::Minute => "Minutes",
+            Self::Second => "Seconds",
+        }
+    }
+}
+
 whole_number! {
     GroupedDayCount(u16), 1..=32_767
 }

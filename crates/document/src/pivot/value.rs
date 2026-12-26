@@ -34,6 +34,26 @@ choice! {
     }
 }
 
+impl PivotAggregation {
+    /// How the caption of a value starts that has none of its own: "Sum" in "Sum of Sales".
+    #[must_use]
+    pub const fn caption(self) -> &'static str {
+        match self {
+            Self::Sum => "Sum",
+            Self::Count | Self::CountNumbers => "Count",
+            Self::CountDistinct => "Distinct Count",
+            Self::Average => "Average",
+            Self::Min => "Min",
+            Self::Max => "Max",
+            Self::Product => "Product",
+            Self::StandardDeviation => "StdDev",
+            Self::PopulationStandardDeviation => "StdDevp",
+            Self::Variance => "Var",
+            Self::PopulationVariance => "Varp",
+        }
+    }
+}
+
 record! {
     ComparedPivotItem {
         value: ScalarValue = "value",
@@ -97,7 +117,9 @@ impl PivotShownAs {
         }
     }
 
-    pub(super) const fn base_field_id(&self) -> Option<&PivotFieldId> {
+    /// The field that it compares with or runs along.
+    #[must_use]
+    pub const fn base_field_id(&self) -> Option<&PivotFieldId> {
         match self {
             Self::PercentOfGrandTotal(_)
             | Self::PercentOfColumnTotal(_)

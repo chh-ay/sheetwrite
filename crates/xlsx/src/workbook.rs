@@ -3,7 +3,7 @@ mod changed;
 use std::io::{Read, Seek};
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_document::{FileProblems, Problem, Style};
+use sheetwrite_document::{FileProblems, ObjectId, Problem, SheetId, Style};
 
 pub use self::changed::SheetChanges;
 use crate::date_system::DateSystem;
@@ -15,6 +15,7 @@ use crate::limits::Limits;
 use crate::linked_workbooks::LinkedWorkbook;
 use crate::package::relationships::{Relationship, Target};
 use crate::package::PackageReader;
+use crate::pivots::{read_file_pivot, FilePivot, PivotSources};
 use crate::rich_errors::{RichErrors, RichValueKinds, RichValues};
 use crate::shared_strings::SharedStrings;
 use crate::sheet::{Shared, SheetReader};
@@ -216,6 +217,41 @@ impl<F: Read + Seek> WorkbookReader<F> {
         };
 
         SheetReader::new(self.package.xml(part)?, name, shared).map(Some)
+    }
+
+    /// Reads the pivots on the sheet at `index` of [`Self::sheets`], which the document knows as
+    /// `sheet_id`. `next_id` names each of them.
+    pub fn pivots(
+        &mut self,
+        index: usize,
+        sheet_id: &SheetId,
+        sources: PivotSources<'_>,
+        mut next_id: impl FnMut() -> ObjectId,
+    ) -> Result<Vec<FilePivot>> {
+        let Some(Sheet {
+            part: Some(part), ..
+        }) = self.sheets.get(index)
+        else {
+            return Ok(Vec::new());
+        };
+
+        let mut pivots = Vec::new();
+        for relationship in self.package.relationships(part)? {
+            let Some(table_part) = part_of(&relationship, "pivotTable") else {
+                continue;
+            };
+            let related = self.package.relationships(table_part)?;
+            let cache_part = related_part(&related, "pivotCacheDefinition");
+            let styles = &self.styles;
+            pivots.push(read_file_pivot(
+                &mut self.package,
+                (table_part, cache_part),
+                (sheet_id, next_id()),
+                sources,
+                |id| styles.number_format_code(id),
+            )?);
+        }
+        Ok(pivots)
     }
 }
 

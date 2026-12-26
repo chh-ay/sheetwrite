@@ -160,6 +160,11 @@ impl Styles {
         Ok(())
     }
 
+    /// `None` for General.
+    pub(crate) fn number_format_code(&self, id: u32) -> Option<FormatCode> {
+        FormatCode::new(self.number_format(id)?.shown_code()?)
+    }
+
     /// The file's own format goes before a built-in one with the same id. A number without a
     /// format is General, as in Excel.
     fn number_format(&self, id: u32) -> Option<NumberFormat> {

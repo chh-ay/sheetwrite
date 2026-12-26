@@ -26,6 +26,7 @@ impl<'v> VisibleCells<'v> {
     fn has_some_of(self, shown: SpillRange) -> bool {
         self.rows_in(shown).next().is_some() && self.columns_in(shown).next().is_some()
     }
+
     /// Those in `shown`, each with its place among all.
     fn rows_in(self, shown: SpillRange) -> impl Iterator<Item = (usize, Row)> + 'v {
         let rows = self.rows.iter().copied().enumerate();
