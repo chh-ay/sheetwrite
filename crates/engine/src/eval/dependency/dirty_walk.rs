@@ -29,7 +29,8 @@ pub(in crate::eval) fn collect_affected_formulas(
 /// The formulas that Excel calculates whenever it calculates, which a file
 /// marks `ca="1"`: every volatile formula, every member of a circular
 /// reference, every formula whose spill something blocks, and every formula
-/// that reads one of them, directly or through other formulas.
+/// that reads one of them, directly or through other formulas and the cells
+/// that they fill.
 pub(crate) fn always_calculated_formulas(
     sheets: &[SheetData],
     slots: &FormulaStore,
@@ -57,7 +58,7 @@ pub(crate) fn always_calculated_formulas(
         for &seed in &seeds {
             walk.select_cell(seed);
         }
-        walk.follow_readers(FilledCells::Ignored);
+        walk.follow_readers(FilledCells::Followed);
         walk.affected
     })
 }
