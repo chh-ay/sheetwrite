@@ -18,9 +18,9 @@ use sheetwrite_document::{
 use crate::cell_area::{area_between, cell_at};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
-use crate::store::blocks::BLOCK_OK;
 use crate::store::lost_formulas::MoveLosses;
-use crate::store::CellStore;
+use crate::store::objects::{status_of_move, REFUSED_BY_OBJECT};
+use crate::store::{CellStore, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 
 const fn is_cut(moved: &MoveChange) -> bool {
     matches!(
@@ -49,14 +49,6 @@ pub(super) const fn back_by(moved: MoveChange) -> MovePart {
     }
 }
 
-const fn only_objects(changes: &DocumentChanges) -> Result<&ObjectChanges, ChangeRefusal> {
-    if changes.tabs.is_empty() && changes.settings.is_empty() {
-        Ok(&changes.objects)
-    } else {
-        Err(ChangeRefusal::NotMadeHere)
-    }
-}
-
 impl CellStore {
     /// Makes only the move of the part.
     ///
@@ -70,9 +62,9 @@ impl CellStore {
         let alone = self.make_move(&part.moved, &ObjectChanges::default(), made_by);
         match (alone, part.after.as_slice()) {
             (Err(ChangeRefusal::Document(_)), [InPlaceChange::Objects(behind), left @ ..])
-                if is_cut(&part.moved) =>
+                if is_cut(&part.moved) && behind.tabs.is_empty() && behind.settings.is_empty() =>
             {
-                let back = self.make_move(&part.moved, only_objects(behind)?, made_by)?;
+                let back = self.make_move(&part.moved, &behind.objects, made_by)?;
                 Ok(MadeMove { back, left })
             }
             (made, left) => Ok(MadeMove { back: made?, left }),
@@ -232,6 +224,7 @@ impl CellStore {
         match shift {
             LineShift::Insert(lines) => {
                 self.check_lines(sheet_id, sheet, lines.axis(), lines.first())?;
+                self.check_room_for_lines(sheet, lines)?;
             }
             LineShift::Remove(lines) => {
                 let removed = self.area_of_lines(sheet_id, sheet, lines)?;
@@ -248,13 +241,17 @@ impl CellStore {
         let losses = self.shift_losses(sheet, shift);
         back.after.extend(self.formulas_before(&losses)?);
 
-        let is_made = match shift {
-            LineShift::Insert(lines) => self.shift_lines(sheet, lines, true, made_by).is_some(),
-            LineShift::Remove(lines) => self.shift_lines(sheet, lines, false, made_by).is_some(),
-            LineShift::Move(moved) => self.move_lines(sheet, moved, made_by) == BLOCK_OK,
+        let status = match shift {
+            LineShift::Insert(lines) => {
+                status_of_move(self.shift_lines(sheet, lines, true, made_by).map(drop))
+            }
+            LineShift::Remove(lines) => {
+                status_of_move(self.shift_lines(sheet, lines, false, made_by).map(drop))
+            }
+            LineShift::Move(moved) => self.move_lines(sheet, moved, made_by),
         };
-        if !is_made {
-            return Err(self.why_not_moved());
+        if status != BLOCK_OK {
+            return Err(self.why_not_moved(status));
         }
 
         back.after.extend(self.objects_back());
@@ -318,6 +315,22 @@ impl CellStore {
         self.area_of_lines(sheet_id, sheet, before).map(|_| ())
     }
 
+    /// Whoever plans an insert lets blank lines fall off a full sheet first. Somebody else
+    /// can't know which ones are blank here.
+    fn check_room_for_lines(&self, sheet: SheetHandle, new: Lines) -> Result<(), ChangeRefusal> {
+        let cells = &self.sheets[sheet].cells;
+        let (last_row, last_column) = (cells.row_count().max(1) - 1, cells.n_cols().max(1) - 1);
+        let count = usize_from_u32(new.count());
+        let last = match new.axis() {
+            Axis::Row => (cells.row_count() + count - 1, last_column),
+            Axis::Column => (last_row, cells.n_cols() + count - 1),
+        };
+
+        self.size_to_hold(sheet, last)
+            .map(drop)
+            .map_err(ChangeRefusal::NoRoom)
+    }
+
     /// The cells of whole lines, for which the sheet makes room. `None` for the rows of a
     /// sheet without columns, or the other way round: they can be removed, too.
     fn area_of_lines(
@@ -345,12 +358,13 @@ impl CellStore {
         Ok((across > 0).then_some(area))
     }
 
-    /// Called when a move changed nothing.
-    fn why_not_moved(&mut self) -> ChangeRefusal {
-        self.take_objects_refusal().map_or(
-            ChangeRefusal::NoRoom(NoRoom::Memory),
-            ChangeRefusal::Document,
-        )
+    /// What the status of a move says that changed nothing.
+    fn why_not_moved(&mut self, status: u32) -> ChangeRefusal {
+        match (status, self.take_objects_refusal()) {
+            (REFUSED_BY_OBJECT, Some(refusal)) => ChangeRefusal::Document(refusal),
+            (BLOCK_RESOURCE_LIMIT, _) => ChangeRefusal::NoRoom(NoRoom::Memory),
+            _ => ChangeRefusal::Fault("a move that was checked"),
+        }
     }
 }
 

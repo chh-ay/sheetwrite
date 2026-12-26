@@ -1,9 +1,12 @@
 //! Edits behind the last stored cell. How many cells a sheet stores is nothing that a user sees.
 
+use sheetwrite_base::{Area, Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
-    from_json, Change, DocumentChanges, EditStatus, ProblemCode, SettingsChange, SheetId,
+    from_json, CellChange, Change, ChangeRefusal, DocumentChanges, EditStatus, MoveChange, NoRoom,
+    ProblemCode, SettingsChange, SheetArea, SheetId,
 };
 
+use super::super::made_changes::tests::at;
 use super::{apply, check, codes, put};
 use crate::store::CellStore;
 
@@ -200,6 +203,41 @@ fn an_edit_does_the_same_however_many_cells_the_sheet_stores() {
         wrong.len(),
         wrong.join("\n")
     );
+}
+
+/// Whoever made the edit may store more cells than this sheet does.
+#[test]
+fn somebody_elses_clear_of_whole_columns_ends_with_the_stored_cells() {
+    let mut store = sheet_of(SMALL);
+    let before = held(&store);
+    let mut cleared = sheet_of(SMALL);
+    apply(
+        &mut cleared,
+        r#"[{"action":"clearCells","target":"Data!A:F"}]"#,
+    );
+
+    let clear = CellChange::ClearCells(SheetArea {
+        sheet_id: SheetId::new("s1").unwrap(),
+        area: Area::new(at(0, 0), at(1_048_575, 5)),
+    });
+    let made = store.make_confirmed(&[clear.into()]).unwrap();
+    assert_eq!(held(&store), held(&cleared));
+
+    store.make_undo(&made.undo).unwrap();
+    store.recompute(0);
+    assert_eq!(held(&store), before);
+}
+
+#[test]
+fn a_row_that_the_sheet_has_no_place_for_is_no_lack_of_memory() {
+    let mut store = sheet_of(ALL_ROWS);
+    let insert = MoveChange::Shift {
+        sheet: SheetId::new("s1").unwrap(),
+        shift: Shift::Lines(LineShift::Insert(Lines::new(Axis::Row, 2, 1).unwrap())),
+    };
+
+    let refused = store.make_confirmed(&[insert.into()]);
+    assert_eq!(refused.err(), Some(ChangeRefusal::NoRoom(NoRoom::FarCell)));
 }
 
 #[test]
