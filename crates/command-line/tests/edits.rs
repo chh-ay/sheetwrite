@@ -142,6 +142,15 @@ fn an_edit_renews_every_result_that_depends_on_it() {
             json!([["Data!B1", 7, 5]]),
         ),
         (
+            "chosen-while-running",
+            "<row r=\"1\"><c r=\"A1\"><v>1</v></c>\
+             <c r=\"B1\"><f>IF(INDIRECT(\"A1\")&gt;0,5,6)</f><v>7</v></c></row>",
+            "A1",
+            json!(2),
+            json!([]),
+            json!([["Data!B1", 7, 5]]),
+        ),
+        (
             "hidden-row",
             "<row r=\"1\"><c r=\"A1\"><v>10</v></c></row>\
              <row r=\"2\" hidden=\"1\"><c r=\"A2\"><v>5</v></c></row>\
@@ -187,6 +196,35 @@ fn an_edit_renews_every_result_that_depends_on_it() {
         assert_eq!((json!(found_empty), json!(found)), (emptied, renewed), "{name}");
         assert!(xml.contains(stale), "{name}: {xml}");
     }
+}
+
+/// `B3` shows 3 before and after, but then it holds a value of its own that blocks the array.
+/// `C2` is wrong in the file, behind a first cell that is right.
+#[test]
+fn the_cells_that_arrays_fill_are_compared_and_reported() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><v>1</v></c>\
+                <c r=\"B1\" cm=\"1\"><f t=\"array\" ref=\"B1:B3\">A1*{1;2;3}</f><v>1</v></c>\
+                <c r=\"C1\" cm=\"1\"><f t=\"array\" ref=\"C1:C2\">{1;2}</f><v>1</v></c></row>\
+                <row r=\"2\"><c r=\"B2\"><v>2</v></c><c r=\"C2\"><v>9</v></c></row>\
+                <row r=\"3\"><c r=\"B3\"><v>3</v></c></row>";
+    let edits = json!([{"action": "writeCells", "target": "Data!B3", "values": 3}]);
+    let (report, _) = edit_and_save("filled-cells", rows, &edits);
+
+    assert_eq!(
+        report["written"],
+        json!([{"cell": "Data!B3", "before": 3, "after": 3}])
+    );
+    let problem = &report["problems"][0];
+    assert_eq!(
+        (&problem["location"], &problem["message"]),
+        (
+            &json!("Data!C2"),
+            &json!(
+                "This program gets 2 where the file has 9. The cell doesn't depend on the edits, \
+                 so it stays as it was."
+            )
+        )
+    );
 }
 
 /// Whoever names a new file opens it next.
@@ -702,7 +740,7 @@ fn a_new_result_is_doubtful_where_the_old_one_already_differed() {
                 &json!("saved-result-differs"),
                 &json!(
                     "Before the edits this program already got 3 where the file has 100, so the new \
-                     result 4 may be wrong too."
+                     result may be wrong too."
                 )
             ),
             (

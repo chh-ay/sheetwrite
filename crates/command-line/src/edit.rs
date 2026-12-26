@@ -4,18 +4,19 @@ use std::path::Path;
 
 use serde::Serialize;
 use sheetwrite_base::number_conversion::usize_from_u32;
+use sheetwrite_base::CellPos;
 use sheetwrite_document::{
     apply_edits, edits_from_json, BlockCell, Edit, EditOptions, EditStatus, Problem, ProblemCode,
 };
 
 use crate::arguments::EditArguments;
-use crate::calculation::Calculation;
+use crate::calculation::{Calculation, Spill};
 use crate::cell_content::CellContent;
 use crate::edited_workbook::FileEdits;
 use crate::recalculate::ChangedResults;
 use crate::report::{counted, write_json_line, ExitStatus, Failure, Outcome, ProblemList, Report};
 use crate::saved_workbook::SaveTarget;
-use crate::workbook_file::WorkbookFile;
+use crate::workbook_file::{FileSheet, WorkbookFile};
 
 /// What a list of edits does to the workbook.
 #[derive(Debug, Serialize)]
@@ -181,40 +182,52 @@ fn unchecked_content(workbook: &WorkbookFile) -> Vec<Problem> {
     problems
 }
 
-/// Without the cells of a written block that held the same before. A cell that a replaced formula
-/// filled counts too, unless a formula fills it again.
+/// Without the cells of a written block that hold the same as before. A cell that a formula filled
+/// has changed when it holds a value of its own now, or nothing.
 fn written_cells<'a>(
     workbook: &'a WorkbookFile,
     calculation: &'a Calculation<'_>,
 ) -> impl Iterator<Item = WrittenCell> + 'a {
     let sheets = workbook.sheets.iter().enumerate();
     sheets.flat_map(move |(sheet_index, sheet)| {
-        let mut left: BTreeMap<_, _> = sheet.cells_left_by_formulas().collect();
-        if !left.is_empty() {
-            let spills = calculation.spills.iter();
-            for spill in spills.filter(|spill| spill.sheet_index == sheet_index) {
-                for (at, _) in &spill.results {
-                    left.remove(at);
-                }
-            }
-        }
-
-        let changed = sheet
-            .changed_cells()
-            .map(|(at, cell)| (at, sheet.shown_in_file(at), cell));
-        let emptied = left
-            .into_iter()
-            .map(|(at, value)| (at, value, BlockCell::Blank));
-        changed.chain(emptied).filter_map(|(at, value, cell)| {
-            let before = CellContent::input_of(value);
+        let changed = sheet.changed_cells().filter_map(|(at, cell)| {
             let after = CellContent::input_of(cell);
-            (before != after).then(|| WrittenCell {
+            let before = CellContent::input_of(sheet.shown_in_file(at));
+            let own = CellContent::input_of(sheet.cell_in_file(at));
+            (before != after || own != after).then_some((at, before, after))
+        });
+        let emptied = emptied_cells(sheet, sheet_index, &calculation.spills)
+            .into_iter()
+            .map(|(at, value)| (at, CellContent::input_of(value), CellContent::Blank));
+
+        changed
+            .chain(emptied)
+            .map(|(at, before, after)| WrittenCell {
                 cell: sheet.location_of(at).to_string(),
                 before,
                 after,
             })
-        })
     })
+}
+
+/// The cells that a replaced formula filled and that no formula fills now, with what they held.
+fn emptied_cells<'a>(
+    sheet: &'a FileSheet,
+    sheet_index: usize,
+    spills: &[Spill],
+) -> BTreeMap<CellPos, BlockCell<'a>> {
+    let mut left: BTreeMap<_, _> = sheet.cells_left_by_formulas().collect();
+    if left.is_empty() {
+        return left;
+    }
+
+    let on_sheet = spills
+        .iter()
+        .filter(|spill| spill.sheet_index == sheet_index);
+    for (at, _) in on_sheet.flat_map(|spill| &spill.results) {
+        left.remove(at);
+    }
+    left
 }
 
 fn shown(content: &CellContent) -> String {

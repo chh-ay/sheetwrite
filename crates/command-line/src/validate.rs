@@ -117,21 +117,11 @@ fn different_result(formula: &CalculatedFormula<'_>) -> Problem {
     let message = format!(
         "{} gives {}, but the file has {}.",
         formula.text,
-        shown(&formula.calculated),
-        shown(saved)
+        formula.calculated.in_words(),
+        saved.in_words()
     );
 
     Problem::new(ProblemCode::SavedResultDiffers, message).at(formula.location())
-}
-
-fn shown(content: &CellContent) -> String {
-    match content {
-        CellContent::Blank => "nothing".to_owned(),
-        CellContent::Text(text) | CellContent::Formula(text) => format!("\"{text}\""),
-        CellContent::Number(_) | CellContent::Logical(_) | CellContent::Error(_) => {
-            content.to_string()
-        }
-    }
 }
 
 /// The errors in the file. One problem stands for equal errors directly below each other, unless

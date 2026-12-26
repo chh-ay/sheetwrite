@@ -80,6 +80,15 @@ impl CellContent {
 
         self.is_saved_form_of(calculated)
     }
+
+    /// For a sentence, where a blank cell and a text have to be told apart from the rest.
+    pub(crate) fn in_words(&self) -> String {
+        match self {
+            Self::Blank => "nothing".to_owned(),
+            Self::Text(text) | Self::Formula(text) => format!("\"{text}\""),
+            Self::Number(_) | Self::Logical(_) | Self::Error(_) => self.to_string(),
+        }
+    }
 }
 
 impl Serialize for CellContent {

@@ -16,15 +16,8 @@ pub(in crate::eval) fn collect_affected_formulas(
     affected: FormulaWork,
 ) -> FormulaWork {
     with_group_marks(index, |fired| {
-        let mut walk = DirtyWalk {
-            sheets,
-            slots,
-            index,
-            affected,
-            range_matches: Vec::new(),
-            row_matches: Vec::new(),
-            fired,
-        };
+        let mut walk = DirtyWalk::new(sheets, slots, index, fired);
+        walk.affected = affected;
         for &seed in seeds {
             walk.seed_sheet(seed);
         }
@@ -60,15 +53,7 @@ pub(crate) fn always_calculated_formulas(
         }
     }
     with_group_marks(index, |fired| {
-        let mut walk = DirtyWalk {
-            sheets,
-            slots,
-            index,
-            affected: FormulaWork::default(),
-            range_matches: Vec::new(),
-            row_matches: Vec::new(),
-            fired,
-        };
+        let mut walk = DirtyWalk::new(sheets, slots, index, fired);
         for &seed in &seeds {
             walk.select_cell(seed);
         }
@@ -86,15 +71,7 @@ pub(crate) fn all_readers(
     cells: impl IntoIterator<Item = AbsCellKey>,
 ) -> FormulaWork {
     with_group_marks(index, |fired| {
-        let mut walk = DirtyWalk {
-            sheets,
-            slots,
-            index,
-            affected: FormulaWork::default(),
-            range_matches: Vec::new(),
-            row_matches: Vec::new(),
-            fired,
-        };
+        let mut walk = DirtyWalk::new(sheets, slots, index, fired);
         for cell in cells {
             walk.readers(cell);
         }
@@ -122,7 +99,24 @@ struct DirtyWalk<'a> {
     fired: &'a mut GroupMarks,
 }
 
-impl DirtyWalk<'_> {
+impl<'a> DirtyWalk<'a> {
+    fn new(
+        sheets: &'a [SheetData],
+        slots: &'a FormulaStore,
+        index: &'a DepIndex,
+        fired: &'a mut GroupMarks,
+    ) -> Self {
+        Self {
+            sheets,
+            slots,
+            index,
+            affected: FormulaWork::default(),
+            range_matches: Vec::new(),
+            row_matches: Vec::new(),
+            fired,
+        }
+    }
+
     /// Selects every formula that reads a selected one, directly or through
     /// other formulas; the selected ids are the worklist.
     fn follow_readers(&mut self, filled: FilledCells) {
