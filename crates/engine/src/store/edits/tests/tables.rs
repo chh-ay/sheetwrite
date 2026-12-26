@@ -222,8 +222,8 @@ fn a_table_that_cant_be_resized_stays_as_it_is() {
     for (name, target, code, place) in [
         ("Orders", "A1:B5", ProblemCode::ObjectNotFound, ""),
         ("Sales", "A2:B5", ProblemCode::InvalidEdit, "A2:B5"),
-        ("Sales", "A1:B1", ProblemCode::InvalidEdit, "A1:B1"),
-        ("Sales", "E1:F3", ProblemCode::InvalidEdit, "E1:F3"),
+        ("Sales", "A1:B1", ProblemCode::InvalidEdit, "Data!A1:B1"),
+        ("Sales", "E1:F3", ProblemCode::InvalidEdit, "Data!E1:F3"),
         (
             "Sales",
             "A1:B2,A3:B3",

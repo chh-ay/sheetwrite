@@ -105,6 +105,27 @@ fn formulas_follow_headers_that_trade_their_names() {
     assert_eq!(formula_text(&store, 0, 0, 4), "=SUM(Sales[Price])");
 }
 
+/// Recorded in Excel: the table stays, and the numbers in the block become its headers.
+#[test]
+fn plain_cells_pasted_over_a_whole_table_name_its_columns() {
+    let mut store = sales();
+    let block = "[[111,112,113],[1,2,3],[4,5,6],[7,8,9]]";
+    apply(&mut store, &format!("[{}]", write("Data!A9:C12", block)));
+    let paste = r#"[{"action":"copyCells","source":"Data!A9:C12","target":"Data!A1"}]"#;
+
+    let (result, made) = apply(&mut store, paste);
+
+    assert!(made.is_some(), "{result:?}");
+    assert_eq!(headers(&store), ["111", "112", "113"]);
+    assert_eq!(formula_text(&store, 0, 6, 4), "=SUM(Sales[112])");
+    store.recompute_all_sheets();
+    assert_eq!(store.get_cell(0, 6, 4).num().to_bits(), 15.0_f64.to_bits());
+
+    store.make_undo(&made.unwrap().changes.undo).unwrap();
+    assert_eq!(headers(&store), ["Item", "Units", "Price"]);
+    assert_eq!(formula_text(&store, 0, 6, 4), "=SUM(Sales[Units])");
+}
+
 /// `Sales[Pieces]` named nothing before the edit, so it must again afterwards.
 #[test]
 fn an_edit_that_is_taken_back_leaves_every_name_and_result() {

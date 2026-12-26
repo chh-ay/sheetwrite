@@ -30,10 +30,17 @@ impl Planner<'_> {
             return Ok(());
         }
 
-        let target = Target {
-            sheet: &sheet,
-            area,
-        };
+        self.change_table_area(&sheet, before, area)
+    }
+
+    /// The first cell of the area is that of the table.
+    pub(super) fn change_table_area(
+        &mut self,
+        sheet: &EditedSheet,
+        before: Table,
+        area: Area,
+    ) -> Result<(), Refusal> {
+        let target = Target { sheet, area };
         self.check_size(&target)?;
         let header_texts = if before.hides_header {
             Vec::new()
@@ -42,12 +49,11 @@ impl Planner<'_> {
         };
         let texts: Vec<_> = header_texts.iter().map(String::as_str).collect();
         let resized = before.resized(area, &texts).ok_or_else(|| {
+            let (name, place) = (before.name.as_str(), target.reference(area));
             invalid(
-                format!(
-                    "{name} needs at least one of its columns and a row for data in {address}."
-                ),
+                format!("{name} needs at least one of its columns and a row for data in {place}."),
                 "Name an area that shares cells with the table.",
-                address,
+                &place,
             )
         })?;
 
@@ -56,7 +62,7 @@ impl Planner<'_> {
         // Before they are headers, so that an undo finds them as plain cells again.
         if !resized.hides_header {
             for column in new_columns {
-                self.write_headers(&sheet, &resized, column)?;
+                self.write_headers(sheet, &resized, column)?;
             }
         }
         self.keep_changed(
