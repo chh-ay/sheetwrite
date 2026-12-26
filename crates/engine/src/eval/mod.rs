@@ -10,10 +10,6 @@ mod array;
 mod array_products;
 mod branches;
 mod calc_reason;
-#[expect(
-    dead_code,
-    reason = "calculated arrays move to it in the next change, and the ranges that functions read after them"
-)]
 mod cells;
 mod clipped_range;
 #[cfg(test)]
@@ -121,7 +117,7 @@ use clipped_range::ClippedRange;
 pub(crate) use criteria::{sum_range_extent, Criterion};
 pub(crate) use date::excel_date_parts;
 pub(crate) use dependency::{
-    always_calculated_formulas, build_dep_index, direct_readers, DepIndex,
+    all_readers, always_calculated_formulas, build_dep_index, direct_readers, DepIndex,
 };
 use dependency::{collect_affected_formulas, order_formulas, OrderInputs};
 use functions::{

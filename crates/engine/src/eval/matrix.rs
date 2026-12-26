@@ -49,7 +49,7 @@ pub(super) const SPILL_MAX_RECOMPUTE_CELLS: usize = 2_000_000;
 pub(crate) struct EvalMatrix {
     pub(super) rows: usize,
     pub(super) columns: usize,
-    cells: Cells<'static>,
+    cells: Cells,
     accounted_bytes: usize,
     is_one_value: bool,
 }
@@ -80,7 +80,7 @@ impl EvalMatrix {
         }
     }
 
-    pub(super) const fn cells(&self) -> &Cells<'static> {
+    pub(super) const fn cells(&self) -> &Cells {
         &self.cells
     }
 
@@ -133,8 +133,8 @@ impl EvalMatrix {
     }
 }
 
-impl From<Cells<'static>> for EvalMatrix {
-    fn from(cells: Cells<'static>) -> Self {
+impl From<Cells> for EvalMatrix {
+    fn from(cells: Cells) -> Self {
         let Extent { rows, columns } = cells.size();
         // A path that skipped the shape check still cannot hand an oversized
         // array to a preview: the refusal is sticky, so the preview fails.

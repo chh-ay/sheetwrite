@@ -11,6 +11,7 @@ import {
 } from "@sheetwrite/core";
 
 import { xlsxAddon } from "../src/index.js";
+import { createCodecContext, emitWarning } from "../src/resources.js";
 import { rawXlsx, TRANSITIONAL_REL, worksheet } from "./raw-opc.js";
 import { book, collectWarnings, sheet } from "./workbook-fixtures.js";
 
@@ -143,5 +144,16 @@ describe("XLSX failure size", () => {
       { onWarning: on_warning },
     );
     expect(warnings).toHaveLength(MAX_WARNINGS);
+  });
+
+  it("still reports a loss after 64 other warnings, so that the grid can ask", () => {
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const context = createCodecContext("export", { onWarning: on_warning });
+    for (let index = 0; index < MAX_WARNINGS * 2; index += 1) {
+      emitWarning(context, { code: "rich-text", message: `cell ${index}` });
+    }
+    emitWarning(context, { code: "model-loss", message: "gone", lost: "Excel's data model" });
+    expect(warnings).toHaveLength(MAX_WARNINGS + 1);
+    expect(warnings.at(-1)?.lost).toBe("Excel's data model");
   });
 });

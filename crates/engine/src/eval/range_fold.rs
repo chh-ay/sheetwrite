@@ -364,7 +364,7 @@ impl CellStore {
 
 impl ReductionFold {
     /// Folds the cells of an array row by row. Empty rows cost nothing.
-    pub(super) fn push_cells(&mut self, cells: &Cells<'_>) -> FormulaResult<()> {
+    pub(super) fn push_cells(&mut self, cells: &Cells) -> FormulaResult<()> {
         if let Some(values) = cells.short_values() {
             return values.iter().try_for_each(|value| self.push(value));
         }

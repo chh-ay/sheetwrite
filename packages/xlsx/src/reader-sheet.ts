@@ -11,6 +11,8 @@ import {
   FULL_ZOOM_PERCENT,
   MAIN_NAMESPACES,
   MAX_ZOOM_PERCENT,
+  META_STEM,
+  metadataSheetHead,
   MIN_ZOOM_PERCENT,
   TWIPS_PER_PIXEL,
 } from "./format.js";
@@ -130,7 +132,8 @@ export function parseSheet(
   date1904: boolean,
 ): ParsedSheet {
   const part = reference.relationship.target;
-  const root = parseXml(cells.takeMarkup(place), part, context);
+  const markup = cells.takeMarkup(place);
+  const root = parseXml(markup, part, context);
   assertXmlRoot(root, "worksheet", MAIN_NAMESPACES, part);
   const {
     rowMeta: row_meta,
@@ -401,6 +404,9 @@ export function parseSheet(
     spillHolders: cells.spillHolders(place),
     hasRowOutlines: outline_levels.size > 0,
     hasProtection: Boolean(xmlChild(root, "sheetProtection")),
+    beginsAsMetadata:
+      reference.name.startsWith(META_STEM) &&
+      new TextDecoder().decode(markup).includes(`>${metadataSheetHead(cell_count)}<sheetData`),
     hasValidationCollection: Boolean(validation_collection),
     hasComments: comments.present,
     hasHyperlinks: hyperlink_collection !== undefined,

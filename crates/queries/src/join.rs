@@ -4,14 +4,17 @@ use sheetwrite_document::{QueryJoinKey, QueryJoinKeys, QueryJoinKind};
 
 use crate::budget::OutputBudget;
 use crate::buffers::{at, at_mut, flat_index, row_index};
-use crate::column::{validate_names, Batch, Column, Value};
+use crate::column::{validate_names, Batch, Column, Rows, Value};
 use crate::keys::{compare_keys, sorted_rows};
 use crate::limits::{Diagnostic, Limits};
 use std::{cmp::Ordering, ops::Range};
 
+/// The query itself, then the one it joins.
+type Sides<'a> = (Rows<'a>, Rows<'a>);
+
 struct Merge<'a> {
-    left: &'a Batch,
-    right: &'a Batch,
+    left: Rows<'a>,
+    right: Rows<'a>,
     left_keys: Vec<u32>,
     right_keys: Vec<u32>,
     left_rows: Vec<u32>,
@@ -19,7 +22,7 @@ struct Merge<'a> {
 }
 
 impl<'a> Merge<'a> {
-    fn new(left: &'a Batch, right: &'a Batch, keys: &[QueryJoinKey]) -> Result<Self, Diagnostic> {
+    fn new((left, right): Sides<'a>, keys: &[QueryJoinKey]) -> Result<Self, Diagnostic> {
         if keys.is_empty() {
             return Err(Diagnostic::new("join-keys"));
         }
@@ -38,15 +41,15 @@ impl<'a> Merge<'a> {
             .collect::<Result<Vec<_>, _>>()?;
 
         for (left_key, right_key) in left_keys.iter().zip(&right_keys) {
-            if at(&left.columns, row_index(*left_key)?)?.column_type()
-                != at(&right.columns, row_index(*right_key)?)?.column_type()
+            if at(left.columns, row_index(*left_key)?)?.column_type()
+                != at(right.columns, row_index(*right_key)?)?.column_type()
             {
                 return Err(Diagnostic::new("type"));
             }
         }
 
-        let left_rows = sorted_rows(left, &left_keys)?;
-        let right_rows = sorted_rows(right, &right_keys)?;
+        let left_rows = sorted_rows(&left, &left_keys)?;
+        let right_rows = sorted_rows(&right, &right_keys)?;
         Ok(Self {
             left,
             right,
@@ -71,8 +74,8 @@ impl<'a> Merge<'a> {
                 Ordering::Less
             } else {
                 compare_keys(
-                    self.left,
-                    self.right,
+                    &self.left,
+                    &self.right,
                     &self.left_keys,
                     &self.right_keys,
                     *at(&self.left_rows, left)?,
@@ -84,11 +87,11 @@ impl<'a> Merge<'a> {
             let mut right_end = right;
 
             if order != Ordering::Greater {
-                left_end = run_end(self.left, &self.left_keys, &self.left_rows, left)?;
+                left_end = run_end(&self.left, &self.left_keys, &self.left_rows, left)?;
             }
 
             if order != Ordering::Less {
-                right_end = run_end(self.right, &self.right_keys, &self.right_rows, right)?;
+                right_end = run_end(&self.right, &self.right_keys, &self.right_rows, right)?;
             }
 
             visit(left..left_end, right..right_end, order == Ordering::Equal)?;
@@ -101,8 +104,8 @@ impl<'a> Merge<'a> {
 }
 
 struct JoinOutput<'a> {
-    left: &'a Batch,
-    right: &'a Batch,
+    left: Rows<'a>,
+    right: Rows<'a>,
     columns: Vec<Column>,
     budget: OutputBudget,
     include_left: bool,
@@ -111,8 +114,7 @@ struct JoinOutput<'a> {
 
 impl<'a> JoinOutput<'a> {
     fn new(
-        left: &'a Batch,
-        right: &'a Batch,
+        (left, right): Sides<'a>,
         kind: QueryJoinKind,
         limits: &Limits,
     ) -> Result<Self, Diagnostic> {
@@ -217,12 +219,17 @@ impl<'a> JoinOutput<'a> {
     }
 }
 
-fn run_end(batch: &Batch, keys: &[u32], rows: &[u32], start: usize) -> Result<usize, Diagnostic> {
+fn run_end(
+    source: &Rows<'_>,
+    keys: &[u32],
+    rows: &[u32],
+    start: usize,
+) -> Result<usize, Diagnostic> {
     let first = *at(rows, start)?;
     let mut end = start + 1;
 
     while end < rows.len() {
-        if compare_keys(batch, batch, keys, keys, first, *at(rows, end)?)? != Ordering::Equal {
+        if compare_keys(source, source, keys, keys, first, *at(rows, end)?)? != Ordering::Equal {
             break;
         }
 
@@ -260,8 +267,7 @@ fn run_count(
 
 /// Key equality follows M; output order is key order, then original row ids.
 pub(crate) fn join(
-    left: &Batch,
-    right: &Batch,
+    sides: Sides<'_>,
     keys: &QueryJoinKeys,
     kind: QueryJoinKind,
     limits: &Limits,
@@ -269,8 +275,8 @@ pub(crate) fn join(
     // Table.Join uses key equality. M defines null = null as true, unlike SQL.
     // https://learn.microsoft.com/powerquery-m/table-join
     // https://learn.microsoft.com/powerquery-m/m-spec-operators#equality-operators
-    let merge = Merge::new(left, right, keys.as_slice())?;
-    let mut output = JoinOutput::new(left, right, kind, limits)?;
+    let merge = Merge::new(sides, keys.as_slice())?;
+    let mut output = JoinOutput::new(sides, kind, limits)?;
     let mut rows = 0usize;
 
     merge.visit(|left_run, right_run, matched| {

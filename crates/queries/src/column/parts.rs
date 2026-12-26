@@ -47,6 +47,82 @@ pub struct MixedParts {
     pub date_times: Vec<i64>,
 }
 
+impl ColumnValues {
+    /// The values of a column without rows.
+    #[must_use]
+    pub fn empty(column_type: QueryColumnType) -> Self {
+        match column_type {
+            QueryColumnType::Number => Self::Numbers(Vec::new()),
+            QueryColumnType::Logical => Self::Logical(Vec::new()),
+            QueryColumnType::Text => Self::Texts(TextParts::empty()),
+            QueryColumnType::Date => Self::Dates(Vec::new()),
+            QueryColumnType::DateTime => Self::DateTimes(Vec::new()),
+            QueryColumnType::Mixed => Self::Mixed(MixedParts {
+                tags: Vec::new(),
+                indexes: Vec::new(),
+                numbers: Vec::new(),
+                logical: Vec::new(),
+                texts: TextParts::empty(),
+                dates: Vec::new(),
+                date_times: Vec::new(),
+            }),
+        }
+    }
+
+    /// The numbers of a column of numbers, or of a mixed one. `None` for any other, as in the
+    /// functions below.
+    pub const fn numbers_mut(&mut self) -> Option<&mut Vec<f64>> {
+        match self {
+            Self::Numbers(numbers) => Some(numbers),
+            Self::Mixed(mixed) => Some(&mut mixed.numbers),
+            Self::Logical(_) | Self::Texts(_) | Self::Dates(_) | Self::DateTimes(_) => None,
+        }
+    }
+
+    pub const fn logical_mut(&mut self) -> Option<&mut Vec<u8>> {
+        match self {
+            Self::Logical(bits) => Some(bits),
+            Self::Mixed(mixed) => Some(&mut mixed.logical),
+            Self::Numbers(_) | Self::Texts(_) | Self::Dates(_) | Self::DateTimes(_) => None,
+        }
+    }
+
+    pub const fn texts_mut(&mut self) -> Option<&mut TextParts> {
+        match self {
+            Self::Texts(texts) => Some(texts),
+            Self::Mixed(mixed) => Some(&mut mixed.texts),
+            Self::Numbers(_) | Self::Logical(_) | Self::Dates(_) | Self::DateTimes(_) => None,
+        }
+    }
+
+    pub const fn dates_mut(&mut self) -> Option<&mut Vec<i32>> {
+        match self {
+            Self::Dates(days) => Some(days),
+            Self::Mixed(mixed) => Some(&mut mixed.dates),
+            Self::Numbers(_) | Self::Logical(_) | Self::Texts(_) | Self::DateTimes(_) => None,
+        }
+    }
+
+    pub const fn date_times_mut(&mut self) -> Option<&mut Vec<i64>> {
+        match self {
+            Self::DateTimes(micros) => Some(micros),
+            Self::Mixed(mixed) => Some(&mut mixed.date_times),
+            Self::Numbers(_) | Self::Logical(_) | Self::Texts(_) | Self::Dates(_) => None,
+        }
+    }
+
+    pub const fn mixed_mut(&mut self) -> Option<&mut MixedParts> {
+        match self {
+            Self::Mixed(mixed) => Some(mixed),
+            Self::Numbers(_)
+            | Self::Logical(_)
+            | Self::Texts(_)
+            | Self::Dates(_)
+            | Self::DateTimes(_) => None,
+        }
+    }
+}
+
 impl Column {
     #[must_use]
     pub fn into_parts(self) -> ColumnParts {

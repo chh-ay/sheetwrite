@@ -5818,16 +5818,25 @@ interface XlsxResourceLimits
 interface XlsxSourceDataModel
   export interface XlsxSourceDataModel {
     readonly digest: string;
-    readonly sheets: readonly XlsxSourceDependency[];
     readonly tables: readonly XlsxSourceModelTable[];
     readonly relationships: readonly XlsxSourceModelRelationship[];
     readonly names: readonly XlsxSourceDefinedName[];
+    readonly needs: readonly {
+      readonly table: string;
+      readonly column: string;
+      readonly name?: string;
+      readonly summary?: string;
+    }[];
+    readonly pivots: readonly {
+      readonly id: string
+    }[];
   }
 
 interface XlsxSourceDefinedName
   export interface XlsxSourceDefinedName {
     readonly name: string;
     readonly formula: string;
+    readonly worksheetTable?: string;
   }
 
 interface XlsxSourceDependency
@@ -5878,6 +5887,8 @@ interface XlsxSourceModelTable
     readonly name: string;
     readonly connection: string;
     readonly modelOnly?: boolean;
+    readonly worksheetTable?: string;
+    readonly worksheetTableName?: string;
   }
 
 interface XlsxSourcePart
