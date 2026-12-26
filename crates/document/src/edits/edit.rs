@@ -3,16 +3,20 @@ use sheetwrite_base::JsonKind;
 
 use crate::address::A1Reference;
 use crate::edits::cell_input::{name_of, CellInputs};
+use crate::edits::cell_styles::CellStyles;
+use crate::edits::copied_parts::CopiedParts;
 use crate::problem::{Problem, ProblemCode, Problems};
 use crate::record::{
     checked_list, choice, entries_from_json, from_json, Choice, Fields, Input, Record, RecordError,
 };
-use crate::sort_keys::SortKeys;
+use crate::sort_keys::{CustomList, SortKeys};
 use crate::style::{place_in_style, Style};
 
 choice! {
     EditAction {
         WriteCells = "writeCells",
+        CopyCells = "copyCells",
+        FillCells = "fillCells",
         ClearCells = "clearCells",
         EnterText = "enterText",
         SetCellStyle = "setCellStyle",
@@ -51,6 +55,35 @@ impl ClearedParts {
 }
 
 choice! {
+    /// How a fill goes on from its source.
+    FillKind {
+        /// Repeats the source, as Ctrl+D does.
+        Copy = "copy",
+        /// What dragging the corner does: it goes on with a series, and copies one number.
+        Auto = "auto",
+        /// As `auto`, and counts one number up, too.
+        Series = "series",
+        /// From the first date, by one of these for each cell.
+        Days = "days",
+        Weekdays = "weekdays",
+        Months = "months",
+        Years = "years",
+    }
+}
+
+checked_list! {
+    /// Lists of words that a series goes on with, besides the days and months.
+    #[derive(Default)]
+    FillLists of CustomList, up to 1_000
+}
+
+#[derive(Clone, Debug)]
+pub struct FillRule {
+    pub kind: FillKind,
+    pub lists: FillLists,
+}
+
+choice! {
     /// Where the cells after inserted ones go.
     InsertShift {
         Down = "down",
@@ -80,7 +113,10 @@ pub enum Edit {
     /// A target of one cell is the first cell of a block.
     WriteCells {
         target: A1Reference,
-        values: CellInputs,
+        /// Left out only when there are styles.
+        values: Option<CellInputs>,
+        /// For cells from outside, such as a paste from another program.
+        styles: Option<Box<CellStyles>>,
     },
     /// Reads the text as if someone typed it in each of the cells. A formula is
     /// written for the first one.
@@ -89,6 +125,22 @@ pub enum Edit {
     SetCellStyle {
         target: A1Reference,
         style: Box<Style>,
+    },
+    /// Repeats the source when the target has room for whole copies of it.
+    CopyCells {
+        source: A1Reference,
+        target: A1Reference,
+        /// Everything without it.
+        parts: Option<CopiedParts>,
+    },
+    /// The target has the same rows or the same columns as the source, beside it. Several
+    /// areas leave out the rows between them.
+    FillCells {
+        source: A1Reference,
+        target: A1Reference,
+        rule: FillRule,
+        /// As with [`Self::CopyCells`].
+        parts: Option<CopiedParts>,
     },
     ClearCells {
         target: A1Reference,
@@ -122,6 +174,10 @@ pub enum Edit {
 
 const ACTION_CHARACTERS_MAX: usize = 64;
 
+const LIST_FORM: &str = r#"a list, such as [{"action": …}]"#;
+const EDIT_FORM: &str = r#"an object, such as {"action": …}"#;
+const OPTIONS_FORM: &str = r#"an object, such as {"onRefusedCell": "skip"}"#;
+
 /// Why an entry of the list is no edit.
 enum UnknownAction {
     /// What stands there, with its article.
@@ -150,10 +206,39 @@ impl Edit {
 
         Ok(match action {
             EditAction::WriteCells => {
-                let fields = Fields::open(input, &["action", "target", "values"]);
+                let known = ["action", "target", "values", "styles", "cellStyles"];
+                let fields = Fields::open(input, &known);
+                let has_styles = fields.has("styles") || fields.has("cellStyles");
+                let values = (fields.has("values") || !has_styles)
+                    .then(|| fields.read("values", CellInputs::read));
                 Self::WriteCells {
                     target: fields.field("target"),
-                    values: fields.read("values", CellInputs::read),
+                    styles: has_styles
+                        .then(|| Box::new(CellStyles::read(&fields, values.as_ref()))),
+                    values,
+                }
+            }
+            EditAction::CopyCells => {
+                let fields = Fields::open(input, &["action", "source", "target", "parts"]);
+                Self::CopyCells {
+                    source: fields.field("source"),
+                    target: fields.field("target"),
+                    parts: read_copied_parts(&fields),
+                }
+            }
+            EditAction::FillCells => {
+                let known = ["action", "source", "target", "fill", "customLists", "parts"];
+                let fields = Fields::open(input, &known);
+                let kind: Option<FillKind> = fields.field("fill");
+                let lists: Option<FillLists> = fields.field("customLists");
+                Self::FillCells {
+                    source: fields.field("source"),
+                    target: fields.field("target"),
+                    rule: FillRule {
+                        kind: kind.unwrap_or(FillKind::Copy),
+                        lists: lists.unwrap_or_default(),
+                    },
+                    parts: read_copied_parts(&fields),
                 }
             }
             EditAction::ClearCells => {
@@ -223,6 +308,11 @@ impl Edit {
     }
 }
 
+fn read_copied_parts(fields: &Fields<'_, '_>) -> Option<CopiedParts> {
+    let has_parts = fields.has("parts");
+    has_parts.then(|| fields.read("parts", CopiedParts::read))?
+}
+
 /// Reads a list of edits.
 ///
 /// # Errors
@@ -230,7 +320,7 @@ impl Edit {
 /// One problem for each edit that can't be read.
 pub fn edits_from_json(text: &str) -> Result<Vec<Edit>, Problems> {
     let entries = entries_from_json(text, Edit::COUNT_MAX, Edit::read)
-        .map_err(|error| vec![unreadable("edits", &error)])?;
+        .map_err(|error| vec![unreadable("edits", LIST_FORM, &error)])?;
 
     let mut edits = Vec::with_capacity(entries.len());
     let mut problems = Vec::new();
@@ -242,7 +332,7 @@ pub fn edits_from_json(text: &str) -> Result<Vec<Edit>, Problems> {
                 continue;
             }
             Ok(Err(unknown)) => unknown_edit(&place, &unknown),
-            Err(error) => unreadable(&place, &error),
+            Err(error) => unreadable(&place, EDIT_FORM, &error),
         };
         problems.push(problem.in_edit(u32_from_usize(index)));
     }
@@ -260,7 +350,7 @@ pub fn edits_from_json(text: &str) -> Result<Vec<Edit>, Problems> {
 ///
 /// What is wrong with them.
 pub fn options_from_json<T: Record>(text: &str) -> Result<T, Problems> {
-    from_json(text).map_err(|error| vec![unreadable("options", &error)])
+    from_json(text).map_err(|error| vec![unreadable("options", OPTIONS_FORM, &error)])
 }
 
 fn unknown_edit(place: &str, unknown: &UnknownAction) -> Problem {
@@ -273,8 +363,8 @@ fn unknown_edit(place: &str, unknown: &UnknownAction) -> Problem {
     Problem::new(ProblemCode::UnknownEdit, message)
 }
 
-/// `place` is that of the edit, or of the list.
-fn unreadable(place: &str, error: &RecordError) -> Problem {
+/// `place` holds something else than `form`, or something is wrong inside it.
+fn unreadable(place: &str, form: &str, error: &RecordError) -> Problem {
     let invalid = |message: String| Problem::new(ProblemCode::InvalidEdit, message);
     let at = |field: &str| {
         let separator = if field.is_empty() { "" } else { "." };
@@ -286,11 +376,6 @@ fn unreadable(place: &str, error: &RecordError) -> Problem {
         RecordError::NotLoaded => invalid(format!("{place} needs code that isn't loaded yet.")),
         RecordError::MissingField(field) => invalid(format!("{} is missing.", at(field))),
         RecordError::InvalidField(field) if field.is_empty() => {
-            let form = if place == "options" {
-                "an object, such as {\"onRefusedCell\": \"skip\"}"
-            } else {
-                "a list, such as [{\"action\": …}]"
-            };
             invalid(format!("{place} is not {form}."))
         }
         RecordError::InvalidField(field) => invalid(format!(

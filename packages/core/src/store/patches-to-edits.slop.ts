@@ -5,7 +5,7 @@ import { colToA1, rangeA1 } from "../a1.js";
 import { packedCellValue, packedSources } from "../packed-cell.js";
 import type { CellValue } from "../types/cell.js";
 import type { CellAddress, Range, SheetId } from "../types/coordinates.js";
-import type { DocumentOp, SortKey } from "../types/document.js";
+import type { DocumentOp, SnapshotCell, SortKey } from "../types/document.js";
 import type { Style } from "../types/style.js";
 import { normalizedRange } from "./ranges.js";
 
@@ -13,7 +13,14 @@ type SlopCell = string | number | boolean | null | { formula: string } | { error
 
 /** The part of `crates/document/src/edits/edit.rs` that patches need. */
 export type SlopEdit =
-  | { action: "writeCells"; target: string; values: SlopCell | SlopCell[][] }
+  | {
+      action: "writeCells";
+      target: string;
+      values: SlopCell | SlopCell[][];
+      styles?: Record<string, Style>;
+      /** A name of `styles` for each cell. `null` leaves the cell's format as it is. */
+      cellStyles?: (string | null)[][];
+    }
   | { action: "clearCells"; target: string; parts: ("content" | "styles")[] }
   | { action: "setCellStyle"; target: string; style: Style }
   | { action: "insertCells"; target: string; shift?: "down" | "right" }
@@ -36,7 +43,6 @@ interface SlopSortKey {
 export type SlopSubject =
   | "charts"
   | "columns and rows"
-  | "copies, fills and formats per cell"
   | "linked workbooks"
   | "notes, links, merges and rules"
   | "pictures"
@@ -45,13 +51,14 @@ export type SlopSubject =
   | "sheets and settings"
   | "tables and names"
   | "the data model"
-  | "the size of a sheet"
-  | "undecided";
+  | "the size of a sheet";
 
 export interface SlopEdits {
   readonly edits: SlopEdit[];
   /** What no edit says yet. It goes from this type with the switch. */
   readonly waitsFor?: SlopSubject;
+  /** Why no edit will ever say it. */
+  readonly refused?: string;
 }
 
 type PatchOf<Kind extends DocumentOp["op"]> = Extract<DocumentOp, { op: Kind }>;
@@ -119,20 +126,64 @@ function cell_of(value: CellValue): SlopCell {
   return value.value;
 }
 
-/** A patch replaces a cell's own format. `setCellStyle` adds to what it shows, such as a link's look. */
-function replaced_style(target: string, style: Style | null | undefined): SlopEdits {
-  const edits: SlopEdit[] = [{ action: "clearCells", target, parts: ["styles"] }];
+/** Writes a block whose cells lose the formats that they had. `style_at` counts row by row. */
+function styled_block(
+  target: string,
+  values: SlopCell[][],
+  style_at: (offset: number) => Style | null | undefined,
+): SlopEdit[] {
+  const names = new Map<Style, string>();
+  let has_plain = false;
+  let offset = 0;
+  const cellStyles = values.map((row) =>
+    row.map(() => {
+      const style = style_at(offset++);
+      if (!style) {
+        has_plain = true;
+        return null;
+      }
 
-  return style ? { edits, waitsFor: "copies, fills and formats per cell" } : { edits };
+      const name = names.get(style) ?? `s${names.size}`;
+      names.set(style, name);
+      return name;
+    }),
+  );
+  const plain: SlopEdit[] = has_plain ? [{ action: "clearCells", target, parts: ["styles"] }] : [];
+  if (names.size === 0) return [...plain, { action: "writeCells", target, values }];
+
+  const styles = Object.fromEntries([...names].map(([style, name]) => [name, style]));
+  return [...plain, { action: "writeCells", target, values, styles, cellStyles }];
 }
 
-function all_of(parts: readonly SlopEdits[]): SlopEdits {
-  const waitsFor = parts.find((part) => part.waitsFor !== undefined)?.waitsFor;
+/** Cells of a `setRange` in one block when it names them all, else in runs along the rows. */
+function runs_of(
+  cells: readonly SnapshotCell[],
+  width: number,
+  height: number,
+): SnapshotCell[][][] {
+  const sorted = cells.toSorted(
+    (one, other) => one.rowOffset - other.rowOffset || one.colOffset - other.colOffset,
+  );
+  if (sorted.length === width * height) {
+    return [
+      Array.from({ length: height }, (_, row) => sorted.slice(row * width, (row + 1) * width)),
+    ];
+  }
 
-  return {
-    edits: parts.flatMap(({ edits }) => edits),
-    ...(waitsFor === undefined ? {} : { waitsFor }),
-  };
+  const runs: SnapshotCell[][][] = [];
+  let run: SnapshotCell[] = [];
+  let before: SnapshotCell | undefined;
+  for (const cell of sorted) {
+    const continues =
+      before?.rowOffset === cell.rowOffset && before.colOffset + 1 === cell.colOffset;
+    if (!continues) {
+      run = [];
+      runs.push([run]);
+    }
+    run.push(cell);
+    before = cell;
+  }
+  return runs;
 }
 
 function moved_lines(
@@ -170,33 +221,37 @@ function shifted_cells(range: Range, to: CellAddress, sheets: SheetNames): SlopE
 }
 
 const TRANSLATIONS: { readonly [Kind in DocumentOp["op"]]: Translation<Kind> } = {
-  // Really wanted: enterText for typing, writeCells from an app, writeCells with `styles` for cells
-  // that bring formats.
+  // Really wanted: enterText for typing, writeCells from an app.
   set: ({ addr, value, style }, sheets) => {
     const target = sheets.cell(addr);
     const write: SlopEdit = { action: "writeCells", target, values: cell_of(value) };
 
-    return all_of([ready(write), ...(style === undefined ? [] : [replaced_style(target, style)])]);
+    return style === undefined
+      ? ready(write)
+      : ready(...styled_block(target, [[cell_of(value)]], () => style));
   },
 
   // Really wanted: writeCells with a block, and `styles`; copyCells and fillCells for cells of this
   // workbook.
   setRange: ({ range, cells }, sheets) => {
-    const { sheet, start } = normalizedRange(range);
-    const written = cells.flatMap(({ rowOffset, colOffset, value, style }) => {
-      const target = sheets.cell({
-        sheet,
-        row: start.row + rowOffset,
-        col: start.col + colOffset,
-      });
+    const { sheet, start, end } = normalizedRange(range);
+    const runs = runs_of(cells, end.col - start.col + 1, end.row - start.row + 1);
+    const edits = runs.flatMap((rows) => {
+      const [first] = rows.flat();
+      if (first === undefined) return [];
 
-      return [
-        ready({ action: "writeCells", target, values: cell_of(value) }),
-        replaced_style(target, style),
-      ];
+      const row = start.row + first.rowOffset;
+      const col = start.col + first.colOffset;
+      const last = { row: row + rows.length - 1, col: col + (rows[0]?.length ?? 1) - 1 };
+      const styles = rows.flat().map(({ style }) => style);
+      return styled_block(
+        sheets.range({ sheet, start: { row, col }, end: last }),
+        rows.map((cells_of_row) => cells_of_row.map(({ value }) => cell_of(value))),
+        (offset) => styles[offset],
+      );
     });
 
-    return all_of(written);
+    return ready(...edits);
   },
 
   // Really wanted: writeCells with a block, and `styles`; copyCells and fillCells for cells of this
@@ -209,14 +264,9 @@ const TRANSLATIONS: { readonly [Kind in DocumentOp["op"]]: Translation<Kind> } =
         cell_of(packedCellValue(block, sources, row * block.colCount + col)),
       ),
     );
-    const edits: SlopEdit[] = [
-      { action: "writeCells", target, values },
-      ...replaced_style(target, null).edits,
-    ];
+    const { styleIds = [], styleTable = [] } = block;
 
-    return block.styleIds === undefined
-      ? { edits }
-      : { edits, waitsFor: "copies, fills and formats per cell" };
+    return ready(...styled_block(target, values, (offset) => styleTable[styleIds[offset] ?? -1]));
   },
 
   // Really wanted: nothing. Workbook::undo brings cells back, and other people send changes.
@@ -249,7 +299,9 @@ const TRANSLATIONS: { readonly [Kind in DocumentOp["op"]]: Translation<Kind> } =
   // Really wanted: sortRows, from the grid's own call.
   permuteRows: (patch, sheets) => {
     const sort = asked_sorts.get(patch);
-    if (sort === undefined) return { edits: [], waitsFor: "undecided" };
+    if (sort === undefined) {
+      return { edits: [], refused: "Rows can't be put in an order of your own. Use sortRange." };
+    }
 
     const keys = sort.keys.map(({ col, ascending, customList }) => ({
       column: colToA1(col),
@@ -439,16 +491,17 @@ function translated<Kind extends DocumentOp["op"]>(
   return TRANSLATIONS[op](patch, sheets);
 }
 
-/** What a person's step says as edits, and the subjects that it still waits for. */
+/** What a person's step says as edits, the subjects that it still waits for, and why it is refused. */
 export function slopEditsOf(
   patches: readonly DocumentOp[],
   sheets: readonly { readonly id: SheetId; readonly name: string }[],
-): { edits: SlopEdit[]; waitsFor: SlopSubject[] } {
+): { edits: SlopEdit[]; waitsFor: SlopSubject[]; refused: string[] } {
   const names = new SheetNames(sheets);
   const all = patches.map((patch) => translated(patch.op, patch, names));
 
   return {
     edits: all.flatMap(({ edits }) => edits),
     waitsFor: [...new Set(all.flatMap(({ waitsFor }) => waitsFor ?? []))],
+    refused: all.flatMap(({ refused }) => refused ?? []),
   };
 }

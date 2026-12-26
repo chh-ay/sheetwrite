@@ -4,6 +4,8 @@
 mod carried_along;
 mod cells_before;
 pub(crate) mod changes_in_steps;
+mod copied_cells;
+mod fill_series;
 mod held_cells;
 pub(crate) mod made_changes;
 pub(crate) mod open_workbook;
