@@ -55,6 +55,7 @@ pub use limits::Limits;
 pub use linked_workbooks::{LinkedCell, LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook};
 pub use package::relationships::{Relationship, Target};
 pub use package::{NewPart, PackageReader, PackageWriter};
+pub use pivot_areas::PivotAreas;
 pub use rows::{RowHeight, RowSettings};
 pub use sheet::{
     CellChange, ErrorReason, FileFormula, FormulaKind, FormulaText, NewContent, PlacedBlock,

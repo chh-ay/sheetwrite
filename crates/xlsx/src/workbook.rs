@@ -3,7 +3,6 @@ mod changed;
 use std::io::{Read, Seek};
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_base::Area;
 use sheetwrite_document::{FileProblems, Problem, Style};
 
 pub use self::changed::SheetChanges;
@@ -16,7 +15,7 @@ use crate::limits::Limits;
 use crate::linked_workbooks::LinkedWorkbook;
 use crate::package::relationships::{Relationship, Target};
 use crate::package::PackageReader;
-use crate::pivot_areas::{read_areas, PIVOT_TABLES};
+use crate::pivot_areas::{read_areas, PivotAreas, PIVOT_TABLES};
 use crate::rich_errors::{RichErrors, RichValueKinds, RichValues};
 use crate::shared_strings::SharedStrings;
 use crate::sheet::{Shared, SheetReader};
@@ -206,21 +205,28 @@ impl<F: Read + Seek> WorkbookReader<F> {
         self.keeps_filled_values = true;
     }
 
-    /// The cells of the pivot tables on the sheet at `index`, with their report filters. A pivot
-    /// whose part is missing or damaged is left out: nothing else in the file depends on it.
-    pub fn pivot_areas(&mut self, index: usize) -> Vec<Area> {
-        let sheet_part = self.sheets.get(index).and_then(|sheet| sheet.part.clone());
-        let related = sheet_part.and_then(|part| self.package.relationships(&part).ok());
+    /// Where the pivot tables on the sheet at `index` are. A damaged one is no error: nothing else
+    /// in the file depends on it.
+    pub fn pivot_areas(&mut self, index: usize) -> PivotAreas {
+        let mut found = PivotAreas::default();
+        let Some(sheet_part) = self.sheets.get(index).and_then(|sheet| sheet.part.clone()) else {
+            return found;
+        };
+        let Ok(related) = self.package.relationships(&sheet_part) else {
+            found.has_unread = true;
+            return found;
+        };
 
-        let mut areas = Vec::new();
-        for relationship in related.into_iter().flatten() {
+        for relationship in related {
             let Some(part) = part_of(&relationship, PIVOT_TABLES) else {
                 continue;
             };
             let read = self.package.xml(part).and_then(read_areas);
-            areas.extend(read.into_iter().flatten());
+            let areas = read.unwrap_or_default();
+            found.has_unread |= areas.is_empty();
+            found.areas.extend(areas);
         }
-        areas
+        found
     }
 
     /// Reads the cells of the sheet at `index` of [`Self::sheets`]. `None` if it has no cells.

@@ -12,8 +12,8 @@ use sheetwrite_document::{
 };
 use sheetwrite_engine::Workbook;
 use sheetwrite_xlsx::{
-    DefinedName, Error, ErrorKind, Excess, Limits, PlacedBlock, RowSettings, Visibility,
-    WorkbookReader,
+    DefinedName, Error, ErrorKind, Excess, Limits, PivotAreas, PlacedBlock, RowSettings,
+    Visibility, WorkbookReader,
 };
 
 use crate::arguments::FileArguments;
@@ -52,8 +52,8 @@ pub(crate) struct FileSheet {
     pub(crate) counts: CellCounts,
     /// The rows with the column names of its tables.
     pub(crate) table_headers: Vec<Area>,
-    /// The cells of its pivot tables, when the file was opened for an edit.
-    pub(crate) pivot_areas: Vec<Area>,
+    /// Only known when the file was opened for an edit.
+    pub(crate) pivot_areas: PivotAreas,
     /// The areas that a formula of the sheet fills, by the file.
     pub(crate) filled_areas: Vec<FilledArea>,
     /// The blocks that start in the same column, from the top down. No two hold the same cell.
@@ -183,7 +183,7 @@ fn read_bytes(path: &Path, limits: &Limits) -> Result<Vec<u8>, Error> {
     Ok(std::fs::read(path)?)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 enum Purpose {
     Reading,
     Editing,
@@ -231,7 +231,10 @@ fn read_workbook(path: &Path, limits: &Limits, purpose: Purpose) -> Result<Workb
             used_area_in_file: None,
             counts: CellCounts::default(),
             table_headers: table_headers_on(&workbook, index),
-            pivot_areas: Vec::new(),
+            pivot_areas: match purpose {
+                Purpose::Editing => workbook.pivot_areas(index),
+                Purpose::Reading => PivotAreas::default(),
+            },
             filled_areas: Vec::new(),
             block_columns: Vec::new(),
             changed: BTreeMap::new(),
@@ -258,12 +261,6 @@ fn read_workbook(path: &Path, limits: &Limits, purpose: Purpose) -> Result<Workb
         read.measure();
         read.used_area_in_file = read.used_area;
         sheets.push(read);
-    }
-
-    if purpose == Purpose::Editing {
-        for (index, sheet) in sheets.iter_mut().enumerate() {
-            sheet.pivot_areas = workbook.pivot_areas(index);
-        }
     }
 
     Ok(WorkbookFile {

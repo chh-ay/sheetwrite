@@ -18,6 +18,15 @@ const FILTER_GAP_ROWS: u32 = 1;
 /// The name of a filter, its value and a blank column.
 const FILTER_COLUMNS: u32 = 3;
 
+/// Where the pivot tables of a sheet are.
+#[derive(Debug, Default)]
+pub struct PivotAreas {
+    /// The body of each pivot table, and the report filters above it.
+    pub areas: Vec<Area>,
+    /// A pivot table is damaged, so that nobody knows where it is.
+    pub has_unread: bool,
+}
+
 /// The cells of one pivot table: its body, and the report filters above it. None when the part
 /// names no place.
 pub(crate) fn read_areas(mut xml: XmlReader<impl Input>) -> Result<Vec<Area>> {

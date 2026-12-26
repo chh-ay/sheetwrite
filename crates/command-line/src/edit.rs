@@ -210,7 +210,7 @@ fn fixed_cells(workbook: &WorkbookFile, changed: &[SheetArea]) -> Vec<Problem> {
         let on_sheet = changed.iter().filter(|cells| cells.sheet_id.as_str() == id);
         let areas: Vec<_> = on_sheet.map(|cells| cells.area).collect();
 
-        let mut pivots = sheet.pivot_areas.iter();
+        let mut pivots = sheet.pivot_areas.areas.iter();
         let is_hit = |pivot: &&Area| areas.iter().any(|area| area.intersects(**pivot));
         if let Some(&pivot) = pivots.find(is_hit) {
             let cells = A1Reference::new(Some(&sheet.name), pivot);
@@ -287,6 +287,13 @@ fn unchecked_content(workbook: &WorkbookFile) -> Vec<Problem> {
             let message = format!(
                 "{} The edits on the sheet {} were not checked against this.",
                 rules.message, sheet.name
+            );
+            problems.push(Problem::new(ProblemCode::NotChecked, message));
+        }
+        if sheet.pivot_areas.has_unread {
+            let message = format!(
+                "A pivot table on the sheet {} is damaged. The edits can have changed its cells.",
+                sheet.name
             );
             problems.push(Problem::new(ProblemCode::NotChecked, message));
         }

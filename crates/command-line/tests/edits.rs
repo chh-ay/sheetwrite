@@ -986,13 +986,13 @@ fn edits_that_cancel_out_leave_the_file_as_it_is() {
 }
 
 #[test]
-fn a_damaged_pivot_table_stops_no_command() {
+fn a_damaged_pivot_table_stops_no_command_but_an_edit_names_it() {
     let book = write_workbook(&Written {
         file_name: "damaged-pivot.xlsx",
         after_sheets: "",
         sheets: &[("Data", &format!("<sheetData>{ROWS}</sheetData>"))],
         table: None,
-        pivot: Some("ref=\"D3:E6\"><"),
+        pivot: Some("ref=\"D3:E6"),
     });
     let path = book.to_str().unwrap();
     let edits = write_edits(
@@ -1001,6 +1001,12 @@ fn a_damaged_pivot_table_stops_no_command() {
     );
 
     assert_eq!(run(&["inspect", path]).exit_code, 0);
-    let ran = run(&["edit", path, "--edits", &edits]);
-    assert_eq!(ran.exit_code, 0, "{}", ran.messages);
+    let (exit_code, report) = run_for_json(&["edit", path, "--edits", &edits]);
+    assert_eq!(exit_code, 0, "{report}");
+    let problems = report["problems"].as_array().unwrap();
+    let is_named = |problem: &Value| {
+        let message = problem["message"].as_str().unwrap();
+        problem["code"] == "not-checked" && message.contains("on the sheet Data is damaged")
+    };
+    assert!(problems.iter().any(is_named), "{report}");
 }
