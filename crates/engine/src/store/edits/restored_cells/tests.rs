@@ -1,7 +1,9 @@
-use sheetwrite_document::{Change, ChangeRefusal, SheetId};
+use sheetwrite_base::Axis;
+use sheetwrite_document::{Change, ChangeRefusal, KeptLines, SheetId, Undo};
 
 use crate::store::edits::tests::apply;
 use crate::store::edits::whole_store::whole_store;
+use crate::store::pivot_tests::{fixture, make_fixture_pivot};
 use crate::store::CellStore;
 
 const ROW_COUNT: usize = 12;
@@ -109,6 +111,142 @@ fn only_the_cells_that_differ_are_written() {
         .map(|at| (at.row.index(), at.col.index()))
         .collect();
     assert_eq!(places, [(1, 1)]);
+}
+
+const fn kept(first: u32, count: u32, earlier_first: u32) -> KeptLines {
+    KeptLines {
+        first,
+        count,
+        earlier_first: Some(earlier_first),
+    }
+}
+
+/// A hint only saves work: the result is the version with any of them.
+#[test]
+fn inserted_and_deleted_lines_go_back_with_any_hint() {
+    let version = workbook(&BEFORE);
+    let sheet_id = SheetId::new("s1").unwrap();
+    for (later, axis, true_hint, cell_changes) in [
+        (
+            r#"{"action":"insertCells","target":"Data!1:2"}"#,
+            Axis::Row,
+            vec![kept(2, 12, 0)],
+            0,
+        ),
+        (
+            r#"{"action":"deleteCells","target":"Data!3:11"}"#,
+            Axis::Row,
+            vec![kept(0, 2, 0), kept(2, 1, 11)],
+            1,
+        ),
+        (
+            r#"{"action":"deleteCells","target":"Data!1:2"}"#,
+            Axis::Row,
+            vec![kept(0, 10, 2)],
+            2,
+        ),
+        (
+            r#"{"action":"insertCells","target":"Data!B:B"}"#,
+            Axis::Column,
+            vec![kept(0, 1, 0), kept(2, 4, 1)],
+            0,
+        ),
+    ] {
+        let wrong = vec![kept(0, 3, 1), kept(1, 9, 0), kept(7, 50, 7)];
+        for (hint, is_true) in [(true_hint, true), (Vec::new(), false), (wrong, false)] {
+            let mut now = workbook(&BEFORE);
+            let (result, made) = apply(&mut now, &format!("[{later}]"));
+            assert!(made.is_some(), "{later}: {:?}", result.problems);
+            let before_restore = whole(&now);
+
+            let mut undos: Vec<Undo> = Vec::new();
+            for axis_now in [Axis::Row, Axis::Column] {
+                let own_hint = if axis_now == axis {
+                    hint.as_slice()
+                } else {
+                    &[]
+                };
+                let lines = now
+                    .lines_as_in(&version, &sheet_id, axis_now, own_hint)
+                    .unwrap();
+                undos.push(now.make_confirmed(&lines).unwrap().undo);
+            }
+            let changes = difference(&mut now, &version).unwrap();
+            if is_true {
+                assert_eq!(changes.len(), cell_changes, "{later}: {changes:?}");
+            }
+            undos.push(now.make_confirmed(&changes).unwrap().undo);
+
+            assert_eq!(cells(&now), cells(&version), "{later} {hint:?}");
+            assert!(
+                difference(&mut now, &version).unwrap().is_empty(),
+                "{later} {hint:?}"
+            );
+            for undo in undos.iter().rev() {
+                now.make_undo(undo).unwrap();
+            }
+            assert_eq!(whole(&now), before_restore, "{later} {hint:?}");
+        }
+    }
+}
+
+/// Their contents, by the changes that write them.
+fn written_places(changes: &[Change]) -> Vec<(u32, u32)> {
+    let written = changes.iter().flat_map(|change| match change {
+        Change::ScatteredCells { cells, .. } => cells.places().to_vec(),
+        other => panic!("only content differs, not {other:?}"),
+    });
+    written.map(|at| (at.row.index(), at.col.index())).collect()
+}
+
+/// The pivot itself goes back as an object, and its cells follow from it.
+#[test]
+fn cells_that_a_pivot_fills_are_never_written() {
+    let report = SheetId::new("s2").unwrap();
+    let workbook = |typed: Option<f64>, has_pivot: bool| {
+        let (mut store, source, output) = fixture(12);
+        store.set_sheet_name(source, "s1", "Data");
+        store.set_sheet_name(output, "s2", "Report");
+        if let Some(number) = typed {
+            store.set_number(output, 1, 1, number, 0);
+        }
+        if has_pivot {
+            make_fixture_pivot(&mut store, source, output);
+        }
+        store.commit_sources();
+        store
+    };
+
+    for (typed_then, pivot_then, typed_now, pivot_now, expected) in [
+        (None, false, None, true, &[][..]),
+        (None, true, None, false, &[]),
+        // The typed number blocks the pivot, and is somebody's own.
+        (Some(5.0), true, None, true, &[(1, 1)]),
+        (None, true, Some(5.0), true, &[(1, 1)]),
+    ] {
+        let version = workbook(typed_then, pivot_then);
+        let mut now = workbook(typed_now, pivot_now);
+
+        let changes = now.cells_as_in(&version, &report).unwrap();
+
+        let name = format!("{typed_then:?} {pivot_then} to {typed_now:?} {pivot_now}");
+        assert_eq!(written_places(&changes), expected, "{name}");
+    }
+}
+
+#[test]
+fn of_a_spill_only_its_formula_is_written() {
+    let spill =
+        r#"[{"action":"writeCells","target":"Data!A5","values":[[{"formula":"=SEQUENCE(4)"}]]}]"#;
+    let mut without = workbook(&[]);
+    let mut with = workbook(&[spill]);
+    assert_eq!(with.get_cell(0, 7, 0).num(), 4.0);
+
+    let made = difference(&mut without, &with).unwrap();
+    let removed = difference(&mut with, &without).unwrap();
+
+    assert_eq!(written_places(&made), [(4, 0)]);
+    assert_eq!(written_places(&removed), [(4, 0)]);
 }
 
 /// The same look can have another number in each workbook.

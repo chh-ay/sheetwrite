@@ -1,8 +1,11 @@
-//! What turns the cells of a sheet into those of an older version of the workbook.
+//! What turns the cells of a sheet into those of an older version of the workbook. Its rows
+//! and columns come first: written back in other rows, every cell below an inserted one
+//! would change, and nobody else could undo what they did there.
 
-use sheetwrite_base::{Area, CellPos};
+use sheetwrite_base::{Area, Axis, CellPos, Shift};
 use sheetwrite_document::{
-    BlockParts, CellOffset, Change, ChangeRefusal, SheetArea, SheetId, StyleId, StyleRuns,
+    BlockParts, CellOffset, Change, ChangeRefusal, KeptLines, SheetArea, SheetId, StyleId,
+    StyleRuns,
 };
 use sheetwrite_history::{Piece, Sheet, Window};
 
@@ -16,6 +19,39 @@ use crate::store::CellStore;
 const PIECE_CELL_COUNT: u32 = 65_536;
 
 impl CellStore {
+    /// The changes after which the sheet has as many rows, or columns, as in `version`.
+    /// Those that `kept` names are in their old places then. Without it, the lines come and
+    /// go at the end.
+    ///
+    /// # Errors
+    ///
+    /// When one of the two doesn't have the sheet.
+    pub(crate) fn lines_as_in(
+        &self,
+        version: &Self,
+        sheet_id: &SheetId,
+        axis: Axis,
+        kept: &[KeptLines],
+    ) -> Result<Vec<Change>, ChangeRefusal> {
+        let count_in = |workbook: &Self| {
+            let sheet = workbook.tabs.with_id(sheet_id);
+            let sheet = sheet.ok_or_else(|| ChangeRefusal::NoSuchSheet(sheet_id.clone()))?;
+            let cells = &workbook.sheets[sheet].cells;
+            Ok(u32_from_usize(match axis {
+                Axis::Row => cells.row_count(),
+                Axis::Column => cells.n_cols(),
+            }))
+        };
+
+        let edits = KeptLines::way_back(kept, axis, count_in(self)?, count_in(version)?);
+        let edits = edits.ok_or(ChangeRefusal::NotMadeHere)?.into_iter();
+        let changes = edits.map(|edit| Change::Shift {
+            sheet: sheet_id.clone(),
+            shift: Shift::Lines(edit),
+        });
+        Ok(changes.collect())
+    }
+
     /// The changes after which the cells of the sheet are those of `version`. Both have
     /// the sheet with the same size and the same tab names, which formulas are written with.
     ///
