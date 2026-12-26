@@ -10,7 +10,6 @@ use sheetwrite_base::{Area, LineShift, Shift};
 
 use self::marks::{cells_after, MarkedAreas, MarkedCells, Marks, SharedMarks};
 use self::undo::{Undo, UndoPart};
-use crate::areas::Areas;
 use crate::block_area::cells_of_lines;
 use crate::cell_block::builder::{BlockError, BlockParts};
 use crate::change::edit_part::{EditPart, InPlaceChange, MovePart};
@@ -909,7 +908,7 @@ fn places_after_all(
 
 /// A move can cut the same cells into other areas, and list them in another order.
 fn have_same_cells(left: &DocumentObject, right: &DocumentObject) -> bool {
-    let [left, right] = [left, right].map(|object| {
+    let [own, other] = [left, right].map(|object| {
         let mut areas = Vec::new();
         for_each_area(object, &mut |area| areas.push(area));
         areas
@@ -919,7 +918,7 @@ fn have_same_cells(left: &DocumentObject, right: &DocumentObject) -> bool {
         each.all(|area| area.without_all(all).is_empty())
     };
 
-    left == right || (covers(&left, &right) && covers(&right, &left))
+    own == other || (covers(&own, &other) && covers(&other, &own))
 }
 
 #[must_use]
