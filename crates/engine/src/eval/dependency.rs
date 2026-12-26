@@ -10,6 +10,7 @@ use crate::graph::{offset_or_search, DirtyRect, DirtySeeds, FORMULA_INDEX_PAGE_R
 use crate::sheet::SheetData;
 use crate::sorting::{key96, sort_by_key96, sort_cell_formulas_column_major, sort_cells_row_major};
 use crate::types::{AbsCellKey, CellRange, FormulaEntry, ReadSet};
+use node_states::NodeStates;
 
 mod circular;
 mod direct_reads;
@@ -19,18 +20,12 @@ mod order;
 mod spill_edges;
 
 pub(super) use circular::circular_components;
-pub(crate) use dirty_walk::all_readers;
-pub(crate) use dirty_walk::always_calculated_formulas;
 pub(super) use dirty_walk::collect_affected_formulas;
-pub(crate) use dirty_walk::visit_direct_readers;
 #[cfg(test)]
 pub(crate) use dirty_walk::CELLS_LOOKED_UP;
-use node_states::NodeStates;
-pub(super) use order::order_formulas;
-pub(super) use order::OrderInputs;
-pub(super) use spill_edges::ChosenReads;
-pub(super) use spill_edges::Counts;
-pub(super) use spill_edges::SpillEdges;
+pub(crate) use dirty_walk::{all_readers, always_calculated_formulas, visit_direct_readers};
+pub(super) use order::{order_formulas, OrderInputs};
+pub(super) use spill_edges::{ChosenReads, Counts, SpillEdges};
 
 /// Queued formula changes always patch the index below this count. Above it, a
 /// batch changing more than `1 / PATCH_FORMULA_DIVISOR` of the workbook's

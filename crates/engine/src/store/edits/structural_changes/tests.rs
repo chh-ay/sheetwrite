@@ -1,7 +1,7 @@
 use crate::store::pivot_tests::{fixture, install, SUM};
 use crate::store::CellStore;
 use sheetwrite_base::{LineShift, Shift};
-use sheetwrite_document::{Change, SheetId};
+use sheetwrite_document::{Change, MoveChange, SheetId};
 
 /// A pivot on the second sheet that reads the first one.
 pub(super) fn with_a_pivot() -> CellStore {
@@ -42,8 +42,8 @@ pub(super) fn everything(store: &CellStore) -> Vec<String> {
 }
 
 pub(super) fn shift_on(sheet: &str, shift: LineShift) -> Change {
-    Change::Shift {
+    Change::Move(MoveChange::Shift {
         sheet: SheetId::new(sheet).unwrap(),
         shift: Shift::Lines(shift),
-    }
+    })
 }

@@ -7,19 +7,11 @@ mod date_parts;
 mod tokens;
 
 pub use self::accepted::is_malformed;
-pub use self::date_parts::is_second_fraction;
-pub use self::date_parts::meridiem_len;
-pub use self::date_parts::run_len;
-pub use self::date_parts::DatePart;
-pub use self::date_parts::DateParts;
-pub use self::date_parts::DateUnit;
-pub use self::date_parts::NumberForm;
-pub use self::date_parts::SECONDS_PER_HOUR;
-pub use self::date_parts::SECONDS_PER_MINUTE;
-pub use self::tokens::parse_section;
-pub use self::tokens::starts_with_general;
-pub use self::tokens::Section;
-pub use self::tokens::Token;
+pub use self::date_parts::{
+    is_second_fraction, meridiem_len, run_len, DatePart, DateParts, DateUnit, NumberForm,
+    SECONDS_PER_HOUR, SECONDS_PER_MINUTE,
+};
+pub use self::tokens::{parse_section, starts_with_general, Section, Token};
 
 pub const MAX_SECTIONS: usize = 4;
 

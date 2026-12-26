@@ -5,20 +5,21 @@ use std::num::NonZeroU32;
 use sheetwrite_base::{Area, Axis, CellPos, Col, Row};
 
 use super::{
-    allowed, cell_of, check_inside, invalid, new_block, no_memory, not_possible, offset_in, set,
-    size_of, without_unused_lines, Planner,
+    allowed, cell_of, check_inside, fault, invalid, new_block, no_answer, no_block, set,
+    without_unused_lines, Planner,
 };
 use crate::address::A1Reference;
+use crate::block_area::{area_of_block, cells_of, offset_in, size_of};
 use crate::cell_block::{BlockSize, CellBlock, CellOffset};
 use crate::edits::allowed_change::{RestylableCells, WritableCells};
 use crate::edits::cell_input::CellInput;
-use crate::edits::closed_cells::refused_on_sheet;
+use crate::edits::closed_cells::{refused_on_sheet, Asked};
 use crate::edits::copied_objects::InCopy;
 use crate::edits::copied_parts::{CopiedContent, CopiedParts, CopiedStyles};
 use crate::edits::edit::{EditAction, FillKind, FillRule};
 use crate::edits::problems::not_loaded_problem;
-use crate::edits::target::{cells_of, sheet_of, Refusal, Target};
-use crate::edits::workbook::{area_of_block, CopiedCells};
+use crate::edits::target::{sheet_of, Refusal, Target};
+use crate::edits::workbook::{CopiedCells, SeriesCells};
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::Choice;
@@ -50,8 +51,8 @@ struct Pasted<'c> {
     copied: &'c Copied,
     /// Where one copy begins. The others lie around it.
     first: CellPos,
-    /// For a fill, the cells of the target that go on with a series.
-    series: Vec<Option<CellInput<'static>>>,
+    /// Empty for a paste.
+    series: SeriesCells,
 }
 
 /// The styles that cells get.
@@ -258,7 +259,7 @@ impl Planner<'_> {
                     let found = self
                         .workbook
                         .series_after(piece.area, cells, target.area, rule);
-                    found.ok_or_else(|| not_possible(action))?
+                    found.map_err(|reason| no_answer(action, reason))?
                 }
                 _ => Vec::new(),
             };
@@ -329,10 +330,13 @@ impl Planner<'_> {
 
     /// As in Excel, a protected sheet can leave out the formats and still take the content.
     fn may_format(&mut self, target: &Target<'_>) -> bool {
-        let refused = refused_on_sheet(target.sheet, SheetAction::FormatCells, self.workbook);
+        let asked = &Asked::for_edit(&self.options.permissions);
+        let action = SheetAction::FormatCells;
+        let refused = refused_on_sheet(target.sheet, action, self.workbook, asked);
         let may_format = refused.is_none();
-        if let Some(problem) = refused {
-            self.report(problem.at(target.reference(target.area)).as_warning());
+        if let Some(cells) = refused {
+            let problem = cells.problem.at(target.reference(target.area));
+            self.report(problem.as_warning());
         }
 
         may_format
@@ -358,7 +362,7 @@ impl Planner<'_> {
 
             let is_values = taken.content == Some(CopiedContent::Values);
             let found = self.workbook.copied_cells(&cells, is_values);
-            let own = found.ok_or_else(|| not_possible(action))?;
+            let own = found.map_err(|reason| no_answer(action, reason))?;
             let styles = own.styles.styles().collect();
             pieces.push(CopiedPiece {
                 named,
@@ -450,8 +454,8 @@ impl Planner<'_> {
     }
 
     fn restylable(&mut self, target: &Target<'_>) -> Vec<RestylableCells> {
-        let given = &self.options.permissions;
-        let (cells, problems) = RestylableCells::ask(target, self.workbook, given, false);
+        let asked = &Asked::for_edit(&self.options.permissions);
+        let (cells, problems) = RestylableCells::ask(target, self.workbook, asked, false);
         self.refuse(problems);
         cells
     }
@@ -466,7 +470,7 @@ impl Planner<'_> {
         let mut block = new_block(area)?;
         for at in cells_of(area) {
             if let Some(next) = pasted.series_at(target.area, at) {
-                let cell = next.source(&mut block).map_err(no_memory)?;
+                let cell = next.source(&mut block).map_err(no_block)?;
                 set(&mut block, area, at, cell)?;
                 continue;
             }
@@ -483,7 +487,7 @@ impl Planner<'_> {
                 self.count_formula_bytes(target, moved.len())?;
                 input = CellInput::Formula(moved.into());
             }
-            let cell = input.source(&mut block).map_err(no_memory)?;
+            let cell = input.source(&mut block).map_err(no_block)?;
             set(&mut block, area, at, cell)?;
         }
 
@@ -503,12 +507,11 @@ impl Planner<'_> {
 
         let sheet_id = &target.sheet.sheet_id;
         let keeps_locks = self.workbook.sheet_protection(sheet_id).is_some();
-        let after = StyleRuns::new(area, styles)
-            .and_then(|pasted| {
-                self.workbook
-                    .styles_after_paste(sheet_id, &pasted, new.parts, keeps_locks)
-            })
-            .ok_or_else(|| not_possible(new.action))?;
+        let pasted = StyleRuns::new(area, styles).ok_or_else(|| fault("the styles of a paste"))?;
+        let after = self
+            .workbook
+            .styles_after_paste(sheet_id, &pasted, new.parts, keeps_locks)
+            .map_err(|reason| no_answer(new.action, reason))?;
         if after.changes_nothing() {
             return Ok(true);
         }

@@ -3,11 +3,8 @@
 
 use std::sync::LazyLock;
 
-use super::ascii::ASCII_WEIGHTS;
-use super::ascii::LAST_ASCII_WEIGHT;
-use crate::number_conversion::fits;
-use crate::number_conversion::u32_from_usize;
-use crate::number_conversion::usize_from_u32;
+use super::ascii::{ASCII_WEIGHTS, LAST_ASCII_WEIGHT};
+use crate::number_conversion::{fits, u32_from_usize, usize_from_u32};
 
 static ORDER: &[u8] = include_bytes!("order.bin");
 static TABLE: LazyLock<Table> = LazyLock::new(Table::read);

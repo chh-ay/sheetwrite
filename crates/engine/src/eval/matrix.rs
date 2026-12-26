@@ -10,9 +10,8 @@ use super::argument::ValueSource;
 use super::cells::{Cells, EachValue};
 use super::place::{placed_cell, placed_range};
 use super::shape::Extent;
-use super::{range_view, EvalPass};
+use super::{preview_limits, range_view, EvalPass};
 
-use super::preview_limits;
 use std::cell::Cell;
 use std::rc::Rc;
 

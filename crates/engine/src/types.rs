@@ -22,15 +22,10 @@ use std::hash::{BuildHasher, Hasher};
 use std::rc::Rc;
 
 // Open branches still use these paths and the old name of `CellError`.
-pub(crate) use sheetwrite_base::is_source_kind;
-pub(crate) use sheetwrite_base::CellError as FormulaError;
-pub(crate) use sheetwrite_base::KIND_BOOL;
-pub(crate) use sheetwrite_base::KIND_EMPTY;
-pub(crate) use sheetwrite_base::KIND_ERROR;
-pub(crate) use sheetwrite_base::KIND_FORMULA;
-pub(crate) use sheetwrite_base::KIND_NUMBER;
-pub(crate) use sheetwrite_base::KIND_STRING;
-pub(crate) use sheetwrite_base::LITERAL_KIND_BITS;
+pub(crate) use sheetwrite_base::{
+    is_source_kind, CellError as FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
+    KIND_NUMBER, KIND_STRING, LITERAL_KIND_BITS,
+};
 
 pub(crate) const NO_STRING: u32 = u32::MAX;
 /// Bounds dependency/evaluation recursion; deeper formulas resolve to `#NUM!`.

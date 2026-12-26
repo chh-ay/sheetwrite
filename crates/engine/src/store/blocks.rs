@@ -573,17 +573,6 @@ impl CellStore {
         let Some(columns) = literals.column_entries() else {
             return BLOCK_INVALID;
         };
-        if self.is_recording_undo() {
-            let Some(destinations) = block.destinations() else {
-                return BLOCK_INVALID;
-            };
-            let cells = EditedCells::Places(&destinations.cells);
-            let prepared =
-                self.prepare_edit(block.sheet, cells, BlockParts::ContentAndStyles, mode);
-            if prepared.is_err() {
-                return BLOCK_RESOURCE_LIMIT;
-            }
-        }
         if string_entries != 0 {
             let mut string_ids = vec![NO_STRING; block.offsets.len()];
             if !self.intern_block_text(block.kinds, strings, &mut string_ids, |_| false) {
@@ -617,7 +606,7 @@ impl CellStore {
         };
 
         let cells = EditedCells::Places(&destinations.cells);
-        let prepared = self.prepare_edit(block.sheet, cells, BlockParts::ContentAndStyles, mode);
+        let prepared = self.prepare_edit(block.sheet, cells, mode);
         if prepared.is_err() {
             return BLOCK_RESOURCE_LIMIT;
         }
@@ -766,8 +755,7 @@ impl CellStore {
 
         let start = (block.start_row, block.start_col);
         if let Some(cells) = block_cells(start, (block.rows, block.columns)) {
-            let prepared =
-                self.prepare_edit(block.sheet, cells, BlockParts::ContentAndStyles, mode);
+            let prepared = self.prepare_edit(block.sheet, cells, mode);
             if prepared.is_err() {
                 return BLOCK_RESOURCE_LIMIT;
             }
