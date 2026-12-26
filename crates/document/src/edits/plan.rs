@@ -136,6 +136,11 @@ impl Planner<'_> {
                 Ok(())
             }
             Edit::SetRowLayout { target, patch } => self.add_row_layout(&target, patch),
+            Edit::SetColumnLayout {
+                target,
+                width,
+                patch,
+            } => self.add_column_layout(&target, width, patch),
             Edit::AddSheet(new) => self.add_sheet(&new),
             Edit::RemoveSheet { sheet_name } => self.remove_sheet(&sheet_name),
             Edit::UpdateSheetSettings {

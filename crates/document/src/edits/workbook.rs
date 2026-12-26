@@ -19,7 +19,7 @@ use crate::sheet_protection::SheetProtection;
 use crate::sheet_settings::SettingsChange;
 use crate::sort_keys::SortKeys;
 use crate::sorted_rows::RowOrder;
-use crate::style::Style;
+use crate::style::{Font, Style};
 use crate::style_runs::StyleRuns;
 use crate::table::Table;
 use crate::tabs::Tabs;
@@ -195,6 +195,9 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     fn new_sheet_id(&self) -> SheetId;
 
     fn frozen_panes(&self, sheet_id: &SheetId) -> FrozenPanes;
+
+    /// Of the workbook's plain style. Widths of columns count in its digits.
+    fn plain_font(&self) -> Font;
 
     /// Whether the change would leave the settings of the sheet as they are.
     fn has_settings(&self, sheet_id: &SheetId, change: &SettingsChange) -> bool;

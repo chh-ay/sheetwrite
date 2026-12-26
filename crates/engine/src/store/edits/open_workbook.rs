@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
-    EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit, Formula, FormulaReference,
+    EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit, Font, Formula, FormulaReference,
     FormulaReferences, FrozenPanes, LockState, NewIds, NoOrder, NoTyping, ObjectId, ObjectKey,
     ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook,
     RowOrder, RowsToRemove, RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId,
@@ -181,6 +181,10 @@ impl EditedWorkbook for OpenWorkbook<'_> {
             let settings = store.objects.document().settings(sheet_id);
             settings.map(|own| own.frozen).unwrap_or_default()
         })
+    }
+
+    fn plain_font(&self) -> Font {
+        self.read(|store| store.styles.plain().font.clone())
     }
 
     fn has_settings(&self, sheet_id: &SheetId, change: &SettingsChange) -> bool {
