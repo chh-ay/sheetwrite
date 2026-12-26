@@ -381,7 +381,6 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
     },
   );
 
-  // Excel leaves out `s="0"`, and writes a blank cell only to hide the format of its column.
   it("saves each number format under the number that the file has for it", async () => {
     const local_numbers = [
       27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 50, 51, 52, 53, 54, 55, 56, 57, 58,
@@ -424,6 +423,7 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
     store.dispose();
   });
 
+  // Excel leaves out `s="0"`, and writes a blank cell only to hide the format of its column.
   it("gives a cell none of its column's format, also after an edit and another save", async () => {
     const styles = stylesXml(
       '<fonts count="2"><font/><font><b/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF000000"/></patternFill></fill></fills><borders count="2"><border/><border><top style="thin"/></border></borders><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/><xf numFmtId="10" fontId="1" fillId="2" borderId="1"><alignment wrapText="1"/></xf></cellXfs>',

@@ -52,7 +52,8 @@ const LAST_BUILT_IN_FORMAT = 58;
 const FIRST_OWN_FORMAT = 164;
 
 /** Whether the code of a built-in number format depends on the language of Excel. */
-function has_local_code(id: number): boolean {
+// Really wanted: the engine reads the formats of the file, and keeps their numbers by itself.
+function slop_has_local_code(id: number): boolean {
   return (id >= 27 && id <= 36) || (id >= 50 && id <= 58);
 }
 
@@ -1106,7 +1107,7 @@ export class ParsedStyles {
       const keeps_number =
         num_fmt_id < FIRST_OWN_FORMAT &&
         !own_formats.has(num_fmt_id) &&
-        (number_format === undefined || has_local_code(num_fmt_id));
+        (number_format === undefined || slop_has_local_code(num_fmt_id));
       return {
         style,
         ...(number_format && number_format !== "General" ? { numberFormat: number_format } : {}),
