@@ -71,23 +71,22 @@ fn text_matches_the_shared_cases() {
     );
 }
 
-/// A code comes from a file or a cell. One that takes the square of its length would stop the page:
-/// at this length, such a loop takes minutes.
+/// A code comes from a file or a cell. Each of these took the square of its length or more, and 4,000
+/// each of `/` and `[s]` took 8.6 seconds. At the length here, that is minutes at least.
 #[test]
 fn a_long_code_takes_time_in_proportion_to_its_length() {
     const REPEATS: usize = 100_000;
-    for (start, repeated) in [
-        ("", "["),
-        ("", ","),
-        ("0", ",x"),
-        ("0/", "x"),
-        ("0", "/7"),
-        ("0", "E+"),
-        ("s", ":"),
-        ("s", "/"),
-        ("", "[s]"),
+    for (first, second) in [
+        ("[", "0"),
+        (",", "0"),
+        ("/", "0"),
+        ("x", "E+"),
+        ("x", "/7"),
+        ("/", "s"),
+        ("/", "[s]"),
+        ("[h]", "[s]"),
     ] {
-        let code = start.to_owned() + &repeated.repeat(REPEATS);
+        let code = first.repeat(REPEATS) + &second.repeat(REPEATS);
         // What it shows is no question here, only that it ends.
         drop(format_number(1234.5, &code));
         assert_eq!(section_color(1234.5, &code), 0);
