@@ -28,19 +28,19 @@ fn store_with_objects() -> CellStore {
     store
 }
 
-fn add_object(object_type: &str, object: &str) -> String {
+pub(super) fn add_object(object_type: &str, object: &str) -> String {
     format!(
         r#"[{{"action":"setObject","sheetName":"Data","type":"{object_type}","object":{object}}}]"#
     )
 }
 
-fn change_object(object_type: &str, id: &str, object: &str) -> String {
+pub(super) fn change_object(object_type: &str, id: &str, object: &str) -> String {
     format!(
         r#"[{{"action":"setObject","sheetName":"Data","type":"{object_type}","id":"{id}","object":{object}}}]"#
     )
 }
 
-fn remove_object(object_type: &str, id: &str) -> String {
+pub(super) fn remove_object(object_type: &str, id: &str) -> String {
     format!(
         r#"[{{"action":"removeObject","sheetName":"Data","type":"{object_type}","id":"{id}"}}]"#
     )
@@ -491,6 +491,20 @@ fn a_protected_sheet_allows_the_edits_of_objects_that_excel_allows() {
         r#"{"cell":"D8","text":"New"}"#,
         r#"{"cell":"B4","text":"New"}"#,
     ];
+    let table = [
+        r#"{"name":"One","area":"D7:D8","columns":[{"id":"a","name":"H"}]}"#,
+        r#"{"name":"Two","area":"B4:B5","columns":[{"id":"a","name":"H"}]}"#,
+    ];
+    let name = [
+        r#"{"name":"Rate","target":{"formula":"=D8"}}"#,
+        r#"{"name":"Tax","target":{"formula":"=B4"}}"#,
+    ];
+    let renamed = |object_type: &str| {
+        ["locked", "open"].map(|id| {
+            let other = format!(r#"{{"name":"Other_{id}"}}"#);
+            change_object(object_type, id, &other)
+        })
+    };
 
     // The objects that are there already, the edits, what the sheet allows, who can do it.
     for (held, edits, allowed, expected) in [
@@ -549,6 +563,16 @@ fn a_protected_sheet_allows_the_edits_of_objects_that_excel_allows() {
             [true; 2],
         ),
         (Some(("note", note)), removed("note"), "", [true; 2]),
+        (Some(("table", table)), renamed("table"), "", [false; 2]),
+        (
+            Some(("table", table)),
+            renamed("table"),
+            OBJECTS,
+            [false; 2],
+        ),
+        (None, on_both("name", name), "", [true; 2]),
+        (Some(("name", name)), renamed("name"), "", [true; 2]),
+        (Some(("name", name)), removed("name"), "", [true; 2]),
     ] {
         let mut store = store();
         let open_cells = r#"[{"action":"setCellStyle","target":"Data!B4:B5","style":{"protection":{"locked":false}}}]"#;

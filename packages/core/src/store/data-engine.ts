@@ -2450,6 +2450,18 @@ export class StoreDataEngine {
    */
   private commit_engine_sources(): void {
     this.recalculated_rect_count = this.wasm.commitSources(this.keeps_spill_holders);
+    for (const problem of this.slop_read_repaired_tables()) {
+      this.loadProblems.tell(problem);
+    }
+  }
+
+  // Really wanted: the grid asks `Workbook` for a sheet's tables and keeps none itself.
+  private slop_read_repaired_tables(): readonly Problem[] {
+    const problems = this.objects.slop_take_repaired();
+    if (problems === undefined) return [];
+
+    this.refresh_named_formulas();
+    return problems;
   }
 
   /** Keep one bounded engine report per commit only while charts are observed. */
@@ -5549,6 +5561,8 @@ export class StoreDataEngine {
     if (cells) {
       // The snapshot has none. This also calculates, once.
       fillFromXlsx(cells, this.wasm, this.sheets, this.styles, this.view);
+      // The import report names what it corrected.
+      this.slop_read_repaired_tables();
       for (const { id } of snapshot.sheets) this.window_reader.conditionalRulesChanged(id);
     } else {
       this.write_snapshot_cells(snapshot);

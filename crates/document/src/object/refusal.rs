@@ -26,6 +26,8 @@ pub enum ObjectRefusal {
     /// With the references after the edit, a formula would be longer than Excel's
     /// longest.
     FormulaTooLong(ObjectKey),
+    /// Only the engine knows the language of formulas, so it asks for this refusal.
+    FormulaUnreadable(ObjectKey),
     /// Cells of the protected range would part from the ones that say whether they
     /// are locked. Whole rows can move.
     PartsCellsFromLock(ObjectKey),
@@ -74,6 +76,7 @@ impl ObjectRefusal {
             Self::RemovesTableRows(_) => ProblemCode::RemovesTableRows,
             Self::TableDoesntFitItsArea(_) => ProblemCode::TableDoesntFitItsArea,
             Self::FormulaTooLong(_) => ProblemCode::FormulaTooLong,
+            Self::FormulaUnreadable(_) => ProblemCode::FormulaSyntax,
             Self::PartsCellsFromLock(_) => ProblemCode::PartsCellsFromLock,
             Self::TooManyAreas(_) => ProblemCode::TooManyAreas,
             Self::TooMany(_) => ProblemCode::TooManyObjects,
@@ -110,6 +113,9 @@ impl ObjectRefusal {
                 "The table has more or fewer columns than its area, or no row for data."
             }
             Self::FormulaTooLong(_) => "A formula would be longer than Excel's longest.",
+            Self::FormulaUnreadable(_) => {
+                "The formula can't be read, or it names a sheet that doesn't exist."
+            }
             Self::PartsCellsFromLock(_) => {
                 "Cells would part from the ones that say whether they are locked."
             }
@@ -147,6 +153,7 @@ impl ObjectRefusal {
             | Self::RemovesTableRows(key)
             | Self::TableDoesntFitItsArea(key)
             | Self::FormulaTooLong(key)
+            | Self::FormulaUnreadable(key)
             | Self::PartsCellsFromLock(key)
             | Self::TooManyAreas(key)
             | Self::TooManyEntries(key)

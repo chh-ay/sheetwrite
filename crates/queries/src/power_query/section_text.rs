@@ -8,7 +8,7 @@
 //! then by added row-index columns, and groups sort by their keys, which gives
 //! the engine's order.
 
-use sheetwrite_base::name_key;
+use sheetwrite_base::{name_key, NameKey};
 use sheetwrite_document::{
     ColumnId, CsvSource, ObjectId, PublicLocator, QueryColumnIds, QueryColumnType, QueryColumns,
     QueryCondition, QueryConditions, QueryGrouping, QueryJoin, QueryJoinKind, QueryOperator,
@@ -642,7 +642,7 @@ fn joined_queries(query: &SavedQuery, queries: &[SavedQuery]) -> Vec<usize> {
 /// No two members have one name, also without case. A name that had to change is a loss.
 fn member_names(queries: &[SavedQuery], losses: &mut Vec<Loss>) -> Vec<String> {
     let mut members: Vec<String> = Vec::with_capacity(queries.len());
-    let mut keys: Vec<String> = Vec::with_capacity(queries.len());
+    let mut keys: Vec<NameKey> = Vec::with_capacity(queries.len());
 
     for (index, query) in queries.iter().enumerate() {
         let base = member_name(query.name.as_str());

@@ -27,10 +27,11 @@ mod test_workbook;
 use std::io::{Read, Seek};
 
 pub use crate::store::bulk_load::LoadRefusal;
+use rustc_hash::FxHashMap;
 use sheetwrite_base::Area;
-use sheetwrite_document::{FileProblems, Loss, Problem, ProblemCode};
+use sheetwrite_document::{A1Reference, FileProblems, Loss, Problem, ProblemCode};
 pub use sheetwrite_xlsx::Limits;
-use sheetwrite_xlsx::{DefinedName, RowSettings, Table, WorkbookReader};
+use sheetwrite_xlsx::{DefinedName, FileTable, RowSettings, WorkbookReader};
 
 use self::date_shift::DateShift;
 use self::export::position;
@@ -91,6 +92,26 @@ fn reads_link(formula: &str) -> bool {
     })
 }
 
+/// Each goes to the sheet of its table. The store can have tables on sheets that aren't loaded now.
+fn report_repairs(store: &CellStore, handles: &[SheetHandle], problems: &mut [FileProblems]) {
+    let repairs = store.load_problems();
+    if repairs.is_empty() {
+        return;
+    }
+
+    let names = store.tabs.names();
+    let loaded = handles.iter().enumerate();
+    let places: FxHashMap<&str, usize> = loaded
+        .map(|(index, handle)| (&*names[*handle], index))
+        .collect();
+    for repair in repairs {
+        let sheet = repair.location.as_ref().and_then(A1Reference::sheet_name);
+        if let Some(&index) = sheet.and_then(|name| places.get(name)) {
+            problems[index].add_complete(repair.clone());
+        }
+    }
+}
+
 fn report_formula(problems: &mut FileProblems, unreadable: &Unreadable) {
     // A shared formula has no text when the cell with it comes too late.
     let formula = match unreadable.text.as_str() {
@@ -143,7 +164,7 @@ pub struct AttachedWorkbook {
 pub struct LoadedWorkbook {
     sheets: Vec<LoadedSheet>,
     names: Vec<DefinedName>,
-    tables: Vec<Table>,
+    tables: Vec<FileTable>,
     links: LinkedWorkbooks,
     format_count: u32,
     problems: Vec<Problem>,
@@ -173,8 +194,8 @@ impl LoadedWorkbook {
                 .filter(|table| table.sheet == index);
             let sheet_tables: Vec<_> = on_sheet
                 .map(|table| SheetTable {
-                    name: table.name.clone(),
-                    area: table.area,
+                    name: table.table.name.as_str().to_owned(),
+                    area: table.area(),
                 })
                 .collect();
             if let Some(mut reader) = workbook.sheet(index)? {
@@ -356,10 +377,10 @@ impl LoadedWorkbook {
     ) -> Result<Vec<FileProblems>, ImportError> {
         let mut problems = self.fill_family(store, handles, styles)?;
         store.commit_sources();
+        report_repairs(store, handles, &mut problems);
         for index in make_room_for_spills(store, handles) {
             problems[index].report(SPILL_NEEDS_ROOM, None);
         }
-
         Ok(problems)
     }
 
@@ -382,7 +403,7 @@ impl LoadedWorkbook {
             problems,
         ));
         store.bind_inserted_names(&names);
-        tables::attach(&self.tables, store, &handles, problems);
+        tables::attach(&self.tables, &self.links, store, &handles, problems);
         Ok(handles)
     }
 

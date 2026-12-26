@@ -26,6 +26,8 @@ fn a_name_is_what_excel_takes() {
         "Print_Area",
         "é",
         "日",
+        "តម្លៃ",
+        "मूल्य",
         &longest,
     ];
     for name in taken {

@@ -12,6 +12,7 @@ import { compareCodeUnits } from "../plain-data.js";
 import type { CellHyperlink } from "../types/cell.js";
 import type { CellAddress, MergeRange, Range, SheetId } from "../types/coordinates.js";
 import type { DocumentOp, ProtectedRange, Sheet, SpillHolderChange } from "../types/document.js";
+import type { Problem } from "../types/problem.js";
 import {
   linkObject,
   linkOf,
@@ -69,7 +70,22 @@ type Answer =
       }[];
       readonly undo: readonly (ObjectChange | TableChange)[];
       readonly afterMovingBack?: readonly (ObjectChange | TableChange)[];
+      readonly problems?: readonly Problem[];
     };
+
+// Really wanted: `Workbook`'s names, so that the grid keeps no list that it has to undo itself.
+function slop_without_names(answer: Answer): Answer {
+  if ("refused" in answer) return answer;
+
+  const is_kept = ({ type }: { readonly type: string }) => type !== "name";
+  const { changed, undo, afterMovingBack: after_back } = answer;
+  return {
+    ...answer,
+    changed: changed.filter(is_kept),
+    undo: undo.filter(is_kept),
+    ...(after_back && { afterMovingBack: after_back.filter(is_kept) }),
+  };
+}
 
 /** The engine's order. */
 const by_id = (one: { id: string }, other: { id: string }): number =>
@@ -331,7 +347,7 @@ export class SheetObjects {
 
   /** Why an object refused the last move of cells; undefined when none did. */
   takeRefusal(): string | undefined {
-    const answer = this.wasm().takeMovedObjects();
+    const answer = this.wasm().takeSideEffects();
     const moved = answer === undefined ? undefined : (JSON.parse(answer) as Answer);
 
     return moved && "refused" in moved ? moved.refused.code : undefined;
@@ -343,10 +359,10 @@ export class SheetObjects {
    * back; null when it changed none, or when the engine refused the edit.
    */
   takeMoved(): MovedRestores | null {
-    const answer = this.wasm().takeMovedObjects();
+    const answer = this.wasm().takeSideEffects();
     if (answer === undefined) return null;
 
-    const moved = JSON.parse(answer) as Answer;
+    const moved = slop_without_names(JSON.parse(answer) as Answer);
     if ("refused" in moved) return null;
 
     const with_tables: Sheet[] = [];
@@ -378,6 +394,21 @@ export class SheetObjects {
         ...here.flatMap((change) => (is_of_table(change) ? [] : putOperation(change))),
       ],
     };
+  }
+
+  // Really wanted: opening a file answers with its problems.
+  slop_take_repaired(): readonly Problem[] | undefined {
+    const answer = this.wasm().takeSideEffects();
+    if (answer === undefined) return undefined;
+
+    const moved = JSON.parse(answer) as Answer;
+    if ("refused" in moved) throw new Error(`A loaded table was refused: ${moved.refused.code}`);
+    if (!moved.changed.some(({ type }) => type === "table")) return undefined;
+
+    const { sheets } = this.sheets.workbook;
+    const with_tables = sheets.filter(({ tables }) => tables?.length);
+    this.follow_tables(with_tables, []);
+    return moved.problems ?? [];
   }
 
   /** Returns the operations that restore what `undo` has of the tables. */

@@ -8,6 +8,7 @@ use std::num::NonZeroU32;
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{CellError, CellKind};
 
+use builder::BlockError;
 use texts::Texts;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,6 +201,9 @@ impl Content {
     }
 }
 
+/// The new text of the formula in a cell, `None` when it stays.
+pub(crate) type RespellAt<'r> = dyn Fn(CellOffset, &str) -> Option<String> + 'r;
+
 /// Styles are numbers of the workbook the block was taken from, so it can be
 /// written only to that workbook, and nothing sends one to a peer yet.
 #[derive(Clone, Debug)]
@@ -245,6 +249,44 @@ impl CellBlock {
             }),
             BlockData::Styles(_) => None,
         }
+    }
+
+    /// Writes each formula as `respell` gives it, which returns `None` for one that
+    /// stays as it is.
+    pub(crate) fn respell_formulas(&mut self, respell: &RespellAt<'_>) -> Result<(), BlockError> {
+        let rows = 0..self.size.rows.get();
+        let columns = 0..self.size.columns.get();
+        let places =
+            columns.flat_map(move |column| rows.clone().map(move |row| CellOffset { row, column }));
+        let (BlockData::Content(content) | BlockData::Both(content, _)) = &mut self.data else {
+            return Ok(());
+        };
+        let Content {
+            kinds,
+            payloads,
+            texts,
+            formulas,
+        } = content;
+
+        for (at, (kind, payload)) in places.zip(kinds.iter().zip(payloads)) {
+            if *kind != BlockKind::Loaded(CellKind::Formula) {
+                continue;
+            }
+            let held = usize::try_from(*payload).ok();
+            let Some(formula) = held.and_then(|index| formulas.get(index)).copied() else {
+                continue;
+            };
+            let Some(after) = texts.get(formula.text).and_then(|held| respell(at, held)) else {
+                continue;
+            };
+
+            let text = texts.push(&after).ok_or(BlockError::TooLarge)?;
+            let index = u32::try_from(formulas.len()).ok();
+            *payload = index.ok_or(BlockError::TooLarge)?.into();
+            formulas.push(FormulaCell { text, ..formula });
+        }
+
+        Ok(())
     }
 
     /// `None` when the block holds only content. Writing it to a sheet then

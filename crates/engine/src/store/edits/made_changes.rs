@@ -72,11 +72,11 @@ impl CellStore {
 
     pub(super) fn checked<'c>(
         &self,
-        changes: &'c [Change],
+        changes: impl IntoIterator<Item = &'c Change>,
         limit: UnsavedLimit,
     ) -> Result<CheckedChanges<'c>, ChangeRefusal> {
         let writes: Vec<_> = changes
-            .iter()
+            .into_iter()
             .map(|change| self.cell_write(change))
             .collect::<Result<_, _>>()?;
         self.check_kept_content(&writes)?;

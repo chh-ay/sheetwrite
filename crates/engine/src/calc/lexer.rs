@@ -329,7 +329,7 @@ fn lex_token_after<'a>(
     Ok(Some(tok))
 }
 
-/// The name at `*index`: letters, digits, `$`, `_`, `.` and `\`. ASCII
+/// The name at `*index`: letters, their marks, digits, `$`, `_`, `.` and `\`. ASCII
 /// bytes, which most names are, are read without decoding a character.
 fn ident_token<'a>(source: &'a str, index: &mut usize) -> Tok<'a> {
     let start = *index;
@@ -358,7 +358,7 @@ fn ident_token<'a>(source: &'a str, index: &mut usize) -> Tok<'a> {
         let Some(ch) = source[*index..].chars().next() else {
             break;
         };
-        if !ch.is_alphanumeric() {
+        if !sheetwrite_base::is_letter_or_digit(ch) {
             break;
         }
         *index += ch.len_utf8();

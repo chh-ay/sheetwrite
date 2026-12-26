@@ -1,6 +1,6 @@
 use sheetwrite_base::{Area, CellError};
 use sheetwrite_document::{BlockCell, BlockFormula, Problem};
-use sheetwrite_xlsx::{Input, PlacedBlock, RowSettings, SheetReader, Table};
+use sheetwrite_xlsx::{FileTable, Input, PlacedBlock, RowSettings, SheetReader};
 
 use super::date_shift::DateShift;
 use super::formulas::{FormulaReader, SheetFormulas, SheetTable};
@@ -201,11 +201,11 @@ impl LoadedSheet {
         &self.name
     }
 
-    pub(super) fn add_table(&mut self, table: &Table) {
-        let last = table.area.last();
+    pub(super) fn add_table(&mut self, table: &FileTable) {
+        let last = table.area().last();
         self.room.reach(last.row.index(), last.col.index());
         if table.is_filtered {
-            self.hidden.filtered_areas.push(table.area);
+            self.hidden.filtered_areas.push(table.area());
         }
     }
 

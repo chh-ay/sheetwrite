@@ -66,6 +66,7 @@ mod model_source;
 mod time_intelligence_tests;
 pub(crate) use model_source::model_error;
 pub(crate) mod names;
+mod new_names;
 mod object_formulas;
 #[cfg(test)]
 mod object_formulas_tests;
@@ -912,6 +913,9 @@ impl CellStore {
     #[inline(never)]
     pub fn commit_sources(&mut self) -> i32 {
         self.edit.commit_count = self.edit.commit_count.wrapping_add(1);
+        if self.edit.is_in_last_load() {
+            self.name_columns_after_load();
+        }
         let ended_load = self.edit.end_load();
         self.move_filled_sheets_to_dense();
 

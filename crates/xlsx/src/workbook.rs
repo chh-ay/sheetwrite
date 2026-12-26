@@ -21,7 +21,7 @@ use crate::sheet::{Shared, SheetReader};
 use crate::skipped;
 use crate::spreadsheet::{check_root, relationship_id};
 use crate::subjects::{FORMATS, LINKED_WORKBOOKS, SHARED_STRINGS, TABLES, WORKSHEETS};
-use crate::tables::{Table, TakenNames};
+use crate::tables::{FileTable, TakenNames, TakenNumbers};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 use crate::zip::reader::PartReader;
@@ -47,7 +47,7 @@ pub struct WorkbookReader<F> {
     rich_errors: RichErrors,
     styles: Styles,
     names: Vec<DefinedName>,
-    tables: Vec<Table>,
+    tables: Vec<FileTable>,
     linked_workbooks: Vec<Option<LinkedWorkbook>>,
     problems: FileProblems,
     keeps_sheet_markup: bool,
@@ -120,7 +120,15 @@ impl<F: Read + Seek> WorkbookReader<F> {
 
         let rich_errors = read_rich_errors(&mut package, &relationships)?;
         let mut problems = listed.problems;
-        let tables = read_tables(&mut package, &listed.sheets, &listed.names, &mut problems)?;
+        let taken_names = TakenNames::of(&listed.names);
+        let changes = styles.changes();
+        let tables = read_tables(
+            &mut package,
+            &listed.sheets,
+            taken_names,
+            changes,
+            &mut problems,
+        )?;
         let mut linked_workbooks = Vec::new();
         for part in &listed.links {
             let related = package.relationships(part)?;
@@ -156,7 +164,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
         &self.names
     }
 
-    pub fn tables(&self) -> &[Table] {
+    pub fn tables(&self) -> &[FileTable] {
         &self.tables
     }
 
@@ -339,12 +347,13 @@ impl Sheet {
 fn read_tables<F: Read + Seek>(
     package: &mut PackageReader<F>,
     sheets: &[Sheet],
-    names: &[DefinedName],
+    mut taken_names: TakenNames,
+    changes: &[Style],
     problems: &mut FileProblems,
-) -> Result<Vec<Table>> {
+) -> Result<Vec<FileTable>> {
     let mut tables = Vec::new();
     let mut parts = FxHashSet::default();
-    let mut taken_names = TakenNames::of(names);
+    let mut taken_numbers = TakenNumbers::default();
     for (index, sheet) in sheets.iter().enumerate() {
         let Some(sheet_part) = &sheet.part else {
             continue;
@@ -359,8 +368,9 @@ fn read_tables<F: Read + Seek>(
                 return Err(Error::from(SheetFault::Table).at(part, None));
             }
 
-            let table = Table::read(package.xml(part)?, index, problems)?;
-            if !taken_names.take(&table) {
+            let xml = package.xml(part)?;
+            let table = FileTable::read(xml, index, changes, &mut taken_numbers, problems)?;
+            if !taken_names.take(&table.table.name) {
                 return Err(Error::from(SheetFault::Table).at(part, None));
             }
 

@@ -1,14 +1,16 @@
+use sheetwrite_base::name_key;
+
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
-use crate::objects::{own_name, own_name_key, Objects};
+use crate::objects::{own_name, Objects};
 
 pub(super) type Named<'o> = (&'o ObjectKey, &'o DocumentObject);
 type ExcludeEachOther<'f> = dyn Fn(Named<'_>, Named<'_>) -> bool + 'f;
 
 /// Refuses a changed object of these types when another one has its name, in any
-/// letter case, and the two exclude each other. Costs what has changed, not what
+/// spelling, and the two exclude each other. Costs what has changed, not what
 /// the workbook holds.
 pub(super) fn check_names(
     objects: &Objects,
@@ -29,7 +31,7 @@ pub(super) fn check_names(
             continue;
         };
 
-        for other_key in objects.named(object_types, &own_name_key(key.object_type, name)) {
+        for other_key in objects.named(object_types, &name_key(name)) {
             let is_in_the_way = other_key != *key
                 && objects
                     .object(&other_key)

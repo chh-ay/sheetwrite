@@ -224,7 +224,7 @@ fn resolve_uses(ast: &mut Ast, bindings: &mut Vec<Binding>, next: &mut u32) {
         if let Some(&(_, slot)) = bindings
             .iter()
             .rev()
-            .find(|(binding, _)| binding.eq_ignore_ascii_case(name))
+            .find(|(binding, _)| sheetwrite_base::same_local_name(binding, name))
         {
             *ast = Ast::LetName {
                 slot,

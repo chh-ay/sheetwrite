@@ -2,6 +2,10 @@
 //! it changes.
 
 mod from_document;
+mod header_text;
+mod saved_headers;
+
+pub(in crate::store) use header_text::header_text;
 
 use sheetwrite_base::{Axis, LineShift};
 use sheetwrite_document::{
@@ -85,7 +89,8 @@ fn table_columns(ids: &[String], names: &[String]) -> Option<TableColumns> {
         Some(ColumnInDocument {
             id: ColumnId::new(id)?,
             name: HeaderText::new(name)?,
-            total: None,
+            formula: None,
+            hidden_total: None,
         })
     });
 
@@ -116,26 +121,13 @@ impl CellStore {
         column_names: Vec<String>,
         made_by: MadeBy,
     ) -> bool {
-        let handle = SheetHandle::from_raw(sheet);
-        let tables = &self.bindings.tables;
-        let known_on = tables.with_id(id).map(|(_, table)| table.sheet);
-        if (known_on.is_none() && tables.len() >= MAX_TABLES)
-            || known_on.is_some_and(|sheet| sheet != handle)
-            || !self.is_live(handle)
-            || row_start > row_end
-            || col_start > col_end
-            || row_end >= self.sheets[handle].cells.row_count()
-            || col_end >= self.sheets[handle].cells.n_cols()
-            || !matches!(parse(name), Ok(Ast::Name(_)))
-            // The document doesn't have the defined names yet.
-            || self.bindings.names.defines(&workbook_name_key(name))
-        {
+        if row_start > row_end || col_start > col_end {
             return false;
         }
 
         let corners = [row_start, col_start, row_end, col_end].map(crate::convert::u32_from_usize);
         let [first_row, first_column, last_row, last_column] = corners;
-        let checked = (|| {
+        let table = (|| {
             Some(TableInDocument {
                 id: ObjectId::new(id)?,
                 name: TableName::new(name)?,
@@ -148,15 +140,51 @@ impl CellStore {
                 sort_keys: None,
             })
         })();
-        let Some((table, scope)) = checked.zip(self.scope_of_sheet(handle)) else {
+        table.is_some_and(|valid| self.put_table(SheetHandle::from_raw(sheet), valid, made_by))
+    }
+
+    /// Whether the table is on the sheet now, new or in place of the one with its id.
+    pub(crate) fn put_table(
+        &mut self,
+        sheet: SheetHandle,
+        table: TableInDocument,
+        made_by: MadeBy,
+    ) -> bool {
+        let tables = &self.bindings.tables;
+        let known_on = tables.with_id(table.id.as_str()).map(|(_, own)| own.sheet);
+        let has_room = known_on.is_some() || tables.len() < MAX_TABLES;
+        let stays_on_its_sheet = known_on.is_none_or(|own| own == sheet);
+        if !has_room
+            || !stays_on_its_sheet
+            || !self.is_live(sheet)
+            || !matches!(parse(table.name.as_str()), Ok(Ast::Name(_)))
+        {
+            return false;
+        }
+
+        let cells = &self.sheets[sheet].cells;
+        let last = table.area.last();
+        let is_on_sheet = crate::convert::usize_from_u32(last.row.index()) < cells.row_count()
+            && crate::convert::usize_from_u32(last.col.index()) < cells.n_cols();
+        let Some(scope) = self.scope_of_sheet(sheet).filter(|_| is_on_sheet) else {
             return false;
         };
 
+        let key = ObjectKey {
+            scope: scope.clone(),
+            object_type: ObjectType::Table,
+            id: table.id.clone(),
+        };
         let put = ObjectChange::Put {
             scope,
             object: DocumentObject::Table(Box::new(table)),
         };
-        self.change_tables(vec![put], made_by)
+        let is_set = self.change_tables(vec![put], made_by);
+        if is_set && known_on.is_none() {
+            self.check_headers_of(key);
+        }
+
+        is_set
     }
 
     pub fn has_table(&self, id: &str) -> bool {
@@ -222,7 +250,6 @@ impl CellStore {
             self.recheck_spills_at(*slot, previous.as_ref());
             if let Some(table) = previous {
                 self.refresh_table_users(*slot, table);
-                self.rename_table_in_named_formulas(*slot, table);
             }
         }
         // The formulas holding a table reference that no table bound may
@@ -248,7 +275,7 @@ impl CellStore {
     }
 
     pub(super) fn read_last_moved_tables(&mut self) -> Vec<TableEdit> {
-        let Some(moved) = self.last_moved_objects() else {
+        let Some(moved) = self.objects_changed_along() else {
             return Vec::new();
         };
 
@@ -294,7 +321,7 @@ impl CellStore {
         shift: LineShift,
         lost_cells: &mut Vec<CellBefore>,
     ) {
-        let Some(moved) = self.last_moved_objects() else {
+        let Some(moved) = self.objects_changed_along() else {
             return;
         };
 

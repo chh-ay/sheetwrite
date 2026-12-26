@@ -56,7 +56,8 @@ pub(crate) trait OwnFormulas: FollowsCells + ChangedByField {
     }
 
     /// The cells of a rule, which is cut up when only some of them move. The formulas of
-    /// a rule are written for the first cell of its first area, and a name's for A1.
+    /// a rule are written for the first cell of its first area, a name's for A1, and those
+    /// of a table for the first data cell of their column.
     fn rule_areas(&self) -> Option<&Areas>;
 
     /// The same object with `change` called for each formula in a fixed order, and

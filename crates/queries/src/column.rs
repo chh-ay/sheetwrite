@@ -1,9 +1,10 @@
 //! Typed columns own payload buffers; batches add an optional flat row selection.
 
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 use std::fmt::Write;
 
-use sheetwrite_base::{is_same_name, name_key};
+use sheetwrite_base::{name_key, same_name};
 use sheetwrite_document::{ColumnId, QueryColumn, QueryColumnType};
 
 use crate::budget::OutputBudget;
@@ -309,14 +310,10 @@ impl Batch {
 /// of table headers. A name of spaces alone is refused too. This holds even without rows.
 pub(crate) fn validate_names(columns: &[Column]) -> Result<(), Diagnostic> {
     let ids: Vec<&str> = columns.iter().map(|column| column.id().as_str()).collect();
-    let keys: Vec<String> = columns
-        .iter()
-        .map(|column| name_key(column.name()))
-        .collect();
-    let names: Vec<&str> = keys.iter().map(String::as_str).collect();
-
-    let has_blank = names.iter().any(|name| name.trim().is_empty());
-    if has_blank || NameIndex::new(&names).has_repeated() || NameIndex::new(&ids).has_repeated() {
+    let mut taken = BTreeSet::new();
+    let mut names = columns.iter().map(Column::name);
+    let have_own_names = names.all(|name| !name.trim().is_empty() && taken.insert(name_key(name)));
+    if !have_own_names || NameIndex::new(&ids).has_repeated() {
         return Err(Diagnostic::new("duplicate-column"));
     }
 
@@ -337,7 +334,7 @@ pub(crate) fn validate_renamed(columns: &[Column], renamed: &[usize]) -> Result<
         let is_taken = columns
             .iter()
             .enumerate()
-            .any(|(other, column)| other != *position && is_same_name(name, column.name()));
+            .any(|(other, column)| other != *position && same_name(name, column.name()));
         if is_taken || name.trim().is_empty() {
             return Err(Diagnostic::new("duplicate-column"));
         }

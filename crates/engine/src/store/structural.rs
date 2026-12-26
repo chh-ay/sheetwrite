@@ -284,11 +284,7 @@ impl CellStore {
         // No object refuses to lose the last lines, whoever asks.
         let made_by = MadeBy::ThisPerson;
         let resized = self.move_with_objects([sheet; 2], moved_cells, made_by, |store, _| {
-            resize(store).then(|| {
-                // The formulas of names keep what they read, as in cells.
-                let changed = store.cut_named_ranges(removed, sheet);
-                store.rebind_name_users(&changed);
-            })
+            resize(store).then(|| store.follow_moved_names())
         });
         if resized.is_ok() {
             self.shift_pivots(sheet, removed);
@@ -335,8 +331,7 @@ impl CellStore {
         // After the formula trees, which name the columns of the tables as they were.
         let moved_tables = self.read_shifted_tables(edited_sheet, shift, lost_cells);
 
-        let changed = self.follow_lines_in_names(shift, edited_sheet);
-        self.rebind_name_users(&changed);
+        self.follow_moved_names();
         self.graph.invalidate();
 
         moved_tables
@@ -355,7 +350,6 @@ impl CellStore {
             sheet.formulas.mark_all_dirty();
         }
 
-        let changed = self.move_named_cells(edit);
-        self.rebind_name_users(&changed);
+        self.follow_moved_names();
     }
 }

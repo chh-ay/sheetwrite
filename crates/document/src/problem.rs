@@ -60,6 +60,8 @@ choice! {
         Validation = "validation",
         /// The rule warns about the value and doesn't refuse it.
         ValidationAlert = "validation-alert",
+        /// Something in a saved workbook contradicted itself and is corrected.
+        Repaired = "repaired",
         ObjectNotFound = "not-found",
         CellHasNote = "cell-has-note",
         CellHasSparkline = "cell-has-sparkline",
@@ -224,6 +226,7 @@ impl ProblemCode {
             | Self::SavedResultDiffers
             | Self::NotChecked
             | Self::ValidationAlert
+            | Self::Repaired
             | Self::RichText
             | Self::PhoneticText
             | Self::DateText
@@ -341,6 +344,7 @@ impl ProblemCode {
             Self::WorkbookChanged => "Check the edits again. Their cells may have moved.",
             Self::Validation => "Write a value that the rule of the cell allows.",
             Self::ValidationAlert => "Check the value. The rule warns about it and doesn't refuse it.",
+            Self::Repaired => "Check the correction, then save the workbook.",
             Self::ObjectNotFound => "Read the objects again. Somebody may have removed it.",
             Self::CellHasNote => "Change the note that is there, or remove it first.",
             Self::CellHasSparkline => "Choose a cell without a sparkline.",

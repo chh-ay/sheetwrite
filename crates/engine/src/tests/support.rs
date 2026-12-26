@@ -49,10 +49,11 @@ impl CellStore {
             scope,
             target,
         };
+        self.give_ids();
         self.set_names(&[input]).is_empty()
     }
 
-    /// A table is on a sheet with an id, which a host gives each one at once.
+    /// A table or a name is on a sheet with an id, which a host gives each one at once.
     pub(crate) fn give_ids(&mut self) {
         for index in 0..self.tabs.names().len() {
             let sheet = SheetHandle::from_index(index);

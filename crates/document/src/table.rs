@@ -10,12 +10,15 @@ pub use filter::TableFilterPatch;
 pub use headers::HeaderText;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{name_key, Area, Axis, CellPos};
+use sheetwrite_base::{name_key, Area, Axis, CellPos, Lines};
 
+use crate::areas::Areas;
 use crate::column_id::ColumnId;
+use crate::formula::{Formula, FormulaChange};
 use crate::ids::{ObjectId, ObjectScope};
 use crate::moved_cells::{
-    AfterMove, ColumnEdit, FollowsCells, MovedCells, TableAfter, TableCells, WithoutMissingSheets,
+    AfterMove, ColumnEdit, FollowsCells, MovedCells, OwnFormulas, TableAfter, TableCells,
+    WithoutMissingSheets,
 };
 use crate::record::{checked_list, checked_text, choice, one_of, record};
 use crate::short_text::ShortText;
@@ -42,8 +45,6 @@ choice! {
         Greatest = "max",
         Deviation = "stdDev",
         Variance = "var",
-        /// The formula in the cell of the totals row.
-        Custom = "custom",
     }
 }
 
@@ -51,17 +52,47 @@ one_of! {
     ColumnTotal {
         Function(TotalsFunction) = "function",
         Label(ShortText) = "label",
+        Formula(Formula) = "formula",
     }
 }
 
 record! {
+    /// Its formulas name their own table too: `=Sales[@Units]*2`.
     TableColumn {
         id: ColumnId = "id",
         /// The text of its header cell. Without a header row, formulas still use
         /// it.
         name: HeaderText = "name",
-        /// Kept while the totals row is hidden.
-        total: Option<ColumnTotal> = "total",
+        /// What new rows get, written for the first data cell. Single cells of the column
+        /// may hold something else.
+        formula: Option<Formula> = "formula",
+        /// What the totals row shows when it comes back. While it is shown, only its
+        /// cell says so.
+        hidden_total: Option<ColumnTotal> = "hiddenTotal",
+    }
+}
+
+impl TableColumn {
+    pub(crate) fn formulas(&self) -> impl Iterator<Item = &Formula> {
+        let in_total = match &self.hidden_total {
+            Some(ColumnTotal::Formula(formula)) => Some(formula),
+            Some(ColumnTotal::Function(_) | ColumnTotal::Label(_)) | None => None,
+        };
+
+        self.formula.iter().chain(in_total)
+    }
+
+    /// `change` is called in the order of [`Self::formulas`].
+    fn with_formulas(&self, change: &mut FormulaChange<'_>) -> Self {
+        Self {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            formula: self.formula.as_ref().map(&mut *change),
+            hidden_total: self.hidden_total.as_ref().map(|total| match total {
+                ColumnTotal::Formula(formula) => ColumnTotal::Formula(change(formula)),
+                ColumnTotal::Function(_) | ColumnTotal::Label(_) => total.clone(),
+            }),
+        }
     }
 }
 
@@ -141,13 +172,41 @@ impl Table {
     }
 
     /// Whether it has a column for each one of its area, at least one row between
-    /// header and totals, and a header under the buttons of its filter.
-    pub(crate) fn fits_its_area(&self) -> bool {
+    /// header and totals, a header under the buttons of its filter, and no hidden
+    /// totals beside a row that shows them.
+    #[must_use]
+    pub fn fits_its_area(&self) -> bool {
         let column_count = self.area.lines(Axis::Column).count();
+        let mut columns = self.columns.as_slice().iter();
 
-        usize_from_u32(column_count) == self.columns.as_slice().len()
+        usize_from_u32(column_count) == columns.len()
             && self.cells().data_rows().is_some()
             && (self.filter.is_none() || !self.hides_header)
+            && !(self.has_totals && columns.any(|column| column.hidden_total.is_some()))
+    }
+
+    pub(crate) fn has_formulas(&self) -> bool {
+        let mut columns = self.columns.as_slice().iter();
+        columns.any(|column| column.formulas().next().is_some())
+    }
+
+    /// Each column with its data cells; `None` for a table without data rows.
+    #[must_use]
+    pub fn columns_with_cells(&self) -> Option<impl Iterator<Item = (&TableColumn, Area)>> {
+        let data = self.area.with_lines(self.cells().data_rows()?);
+        let lines = data.lines(Axis::Column);
+        let places = lines.first()..=lines.last();
+
+        Some(
+            self.columns
+                .as_slice()
+                .iter()
+                .zip(places)
+                .filter_map(move |(column, place)| {
+                    let line = Lines::between(Axis::Column, place, place)?;
+                    Some((column, data.with_lines(line)))
+                }),
+        )
     }
 
     /// The position of the column whose header is in `cell`.
@@ -193,19 +252,68 @@ impl Table {
             }
         };
         let touched_ids: Vec<_> = touched.into_iter().map(|column| column.id).collect();
+        let after = TableColumns::new(columns).unwrap_or_else(|| self.columns.clone());
 
+        self.with_columns(after, &touched_ids)
+    }
+
+    /// The table when other columns come, such as from a query's new result. It keeps its rows and
+    /// its first column. A column whose name comes again stays the same one, so formulas go on
+    /// reading it. `None` without names, or when they need more columns than a sheet has.
+    #[must_use]
+    pub fn with_columns_named(&self, names: &[&str]) -> Option<Self> {
+        let first = self.area.lines(Axis::Column).first();
+        let places = Lines::new(Axis::Column, first, u32::try_from(names.len()).ok()?)?;
+        let columns = self.columns.renewed(names)?;
+        let old = self.columns.as_slice().iter().map(|column| &column.id);
+        let stays = |id: &ColumnId| columns.as_slice().iter().any(|column| column.id == *id);
+        let gone: Vec<_> = old.filter(|id| !stays(id)).cloned().collect();
+
+        let area = self.area.with_lines(places);
+        Some(
+            Self {
+                area,
+                ..self.clone()
+            }
+            .with_columns(columns, &gone),
+        )
+    }
+
+    fn with_columns(self, columns: TableColumns, without_rules: &[ColumnId]) -> Self {
         Self {
-            columns: TableColumns::new(columns).unwrap_or_else(|| self.columns.clone()),
+            columns,
             filter: self
                 .filter
                 .as_ref()
-                .map(|filter| filter.without_conditions_on(&touched_ids)),
+                .map(|filter| filter.without_conditions_on(without_rules)),
             sort_keys: self
                 .sort_keys
                 .as_ref()
-                .and_then(|keys| keys.without_columns(&touched_ids)),
+                .and_then(|keys| keys.without_columns(without_rules)),
             ..self
         }
+    }
+}
+
+impl OwnFormulas for Table {
+    const CHANGED_TOGETHER: &'static [&'static str] = &["area", "hideHeader", "columns"];
+
+    /// Each column has a first cell of its own.
+    fn rule_areas(&self) -> Option<&Areas> {
+        None
+    }
+
+    fn with_formulas(&self, _areas: Option<Areas>, change: &mut FormulaChange<'_>) -> Option<Self> {
+        if !self.has_formulas() {
+            return None;
+        }
+
+        let columns = self.columns.as_slice().iter();
+        let changed = columns.map(|column| column.with_formulas(change));
+        Some(Self {
+            columns: TableColumns::new(changed.collect())?,
+            ..self.clone()
+        })
     }
 }
 

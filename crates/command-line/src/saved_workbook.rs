@@ -12,7 +12,7 @@ use sheetwrite_document::{A1Reference, BlockCell, Problem, ProblemCode};
 use sheetwrite_xlsx::{CellChange, Limits, NewContent, SheetChanges, WorkbookReader, WrittenValue};
 
 use crate::arguments::{FileArguments, SaveArguments};
-use crate::calculation::{cell_at, CalculatedFormula, Calculation, ResultKind, Spill};
+use crate::calculation::{CalculatedFormula, Calculation, ResultKind, Spill};
 use crate::cell_content::CellContent;
 use crate::formula_text::{formula_in_file, moved_formula, FormulaInFile};
 use crate::report::{ExitStatus, Failure};
@@ -254,7 +254,7 @@ fn changes_of<'a>(
         let alone = Area::new(first, first);
         let area = spills.get(&first).map_or(alone, |spill| spill.area);
         for left in filled.area.without(area) {
-            for at in cells_of(left) {
+            for at in left.cells() {
                 contents
                     .entry(at)
                     .or_insert(NewContent::Value(WrittenValue::Blank));
@@ -313,16 +313,6 @@ impl<'a> SheetFormulas<'a> {
             reached,
         }
     }
-}
-
-fn cells_of(area: Area) -> impl Iterator<Item = CellPos> {
-    let (first, last) = (area.first(), area.last());
-    let columns = first.col.index()..=last.col.index();
-    let rows = first.row.index()..=last.row.index();
-    rows.flat_map(move |row| {
-        let in_row = columns.clone();
-        in_row.filter_map(move |column| cell_at(row, column))
-    })
 }
 
 const fn typed_value(cell: BlockCell<'_>) -> WrittenValue<'_> {

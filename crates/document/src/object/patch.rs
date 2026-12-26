@@ -63,6 +63,10 @@ impl ObjectPatch {
         ObjectKey::of(&self.whole, &self.scope)
     }
 
+    pub(crate) const fn shared(&self) -> &SharedObject {
+        &self.whole
+    }
+
     #[must_use]
     pub fn whole(&self) -> &DocumentObject {
         &self.whole

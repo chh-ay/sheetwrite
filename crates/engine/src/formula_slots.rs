@@ -9,7 +9,7 @@ pub(crate) use saved_formulas::ChangedFormulas;
 pub(crate) use saved_formulas::SavedFormula;
 use saved_formulas::SavedFormulas;
 
-use crate::calc::{for_each_table_ref, unresolved_sheet_names, Ast, TableRows};
+use crate::calc::{for_each_table_ref, unresolved_sheet_names, Ast, SheetNameKey, TableRows};
 use crate::convert::{div_floor, rem_floor};
 use crate::sheet_handle::SheetHandle;
 use crate::types::{
@@ -328,7 +328,7 @@ impl TableUsers {
 #[derive(Default)]
 struct ReferenceUsers {
     /// The missing sheet names each formula holds, each once.
-    missing_sheets: FxHashMap<FormulaId, Vec<String>>,
+    missing_sheets: FxHashMap<FormulaId, Vec<SheetNameKey>>,
     tables: TableUsers,
     /// The formulas that call GETPIVOTDATA.
     pivot_readers: FormulaBits,
@@ -476,7 +476,7 @@ impl FormulaStore {
     }
 
     /// The formulas that name the missing sheet `key` (normalized).
-    pub(crate) fn unresolved_sheet_users(&self, key: &String) -> Vec<FormulaId> {
+    pub(crate) fn unresolved_sheet_users(&self, key: &SheetNameKey) -> Vec<FormulaId> {
         let Some(index) = &self.references else {
             return Vec::new();
         };
@@ -703,8 +703,8 @@ impl FormulaStore {
 /// `names` without repeats, in first-seen order. A formula names few
 /// sheets, so a scan drops repeats; sorting strings would add a sort to the
 /// engine for this alone.
-fn unique_names(names: Vec<String>) -> Vec<String> {
-    let mut unique: Vec<String> = Vec::with_capacity(names.len());
+fn unique_names(names: Vec<SheetNameKey>) -> Vec<SheetNameKey> {
+    let mut unique: Vec<SheetNameKey> = Vec::with_capacity(names.len());
     for name in names {
         if !unique.contains(&name) {
             unique.push(name);
@@ -1303,6 +1303,15 @@ impl FormulaResults {
     /// The LAMBDA call frame of this pass, once a call has created it.
     pub(crate) fn call_frame(&self) -> Option<&crate::eval::analysis::lambda::CallFrame> {
         self.scratch.as_deref().map(|scratch| &scratch.call_frame)
+    }
+
+    /// The LAMBDA call frame of this pass to update, once a call has created it.
+    pub(crate) fn existing_call_frame_mut(
+        &mut self,
+    ) -> Option<&mut crate::eval::analysis::lambda::CallFrame> {
+        self.scratch
+            .as_deref_mut()
+            .map(|scratch| &mut scratch.call_frame)
     }
 
     /// The LAMBDA call frame of this pass, created on first use.

@@ -6,7 +6,6 @@ mod linked_workbooks;
 mod pieces;
 mod shared_strings;
 mod sheet;
-mod tables;
 mod written_metadata;
 
 use std::fmt;
@@ -33,7 +32,7 @@ use crate::package::relationships::{Relationship, Target};
 use crate::package::{NewPart, PackageWriter};
 use crate::spreadsheet::{spreadsheet_part, OFFICE_RELATIONSHIPS};
 use crate::subjects::{FORMATS, LINKED_WORKBOOKS, SHARED_STRINGS, WORKSHEETS};
-use crate::tables::Table;
+use crate::tables::FileTable;
 use crate::workbook::Visibility;
 use crate::xml::writer::Element;
 use crate::zip::writer::DeflatedBytes;
@@ -53,7 +52,7 @@ pub struct NewWorkbook {
     pub names: Vec<DefinedName>,
     /// Their columns need the same names as the cells of the header. What a totals row shows is
     /// taken from its cells.
-    pub tables: Vec<Table>,
+    pub tables: Vec<FileTable>,
     /// Formulas refer to them by number: `[1]` is the first. A link to a running program, `None`,
     /// can't be written.
     pub linked_workbooks: Vec<Option<LinkedWorkbook>>,

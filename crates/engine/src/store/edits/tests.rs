@@ -15,8 +15,10 @@ use crate::store::CellStore;
 use crate::types::KIND_EMPTY;
 use crate::{translate_formula, KIND_BOOL, KIND_FORMULA};
 
+mod header_names;
 mod moves;
 mod object_edits;
+mod tables;
 
 const ROW_COUNT: u32 = 12;
 const COLUMN_COUNT: u32 = 8;
@@ -404,7 +406,7 @@ fn a_lock_follows_the_sheet_that_it_reads() {
     assert!(store.remove_sheet(status));
     assert!(ranges(&store).contains("=#REF!"), "{}", ranges(&store));
     assert_eq!(locked_rows(&mut store), [true, true], "removed");
-    let undo = store.take_moved_objects().unwrap();
+    let undo = store.take_side_effects().unwrap();
     assert!(undo.contains("'New status'!$A1="), "{undo}");
 }
 

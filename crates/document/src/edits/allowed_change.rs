@@ -4,8 +4,9 @@ mod moves;
 
 pub(super) use moves::Judged;
 
-use sheetwrite_base::{Area, CellPos, Cut, Shift};
+use sheetwrite_base::{Area, CellPos, Col, Cut, Row, Shift};
 
+use crate::cell_block::builder::BlockError;
 use crate::cell_block::CellBlock;
 use crate::change::Change;
 use crate::document::without_cells::{without_cells, WithoutCells};
@@ -21,7 +22,7 @@ use crate::edits::workbook::{
     area_of_block, CalculatedCells, EditedSheet, EditedWorkbook, ProtectedWorkbook,
 };
 use crate::formula::FormulaReferences;
-use crate::ids::ObjectScope;
+use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::MadeBy;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::patch::ObjectPatch;
@@ -33,6 +34,9 @@ use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
 use crate::sheet_protection::SheetAction;
 use crate::style_runs::StyleRuns;
+
+/// The new text of the formula in a cell, `None` when it stays.
+pub type RespellFormula<'r> = dyn Fn(&SheetId, CellPos, &str) -> Option<String> + 'r;
 
 /// Whoever makes changes takes nothing else, so no edit can forget to ask the locks.
 #[derive(Debug)]
@@ -73,6 +77,31 @@ impl AllowedChange {
     #[must_use]
     pub fn into_change(self) -> Change {
         self.change
+    }
+
+    /// With its formulas as `respell` writes them, for names that the edit changes. The
+    /// cells stay the ones whose locks were asked.
+    ///
+    /// # Errors
+    ///
+    /// When there is no room for the texts.
+    pub fn with_formulas(mut self, respell: &RespellFormula<'_>) -> Result<Self, BlockError> {
+        if let Change::Cells {
+            sheet,
+            first,
+            block,
+        } = &mut self.change
+        {
+            block.respell_formulas(&|at, text| {
+                let cell = CellPos {
+                    row: Row::new(first.row.index() + at.row)?,
+                    col: Col::new(first.col.index() + at.column)?,
+                };
+                respell(sheet, cell, text)
+            })?;
+        }
+
+        Ok(self)
     }
 }
 
@@ -187,8 +216,8 @@ impl AskedLocks {
     }
 }
 
-/// For a protected sheet as recorded in Excel, where a rule can always be removed and a note
-/// always be changed.
+/// For a protected sheet as recorded in Excel, where a rule can always be removed, and a note and
+/// a name always be changed.
 fn locks_of(object: &EditedObject) -> LocksOfObject {
     let is_removed = matches!(object, EditedObject::Removed(_));
     let its_cells = |asked, action| LocksOfObject::ItsCells { asked, action };
@@ -202,14 +231,13 @@ fn locks_of(object: &EditedObject) -> LocksOfObject {
             its_cells(AskedLocks::Content, Some(SheetAction::SetValidationRules))
         }
         ObjectType::ConditionalFormat => its_cells(AskedLocks::Format, None),
+        ObjectType::Table => its_cells(AskedLocks::Content, Some(SheetAction::ChangeTables)),
         ObjectType::ProtectedRange => LocksOfObject::ItsPermission,
         ObjectType::Note if matches!(object, EditedObject::New(_)) => {
             LocksOfObject::Sheet(SheetAction::EditObjects)
         }
-        ObjectType::Note => LocksOfObject::None,
+        ObjectType::Note | ObjectType::DefinedName => LocksOfObject::None,
         ObjectType::SpillHolder
-        | ObjectType::Table
-        | ObjectType::DefinedName
         | ObjectType::NamedView
         | ObjectType::Picture
         | ObjectType::SparklineGroup

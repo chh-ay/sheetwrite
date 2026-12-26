@@ -184,7 +184,7 @@ class CellStore
     stringPoolEpoch: () => number;
     styleNumber: (format: string) => number;
     stylesAsJson: (numbers: Uint32Array | number[]) => string;
-    takeMovedObjects: () => string | undefined;
+    takeSideEffects: () => string | undefined;
     takeSpillHolderChanges: () => Uint32Array | undefined;
     unloadRange: (sheet: number, r0: number, c0: number, r1: number, c1: number) => void;
     static importMemoryState: (bytes: Uint8Array) => CellStore
@@ -563,7 +563,7 @@ interface InitOutput
       number];
     readonly cellstore_stylesAsJson: (a: number, b: number, c: number) => [number,
       number];
-    readonly cellstore_takeMovedObjects: (a: number) => [number,
+    readonly cellstore_takeSideEffects: (a: number) => [number,
       number];
     readonly cellstore_takeSpillHolderChanges: (a: number) => [number,
       number];
@@ -1172,7 +1172,7 @@ function renameFormulaSheet
   (source: string, from: string, to: string): string
 
 function renameStructuredReference
-  (source: string, table: string, column: string, to: string): string
+  (source: string, table: string, before: string[], after: string[]): string
 
 function requestCodeOf
   (formula: string): void

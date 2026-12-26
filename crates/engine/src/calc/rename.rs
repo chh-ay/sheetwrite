@@ -78,36 +78,55 @@ pub(crate) fn refresh_table_refs(ast: &mut Ast, table: u16, refresh: &TableRefre
     ast.fold_children_mut(&mut |child| refresh_table_refs(child, table, refresh))
 }
 
-/// The new name of a renamed column, `None` for a column that keeps its name.
-type ColumnRename<'a, 't> = dyn Fn(&str) -> Option<&'t str> + 'a;
+/// The new name of a table. `None` when it stays.
+pub(crate) type NewTableName<'f, 'n> = dyn Fn(&str) -> Option<&'n str> + 'f;
 
-/// Follow the rename of the table `old` to `name` in the references that no
-/// table binds, as a defined name's formula keeps them, and of its columns.
-/// Returns whether any reference changed.
-pub(crate) fn rename_table_refs(
+/// The new name of a column, asked with the old name of its table, which is empty for
+/// brackets without one. `None` when it stays.
+pub(crate) type NewColumnName<'f, 'n> = dyn Fn(&str, &str) -> Option<&'n str> + 'f;
+
+/// All tables and columns get their new names at once, so two can trade theirs. For a tree
+/// whose table references no table binds. Returns whether it changed.
+pub(crate) fn rename_tables_in(
     ast: &mut Ast,
-    (old, name): (&str, &str),
-    column: &ColumnRename<'_, '_>,
+    new_table: &NewTableName<'_, '_>,
+    new_column: &NewColumnName<'_, '_>,
+) -> bool {
+    let mut is_changed = rename_table_refs(ast, new_table, new_column);
+
+    // A table's name alone reads as any other name, which LET or LAMBDA can declare.
+    let written = std::mem::replace(ast, Ast::Missing);
+    *ast = bind_defined_names(written, &mut |used| {
+        if used.is_called || used.on_sheet.is_some() {
+            return None;
+        }
+        let whole = WrittenTableRef::whole(Cow::Borrowed(new_table(used.name)?));
+        is_changed = true;
+        Some(Ast::UnresolvedStructured(Box::new(whole.into_owned())))
+    });
+
+    is_changed
+}
+
+fn rename_table_refs(
+    ast: &mut Ast,
+    new_table: &NewTableName<'_, '_>,
+    new_column: &NewColumnName<'_, '_>,
 ) -> bool {
     let Ast::UnresolvedStructured(reference) = ast else {
-        return ast.fold_children_mut(&mut |child| rename_table_refs(child, (old, name), column));
+        return ast.fold_children_mut(&mut |child| rename_table_refs(child, new_table, new_column));
     };
-    let reads_table = reference
-        .table
-        .as_deref()
-        .is_some_and(|table| same_name(table, old));
-    if !reads_table {
-        return false;
-    }
+    let table = reference.table.as_deref();
+    let owner = table.unwrap_or("");
     let current_names = reference.brackets.columns.as_ref().try_map(|written| {
-        let current = column(written).unwrap_or(written);
+        let current = new_column(owner, written).unwrap_or(written);
         Some(Cow::Owned(current.to_owned()))
     });
     let Some(columns) = current_names else {
         return false;
     };
     let renamed = WrittenTableRef {
-        table: Some(Cow::Owned(name.to_owned())),
+        table: table.map(|name| Cow::Owned(new_table(name).unwrap_or(name).to_owned())),
         brackets: TableBrackets {
             rows: reference.brackets.rows,
             columns,
@@ -139,20 +158,20 @@ pub(crate) fn for_each_table_ref(ast: &Ast, visit: &mut TableRefVisit<'_>) {
 /// sheets of linked workbooks come and go this way; the text stays the same.
 pub(crate) fn relink_sheet_refs(
     ast: &mut Ast,
-    key: &str,
+    key: &SheetNameKey,
     handle: Option<SheetHandle>,
     names: &[String],
 ) -> bool {
     let relinked = match (&*ast, handle) {
         (Ast::Detached(reference), Some(linked))
-            if sheet_name_key(&reference.sheet.name) == key =>
+            if sheet_name_key(&reference.sheet.name) == *key =>
         {
             bound_target(reference, linked)
         }
         (Ast::AbsCell(sheet, row, column, flags), None)
             if names
                 .get(sheet.handle.index())
-                .is_some_and(|name| sheet_name_key(name) == key) =>
+                .is_some_and(|name| sheet_name_key(name) == *key) =>
         {
             Some(Ast::Detached(Box::new(DetachedRef {
                 sheet: UnresolvedSheetRef {
@@ -165,7 +184,7 @@ pub(crate) fn relink_sheet_refs(
         (Ast::AbsRange(sheet, r0, c0, r1, c1, flags), None)
             if names
                 .get(sheet.handle.index())
-                .is_some_and(|name| sheet_name_key(name) == key) =>
+                .is_some_and(|name| sheet_name_key(name) == *key) =>
         {
             Some(Ast::Detached(Box::new(DetachedRef {
                 sheet: UnresolvedSheetRef {

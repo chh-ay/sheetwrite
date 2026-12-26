@@ -431,7 +431,7 @@ describe("native XLSX workbook tables", () => {
   it("reads back a totals-row text longer than a name may be", async () => {
     const text = "n".repeat(300);
     const { table, warnings } = await reimported(rule_table("", "", ` totalsRowLabel="${text}"`), {
-      rows: `<row r="4"><c r="A4" t="inlineStr"><is><t>${text}</t></is></c></row>`,
+      rows: `<row r="1"><c r="A1" t="inlineStr"><is><t>Amount</t></is></c></row><row r="4"><c r="A4" t="inlineStr"><is><t>${text}</t></is></c></row>`,
     });
     expect(table?.columns[0]?.totalsRowLabel).toBe(text);
     expect(warnings).toEqual([]);

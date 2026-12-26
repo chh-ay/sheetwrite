@@ -1009,7 +1009,7 @@ impl FormulaEntry {
     /// the link sheet `key` names goes away (`None`).
     pub(crate) fn relink_sheet(
         &mut self,
-        key: &str,
+        key: &crate::calc::SheetNameKey,
         handle: Option<SheetHandle>,
         names: NameScope<'_>,
         sheet_names: &[String],

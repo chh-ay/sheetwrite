@@ -10,7 +10,6 @@ use sheetwrite_base::{Area, CellPos, Row};
 use sheetwrite_document::{is_within, CellText};
 
 use super::pieces::{Ids, SheetPieces};
-use super::tables::{NewTable, TableRow};
 use super::{
     content_type, relate_all, relationship, Contents, NewWorkbook, WorkbookWriter, BUFFER_BYTES,
 };
@@ -24,6 +23,7 @@ use crate::sheet::{
 };
 use crate::spreadsheet::spreadsheet_part;
 use crate::subjects::{TABLES, WORKSHEETS};
+use crate::tables::{NewTable, TableRow};
 use crate::workbook::Visibility;
 use crate::xml::writer::LeftOpen;
 

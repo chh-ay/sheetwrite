@@ -3,7 +3,7 @@ use std::fmt;
 use sheetwrite_base::a1_notation::{
     sheet_name_needs_quotes, write_area, write_sheet_name, AreaEnd,
 };
-use sheetwrite_base::Area;
+use sheetwrite_base::{sheet_name_key, Area};
 
 use crate::text_rules::is_within;
 
@@ -75,7 +75,7 @@ impl A1Reference {
     fn is_on(&self, sheet_name: Option<&str>) -> bool {
         sheet_name.is_none_or(|name| {
             self.sheet_name()
-                .is_some_and(|own| own.to_lowercase() == name.to_lowercase())
+                .is_some_and(|own| sheet_name_key(own) == sheet_name_key(name))
         })
     }
 
@@ -170,8 +170,9 @@ impl<'a> SheetPrefix<'a> {
         }
         .with_valid_name()?;
 
-        let is_plain =
-            |character: char| character.is_alphanumeric() || matches!(character, '_' | '.');
+        let is_plain = |character: char| {
+            sheetwrite_base::is_letter_or_digit(character) || matches!(character, '_' | '.')
+        };
         if name.chars().all(is_plain) {
             Ok(on_sheet)
         } else {

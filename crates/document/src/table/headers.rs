@@ -2,7 +2,9 @@
 //! two are the same, so Excel changes a text that is there already. Recorded in
 //! Excel 16.0 (build 20625).
 
-use sheetwrite_base::name_key;
+use std::collections::{BTreeMap, BTreeSet};
+
+use sheetwrite_base::{name_key, NameKey};
 
 use super::series::next_in_series;
 use super::{Table, TableColumn, TableColumns};
@@ -20,7 +22,7 @@ checked_text! {
 }
 
 /// The keys of the names in use.
-struct TakenNames(Vec<String>);
+struct TakenNames(BTreeSet<NameKey>);
 
 impl TakenNames {
     fn of<'c>(columns: impl IntoIterator<Item = &'c TableColumn>) -> Self {
@@ -32,13 +34,12 @@ impl TakenNames {
     }
 
     fn take(&mut self, name: HeaderText) -> HeaderText {
-        self.0.push(name_key(name.as_str()));
+        self.0.insert(name_key(name.as_str()));
         name
     }
 
     fn free(&self, name: &str) -> Option<HeaderText> {
-        let own = name_key(name);
-        let is_free = !self.0.contains(&own);
+        let is_free = !self.0.contains(&name_key(name));
 
         is_free.then(|| HeaderText::new(name)).flatten()
     }
@@ -46,12 +47,16 @@ impl TakenNames {
     /// `H1` becomes `H12` when there is one already. A name that would get too
     /// long loses characters at its end.
     fn different_from(&self, name: &str) -> HeaderText {
-        let mut start = name.to_owned();
-        while !is_within(&start, HEADER_UNITS_MAX - NUMBER_DIGITS_MAX) {
-            start.pop();
-        }
+        self.numbered(cut(name, HEADER_UNITS_MAX - NUMBER_DIGITS_MAX), 2)
+    }
 
-        self.numbered(&start, 2)
+    /// For a text that can't be a name as it is.
+    fn instead_of(&self, text: &str) -> HeaderText {
+        if text.is_empty() {
+            self.plain()
+        } else {
+            self.different_from(text)
+        }
     }
 
     /// `Column1`, or the next number that is free.
@@ -60,26 +65,26 @@ impl TakenNames {
     }
 
     fn numbered(&self, start: &str, first_number: u32) -> HeaderText {
-        let start_in_use = name_key(start);
-        let in_use = self.0.iter().filter_map(|name| {
-            let number = name.strip_prefix(&start_in_use)?;
-            number
-                .parse()
-                .ok()
-                .filter(|_| !number.starts_with(['0', '+']))
-        });
-        let mut numbers: Vec<u32> = in_use.collect();
-        numbers.sort_unstable();
-
-        let mut free = first_number;
-        for number in numbers {
-            if number == free {
-                free += 1;
-            }
+        let mut number = first_number;
+        let mut name = format!("{start}{number}");
+        while self.0.contains(&name_key(&name)) {
+            number += 1;
+            name = format!("{start}{number}");
         }
 
-        HeaderText(format!("{start}{free}").into_boxed_str())
+        HeaderText(name.into_boxed_str())
     }
+}
+
+/// Its longest start that has at most so many UTF-16 units.
+fn cut(text: &str, units_max: usize) -> &str {
+    let mut units = 0;
+    let too_far = text.char_indices().find(|(_, letter)| {
+        units += letter.len_utf16();
+        units > units_max
+    });
+
+    too_far.map_or(text, |(at, _)| &text[..at])
 }
 
 /// New columns go on from the header to their left.
@@ -103,12 +108,54 @@ pub(super) fn insert_columns(columns: &mut Vec<TableColumn>, at: usize, count: u
         inserted.push(TableColumn {
             id: free_id(columns, &mut next_id),
             name: name.clone(),
-            total: None,
+            formula: None,
+            hidden_total: None,
         });
         left = Some(name);
     }
 
     columns.splice(at..at, inserted);
+}
+
+impl TableColumns {
+    /// Of two equal names, the second gets a number, and the same one each time.
+    pub(super) fn renewed(&self, names: &[&str]) -> Option<Self> {
+        let texts: Vec<_> = names
+            .iter()
+            .map(|name| cut(name, HEADER_UNITS_MAX))
+            .collect();
+        let old = self.as_slice();
+        let own = old
+            .iter()
+            .map(|column| (name_key(column.name.as_str()), column));
+        let old_by_name: BTreeMap<_, _> = own.collect();
+
+        let mut taken = TakenNames(texts.iter().map(|text| name_key(text)).collect());
+        let mut used = TakenNames(BTreeSet::new());
+        let mut next_id = old.len();
+        let renewed = texts.into_iter().map(|text| {
+            let unused = used.free(text).unwrap_or_else(|| {
+                let other = taken.instead_of(text);
+                taken.take(other)
+            });
+            let name = used.take(unused);
+
+            match old_by_name.get(&name_key(name.as_str())) {
+                Some(&column) => TableColumn {
+                    name,
+                    ..column.clone()
+                },
+                None => TableColumn {
+                    id: free_id(old, &mut next_id),
+                    name,
+                    formula: None,
+                    hidden_total: None,
+                },
+            }
+        });
+
+        Self::new(renewed.collect())
+    }
 }
 
 /// Every peer makes the same one.
@@ -122,36 +169,36 @@ fn free_id(columns: &[TableColumn], last_number: &mut usize) -> ColumnId {
     }
 }
 
+fn name_columns(columns: &mut [TableColumn], typed: &[(usize, &str)]) {
+    let is_typed = |position| typed.iter().any(|(other, _)| *other == position);
+    let others = columns.iter().enumerate();
+    let mut taken =
+        TakenNames::of(others.filter_map(|(at, column)| (!is_typed(at)).then_some(column)));
+
+    for (order, (position, whole)) in typed.iter().enumerate() {
+        let is_replaced = typed
+            .iter()
+            .skip(order + 1)
+            .any(|(later, _)| later == position);
+        let Some(column) = columns.get_mut(*position).filter(|_| !is_replaced) else {
+            continue;
+        };
+
+        let text = cut(whole, HEADER_UNITS_MAX);
+        let name = taken.free(text).unwrap_or_else(|| taken.instead_of(text));
+        column.name = taken.take(name);
+    }
+}
+
 impl Table {
     /// The table after these texts were put into its header cells, by position
     /// from the left. A text that another column has gets a number, and an empty
     /// one becomes `Column1`: the cell must show the name that comes out. Of two
     /// texts for one cell, the later one counts.
-    pub(crate) fn with_headers(&self, typed: &[(usize, &str)]) -> Self {
+    #[must_use]
+    pub fn with_headers(&self, typed: &[(usize, &str)]) -> Self {
         let mut columns = self.columns.as_slice().to_vec();
-        let is_typed = |position| typed.iter().any(|(other, _)| *other == position);
-        let others = columns.iter().enumerate();
-        let mut taken =
-            TakenNames::of(others.filter_map(|(at, column)| (!is_typed(at)).then_some(column)));
-
-        for (order, (position, text)) in typed.iter().enumerate() {
-            let is_replaced = typed
-                .iter()
-                .skip(order + 1)
-                .any(|(later, _)| later == position);
-            let Some(column) = columns.get_mut(*position).filter(|_| !is_replaced) else {
-                continue;
-            };
-
-            let name = if text.is_empty() {
-                taken.plain()
-            } else {
-                taken
-                    .free(text)
-                    .unwrap_or_else(|| taken.different_from(text))
-            };
-            column.name = taken.take(name);
-        }
+        name_columns(&mut columns, typed);
 
         Self {
             columns: TableColumns::new(columns).unwrap_or_else(|| self.columns.clone()),

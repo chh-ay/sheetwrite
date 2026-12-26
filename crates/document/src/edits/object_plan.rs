@@ -47,6 +47,7 @@ impl Planner<'_> {
             let object = DocumentObject::read_new(given.object_type, &id, &given.fields)
                 .map_err(|error| self.unreadable_object("", &error))?;
 
+            check_action(None, Some(&object))?;
             check_cells(place.sheet.as_ref(), &object)?;
             return self.put_object(&place, &id, EditedObject::New(object));
         };
@@ -61,6 +62,7 @@ impl Planner<'_> {
             return Ok(());
         }
 
+        check_action(Some(&before), Some(patch.whole()))?;
         check_cells(place.sheet.as_ref(), patch.whole())?;
         let id = before.id().clone();
         self.put_object(&place, &id, EditedObject::Changed { before, patch })
@@ -88,6 +90,7 @@ impl Planner<'_> {
         let place = self.place_of_object(named.sheet_name.as_deref(), named.object_type)?;
         let before = self.object(&place, named.object_type, named.id)?;
 
+        check_action(Some(&before), None)?;
         self.keep_object(&place, EditedObject::Removed(before));
         Ok(())
     }
@@ -175,6 +178,52 @@ impl Planner<'_> {
             error,
         ))
     }
+}
+
+/// Refuses what only an action of its own can do, because cells change along with it.
+fn check_action(
+    before: Option<&DocumentObject>,
+    after: Option<&DocumentObject>,
+) -> Result<(), Refusal> {
+    let table = |object: Option<&DocumentObject>| match object {
+        Some(DocumentObject::Table(table)) => Some(table.clone()),
+        _ => None,
+    };
+
+    let (message, hint) = match (table(before), table(after)) {
+        (None, None) => return Ok(()),
+        (None, Some(_)) => (
+            "A new table writes its header cells too.",
+            "Use createTable.",
+        ),
+        (Some(_), None) => (
+            "Removing a table changes the formulas that read it.",
+            "Use tableToCells, or delete the cells of the table.",
+        ),
+        (Some(old), Some(new)) => {
+            if old.area != new.area {
+                ("The area of a table can't be set here.", "Use resizeTable.")
+            } else if (old.hides_header, old.has_totals) != (new.hides_header, new.has_totals) {
+                (
+                    "The header and totals rows of a table can't be set here.",
+                    "Use setTableRows.",
+                )
+            } else if old.columns != new.columns {
+                (
+                    "The columns of a table can't be set here.",
+                    "Write the header cells, or use resizeTable.",
+                )
+            } else if old.sort_keys != new.sort_keys {
+                ("The order of a table can't be set here.", "Use sortRows.")
+            } else {
+                return Ok(());
+            }
+        }
+    };
+
+    Err(Box::new(
+        Problem::new(ProblemCode::InvalidEdit, message).with_hint(hint),
+    ))
 }
 
 /// An object can reach past the last cell of a sheet, as a whole column does, but it has
