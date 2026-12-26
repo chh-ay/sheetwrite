@@ -23,6 +23,8 @@ mod number;
 mod package;
 mod part_name;
 mod pivot_areas;
+#[cfg(test)]
+mod pivot_areas_tests;
 mod problem;
 mod rich_errors;
 mod rows;
