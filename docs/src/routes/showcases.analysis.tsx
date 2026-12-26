@@ -1,176 +1,27 @@
 import { pageMeta } from "@docs/lib/seo.js";
-import { REGIONS } from "@docs/showcases/scenarios/dashboards.js";
-import {
-  DIP_REGION,
-  LAUNCH_MONTH,
-  LAUNCH_PRODUCT,
-  PRICE_CHANGE_MONTH,
-  PRICE_CHANGE_RATE,
-} from "@docs/showcases/scenarios/orders-story.js";
-import AnalysisSetupSnippet from "@docs/showcases/snippets/analysis-setup.mdx";
-import AnalysisSetupSnippetSource from "@docs/showcases/snippets/analysis-setup.mdx?source";
-import DashboardsSnippet from "@docs/showcases/snippets/dashboards.mdx";
-import DashboardsSnippetSource from "@docs/showcases/snippets/dashboards.mdx?source";
 import { createFileRoute } from "@tanstack/solid-router";
 import { NoHydration } from "solid-js/web";
 
-import { Island } from "../islands/Island.js";
-import { AnalysisStage } from "../showcases/analysis/AnalysisStage.js";
-import { DashboardsStage } from "../showcases/dashboards/DashboardsStage.js";
-import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
-import { ShowcaseTabsPage } from "../showcases/layout/ShowcasePage.js";
-import { ANALYSIS_WORKBOOK_TITLE } from "../showcases/scenarios/analysis.js";
-import { ExcelDownload } from "../showcases/ui/ExcelDownload.js";
-
-import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
-import featureStylesheet from "@docs/styles/feature-showcases.css?url";
-import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
-import workbookStylesheet from "@docs/styles/showcase-workbook.css?url";
+import IceCreamCode from "../showcases/stack/ice/code.mdx";
+import { stackLinks, StackPage } from "../showcases/stack/StackPage.js";
 
 export const Route = createFileRoute("/showcases/analysis")({
   head: () => ({
     meta: pageMeta(
-      "Pivot tables, charts and dashboards — Sheetwrite showcases",
-      "A pivot table and live chart over two years of orders, and a dashboard that slicers filter.",
+      "A pivot table and its chart — Sheetwrite showcases",
+      "An ice cream shop's summer in a pivot table and its chart. Press the weather: the pivot filters, and each flavour's cone grows or shrinks.",
       "/showcases/analysis/",
     ),
-    links: [
-      { rel: "stylesheet", href: targetsStylesheet },
-      { rel: "stylesheet", href: layoutStylesheet },
-      { rel: "stylesheet", href: featureStylesheet },
-      { rel: "stylesheet", href: workbookStylesheet },
-    ],
+    links: stackLinks,
   }),
-  component: AnalysisShowcase,
-});
-
-/** `2026-03` as "March 2026", for the story text. */
-function month_name(month: string): string {
-  const [year, index] = month.split("-").map(Number);
-  return new Date(Date.UTC(year ?? 0, (index ?? 1) - 1)).toLocaleString("en", {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-}
-
-/**
- * The Data model was a tab of this page; it has a page of its own now. A
- * server never sees the fragment, so the page forwards the old tab's address
- * before its first paint.
- */
-const MOVED_TAB_SCRIPT = `if (location.hash === "#data-model") location.replace("/showcases/data-model/");`;
-
-function AnalysisShowcase() {
-  return (
+  component: () => (
     <NoHydration>
-      <script innerHTML={MOVED_TAB_SCRIPT} />
-      <ShowcaseTabsPage
-        id="analysis"
-        label="Analysis"
-        tabs={[
-          {
-            id: "pivots",
-            label: "Pivots and charts",
-            task: "A pivot table and its chart over two years of orders. Edit an order and both update. Drag fields in the field list to rearrange the pivot.",
-            stage: (
-              <Island
-                component={AnalysisStage}
-                name="showcase-analysis"
-                props={{
-                  workbookTitle: ANALYSIS_WORKBOOK_TITLE,
-                  dipRegion: DIP_REGION,
-                  priceChangeMonth: month_name(PRICE_CHANGE_MONTH),
-                  priceChangePercent: Math.round(PRICE_CHANGE_RATE * 100),
-                  launchProduct: LAUNCH_PRODUCT,
-                  launchMonth: month_name(LAUNCH_MONTH),
-                }}
-              />
-            ),
-            explain: (
-              <ShowcaseSection id="analysis-chart" title="The chart is the pivot's PivotChart">
-                <p>
-                  The chart reads the pivot, not its cells, as an Excel PivotChart does. It plots
-                  each month that the pivot's filters keep, one line per region, and never a
-                  subtotal or a grand total. Pivots over related tables and DAX measures have a
-                  showcase of their own: <a href="/showcases/data-model/">the Data Model</a>.
-                </p>
-              </ShowcaseSection>
-            ),
-            code: {
-              title: "How it is built",
-              Snippet: AnalysisSetupSnippet,
-              source: AnalysisSetupSnippetSource,
-            },
-            guide: {
-              href: "/docs/features/analysis/pivot-tables/",
-              label: "Read the pivot table guide",
-            },
-          },
-          {
-            id: "dashboards",
-            label: "Dashboards",
-            task: (
-              <>
-                Press a slicer and every card, chart and pivot on the dashboard follows. Move,
-                resize or add items; Undo takes back each change.
-              </>
-            ),
-            stage: (
-              <>
-                <Island
-                  component={DashboardsStage}
-                  hydrate="open"
-                  name="showcase-dashboards"
-                  props={{
-                    firstRegion: REGIONS[0],
-                  }}
-                />
-                <Island
-                  component={ExcelDownload}
-                  hydrate="visible"
-                  name="showcase-excel-download"
-                  props={{
-                    filename: "sheetwrite-dashboard.xlsx",
-                    opens:
-                      "Excel shows the dashboard as static values: the pivot, the slicer selections and the KPI values as cells and the PivotChart as a chart, with no slicers.",
-                    check: "showcase-download-dashboards",
-                  }}
-                />
-              </>
-            ),
-            explain: (
-              <ShowcaseSection id="dashboards-rules" title="How a dashboard works">
-                <ul>
-                  <li>
-                    A dashboard is a sheet with <code>kind: "dashboard"</code>. Its pivots compute
-                    from the Orders table without writing output cells.
-                  </li>
-                  <li>
-                    A slicer filters every pivot, PivotChart and KPI card whose table reaches its
-                    column, as an Excel slicer filters its connected PivotTables. Its selection is
-                    saved and undone.
-                  </li>
-                  <li>
-                    A KPI card shows a data model measure in the slicers' filter context. Items
-                    never overlap: a move or resize into another item's place is refused, and the
-                    view says so.
-                  </li>
-                </ul>
-              </ShowcaseSection>
-            ),
-            code: {
-              title: "The code behind it",
-              Snippet: DashboardsSnippet,
-              source: DashboardsSnippetSource,
-            },
-            guide: {
-              href: "/docs/features/analysis/dashboards/",
-              label: "Read the dashboards guide",
-            },
-          },
-        ]}
+      <StackPage
+        Code={IceCreamCode}
+        app="ice"
+        text="An ice cream shop's summer. Press the weather to see what sells."
+        title="Analysis"
       />
     </NoHydration>
-  );
-}
+  ),
+});
