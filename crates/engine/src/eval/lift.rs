@@ -653,6 +653,7 @@ impl CellStore {
                 (false, true) => self.reference_operand(argument, at, pass),
                 (false, false) => None,
             };
+
             if let Some(evaluated) = &operand {
                 bytes = bytes
                     .checked_add(evaluated.values.bytes())

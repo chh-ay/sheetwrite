@@ -223,6 +223,7 @@ pub(super) fn may_be_reference_list(ast: &Ast, shapes: Shapes<'_>) -> bool {
             .iter()
             .any(|argument| may_be_reference_list(argument, shapes))
     };
+
     match ast {
         Ast::Array(constant) => constant.references.is_some(),
         Ast::LetSlot { expression, .. } => may_be_reference_list(expression, shapes),
