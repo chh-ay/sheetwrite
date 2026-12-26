@@ -192,3 +192,70 @@ fn whoever_may_write_what_a_lock_reads_can_open_it() {
     write(&mut workbook, "Data!B1", r#""Open""#);
     assert_eq!(status_of(&mut workbook, WRITE_ROW_1), EditStatus::Changed);
 }
+
+#[test]
+fn shape_probe() {
+    let edits = [
+        ("insert 2", r#"{"action":"insertCells","target":"Data!2:2"}"#),
+        ("insert 5", r#"{"action":"insertCells","target":"Data!5:5"}"#),
+        ("insert 2 and 5", r#"{"action":"insertCells","target":"Data!2:2,5:5"}"#),
+        ("insert 5, then 2, as two edits", r#"{"action":"insertCells","target":"Data!5:5"},{"action":"insertCells","target":"Data!2:2"}"#),
+        ("insert 5, then write", r#"{"action":"insertCells","target":"Data!5:5"},{"action":"writeCells","target":"Data!H9","values":1}"#),
+        ("delete 1", r#"{"action":"deleteCells","target":"Data!1:1"}"#),
+        ("delete 1 and 7", r#"{"action":"deleteCells","target":"Data!1:1,7:7"}"#),
+        ("delete 2, then insert 7", r#"{"action":"deleteCells","target":"Data!2:2"},{"action":"insertCells","target":"Data!7:7"}"#),
+    ];
+    let locks = [
+        r#"=Status!$B$1"#,
+    ];
+    for lock in locks {
+        for (name, edit) in edits {
+            let mut store = CellStore::new();
+            for (id, name) in [("s1", "Data"), ("s2", "Status")] {
+                let sheet = store.add_sheet(12, 12);
+                store.set_sheet_name(sheet, id, name);
+            }
+            let mut workbook = Workbook::new(store);
+            for row in 1..=12 {
+                write(&mut workbook, &format!("Data!A{row}"), &row.to_string());
+            }
+            for row in 3..=5 {
+                write(&mut workbook, &format!("Status!A{row}"), r#""Done""#);
+                write(&mut workbook, &format!("Data!H{row}"), r#""Done""#);
+            }
+            write(&mut workbook, "Status!B1", r#"{"formula":"=ROWS(Data!$A$1:$A$12)=12"}"#);
+            let range = format!(r#"{{"id":"r1","areas":["A3:D5"],"lockedWhen":"{lock}"}}"#);
+            protect(&mut workbook, &range);
+            let open_values = |workbook: &mut Workbook| -> Vec<String> {
+                let rows: Vec<usize> = (1..=14)
+                    .filter(|row| {
+                        let edit = format!(
+                            r#"[{{"action":"writeCells","target":"Data!B{row}","values":7}}]"#
+                        );
+                        let edits = edits_from_json(&edit).unwrap();
+                        workbook.check(edits, &EditOptions::default()).status
+                            != EditStatus::Refused
+                    })
+                    .collect();
+                let shown = rows.into_iter().map(|row| {
+                    workbook.store().get_cell(0, row - 1, 0).num().to_string()
+                });
+                shown.collect()
+            };
+            let before = open_values(&mut workbook);
+            let list = edits_from_json(&format!("[{edit}]")).unwrap();
+            let result = workbook.edit(list, &EditOptions::default());
+            let after = open_values(&mut workbook);
+            let opened: Vec<_> = ["3", "4", "5"]
+                .into_iter()
+                .filter(|value| after.contains(&(*value).to_owned()))
+                .collect();
+            println!(
+                "PROBE {lock} | {name}: {:?} {:?} | rows open before {} | content opened {opened:?}",
+                result.status,
+                result.problems.first().map(|problem| &problem.message),
+                before.len(),
+            );
+        }
+    }
+}
