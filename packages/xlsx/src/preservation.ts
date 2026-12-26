@@ -27,7 +27,14 @@ import {
   relationshipTypeMatches,
   resolveRelationshipTarget,
 } from "./opc.js";
-import { externalLinkDigest, modelDigest, queriesDigest, queryWarning } from "./query-digest.js";
+import {
+  externalLinkDigest,
+  modelDigest,
+  modelNeedKey,
+  modelNeeds,
+  queriesDigest,
+  queryWarning,
+} from "./query-digest.js";
 import { keptQueryTable, type QueryTableBinding, queryTableLinks } from "./query-table.js";
 import { checkAbort, emitWarning, isAbort, type XlsxCodecContext } from "./resources.js";
 import { captureSlicers, keepSlicers, type SlicerWrite } from "./slicers.js";
@@ -208,12 +215,14 @@ function sheetDigest(sheet: SheetSnapshot, scope: "layout" | "values" = "values"
 const X15_NS = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
 
 /**
- * Whether the kept data model `model` still fits `snapshot`: nobody changed the data model, its
- * queries or its pivots, and the worksheet tables it loads its rows from are there. Changed cells
+ * Whether the kept data model `model` still fits `snapshot`: nobody changed the data model or its
+ * queries, and the pivots over it need nothing that they didn't need at import. Changed cells
  * don't matter: Excel leaves its model as it is too, until the next Refresh All.
  */
 function kept_model_fresh(model: XlsxSourceDataModel, snapshot: WorkbookSnapshot): boolean {
-  return model.digest === modelDigest(snapshot, model.tables);
+  if (model.digest !== modelDigest(snapshot, model.tables)) return false;
+  const at_import = new Set(model.needs.map(modelNeedKey));
+  return modelNeeds(snapshot).every((need) => at_import.has(modelNeedKey(need)));
 }
 
 function worksheet_tables(snapshot: WorkbookSnapshot): ReadonlyMap<string, WorkbookTable> {

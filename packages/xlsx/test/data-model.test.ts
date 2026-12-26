@@ -1582,7 +1582,13 @@ it.each([
 it("keeps Excel's data model when a pivot over it changes, unless it needs more from the model", async () => {
   const file = by_excel(
     await sheetwriteWorkbookBackend.toXlsxWorkbook(
-      authored({ relationships: [orders_to_customers] }, [by_region]),
+      authored(
+        {
+          relationships: [orders_to_customers],
+          measures: [{ id: "rows", name: "Rows", table: "orders", formula: "=COUNTROWS(Orders)" }],
+        },
+        [{ ...by_region, values: [...by_region.values, { field: 1, aggregation: "MIN" }] }],
+      ),
     ),
   );
   const after = async (change: (pivot: PivotDefinition) => DocumentOp) => {
@@ -1614,10 +1620,17 @@ it("keeps Excel's data model when a pivot over it changes, unless it needs more 
     "another style": changed({ style: { name: "PivotStyleDark1" } }),
     "no grand totals": changed({ rowTotals: false, columnTotals: false }),
     "its fields on the other axis": changed({ rows: [], columns: [0] }),
+    "one value less": changed({ values: by_region.values }),
+    "a measure that the model has": changed({ values: [{ measure: "rows" }] }),
     "a filter": changed({ filters: [{ field: 0, values: ["East"] }] }),
   })) {
     expect({ edit, ...(await after(change)) }).toEqual({ edit, ...stays });
   }
+
+  expect(await after(({ id }) => ({ op: "removePivot", sheet: "data", id }))).toEqual({
+    ...stays,
+    pivot: false,
+  });
 
   // Sheetwrite can't write these into an Excel pivot over the model yet.
   const asks = { ...stays, pivot: false, lost: ["PivotTable By region over Excel's data model"] };

@@ -2,6 +2,7 @@ import type {
   ExternalLink,
   SavedQuery,
   WorkbookSnapshot,
+  XlsxSourceDataModel,
   XlsxSourceModelTable,
 } from "@sheetwrite/core";
 
@@ -52,10 +53,9 @@ export function queriesDigest(queries: readonly SavedQuery[] | undefined): strin
 }
 
 /**
- * Digest of what a kept Excel data model part must match: the data model, the saved queries,
- * and the columns and summaries that the pivots over the model need from it. A renamed worksheet
- * table changes the formulas that name it, but not Excel's model, so they count with the names
- * at import, which `tables` has.
+ * Digest of what a kept Excel data model part must match: the data model and the saved queries.
+ * What the pivots need from it is in `modelNeeds`. A renamed worksheet table changes the formulas
+ * that name it, but not Excel's model, so they count with the names at import, which `tables` has.
  */
 export function modelDigest(
   snapshot: WorkbookSnapshot,
@@ -85,23 +85,6 @@ export function modelDigest(
   const as_imported = <Entry extends { readonly formula: string }>(entries?: readonly Entry[]) =>
     entries?.map((entry) => ({ ...entry, formula: withDaxTables(entry.formula, imported_name) }));
   const model = snapshot.workbook.dataModel;
-  const needs = snapshot.sheets.flatMap((sheet) =>
-    (sheet.pivots ?? []).flatMap((pivot) => {
-      if (!("model" in pivot.source)) return [];
-      const { fields } = pivot.source.model;
-      const columns = fields.map(({ table, column }) => [
-        table,
-        column,
-        now.get(table)?.columns.find((candidate) => candidate.id === column)?.name,
-      ]);
-      const summaries = pivot.values.map((value) =>
-        "measure" in value
-          ? [value.measure]
-          : [fields[value.field]?.table, fields[value.field]?.column, value.aggregation],
-      );
-      return [...columns, ...summaries].map((need) => JSON.stringify(need));
-    }),
-  );
   return textDigest(
     JSON.stringify(
       canonical([
@@ -113,10 +96,36 @@ export function modelDigest(
             }
           : null,
         snapshot.workbook.queries ?? [],
-        [...new Set(needs)].sort(),
       ]),
     ),
   );
+}
+
+/** The columns, with their names of today, and the summaries that the pivots over the model need. */
+export function modelNeeds(snapshot: WorkbookSnapshot): XlsxSourceDataModel["needs"] {
+  const tables = new Map(
+    snapshot.sheets.flatMap((sheet) => (sheet.tables ?? []).map((table) => [table.id, table])),
+  );
+  const needs = snapshot.sheets.flatMap((sheet) =>
+    (sheet.pivots ?? []).flatMap(({ source, values }) => {
+      if (!("model" in source)) return [];
+      const fields = source.model.fields.map(({ table, column }) => {
+        const columns = tables.get(table)?.columns;
+        const name = columns?.find((candidate) => candidate.id === column)?.name;
+        return { table, column, ...(name === undefined ? {} : { name }) };
+      });
+      const summaries = values.flatMap((value) => {
+        const field = "measure" in value ? undefined : fields[value.field];
+        return field && "aggregation" in value ? [{ ...field, summary: value.aggregation }] : [];
+      });
+      return [...fields, ...summaries];
+    }),
+  );
+  return [...new Map(needs.map((need) => [modelNeedKey(need), need])).values()];
+}
+
+export function modelNeedKey(need: XlsxSourceDataModel["needs"][number]): string {
+  return JSON.stringify([need.table, need.column, need.name, need.summary]);
 }
 
 /** Fingerprint of one external link; its retained part is valid only while a link matches it. */

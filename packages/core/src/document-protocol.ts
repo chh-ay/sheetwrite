@@ -2917,6 +2917,7 @@ const KEPT_MODEL_LISTS = {
   }),
   relationships: fieldRules({ fromTable: "id", fromColumn: "id", toTable: "id", toColumn: "id" }),
   names: fieldRules({ name: "id", formula: "id", worksheetTable: "string?" }),
+  needs: fieldRules({ table: "id", column: "id", name: "string?", summary: "string?" }),
   pivots: fieldRules({ id: "id" }),
 };
 /** The longest member name and reason of an unsupported query. */

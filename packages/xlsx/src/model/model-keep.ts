@@ -9,7 +9,7 @@ import { dataModelElement, type ExcelModelTables, listedRelationships } from "..
 import { relationshipTypeMatches } from "../opc.js";
 import type { PivotReadResult } from "../pivot.js";
 import { admitPreserved } from "../preservation.js";
-import { modelDigest } from "../query-digest.js";
+import { modelDigest, modelNeeds } from "../query-digest.js";
 import type { LoadedWorkbookPackage } from "../reader-package.js";
 import type { XlsxCodecContext } from "../resources.js";
 import {
@@ -167,6 +167,7 @@ export async function keepExcelModel(
           tables: kept_tables,
           relationships,
           names,
+          needs: modelNeeds(snapshot),
           pivots: [...pivotTables.values()].flatMap(({ pivot }) =>
             "model" in pivot.source ? [{ id: pivot.id }] : [],
           ),

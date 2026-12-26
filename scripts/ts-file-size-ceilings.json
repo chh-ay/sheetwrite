@@ -26,8 +26,8 @@
     },
     {
       "file": "packages/core/src/document-protocol.ts",
-      "lines": 3916,
-      "reason": "checks the workbook's plain style, the name of a table that Excel's data model loads, and the pivots over it"
+      "lines": 3917,
+      "reason": "checks the workbook's plain style, the name of a table that Excel's data model loads, and what the pivots over it are and need"
     },
     {
       "file": "packages/core/src/interaction-sessions.ts",

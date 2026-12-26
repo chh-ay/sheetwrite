@@ -100,6 +100,7 @@ function snapshot(kept: boolean): WorkbookSnapshot {
                     ],
                     relationships: [],
                     names: [],
+                    needs: [],
                     pivots: [],
                   },
                 },
