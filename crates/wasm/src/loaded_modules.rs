@@ -16,7 +16,7 @@ extern "C" {
 /// Only the package's loader calls it, so its type is not published.
 #[wasm_bindgen(js_name = setResidentFamilies, skip_typescript)]
 pub fn set_resident_families(mask: u32) {
-    sheetwrite_engine::on_family_request(|| family_asked());
+    sheetwrite_engine::on_family_request(family_asked);
     sheetwrite_engine::set_resident_families(mask)
 }
 
