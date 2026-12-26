@@ -20,8 +20,7 @@ mod waves;
 
 pub(super) use run_spill::SpillResult;
 pub(crate) use wave_state::Waves;
-pub(super) use waves::spill_cells;
-pub(super) use waves::PendingAnchor;
+pub(super) use waves::{spill_cells, PendingAnchor};
 
 /// What the cell of a circular formula holds during a pass, and after it.
 const CIRCULAR_MARK: (u8, u64) = (KIND_ERROR, FormulaError::CIRCULAR_PAYLOAD);
@@ -233,6 +232,9 @@ impl CellStore {
         let mut seeds: Vec<SheetHandle> = SheetHandle::enumerate(self.sheets.iter())
             .filter_map(|(sheet, data)| data.formulas.has_dirty().then_some(sheet))
             .collect();
+        if seeds.is_empty() && !self.has_waiting_pivots() {
+            return;
+        }
 
         if !seeds.is_empty() {
             seeds.extend(

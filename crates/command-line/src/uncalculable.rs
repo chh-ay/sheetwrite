@@ -207,12 +207,12 @@ fn unread_content(workbook: &WorkbookFile, called_functions: &FxHashSet<String>)
             .find(|known| known.message == content.message)
         {
             Some(known) => {
-                known.count = known.count.saturating_add(content.count.unwrap_or(1));
+                known.count = known.count.saturating_add(content.count);
                 known.sheet_names.extend(sheet_name);
             }
             None => found.push(UnreadContent {
                 message: &content.message,
-                count: content.count.unwrap_or(1),
+                count: content.count,
                 sheet_names: sheet_name.into_iter().collect(),
             }),
         }

@@ -8,20 +8,14 @@ use std::fmt;
 use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Row};
 use sheetwrite_document::{BlockSize, FileProblems, Problem};
 
-pub use self::changed_cells::CellChange;
-pub use self::changed_cells::NewContent;
+pub use self::changed_cells::{CellChange, NewContent};
 use self::filled_columns::FilledColumns;
 pub use self::tiles::PlacedBlock;
 use self::tiles::{Formula, Tiles, Value};
-pub(crate) use self::written_cell::write_cell;
-pub(crate) use self::written_cell::write_end_tag;
-pub(crate) use self::written_cell::write_row_tag;
-pub(crate) use self::written_cell::write_value;
-pub use self::written_cell::ErrorReason;
-pub use self::written_cell::SpillObstacle;
-pub use self::written_cell::WrittenCell;
-pub use self::written_cell::WrittenFormula;
-pub use self::written_cell::WrittenValue;
+pub(crate) use self::written_cell::{write_cell, write_end_tag, write_row_tag, write_value};
+pub use self::written_cell::{
+    ErrorReason, SpillObstacle, WrittenCell, WrittenFormula, WrittenValue,
+};
 use crate::active_filter::{filter_area, has_condition};
 use crate::address::{parse_area, parse_cell};
 use crate::columns::{read_columns, ColumnSettings};

@@ -100,6 +100,11 @@ pub(crate) enum ObjectMove<'a> {
 }
 
 impl CellStore {
+    pub(crate) fn has_spill_holders(&self) -> bool {
+        let objects = self.objects.document.objects();
+        objects.has(ObjectType::SpillHolder)
+    }
+
     /// The formulas with a [`sheetwrite_document::SpillHolder`], and the cells that
     /// have one but no formula any more, each once.
     pub(crate) fn spill_holders(&self) -> (FormulaBits, Vec<AbsCellKey>) {
@@ -387,7 +392,7 @@ pub fn object_changes_after_edit(changes: &str, sheet_id: &str, edit: &[u32]) ->
 
 impl CellStore {
     /// The references in a rule's formula, read the way they follow moved cells.
-    pub(super) const fn object_formulas(&self) -> ObjectFormulas<'_> {
+    pub(crate) const fn object_formulas(&self) -> ObjectFormulas<'_> {
         ObjectFormulas { tabs: &self.tabs }
     }
 }

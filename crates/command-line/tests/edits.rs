@@ -9,10 +9,9 @@ mod support;
 #[path = "edits/files.rs"]
 mod files;
 
-use std::fs;
-use std::io;
 use std::path::PathBuf;
 use std::process::Command;
+use std::{fs, io};
 
 use serde_json::{json, Value};
 

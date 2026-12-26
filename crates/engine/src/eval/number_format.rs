@@ -11,11 +11,11 @@ use super::number_locale::Shown;
 use crate::convert::{i32_from_usize, usize_from_u32};
 use crate::float_text::rounded_digits;
 use crate::types::FormulaError;
+use render::render;
+use section_choice::{section_for, Choice};
 
 mod render;
 mod section_choice;
-use render::render;
-use section_choice::{section_for, Choice};
 
 const SIGNIFICANT_DIGITS: u32 = 15;
 /// In this range of decimal exponents General writes plain decimals, and scientific form otherwise.

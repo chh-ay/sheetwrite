@@ -135,10 +135,6 @@ impl CsvImport {
     /// `limits` holds the most rows, columns, bytes of a field and cells;
     /// `leaves_out_rows` ends the read at the most rows instead of failing.
     #[wasm_bindgen(constructor)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the settings as plain arguments, without building an object for one call per file"
-    )]
     pub fn new(
         delimiter: u8,
         encoding: u8,
@@ -436,7 +432,6 @@ impl CsvExport {
     /// `CellStore.findTextsFormats`; `undefined` when it is malformed.
     #[wasm_bindgen(js_name = create)]
     #[expect(
-        clippy::too_many_arguments,
         clippy::fn_params_excessive_bools,
         reason = "a WebAssembly export: JavaScript passes the settings as plain arguments, without building an object for one call per file"
     )]

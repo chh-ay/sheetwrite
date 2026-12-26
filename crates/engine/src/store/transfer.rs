@@ -4,8 +4,7 @@ use super::*;
 use sheetwrite_document::{from_json, style_problem, to_json};
 
 use crate::calc::NamedRangeRef;
-use crate::transfer::Writer;
-use crate::transfer::{Reader, TransferResult, TransferSource};
+use crate::transfer::{Reader, TransferResult, TransferSource, Writer};
 use crate::types::{CellRange, ReadSet};
 
 const STORE_TAG: u32 = 0x3352_4d53;
@@ -363,8 +362,7 @@ impl CellStore {
             keeps_spill_holders: _,
             spill_holder_changes: _,
             bindings: _, // `write_defined_names` below; the tables are among the objects
-            undo_record: _, // only open inside an edit
-            unsaved_before: _, // likewise
+            unsaved_before: _, // only open inside an edit
             // Rebuilt when needed.
             formula_results: _,
             text_users: _,

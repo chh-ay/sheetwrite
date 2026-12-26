@@ -72,7 +72,7 @@ If the workflow starts before these steps, its first job stops before any packag
 
 Before a release, two local checks repeat the release path on your machine. `bun run release:verify` builds the canonical tarballs into `test-results/release-artifacts` (or, with `-- --artifacts <directory>`, verifies tarballs built before), and then runs the dependency audit, the packed and bundler consumers and the size report against them. `bun run release:audit` verifies the tarballs already in `test-results/release-artifacts`, runs only the dependency audit, and writes its evidence to `test-results/dependency-audit`.
 
-Benchmark baselines and delivery-size budgets are reviewed evidence, not knobs for making a regression pass. Change a baseline only in a standalone, measured review that records the reason; never weaken correctness sentinels. The engine's delivery-size budgets in `scripts/size-budgets.json` are develop's CI-measured sizes plus a fixed 8,192-byte headroom that pull requests share: a pull request doesn't edit the file and states its Brotli change in its description, and after each merge batch that used headroom a separate pull request resets the budgets so the headroom comes back ([Performance conventions](docs/contributing/rust.md#performance-conventions)). Coverage is gated only by aggregate per-language floors in `scripts/coverage-thresholds.json`, over every runtime source file that the tests load. The TypeScript line floor is 86%, down from 87% since the stable error message ids (#1572): each id and its text are written at the throw site, and the formatter wraps about 380 throws in error branches that no test reaches over several lines, so about 900 more lines count as uncovered without any existing code losing its tests.
+Benchmark baselines and delivery-size budgets are reviewed evidence, not knobs for making a regression pass. Change a baseline only in a standalone, measured review that records the reason; never weaken correctness sentinels. The engine's delivery-size budgets in `scripts/size-budgets.json` are develop's CI-measured sizes plus a fixed 8,192-byte headroom that pull requests share: a pull request states its Brotli change in its description, and one that breaks a budget raises that one by its own need and says what the bytes buy ([Performance conventions](docs/contributing/rust.md#performance-conventions)). Coverage is gated only by aggregate per-language floors in `scripts/coverage-thresholds.json`, over every runtime source file that the tests load. The TypeScript line floor is 86%, down from 87% since the stable error message ids (#1572): each id and its text are written at the throw site, and the formatter wraps about 380 throws in error branches that no test reaches over several lines, so about 900 more lines count as uncovered without any existing code losing its tests.
 
 The landing page's first-load size comes from the committed `scripts/size-report.json`. It is release evidence: the package size history pull request that publication opens refreshes it from the CI run of the published commit, so pull requests do not commit it.
 
@@ -87,13 +87,13 @@ Behavior that only desktop Excel can confirm is listed in [Excel checks](docs/co
 
 A TypeScript source file under `packages/*/src` has at most 1,500 lines, as a
 Rust one does. The files over it when the rule came in are listed under
-`ceilings` in `scripts/ts-file-size-ceilings.json`, and the list never gains a
-file (`bun scripts/check-ts-file-size.ts`, part of `bun run lint`). A listed
+`ceilings` in `scripts/ts-file-size-ceilings.json`, each rounded up to the next
+100 lines, and the list never gains a file (`bun scripts/check-ts-file-size.ts`, part of `bun run lint`). A listed
 file may grow only with an entry under `raises`: the file, its new ceiling and
 a one-line reason. The pull request states the raise and its reason, and the
 lead approves it; a growth without one fails. Pull requests never edit
 `ceilings`; one `bun scripts/check-ts-file-size.ts --update` after each merge
-batch sets each ceiling to the file's size then and clears the raises.
+batch sets each ceiling from the file's size then and clears the raises.
 
 Three rules the formatters cannot check, besides [Comments](#comments):
 
