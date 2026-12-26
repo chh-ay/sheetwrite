@@ -615,12 +615,13 @@ impl CellStore {
             }
             // No part of an array is a reference.
             Argument::Array(parts) => {
-                let refused = vec![Value::Error(FormulaError::Value); parts.cell_count()];
-                let values = EvalMatrix::new(parts.rows, parts.columns, refused);
-                Some(LiftedOperand::of(Operand::Array(values)))
+                let size = parts.cells().size();
+                let refused = ReferenceList::failed(size, FormulaError::Value);
+                Some(LiftedOperand::listing(refused))
             }
-            Argument::Value(error @ Value::Error(_)) => {
-                Some(LiftedOperand::of(Operand::Scalar(error)))
+            Argument::Value(Value::Error(error)) => {
+                let failed = ReferenceList::failed(Extent::CELL, error);
+                Some(LiftedOperand::listing(failed))
             }
             Argument::Reference(Reference::Union(_))
             | Argument::Value(Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank) => {

@@ -8,7 +8,7 @@ use crate::convert::usize_from_u32;
 use crate::eval::index::index_selects_whole_axis;
 use crate::eval::lift::reads_first_cell;
 use crate::eval::matrix::range_from_ast;
-use crate::eval::reference_list::reference_list_shape;
+use crate::eval::reference_list::{may_be_reference_list, reference_list_shape};
 use crate::eval::shape::Extent;
 
 pub(crate) use crate::eval::analysis::lambda::Shapes;
@@ -118,6 +118,13 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
             .first()
             .is_some_and(|reference| gives_list(*func, reference, _shapes)),
         Ast::Func(Func::Index, arguments, _) if index_selects_whole_axis(arguments) => true,
+        Ast::Func(Func::Index, arguments, _)
+            if arguments
+                .first()
+                .is_some_and(|source| may_be_reference_list(source, _shapes)) =>
+        {
+            true
+        }
         Ast::Func(func @ Func::XLookup, arguments, _) => {
             xlookup_returns_array(arguments, _shapes)
                 || crate::eval::lift::lifts(*func, arguments, _shapes)
@@ -297,6 +304,14 @@ pub(crate) fn call_shape(func: Func, arguments: &[Ast]) -> Shape {
         | Func::Switch
         | Func::Choose => Shape::any(arguments.iter().map(node_shape)),
         Func::Index if index_selects_whole_axis(arguments) => Shape::Array,
+        // The reference picked out of a list can have several cells.
+        Func::Index => Shape::any(
+            arguments
+                .first()
+                .map(reference_list_shape)
+                .into_iter()
+                .chain([lifted_args_shape(func, arguments)]),
+        ),
         // An edit can change how many rows the range has.
         Func::ToNumber | Func::ToText if reads_first_cell(func, arguments) => {
             Shape::any(arguments.iter().map(reference_list_shape))

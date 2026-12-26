@@ -573,8 +573,15 @@ impl CellStore {
                 return self.selected_reference(call, reference, at, pass);
             }
             Argument::References(list) => {
-                let chosen = with_source(&list.places().into_node());
-                return list.chosen(self.eval_computed(&chosen, at, pass));
+                let places = with_source(&list.places().into_node());
+                let chosen = list.chosen(self.eval_computed(&places, at, pass));
+                // `INDEX(list,2,1)` is the reference, `INDEX(list,2)` a list of it.
+                return match chosen {
+                    Argument::Reference(Reference::Range(range)) if call.arguments.len() == 2 => {
+                        Argument::References(ReferenceList::one(range))
+                    }
+                    picked => picked,
+                };
             }
             // `DROP(INDEX(A1:A3,9),1)` is INDEX's #REF!.
             Argument::Value(Value::Error(error)) if !has_several_positions => {

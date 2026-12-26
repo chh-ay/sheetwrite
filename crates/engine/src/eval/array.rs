@@ -30,7 +30,7 @@ use super::matrix::{
 };
 use super::range_view::ValueRows;
 use super::reference::{is_runtime_reference, is_single_cell, RewriteAt, RewriteScope};
-use super::reference_list::{lists_references, takes_reference_list};
+use super::reference_list::{lists_references, picks_reference, takes_reference_list};
 use super::shape::Extent;
 use super::value::{bool_from_value, number_from_value};
 use super::{EvalAt, EvalPass};
@@ -305,7 +305,8 @@ impl CellStore {
                 return self.eval_array(&range, sheet, pass, depth);
             }
             Ast::Func(func, arguments, _)
-                if lists_references(*func, arguments, pass.shapes(self.name_scope(sheet))) =>
+                if lists_references(*func, arguments, pass.shapes(self.name_scope(sheet)))
+                    || picks_reference(*func, arguments, pass.shapes(self.name_scope(sheet))) =>
             {
                 let at = EvalAt::new(sheet, depth + 1);
                 let listed = self.eval_argument(ast, at, pass);

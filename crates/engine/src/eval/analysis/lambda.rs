@@ -725,15 +725,20 @@ impl Drop for OpenCall<'_, '_, '_> {
 struct HelperSource {
     matrix: EvalMatrix,
     range: Source,
-    /// What each entry of a list of references passes on: the reference itself, while
-    /// `matrix` has only its first cell.
-    entries: Option<Vec<Slot>>,
+    list: Option<PassedList>,
+}
+
+/// A list of references, of which BYROW passes a line on, and MAP the cells of each
+/// entry.
+struct PassedList {
+    references: ReferenceList,
+    entries: Vec<Slot>,
 }
 
 impl HelperSource {
     fn element(&self, index: usize) -> Slot {
-        if let Some(entries) = &self.entries {
-            return entries[index].clone();
+        if let Some(list) = &self.list {
+            return list.entries[index].clone();
         }
 
         let source = self.range.map(|range| {
@@ -846,7 +851,7 @@ impl<'a, 'p> Context<'a, 'p> {
         let one_value = |value| HelperSource {
             matrix: EvalMatrix::new(1, 1, vec![value]),
             range: None,
-            entries: None,
+            list: None,
         };
 
         match evaluated {
@@ -860,7 +865,7 @@ impl<'a, 'p> Context<'a, 'p> {
                         .store
                         .eval_range_matrix(range, self.pass, self.depth + 1)?,
                     range: Some(range),
-                    entries: None,
+                    list: None,
                 })
             }
             Argument::References(list) => {
@@ -871,15 +876,18 @@ impl<'a, 'p> Context<'a, 'p> {
                 let passed = entries.collect::<FormulaResult<_>>()?;
 
                 Ok(HelperSource {
-                    matrix: self.store.first_cells(&list, at, self.pass),
+                    matrix: list.values(),
                     range: None,
-                    entries: Some(passed),
+                    list: Some(PassedList {
+                        references: list,
+                        entries: passed,
+                    }),
                 })
             }
             Argument::Array(matrix) => Ok(HelperSource {
                 matrix,
                 range: None,
-                entries: None,
+                list: None,
             }),
             Argument::Value(Value::Error(error)) => Err(error),
             Argument::Value(value) => Ok(one_value(value)),
@@ -1329,7 +1337,7 @@ fn by_line(
     let HelperSource {
         matrix: array,
         range,
-        ..
+        list,
     } = context.source(&arguments[0])?;
     let count = if by_row { array.rows } else { array.columns };
     let callee = context.callee(&arguments[1])?;
@@ -1355,6 +1363,12 @@ fn by_line(
     let mut line = line_at(0);
     let mut call = context.open(callee, 1)?;
     for index in 0..count {
+        if let Some(passed) = &list {
+            let entries = passed.references.line(index, by_row);
+            values.push(call.value([Slot::References(entries)])?);
+            continue;
+        }
+
         // A line that the last call didn't keep takes the next values.
         match Rc::get_mut(&mut line).and_then(EvalMatrix::short_values_mut) {
             _ if index == 0 => {}

@@ -11,7 +11,7 @@ use crate::types::{CellRange, FormulaError, FormulaResult, Value};
 
 use super::argument::{can_be_reference, Argument, Reference, ReferenceCall};
 use super::array::{ast_produces_array, node_shape, Shapes};
-use super::lift::{common_shape, element_args, literal};
+use super::lift::{common_shape, element_args};
 use super::matrix::EvalMatrix;
 use super::operators::Operand;
 use super::reference::reference_ast;
@@ -35,6 +35,14 @@ impl ReferenceList {
         Self {
             size: Extent::CELL,
             entries: Rc::from([Ok(range)]),
+        }
+    }
+
+    /// A list of `size` without any cells.
+    pub(super) fn failed(size: Extent, error: FormulaError) -> Self {
+        Self {
+            size,
+            entries: std::iter::repeat_n(Err(error), size.cells()).collect(),
         }
     }
 
@@ -83,16 +91,32 @@ impl ReferenceList {
 
     /// The argument that stands for the entry at `place`, one of [`Self::places`].
     pub(super) fn entry_node(&self, place: &Value) -> Ast {
-        let Value::Number(number) = place else {
-            return literal(place);
+        let entry = match place {
+            Value::Number(number) => self.entries[*number as usize],
+            // Outside a list that is shorter than another argument.
+            Value::Error(error) => Err(*error),
+            Value::Text(_) | Value::Bool(_) | Value::Blank => Err(FormulaError::Value),
         };
-        match self.entries[*number as usize] {
-            Ok(range) => reference_ast(range),
-            Err(error) => Ast::Error(error),
+        entry.map_or_else(Ast::Error, reference_ast)
+    }
+
+    /// The entries of one row or column, which BYROW and BYCOL pass on.
+    pub(super) fn line(&self, index: usize, by_row: bool) -> Self {
+        let Extent { rows, columns } = self.size;
+        let (size, first, step) = if by_row {
+            (Extent { rows: 1, columns }, index * columns, 1)
+        } else {
+            (Extent { rows, columns: 1 }, index, columns)
+        };
+        let line = self.entries.iter().skip(first).step_by(step);
+
+        Self {
+            size,
+            entries: line.take(size.cells()).copied().collect(),
         }
     }
 
-    /// The entries that `INDEX(list,1)` or `TAKE(list,1)` picks, from what the same
+    /// The entries that `INDEX(list,0,1)` or `TAKE(list,1)` picks, from what the same
     /// call gives for [`Self::places`].
     pub(super) fn chosen(&self, picked: Argument) -> Argument {
         let entry = |place: &Value| match place {
@@ -138,12 +162,34 @@ fn listing_arguments(func: Func, arguments: &[Ast]) -> Option<(Option<&Ast>, &[A
     }
 }
 
+/// The arguments of INDEX and XLOOKUP of which an array gives several values, though
+/// one position gives a reference.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other function gives the same for one position and for several"
+)]
+fn value_positions(func: Func, arguments: &[Ast]) -> &[Ast] {
+    match func {
+        Func::Index => arguments.get(1..).unwrap_or_default(),
+        Func::XLookup => arguments.get(..1).unwrap_or_default(),
+        _ => &[],
+    }
+}
+
 /// Whether a call of `func` works out one reference for each entry of an array.
 pub(super) fn lists_references(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
     has_several_positions(func, arguments, shapes)
         && listing_arguments(func, arguments)
             .and_then(|(source, _)| source)
             .is_none_or(|start| can_be_reference(start, shapes.names()))
+}
+
+/// Whether a call of `func` is INDEX of what may be a list of references.
+pub(super) fn picks_reference(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
+    func == Func::Index
+        && arguments.first().is_some_and(|source| {
+            may_be_reference_list(source, shapes) && can_be_reference(source, shapes.names())
+        })
 }
 
 /// Whether a call of `func` gives something for each entry of an array: references,
@@ -157,8 +203,9 @@ fn has_several_positions(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> b
     })
 }
 
-/// Whether `ast` may stand for a list of references, or of the parts of an array,
-/// which a function that takes references refuses one by one. `false` is certain.
+/// Whether `ast` may stand for a list of references, or for values in the place of
+/// one, which a function that takes references refuses one by one:
+/// `COUNTIF(INDEX(A1:A4,{4;1}),4)` is `#VALUE!` twice. `false` is certain.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node is one reference, or gives values"
@@ -182,7 +229,12 @@ pub(super) fn may_be_reference_list(ast: &Ast, shapes: Shapes<'_>) -> bool {
         Ast::Func(Func::Let | Func::If | Func::Ifs | Func::Switch | Func::Choose, arguments, _) => {
             any(arguments)
         }
-        Ast::Func(func, arguments, _) => has_several_positions(*func, arguments, shapes),
+        Ast::Func(func, arguments, _) => {
+            has_several_positions(*func, arguments, shapes)
+                || value_positions(*func, arguments)
+                    .iter()
+                    .any(|position| ast_produces_array(position, shapes))
+        }
         _ => false,
     }
 }
@@ -212,7 +264,7 @@ pub(super) fn reference_list_shape(ast: &Ast) -> Shape {
                     .into_iter()
                     .chain(positions.iter().map(node_shape)),
             ),
-            None => Shape::Scalar,
+            None => Shape::any(value_positions(*func, arguments).iter().map(node_shape)),
         },
         _ => Shape::Scalar,
     }
