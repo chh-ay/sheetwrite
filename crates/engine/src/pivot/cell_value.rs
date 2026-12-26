@@ -3,8 +3,8 @@
 
 use super::layout::{same_item, Form, Level, Line, LineKind, PivotLayout, ROOT_LEVEL};
 use super::{
-    caption_text, field_name, PivotCache, BLANK_CAPTION, COLUMN_LABELS_CAPTION, GRAND_TOTAL_LABEL,
-    ROW_LABELS_CAPTION,
+    caption_text, field_name, PivotCache, PivotFilter, ShownChoice, BLANK_CAPTION,
+    COLUMN_LABELS_CAPTION, GRAND_TOTAL_LABEL, ROW_LABELS_CAPTION,
 };
 use crate::convert::usize_from_u32;
 use crate::eval::analysis::grouping::TOTAL_LABEL;
@@ -33,20 +33,17 @@ impl PivotCache {
 
     /// The row after the last filter is blank.
     pub(super) fn page_cell(&self, layout: &PivotLayout, row: usize, column: usize) -> Value {
-        let Some(&index) = layout.pages.get(row) else {
+        let Some(&field) = layout.pages.get(row) else {
             return Value::Blank;
         };
-        let filter = &self.definition.filters[index];
         match column {
-            0 => self.field_caption(filter.field),
-            1 if self.page_misses.get(row).copied().unwrap_or(0) == 0 => {
-                Value::text(ALL_ITEMS_CAPTION)
-            }
-            1 => match filter.keep.as_slice() {
-                [item] => self.item_caption(filter.field, item, || {
-                    super::item_label(&self.groups, self.source_width, filter.field, item.clone())
+            0 => self.field_caption(field),
+            1 => match self.definition.filter_on(field).map(PivotFilter::shown_as) {
+                None | Some(ShownChoice::All) => Value::text(ALL_ITEMS_CAPTION),
+                Some(ShownChoice::One(item)) => self.item_caption(field, item, || {
+                    super::item_label(&self.groups, self.source_width, field, item.clone())
                 }),
-                _ => Value::text(MULTIPLE_ITEMS_CAPTION),
+                Some(ShownChoice::Several) => Value::text(MULTIPLE_ITEMS_CAPTION),
             },
             _ => Value::Blank,
         }

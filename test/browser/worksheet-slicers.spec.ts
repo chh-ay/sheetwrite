@@ -118,7 +118,7 @@ test("filters the pivot from a slicer button, adds an item with Ctrl+click and c
 
   const kept = () =>
     page.evaluate(
-      (sheet) => window.__sheetwriteAnalysisGrid?.getPivots(sheet)[0]?.filters?.[0]?.values.length,
+      (sheet) => window.__sheetwriteAnalysisGrid?.getPivots(sheet)[0]?.filters?.[0]?.only?.length,
       SUMMARY,
     );
   await items.nth(0).click();

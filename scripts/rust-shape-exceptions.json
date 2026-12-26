@@ -1,7 +1,7 @@
 {
   "lines": {
     "crates/engine/src/cells/paged.rs": 1957,
-    "crates/engine/src/pivot.rs": 2822,
+    "crates/engine/src/pivot.rs": 2562,
     "crates/engine/src/store/names.rs": 1715,
     "crates/engine/src/store/pivot_tests.rs": 912,
     "crates/engine/src/store/pivots.rs": 1774
@@ -194,7 +194,7 @@
     "crates/engine/src/pivot/cell_path.rs": 5,
     "crates/engine/src/pivot/cell_value.rs": 3,
     "crates/engine/src/pivot/grouping.rs": 4,
-    "crates/engine/src/pivot/layout.rs": 5,
+    "crates/engine/src/pivot/layout.rs": 4,
     "crates/engine/src/pivot/show_as.rs": 12,
     "crates/engine/src/query.rs": 2,
     "crates/engine/src/query/distinct.rs": 5,
