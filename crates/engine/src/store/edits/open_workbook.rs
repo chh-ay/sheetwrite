@@ -161,11 +161,8 @@ impl ProtectedWorkbook for OpenWorkbook<'_> {
                     |cells: &&SheetArea| store.tabs.with_id(&cells.sheet_id) == Some(sheet);
                 let own = areas.iter().filter(is_here).map(|cells| cells.area);
                 let asked: AreaIndex = own.collect();
-                let is_asked = |(row, column)| {
-                    let cell = area_between((row, column), (row, column));
-                    cell.is_some_and(|area| asked.meeting(area).next().is_some())
-                };
-                data.formulas.keys().any(is_asked)
+                let mut formulas = data.formulas.keys().filter_map(|at| area_between(at, at));
+                formulas.any(|cell| asked.meeting(cell).next().is_some())
                     || asked
                         .all()
                         .any(|area| store.spills_over(sheet, area).next().is_some())

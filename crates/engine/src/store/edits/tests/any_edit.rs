@@ -121,7 +121,11 @@ impl Random {
                 } else {
                     let row = self.below(10) + 1;
                     let column = self.one_of(&COLUMNS);
-                    let line = [row.to_string(), column.to_owned()].swap_remove(self.below(2));
+                    let line = if self.below(2) == 0 {
+                        row.to_string()
+                    } else {
+                        column.to_owned()
+                    };
                     let mode = r#""destinationMode":"insert""#;
                     format!(r#""source":"Data!{line}:{line}","startCell":"{cell}",{mode}"#)
                 }
