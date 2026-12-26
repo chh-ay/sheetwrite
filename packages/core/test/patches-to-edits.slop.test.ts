@@ -256,7 +256,10 @@ const KINDS: Record<string, Make> = {
     const range = area(below, sheet);
     const other = sheet.id === "a" ? "b" : "a";
     const to = { sheet: below(3) === 0 ? other : sheet.id, row: below(LINES_MIN), col: below(2) };
-    return [{ op: "moveCells", range, to }];
+    const { row, col } = range.start;
+    // The grid doesn't cut cells to where they are.
+    const stays = to.sheet === sheet.id && to.row === row && to.col === col;
+    return stays ? [] : [{ op: "moveCells", range, to }];
   },
   addRows: (below, { id: sheet, rowCount }) => [
     { op: "addRows", sheet, at: below(rowCount), count: 1 + below(2) },
