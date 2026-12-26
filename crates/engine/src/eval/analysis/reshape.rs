@@ -1,3 +1,4 @@
+use super::super::argument::Argument;
 use super::super::array::sort_keys::order_by_keys;
 use super::super::array::{ast_produces_array, Shapes};
 use super::super::calc_reason::CalcReason;
@@ -293,6 +294,12 @@ impl Evaluation<'_, '_> {
             self.store
                 .eval_ast(ast, self.sheet, self.pass, self.depth + 1),
         )
+    }
+
+    fn is_reference(&mut self, index: usize) -> bool {
+        let at = EvalAt::new(self.sheet, self.depth + 1);
+        let argument = self.store.eval_argument(&self.args[index], at, self.pass);
+        matches!(argument, Argument::Reference(_))
     }
 
     /// A computed error is the result; an error in a cell or an array, and the
@@ -676,12 +683,17 @@ fn wrap(
     Ok(EvalMatrix::new(rows, columns, values.values))
 }
 
-/// Returns the source size when omitted or blank, and `#VALUE!` below it.
-fn expand_size(value: Option<Value>, source: usize) -> Result<usize, FormulaError> {
-    let Some(given) = value else {
+/// Returns the source size when omitted, and `#VALUE!` below it. An empty cell is 0, but an empty
+/// value counts as omitted: `EXPAND(A1:B3,IF(TRUE,),2)` is `A1:B3`.
+fn expand_size(
+    evaluation: &mut Evaluation<'_, '_>,
+    index: usize,
+    source: usize,
+) -> Result<usize, FormulaError> {
+    let Some(given) = evaluation.scalar(index) else {
         return Ok(source);
     };
-    if matches!(given, Value::Blank) {
+    if matches!(given, Value::Blank) && !evaluation.is_reference(index) {
         return Ok(source);
     }
     let requested = number_from_value(&given)?.trunc();
@@ -709,8 +721,8 @@ fn expand(
         return Err(error);
     }
 
-    let rows = expand_size(evaluation.scalar(1), source.rows)?;
-    let columns = expand_size(evaluation.scalar(2), source.columns)?;
+    let rows = expand_size(evaluation, 1, source.rows)?;
+    let columns = expand_size(evaluation, 2, source.columns)?;
     EvalMatrix::validate_shape(rows, columns, 1, inputs.bytes)?;
     // Unlike the pad of WRAPROWS, one left empty is an empty value.
     let pad = match evaluation.args.get(3) {

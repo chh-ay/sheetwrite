@@ -61,9 +61,12 @@ impl EvalMatrix {
     /// One value from a call that could have given an array, such as `IFERROR(A1,B1:B4)`. Excel
     /// reads it as typed, unlike the array `{1}`.
     pub(super) fn one_value(value: Value) -> Self {
-        let mut matrix = Self::new(1, 1, vec![value]);
-        matrix.is_one_value = true;
-        matrix
+        Self::new(1, 1, vec![value]).as_one_value(true)
+    }
+
+    pub(super) const fn as_one_value(mut self, is_one_value: bool) -> Self {
+        self.is_one_value = is_one_value;
+        self
     }
 
     pub(super) const fn is_one_value(&self) -> bool {

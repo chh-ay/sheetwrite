@@ -586,7 +586,8 @@ impl CellStore {
             Ok(value)
         })?;
 
-        Ok(result.into())
+        let of_single_values = operands.iter().flatten().all(Operand::is_one_value);
+        Ok(EvalMatrix::from(result).as_one_value(of_single_values))
     }
 
     /// The call for one element, its cost added to `steps`.
