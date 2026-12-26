@@ -6,12 +6,12 @@ use std::sync::LazyLock;
 use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal,
-    DocumentObject, EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit,
+    DocumentObject, EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit, Font,
     Formula, FormulaReference, FormulaReferences, FrozenPanes, LockState, NewIds, NoOrder,
-    NoTyping, ObjectChanges, ObjectId, ObjectKey, Permissions, ProtectedRange, ProtectedWorkbook,
-    RowOrder, RowsToRemove, RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId, SheetKind,
-    SheetName, SheetProtection, SheetVisibility, SortKeys, Style, StyleRuns, Tab, Table, Tabs,
-    TriedCell, TypedCells, UndoList, ValidationRule,
+    NoTyping, ObjectChanges, ObjectId, ObjectKey, ObjectType, Permissions, ProtectedRange,
+    ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SettingsChange, SheetArea,
+    SheetId, SheetKind, SheetName, SheetProtection, SheetVisibility, SortKeys, Style, StyleRuns,
+    Tab, Table, Tabs, TriedCell, TypedCells, UndoList,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -151,6 +151,10 @@ impl EditedWorkbook for FileEdits<'_> {
         FrozenPanes::default()
     }
 
+    fn plain_font(&self) -> Font {
+        Font::default()
+    }
+
     fn has_settings(&self, _sheet_id: &SheetId, _change: &SettingsChange) -> bool {
         false
     }
@@ -167,7 +171,12 @@ impl EditedWorkbook for FileEdits<'_> {
 
     /// The reader doesn't give them yet either, and `edit` says so. Without them, nothing asks for
     /// the values below.
-    fn validation_rules(&self, _sheet_id: &SheetId, _areas: &[Area]) -> Vec<ValidationRule> {
+    fn objects_on(
+        &self,
+        _sheet_id: &SheetId,
+        _object_type: ObjectType,
+        _areas: &[Area],
+    ) -> Vec<DocumentObject> {
         Vec::new()
     }
 
@@ -253,18 +262,18 @@ impl EditedWorkbook for FileEdits<'_> {
         })
     }
 
+    fn first_content(&self, area: &SheetArea) -> Option<CellPos> {
+        let sheet = self.0.sheet_with_id(&area.sheet_id)?;
+        let places = sheet.cells_in(area.area).map(|(at, _)| at);
+        places.min_by_key(|at| (at.row, at.col))
+    }
+
     fn sorted_rows(&self, _rows: &SheetArea, _keys: &SortKeys) -> Result<RowOrder, NoOrder> {
         Err(NoOrder::NotHere)
     }
 
     fn has_nothing(&self, area: &SheetArea) -> bool {
-        self.is_blank(area)
-    }
-
-    fn is_blank(&self, area: &SheetArea) -> bool {
-        self.0
-            .sheet_with_id(&area.sheet_id)
-            .is_none_or(|sheet| sheet.cells_in(area.area).next().is_none())
+        self.first_content(area).is_none()
     }
 
     fn formula_at<'t>(

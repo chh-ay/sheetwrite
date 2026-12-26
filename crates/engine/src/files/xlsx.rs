@@ -432,11 +432,7 @@ impl LoadedWorkbook {
         widen(store, last_columns);
 
         for (content, handle) in contents.into_iter().zip(handles) {
-            let attached = content.attach(store, *handle, &loaded_styles);
-            attached.map_err(|refusal| {
-                let name = store.tabs.names()[*handle].clone();
-                ImportError::Sheet(name, refusal)
-            })?;
+            content.attach(store, *handle, &loaded_styles)?;
         }
 
         for (loaded, handle) in formulas.into_iter().zip(handles) {

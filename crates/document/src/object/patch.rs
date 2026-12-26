@@ -33,7 +33,7 @@ impl ObjectPatch {
         Ok(Self::new(scope, read.record.into(), read.fields))
     }
 
-    pub(crate) fn new(scope: ObjectScope, whole: SharedObject, changed: ChangedFields) -> Self {
+    fn new(scope: ObjectScope, whole: SharedObject, changed: ChangedFields) -> Self {
         let fields = whole.with_dependent_fields(changed);
 
         Self {
@@ -41,6 +41,16 @@ impl ObjectPatch {
             whole,
             fields,
         }
+    }
+
+    /// What makes `from` into `to`, which can be nothing. `None` for objects of two types.
+    pub(crate) fn between(
+        scope: ObjectScope,
+        from: &DocumentObject,
+        to: SharedObject,
+    ) -> Option<Self> {
+        let changed = to.fields_unlike(from)?;
+        Some(Self::new(scope, to, changed))
     }
 
     #[must_use]
@@ -58,6 +68,10 @@ impl ObjectPatch {
         &self.whole
     }
 
+    pub(crate) fn is_empty(&self) -> bool {
+        self.fields.is_empty()
+    }
+
     pub(crate) fn changes_nothing_in(&self, object: &DocumentObject) -> bool {
         *self.whole == *object
     }
@@ -65,6 +79,11 @@ impl ObjectPatch {
     /// `None` when a list would have too many entries, and for an object of another type.
     pub(crate) fn applied_to(&self, object: &DocumentObject) -> Option<DocumentObject> {
         object.with_fields_of(&self.whole, &self.fields)
+    }
+
+    /// Whether it says on which cells the object is.
+    pub(crate) fn has_its_place(&self) -> bool {
+        self.whole.have_its_place(&self.fields)
     }
 
     /// The same patch, for an object that has moved.

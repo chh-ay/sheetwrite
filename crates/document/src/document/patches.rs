@@ -56,13 +56,13 @@ impl Document {
             let Some((before, now)) = replaced.zip(self.objects.shared(&key)) else {
                 continue;
             };
-            let Some(changed) = before.fields_unlike(now) else {
+            let Some(patch) = ObjectPatch::between(key.scope.clone(), now, before) else {
                 continue;
             };
 
             undo.remove(&key);
-            if !changed.is_empty() {
-                patches.push(ObjectPatch::new(key.scope, before, changed));
+            if !patch.is_empty() {
+                patches.push(patch);
             }
         }
 

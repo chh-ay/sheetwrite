@@ -42,20 +42,24 @@ impl ChangedFields {
         self.0.iter().all(|change| *change == FieldChange::Nothing)
     }
 
-    /// The fields of `together` change as a whole when one of them changes at all. `names`
+    /// `fields` are the `FIELDS` of the record.
+    pub(crate) fn change_one_of(&self, names: &[&str], fields: &[&str]) -> bool {
+        let mut changes = self.0.iter().zip(fields);
+        changes.any(|(change, field)| *change != FieldChange::Nothing && names.contains(field))
+    }
+
+    /// The fields of `together` change as a whole when one of them changes at all. `fields`
     /// are the `FIELDS` of the record.
-    pub(crate) fn with_dependent(self, names: &[&str], together: &[&str]) -> Self {
-        let depends = |name: &str| together.contains(&name);
-        let mut named = self.0.iter().zip(names);
-        if !named.any(|(change, name)| depends(name) && *change != FieldChange::Nothing) {
+    pub(crate) fn with_dependent(self, together: &[&str], fields: &[&str]) -> Self {
+        if !self.change_one_of(together, fields) {
             return self;
         }
 
-        let changes = self.0.into_iter().zip(names);
+        let changes = self.0.into_iter().zip(fields);
         Self(
             changes
-                .map(|(change, name)| {
-                    if depends(name) {
+                .map(|(change, field)| {
+                    if together.contains(field) {
                         FieldChange::Whole
                     } else {
                         change
@@ -100,6 +104,41 @@ pub(crate) fn change_between<T: Record + PartialEq>(one: &T, other: &T) -> Field
     } else {
         one.change_from(other)
     }
+}
+
+/// For lists of names that a type gives in a constant.
+pub(crate) const fn are_all_fields(names: &[&str], fields: &[&str]) -> bool {
+    let mut left = names;
+    while let [name, rest @ ..] = left {
+        if !is_field(name, fields) {
+            return false;
+        }
+        left = rest;
+    }
+    true
+}
+
+const fn is_field(name: &str, fields: &[&str]) -> bool {
+    let mut left = fields;
+    while let [field, rest @ ..] = left {
+        if is_same_text(name.as_bytes(), field.as_bytes()) {
+            return true;
+        }
+        left = rest;
+    }
+    false
+}
+
+/// `==` can't be asked in a constant yet.
+const fn is_same_text(one: &[u8], other: &[u8]) -> bool {
+    let (mut one_left, mut other_left) = (one, other);
+    while let ([first, rest @ ..], [other_first, other_rest @ ..]) = (one_left, other_left) {
+        if *first != *other_first {
+            return false;
+        }
+        (one_left, other_left) = (rest, other_rest);
+    }
+    one_left.is_empty() && other_left.is_empty()
 }
 
 /// `record! { Note changed by field { … } }` implements it.

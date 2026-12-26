@@ -29,6 +29,8 @@ record! {
 }
 
 impl FollowsCells for Hierarchy {
+    const PLACE_FIELDS: &'static [&'static str] = &[];
+
     fn after_move(&self, _scope: &ObjectScope, _moved: &MovedCells<'_>) -> AfterMove<Self> {
         AfterMove::Same
     }

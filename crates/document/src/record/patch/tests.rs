@@ -16,7 +16,7 @@ fn fields_that_change_together_go_whole_also_when_one_is_a_list_by_key() {
             [FieldChange::Nothing, FieldChange::Nothing, entry()],
         ),
     ] {
-        let after = ChangedFields::new(changes.to_vec()).with_dependent(&names, &together);
+        let after = ChangedFields::new(changes.to_vec()).with_dependent(&together, &names);
         assert_eq!(after, ChangedFields::new(expected.to_vec()));
     }
 }

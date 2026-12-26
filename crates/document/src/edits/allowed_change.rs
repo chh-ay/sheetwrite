@@ -4,7 +4,7 @@ mod moves;
 
 pub(super) use moves::Judged;
 
-use sheetwrite_base::Area;
+use sheetwrite_base::{Area, CellPos, Cut, Shift};
 
 use crate::cell_block::CellBlock;
 use crate::change::Change;
@@ -88,19 +88,17 @@ impl AllowedChange {
         })))
     }
 
-    /// For what no lock closes: a sheet that isn't there yet, and the color of a tab.
+    /// For what no lock closes: a sheet that isn't there yet, and the name, place,
+    /// visibility and color of a tab. They change no cell.
     pub(super) const fn without_locks(changes: DocumentChanges) -> Self {
         Self::of_this_person(Change::Document(changes))
     }
 
-    /// To remove, rename, move, show or hide a sheet, all its cells have to be open.
-    ///
     /// # Errors
     ///
-    /// The reasons, when one of its cells is closed.
-    pub(super) fn tabs(
+    /// The reasons, when one of the sheet's cells is closed.
+    pub(super) fn remove_sheet(
         sheet: &EditedSheet,
-        changes: Vec<TabChange>,
         workbook: &dyn ProtectedWorkbook,
         given: &Permissions,
     ) -> Result<Self, Vec<Problem>> {
@@ -114,7 +112,9 @@ impl AllowedChange {
         }
 
         Ok(Self::of_this_person(Change::Document(DocumentChanges {
-            tabs: changes,
+            tabs: vec![TabChange::Remove {
+                sheet_id: sheet.sheet_id.clone(),
+            }],
             ..DocumentChanges::default()
         })))
     }
@@ -141,7 +141,7 @@ pub(super) enum EditedObject {
 }
 
 impl EditedObject {
-    fn object_type(&self) -> ObjectType {
+    pub(super) fn object_type(&self) -> ObjectType {
         match self {
             Self::New(object) | Self::Removed(object) => object.object_type(),
             Self::Changed { patch, .. } => patch.whole().object_type(),
@@ -193,6 +193,12 @@ impl EditedObject {
     }
 }
 
+pub(super) struct AllowedObject {
+    pub(super) change: AllowedChange,
+    /// The cells of the object whose locks were asked.
+    pub(super) open: Vec<OpenCells>,
+}
+
 /// What the locks of cells say about an object.
 enum LocksOfObject {
     /// One closed cell refuses it, before or after the edit.
@@ -240,14 +246,19 @@ impl AllowedChange {
         object: EditedObject,
         workbook: &dyn ProtectedWorkbook,
         given: &Permissions,
-    ) -> Result<Self, Vec<Problem>> {
+    ) -> Result<AllowedObject, Vec<Problem>> {
+        let mut open = Vec::new();
         let problems = match (locks_of(object.object_type()), sheet) {
             (LocksOfObject::None, _) | (LocksOfObject::ItsCells, None) => Vec::new(),
             (LocksOfObject::ItsCells, Some(own)) => {
                 let areas = object.areas().into_iter();
                 let targets = areas.map(|area| Target { sheet: own, area });
                 targets
-                    .flat_map(|cells| JudgedCells::ask(&cells, workbook, given).1)
+                    .flat_map(|cells| {
+                        let (judged, problems) = JudgedCells::ask(&cells, workbook, given);
+                        open.extend(judged.open());
+                        problems
+                    })
                     .collect()
             }
             (LocksOfObject::ItsPermission, _) => {
@@ -268,9 +279,18 @@ impl AllowedChange {
         let scope = sheet.map_or(ObjectScope::Workbook, |own| {
             ObjectScope::Sheet(own.sheet_id.clone())
         });
-        Ok(Self::of_this_person(Change::Document(
-            object.into_changes(scope),
-        )))
+        let change = Change::Document(object.into_changes(scope));
+        Ok(AllowedObject {
+            change: Self::of_this_person(change),
+            open,
+        })
+    }
+
+    /// For an object that loses only cells whose locks were asked. The others that it is on
+    /// can be locked, because nothing changes for them.
+    pub(super) fn object_without(object: EditedObject, taken: &AskedCells<'_>) -> Self {
+        let scope = ObjectScope::Sheet(taken.cells().sheet_id.clone());
+        Self::of_this_person(Change::Document(object.into_changes(scope)))
     }
 }
 
@@ -351,6 +371,22 @@ impl RestylableCells {
     }
 }
 
+/// Cells whose locks were asked for what an edit takes from them.
+#[derive(Clone, Copy)]
+pub(super) enum AskedCells<'a> {
+    Content(&'a OpenCells),
+    Format(&'a RestylableCells),
+}
+
+impl AskedCells<'_> {
+    pub(super) const fn cells(&self) -> &SheetArea {
+        match self {
+            Self::Content(open) => open.cells(),
+            Self::Format(open) => open.cells(),
+        }
+    }
+}
+
 /// Open cells that no pivot fills. A value may stop a spill, as in Excel.
 pub(super) struct WritableCells(OpenCells);
 
@@ -377,9 +413,25 @@ impl WritableCells {
         })
     }
 
-    /// The format that a typed text brings, such as that of 5%. As in Excel, a protected
-    /// sheet needs no permission for it.
-    pub(super) fn restyle_as_typed(&self, styles: StyleRuns) -> Option<AllowedChange> {
+    /// Empties them. A spill that shows something in them gives way.
+    pub(super) fn clear(self) -> AllowedChange {
+        AllowedChange::of_this_person(Change::ClearCells(self.0 .0))
+    }
+
+    /// As a cut does, so the formulas that read the cell follow it.
+    pub(super) fn move_cell(&self, from: CellPos, to: CellPos) -> Option<AllowedChange> {
+        let SheetArea { sheet_id, area } = &self.0 .0;
+        let cut = Cut::new(Area::new(from, from), to)
+            .filter(|_| area.contains(from) && area.contains(to))?;
+        Some(AllowedChange::of_this_person(Change::Shift {
+            sheet: sheet_id.clone(),
+            shift: Shift::Cut(cut),
+        }))
+    }
+
+    /// The format that comes with a change of the content: that of a typed 5%, or none for
+    /// cells that a merge covers. As in Excel, a protected sheet needs no permission for it.
+    pub(super) fn restyle_along(&self, styles: StyleRuns) -> Option<AllowedChange> {
         restyled(&self.0 .0, styles)
     }
 

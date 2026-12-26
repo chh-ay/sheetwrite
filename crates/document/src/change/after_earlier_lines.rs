@@ -434,9 +434,14 @@ impl EarlierLines<'_> {
 
         for patch in patches {
             let pieces = self.pieces(patch.scope(), patch.whole());
-            is_shortened |= pieces.len() != 1;
-            let first = pieces.into_iter().next();
-            left.extend(first.map(|whole| patch.moved_to(whole)));
+            let is_one = pieces.len() == 1;
+            match pieces.into_iter().next() {
+                Some(whole) => left.push(patch.moved_to(whole)),
+                // Somebody can have moved the object away before its old cells went.
+                None if !patch.has_its_place() => left.push(patch.clone()),
+                None => {}
+            }
+            is_shortened |= !is_one && patch.has_its_place();
         }
 
         (left, is_shortened)

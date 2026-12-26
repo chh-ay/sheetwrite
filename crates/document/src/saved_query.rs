@@ -91,6 +91,8 @@ impl SavedQuery {
 }
 
 impl FollowsCells for SavedQuery {
+    const PLACE_FIELDS: &'static [&'static str] = &[];
+
     /// Without the sheet it loads to, the query stays and loads nowhere.
     fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self> {
         match &self.output {

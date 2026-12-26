@@ -26,6 +26,8 @@ use crate::frozen_panes::FrozenPanes;
 use crate::ids::{ObjectId, SheetId};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
+use crate::on_demand_object::OnDemandObject;
 use crate::protected_range::ProtectedRange;
 use crate::record::from_json;
 use crate::sheet_area::SheetArea;
@@ -34,7 +36,7 @@ use crate::sheet_protection::SheetProtection;
 use crate::sheet_settings::SettingsChange;
 use crate::sort_keys::SortKeys;
 use crate::sorted_rows::RowOrder;
-use crate::style::Style;
+use crate::style::{Font, Style};
 use crate::style_runs::StyleRuns;
 use crate::table::Table;
 use crate::tabs::{SheetKind, SheetVisibility, Tab, Tabs};
@@ -462,6 +464,10 @@ impl EditedWorkbook for Model {
         FrozenPanes::default()
     }
 
+    fn plain_font(&self) -> Font {
+        Font::default()
+    }
+
     fn has_settings(&self, _sheet_id: &SheetId, _change: &SettingsChange) -> bool {
         false
     }
@@ -474,11 +480,22 @@ impl EditedWorkbook for Model {
         ObjectId::new("new").unwrap()
     }
 
-    fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
-        let is_here = sheet_id.as_str() == "s1";
+    fn objects_on(
+        &self,
+        sheet_id: &SheetId,
+        object_type: ObjectType,
+        areas: &[Area],
+    ) -> Vec<DocumentObject> {
+        if sheet_id.as_str() != "s1" || object_type != ObjectType::ValidationRule {
+            return Vec::new();
+        }
+
         let mut rules = self.rules.clone();
-        rules.retain(|rule| is_here && is_on(&rule.areas, areas));
+        rules.retain(|rule| is_on(&rule.areas, areas));
         rules
+            .into_iter()
+            .map(|rule| OnDemandObject::ValidationRule(Box::new(rule)).into())
+            .collect()
     }
 
     fn tables(&self, _sheet_id: &SheetId, _areas: &[Area]) -> Vec<Table> {
@@ -615,13 +632,14 @@ impl EditedWorkbook for Model {
             })
     }
 
-    fn is_blank(&self, area: &SheetArea) -> bool {
-        let mut held = self.cells.keys().chain(&self.not_loaded);
-        !held.any(|place| is_in(area, place))
+    fn first_content(&self, area: &SheetArea) -> Option<CellPos> {
+        // The places are in the order of rows, then columns.
+        let held = self.cells.keys().find(|held| is_in(area, held))?;
+        Some(position(held.1, held.2))
     }
 
     fn has_nothing(&self, area: &SheetArea) -> bool {
-        self.is_blank(area)
+        self.first_content(area).is_none()
     }
 
     fn sorted_rows(&self, _rows: &SheetArea, _keys: &SortKeys) -> Result<RowOrder, NoOrder> {
@@ -730,6 +748,10 @@ impl EditedWorkbook for ModelInSteps<'_> {
         FrozenPanes::default()
     }
 
+    fn plain_font(&self) -> Font {
+        Font::default()
+    }
+
     fn has_settings(&self, _sheet_id: &SheetId, _change: &SettingsChange) -> bool {
         false
     }
@@ -742,8 +764,13 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.new_object_id()
     }
 
-    fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
-        self.model.validation_rules(sheet_id, areas)
+    fn objects_on(
+        &self,
+        sheet_id: &SheetId,
+        object_type: ObjectType,
+        areas: &[Area],
+    ) -> Vec<DocumentObject> {
+        self.model.objects_on(sheet_id, object_type, areas)
     }
 
     fn tables(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<Table> {
@@ -807,8 +834,8 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.holds(area, block)
     }
 
-    fn is_blank(&self, area: &SheetArea) -> bool {
-        self.model.is_blank(area)
+    fn first_content(&self, area: &SheetArea) -> Option<CellPos> {
+        self.model.first_content(area)
     }
 
     fn has_nothing(&self, area: &SheetArea) -> bool {

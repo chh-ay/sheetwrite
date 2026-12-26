@@ -1,8 +1,8 @@
 use crate::areas::Areas;
 use crate::formula::FormulaChange;
 use crate::ids::ObjectScope;
-use crate::moved_cells::OwnFormulas;
-use crate::record::choice;
+use crate::moved_cells::{FollowsCells, OwnFormulas};
+use crate::record::{are_all_fields, choice, ChangedByField};
 
 /// The edits that can change objects of a type when cells move.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -128,6 +128,26 @@ impl ObjectType {
         }
     }
 }
+
+/// A misspelled name would quietly stand for no field.
+macro_rules! kinds_with_known_fields {
+    (
+        resident { $($variant:ident($object:ty) = $name:literal on $($scope:ident)|+, moved by $edits:ident),* $(,)? }
+        on_demand { $($later:ident($later_object:ty) = $later_name:literal on $($later_scope:ident)|+, moved by $later_edits:ident),* $(,)? }
+    ) => {
+        $(kinds_with_known_fields!($object);)*
+        $(kinds_with_known_fields!($later_object);)*
+    };
+    ($object:ty) => {
+        const _: () = {
+            let fields = <$object as ChangedByField>::FIELDS;
+            assert!(are_all_fields(<$object as FollowsCells>::PLACE_FIELDS, fields));
+            assert!(are_all_fields(<$object as OwnFormulas>::CHANGED_TOGETHER, fields));
+        };
+    };
+}
+
+object_kinds!(kinds_with_known_fields);
 
 macro_rules! kinds_without_formulas {
     (

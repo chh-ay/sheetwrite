@@ -329,6 +329,43 @@ fn an_undo_finds_its_entry_after_the_columns_have_moved() {
     );
 }
 
+/// Somebody moves the note away, and then its old row goes. A text says nothing about the
+/// place, so it still reaches the note.
+#[test]
+fn a_text_outlives_the_old_place_of_its_note() {
+    let before = object(NOTE);
+    let edited = patch(&before, r#"{"text":"Mine"}"#);
+    let mut made_first = with(&before);
+    let undo = made_first.change_as_this_person(edited.clone()).unwrap();
+
+    for (mut document, mine, made_by, text) in [
+        (with(&before), edited, MadeBy::ThisPerson, "Mine"),
+        (made_first, undo, MadeBy::Undo, "Old"),
+    ] {
+        let sheet = SheetId::new("s1").unwrap();
+        let away = patch(&before, r#"{"cell":"C9"}"#);
+        document.change_made_by(away.clone(), MadeBy::Peer).unwrap();
+        let shift = Shift::Lines(LineShift::Remove(Lines::new(Axis::Row, 2, 1).unwrap()));
+        let moved = MovedCells::on_sheet(&sheet, shift).made_by(MadeBy::Peer);
+        document
+            .move_cells(&moved, ObjectChanges::default(), &A1Text)
+            .unwrap();
+
+        let waiting = [Change::Document(mine)];
+        let theirs = vec![Change::Document(away), Change::Shift { sheet, shift }];
+        let passed = PassedEdit::new(&waiting, theirs, &A1Text).unwrap();
+        for change in passed.left {
+            let Change::Document(changes) = change else {
+                panic!("a patch stays one: {change:?}");
+            };
+            document.change_made_by(changes, made_by).unwrap();
+        }
+
+        let expected = format!(r#"{{"id":"o","cell":"C8","text":"{text}"}}"#);
+        assert_eq!(now(&document, &before), Some(object(("note", &expected))));
+    }
+}
+
 #[test]
 fn a_patch_never_brings_an_object_back() {
     let before = object(NOTE);

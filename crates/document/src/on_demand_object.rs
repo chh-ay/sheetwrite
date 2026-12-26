@@ -35,6 +35,7 @@ trait OnDemand {
     ) -> Option<BoxedOnDemandObject>;
     fn fields_unlike(&self, other: &OnDemandObject) -> Option<ChangedFields>;
     fn with_dependent_fields(&self, fields: ChangedFields) -> ChangedFields;
+    fn have_its_place(&self, fields: &ChangedFields) -> bool;
     fn after_move(
         &self,
         scope: &ObjectScope,
@@ -140,6 +141,12 @@ macro_rules! on_demand_objects {
             fn with_dependent_fields(&self, fields: ChangedFields) -> ChangedFields {
                 match self {
                     $(Self::$variant(object) => object.with_dependent_fields(fields)),*
+                }
+            }
+
+            fn have_its_place(&self, fields: &ChangedFields) -> bool {
+                match self {
+                    $(Self::$variant(object) => object.have_its_place(fields)),*
                 }
             }
 
@@ -281,6 +288,10 @@ impl BoxedOnDemandObject {
 
     pub(crate) fn with_dependent_fields(&self, fields: ChangedFields) -> ChangedFields {
         self.0.with_dependent_fields(fields)
+    }
+
+    pub(crate) fn have_its_place(&self, fields: &ChangedFields) -> bool {
+        self.0.have_its_place(fields)
     }
 
     pub(crate) fn after_move(
