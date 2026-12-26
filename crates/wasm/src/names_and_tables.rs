@@ -191,7 +191,6 @@ impl CellStore {
     /// column ids or names, and a range that overlaps another table.
     #[wasm_bindgen(js_name = setTable)]
     #[expect(
-        clippy::too_many_arguments,
         clippy::fn_params_excessive_bools,
         reason = "wasm-bindgen export: JS passes flat scalars, typed arrays and booleans"
     )]
