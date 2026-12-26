@@ -611,7 +611,7 @@
 /docs/api/core/pivot-field-group/ declaration referenced-by
 /docs/api/core/pivot-field-settings/ members properties pivot-field-settings-field pivot-field-settings-name pivot-field-settings-subtotals pivot-field-settings-layout pivot-field-settings-subtotals-at-top pivot-field-settings-repeat-labels pivot-field-settings-blank-row-after pivot-field-settings-page-break-after pivot-field-settings-item-order declaration referenced-by
 /docs/api/core/pivot-field-type/ declaration referenced-by
-/docs/api/core/pivot-filter/ members properties pivot-filter-field pivot-filter-values declaration referenced-by
+/docs/api/core/pivot-filter/ declaration referenced-by
 /docs/api/core/pivot-group-field-base/ declaration
 /docs/api/core/pivot-item-name/ members properties pivot-item-name-field pivot-item-name-item pivot-item-name-name declaration referenced-by
 /docs/api/core/pivot-label-filter/ members properties pivot-label-filter-field pivot-label-filter-op pivot-label-filter-value pivot-label-filter-to declaration referenced-by
