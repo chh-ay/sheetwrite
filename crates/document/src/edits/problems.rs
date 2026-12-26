@@ -15,6 +15,7 @@ use crate::object_type::ObjectType;
 use crate::problem::{Places, Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
 use crate::sheet_protection::SheetAction;
+use crate::undo_step::already_closed::Closer;
 
 /// A rule with more refused places than this gives one problem that counts them.
 pub(super) const PLACES_LISTED_MAX: usize = 1_000;
@@ -25,6 +26,7 @@ pub(super) struct RefusedCells {
     /// Names the first of the areas and counts them.
     pub(super) problem: Problem,
     pub(super) areas: Vec<Area>,
+    pub(super) closer: Closer,
 }
 
 pub(super) fn not_possible_problem(action: EditAction) -> Problem {
@@ -34,9 +36,18 @@ pub(super) fn not_possible_problem(action: EditAction) -> Problem {
     )
 }
 
+/// Why the workbook doesn't answer what the plan of an edit asks.
+pub(super) fn no_answer_problem(action: EditAction, refusal: ChangeRefusal) -> Problem {
+    if refusal == ChangeRefusal::NotMadeHere {
+        not_possible_problem(action)
+    } else {
+        change_problem(refusal)
+    }
+}
+
 pub(super) fn no_typing_problem(reason: NoTyping, cells: A1Reference) -> Problem {
     let problem = match reason {
-        NoTyping::NotHere => not_possible_problem(EditAction::EnterText),
+        NoTyping::Refused(refusal) => no_answer_problem(EditAction::EnterText, refusal),
         NoTyping::UnknownLocale(locale) => Problem::new(
             ProblemCode::EditNotSupported,
             format!("How numbers are typed in the number locale \"{locale}\" isn't known here."),
@@ -64,11 +75,12 @@ pub(super) fn refused_by_reason(
             None => refused.push(RefusedCells {
                 problem: closed_problem(range, sheet, place, formulas),
                 areas: vec![place.area],
+                closer: Closer::Range(range.id.clone()),
             }),
         }
     }
 
-    for RefusedCells { problem, areas } in &mut refused {
+    for RefusedCells { problem, areas, .. } in &mut refused {
         count_places(problem, sheet, areas);
     }
 
@@ -97,7 +109,11 @@ pub(super) fn locked_by_format_problem(
         .at(reference);
 
     count_places(&mut problem, sheet, &areas);
-    Some(RefusedCells { problem, areas })
+    Some(RefusedCells {
+        problem,
+        areas,
+        closer: Closer::ProtectedSheet,
+    })
 }
 
 pub(super) fn sheet_problem(sheet: &EditedSheet, action: SheetAction) -> Problem {
@@ -206,6 +222,58 @@ pub(super) fn fixed_problem(cells: CalculatedCells, sheet: &EditedSheet) -> Prob
     }
 }
 
+/// Cells that an undo leaves as they are: somebody else wrote them since, or an undo of a newer
+/// edit had to leave them out.
+pub(super) fn changed_by_other(sheet: &EditedSheet, areas: &[Area]) -> Option<Problem> {
+    changed_by_other_as(sheet, areas, |reference| {
+        format!("{reference} stays as it is, because a newer change is in it or beside it.")
+    })
+}
+
+/// Somebody else has removed or changed everything that a step was about.
+pub(super) fn nothing_left_to_undo() -> Problem {
+    Problem::new(
+        ProblemCode::ChangedByOther,
+        "Nothing of this edit is left to undo: somebody else has deleted its cells or changed \
+         what it changed."
+            .to_owned(),
+    )
+}
+
+/// Cells that an undo can't move back.
+pub(super) fn torn_by_other(sheet: &EditedSheet, areas: &[Area]) -> Option<Problem> {
+    changed_by_other_as(sheet, areas, |reference| {
+        format!(
+            "The cells of {reference} were moved, and somebody else has changed rows or columns \
+             among them since. So they stay as they are."
+        )
+    })
+}
+
+fn changed_by_other_as(
+    sheet: &EditedSheet,
+    areas: &[Area],
+    message: impl FnOnce(&A1Reference) -> String,
+) -> Option<Problem> {
+    let first = *areas.first()?;
+    let reference = A1Reference::new(Some(&sheet.name), first);
+    let mut problem = Problem::new(ProblemCode::ChangedByOther, message(&reference)).at(reference);
+    if areas.len() > 1 {
+        problem.count = u32_from_usize(areas.len());
+        problem.places = Some(Places::on_sheet(&sheet.name, areas));
+    }
+
+    Some(problem)
+}
+
+/// Steps that can't follow a change are gone. They would write to the wrong cells.
+#[must_use]
+pub fn steps_lost(reason: ChangeRefusal) -> Problem {
+    let message = "Some earlier edits can't be undone or redone any more, because they can't \
+                   follow this change.";
+    Problem::new(change_problem(reason).code, message).as_warning()
+}
+
 /// Why the workbook can't make changes that a plan gave.
 pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
     match refusal {
@@ -219,9 +287,10 @@ pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
             )
         }
         ChangeRefusal::NoSuchSheet(_)
-        | ChangeRefusal::Document(DocumentRefusal::NoSuchSheet(_)) => {
-            Problem::new(ProblemCode::SheetNotFound, "The sheet of an edit is gone.")
-        }
+        | ChangeRefusal::Document(DocumentRefusal::NoSuchSheet(_)) => Problem::new(
+            ProblemCode::SheetNotFound,
+            "The sheet of an edit is gone or has no rows.",
+        ),
         ChangeRefusal::OutsideSheet(cells) => {
             let place = A1Reference::new(None, cells.area);
 
@@ -237,6 +306,10 @@ pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
                 "The workbook can't move cells or change objects here yet.",
             )
         }
+        ChangeRefusal::Fault(subject) => Problem::new(
+            ProblemCode::InternalFault,
+            format!("Sheetwrite made a mistake with {subject}. Nothing was changed."),
+        ),
     }
 }
 
@@ -307,7 +380,7 @@ pub(super) fn no_order_problem(reason: NoOrder, place: A1Reference) -> Problem {
             let message = "To sort these rows, all merged cells need to have the same size.";
             Problem::new(ProblemCode::SplitsMerge, message).at(place)
         }
-        NoOrder::NotHere => not_possible_problem(EditAction::SortRows),
+        NoOrder::Refused(refusal) => no_answer_problem(EditAction::SortRows, refusal),
     }
 }
 

@@ -1,19 +1,20 @@
 //! What proves that the locks were asked about a change.
 
 mod moves;
+mod undo;
 
 pub(super) use moves::Judged;
+pub use undo::AllowedUndo;
 
 use sheetwrite_base::Area;
 
 use crate::cell_block::CellBlock;
-use crate::change::Change;
-use crate::edits::apply::Permissions;
-use crate::edits::closed_cells::{refused_content, refused_formats};
+use crate::change::{BlockCells, CellChange, Change};
+use crate::edits::closed_cells::{refused_content, refused_formats, Asked};
 use crate::edits::open_cells::open_cells;
 use crate::edits::problems::RefusedCells;
 use crate::edits::target::Target;
-use crate::edits::workbook::{area_of_block, CalculatedCells, EditedWorkbook, ProtectedWorkbook};
+use crate::edits::workbook::{CalculatedCells, EditedWorkbook, ProtectedWorkbook};
 use crate::moved_cells::MadeBy;
 use crate::problem::Problem;
 use crate::sheet_area::SheetArea;
@@ -27,9 +28,7 @@ pub struct AllowedChange {
 }
 
 impl AllowedChange {
-    /// For what the server has confirmed. No lock stops it any more. Only the engine's
-    /// tests can call it, until the engine reads what a server sends.
-    #[cfg(feature = "confirmed-changes")]
+    /// For what the server has confirmed. No lock stops it any more.
     #[must_use]
     pub const fn confirmed(change: Change) -> Self {
         Self {
@@ -72,9 +71,9 @@ impl JudgedCells {
     pub(super) fn ask(
         target: &Target<'_>,
         workbook: &dyn ProtectedWorkbook,
-        given: &Permissions,
+        asked: &Asked<'_>,
     ) -> WithReasons<Self> {
-        let (closed, problems) = areas_and_problems(refused_content(target, workbook, given));
+        let (closed, problems) = areas_and_problems(refused_content(target, workbook, asked));
         let cells = target.sheet_area(target.area);
         (Self { cells, closed }, problems)
     }
@@ -133,10 +132,10 @@ impl RestylableCells {
     pub(super) fn ask(
         target: &Target<'_>,
         workbook: &dyn ProtectedWorkbook,
-        given: &Permissions,
+        asked: &Asked<'_>,
         is_clear: bool,
     ) -> WithReasons<Vec<Self>> {
-        let refused = refused_formats(target, workbook, given, is_clear);
+        let refused = refused_formats(target, workbook, asked, is_clear);
         let (closed, problems) = areas_and_problems(refused);
         let open = open_cells(target.area, &closed).into_iter();
         let cells = open.map(|area| Self(target.sheet_area(area)));
@@ -187,15 +186,12 @@ impl WritableCells {
     /// The block has the size of the cells.
     pub(super) fn write(self, block: CellBlock) -> Option<AllowedChange> {
         let SheetArea { sheet_id, area } = self.0 .0;
-        let first = area.first();
-
-        (area_of_block(first, block.size()) == Some(area)).then(|| {
-            AllowedChange::of_this_person(Change::Cells {
-                sheet: sheet_id,
-                first,
-                block: Box::new(block),
-            })
-        })
+        let cells = BlockCells::new(area, block)?;
+        let write = CellChange::Block {
+            sheet: sheet_id,
+            cells,
+        };
+        Some(AllowedChange::of_this_person(write.into()))
     }
 }
 
@@ -218,7 +214,7 @@ impl ClearableCells {
     }
 
     pub(super) fn clear(self) -> AllowedChange {
-        AllowedChange::of_this_person(Change::ClearCells(self.0 .0))
+        AllowedChange::of_this_person(Change::Cells(CellChange::ClearCells(self.0 .0)))
     }
 }
 
@@ -228,7 +224,7 @@ type WithReasons<T> = (T, Vec<Problem>);
 fn areas_and_problems(refused: Vec<RefusedCells>) -> WithReasons<Vec<Area>> {
     let mut closed = Vec::new();
     let mut problems = Vec::new();
-    for RefusedCells { problem, areas } in refused {
+    for RefusedCells { problem, areas, .. } in refused {
         closed.extend(areas);
         problems.push(problem);
     }
@@ -239,10 +235,10 @@ fn areas_and_problems(refused: Vec<RefusedCells>) -> WithReasons<Vec<Area>> {
 /// `None` when the styles reach beyond the cells.
 fn restyled(cells: &SheetArea, styles: StyleRuns) -> Option<AllowedChange> {
     cells.area.covers(styles.area()).then(|| {
-        AllowedChange::of_this_person(Change::Styles {
+        AllowedChange::of_this_person(Change::Cells(CellChange::Styles {
             sheet: cells.sheet_id.clone(),
             styles,
-        })
+        }))
     })
 }
 
