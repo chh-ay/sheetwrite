@@ -6,11 +6,12 @@ use std::cell::RefCell;
 use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, CellInput, ChangeRefusal, CopiedCells,
-    CopiedStyles, DocumentObject, EditableWorkbook, EditedSheet, EditedWorkbook, FillRule, Formula,
-    FormulaReference, FormulaReferences, LockState, NoOrder, NoTyping, ObjectScope, ObjectType,
-    OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove,
-    RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table,
-    TriedCell, TypedCells, UndoList, ValidationRule,
+    CopiedStyles, CopyOperation, DocumentObject, EditableWorkbook, EditedSheet, EditedWorkbook,
+    FillRule, Formula, FormulaReference, FormulaReferences, LockState, NoOrder, NoTyping,
+    ObjectScope, ObjectType, OnDemandObject, Operands, Permissions, ProtectedRange,
+    ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId,
+    SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
+    ValidationRule,
 };
 
 use crate::calc::parse;
@@ -20,6 +21,7 @@ use crate::formula_rewrite::translate_formula;
 use crate::sheet_handle::SheetHandle;
 use crate::store::edits::changes_in_steps::{ChangesInSteps, WholeEdit};
 use crate::store::edits::made_changes::MadeChanges;
+use crate::store::edits::paste_operations::calculated;
 use crate::store::edits::room::rect_of;
 use crate::store::edits::typing::ReadTyping;
 use crate::store::pivots::STATUS_STRIDE;
@@ -320,6 +322,22 @@ impl EditedWorkbook for OpenWorkbook<'_> {
 
     fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells> {
         self.read_results(|store| store.copied_cells(cells, is_values))
+    }
+
+    fn content_of(&self, cells: &SheetArea) -> Option<CellBlock> {
+        self.read(|store| {
+            let sheet = store.tabs.with_id(&cells.sheet_id)?;
+            store.copied_content(sheet, cells.area, false).ok()
+        })
+    }
+
+    fn calculated(
+        &self,
+        operation: CopyOperation,
+        operands: &[Operands<'_>],
+    ) -> Option<Vec<Option<CellInput<'static>>>> {
+        let results = operands.iter().map(|pair| calculated(operation, pair));
+        Some(results.collect())
     }
 
     fn series_after(

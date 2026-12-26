@@ -6,11 +6,11 @@ use std::sync::LazyLock;
 use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, CellInput, Change,
-    ChangeRefusal, CopiedCells, CopiedStyles, EditOptions, EditableWorkbook, EditedSheet,
-    EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState, NoOrder,
-    NoTyping, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove,
-    RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table,
-    TriedCell, TypedCells, UndoList, ValidationRule,
+    ChangeRefusal, CopiedCells, CopiedStyles, CopyOperation, EditOptions, EditableWorkbook,
+    EditedSheet, EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState,
+    NoOrder, NoTyping, ObjectType, Operands, Permissions, ProtectedRange, ProtectedWorkbook,
+    RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys,
+    Style, StyleRuns, Table, TriedCell, TypedCells, UndoList, ValidationRule,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -234,6 +234,18 @@ impl EditedWorkbook for FileEdits<'_> {
     }
 
     fn copied_cells(&self, _cells: &SheetArea, _is_values: bool) -> Option<CopiedCells> {
+        None
+    }
+
+    fn content_of(&self, _cells: &SheetArea) -> Option<CellBlock> {
+        None
+    }
+
+    fn calculated(
+        &self,
+        _operation: CopyOperation,
+        _operands: &[Operands<'_>],
+    ) -> Option<Vec<Option<CellInput<'static>>>> {
         None
     }
 

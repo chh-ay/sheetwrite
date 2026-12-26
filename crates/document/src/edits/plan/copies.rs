@@ -2,6 +2,7 @@
 
 use std::num::NonZeroU32;
 
+use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos, Col, Row};
 
 use super::{
@@ -9,12 +10,16 @@ use super::{
     size_of, without_unused_lines, Planner,
 };
 use crate::address::A1Reference;
+use crate::cell_block::builder::{BlockParts, CellBlockBuilder};
 use crate::cell_block::{BlockSize, CellBlock, CellOffset};
+use crate::change::ScatteredCells;
 use crate::edits::allowed_change::{RestylableCells, WritableCells};
 use crate::edits::cell_input::CellInput;
 use crate::edits::closed_cells::refused_on_sheet;
 use crate::edits::copied_objects::InCopy;
-use crate::edits::copied_parts::{CopiedContent, CopiedParts, CopiedStyles};
+use crate::edits::copied_parts::{
+    CopiedContent, CopiedParts, CopiedStyles, CopyOperation, CopyOptions,
+};
 use crate::edits::edit::{EditAction, FillKind, FillRule};
 use crate::edits::problems::not_loaded_problem;
 use crate::edits::target::{cells_of, sheet_of, Refusal, Target};
@@ -42,6 +47,8 @@ struct CopiedPiece {
     cells: CopiedCells,
     /// Those of `cells`, one for each cell.
     styles: Vec<Option<u32>>,
+    /// Its cells are never skipped, although a copy without their formula leaves them blank.
+    spills: Vec<Area>,
 }
 
 /// What the target gets.
@@ -52,6 +59,14 @@ struct Pasted<'c> {
     first: CellPos,
     /// For a fill, the cells of the target that go on with a series.
     series: Vec<Option<CellInput<'static>>>,
+    operation: Option<CopyOperation>,
+    skips_blanks: bool,
+}
+
+/// A cell of the target that gets new content.
+pub(super) struct PastedCell<'p> {
+    pub(super) at: CellPos,
+    pub(super) input: CellInput<'p>,
 }
 
 /// The styles that cells get.
@@ -144,6 +159,19 @@ impl Pasted<'_> {
     fn series_at(&self, target: Area, at: CellPos) -> Option<&CellInput<'static>> {
         self.series.get(place_in(target, at)?)?.as_ref()
     }
+
+    /// Whether some cells of the target can keep their content.
+    const fn can_leave_cells(&self) -> bool {
+        self.skips_blanks || self.operation.is_some()
+    }
+
+    fn is_skipped(&self, at: CellPos) -> bool {
+        self.skips_blanks
+            && self.cell_for(at).is_some_and(|(piece, from)| {
+                let is_in_spill = piece.spills.iter().any(|spill| spill.contains(from));
+                !is_in_spill && piece.input(from) == Some(CellInput::Blank)
+            })
+    }
 }
 
 const fn is_whole_along(area: Area, axis: Axis) -> bool {
@@ -162,9 +190,20 @@ impl Planner<'_> {
         &mut self,
         source: &A1Reference,
         address: &A1Reference,
-        parts: Option<CopiedParts>,
+        options: CopyOptions,
     ) -> Result<(), Refusal> {
+        let CopyOptions {
+            parts,
+            operation,
+            skips_blanks,
+        } = options;
         let taken = parts.unwrap_or(CopiedParts::ALL);
+        if operation.is_some() && taken.content.is_none() {
+            let message = "An operation needs the content of the cells.".to_owned();
+            let hint = "Add content or values to parts, or leave out operation.";
+            return Err(invalid(message, hint, address));
+        }
+
         let sheet = sheet_of(self.workbook, address)?;
         let copied = self.copied(EditAction::CopyCells, source, taken)?;
         let pasted_to = pasted_area(address, copied.size)?;
@@ -177,6 +216,8 @@ impl Planner<'_> {
             copied: &copied,
             first: target.area.first(),
             series: Vec::new(),
+            operation,
+            skips_blanks,
         };
         let is_all_there = self.paste_parts(&target, &pasted, taken)?;
 
@@ -267,6 +308,8 @@ impl Planner<'_> {
                 copied: &copied,
                 first: from.first(),
                 series,
+                operation: None,
+                skips_blanks: false,
             };
             is_all_there &= self.paste_parts(&target, &pasted, taken)?;
         }
@@ -291,7 +334,8 @@ impl Planner<'_> {
         self.check_size(target)?;
         let style_at = |at| {
             let (piece, from) = pasted.cell_for(at)?;
-            piece.style(from)
+            let style = piece.style(from);
+            style.filter(|_| !pasted.is_skipped(at))
         };
         let styles = self.new_styles(target, pasted.action, taken.styles, &style_at);
         if taken.content.is_some() {
@@ -365,6 +409,7 @@ impl Planner<'_> {
                 area: from.area,
                 cells: own,
                 styles,
+                spills: self.workbook.spills(&cells),
             });
         }
 
@@ -394,8 +439,14 @@ impl Planner<'_> {
         let mut is_all_there = super::is_whole(&open, target.area);
         for writable in self.writable(target, open)? {
             let area = writable.open().area();
-            let block = self.pasted_content(target, area, pasted)?;
-            is_all_there &= self.keep_cells(target, writable, block, styles)?;
+            let is_there = if pasted.can_leave_cells() {
+                let cells = self.changed_cells(target, area, pasted)?;
+                self.keep_some(target, &writable, &cells)?
+            } else {
+                let block = self.pasted_content(target, area, pasted)?;
+                self.keep_write(target, writable, block)?
+            };
+            is_all_there &= self.keep_styles(target, area, is_there, styles)?;
         }
 
         Ok(is_all_there)
@@ -411,6 +462,17 @@ impl Planner<'_> {
     ) -> Result<bool, Refusal> {
         let area = writable.open().area();
         let is_there = self.keep_write(target, writable, block)?;
+        self.keep_styles(target, area, is_there, styles)
+    }
+
+    /// For cells whose new content is planned, or is there already.
+    fn keep_styles(
+        &mut self,
+        target: &Target<'_>,
+        area: Area,
+        is_there: bool,
+        styles: Option<NewStyles<'_>>,
+    ) -> Result<bool, Refusal> {
         let Some(new) = styles else {
             return Ok(is_there);
         };
@@ -456,7 +518,6 @@ impl Planner<'_> {
         cells
     }
 
-    /// Formulas are written for the cells they come from, and follow them.
     fn pasted_content(
         &mut self,
         target: &Target<'_>,
@@ -465,29 +526,103 @@ impl Planner<'_> {
     ) -> Result<CellBlock, Refusal> {
         let mut block = new_block(area)?;
         for at in cells_of(area) {
-            if let Some(next) = pasted.series_at(target.area, at) {
-                let cell = next.source(&mut block).map_err(no_memory)?;
-                set(&mut block, area, at, cell)?;
-                continue;
-            }
-
-            let found = pasted
-                .cell_for(at)
-                .and_then(|(piece, from)| Some((piece.input(from)?, from)));
-            // Its formula has no result yet.
-            let (mut input, from) =
-                found.ok_or_else(|| Box::new(not_loaded_problem(target.reference(area))))?;
-
-            if let CellInput::Formula(text) = &input {
-                let moved = self.formula(target, text, from, at)?.into_owned();
-                self.count_formula_bytes(target, moved.len())?;
-                input = CellInput::Formula(moved.into());
-            }
+            let input = self.pasted_input(target, pasted, at)?;
             let cell = input.source(&mut block).map_err(no_memory)?;
             set(&mut block, area, at, cell)?;
         }
 
         Ok(block.finish())
+    }
+
+    /// A formula is written for the cell it comes from, and follows it.
+    fn pasted_input<'p>(
+        &mut self,
+        target: &Target<'_>,
+        pasted: &'p Pasted<'_>,
+        at: CellPos,
+    ) -> Result<CellInput<'p>, Refusal> {
+        if let Some(next) = pasted.series_at(target.area, at) {
+            return Ok(next.borrowed());
+        }
+
+        let found = pasted
+            .cell_for(at)
+            .and_then(|(piece, from)| Some((piece.input(from)?, from)));
+        // Its formula has no result yet.
+        let (input, from) =
+            found.ok_or_else(|| Box::new(not_loaded_problem(target.reference(target.area))))?;
+        let CellInput::Formula(text) = &input else {
+            return Ok(input);
+        };
+
+        let moved = self.formula(target, text, from, at)?.into_owned();
+        self.count_formula_bytes(target, moved.len())?;
+        Ok(CellInput::Formula(moved.into()))
+    }
+
+    /// Without those that stay as they are.
+    fn changed_cells<'p>(
+        &mut self,
+        target: &Target<'_>,
+        area: Area,
+        pasted: &'p Pasted<'_>,
+    ) -> Result<Vec<PastedCell<'p>>, Refusal> {
+        let cells = target.sheet_area(area);
+        if pasted.operation.is_some() {
+            self.check_loaded(&Target { area, ..*target }, &cells)?;
+        }
+        let before = self.workbook.content_of(&cells);
+        let before_at = |at| {
+            let cell = cell_of(before.as_ref()?, area, at)?;
+            CellInput::from_block(cell)
+        };
+
+        let mut changed = Vec::new();
+        for at in cells_of(area).filter(|&at| !pasted.is_skipped(at)) {
+            let input = self.pasted_input(target, pasted, at)?;
+            changed.push(PastedCell { at, input });
+        }
+        if let Some(operation) = pasted.operation {
+            changed = self.combined(target, operation, changed, &before_at)?;
+        }
+
+        changed.retain(|cell| before_at(cell.at).as_ref() != Some(&cell.input));
+        Ok(changed)
+    }
+
+    /// As [`Self::keep_write`], for some of the cells.
+    fn keep_some(
+        &mut self,
+        target: &Target<'_>,
+        writable: &WritableCells,
+        cells: &[PastedCell<'_>],
+    ) -> Result<bool, Refusal> {
+        if cells.is_empty() {
+            return Ok(true);
+        }
+
+        let area = writable.open().area();
+        let reference = target.reference(area);
+        for some in cells.chunks(usize_from_u32(Axis::Row.length())) {
+            let row_count = u32::try_from(some.len()).ok();
+            let size = row_count
+                .and_then(|count| BlockSize::new(count, 1))
+                .ok_or_else(|| not_possible(EditAction::CopyCells))?;
+            let mut block = CellBlockBuilder::new(size, BlockParts::Content).map_err(no_memory)?;
+            for (row, cell) in (0..).zip(some) {
+                let source = cell.input.source(&mut block).map_err(no_memory)?;
+                let offset = CellOffset { row, column: 0 };
+                block.set_content(offset, source).map_err(no_memory)?;
+            }
+
+            let places = some.iter().map(|cell| cell.at).collect();
+            let change = ScatteredCells::new(places, block.finish())
+                .and_then(|scattered| writable.part(area)?.write_some(scattered));
+            self.list.changes.push(allowed(change, &reference)?);
+        }
+
+        self.list.written_cells.push(reference);
+        Ok(false)
     }
 
     /// Returns whether the cells show these styles already.

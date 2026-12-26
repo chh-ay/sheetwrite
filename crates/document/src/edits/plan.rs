@@ -1,5 +1,6 @@
 mod copies;
 mod moves;
+mod operations;
 
 use std::borrow::Cow;
 use std::num::NonZeroU32;
@@ -142,8 +143,8 @@ impl Planner<'_> {
             Edit::CopyCells {
                 source,
                 target,
-                parts,
-            } => self.copy_cells(&source, &target, parts),
+                options,
+            } => self.copy_cells(&source, &target, options),
             Edit::FillCells {
                 source,
                 target,

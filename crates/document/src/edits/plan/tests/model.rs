@@ -13,13 +13,13 @@ use crate::document::RowsToRemove;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::{apply_edits, check_edits, EditOptions, OnRefusedCell, Permissions};
 use crate::edits::cell_input::CellInput;
-use crate::edits::copied_parts::CopiedStyles;
+use crate::edits::copied_parts::{CopiedStyles, CopyOperation};
 use crate::edits::edit::{edits_from_json, Edit, FillRule};
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
     area_of_block, CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook,
-    LockState, NoOrder, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells,
-    UndoList,
+    LockState, NoOrder, NoTyping, Operands, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell,
+    TypedCells, UndoList,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
@@ -606,6 +606,18 @@ impl EditedWorkbook for Model {
         None
     }
 
+    fn content_of(&self, _cells: &SheetArea) -> Option<CellBlock> {
+        None
+    }
+
+    fn calculated(
+        &self,
+        _operation: CopyOperation,
+        _operands: &[Operands<'_>],
+    ) -> Option<Vec<Option<CellInput<'static>>>> {
+        None
+    }
+
     fn series_after(
         &self,
         _source: Area,
@@ -803,6 +815,18 @@ impl EditedWorkbook for ModelInSteps<'_> {
 
     fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells> {
         self.model.copied_cells(cells, is_values)
+    }
+
+    fn content_of(&self, cells: &SheetArea) -> Option<CellBlock> {
+        self.model.content_of(cells)
+    }
+
+    fn calculated(
+        &self,
+        operation: CopyOperation,
+        operands: &[Operands<'_>],
+    ) -> Option<Vec<Option<CellInput<'static>>>> {
+        self.model.calculated(operation, operands)
     }
 
     fn series_after(

@@ -7,7 +7,7 @@ pub(super) use moves::Judged;
 use sheetwrite_base::Area;
 
 use crate::cell_block::CellBlock;
-use crate::change::Change;
+use crate::change::{Change, ScatteredCells};
 use crate::edits::apply::Permissions;
 use crate::edits::closed_cells::{refused_content, refused_formats};
 use crate::edits::open_cells::open_cells;
@@ -180,6 +180,20 @@ impl WritableCells {
                 sheet: sheet_id,
                 first,
                 block: Box::new(block),
+            })
+        })
+    }
+
+    /// Only some of the cells. The others aren't part of the change, so what somebody else
+    /// writes there meanwhile stays.
+    pub(super) fn write_some(self, cells: ScatteredCells) -> Option<AllowedChange> {
+        let SheetArea { sheet_id, area } = self.0 .0;
+        let is_inside = cells.places().iter().all(|&place| area.contains(place));
+
+        is_inside.then(|| {
+            AllowedChange::of_this_person(Change::ScatteredCells {
+                sheet: sheet_id,
+                cells,
             })
         })
     }

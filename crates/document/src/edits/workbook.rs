@@ -8,7 +8,7 @@ use crate::document::RowsToRemove;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::Permissions;
 use crate::edits::cell_input::CellInput;
-use crate::edits::copied_parts::CopiedStyles;
+use crate::edits::copied_parts::{CopiedStyles, CopyOperation};
 use crate::edits::edit::FillRule;
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
@@ -95,6 +95,15 @@ pub struct CopiedCells {
     pub styles: StyleRuns,
     /// For each column, the style that its cells without one of their own show.
     pub column_styles: Vec<u32>,
+}
+
+/// The two sides of an operation in one cell.
+#[derive(Clone, Debug)]
+pub struct Operands<'c> {
+    /// `None` for a formula, which takes the number on the right into its text.
+    pub left: Option<f64>,
+    /// No formula.
+    pub right: CellInput<'c>,
 }
 
 /// Cells in which a typed text makes the same.
@@ -275,6 +284,18 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// The cells are loaded. Without `is_values`, a cell that only shows a part of a spill
     /// comes as blank. `None` where cells can't be copied.
     fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells>;
+
+    /// What the cells hold, with formulas as texts. `None` where a paste can't ask that.
+    fn content_of(&self, cells: &SheetArea) -> Option<CellBlock>;
+
+    /// The result for each pair, or the number on the right where there is no left side.
+    /// `None` for a pair whose right side is no number, although a text can be one and a
+    /// blank counts as 0. `None` for all where cells can't be calculated.
+    fn calculated(
+        &self,
+        operation: CopyOperation,
+        operands: &[Operands<'_>],
+    ) -> Option<Vec<Option<CellInput<'static>>>>;
 
     /// What a fill of the target writes, down one column after the other, with `None` for a
     /// cell that gets a copy of its source cell. `None` where cells can't be filled.

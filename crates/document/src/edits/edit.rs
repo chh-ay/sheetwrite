@@ -4,7 +4,7 @@ use sheetwrite_base::JsonKind;
 use crate::address::A1Reference;
 use crate::edits::cell_input::{name_of, CellInputs};
 use crate::edits::cell_styles::CellStyles;
-use crate::edits::copied_parts::CopiedParts;
+use crate::edits::copied_parts::{CopiedParts, CopyOptions};
 use crate::edits::result::Problems;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{checked_list, choice, entries_from_json, Choice, Fields, Input, RecordError};
@@ -129,8 +129,7 @@ pub enum Edit {
     CopyCells {
         source: A1Reference,
         target: A1Reference,
-        /// Everything without it.
-        parts: Option<CopiedParts>,
+        options: CopyOptions,
     },
     /// The target has the same rows or the same columns as the source, beside it. Several
     /// areas leave out the rows between them.
@@ -138,7 +137,7 @@ pub enum Edit {
         source: A1Reference,
         target: A1Reference,
         rule: FillRule,
-        /// As with [`Self::CopyCells`].
+        /// Everything without it.
         parts: Option<CopiedParts>,
     },
     ClearCells {
@@ -214,11 +213,24 @@ impl Edit {
                 }
             }
             EditAction::CopyCells => {
-                let fields = Fields::open(input, &["action", "source", "target", "parts"]);
+                let known = [
+                    "action",
+                    "source",
+                    "target",
+                    "parts",
+                    "operation",
+                    "skipBlanks",
+                ];
+                let fields = Fields::open(input, &known);
+                let skips_blanks: Option<bool> = fields.field("skipBlanks");
                 Self::CopyCells {
                     source: fields.field("source"),
                     target: fields.field("target"),
-                    parts: read_copied_parts(&fields),
+                    options: CopyOptions {
+                        parts: read_copied_parts(&fields),
+                        operation: fields.field("operation"),
+                        skips_blanks: skips_blanks.unwrap_or(false),
+                    },
                 }
             }
             EditAction::FillCells => {

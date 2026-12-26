@@ -153,6 +153,138 @@ fn a_spill_comes_with_its_formula_or_as_values() {
     }
 }
 
+/// The column holds exactly these values, so writing them again changes nothing.
+fn assert_holds(store: &mut CellStore, target: &str, values: &str, case: &str) {
+    let again = apply(store, &format!("[{}]", write(target, values))).0;
+    assert_eq!(codes(&again)[0].0, ProblemCode::NoChange, "{case}");
+}
+
+/// Excel's results, one cell onto another.
+#[test]
+fn an_operation_calculates_with_the_cell_it_meets() {
+    let formula = r#"{"formula":"=B1*2"}"#;
+    let met_formula = r#"{"formula":"=B1+1"}"#;
+    let no_value = r##"{"error":"#N/A"}"##;
+    let divided = r##"{"error":"#DIV/0!"}"##;
+
+    for (operation, copied, met, expected) in [
+        ("add", "5", "10", "15"),
+        ("add", "5", "null", "5"),
+        ("add", "null", "null", "null"),
+        ("add", r#""7""#, "10", "17"),
+        ("subtract", "5", "null", "-5"),
+        // As =0.30000000000000004-0.3 does in a cell.
+        ("subtract", "0.3", "0.30000000000000004", "0"),
+        ("multiply", "null", "10", "0"),
+        ("divide", "5", "10", "2"),
+        ("divide", "null", "10", divided),
+        ("divide", "0", "null", divided),
+        // What is no number leaves the cell as it is, and stays when it is met.
+        ("add", r#""x""#, "10", "10"),
+        ("add", "true", "10", "10"),
+        ("add", no_value, "10", "10"),
+        ("add", "5", r#""y""#, r#""y""#),
+        ("add", "5", "true", "true"),
+        ("add", formula, no_value, no_value),
+        // Formulas are joined as texts.
+        ("add", formula, "10", r#"{"formula":"=10+(E1*2)"}"#),
+        ("subtract", formula, "null", r#"{"formula":"=0-(E1*2)"}"#),
+        (
+            "multiply",
+            formula,
+            met_formula,
+            r#"{"formula":"=(B1+1)*(E1*2)"}"#,
+        ),
+        (
+            "divide",
+            r#""7""#,
+            met_formula,
+            r#"{"formula":"=(B1+1)/7"}"#,
+        ),
+        ("add", "null", met_formula, r#"{"formula":"=(B1+1)+0"}"#),
+        ("add", "true", met_formula, met_formula),
+    ] {
+        let case = format!("{operation} {copied} to {met}");
+        let mut store = store();
+        apply(
+            &mut store,
+            &format!("[{},{}]", write("A1", copied), write("D1", met)),
+        );
+        store.recompute(0);
+
+        let more = format!(r#","operation":"{operation}""#);
+        let (result, made) = apply(&mut store, &copy("A1", "D1", &more));
+        assert_ne!(result.status, EditStatus::Refused, "{case}");
+        store.recompute(0);
+        assert_holds(&mut store, "D1", expected, &case);
+
+        if let Some(edit) = made {
+            store.make_undo(&edit.changes.undo).unwrap();
+            assert_holds(&mut store, "D1", met, &format!("undo {case}"));
+        }
+    }
+
+    let only_styles = r#","operation":"add","parts":["styles"]"#;
+    let refused = apply(&mut store(), &copy("A1", "D1", only_styles)).0;
+    assert_eq!(codes(&refused)[0].0, ProblemCode::InvalidEdit);
+}
+
+#[test]
+fn a_skipped_blank_leaves_its_target_alone() {
+    let numbers = write("A1:A3", "[[1],[null],[3]]");
+    let spill = write("A1", r#"{"formula":"=SEQUENCE(3)"}"#);
+    let empty_text = write("A1:A3", r#"[[1],[""],[3]]"#);
+    let bold = r#"{"action":"setCellStyle","target":"Data!D2","style":{"font":{"bold":true}}}"#;
+
+    for (filled, source, more, expected, stays_bold) in [
+        (&numbers, "A1:A3", "", r#"[[1],["b"],[3]]"#, true),
+        (
+            &numbers,
+            "A1:A3",
+            r#","parts":["styles"]"#,
+            r#"[["a"],["b"],["c"]]"#,
+            true,
+        ),
+        (
+            &numbers,
+            "A1:A3",
+            r#","operation":"add""#,
+            r#"[["a"],["b"],["c"]]"#,
+            true,
+        ),
+        (&empty_text, "A1:A3", "", r#"[[1],[""],[3]]"#, false),
+        // Excel doesn't take the rest of a spill for blanks: without its formula, it
+        // clears the target.
+        (&spill, "A2:A3", "", r#"[[null],[null],["c"]]"#, false),
+        (
+            &spill,
+            "A2:A3",
+            r#","parts":["values"]"#,
+            r#"[[2],[3],["c"]]"#,
+            true,
+        ),
+    ] {
+        let case = format!("{source}{more}");
+        let mut store = store();
+        let target = write("D1:D3", r#"[["a"],["b"],["c"]]"#);
+        apply(&mut store, &format!("[{filled},{target},{bold}]"));
+        store.recompute(0);
+
+        let edit = copy(source, "D1", &format!(r#","skipBlanks":true{more}"#));
+        let (result, made) = apply(&mut store, &edit);
+        assert_ne!(result.status, EditStatus::Refused, "{case}");
+        let style = store.styles_as_json(&[store.get_cell(0, 1, 3).style()]);
+        assert_eq!(style.contains("bold"), stays_bold, "{case}");
+        store.recompute(0);
+        assert_holds(&mut store, "D1:D3", expected, &case);
+
+        if let Some(edit) = made {
+            store.make_undo(&edit.changes.undo).unwrap();
+            assert_holds(&mut store, "D1:D3", r#"[["a"],["b"],["c"]]"#, &case);
+        }
+    }
+}
+
 /// A1 is bold with two decimals and locked, B2 is open.
 fn with_formats(protection: Option<&str>) -> CellStore {
     let mut store = store();

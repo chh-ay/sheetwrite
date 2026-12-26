@@ -44,7 +44,7 @@ pub(super) fn unary(op: UnaryOp, value: &Value) -> Value {
 }
 
 #[inline]
-pub(super) fn binary<Right: std::borrow::Borrow<Value>>(
+pub(crate) fn binary<Right: std::borrow::Borrow<Value>>(
     op: Op,
     left_value: &Value,
     right_operand: impl FnOnce() -> Right,
