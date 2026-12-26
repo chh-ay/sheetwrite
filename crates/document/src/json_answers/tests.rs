@@ -1,7 +1,7 @@
 use super::{change_answer, objects_answer, refusal_answer};
-use crate::document::Document;
+use crate::document::{Document, DocumentChanges};
 use crate::ids::SheetId;
-use crate::record::to_json;
+use crate::record::{from_json, to_json};
 
 const NOTE: &str = r#"[{"type":"note","sheetId":"s1","put":{"id":"n1","cell":"A1","text":"a"}}]"#;
 
@@ -60,6 +60,43 @@ fn a_list_holds_the_objects_of_one_type_and_sheet() {
         objects_answer(&document, None, "note").as_deref(),
         Some("[]")
     );
+}
+
+#[test]
+fn changes_of_tabs_are_read_as_they_were_written_and_only_edits_make_them() {
+    let entries = [
+        r#"{"type":"tab","tabIndex":1,"add":{"sheetId":"s2","name":"Costs","visibility":"hidden","kind":"worksheet"}}"#,
+        r#"{"type":"tab","sheetId":"s2","put":{"name":"Prices"}}"#,
+        r#"{"type":"tab","sheetId":"s2","put":{"tabIndex":0}}"#,
+        r#"{"type":"tab","sheetId":"s2","put":{"visibility":"visible"}}"#,
+        r#"{"type":"tab","sheetId":"s2","put":{"tabColor":null}}"#,
+        r#"{"type":"tab","remove":"s1"}"#,
+    ];
+    let list = format!("[{}]", entries.join(","));
+    let changes: DocumentChanges = from_json(&list).unwrap();
+    assert_eq!(to_json(&changes), list);
+
+    let mut document = Document::with_sheets(&["s1"]);
+    assert!(document.change_from_json(&list).is_err());
+    assert_eq!(document, Document::with_sheets(&["s1"]));
+
+    let undo = document.change_as_this_person(changes).unwrap();
+    let written = to_json(&undo);
+    document
+        .change_as_this_person(from_json(&written).unwrap())
+        .unwrap();
+    assert_eq!(document, Document::with_sheets(&["s1"]));
+
+    for unclear in [
+        r#"{"type":"tab","sheetId":"s2"}"#,
+        r#"{"type":"tab","sheetId":"s2","put":{}}"#,
+        r#"{"type":"tab","sheetId":"s2","put":{"name":"A","tabIndex":0}}"#,
+        r#"{"type":"tab","sheetId":"s2","put":{"name":"A"},"remove":"s2"}"#,
+        r#"{"type":"tab","tabIndex":0,"remove":"s2"}"#,
+    ] {
+        let read = from_json::<DocumentChanges>(&format!("[{unclear}]"));
+        assert!(read.is_err(), "{unclear}");
+    }
 }
 
 #[test]

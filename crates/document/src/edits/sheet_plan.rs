@@ -1,9 +1,7 @@
 //! Edits that add, remove, rename, move, show and hide sheets.
 
-use sheetwrite_base::number_conversion::usize_from_u32;
-
 use crate::edits::allowed_change::AllowedChange;
-use crate::edits::edit::{NewSheet, SheetSettingsUpdate, TabColor, TabIndex};
+use crate::edits::edit::{NewSheet, SheetSettingsUpdate, TabColor};
 use crate::edits::plan::Planner;
 use crate::edits::problems::tab_problem;
 use crate::edits::target::{sheet_called, Refusal};
@@ -12,7 +10,7 @@ use crate::frozen_panes::{FrozenColumnCount, FrozenPanes, FrozenRowCount};
 use crate::problem::{Problem, ProblemCode};
 use crate::sheet_name::{SheetName, SheetNameFault};
 use crate::sheet_settings::SettingsChange;
-use crate::tabs::{SheetKind, SheetVisibility, Tab, TabChange};
+use crate::tabs::{SheetKind, SheetVisibility, Tab, TabChange, TabIndex};
 
 impl Planner<'_> {
     pub(super) fn add_sheet(&mut self, new: &NewSheet) -> Result<(), Refusal> {
@@ -28,7 +26,9 @@ impl Planner<'_> {
         }
 
         let mut tabs = self.workbook.tabs();
-        let place = settings.tab_index.map_or(tabs.as_slice().len(), place_of);
+        let place = settings
+            .tab_index
+            .map_or(tabs.as_slice().len(), TabIndex::place);
         let tab = Tab {
             sheet_id,
             name: accepted_name(&new.name)?,
@@ -116,7 +116,7 @@ fn tab_changes(
     }));
     changes.extend(settings.tab_index.map(|index| TabChange::Move {
         sheet_id: sheet_id.clone(),
-        place: place_of(index),
+        place: index.place(),
     }));
     changes.extend(settings.visibility.map(|visibility| TabChange::Show {
         sheet_id: sheet_id.clone(),
@@ -128,10 +128,6 @@ fn tab_changes(
     }));
 
     Ok(changes)
-}
-
-const fn place_of(index: TabIndex) -> usize {
-    usize_from_u32(index.get())
 }
 
 fn frozen_after(now: FrozenPanes, settings: SheetSettingsUpdate) -> FrozenPanes {

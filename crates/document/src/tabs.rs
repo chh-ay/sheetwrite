@@ -1,5 +1,7 @@
+use sheetwrite_base::number_conversion::usize_from_u32;
+
 use crate::ids::SheetId;
-use crate::record::{choice, record, write_list_with, Input, Record};
+use crate::record::{choice, record, whole_number, write_list_with, Input, Record};
 use crate::sheet_name::SheetName;
 use crate::style::Color;
 
@@ -30,6 +32,17 @@ record! {
         /// It never changes.
         kind: SheetKind = "kind",
         color: Option<Color> = "color",
+    }
+}
+
+whole_number! {
+    /// Where a tab stands among all tabs, hidden ones too, counted from 0.
+    TabIndex(u32), 0..=9_999
+}
+
+impl TabIndex {
+    pub(crate) const fn place(self) -> usize {
+        usize_from_u32(self.get())
     }
 }
 

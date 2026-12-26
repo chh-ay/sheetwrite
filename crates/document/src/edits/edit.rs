@@ -15,7 +15,7 @@ use crate::record::{
 };
 use crate::sort_keys::SortKeys;
 use crate::style::{place_in_style, Color, Style};
-use crate::tabs::{SheetKind, SheetVisibility};
+use crate::tabs::{SheetKind, SheetVisibility, TabIndex};
 
 choice! {
     EditAction {
@@ -185,11 +185,6 @@ whole_number! {
 
 whole_number! {
     ColumnsToFreeze(u32), 0..=16_383
-}
-
-whole_number! {
-    /// Where a tab stands among all tabs, hidden ones too, counted from 0.
-    TabIndex(u32), 0..=9_999
 }
 
 #[derive(Clone, Debug)]

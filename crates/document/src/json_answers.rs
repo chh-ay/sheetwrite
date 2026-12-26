@@ -32,7 +32,8 @@ impl From<DocumentRefusal> for ChangeError {
 }
 
 impl Document {
-    /// [`Self::change`] with changes of objects and settings as JSON.
+    /// [`Self::change`] with changes of objects and settings as JSON. Tabs are refused:
+    /// a sheet comes and goes with its cells, which only an edit takes along.
     pub fn change_from_json(&mut self, changes: &str) -> Result<DocumentChanges, ChangeError> {
         self.change_from_json_with(changes, OnDemandCode::Loaded, MadeBy::ThisPerson)
     }
@@ -45,6 +46,9 @@ impl Document {
         made_by: MadeBy,
     ) -> Result<DocumentChanges, ChangeError> {
         let read: DocumentChanges = from_json_with(changes, code)?;
+        if !read.tabs.is_empty() {
+            return Err(RecordError::InvalidField("type".to_owned()).into());
+        }
         Ok(self.change_made_by(read, made_by)?)
     }
 }
