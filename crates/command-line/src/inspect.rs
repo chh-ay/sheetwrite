@@ -81,6 +81,12 @@ fn describe_workbook(workbook: WorkbookFile) -> WorkbookReport {
 }
 
 fn describe_sheet(sheet: &FileSheet) -> SheetReport {
+    let filled = sheet.filled_cells();
+    let filled_values: Vec<_> = filled
+        .filter_map(|cell| CellContent::value_of(cell.value))
+        .collect();
+    let filled_errors = filled_values.iter().filter(|value| value.is_error());
+
     SheetReport {
         name: sheet.name.clone(),
         visibility: match sheet.visibility {
@@ -91,9 +97,9 @@ fn describe_sheet(sheet: &FileSheet) -> SheetReport {
         used_range: sheet
             .used_area
             .map(|area| A1Reference::new(None, area).to_string()),
-        cell_count: sheet.counts.cells,
+        cell_count: sheet.counts.cells + filled_values.len(),
         formula_count: sheet.counts.formulas,
-        error_count: sheet.counts.errors,
+        error_count: sheet.counts.errors + filled_errors.count(),
         not_read: sheet.problems.iter().map(NotRead::of).collect(),
     }
 }

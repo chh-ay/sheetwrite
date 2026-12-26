@@ -354,12 +354,11 @@ impl FileSheet {
         blocks.flat_map(|placed| cells_of(placed.first, &placed.block, area_of(placed)))
     }
 
-    /// What the file saved in the cells that formulas fill. When an edit replaces a formula, those
-    /// it filled are blank.
+    /// What the file saved in the cells that formulas fill. For a workbook without edits.
     pub(crate) fn filled_cells(&self) -> impl Iterator<Item = FilledCell<'_>> {
         let blocks = self.blocks.iter();
         let with_values = blocks.filter_map(|placed| Some((placed, placed.filled.as_ref()?)));
-        let of_file = with_values.flat_map(|(placed, block)| {
+        with_values.flat_map(|(placed, block)| {
             self.filled_areas.iter().flat_map(move |filled| {
                 let shared = area_of(placed).and_then(|own| shared_area(own, filled.area));
                 cells_of(placed.first, block, shared).map(|(at, value)| FilledCell {
@@ -368,9 +367,7 @@ impl FileSheet {
                     formula_at: filled.area.first(),
                 })
             })
-        });
-
-        of_file.filter(|cell| !self.changed.contains_key(&cell.at))
+        })
     }
 
     pub(crate) fn formula_at(&self, at: CellPos) -> Option<&str> {
@@ -529,11 +526,6 @@ impl FileSheet {
 
             let filled = Area::new(at, last_filled_by(at, cell));
             used_area = Some(used_area.map_or(filled, |used| around(used, filled)));
-        }
-        for filled in self.filled_cells() {
-            counts.cells += 1;
-            let value = CellContent::value_of(filled.value);
-            counts.errors += usize::from(value.is_some_and(|content| content.is_error()));
         }
 
         self.counts = counts;

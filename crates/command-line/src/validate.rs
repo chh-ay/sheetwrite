@@ -11,7 +11,7 @@ use crate::cell_content::CellContent;
 use crate::report::{
     counted, write_json_line, write_problems, ExitStatus, Failure, Outcome, ProblemList, Report,
 };
-use crate::workbook_file::{FilledCell, WorkbookFile};
+use crate::workbook_file::{last_filled_by, FilledCell, WorkbookFile};
 
 /// Cells of a circle that a message names.
 const NAMED_CELLS_MAX: usize = 5;
@@ -133,7 +133,8 @@ fn shown(content: &CellContent) -> String {
     }
 }
 
-/// The errors in the file. One problem stands for equal errors directly below each other.
+/// The errors in the file. One problem stands for equal errors directly below each other, unless
+/// they come from formulas that fill several cells: then each formula has its own.
 fn cell_errors(workbook: &WorkbookFile) -> Vec<Problem> {
     let mut problems = Vec::new();
     for sheet in &workbook.sheets {
@@ -153,7 +154,11 @@ fn cell_errors(workbook: &WorkbookFile) -> Vec<Problem> {
 
         let runs = errors.chunk_by(|(above, one), (below, other)| {
             let is_below = above.at.row.index() + 1 == below.at.row.index();
-            above.at.col == below.at.col && is_below && one == other
+            let is_one_formula = above.formula_at == below.formula_at;
+            above.at.col == below.at.col
+                && is_below
+                && one == other
+                && (is_one_formula || stands_alone(above) && stands_alone(below))
         });
         for run in runs {
             let [(first, error), ..] = run else {
@@ -176,6 +181,11 @@ fn cell_errors(workbook: &WorkbookFile) -> Vec<Problem> {
     }
 
     problems
+}
+
+/// Whether no formula fills the cell from another one, and its own fills no others.
+fn stands_alone(cell: &FilledCell<'_>) -> bool {
+    cell.formula_at == cell.at && last_filled_by(cell.at, cell.value) == cell.at
 }
 
 impl Report for ValidationReport {

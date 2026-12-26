@@ -124,6 +124,35 @@ fn cells_that_a_formula_fills_show_what_the_file_saved_in_them() {
 }
 
 #[test]
+fn validate_names_each_formula_that_fills_cells_with_errors() {
+    let missing = "<v>#N/A</v></c></row>";
+    let path = one_sheet(
+        "errors-below-each-other.xlsx",
+        &format!(
+            "<row r=\"1\"><c r=\"A1\" t=\"e\" cm=\"1\"><f t=\"array\" ref=\"A1:A2\">NA()*{{1;1}}</f>{missing}\
+             <row r=\"2\"><c r=\"A2\" t=\"e\">{missing}\
+             <row r=\"3\"><c r=\"A3\" t=\"e\" cm=\"1\"><f t=\"array\" ref=\"A3:A4\">MATCH({{7;8}},{{1}},0)</f>{missing}\
+             <row r=\"4\"><c r=\"A4\" t=\"e\">{missing}\
+             <row r=\"5\"><c r=\"A5\" t=\"e\">{missing}"
+        ),
+    );
+
+    let (_, report) = run_for_json(&["validate", &path]);
+    let problems = report["problems"].as_array().unwrap();
+    let found = problems
+        .iter()
+        .map(|one| (&one["location"], &one["message"]));
+    assert_eq!(
+        json!(found.collect::<Vec<_>>()),
+        json!([
+            ["Data!A1:A2", "=NA()*{1;1} shows #N/A."],
+            ["Data!A3:A4", "=MATCH({7;8},{1},0) shows #N/A."],
+            ["Data!A5", "#N/A was entered."]
+        ])
+    );
+}
+
+#[test]
 fn validate_finds_errors_circles_and_results_that_are_out_of_date() {
     let path = one_sheet(
         "problems.xlsx",
