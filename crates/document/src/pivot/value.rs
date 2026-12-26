@@ -76,6 +76,27 @@ one_of! {
 }
 
 impl PivotShownAs {
+    /// Whether it shows a part of something else, as a percentage.
+    #[must_use]
+    pub const fn is_share(&self) -> bool {
+        match self {
+            Self::PercentOfGrandTotal(_)
+            | Self::PercentOfColumnTotal(_)
+            | Self::PercentOfRowTotal(_)
+            | Self::PercentOfParentRowTotal(_)
+            | Self::PercentOfParentColumnTotal(_)
+            | Self::PercentOfParentTotal(_)
+            | Self::PercentRunningTotal(_)
+            | Self::PercentOf(_)
+            | Self::PercentDifferenceFrom(_) => true,
+            Self::Index(_)
+            | Self::RunningTotal(_)
+            | Self::RankFromSmallest(_)
+            | Self::RankFromLargest(_)
+            | Self::DifferenceFrom(_) => false,
+        }
+    }
+
     pub(super) const fn base_field_id(&self) -> Option<&PivotFieldId> {
         match self {
             Self::PercentOfGrandTotal(_)

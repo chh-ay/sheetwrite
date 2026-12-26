@@ -140,8 +140,9 @@ pub use store::names::NameTarget;
 pub use store::names::RefusedName;
 pub use store::objects::object_changes_after_edit;
 pub use store::pivots::{
-    DashboardChoice, PivotCell, PivotCellItem, PivotCellPart, PivotCells, PivotFields, PivotMemory,
-    PivotOutput, PivotSourceColumn, ShownDashboardItem, SlicerItem,
+    DashboardChoice, PivotButton, PivotCell, PivotCellItem, PivotCellPart, PivotCells, PivotFields,
+    PivotFormats, PivotInView, PivotMemory, PivotOutput, PivotRowDepth, PivotSourceColumn,
+    ShownDashboardItem, SlicerItem, VisibleCells,
 };
 pub use store::planned_unsaved_cells::PlannedRoom;
 pub use store::range_transfer::{RangeSnapshot, SourceSnapshot};

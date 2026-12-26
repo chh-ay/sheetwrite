@@ -17,14 +17,25 @@ use crate::types::Value;
 /// It receives the level, its field's depth and whether the item is collapsed.
 type PushButton<'a> = dyn FnMut(u16, u32, bool) + 'a;
 
-/// The four numbers are the cell's row and column, whether the item is collapsed, and its depth.
-fn button((row, column): (usize, usize), collapsed: bool, depth: u32) -> [u32; 4] {
-    [
-        u32_from_usize(row),
-        u32_from_usize(column),
-        u32::from(collapsed),
-        depth,
-    ]
+/// Of an item whose field isn't the innermost of its axis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ExpandButton {
+    /// Counted from the first cell of the output.
+    pub(crate) row: u32,
+    pub(crate) column: u32,
+    pub(crate) is_collapsed: bool,
+    pub(crate) depth: u32,
+}
+
+impl ExpandButton {
+    fn at((row, column): (usize, usize), is_collapsed: bool, depth: u32) -> Self {
+        Self {
+            row: u32_from_usize(row),
+            column: u32_from_usize(column),
+            is_collapsed,
+            depth,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -409,10 +420,12 @@ impl PivotCache {
         rows
     }
 
-    /// Each button is `[row, col, collapsed, depth]`, for an item of a field that is not the
-    /// innermost of its axis. This walks only the lines of `rows`, so a window of a long pivot
-    /// costs its own rows.
-    pub(crate) fn expand_buttons(&self, layout: &PivotLayout, rows: Range<usize>) -> Vec<u32> {
+    /// This walks only the lines of `rows`, so a window of a long pivot costs its own rows.
+    pub(crate) fn expand_buttons(
+        &self,
+        layout: &PivotLayout,
+        rows: Range<usize>,
+    ) -> Vec<ExpandButton> {
         let mut buttons = Vec::new();
         if layout.placeholder {
             return buttons;
@@ -426,11 +439,7 @@ impl PivotCache {
             self.push_line_buttons(layout, true, line, &mut |level, depth, collapsed| {
                 let level_column = layout.level_columns.get(usize::from(level));
                 let found = level_column.map(|&column| (row, usize::from(column)));
-                buttons.extend(
-                    found
-                        .into_iter()
-                        .flat_map(|at| button(at, collapsed, depth)),
-                );
+                buttons.extend(found.map(|at| ExpandButton::at(at, collapsed, depth)));
             });
         }
 
@@ -449,11 +458,7 @@ impl PivotCache {
                 let found = header_row
                     .filter(|row| rows.contains(row))
                     .map(|row| (row, column));
-                buttons.extend(
-                    found
-                        .into_iter()
-                        .flat_map(|at| button(at, collapsed, depth)),
-                );
+                buttons.extend(found.map(|at| ExpandButton::at(at, collapsed, depth)));
             });
         }
         buttons

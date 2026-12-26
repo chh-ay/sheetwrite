@@ -239,6 +239,50 @@ impl<'a> ModelRows<'a> {
         has_date
     }
 
+    /// The number format that its first value shows. `None` is General.
+    pub(crate) fn format_of_column(&self, column: &ModelColumn) -> Option<NumberFormat> {
+        match self.key_column(column).ok()? {
+            KeyColumn::Cells {
+                sheet,
+                first_row,
+                column: place,
+                ..
+            } => self.format_at(sheet, first_row, place),
+            KeyColumn::Stored { .. } => self.format_of_stored(column),
+        }
+    }
+
+    fn format_of_stored(&self, column: &ModelColumn) -> Option<NumberFormat> {
+        let mut tables = self.model_objects(ObjectType::StoredTable);
+        let columns = tables.find_map(|object| {
+            let OnDemandObject::StoredTable(table) = object else {
+                return None;
+            };
+            (table.id == column.table_id).then_some(&table.columns)
+        })?;
+        let mut own = columns.as_slice().iter();
+        let found = own.find(|one| one.id == column.column_id)?;
+        found.number_format.clone().map(NumberFormat::Code)
+    }
+
+    /// The cell's own, else that of its column. `None` is General.
+    pub(crate) fn format_at(
+        &self,
+        sheet: SheetHandle,
+        row: u32,
+        column: u32,
+    ) -> Option<NumberFormat> {
+        let cells = &self.sheets[sheet].cells;
+        let index = cells.index(usize_from_u32(row), usize_from_u32(column));
+        let own = StyleId::from_number(cells.style_at(index));
+        let style = if own == StyleId::NOT_LISTED {
+            self.document.column_format(self.tabs.id(sheet)?, column)
+        } else {
+            self.styles.get(own)
+        };
+        style?.number_format.clone()
+    }
+
     fn column_shows_date(&self, sheet: SheetHandle, column: u32) -> bool {
         let sheet_id = self.tabs.id(sheet);
         let format = sheet_id.and_then(|id| self.document.column_format(id, column));

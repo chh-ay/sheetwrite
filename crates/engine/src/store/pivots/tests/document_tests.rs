@@ -7,7 +7,7 @@ use sheetwrite_document::{
 
 use super::*;
 use crate::pivot::{PivotChartItem, PivotColumnKind};
-use crate::store::pivots::{PivotCellItem, PivotCellPart, PivotMemory};
+use crate::store::pivots::{PivotCellItem, PivotCellPart, PivotMemory, VisibleCells};
 use crate::types::Value;
 
 /// The fixture with named sheets, before any pivot.
@@ -481,6 +481,88 @@ fn a_pivot_tells_where_it_stands_and_what_its_source_has() {
         ]
     );
     assert_eq!(items("nothing"), None);
+}
+
+/// The two values are on rows, so the rows and not the columns say which format a value has.
+#[test]
+fn labels_and_values_of_a_pivot_have_formats_and_buttons() {
+    let (mut store, source, _) = named_fixture();
+    let of_regions = store
+        .style_number(r#"{"numberFormat":{"code":"\"R\"0"}}"#)
+        .unwrap();
+    store.set_number(source, 1, REGION, 1.0, of_regions);
+    store.recompute(source);
+
+    let axes = r#"{"reportFilters":[],"rows":["region","quarter"],"columns":[]}"#;
+    let sum = |id: &str, order: u32, shown_as: &str, more: &str| {
+        format!(
+            r#"{{"id":"{id}","order":{order},"source":{{"field":{{"fieldId":"sales","aggregation":"sum"{shown_as}}}}}{more}}}"#
+        )
+    };
+    let values = [
+        sum("v", 0, "", r#","numberFormat":"0.000""#),
+        sum("share", 1, r#","shownAs":{"percentOfGrandTotal":true}"#, ""),
+    ];
+    let one_quarter = r#"{"fieldId":"quarter","keptItems":[0]}"#;
+    let one_value = pivot_with("B2", one_quarter, "", axes);
+    let (start, _) = one_value.split_once(r#""values":"#).unwrap();
+    put_json(
+        &mut store,
+        &format!(
+            r#"{start}"values":[{}],"valuesOnRows":true}}"#,
+            values.join(",")
+        ),
+    );
+
+    // Row Labels, region 0, quarter 0, both values, both subtotals of region 0, region 1 and so on.
+    // A filter of the sheet hides two of these rows.
+    let sheet = SheetId::new("output").unwrap();
+    let cells = VisibleCells {
+        rows: &[1, 2, 5, 6, 40],
+        columns: 0..3,
+    };
+    let below = VisibleCells {
+        rows: &[40, 41],
+        columns: 0..3,
+    };
+    let found = store.pivot_formats(&sheet, &cells).unwrap();
+    let codes: Vec<_> = found
+        .places
+        .chunks(3)
+        .map(|row| {
+            let shown = row.iter().map(|place| match place {
+                Some(at) => to_json(&found.formats[*at as usize]),
+                None => String::from("-"),
+            });
+            shown.collect::<Vec<_>>().join(" ")
+        })
+        .collect();
+    let region = r#"{"code":"\"R\"0"}"#;
+    assert_eq!(
+        codes,
+        [
+            String::from("- - -"),
+            format!("- {region} -"),
+            String::from(r#"- - {"builtIn":10}"#),
+            format!(r#"- {region} {{"code":"0.000"}}"#),
+            String::from("- - -"),
+        ]
+    );
+    assert_eq!(store.pivot_formats(&sheet, &below), None);
+
+    let [pivot] = &store.pivots_in_view(&sheet, &cells)[..] else {
+        panic!("one pivot is in view");
+    };
+    assert_eq!(to_json(&pivot.area), r#""B2:C16""#);
+    let depths = pivot.row_depths.iter();
+    let depths: Vec<_> = depths.map(|one| (one.row.index(), one.depth)).collect();
+    assert_eq!(depths, [(2, 1), (5, 2), (6, 1)]);
+    let buttons = pivot.buttons.iter();
+    let buttons: Vec<_> = buttons
+        .map(|one| (to_json(&one.cell), one.is_collapsed, one.depth))
+        .collect();
+    assert_eq!(buttons, [(String::from(r#""B3""#), false, 1)]);
+    assert_eq!(store.pivots_in_view(&sheet, &below), []);
 }
 
 #[test]

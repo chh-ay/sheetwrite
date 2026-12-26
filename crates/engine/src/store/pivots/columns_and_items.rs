@@ -1,12 +1,13 @@
 //! What one needs to set up a pivot: where it stands, the columns of its source, and the items of
 //! a field.
 
-use sheetwrite_base::{Area, CellPos, Col, Row};
+use sheetwrite_base::Col;
 use sheetwrite_document::{
     ColumnId, ItemsWithoutData, ObjectId, ObjectKey, ObjectScope, ObjectType, PivotDatePart,
     PivotFieldId, PivotFieldSource, PivotSheetColumn, PivotSource, SheetArea,
 };
 
+use super::in_view::area_of;
 use super::memory::{ListedField, PivotMemory, SlicerItem};
 use super::source::OpenSource;
 use super::SourceRef;
@@ -30,24 +31,15 @@ impl CellStore {
     pub fn pivot_area(&self, id: &ObjectId) -> Option<SheetArea> {
         let shown = self.pivot_in_cells(id.as_str())?.attempt?;
         let sheet_id = &self.pivot_of_document(id.as_str())?.start_cell.sheet_id;
-        let corner = |row: u32, column: u32| {
-            Some(CellPos {
-                row: Row::new(row)?,
-                col: Col::new(column)?,
-            })
-        };
-        let (first_row, first_column) = shown.anchor;
         Some(SheetArea {
             sheet_id: sheet_id.clone(),
-            area: Area::new(
-                corner(first_row, first_column)?,
-                corner(shown.row_end, shown.col_end)?,
-            ),
+            area: area_of(shown)?,
         })
     }
 
-    /// Reads the whole source. For the data model, only the columns that are fields of the pivot.
-    /// `None` when there is no such pivot, or its source is gone.
+    /// Reads the whole source, so ask when a list of fields opens, not after each edit. For the
+    /// data model, only the columns that are fields of the pivot. `None` when there is no such
+    /// pivot, or its source is gone.
     pub fn pivot_columns(&self, id: &ObjectId) -> Option<Vec<PivotSourceColumn>> {
         let built_from = &self.pivot_in_cells(id.as_str())?.calculation.built_from;
         let source = OpenSource::open(built_from, self.model_rows()).ok()?;

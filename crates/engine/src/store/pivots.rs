@@ -13,6 +13,7 @@ mod changed_rows;
 mod columns_and_items;
 mod dashboard;
 mod from_document;
+mod in_view;
 mod memory;
 mod moved;
 mod output;
@@ -28,6 +29,7 @@ pub(crate) mod tests;
 
 pub use columns_and_items::PivotSourceColumn;
 pub use dashboard::{DashboardChoice, PivotCells, ShownDashboardItem};
+pub use in_view::{PivotButton, PivotFormats, PivotInView, PivotRowDepth, VisibleCells};
 pub use memory::{PivotMemory, SlicerItem};
 pub use pivot_cell::{PivotCell, PivotCellItem, PivotCellPart};
 pub use questions::PivotFields;

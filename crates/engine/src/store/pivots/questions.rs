@@ -383,9 +383,13 @@ impl CellStore {
         start: usize,
         end: usize,
     ) -> Vec<u32> {
-        self.pivot_cache_layout(sheet, index)
-            .map(|(cache, layout)| cache.expand_buttons(layout, start..end))
-            .unwrap_or_default()
+        let Some((cache, layout)) = self.pivot_cache_layout(sheet, index) else {
+            return Vec::new();
+        };
+        let buttons = cache.expand_buttons(layout, start..end).into_iter();
+        buttons
+            .flat_map(|one| [one.row, one.column, u32::from(one.is_collapsed), one.depth])
+            .collect()
     }
 
     fn pivot_cache_layout(
