@@ -4,7 +4,6 @@ use sheetwrite_base::Axis;
 
 use crate::change::edit_part::EditPart;
 use crate::change::{Change, ChangeRefusal};
-use crate::document::DocumentChanges;
 use crate::edits::allowed_change::AllowedUndo;
 use crate::edits::apply::{changed_since, OnRefusedCell, Permissions};
 use crate::edits::apply_undo::{list_made, reference, UndoOptions};
@@ -35,9 +34,7 @@ pub enum NotRestored {
     DataModel,
 }
 
-/// What two versions have beside their cells.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct DocumentDifference {
     pub changes: DocumentChanges,
     pub not_restored: Vec<NotRestored>,
 }
@@ -59,7 +56,6 @@ pub trait OlderVersion<W> {
     ) -> Result<Vec<Change>, ChangeRefusal>;
 
     /// Asked once the lines are back, because objects move with them.
-    fn difference_from(&self, workbook: &W) -> DocumentDifference;
 
     /// Asked once the objects are back, because some of them fill cells.
     ///
@@ -176,7 +172,6 @@ fn make_as_before<W: UndoableWorkbook>(
 
 /// One problem for each of `asked` that differs.
 fn refuse_what_stays(
-    difference: &DocumentDifference,
     asked: &[NotRestored],
     list: &mut PlannedList,
 ) -> Result<(), NotMade> {

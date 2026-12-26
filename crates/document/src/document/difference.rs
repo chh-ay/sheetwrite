@@ -1,12 +1,18 @@
 //! What turns the document of one version of a workbook into that of another.
 
 use super::Document;
-use crate::edits::allowed_change::AllowedUndo;
-use crate::edits::apply_restore::{DocumentDifference, NotRestored};
+use crate::object::change::ObjectChanges;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DocumentDifference {
+    pub has_other_tabs: bool,
+    pub has_other_settings: bool,
+    pub objects: ObjectChanges,
+}
 
 impl Document {
-    /// What turns this document into `version`. Its fields are named one by one, so that a new
-    /// kind of content doesn't compile before a restore knows it.
+    /// From this document to `version`. The fields are named one by one, so that a new kind of
+    /// content doesn't compile before it is compared.
     #[must_use]
     pub fn difference_to(&self, version: &Self) -> DocumentDifference {
         let Self {
@@ -17,24 +23,10 @@ impl Document {
             images: _,
         } = self;
 
-        let mut not_restored = Vec::new();
-        if *tabs != version.tabs {
-            not_restored.push(NotRestored::Tabs);
-        }
-        if *settings != version.settings {
-            not_restored.push(NotRestored::SheetSettings);
-        }
-
-        let changes = objects.changes_to(&version.objects);
-        for (key, _) in changes.iter() {
-            let object = NotRestored::Object(key.object_type);
-            if !AllowedUndo::brings_back_kind(key.object_type) && !not_restored.contains(&object) {
-                not_restored.push(object);
-            }
-        }
         DocumentDifference {
-            changes: changes.into(),
-            not_restored,
+            has_other_tabs: *tabs != version.tabs,
+            has_other_settings: *settings != version.settings,
+            objects: objects.changes_to(&version.objects),
         }
     }
 }

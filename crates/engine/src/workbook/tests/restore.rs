@@ -4,7 +4,8 @@ use sheetwrite_document::{EditStatus, KeptLines, ProblemCode, SheetId, UndoOptio
 use super::{codes, empty, make, protect, shown, with_table, write, write_as_other, INSERT_ROW_1};
 use crate::store::edits::made_changes::tests::Content;
 use crate::store::pivot_tests::{fixture, make_fixture_pivot};
-use crate::workbook::{KeptLinesOfSheets, Workbook};
+use crate::workbook::Workbook;
+use crate::KeptLinesOfSheets;
 
 fn version() -> Workbook {
     let mut workbook = empty();

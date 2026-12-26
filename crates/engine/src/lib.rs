@@ -122,6 +122,7 @@ pub use sheet_handle::SheetHandle;
 pub use sheetwrite_document::MadeBy;
 pub use shown_numbers::{NumberFormat, NumberFormatter};
 pub use stack::set_family_stack;
+pub use store::edits::restored_version::KeptLinesOfSheets;
 pub use store::lost_formulas::{LostFormulas, MoveLosses};
 pub use store::names::{NameInput, NameRefusal, NameTarget, RefusedName};
 pub use store::objects::object_changes_after_edit;
@@ -132,7 +133,6 @@ pub use store::{CellOut, CellSnapshot, CellStore};
 pub use transfer::TransferSource;
 pub use types::{AbsCellKey, CellKey, Value};
 pub use window::WindowView;
-pub use workbook::KeptLinesOfSheets;
 pub use workbook::Workbook;
 
 #[must_use]

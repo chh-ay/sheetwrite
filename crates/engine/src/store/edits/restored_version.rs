@@ -1,14 +1,19 @@
 //! An older version of a workbook, as a restore asks about it.
 
+use rustc_hash::FxHashMap;
 use sheetwrite_base::Axis;
 use sheetwrite_document::{
-    Change, ChangeRefusal, DocumentDifference, NotRestored, ObjectType, OlderVersion, SheetId,
+    Change, ChangeRefusal, KeptLines, NotRestored, ObjectType, OlderVersion, SheetId,
+    VersionDifference,
 };
 
 use super::open_workbook::OpenWorkbook;
 use crate::store::pivots::PivotRegistry;
 use crate::store::CellStore;
-use crate::workbook::KeptLinesOfSheets;
+
+/// Of a sheet, the rows or columns that both versions have. Only a hint: without it, or with a
+/// wrong one, a restore writes more cells and gives the same.
+pub type KeptLinesOfSheets = FxHashMap<(SheetId, Axis), Vec<KeptLines>>;
 
 pub(crate) struct RestoredVersion<'v> {
     pub(crate) store: &'v CellStore,
@@ -33,7 +38,7 @@ impl OlderVersion<OpenWorkbook<'_>> for RestoredVersion<'_> {
         workbook.read(|store| store.lines_as_in(self.store, sheet_id, axis, kept))
     }
 
-    fn difference_from(&self, workbook: &OpenWorkbook<'_>) -> DocumentDifference {
+    fn difference_from(&self, workbook: &OpenWorkbook<'_>) -> VersionDifference {
         workbook.read(|store| store.difference_to(self.store))
     }
 
@@ -49,9 +54,10 @@ impl OlderVersion<OpenWorkbook<'_>> for RestoredVersion<'_> {
 impl CellStore {
     /// Names, pivots and the data model aren't objects of the document yet, so they are
     /// compared here.
-    fn difference_to(&self, version: &Self) -> DocumentDifference {
+    fn difference_to(&self, version: &Self) -> VersionDifference {
         let document = self.objects.document();
-        let mut difference = document.difference_to(version.objects.document());
+        let found = document.difference_to(version.objects.document());
+        let mut difference = VersionDifference::from(found);
 
         let has_other_names = self.bindings.names.in_words(self.tabs.names())
             != version.bindings.names.in_words(version.tabs.names());
@@ -76,8 +82,8 @@ impl CellStore {
             ),
         ];
         for (is_different, kind) in others {
-            if is_different && !difference.not_restored.contains(&kind) {
-                difference.not_restored.push(kind);
+            if is_different {
+                difference.add(kind);
             }
         }
         difference

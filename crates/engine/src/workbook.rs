@@ -2,24 +2,18 @@
 
 mod steps;
 
-use rustc_hash::FxHashMap;
-use sheetwrite_base::Axis;
 use sheetwrite_document::{
     apply_edits, apply_restore, apply_undo, check_edits, steps_lost, AllowedChange, Change,
-    ChangeRefusal, Direction, Edit, EditOptions, EditResult, KeptLines, OthersChange, Permissions,
-    Problem, SheetId, StepAfter, UndoList, UndoOptions, UndoStep,
+    ChangeRefusal, Direction, Edit, EditOptions, EditResult, OthersChange, Permissions, Problem,
+    StepAfter, UndoList, UndoOptions, UndoStep,
 };
 
 use crate::shown_numbers::NumberFormatter;
 use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::edits::open_workbook::{MadeEdit, OpenWorkbook};
-use crate::store::edits::restored_version::RestoredVersion;
+use crate::store::edits::restored_version::{KeptLinesOfSheets, RestoredVersion};
 use crate::store::CellStore;
 use steps::{Finished, StepPlace, Steps};
-
-/// Of a sheet, the rows or columns that both versions have. Only a hint: without it, or with a
-/// wrong one, a restore writes more cells and gives the same.
-pub type KeptLinesOfSheets = FxHashMap<(SheetId, Axis), Vec<KeptLines>>;
 
 /// Whoever wants to change it says what they want, never which cells to write: locks,
 /// validation rules and spills then hold for every edit.
