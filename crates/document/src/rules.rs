@@ -81,6 +81,10 @@ const fn rules_about(object_type: ObjectType) -> &'static [Rule] {
     }
 }
 
+pub(crate) fn is_planted(name: &str) -> bool {
+    std::env::var("SHAPE_FAULT").is_ok_and(|own| own == name)
+}
+
 /// `previous` holds the changed objects as they were before.
 pub(crate) fn check(
     objects: &Objects,

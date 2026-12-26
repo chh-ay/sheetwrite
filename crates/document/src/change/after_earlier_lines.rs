@@ -384,7 +384,8 @@ impl EarlierLines<'_> {
                 None if !patch.has_its_place() => left.push(patch.clone()),
                 None => {}
             }
-            is_shortened |= !is_one && patch.has_its_place();
+            is_shortened |=
+                !is_one && patch.has_its_place() && !crate::rules::is_planted("patch-torn");
         }
 
         (left, is_shortened)

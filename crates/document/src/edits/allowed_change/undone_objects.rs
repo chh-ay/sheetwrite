@@ -125,6 +125,9 @@ fn given_or_taken(
     workbook: &impl UndoableWorkbook,
 ) -> Option<Vec<Area>> {
     let (areas_before, areas_after) = (areas_of(before), areas_of(after));
+    if crate::rules::is_planted("asks-all-cells") {
+        return None;
+    }
     let given = more_in(&areas_after, &areas_before);
     let taken = more_in(&areas_before, &areas_after);
     let (larger, smaller, cells) = match (given.is_empty(), taken.is_empty()) {

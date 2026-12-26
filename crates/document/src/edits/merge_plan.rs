@@ -55,7 +55,7 @@ impl Planner<'_> {
                 .iter()
                 .fold(area, |all, own| all.joined_with(own.area.area()));
 
-            if grown == area {
+            if grown == area || crate::rules::is_planted("merge-stays-small") {
                 return GrownArea { area, inside };
             }
             area = grown;

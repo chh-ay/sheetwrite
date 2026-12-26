@@ -1,4 +1,5 @@
 mod copies;
+mod shape_probe;
 mod undo;
 mod undone_objects;
 

@@ -290,7 +290,10 @@ impl<E: Keyed> Record for ById<E> {
             .iter()
             .filter(|entry| match keys.change_of(entry.key()) {
                 Some(EntryChange::Adds) => true,
-                Some(EntryChange::Changes) => index.place(entry.key()).is_some(),
+                Some(EntryChange::Changes) => {
+                    crate::rules::is_planted("entry-comes-back")
+                        || index.place(entry.key()).is_some()
+                }
                 None => false,
             });
 

@@ -86,7 +86,7 @@ impl ChangedFields {
     /// The fields of `together` change as a whole when one of them changes at all. `fields`
     /// are the `FIELDS` of the record.
     pub(crate) fn with_dependent(self, together: &[&str], fields: &[&str]) -> Self {
-        if !self.change_one_of(together, fields) {
+        if crate::rules::is_planted("not-together") || !self.change_one_of(together, fields) {
             return self;
         }
 

@@ -101,6 +101,13 @@ impl DocumentChanges {
     /// Somebody else has changed these fields of the object. One that this would remove stays,
     /// with what they changed.
     pub(crate) fn leave_out_fields(&mut self, key: &ObjectKey, fields: &ChangedFields) {
+        if rules::is_planted("whole-object") {
+            self.leave_out(key);
+            return;
+        }
+        if rules::is_planted("their-field-lost") {
+            return;
+        }
         if matches!(self.objects.get(key), Some(None)) {
             self.objects.remove(key);
         }

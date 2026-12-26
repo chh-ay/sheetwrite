@@ -82,7 +82,7 @@ impl Planner<'_> {
     ) -> Result<(), Refusal> {
         let is_rule = object.object_type() == ObjectType::ValidationRule;
         let open = self.keep_object(place, object);
-        if is_rule {
+        if is_rule && !crate::rules::is_planted("two-rules") {
             let cells: Vec<_> = open.iter().map(AskedCells::Content).collect();
             self.take_cells(&cells, ObjectType::ValidationRule, |other| other.id() == id)?;
         }
@@ -233,6 +233,9 @@ fn check_action(
 /// An object can reach past the last cell of a sheet, as a whole column does, but it has
 /// to start before it.
 fn check_cells(sheet: Option<&EditedSheet>, object: &DocumentObject) -> Result<(), Refusal> {
+    if crate::rules::is_planted("outside-sheet") {
+        return Ok(());
+    }
     let Some(own) = sheet else {
         return Ok(());
     };

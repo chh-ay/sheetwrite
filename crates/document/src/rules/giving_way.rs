@@ -15,6 +15,9 @@ use crate::objects::Objects;
 /// smaller id. A merge gives way to a table either way.
 pub(crate) fn giving_way(objects: &Objects, changed: &ObjectChanges) -> BTreeSet<ObjectKey> {
     let mut leaving = merges_on_tables(objects, changed);
+    if crate::rules::is_planted("nobody-gives-way") {
+        return leaving;
+    }
 
     for (key, _) in changed.iter() {
         let Some(area) = objects.object(key).and_then(taken_area) else {

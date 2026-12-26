@@ -215,6 +215,9 @@ pub(super) fn refused_range(
     let DocumentObject::ProtectedRange(range) = object else {
         return None;
     };
+    if crate::rules::is_planted("range-permission") {
+        return None;
+    }
 
     let needed = range.permission.as_ref()?;
     if !is_missing(needed, workbook, asked) {
