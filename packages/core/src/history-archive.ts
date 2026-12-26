@@ -93,20 +93,18 @@ export { DEFAULT_HISTORY_LIMITS, HistoryError } from "./version-history/codec.js
 export type { HistoryErrorCode } from "./version-history/codec.js";
 export {
   HISTORY_DIFF_NONE,
+  type HistoryDiffCell,
+  type HistoryDiffCells,
+  type HistoryDiffCursor,
+  type HistoryDiffDetail,
   HistoryDiffFlag,
+  type HistoryDiffLines,
+  type HistoryDiffPage,
+  type HistoryDiffRemovedCells,
+  type HistoryDiffRemovedDetail,
+  type HistoryDiffRequest,
+  type HistoryDiffSheet,
   MAX_HISTORY_DIFF_ENTRIES,
-} from "./version-history/diff.js";
-export type {
-  HistoryDiffCell,
-  HistoryDiffCells,
-  HistoryDiffCursor,
-  HistoryDiffDetail,
-  HistoryDiffLines,
-  HistoryDiffPage,
-  HistoryDiffRemovedCells,
-  HistoryDiffRemovedDetail,
-  HistoryDiffRequest,
-  HistoryDiffSheet,
 } from "./version-history/diff.js";
 export type { HistoryRestoreOptions, HistoryRestoreScope } from "./version-history/restore.js";
 export { historyAddon } from "./version-history/history-ui.js";
