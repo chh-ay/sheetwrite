@@ -317,6 +317,130 @@ describe("marks of Sheetwrite's own data", () => {
     });
   });
 
+  it("name a deleted lock also on a sheet that was renamed", async () => {
+    const written = await backend.toXlsxWorkbook(book([orders()]));
+    const { workbook, lost } = await read(
+      saved_by_another(written, (xml) =>
+        xml.replaceAll("Orders", "Sales").replace("Sales!$B$2:$C$3", "Sales!#REF!"),
+      ),
+    );
+    expect(workbook.sheets[0]).toMatchObject({ id: "s", name: "Sales" });
+    expect(lost).toEqual(["Protection: Orders: Sums (B2:C3)"]);
+  });
+
+  it("know a renamed sheet by its columns, also when another one has its old name", async () => {
+    const written = await backend.toXlsxWorkbook(book([orders(), sheet("t", "Other", [["x"]])]));
+    const { workbook, lost } = await read(
+      saved_by_another(written, (xml) =>
+        xml
+          .replaceAll("Orders", "Archive")
+          .replace('<sheet name="Other"', '<sheet name="Orders"')
+          .replaceAll("Other!", "Orders!"),
+      ),
+    );
+    const [archive, other] = workbook.sheets;
+    expect(archive).toMatchObject({
+      id: "s",
+      name: "Archive",
+      validationRules: [{ id: "cities" }],
+    });
+    expect(archive && keys_of(archive)).toEqual([[1, "amount", "de-DE"]]);
+    expect(other).toMatchObject({ id: "t", name: "Orders" });
+    expect(other?.protectedRanges).toBeUndefined();
+    expect(lost).toEqual([]);
+  });
+
+  it("know two sheets that swapped their names", async () => {
+    const prices = orders({ id: "p", name: "Prices", protectedRanges: [], validationRules: [] });
+    const written = await backend.toXlsxWorkbook(book([orders(), prices]));
+    const { workbook } = await read(
+      saved_by_another(written, (xml) =>
+        xml
+          .replaceAll("Orders", "Third")
+          .replaceAll("Prices", "Orders")
+          .replaceAll("Third", "Prices"),
+      ),
+    );
+    expect(workbook.sheets.map(({ id, name }) => [id, name])).toEqual([
+      ["s", "Prices"],
+      ["p", "Orders"],
+    ]);
+  });
+
+  it("keep a renderer when something else has moved", async () => {
+    const with_renderer = sheet("t", "Other", [["x"]]);
+    with_renderer.columns = [{ key: "column1", header: "A", width: 75, renderer: "stars" }];
+    const written = await backend.toXlsxWorkbook(book([orders(), with_renderer]));
+    const { workbook } = await read(
+      saved_by_another(written, (xml) => xml.replace("Orders!$E$5:$E$5", "Orders!$E$6")),
+    );
+    expect(workbook.sheets[1]?.columns[0]?.renderer).toBe("stars");
+  });
+
+  it("follow a long list that was cut to another sheet, and leave its old sheet as it is", async () => {
+    const written = await backend.toXlsxWorkbook(book([orders(), sheet("t", "Other", [["x"]])]));
+    const { workbook, lost } = await read(
+      saved_by_another(written, (xml) => xml.replace("Orders!$C$2:$C$4", "Other!$D$1:$D$3")),
+    );
+    const [home, other] = workbook.sheets;
+    expect(home).toMatchObject({ id: "s", protectedRanges: [{ id: "sums" }] });
+    expect(home?.validationRules).toBeUndefined();
+    expect(other?.validationRules).toMatchObject([
+      { id: "cities", range: range("t", 0, 3, 2, 3), condition: { values: LONG_LIST } },
+    ]);
+    expect(lost).toEqual([]);
+  });
+
+  it("don't name a lock as lost that was cut away before its sheet was deleted", async () => {
+    const written = await backend.toXlsxWorkbook(book([orders(), sheet("t", "Other", [["x"]])]));
+    const { workbook, lost } = await read(
+      saved_by_another(written, (xml) =>
+        xml
+          .replace(/<sheet name="Orders"[^>]*>/u, "")
+          .replace("Orders!$B$2:$C$3", "Other!$A$1:$B$2")
+          .replaceAll(/Orders!\$[^,<]*/gu, "#REF!"),
+      ),
+    );
+    expect(workbook.sheets[0]?.protectedRanges).toMatchObject([
+      { id: "sums", ranges: [range("t", 0, 0, 1, 1)] },
+    ]);
+    expect(lost).toEqual(["Protection: Orders: Sums (E5:E5)"]);
+  });
+
+  it("say so when the marks of a copied sheet don't fit", async () => {
+    const written = await backend.toXlsxWorkbook(book([orders(), sheet("t", "Other", [["x"]])]));
+    const [mark] = marks_in(written);
+    const { lost } = await read(
+      saved_by_another(written, (xml) =>
+        xml
+          .replace('<sheet name="Other"', '<sheet name="Orders (2)"')
+          .replace(
+            "</definedNames>",
+            `<definedName name="${mark?.name}" localSheetId="1" hidden="1">'Orders (2)'!$B:$B</definedName></definedNames>`,
+          ),
+      ),
+    );
+    expect(lost).toEqual(["Protected ranges and column keys of the copied sheet Orders (2)"]);
+  });
+
+  it("warn instead of failing when the hidden sheet is damaged", async () => {
+    const written = await backend.toXlsxWorkbook(book([orders()]));
+    const marks = /&quot;marks&quot;:\{.*?\]\},/su;
+    const parts = partNames(written).filter((name) => /sharedStrings|sheet2\.xml/u.test(name));
+    for (const damaged of [
+      "&quot;marks&quot;:null,",
+      "&quot;marks&quot;:[1],",
+      "&quot;marks&quot;:{&quot;a&quot;:7},",
+    ]) {
+      const edits = Object.fromEntries(
+        parts.map((name) => [name, (xml: string) => xml.replace(marks, damaged)]),
+      );
+      const { workbook, lost } = await read(saved_by_another(editParts(written, edits)));
+      expect(workbook.sheets[0]?.protectedRanges).toMatchObject([{ id: "sums" }]);
+      expect(lost).toContain("Protection may be on other cells now: Orders: Sums (B2:C3, E5:E5)");
+    }
+  });
+
   it("say so when the hidden sheet is gone", async () => {
     const written = await backend.toXlsxWorkbook(book([orders()]));
     const hidden = editParts(written, {

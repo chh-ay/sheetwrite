@@ -10,7 +10,7 @@ import type {
 import { sheetNameKey } from "@sheetwrite/core/codec";
 
 import { META_MARKER, META_STEM } from "./format.js";
-import type { SavedMarks } from "./marks.slop.js";
+import { type SavedMarks, slop_read_marks } from "./marks.slop.js";
 import { columnsWithNewFormat } from "./reader-columns.js";
 import type { ParsedSheet } from "./reader-types.js";
 import { boundedErrorText, emitWarning, type XlsxCodecContext } from "./resources.js";
@@ -105,7 +105,7 @@ export function metadataFromSheet(
   }
   let reason = "";
   try {
-    const { marks = {}, ...saved } = JSON.parse(json);
+    const { marks, ...saved } = { ...JSON.parse(json) };
     const today = sidecarFromVersion1(saved, (lost_in, message) =>
       emitWarning(context, {
         code: "format-loss",
@@ -120,7 +120,7 @@ export function metadataFromSheet(
         snapshot: read.snapshot,
         formatsFromType: formats_from_type,
         savedByOthers: !sheet.beginsAsMetadata,
-        marks,
+        marks: slop_read_marks(marks),
       };
     }
     reason = read.fault;

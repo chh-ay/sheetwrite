@@ -51,6 +51,18 @@ export type SavedMarks = Readonly<Record<string, readonly Mark[]>>;
 /** The same text for the same mark; the hidden sheet has the fields in another order. */
 const key_of = (mark: Mark): string => JSON.stringify(canonicalValue(mark));
 
+/** The marks in the hidden sheet's text, of which nothing is sure in a damaged file. */
+export function slop_read_marks(value: unknown): SavedMarks {
+  const is_mark = (mark: unknown): mark is Mark =>
+    typeof mark === "object" && mark !== null && "sheet" in mark && typeof mark.sheet === "string";
+  if (typeof value !== "object" || value === null) return {};
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([name, marks]): [string, Mark[]][] =>
+      Array.isArray(marks) && marks.every(is_mark) ? [[name, marks]] : [],
+    ),
+  );
+}
+
 interface MarkedArea {
   readonly mark: Mark;
   readonly area: CellRect;
@@ -72,13 +84,20 @@ const column_area = (col: number): CellRect => ({ r0: 0, c0: col, r1: ROWS - 1, 
 
 /** Whether the hidden sheet knows something about the column that the file can't say. */
 function is_own_column(sheet: SheetSnapshot, column: Column, col: number): boolean {
+  const {
+    key,
+    header,
+    width: _width,
+    visible: _visible,
+    numberFormat: _number_format,
+    cellStyle: _cell_style,
+    ...only_ours
+  } = column;
   return (
-    column.key !== `column${col + 1}` ||
-    column.header !== colToA1(col) ||
-    column.numberLocale !== undefined ||
-    column.headerStyle !== undefined ||
-    column.editor !== undefined ||
-    (sheet.sortKeys ?? []).some((key) => key.col === col) ||
+    key !== `column${col + 1}` ||
+    header !== colToA1(col) ||
+    Object.values(only_ours).some((value) => value !== undefined) ||
+    (sheet.sortKeys ?? []).some((sort_key) => sort_key.col === col) ||
     (sheet.filters ?? []).some(([filtered]) => filtered === col)
   );
 }
@@ -291,8 +310,8 @@ function sheet_at(
     const is_its = ({ mark }: { mark: Mark }) => "pivot" in mark && mark.pivot === pivot.id;
     const moved = here.find(is_its);
     if (moved) return [{ ...pivot, anchor: { row: moved.area.r0, col: moved.area.c0 } }];
-    // Excel's own PivotTables have no mark. One with a mark went with its cells.
-    return found.some(is_its) ? [] : [pivot];
+    // Excel's own PivotTables have no mark and are at home. One with a mark went with its cells.
+    return id !== saved.id || found.some(is_its) ? [] : [pivot];
   });
   const sort_keys = (saved.sortKeys ?? []).flatMap((key) => {
     const col = column_at.get(key.col);
@@ -323,33 +342,86 @@ function sheet_at(
   };
 }
 
-/** The name of `sheet` in the file: its own, or the one that its areas have when somebody renamed it. */
-function name_in_file(
-  sheet: SheetSnapshot,
-  found: readonly Found[],
-  saved_names: ReadonlySet<string>,
-  file_names: ReadonlySet<string>,
-): string {
-  if (file_names.has(sheetNameKey(sheet.name))) return sheet.name;
+/** The sheet that most of the areas are on. */
+function most_common_sheet(places: readonly (PlacedArea | null)[]): string | undefined {
+  const counts = new Map<string, number>();
+  for (const place of places) {
+    if (place) counts.set(place.sheet, (counts.get(place.sheet) ?? 0) + 1);
+  }
+  return [...counts].sort(([, left], [, right]) => right - left)[0]?.[0];
+}
 
-  const own = found.find(
-    ({ mark, now }) =>
-      mark.sheet === sheet.id && now !== null && !saved_names.has(sheetNameKey(now.sheet)),
-  );
-  return own?.now?.sheet ?? sheet.name;
+/**
+ * The name that each saved sheet has in the file, by its ID. Its columns say it, as somebody can give
+ * its old name to another sheet. Without marked columns it's the old name, and if no sheet has that,
+ * the one where its other areas are. A sheet without a name here is gone.
+ */
+function names_in_file(
+  sheets: readonly SheetSnapshot[],
+  found: readonly Found[],
+  file_names: ReadonlySet<string>,
+): Map<string, string> {
+  const by_columns = new Map<string, string>();
+  for (const { id } of sheets) {
+    const columns = found.filter(({ mark }) => mark.sheet === id && "column" in mark);
+    const name = most_common_sheet(columns.map(({ now }) => now));
+    if (name !== undefined) by_columns.set(id, name);
+  }
+
+  const names = new Map<string, string>();
+  const taken = new Set<string>();
+  const take = (id: string, name: string): void => {
+    names.set(id, name);
+    taken.add(sheetNameKey(name));
+  };
+  const is_free = (name: string): boolean =>
+    file_names.has(sheetNameKey(name)) && !taken.has(sheetNameKey(name));
+  // A sheet whose columns are where they were comes before one whose columns were cut to it.
+  for (const { id, name } of sheets) {
+    if (sheetNameKey(by_columns.get(id) ?? "") === sheetNameKey(name)) take(id, name);
+  }
+  for (const { id } of sheets) {
+    const name = by_columns.get(id);
+    if (!names.has(id) && name !== undefined && is_free(name)) take(id, name);
+  }
+  for (const { id, name } of sheets) {
+    if (!names.has(id) && is_free(name)) take(id, name);
+  }
+  const saved_names = new Set(sheets.map(({ name }) => sheetNameKey(name)));
+  for (const { id } of sheets) {
+    if (names.has(id)) continue;
+    const others = found.flatMap(({ mark, now }) =>
+      mark.sheet === id && now !== null && !saved_names.has(sheetNameKey(now.sheet)) ? [now] : [],
+    );
+    const renamed = most_common_sheet(others);
+    if (renamed !== undefined && is_free(renamed)) take(id, renamed);
+  }
+  return names;
+}
+
+/** The parts of `locks` whose cells are gone, of a sheet that isn't in the file any more. */
+function gone_locks(sheet: SheetSnapshot, found: readonly Found[]): ProtectedRange[] {
+  return (sheet.protectedRanges ?? []).flatMap((lock) => {
+    const ranges = lock.ranges.filter((_, index) =>
+      found.some(
+        ({ mark, now }) =>
+          now === null && "lock" in mark && mark.lock === lock.id && mark.range === index,
+      ),
+    );
+    return ranges.length > 0 ? [{ ...lock, ranges }] : [];
+  });
 }
 
 /** Names the areas of locks whose cells are gone. The warning about a sheet that is gone is another one. */
 function warn_of_gone_locks(
   snapshot: WorkbookSnapshot,
   found: readonly Found[],
-  file_names: ReadonlySet<string>,
+  names: ReadonlyMap<string, string>,
   context: XlsxCodecContext,
 ): void {
   const gone = found.flatMap(({ mark, now }) => {
     const sheet = snapshot.sheets.find(({ id }) => id === mark.sheet);
-    if (now !== null || !sheet || !("lock" in mark) || !file_names.has(sheetNameKey(sheet.name)))
-      return [];
+    if (now !== null || !sheet || !("lock" in mark) || !names.has(mark.sheet)) return [];
     const lock = sheet.protectedRanges?.find(({ id }) => id === mark.lock);
     const range = lock?.ranges[mark.range];
     return lock && range ? [`${sheet.name}: ${lock.label ?? lock.id} (${areaA1(range)})`] : [];
@@ -428,75 +500,145 @@ export function slop_saved_data_at_its_cells(
   if (copies.length === 0 && are_unmoved(found, snapshot)) return { snapshot, isPlaced: true };
 
   const file_names = new Set(sheet_names.map(sheetNameKey));
-  const saved_names = new Set(snapshot.sheets.map(({ name }) => sheetNameKey(name)));
-  warn_of_gone_locks(snapshot, found, file_names, context);
+  const names = names_in_file(snapshot.sheets, found, file_names);
+  warn_of_gone_locks(snapshot, found, names, context);
 
   const used_ids = new Set(snapshot.sheets.map(({ id }) => id));
   const sheets = snapshot.sheets.map((sheet) => {
     if (sheet.kind === "dashboard") return sheet;
     const own = found.filter(({ mark }) => mark.sheet === sheet.id);
-    const name = name_in_file(sheet, found, saved_names, file_names);
-    // Its cells are gone, so no other sheet may take what was saved for it because of its place.
-    if (own.length > 0 && !file_names.has(sheetNameKey(name))) return { ...sheet, order: -1 };
+    const name = names.get(sheet.id);
+    if (name === undefined) return left_without_cells(sheet, own, file_names);
     return own.length > 0 || name !== sheet.name ? sheet_at(sheet, sheet.id, name, own) : sheet;
   });
-  // Locks whose cells somebody has cut and pasted on another sheet.
+  // What somebody has cut and pasted on another sheet.
   for (const saved_sheet of snapshot.sheets) {
-    const home = sheets.find(({ id }) => id === saved_sheet.id);
+    const home = names.get(saved_sheet.id) ?? "";
     const away = found.filter(
       ({ mark, now }) =>
-        "lock" in mark &&
         mark.sheet === saved_sheet.id &&
         now !== null &&
-        sheetNameKey(now.sheet) !== sheetNameKey(home?.name ?? ""),
+        sheetNameKey(now.sheet) !== sheetNameKey(home),
     );
     for (const name of new Set(away.map(({ now }) => now?.sheet ?? ""))) {
-      const index = sheets.findIndex((sheet) => sheetNameKey(sheet.name) === sheetNameKey(name));
+      const index = sheets.findIndex(
+        (sheet) => sheet.order !== NOT_IN_FILE && sheetNameKey(sheet.name) === sheetNameKey(name),
+      );
       const target = sheets[index];
       const id = target?.id ?? uniqueSheetId(name, sheets.length, used_ids);
-      const { protectedRanges: moved = [] } = sheet_at(saved_sheet, id, name, away);
-      const taken = new Set(target?.protectedRanges?.map((lock) => lock.id));
-      const locks = moved.map((lock) => ({
-        ...lock,
-        id: taken.has(lock.id) ? `${lock.id}-from-${saved_sheet.id}` : lock.id,
-      }));
-      if (target) {
-        sheets[index] = {
-          ...target,
-          protectedRanges: [...(target.protectedRanges ?? []), ...locks],
-        };
-      } else {
-        sheets.push(new_sheet(id, name, sheets.length, { columns: [], protectedRanges: locks }));
-      }
+      const moved = sheet_at(saved_sheet, id, name, away);
+      if (target) sheets[index] = joined(target, moved, saved_sheet.id);
+      else sheets.push(new_sheet(id, name, sheets.length, moved));
     }
   }
   // A copied sheet has the locks, keys and languages of the one it comes from, as our own copy has.
   for (const place of new Set(copies.map(({ copiedTo: copied_to }) => copied_to))) {
     const name = sheet_names[place ?? -1];
     if (name === undefined) continue;
-    const on_copy = copies
+    const lists_on_copy = copies
       .filter(({ copiedTo: copied_to }) => copied_to === place)
-      .flatMap((copy) => found_in(copy, saved) ?? []);
+      .map((copy) => found_in(copy, saved));
+    if (lists_on_copy.includes(undefined)) warn_of_unlocked_copy(name, context);
+    const on_copy = lists_on_copy.flatMap((list) => list ?? []);
     const source = snapshot.sheets.find(({ id }) => id === on_copy[0]?.mark.sheet);
     if (!source) continue;
     const id = uniqueSheetId(name, sheets.length, used_ids);
-    const { columns, protectedRanges, validationRules } = sheet_at(source, id, name, on_copy);
-    sheets.push(
-      new_sheet(id, name, sheets.length, {
-        columns,
-        ...(protectedRanges ? { protectedRanges } : {}),
-        ...(validationRules ? { validationRules } : {}),
-      }),
-    );
+    // A copy of a PivotTable that only Sheetwrite knows would have the same ID.
+    const { pivots: _pivots, ...copied } = sheet_at(source, id, name, on_copy);
+    sheets.push(new_sheet(id, name, sheets.length, copied));
   }
   return { snapshot: { ...snapshot, sheets }, isPlaced: true };
+}
+
+function warn_of_unlocked_copy(name: string, context: XlsxCodecContext): void {
+  emitWarning(context, {
+    code: "invalid-metadata",
+    message: boundedErrorText(
+      `${name} is a copy of a sheet with Sheetwrite's own data, such as protected ranges, and its marks don't fit that data any more`,
+    ),
+    sheet: name,
+    lost: boundedErrorText(`Protected ranges and column keys of the copied sheet ${name}`),
+  });
+}
+
+/** The place of a saved sheet that no sheet of the file is any more. */
+const NOT_IN_FILE = -1;
+
+/**
+ * `sheet`, which no sheet of the file is any more, for the warning that names its locks. Without marked
+ * cells it may still be the one at its place, as before.
+ */
+function left_without_cells(
+  sheet: SheetSnapshot,
+  own: readonly Found[],
+  file_names: ReadonlySet<string>,
+): SheetSnapshot {
+  // Another sheet can have its name now, and must not take what was saved for it.
+  let name = sheet.name;
+  while (file_names.has(sheetNameKey(name))) name = `${name} (before)`;
+  if (own.length === 0) return { ...sheet, name };
+
+  const { protectedRanges: _locks, ...rest } = sheet;
+  const locks = gone_locks(sheet, own);
+  return {
+    ...rest,
+    name,
+    order: NOT_IN_FILE,
+    ...(locks.length > 0 ? { protectedRanges: locks } : {}),
+  };
+}
+
+/** `target` with what was cut from the sheet `from` and pasted there. */
+function joined(target: SheetSnapshot, moved: SheetSnapshot, from: string): SheetSnapshot {
+  const with_ids = <Entry extends { id: string }>(
+    there: readonly Entry[] = [],
+    added: readonly Entry[] = [],
+  ): Entry[] => {
+    const taken = new Set(there.map(({ id }) => id));
+    return [
+      ...there,
+      ...added.map((entry) =>
+        taken.has(entry.id) ? { ...entry, id: `${entry.id}-from-${from}` } : entry,
+      ),
+    ];
+  };
+  const columns = [...target.columns];
+  for (const [col, column] of moved.columns.entries()) {
+    const there = columns[col];
+    if (column && !(there && is_own_column(target, there, col))) columns[col] = column;
+  }
+  const locks = with_ids(target.protectedRanges, moved.protectedRanges);
+  const rules = with_ids(target.validationRules, moved.validationRules);
+  const pivots = with_ids(target.pivots, moved.pivots);
+  return {
+    ...target,
+    columns,
+    ...(locks.length > 0 ? { protectedRanges: locks } : {}),
+    ...(rules.length > 0 ? { validationRules: rules } : {}),
+    ...(pivots.length > 0 ? { pivots } : {}),
+  };
 }
 
 function new_sheet(
   id: string,
   name: string,
   order: number,
-  data: Pick<SheetSnapshot, "columns" | "protectedRanges" | "validationRules">,
+  {
+    columns,
+    protectedRanges: locks,
+    validationRules: rules,
+    pivots,
+  }: Pick<SheetSnapshot, "columns" | "protectedRanges" | "validationRules" | "pivots">,
 ): SheetSnapshot {
-  return { id, name, order, rowCount: 1, cells: [], ...data };
+  return {
+    id,
+    name,
+    order,
+    rowCount: 1,
+    cells: [],
+    columns,
+    ...(locks ? { protectedRanges: locks } : {}),
+    ...(rules ? { validationRules: rules } : {}),
+    ...(pivots ? { pivots } : {}),
+  };
 }
