@@ -1,3 +1,5 @@
+mod copies;
+
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
     edits_from_json, Change, DocumentChanges, EditOptions, EditResult, EditStatus, OnRefusedCell,

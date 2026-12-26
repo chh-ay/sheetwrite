@@ -322,7 +322,7 @@ fn a_copy_names_the_objects_that_stay_behind() {
     put(&mut store, &[("merge", r#"{"id":"m1","area":"A1:B1"}"#)]);
     let named = |store: &mut CellStore, source: &str, more: &str| {
         let result = apply(store, &copy(source, "D5", more)).0;
-        let problems = result.problems.as_slice().iter();
+        let problems = result.problems.iter();
         let left_out = problems.filter(|problem| problem.code == ProblemCode::EditNotSupported);
         left_out
             .map(|problem| problem.message.clone())
