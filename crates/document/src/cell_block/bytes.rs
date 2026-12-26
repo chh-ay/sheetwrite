@@ -1,20 +1,26 @@
-//! The layout: tag, version, size, then each part the block holds. A list with
-//! one entry per cell is written in runs, so blank stretches cost 4 bytes.
+//! The bytes of a block, which servers and browsers keep: tag, version, size, then each
+//! part the block holds. A list is written in runs, so an entry that repeats is there
+//! once. Numbers have 8 bytes for each cell, and what is only an index has 4.
+//!
+//! In a block from outside, the styles are places in the list of its edit. In a range of an
+//! open workbook they are numbers of that workbook, and nobody may keep those bytes.
 
-use sheetwrite_base::number_conversion::{div_floor, u32_from_usize, usize_from_u32};
+use sheetwrite_base::number_conversion::{div_floor, u32_from_usize, u32_halves, usize_from_u32};
+use sheetwrite_base::CellKind;
 
 use super::texts::Texts;
-use super::{BlockData, BlockKind, BlockSize, CellBlock, Content, FormulaCell, Stored};
+use super::{BlockData, BlockKind, BlockSize, CellBlock, CellOffset, Content, FormulaCell, Stored};
 
 const TAG: u32 = u32::from_le_bytes(*b"SWCB");
-/// Raise it with every change to the layout or its meaning.
+/// Raise it with every change to the layout or its meaning. Each version that a release
+/// has written stays readable.
 const VERSION: u32 = 1;
 
 const PARTS_CONTENT: u8 = 1;
 const PARTS_STYLES: u8 = 2;
 const PARTS_BOTH: u8 = 3;
 
-/// The lowest bit of a run's header; without it, the run is all zeros.
+/// The lowest bit of a run's header; without it, one entry follows, which repeats.
 const RUN_HAS_ENTRIES: u32 = 1;
 const RUN_HEADER_BYTES: usize = 4;
 
@@ -23,14 +29,16 @@ pub enum ReadError {
     OtherFormat,
     OtherVersion(u32),
     Damaged,
+    /// It holds what no cell can hold, such as an infinite number.
+    InvalidCell(CellOffset),
     TooLarge,
 }
 
 trait Entry: Copy + PartialEq {
-    const ZERO: Self;
     const BYTES: usize;
-    /// A run of zeros must save more than two headers, its own and the next's.
-    const ZEROS_MIN: usize = div_floor(2 * RUN_HEADER_BYTES, Self::BYTES) + 1;
+    /// A run that repeats must save more than its entry and two headers, its own and the
+    /// next one's.
+    const REPEATS_MIN: usize = div_floor(2 * RUN_HEADER_BYTES, Self::BYTES) + 2;
 
     fn write(entries: &[Self], out: &mut Vec<u8>);
     /// `None` for bytes that are no entry.
@@ -38,7 +46,6 @@ trait Entry: Copy + PartialEq {
 }
 
 impl Entry for BlockKind {
-    const ZERO: Self = Self::BLANK;
     const BYTES: usize = 1;
 
     fn write(entries: &[Self], out: &mut Vec<u8>) {
@@ -55,7 +62,6 @@ impl Entry for BlockKind {
 }
 
 impl Entry for u32 {
-    const ZERO: Self = 0;
     const BYTES: usize = 4;
 
     fn write(entries: &[Self], out: &mut Vec<u8>) {
@@ -71,7 +77,6 @@ impl Entry for u32 {
 }
 
 impl Entry for u64 {
-    const ZERO: Self = 0;
     const BYTES: usize = 8;
 
     fn write(entries: &[Self], out: &mut Vec<u8>) {
@@ -133,9 +138,11 @@ impl CellBlock {
             .map(usize_from_u32)
             .ok_or(ReadError::TooLarge)?;
         let data = match input.u8()? {
-            PARTS_CONTENT => BlockData::Content(input.content(cell_count)?),
+            PARTS_CONTENT => BlockData::Content(input.content(size, cell_count)?),
             PARTS_STYLES => BlockData::Styles(input.runs(cell_count)?),
-            PARTS_BOTH => BlockData::Both(input.content(cell_count)?, input.runs(cell_count)?),
+            PARTS_BOTH => {
+                BlockData::Both(input.content(size, cell_count)?, input.runs(cell_count)?)
+            }
             _ => return Err(ReadError::Damaged),
         };
 
@@ -155,71 +162,92 @@ fn write_count(out: &mut Vec<u8>, count: usize) {
     write_u32(out, u32_from_usize(count));
 }
 
+/// What the payload of a cell is in the bytes.
+enum Payload {
+    None,
+    Number,
+    Index,
+}
+
+const fn payload_of(kind: BlockKind) -> Payload {
+    match kind {
+        BlockKind::NotLoaded | BlockKind::Loaded(CellKind::Empty) => Payload::None,
+        BlockKind::Loaded(CellKind::Number) => Payload::Number,
+        BlockKind::Loaded(
+            CellKind::Bool | CellKind::String | CellKind::Error | CellKind::Formula,
+        ) => Payload::Index,
+    }
+}
+
 fn write_content(out: &mut Vec<u8>, content: &Content) {
+    let mut numbers = Vec::new();
+    let mut indexes = Vec::new();
+    for (&kind, &payload) in content.kinds.iter().zip(&content.payloads) {
+        match payload_of(kind) {
+            Payload::None => {}
+            Payload::Number => numbers.push(payload),
+            Payload::Index => indexes.push(u32_halves(payload).1),
+        }
+    }
     write_runs(out, &content.kinds);
-    write_runs(out, &content.payloads);
+    write_runs(out, &numbers);
+    write_runs(out, &indexes);
 
     write_count(out, content.texts.joined().len());
     out.extend_from_slice(content.texts.joined().as_bytes());
     write_count(out, content.texts.ends().len());
-    u32::write(content.texts.ends(), out);
+    write_runs(out, &content.texts.lengths());
 
-    write_count(out, content.formulas.len());
-    for formula in &content.formulas {
-        write_formula(out, formula);
-    }
+    let formula_texts: Vec<u32> = content.formulas.iter().map(|own| own.text).collect();
+    write_count(out, formula_texts.len());
+    write_runs(out, &formula_texts);
+    write_formula_states(out, &content.formulas);
 }
 
-fn write_formula(out: &mut Vec<u8>, formula: &FormulaCell) {
-    write_u32(out, formula.text);
+/// Saved results and held spills, for the formulas that have any.
+fn write_formula_states(out: &mut Vec<u8>, formulas: &[FormulaCell]) {
+    let with_state: Vec<_> = (0..)
+        .zip(formulas)
+        .filter(|(_, own)| own.held_spill.is_some() || own.saved.is_some())
+        .collect();
 
-    out.push(u8::from(formula.held_spill.is_some()));
-    if let Some(size) = formula.held_spill {
-        write_u32(out, size.rows.get());
-        write_u32(out, size.columns.get());
-    }
-
-    out.push(u8::from(formula.saved.is_some()));
-    if let Some(saved) = formula.saved {
-        out.push(saved.kind.byte());
-        out.extend_from_slice(&saved.payload.to_le_bytes());
+    write_count(out, with_state.len());
+    for (index, formula) in with_state {
+        write_u32(out, index);
+        out.push(u8::from(formula.held_spill.is_some()));
+        if let Some(size) = formula.held_spill {
+            write_u32(out, size.rows.get());
+            write_u32(out, size.columns.get());
+        }
+        out.push(u8::from(formula.saved.is_some()));
+        if let Some(saved) = formula.saved {
+            out.push(saved.kind.byte());
+            out.extend_from_slice(&saved.payload.to_le_bytes());
+        }
     }
 }
 
 fn write_runs<T: Entry>(out: &mut Vec<u8>, entries: &[T]) {
-    let mut rest = entries;
-    while !rest.is_empty() {
-        let zero_count = rest.iter().take_while(|&&entry| entry == T::ZERO).count();
-        let is_zero_run = zero_count >= T::ZEROS_MIN || zero_count == rest.len();
-        let run_count = if is_zero_run {
-            zero_count
-        } else {
-            count_before_long_zero_run(rest)
-        };
-
-        let (run, following) = rest.split_at(run_count);
-        let header = u32_from_usize(run_count) << 1;
-        if is_zero_run {
-            write_u32(out, header);
-        } else {
-            write_u32(out, header | RUN_HAS_ENTRIES);
-            T::write(run, out);
+    let mut unwritten_from = 0;
+    let mut position = 0;
+    for equal in entries.chunk_by(PartialEq::eq) {
+        if equal.len() >= T::REPEATS_MIN || equal.len() == entries.len() {
+            write_entries(out, &entries[unwritten_from..position]);
+            write_u32(out, u32_from_usize(equal.len()) << 1);
+            T::write(&equal[..1], out);
+            unwritten_from = position + equal.len();
         }
-
-        rest = following;
+        position += equal.len();
     }
+
+    write_entries(out, &entries[unwritten_from..]);
 }
 
-fn count_before_long_zero_run<T: Entry>(entries: &[T]) -> usize {
-    let mut zero_count = 0;
-    for (position, &entry) in entries.iter().enumerate() {
-        zero_count = if entry == T::ZERO { zero_count + 1 } else { 0 };
-        if zero_count == T::ZEROS_MIN {
-            return position + 1 - zero_count;
-        }
+fn write_entries<T: Entry>(out: &mut Vec<u8>, entries: &[T]) {
+    if !entries.is_empty() {
+        write_u32(out, (u32_from_usize(entries.len()) << 1) | RUN_HAS_ENTRIES);
+        T::write(entries, out);
     }
-
-    entries.len()
 }
 
 struct Input<'a> {
@@ -289,7 +317,9 @@ impl<'a> Input<'a> {
             }
 
             if header & RUN_HAS_ENTRIES == 0 {
-                entries.resize(entries.len() + run_count, T::ZERO);
+                T::append(self.take(T::BYTES)?, &mut entries).ok_or(ReadError::Damaged)?;
+                let repeated = entries[entries.len() - 1];
+                entries.resize(entries.len() + run_count - 1, repeated);
             } else {
                 let byte_count = run_count.checked_mul(T::BYTES).ok_or(ReadError::Damaged)?;
                 T::append(self.take(byte_count)?, &mut entries).ok_or(ReadError::Damaged)?;
@@ -299,66 +329,118 @@ impl<'a> Input<'a> {
         Ok(entries)
     }
 
-    fn texts(&mut self) -> Result<Texts, ReadError> {
+    /// How many entries a list has that isn't one for each cell. A repeated entry takes a
+    /// few bytes, so a false count could ask for any amount of memory.
+    fn count(&mut self, count_max: usize) -> Result<usize, ReadError> {
+        let count = usize_from_u32(self.u32()?);
+        if count > count_max {
+            return Err(ReadError::Damaged);
+        }
+
+        Ok(count)
+    }
+
+    fn content(&mut self, size: BlockSize, cell_count: usize) -> Result<Content, ReadError> {
+        let kinds: Vec<BlockKind> = self.runs(cell_count)?;
+        let payloads = self.payloads(&kinds)?;
+
+        // Of a cell, or of its formula and its saved result.
+        let texts = self.texts(2 * cell_count)?;
+        let formula_count = self.count(cell_count)?;
+        let formula_texts: Vec<u32> = self.runs(formula_count)?;
+        let without_state = |text| FormulaCell {
+            text,
+            held_spill: None,
+            saved: None,
+        };
+        let mut content = Content {
+            kinds,
+            payloads,
+            texts,
+            formulas: formula_texts.into_iter().map(without_state).collect(),
+        };
+        for _ in 0..self.count(formula_count)? {
+            self.formula_state(&mut content.formulas)?;
+        }
+
+        if !content
+            .formulas
+            .iter()
+            .all(|own| content.is_valid_formula(own))
+        {
+            return Err(ReadError::Damaged);
+        }
+        if let Some(position) = content.first_invalid_cell() {
+            return Err(ReadError::InvalidCell(size.offset_of(position)));
+        }
+
+        Ok(content)
+    }
+
+    fn payloads(&mut self, kinds: &[BlockKind]) -> Result<Vec<u64>, ReadError> {
+        let (mut number_count, mut index_count) = (0, 0);
+        for &kind in kinds {
+            match payload_of(kind) {
+                Payload::None => {}
+                Payload::Number => number_count += 1,
+                Payload::Index => index_count += 1,
+            }
+        }
+
+        let numbers: Vec<u64> = self.runs(number_count)?;
+        let indexes: Vec<u32> = self.runs(index_count)?;
+        if number_count == kinds.len() {
+            return Ok(numbers);
+        }
+
+        let mut payloads = Vec::new();
+        #[expect(clippy::map_err_ignore, reason = "it only says that memory is short")]
+        payloads
+            .try_reserve_exact(kinds.len())
+            .map_err(|_| ReadError::TooLarge)?;
+        let mut next_number = numbers.into_iter();
+        let mut next_index = indexes.into_iter();
+        for &kind in kinds {
+            payloads.push(match payload_of(kind) {
+                Payload::None => 0,
+                Payload::Number => next_number.next().ok_or(ReadError::Damaged)?,
+                Payload::Index => next_index.next().ok_or(ReadError::Damaged)?.into(),
+            });
+        }
+
+        Ok(payloads)
+    }
+
+    fn texts(&mut self, count_max: usize) -> Result<Texts, ReadError> {
         let byte_count = self.u32()?;
         if byte_count > Texts::BYTES_MAX {
             return Err(ReadError::Damaged);
         }
 
+        #[expect(clippy::map_err_ignore, reason = "where the text breaks helps nobody")]
         let joined = std::str::from_utf8(self.take(usize_from_u32(byte_count))?)
-            .ok()
-            .ok_or(ReadError::Damaged)?;
+            .map_err(|_| ReadError::Damaged)?;
+        let text_count = self.count(count_max)?;
+        let lengths = self.runs(text_count)?;
 
-        let end_bytes = usize_from_u32(self.u32()?)
-            .checked_mul(u32::BYTES)
-            .ok_or(ReadError::Damaged)?;
-        let mut ends = Vec::new();
-        u32::append(self.take(end_bytes)?, &mut ends).ok_or(ReadError::Damaged)?;
-        Texts::from_joined(joined, ends).ok_or(ReadError::Damaged)
+        Texts::from_joined(joined, lengths).ok_or(ReadError::Damaged)
     }
 
-    fn content(&mut self, cell_count: usize) -> Result<Content, ReadError> {
-        let mut content = Content {
-            kinds: self.runs(cell_count)?,
-            payloads: self.runs(cell_count)?,
-            texts: self.texts()?,
-            formulas: Vec::new(),
-        };
-
-        // The list grows as formulas are read, so a false count reserves nothing.
-        for _ in 0..self.u32()? {
-            let formula = self.formula()?;
-            if !content.is_valid_formula(&formula) {
-                return Err(ReadError::Damaged);
-            }
-
-            content.formulas.push(formula);
+    fn formula_state(&mut self, formulas: &mut [FormulaCell]) -> Result<(), ReadError> {
+        let formula = formulas
+            .get_mut(usize_from_u32(self.u32()?))
+            .ok_or(ReadError::Damaged)?;
+        if self.flag()? {
+            formula.held_spill = Some(self.size()?);
+        }
+        if self.flag()? {
+            formula.saved = Some(Stored {
+                kind: BlockKind::from_byte(self.u8()?).ok_or(ReadError::Damaged)?,
+                payload: self.u64()?,
+            });
         }
 
-        if content.can_decode_every_cell() {
-            Ok(content)
-        } else {
-            Err(ReadError::Damaged)
-        }
-    }
-
-    fn formula(&mut self) -> Result<FormulaCell, ReadError> {
-        Ok(FormulaCell {
-            text: self.u32()?,
-            held_spill: if self.flag()? {
-                Some(self.size()?)
-            } else {
-                None
-            },
-            saved: if self.flag()? {
-                Some(Stored {
-                    kind: BlockKind::from_byte(self.u8()?).ok_or(ReadError::Damaged)?,
-                    payload: self.u64()?,
-                })
-            } else {
-                None
-            },
-        })
+        Ok(())
     }
 }
 

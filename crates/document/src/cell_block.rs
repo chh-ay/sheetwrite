@@ -5,7 +5,7 @@ mod texts;
 
 use std::num::NonZeroU32;
 
-use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
+use sheetwrite_base::number_conversion::{div_floor, u32_from_usize, usize_from_u32};
 use sheetwrite_base::{CellError, CellKind};
 
 use texts::Texts;
@@ -69,6 +69,15 @@ impl BlockSize {
         match self.rows.get().checked_mul(self.columns.get()) {
             Some(count) if count <= Self::CELLS_MAX => Some(count),
             _ => None,
+        }
+    }
+
+    /// Of the cell at `position`, counted down one column after the other.
+    pub(crate) fn offset_of(self, position: usize) -> CellOffset {
+        let row_count = usize_from_u32(self.rows.get());
+        CellOffset {
+            row: u32_from_usize(position % row_count),
+            column: u32_from_usize(div_floor(position, row_count)),
         }
     }
 }
@@ -147,12 +156,22 @@ impl Content {
         self.texts.get(formula.text).is_some() && formula.saved.is_none_or(is_value)
     }
 
+    /// The position of the first cell that [`Self::decode`] refuses.
+    pub(crate) fn first_invalid_cell(&self) -> Option<usize> {
+        if self.can_decode_every_cell() {
+            return None;
+        }
+
+        let mut cells = self.kinds.iter().zip(&self.payloads);
+        cells.position(|(&kind, &payload)| self.decode(Stored { kind, payload }).is_none())
+    }
+
     /// Whether [`Self::decode`] accepts every cell, without decoding them.
     ///
     /// What a cell holds is valid when it is below a limit that only its kind
     /// sets, so nothing branches here. With a branch for each cell, a block of
     /// numbers took half as long again to read.
-    pub(crate) fn can_decode_every_cell(&self) -> bool {
+    fn can_decode_every_cell(&self) -> bool {
         /// Without its sign, every finite number is below infinity.
         const INFINITY_WITHOUT_SIGN: u64 = f64::INFINITY.to_bits() << 1;
         const NUMBER: BlockKind = BlockKind::Loaded(CellKind::Number);
@@ -212,6 +231,12 @@ pub struct CellBlock {
     data: BlockData,
 }
 
+/// The first cell of a block whose style isn't in a list.
+pub(crate) struct UnknownStyle {
+    pub(crate) at: CellOffset,
+    pub(crate) style: u32,
+}
+
 /// Each list has one entry per cell of the block.
 #[derive(Clone, Debug)]
 enum BlockData {
@@ -224,6 +249,23 @@ impl CellBlock {
     #[must_use]
     pub const fn size(&self) -> BlockSize {
         self.size
+    }
+
+    /// Gives each style `n` the number `numbers[n]`.
+    pub(crate) fn renumber_styles(&mut self, numbers: &[u32]) -> Result<(), UnknownStyle> {
+        let size = self.size;
+        if let BlockData::Styles(styles) | BlockData::Both(_, styles) = &mut self.data {
+            for (position, style) in styles.iter_mut().enumerate() {
+                *style = *numbers
+                    .get(usize_from_u32(*style))
+                    .ok_or_else(|| UnknownStyle {
+                        at: size.offset_of(position),
+                        style: *style,
+                    })?;
+            }
+        }
+
+        Ok(())
     }
 
     /// The memory that the cells take.

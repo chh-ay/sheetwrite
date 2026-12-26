@@ -9,20 +9,31 @@ pub(crate) struct Texts {
 impl Texts {
     pub(crate) const BYTES_MAX: u32 = u32::MAX >> 1;
 
-    /// `None` unless the ends rise to the whole length and none splits a
-    /// character.
-    pub(crate) fn from_joined(joined: &str, ends: Vec<u32>) -> Option<Self> {
-        let mut start = 0;
-        let mut are_whole = true;
-        for &end in &ends {
-            are_whole &= start <= end && joined.is_char_boundary(usize_from_u32(end));
-            start = end;
+    /// `None` unless the lengths add up to the whole text and none splits a character.
+    pub(crate) fn from_joined(joined: &str, lengths: Vec<u32>) -> Option<Self> {
+        let mut ends = lengths;
+        let mut end: u32 = 0;
+        for length in &mut ends {
+            end = end.checked_add(*length)?;
+            if !joined.is_char_boundary(usize_from_u32(end)) {
+                return None;
+            }
+            *length = end;
         }
 
-        (are_whole && usize_from_u32(start) == joined.len()).then(|| Self {
+        (usize_from_u32(end) == joined.len()).then(|| Self {
             joined: joined.to_owned(),
             ends,
         })
+    }
+
+    pub(crate) fn lengths(&self) -> Vec<u32> {
+        let starts = std::iter::once(&0).chain(&self.ends);
+        self.ends
+            .iter()
+            .zip(starts)
+            .map(|(end, start)| end - start)
+            .collect()
     }
 
     pub(crate) fn push(&mut self, text: &str) -> Option<u32> {

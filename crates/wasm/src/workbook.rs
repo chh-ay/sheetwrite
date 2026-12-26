@@ -1,7 +1,8 @@
 //! The workbook as a whole: making it, saving its state, and the memory it uses.
 
+use js_sys::Uint8Array;
 use sheetwrite_document::{
-    edits_from_json, options_from_json, Edit, EditOptions, EditResult, Problem,
+    blocks_from_bytes, edits_from_json, options_from_json, Edit, EditOptions, EditResult, Problem,
 };
 use sheetwrite_engine::Workbook;
 use wasm_bindgen::prelude::*;
@@ -23,18 +24,21 @@ impl CellStore {
     }
 
     /// Makes all the edits of a JSON list, or none of them when one is refused. `options`
-    /// is an object, and the answer is an `EditResult`, both as JSON. A list that can't be
+    /// is an object, and the answer is an `EditResult`, both as JSON. An edit names cells of
+    /// `blocks`, which `packCellBlock` makes, by their place there. A list that can't be
     /// read is refused, too, with its problems.
-    pub fn edit(&mut self, edits: &str, options: &str) -> String {
+    pub fn edit(&mut self, edits: &str, options: &str, blocks: Vec<Uint8Array>) -> String {
         let workbook = self.0.for_change();
-        let made = read_call(edits, options).map(|(list, chosen)| workbook.edit(list, &chosen));
+        let read = read_call(edits, options, &blocks);
+        let made = read.map(|(list, chosen)| workbook.edit(list, &chosen));
         answer(made, workbook)
     }
 
     /// Says what `edit` would do, and changes nothing.
-    pub fn check(&mut self, edits: &str, options: &str) -> String {
+    pub fn check(&mut self, edits: &str, options: &str, blocks: Vec<Uint8Array>) -> String {
         let workbook = self.0.for_change();
-        let checked = read_call(edits, options).map(|(list, chosen)| workbook.check(list, &chosen));
+        let read = read_call(edits, options, &blocks);
+        let checked = read.map(|(list, chosen)| workbook.check(list, &chosen));
         answer(checked, workbook)
     }
 
@@ -55,7 +59,7 @@ impl CellStore {
 
     /// Import into a fresh instance; failure never mutates the source store.
     #[wasm_bindgen(js_name = importMemoryState)]
-    pub fn import_memory_state(bytes: js_sys::Uint8Array) -> Result<Self, JsError> {
+    pub fn import_memory_state(bytes: Uint8Array) -> Result<Self, JsError> {
         let source = JavaScriptBytes(bytes);
 
         sheetwrite_engine::CellStore::read_memory_state(chosen_clock()?, &source)
@@ -95,8 +99,17 @@ impl CellStore {
     }
 }
 
-fn read_call(edits: &str, options: &str) -> Result<(Vec<Edit>, EditOptions), Vec<Problem>> {
-    Ok((edits_from_json(edits)?, options_from_json(options)?))
+fn read_call(
+    edits: &str,
+    options: &str,
+    blocks: &[Uint8Array],
+) -> Result<(Vec<Edit>, EditOptions), Vec<Problem>> {
+    let received = blocks_from_bytes(blocks.iter().map(Uint8Array::to_vec))?;
+
+    Ok((
+        edits_from_json(edits, received)?,
+        options_from_json(options)?,
+    ))
 }
 
 fn answer(done: Result<EditResult, Vec<Problem>>, workbook: &Workbook) -> String {

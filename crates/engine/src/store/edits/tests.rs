@@ -88,7 +88,7 @@ fn open<T>(
 }
 
 fn check(store: &mut CellStore, edits: &str) -> EditResult {
-    let list = edits_from_json(edits).unwrap();
+    let list = edits_from_json(edits, Vec::new()).unwrap();
     let (result, made) = open(store, |workbook| {
         check_edits(list, workbook, &EditOptions::default())
     });
@@ -97,7 +97,7 @@ fn check(store: &mut CellStore, edits: &str) -> EditResult {
 }
 
 pub(super) fn apply(store: &mut CellStore, edits: &str) -> (EditResult, Option<MadeEdit>) {
-    let list = edits_from_json(edits).unwrap();
+    let list = edits_from_json(edits, Vec::new()).unwrap();
     open(store, |workbook| {
         apply_edits(list, workbook, &EditOptions::default())
     })
@@ -342,7 +342,7 @@ fn a_lock_goes_with_its_row_when_a_row_is_inserted_above() {
     store.set_string(0, 2, 7, "Done", 0);
 
     let mut write_after_insert = |cell: &str| {
-        let list = edits_from_json(&write(cell, "7")).unwrap();
+        let list = edits_from_json(&write(cell, "7"), Vec::new()).unwrap();
         let first_row = Lines::new(Axis::Row, 0, 1).unwrap();
         let insert = Change::Shift {
             sheet: SheetId::new("s1").unwrap(),

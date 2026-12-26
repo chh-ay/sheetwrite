@@ -1,11 +1,14 @@
 use sheetwrite_base::CellError;
 
 use super::{CellInput, CellInputs};
+use crate::cell_block::builder::{BlockParts, CellBlockBuilder};
+use crate::cell_block::BlockSize;
 use crate::edits::edit::{edits_from_json, Edit};
+use crate::edits::received_block::ReceivedBlock;
 
 fn values(json: &str) -> Option<CellInputs> {
     let text = format!(r#"[{{"action":"writeCells","target":"Data!A1","values":{json}}}]"#);
-    let Edit::WriteCells { values, .. } = edits_from_json(&text).ok()?.pop()? else {
+    let Edit::WriteCells { values, .. } = edits_from_json(&text, Vec::new()).ok()?.pop()? else {
         return None;
     };
     values
@@ -75,4 +78,47 @@ fn rows_without_cells_are_no_fault() {
             "{empty}"
         );
     }
+}
+
+#[test]
+fn a_block_beside_the_text_is_named_exactly_once() {
+    let edit =
+        |values: &str| format!(r#"{{"action":"writeCells","target":"S!A1:A2","values":{values}}}"#);
+    let received = |parts| {
+        let block = CellBlockBuilder::new(BlockSize::new(2, 1).unwrap(), parts).unwrap();
+        ReceivedBlock::read(&block.finish().to_bytes(), 2).unwrap()
+    };
+    let read = |edits: &[&str], count: usize| {
+        let blocks = vec![received(BlockParts::Content); count];
+        edits_from_json(&format!("[{}]", edits.join(",")), blocks)
+    };
+
+    let named = &edit(r#"{"block":0}"#);
+    let edits = read(&[named], 1).unwrap();
+    assert!(matches!(
+        edits.as_slice(),
+        [Edit::WriteCells { values: Some(CellInputs::Block(block)), .. }] if block.size().rows.get() == 2
+    ));
+
+    let refused = [
+        read(&[named], 0),
+        read(&[named, named], 1),
+        read(&[named], 2),
+        read(&[&edit(r#"{"block":0,"formula":"=A1"}"#)], 1),
+        edits_from_json(
+            &format!("[{named}]"),
+            vec![received(BlockParts::ContentAndStyles)],
+        ),
+    ];
+    let messages = refused.map(|outcome| outcome.unwrap_err()[0].message.clone());
+    assert_eq!(
+        messages,
+        [
+            "edits[0].values names the block 0, and 0 came with the text.",
+            "edits[1].values names the block 0 a second time.",
+            "The block 1 belongs to no edit.",
+            "edits[0].values needs one of formula, error and block.",
+            "edits[0].values names a block with styles, and takes only content.",
+        ]
+    );
 }

@@ -134,7 +134,7 @@ fn the_check_of_a_whole_block_agrees_with_decoding_each_cell() {
     let mut content = Content {
         kinds: Vec::new(),
         payloads: Vec::new(),
-        texts: Texts::from_joined("ab", vec![1, 2]).unwrap(),
+        texts: Texts::from_joined("ab", vec![1, 1]).unwrap(),
         formulas: vec![formula; 3],
     };
 

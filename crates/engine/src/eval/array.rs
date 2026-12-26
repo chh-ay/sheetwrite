@@ -272,7 +272,14 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<Result<T, FormulaError>> {
-        T::calculate(self, ast, EvalAt::new(sheet, depth), pass)
+        if let Some(calls) = pass.results.existing_call_frame_mut() {
+            calls.enter_array();
+        }
+        let array = T::calculate(self, ast, EvalAt::new(sheet, depth), pass);
+        if let Some(calls) = pass.results.existing_call_frame_mut() {
+            calls.exit_array();
+        }
+        array
     }
 
     #[expect(

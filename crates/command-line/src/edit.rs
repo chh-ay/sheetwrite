@@ -114,7 +114,7 @@ fn read_edits(path: &Path) -> Result<Vec<Edit>, Failure> {
         let problem = Problem::new(ProblemCode::FileAccess, message);
         Failure::new(ExitStatus::FileFailed, vec![problem])
     })?;
-    edits_from_json(&list)
+    edits_from_json(&list, Vec::new())
         .map_err(|problems| Failure::new(ExitStatus::WrongArguments, listed(problems)))
 }
 

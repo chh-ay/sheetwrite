@@ -7,6 +7,7 @@ use crate::cell_block::builder::{
     BlockError, BlockParts, CellBlockBuilder, CellSource, NewFormula,
 };
 use crate::cell_block::{BlockCell, BlockSize, CellBlock, CellOffset};
+use crate::edits::received_block::ReceivedBlocks;
 use crate::formula::Formula;
 use crate::record::{Fields, Input, Record};
 use crate::scalar_value::CellText;
@@ -39,7 +40,7 @@ pub enum CellInputs {
 
 impl<'t> CellInput<'t> {
     /// What is wrong with it, as the rest of a sentence.
-    pub(super) fn fault(&self) -> Option<String> {
+    pub(crate) fn fault(&self) -> Option<String> {
         let too_long = |text: &str, units_max: usize, holder: &str| {
             (!is_within(text, units_max)).then(|| {
                 let count = text.encode_utf16().count();
@@ -82,7 +83,7 @@ impl<'t> CellInput<'t> {
         }
     }
 
-    pub(super) fn from_block(cell: BlockCell<'t>) -> Option<Self> {
+    pub(crate) fn from_block(cell: BlockCell<'t>) -> Option<Self> {
         Some(match cell {
             BlockCell::Blank => Self::Blank,
             BlockCell::Number(number) => Self::Number(number),
@@ -117,7 +118,10 @@ impl<'t> CellInput<'t> {
             Some(JsonKind::Bool) => Self::Bool(bool::read(input)),
             Some(JsonKind::Number) => Self::Number(input.number()),
             Some(JsonKind::String) => Self::Text(input.string()),
-            Some(JsonKind::Object) => Self::read_named(input),
+            Some(JsonKind::Object) => {
+                let fields = Fields::open(input, &["formula", "error"]);
+                Self::named(&fields, input)
+            }
             Some(JsonKind::Array) => {
                 input.explain(|| format!("is a list, and a cell takes {CELL_FORMS}"));
                 Self::Blank
@@ -125,8 +129,12 @@ impl<'t> CellInput<'t> {
             Some(JsonKind::Null) | None => Self::Blank,
         };
 
-        match cell.fault() {
-            None => cell,
+        cell.without_fault(input)
+    }
+
+    fn without_fault(self, input: &Input<'_, '_>) -> Self {
+        match self.fault() {
+            None => self,
             Some(reason) => {
                 input.explain(|| reason);
                 Self::Blank
@@ -136,8 +144,7 @@ impl<'t> CellInput<'t> {
 
     /// `{"formula":"=A1"}` or `{"error":"#N/A"}`. A text is never taken for a formula,
     /// so a value from a customer that starts with `=` can't become one.
-    fn read_named(input: &mut Input<'t, '_>) -> Self {
-        let fields = Fields::open(input, &["formula", "error"]);
+    fn named(fields: &Fields<'_, '_>, input: &Input<'_, '_>) -> Self {
         let formula: Option<String> = fields.field("formula");
         let error: Option<String> = fields.field("error");
 
@@ -159,7 +166,10 @@ impl<'t> CellInput<'t> {
 }
 
 impl CellInputs {
-    pub(super) fn read(input: &mut Input<'_, '_>) -> Self {
+    pub(super) fn read(input: &mut Input<'_, '_>, blocks: &mut ReceivedBlocks) -> Self {
+        if input.kind() == Some(JsonKind::Object) {
+            return Self::read_named(input, blocks);
+        }
         if input.kind() != Some(JsonKind::Array) {
             return Self::One(CellInput::read(input).into_owned());
         }
@@ -171,6 +181,32 @@ impl CellInputs {
 
         let block = read_rows(input, rows_and_columns).ok();
         input.checked(block.map(Self::Block), || Self::Nothing)
+    }
+
+    /// `{"block":0}`, or one cell as in [`CellInput::named`].
+    fn read_named(input: &mut Input<'_, '_>, blocks: &mut ReceivedBlocks) -> Self {
+        let fields = Fields::open(input, &["formula", "error", "block"]);
+        let block: Option<u32> = fields.field("block");
+        let Some(place) = block else {
+            let cell = CellInput::named(&fields, input).without_fault(input);
+            return Self::One(cell.into_owned());
+        };
+
+        let content = if fields.has("formula") || fields.has("error") {
+            Err("needs one of formula, error and block".to_owned())
+        } else {
+            blocks.take(place).and_then(|own| {
+                own.into_content()
+                    .ok_or_else(|| "names a block with styles, and takes only content".to_owned())
+            })
+        };
+        content.map_or_else(
+            |reason| {
+                input.explain(|| reason);
+                Self::Nothing
+            },
+            Self::Block,
+        )
     }
 }
 
