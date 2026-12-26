@@ -9,7 +9,6 @@
 //! fails when it is stale.
 
 use super::*;
-use crate::convert::rem_floor;
 
 /// No index: no repeating argument.
 const NO_INDEX: u8 = u8::MAX;
@@ -171,7 +170,7 @@ impl Signature {
         if self.repeat_from == NO_INDEX || index < repeat_from {
             return index < 32 && self.fixed_references & (1 << index) != 0;
         }
-        let offset = rem_floor(index - repeat_from, usize::from(self.repeat_width.max(1)));
+        let offset = (index - repeat_from) % usize::from(self.repeat_width.max(1));
         self.repeat_references & (1 << offset) != 0
     }
 }
@@ -242,7 +241,7 @@ pub(super) fn entry_refusal(func: Func, arguments: &[Ast]) -> Option<String> {
     let signature = PROFILES.get(usize::from(profile))?;
     let count = arguments.len();
     let pairs_broken = signature.pairs_offset.is_some_and(|offset| {
-        count >= usize::from(offset) && rem_floor(count - usize::from(offset), 2) != 0
+        count >= usize::from(offset) && (count - usize::from(offset)) % 2 != 0
     });
     let too_many = signature.max != UNBOUNDED && count > usize::from(signature.max);
     let value_at = arguments

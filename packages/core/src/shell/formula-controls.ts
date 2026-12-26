@@ -686,6 +686,8 @@ export function createNameBox(
     "input",
     () => {
       browsed = false;
+      // Pasted or dictated text comes without a key.
+      dirty = true;
     },
     { signal },
   );

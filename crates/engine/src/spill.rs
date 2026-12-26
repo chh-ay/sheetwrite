@@ -123,8 +123,6 @@ impl VacatedSpill {
                 push_owned(row, range.anchor.1);
             } else if kept_cols_end < range.col_end {
                 push_owned(row, kept_cols_end + 1);
-            } else {
-                // The installed range covers the whole row.
             }
         }
         cleared
@@ -1052,8 +1050,6 @@ impl SpillState {
             self.owners = None;
         } else if let Some(owners) = self.owners.as_deref_mut() {
             owners.drop_vacant_runs();
-        } else {
-            // No spill owns a cell run: nothing to release.
         }
     }
 

@@ -127,9 +127,7 @@ impl CellBlockBuilder {
             return Err(BlockError::InvalidContent);
         }
 
-        let index = u32::try_from(content.formulas.len())
-            .ok()
-            .ok_or(BlockError::TooLarge)?;
+        let index = u32::try_from(content.formulas.len()).map_err(|_| BlockError::TooLarge)?;
         content.formulas.push(formula);
 
         Ok(FormulaId(index))
@@ -188,8 +186,7 @@ fn filled<T: Copy>(cell_count: usize, value: T) -> Result<Vec<T>, BlockError> {
     let mut entries = Vec::new();
     entries
         .try_reserve_exact(cell_count)
-        .ok()
-        .ok_or(BlockError::TooLarge)?;
+        .map_err(|_| BlockError::TooLarge)?;
     entries.resize(cell_count, value);
 
     Ok(entries)

@@ -10,6 +10,8 @@ use sheetwrite_base::number_conversion::f64_from_i64;
 use sheetwrite_engine::{ChosenClock, Clock, ClockConflict};
 
 const MILLISECONDS_PER_DAY: f64 = 86_400_000.0;
+const MILLISECONDS_PER_SECOND: i64 = 1000;
+const UNIX_EPOCH: DateTime = DateTime::constant(1970, 1, 1, 0, 0, 0, 0);
 /// The date number of 1970-01-01.
 const UNIX_EPOCH_SERIAL: f64 = 25_569.0;
 
@@ -35,8 +37,10 @@ impl Moment {
 
     /// Counted from 1970 as if the wall clock showed UTC, which is how the engine takes it.
     fn milliseconds(self) -> f64 {
-        let as_utc = TimeZone::UTC.to_timestamp(self.0);
-        as_utc.map_or(0.0, |instant| f64_from_i64(instant.as_millisecond()))
+        // Not as a `Timestamp`, which ends more than a day before the last date.
+        let elapsed = self.0.duration_since(UNIX_EPOCH);
+        let whole_seconds = elapsed.as_secs() * MILLISECONDS_PER_SECOND;
+        f64_from_i64(whole_seconds + i64::from(elapsed.subsec_millis()))
     }
 }
 
