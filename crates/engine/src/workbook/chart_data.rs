@@ -22,6 +22,9 @@ use crate::types::{FormulaError, Value};
 /// Nobody can read more below an axis. The innermost ones stay.
 const LEVEL_COUNT_MAX: u32 = 32;
 
+/// Nobody can read more in a legend.
+const NAME_CELL_COUNT_MAX: usize = 32;
+
 pub(super) fn plotted_chart(
     store: &CellStore,
     sheet_id: &SheetId,
@@ -129,19 +132,16 @@ impl ChartReader<'_> {
         let point_count = if let SeriesSource::Values(typed) = &series.values {
             let general = self.place_of(None);
             for value in typed.as_slice().iter().take(self.most_points) {
-                values.push(match value {
-                    Some(SeriesValue::Number(number)) => Some(number.get()),
-                    Some(SeriesValue::Text(_)) | None => None,
-                });
+                values.push(value.as_ref().map(|point| match point {
+                    SeriesValue::Number(number) => number.get(),
+                    SeriesValue::Text(_) => 0.0,
+                }));
                 value_formats.push(general);
             }
             u64_from_usize(typed.as_slice().len())
         } else {
-            self.read_areas(&cells.areas, |value, format| {
-                values.push(match value {
-                    Value::Number(number) => Some(number),
-                    Value::Text(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => None,
-                });
+            self.read_areas(&cells.areas, self.most_points, |value, format| {
+                values.push(to_point(&value));
                 value_formats.push(format);
             });
             cells.count()
@@ -171,30 +171,27 @@ impl ChartReader<'_> {
         }
     }
 
-    /// Only the first cell names a series. A lost one shows its error, as in Excel's legend.
-    fn name(&mut self, name: Option<&SeriesName>) -> (Vec<Label>, bool) {
+    /// And whether its cells are lost, which shows their error, as in Excel's legend.
+    fn name(&mut self, name: Option<&SeriesName>) -> (Option<Vec<Label>>, bool) {
         let cells = match name {
-            None => return (Vec::new(), false),
+            None => return (None, false),
             Some(SeriesName::Text(text)) => {
                 let label = self.typed_label(ScalarValue::Text(shortened(text.as_str())));
-                return (vec![label], false);
+                return (Some(vec![label]), false);
             }
             Some(SeriesName::Cells(reference)) => self.cells_of(reference),
         };
         if cells.is_lost {
             let error = FormulaError::Ref.shown_text();
             let label = self.typed_label(ScalarValue::Text(shortened(error)));
-            return (vec![label], true);
+            return (Some(vec![label]), true);
         }
 
-        let mut label = None;
-        if let Some(&(sheet, area)) = cells.areas.first() {
-            let first_cell = Area::new(area.first(), area.first());
-            self.read((sheet, first_cell), 1, &mut |value, format| {
-                label = to_label(&value, format);
-            });
-        }
-        (label.into_iter().collect(), false)
+        let mut parts = Vec::new();
+        self.read_areas(&cells.areas, NAME_CELL_COUNT_MAX, |value, format| {
+            parts.extend(to_label(&value, format));
+        });
+        (Some(parts), false)
     }
 
     fn categories(
@@ -243,7 +240,9 @@ impl ChartReader<'_> {
 
     fn level(&mut self, areas: &[PlacedArea]) -> Vec<Option<Label>> {
         let mut labels = Vec::new();
-        self.read_areas(areas, |value, format| labels.push(to_label(&value, format)));
+        self.read_areas(areas, self.most_points, |value, format| {
+            labels.push(to_label(&value, format));
+        });
         labels
     }
 
@@ -292,8 +291,13 @@ impl ChartReader<'_> {
         Some((sheet, stored.intersection(area)?))
     }
 
-    fn read_areas(&mut self, areas: &[PlacedArea], mut each: impl FnMut(Value, FormatPlace)) {
-        let mut left = self.most_points;
+    fn read_areas(
+        &mut self,
+        areas: &[PlacedArea],
+        most: usize,
+        mut each: impl FnMut(Value, FormatPlace),
+    ) {
+        let mut left = most;
         for &area in areas {
             left -= self.read(area, left, &mut each);
         }
@@ -425,6 +429,16 @@ fn level_lines(chart_type: ChartType, values: &SourceCells, labels: &SourceCells
     } else {
         Axis::Column
     })
+}
+
+/// Recorded in Excel. A value that isn't loaded is a gap, too, and the answer says so.
+const fn to_point(shown: &Value) -> Option<f64> {
+    match shown {
+        Value::Number(number) => Some(*number),
+        Value::Bool(true) => Some(1.0),
+        Value::Blank | Value::Error(FormulaError::Na | FormulaError::Loading) => None,
+        Value::Bool(false) | Value::Text(_) | Value::Error(_) => Some(0.0),
+    }
 }
 
 fn to_label(shown: &Value, format: FormatPlace) -> Option<Label> {

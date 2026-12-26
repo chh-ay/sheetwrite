@@ -56,6 +56,11 @@ fn plotted(store: &CellStore, most_points: usize) -> PlottedChart {
     }
 }
 
+fn name(series: &PlottedSeries) -> Vec<String> {
+    let parts = series.name.as_ref().expect("the chart gives a name");
+    parts.iter().map(shown).collect()
+}
+
 fn shown(label: &Label) -> String {
     to_json(&label.value)
 }
@@ -78,16 +83,20 @@ fn codes<'c>(chart: &'c PlottedChart, series: &PlottedSeries) -> Vec<&'c str> {
 }
 
 #[test]
-fn a_gap_is_no_number_and_no_label_is_none() {
+fn a_cell_without_a_number_is_a_gap_or_zero_as_in_excel() {
     let mut store = store();
     store.set_string(0, 3, 1, "n/a", 0);
     store.set_formula(0, 4, 1, "=1/0", 0);
     store.set_formula(0, 5, 1, "=B1*2", 0);
+    store.set_formula(0, 7, 1, "=NA()", 0);
+    store.set_formula(0, 8, 1, "=\"\"", 0);
+    store.set_formula(0, 9, 1, "=1=1", 0);
+    store.set_formula(0, 10, 1, "=1=2", 0);
     store.set_formula(0, 3, 0, "=NA()", 0);
     store.recompute(0);
     let series = format!(
         r#"{{"values":{},"categories":{}}}"#,
-        cells("B1:B7"),
+        cells("B1:B11"),
         cells("A1:A5")
     );
     put_series(&mut store, "column", &[series]);
@@ -96,9 +105,19 @@ fn a_gap_is_no_number_and_no_label_is_none() {
     let [series] = &*chart.series else {
         panic!("one series");
     };
-    let numbers = [Some(1.5), Some(2.5), Some(4.0), None, None, Some(3.0), None];
-    assert_eq!(series.values, numbers);
-    assert_eq!(series.name, []);
+    let formulas = [
+        Some(0.0),
+        Some(0.0),
+        Some(3.0),
+        None,
+        None,
+        Some(0.0),
+        Some(1.0),
+        Some(0.0),
+    ];
+    assert_eq!(series.values[..3], [Some(1.5), Some(2.5), Some(4.0)]);
+    assert_eq!(series.values[3..], formulas);
+    assert_eq!(series.name, None);
     assert!(!series.has_lost_source);
     assert_eq!(levels(&chart), [r##""Jan" "Feb" "Mar" "#N/A" -"##]);
 }
@@ -258,10 +277,20 @@ fn a_name_stands_for_its_cells() {
     let chart = plotted(&store, ALL);
     for series in &chart.series[..2] {
         assert_eq!(series.values, [Some(1.5), Some(2.5), Some(4.0)]);
-        assert_eq!(shown(&series.name[0]), r#""Jan""#);
+        assert_eq!(name(series), [r#""Jan""#, r#""Feb""#]);
     }
     assert!(chart.series[2].has_lost_source);
     assert_eq!(chart.series[2].values, []);
+}
+
+#[test]
+fn an_empty_cell_gives_an_empty_name() {
+    let mut store = store();
+    let named = format!(r#"{{"values":{},"name":{}}}"#, cells("B1:B2"), cells("F1"));
+    put_series(&mut store, "column", &[named]);
+
+    // Without any name, Excel shows "Series1".
+    assert_eq!(plotted(&store, ALL).series[0].name, Some(Vec::new()));
 }
 
 #[test]
@@ -280,8 +309,8 @@ fn a_series_stays_without_its_cells() {
     let chart = plotted(&store, ALL);
     let lost: Vec<_> = chart.series.iter().map(|own| own.has_lost_source).collect();
     assert_eq!(lost, [true, true, true, false]);
-    assert_eq!(shown(&chart.series[1].name[0]), r##""#REF!""##);
-    assert_eq!(shown(&chart.series[3].name[0]), r#""All""#);
+    assert_eq!(name(&chart.series[1]), [r##""#REF!""##]);
+    assert_eq!(name(&chart.series[3]), [r#""All""#]);
     assert_eq!(chart.series[3].point_count, 12);
 }
 

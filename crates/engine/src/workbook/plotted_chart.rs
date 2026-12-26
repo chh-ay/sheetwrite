@@ -33,11 +33,11 @@ pub struct CategoriesPlace(pub usize);
 pub struct PlottedSeries {
     /// For a chart over a pivot: under which key its format is saved.
     pub of_pivot: Option<PivotSeriesKey>,
-    /// Several for a pivot with several column fields. None at all when the chart gives no name:
-    /// "Series 1" is a text in the reader's language.
-    pub name: Vec<Label>,
+    /// `None` when the chart gives no name: "Series 1" is a text in the reader's language. Several
+    /// cells, or column fields of a pivot, give several parts, and an empty cell gives none.
+    pub name: Option<Vec<Label>>,
     pub look: SeriesFormat,
-    /// `None` is a gap: an empty cell, a text or an error.
+    /// `None` is a gap: an empty cell or `#N/A`. As in Excel, a text or another error is 0.
     pub values: Vec<Option<f64>>,
     /// One for each value.
     pub value_formats: Vec<FormatPlace>,
