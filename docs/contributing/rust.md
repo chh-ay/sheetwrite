@@ -21,7 +21,7 @@ it. These are the ones you will need most:
 | a number in another type | a function that names its rule, such as `u32_from_usize` | `base/src/number_conversion.rs` |
 | to refuse a change | `ChangeRefusal` inside, `Problem` for the user | `document/src/change.rs`, `document/src/problem.rs` |
 | a limit | a public constant on the type it limits, such as `Areas::COUNT_MAX` | `document/src/areas.rs` |
-| to remember a result | a cache whose reader compares `values_revision`, so that no writer has to clear it, as `RANGE_STATS` does | `engine/src/window.rs` |
+| to remember a result | a cache that belongs to its reader and compares `values_revision`, so that no writer has to clear it, as `NumberTexts` does. Never a `static` | `engine/src/query/find/number_texts.rs` |
 | to write XML | `OpenTag` | `xlsx/src/xml/writer.rs` |
 | to test formulas | a table of cases for `assert_formulas` | `engine/src/tests/support.rs` |
 
@@ -259,7 +259,8 @@ What the lint set asks for, and how to satisfy it here.
   ```
 
   An edit that returns a `Result` anyway and has written nothing yet returns
-  `ChangeRefusal::Fault` instead. After the first write, it stops.
+  `ChangeRefusal::Fault` instead. It does so after a write too, if the caller
+  takes back what was written. Otherwise it stops.
 - **An error whose cause says nothing is `map_err(|_| OurError)`.** Where one of
   our errors always comes from the same foreign one, write `From` and use `?`. A
   result that nobody needs is `_ = call();`. To release a variable early, write
