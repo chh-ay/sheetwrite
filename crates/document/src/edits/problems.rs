@@ -116,9 +116,11 @@ pub(super) fn sheet_problem(sheet: &EditedSheet, action: SheetAction) -> Problem
         SheetAction::Sort => "sorting",
         SheetAction::Filter => "filtering",
         SheetAction::InsertLinks => "inserting links",
+        SheetAction::GroupLines => "grouping rows and columns",
         SheetAction::EditObjects => "changing notes, charts and pictures",
         SheetAction::ChangePivots => "changing pivot tables",
     };
+
     let message = format!(
         "The sheet {} is protected and doesn't allow {what}.",
         sheet.name

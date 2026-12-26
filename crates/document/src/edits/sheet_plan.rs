@@ -2,7 +2,6 @@
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 
-use crate::document::DocumentChanges;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::edit::{NewSheet, SheetSettingsUpdate, TabColor, TabIndex};
 use crate::edits::plan::Planner;
@@ -30,49 +29,48 @@ impl Planner<'_> {
 
         let mut tabs = self.workbook.tabs();
         let place = settings.tab_index.map_or(tabs.as_slice().len(), place_of);
-        let added = vec![TabChange::Add {
-            place,
-            tab: Tab {
-                sheet_id: sheet_id.clone(),
-                name: accepted_name(&new.name)?,
-                visibility: settings.visibility.unwrap_or(SheetVisibility::Visible),
-                kind: new.kind,
-                color: settings.color.and_then(TabColor::color),
-            },
-        }];
-        tabs.change(added.clone()).map_err(tab_problem)?;
-
-        let mut changes = DocumentChanges {
-            tabs: added,
-            ..DocumentChanges::default()
+        let tab = Tab {
+            sheet_id,
+            name: accepted_name(&new.name)?,
+            visibility: settings.visibility.unwrap_or(SheetVisibility::Visible),
+            kind: new.kind,
+            color: settings.color.and_then(TabColor::color),
         };
-        if frozen != FrozenPanes::default() {
-            changes
-                .settings
-                .push((sheet_id, SettingsChange::Frozen(frozen)));
-        }
+        let added = TabChange::Add {
+            place,
+            tab: tab.clone(),
+        };
+        tabs.change(vec![added]).map_err(tab_problem)?;
+
+        let freezes = frozen != FrozenPanes::default();
+        let own_settings = freezes.then_some(SettingsChange::Frozen(frozen));
+        let changes = own_settings.into_iter().collect();
         self.list
             .changes
-            .push(AllowedChange::without_locks(changes));
+            .push(AllowedChange::new_sheet(place, tab, changes));
         Ok(())
     }
 
     pub(super) fn remove_sheet(&mut self, sheet_name: &str) -> Result<(), Refusal> {
         let sheet = sheet_called(self.workbook, sheet_name)?;
-        let removed = TabChange::Remove {
+        let removed = vec![TabChange::Remove {
             sheet_id: sheet.sheet_id.clone(),
-        };
+        }];
         self.workbook
             .tabs()
-            .change(vec![removed])
+            .change(removed.clone())
             .map_err(tab_problem)?;
 
+        self.keep_tabs(&sheet, removed);
+        Ok(())
+    }
+
+    fn keep_tabs(&mut self, sheet: &EditedSheet, changes: Vec<TabChange>) {
         let given = &self.options.permissions;
-        match AllowedChange::remove_sheet(&sheet, self.workbook, given) {
+        match AllowedChange::tabs(sheet, changes, self.workbook, given) {
             Ok(allowed) => self.list.changes.push(allowed),
             Err(problems) => self.refuse(problems),
         }
-        Ok(())
     }
 
     pub(super) fn update_sheet(
@@ -89,13 +87,7 @@ impl Planner<'_> {
 
         let changes_tabs = after != before;
         if changes_tabs {
-            let of_tabs = DocumentChanges {
-                tabs: changes,
-                ..DocumentChanges::default()
-            };
-            self.list
-                .changes
-                .push(AllowedChange::without_locks(of_tabs));
+            self.keep_tabs(&sheet, changes);
         }
 
         let frozen = frozen_after(self.workbook.frozen_panes(&sheet.sheet_id), settings);

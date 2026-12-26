@@ -38,6 +38,8 @@ pub enum SheetAction {
     MoveLines,
     /// Inserting or deleting cells so that others move aside.
     PushCells,
+    /// Making or removing a group of rows or columns, not collapsing one.
+    GroupLines,
     Sort,
     Filter,
     InsertLinks,
@@ -59,7 +61,7 @@ impl SheetProtection {
             SheetAction::DeleteRows => self.allows_deleting_rows,
             SheetAction::DeleteColumns => self.allows_deleting_columns,
             // Never in Excel, whatever is allowed.
-            SheetAction::MoveLines | SheetAction::PushCells => false,
+            SheetAction::MoveLines | SheetAction::PushCells | SheetAction::GroupLines => false,
             SheetAction::Sort => self.allows_sorting,
             SheetAction::Filter => self.allows_filtering,
             SheetAction::InsertLinks => self.allows_inserting_links,

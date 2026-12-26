@@ -2,6 +2,7 @@
 
 mod linked_values;
 mod moves;
+mod settings;
 
 pub(super) use moves::Judged;
 
@@ -27,9 +28,7 @@ use crate::object_type::ObjectType;
 use crate::objects::for_each_area;
 use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
-use crate::sheet_settings::SettingsChange;
 use crate::style_runs::StyleRuns;
-use crate::tabs::TabChange;
 
 /// Whoever makes changes takes nothing else, so no edit can forget to ask the locks.
 #[derive(Debug)]
@@ -60,64 +59,6 @@ impl AllowedChange {
     #[must_use]
     pub const fn made_by(&self) -> MadeBy {
         self.made_by
-    }
-
-    /// Locks protect what is in cells and how it looks. Heights, widths, hidden and
-    /// frozen lines change neither, so with one locked cell they can still change.
-    ///
-    /// # Errors
-    ///
-    /// The reasons, when the change restyles a line with a locked cell.
-    pub(super) fn settings(
-        sheet: &EditedSheet,
-        change: SettingsChange,
-        workbook: &dyn ProtectedWorkbook,
-        given: &Permissions,
-    ) -> Result<Self, Vec<Problem>> {
-        let restyled = change.restyled_lines().into_iter();
-        let problems: Vec<Problem> = restyled
-            .map(|lines| sheet.cells.with_lines(lines))
-            .flat_map(|area| JudgedCells::ask(&Target { sheet, area }, workbook, given).1)
-            .collect();
-        if !problems.is_empty() {
-            return Err(problems);
-        }
-
-        Ok(Self::of_this_person(Change::Document(DocumentChanges {
-            settings: vec![(sheet.sheet_id.clone(), change)],
-            ..DocumentChanges::default()
-        })))
-    }
-
-    /// For what no lock closes: a sheet that isn't there yet, and the name, place,
-    /// visibility and color of a tab. They change no cell.
-    pub(super) const fn without_locks(changes: DocumentChanges) -> Self {
-        Self::of_this_person(Change::Document(changes))
-    }
-
-    /// # Errors
-    ///
-    /// The reasons, when one of the sheet's cells is closed.
-    pub(super) fn remove_sheet(
-        sheet: &EditedSheet,
-        workbook: &dyn ProtectedWorkbook,
-        given: &Permissions,
-    ) -> Result<Self, Vec<Problem>> {
-        let all_cells = Target {
-            sheet,
-            area: sheet.cells,
-        };
-        let problems = JudgedCells::ask(&all_cells, workbook, given).1;
-        if !problems.is_empty() {
-            return Err(problems);
-        }
-
-        Ok(Self::of_this_person(Change::Document(DocumentChanges {
-            tabs: vec![TabChange::Remove {
-                sheet_id: sheet.sheet_id.clone(),
-            }],
-            ..DocumentChanges::default()
-        })))
     }
 
     #[must_use]
