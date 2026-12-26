@@ -4,10 +4,18 @@ use sheetwrite_document::{
     apply_edits, check_edits, Edit, EditOptions, EditResult, ObjectId, Permissions, SheetId,
 };
 
-use crate::plotted_chart::{Answer, NoChartData, PlottedChart};
 use crate::shown_numbers::NumberFormatter;
 use crate::store::edits::open_workbook::OpenWorkbook;
 use crate::store::CellStore;
+
+mod answer;
+mod chart_data;
+mod plotted_chart;
+
+pub use answer::{Answer, Missing};
+pub use plotted_chart::{
+    Categories, CategoriesPlace, FormatPlace, Label, NoChartData, PlottedChart, PlottedSeries,
+};
 
 /// Whoever wants to change it says what they want, never which cells to write: locks,
 /// validation rules and spills then hold for every edit. It can't undo one yet.
@@ -51,7 +59,7 @@ impl Workbook {
         chart: &ObjectId,
         most_points: usize,
     ) -> Result<Answer<PlottedChart>, NoChartData> {
-        self.store.chart_data(sheet_id, chart, most_points)
+        chart_data::plotted_chart(&self.store, sheet_id, chart, most_points)
     }
 
     fn open(&mut self, then: impl FnOnce(OpenWorkbook<'_>) -> EditResult) -> EditResult {

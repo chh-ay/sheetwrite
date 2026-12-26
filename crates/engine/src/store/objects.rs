@@ -134,7 +134,7 @@ impl CellStore {
         self.tables_have_changed(undo);
     }
 
-    pub(super) const fn document(&self) -> &Document {
+    pub(crate) const fn document(&self) -> &Document {
         &self.objects.document
     }
 

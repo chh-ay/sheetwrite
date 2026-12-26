@@ -3,8 +3,9 @@ use sheetwrite_document::{
     SheetId,
 };
 
-use crate::plotted_chart::{Answer, Label, NoChartData, PlottedChart, PlottedSeries};
+use super::plotted_chart;
 use crate::store::CellStore;
+use crate::workbook::{Answer, Label, NoChartData, PlottedChart, PlottedSeries};
 
 const ALL: usize = usize::MAX;
 
@@ -45,7 +46,7 @@ fn put_series(store: &mut CellStore, chart_type: &str, series: &[String]) {
 
 fn ask(store: &CellStore, most_points: usize) -> Result<Answer<PlottedChart>, NoChartData> {
     let (sheet, chart) = (SheetId::new("s1").unwrap(), ObjectId::new("c1").unwrap());
-    store.chart_data(&sheet, &chart, most_points)
+    plotted_chart(store, &sheet, &chart, most_points)
 }
 
 fn plotted(store: &CellStore, most_points: usize) -> PlottedChart {

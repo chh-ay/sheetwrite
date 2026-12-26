@@ -35,12 +35,12 @@ impl Tabs {
         &self.by_name
     }
 
-    pub(super) fn id(&self, sheet: SheetHandle) -> Option<&SheetId> {
+    pub(crate) fn id(&self, sheet: SheetHandle) -> Option<&SheetId> {
         self.ids.get(sheet.index())?.as_ref()
     }
 
     /// Looks through all sheets: a second index would have to follow each change.
-    pub(super) fn with_id(&self, sheet_id: &SheetId) -> Option<SheetHandle> {
+    pub(crate) fn with_id(&self, sheet_id: &SheetId) -> Option<SheetHandle> {
         let index = self
             .ids
             .iter()

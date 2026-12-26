@@ -44,7 +44,6 @@ mod bulk_load_tests;
 mod calculated_column_tests;
 mod cell_look;
 mod cell_reads;
-mod chart_data;
 mod circular;
 #[cfg(test)]
 mod dax_measure_tests;

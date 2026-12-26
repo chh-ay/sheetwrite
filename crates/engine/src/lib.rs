@@ -63,7 +63,6 @@ mod formula_xlsx;
 mod graph;
 mod permute;
 mod pivot;
-mod plotted_chart;
 mod query;
 mod regular_expression;
 mod row_order;
@@ -125,10 +124,6 @@ pub use formula_xlsx::{
     convert_xlsx_formulas, export_xlsx_formulas, formula_for_file, typed_formula,
     xlsx_array_formulas, SeveralValues,
 };
-pub use plotted_chart::{
-    Answer, Categories, CategoriesPlace, FormatPlace, Label, Missing, NoChartData, PlottedChart,
-    PlottedSeries,
-};
 pub use query::distinct::DistinctColumn;
 pub use query::find::FindSession;
 pub use query::sort_keys::text_ranks;
@@ -154,7 +149,10 @@ pub use types::AbsCellKey;
 pub use types::CellKey;
 pub use types::Value;
 pub use window::WindowView;
-pub use workbook::Workbook;
+pub use workbook::{
+    Answer, Categories, CategoriesPlace, FormatPlace, Label, Missing, NoChartData, PlottedChart,
+    PlottedSeries, Workbook,
+};
 
 #[must_use]
 pub fn function_names() -> Vec<String> {

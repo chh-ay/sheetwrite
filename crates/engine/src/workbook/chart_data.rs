@@ -8,73 +8,70 @@ use sheetwrite_document::{
     ScalarValue, SeriesName, SeriesSource, SeriesValue, SheetArea, SheetId, StyleId,
 };
 
-use super::CellStore;
+use super::answer::{Answer, Missing};
+use super::plotted_chart::{
+    Categories, CategoriesPlace, FormatPlace, Label, NoChartData, PlottedChart, PlottedSeries,
+};
 use crate::cell_area::area_between;
 use crate::convert::{u32_from_usize, u64_from_usize, usize_from_u32};
 use crate::eval::settled_cell_value;
-use crate::plotted_chart::{
-    Answer, Categories, CategoriesPlace, FormatPlace, Label, Missing, NoChartData, PlottedChart,
-    PlottedSeries,
-};
 use crate::sheet_handle::SheetHandle;
+use crate::store::CellStore;
 use crate::types::{FormulaError, Value};
 
 /// Nobody can read more below an axis. The innermost ones stay.
 const LEVEL_COUNT_MAX: u32 = 32;
 
-impl CellStore {
-    /// See [`crate::Workbook::chart_data`].
-    pub(crate) fn chart_data(
-        &self,
-        sheet_id: &SheetId,
-        id: &ObjectId,
-        most_points: usize,
-    ) -> Result<Answer<PlottedChart>, NoChartData> {
-        let key = ObjectKey {
-            scope: ObjectScope::Sheet(sheet_id.clone()),
-            object_type: ObjectType::Chart,
-            id: id.clone(),
-        };
-        let object = self.objects.document().objects().object(&key);
-        let (Some(OnDemandObject::Chart(chart)), Some(sheet)) = (
-            object.and_then(DocumentObject::on_demand),
-            self.tabs.with_id(sheet_id),
-        ) else {
-            return Err(NoChartData::NoSuchChart);
-        };
-        let ChartData::Series(list) = &chart.data else {
-            return Err(NoChartData::OverPivot);
-        };
+pub(super) fn plotted_chart(
+    store: &CellStore,
+    sheet_id: &SheetId,
+    id: &ObjectId,
+    most_points: usize,
+) -> Result<Answer<PlottedChart>, NoChartData> {
+    let key = ObjectKey {
+        scope: ObjectScope::Sheet(sheet_id.clone()),
+        object_type: ObjectType::Chart,
+        id: id.clone(),
+    };
+    let object = store.document().objects().object(&key);
+    let (Some(OnDemandObject::Chart(chart)), Some(sheet)) = (
+        object.and_then(DocumentObject::on_demand),
+        store.tabs.with_id(sheet_id),
+    ) else {
+        return Err(NoChartData::NoSuchChart);
+    };
+    let ChartData::Series(list) = &chart.data else {
+        return Err(NoChartData::OverPivot);
+    };
 
-        let mut reader = ChartReader {
-            store: self,
-            sheet,
-            most_points,
-            formats: Vec::new(),
-            formats_of_styles: FxHashMap::default(),
-            waiting: Vec::new(),
-        };
-        let mut categories: Vec<(CategorySource<'_>, Categories)> = Vec::new();
-        let series = list
-            .as_slice()
-            .iter()
-            .map(|series| reader.series(series, chart.chart_type, &mut categories))
-            .collect();
+    let mut reader = ChartReader {
+        store,
+        sheet,
+        most_points,
+        formats: Vec::new(),
+        formats_of_styles: FxHashMap::default(),
+        waiting: Vec::new(),
+    };
+    let mut categories: Vec<(CategorySource<'_>, Categories)> = Vec::new();
+    let series = list
+        .as_slice()
+        .iter()
+        .map(|series| reader.series(series, chart.chart_type, &mut categories))
+        .collect();
 
-        let plotted = PlottedChart {
-            categories: categories.into_iter().map(|(_, read)| read).collect(),
-            series,
-            series_count: list.as_slice().len(),
-            formats: reader.formats,
-        };
-        Ok(match Missing::new(reader.waiting) {
-            None => Answer::Final(plotted),
-            Some(missing) => Answer::Unfinished {
-                so_far: plotted,
-                missing,
-            },
-        })
-    }
+    let plotted = PlottedChart {
+        categories: categories.into_iter().map(|(_, read)| read).collect(),
+        series,
+        series_count: list.as_slice().len(),
+        formats: reader.formats,
+    };
+    Ok(match Missing::new(reader.waiting) {
+        None => Answer::Final(plotted),
+        Some(missing) => Answer::Unfinished {
+            so_far: plotted,
+            missing,
+        },
+    })
 }
 
 /// The cells, and what each line of them is: one level of labels, or nothing for one level that
@@ -375,7 +372,7 @@ impl ChartReader<'_> {
     }
 
     fn format_of_column(&mut self, sheet_id: &SheetId, column: Col) -> FormatPlace {
-        let settings = self.store.objects.document().settings(sheet_id);
+        let settings = self.store.document().settings(sheet_id);
         let whole = settings
             .and_then(|sheet| sheet.columns.get(column.index()))
             .and_then(|own| own.format.as_deref());
@@ -395,7 +392,7 @@ impl ChartReader<'_> {
     fn locale_of(&self, cells: &SourceCells) -> Option<String> {
         let &(sheet, area) = cells.areas.first()?;
         let sheet_id = self.store.tabs.id(sheet)?;
-        let settings = self.store.objects.document().settings(sheet_id)?;
+        let settings = self.store.document().settings(sheet_id)?;
         let column = settings.columns.get(area.first().col.index())?;
         column.number_locale.clone()
     }
