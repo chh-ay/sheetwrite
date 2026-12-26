@@ -79,6 +79,79 @@ fn inspect_shows_the_cells_of_a_range() {
     assert_eq!(formulas.output, "Data!A2:B2\n=x\t=B1*2\n");
 }
 
+/// The file has the results of `=HSTACK(…)` in A1:B3, and `C3` was typed.
+#[test]
+fn cells_that_a_formula_fills_show_what_the_file_saved_in_them() {
+    let path = one_sheet(
+        "filled.xlsx",
+        "<row r=\"1\"><c r=\"A1\" cm=\"1\"><f t=\"array\" ref=\"A1:B3\">_xlfn.HSTACK({1;2;3},{\"a\";#N/A;#N/A})</f><v>1</v></c>\
+         <c r=\"B1\" t=\"str\"><v>a</v></c></row>\
+         <row r=\"2\"><c r=\"A2\"><v>2</v></c><c r=\"B2\" t=\"e\"><v>#N/A</v></c></row>\
+         <row r=\"3\"><c r=\"A3\"><v>3</v></c><c r=\"B3\" t=\"e\"><v>#N/A</v></c>\
+         <c r=\"C3\"><v>9</v></c></row>",
+    );
+
+    let (_, sheets) = run_for_json(&["inspect", &path]);
+    let sheet = &sheets["sheets"][0];
+    assert_eq!(
+        json!([
+            sheet["cellCount"],
+            sheet["formulaCount"],
+            sheet["errorCount"]
+        ]),
+        json!([7, 1, 2])
+    );
+
+    let (_, values) = run_for_json(&["inspect", &path, "A1:C3"]);
+    let missing = json!({"error": "#N/A"});
+    assert_eq!(
+        values["ranges"][0]["rows"],
+        json!([[1, "a", null], [2, missing, null], [3, missing, 9]])
+    );
+    let formulas = run(&["inspect", &path, "A2:C3", "--formulas"]);
+    assert_eq!(formulas.output, "Data!A2:C3\n\t\t\n\t\t9\n");
+
+    let (_, report) = run_for_json(&["validate", &path]);
+    let problem = &report["problems"][0];
+    assert_eq!(
+        json!([problem["location"], problem["count"], problem["message"]]),
+        json!([
+            "Data!B2:B3",
+            2,
+            "=HSTACK({1;2;3},{\"a\";#N/A;#N/A}) shows #N/A."
+        ])
+    );
+}
+
+#[test]
+fn validate_names_each_formula_that_fills_cells_with_errors() {
+    let missing = "<v>#N/A</v></c></row>";
+    let path = one_sheet(
+        "errors-below-each-other.xlsx",
+        &format!(
+            "<row r=\"1\"><c r=\"A1\" t=\"e\" cm=\"1\"><f t=\"array\" ref=\"A1:A2\">NA()*{{1;1}}</f>{missing}\
+             <row r=\"2\"><c r=\"A2\" t=\"e\">{missing}\
+             <row r=\"3\"><c r=\"A3\" t=\"e\" cm=\"1\"><f t=\"array\" ref=\"A3:A4\">MATCH({{7;8}},{{1}},0)</f>{missing}\
+             <row r=\"4\"><c r=\"A4\" t=\"e\">{missing}\
+             <row r=\"5\"><c r=\"A5\" t=\"e\">{missing}"
+        ),
+    );
+
+    let (_, report) = run_for_json(&["validate", &path]);
+    let problems = report["problems"].as_array().unwrap();
+    let found = problems
+        .iter()
+        .map(|one| (&one["location"], &one["message"]));
+    assert_eq!(
+        json!(found.collect::<Vec<_>>()),
+        json!([
+            ["Data!A1:A2", "=NA()*{1;1} shows #N/A."],
+            ["Data!A3:A4", "=MATCH({7;8},{1},0) shows #N/A."],
+            ["Data!A5", "#N/A was entered."]
+        ])
+    );
+}
+
 #[test]
 fn validate_finds_errors_circles_and_results_that_are_out_of_date() {
     let path = one_sheet(

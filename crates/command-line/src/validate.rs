@@ -3,7 +3,7 @@ use std::io::{self, Write};
 use serde::Serialize;
 use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::Area;
-use sheetwrite_document::{A1Reference, BlockCell, Problem, ProblemCode, ProblemSeverity};
+use sheetwrite_document::{A1Reference, Problem, ProblemCode, ProblemSeverity};
 
 use crate::arguments::CalculationArguments;
 use crate::calculation::{CalculatedFormula, Calculation, ResultKind};
@@ -11,7 +11,7 @@ use crate::cell_content::CellContent;
 use crate::report::{
     counted, write_json_line, write_problems, ExitStatus, Failure, Outcome, ProblemList, Report,
 };
-use crate::workbook_file::WorkbookFile;
+use crate::workbook_file::{last_filled_by, FilledCell, WorkbookFile};
 
 /// Cells of a circle that a message names.
 const NAMED_CELLS_MAX: usize = 5;
@@ -133,41 +133,59 @@ fn shown(content: &CellContent) -> String {
     }
 }
 
-/// The errors in the file. One problem stands for equal errors directly below each other.
+/// The errors in the file. One problem stands for equal errors directly below each other, unless
+/// they come from formulas that fill several cells: then each formula has its own.
 fn cell_errors(workbook: &WorkbookFile) -> Vec<Problem> {
     let mut problems = Vec::new();
     for sheet in &workbook.sheets {
-        let mut errors: Vec<_> = sheet
-            .cells()
-            .filter_map(|(at, cell)| {
-                let error = CellContent::value_of(cell).filter(CellContent::is_error)?;
-                Some((at, error, cell))
+        let own = sheet.cells().map(|(at, value)| FilledCell {
+            at,
+            value,
+            formula_at: at,
+        });
+        let mut errors: Vec<_> = own
+            .chain(sheet.filled_cells())
+            .filter_map(|cell| {
+                let error = CellContent::value_of(cell.value).filter(CellContent::is_error)?;
+                Some((cell, error))
             })
             .collect();
-        errors.sort_unstable_by_key(|(at, ..)| (at.col, at.row));
+        errors.sort_unstable_by_key(|(cell, _)| (cell.at.col, cell.at.row));
 
-        let runs = errors.chunk_by(|(above, one, _), (below, other, _)| {
-            above.col == below.col && above.row.index() + 1 == below.row.index() && one == other
+        let runs = errors.chunk_by(|(above, one), (below, other)| {
+            let is_below = above.at.row.index() + 1 == below.at.row.index();
+            let is_one_formula = above.formula_at == below.formula_at;
+            above.at.col == below.at.col
+                && is_below
+                && one == other
+                && (is_one_formula || stands_alone(above) && stands_alone(below))
         });
         for run in runs {
-            let [(first, error, cell), ..] = run else {
+            let [(first, error), ..] = run else {
                 continue;
             };
-            let last = run.last().map_or(*first, |(at, ..)| *at);
-            let message = if let BlockCell::Formula(formula) = cell {
-                format!("{} shows {error}.", formula.text())
-            } else {
-                format!("{error} was entered.")
+            let last = run.last().map_or(first.at, |(cell, _)| cell.at);
+            let message = match sheet.formula_at(first.formula_at) {
+                Some(formula) => format!("{formula} shows {error}."),
+                None => format!("{error} was entered."),
             };
 
             let problem = Problem::new(ProblemCode::CellError, message)
-                .at(A1Reference::new(Some(&sheet.name), Area::new(*first, last)))
+                .at(A1Reference::new(
+                    Some(&sheet.name),
+                    Area::new(first.at, last),
+                ))
                 .in_places(u32_from_usize(run.len()));
             problems.push(problem);
         }
     }
 
     problems
+}
+
+/// Whether no formula fills the cell from another one, and its own fills no others.
+fn stands_alone(cell: &FilledCell<'_>) -> bool {
+    cell.formula_at == cell.at && last_filled_by(cell.at, cell.value) == cell.at
 }
 
 impl Report for ValidationReport {
