@@ -329,14 +329,9 @@ impl WorkbookFile {
     ) -> Result<(), ChangeRefusal> {
         for (index, sheet) in self.sheets.iter_mut().enumerate() {
             let id = id_of_sheet(index);
-            for own in areas.iter().filter(|own| own.sheet_id.as_str() == id) {
-                for area in pieces_of(own.area) {
-                    let cells = SheetArea {
-                        sheet_id: own.sheet_id.clone(),
-                        area,
-                    };
-                    sheet.take_over(area, edited.typed_content(&cells)?);
-                }
+            let on_sheet = areas.iter().filter(|cells| cells.sheet_id.as_str() == id);
+            for cells in on_sheet.flat_map(pieces_of) {
+                sheet.take_over(cells.area, edited.typed_content(&cells)?);
             }
             sheet.finish_changes();
         }
@@ -631,22 +626,22 @@ impl FileSheet {
 }
 
 /// A cleared area can be much larger than what it held, so its cells are read in parts.
-fn pieces_of(area: Area) -> impl Iterator<Item = Area> {
-    let [rows, columns] = [Axis::Row, Axis::Column].map(|axis| area.lines(axis));
-    let starts = (rows.first()..=rows.last()).step_by(usize_from_u32(PIECE_ROWS));
-    let pieces = starts.filter_map(move |first| {
-        let count = PIECE_ROWS.min(rows.last() - first + 1);
-        Lines::new(Axis::Row, first, count)
-    });
-    pieces.flat_map(move |part| {
-        let columns = (columns.first()..=columns.last()).step_by(usize_from_u32(PIECE_COLUMNS));
-        columns.filter_map(move |first| {
-            let count = PIECE_COLUMNS.min(area.last().col.index() - first + 1);
-            Some(
-                area.with_lines(part)
-                    .with_lines(Lines::new(Axis::Column, first, count)?),
-            )
+fn pieces_of(cells: &SheetArea) -> impl Iterator<Item = SheetArea> + '_ {
+    let rows = parts_of(cells.area.lines(Axis::Row), PIECE_ROWS);
+    rows.flat_map(move |of_rows| {
+        let columns = parts_of(cells.area.lines(Axis::Column), PIECE_COLUMNS);
+        columns.map(move |of_columns| SheetArea {
+            sheet_id: cells.sheet_id.clone(),
+            area: cells.area.with_lines(of_rows).with_lines(of_columns),
         })
+    })
+}
+
+fn parts_of(lines: Lines, count_max: u32) -> impl Iterator<Item = Lines> {
+    let starts = (lines.first()..=lines.last()).step_by(usize_from_u32(count_max));
+    starts.filter_map(move |first| {
+        let count = count_max.min(lines.last() - first + 1);
+        Lines::new(lines.axis(), first, count)
     })
 }
 
