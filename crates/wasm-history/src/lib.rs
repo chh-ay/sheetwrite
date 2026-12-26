@@ -207,10 +207,6 @@ impl DiffKernel {
     }
 
     /// `to` is where the first row is after the move.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the lines as numbers, without building an object per call"
-    )]
     #[wasm_bindgen(js_name = moveRows)]
     pub fn move_rows(
         &mut self,
@@ -245,10 +241,6 @@ impl DiffKernel {
         self.shift(slot, removed(Axis::Column, at, count), author)
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the lines as numbers, without building an object per call"
-    )]
     #[wasm_bindgen(js_name = moveCols)]
     pub fn move_cols(
         &mut self,
@@ -365,10 +357,6 @@ impl DiffKernel {
     /// Compares `rows` by `columns` cells of the later version from (`row`, `column`) on with the
     /// cells they were, which are loaded. Starts at cell `from`, counted row by row. Returns the
     /// next cell to compare: `rows * columns` when all are done, less when the page is full.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the rectangle as numbers, without building an object per call"
-    )]
     #[wasm_bindgen(js_name = compare)]
     pub fn compare(
         &mut self,
@@ -407,10 +395,6 @@ impl DiffKernel {
 
     /// Finds the cells on removed rows and columns among `rows` by `columns` loaded cells of the
     /// earlier version, and answers as [`Self::compare`].
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the rectangle as numbers, without building an object per call"
-    )]
     #[wasm_bindgen(js_name = findRemoved)]
     pub fn find_removed(
         &mut self,
