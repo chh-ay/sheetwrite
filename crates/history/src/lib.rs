@@ -11,13 +11,12 @@ mod writers;
 pub use compare::Difference;
 pub use compare::Presence;
 pub use compare::Window;
-pub use line_origins::KeptLines;
 pub use writers::Writer;
 
 use compare::difference;
 use line_origins::LineOrigins;
 use sheetwrite_base::{Area, Axis, CellPos, Col, LineShift, Row};
-use sheetwrite_document::{BlockSize, CellOffset};
+use sheetwrite_document::{BlockSize, CellOffset, KeptLines};
 use writers::Writes;
 
 /// A sheet of the later version, as the log between the versions tells it.
