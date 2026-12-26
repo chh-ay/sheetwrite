@@ -256,6 +256,52 @@ fn cells_around_the_table_move_as_in_excel() {
     assert_eq!(around(&store), ["b||c", "Soup|e|", "h||i"]);
 }
 
+/// The table keeps its first cell, whichever of its columns come and go.
+#[test]
+fn new_columns_anywhere_leave_the_cells_beside_alone() {
+    let beside = r#"[["e2","f2"],["e3","f3"],["e4","f4"]]"#;
+    let count_meals = r#"[[{"formula":"=COUNTIF(Signups[Meal],\"Meal1\")"}]]"#;
+    for (names, count) in [
+        (&["No", "Name", "Class", "Meal"][..], "1"),
+        (&["Name", "No", "Class", "Meal"], "1"),
+        (&["Name", "Class", "Meal", "No"], "1"),
+        (&["No", "Name", "Class", "Age", "Meal"], "1"),
+        (&["Class", "Meal"], "1"),
+        (&["X", "Class"], "#REF!"),
+        (&["X", "Y"], "#REF!"),
+        (&["X"], "#REF!"),
+    ] {
+        let mut store = store_with_result();
+        made(&mut store, &write("Data!E2:F4", beside));
+        made(&mut store, &write("Data!E8", r#"[["e8"]]"#));
+        made(&mut store, &write("Data!A1", count_meals));
+        let before = whole_store(&store);
+        let row = |number: u32| names.iter().map(move |name| format!("{name}{number}"));
+        let rows: Vec<_> = [1, 2]
+            .map(|number| format!("{:?}", row(number).collect::<Vec<_>>()))
+            .into();
+
+        let edits = refresh(names, &format!("[{}]", rows.join(",")));
+        let (result, made_edit) = apply(&mut store, &edits);
+
+        assert_eq!(codes(&result), [], "{names:?}");
+        let shown_row = |cells: String, end: &str| format!(" {cells} {end}");
+        let first_row = row(1).collect::<Vec<_>>().join(" ");
+        let expected = [
+            shown_row(names.join(" "), "e2 f2"),
+            shown_row(first_row, "e3 f3"),
+        ];
+        assert_eq!(grid(&store)[..2], expected, "{names:?}");
+        assert_eq!(shown(&store, 0, 0, 0), count, "{names:?}");
+        let after = whole_store(&store);
+
+        // The first line counts the edits.
+        let redo = store.make_undo(&made_edit.unwrap().changes.undo).unwrap();
+        assert_eq!(whole_store(&store)[1..], before[1..], "undo of {names:?}");
+        store.make_undo(&redo.undo).unwrap();
+        assert_eq!(whole_store(&store)[1..], after[1..], "redo of {names:?}");
+    }
+}
 /// The formula goes on reading the column, and a column that was deleted comes back.
 #[test]
 fn a_column_gets_the_name_back_that_it_has_in_the_query() {

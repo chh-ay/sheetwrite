@@ -7,7 +7,7 @@ pub use filter::TableFilterColumn;
 pub use filter::TableFilterColumns;
 pub use headers::HeaderText;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{name_key, Area, Axis, CellPos, Lines};
@@ -380,9 +380,9 @@ impl Table {
         let first = self.area.lines(Axis::Column).first();
         let places = Lines::new(Axis::Column, first, u32::try_from(names.len()).ok()?)?;
         let columns = self.columns.renewed(names)?;
+        let staying: BTreeSet<_> = columns.as_slice().iter().map(|column| &column.id).collect();
         let old = self.columns.as_slice().iter().map(|column| &column.id);
-        let stays = |id: &ColumnId| columns.as_slice().iter().any(|column| column.id == *id);
-        let gone: Vec<_> = old.filter(|id| !stays(id)).cloned().collect();
+        let gone: Vec<_> = old.filter(|id| !staying.contains(id)).cloned().collect();
 
         let area = self.area.with_lines(places);
         Some(
