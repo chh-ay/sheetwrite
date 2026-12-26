@@ -22,8 +22,8 @@ pub struct PlacedBlock {
     pub first: CellPos,
     pub block: CellBlock,
     /// The cells without a value of their own that the file has with format 0: a formula fills
-    /// them, or their column has another format. In `block` they look like cells the file doesn't
-    /// have.
+    /// them, or their row or column has another format. In `block` they look like cells the file
+    /// doesn't have.
     pub plain_blanks: Vec<CellPos>,
 }
 
