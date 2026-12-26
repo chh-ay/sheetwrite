@@ -7,6 +7,7 @@ import { getEngine, loadEngineFamilies } from "../src/engine.js";
 import { SheetwriteError } from "../src/errors.js";
 import { buildGrid } from "../src/grid-start.js";
 import { GridImpl, initSheetwrite, isSheetwriteReady } from "../src/grid.js";
+import { encodeRowOrder, ROW_ORDER_ENCODING } from "../src/row-order.js";
 import { SheetwriteStore } from "../src/store.js";
 import { StoreDataEngine } from "../src/store/data-engine.js";
 import { SyncCoordinator } from "../src/sync.js";
@@ -231,6 +232,15 @@ describe("restart after an engine failure", () => {
   const cells = { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 3, col: 0 } };
   const NAMED: [string, DocumentOp][] = [
     ["Clear in A1:A4", { op: "clearRange", range: cells }],
+    [
+      "Sort",
+      {
+        op: "permuteRows",
+        range: cells,
+        encoding: ROW_ORDER_ENCODING,
+        order: encodeRowOrder(Uint32Array.from([3, 2, 1, 0])),
+      },
+    ],
     ["Rename Sheet", { op: "renameSheet", sheet: "s1", name: "Costs" }],
     ["“why” in A2", { op: "setNote", addr: { sheet: "s1", row: 1, col: 0 }, text: "why" }],
   ];

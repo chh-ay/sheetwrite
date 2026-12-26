@@ -67,7 +67,8 @@ function slop_step_name(patches: readonly DocumentOp[]): string {
   const clears = patches.some(({ op }) =>
     ["set", "setRange", "setBlock", "clearRange"].includes(op),
   );
-  const name = historyStepName(clears ? "clear" : "api", patches);
+  const sorts = patches.some(({ op }) => op === "permuteRows");
+  const name = historyStepName(clears ? "clear" : sorts ? "sort" : "api", patches);
   return name === "Change" ? "" : name;
 }
 
