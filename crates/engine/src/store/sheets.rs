@@ -5,7 +5,7 @@ use super::*;
 use crate::calc::{SHEET_COLS, SHEET_ROWS};
 use crate::cells::CellStorage;
 use crate::convert::usize_from_u32;
-use sheetwrite_base::{CellPos, Col, Row};
+use sheetwrite_base::{Axis, CellPos, Col, Row};
 use sheetwrite_document::SheetId;
 
 impl CellStore {
@@ -279,8 +279,20 @@ impl CellStore {
             .collect()
     }
 
+    /// The last one that the sheet can have: Excel's, or that of its data source.
+    pub(crate) fn last_cell(&self, sheet: SheetHandle) -> Option<CellPos> {
+        if self.sheets[sheet].cells.is_datasource_paged() {
+            return self.last_stored_cell(sheet.raw());
+        }
+
+        Some(CellPos {
+            row: Row::new(Axis::Row.length() - 1)?,
+            col: Col::new(Axis::Column.length() - 1)?,
+        })
+    }
+
     /// `None` for a sheet without cells.
-    pub(crate) fn last_cell(&self, sheet: u32) -> Option<CellPos> {
+    pub(crate) fn last_stored_cell(&self, sheet: u32) -> Option<CellPos> {
         let last = |count: usize| u32::try_from(count.checked_sub(1)?).ok();
 
         Some(CellPos {
@@ -383,13 +395,16 @@ impl CellStore {
     /// Whether dense sheets fit the dense-cell limit with one sheet, `sheet`
     /// when it exists already, holding `cells` cells densely.
     pub(super) fn dense_cells_fit(&self, sheet: Option<SheetHandle>, cells: usize) -> bool {
+        cells <= self.dense_cells_left(sheet)
+    }
+
+    /// How many dense cells `sheet` can have beside those of the others.
+    pub(super) fn dense_cells_left(&self, sheet: Option<SheetHandle>) -> usize {
         let others = SheetHandle::enumerate(self.sheets.iter())
-            .filter(|&(other, data)| {
-                Some(other) != sheet && self.tabs.is_live(other) && !data.cells.is_paged()
-            })
-            .map(|(_, data)| data.cells.row_count().saturating_mul(data.cells.n_cols()))
+            .filter(|&(other, _)| Some(other) != sheet && self.tabs.is_live(other))
+            .map(|(_, data)| data.cells.dense_cells())
             .fold(0usize, usize::saturating_add);
-        self.limits.admit_dense(others.saturating_add(cells))
+        self.limits.dense_cells_left(others)
     }
 
     /// Writes the formulas of `sheets` that an edit has marked again, after a

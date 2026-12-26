@@ -55,7 +55,7 @@ impl CellStore {
             return Vec::new();
         }
 
-        let base = column * data.cells.row_count();
+        let base = data.cells.column_start(column);
         let lower_needle = needle.to_lowercase();
         let needle = TextNeedle {
             text: &lower_needle,
@@ -104,7 +104,7 @@ impl CellStore {
         needle: TextNeedle<'_>,
     ) -> Option<Vec<u32>> {
         let dense = data.cells.dense_column(column)?;
-        let base = column * data.cells.row_count();
+        let base = data.cells.column_start(column);
         let cell = |index| FilterCell {
             data,
             store: self,
@@ -133,7 +133,7 @@ impl CellStore {
             return Vec::new();
         }
 
-        let base = column * data.cells.row_count();
+        let base = data.cells.column_start(column);
 
         if let Some(order) = if data.cells.row_count() >= MIN_RADIX_SORT_ROWS {
             sort_finite_number_column_radix(data, column, ascending)
@@ -186,7 +186,7 @@ impl CellStore {
         // first key, which orders nearly every row, stays contiguous.
         let mut keys = SortKeyBuilder::with_capacity(row_count * columns.len());
         for (key, &column) in columns.iter().enumerate() {
-            let base = column as usize * data.cells.row_count();
+            let base = data.cells.column_start(column as usize);
             let mut list = lists.get_mut(key).and_then(Option::as_mut);
 
             let mut cached_run: Option<CellRun<'_>> = None;
@@ -529,8 +529,7 @@ pub(crate) fn key_for_index(sheet: &SheetData, index: usize) -> Option<CellKey> 
     if sheet.cells.row_count() == 0 {
         return None;
     }
-    let row = index % sheet.cells.row_count();
-    let column = index.div_euclid(sheet.cells.row_count());
+    let (row, column) = sheet.cells.coordinates(index);
     cell_key(row, column)
 }
 
@@ -596,7 +595,7 @@ fn sort_finite_number_column_radix(
         // Only paged storage has no dense column, and a paged blank source resolves through the
         // run's overlays before it counts as blank.
         let paged = sheet.cells.is_paged();
-        let base = column * sheet.cells.row_count();
+        let base = sheet.cells.column_start(column);
         let end = base + sheet.cells.row_count();
         let mut start = base;
         while start < end {

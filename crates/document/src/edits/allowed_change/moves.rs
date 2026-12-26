@@ -45,7 +45,8 @@ impl AllowedChange {
         })?;
 
         let past_the_end = match shift {
-            Shift::Lines(lines) => lines_past_the_end(sheet, lines),
+            // Blank lines that aren't stored fall off by themselves.
+            Shift::Lines(lines) => lines_past_the_end(sheet.stored, lines),
             Shift::Part(_) | Shift::Cut(_) => None,
         };
         let fallen_off = past_the_end.map(|lines| Shift::Lines(LineShift::Remove(lines)));
@@ -120,14 +121,13 @@ fn none_or(problems: Vec<Problem>) -> Judged<()> {
     }
 }
 
-/// The last lines of a sheet that has as many as Excel allows, when an insert needs their
-/// place.
-fn lines_past_the_end(sheet: &EditedSheet, shift: LineShift) -> Option<Lines> {
+/// The last lines of `cells` that an insert pushes past Excel's last line.
+fn lines_past_the_end(cells: Area, shift: LineShift) -> Option<Lines> {
     let LineShift::Insert(inserted) = shift else {
         return None;
     };
     let axis = inserted.axis();
-    let own = sheet.cells.lines(axis);
+    let own = cells.lines(axis);
     let first_without_place = axis.length().checked_sub(inserted.count())?;
 
     Lines::between(axis, first_without_place, own.last())
@@ -164,8 +164,9 @@ fn line_problems(
                 Axis::Row => SheetAction::InsertRows,
                 Axis::Column => SheetAction::InsertColumns,
             };
-            let lost = lines_past_the_end(sheet, shift).and_then(|last| {
-                let area = sheet.cells.with_lines(last);
+            // Also where nothing is stored: a note can lie on any cell.
+            let lost = lines_past_the_end(sheet.whole, shift).and_then(|last| {
+                let area = sheet.whole.with_lines(last);
                 lost_cells(&Target { sheet, area }, workbook)
             });
             on_sheet(action).chain(lost).collect()
@@ -175,12 +176,12 @@ fn line_problems(
                 Axis::Row => SheetAction::DeleteRows,
                 Axis::Column => SheetAction::DeleteColumns,
             };
-            let area = sheet.cells.with_lines(lines);
+            let area = sheet.whole.with_lines(lines);
             let closed = closed_problems(&Target { sheet, area }, workbook, given);
             on_sheet(action).chain(closed).collect()
         }
         LineShift::Move(moved) => {
-            let taken = sheet.cells.with_lines(moved.from());
+            let taken = sheet.whole.with_lines(moved.from());
             let lost = lost_locks(sheet, taken, workbook, given);
             on_sheet(SheetAction::MoveLines).chain(lost).collect()
         }
@@ -203,15 +204,15 @@ fn push_problems(
     workbook: &dyn EditedWorkbook,
     given: &Permissions,
 ) -> Vec<Problem> {
-    // Behind the end of the sheet there is nothing to push.
-    let pushed = cells_not_left_alone(sheet.cells, part);
+    // Also where nothing is stored: a closed cell can be blank, and a note can lie on any cell.
+    let pushed = cells_not_left_alone(sheet.whole, part);
     let held = pushed.into_iter().flat_map(|area| {
         let target = Target { sheet, area };
         let closed = closed_problems(&target, workbook, given).into_iter();
         closed.chain(pivot_problem(&target, workbook))
     });
 
-    let lost = cells_pushed_off(sheet.cells, part)
+    let lost = cells_pushed_off(sheet.whole, part)
         .and_then(|area| lost_cells(&Target { sheet, area }, workbook));
 
     let on_sheet = refused_on_sheet(sheet, SheetAction::PushCells, workbook);
@@ -307,7 +308,7 @@ fn cut_problems(
         problems.extend(pivot_problem(&target, workbook));
 
         // Also ranges beside the cells: their locks can read these cells.
-        for range in &workbook.protected_ranges(&sheet.sheet_id, &[sheet.cells]) {
+        for range in &workbook.protected_ranges(&sheet.sheet_id, &[sheet.whole]) {
             let on_sheet = RangeOnSheet::new(range, sheet, workbook);
             problems.extend(on_sheet.parted_by(area));
             problems.extend(if is_pasted {

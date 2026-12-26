@@ -7,10 +7,10 @@ use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, CellInput, Change,
     ChangeRefusal, CopiedCells, CopiedStyles, EditOptions, EditableWorkbook, EditedSheet,
-    EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState, NoOrder,
-    NoTyping, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove,
-    RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table,
-    TriedCell, TypedCells, UndoList, ValidationRule,
+    EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState, NoCells,
+    NoOrder, NoTyping, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder,
+    RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys, Style,
+    StyleRuns, Table, TriedCell, TypedCells, UndoList, ValidationRule,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -97,6 +97,10 @@ impl ProtectedWorkbook for FileEdits<'_> {
         false
     }
 
+    fn first_blank_line(&self, axis: Axis) -> u32 {
+        axis.length()
+    }
+
     fn lock_states(
         &self,
         _sheet_id: &SheetId,
@@ -114,13 +118,16 @@ impl EditedWorkbook for FileEdits<'_> {
         0
     }
 
-    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
-        let index = self.0.sheet_indexes().index_of_name(typed_name)?;
-        EditedSheet::new(
-            SheetId::new(&format!("{ID_START}{index}"))?,
-            self.0.sheets.get(index)?.name.clone(),
-            BlockSize::new(Axis::Row.length(), Axis::Column.length())?,
-        )
+    fn sheet(&self, typed_name: &str) -> Result<EditedSheet, NoCells> {
+        let find = || {
+            let index = self.0.sheet_indexes().index_of_name(typed_name)?;
+            EditedSheet::new(
+                SheetId::new(&format!("{ID_START}{index}"))?,
+                self.0.sheets.get(index)?.name.clone(),
+                BlockSize::new(Axis::Row.length(), Axis::Column.length())?,
+            )
+        };
+        find().ok_or(NoCells::NoSuchSheet)
     }
 
     /// The reader doesn't give them yet either, and `edit` says so. Without them, nothing asks for

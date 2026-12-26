@@ -3,14 +3,14 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 
-use sheetwrite_base::{Area, CellPos, Lines};
+use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, CellInput, ChangeRefusal, CopiedCells,
     CopiedStyles, DocumentObject, EditableWorkbook, EditedSheet, EditedWorkbook, FillRule, Formula,
-    FormulaReference, FormulaReferences, LockState, NoOrder, NoTyping, ObjectScope, ObjectType,
-    OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove,
-    RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table,
-    TriedCell, TypedCells, UndoList, ValidationRule,
+    FormulaReference, FormulaReferences, LockState, NoCells, NoOrder, NoTyping, ObjectScope,
+    ObjectType, OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder,
+    RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys, Style,
+    StyleRuns, Table, TriedCell, TypedCells, UndoList, ValidationRule,
 };
 
 use crate::calc::parse;
@@ -127,6 +127,16 @@ impl ProtectedWorkbook for OpenWorkbook<'_> {
         self.read(|store| store.is_same_across_row(formula))
     }
 
+    fn first_blank_line(&self, axis: Axis) -> u32 {
+        self.read(|store| {
+            let counts = store.sheets.iter().map(|sheet| match axis {
+                Axis::Row => sheet.cells.row_count(),
+                Axis::Column => sheet.cells.n_cols(),
+            });
+            u32_from_usize(counts.max().unwrap_or(0))
+        })
+    }
+
     fn lock_states(
         &self,
         sheet_id: &SheetId,
@@ -148,19 +158,27 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read(|store| store.edit.commit_count)
     }
 
-    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
+    fn sheet(&self, typed_name: &str) -> Result<EditedSheet, NoCells> {
         self.read(|store| {
-            let handle = store.sheet_called(typed_name)?;
-            let cells = &store.sheets.get(handle.index())?.cells;
-
-            EditedSheet::new(
-                store.tabs.id(handle)?.clone(),
+            let handle = store.sheet_called(typed_name).ok_or(NoCells::NoSuchSheet)?;
+            let cells = &store.sheets[handle].cells;
+            let is_fixed = cells.is_datasource_paged();
+            // A sheet still has all of its blank cells when every stored one was deleted.
+            let count_min = usize::from(!is_fixed);
+            let count = |stored: usize| u32_from_usize(stored.max(count_min));
+            let sheet = EditedSheet::new(
+                store.tabs.id(handle).ok_or(NoCells::NoSuchSheet)?.clone(),
                 store.tabs.names()[handle].clone(),
-                BlockSize::new(
-                    u32_from_usize(cells.row_count()),
-                    u32_from_usize(cells.n_cols()),
-                )?,
+                BlockSize::new(count(cells.row_count()), count(cells.n_cols()))
+                    .ok_or(NoCells::EmptySheet)?,
             )
+            .ok_or(NoCells::NoSuchSheet)?;
+
+            Ok(if is_fixed {
+                sheet.of_fixed_size()
+            } else {
+                sheet
+            })
         })
     }
 

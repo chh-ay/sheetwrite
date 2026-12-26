@@ -1138,7 +1138,8 @@ impl CellStore {
         // A dashboard has no columns, and core anchors a chart's copy of a worksheet pivot right of
         // the last column. Such a pivot keeps its layout and `pivotOutput` reads the cells from the
         // cache. No cell changes, so no sheet is dirty.
-        if anchor.1 as usize >= self.sheets[owner].cells.n_cols() {
+        let cells = &self.sheets[owner].cells;
+        if cells.n_cols() == 0 || !cells.is_inside(0, usize_from_u32(anchor.1)) {
             footprints[index].attempt = None;
             pivot.attempt = None;
             pivot.error = None;

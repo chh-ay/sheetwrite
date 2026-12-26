@@ -90,7 +90,7 @@ impl CellStorage {
         column: usize,
         rows: Range<usize>,
     ) -> impl Iterator<Item = (usize, StyledCell)> + '_ {
-        let base = column * self.row_count();
+        let base = self.column_start(column);
         let end = if column < self.n_cols() {
             base + rows.end.min(self.row_count())
         } else {
