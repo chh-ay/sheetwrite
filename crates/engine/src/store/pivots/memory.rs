@@ -62,7 +62,7 @@ pub(super) struct Asked {
     pub(super) what: What,
 }
 
-/// What a slicer lists, on a sheet or on a dashboard.
+/// What a slicer lists, on a sheet or on a dashboard, and what one picks from to filter a pivot.
 pub(super) struct ListedField<'s> {
     pub(super) by: &'s ObjectKey,
     pub(super) field: &'s PivotFieldId,
@@ -279,7 +279,10 @@ impl CellStore {
         let revision = objects.revision_of_types(|object_type| {
             matches!(
                 object_type,
-                ObjectType::DashboardItem | ObjectType::Slicer | ObjectType::Timeline
+                ObjectType::DashboardItem
+                    | ObjectType::Pivot
+                    | ObjectType::Slicer
+                    | ObjectType::Timeline
             )
         });
         if memory.askers_revision != revision {

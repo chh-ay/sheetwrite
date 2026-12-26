@@ -122,7 +122,7 @@ pub use formula_rewrite::rename_structured_reference;
 pub use formula_rewrite::translate_formula;
 pub use formula_tokens::{check_formula_syntax, formula_tokens, local_names, FormulaSyntaxError};
 pub use formula_xlsx::{convert_xlsx_formulas, export_xlsx_formulas, xlsx_array_formulas};
-pub use pivot::{PivotChartData, PivotChartItem, PivotSeries};
+pub use pivot::{PivotChartData, PivotChartItem, PivotColumnKind, PivotSeries};
 pub use query::distinct::DistinctColumn;
 pub use query::find::FindSession;
 pub use query::sort_keys::text_ranks;
@@ -141,7 +141,7 @@ pub use store::names::RefusedName;
 pub use store::objects::object_changes_after_edit;
 pub use store::pivots::{
     DashboardChoice, PivotCell, PivotCellItem, PivotCellPart, PivotCells, PivotFields, PivotMemory,
-    PivotOutput, ShownDashboardItem, SlicerItem,
+    PivotOutput, PivotSourceColumn, ShownDashboardItem, SlicerItem,
 };
 pub use store::planned_unsaved_cells::PlannedRoom;
 pub use store::range_transfer::{RangeSnapshot, SourceSnapshot};

@@ -577,6 +577,21 @@ const fn aggregation_of(aggregation: PivotAggregation) -> Aggregation {
     }
 }
 
+impl DatePart {
+    /// The reverse is in [`group_rule`].
+    pub(crate) const fn in_document(self) -> PivotDatePart {
+        match self {
+            Self::Years => PivotDatePart::Year,
+            Self::Quarters => PivotDatePart::Quarter,
+            Self::Months => PivotDatePart::Month,
+            Self::Days => PivotDatePart::Day,
+            Self::Hours => PivotDatePart::Hour,
+            Self::Minutes => PivotDatePart::Minute,
+            Self::Seconds => PivotDatePart::Second,
+        }
+    }
+}
+
 fn group_rule(grouping: &PivotGrouping) -> GroupRule {
     let bounds = |start: Option<FiniteNumber>, end: Option<FiniteNumber>| GroupBounds {
         start: start.map(FiniteNumber::get),

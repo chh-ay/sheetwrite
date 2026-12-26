@@ -1,12 +1,12 @@
 //! Pivots that the document has, beside the same ones that `setPivots` sends.
 
 use sheetwrite_document::{
-    from_json, Change, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType,
-    SheetCell, SheetId,
+    from_json, to_json, Change, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope,
+    ObjectType, PivotFieldId, SheetCell, SheetId,
 };
 
 use super::*;
-use crate::pivot::PivotChartItem;
+use crate::pivot::{PivotChartItem, PivotColumnKind};
 use crate::store::pivots::{PivotCellItem, PivotCellPart, PivotMemory};
 use crate::types::Value;
 
@@ -417,6 +417,70 @@ fn a_cell_of_a_pivot_says_what_it_is_and_which_rows_are_behind_it() {
     store.recompute(output);
     assert_eq!(described(&store, "B2"), "Error, rows, columns, behind None");
     assert_eq!(described(&store, "C2"), "no pivot");
+}
+
+#[test]
+fn a_pivot_tells_where_it_stands_and_what_its_source_has() {
+    let (mut store, source, output) = named_fixture();
+    put(&mut store, "B2", r#"{"fieldId":"region","keptItems":[1]}"#);
+    let id = ObjectId::new("pivot").unwrap();
+    let area = |store: &CellStore| to_json(&store.pivot_area(&id).unwrap());
+    assert_eq!(area(&store), r#"{"sheetId":"output","area":"B2:F5"}"#);
+
+    // It still needs the cells while something is in their way.
+    store.set_number(output, 3, 3, 7.0, 0);
+    store.recompute(output);
+    assert_eq!(area(&store), r#"{"sheetId":"output","area":"B2:F5"}"#);
+
+    // 60,000 and 60,400 are days in two years; the quarters 0 to 2 would be days of one month.
+    store.set_string(source, 1, REGION, "a", 0);
+    for row in 1..=12 {
+        store.set_number(
+            source,
+            row,
+            SALES,
+            if row == 1 { 60_000.0 } else { 60_400.0 },
+            0,
+        );
+    }
+    store.recompute(source);
+    let columns = store.pivot_columns(&id).unwrap();
+    let described: Vec<_> = columns
+        .iter()
+        .map(|column| {
+            (
+                to_json(&column.source),
+                column.kind,
+                column.date_parts.len(),
+            )
+        })
+        .collect();
+    let named =
+        |letter: &str| format!(r#"{{"sheetColumn":{{"sheetId":"source","column":"{letter}"}}}}"#);
+    assert_eq!(
+        described,
+        [
+            (named("A"), PivotColumnKind::Mixed, 0),
+            (named("B"), PivotColumnKind::Number, 0),
+            (named("C"), PivotColumnKind::Number, 3),
+        ]
+    );
+
+    let items = |field: &str| {
+        let field = PivotFieldId::new(field).unwrap();
+        store.pivot_items(&id, &field, &mut PivotMemory::default())
+    };
+    let regions = items("region").unwrap().into_iter();
+    let kept: Vec<_> = regions.map(|one| (one.item, one.is_kept)).collect();
+    assert_eq!(
+        kept,
+        [
+            (Value::number(0.0), false),
+            (Value::number(1.0), true),
+            (Value::text("a"), false),
+        ]
+    );
+    assert_eq!(items("nothing"), None);
 }
 
 #[test]

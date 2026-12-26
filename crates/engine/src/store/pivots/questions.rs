@@ -5,6 +5,7 @@ use super::source::OpenSource;
 use super::SourceRef;
 use crate::convert::u32_from_usize;
 use crate::eval::settled_cell_value;
+use crate::pivot::grouping::DatePart;
 use crate::pivot::{
     source_fields, CellArea, CellPath, GroupPair, LineKind, PivotCache, PivotLayout,
 };
@@ -168,16 +169,24 @@ impl CellStore {
                 OpenSource::open(&pivot.calculation.built_from, rows).ok()
             })
             .map(|source| source_fields(&source));
+
         fields.map_or_else(
             || PivotFields {
                 names: Vec::new(),
                 types: Vec::new(),
                 date_groups: Vec::new(),
             },
-            |found| PivotFields {
-                names: found.names,
-                types: found.types,
-                date_groups: found.date_groups,
+            |found| {
+                let bits_of =
+                    |parts: &[DatePart]| parts.iter().fold(0, |bits, part| bits | 1 << part.code());
+                PivotFields {
+                    names: found.iter().map(|field| field.name.clone()).collect(),
+                    types: found.iter().map(|field| field.kind as u8).collect(),
+                    date_groups: found
+                        .iter()
+                        .map(|field| bits_of(field.date_parts))
+                        .collect(),
+                }
             },
         )
     }

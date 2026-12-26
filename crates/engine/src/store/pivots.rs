@@ -10,6 +10,7 @@
 mod answers;
 mod built_from;
 mod changed_rows;
+mod columns_and_items;
 mod dashboard;
 mod from_document;
 mod memory;
@@ -25,6 +26,7 @@ pub(super) mod source;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub use columns_and_items::PivotSourceColumn;
 pub use dashboard::{DashboardChoice, PivotCells, ShownDashboardItem};
 pub use memory::{PivotMemory, SlicerItem};
 pub use pivot_cell::{PivotCell, PivotCellItem, PivotCellPart};

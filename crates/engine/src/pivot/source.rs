@@ -2,17 +2,20 @@
 
 use std::borrow::Cow;
 
-use super::grouping::{automatic_date_parts, FieldGroup};
+use super::grouping::{automatic_date_parts, DatePart, FieldGroup};
 use crate::float_text::NumberText;
 use crate::types::Value;
 
-// The field list shows the one type of every nonblank value of a field, blank for an empty field,
-// or mixed.
-const FIELD_BLANK: u8 = 0;
-const FIELD_NUMBER: u8 = 1;
-const FIELD_TEXT: u8 = 2;
-const FIELD_BOOL: u8 = 3;
-const FIELD_MIXED: u8 = 4;
+/// What all values of a column are. Blank ones and errors don't count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PivotColumnKind {
+    /// It has no values.
+    Blank = 0,
+    Number = 1,
+    Text = 2,
+    Bool = 3,
+    Mixed = 4,
+}
 
 pub(crate) trait PivotSource {
     fn rows(&self) -> usize;
@@ -68,56 +71,48 @@ pub(crate) fn field_name(header: &Value, field: usize) -> String {
     }
 }
 
-/// The field list shows each field's name and type, and the date parts Excel's automatic grouping
-/// gives it as a date field (bit `n` for [`crate::pivot::grouping::DatePart`] code `n`; 0 for a
-/// field that holds anything but numbers).
-pub(crate) struct SourceFields {
-    pub(crate) names: Vec<String>,
-    pub(crate) types: Vec<u8>,
-    pub(crate) date_groups: Vec<u8>,
+pub(crate) struct SourceField {
+    pub(crate) name: String,
+    pub(crate) kind: PivotColumnKind,
+    /// How Excel groups the column by itself if its numbers are dates. Empty for other columns.
+    pub(crate) date_parts: &'static [DatePart],
 }
 
-pub(crate) fn source_fields(source: &impl PivotSource) -> SourceFields {
-    let width = source.width();
-    let names = (0..width)
-        .map(|field| field_name(&source.header(field), field))
-        .collect();
-    let (types, date_groups) = (0..width).map(|field| field_type(source, field)).unzip();
-    SourceFields {
-        names,
-        types,
-        date_groups,
-    }
+/// Reads the whole source.
+pub(crate) fn source_fields(source: &impl PivotSource) -> Vec<SourceField> {
+    let fields = (0..source.width()).map(|field| {
+        let (kind, date_parts) = kind_of(source, field);
+        SourceField {
+            name: field_name(&source.header(field), field),
+            kind,
+            date_parts,
+        }
+    });
+    fields.collect()
 }
 
-/// Gives the one type of every nonblank value, blank for an empty field, or mixed; and for a number
-/// field, the bits of the date parts [`automatic_date_parts`] gives its smallest and largest
-/// number.
-fn field_type(source: &impl PivotSource, field: usize) -> (u8, u8) {
-    let mut seen = FIELD_BLANK;
+fn kind_of(source: &impl PivotSource, field: usize) -> (PivotColumnKind, &'static [DatePart]) {
+    let mut seen = PivotColumnKind::Blank;
     let (mut smallest, mut largest) = (f64::INFINITY, f64::NEG_INFINITY);
     for row in 0..source.rows() {
         let kind = match source.value(row, field) {
             Value::Number(number) => {
                 smallest = smallest.min(number);
                 largest = largest.max(number);
-                FIELD_NUMBER
+                PivotColumnKind::Number
             }
-            Value::Text(text) if !text.is_empty() => FIELD_TEXT,
-            Value::Bool(_) => FIELD_BOOL,
+            Value::Text(text) if !text.is_empty() => PivotColumnKind::Text,
+            Value::Bool(_) => PivotColumnKind::Bool,
             Value::Text(_) | Value::Blank | Value::Error(_) => continue,
         };
-        if seen != FIELD_BLANK && seen != kind {
-            return (FIELD_MIXED, 0);
+        if seen != PivotColumnKind::Blank && seen != kind {
+            return (PivotColumnKind::Mixed, &[]);
         }
         seen = kind;
     }
 
-    if seen != FIELD_NUMBER {
-        return (seen, 0);
+    if seen != PivotColumnKind::Number {
+        return (seen, &[]);
     }
-
-    let parts = automatic_date_parts(smallest, largest);
-    let bits = parts.iter().fold(0, |bits, part| bits | 1 << part.code());
-    (seen, bits)
+    (seen, automatic_date_parts(smallest, largest))
 }

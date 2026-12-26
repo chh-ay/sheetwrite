@@ -51,6 +51,7 @@ pub(crate) use plan::ValueSort;
 pub(crate) use plan::CALC_FIELD_BASE;
 pub(crate) use plan::GROUP_FIELD_BASE;
 pub(crate) use source::source_fields;
+pub use source::PivotColumnKind;
 pub(crate) use source::PivotSource;
 pub(crate) use update::Changes;
 pub(crate) use update::MustRebuild;

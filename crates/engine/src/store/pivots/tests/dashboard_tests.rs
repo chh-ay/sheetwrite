@@ -218,6 +218,45 @@ fn a_slicer_filters_the_items_that_reach_its_table() {
     assert_eq!(board.numbers(None), south);
 }
 
+/// Nobody in the West has ordered. DAX sums up nothing to BLANK, and a pivot in cells shows the
+/// same.
+#[test]
+fn a_measure_of_no_rows_is_calculated_too() {
+    let mut board = Board::new();
+    let west = Some(r#"["West"]"#);
+    for (at, (formula, wanted)) in [
+        ("SUM(Orders[Amount])", Value::Blank),
+        ("SUM(Orders[Amount])+0", Value::number(0.0)),
+        ("COUNTROWS(Customers)", Value::number(1.0)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        board.change(&format!(
+            r#"{{"type":"measure","put":{{"id":"m","name":"Total","tableId":"Orders","formula":"={formula}"}}}}"#
+        ));
+        assert_eq!(
+            board.shown("measure", west),
+            ShownDashboardItem::Measure(wanted.clone()),
+            "{formula}"
+        );
+
+        let cells = board.store.add_sheet(4, 8);
+        let id = format!("cells{at}");
+        board.store.set_sheet_name(cells, &id, &id);
+        let region = r#"{"id":"region","source":{"modelColumn":{"tableId":"Customers","columnId":"Region"}}}"#;
+        board.change(&format!(
+            r#"{{"type":"pivot","put":{{"id":"{id}","name":"P","source":{{"modelTableId":"Orders"}},"startCell":{{"sheetId":"{id}","cell":"A1"}},"fields":[{region}],"filters":[{{"fieldId":"region","keptItems":["West"]}}],"axes":{{"reportFilters":[],"rows":[],"columns":[]}},"values":[{{"id":"v","order":0,"source":{{"measureId":"m"}}}}]}}}}"#
+        ));
+        board.store.recompute(cells);
+        let value = board
+            .store
+            .model_rows()
+            .cell_value(SheetHandle::from_raw(cells), 1, 0);
+        assert_eq!(value, wanted, "{formula} in cells");
+    }
+}
+
 /// A reader asks some items at any time, also before a calculation. After it, [`Board::shown`]
 /// compares each answer with that of a new reader.
 #[test]
