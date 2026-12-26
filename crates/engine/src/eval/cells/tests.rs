@@ -236,9 +236,11 @@ fn a_calculation_for_each_element_stretches_its_operands() {
     for _ in 0..600 {
         // Short results have a loop of their own, so half of them are around its limit.
         let columns = 1 + random.below(4);
+        #[expect(clippy::integer_division, reason = "whole rows that fit")]
+        let short_rows = SHORT_CELLS / columns;
         let rows = match random.below(4) {
-            0 => SHORT_CELLS / columns,
-            1 => SHORT_CELLS / columns + 1,
+            0 => short_rows,
+            1 => short_rows + 1,
             _ => 1 + random.below(4 * BLOCK_ROWS),
         };
         let size = Extent { rows, columns };
