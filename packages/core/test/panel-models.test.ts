@@ -19,7 +19,7 @@ import {
   withModelField,
 } from "../src/panels/pivot-model.js";
 import { sourceDataRange } from "../src/pivot-source-cells.js";
-import type { CellScalar, PivotDefinition, Range, WorkbookTable } from "../src/types.js";
+import type { PivotDefinition, Range, WorkbookTable } from "../src/types.js";
 
 const SHEETS = [
   { id: "s1", name: "Sales", rowCount: 100, columns: { length: 10 } },
@@ -233,10 +233,7 @@ describe("pivot field moves", () => {
     columns: [],
     values: [],
   };
-  const facts = (type: FieldFacts["type"], values: CellScalar[] = []): FieldFacts => ({
-    type,
-    distinctValues: () => values,
-  });
+  const facts = (type: FieldFacts["type"]): FieldFacts => ({ type });
 
   it("sums numbers and counts other fields by default", () => {
     expect(defaultAggregation("number")).toBe("SUM");
@@ -272,16 +269,16 @@ describe("pivot field moves", () => {
     ]);
   });
 
-  it("starts a new filter with every value kept, and keeps a moved filter's list", () => {
-    const filtered = placeField(base, 0, "filters", facts("text", ["East", "West"]));
-    expect(filtered.filters).toEqual([{ field: 0, values: ["East", "West"] }]);
+  it("starts a new filter at (All), and keeps the choice of a moved one", () => {
+    const filtered = placeField(base, 0, "filters", facts("text"));
+    expect(filtered.filters).toEqual([{ field: 0 }]);
 
-    const narrowed: PivotDefinition = { ...filtered, filters: [{ field: 0, values: ["East"] }] };
-    const back = placeField(narrowed, 0, "filters", facts("text", ["ignored"]), {
+    const narrowed: PivotDefinition = { ...filtered, filters: [{ field: 0, only: ["East"] }] };
+    const back = placeField(narrowed, 0, "filters", facts("text"), {
       area: "filters",
       index: 0,
     });
-    expect(back.filters).toEqual([{ field: 0, values: ["East"] }]);
+    expect(back.filters).toEqual([{ field: 0, only: ["East"] }]);
   });
 
   it("drops the sort key of a field that leaves its axis", () => {

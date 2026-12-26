@@ -187,7 +187,7 @@ import { validateSheetName } from "./sheet-name.js";
 import type { SheetTabs } from "./sheet-tabs.js";
 import { ShownMerges } from "./shown-merges.js";
 import { mountSidePanel, PanelWidth } from "./side-panel.js";
-import { slicerSelectionOps, workbookSlicers } from "./slicers.js";
+import { type SlicerChoice, slicerSelectionOps, workbookSlicers } from "./slicers.js";
 import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
@@ -5548,10 +5548,7 @@ export class GridImpl implements Grid {
     return this.document.commit([{ op: "removeSlicer", sheet: owner, id }], "api");
   }
 
-  setSlicerSelection(
-    id: string,
-    selection: readonly CellScalar[] | { start: number; end: number } | null,
-  ): ApplyTransactionResult {
+  setSlicerSelection(id: string, selection: SlicerChoice | null): ApplyTransactionResult {
     const sheets = this.store.getWorkbook().sheets;
     const slicer = workbookSlicers(sheets).find((entry) => entry.slicer.id === id)?.slicer;
     const ops = slicer ? slicerSelectionOps(sheets, slicer, selection ?? undefined) : [];

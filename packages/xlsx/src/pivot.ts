@@ -75,6 +75,7 @@ import {
   readRangePr,
   samePivotItem,
 } from "./pivot-groups.js";
+import { chosenItemTest, readItemChoice } from "./pivot-item-filter.js";
 import { markMissingPivotSources, pivotSourceExists } from "./pivot-source.js";
 import { checkAbort, emitWarning, isAbort, type XlsxCodecContext } from "./resources.js";
 import type { StylesRegistry } from "./styles.js";
@@ -920,29 +921,12 @@ function pivot_from_xml(
     if (items.some((item) => (xmlAttribute(item, "t") ?? "default") !== "default")) {
       return "it uses custom subtotals";
     }
-    const selected = selected_page_items.get(field);
-    // A report filter at "(All)" stays in the Filters area: it keeps every
-    // cached item. `kept` is null then.
-    let kept: XmlElement[] | null;
-    if (selected !== undefined) {
-      const item = items[Number(selected)];
-      if (!item || xmlAttribute(item, "t") !== undefined)
-        return "its page filter names a missing item";
-      kept = [item];
-    } else {
-      const data_items = items.filter((item) => xmlAttribute(item, "t") === undefined);
-      const hides = data_items.some((item) => xmlBoolean(xmlAttribute(item, "h")));
-      if (!hides && !pages.includes(field)) continue;
-      kept = hides ? data_items.filter((item) => !xmlBoolean(xmlAttribute(item, "h"))) : null;
-    }
-    const keep: CellScalar[] = [];
-    for (const item of kept ?? items.filter((entry) => xmlAttribute(entry, "t") === undefined)) {
-      const value = item_key(field, xmlAttribute(item, "x"));
-      if (value === undefined) return "its filter keeps an item Sheetwrite cannot represent";
-      keep.push(value);
-    }
-    if (keep.length === 0) return "it filters out every value";
-    filters.push({ field: model_field(field), values: sortScalars(keep) });
+    const choice = readItemChoice(pivot_field, items, selected_page_items.get(field), (item) =>
+      item_key(field, xmlAttribute(item, "x")),
+    );
+    if (typeof choice === "string") return choice;
+    // A report filter at "(All)" stays in the Filters area.
+    if (choice || pages.includes(field)) filters.push({ field: model_field(field), ...choice });
   }
 
   const sort: PivotSort[] = [];
@@ -1563,9 +1547,6 @@ function definition_blocker(pivot: PivotDefinition, width: number): string | und
   if (values.some((value) => !SUBTOTAL_BY_AGGREGATION.has(value.aggregation))) {
     return "Excel pivot caches have no distinct count";
   }
-  if (pivot.filters?.some((filter) => filter.values.length === 0)) {
-    return "it filters out every value";
-  }
   if (
     pivot.sort?.some(
       (sort) => sort.byValue && !("field" in (pivot.values[sort.byValue.value] ?? {})),
@@ -1838,7 +1819,7 @@ interface CacheLayout {
 function cache_layout(plan: WritePlan, source_names: readonly string[]): CacheLayout | string {
   const { pivot, fields: stats } = plan;
   for (const filter of pivot.filters ?? []) {
-    for (const value of filter.values) stats[filter.field]?.noteValue(value);
+    for (const value of filter.only ?? filter.allBut ?? []) stats[filter.field]?.noteValue(value);
   }
   for (const group of pivot.groups ?? []) {
     if (!("items" in group)) continue;
@@ -2374,6 +2355,8 @@ function pivot_table_xml(
   );
   const pages = [...filters.keys()].filter((field) => !rows.has(field) && !columns.has(field));
   const page_set = new Set(pages);
+  /** The position of the one item that a report filter shows, which Excel names in its page field. */
+  const page_items = new Map<number, number>();
   const sorts = new Map(
     (pivot.sort ?? [])
       .filter((sort) => (sort.axis === "rows" ? rows : columns).has(cache_of(sort.field)))
@@ -2442,6 +2425,8 @@ function pivot_table_xml(
           ? ' axis="axisPage"'
           : "";
     const filter = filters.get(field);
+    const single = page_set.has(field) && filter?.only?.length === 1 ? filter.only[0] : undefined;
+    const hides_items = single === undefined && (filter?.only ?? filter?.allBut ?? []).length > 0;
     const form = form_of(field);
     const settings = settings_of.get(field);
     const sort = sorts.get(field);
@@ -2452,7 +2437,8 @@ function pivot_table_xml(
       axis,
       values.has(field) ? ' dataField="1"' : "",
       form === "tabular" ? ' compact="0" outline="0"' : form === "outline" ? ' compact="0"' : "",
-      page_set.has(field) && filter ? ' multipleItemSelectionAllowed="1"' : "",
+      page_set.has(field) && hides_items ? ' multipleItemSelectionAllowed="1"' : "",
+      filter?.allBut ? ' includeNewItemsInFilter="1"' : "",
       ' showAll="0"',
       // A manual item order is Excel's default sort type, manual, so it writes
       // none. Nor does Excel for a date or number grouping it lists in item
@@ -2483,13 +2469,16 @@ function pivot_table_xml(
       );
       continue;
     }
-    const keep = filter ? new Set(filter.values) : undefined;
+    const is_chosen = chosenItemTest(filter);
     const with_default = subtotal_of(field) || page_set.has(field);
     const collapsed = pivot.collapsed?.find((entry) => cache_of(entry.field) === field);
     xml.append(`<pivotField${attributes}><items count="${items.length + Number(with_default)}">`);
-    for (const index of item_order(items, manual_of(field))) {
+    let hides_one = false;
+    for (const [position, index] of item_order(items, manual_of(field)).entries()) {
       const item = items[index] ?? null;
-      const hidden = keep !== undefined && !keep.has(item);
+      const hidden = hides_items && !is_chosen(item);
+      hides_one ||= hidden;
+      if (single !== undefined && samePivotItem(item, single)) page_items.set(field, position);
       const name = pivot.itemNames?.find(
         (entry) => cache_of(entry.field) === field && samePivotItem(entry.item, item),
       )?.name;
@@ -2497,6 +2486,12 @@ function pivot_table_xml(
       xml.append(
         `<item${name !== undefined ? ` n="${escapeXml(encodeXstring(name))}"` : ""} x="${index}"${hidden ? ' h="1"' : ""}${folded ? ' sd="0"' : ""}/>`,
       );
+    }
+    if (filter?.only && single === undefined && !hides_one) {
+      emitWarning(context, {
+        code: "unsupported-feature",
+        message: `Pivot table ${pivot.name} keeps chosen items of ${layout.names[field] ?? "a field"}, and its source has no others now; Excel opens that filter with every item`,
+      });
     }
     if (with_default) xml.append('<item t="default"/>');
     xml.append(`</items>${sortScopeXml(pivot, sort, areas)}${field_extension}</pivotField>`);
@@ -2527,7 +2522,12 @@ function pivot_table_xml(
   xml.append(axisItemsXml("colItems", column_axis, placement.output?.columnLines ?? [], areas));
   if (pages.length > 0) {
     xml.append(`<pageFields count="${pages.length}">`);
-    for (const field of pages) xml.append(`<pageField fld="${field}" hier="-1"/>`);
+    for (const field of pages) {
+      const item = page_items.get(field);
+      xml.append(
+        `<pageField fld="${field}"${item === undefined ? "" : ` item="${item}"`} hier="-1"/>`,
+      );
+    }
     xml.append("</pageFields>");
   }
   if (data_fields.length > 0) {
@@ -2767,7 +2767,7 @@ export function preparePivots(
       continue;
     }
     for (const filter of plan.pivot.filters ?? []) {
-      if (plan.fields[filter.field]?.hasFormula) {
+      if (filter.only && plan.fields[filter.field]?.hasFormula) {
         emitWarning(context, {
           code: "unsupported-feature",
           message: `Pivot table ${plan.pivot.name} filters a field whose source has formulas; Excel shows new formula results that the filter does not list`,

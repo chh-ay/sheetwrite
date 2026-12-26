@@ -17,6 +17,7 @@ import { patchSheetId } from "../operation-facts.js";
 import { pivotValueCaption } from "../pivot-calculations.js";
 import { pivotDialogsOf } from "../pivot-dialog-host.js";
 import { type GroupItem, groupFieldItems } from "../pivot-group-items.js";
+import { choiceOf, chosenItems, withTickedItems } from "../pivot-item-choice.js";
 import { pivotFieldIsDate } from "../pivot-labels.js";
 import { Scope } from "../scope.js";
 import { storeEngine } from "../store/engine-registry.js";
@@ -59,7 +60,6 @@ import {
   defaultArea,
   isDescending,
   listedFields,
-  MAX_FILTER_VALUES,
   PIVOT_AREAS,
   placeField,
   relatedTables,
@@ -67,7 +67,6 @@ import {
   removeFieldEverywhere,
   pivotFieldCaption,
   scalarLabel,
-  setFilterValues,
   setSortOrder,
   valuesType,
   hierarchyAxis,
@@ -94,7 +93,6 @@ const FIELDS_UNAVAILABLE = "PivotTable fields can't be edited in this app.";
 /** Shown until the engine's pivot family loads; its arrival refreshes the panel. */
 const FIELDS_LOADING = "Loading the PivotTable fields…";
 const MISSING_PIVOT = "This PivotTable no longer exists.";
-const TOO_MANY_VALUES = `This field has more than ${MAX_FILTER_VALUES.toLocaleString("en-US")} values, so it cannot be a filter.`;
 const EMPTY_AREA = "Drag fields here";
 /** A touch screen does not drag here; fields arrive through the ▾ menus. */
 const EMPTY_AREA_TOUCH = "No fields";
@@ -196,12 +194,14 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
   };
 
   /**
-   * Commit one edit, then rebuild with focus on `focus_key` when given, and
+   * Commit one edit, or show why there is none, then rebuild with focus on `focus_key` when given, and
    * announce `announcement` once the grid accepted the edit. While the
    * layout update is deferred, the edit waits for Update.
    */
-  const commit = (next: PivotDefinition, focus_key?: string, announcement = ""): void => {
-    if (deferring) {
+  const commit = (next: PivotDefinition | string, focus_key?: string, announcement = ""): void => {
+    if (typeof next === "string") {
+      message = next;
+    } else if (deferring) {
       deferred = next;
       message = null;
     } else {
@@ -222,9 +222,8 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
   };
 
   /**
-   * `pivot` with `field` placed in `to`, or null when nothing changes. A new
-   * filter that would keep more values than the limit is refused with a message.
-   * A date field the list puts on Rows or Columns gets Excel's automatic
+   * `pivot` with `field` placed in `to`, or null when nothing changes. A date
+   * field the list puts on Rows or Columns gets Excel's automatic
    * grouping.
    */
   const place = (
@@ -235,14 +234,6 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
     from: PivotPlacement | null,
     at?: number,
   ): PivotDefinition | null => {
-    // Only a new filter reads the source; a moved filter keeps its keep-list.
-    const values =
-      to === "filters" && from?.area !== "filters" ? distinct_values(pivot, field) : [];
-    if (values.length > MAX_FILTER_VALUES) {
-      message = TOO_MANY_VALUES;
-      refresh(true);
-      return null;
-    }
     const source_field = fields.find((candidate) => candidate.index === field);
     const type = source_field?.type;
     // Only a new value field reads the kind, for its default aggregation.
@@ -250,14 +241,7 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
       to === "values" && from === null && type !== undefined
         ? field_kind(pivot, field, type)
         : type;
-    const next = placeField(
-      pivot,
-      field,
-      to,
-      { type: kind, distinctValues: () => values },
-      from,
-      at,
-    );
+    const next = placeField(pivot, field, to, { type: kind }, from, at);
     if (next === pivot) return null;
     const automatic = source_field?.automaticDateGroups ?? [];
     const is_new_on_axis = from === null && (to === "rows" || to === "columns");
@@ -296,13 +280,7 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
     const values = distinct_values(added.pivot, added.field);
     const kind = field_kind(added.pivot, added.field, valuesType(values));
     const area = to ?? defaultArea(kind);
-    if (area === "filters" && values.length > MAX_FILTER_VALUES) {
-      message = TOO_MANY_VALUES;
-      refresh(true);
-      return;
-    }
-    const facts = { type: kind, distinctValues: () => values };
-    const next = placeField(added.pivot, added.field, area, facts, null);
+    const next = placeField(added.pivot, added.field, area, { type: kind }, null);
     commit(
       next,
       focus_key ?? placed_key(next, area, added.field),
@@ -866,7 +844,8 @@ interface AreaActions {
     at: number | undefined,
     caption: string,
   ): void;
-  commit(next: PivotDefinition, focusKey?: string, announcement?: string): void;
+  /** `next` can be the reason why nothing changes. */
+  commit(next: PivotDefinition | string, focusKey?: string, announcement?: string): void;
   /** The items of a field, each with the text a filter lists it by. */
   items(field: number): GroupItem[];
   /** The saved name of a measure, or its ID when the measure was removed. */
@@ -1017,7 +996,7 @@ function area_section(
 }
 
 /** Up, Down, Beginning and End keep an entry in its area, so it needs no type or values. */
-const no_facts: FieldFacts = { type: undefined, distinctValues: () => [] };
+const no_facts: FieldFacts = { type: undefined };
 
 /**
  * The settings of a row, column or filter entry, as Excel's Field Settings,
@@ -1040,7 +1019,7 @@ function settings_form(
     "aria-label": `${caption} settings`,
   });
 
-  let apply: () => PivotDefinition;
+  let apply: () => PivotDefinition | string;
   if (area === "filters") {
     apply = filter_settings(form, pivot, index, field, field_name, first_key, actions);
   } else {
@@ -1075,10 +1054,12 @@ function filter_settings(
   field_name: string,
   first_key: string,
   actions: AreaActions,
-): () => PivotDefinition {
-  const kept = new Set(pivot.filters?.[index]?.values ?? []);
+): () => PivotDefinition | string {
+  const choice = choiceOf(pivot.filters?.[index]);
   const labels = new Map(actions.items(field).map((item) => [item.key, item.label]));
-  const all = sortScalars(new Set([...labels.keys(), ...kept]));
+  // Also the listed ones that the source no longer has.
+  const all = sortScalars(new Set([...labels.keys(), ...(choice?.only ?? choice?.allBut ?? [])]));
+  const kept = new Set(chosenItems(choice, all));
   const group = h("div", {
     class: "sheetwrite-pivot-filter-values",
     role: "group",
@@ -1095,9 +1076,10 @@ function filter_settings(
   });
   form.appendChild(group);
   return () =>
-    setFilterValues(
+    withTickedItems(
       pivot,
-      index,
+      field,
+      all,
       all.filter((_, position) => boxes[position]?.checked === true),
     );
 }

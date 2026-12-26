@@ -153,8 +153,8 @@ const filters_of = (grid: Grid) =>
 describe("worksheet slicers", () => {
   it("set the keep-list of their field on every PivotTable they filter, as one undo step", () => {
     const grid = mount();
-    expect(grid.setSlicerSelection("segment", ["Retail"]).status).toBe("applied");
-    const kept = [{ field: SEGMENT, values: ["Retail"] }];
+    expect(grid.setSlicerSelection("segment", { only: ["Retail"] }).status).toBe("applied");
+    const kept = [{ field: SEGMENT, only: ["Retail"] }];
     expect(filters_of(grid)).toEqual([
       [kept, []],
       [kept, []],
@@ -176,7 +176,7 @@ describe("worksheet slicers", () => {
   it("list their items and mark the ones no row has under the other filters", () => {
     const region: Slicer = { ...SEGMENT_SLICER, id: "region", name: "Region", field: REGION };
     const grid = mount([SEGMENT_SLICER, region]);
-    grid.setSlicerSelection("segment", ["Online"]);
+    grid.setSlicerSelection("segment", { only: ["Online"] });
     // North sells only Retail, so it has no data while Online is selected.
     expect(slicerItemsOf(grid.store, "report", region)).toEqual([
       { value: "East", hasData: true },
@@ -187,7 +187,7 @@ describe("worksheet slicers", () => {
 
   it("follow Report Connections: a new PivotTable takes the selection, a dropped one loses it", () => {
     const grid = mount();
-    grid.setSlicerSelection("segment", ["Retail"]);
+    grid.setSlicerSelection("segment", { only: ["Retail"] });
     const sheets = grid.store.getWorkbook().sheets;
     const slicer = grid.getSlicers("report")[0];
     if (slicer?.kind !== "slicer") throw new Error("the slicer is missing");
@@ -195,7 +195,7 @@ describe("worksheet slicers", () => {
       patches: reportConnectionOps(sheets, "report", slicer, ["by-region"]),
     });
     expect(filters_of(grid)).toEqual([
-      [[{ field: SEGMENT, values: ["Retail"] }], []],
+      [[{ field: SEGMENT, only: ["Retail"] }], []],
       [[], []],
     ]);
     expect(grid.getSlicers("report")[0]?.pivots).toEqual(["by-region"]);
@@ -267,7 +267,7 @@ describe("a worksheet slicer's buttons", () => {
     await until(() => button("Retail") !== undefined);
 
     button("Retail")?.click();
-    expect(filters_of(grid)[0]).toEqual([[{ field: SEGMENT, values: ["Retail"] }], []]);
+    expect(filters_of(grid)[0]).toEqual([[{ field: SEGMENT, only: ["Retail"] }], []]);
     await until(() => !selected("Online"));
 
     // Both items kept is no filter, as Excel shows it.

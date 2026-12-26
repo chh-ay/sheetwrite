@@ -68,12 +68,6 @@ export type ModelColumn = {
   | { readonly encoded: HashEncodedColumn; readonly values?: undefined }
 );
 
-/** Every value a column holds, each at least once, a blank as `null`. */
-export function heldValues(column: ModelColumn): readonly ModelValue[] {
-  if (column.encoded === undefined) return column.values;
-  return column.encoded.hasBlanks ? [...column.encoded.values, null] : column.encoded.values;
-}
-
 /** The Power Query query that loads a model table, and the connection that names it. */
 interface ModelQuery {
   /** The query's name in the workbook's mashup, which the connection string's `Location=` names. */
