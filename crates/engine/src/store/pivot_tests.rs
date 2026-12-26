@@ -115,6 +115,13 @@ pub(crate) fn fixture(rows: usize) -> (CellStore, u32, u32) {
     (store, source, output)
 }
 
+/// Fills cells of `output` from A1 on.
+pub(crate) fn make_fixture_pivot(store: &mut CellStore, source: u32, output: u32) {
+    let pivot = fixture_pivot(source, 12, &[SUM]);
+    assert!(store.set_pivots(output, &pivot.numbers(), vec!["pivot".into()]));
+    store.recompute(output);
+}
+
 /// Installs the fixture pivot at A1 of `output` and requires its output.
 pub(crate) fn install(store: &mut CellStore, source: u32, output: u32, rows: usize, kinds: &[u32]) {
     let payload = fixture_pivot(source, rows, kinds).numbers();
@@ -717,10 +724,6 @@ fn pivot_anchored_right_of_its_sheet_computes_without_placing() {
 
 /// Source for the multi-level cases: region, city, product, flag (the
 /// filter field), quarter (the column field) and sales.
-#[expect(
-    clippy::type_complexity,
-    reason = "a literal table, one source row per line"
-)]
 const LEVEL_ROWS: [(&str, &str, &str, f64, f64, f64); 12] = [
     ("North", "Oslo", "Pen", 1.0, 1.0, 10.0),
     ("North", "Bergen", "Ink", 2.0, 2.0, 20.0),

@@ -285,6 +285,10 @@ impl LineShift {
         })
     }
 
+    fn cells_after(self, area: Area) -> impl Iterator<Item = Area> {
+        self.split(area).map(|(_, after)| after)
+    }
+
     /// The lines that move differently than the line before them.
     const fn edges(self) -> [u32; 3] {
         match self {
@@ -396,6 +400,21 @@ impl PartShift {
         let mut pieces = area.without(part);
         pieces.extend(self.shift.pieces(part));
         pieces
+    }
+
+    fn cells_after(self, area: Area) -> Vec<Area> {
+        let moving = area.lines(self.across.axis).intersection(self.across);
+        let Some(inside) = moving else {
+            return vec![area];
+        };
+        let last = area.lines(self.shift.axis()).last;
+        if self.shift.edges().iter().all(|&edge| edge > last) {
+            return vec![area];
+        }
+        let part = area.with_lines(inside);
+        let mut cells = area.without(part);
+        cells.extend(self.shift.cells_after(part));
+        cells
     }
 }
 
@@ -608,6 +627,18 @@ impl Shift {
         match self {
             Self::Lines(shift) => shift.pieces(area),
             Self::Part(part) => part.pieces(area),
+            Self::Cut(cut) => cut.pieces(area),
+        }
+    }
+
+    /// Where the cells of `area` are after the edit, without overlap. The cells that an insert
+    /// opens between them aren't among them, unlike in [`Self::pieces`]: an object grows over
+    /// those, but nobody has written them.
+    #[must_use]
+    pub fn cells_after(self, area: Area) -> Vec<Area> {
+        match self {
+            Self::Lines(shift) => shift.cells_after(area).collect(),
+            Self::Part(part) => part.cells_after(area),
             Self::Cut(cut) => cut.pieces(area),
         }
     }

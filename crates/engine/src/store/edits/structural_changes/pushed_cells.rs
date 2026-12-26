@@ -2,12 +2,12 @@
 //! cells do.
 
 use sheetwrite_base::{Area, Axis, CellPos, LineShift, Lines, PartShift, Shift};
-use sheetwrite_document::{Change, ChangeRefusal, MadeBy, SheetArea, SheetId};
+use sheetwrite_document::{ChangeRefusal, MadeBy, MoveChange, MovePart, SheetArea, SheetId};
 
-use super::sorts_and_cuts::first_of;
+use super::back_by;
+use crate::cell_area::cell_at;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
-use crate::store::edits::undo_record::cell_at;
 use crate::store::objects::ObjectMove;
 use crate::store::CellStore;
 
@@ -17,9 +17,9 @@ impl CellStore {
         sheet_id: &SheetId,
         part: PartShift,
         made_by: MadeBy,
-    ) -> Result<Vec<Change>, ChangeRefusal> {
+    ) -> Result<MovePart, ChangeRefusal> {
         let (LineShift::Insert(lines) | LineShift::Remove(lines)) = part.shift() else {
-            return Err(ChangeRefusal::NotMadeHere);
+            return Err(ChangeRefusal::Fault("the kind of a shift"));
         };
         let axis = lines.axis();
         let across = Area::new(CellPos::A1, CellPos::A1).with_lines(part.across());
@@ -65,25 +65,24 @@ impl CellStore {
         let block = across.with_lines(moved.ok_or_else(outside)?);
         let landing = Lines::new(axis, to, 1).ok_or_else(outside)?;
 
-        let [(row, column), (to_row, to_column)] =
-            [block, across.with_lines(landing)].map(first_of);
-        let [row_count, column_count] =
-            [Axis::Row, Axis::Column].map(|one| usize_from_u32(block.lines(one).count()));
         let edit = self
             .cell_move(
-                [sheet; 2],
-                [row, column, row_count, column_count, to_row, to_column],
+                sheet,
+                block,
+                sheet,
+                across.with_lines(landing).first(),
                 true,
             )
-            .ok_or(ChangeRefusal::NotMadeHere)?;
+            .ok_or(ChangeRefusal::Fault("the cells of a push"))?;
 
         let lost_cells = lost.map(|gone| across.with_lines(gone));
-        let mut undo = vec![Change::Shift {
+        let mut back = back_by(MoveChange::Shift {
             sheet: sheet_id.clone(),
             shift: Shift::Part(part).reversed(),
-        }];
+        });
         if let Some(area) = lost_cells {
-            undo.push(self.area_before(sheet_id, sheet, area)?);
+            let before = self.area_before(sheet_id, sheet, area)?;
+            back.after.push(before.into());
         }
         let losses = self.losses_beside(&edit, &|on_sheet, at_row, at_column| {
             on_sheet == sheet
@@ -91,12 +90,14 @@ impl CellStore {
                     .zip(lost_cells)
                     .is_some_and(|(at, area)| area.contains(at))
         });
-        undo.extend(self.formulas_before(&losses)?);
+        back.after.extend(self.formulas_before(&losses)?);
 
-        let last_cell = self.last_cell(sheet).ok_or(ChangeRefusal::NotMadeHere)?;
+        let last_cell = self
+            .last_cell(sheet)
+            .ok_or(ChangeRefusal::Fault("the last cell of a sheet"))?;
         let objects = ObjectMove::ShiftPart(part, last_cell);
         let status = self.make_cell_move(&edit, objects, made_by);
-        self.finish_move(status, undo)
+        self.finish_move(status, back)
     }
 
     /// Content that is pushed past the last stored line would be lost, and a delete needs

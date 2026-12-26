@@ -5,7 +5,7 @@ use crate::address::A1Reference;
 use crate::edits::cell_input::{name_of, CellInputs};
 use crate::edits::cell_styles::CellStyles;
 use crate::edits::copied_parts::CopiedParts;
-use crate::problem::{Problem, ProblemCode};
+use crate::problem::{Problem, ProblemCode, Problems};
 use crate::record::{checked_list, choice, entries_from_json, Choice, Fields, Input, RecordError};
 use crate::sort_keys::{CustomList, SortKeys};
 use crate::style::{place_in_style, Style};
@@ -307,15 +307,12 @@ fn read_copied_parts(fields: &Fields<'_, '_>) -> Option<CopiedParts> {
     has_parts.then(|| fields.read("parts", CopiedParts::read))?
 }
 
-/// One for each edit that can't be read, or one for the whole text.
-type UnreadEdits = Vec<Problem>;
-
 /// Reads a list of edits.
 ///
 /// # Errors
 ///
 /// Says why, for each edit that can't be read.
-pub fn edits_from_json(text: &str) -> Result<Vec<Edit>, UnreadEdits> {
+pub fn edits_from_json(text: &str) -> Result<Vec<Edit>, Problems> {
     let entries = entries_from_json(text, Edit::COUNT_MAX, Edit::read)
         .map_err(|error| vec![unreadable("edits", &error)])?;
 

@@ -113,6 +113,19 @@ describe("engine families", () => {
     expect(isEngineFamilyLoaded("engineering")).toBe(true);
   });
 
+  it("tells nobody of a change when the code that keeps the document arrives", () => {
+    const store = new SheetwriteStore(makeWorkbook(5));
+    const events: ChangeEvent[] = [];
+    store.on("change", (event) => events.push(event));
+
+    expect(isEngineFamilyLoaded("memory")).toBe(false);
+    load_now("memory");
+
+    expect(isEngineFamilyLoaded("memory")).toBe(true);
+    expect(events).toEqual([]);
+    store.dispose();
+  });
+
   it("loads an add-on's engine families before its setup runs", async () => {
     let loaded_at_setup: boolean | undefined;
     const addon: SheetwriteAddon = {

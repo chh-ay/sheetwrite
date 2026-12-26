@@ -27,15 +27,20 @@ export interface SnapshotResourceLimits {
   maxFilledCells: number;
 }
 
-/**
- * The most rows of a sheet with this many columns. The engine numbers a sheet's
- * cells with 32 bits, so a sheet of all Excel's columns has fewer rows than Excel's.
- */
+/** The engine numbers a sheet's cells with 32 bits. */
+const PLACES_MAX = 0xffff_ffff;
+
+/** The most rows of a sheet with this many columns: with all Excel's columns, fewer than Excel's. */
 export function rowsThatFit(
   columns: number,
   limits: Pick<SnapshotResourceLimits, "maxRowsPerSheet">,
 ): number {
-  return Math.min(limits.maxRowsPerSheet, Math.floor(0xffff_ffff / Math.max(columns, 1)));
+  return Math.min(limits.maxRowsPerSheet, Math.floor(PLACES_MAX / Math.max(columns, 1)));
+}
+
+/** The most columns of a sheet with this many rows, as {@link rowsThatFit}. */
+export function columnsThatFit(rows: number): number {
+  return Math.floor(PLACES_MAX / Math.max(rows, 1));
 }
 
 /** Conservative defaults that allow a sheet as tall as Excel's. */

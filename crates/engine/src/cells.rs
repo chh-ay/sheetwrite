@@ -245,7 +245,6 @@ fn write_paged_block(
 }
 
 /// `cell_count` copies of `fill`, or the message naming the cell buffer that could not be allocated.
-#[expect(clippy::map_err_ignore, reason = "the buffer name is the useful part")]
 fn dense_buffer<T: Copy>(cell_count: usize, fill: T, buffer: &str) -> Result<Vec<T>, String> {
     let mut values = Vec::new();
     values
@@ -743,31 +742,13 @@ impl CellStorage {
         }
     }
 
-    /// As [`Self::can_dirty_cell`], for all cells of rectangles that may overlap.
-    pub(crate) fn can_dirty_rects(&self, rects: &[DirtyRect], revision: Option<u64>) -> bool {
-        match (&self.paged, revision) {
-            (Some(paged), Some(edit)) => paged.can_dirty_rects(rects, edit),
-            (None, _) | (_, None) => true,
-        }
-    }
-
-    /// As [`Self::can_dirty_cell`], for a block.
-    pub(crate) fn can_dirty_rect(
-        &self,
-        (row, column): (usize, usize),
-        (rows, columns): (usize, usize),
-        revision: Option<u64>,
-    ) -> bool {
-        DirtyRect::of_block(row, column, rows, columns)
-            .is_none_or(|rect| self.can_dirty_rects(&[rect], revision))
-    }
-
-    /// Reserves the dirty overlay for every cell of `rect` under `revision`.
-    pub(crate) fn prepare_dirty_rect(&mut self, rect: DirtyRect, revision: u64) -> bool {
+    /// Reserves the dirty overlay for every cell of rectangles that may overlap. Once it
+    /// succeeds, no write to them under `revision` can fail, however often a cell is written.
+    pub(crate) fn prepare_dirty_rects(&mut self, rects: &[DirtyRect], revision: u64) -> bool {
         self.changed();
         self.paged
             .as_mut()
-            .is_none_or(|paged| paged.prepare_dirty_rect(rect, revision))
+            .is_none_or(|paged| paged.prepare_dirty_rects(rects, revision))
     }
 
     /// Reserves room for the writes a range edit makes under `revision`: one
@@ -821,7 +802,7 @@ impl CellStorage {
 
     /// Replaces source storage and invalidates its calculated slot. A revisioned
     /// paged write must first reserve its overlay with `prepare_dirty_cells`,
-    /// `prepare_dirty_rect` or `prepare_dirty_writes`.
+    /// `prepare_dirty_rects` or `prepare_dirty_writes`.
     #[inline]
     pub(crate) fn write_cell(
         &mut self,
@@ -931,6 +912,25 @@ impl CellStorage {
         paged
             .flat_map(|own| own.unsaved_places())
             .map(|(row, column)| (u32_from_usize(row), u32_from_usize(column)))
+    }
+
+    /// Whether cells wait here to be saved in a data source.
+    pub(crate) const fn has_unsaved_marks(&self) -> bool {
+        self.paged.is_some()
+    }
+
+    pub(crate) fn is_unsaved(&self, row: usize, column: usize) -> bool {
+        let paged = self.paged.as_ref();
+        paged.is_some_and(|own| own.is_dirty(row, column))
+    }
+
+    pub(crate) fn mark_saved(&mut self, places: impl IntoIterator<Item = (u32, u32)>) {
+        self.changed();
+        if let Some(paged) = &mut self.paged {
+            for (row, column) in places {
+                paged.mark_clean(usize_from_u32(row), usize_from_u32(column));
+            }
+        }
     }
 
     pub(crate) fn mark_range_clean(

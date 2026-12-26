@@ -204,10 +204,6 @@ impl CellStore {
     }
 
     /// Adds the notes of a sheet that is opened, see [`Document::open_notes`].
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn open_notes(
         &mut self,
         sheet: u32,
@@ -391,7 +387,7 @@ pub fn object_changes_after_edit(changes: &str, sheet_id: &str, edit: &[u32]) ->
 
 impl CellStore {
     /// The references in a rule's formula, read the way they follow moved cells.
-    pub(super) const fn object_formulas(&self) -> ObjectFormulas<'_> {
+    pub(crate) const fn object_formulas(&self) -> ObjectFormulas<'_> {
         ObjectFormulas { tabs: &self.tabs }
     }
 }

@@ -602,11 +602,7 @@ static NAME_PROFILES: [u8; NAME_COUNT] = {
 
 /// Profile 0 checks nothing.
 pub(crate) fn profile(id: u16) -> u8 {
-    FIRST_NAMES
-        .get(usize::from(id >> FAMILY_SHIFT))
-        .and_then(|first| NAME_PROFILES.get(first + usize::from(id & NAME_MASK)))
-        .copied()
-        .unwrap_or(0)
+    NAME_PROFILES[FIRST_NAMES[usize::from(id >> FAMILY_SHIFT)] + usize::from(id & NAME_MASK)]
 }
 
 pub(crate) fn value_args(id: u16) -> ValueArgs {

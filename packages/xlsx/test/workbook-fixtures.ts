@@ -196,10 +196,17 @@ export function sidecarPart(files: Readonly<Record<string, Uint8Array>>): string
   return target?.startsWith("/") ? target.slice(1) : target && `xl/${target}`;
 }
 
-/** `bytes` as another application would save them: without the Sheetwrite metadata sheet's content. */
+/** `bytes` as another application would write them: without Sheetwrite's metadata and its marks. */
 export function withoutSidecar(bytes: Uint8Array): Uint8Array {
   const part = sidecarPart(unzipSync(bytes));
-  return part === undefined ? bytes : editParts(bytes, { [part]: EMPTY_WORKSHEET });
+  if (part === undefined) return bytes;
+  return editParts(bytes, {
+    [part]: EMPTY_WORKSHEET,
+    "xl/workbook.xml": (xml) =>
+      xml
+        .replaceAll(/<definedName name="_sheetwrite_marks_[^>]*>[^<]*<\/definedName>/gu, "")
+        .replace("<definedNames></definedNames>", ""),
+  });
 }
 
 const FIXTURES = new URL("./fixtures/", import.meta.url);

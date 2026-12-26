@@ -41,10 +41,6 @@ impl CellStore {
     /// Status: `0` success, `1` invalid block, `3` resource limit (dirty
     /// capacity, or a cell write that failed), `5` an object that refuses the move.
     #[wasm_bindgen(js_name = moveCells)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the block as numbers, without building an object per call"
-    )]
     pub fn move_cells(
         &mut self,
         sheet: u32,
@@ -66,10 +62,6 @@ impl CellStore {
     /// restore: a reference that became `#REF!`, or a range whose edge moved.
     /// Undo restores them, and both blocks, from a capture.
     #[wasm_bindgen(js_name = moveCellsLosses)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the block as numbers, without building an object per call"
-    )]
     pub fn move_cells_losses(
         &self,
         sheet: u32,
@@ -96,10 +88,6 @@ impl CellStore {
     /// `takes_spills_apart`, for a peer's sort and for undo, such a spill gives
     /// way instead, and its formula fills a new range after the sort.
     #[wasm_bindgen(js_name = permuteRows)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the block and its order as plain arguments, without building an object per call"
-    )]
     pub fn permute_rows(
         &mut self,
         sheet: u32,
@@ -127,10 +115,6 @@ impl CellStore {
     /// cell write that failed), `5` an object that refuses the move. A peer's move takes a
     /// merge or a table apart where the person's own is refused.
     #[wasm_bindgen(js_name = moveRows)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the move as numbers, without building an object per call"
-    )]
     pub fn move_rows(
         &mut self,
         sheet: u32,
@@ -146,10 +130,6 @@ impl CellStore {
 
     /// Column counterpart of [`CellStore::move_rows`].
     #[wasm_bindgen(js_name = moveCols)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the move as numbers, without building an object per call"
-    )]
     pub fn move_cols(
         &mut self,
         sheet: u32,
@@ -168,10 +148,6 @@ impl CellStore {
     /// edge does not get it back. Undo restores them from a capture. Pass
     /// `columns` for a column move.
     #[wasm_bindgen(js_name = moveLosses)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the move as numbers, without building an object per call"
-    )]
     pub fn move_losses(
         &self,
         sheet: u32,
@@ -189,10 +165,6 @@ impl CellStore {
     /// cells from a capture, so their order does not matter. An invalid
     /// shape or order gives no offsets.
     #[wasm_bindgen(js_name = permuteRowsLosses)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the block and its order as plain arguments, without building an object per call"
-    )]
     pub fn permute_rows_losses(
         &self,
         sheet: u32,

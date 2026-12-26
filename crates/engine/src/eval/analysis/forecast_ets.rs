@@ -280,5 +280,5 @@ fn whole_number(values: &FuncAccumulator, index: usize, codes: Codes) -> Formula
         return Err(FormulaError::Num);
     }
     let whole = excel_integer(number)?;
-    usize::try_from(whole).map_err(|_negative| FormulaError::Num)
+    usize::try_from(whole).map_err(|_| FormulaError::Num)
 }

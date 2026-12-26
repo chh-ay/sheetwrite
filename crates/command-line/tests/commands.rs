@@ -192,13 +192,13 @@ fn validate_finds_errors_circles_and_results_that_are_out_of_date() {
             json!([
                 "no-saved-result",
                 "Data!C2",
-                null,
+                1,
                 "The program that wrote the file saved no results for its formulas."
             ]),
             json!([
                 "saved-result-differs",
                 "Data!A2",
-                null,
+                1,
                 "=A1*2 gives 4, but the file has 5."
             ]),
             json!(["cell-error", "Data!B1:B2", 2, "=A1/0 shows #DIV/0!."]),
@@ -261,6 +261,18 @@ fn recalc_lists_the_results_that_change_but_not_those_that_follow_the_clock() {
             "omittedCount": 0,
         })
     );
+}
+
+#[test]
+fn the_clock_can_stand_at_excels_last_day() {
+    let path = one_sheet(
+        "last-day.xlsx",
+        "<row r=\"1\"><c r=\"A1\"><f>TODAY()</f></c></row>",
+    );
+
+    let (_, report) = run_for_json(&["recalc", &path, "--now", "9999-12-31"]);
+
+    assert_eq!(report["changes"][0]["calculated"], json!(2_958_465));
 }
 
 #[test]
