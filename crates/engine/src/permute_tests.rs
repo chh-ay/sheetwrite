@@ -175,6 +175,73 @@ fn the_current_region_is_bounded_by_empty_rows_and_columns() {
     assert!(store.current_region(sheet, ROWS, 0).is_empty());
 }
 
+fn paged_beside_plain() -> (CellStore, u32, u32) {
+    let mut store = CellStore::new();
+    let paged = store.add_paged_sheet(2, ROWS, 2, 0, 100);
+    let plain = store.add_sheet(2, ROWS);
+    store.begin_page_load();
+    write_number_column(&mut store, paged, 0, 0, &[1.0, 2.0, 3.0]);
+    store.commit_sources();
+    (store, paged, plain)
+}
+
+fn print_outcome(story: &str, call: impl FnOnce() -> String) {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(call));
+    let outcome = result.unwrap_or_else(|_| "STOPPED".to_owned());
+    println!("PROBE {story}: {outcome}");
+}
+
+#[test]
+fn probe_calls_that_the_store_checks() {
+    println!("PROBE debug assertions: {}", cfg!(debug_assertions));
+    print_outcome("unread cells cut to a paged sheet by somebody else", || {
+        let (mut store, paged, _) = paged_beside_plain();
+        store.begin_peer_edit();
+        let status = store.move_cells(paged, 2, 0, 2, 1, paged, 0, 1, false);
+        store.commit_sources();
+        format!("status {status}, state {}", store.cell_state(paged, 1, 1))
+    });
+    print_outcome("unread cells cut to a plain sheet by somebody else", || {
+        let (mut store, paged, plain) = paged_beside_plain();
+        store.begin_peer_edit();
+        let status = store.move_cells(paged, 2, 0, 2, 1, plain, 0, 0, false);
+        store.commit_sources();
+        format!("status {status}, state {}", store.cell_state(plain, 1, 0))
+    });
+    print_outcome("an edit inside another", || {
+        let (mut store, ..) = paged_beside_plain();
+        store.begin_history_step();
+        format!("revision {}", store.begin_history_step())
+    });
+    print_outcome("a load inside an edit, then the next edit", || {
+        let (mut store, ..) = paged_beside_plain();
+        store.begin_history_step();
+        store.begin_page_load();
+        store.commit_sources();
+        store.commit_sources();
+        format!("revision {}", store.begin_history_step())
+    });
+    print_outcome("a load inside somebody else's edit, then a rollback", || {
+        let (mut store, ..) = paged_beside_plain();
+        store.begin_peer_edit();
+        store.begin_page_load();
+        store.commit_sources();
+        store.commit_sources();
+        store.begin_rollback();
+        store.commit_sources();
+        "goes on".to_owned()
+    });
+    print_outcome("unloading the last cell", || {
+        let (mut store, paged, _) = paged_beside_plain();
+        store.unload_range(paged, 0, 0, ROWS - 1, 1);
+        "goes on".to_owned()
+    });
+    print_outcome("unloading past the end", || {
+        let (mut store, paged, _) = paged_beside_plain();
+        store.unload_range(paged, 0, 0, ROWS, 1);
+        "goes on".to_owned()
+    });
+}
 /// `?` is a cell no page has brought.
 fn half_read(edit: impl FnOnce(&mut CellStore, u32) -> u32) -> Vec<String> {
     const UNREAD: u8 = 0;
