@@ -20,6 +20,7 @@ use crate::edits::locks::allowed_change::{
     AllowedChange, ClearableCells, JudgedCells, OpenCells, RestylableCells, WritableCells,
 };
 use crate::edits::locks::closed_cells::{Asked, FormatWish};
+use crate::edits::locks::opened_cells::make_changes;
 use crate::edits::plan::moves::LinesEdit;
 use crate::edits::problems::{
     change_problem, fixed_problem, no_answer_problem, no_typing_problem, not_loaded_problem,
@@ -121,8 +122,7 @@ impl Planner<'_> {
             return Ok(());
         }
 
-        let made = self.workbook.make(changes);
-        made.map_err(|refusal| Box::new(change_problem(refusal)))
+        make_changes(changes, self.workbook, &self.options.permissions)
     }
 
     fn active_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {

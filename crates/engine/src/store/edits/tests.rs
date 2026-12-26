@@ -358,19 +358,9 @@ fn a_lock_goes_with_its_row_when_a_row_is_inserted_above() {
     store.set_string(0, 2, 7, "Done", 0);
 
     let mut write_after_insert = |cell: &str| {
-        let list = edits_from_json(&write(cell, "7")).unwrap();
-        let first_row = Lines::new(Axis::Row, 0, 1).unwrap();
-        let insert = Change::Move(MoveChange::Shift {
-            sheet: SheetId::new("s1").unwrap(),
-            shift: Shift::Lines(LineShift::Insert(first_row)),
-        });
-
-        let (result, _) = open(&mut store, |mut workbook| {
-            workbook
-                .make(vec![AllowedChange::confirmed(insert)])
-                .unwrap();
-            check_edits(list, workbook, &EditOptions::default())
-        });
+        let insert = r#"{"action":"insertCells","target":"Data!1:1"}"#;
+        let edit = format!(r#"{{"action":"writeCells","target":"{cell}","values":7}}"#);
+        let result = check(&mut store, &format!("[{insert},{edit}]"));
         (result.status, codes(&result))
     };
 

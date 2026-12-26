@@ -11,6 +11,7 @@ use crate::edits::cell_input::CellInput;
 use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::FillRule;
 use crate::edits::locks::allowed_change::{AllowedChange, AllowedUndo};
+use crate::edits::locks::opened_cells::Compared;
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
 use crate::object_type::ObjectType;
@@ -182,8 +183,8 @@ pub enum UndoList {
 
 /// What it takes to say which cells protected ranges close. It changes nothing.
 pub trait ProtectedWorkbook {
-    /// The sheets with a protected range.
-    fn sheets_with_ranges(&self) -> Vec<EditedSheet>;
+    /// The sheets with a protected range, and those that are protected as a whole.
+    fn sheets_with_locks(&self) -> Vec<EditedSheet>;
 
     /// Those with a cell in one of the areas.
     fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange>;
@@ -196,7 +197,7 @@ pub trait ProtectedWorkbook {
     fn locked_by_format(&self, area: &SheetArea) -> Vec<Area>;
 
     /// Whether a formula fills one of these cells, from there or from another cell.
-    fn has_calculated_cells(&self, cells: &SheetArea) -> bool;
+    fn has_calculated_cells(&self, areas: &[SheetArea]) -> bool;
 
     /// Those of the person or the program that uses the workbook.
     fn permissions(&self) -> &Permissions;
@@ -406,7 +407,7 @@ pub trait EditableWorkbook: EditedWorkbook {
     /// # Errors
     ///
     /// Why none of these was made. Those of earlier calls stay.
-    fn make(&mut self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal>;
+    fn make(&mut self, changes: Compared<Vec<AllowedChange>>) -> Result<(), ChangeRefusal>;
 
     /// Keeps all changes with one new revision, which it returns, and as one entry
     /// of the undo list if they go there.
@@ -437,5 +438,5 @@ pub trait UndoableWorkbook: EditableWorkbook {
     /// # Errors
     ///
     /// Why nothing of it was made.
-    fn make_undo(&mut self, part: AllowedUndo) -> Result<(), ChangeRefusal>;
+    fn make_undo(&mut self, part: Compared<AllowedUndo>) -> Result<(), ChangeRefusal>;
 }

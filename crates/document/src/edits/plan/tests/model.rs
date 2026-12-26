@@ -15,6 +15,7 @@ use crate::edits::cell_input::CellInput;
 use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::{edits_from_json, Edit, FillRule};
 use crate::edits::locks::allowed_change::AllowedChange;
+use crate::edits::locks::opened_cells::Compared;
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
     CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook, LockState,
@@ -361,10 +362,10 @@ fn is_on(own: &Areas, areas: &[Area]) -> bool {
 }
 
 impl ProtectedWorkbook for Model {
-    fn sheets_with_ranges(&self) -> Vec<EditedSheet> {
+    fn sheets_with_locks(&self) -> Vec<EditedSheet> {
         let own = self.sheet("Data").ok();
         own.into_iter()
-            .filter(|_| !self.protected.is_empty())
+            .filter(|_| !self.protected.is_empty() || self.sheet_protection.is_some())
             .collect()
     }
 
@@ -389,7 +390,7 @@ impl ProtectedWorkbook for Model {
     }
 
     /// So that the locks are always compared.
-    fn has_calculated_cells(&self, _cells: &SheetArea) -> bool {
+    fn has_calculated_cells(&self, _areas: &[SheetArea]) -> bool {
         true
     }
 
@@ -700,8 +701,8 @@ pub(super) struct ModelInSteps<'m> {
 }
 
 impl ProtectedWorkbook for ModelInSteps<'_> {
-    fn sheets_with_ranges(&self) -> Vec<EditedSheet> {
-        self.model.sheets_with_ranges()
+    fn sheets_with_locks(&self) -> Vec<EditedSheet> {
+        self.model.sheets_with_locks()
     }
 
     fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange> {
@@ -716,8 +717,8 @@ impl ProtectedWorkbook for ModelInSteps<'_> {
         self.model.locked_by_format(area)
     }
 
-    fn has_calculated_cells(&self, cells: &SheetArea) -> bool {
-        self.model.has_calculated_cells(cells)
+    fn has_calculated_cells(&self, areas: &[SheetArea]) -> bool {
+        self.model.has_calculated_cells(areas)
     }
 
     fn permissions(&self) -> &Permissions {
@@ -898,7 +899,8 @@ impl EditedWorkbook for ModelInSteps<'_> {
 }
 
 impl EditableWorkbook for ModelInSteps<'_> {
-    fn make(&mut self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
+    fn make(&mut self, compared: Compared<Vec<AllowedChange>>) -> Result<(), ChangeRefusal> {
+        let changes = compared.into_inner();
         if !self.model.has_memory {
             return Err(ChangeRefusal::NoRoom(NoRoom::Memory));
         }

@@ -1,29 +1,89 @@
-//! Whether moves open cells that a protected range closes.
+//! Whether an edit or its undo opens cells that are closed. The workbook only takes [`Compared`]
+//! changes, and only this module gives them, so nothing is made without asking.
 //!
-//! A lock can read the moved cells from another sheet, and through other formulas. So what it
-//! says is compared before and after the moves, instead of looking for what it reads.
+//! A lock can read cells on another sheet, and through other formulas. So what it says is
+//! compared before and after, instead of looking for what it reads.
 
-use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, Axis, Lines, Shift};
+use sheetwrite_base::{Axis, Lines, Shift};
 
 use crate::area_index::AreaIndex;
-use crate::change::MoveChange;
-use crate::edits::locks::closed_cells::{closed_cells, closed_ranges, lock_references, Asked};
-use crate::edits::problems::opened_cells_problem;
-use crate::edits::workbook::{EditedSheet, ProtectedWorkbook};
+use crate::change::edit_part::EditPart;
+use crate::change::{on_sheet, Change, ChangeRefusal, MoveChange};
+use crate::edits::apply::Permissions;
+use crate::edits::locks::allowed_change::{AllowedChange, AllowedUndo};
+use crate::edits::locks::closed_cells::{
+    closed_cells, closed_ranges, lock_references, reads_other_lines, Asked,
+};
+use crate::edits::problems::{change_problem, opened_cells_problem};
+use crate::edits::workbook::{EditableWorkbook, EditedSheet, ProtectedWorkbook, UndoableWorkbook};
 use crate::formula::EndFromCell;
 use crate::ids::SheetId;
 use crate::problem::Problem;
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
+use crate::undo_step::places_after;
+use crate::undo_steps::others_cells::OthersCells;
 
-/// The closed cells before the moves, each where it has to be closed after them.
-pub(in crate::edits) struct CellsToKeepClosed(Vec<(EditedSheet, Vec<Area>)>);
+/// What is made while the locks are compared.
+#[derive(Debug)]
+pub struct Compared<T>(T);
+
+impl<T> Compared<T> {
+    #[must_use]
+    pub fn into_inner(self) -> T {
+        self.0
+    }
+}
+
+/// Makes the changes of one edit, or a part of them. When they are refused, they can be made all
+/// the same, so the workbook has to be taken back.
+pub(in crate::edits) fn make_changes(
+    changes: Vec<AllowedChange>,
+    workbook: &mut dyn EditableWorkbook,
+    given: &Permissions,
+) -> Result<(), Box<Problem>> {
+    let asked = Asked::for_edit(given);
+    let moves = changes.iter().filter_map(|allowed| match allowed.change() {
+        Change::Move(moved) => Some(moved),
+        Change::Cells(_) | Change::Document(_) => None,
+    });
+    let kept = CellsToKeepClosed::before(&moves.collect::<Vec<_>>(), workbook, &asked);
+
+    let made = workbook.make(Compared(changes));
+    made.map_err(|refusal| Box::new(change_problem(refusal)))?;
+    let opened = kept.and_then(|cells| cells.opened(workbook, &asked));
+    opened.map_or(Ok(()), |problem| Err(Box::new(problem)))
+}
+
+/// Makes a part of an undo, and says when it has opened a cell. Then the workbook has to be
+/// taken back. `asked` knows what was closed at the edit.
+pub(in crate::edits) fn make_undo(
+    part: AllowedUndo,
+    workbook: &mut impl UndoableWorkbook,
+    given: &Permissions,
+    asked: &Asked<'_>,
+) -> Result<Option<Problem>, ChangeRefusal> {
+    let kept = if let EditPart::Move(own) = part.part() {
+        CellsToKeepClosed::before(&[&own.moved], workbook, asked)
+    } else {
+        None
+    };
+    workbook.make_undo(Compared(part))?;
+    Ok(kept.and_then(|cells| cells.opened(workbook, &Asked::for_edit(given))))
+}
+
+struct CellsToKeepClosed {
+    /// With a protected range, or protected as a whole.
+    sheets: Vec<EditedSheet>,
+    /// Those that a range closed before the moves, where they are after them.
+    cells: Vec<SheetArea>,
+}
 
 impl CellsToKeepClosed {
-    /// `None` when no lock can say something else afterwards, or no closed cell moves. Everything that the moves change is then open to
-    /// whoever makes them, and that person may also open what a lock reads there.
-    pub(in crate::edits) fn before(
+    /// `None` when no lock can say something else afterwards, or no closed cell moves.
+    /// Everything that the moves change is then open to whoever makes them, and that person may
+    /// also open what a lock reads there.
+    fn before(
         moves: &[&MoveChange],
         workbook: &dyn ProtectedWorkbook,
         asked: &Asked<'_>,
@@ -31,106 +91,130 @@ impl CellsToKeepClosed {
         if moves.is_empty() {
             return None;
         }
-        let sheets = workbook.sheets_with_ranges();
-        let can_open = |sheet: &EditedSheet| {
-            let ranges = closed_ranges(workbook, asked, &sheet.sheet_id, &[sheet.whole]);
-            let mut others = ranges.iter();
-            others.any(|range| !keeps_its_answers(range, &sheet.sheet_id, moves, workbook))
-        };
-        if !sheets.iter().any(can_open) {
-            return None;
-        }
-
-        let places: Vec<_> = moves.iter().map(|moved| Places::after(moved)).collect();
-        let takes_any = |sheet: &EditedSheet| {
-            let ranges = closed_ranges(workbook, asked, &sheet.sheet_id, &[sheet.whole]);
-            let mut areas = ranges.iter().flat_map(|range| range.areas.as_slice());
-            areas.any(|&area| after_all(&places, &sheet.sheet_id, area) != [area])
-        };
-        if !sheets.iter().any(takes_any) {
-            return None;
-        }
-
-        let mut takes_closed_cells = false;
-        let closed = sheets.into_iter().map(|sheet| {
-            let mut after = Vec::new();
-            for area in closed_on(&sheet, workbook, asked) {
-                let there = after_all(&places, &sheet.sheet_id, area);
-                takes_closed_cells |= there != [area];
-                after.extend(there);
-            }
-            (sheet, after)
+        let sheets = workbook.sheets_with_locks();
+        let ranges_on =
+            |sheet: &EditedSheet| closed_ranges(workbook, asked, &sheet.sheet_id, &[sheet.whole]);
+        // Asked once for all ranges: each of them can have a row of its own.
+        let of_ranges = sheets.iter().flat_map(|sheet| {
+            let ranges = ranges_on(sheet).into_iter();
+            ranges.map(|range| read_along(&range, &sheet.sheet_id, moves, workbook))
         });
-        let kept: Vec<_> = closed.collect();
-        takes_closed_cells.then_some(Self(kept))
+        let read: Option<Vec<_>> = of_ranges.collect();
+        if read.is_some_and(|areas| !workbook.has_calculated_cells(&areas.concat())) {
+            return None;
+        }
+
+        // Cells that a protected sheet locks stay locked wherever they go.
+        let locked = sheets
+            .iter()
+            .filter(|sheet| workbook.sheet_protection(&sheet.sheet_id).is_some())
+            .flat_map(|sheet| {
+                let areas = workbook.locked_by_format(&on_sheet(&sheet.sheet_id, sheet.whole));
+                areas
+                    .into_iter()
+                    .map(|area| on_sheet(&sheet.sheet_id, area))
+            });
+        let takes_locked = moves_any(moves, locked).1;
+        let in_ranges = sheets.iter().flat_map(|sheet| {
+            let ranges = ranges_on(sheet).into_iter();
+            ranges.flat_map(|range| {
+                let areas = range.areas.as_slice().iter();
+                let own: Vec<_> = areas.map(|&area| on_sheet(&sheet.sheet_id, area)).collect();
+                own
+            })
+        });
+        if !takes_locked && !moves_any(moves, in_ranges).1 {
+            return None;
+        }
+
+        let closed = sheets
+            .iter()
+            .flat_map(|sheet| closed_on(sheet, workbook, asked));
+        let (cells, takes_closed) = moves_any(moves, closed);
+        (takes_locked || takes_closed).then_some(Self { sheets, cells })
     }
 
     /// Asked after the moves. Everything is calculated again by then.
-    pub(in crate::edits) fn opened(
-        &self,
-        workbook: &dyn ProtectedWorkbook,
-        asked: &Asked<'_>,
-    ) -> Option<Problem> {
-        self.0.iter().find_map(|(sheet, kept)| {
-            let closed: AreaIndex = closed_on(sheet, workbook, asked).into_iter().collect();
-            let opened = kept.iter().flat_map(|&area| {
-                let still: Vec<Area> = closed.meeting(area).collect();
-                area.without_all(&still)
+    fn opened(&self, workbook: &dyn ProtectedWorkbook, asked: &Asked<'_>) -> Option<Problem> {
+        self.sheets.iter().find_map(|sheet| {
+            let closed_now = closed_on(sheet, workbook, asked).into_iter();
+            let closed: AreaIndex = closed_now.map(|cells| cells.area).collect();
+            let kept = self.cells.iter();
+            let own = kept.filter(|cells| cells.sheet_id == sheet.sheet_id);
+            let opened = own.flat_map(|cells| {
+                let still: Vec<_> = closed.meeting(cells.area).collect();
+                cells.area.without_all(&still)
             });
             opened_cells_problem(sheet, &opened.collect::<Vec<_>>())
         })
     }
 }
 
-/// Whether the lock says the same for each cell after these moves, because all that it reads
-/// are values in the row of the cell, and they stay together. That is most locks, and saves
-/// asking about every row twice. When in doubt it is `false`, and they are compared.
-fn keeps_its_answers(
+/// The cells where they are after the moves, and whether one has another place then.
+fn moves_any(
+    moves: &[&MoveChange],
+    cells: impl IntoIterator<Item = SheetArea>,
+) -> (Vec<SheetArea>, bool) {
+    let before = cells.into_iter().collect::<OthersCells>().areas();
+    let after = places_after(moves, before.clone());
+    let is_moved = after != before;
+    (after, is_moved)
+}
+
+/// The cells that have to hold plain values, so that the lock surely says the same for each cell
+/// after these moves. `None` when nothing proves that, and then the locks are compared. It is
+/// proven when the lock reads only the row of its cell, on its own sheet, and each move is one of
+/// these:
+///
+/// - **Whole rows come, go or move.** All that the lock reads goes with its cell. Columns aren't
+///   here: a reference over several of them grows or shrinks.
+/// - **Rows are sorted** together with the range and all that it reads, or beside both.
+/// - **Cells move on other sheets.**
+fn read_along(
     range: &ProtectedRange,
     sheet_id: &SheetId,
     moves: &[&MoveChange],
     workbook: &dyn ProtectedWorkbook,
-) -> bool {
+) -> Option<Vec<SheetArea>> {
     let Some(lock) = &range.locked_when else {
-        return true;
+        return Some(Vec::new());
     };
     if !workbook.names_all_it_reads(lock) {
-        return false;
-    }
-
-    let own_row = [Some(0); 2];
-    let mut columns: Vec<Lines> = Vec::new();
-    for reference in lock_references(workbook, range, lock) {
-        let is_elsewhere = reference.sheet_id.as_ref().is_some_and(|id| id != sheet_id);
-        let read = reference.seen_from(range.areas.first_cell()).area();
-        let is_beside = reference.rows.map(EndFromCell::distance) == own_row;
-        let Some(cells) = read.filter(|_| is_beside && !is_elsewhere) else {
-            return false;
-        };
-        columns.push(cells.lines(Axis::Column));
+        return None;
     }
 
     let own = range.areas.as_slice();
-    let is_calculated = own.iter().any(|area| {
-        columns.iter().any(|&read| {
-            workbook.has_calculated_cells(&SheetArea {
-                sheet_id: sheet_id.clone(),
-                area: area.with_lines(read),
-            })
-        })
+    let mut read = Vec::new();
+    for reference in lock_references(workbook, range, lock) {
+        let is_elsewhere = reference.sheet_id.as_ref().is_some_and(|id| id != sheet_id);
+        let is_beside = reference.rows.map(EndFromCell::distance) == [Some(0); 2];
+        if is_elsewhere || !is_beside || reads_other_lines(&reference) {
+            return None;
+        }
+        for area in own {
+            // The last cell can read another column than the first one.
+            let [first, last] =
+                [area.first(), area.last()].map(|cell| reference.seen_from(cell).columns);
+            let columns = Lines::between(Axis::Column, first.first.line, last.last.line)?;
+            read.push(area.with_lines(columns));
+        }
+    }
+
+    let areas = own.iter().chain(&read);
+    let columns: Vec<Lines> = areas.map(|area| area.lines(Axis::Column)).collect();
+    let is_proven = moves.iter().all(|moved| match moved {
+        MoveChange::Shift {
+            sheet,
+            shift: Shift::Lines(lines),
+        } => sheet != sheet_id || lines.axis() == Axis::Row,
+        MoveChange::Shift { sheet, .. } => sheet != sheet_id,
+        MoveChange::CutToSheet { source, target, .. } => ![source, target].contains(&sheet_id),
+        MoveChange::Permute(sort) => {
+            sort.sheet_id() != sheet_id || goes_or_stays(&columns, sort.columns())
+        }
     });
-    columns.extend(own.iter().map(|area| area.lines(Axis::Column)));
-    !is_calculated
-        && moves.iter().all(|moved| match moved {
-            MoveChange::Shift {
-                shift: Shift::Lines(_),
-                ..
-            } => true,
-            MoveChange::Permute(sort) => {
-                sort.sheet_id() != sheet_id || goes_or_stays(&columns, sort.columns())
-            }
-            MoveChange::Shift { .. } | MoveChange::CutToSheet { .. } => false,
-        })
+    let cells = read.into_iter().map(|area| on_sheet(sheet_id, area));
+    is_proven.then(|| cells.collect())
 }
 
 /// Whether all of these columns are among the sorted ones, or none is.
@@ -144,68 +228,11 @@ fn closed_on(
     sheet: &EditedSheet,
     workbook: &dyn ProtectedWorkbook,
     asked: &Asked<'_>,
-) -> Vec<Area> {
+) -> Vec<SheetArea> {
     let sheet_id = &sheet.sheet_id;
     let ranges = closed_ranges(workbook, asked, sheet_id, &[sheet.whole]);
     let closed = ranges
         .iter()
         .flat_map(|range| closed_cells(workbook, sheet_id, range, &[sheet.whole], asked));
-    closed.map(|cells| cells.area).collect()
-}
-
-fn after_all(places: &[Places<'_>], sheet_id: &SheetId, area: Area) -> Vec<Area> {
-    places.iter().fold(vec![area], |areas, moved| {
-        let parts = areas.into_iter();
-        parts
-            .flat_map(|part| moved.of_area(sheet_id, part))
-            .collect()
-    })
-}
-
-/// Where a move puts the cells of a sheet.
-struct Places<'m> {
-    moved: &'m MoveChange,
-    /// For a sort, the new row of each sorted one, from the top.
-    new_rows: Vec<u32>,
-}
-
-impl<'m> Places<'m> {
-    fn after(moved: &'m MoveChange) -> Self {
-        let new_rows = if let MoveChange::Permute(sort) = moved {
-            let places = sort.order().reversed();
-            let first = sort.rows().first();
-            places.as_slice().iter().map(|row| first + row).collect()
-        } else {
-            Vec::new()
-        };
-        Self { moved, new_rows }
-    }
-
-    fn of_area(&self, sheet_id: &SheetId, area: Area) -> Vec<Area> {
-        match self.moved {
-            MoveChange::Shift { sheet, shift } if sheet == sheet_id => shift.pieces(area),
-            MoveChange::Permute(sort) if sort.sheet_id() == sheet_id => {
-                let sorted = sort.areas();
-                let moved = sorted.iter().filter_map(|own| own.intersection(area));
-                let rows = moved.flat_map(|part| self.sorted_rows(part, sort.rows().first()));
-                let mut after = area.without_all(&sorted);
-                after.extend(rows);
-                after
-            }
-            // Nobody cuts a closed cell, so none goes to another sheet.
-            MoveChange::Shift { .. } | MoveChange::CutToSheet { .. } | MoveChange::Permute(_) => {
-                vec![area]
-            }
-        }
-    }
-
-    /// Rows that stay below each other stay one area.
-    fn sorted_rows(&self, part: Area, first_sorted: u32) -> Vec<Area> {
-        let own = part.lines(Axis::Row);
-        let start = usize_from_u32(own.first() - first_sorted);
-        let rows = &self.new_rows[start..start + usize_from_u32(own.count())];
-        let runs = rows.chunk_by(|row, below| row + 1 == *below);
-        let lines = runs.filter_map(|run| Lines::between(Axis::Row, run[0], run[run.len() - 1]));
-        lines.map(|rows| part.with_lines(rows)).collect()
-    }
+    closed.map(|cells| on_sheet(sheet_id, cells.area)).collect()
 }

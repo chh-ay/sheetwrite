@@ -416,7 +416,7 @@ pub(in crate::edits) fn lock_references(
         .references_from(lock, range.areas.first_cell())
 }
 
-fn reads_other_lines(reference: &ReferenceFromCell) -> bool {
+pub(in crate::edits) fn reads_other_lines(reference: &ReferenceFromCell) -> bool {
     let ends = [reference.rows, reference.columns].into_iter().flatten();
     ends.filter_map(EndFromCell::distance)
         .any(|distance| distance != 0)
