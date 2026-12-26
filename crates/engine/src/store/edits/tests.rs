@@ -25,6 +25,7 @@ mod new_tables;
 mod object_edits;
 mod past_the_end;
 mod query_results;
+mod table_pairs;
 mod table_rows;
 mod tables;
 mod tables_to_cells;
