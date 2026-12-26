@@ -143,7 +143,7 @@ const number_words = new Uint32Array(number_scratch.buffer);
  * against stale charts in snapshots edited outside a Store, not against
  * deliberate collisions: whoever can craft a collision can also edit the parts.
  */
-export function sheetDigest(sheet: SheetSnapshot, scope: "layout" | "values" = "values"): string {
+function sheetDigest(sheet: SheetSnapshot, scope: "layout" | "values" = "values"): string {
   let low = Math.imul(FNV_OFFSET ^ sheet.rowCount, FNV_PRIME) >>> 0;
   let high = Math.imul(SECOND_LANE_SEED ^ sheet.columns.length, FNV_PRIME) >>> 0;
   const shape = JSON.stringify([

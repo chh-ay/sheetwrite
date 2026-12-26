@@ -2906,23 +2906,17 @@ const MAX_XLSX_PART_NAME_LENGTH = 1024;
 const MAX_UNSUPPORTED_QUERIES = 256;
 const DEPENDENCY_FIELDS = fieldRules({ sheetId: "id", name: "id" });
 /** The lists of a kept Excel data model, and the fields of their entries. */
-const KEPT_MODEL_LISTS = [
-  [
-    "tables",
-    fieldRules({
-      id: "id",
-      name: "id",
-      connection: "id",
-      modelOnly: "boolean?",
-      worksheetTable: "string?",
-    }),
-  ],
-  [
-    "relationships",
-    fieldRules({ fromTable: "id", fromColumn: "id", toTable: "id", toColumn: "id" }),
-  ],
-  ["names", fieldRules({ name: "id", formula: "id", worksheetTable: "string?" })],
-] as const;
+const KEPT_MODEL_LISTS = {
+  tables: fieldRules({
+    id: "id",
+    name: "id",
+    connection: "id",
+    modelOnly: "boolean?",
+    worksheetTable: "string?",
+  }),
+  relationships: fieldRules({ fromTable: "id", fromColumn: "id", toTable: "id", toColumn: "id" }),
+  names: fieldRules({ name: "id", formula: "id", worksheetTable: "string?" }),
+};
 /** The longest member name and reason of an unsupported query. */
 const QUERY_MEMBER_LIMITS = [
   ["member", 1024],
@@ -3121,6 +3115,12 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
   }
 }
 
+/** The digest of what a kept part was made from, 16 lowercase hex digits. */
+function check_digest(digest: unknown, path: string, errors: DocumentValidationError[]): void {
+  if (typeof digest === "string" && /^[\da-f]{16}$/.test(digest)) return;
+  invalid(errors, `${path}.digest`, "digest must be 16 lowercase hex digits");
+}
+
 /** Check the sheets a kept graph depends on. */
 function check_dependencies(value: unknown, path: string, errors: DocumentValidationError[]): void {
   const dependencies = arrayAt(value, path, errors);
@@ -3141,9 +3141,7 @@ function check_dependencies(value: unknown, path: string, errors: DocumentValida
     }
     const digest = ownValue(dependency, "digest");
     if (digest === undefined && scope === "values") continue;
-    if (typeof digest !== "string" || !/^[\da-f]{16}$/.test(digest)) {
-      invalid(errors, `${dependency_path}.digest`, "digest must be 16 lowercase hex digits");
-    }
+    check_digest(digest, dependency_path, errors);
   }
 }
 
@@ -3155,11 +3153,8 @@ function check_kept_data_model(
 ): void {
   const model = recordAt(value, path, errors);
   if (!model) return;
-  const digest = ownValue(model, "digest");
-  if (typeof digest !== "string" || !/^[\da-f]{16}$/.test(digest)) {
-    invalid(errors, `${path}.digest`, "digest must be 16 lowercase hex digits");
-  }
-  for (const [key, fields] of KEPT_MODEL_LISTS) {
+  check_digest(ownValue(model, "digest"), path, errors);
+  for (const [key, fields] of Object.entries(KEPT_MODEL_LISTS)) {
     const list_path = `${path}.${key}`;
     const entries = arrayAt(ownValue(model, key), list_path, errors);
     if (!entries) continue;
