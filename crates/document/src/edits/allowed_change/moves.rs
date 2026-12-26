@@ -73,7 +73,7 @@ impl AllowedChange {
             sheet: target,
             area: cut.target(),
         };
-        none_or(refused_cut(&from, &to, workbook, asked))?;
+        none_or(refused_cut(&from, &to, workbook, asked).on_both_sheets())?;
         let change = MoveChange::cut_between(&source.sheet_id, &target.sheet_id, cut).into();
         Ok(Self::of_this_person(change))
     }
@@ -150,7 +150,7 @@ pub(super) fn refused_shift(
         Shift::Part(part) => refused_push(sheet, part, workbook, asked),
         Shift::Cut(cut) => {
             let [from, to] = [cut.source(), cut.target()].map(|area| Target { sheet, area });
-            refused_cut(&from, &to, workbook, asked)
+            refused_cut(&from, &to, workbook, asked).on_both_sheets()
         }
     }
 }
@@ -323,15 +323,27 @@ fn lost_locks(
 /// A cut must not part cells from the ones that say whether they are locked, also
 /// if the caller may change them. Spills aren't asked: in Excel a cut of cells without
 /// their formula leaves them where they are, and one with the formula takes all along.
+/// What stops a cut, for each of its sheets.
+pub(super) struct RefusedCut {
+    pub(super) at_source: Vec<RefusedCells>,
+    pub(super) at_target: Vec<RefusedCells>,
+}
+
+impl RefusedCut {
+    fn on_both_sheets(self) -> Vec<RefusedCells> {
+        self.at_source.into_iter().chain(self.at_target).collect()
+    }
+}
+
 pub(super) fn refused_cut(
     source: &Target<'_>,
     target: &Target<'_>,
     workbook: &dyn EditedWorkbook,
     asked: &Asked<'_>,
-) -> Vec<RefusedCells> {
-    let mut refused = Vec::new();
-    for (cells, is_pasted) in [(source, false), (target, true)] {
+) -> RefusedCut {
+    let [at_source, at_target] = [(source, false), (target, true)].map(|(cells, is_pasted)| {
         let Target { sheet, area } = *cells;
+        let mut refused = Vec::new();
         refused.extend(refused_content(cells, workbook, asked));
         refused.extend(refused_pivots(cells, workbook, asked));
 
@@ -356,9 +368,14 @@ pub(super) fn refused_cut(
                 closer: closer.clone(),
             }));
         }
-    }
 
-    refused
+        refused
+    });
+
+    RefusedCut {
+        at_source,
+        at_target,
+    }
 }
 
 pub(super) fn refused_sort(

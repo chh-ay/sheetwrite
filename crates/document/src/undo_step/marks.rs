@@ -147,7 +147,7 @@ impl MarkedCells {
 
     /// The marks after a move.
     pub(super) fn after(&self, moved: &MoveChange) -> Self {
-        Self::of(&[&places_after(moved, self.areas())])
+        Self::of(&[&cells_after(moved, self.areas())])
     }
 
     fn areas(&self) -> impl Iterator<Item = SheetArea> + '_ {
@@ -159,16 +159,43 @@ impl MarkedCells {
 
 /// Where marked cells are after the move. Exact, except where no cell can be named: each such
 /// case says so.
-pub(super) fn places_after(
+pub(super) fn cells_after(
     moved: &MoveChange,
     marks: impl IntoIterator<Item = SheetArea>,
+) -> OthersCells {
+    places_after(moved, marks, Shift::cells_after)
+}
+
+/// Where the areas of objects are after the move. They grow over lines and cells that the move
+/// inserts inside them.
+pub(super) fn objects_after(
+    moved: &MoveChange,
+    areas: impl IntoIterator<Item = SheetArea>,
+) -> OthersCells {
+    places_after(moved, areas, Shift::pieces)
+}
+
+fn places_after(
+    moved: &MoveChange,
+    marks: impl IntoIterator<Item = SheetArea>,
+    after_shift: fn(Shift, Area) -> Vec<Area>,
 ) -> OthersCells {
     let mut after = OthersCells::default();
     match moved {
         MoveChange::Shift {
             sheet,
             shift: shift @ (Shift::Lines(_) | Shift::Part(_)),
-        } => follow_shift(sheet, *shift, marks, &mut after),
+        } => {
+            for SheetArea { sheet_id, area } in marks {
+                if sheet_id != *sheet {
+                    after.add(sheet_id, area);
+                    continue;
+                }
+                for place in after_shift(*shift, area) {
+                    after.add(sheet_id.clone(), place);
+                }
+            }
+        }
         MoveChange::Shift {
             sheet,
             shift: Shift::Cut(cut),
@@ -181,23 +208,6 @@ pub(super) fn places_after(
         MoveChange::Permute(sort) => follow_sort(sort, marks, &mut after),
     }
     after
-}
-
-fn follow_shift(
-    sheet: &SheetId,
-    shift: Shift,
-    marks: impl IntoIterator<Item = SheetArea>,
-    after: &mut OthersCells,
-) {
-    for SheetArea { sheet_id, area } in marks {
-        if sheet_id != *sheet {
-            after.add(sheet_id, area);
-            continue;
-        }
-        for piece in shift.pieces(area) {
-            after.add(sheet_id.clone(), piece);
-        }
-    }
 }
 
 fn follow_cut(

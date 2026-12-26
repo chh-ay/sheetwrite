@@ -358,6 +358,91 @@ fn a_cut_stays_when_somebody_else_wrote_into_its_cells() {
     assert_eq!(shown(&workbook), ["", "9", "", ""]);
 }
 
+/// The whole sheet by rows. Each cell starts with a number of its own.
+fn numbers(workbook: &Workbook) -> Vec<f64> {
+    let places = (0..8).flat_map(|row| (0..4).map(move |column| (row, column)));
+    places
+        .map(|(row, column)| workbook.store().get_cell(0, row, column).num())
+        .collect()
+}
+
+/// What somebody did across the gap that my deletion left can't be about cells that weren't
+/// there.
+#[test]
+fn deleted_cells_come_back_whatever_somebody_did_across_the_gap() {
+    let no_step = EditOptions {
+        permissions: from_json(r#"["r9"]"#).unwrap(),
+        ..EditOptions::default()
+    };
+    let deletions: [(&str, &[usize]); 2] = [
+        (
+            r#"{"action":"deleteCells","target":"Data!3:3"}"#,
+            &[8, 9, 10, 11],
+        ),
+        (
+            r#"{"action":"deleteCells","target":"Data!B:B"}"#,
+            &[1, 5, 9, 13, 17, 21, 25, 29],
+        ),
+    ];
+    for (deletion, deleted) in deletions {
+        for theirs in [
+            r#"{"action":"writeCells","target":"Data!A1:C5","values":900}"#,
+            r#"{"action":"clearCells","target":"Data!A1:C5"}"#,
+            r#"{"action":"setCellStyle","target":"Data!A1:C5","style":{"font":{"bold":true}}}"#,
+            r#"{"action":"sortRows","target":"Data!A1:C5","keys":[{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":true}]}"#,
+        ] {
+            for is_with_step_between in [false, true] {
+                let mut workbook = empty();
+                let rows: Vec<_> = (0..8)
+                    .map(|row| [1, 2, 3, 4].map(|column| row * 4 + column))
+                    .collect();
+                write(&mut workbook, "Data!A1:D8", &format!("{rows:?}"));
+                let before = numbers(&workbook);
+                make(&mut workbook, deletion);
+                if is_with_step_between {
+                    make(
+                        &mut workbook,
+                        r#"{"action":"deleteCells","target":"Data!5:5"}"#,
+                    );
+                }
+                let edits = edits_from_json(&format!("[{theirs}]")).unwrap();
+                assert_eq!(workbook.edit(edits, &no_step).status, EditStatus::Changed);
+
+                if is_with_step_between {
+                    workbook.undo(&UndoOptions::default());
+                }
+                let undone = workbook.undo(&UndoOptions::default());
+
+                let context = format!("{deletion} {theirs} {is_with_step_between}");
+                assert_eq!(undone.status, EditStatus::Changed, "{context}: {undone:?}");
+                let after = numbers(&workbook);
+                for &place in deleted {
+                    assert_eq!(
+                        after[place].to_bits(),
+                        before[place].to_bits(),
+                        "{context}: {after:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn somebody_elses_merge_grows_over_the_row_that_comes_back() {
+    let mut workbook = empty();
+    make(
+        &mut workbook,
+        r#"{"action":"deleteCells","target":"Data!3:3"}"#,
+    );
+    put_as_other(&mut workbook, "merge", r#"{"id":"m9","area":"B2:C4"}"#);
+
+    workbook.undo(&UndoOptions::default());
+
+    let merges = workbook.store().sheet_objects(0, "merge").unwrap();
+    assert!(merges.contains("B2:C5"), "{merges}");
+}
+
 /// I never wrote the formula's new text, so nobody has to hear that it stays away.
 #[test]
 fn a_formula_that_followed_my_rows_is_not_named() {
@@ -457,9 +542,12 @@ fn each_place_is_named_once() {
 fn an_edit_that_a_protected_sheet_allowed_can_be_undone() {
     for edit in [
         r#"{"action":"moveCells","source":"Data!B2","startCell":"Data!B3"}"#,
+        r#"{"action":"moveCells","source":"Data!B2","startCell":"Other!A1"}"#,
         r#"{"action":"clearCells","target":"Data!B1:B2","parts":["styles"]}"#,
     ] {
         let mut workbook = empty();
+        let other = workbook.store.add_sheet(4, 8);
+        workbook.store.set_sheet_name(other, "s2", "Other");
         write(&mut workbook, "Data!B1:B3", "[[1],[2],[3]]");
         make(
             &mut workbook,

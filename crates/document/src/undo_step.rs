@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use sheetwrite_base::{Area, LineShift, Shift};
 
-use self::marks::{places_after, MarkedCells, Marks, SharedMarks};
+use self::marks::{cells_after, objects_after, MarkedCells, Marks, SharedMarks};
 use self::undo::{Undo, UndoPart};
 use crate::block_area::cells_of_lines;
 use crate::cell_block::builder::BlockError;
@@ -267,7 +267,8 @@ impl UndoOfEdit {
                     for_edit_before.extend(earlier);
                 }
                 OthersChange::Cells(cells) => {
-                    let moved = moves_cells.then(|| self.places_after_undo((**cells).clone()));
+                    let moved =
+                        moves_cells.then(|| self.after_undo((**cells).clone(), cells_after));
                     for_edit_before.extend(moved.map(|places| OthersChange::Cells(places.into())));
                     self.others.add(cells, &mut theirs.shared);
                 }
@@ -292,7 +293,7 @@ impl UndoOfEdit {
         let on_cells: OthersCells = cells.iter().cloned().collect();
         let before = OthersChange::Object {
             key: key.clone(),
-            cells: self.places_after_undo(on_cells.clone()).areas(),
+            cells: self.after_undo(on_cells.clone(), objects_after).areas(),
         };
         if !on_cells.is_empty() {
             self.others_objects.push((key.clone(), on_cells));
@@ -337,11 +338,14 @@ impl UndoOfEdit {
         Ok(earlier)
     }
 
-    /// Where cells of the workbook as it is now are once this edit is undone.
-    fn places_after_undo(&self, cells: OthersCells) -> OthersCells {
-        self.moves().fold(cells, |places, own| {
-            places_after(&own.moved, places.areas())
-        })
+    /// Where places of the workbook as it is now are once this edit is undone.
+    fn after_undo(
+        &self,
+        places: OthersCells,
+        after_move: fn(&MoveChange, Vec<SheetArea>) -> OthersCells,
+    ) -> OthersCells {
+        self.moves()
+            .fold(places, |places, own| after_move(&own.moved, places.areas()))
     }
 
     fn left(&self) -> Result<LeftOfStep, BlockError> {
@@ -399,7 +403,7 @@ impl Theirs {
         let before = self.without(&own.before, left_out)?;
         self.cells = self.cells.after(&own.moved);
         let objects = std::mem::take(&mut self.objects);
-        self.objects = places_after(&own.moved, objects).areas();
+        self.objects = objects_after(&own.moved, objects).areas();
         Ok(EditPart::Move(MovePart {
             before,
             moved: own.moved.clone(),

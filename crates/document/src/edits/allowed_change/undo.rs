@@ -146,7 +146,9 @@ fn stops_of_move(
             area: cut.target(),
         };
         let refused = refused_cut(&source_cells, &target_cells, workbook, asked);
-        Ok(stops_on(source, refused))
+        let mut stops = stops_on(source, refused.at_source);
+        stops.extend(stops_on(target, refused.at_target));
+        Ok(stops)
     };
 
     match moved {
