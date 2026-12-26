@@ -24,6 +24,7 @@ import {
   withFamilyCopies,
   withoutFamilyData,
 } from "./engine-family-modules.js";
+import { joinedExports } from "./wasm-binary.js";
 import { generateWasmFactory } from "./wasm-factory.js";
 import { checkWasmFunctionSizes } from "./wasm-function-sizes.js";
 
@@ -55,7 +56,8 @@ async function split(
   work: string,
 ): Promise<{ primary: Uint8Array; families: Map<string, Uint8Array> }> {
   const dot = run(["wasm-opt", named_path, "--print-call-graph", "-o", "/dev/null"]);
-  const copied = withFamilyCopies(await readFile(named_path), familyManifest(dot, rules, asked));
+  const named = await readFile(named_path);
+  const copied = withFamilyCopies(named, familyManifest(dot, rules, asked, joinedExports(named)));
   const input_path = resolve(work, "full.wasm");
   const manifest_path = resolve(work, "manifest.txt");
   await writeFile(input_path, copied.module);
