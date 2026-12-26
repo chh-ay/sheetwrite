@@ -43,7 +43,9 @@ it. These are the ones you will need most:
 Only the three `wasm` crates know JavaScript. All others build and test as plain
 Rust libraries: don't shape a type or a limit in them after what a page sends or
 stores. Inside a crate, a subject has one place: `x.rs` says what it is for, and
-its parts are in `x/`.
+its parts are in `x/`. When a subject touches several crates, one of them owns
+its type and the others use it: a new kind of object is defined in `document`,
+and `engine` calculates it and `xlsx` saves it without a type of their own.
 
 **What a pull request deletes.** New code replaces the old way: move all its
 callers, then delete it with its tests and comments, in the same pull request.
@@ -52,7 +54,8 @@ If the product code grows, the description says in one sentence why it must.
 **When a check is wrong.** Write what you would write without the check. If a
 check then demands code that nobody would write, the check is at fault. Neither
 obey it nor trick it: change the check in the same pull request, and say why in
-one sentence.
+one sentence. The reviewer has to agree with that change. Narrow the check
+first; turning it off is the last way.
 
 ```rust
 std::str::from_utf8(bytes).ok().ok_or(JsonError) // hides a dropped error from a lint
