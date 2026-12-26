@@ -15,6 +15,8 @@ use crate::store::CellStore;
 use crate::types::KIND_EMPTY;
 use crate::{translate_formula, KIND_BOOL, KIND_FORMULA};
 
+mod copies;
+mod fills;
 mod moves;
 
 const ROW_COUNT: u32 = 12;
@@ -70,8 +72,8 @@ fn open<T>(
     then: impl FnOnce(OpenWorkbook<'_>) -> T,
 ) -> (T, Option<MadeEdit>) {
     let permissions = Permissions::new(Vec::new()).unwrap();
-    let read_typing = |text: &str, is_text_cell: bool, locale: &str| {
-        NumberFormatter::default().typed_input(text, is_text_cell, locale)
+    let read_typing = |text: &str, cell_format: Option<&str>, locale: &str| {
+        NumberFormatter::default().typed_input(text, cell_format, locale)
     };
     let mut made = None;
     let answer = then(OpenWorkbook::new(

@@ -66,6 +66,8 @@ struct BeforeSteps {
     random_state: u64,
     spill_holder_changes: Vec<SpillHolderChange>,
     moved_merges: Vec<(SheetId, DirtyRect)>,
+    /// Planning an edit gives numbers to new styles.
+    style_count: usize,
 }
 
 impl CellStore {
@@ -352,6 +354,7 @@ impl BeforeSteps {
             random_state: store.random.state(),
             spill_holder_changes: store.spill_holder_changes.clone(),
             moved_merges: store.objects.moved_merges.clone(),
+            style_count: store.styles.count(),
         }
     }
 
@@ -376,6 +379,7 @@ impl BeforeSteps {
         store.random = RandomSource::from_state(self.random_state);
         store.objects.moved_merges = self.moved_merges;
         store.spill_holder_changes = self.spill_holder_changes;
+        store.styles.truncate(self.style_count);
     }
 }
 
