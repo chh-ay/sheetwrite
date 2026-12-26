@@ -92,7 +92,7 @@ const FUNCTION = "GETPIVOTDATA(";
 function starts_call(formula: string, index: number): boolean {
   return (
     formula.slice(index, index + FUNCTION.length).toUpperCase() === FUNCTION &&
-    !/[\w.]/u.test(formula[index - 1] ?? "")
+    !/[\p{L}\p{N}_.]/u.test(formula[index - 1] ?? "")
   );
 }
 

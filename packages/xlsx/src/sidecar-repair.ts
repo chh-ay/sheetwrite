@@ -4,7 +4,6 @@ import { colToA1 } from "@sheetwrite/core/codec";
 import { areaA1 } from "./cell-reference.js";
 import {
   boundedErrorText,
-  emitLockWarning,
   emitWarning,
   validateCodecSnapshot,
   type XlsxCodecContext,
@@ -186,11 +185,12 @@ function warn_of(left_out: readonly LeftOut[], context: XlsxCodecContext): void 
     const names = locks.map(({ what, sheet }) =>
       sheet === undefined ? what : `${sheet}: ${what}`,
     );
-    emitLockWarning(context, {
+    emitWarning(context, {
       code: "invalid-metadata",
       message: boundedErrorText(
         `These areas are no longer protected, because Sheetwrite's own data about them can't be read: ${names.join("; ")}`,
       ),
+      lost: boundedErrorText(`Protection: ${names.join("; ")}`),
     });
   }
 
