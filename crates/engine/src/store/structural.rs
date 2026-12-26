@@ -2,7 +2,7 @@
 //! they cause in formulas, defined names and tables.
 
 use super::lost_formulas::{CellBefore, LostFormulas, LostSources};
-use super::objects::ObjectMove;
+use super::objects::{NotMoved, ObjectMove};
 use super::*;
 use crate::calc::{inserted_or_removed, is_external_sheet, AxisEdit};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -79,6 +79,7 @@ impl CellStore {
         let lines = Lines::new(axis, first, u32::try_from(count).ok()?)?;
 
         self.shift_lines(sheet, lines, true, MadeBy::ThisPerson)
+            .ok()
     }
 
     /// Removes `count` rows or columns from `at`, as many as the sheet has.
@@ -110,7 +111,7 @@ impl CellStore {
         let first = u32::try_from(at).ok()?;
         let lines = Lines::new(axis, first, u32::try_from(removed).ok()?)?;
 
-        self.shift_lines(sheet, lines, false, made_by)
+        self.shift_lines(sheet, lines, false, made_by).ok()
     }
 
     fn sheet_length(&self, sheet: SheetHandle, axis: Axis) -> Option<usize> {
@@ -130,14 +131,17 @@ impl CellStore {
         lines: Lines,
         inserted: bool,
         made_by: MadeBy,
-    ) -> Option<Vec<CellBefore>> {
-        let length = self.sheet_length(sheet, lines.axis())?;
+    ) -> Result<Vec<CellBefore>, NotMoved> {
         let count = usize_from_u32(lines.count());
+        let length = self
+            .sheet_length(sheet, lines.axis())
+            .ok_or(NotMoved::Invalid)?;
         let new_length = if inserted {
-            length.checked_add(count)?
+            length.checked_add(count)
         } else {
-            length.checked_sub(count)?
-        };
+            length.checked_sub(count)
+        }
+        .ok_or(NotMoved::Invalid)?;
         let cells = &self.sheets[sheet].cells;
         let (rows, columns) = match lines.axis() {
             Axis::Row => (new_length, cells.n_cols()),
@@ -145,16 +149,15 @@ impl CellStore {
         };
         let shift = inserted_or_removed(lines, inserted);
         let (sheets, moved_cells) = ([sheet; 2], ObjectMove::Shift(Shift::Lines(shift)));
-        let lost_cells = self
-            .move_with_objects(sheets, moved_cells, made_by, |store, moved_tables| {
+        let lost_cells =
+            self.move_with_objects(sheets, moved_cells, made_by, |store, moved_tables| {
                 store
                     .begin_structural_edit(sheet, rows, columns)
                     .then(|| store.shift_cells_and_formulas(sheet, lines, inserted, moved_tables))?
-            })
-            .ok()?;
+            })?;
         self.shift_pivots(sheet, shift);
 
-        Some(lost_cells)
+        Ok(lost_cells)
     }
 
     /// `None` when memory ran out: the cells and formulas stay where they were, but

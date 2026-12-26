@@ -74,6 +74,8 @@ pub(crate) enum NotMoved {
     /// [`CellStore::take_moved_objects`] says by which object.
     Refused,
     NoRoom,
+    /// The sheet doesn't have the lines.
+    Invalid,
 }
 
 pub(crate) const fn status_of_move(moved: Result<(), NotMoved>) -> u32 {
@@ -81,6 +83,7 @@ pub(crate) const fn status_of_move(moved: Result<(), NotMoved>) -> u32 {
         Ok(()) => BLOCK_OK,
         Err(NotMoved::Refused) => REFUSED_BY_OBJECT,
         Err(NotMoved::NoRoom) => BLOCK_RESOURCE_LIMIT,
+        Err(NotMoved::Invalid) => BLOCK_INVALID,
     }
 }
 
