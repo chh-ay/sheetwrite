@@ -5,6 +5,7 @@ use super::lost_formulas::{CellBefore, LostFormulas, LostSources};
 use super::objects::{NotMoved, ObjectMove};
 use super::*;
 use crate::calc::{inserted_or_removed, is_external_sheet, AxisEdit};
+use crate::cells::length_after_insert;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::place::FormulaOriginGuard;
 use crate::tables::TableEdit;
@@ -74,6 +75,10 @@ impl CellStore {
         if count == 0 {
             return Some(Vec::new());
         }
+        // Nobody has asked whether the last lines are blank.
+        if length.saturating_add(count) > usize_from_u32(axis.length()) {
+            return None;
+        }
 
         let first = u32::try_from(at.min(length)).ok()?;
         let lines = Lines::new(axis, first, u32::try_from(count).ok()?)?;
@@ -124,7 +129,8 @@ impl CellStore {
     }
 
     /// Runs an insert or removal of lines that the sheet has or that begin right behind
-    /// its last one. Returns what [`Self::insert_lines`] and [`Self::remove_lines`] do.
+    /// its last one. What an insert pushes past Excel's last line is gone. Returns what
+    /// [`Self::insert_lines`] and [`Self::remove_lines`] do.
     pub(crate) fn shift_lines(
         &mut self,
         sheet: SheetHandle,
@@ -137,11 +143,10 @@ impl CellStore {
             .sheet_length(sheet, lines.axis())
             .ok_or(NotMoved::Invalid)?;
         let new_length = if inserted {
-            length.checked_add(count)
+            length_after_insert(length, count, lines.axis())
         } else {
-            length.checked_sub(count)
-        }
-        .ok_or(NotMoved::Invalid)?;
+            length.checked_sub(count).ok_or(NotMoved::Invalid)?
+        };
         let cells = &self.sheets[sheet].cells;
         let (rows, columns) = match lines.axis() {
             Axis::Row => (new_length, cells.n_cols()),

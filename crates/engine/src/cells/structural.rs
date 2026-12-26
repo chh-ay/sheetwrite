@@ -2,7 +2,17 @@
 //! columns. Dense storage copies each run of rows or each column into new
 //! buffers; paged storage renumbers its pages and blocks without copying.
 
+use sheetwrite_base::Axis;
+
 use super::{try_dense_buffers, CellStorage, RowRun, KIND_EMPTY};
+use crate::convert::usize_from_u32;
+
+/// Rows or columns of a sheet that had `length` of them. It never gets more than Excel's.
+pub(crate) fn length_after_insert(length: usize, count: usize, axis: Axis) -> usize {
+    length
+        .saturating_add(count)
+        .min(usize_from_u32(axis.length()))
+}
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct StorageSize {
@@ -195,8 +205,8 @@ impl CellStorage {
         Ok(())
     }
 
-    /// Shift rows `[at, row_count)` down by `count`, opening a blank gap.
-    /// Fails only when the row count would overflow `usize`.
+    /// Shift rows `[at, row_count)` down by `count`, opening a blank gap. Rows that are
+    /// pushed past Excel's last one go. On error nothing changes.
     pub(crate) fn insert_rows(&mut self, at: usize, count: usize) -> Result<(), String> {
         self.changed();
         if count == 0 {
@@ -205,13 +215,12 @@ impl CellStorage {
 
         let clamped_at = at.min(self.row_count);
         let old = self.row_count;
-        let new_count = old
-            .checked_add(count)
-            .ok_or_else(|| format!("{old} rows plus {count} rows overflow the row count"))?;
+        let new_count = length_after_insert(old, count, Axis::Row);
+        let moved = new_count.saturating_sub(clamped_at + count);
         if self.is_paged() {
             self.invalidate_derived();
             if let Some(paged) = &mut self.paged {
-                paged.move_rows(clamped_at, clamped_at + count, old);
+                paged.insert_rows(clamped_at, count, clamped_at + moved..old);
             }
             self.set_row_count(new_count);
             return Ok(());
@@ -228,7 +237,7 @@ impl CellStorage {
                 RowRun {
                     from: clamped_at,
                     to: clamped_at + count,
-                    len: old - clamped_at,
+                    len: moved,
                 },
             ],
         )
@@ -270,8 +279,8 @@ impl CellStorage {
         )
     }
 
-    /// Shift columns `[at, n_cols)` right by `count`, opening blank columns.
-    /// On error nothing changes.
+    /// Shift columns `[at, n_cols)` right by `count`, opening blank columns. Columns that
+    /// are pushed past Excel's last one go. On error nothing changes.
     pub(crate) fn insert_cols(&mut self, at: usize, count: usize) -> Result<(), String> {
         self.changed();
         if count == 0 {
@@ -280,13 +289,12 @@ impl CellStorage {
 
         let clamped_at = at.min(self.n_cols);
         let old_cols = self.n_cols;
-        let new_cols = old_cols
-            .checked_add(count)
-            .ok_or_else(|| format!("{old_cols} columns plus {count} columns overflow"))?;
+        let new_cols = length_after_insert(old_cols, count, Axis::Column);
         if self.is_paged() {
             self.invalidate_derived();
             if let Some(paged) = &mut self.paged {
-                paged.insert_cols(clamped_at, count);
+                let staying = clamped_at + new_cols.saturating_sub(clamped_at + count);
+                paged.insert_cols(clamped_at, count, staying..old_cols);
             }
             self.n_cols = new_cols;
             return Ok(());

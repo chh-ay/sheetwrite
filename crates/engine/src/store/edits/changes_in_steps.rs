@@ -5,7 +5,7 @@ use std::iter::from_fn;
 
 use sheetwrite_document::{
     AllowedChange, Change, ChangeRefusal, DocumentChanges, EditPart, InPlaceChange, MadeBy,
-    MovePart, SheetId, StyleTable, Undo, UndoPart,
+    MovePart, Problem, SheetId, StyleTable, Undo, UndoPart,
 };
 
 use super::carried_along::CarriedAlong;
@@ -48,6 +48,7 @@ struct MadePart {
     formulas: ChangedFormulas,
     /// For a part that moved cells.
     carried: Option<CarriedAlong>,
+    loss: Option<Box<Problem>>,
 }
 
 /// What takes back as much of a part as is made, in the order in which it was made.
@@ -56,6 +57,9 @@ struct BackSoFar {
     before: Vec<InPlaceChange>,
     moved: Option<MovePart>,
     after: Vec<InPlaceChange>,
+    /// Not a way back, but found on the way: content that somebody else's insert pushed off.
+    /// Hardly any part has one, so it takes no room in the others.
+    loss: Option<Box<Problem>>,
 }
 
 impl From<BackSoFar> for EditPart {
@@ -179,10 +183,12 @@ impl ChangesInSteps<'_> {
         let made = self.write_part(part, made_by, &mut back);
         let formulas = self.store.formula_slots.end_saving();
 
+        let loss = back.loss.take();
         self.made.push(MadePart {
             undo: UndoPart::from(EditPart::from(back)),
             formulas,
             carried,
+            loss,
         });
         if made.is_err() {
             self.take_back_to(self.made.len() - 1);
@@ -203,6 +209,7 @@ impl ChangesInSteps<'_> {
                 self.write_in_place(&own.before, made_by, &mut back.before)?;
                 self.store.note_results_before_move(&own.moved);
                 let saved = if made_by == MadeBy::Peer {
+                    back.loss = self.store.loss_of_push(&own.moved).map(Box::new);
                     self.store.saved_sheets_of(&own.moved)
                 } else {
                     Vec::new()
@@ -354,11 +361,18 @@ impl ChangesInSteps<'_> {
         self.store.stop_noting();
         self.store.commit_sources();
 
-        let made = std::mem::take(&mut self.made).into_iter().rev();
+        let mut made = std::mem::take(&mut self.made);
+        let losses = made
+            .iter_mut()
+            .filter_map(|part| part.loss.take())
+            .map(|loss| *loss)
+            .collect();
+        let undo = made.into_iter().rev().map(|part| part.undo);
         Ok(MadeChanges {
-            undo: Undo::new(made.map(|part| part.undo).collect()),
+            undo: Undo::new(undo.collect()),
             added,
             revision: self.revision,
+            losses,
         })
     }
 

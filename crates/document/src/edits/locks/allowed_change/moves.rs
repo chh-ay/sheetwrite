@@ -6,7 +6,7 @@ use sheetwrite_base::{Area, Axis, Cut, LineShift, Lines, PartShift, Shift};
 
 use super::AllowedChange;
 use crate::address::A1Reference;
-use crate::block_area::cells_not_left_alone;
+use crate::block_area::{cells_not_left_alone, cells_pushed_off};
 use crate::change::row_sort::RowSort;
 use crate::change::{Change, MoveChange};
 use crate::edits::locks::closed_cells::{
@@ -42,29 +42,20 @@ pub(in crate::edits) struct CutLines {
 }
 
 impl AllowedChange {
-    /// More than one change when an insert makes blank lines fall off the end of the sheet.
+    /// An insert pushes the last cells off the sheet by itself, on every screen alike. Here
+    /// it is asked whether they are blank.
     pub(in crate::edits) fn shift(
         sheet: &EditedSheet,
         shift: Shift,
         workbook: &dyn EditedWorkbook,
         asked: &Asked<'_>,
-    ) -> Judged<Vec<Self>> {
+    ) -> Judged<Self> {
         none_or(refused_shift(sheet, shift, workbook, asked))?;
 
-        let past_the_end = match shift {
-            // Blank lines that aren't stored fall off by themselves.
-            Shift::Lines(lines) => lines_past_the_end(sheet.stored, lines),
-            Shift::Part(_) | Shift::Cut(_) => None,
-        };
-        let fallen_off = past_the_end.map(|lines| Shift::Lines(LineShift::Remove(lines)));
-        let shifts = fallen_off.into_iter().chain([shift]);
-        let change = |shift| {
-            Self::of_this_person(Change::Move(MoveChange::Shift {
-                sheet: sheet.sheet_id.clone(),
-                shift,
-            }))
-        };
-        Ok(shifts.map(change).collect())
+        Ok(Self::of_this_person(Change::Move(MoveChange::Shift {
+            sheet: sheet.sheet_id.clone(),
+            shift,
+        })))
     }
 
     /// Also for a cut inside of one sheet.
@@ -144,18 +135,6 @@ fn none_or(refused: Vec<RefusedCells>) -> Judged<()> {
     }
 }
 
-/// The last lines of `cells` that an insert pushes past Excel's last line.
-fn lines_past_the_end(cells: Area, shift: LineShift) -> Option<Lines> {
-    let LineShift::Insert(inserted) = shift else {
-        return None;
-    };
-    let axis = inserted.axis();
-    let own = cells.lines(axis);
-    let first_without_place = axis.length().checked_sub(inserted.count())?;
-
-    Lines::between(axis, first_without_place, own.last())
-}
-
 pub(super) fn refused_shift(
     sheet: &EditedSheet,
     shift: Shift,
@@ -206,10 +185,8 @@ fn refused_lines(
         // As in Excel: closed cells move along and stay closed.
         LineShift::Insert(_) => {
             // Also where nothing is stored: a note can lie on any cell.
-            refused.extend(lines_past_the_end(sheet.whole, shift).and_then(|last| {
-                let area = sheet.whole.with_lines(last);
-                lost_cells(&Target { sheet, area }, workbook)
-            }));
+            let off = cells_pushed_off(sheet.whole, Shift::Lines(shift));
+            refused.extend(off.and_then(|area| lost_cells(&Target { sheet, area }, workbook)));
         }
         LineShift::Remove(lines) => {
             let area = sheet.whole.with_lines(lines);
@@ -253,7 +230,7 @@ fn refused_push(
         refused.extend(refused_pivots(sheet, &[area], workbook, asked));
     }
 
-    let off = cells_pushed_off(sheet.whole, part);
+    let off = cells_pushed_off(sheet.whole, Shift::Part(part));
     refused.extend(off.and_then(|area| lost_cells(&Target { sheet, area }, workbook)));
     refused
 }
@@ -304,18 +281,6 @@ fn refused_pivot(
         areas,
         closer: Closer::Pivot,
     })
-}
-
-fn cells_pushed_off(whole_sheet: Area, part: PartShift) -> Option<Area> {
-    let LineShift::Insert(inserted) = part.shift() else {
-        return None;
-    };
-    let axis = inserted.axis();
-    let last = whole_sheet.lines(axis).last();
-    let first = (last + 1).saturating_sub(inserted.count());
-
-    let lines = Lines::between(axis, first.max(inserted.first()), last)?;
-    Some(whole_sheet.with_lines(lines).with_lines(part.across()))
 }
 
 /// Whole lines take their locks along, but only a lock can move with them: not a range

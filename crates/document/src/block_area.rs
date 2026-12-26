@@ -2,7 +2,7 @@
 
 use std::num::NonZeroU32;
 
-use sheetwrite_base::{Area, Axis, CellPos, Col, LineShift, Lines, PartShift, Row};
+use sheetwrite_base::{Area, Axis, CellPos, Col, LineShift, Lines, PartShift, Row, Shift};
 
 use crate::cell_block::{BlockSize, CellOffset};
 
@@ -74,6 +74,30 @@ pub(crate) fn cells_not_left_alone(whole_sheet: Area, part: PartShift) -> Option
 
     let lines = Lines::between(axis, first, last)?;
     Some(whole_sheet.with_lines(lines).with_lines(part.across()))
+}
+
+/// The cells of `sheet` that an insert pushes off its end. Whole lines leave behind Excel's
+/// last one. A part of the lines leaves behind the last one of `sheet`, because a sheet with
+/// a data source doesn't grow for it.
+#[must_use]
+pub fn cells_pushed_off(sheet: Area, shift: Shift) -> Option<Area> {
+    let (inserted, end, across) = match shift {
+        Shift::Lines(LineShift::Insert(lines)) => (lines, lines.axis().length() - 1, None),
+        Shift::Part(part) => match part.shift() {
+            LineShift::Insert(lines) => {
+                let last = sheet.lines(lines.axis()).last();
+                (lines, last, Some(part.across()))
+            }
+            LineShift::Remove(_) | LineShift::Move(_) => return None,
+        },
+        Shift::Lines(LineShift::Remove(_) | LineShift::Move(_)) | Shift::Cut(_) => return None,
+    };
+
+    let axis = inserted.axis();
+    let first = (end + 1).saturating_sub(inserted.count());
+    let lines = Lines::between(axis, first.max(inserted.first()), sheet.lines(axis).last())?;
+    let area = sheet.with_lines(lines);
+    Some(across.map_or(area, |part| area.with_lines(part)))
 }
 
 /// Each line from one edge of the sheet to the other.

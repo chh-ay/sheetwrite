@@ -390,7 +390,7 @@ impl Planner<'_> {
                 source: place(before),
                 target: place(after),
             });
-        self.keep_judged(judged, moved);
+        self.keep_judged(judged.map(|change| vec![change]), moved);
     }
 
     fn keep_judged(

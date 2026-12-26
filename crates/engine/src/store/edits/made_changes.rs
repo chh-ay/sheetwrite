@@ -4,12 +4,12 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     BlockCell, BlockCells, BlockError, BlockParts, CellBlock, CellChange, CellOffset, Change,
-    ChangeRefusal, NoRoom, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
+    ChangeRefusal, NoRoom, Problem, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
 };
 
 use super::cells_before::parts_of;
 use super::held_cells::{cells_of, Place};
-use super::room::{NeededRoom, UnsavedLimit};
+use super::room::{corners, NeededRoom, UnsavedLimit};
 use crate::cell_area::area_between;
 use crate::cells::{encode_num, encode_str_id, StyledCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -34,6 +34,8 @@ pub(crate) struct MadeChanges {
     pub added: Option<Change>,
     /// A data source that has saved the cells says so with this number.
     pub revision: u64,
+    /// Content here that somebody else's inserts have pushed off the sheet.
+    pub losses: Vec<Problem>,
 }
 
 /// Changes that can be made on the store as it is now.
@@ -138,6 +140,15 @@ impl CellStore {
         let Ok(write) = self.cell_write(change) else {
             unreachable!("the change was made on this sheet")
         };
+        // The way back of an insert leaves the sheet without the lines that it pushed off.
+        if let WrittenCells::Block(area, _) = write.cells {
+            let [_, _, row, column] = corners(area);
+            let grown = self.grow_to_hold(write.sheet, (row, column));
+            assert!(
+                grown.is_ok(),
+                "the sheet held these cells before: {grown:?}"
+            );
+        }
         // A move rewrites formulas on other sheets, whose results nobody noted.
         self.note_results_in(&write);
         self.write_cells(&write);

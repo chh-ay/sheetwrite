@@ -294,6 +294,29 @@ pub fn steps_lost(reason: ChangeRefusal) -> Problem {
     Problem::new(change_problem(reason).code, message).as_warning()
 }
 
+/// What cells held that somebody else's insert has pushed off the end of the sheet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LostContent {
+    Known,
+    /// The cells weren't loaded, so nobody can say here what they held.
+    NotLoaded,
+}
+
+#[must_use]
+pub fn cells_lost(cells: A1Reference, held: LostContent) -> Problem {
+    let what = match held {
+        LostContent::Known => "wasn't blank",
+        LostContent::NotLoaded => "wasn't loaded, so it may not have been blank",
+    };
+    let message = format!(
+        "{cells} {what}, and somebody else's insert has pushed it off the end of the sheet."
+    );
+    Problem::new(ProblemCode::ChangedByOther, message)
+        .with_hint("Enter what you still need in other cells.")
+        .at(cells)
+        .as_warning()
+}
+
 /// Why the workbook can't make changes that a plan gave.
 pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
     match refusal {

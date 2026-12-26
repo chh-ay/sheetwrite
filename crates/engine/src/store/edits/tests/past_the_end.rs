@@ -2,11 +2,13 @@
 
 use sheetwrite_base::{Area, Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
-    from_json, CellChange, Change, ChangeRefusal, DocumentChanges, EditStatus, MoveChange, NoRoom,
+    from_json, CellChange, Change, ChangeRefusal, DocumentChanges, EditStatus, MoveChange,
     ProblemCode, SettingsChange, SheetArea, SheetId,
 };
 
 use super::super::made_changes::tests::at;
+use super::super::made_changes::MadeChanges;
+use super::super::whole_store::whole_store;
 use super::{apply, check, codes, put};
 use crate::store::CellStore;
 
@@ -205,6 +207,107 @@ fn an_edit_does_the_same_however_many_cells_the_sheet_stores() {
     );
 }
 
+/// Recorded in Excel. It writes `A1:A1048576` as `A:A`.
+#[test]
+fn references_to_the_last_lines_follow_an_insert_as_in_excel() {
+    let row_3 = (Axis::Row, 2);
+    let column_b = (Axis::Column, 1);
+    let last_row = (Axis::Row, 1_048_575);
+    let cases = [
+        ("=SUM(A5:A1048576)", row_3, "=SUM(A6:A1048576)"),
+        ("=SUM(A5:A1048576)", last_row, "=SUM(A5:A1048576)"),
+        ("=SUM(A1048575:A1048576)", row_3, "=SUM(A1048576:A1048576)"),
+        (
+            "=SUM(A1048575:A1048576)",
+            last_row,
+            "=SUM(A1048575:A1048576)",
+        ),
+        ("=A1048576+1", row_3, "=#REF!+1"),
+        ("=A1048576+1", last_row, "=#REF!+1"),
+        ("=A1048576+1", column_b, "=A1048576+1"),
+        ("=SUM(F3:XFD4)", column_b, "=SUM(G3:XFD4)"),
+        ("=SUM(F3:XFD4)", row_3, "=SUM(F4:XFD5)"),
+        ("=XFD3+1", column_b, "=#REF!+1"),
+        ("=SUM(A5:A1048575)", row_3, "=SUM(A6:A1048576)"),
+    ];
+    for size in [SMALL, ALL_ROWS] {
+        for (formula, (axis, first), after) in cases {
+            let mut store = sheet_of(size);
+            store.begin_mutation();
+            store.set_formula(0, 0, 0, formula, 0);
+            store.commit_sources();
+
+            let insert = insert_of(Lines::new(axis, first, 1).unwrap());
+            store.make_confirmed(&[insert]).unwrap();
+            let source = store.formula_source(0, 0, 0);
+            assert_eq!(source.as_deref(), Some(after), "{formula} on {size:?}");
+        }
+    }
+}
+
+/// Only a server that writes edits itself sends an insert that pushes content off.
+#[test]
+fn content_that_a_confirmed_insert_pushes_off_is_named_and_comes_back() {
+    let row = |number| Lines::new(Axis::Row, number, 1).unwrap();
+    let mut store = sheet_of(ALL_ROWS);
+    let fill = r#"[{"action":"writeCells","target":"Data!B1048576","values":7},
+        {"action":"setCellStyle","target":"Data!C1048576","style":{"font":{"bold":true}}}]"#;
+    assert_eq!(apply(&mut store, fill).0.status, EditStatus::Changed);
+    let last = |store: &CellStore| {
+        let cell = store.get_cell(0, 1_048_575, 1).num();
+        (cell, store.cell_style_id(0, 1_048_575, 2))
+    };
+    let before = last(&store);
+    assert_ne!(before.1, 0);
+
+    let made = store.make_confirmed(&[insert_of(row(2))]).unwrap();
+    let [loss] = made.losses.as_slice() else {
+        panic!("{:?}", made.losses)
+    };
+    assert_eq!(loss.code, ProblemCode::ChangedByOther);
+    let place = loss.location.as_ref().map(ToString::to_string);
+    assert_eq!(place.as_deref(), Some("Data!1048576:1048576"));
+    assert_eq!(last(&store).1, 0);
+
+    let redo = store.make_undo(&made.undo).unwrap().undo;
+    assert_eq!(last(&store), before);
+    store.make_undo(&redo).unwrap();
+    assert_eq!(last(&store).1, 0);
+
+    let blank = sheet_of(ALL_ROWS).make_confirmed(&[insert_of(row(2))]);
+    assert_eq!(blank.unwrap().losses, []);
+}
+
+/// The second insert is on a sheet that isn't there, so the first one goes back, too.
+#[test]
+fn a_full_sheet_is_as_before_when_a_later_change_is_refused() {
+    let gone = MoveChange::Shift {
+        sheet: SheetId::new("gone").unwrap(),
+        shift: Shift::Lines(LineShift::Insert(Lines::new(Axis::Row, 2, 1).unwrap())),
+    };
+    for (size, axis, last) in [
+        (ALL_ROWS, Axis::Row, "Data!B1048576"),
+        (ALL_COLUMNS, Axis::Column, "Data!XFD2"),
+    ] {
+        let mut store = sheet_of(size);
+        let fill = format!(r#"[{{"action":"writeCells","target":"{last}","values":7}}]"#);
+        assert_eq!(apply(&mut store, &fill).0.status, EditStatus::Changed);
+        let before = whole_store(&store);
+
+        let insert = insert_of(Lines::new(axis, 2, 1).unwrap());
+        let refused = store.make_confirmed(&[insert, gone.clone().into()]);
+        assert!(refused.is_err());
+        assert_eq!(whole_store(&store), before);
+    }
+}
+
+/// Nobody asks there whether the last lines are blank.
+#[test]
+fn the_old_call_still_refuses_an_insert_on_a_full_sheet() {
+    assert!(sheet_of(ALL_ROWS).add_rows(0, 2, 1).is_none());
+    assert!(sheet_of(ALL_COLUMNS).insert_cols(0, 2, 1).is_none());
+}
+
 /// Whoever made the edit may store more cells than this sheet does.
 #[test]
 fn somebody_elses_clear_of_whole_columns_ends_with_the_stored_cells() {
@@ -228,16 +331,97 @@ fn somebody_elses_clear_of_whole_columns_ends_with_the_stored_cells() {
     assert_eq!(held(&store), before);
 }
 
-#[test]
-fn a_row_that_the_sheet_has_no_place_for_is_no_lack_of_memory() {
-    let mut store = sheet_of(ALL_ROWS);
-    let insert = MoveChange::Shift {
-        sheet: SheetId::new("s1").unwrap(),
-        shift: Shift::Lines(LineShift::Insert(Lines::new(Axis::Row, 2, 1).unwrap())),
-    };
+fn insert_of(lines: Lines) -> Change {
+    let shift = Shift::Lines(LineShift::Insert(lines));
+    let sheet = SheetId::new("s1").unwrap();
+    MoveChange::Shift { sheet, shift }.into()
+}
 
-    let refused = store.make_confirmed(&[insert.into()]);
-    assert_eq!(refused.err(), Some(ChangeRefusal::NoRoom(NoRoom::FarCell)));
+type MakeChanges = fn(&mut CellStore, &[Change]) -> Result<MadeChanges, ChangeRefusal>;
+
+/// What a screen that stores `size` holds after an insert, after its undo and after its redo.
+fn after_insert(
+    size: Size,
+    objects: Objects<'_>,
+    inserted: Lines,
+    make: MakeChanges,
+) -> Result<[String; 3], ChangeRefusal> {
+    let mut store = sheet_of(size);
+    let across_the_end = [
+        "=SUM(A1:A1048576)",
+        "=SUM(A:A)",
+        "=SUM(A5:A1048576)",
+        "=SUM(A1048575:A1048576)",
+        "=A1048576+1",
+        "=SUM(A3:XFD3)",
+        "=SUM(F3:XFD4)",
+        "=XFD3+1",
+    ];
+    store.begin_mutation();
+    for (row, formula) in across_the_end.into_iter().enumerate() {
+        store.set_formula(0, row, 6, formula, 0);
+    }
+    store.commit_sources();
+    put(&mut store, objects);
+    store.recompute(0);
+
+    let mut back = make(&mut store, &[insert_of(inserted)])?.undo;
+    store.recompute(0);
+    let edited = held(&store);
+    let [undone, redone] = [(); 2].map(|()| {
+        back = store.make_undo(&back).unwrap().undo;
+        store.recompute(0);
+        held(&store)
+    });
+    Ok([edited, undone, redone])
+}
+
+/// Whoever inserts the lines can't know how many the other screens store.
+#[test]
+fn an_insert_does_the_same_on_every_screen() {
+    let on_the_end: [Objects<'_>; 3] = [
+        &[],
+        &[("note", NOTE_ON_LAST_ROW), ("note", NOTE_ON_LAST_COLUMN)],
+        &[("merge", MERGE_ON_LAST_ROWS), ("validationRule", RULE)],
+    ];
+    let inserts = [
+        (Axis::Row, 2, 1),
+        (Axis::Row, 20, 3),
+        (Axis::Row, 1_048_574, 1),
+        (Axis::Row, 1_048_575, 1),
+        (Axis::Column, 2, 1),
+        (Axis::Column, 9, 3),
+        (Axis::Column, 16_383, 1),
+    ];
+
+    let mut wrong = Vec::new();
+    for objects in on_the_end {
+        for (axis, first, count) in inserts {
+            let lines = Lines::new(axis, first, count).unwrap();
+            let full = match axis {
+                Axis::Row => ALL_ROWS,
+                Axis::Column => ALL_COLUMNS,
+            };
+            let own = after_insert(SMALL, objects, lines, CellStore::make_own);
+            assert!(own.is_ok(), "{lines:?} with {objects:?}: {own:?}");
+            let others: [(Size, MakeChanges); 3] = [
+                (full, CellStore::make_own),
+                (SMALL, CellStore::make_confirmed),
+                (full, CellStore::make_confirmed),
+            ];
+            let told = others.map(|(size, make)| (size, after_insert(size, objects, lines, make)));
+            let different = told.iter().filter(|(_, other)| *other != own);
+            wrong.extend(different.map(|(size, other)| {
+                format!("{lines:?} with {objects:?}:\n  own {own:?}\n  {size:?} {other:?}")
+            }));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} differ\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
 }
 
 #[test]

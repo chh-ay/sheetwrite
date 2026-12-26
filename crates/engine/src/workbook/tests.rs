@@ -3,13 +3,13 @@ mod undo;
 
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
-    edits_from_json, CellChange, Change, DocumentChanges, EditOptions, EditResult, EditStatus,
-    MoveChange, OnRefusedCell, OthersChange, ProblemCode, ScatteredCells, SettingsChange, SheetId,
-    UndoOptions,
+    edits_from_json, CellChange, Change, ChangeRefusal, DocumentChanges, EditOptions, EditResult,
+    EditStatus, MoveChange, OnRefusedCell, OthersChange, ProblemCode, ScatteredCells,
+    SettingsChange, SheetId, UndoOptions,
 };
 
 use super::steps::Finished;
-use super::Workbook;
+use super::{Confirmed, Workbook};
 use crate::store::edits::made_changes::tests::{at, block, cells, Content};
 use crate::store::pivot_tests::{fixture, make_fixture_pivot};
 use crate::store::CellStore;
@@ -280,6 +280,23 @@ fn undo_finds_my_cells_in_their_new_rows() {
     workbook.redo(&UndoOptions::default());
     workbook.redo(&UndoOptions::default());
     assert_eq!(shown(&workbook), ["", "", "3", "9"]);
+}
+
+#[test]
+fn a_confirmed_change_that_everybody_refuses_lets_the_next_one_follow() {
+    let mut workbook = empty();
+    let insert = |sheet: &str| {
+        Change::Move(MoveChange::Shift {
+            sheet: SheetId::new(sheet).unwrap(),
+            shift: Shift::Lines(LineShift::Insert(Lines::new(Axis::Row, 0, 1).unwrap())),
+        })
+    };
+    let refused = workbook.make_confirmed(vec![insert("s1"), insert("gone")]);
+    let gone = ChangeRefusal::NoSuchSheet(SheetId::new("gone").unwrap());
+    assert_eq!(refused, Ok(Confirmed::RefusedByAll(gone)));
+
+    write_as_other(&mut workbook, (0, 0), Content::Number(9.0));
+    assert_eq!(shown(&workbook), ["9", "", "", ""]);
 }
 
 /// Column widths after a pivot: the page can only measure what it has drawn.

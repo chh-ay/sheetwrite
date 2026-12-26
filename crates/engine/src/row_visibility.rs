@@ -7,6 +7,8 @@
 //! inclusive row runs, so the cost follows the number of hidden ranges, not
 //! the number of rows. A sheet without hidden rows holds one null pointer.
 
+use sheetwrite_base::Axis;
+
 use crate::transfer::{Reader, TransferResult, Writer};
 
 /// Inclusive data rows `start..=end`.
@@ -244,7 +246,9 @@ fn missing_runs(kept: &[u32], row_count: u32) -> Option<Vec<RowRun>> {
 
 /// `runs` after `count` rows are inserted at `at`, for
 /// [`RowVisibility::insert_rows`].
+/// Rows that are pushed past Excel's last one go.
 fn runs_after_insert(runs: Vec<RowRun>, at: u32, count: u32) -> Vec<RowRun> {
+    let last_row = Axis::Row.length() - 1;
     let mut out = Vec::with_capacity(runs.len() + 1);
     for run in runs {
         if run.end < at {
@@ -255,13 +259,11 @@ fn runs_after_insert(runs: Vec<RowRun>, at: u32, count: u32) -> Vec<RowRun> {
         if run.start < at {
             push_merged(&mut out, RowRun { end: at - 1, ..run });
         }
-        push_merged(
-            &mut out,
-            RowRun {
-                start: run.start.max(at).saturating_add(count),
-                end: run.end.saturating_add(count),
-            },
-        );
+        let start = run.start.max(at).saturating_add(count);
+        if start <= last_row {
+            let end = run.end.saturating_add(count).min(last_row);
+            push_merged(&mut out, RowRun { start, end });
+        }
     }
     out
 }

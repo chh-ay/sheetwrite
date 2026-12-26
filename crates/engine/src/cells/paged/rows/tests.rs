@@ -82,7 +82,7 @@ fn edit_columns(storage: &mut PagedStorage, columns: &mut ModelGrid, seed: &mut 
     let at = next(seed, columns.len() + 1);
     let count = 1 + next(seed, 2);
     if next(seed, 2) == 0 {
-        storage.insert_cols(at, count);
+        storage.insert_cols(at, count, 0..0);
         columns.splice(at..at, vec![vec![None; rows]; count]);
     } else if at < columns.len() {
         let removed = count.min(columns.len() - at).min(columns.len() - 1);

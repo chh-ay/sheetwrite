@@ -1,5 +1,7 @@
 //! Structural column edits renumber records and blocks; no cell is copied.
 
+use std::ops::Range;
+
 use super::{
     Directory, PageRecord, PageState, PagedStorage, SlotBlock, FREE_ENTRY, FREE_SLOT, NONE,
 };
@@ -31,9 +33,17 @@ impl Directory {
 }
 
 impl PagedStorage {
-    /// Shifts columns `at..` right by `count`. Records, clean pages, dirty
-    /// slots, pins and access order keep their ids.
-    pub(in crate::cells) fn insert_cols(&mut self, at: usize, count: usize) {
+    /// Shifts columns `at..` right by `count`. The last columns, `pushed_off`, go.
+    /// Records, clean pages, dirty slots, pins and access order keep their ids.
+    pub(in crate::cells) fn insert_cols(
+        &mut self,
+        at: usize,
+        count: usize,
+        pushed_off: Range<usize>,
+    ) {
+        if !pushed_off.is_empty() {
+            self.delete_cols(pushed_off.start, pushed_off.len());
+        }
         debug_assert!(
             !self.has_calculated(),
             "column edits drop calculated results first"
@@ -68,7 +78,7 @@ impl PagedStorage {
     }
 
     /// Frees the page records of `deleted` columns with their clean pages and pins.
-    fn drop_column_pages(&mut self, deleted: &std::ops::Range<usize>) {
+    fn drop_column_pages(&mut self, deleted: &Range<usize>) {
         let records = &self.records;
         let kept = |&id: &SlabId<PageRecord>| !deleted.contains(&(records[id].column as usize));
         self.read_pins.retain(kept);
@@ -93,7 +103,7 @@ impl PagedStorage {
         }
     }
 
-    fn drop_column_edits(&mut self, deleted: &std::ops::Range<usize>) {
+    fn drop_column_edits(&mut self, deleted: &Range<usize>) {
         for id in SlabId::all(&self.slots) {
             let slot = self.slots[id];
             // A free slot's block id may be stale: row moves rebuild the blocks.

@@ -25,6 +25,19 @@ pub struct Workbook {
     steps: Steps,
 }
 
+/// What became of changes that the server has confirmed.
+#[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the sync with the server is the first caller")
+)]
+pub(crate) enum Confirmed {
+    /// With what the person has to hear.
+    Made(Vec<Problem>),
+    /// They change nothing on any screen, and the next ones follow.
+    RefusedByAll(ChangeRefusal),
+}
+
 impl Workbook {
     #[must_use]
     pub fn new(store: CellStore) -> Self {
@@ -137,12 +150,13 @@ impl Workbook {
     }
 
     /// Makes what the server has confirmed, all of it or nothing. No lock stops it, and it
-    /// isn't the person's to undo: the steps go past it. Returns what the person has to hear
-    /// when some of them couldn't.
+    /// isn't the person's to undo: the steps go past it. Returns what the person has to
+    /// hear.
     ///
     /// # Errors
     ///
-    /// Why it can't be made.
+    /// Why only this screen can't make it. Whoever calls it has to stop there and try the
+    /// same changes again first, because the workbook would differ from the server's for good.
     #[cfg_attr(
         not(test),
         expect(dead_code, reason = "the sync with the server is the first caller")
@@ -150,16 +164,24 @@ impl Workbook {
     pub(crate) fn make_confirmed(
         &mut self,
         changes: Vec<Change>,
-    ) -> Result<Option<Problem>, ChangeRefusal> {
+    ) -> Result<Confirmed, ChangeRefusal> {
         let theirs: Vec<_> = changes.iter().flat_map(OthersChange::of).collect();
+        let allowed = changes.into_iter().map(AllowedChange::confirmed).collect();
 
         let mut steps = self.store.changes_in_steps(WholeEdit::MadeBefore);
-        steps.make(changes.into_iter().map(AllowedChange::confirmed).collect())?;
-        steps.finish()?;
+        let made = steps.make(allowed).and_then(|()| steps.finish());
+        let mut problems = match made {
+            Ok(own) => own.losses,
+            Err(refusal) if refusal.is_same_for_everybody() => {
+                return Ok(Confirmed::RefusedByAll(refusal));
+            }
+            Err(refusal) => return Err(refusal),
+        };
 
         let finished = Finished::WithoutStep(theirs);
         let lost = self.steps.take_in(finished, &self.store.object_formulas());
-        Ok(lost.map(steps_lost))
+        problems.extend(lost.map(steps_lost));
+        Ok(Confirmed::Made(problems))
     }
 
     fn open<T>(

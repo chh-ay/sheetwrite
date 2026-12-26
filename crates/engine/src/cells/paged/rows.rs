@@ -3,6 +3,8 @@
 #[cfg(test)]
 mod tests;
 
+use std::ops::Range;
+
 use crate::sorting::{key96, sort_by_key96};
 
 use super::{CleanPage, Directory, PagedStorage, BITS_PER_WORD, FREE_SLOT};
@@ -232,6 +234,19 @@ impl PagedStorage {
             };
             self.insert_dirty(destination, column, id);
         }
+    }
+
+    /// Moves the rows from `at` down by `count`. The last rows, `pushed_off`, go.
+    pub(in crate::cells) fn insert_rows(
+        &mut self,
+        at: usize,
+        count: usize,
+        pushed_off: Range<usize>,
+    ) {
+        if !pushed_off.is_empty() {
+            self.move_rows(pushed_off.end, pushed_off.start, pushed_off.end);
+        }
+        self.move_rows(at, at + count, pushed_off.start);
     }
 
     /// Retain the prefix and move the suffix of a structural row edit in place.

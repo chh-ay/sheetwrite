@@ -11,11 +11,13 @@ use std::collections::BTreeMap;
 
 use sheetwrite_base::{Area, Axis, CellPos, LineMove, LineShift, Lines, Shift};
 use sheetwrite_document::{
-    BlockParts, CellChange, ChangeRefusal, DocumentChanges, EditPart, InPlaceChange, MadeBy,
-    MoveChange, MovePart, NoRoom, ObjectChanges, SheetId,
+    cells_lost, cells_pushed_off, A1Reference, BlockParts, CellChange, ChangeRefusal,
+    DocumentChanges, EditPart, InPlaceChange, LostContent, MadeBy, MoveChange, MovePart, NoRoom,
+    ObjectChanges, Problem, SheetArea, SheetId,
 };
 
 use crate::cell_area::{area_between, cell_at};
+use crate::cells::length_after_insert;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::lost_formulas::MoveLosses;
@@ -128,6 +130,30 @@ impl CellStore {
         }
     }
 
+    /// What a person has to hear when somebody else's insert pushes cells off the sheet that
+    /// hold something here. For one's own insert the judge has asked that.
+    pub(super) fn loss_of_push(&self, moved: &MoveChange) -> Option<Problem> {
+        let MoveChange::Shift { sheet, shift } = moved else {
+            return None;
+        };
+        let handle = self.tabs.with_id(sheet)?;
+        let whole = Area::new(CellPos::A1, self.last_cell(handle)?);
+        let cells = SheetArea {
+            sheet_id: sheet.clone(),
+            area: cells_pushed_off(whole, *shift)?,
+        };
+
+        let held = if self.first_cell_not_loaded(&cells).is_some() {
+            LostContent::NotLoaded
+        } else if self.has_nothing(&cells) {
+            return None;
+        } else {
+            LostContent::Known
+        };
+        let name = &self.tabs.names()[handle];
+        Some(cells_lost(A1Reference::new(Some(name), cells.area), held))
+    }
+
     /// Notes every result of the sheets whose cells the change moves, for an edit that
     /// may be taken back.
     pub(super) fn note_results_before_move(&mut self, moved: &MoveChange) {
@@ -221,23 +247,26 @@ impl CellStore {
         });
         // Everything the way back needs is kept before the first line moves, because a
         // move that has begun can't fail.
-        match shift {
+        let lost_cells = match shift {
             LineShift::Insert(lines) => {
                 self.check_lines(sheet_id, sheet, lines.axis(), lines.first())?;
                 self.check_room_for_lines(sheet, lines)?;
+                let last_stored = self.last_stored_cell(sheet.raw());
+                last_stored.and_then(|last| {
+                    cells_pushed_off(Area::new(CellPos::A1, last), Shift::Lines(shift))
+                })
             }
-            LineShift::Remove(lines) => {
-                let removed = self.area_of_lines(sheet_id, sheet, lines)?;
-                let cells = removed
-                    .map(|area| self.area_before(sheet_id, sheet, area))
-                    .transpose()?;
-                back.after.extend(cells.map(InPlaceChange::from));
-            }
+            LineShift::Remove(lines) => self.area_of_lines(sheet_id, sheet, lines)?,
             LineShift::Move(moved) => {
                 self.area_of_lines(sheet_id, sheet, moved.from())?;
                 self.area_of_lines(sheet_id, sheet, moved.landing())?;
+                None
             }
-        }
+        };
+        let cells = lost_cells
+            .map(|area| self.area_before(sheet_id, sheet, area))
+            .transpose()?;
+        back.after.extend(cells.map(InPlaceChange::from));
         let losses = self.shift_losses(sheet, shift);
         back.after.extend(self.formulas_before(&losses)?);
 
@@ -315,15 +344,15 @@ impl CellStore {
         self.area_of_lines(sheet_id, sheet, before).map(|_| ())
     }
 
-    /// Whoever plans an insert lets blank lines fall off a full sheet first. Somebody else
-    /// can't know which ones are blank here.
+    /// A full sheet has room, because its last lines go. But no sheet can store Excel's last
+    /// row and all columns at once.
     fn check_room_for_lines(&self, sheet: SheetHandle, new: Lines) -> Result<(), ChangeRefusal> {
         let cells = &self.sheets[sheet].cells;
         let (last_row, last_column) = (cells.row_count().max(1) - 1, cells.n_cols().max(1) - 1);
-        let count = usize_from_u32(new.count());
+        let length = |stored| length_after_insert(stored, usize_from_u32(new.count()), new.axis());
         let last = match new.axis() {
-            Axis::Row => (cells.row_count() + count - 1, last_column),
-            Axis::Column => (last_row, cells.n_cols() + count - 1),
+            Axis::Row => (length(cells.row_count()) - 1, last_column),
+            Axis::Column => (last_row, length(cells.n_cols()) - 1),
         };
 
         self.size_to_hold(sheet, last)

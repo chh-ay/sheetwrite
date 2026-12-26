@@ -328,6 +328,24 @@ pub enum ChangeRefusal {
     Fault(&'static str),
 }
 
+impl ChangeRefusal {
+    /// Whether everybody who gets the change refuses it, because only what the workbook
+    /// holds decides. Then a confirmed edit changes nothing on any screen, and the next one
+    /// follows. For the other reasons only this screen refuses it. It would differ from the
+    /// others if it went on.
+    #[must_use]
+    pub const fn is_same_for_everybody(&self) -> bool {
+        match self {
+            Self::Document(_) | Self::NoSuchSheet(_) => true,
+            Self::NoRoom(_)
+            | Self::OutsideSheet(_)
+            | Self::NotLoaded(_)
+            | Self::NotMadeHere
+            | Self::Fault(_) => false,
+        }
+    }
+}
+
 impl From<BlockError> for ChangeRefusal {
     fn from(error: BlockError) -> Self {
         match error {
