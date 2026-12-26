@@ -1,5 +1,6 @@
-//! Reads Excel's number format codes, such as `#,##0.00` and `yyyy-mm-dd`. Writing a number or a
-//! date with one is the engine's.
+//! Reads Excel's number format codes, such as `#,##0.00` and `yyyy-mm-dd`. It knows no cell and no
+//! workbook: what a code means for a cell's format is the document's to say, and the engine writes
+//! numbers and dates with it.
 
 mod accepted;
 mod date_parts;
