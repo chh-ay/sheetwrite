@@ -3,7 +3,7 @@
 //! 16.0 (build 20625).
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
@@ -91,51 +91,74 @@ fn read_rows(input: &mut Input<'_, '_>) -> Option<CellBlock> {
     }
 }
 
-/// A column of the output table.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Slot {
-    /// Somebody added it, so it isn't the query's. With its header.
-    Own(String),
-    /// It showed a column of the last result.
-    Shown(ColumnId),
-    New,
+/// The columns of the output table for the new result, worked out before a cell moves.
+struct ColumnPlan {
+    /// As the table will have them: the header of a person's own column, and `None` for one of
+    /// the result.
+    own_headers: Vec<Option<String>>,
+    /// So many new columns come before each of the table's, and behind the last one.
+    new_before: Vec<usize>,
+    /// Those that go, counted once the new ones are in their places.
+    gone: Vec<Range<usize>>,
 }
 
-impl Slot {
-    fn own_header(&self) -> Option<&str> {
-        if let Self::Own(header) = self {
-            Some(header)
-        } else {
-            None
+impl ColumnPlan {
+    /// `shown` has the table's column for each of the result. A new one comes before the next one
+    /// of the result that is there already. An own column stays right after the one to its left,
+    /// and those at the end stay at the end.
+    fn new(table: &Table, output: &QueryOutput, shown: &[Option<ColumnId>]) -> Self {
+        let columns = table.columns.as_slice();
+        let places: BTreeMap<_, _> = (0..).zip(columns).map(|(at, own)| (&own.id, at)).collect();
+        let in_result: BTreeSet<_> = shown.iter().flatten().collect();
+        let written: BTreeSet<_> = output_columns(output)
+            .iter()
+            .map(|column| &column.column_id)
+            .collect();
+        let is_of_query = |id: &ColumnId| in_result.contains(id) || written.contains(id);
+
+        let last_of_query = columns.iter().rposition(|column| is_of_query(&column.id));
+        let mut next = last_of_query.map_or(0, |last| last + 1);
+        let mut new_before = vec![0; columns.len() + 1];
+        for id in shown.iter().rev() {
+            match id {
+                Some(there) => next = places.get(there).copied().unwrap_or(next),
+                None => new_before[next] += 1,
+            }
+        }
+
+        let mut own_headers = Vec::new();
+        let mut gone: Vec<Range<usize>> = Vec::new();
+        let mut place = 0;
+        for (&new, column) in new_before.iter().zip(columns) {
+            own_headers.extend(std::iter::repeat_n(None, new));
+            place += new;
+            if !is_of_query(&column.id) {
+                own_headers.push(Some(column.name.as_str().to_owned()));
+            } else if in_result.contains(&column.id) {
+                own_headers.push(None);
+            } else {
+                match gone.last_mut() {
+                    Some(run) if run.end == place => run.end += 1,
+                    Some(_) | None => gone.push(place..place + 1),
+                }
+            }
+            place += 1;
+        }
+        own_headers.extend(std::iter::repeat_n(None, new_before[columns.len()]));
+
+        Self {
+            own_headers,
+            new_before,
+            gone,
         }
     }
-}
 
-/// The columns of a table while it gets those of the new result.
-struct Slots(Vec<Slot>);
-
-impl Slots {
-    fn position_of(&self, id: &ColumnId) -> Option<usize> {
-        let is_it = |slot: &Slot| matches!(slot, Slot::Shown(shown) if shown == id);
-        self.0.iter().position(is_it)
-    }
-
-    /// Before the next column of the result that is there already. An own column stays right
-    /// after the one to its left, and those at the end stay at the end.
-    fn place_before(&self, later: &[Option<ColumnId>]) -> usize {
-        let next = later.iter().flatten().find_map(|id| self.position_of(id));
-        next.unwrap_or_else(|| {
-            let last = self.0.iter().rposition(|slot| slot.own_header().is_none());
-            last.map_or(0, |position| position + 1)
-        })
-    }
-
-    /// The positions of the result's columns, in their order.
-    fn of_query(&self) -> Vec<usize> {
-        let slots = self.0.iter().enumerate();
-        slots
-            .filter(|(_, slot)| slot.own_header().is_none())
-            .map(|(position, _)| position)
+    /// The places of the result's columns, in their order.
+    fn places_of_result(&self) -> Vec<usize> {
+        let headers = self.own_headers.iter().enumerate();
+        headers
+            .filter(|(_, own)| own.is_none())
+            .map(|(place, _)| place)
             .collect()
     }
 }
@@ -303,18 +326,20 @@ impl Planner<'_> {
         refreshed: &Refreshed<'_>,
     ) -> Result<FittedTable, Refusal> {
         let (output, names) = (refreshed.output, refreshed.names());
-        let shown: Vec<_> = names
-            .iter()
-            .map(|name| shown_column(table, output, name))
-            .collect();
-        let slots = self.fit_columns(sheet, table, output, &shown)?;
-        let places = slots.of_query();
+        let shown = shown_columns(table, output, names);
+        let plan = ColumnPlan::new(table, output, &shown);
+        let places = plan.places_of_result();
+        self.fit_columns(sheet, table, &plan)?;
+        if self.list.is_refused {
+            return Ok(FittedTable {
+                places,
+                new_rows: None,
+            });
+        }
 
-        self.make_planned()?;
-        let shifted = self.workbook.table_with_id(&table.id);
-        let (own_sheet, now) = shifted.ok_or_else(|| not_possible(EditAction::SetQueryResult))?;
-        let headers = headers_of(&slots, names);
-        let after = renewed(&now, &slots, &shown, &headers)
+        let (own_sheet, now) = self.planned_table(table)?;
+        let headers = headers_of(&plan, names);
+        let after = renewed(&now, &plan, &shown, &headers)
             .ok_or_else(|| outside_sheet(&own_sheet, now.area.first()))?;
         let [before, whole] =
             [now, after.clone()].map(|table| DocumentObject::Table(Box::new(table)));
@@ -325,74 +350,82 @@ impl Planner<'_> {
         Ok(FittedTable { places, new_rows })
     }
 
-    /// Makes room for new columns, and takes out those that the result doesn't have any more.
+    /// The table after all that is planned so far.
+    fn planned_table(&mut self, table: &Table) -> Result<(EditedSheet, Table), Refusal> {
+        self.make_planned()?;
+        self.workbook
+            .table_with_id(&table.id)
+            .ok_or_else(|| not_possible(EditAction::SetQueryResult))
+    }
+
+    /// Takes the new columns in, and then those out that the result doesn't have any more, so
+    /// that the table never loses all of them. It keeps its first cell.
     fn fit_columns(
         &mut self,
         sheet: &EditedSheet,
         table: &Table,
-        output: &QueryOutput,
-        shown: &[Option<ColumnId>],
-    ) -> Result<Slots, Refusal> {
-        let is_of_query = |id: &ColumnId| {
-            shown.iter().flatten().any(|other| other == id)
-                || output_columns(output)
-                    .iter()
-                    .any(|own| own.column_id == *id)
-        };
-        let columns = table.columns.as_slice().iter();
-        let mut slots = Slots(
-            columns
-                .map(|column| {
-                    if is_of_query(&column.id) {
-                        Slot::Shown(column.id.clone())
-                    } else {
-                        Slot::Own(column.name.as_str().to_owned())
-                    }
-                })
-                .collect(),
-        );
+        plan: &ColumnPlan,
+    ) -> Result<(), Refusal> {
+        let to_right = LinesEdit::insert(Some(InsertShift::Right));
+        let to_left = LinesEdit::delete(Some(DeleteShift::Left));
 
-        for (index, _) in shown.iter().enumerate().filter(|(_, id)| id.is_none()) {
-            let at = slots.place_before(shown.get(index..).unwrap_or_default());
-            slots.0.insert(at, Slot::New);
-            self.make_room(sheet, table, at, slots.0.len() - 1)?;
+        let width = table.columns.as_slice().len();
+        let new_count: usize = plan.new_before.iter().sum();
+        if new_count > 0 {
+            // As in Excel, whole columns of the sheet come in behind the table.
+            let behind = columns_at(sheet, table, &(width..width + new_count))?;
+            let rows = Lines::new(Axis::Row, 0, Axis::Row.length());
+            let whole = behind.areas().first().zip(rows);
+            let (cells, rows) = whole.ok_or_else(|| not_possible(EditAction::SetQueryResult))?;
+            let room = A1Reference::new(Some(&sheet.name), cells.with_lines(rows));
+            self.insert_or_delete(&room, LinesEdit::insert(None))?;
+
+            // In the table's rows, their blank cells go to the places of the new columns.
+            let inside = plan.new_before.iter().take(width).sum::<usize>();
+            if inside > 0 {
+                let blank = columns_at(sheet, table, &(width..width + inside))?;
+                self.insert_or_delete(&blank, to_left)?;
+            }
+            let mut earlier = 0;
+            for (place, &new) in plan.new_before.iter().take(width).enumerate() {
+                if new > 0 {
+                    let start = place + earlier;
+                    let room = columns_at(sheet, table, &(start..start + new))?;
+                    self.insert_or_delete(&room, to_right)?;
+                    earlier += new;
+                }
+            }
+            if self.list.is_refused {
+                return Ok(());
+            }
+            self.widen(sheet, table, width + new_count)?;
         }
 
         // From the right, so that each leaves the ones before it in place.
-        for at in (0..slots.0.len()).rev() {
-            let is_gone = matches!(slots.0.get(at), Some(Slot::Shown(id)) if !shown.contains(&Some(id.clone())));
-            if is_gone {
-                slots.0.remove(at);
-                let gone = column_at(sheet, table, at)?;
-                self.insert_or_delete(&gone, LinesEdit::delete(Some(DeleteShift::Left)))?;
-            }
+        for run in plan.gone.iter().rev() {
+            self.insert_or_delete(&columns_at(sheet, table, run)?, to_left)?;
         }
 
-        Ok(slots)
+        Ok(())
     }
 
-    /// As in Excel, a whole column of the sheet comes in behind the table. In the table's rows, its
-    /// blank cells then go to the place of the new column.
-    fn make_room(
+    /// Gives the table so many columns from its first cell on. New ones before its first column
+    /// moved it to the right, and it doesn't have those behind its last one yet.
+    fn widen(
         &mut self,
         sheet: &EditedSheet,
         table: &Table,
-        at: usize,
         column_count: usize,
     ) -> Result<(), Refusal> {
-        let behind = column_at(sheet, table, column_count)?;
-        let rows = Lines::new(Axis::Row, 0, Axis::Row.length());
-        let whole = behind.areas().first().zip(rows);
-        let (cells, rows) = whole.ok_or_else(|| not_possible(EditAction::SetQueryResult))?;
-        let room = A1Reference::new(Some(&sheet.name), cells.with_lines(rows));
-        self.insert_or_delete(&room, LinesEdit::insert(None))?;
-        if at == column_count {
-            return Ok(());
-        }
+        let columns = table_columns(sheet, table, &(0..column_count))?;
+        let (own_sheet, now) = self.planned_table(table)?;
+        let wide = now
+            .resized(table.area.with_lines(columns), &[])
+            .ok_or_else(|| not_possible(EditAction::SetQueryResult))?;
 
-        self.insert_or_delete(&behind, LinesEdit::delete(Some(DeleteShift::Left)))?;
-        let place = column_at(sheet, table, at)?;
-        self.insert_or_delete(&place, LinesEdit::insert(Some(InsertShift::Right)))
+        let [before, after] = [now, wide].map(|table| DocumentObject::Table(Box::new(table)));
+        self.keep_changed(&ObjectPlace::on_sheet(own_sheet), before, after);
+        Ok(())
     }
 
     /// As in Excel, the last row stays the last one: rows come and go right before it.
@@ -448,7 +481,7 @@ impl Planner<'_> {
         }
 
         for run in runs(&fitted.places) {
-            let columns = table_columns(table, &run.places)?;
+            let columns = table_columns(sheet, table, &run.places)?;
             if !table.hides_header {
                 self.write_headers(sheet, table, columns)?;
             }
@@ -508,7 +541,7 @@ impl Planner<'_> {
             let Some(formula) = &column.formula else {
                 continue;
             };
-            if fitted.places.contains(&position) {
+            if fitted.places.binary_search(&position).is_ok() {
                 continue;
             }
 
@@ -602,40 +635,48 @@ fn output_columns(output: &QueryOutput) -> &[QueryOutputColumn] {
         .map_or(&[], QueryOutputColumns::as_slice)
 }
 
-/// The table's column that shows this column of the result. A table that no refresh has
+/// The table's column that shows each column of the result. A table that no refresh has
 /// written yet, such as one from a file, only has its headers to go by.
-fn shown_column(table: &Table, output: &QueryOutput, name: &ColumnName) -> Option<ColumnId> {
-    let key = name_key(name.as_str());
-    let in_table = table.columns.as_slice();
-    if output.columns.is_none() {
-        let found = in_table
-            .iter()
-            .find(|column| name_key(column.name.as_str()) == key)?;
-        return Some(found.id.clone());
-    }
+fn shown_columns(
+    table: &Table,
+    output: &QueryOutput,
+    names: &[ColumnName],
+) -> Vec<Option<ColumnId>> {
+    let in_table = table.columns.as_slice().iter();
+    let by_name: BTreeMap<_, _> = if output.columns.is_none() {
+        in_table
+            .map(|column| (name_key(column.name.as_str()), &column.id))
+            .collect()
+    } else {
+        let there: BTreeSet<_> = in_table.map(|column| &column.id).collect();
+        let written = output_columns(output).iter();
+        written
+            .filter(|column| there.contains(&column.column_id))
+            .map(|column| (name_key(column.name.as_str()), &column.column_id))
+            .collect()
+    };
 
-    let mut known = output_columns(output).iter();
-    let id = &known
-        .find(|column| name_key(column.name.as_str()) == key)?
-        .column_id;
-    in_table
+    let ids = names
         .iter()
-        .any(|column| column.id == *id)
-        .then(|| id.clone())
+        .map(|name| by_name.get(&name_key(name.as_str())));
+    ids.map(|id| id.copied().cloned()).collect()
 }
 
 /// The names of the result as headers. None can be that of an own column.
-fn headers_of(slots: &Slots, names: &[ColumnName]) -> Vec<String> {
-    let is_own = |tried: &str| {
-        let key = name_key(tried);
-        let mut own = slots.0.iter().filter_map(Slot::own_header);
-        own.any(|header| name_key(header) == key)
-    };
+fn headers_of(plan: &ColumnPlan, names: &[ColumnName]) -> Vec<String> {
+    let own: BTreeSet<_> = plan
+        .own_headers
+        .iter()
+        .flatten()
+        .map(|header| name_key(header))
+        .collect();
 
     let texts = names.iter().map(|name| {
         let numbered = (2_u32..).map(|number| format!("{}{number}", name.as_str()));
         let mut tried = std::iter::once(name.as_str().to_owned()).chain(numbered);
-        tried.find(|other| !is_own(other)).unwrap_or_default()
+        tried
+            .find(|other| !own.contains(&name_key(other)))
+            .unwrap_or_default()
     });
     texts.collect()
 }
@@ -644,26 +685,23 @@ fn headers_of(slots: &Slots, names: &[ColumnName]) -> Vec<String> {
 /// a person has given it another, and stays the same column.
 fn renewed(
     table: &Table,
-    slots: &Slots,
+    plan: &ColumnPlan,
     shown: &[Option<ColumnId>],
     headers: &[String],
 ) -> Option<Table> {
-    let in_table = table.columns.as_slice().iter();
+    let columns = table.columns.as_slice().iter().enumerate();
+    let places: BTreeMap<_, _> = columns.map(|(at, column)| (&column.id, at)).collect();
     let known: Vec<_> = shown
         .iter()
         .zip(headers)
-        .filter_map(|(id, header)| {
-            let wanted = id.as_ref()?;
-            let position = in_table.clone().position(|column| column.id == *wanted)?;
-            Some((position, header.as_str()))
-        })
+        .filter_map(|(id, header)| Some((*places.get(id.as_ref()?)?, header.as_str())))
         .collect();
 
     let mut of_result = headers.iter().map(String::as_str);
-    let names: Vec<_> = slots
-        .0
+    let names: Vec<_> = plan
+        .own_headers
         .iter()
-        .filter_map(|slot| slot.own_header().or_else(|| of_result.next()))
+        .filter_map(|own| own.as_deref().or_else(|| of_result.next()))
         .collect();
     table.with_headers(&known).with_columns_named(&names)
 }
@@ -684,17 +722,26 @@ fn runs(places: &[usize]) -> Vec<Run> {
 }
 
 /// So many columns of the table from this one on, also right beside it.
-fn table_columns(table: &Table, places: &Range<usize>) -> Result<Lines, Refusal> {
+fn table_columns(
+    sheet: &EditedSheet,
+    table: &Table,
+    places: &Range<usize>,
+) -> Result<Lines, Refusal> {
     let first = table.area.first().col.index() + u32_from_usize(places.start);
     Lines::new(Axis::Column, first, u32_from_usize(places.len()))
-        .ok_or_else(|| not_possible(EditAction::SetQueryResult))
+        .ok_or_else(|| outside_sheet(sheet, table.area.first()))
 }
 
-fn column_at(sheet: &EditedSheet, table: &Table, place: usize) -> Result<A1Reference, Refusal> {
-    let column = table_columns(table, &(place..place + 1))?;
+/// The cells of these columns in the table's rows.
+fn columns_at(
+    sheet: &EditedSheet,
+    table: &Table,
+    places: &Range<usize>,
+) -> Result<A1Reference, Refusal> {
+    let columns = table_columns(sheet, table, places)?;
     Ok(A1Reference::new(
         Some(&sheet.name),
-        table.area.with_lines(column),
+        table.area.with_lines(columns),
     ))
 }
 
