@@ -81,6 +81,7 @@ import { cellsToFill, expectFilledCells } from "./store/filled-cells.js";
 import { requestMissingCode } from "./store/missing-code.js";
 import { StoreMutationPolicy } from "./store/mutation-policy.js";
 import { assertRoomToOpen, openingFailure } from "./store/opening.js";
+import { slop_workbook_with_getters } from "./store/own-workbook.slop.js";
 import { addRowGroup, collapseRowGroup, removeRowGroup } from "./store/ranges.js";
 import { type SheetDimensions, SheetGrowth } from "./store/sheet-growth.js";
 import { checkSavedSnapshot, freezeXlsxSource, workbookOf } from "./store/snapshot-codec.js";
@@ -242,6 +243,8 @@ export class SheetwriteStore implements Store {
     data?: ColumnarData,
     options: SheetwriteStoreOptions = {},
   ) {
+    workbook = slop_workbook_with_getters(workbook);
+    this.workbook = workbook;
     // Frozen once here so exported snapshots share the payloads instead of copying them.
     if (workbook.xlsxSource) workbook.xlsxSource = freezeXlsxSource(workbook.xlsxSource);
     this.transaction_resource_limits = resolveTransactionResourceLimits(

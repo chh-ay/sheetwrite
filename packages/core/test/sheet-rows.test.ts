@@ -54,6 +54,35 @@ describe("rows of a sheet", () => {
     expect(sheet().rowGroups).toEqual(before!);
   });
 
+  it("are there for an app whose framework allows no getters on its objects", () => {
+    // The rule of Svelte's `$state` objects.
+    const refuse_getters = <Kept extends object>(value: Kept): Kept =>
+      new Proxy(value, {
+        defineProperty(target, name, descriptor) {
+          if (!("value" in descriptor)) throw new TypeError("state_descriptors_fixed");
+          return Reflect.defineProperty(target, name, descriptor);
+        },
+      });
+    const state = refuse_getters({
+      id: "s",
+      name: "s",
+      rowCount: 20,
+      columns: [{ key: "a", header: "A", width: 80 }],
+      hiddenRows: new Set([6]),
+      merges: [{ r0: 0, c0: 0, r1: 1, c1: 0 }],
+    });
+
+    const own = new SheetwriteStore({ activeSheet: "s", sheets: [state] });
+    own.applyTransaction({
+      patches: [{ op: "setRowMeta", sheet: "s", row: 4, meta: { height: 40 } }],
+    });
+    const [shown] = own.getWorkbook().sheets;
+    expect(shown!.hiddenRows).toEqual(new Set([6]));
+    expect(shown!.rowHeights).toEqual(new Map([[4, 40]]));
+    expect(shown!.merges).toHaveLength(1);
+    own.dispose();
+  });
+
   it("aren't those of a removed sheet that had the same id", () => {
     apply({ op: "setRowMeta", sheet: "other", row: 3, meta: { height: 50 } });
     expect(sheet("other").rowHeights?.size).toBe(1);
