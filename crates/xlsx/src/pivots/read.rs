@@ -8,12 +8,11 @@ mod layout;
 mod values;
 
 use sheetwrite_base::number_conversion::u32_from_usize;
-use sheetwrite_base::{name_key, Area, CellPos, Col, Row};
+use sheetwrite_base::{name_key, sheet_name_key, Area, CellPos, Col, Row};
 use sheetwrite_document::{
     DefinedName, FormatCode, NameTarget, ObjectId, Pivot, PivotAxes, PivotAxis, PivotAxisPosition,
     PivotCaption, PivotFieldId, PivotFieldSource, PivotFields, PivotForm, PivotOwnText,
-    PivotSheetColumn, PivotSource, PivotStyle, PivotSubtotals, SheetArea, SheetCell, SheetId,
-    Table, Tabs,
+    PivotSheetColumn, PivotSource, PivotStyle, SheetArea, SheetCell, SheetId, Table, Tabs,
 };
 
 use self::fields::FilePivotFields;
@@ -136,7 +135,7 @@ impl PivotSources<'_> {
             FileSource::Cells { sheet_name, area } => {
                 let written = sheet_name.as_ref().zip(*area);
                 let (name, own_area) = written.ok_or(PivotObstacle::NoSourceArea)?;
-                let known = self.tabs.sheet_id_of_name_key(&name_key(name));
+                let known = self.tabs.sheet_id_of_name_key(&sheet_name_key(name));
                 let sheet_id = known.ok_or(PivotObstacle::MissingSourceSheet)?.clone();
                 Ok(KnownSource::cells(SheetArea {
                     sheet_id,

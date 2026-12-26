@@ -34,7 +34,9 @@ pub(super) fn read_values(
         if names.contains(&name_key(&usual)) {
             usual = format!("{usual}{}", order + 1);
         }
-        let name = value.caption.as_deref().unwrap_or(&usual);
+        // Excel saves `name=""` for a value whose name it got empty.
+        let given = value.caption.as_deref().filter(|name| !name.is_empty());
+        let name = given.unwrap_or(&usual);
         names.insert(name_key(name));
 
         let shown_as = shown_as(fields, value)?;
