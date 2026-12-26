@@ -9,7 +9,7 @@ use sheetwrite_document::{PivotLabel, PivotLabelFilter, PivotLabelRange};
 use crate::eval::analysis::grouping::{compare_group_values, key_part, KeyPart};
 use crate::eval::{fold_case_into, Wildcard};
 use crate::float_text::NumberText;
-use crate::types::Value;
+use crate::types::{FormulaError, Value};
 
 /// Label filters match this caption of a blank item.
 pub(super) const BLANK_CAPTION: &str = "(blank)";
@@ -150,16 +150,16 @@ pub(super) fn caption_text(value: &Value) -> Cow<'_, str> {
 }
 
 impl LabelFilter {
-    /// Returns `None` for a pattern too long to parse. Text conditions read the caption of a number
-    /// as the pattern.
-    pub(crate) fn new(field: usize, condition: &PivotLabelFilter) -> Option<Self> {
+    /// Text conditions read the caption of a number as the pattern. It fails only when there is
+    /// no memory for the pattern.
+    pub(crate) fn new(field: usize, condition: &PivotLabelFilter) -> Result<Self, FormulaError> {
         use PivotLabelFilter as Condition;
 
-        let pattern = |prefix: &str, label: &PivotLabel, suffix: &str| -> Option<LabelRule> {
+        let pattern = |prefix: &str, label: &PivotLabel, suffix: &str| {
             let value = label_value(label);
             let text = caption_text(&value);
-            let wildcard = Wildcard::parse(&format!("{prefix}{text}{suffix}")).ok()?;
-            Some(LabelRule::Pattern(Rc::new(wildcard)))
+            let wildcard = Wildcard::parse(&format!("{prefix}{text}{suffix}"))?;
+            Ok::<_, FormulaError>(LabelRule::Pattern(Rc::new(wildcard)))
         };
         let above = |label, inclusive| LabelRule::Above {
             bound: label_value(label),
@@ -190,7 +190,7 @@ impl LabelFilter {
             Condition::NotBetween(range) => (between(range), true),
         };
 
-        Some(Self {
+        Ok(Self {
             field,
             condition: condition.clone(),
             rule,

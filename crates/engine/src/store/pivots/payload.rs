@@ -557,7 +557,7 @@ impl Payload<'_> {
                 let field = self.index()? as usize;
                 let op = self.index()?;
                 let operands = [self.label()?, self.label()?];
-                LabelFilter::new(field, &label_condition(op, operands)?)
+                LabelFilter::new(field, &label_condition(op, operands)?).ok()
             })
             .collect()
     }

@@ -1,5 +1,14 @@
 //! What a pivot shows, in the form that its calculation reads: fields by number, items as keys.
 
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the store plans the document's pivots with it from the next commit on"
+    )
+)]
+mod of_pivot;
+
 use super::calc::CalculatedField;
 use super::filters::{DateFilter, LabelFilter, PivotFilter};
 use super::grouping::FieldGroup;
