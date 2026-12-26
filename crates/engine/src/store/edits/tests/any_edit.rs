@@ -98,9 +98,44 @@ impl Random {
                 }
             }
             "sortRows" => {
-                let last = self.below(6) + 2;
+                // On the protected sheet, the rows from 5 on are open.
+                let first = self.one_of(&["1", "5"]);
+                let last = self.below(6) + 6;
                 let key = r#"{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":true}"#;
-                format!(r#""target":"Data!A1:D{last}","keys":[{key}]"#)
+                format!(r#""target":"Data!A{first}:D{last}","keys":[{key}]"#)
+            }
+            "mergeCells" => format!(r#""target":"{area}""#),
+            "setObject" => {
+                let (id, object) = match self.below(4) {
+                    0 => (
+                        "",
+                        r#""type":"note","object":{"cell":"E3","text":"new"}"#.to_owned(),
+                    ),
+                    1 => (
+                        r#""id":"r1","#,
+                        r#""type":"protectedRange","object":{"areas":["H12"]}"#.to_owned(),
+                    ),
+                    2 => (
+                        r#""id":"r1","#,
+                        r#""type":"protectedRange","object":{"lockedWhen":"=1=2"}"#.to_owned(),
+                    ),
+                    _ => {
+                        let cells = area.trim_start_matches("Data!");
+                        let object = format!(
+                            r#""type":"protectedRange","object":{{"areas":["{cells}"],"lockedWhen":"=1=2"}}"#
+                        );
+                        ("", object)
+                    }
+                };
+                format!(r#""sheetName":"Data",{id}{object}"#)
+            }
+            "removeObject" => {
+                let named = self.one_of(&[
+                    r#""type":"note","id":"n1""#,
+                    r#""type":"protectedRange","id":"r1""#,
+                    r#""type":"protectedRange","id":"r2""#,
+                ]);
+                format!(r#""sheetName":"Data",{named}"#)
             }
             _ => String::new(),
         };
@@ -136,6 +171,10 @@ fn locked_workbook(kind: &str) -> CellStore {
     }
     store.commit_sources();
 
+    put(
+        &mut store,
+        &[("note", r#"{"id":"n1","cell":"E9","text":"old"}"#)],
+    );
     let range = |lock: &str| format!(r#"{{"id":"r1","areas":["A1:D6"]{lock}}}"#);
     let of_status = r#"{"id":"r2","areas":["H1:H12"]}"#;
     match kind {
@@ -163,6 +202,56 @@ fn locked_workbook(kind: &str) -> CellStore {
     store
 }
 
+/// One of each type that follows its cells.
+const OBJECTS: [(&str, &str, &str); 7] = [
+    ("merge", "m1", r#"{"id":"m1","area":"A10:B11"}"#),
+    ("note", "n1", r#"{"id":"n1","cell":"C4","text":"note"}"#),
+    (
+        "link",
+        "l1",
+        r#"{"id":"l1","areas":["B6"],"target":{"web":"https://example.com/"}}"#,
+    ),
+    (
+        "validationRule",
+        "v1",
+        r#"{"id":"v1","areas":["A3:C5"],"condition":{"formula":"=1=1"},"alert":{"style":"stop"}}"#,
+    ),
+    (
+        "conditionalFormat",
+        "f1",
+        r#"{"id":"f1","areas":["B2:B9"],"priority":1,"condition":{"formula":"=1=1"}}"#,
+    ),
+    (
+        "table",
+        "t1",
+        r#"{"id":"t1","name":"Sales","area":"D2:E5","columns":[{"id":"c1","name":"Item"},{"id":"c2","name":"Amount"}]}"#,
+    ),
+    (
+        "protectedRange",
+        "p1",
+        r#"{"id":"p1","areas":["C8:D8"],"lockedWhen":"=1=2"}"#,
+    ),
+];
+
+/// These stand on blank cells in Excel's last row, where an insert has no room for them.
+const OBJECTS_AT_THE_END: [(&str, &str, &str); 3] = [
+    (
+        "validationRule",
+        "v2",
+        r#"{"id":"v2","areas":["A1048576:C1048576"],"condition":{"formula":"=1=1"},"alert":{"style":"stop"}}"#,
+    ),
+    (
+        "conditionalFormat",
+        "f2",
+        r#"{"id":"f2","areas":["A1048576:C1048576"],"priority":2,"condition":{"formula":"=1=1"}}"#,
+    ),
+    (
+        "protectedRange",
+        "p2",
+        r#"{"id":"p2","areas":["A1048576:C1048576"],"lockedWhen":"=1=2"}"#,
+    ),
+];
+
 fn name_of(row: usize, column: usize) -> String {
     let letter = char::from(b'A' + u8::try_from(column).unwrap());
     format!("Data!{letter}{}", row + 1)
@@ -189,6 +278,60 @@ fn closed_numbers(store: &mut CellStore) -> Vec<u32> {
     closed.sort_unstable();
     closed.dedup();
     closed
+}
+
+#[test]
+fn no_edit_loses_an_object_that_its_result_does_not_name() {
+    let mut random = Random(0x1234_5678);
+    let mut wrong = Vec::new();
+
+    for objects in [&OBJECTS[..], &OBJECTS_AT_THE_END] {
+        let put_objects: Vec<_> = objects
+            .iter()
+            .map(|(kind, _, json)| (*kind, *json))
+            .collect();
+        for action in all_actions() {
+            for _ in 0..ROUNDS {
+                let mut store = store();
+                apply(&mut store, &write("Data!A1:C9", "3"));
+                put(&mut store, &put_objects);
+
+                let edit = random.edit(&action);
+                let result = apply(&mut store, &format!("[{edit}]")).0;
+                let is_there = |kind: &str, id: &str| {
+                    let all = store.sheet_objects(0, kind).unwrap_or_default();
+                    all.contains(&format!(r#"{{"id":"{id}""#))
+                };
+                let is_named = |id: &str| {
+                    let mut changed = result.changed_objects.iter();
+                    changed.any(|(key, object)| key.id.as_str() == id && object.is_none())
+                };
+                // In Excel, rules and conditional formats fall off the sheet. An insert that
+                // would push off a protected range is refused.
+                let is_pushed = edit.contains(r#""shift":"down""#) || action == "moveCells";
+                let may_go = |id: &str| match id {
+                    "v2" | "f2" => is_pushed,
+                    "p2" => false,
+                    _ => true,
+                };
+                let lost: Vec<_> = objects
+                    .iter()
+                    .filter(|(kind, id, _)| !is_there(kind, id) && !(may_go(id) && is_named(id)))
+                    .map(|(_, id, _)| id)
+                    .collect();
+                if !lost.is_empty() {
+                    wrong.push(format!("{edit} loses {lost:?}"));
+                }
+            }
+        }
+    }
+
+    assert!(
+        wrong.is_empty(),
+        "{} wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
 }
 
 /// Nobody has a permission here. So each number in a closed cell is still there afterwards,

@@ -4,7 +4,8 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos};
 use sheetwrite_document::{
     apply_edits, edits_from_json, from_json, Change, DocumentChanges, DocumentObject, EditOptions,
-    EditResult, EditStatus, ObjectType, OnRefusedCell, ProblemCode, SettingsChange, SheetId,
+    EditResult, EditStatus, NewIds, ObjectType, OnRefusedCell, ProblemCode, SettingsChange,
+    SheetId,
 };
 
 use super::{apply, check, codes, open, put, store, write};
@@ -328,7 +329,9 @@ fn rows_are_deleted_all_or_not_at_all() {
         on_refused_cell: OnRefusedCell::Skip,
         ..EditOptions::default()
     };
-    let (result, _) = open(&mut store, |workbook| apply_edits(list, workbook, &options));
+    let (result, _) = open(&mut store, &NewIds::new(1), |workbook| {
+        apply_edits(list, workbook, &options)
+    });
     assert_eq!(codes(&result)[0].0, ProblemCode::Protected);
     assert_eq!(whole_store(&store)[1..], before[1..]);
 }
