@@ -7,8 +7,8 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::number_conversion::{f64_from_i64, u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Area, Axis};
 use sheetwrite_document::{
-    in_letters_of, BlockCell, CellInput, CellOffset, CopiedCells, CountedText, FillKind, FillLists,
-    FillRule, NumberFormat, StyleId, WORD_LISTS,
+    in_letters_of, BlockCell, CellInput, CellOffset, ChangeRefusal, CopiedCells, CountedText,
+    FillKind, FillLists, FillRule, NumberFormat, StyleId, WORD_LISTS,
 };
 
 use super::held_cells::cells_of;
@@ -379,8 +379,11 @@ impl CellStore {
         copied: &CopiedCells,
         target: Area,
         rule: &FillRule,
-    ) -> Option<Vec<Option<CellInput<'static>>>> {
-        let content = copied.content.content()?;
+    ) -> Result<Vec<Option<CellInput<'static>>>, ChangeRefusal> {
+        let content = copied
+            .content
+            .content()
+            .ok_or(ChangeRefusal::Fault("the content of a copy"))?;
         let shown_styles: Vec<_> = copied.styles.styles().collect();
         let row_count = source.lines(Axis::Row).count();
         let cell_at = |row: u32, column: u32| match content.cell(CellOffset { row, column }) {
@@ -391,7 +394,14 @@ impl CellStore {
                 FilledCell::Number(ShownNumber { value, form })
             }
             Some(BlockCell::Text(text)) => FilledCell::Text(text),
-            _ => FilledCell::Other,
+            Some(
+                BlockCell::Blank
+                | BlockCell::Bool(_)
+                | BlockCell::Error(_)
+                | BlockCell::Formula(_)
+                | BlockCell::NotLoaded,
+            )
+            | None => FilledCell::Other,
         };
 
         let is_down = target.lines(Axis::Column) == source.lines(Axis::Column);
@@ -426,7 +436,7 @@ impl CellStore {
             };
             series.get(usize::try_from(line).ok()?)?.at(place)
         });
-        Some(filled.collect())
+        Ok(filled.collect())
     }
 
     fn number_form(&self, style: u32) -> NumberForm {

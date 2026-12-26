@@ -5,7 +5,7 @@ use std::num::NonZeroU32;
 use sheetwrite_base::{Area, Axis, CellPos, Col, Row};
 
 use super::{
-    allowed, cell_of, check_inside, invalid, new_block, no_memory, not_possible, set,
+    allowed, cell_of, check_inside, fault, invalid, new_block, no_answer, no_block, set,
     without_unused_lines, Planner,
 };
 use crate::address::A1Reference;
@@ -259,7 +259,7 @@ impl Planner<'_> {
                     let found = self
                         .workbook
                         .series_after(piece.area, cells, target.area, rule);
-                    found.ok_or_else(|| not_possible(action))?
+                    found.map_err(|reason| no_answer(action, reason))?
                 }
                 _ => Vec::new(),
             };
@@ -359,7 +359,7 @@ impl Planner<'_> {
 
             let is_values = taken.content == Some(CopiedContent::Values);
             let found = self.workbook.copied_cells(&cells, is_values);
-            let own = found.ok_or_else(|| not_possible(action))?;
+            let own = found.map_err(|reason| no_answer(action, reason))?;
             let styles = own.styles.styles().collect();
             pieces.push(CopiedPiece {
                 named,
@@ -467,7 +467,7 @@ impl Planner<'_> {
         let mut block = new_block(area)?;
         for at in cells_of(area) {
             if let Some(next) = pasted.series_at(target.area, at) {
-                let cell = next.source(&mut block).map_err(no_memory)?;
+                let cell = next.source(&mut block).map_err(no_block)?;
                 set(&mut block, area, at, cell)?;
                 continue;
             }
@@ -484,7 +484,7 @@ impl Planner<'_> {
                 self.count_formula_bytes(target, moved.len())?;
                 input = CellInput::Formula(moved.into());
             }
-            let cell = input.source(&mut block).map_err(no_memory)?;
+            let cell = input.source(&mut block).map_err(no_block)?;
             set(&mut block, area, at, cell)?;
         }
 
@@ -504,12 +504,11 @@ impl Planner<'_> {
 
         let sheet_id = &target.sheet.sheet_id;
         let keeps_locks = self.workbook.sheet_protection(sheet_id).is_some();
-        let after = StyleRuns::new(area, styles)
-            .and_then(|pasted| {
-                self.workbook
-                    .styles_after_paste(sheet_id, &pasted, new.parts, keeps_locks)
-            })
-            .ok_or_else(|| not_possible(new.action))?;
+        let pasted = StyleRuns::new(area, styles).ok_or_else(|| fault("the styles of a paste"))?;
+        let after = self
+            .workbook
+            .styles_after_paste(sheet_id, &pasted, new.parts, keeps_locks)
+            .map_err(|reason| no_answer(new.action, reason))?;
         if after.changes_nothing() {
             return Ok(true);
         }

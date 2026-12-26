@@ -7,7 +7,7 @@ use super::AllowedChange;
 use crate::block_area::{area_of_block, cells_of_lines};
 use crate::cell_block::{BlockCell, CellOffset};
 use crate::change::after_earlier_lines::AfterEarlier;
-use crate::change::{on_sheet, Change, ChangeRefusal, NoRoom, WrittenCells};
+use crate::change::{on_sheet, Change, ChangeRefusal, WrittenCells};
 use crate::edits::apply::Permissions;
 use crate::edits::closed_cells::{refused_content, refused_formats};
 use crate::edits::open_cells::open_cells;
@@ -386,10 +386,9 @@ fn without(changes: &[Change], left_out: &[Vec<Area>]) -> Result<Vec<Change>, Ch
             continue;
         }
 
-        match change.without(areas) {
-            Ok(AfterEarlier::Left { changes, .. }) => left.extend(changes),
-            Ok(AfterEarlier::NoLongerFits) => {}
-            Err(_) => return Err(ChangeRefusal::NoRoom(NoRoom::Memory)),
+        match change.without(areas)? {
+            AfterEarlier::Left { changes, .. } => left.extend(changes),
+            AfterEarlier::NoLongerFits => {}
         }
     }
 

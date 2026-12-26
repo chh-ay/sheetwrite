@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use super::{PlannedList, Planner};
 use crate::address::A1Reference;
 use crate::cell_block::{BlockCell, BlockSize};
-use crate::change::Change;
+use crate::change::{Change, ChangeRefusal, NoRoom};
 use crate::edits::apply::{EditOptions, Permissions};
 use crate::edits::edit::edits_from_json;
 use crate::edits::result::{EditResult, EditStatus};
@@ -218,6 +218,32 @@ fn refuses_edits_that_there_is_no_room_for() {
             [(ProblemCode::NoRoom, None, String::new())]
         );
         assert_eq!(&edited, model);
+    }
+}
+
+/// Only what the workbook really can't do may read as "isn't possible here yet".
+#[test]
+fn a_question_that_gets_no_answer_says_why() {
+    for (refusal, code) in [
+        (ChangeRefusal::NotMadeHere, ProblemCode::EditNotSupported),
+        (ChangeRefusal::NoRoom(NoRoom::Memory), ProblemCode::NoRoom),
+        (ChangeRefusal::Fault("a test"), ProblemCode::InternalFault),
+    ] {
+        for edit in [
+            r#"{"action":"copyCells","source":"Data!A1","target":"Data!B1"}"#,
+            r#"{"action":"sortRows","target":"Data!A1:B3","keys":[{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":false}]}"#,
+            r#"{"action":"enterText","target":"Data!A1","text":"no number"}"#,
+            r#"{"action":"writeCells","target":"Data!A1","styles":{"head":{"font":{"bold":true}}},"cellStyles":[["head"]]}"#,
+        ] {
+            let mut model = Model {
+                refusal: refusal.clone(),
+                ..Model::default()
+            };
+            let result = model.apply_json(&format!("[{edit}]"), &EditOptions::default());
+
+            let codes: Vec<_> = result.problems.iter().map(|problem| problem.code).collect();
+            assert_eq!(codes, [code], "{edit}");
+        }
     }
 }
 

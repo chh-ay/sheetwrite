@@ -117,9 +117,7 @@ fn make_left_of(
     options: &UndoOptions,
     list: &mut PlannedList,
 ) -> Result<Vec<SheetArea>, NotMade> {
-    let Ok(left) = step.left() else {
-        return Err(ChangeRefusal::NoRoom(NoRoom::Memory).into());
-    };
+    let left = step.left().map_err(ChangeRefusal::from)?;
     let (changes, others) = match left {
         LeftOfStep::Changes { changes, others } => (changes, others),
         LeftOfStep::HeldBy(cells) => {
@@ -199,7 +197,8 @@ const fn can_work_later(refusal: &ChangeRefusal) -> bool {
         | ChangeRefusal::NoSuchSheet(_)
         | ChangeRefusal::OutsideSheet(_)
         | ChangeRefusal::Document(_)
-        | ChangeRefusal::NotMadeHere => false,
+        | ChangeRefusal::NotMadeHere
+        | ChangeRefusal::Fault(_) => false,
     }
 }
 

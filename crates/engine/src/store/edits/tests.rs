@@ -93,14 +93,22 @@ fn check(store: &mut CellStore, edits: &str) -> EditResult {
         check_edits(list, workbook, &EditOptions::default())
     });
     assert!(made.is_none());
-    result
+    without_fault(result)
 }
 
 pub(super) fn apply(store: &mut CellStore, edits: &str) -> (EditResult, Option<MadeEdit>) {
     let list = edits_from_json(edits).unwrap();
     open(store, |workbook| {
-        apply_edits(list, workbook, &EditOptions::default())
+        without_fault(apply_edits(list, workbook, &EditOptions::default()))
     })
+}
+
+/// No test expects a mistake of our own, so each of them finds one.
+fn without_fault(result: EditResult) -> EditResult {
+    let mut problems = result.problems.iter();
+    let fault = problems.find(|problem| problem.code == ProblemCode::InternalFault);
+    assert!(fault.is_none(), "{fault:?}");
+    result
 }
 
 fn write(target: &str, values: &str) -> String {

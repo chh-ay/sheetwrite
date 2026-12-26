@@ -4,10 +4,10 @@ use std::cmp::Reverse;
 
 use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, PartShift, Shift};
 
-use super::{invalid, not_possible, Planner};
+use super::{fault, invalid, Planner};
 use crate::address::A1Reference;
 use crate::edits::allowed_change::{AllowedChange, Judged};
-use crate::edits::edit::{DeleteShift, DestinationMode, EditAction, InsertShift};
+use crate::edits::edit::{DeleteShift, DestinationMode, InsertShift};
 use crate::edits::problems::no_order_problem;
 use crate::edits::result::NewPlace;
 use crate::edits::target::{sheet_of, Refusal, Target};
@@ -18,7 +18,6 @@ use crate::sort_keys::{SortBy, SortKeys};
 /// Lines or single cells that come or go.
 #[derive(Clone, Copy)]
 pub(super) struct LinesEdit {
-    action: EditAction,
     /// Along which single cells are pushed or pulled up.
     along: Option<Axis>,
     shift: fn(Lines) -> LineShift,
@@ -27,7 +26,6 @@ pub(super) struct LinesEdit {
 impl LinesEdit {
     pub(super) fn insert(to: Option<InsertShift>) -> Self {
         Self {
-            action: EditAction::InsertCells,
             along: to.map(|direction| match direction {
                 InsertShift::Down => Axis::Row,
                 InsertShift::Right => Axis::Column,
@@ -38,7 +36,6 @@ impl LinesEdit {
 
     pub(super) fn delete(to: Option<DeleteShift>) -> Self {
         Self {
-            action: EditAction::DeleteCells,
             along: to.map(|direction| match direction {
                 DeleteShift::Up => Axis::Row,
                 DeleteShift::Left => Axis::Column,
@@ -146,7 +143,7 @@ impl Planner<'_> {
         let axis = part.shift().axis();
         let last = target.sheet.cells.lines(axis).last();
         let from_here = Lines::between(axis, target.area.lines(axis).first(), last)
-            .ok_or_else(|| not_possible(EditAction::MoveCells))?;
+            .ok_or_else(|| fault("the cells that a shift moves"))?;
         self.check_loaded(
             target,
             &target.sheet_area(target.area.with_lines(from_here)),
@@ -158,7 +155,7 @@ impl Planner<'_> {
                 Ok(())
             }
             LineShift::Remove(removed) => self.pull_cells(target, part, removed, last),
-            LineShift::Move(_) => Err(not_possible(EditAction::MoveCells)),
+            LineShift::Move(_) => Err(fault("the kind of a shift")),
         }
     }
 
@@ -310,7 +307,7 @@ impl Planner<'_> {
         } else {
             place
         };
-        let moved = LineMove::new(from, to).ok_or_else(|| not_possible(EditAction::MoveCells))?;
+        let moved = LineMove::new(from, to).ok_or_else(|| fault("the new place of moved lines"))?;
         let shift = LineShift::Move(moved);
         self.keep_shift(sheet, Shift::Lines(shift), shift.split(sheet.cells));
         Ok(())
@@ -420,7 +417,7 @@ fn shift_for(area: Area, edit: LinesEdit, address: &A1Reference) -> Result<AreaS
         )),
         (None, Some(along)) => PartShift::new(shift(along), area.lines(along.other()))
             .map(AreaShift::Part)
-            .ok_or_else(|| not_possible(edit.action)),
+            .ok_or_else(|| fault("the lines of a shift")),
         (None, None) => Err(invalid(
             format!("{address} is no whole row or column, and shift is missing."),
             "Say in shift where the cells go, or name whole rows or columns, as in Data!3:4.",

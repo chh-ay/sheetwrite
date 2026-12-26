@@ -10,7 +10,7 @@ use crate::address::A1Reference;
 use crate::block_area::{area_of_block, cells_of, offset_in, size_of};
 use crate::cell_block::builder::{BlockError, BlockParts, CellBlockBuilder, CellSource};
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
-use crate::change::NoRoom;
+use crate::change::ChangeRefusal;
 use crate::edits::allowed_change::{
     AllowedChange, ClearableCells, JudgedCells, OpenCells, RestylableCells, WritableCells,
 };
@@ -21,7 +21,7 @@ use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::{ClearedPart, ClearedParts, Edit, EditAction};
 use crate::edits::plan::moves::LinesEdit;
 use crate::edits::problems::{
-    change_problem, fixed_problem, no_room_problem, no_typing_problem, not_loaded_problem,
+    change_problem, fixed_problem, no_answer_problem, no_typing_problem, not_loaded_problem,
     not_possible_problem,
 };
 use crate::edits::result::NewPlace;
@@ -245,7 +245,7 @@ impl Planner<'_> {
             area: area_for_block(address, styles.size())?,
         };
         let added = self.workbook.add_styles(&styles.styles);
-        let numbers = added.ok_or_else(|| not_possible(EditAction::SetCellStyle))?;
+        let numbers = added.map_err(|reason| no_answer(EditAction::SetCellStyle, reason))?;
         let style_at = |at| {
             let place = styles.place(offset_in(target.area, at))?;
             numbers.get(place).copied()
@@ -428,7 +428,7 @@ impl Planner<'_> {
             let styles = self
                 .workbook
                 .styles_after(open.cells(), change)
-                .ok_or_else(|| not_possible(EditAction::SetCellStyle))?;
+                .map_err(|reason| no_answer(EditAction::SetCellStyle, reason))?;
             if styles.changes_nothing() {
                 continue;
             }
@@ -495,7 +495,7 @@ impl Planner<'_> {
         written_at: CellPos,
     ) -> Result<CellBlock, Refusal> {
         let mut block = new_block(piece)?;
-        let shared = value.source(&mut block).map_err(no_memory)?;
+        let shared = value.source(&mut block).map_err(no_block)?;
 
         for at in cells_of(piece) {
             let own_text = match value {
@@ -515,7 +515,7 @@ impl Planner<'_> {
                 Some(text) => {
                     self.count_formula_bytes(target, text.len())?;
                     let own = CellInput::Formula(Cow::Owned(text));
-                    own.source(&mut block).map_err(no_memory)?
+                    own.source(&mut block).map_err(no_block)?
                 }
             };
             set(&mut block, piece, at, source)?;
@@ -548,7 +548,7 @@ impl Planner<'_> {
             let places: Vec<_> = cells_of(own).map(|at| offset_in(target.area, at)).collect();
             let part = block
                 .selected(size_of(own), &places, &mut str::to_owned)
-                .map_err(no_memory)?;
+                .map_err(no_block)?;
             self.keep_cells(target, piece, part, styles)?;
         }
 
@@ -798,7 +798,7 @@ fn cell_of(block: &CellBlock, area: Area, at: CellPos) -> Option<BlockCell<'_>> 
 }
 
 fn new_block(area: Area) -> Result<CellBlockBuilder, Refusal> {
-    CellBlockBuilder::new(size_of(area), BlockParts::Content).map_err(no_memory)
+    CellBlockBuilder::new(size_of(area), BlockParts::Content).map_err(no_block)
 }
 
 fn set(
@@ -809,7 +809,7 @@ fn set(
 ) -> Result<(), Refusal> {
     block
         .set_content(offset_in(area, at), source)
-        .map_err(no_memory)
+        .map_err(no_block)
 }
 
 fn invalid(message: String, hint: &str, place: &A1Reference) -> Refusal {
@@ -821,8 +821,17 @@ fn not_possible(action: EditAction) -> Refusal {
     Box::new(not_possible_problem(action))
 }
 
-fn no_memory(_: BlockError) -> Refusal {
-    Box::new(no_room_problem(NoRoom::Memory))
+fn no_answer(action: EditAction, reason: ChangeRefusal) -> Refusal {
+    Box::new(no_answer_problem(action, reason))
+}
+
+/// A mistake of our own in a plan.
+fn fault(subject: &'static str) -> Refusal {
+    Box::new(change_problem(ChangeRefusal::Fault(subject)))
+}
+
+fn no_block(error: BlockError) -> Refusal {
+    Box::new(change_problem(error.into()))
 }
 
 fn too_much(message: String, target: &Target<'_>) -> Refusal {

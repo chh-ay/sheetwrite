@@ -34,9 +34,18 @@ pub(super) fn not_possible_problem(action: EditAction) -> Problem {
     )
 }
 
+/// Why the workbook doesn't answer what the plan of an edit asks.
+pub(super) fn no_answer_problem(action: EditAction, refusal: ChangeRefusal) -> Problem {
+    if refusal == ChangeRefusal::NotMadeHere {
+        not_possible_problem(action)
+    } else {
+        change_problem(refusal)
+    }
+}
+
 pub(super) fn no_typing_problem(reason: NoTyping, cells: A1Reference) -> Problem {
     let problem = match reason {
-        NoTyping::NotHere => not_possible_problem(EditAction::EnterText),
+        NoTyping::Refused(refusal) => no_answer_problem(EditAction::EnterText, refusal),
         NoTyping::UnknownLocale(locale) => Problem::new(
             ProblemCode::EditNotSupported,
             format!("How numbers are typed in the number locale \"{locale}\" isn't known here."),
@@ -270,6 +279,10 @@ pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
                 "The workbook can't move cells or change objects here yet.",
             )
         }
+        ChangeRefusal::Fault(subject) => Problem::new(
+            ProblemCode::InternalFault,
+            format!("Sheetwrite made a mistake with {subject}. Nothing was changed."),
+        ),
     }
 }
 
@@ -340,7 +353,7 @@ pub(super) fn no_order_problem(reason: NoOrder, place: A1Reference) -> Problem {
             let message = "To sort these rows, all merged cells need to have the same size.";
             Problem::new(ProblemCode::SplitsMerge, message).at(place)
         }
-        NoOrder::NotHere => not_possible_problem(EditAction::SortRows),
+        NoOrder::Refused(refusal) => no_answer_problem(EditAction::SortRows, refusal),
     }
 }
 
