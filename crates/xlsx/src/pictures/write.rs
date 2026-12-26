@@ -58,8 +58,7 @@ impl NewFrame for PictureFrame<'_> {
     fn parts(&self) -> Vec<FramePart<'_>> {
         let (shown, format) = self.shown;
         let svg = self.svg.map(|id| FramePart::Image(id, ImageFormat::Svg));
-        [FramePart::Image(shown, format)]
-            .into_iter()
+        std::iter::once(FramePart::Image(shown, format))
             .chain(svg)
             .collect()
     }

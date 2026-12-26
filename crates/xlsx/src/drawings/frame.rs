@@ -1,6 +1,8 @@
 //! What a subject gives for each of its objects in a drawing. The drawing owns the rest: the place,
 //! the order, the numbers and the relationships.
 
+use std::borrow::Cow;
+
 use sheetwrite_document::{
     AltText, Anchor, ContentId, ImageFormat, Layer, ObjectId, SealedPiece, ShortText,
 };
@@ -56,9 +58,16 @@ pub(crate) enum FramePart<'a> {
 pub(crate) struct NewFramePart<'a> {
     pub(crate) kind: &'static PartKind,
     /// Called when its turn comes, so that not all parts are in memory at once.
-    pub(crate) write: Box<dyn Fn(&mut String) + 'a>,
-    /// Each with the id that the XML of this part has for it.
-    pub(crate) below: Vec<(&'static str, FramePart<'a>)>,
+    pub(crate) write: WriteXml<'a>,
+    pub(crate) below: Vec<PartBelow<'a>>,
+}
+
+pub(crate) type WriteXml<'a> = Box<dyn Fn(&mut String) + 'a>;
+
+pub(crate) struct PartBelow<'a> {
+    /// By which the XML of the part above names it.
+    pub(crate) id: &'static str,
+    pub(crate) part: FramePart<'a>,
 }
 
 #[derive(Debug)]
@@ -95,19 +104,15 @@ impl Given {
 
     /// `xdr:cNvPr`, which every kind of frame has.
     pub(crate) fn write_naming(&self, properties: &mut Element<'_>, naming: Naming<'_>) {
-        let usual_name;
-        let name = match naming.name {
-            Some(own) => own.as_str(),
-            None => {
-                usual_name = format!("{} {}", naming.usual_name, self.number);
-                &usual_name
-            }
-        };
+        let name = naming.name.map_or_else(
+            || Cow::Owned(format!("{} {}", naming.usual_name, self.number)),
+            |own| Cow::Borrowed(own.as_str()),
+        );
 
         let tag = properties
             .child("xdr:cNvPr")
             .attribute("id", self.number)
-            .attribute("name", name)
+            .attribute("name", &*name)
             .optional_attribute("descr", naming.alt_text.map(AltText::as_str));
         if naming.is_decorative {
             let mut content = tag.content();

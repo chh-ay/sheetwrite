@@ -21,7 +21,14 @@ const RELATIONSHIP_NAMESPACES: [&str; 2] = [
 #[derive(Debug)]
 pub(crate) struct KeptElement<'x> {
     xml: &'x str,
-    ids: Vec<(Range<usize>, IdInXml)>,
+    ids: Vec<PlacedId>,
+}
+
+/// The bytes that an id takes, and what it is.
+#[derive(Debug)]
+struct PlacedId {
+    place: Range<usize>,
+    id: IdInXml,
 }
 
 /// XML that was read to its end without a fault.
@@ -63,15 +70,22 @@ impl<'x> KeptElement<'x> {
             };
 
             let tag_start = usize_from_u64(reader.offset()) - tag_bytes;
-            ids.extend(in_tag.into_iter().map(|(place, id)| {
-                let place_in_xml = tag_start + place.start..tag_start + place.end;
-                (place_in_xml, id)
+            ids.extend(in_tag.into_iter().map(|PlacedId { place, id }| PlacedId {
+                place: tag_start + place.start..tag_start + place.end,
+                id,
             }));
         }
     }
 
     pub(crate) fn ids(&self) -> impl Iterator<Item = &IdInXml> {
-        self.ids.iter().map(|(_, id)| id)
+        self.ids.iter().map(|placed| &placed.id)
+    }
+
+    pub(crate) fn links(&self) -> impl Iterator<Item = &str> {
+        self.ids().filter_map(|id| match id {
+            IdInXml::Link(link) => Some(link.as_str()),
+            IdInXml::Shape(_) | IdInXml::ConnectorEnd(_) => None,
+        })
     }
 
     /// With the new ids in place of those that they are listed under.
@@ -82,7 +96,7 @@ impl<'x> KeptElement<'x> {
     ) -> CheckedXml {
         let mut changed = String::with_capacity(self.xml.len());
         let mut copied_end = 0;
-        for (place, id) in &self.ids {
+        for PlacedId { place, id } in &self.ids {
             let new_id = match id {
                 IdInXml::Shape(number) | IdInXml::ConnectorEnd(number) => {
                     shapes.get(number).map(u32::to_string)
@@ -109,31 +123,29 @@ fn add_link_prefixes(tag: StartTag<'_>, prefixes: &mut Vec<Vec<u8>>) {
         };
 
         let namespace = attribute.value.decode();
-        if RELATIONSHIP_NAMESPACES.contains(&&*namespace) && !prefixes.iter().any(|p| p == prefix) {
+        if RELATIONSHIP_NAMESPACES.contains(&&*namespace)
+            && !prefixes.iter().any(|known| known == prefix)
+        {
             prefixes.push(prefix.to_vec());
         }
     }
 }
 
-fn ids_in(tag: StartTag<'_>, link_prefixes: &[Vec<u8>]) -> Vec<(Range<usize>, IdInXml)> {
-    let number = |place: Range<usize>, id: fn(u32) -> IdInXml, written: &[u8]| {
-        parse_index(written).map(|known| (place, id(known)))
-    };
-
+fn ids_in(tag: StartTag<'_>, link_prefixes: &[Vec<u8>]) -> Vec<PlacedId> {
     let mut ids = Vec::new();
     for (attribute, place) in tag.attributes_with_places() {
         let written = attribute.value.bytes();
         let id = match (tag.local_name(), attribute.name) {
-            (b"cNvPr", b"id") => number(place, IdInXml::Shape, written),
-            (b"stCxn" | b"endCxn", b"id") => number(place, IdInXml::ConnectorEnd, written),
+            (b"cNvPr", b"id") => parse_index(written).map(IdInXml::Shape),
+            (b"stCxn" | b"endCxn", b"id") => parse_index(written).map(IdInXml::ConnectorEnd),
             (_, name) => {
                 let colon = name.iter().position(|byte| *byte == b':');
                 let prefix = colon.map(|end| &name[..end]);
-                let is_link = prefix.is_some_and(|own| link_prefixes.iter().any(|p| p == own));
-                is_link.then(|| (place, IdInXml::Link(attribute.value.decode().into_owned())))
+                let is_link = prefix.is_some_and(|own| link_prefixes.iter().any(|one| one == own));
+                is_link.then(|| IdInXml::Link(attribute.value.decode().into_owned()))
             }
         };
-        ids.extend(id);
+        ids.extend(id.map(|known| PlacedId { place, id: known }));
     }
 
     ids

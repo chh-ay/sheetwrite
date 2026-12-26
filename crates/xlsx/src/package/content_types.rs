@@ -44,12 +44,16 @@ impl ContentTypes {
         if let Some(extension) = text(b"Extension") {
             self.by_extension
                 .insert(extension.to_ascii_lowercase(), content_type.into_owned());
-        } else if let Some(written) = text(b"PartName") {
+            return;
+        }
+
+        let part = text(b"PartName").and_then(|written| {
             let encoded = written.strip_prefix('/').unwrap_or(&written);
-            if let Ok(name) = decode_part_name(encoded.as_bytes()) {
-                self.by_part
-                    .insert(name.to_ascii_lowercase(), content_type.into_owned());
-            }
+            decode_part_name(encoded.as_bytes()).ok()
+        });
+        if let Some(name) = part {
+            self.by_part
+                .insert(name.to_ascii_lowercase(), content_type.into_owned());
         }
     }
 

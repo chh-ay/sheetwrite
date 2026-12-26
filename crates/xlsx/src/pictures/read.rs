@@ -2,7 +2,7 @@ use sheetwrite_document::{
     ContentId, ImageFormat, Loss, NewImage, OnDemandObject, Picture, ProblemCode,
 };
 
-use crate::drawings::read::{FoundFrame, FrameSources, NotRead};
+use crate::drawings::read::{FoundFrame, FrameResult, FrameSources, NotRead};
 use crate::error::Result;
 use crate::number::{parse_flag, parse_number};
 use crate::xml::reader::Token;
@@ -26,10 +26,7 @@ struct PictureXml {
 }
 
 /// A picture that can't be shown as Excel does stays a kept frame.
-pub(crate) fn read_frame(
-    frame: &FoundFrame<'_>,
-    sources: &mut FrameSources<'_>,
-) -> Result<OnDemandObject, NotRead> {
+pub(crate) fn read_frame(frame: &FoundFrame<'_>, sources: &mut FrameSources<'_>) -> FrameResult {
     let xml = PictureXml::read(frame).map_err(|_damaged| NotRead(Some(IMAGE)))?;
     if xml.is_special {
         return Err(NotRead(None));
@@ -66,7 +63,7 @@ fn read_image(
     frame: &FoundFrame<'_>,
     sources: &mut FrameSources<'_>,
 ) -> Option<NewImage> {
-    let mut bytes_of = |link: &str| sources.parts.bytes(frame.target_part(link)?).ok();
+    let mut bytes_of = |link: &str| sources.parts.bytes(frame.target_part(link)?);
     let shown = NewImage::read(bytes_of(xml.shown.as_deref()?)?)?;
     // Excel shows no WebP, so another program made this for itself.
     if shown.format == ImageFormat::WebP {

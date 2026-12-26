@@ -229,8 +229,11 @@ impl<F: Read + Seek> WorkbookReader<F> {
         target: &mut DrawingTarget<'_>,
         problems: &mut FileProblems,
     ) -> Result<Vec<OnDemandObject>> {
-        let sheet_part = self.sheets.get(index).and_then(|sheet| sheet.part.as_ref());
-        let Some(sheet_part) = sheet_part else {
+        let Some(Sheet {
+            part: Some(sheet_part),
+            ..
+        }) = self.sheets.get(index)
+        else {
             return Ok(Vec::new());
         };
 

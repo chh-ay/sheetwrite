@@ -1,5 +1,6 @@
 //! `excel-drawings.xlsx` was made in Excel: three shapes, two of them with a formula, a list box, a
-//! chart, a picture and a connector.
+//! chart, a picture and a connector. So was `excel-diagram.xlsx`: a diagram, a group, two shapes
+//! with a connector tied to both, a picture with a link, and one that is cropped and turned.
 
 use std::io::Cursor;
 
@@ -38,6 +39,10 @@ struct Opened {
 }
 
 fn open(file: Vec<u8>) -> Opened {
+    open_sheet(file, SHEET)
+}
+
+fn open_sheet(file: Vec<u8>, sheet: usize) -> Opened {
     let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap();
     let mut opened = Opened::default();
     let mut target = DrawingTarget {
@@ -48,26 +53,30 @@ fn open(file: Vec<u8>) -> Opened {
         contents: &mut opened.contents,
     };
     opened.objects = workbook
-        .drawn_objects(SHEET, &mut target, &mut opened.problems)
+        .drawn_objects(sheet, &mut target, &mut opened.problems)
         .unwrap();
     opened
 }
 
 /// Without the frames that are only kept.
 fn pictures(objects: &[OnDemandObject]) -> Vec<Picture> {
-    let picture = |object: &OnDemandObject| match object {
-        OnDemandObject::Picture(picture) => Some(Picture::clone(picture)),
-        _ => None,
-    };
-    objects.iter().filter_map(picture).collect()
+    let mut found = Vec::new();
+    for object in objects {
+        if let OnDemandObject::Picture(picture) = object {
+            found.push(Picture::clone(picture));
+        }
+    }
+    found
 }
 
 fn kept_frames(objects: &[OnDemandObject]) -> Vec<KeptFrame> {
-    let kept = |object: &OnDemandObject| match object {
-        OnDemandObject::KeptFrame(kept) => Some(KeptFrame::clone(kept)),
-        _ => None,
-    };
-    objects.iter().filter_map(kept).collect()
+    let mut found = Vec::new();
+    for object in objects {
+        if let OnDemandObject::KeptFrame(kept) = object {
+            found.push(KeptFrame::clone(kept));
+        }
+    }
+    found
 }
 
 fn save(opened: &Opened, pictures: Vec<Picture>) -> Vec<u8> {
@@ -117,7 +126,7 @@ fn a_drawing_from_excel_is_read_whole() {
     let expected: [&[&str]; 6] = [&["own"], &["data"], &[], &[], &["data"], &[]];
     assert_eq!(named, expected);
 
-    let [picture] = &pictures(&opened.objects)[..] else {
+    let [picture] = &*pictures(&opened.objects) else {
         panic!("there is one picture");
     };
     assert_eq!(picture.name.as_ref().unwrap().as_str(), "Picture");
@@ -137,8 +146,9 @@ fn what_was_read_from_excel_is_saved_and_read_again() {
     let second = open(file.clone());
 
     let places = |opened: &Opened| -> Vec<_> {
-        let kept = kept_frames(&opened.objects).into_iter();
-        kept.map(|kept| (kept.anchor, kept.layer, kept.frame.named_sheets))
+        let frames = kept_frames(&opened.objects).into_iter();
+        frames
+            .map(|kept| (kept.anchor, kept.layer, kept.frame.named_sheets))
             .collect()
     };
     assert_eq!(places(&first), places(&second));
@@ -167,6 +177,50 @@ fn what_was_read_from_excel_is_saved_and_read_again() {
     let mut package = PackageReader::open(Cursor::new(&file), &Limits::default()).unwrap();
     let related = package.relationships("xl/drawings/drawing1.xml").unwrap();
     assert_eq!(related.len(), 2, "a chart and an image: {related:?}");
+}
+
+#[test]
+fn a_diagram_from_excel_keeps_its_parts_and_its_links() {
+    let before = fixture("excel-diagram.xlsx");
+    let first = open_sheet(before.clone(), 0);
+    assert_eq!(first.problems.as_slice(), []);
+    assert_eq!(first.objects.len(), 7);
+
+    let file = save(&first, pictures(&first.objects));
+    let second = open(file.clone());
+    assert_eq!(second.problems.as_slice(), []);
+    assert_eq!(second.objects.len(), 7);
+
+    let diagram_links = |of_file: &[u8]| -> Vec<_> {
+        let mut package = PackageReader::open(Cursor::new(of_file), &Limits::default()).unwrap();
+        let links = package.relationships("xl/drawings/drawing1.xml").unwrap();
+        let mut found: Vec<_> = links
+            .into_iter()
+            .filter(|link| link.kind.contains("/diagram"))
+            .map(|link| (link.id, link.target))
+            .collect();
+        found.sort_by(|(one, _), (other, _)| one.cmp(other));
+        found
+    };
+    // `data1.xml` names the link of the drawn copy by its id.
+    let links = diagram_links(&before);
+    assert_eq!(links.len(), 5, "{links:?}");
+    assert_eq!(links, diagram_links(&file));
+    for name in ["data", "layout", "quickStyle", "colors", "drawing"] {
+        let diagram_part = format!("xl/diagrams/{name}1.xml");
+        assert_eq!(part(&before, &diagram_part), part(&file, &diagram_part));
+    }
+
+    let xml = part(&file, "xl/drawings/drawing1.xml");
+    for text in [
+        "name=\"Group rectangle\"",
+        "<a:stCxn id=\"7\" idx=\"3\"/>",
+        "<a:endCxn id=\"8\" idx=\"1\"/>",
+        "l=\"22219\"",
+        "rot=\"1800000\"",
+    ] {
+        assert!(xml.contains(text), "{text} in {xml}");
+    }
 }
 
 #[test]

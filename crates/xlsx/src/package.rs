@@ -6,12 +6,12 @@ use std::fmt;
 use std::io::{Read, Seek, Write};
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use sheetwrite_document::ContentId;
 
 use self::content_types::ContentTypes;
 use self::relationships::{
     parse_relationships, relationships_part_name, NewRelationships, Relationship, Target,
 };
-use self::sealed::WrittenParts;
 use crate::error::{Error, PackageFault, Result, XmlFault, ZipFault};
 use crate::input::Input;
 use crate::limits::Limits;
@@ -138,7 +138,8 @@ struct Contents {
     claimed_names: FxHashSet<String>,
     /// By the start of a name.
     last_numbers: FxHashMap<&'static str, u32>,
-    written: WrittenParts,
+    /// The names of the images that the file has.
+    images: FxHashMap<ContentId, String>,
     relationships: NewRelationships,
     needed_parts: FxHashSet<String>,
 }
@@ -178,7 +179,7 @@ impl<W: Write> PackageWriter<W> {
                 names: FxHashSet::default(),
                 claimed_names: FxHashSet::default(),
                 last_numbers: FxHashMap::default(),
-                written: WrittenParts::default(),
+                images: FxHashMap::default(),
                 relationships: NewRelationships::default(),
                 needed_parts: FxHashSet::default(),
             },
@@ -321,9 +322,14 @@ impl Contents {
         let folder_end = ascii.rfind('/').map_or(0, |slash| slash + 1);
         let dot = ascii[folder_end..].rfind('.');
         let (stem, extension) = ascii.split_at(dot.map_or(ascii.len(), |place| folder_end + place));
-        let mut names = (2_u32..).map(|number| format!("{stem}-{number}{extension}"));
-        let free = names.find(|name| self.is_free(name));
-        self.claim(free.expect("a file has fewer parts than there are numbers"))
+        let mut number = 2;
+        loop {
+            let name = format!("{stem}-{number}{extension}");
+            if self.is_free(&name) {
+                return self.claim(name);
+            }
+            number += 1;
+        }
     }
 
     /// Without `of_part`, for the package itself.

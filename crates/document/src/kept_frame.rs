@@ -13,6 +13,7 @@ use crate::tabs::Tabs;
 const NAMED_SHEETS_MAX: usize = 100;
 
 checked_list! {
+    #[derive(Default)]
     NamedSheets of SheetId, up to NAMED_SHEETS_MAX
 }
 

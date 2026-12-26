@@ -3,6 +3,8 @@
 
 pub(crate) mod frame;
 mod named_sheets;
+mod raw_anchor;
+mod raw_frame;
 pub(crate) mod read;
 mod write;
 
@@ -19,6 +21,10 @@ pub(crate) const DRAWING_NAMESPACE: &str =
     "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
 pub(crate) const DRAWINGML_NAMESPACE: &str =
     "http://schemas.openxmlformats.org/drawingml/2006/main";
+
+/// How the kind of the link to a diagram's data ends. That part names links of the drawing by their
+/// ids.
+const DIAGRAM_DATA: &str = "/diagramData";
 
 /// What floats over the cells of a sheet, in any order.
 #[derive(Debug, Clone, Default)]

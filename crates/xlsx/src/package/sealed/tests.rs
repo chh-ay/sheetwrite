@@ -1,7 +1,8 @@
 use std::io::Cursor;
 
-use sheetwrite_document::{Contents, SealedLinks, SealedParts};
+use sheetwrite_document::{ContentId, Contents, SealedPiece};
 
+use super::read::Below;
 use super::{NotSealed, Sealer};
 use crate::limits::Limits;
 use crate::package::relationships::{Relationship, Target};
@@ -62,13 +63,13 @@ fn chart(content: &str) -> PackageReader<Cursor<Vec<u8>>> {
 fn seal(
     mut package: PackageReader<Cursor<Vec<u8>>>,
     contents: &mut Contents,
-) -> Result<(SealedLinks, SealedParts), NotSealed> {
+) -> Result<Below, NotSealed> {
     let of_frame = [to_part("rId5", "xl/charts/chart1.xml")];
-    Sealer::new(contents).seal(&mut package, &of_frame)
+    Sealer::default().seal(&mut package, &of_frame, contents)
 }
 
 #[test]
-fn parts_that_link_in_a_circle_come_through_whole_and_each_one_once() {
+fn each_piece_gets_its_own_parts_and_only_images_are_shared() {
     let mut contents = Contents::default();
     let same = || chart("<chart/>");
     let pieces = [same(), same(), chart("<other/>")];
@@ -77,10 +78,13 @@ fn parts_that_link_in_a_circle_come_through_whole_and_each_one_once() {
 
     let mut package = PackageWriter::new(Vec::new());
     let mut names = Vec::new();
-    for (links, parts) in &sealed {
-        let (rest, own) = package
-            .write_sealed(links.as_slice(), parts.as_slice(), &contents)
-            .unwrap();
+    for Below { links, parts } in sealed {
+        let piece = SealedPiece {
+            content: ContentId::of(b"<frame/>"),
+            links,
+            parts,
+        };
+        let (rest, own) = package.write_sealed(&piece, &contents).unwrap();
         package = rest;
         names.extend(own.into_iter().map(|relationship| relationship.target));
     }
@@ -91,24 +95,24 @@ fn parts_that_link_in_a_circle_come_through_whole_and_each_one_once() {
         names,
         [
             chart_part("xl/charts/chart1.xml"),
-            chart_part("xl/charts/chart1.xml"),
             chart_part("xl/charts/chart1-2.xml"),
+            chart_part("xl/charts/chart1-3.xml"),
         ]
     );
-    assert_eq!(part(&file, "xl/charts/chart1-2.xml"), "<other/>");
+    assert_eq!(part(&file, "xl/charts/chart1-3.xml"), "<other/>");
 
     let mut saved = PackageReader::open(Cursor::new(file), &Limits::default()).unwrap();
-    let shapes = saved.relationships("xl/drawings/drawing2-2.xml").unwrap();
+    let shapes = saved.relationships("xl/drawings/drawing2-3.xml").unwrap();
     assert_eq!(
         shapes,
         [
-            to_part("rId1", "xl/charts/chart1-2.xml"),
+            to_part("rId1", "xl/charts/chart1-3.xml"),
             to_part("rId2", "xl/media/image1.png"),
             link("rId3", Target::Location("Sheet2!A1".to_owned())),
             link("rId4", Target::External("https://example.com/".to_owned())),
         ]
     );
-    let shapes_type = saved.content_type("xl/drawings/drawing2-2.xml").unwrap();
+    let shapes_type = saved.content_type("xl/drawings/drawing2-3.xml").unwrap();
     assert_eq!(shapes_type.as_deref(), Some("shapes"));
     assert_eq!(
         saved
@@ -137,6 +141,7 @@ fn what_leads_to_cells_or_nowhere_is_not_kept() {
 
     let mut without_chart = package_of(Vec::new());
     let nowhere = [to_part("rId1", "xl/charts/chart1.xml")];
-    let missing = Sealer::new(&mut Contents::default()).seal(&mut without_chart, &nowhere);
+    let mut contents = Contents::default();
+    let missing = Sealer::default().seal(&mut without_chart, &nowhere, &mut contents);
     assert!(matches!(missing, Err(NotSealed::Damaged)), "{missing:?}");
 }

@@ -7,11 +7,11 @@ use sheetwrite_document::{
 };
 
 use super::frame::{Frame, FrameContent, FramePart, Given, NewFrame, NewFramePart, Place};
-use super::{DRAWINGML_NAMESPACE, DRAWING_NAMESPACE};
+use super::{DIAGRAM_DATA, DRAWINGML_NAMESPACE, DRAWING_NAMESPACE};
 use crate::error::{PackageFault, Result};
 use crate::file_words::FileWord as _;
 use crate::package::relationships::{Relationship, Target};
-use crate::package::sealed::PartGraph;
+use crate::package::sealed::{shared_target, Written};
 use crate::package::{PackageWriter, PartName};
 use crate::spreadsheet::OFFICE_RELATIONSHIPS;
 use crate::xml::kept_element::{CheckedXml, IdInXml, KeptElement};
@@ -22,7 +22,7 @@ const IMAGE_STEM: &str = "xl/media/image";
 
 const DIAGRAM: Loss<'static> = (
     ProblemCode::DrawingNotSaved,
-    "A diagram that was moved from another sheet can't be saved beside one that is there already.",
+    "A copied or moved diagram can't be saved beside one that is on the sheet already.",
 );
 const CONNECTOR_END: Loss<'static> = (
     ProblemCode::ConnectorEnd,
@@ -55,22 +55,52 @@ enum SettledContent<'a> {
 }
 
 /// The ids that the drawing's own XML names.
-#[derive(Default)]
 struct LinkIds {
-    /// With what each one leads to.
-    taken: FxHashMap<String, ContentId>,
-    next_number: u32,
+    taken: FxHashSet<String>,
+    /// Of kept frames only, settled so far, with what another frame can lead to as well.
+    kept: FxHashMap<String, Option<ContentId>>,
+    last_given: u32,
 }
 
 impl LinkIds {
+    /// An id that some kept frame names is given to no other link.
+    fn of<'p>(pieces: impl Iterator<Item = &'p SealedPiece>) -> Self {
+        let links = pieces.flat_map(|piece| piece.links.as_slice());
+        Self {
+            taken: links.map(|link| link.id.as_str().to_owned()).collect(),
+            kept: FxHashMap::default(),
+            last_given: 0,
+        }
+    }
+
     fn next(&mut self) -> String {
         loop {
-            self.next_number += 1;
-            let id = format!("rId{}", self.next_number);
-            if !self.taken.contains_key(&id) {
+            self.last_given += 1;
+            let id = format!("rId{}", self.last_given);
+            if self.taken.insert(id.clone()) {
                 return id;
             }
         }
+    }
+
+    /// New ids for the links whose own id leads to something else in this drawing, as for a copy
+    /// of a chart, or a shape that somebody cut to a sheet that has some.
+    fn settle<'p>(&mut self, piece: &'p SealedPiece) -> FxHashMap<&'p str, String> {
+        let mut new_ids = FxHashMap::default();
+        for link in piece.links.as_slice() {
+            let own_id = link.id.as_str();
+            let target = shared_target(piece, link);
+            match self.kept.get(own_id) {
+                None => {
+                    self.kept.insert(own_id.to_owned(), target);
+                }
+                Some(known) if target.is_some() && *known == target => {}
+                Some(_) => {
+                    new_ids.insert(own_id, self.next());
+                }
+            }
+        }
+        new_ids
     }
 }
 
@@ -101,7 +131,7 @@ impl<'a> NewDrawing<'a> {
             package = write_parts(package, &frame.content, contents, &mut relationships)?;
         }
 
-        // Two kept frames can name the same part by the same id.
+        // Two kept frames can name the same image by the same id.
         let mut written_ids = FxHashSet::default();
         relationships.retain(|own| written_ids.insert(own.id.clone()));
 
@@ -122,24 +152,34 @@ fn settle<'a>(
     problems: &mut FileProblems,
 ) -> Result<Vec<Settled<'a>>> {
     let mut checked = FxHashMap::default();
+    let mut pieces: Vec<(usize, &'a SealedPiece)> = Vec::new();
     for (index, (_, content)) in frames.iter().enumerate() {
         if let FrameContent::Sealed(piece) = content {
             let bytes = contents
                 .get(piece.content)
                 .ok_or(PackageFault::MissingPart)?;
             checked.insert(index, KeptElement::check(bytes, part_name)?);
+            pieces.push((index, piece));
         }
     }
 
+    let mut link_ids = LinkIds::of(pieces.iter().map(|(_, piece)| *piece));
+    // The ids of a diagram can't change, so no other frame takes them first.
+    pieces.sort_by_key(|(_, piece)| !has_diagram(piece));
+    let mut links_by_frame: FxHashMap<_, _> = pieces
+        .into_iter()
+        .map(|(index, piece)| (index, link_ids.settle(piece)))
+        .collect();
+
     let mut numbers = ShapeNumbers::of(checked.values());
-    let mut link_ids = LinkIds::default();
     let mut kept = FxHashMap::default();
     for (index, (place, content)) in frames.iter().enumerate() {
-        let (FrameContent::Sealed(piece), Some(xml)) = (content, checked.get(&index)) else {
+        let (FrameContent::Sealed(piece), Some(xml), Some(new_links)) =
+            (content, checked.get(&index), links_by_frame.remove(&index))
+        else {
             continue;
         };
 
-        let new_links = new_links(piece, &mut link_ids);
         if !new_links.is_empty() && has_diagram(piece) {
             problems.report(DIAGRAM, place.anchor.first_cell());
             continue;
@@ -154,8 +194,8 @@ fn settle<'a>(
 
     let settled = frames.into_iter().enumerate();
     Ok(settled
-        .filter_map(|(index, (place, content))| {
-            let content = match content {
+        .filter_map(|(index, (place, wanted))| {
+            let content = match wanted {
                 FrameContent::Sealed(piece) => {
                     let (xml, new_links) = kept.remove(&index)?;
                     SettledContent::Kept {
@@ -182,35 +222,10 @@ fn settle<'a>(
         .collect())
 }
 
-/// New ids for the links whose own id leads to something else in this drawing, as when somebody
-/// cuts a shape to a sheet that has some. A copy on the same sheet has the same ids for the same
-/// parts.
-fn new_links<'a>(piece: &'a SealedPiece, ids: &mut LinkIds) -> FxHashMap<&'a str, String> {
-    let graph = PartGraph::of(piece.parts.as_slice());
-    let mut new_ids = FxHashMap::default();
-    for link in piece.links.as_slice() {
-        let target = graph.target_identity(link);
-        let own_id = link.id.as_str();
-        match ids.taken.get(own_id) {
-            Some(taken) if *taken == target => {}
-            Some(_) => {
-                let id = ids.next();
-                ids.taken.insert(id.clone(), target);
-                new_ids.insert(own_id, id);
-            }
-            None => {
-                ids.taken.insert(own_id.to_owned(), target);
-            }
-        }
-    }
-
-    new_ids
-}
-
-/// A part of a diagram names the links of the drawing itself, so their ids can't change.
+/// The ids of its links can't change, because its data names them too.
 fn has_diagram(piece: &SealedPiece) -> bool {
     let mut links = piece.links.as_slice().iter();
-    links.any(|link| link.kind.as_str().ends_with("/diagramData"))
+    links.any(|link| link.kind.as_str().ends_with(DIAGRAM_DATA))
 }
 
 /// The numbers by which connectors find the shapes at their ends.
@@ -285,8 +300,7 @@ fn write_parts<W: Write>(
         SettledContent::Kept {
             piece, new_links, ..
         } => {
-            let (links, parts) = (piece.links.as_slice(), piece.parts.as_slice());
-            let (rest, own) = package.write_sealed(links, parts, contents)?;
+            let (rest, own) = package.write_sealed(piece, contents)?;
             package = rest;
             for mut relationship in own {
                 if let Some(new_id) = new_links.get(relationship.id.as_str()) {
@@ -309,11 +323,11 @@ fn write_parts<W: Write>(
 
 /// Writes the part with all below it, and gives the relationship for its owner.
 fn write_part<W: Write>(
-    mut package: PackageWriter<W>,
+    package: PackageWriter<W>,
     part: &FramePart<'_>,
     id: &str,
     contents: &Contents,
-) -> Result<(PackageWriter<W>, Relationship)> {
+) -> Written<W, Relationship> {
     let related = |kind: &str, name: String| Relationship {
         id: id.to_owned(),
         kind: kind.to_owned(),
@@ -340,10 +354,8 @@ fn write_part<W: Write>(
             piece,
             name,
         } => {
-            let parts = piece.parts.as_slice();
-            let (rest, written) = package.write_sealed_part(name.as_str(), parts, contents)?;
-            package = rest;
-            Ok((package, related(relationship, written)))
+            let (rest, written) = package.write_sealed_part(name.as_str(), piece, contents)?;
+            Ok((rest, related(relationship, written)))
         }
     }
 }
@@ -352,10 +364,10 @@ fn write_new_part<W: Write>(
     mut package: PackageWriter<W>,
     part: &NewFramePart<'_>,
     contents: &Contents,
-) -> Result<(PackageWriter<W>, String)> {
+) -> Written<W, String> {
     let mut below = Vec::with_capacity(part.below.len());
-    for (id, lower) in &part.below {
-        let (rest, relationship) = write_part(package, lower, id, contents)?;
+    for lower in &part.below {
+        let (rest, relationship) = write_part(package, &lower.part, lower.id, contents)?;
         package = rest;
         below.push(relationship);
     }
@@ -381,9 +393,9 @@ fn drawing_xml(frames: &[Settled<'_>]) -> String {
         .attribute("xmlns:r", OFFICE_RELATIONSHIPS)
         .content();
 
-    for frame in frames {
-        let mut anchor = open_anchor(&mut drawing, &frame.place.anchor);
-        match &frame.content {
+    for Settled { place, content } in frames {
+        let mut anchor = open_anchor(&mut drawing, &place.anchor);
+        match content {
             SettledContent::Kept { xml: kept, .. } => anchor.kept(kept),
             SettledContent::New { frame, given, .. } => frame.write(&mut anchor, given),
         }
@@ -392,11 +404,8 @@ fn drawing_xml(frames: &[Settled<'_>]) -> String {
         let turned_off = |is_off: bool| is_off.then_some(false);
         anchor
             .child("xdr:clientData")
-            .optional_attribute("fLocksWithSheet", turned_off(frame.place.is_unlocked))
-            .optional_attribute(
-                "fPrintsWithSheet",
-                turned_off(frame.place.is_left_out_of_print),
-            );
+            .optional_attribute("fLocksWithSheet", turned_off(place.is_unlocked))
+            .optional_attribute("fPrintsWithSheet", turned_off(place.is_left_out_of_print));
     }
 
     drawing.end();

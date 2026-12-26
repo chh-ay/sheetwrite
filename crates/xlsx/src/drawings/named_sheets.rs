@@ -4,11 +4,14 @@
 use std::collections::BTreeSet;
 
 use sheetwrite_base::sheet_name_key;
-use sheetwrite_document::{NamedSheets, SealedLink, SealedTarget, SheetId};
+use sheetwrite_document::{
+    NamedSheets, SealedFrame, SealedLink, SealedPiece, SealedTarget, SheetId,
+};
 
 use crate::address::parse_area;
 use crate::error::Result;
 use crate::xml::reader::{Token, XmlReader};
+use crate::xml::tag::StartTag;
 
 /// The text that a shape shows, the cell that a control writes to, and the entries of a list box.
 const FORMULA_ATTRIBUTES: [&[u8]; 3] = [b"textlink", b"fmlaLink", b"fmlaRange"];
@@ -30,28 +33,27 @@ pub(super) struct FoundSheets {
 impl FoundSheets {
     pub(super) fn add_xml(&mut self, xml: &[u8], part: &str, sheets: SheetNames<'_>) -> Result<()> {
         let mut reader = XmlReader::new(xml, part);
-        let mut formula = None;
+        // Of the open element, if it is one for a formula.
+        let mut formula: Option<String> = None;
         loop {
             match reader.next_token()? {
                 Token::Start(tag) => {
                     formula = (tag.local_name() == b"f").then(String::new);
-                    for attribute in tag.attributes() {
-                        if FORMULA_ATTRIBUTES.contains(&attribute.name) {
-                            self.add_formula(&attribute.value.decode(), sheets);
-                        }
-                    }
+                    self.add_attributes(tag, sheets);
                 }
                 Token::Text(text) => {
-                    if let Some(open) = &mut formula {
-                        open.push_str(&text.decode());
-                    }
+                    formula = formula.map(|open| open + &text.decode());
                 }
-                Token::End => {
-                    if let Some(text) = formula.take() {
-                        self.add_formula(&text, sheets);
-                    }
-                }
+                Token::End => self.add_formula(&formula.take().unwrap_or_default(), sheets),
                 Token::Finish => return Ok(()),
+            }
+        }
+    }
+
+    fn add_attributes(&mut self, tag: StartTag<'_>, sheets: SheetNames<'_>) {
+        for attribute in tag.attributes() {
+            if FORMULA_ATTRIBUTES.contains(&attribute.name) {
+                self.add_formula(&attribute.value.decode(), sheets);
             }
         }
     }
@@ -105,11 +107,13 @@ impl FoundSheets {
     }
 
     /// Too many sheets count as all.
-    pub(super) fn finish(self) -> (NamedSheets, bool) {
+    pub(super) fn into_frame(self, piece: SealedPiece) -> SealedFrame {
         let named = NamedSheets::new(self.found.into_iter().collect());
-        let may_be_any = self.may_be_any || named.is_none();
-        let nothing = || NamedSheets::new(Vec::new()).expect("an empty list is allowed");
-        (named.unwrap_or_else(nothing), may_be_any)
+        SealedFrame {
+            piece,
+            may_name_any_sheet: self.may_be_any || named.is_none(),
+            named_sheets: named.unwrap_or_default(),
+        }
     }
 }
 
@@ -159,10 +163,13 @@ mod tests {
         ] {
             let mut found = FoundSheets::default();
             found.add_formula(formula, sheets);
-            let (named, any) = found.finish();
 
-            let ids: Vec<_> = named.as_slice().iter().map(SheetId::as_str).collect();
-            assert_eq!((ids, any), (expected, may_be_any), "{formula}");
+            let named: Vec<_> = found.found.iter().map(SheetId::as_str).collect();
+            assert_eq!(
+                (named, found.may_be_any),
+                (expected, may_be_any),
+                "{formula}"
+            );
         }
     }
 }

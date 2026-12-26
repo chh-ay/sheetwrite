@@ -5,6 +5,7 @@ use sheetwrite_document::{
 };
 
 use crate::drawings::DrawnObjects;
+use crate::package::relationships::Target;
 use crate::workbook_writer::tests::{part, plain_sheet};
 use crate::{Limits, NewSheet, NewWorkbook, PackageReader};
 
@@ -33,14 +34,33 @@ fn picture(id: &str, layer: i32) -> Picture {
     .unwrap()
 }
 
-/// `image` is what its link `rId1` leads to.
+#[derive(Clone, Copy)]
+struct LinkedPart<'a> {
+    kind: &'a str,
+    name: &'a str,
+    content_type: &'a str,
+    bytes: &'a [u8],
+}
+
 fn kept(id: &str, layer: i32, xml: &str, image: Option<&[u8]>) -> KeptFrame {
+    let linked = image.map(|bytes| LinkedPart {
+        kind: "image",
+        name: "xl/media/image1.png",
+        content_type: "image/png",
+        bytes,
+    });
+    kept_with_part(id, layer, xml, linked)
+}
+
+/// `part` is what its link `rId1` leads to.
+fn kept_with_part(id: &str, layer: i32, xml: &str, part: Option<LinkedPart<'_>>) -> KeptFrame {
     let content = ContentId::of(xml.as_bytes()).to_text();
-    let (link, linked) = image.map_or_else(Default::default, |bytes| {
-        let image_id = ContentId::of(bytes).to_text();
+    let (link, linked) = part.map_or_else(Default::default, |own| {
+        let LinkedPart { kind, name, content_type, bytes } = own;
+        let part_id = ContentId::of(bytes).to_text();
         (
-            r#"{"id":"rId1","kind":"image","target":{"part":"xl/media/image1.png"}}"#.to_owned(),
-            format!(r#"{{"name":"xl/media/image1.png","contentType":"image/png","content":"{image_id}","links":[]}}"#),
+            format!(r#"{{"id":"rId1","kind":"{kind}","target":{{"part":"{name}"}}}}"#),
+            format!(r#"{{"name":"{name}","contentType":"{content_type}","content":"{part_id}","links":[]}}"#),
         )
     });
     from_json(&format!(
@@ -147,6 +167,52 @@ fn kept_frames_with_the_same_ids_stay_apart() {
         xml.contains(&format!("q:embed=\"{}\"", new_link.id)),
         "{xml}"
     );
+}
+
+/// Excel throws the whole drawing away when two frames lead to the same chart part.
+#[test]
+fn copies_of_a_chart_have_their_own_parts_and_a_diagram_keeps_its_links() {
+    let same = shape(2);
+    let chart = LinkedPart {
+        kind: "related/chart",
+        name: "xl/charts/chart1.xml",
+        content_type: "chart",
+        bytes: b"<chart/>",
+    };
+    let diagram = LinkedPart {
+        kind: "related/diagramData",
+        name: "xl/diagrams/data1.xml",
+        content_type: "diagram",
+        bytes: b"<diagram/>",
+    };
+    let drawn = DrawnObjects {
+        pictures: Vec::new(),
+        kept_frames: vec![
+            kept_with_part("k1", 0, &same, Some(chart)),
+            kept_with_part("k2", 1, &same, Some(chart)),
+            kept_with_part("k3", 2, &same, Some(diagram)),
+            kept_with_part("k4", 3, &same, Some(diagram)),
+        ],
+    };
+
+    let Saved { file, problems } = save(drawn, &[same.as_bytes(), chart.bytes, diagram.bytes]);
+
+    // The copy of the diagram.
+    assert_eq!(problems, [ProblemCode::DrawingNotSaved]);
+    let mut package = PackageReader::open(std::io::Cursor::new(&file), &Limits::default()).unwrap();
+    let links = package.relationships(DRAWING).unwrap();
+    let id_of = |name: &str| {
+        let target = Target::Part(name.to_owned());
+        let link = links.iter().find(|link| link.target == target);
+        link.unwrap_or_else(|| panic!("{name} in {links:?}"))
+            .id
+            .as_str()
+    };
+    let charts = ["xl/charts/chart1.xml", "xl/charts/chart1-2.xml"].map(id_of);
+    assert_eq!(id_of("xl/diagrams/data1.xml"), "rId1");
+    assert_ne!(charts[0], charts[1]);
+    assert!(!charts.contains(&"rId1"), "{charts:?}");
+    assert_eq!(links.len(), 3, "{links:?}");
 }
 
 #[test]
