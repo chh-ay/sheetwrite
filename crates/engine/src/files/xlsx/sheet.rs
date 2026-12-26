@@ -32,7 +32,7 @@ pub(super) struct LoadedSheet {
     cell_count: usize,
     /// Array formulas entered with Ctrl+Shift+Enter that fill several cells.
     old_arrays: Vec<CellKey>,
-    /// The array formulas that fill several cells or were saved as `#SPILL!`.
+    /// The array formulas that fill several cells, were saved as `#SPILL!` or have no result.
     spills: Vec<(CellKey, SavedSpill)>,
 }
 
@@ -40,6 +40,8 @@ pub(super) struct LoadedSheet {
 enum SavedSpill {
     Filled,
     Blocked,
+    /// By a program that doesn't calculate, so the file doesn't say which cells it fills.
+    NotCalculated,
 }
 
 impl std::fmt::Debug for LoadedSheet {
@@ -120,13 +122,15 @@ impl LoadedSheet {
         &self.old_arrays
     }
 
-    /// The formulas that filled their cells although an earlier one, saved as `#SPILL!`, may want
-    /// them too. Row by row is the order in which spills take cells without a mark.
+    /// The formulas that get their cells although an earlier one may want them too: that one was
+    /// saved as `#SPILL!`, or neither has a result, and then Excel lets the later one win. Row by
+    /// row is the order in which spills take cells without a mark.
     pub(super) fn spill_holders(&self) -> impl Iterator<Item = CellKey> + '_ {
         let spills = self.spills.iter();
-        let after_blocked = spills.skip_while(|(_, saved)| *saved == SavedSpill::Filled);
-        after_blocked
-            .filter(|(_, saved)| *saved == SavedSpill::Filled)
+        let after_first = spills.skip_while(|(_, saved)| *saved == SavedSpill::Filled);
+        after_first
+            .skip(1)
+            .filter(|(_, saved)| *saved != SavedSpill::Blocked)
             .map(|(at, _)| *at)
     }
 
@@ -291,6 +295,7 @@ impl LoadedSheet {
         let result = formula
             .saved()
             .filter(|value| !matches!(value, BlockCell::Blank));
+        let has_result = result.is_some();
         let saved = result.map(|value| {
             if let BlockCell::Text(text) = value {
                 SavedResult::Text(text.to_owned())
@@ -311,6 +316,8 @@ impl LoadedSheet {
                 self.spills.push((at, SavedSpill::Blocked));
             } else if !is_one_cell {
                 self.spills.push((at, SavedSpill::Filled));
+            } else if !has_result {
+                self.spills.push((at, SavedSpill::NotCalculated));
             } else {
                 // One value has no cell to fight over.
             }

@@ -115,8 +115,8 @@ function export_column(column: WasmColumn): QueryColumn {
     name: column.name,
     errorPool: column.takeErrorPool(),
     validity: column.takeValidity(),
-    errorRows: column.takeErrorRows(),
-    errorCodes: column.takeErrorCodes(),
+    errorRows: column.errorRows(),
+    errorCodes: column.errorCodes(),
   };
 
   switch (decodeType(column.columnType)) {

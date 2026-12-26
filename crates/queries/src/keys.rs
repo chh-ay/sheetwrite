@@ -3,7 +3,7 @@ use std::cmp::Ordering;
 use sheetwrite_document::QueryColumnIds;
 
 use crate::buffers::{at, flat_index, row_index};
-use crate::column::{compare, Batch, Value};
+use crate::column::{compare, Rows, Value};
 use crate::limits::Diagnostic;
 
 /// Composite keys compare left to right; null equals null and sorts before every other value.
@@ -14,8 +14,8 @@ use crate::limits::Diagnostic;
           Silicon, Bun)"
 )]
 pub(crate) fn compare_keys(
-    left: &Batch,
-    right: &Batch,
+    left: &Rows<'_>,
+    right: &Rows<'_>,
     left_keys: &[u32],
     right_keys: &[u32],
     left_row: u32,
@@ -35,13 +35,13 @@ pub(crate) fn compare_keys(
 }
 
 /// Error keys fail before sorting; row-id ties avoid a stable-sort scratch buffer.
-pub(crate) fn sorted_rows(batch: &Batch, keys: &[u32]) -> Result<Vec<u32>, Diagnostic> {
+pub(crate) fn sorted_rows(source: &Rows<'_>, keys: &[u32]) -> Result<Vec<u32>, Diagnostic> {
     for column in keys {
-        for row in 0..batch.row_count() {
-            if matches!(batch.value(row_index(*column)?, row)?, Value::Error(_)) {
+        for row in 0..source.count {
+            if matches!(source.value(row_index(*column)?, row)?, Value::Error(_)) {
                 return Err(Diagnostic {
                     column: Some(
-                        at(&batch.columns, row_index(*column)?)?
+                        at(source.columns, row_index(*column)?)?
                             .id()
                             .as_str()
                             .to_owned(),
@@ -53,12 +53,12 @@ pub(crate) fn sorted_rows(batch: &Batch, keys: &[u32]) -> Result<Vec<u32>, Diagn
         }
     }
 
-    let count = flat_index(batch.row_count())?;
+    let count = flat_index(source.count)?;
     let mut rows: Vec<u32> = (0..count).collect();
     let mut failure = None;
 
     rows.sort_unstable_by(|left, right| {
-        match compare_keys(batch, batch, keys, keys, *left, *right) {
+        match compare_keys(source, source, keys, keys, *left, *right) {
             Ok(order) => order.then_with(|| left.cmp(right)),
             Err(issue) => {
                 failure = Some(issue);
@@ -76,11 +76,11 @@ pub(crate) fn sorted_rows(batch: &Batch, keys: &[u32]) -> Result<Vec<u32>, Diagn
 
 /// The column index of each id, in order. An id listed twice is a `duplicate-column` error, so
 /// the output cannot hold two columns with one identity.
-pub(crate) fn indexes(batch: &Batch, ids: &QueryColumnIds) -> Result<Vec<u32>, Diagnostic> {
+pub(crate) fn indexes(rows: &Rows<'_>, ids: &QueryColumnIds) -> Result<Vec<u32>, Diagnostic> {
     let columns = ids
         .as_slice()
         .iter()
-        .map(|id| batch.column_index(id).and_then(flat_index))
+        .map(|id| rows.column_index(id).and_then(flat_index))
         .collect::<Result<Vec<_>, _>>()?;
     if columns
         .iter()

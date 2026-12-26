@@ -211,7 +211,7 @@ describe("PivotTable field buttons in the header", () => {
     dialog.querySelector<HTMLElement>(".sheetwrite-autofilter-ok")?.click();
 
     expect(grid.getPivots("report")[0]?.filters).toEqual([
-      { field: REGION, values: ["East", "West"] },
+      { field: REGION, only: ["East", "West"] },
     ]);
     expect(row_labels(grid)).toEqual(["East", "West", "Grand Total"]);
     expect(host.querySelector('[data-pivot][data-filtered="true"]')).not.toBeNull();
@@ -240,9 +240,7 @@ describe("PivotTable field buttons in the header", () => {
 
   // Excel: https://support.microsoft.com/en-us/office/filter-data-in-a-pivottable-cc1ed287-3a97-4e95-b377-ddfafe79fa8f
   it("shows a report filter above the pivot, whose dropdown keeps its field in the Filters area", async () => {
-    const { grid, host } = mount(
-      sales_pivot({ filters: [{ field: SEGMENT, values: ["Retail", "Online"] }] }),
-    );
+    const { grid, host } = mount(sales_pivot({ filters: [{ field: SEGMENT }] }));
     grid.setSelection({ kind: "cell", addr: { sheet: "report", row: 8, col: 6 } });
     expect([output(grid, 0, 0), output(grid, 0, 1), output(grid, 1, 0)]).toEqual([
       "Segment",
@@ -262,7 +260,7 @@ describe("PivotTable field buttons in the header", () => {
       .find((option) => option.textContent?.includes("Online"))
       ?.click();
     dialog.querySelector<HTMLElement>(".sheetwrite-autofilter-ok")?.click();
-    expect(grid.getPivots("report")[0]?.filters).toEqual([{ field: SEGMENT, values: ["Retail"] }]);
+    expect(grid.getPivots("report")[0]?.filters).toEqual([{ field: SEGMENT, only: ["Retail"] }]);
     expect(output(grid, 0, 1)).toBe("Retail");
     grid.setSelection({ kind: "cell", addr: { sheet: "report", row: 8, col: 6 } });
     expect(filtered()).toBe(1);

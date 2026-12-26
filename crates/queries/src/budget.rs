@@ -25,12 +25,7 @@ impl OutputBudget {
     /// Charges `value` first, so a cell over the budget never grows a payload buffer. A number that
     /// is not finite becomes a `conversion` error.
     pub(crate) fn push(&mut self, column: &mut Column, value: Value<'_>) -> Result<(), Diagnostic> {
-        let admitted = if matches!(value, Value::Number(number) if !number.is_finite()) {
-            Value::Error("conversion")
-        } else {
-            value
-        };
-
+        let admitted = value.or_conversion_error();
         self.admit(column.column_type(), admitted)?;
         column.push(admitted)
     }

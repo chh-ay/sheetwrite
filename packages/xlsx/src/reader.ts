@@ -21,6 +21,7 @@ import {
   hasExcelDataModel,
   readExcelDataModel,
   readExcelModelTables,
+  withoutLostRelationships,
 } from "./data-model.js";
 import { type ChartReader, readDrawings } from "./drawing-read.js";
 import { FALLBACK_DEFAULT_FONT } from "./format.js";
@@ -469,14 +470,7 @@ async function assemble_loaded(
     sheetIds: sheet_ids,
     resolvedMetadata: resolved_metadata,
     formatsFromType: formats_from_type,
-  } = buildWorkbookSheets(
-    source_sheets,
-    sheetwrite_metadata,
-    loaded.styles,
-    // Excel and others write this part, and Sheetwrite doesn't.
-    loaded.packageFile.archive.has("docProps/app.xml"),
-    context,
-  );
+  } = buildWorkbookSheets(source_sheets, sheetwrite_metadata, loaded.styles, context);
   const active_sheet = workbookActiveSheet(workbook_root, references, source_references, sheets);
   const native_named_ranges = parseNativeDefinedNames(
     workbook_root,
@@ -491,13 +485,14 @@ async function assemble_loaded(
 
   const calculation = workbookCalculation(workbook_root);
   const default_font = workbook_default_font(loaded.styles.defaultFont, metadata);
-  const { model: data_model, tables: model_tables } = await workbook_data_model(
+  const { model: read_model, tables: model_tables } = await workbook_data_model(
     loaded,
     metadata,
     sheets,
     context,
     read_options.preserveOpaqueParts !== false,
   );
+  const data_model = withoutLostRelationships(read_model, metadata?.sheets ?? [], sheets, context);
   const plain_style = loaded.styles.at(0).style;
   const snapshot: WorkbookSnapshot = {
     schemaVersion: 2,
@@ -534,6 +529,7 @@ async function assemble_loaded(
       snapshot,
       sheetParts: source_references.map((reference) => reference.relationship.target),
       metadata,
+      pivotsLeftOut: sheetwrite_metadata.pivotsLeftOut,
       cellsOf: (index) => {
         const place = source_sheets[index]?.place;
         return {

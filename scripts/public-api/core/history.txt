@@ -70,6 +70,7 @@ interface HistoryDiffCursor
     readonly row: number;
     readonly piece: number;
     readonly cell: number;
+    readonly removed: boolean;
   }
 
 interface HistoryDiffDetail
@@ -88,16 +89,38 @@ variable HistoryDiffFlag
     removed: 16;
   }>
 
+type HistoryDiffLines
+  export type HistoryDiffLines = {
+    readonly sheet: SheetId;
+  } & SheetLines;
+
 interface HistoryDiffPage
   export interface HistoryDiffPage {
     sheets: readonly HistoryDiffSheet[];
     workbook: readonly string[];
+    lines: readonly HistoryDiffLines[];
     sheetIds: readonly SheetId[];
     authors: readonly string[];
     cells: HistoryDiffCells;
     details: readonly HistoryDiffDetail[];
+    removedCells: HistoryDiffRemovedCells;
+    removedDetails: readonly HistoryDiffRemovedDetail[];
     logComplete: boolean;
     cursor?: HistoryDiffCursor;
+  }
+
+interface HistoryDiffRemovedCells
+  export interface HistoryDiffRemovedCells {
+    readonly sheet: Uint32Array;
+    readonly row: Uint32Array;
+    readonly col: Uint32Array;
+    readonly flags: Uint8Array;
+    readonly author: Uint32Array;
+  }
+
+interface HistoryDiffRemovedDetail
+  export interface HistoryDiffRemovedDetail {
+    before: HistoryDiffCell;
   }
 
 interface HistoryDiffRequest

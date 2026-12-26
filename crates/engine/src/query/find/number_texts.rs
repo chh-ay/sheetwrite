@@ -367,7 +367,7 @@ impl NumberTexts {
         column: usize,
         rows: Range<usize>,
     ) {
-        let base = column * data.cells.row_count();
+        let base = data.cells.column_start(column);
         let mut start = base + rows.start;
         let end = base + rows.end;
         while start < end {

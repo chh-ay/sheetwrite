@@ -2,12 +2,13 @@
 //! cells do.
 
 use sheetwrite_base::{Area, Axis, CellPos, LineShift, Lines, PartShift, Shift};
-use sheetwrite_document::{Change, ChangeRefusal, MadeBy, ObjectChanges, SheetArea, SheetId};
+use sheetwrite_document::{Change, ChangeRefusal, MadeBy, SheetArea, SheetId};
 
 use super::sorts_and_cuts::first_of;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::edits::undo_record::cell_at;
+use crate::store::objects::ObjectMove;
 use crate::store::CellStore;
 
 impl CellStore {
@@ -31,6 +32,7 @@ impl CellStore {
             })
         };
 
+        self.make_room_for(sheet, part, across)?;
         let last = self.last_line(sheet, axis);
         let last_used = |first| {
             let left = Lines::between(axis, first, last)?;
@@ -91,8 +93,45 @@ impl CellStore {
         });
         undo.extend(self.formulas_before(&losses)?);
 
-        let status = self.make_cell_move(&edit, &ObjectChanges::default(), made_by);
+        let last_cell = self.last_cell(sheet).ok_or(ChangeRefusal::NotMadeHere)?;
+        let objects = ObjectMove::ShiftPart(part, last_cell);
+        let status = self.make_cell_move(&edit, objects, made_by);
         self.finish_move(status, undo)
+    }
+
+    /// Content that is pushed past the last stored line would be lost, and a delete needs
+    /// lines that come up. A sheet that can't have more lines keeps those that it has.
+    fn make_room_for(
+        &mut self,
+        sheet: SheetHandle,
+        part: PartShift,
+        across: Area,
+    ) -> Result<(), ChangeRefusal> {
+        if self.sheets[sheet].cells.is_datasource_paged() {
+            return Ok(());
+        }
+
+        let axis = part.shift().axis();
+        let needed = match part.shift() {
+            LineShift::Insert(lines) => {
+                let behind = Lines::between(axis, lines.first(), self.last_line(sheet, axis));
+                let used = behind
+                    .and_then(|left| self.last_used_line(sheet, across.with_lines(left), axis));
+                used.unwrap_or(0).max(lines.last()) + lines.count()
+            }
+            LineShift::Remove(lines) => lines.last() + lines.count(),
+            LineShift::Move(_) => return Ok(()),
+        };
+        let Some(room) = Lines::between(axis, 0, needed.min(axis.length() - 1)) else {
+            return Ok(());
+        };
+
+        let end = across.with_lines(room).last();
+        let at = (
+            usize_from_u32(end.row.index()),
+            usize_from_u32(end.col.index()),
+        );
+        self.grow_to_hold(sheet, at).map_err(ChangeRefusal::NoRoom)
     }
 
     fn last_line(&self, sheet: SheetHandle, axis: Axis) -> u32 {
