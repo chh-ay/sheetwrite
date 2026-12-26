@@ -381,6 +381,25 @@ describe("history diff", () => {
     expect(page.removedDetails[at]?.before.value).toBe(value);
   });
 
+  it("lists the cells of a removed column when every column and a late row were removed", async () => {
+    // Wide enough that row 165 is past the first window of 65,536 cells.
+    const authority = await Authority.open({}, () =>
+      grid(170, 400, (row, col) => (row === col && row < 2 ? 7 : undefined)),
+    );
+    const start = await authority.save("Start");
+    await authority.commit("alice", [
+      { op: "addColumns", sheet: "data", at: 0, columns: [{ key: "n", header: "N", width: 80 }] },
+      { op: "removeColumns", sheet: "data", at: 1, count: 400 },
+      { op: "removeRows", sheet: "data", at: 165, count: 1 },
+    ]);
+    const end = await authority.save("End");
+
+    const { removedCells: removed } = await diff(authority, { from: start.id, to: end.id });
+
+    expect([...removed.row]).toEqual([0, 1]);
+    expect([...removed.col]).toEqual([0, 1]);
+  });
+
   it("names a moved row whose cells all stayed the same", async () => {
     const authority = await Authority.open();
     const start = await authority.save("Start");

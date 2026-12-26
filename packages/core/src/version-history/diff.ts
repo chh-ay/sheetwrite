@@ -723,12 +723,12 @@ function scan_changed(scan: SheetScan): HistoryDiffCursor | undefined {
   return undefined;
 }
 
-/** The rectangles of the earlier sheet whose rows or columns were removed. */
+/** The rectangles of the earlier sheet whose rows or columns were removed, by their first row. */
 export function removedRects(state: Tracking, earlier: SheetShape): Rect[] {
   const last_row = earlier.rowCount - 1;
   const last_col = earlier.colCount - 1;
 
-  return state.lines.flatMap((lines) => {
+  const rects = state.lines.flatMap((lines) => {
     if (lines.sheet !== earlier.id || lines.change !== "removed") {
       return [];
     }
@@ -739,6 +739,8 @@ export function removedRects(state: Tracking, earlier: SheetShape): Rect[] {
       ? [{ r0: first, c0: 0, r1: last, c1: last_col }]
       : [{ r0: 0, c0: first, r1: last_row, c1: last }];
   });
+
+  return rects.sort((left, right) => left.r0 - right.r0);
 }
 
 /** List the cells of removed rows and columns, window by window, until the page is full. */
@@ -750,8 +752,6 @@ function scan_removed(scan: SheetScan): HistoryDiffCursor | undefined {
     return undefined;
   }
 
-  // Rows come first, in order, and a removed column reaches every window.
-  const has_removed_columns = removed.some((rect) => rect.c0 > 0 || rect.c1 < earlier.colCount - 1);
   const step = window_rows(earlier.colCount);
   let next_rect = 0;
 
@@ -762,8 +762,9 @@ function scan_removed(scan: SheetScan): HistoryDiffCursor | undefined {
     while (next_rect < removed.length && (removed[next_rect]?.r1 ?? 0) < row0) {
       next_rect++;
     }
-    const reaches = (removed[next_rect]?.r0 ?? earlier.rowCount) < row0 + rows;
-    if (!has_removed_columns && !reaches) {
+    // A removed column reaches from the first row to the last, so it is never passed over.
+    const next_row = removed[next_rect]?.r0 ?? earlier.rowCount;
+    if (next_row >= row0 + rows) {
       continue;
     }
 
