@@ -36,7 +36,7 @@
     },
     {
       "file": "packages/core/src/grid.ts",
-      "lines": 7378,
+      "lines": 7384,
       "reason": "a grid restarts its workbook after the engine stopped"
     },
     {
