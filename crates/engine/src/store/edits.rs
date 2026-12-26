@@ -20,8 +20,8 @@ mod tried_values;
 mod typing;
 
 #[cfg(test)]
-mod confirmed_changes;
+pub(crate) mod confirmed_changes;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 #[cfg(test)]
 mod whole_store;

@@ -36,7 +36,7 @@ fn put_on_sheet(workbook: &mut Workbook, sheet_id: &str, object_type: &str, json
     workbook.make_confirmed(vec![change]).unwrap();
 }
 
-fn protect_sheet(workbook: &mut Workbook) {
+pub(super) fn protect_sheet(workbook: &mut Workbook) {
     let protection: SheetProtection = from_json("{}").unwrap();
     let on_sheet = DocumentChanges {
         settings: vec![(
