@@ -155,7 +155,8 @@ function check_rules_find_functions(graph: CallGraph, rules: FamilyRules): void 
     ].map((rule_text) => `${family}: ${rule_text}`),
   );
   if (stale.length > 0) {
-    throw new Error(`these rules in families.json match no function:\n${stale.join("\n")}`);
+    const lines = [...new Set(stale)].join("\n");
+    throw new Error(`these rules in families.json match no function:\n${lines}`);
   }
 }
 
