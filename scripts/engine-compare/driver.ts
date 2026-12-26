@@ -465,8 +465,9 @@ export class CaseDriver {
 
   private set_rules({ sheet, rules }: Extract<Step, { op: "rules" }>): void {
     const { handle, index } = this.sheet(sheet);
-    if ("setConditionalRules" in this.store) {
-      set_packed_rules(this.store as unknown as PackedRulesStore, handle, rules);
+    const older = this.store as object as Partial<PackedRulesStore>;
+    if (older.setConditionalRules) {
+      set_packed_rules(older as PackedRulesStore, handle, rules);
       return;
     }
 
@@ -1478,7 +1479,7 @@ function lost_cells(losses: Uint32Array | MoveLosses): Uint32Array {
 }
 
 function set_packed_rules(
-  store: PackedRulesStore,
+  older: PackedRulesStore,
   handle: number,
   rules: readonly ConditionalRule[],
 ): void {
@@ -1498,7 +1499,7 @@ function set_packed_rules(
     return { kind: 9, number: 0, text: "" };
   });
 
-  store.setConditionalRules(
+  older.setConditionalRules(
     handle,
     Uint8Array.from(packed, ({ kind }) => kind),
     Uint32Array.from(bounds),
