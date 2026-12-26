@@ -5,11 +5,13 @@
 use std::collections::BTreeMap;
 
 use sheetwrite_document::{
-    FiniteNumber, Pivot, PivotAggregation, PivotAxis, PivotBaseItem, PivotCollapsedItems,
-    PivotComparison, PivotDatePart, PivotField, PivotFieldFilter, PivotFieldId, PivotFieldLayout,
-    PivotFieldSource, PivotFieldSubtotals, PivotForm, PivotGrouping, PivotItems, PivotNumberRange,
-    PivotOwnText, PivotRank, PivotRankUnit, PivotShownAs, PivotSubtotals, PivotValueCondition,
-    PivotValueId, PivotValueSource, ScalarValue,
+    ComparedPivotItem, FiniteNumber, Pivot, PivotAggregation, PivotAxes, PivotAxis, PivotBaseItem,
+    PivotCalculation, PivotCollapsedItems, PivotComparison, PivotDateGroups, PivotDatePart,
+    PivotDateSpan, PivotField, PivotFieldFilter, PivotFieldId, PivotFieldLayout, PivotFieldSource,
+    PivotFieldSubtotals, PivotFieldSummary, PivotForm, PivotGroup, PivotGrouping, PivotItemName,
+    PivotItems, PivotNamedGroup, PivotNumberGroups, PivotNumberRange, PivotOwnText, PivotRank,
+    PivotRankUnit, PivotShownAs, PivotSort, PivotSubtotals, PivotValueCondition, PivotValueFilter,
+    PivotValueId, PivotValueSort, PivotValueSource, ScalarValue,
 };
 
 use super::{
@@ -70,10 +72,10 @@ impl<'p> Planner<'p> {
                 PivotFieldSource::CellsColumn(_)
                 | PivotFieldSource::TableColumn(_)
                 | PivotFieldSource::ModelColumn(_) => number_of(&field.source),
-                PivotFieldSource::Calculation(calculation) => {
+                PivotFieldSource::Calculation(PivotCalculation { name, formula }) => {
                     calculated.push(CalculatedField {
-                        name: calculation.name.as_str().to_owned(),
-                        formula: calculation.formula.as_str().to_owned(),
+                        name: name.as_str().to_owned(),
+                        formula: formula.as_str().to_owned(),
                     });
                     Some(CALC_FIELD_BASE + calculated.len() - 1)
                 }
@@ -86,17 +88,17 @@ impl<'p> Planner<'p> {
         // A group can stand before the column that it groups.
         let mut groups = Vec::new();
         for field in fields {
-            let PivotFieldSource::Group(group) = &field.source else {
+            let PivotFieldSource::Group(PivotGroup { field_id, grouping }) = &field.source else {
                 continue;
             };
-            let Some(&base) = numbers.get(&group.field_id) else {
+            let Some(&base) = numbers.get(field_id) else {
                 continue;
             };
 
             numbers.insert(&field.id, GROUP_FIELD_BASE + groups.len());
             // GETPIVOTDATA and "Sum of …" find a group by its own name, not by a caption.
             let name = field.caption.as_ref().map(|text| text.as_str().to_owned());
-            groups.push(FieldGroup::new(base, name, group_rule(&group.grouping)));
+            groups.push(FieldGroup::new(base, name, group_rule(grouping)));
         }
 
         let on_axis = |axis: &PivotAxis| -> Vec<&PivotField> {
@@ -104,7 +106,12 @@ impl<'p> Planner<'p> {
             let planned = ids.filter(|id| numbers.contains_key(id));
             planned.filter_map(|id| pivot.fields.get(id)).collect()
         };
-        let (rows, columns) = (on_axis(&pivot.axes.rows), on_axis(&pivot.axes.columns));
+        let PivotAxes {
+            report_filters: _, // in `options`
+            rows,
+            columns,
+        } = &pivot.axes;
+        let (planned_rows, planned_columns) = (on_axis(rows), on_axis(columns));
 
         let is_planned = |source: &PivotValueSource| match source {
             PivotValueSource::Field(summary) => numbers.contains_key(&summary.field_id),
@@ -122,8 +129,8 @@ impl<'p> Planner<'p> {
             numbers,
             groups,
             calculated,
-            rows,
-            columns,
+            rows: planned_rows,
+            columns: planned_columns,
             slots,
         }
     }
@@ -173,13 +180,14 @@ impl<'p> Planner<'p> {
                 .as_ref()
                 .map(|kept| PivotFilter::new(field, items(kept)));
             planned.by_item.extend(by_item);
-            planned
-                .by_date
-                .extend(kept_dates.as_ref().map(|span| DateFilter {
+            let by_date = kept_dates
+                .as_ref()
+                .map(|PivotDateSpan { first, last }| DateFilter {
                     field,
-                    start: f64::from(span.first.get()),
-                    end: f64::from(span.last.get()),
-                }));
+                    start: f64::from(first.get()),
+                    end: f64::from(last.get()),
+                });
+            planned.by_date.extend(by_date);
 
             // The others filter items, which only a field on an axis has.
             if self.level_of(field_id).is_none() {
@@ -188,13 +196,18 @@ impl<'p> Planner<'p> {
             if let Some(condition) = by_label {
                 planned.by_label.push(LabelFilter::new(field, condition)?);
             }
-            planned.by_value.extend(by_value.as_ref().and_then(|own| {
-                Some(ValueFilter {
+            if let Some(PivotValueFilter {
+                value_id,
+                condition,
+            }) = by_value
+            {
+                let found = self.slots.get(value_id);
+                planned.by_value.extend(found.map(|&slot| ValueFilter {
                     field,
-                    slot: *self.slots.get(&own.value_id)?,
-                    rule: value_rule(&own.condition),
-                })
-            }));
+                    slot,
+                    rule: value_rule(condition),
+                }));
+            }
         }
 
         Ok(planned)
@@ -228,7 +241,11 @@ impl<'p> Planner<'p> {
             caption,
         } = value;
         let name = caption.as_ref().map(|text| text.as_str().to_owned());
-        let summary = match source {
+        let PivotFieldSummary {
+            field_id,
+            aggregation,
+            shown_as,
+        } = match source {
             PivotValueSource::Field(summary) => summary,
             PivotValueSource::Measure(id) => {
                 return Some(PivotValue {
@@ -241,28 +258,30 @@ impl<'p> Planner<'p> {
             }
         };
 
-        let field = *self.numbers.get(&summary.field_id)?;
-        let aggregation = if field >= CALC_FIELD_BASE {
-            Aggregation::Sum
-        } else {
-            aggregation_of(summary.aggregation)
-        };
-        let shown_as = summary.shown_as.as_ref();
+        let field = *self.numbers.get(field_id)?;
+        let is_calculated = field >= CALC_FIELD_BASE;
+        let shown = shown_as.as_ref();
 
         Some(PivotValue {
             field,
-            aggregation,
+            aggregation: if is_calculated {
+                Aggregation::Sum
+            } else {
+                aggregation_of(*aggregation)
+            },
             name,
             measure: None,
-            show_as: shown_as.map(|shown| Box::new(self.show_as(shown))),
+            show_as: shown.map(|shown_as| Box::new(self.show_as(shown_as))),
         })
     }
 
     fn show_as(&self, shown: &PivotShownAs) -> ShowAs {
-        let compared = |base: &PivotBaseItem| BaseRef {
-            base: self.level_of(&base.field_id),
-            item: match &base.item {
-                PivotComparison::Item(item) => BaseItem::Item(value_of(&item.value)),
+        let compared = |PivotBaseItem { field_id, item }: &PivotBaseItem| BaseRef {
+            base: self.level_of(field_id),
+            item: match item {
+                PivotComparison::Item(ComparedPivotItem { value }) => {
+                    BaseItem::Item(value_of(value))
+                }
                 PivotComparison::Previous(_) => BaseItem::Previous,
                 PivotComparison::Next(_) => BaseItem::Next,
             },
@@ -293,19 +312,22 @@ impl<'p> Planner<'p> {
         axes.into_iter()
             .flat_map(|(on_rows, fields)| {
                 fields.iter().enumerate().filter_map(move |(level, field)| {
-                    let sort = field.sort.as_ref()?;
-                    let by_value = sort.by_value.as_ref()?;
+                    let PivotSort {
+                        is_descending,
+                        by_value,
+                    } = field.sort.as_ref()?;
+                    let PivotValueSort {
+                        value_id,
+                        other_axis_item,
+                    } = by_value.as_ref()?;
+                    let slot = *self.slots.get(value_id)?;
 
                     Some(ValueSort {
                         on_rows,
                         level,
-                        slot: *self.slots.get(&by_value.value_id)?,
-                        path: by_value
-                            .other_axis_item
-                            .as_ref()
-                            .map(items)
-                            .unwrap_or_default(),
-                        descending: sort.is_descending,
+                        slot,
+                        path: other_axis_item.as_ref().map(items).unwrap_or_default(),
+                        descending: *is_descending,
                     })
                 })
             })
@@ -459,11 +481,13 @@ fn add_field_options(options: &mut OutputOptions, field: &PivotField, number: us
     options.field_names.extend(named.map(|name| (number, name)));
 
     let names = item_names.iter().flat_map(|names| names.as_slice());
-    options.item_names.extend(names.map(|named| ItemName {
-        field: number,
-        item: value_of(&named.item),
-        name: named.name.as_str().to_owned(),
-    }));
+    options
+        .item_names
+        .extend(names.map(|PivotItemName { item, name }| ItemName {
+            field: number,
+            item: value_of(item),
+            name: name.as_str().to_owned(),
+        }));
 
     let collapsing = collapsed_items.as_ref();
     options.collapsed.extend(collapsing.map(|collapsed| {
@@ -538,8 +562,13 @@ fn group_rule(grouping: &PivotGrouping) -> GroupRule {
     };
 
     match grouping {
-        PivotGrouping::Dates(dates) => GroupRule::Dates {
-            part: match dates.part {
+        PivotGrouping::Dates(PivotDateGroups {
+            part,
+            day_count,
+            start,
+            end,
+        }) => GroupRule::Dates {
+            part: match part {
                 PivotDatePart::Year => DatePart::Years,
                 PivotDatePart::Quarter => DatePart::Quarters,
                 PivotDatePart::Month => DatePart::Months,
@@ -548,20 +577,20 @@ fn group_rule(grouping: &PivotGrouping) -> GroupRule {
                 PivotDatePart::Minute => DatePart::Minutes,
                 PivotDatePart::Second => DatePart::Seconds,
             },
-            days: dates.day_count.map_or(1, |count| u32::from(count.get())),
-            bounds: bounds(dates.start, dates.end),
+            days: day_count.map_or(1, |count| u32::from(count.get())),
+            bounds: bounds(*start, *end),
         },
-        PivotGrouping::Numbers(numbers) => GroupRule::Numbers {
-            by: numbers.width.get(),
-            bounds: bounds(numbers.start, numbers.end),
+        PivotGrouping::Numbers(PivotNumberGroups { width, start, end }) => GroupRule::Numbers {
+            by: width.get(),
+            bounds: bounds(*start, *end),
         },
         PivotGrouping::Items(named) => {
             let groups = named.as_slice().iter();
             GroupRule::Items(
                 groups
-                    .map(|group| ItemGroup {
-                        name: group.name.as_str().into(),
-                        items: items(&group.items),
+                    .map(|PivotNamedGroup { name, items: own }| ItemGroup {
+                        name: name.as_str().into(),
+                        items: items(own),
                     })
                     .collect(),
             )
@@ -571,18 +600,18 @@ fn group_rule(grouping: &PivotGrouping) -> GroupRule {
 
 fn value_rule(condition: &PivotValueCondition) -> ValueRule {
     // Excel takes the two ends in any order.
-    let ends = |range: &PivotNumberRange| {
-        let (from, to) = (range.from.get(), range.to.get());
-        (from.min(to), from.max(to))
+    let ends = |PivotNumberRange { from, to }: &PivotNumberRange| {
+        let (one, other) = (from.get(), to.get());
+        (one.min(other), one.max(other))
     };
-    let top = |bottom: bool, rank: &PivotRank| ValueRule::Top {
+    let top = |bottom: bool, PivotRank { amount, unit }: &PivotRank| ValueRule::Top {
         bottom,
-        by: match rank.unit {
+        by: match unit {
             PivotRankUnit::Item => TopBy::Items,
             PivotRankUnit::Percent => TopBy::Percent,
             PivotRankUnit::Sum => TopBy::Sum,
         },
-        count: rank.amount.get(),
+        count: amount.get(),
     };
 
     match condition {
