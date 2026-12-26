@@ -28,6 +28,7 @@ import { parseTables, parseSortState } from "./reader-tables.js";
 import type { ParsedSheet, WorkbookSheetReference, ReaderResourceUsage } from "./reader-types.js";
 import { readerFailure, parseRange } from "./reader-values.js";
 import { assertResource, emitWarning, type XlsxCodecContext } from "./resources.js";
+import { roomFor, type SheetRoom, roomWithin } from "./sheet-room.js";
 import { ParsedStyles } from "./styles.js";
 import { assertXmlRoot, parseXml, xmlAttribute, xmlBoolean, xmlChild, xmlChildren } from "./xml.js";
 
@@ -85,7 +86,7 @@ interface SheetRows {
   readonly rowMeta: RowMeta;
   readonly outlineLevels: ReadonlyMap<number, number>;
   readonly collapsedRows: ReadonlySet<number>;
-  /** The last row that the file sets anything for, or -1. */
+  /** The last row with a setting that is kept, or -1. */
   readonly maxRow: number;
 }
 
@@ -96,8 +97,11 @@ function sheet_rows(runs: readonly XlsxRowRun[], context: XlsxCodecContext): She
   let max_row = -1;
   for (const run of runs) {
     assertResource(context, "maxRowsPerSheet", run.last + 1);
-    max_row = Math.max(max_row, run.last);
     const has_height = run.hasOwnHeight && run.height !== undefined && run.height > 0;
+    // LibreOffice names the sheet's last row for its usual height alone.
+    if (!has_height && !run.isHidden && run.outlineLevel === 0 && !run.isCollapsed) continue;
+
+    max_row = Math.max(max_row, run.last);
     for (let row = run.first; row <= run.last; row++) {
       if (run.outlineLevel > 0) outline_levels.set(row, run.outlineLevel);
       if (run.isCollapsed) collapsed_rows.add(row);
@@ -118,6 +122,52 @@ function sheet_rows(runs: readonly XlsxRowRun[], context: XlsxCodecContext): She
     collapsedRows: collapsed_rows,
     maxRow: max_row,
   };
+}
+
+const NO_ROOM: SheetRoom = { rows: 0, columns: 0 };
+
+const room_to = ({ r1, c1 }: CellRect): SheetRoom => ({ rows: r1 + 1, columns: c1 + 1 });
+
+interface PlacedRange {
+  readonly start: CellPlace;
+  readonly end: CellPlace;
+}
+
+interface CellPlace {
+  readonly row: number;
+  readonly col: number;
+}
+
+/** The areas of a rule, a list or a link: `ranges` are further ones after `range`. */
+interface Placed {
+  readonly range: PlacedRange;
+  readonly ranges?: readonly PlacedRange[];
+}
+
+const areas_of = ({ range, ranges = [] }: Placed): PlacedRange[] => [range, ...ranges];
+
+/**
+ * The part of each that lies in `room`. The formulas of a rule belong to the first cell of its
+ * `range`, so a rule that starts past the room is left out.
+ */
+function within_room<Kind extends Placed>(
+  all: readonly Kind[],
+  { rows, columns }: SheetRoom,
+): Kind[] {
+  const is_whole = ({ end }: PlacedRange) => end.row < rows && end.col < columns;
+  const starts_inside = ({ start }: PlacedRange) => start.row < rows && start.col < columns;
+  const cut = <Area extends PlacedRange>(area: Area): Area => ({
+    ...area,
+    end: { row: Math.min(area.end.row, rows - 1), col: Math.min(area.end.col, columns - 1) },
+  });
+
+  return all.flatMap((placed) => {
+    if (areas_of(placed).every(is_whole)) return [placed];
+    if (!starts_inside(placed.range)) return [];
+
+    const more = placed.ranges?.filter(starts_inside).map(cut);
+    return [{ ...placed, range: cut(placed.range), ...(more ? { ranges: more } : {}) }];
+  });
 }
 
 /** What a sheet holds beside its cells, which `cells` has already read. */
@@ -143,8 +193,7 @@ export function parseSheet(
   } = sheet_rows(cells.rowRuns(place), context);
   const cell_count = cells.cellCounts()[place] ?? 0;
   const size = cell_count === 0 ? undefined : cells.sheetSizes()[place];
-  let max_row = Math.max(row_maximum, (size?.rows ?? 0) - 1);
-  let max_col = (size?.columns ?? 0) - 1;
+  let content: SheetRoom = { rows: size?.rows ?? 0, columns: size?.columns ?? 0 };
   const values_in = (area: CellRect) => valueCells(cells, place, area, styles);
   warnOldArrays(cells, place, reference.name, context);
 
@@ -157,16 +206,13 @@ export function parseSheet(
     },
     "ref",
   );
-  if (dimension) {
-    const range = parseRange(dimension);
-    assertResource(context, "maxRowsPerSheet", range.r1 + 1);
-    assertResource(context, "maxColumnsPerSheet", range.c1 + 1);
-    max_row = Math.max(max_row, range.r1);
-    max_col = Math.max(max_col, range.c1);
-  }
+  const claimed = dimension ? room_to(parseRange(dimension)) : NO_ROOM;
+  assertResource(context, "maxRowsPerSheet", claimed.rows);
+  assertResource(context, "maxColumnsPerSheet", claimed.columns);
 
   const columns = parseColumns(root, styles, context, reference.relationship.target);
-  for (const index of columns.keys()) max_col = Math.max(max_col, index);
+  let set_columns = 0;
+  for (const index of columns.keys()) set_columns = Math.max(set_columns, index + 1);
   const merge_collection = xmlChild(root, "mergeCells");
   const merge_elements = merge_collection ? xmlChildren(merge_collection, "mergeCell") : [];
   usage.merges += merge_elements.length;
@@ -175,12 +221,11 @@ export function parseSheet(
     const value = xmlAttribute(merge, "ref");
     if (!value) return readerFailure(`merge in ${reference.name} has no range`);
     const parsed = parseRange(value);
-    max_row = Math.max(max_row, parsed.r1);
-    max_col = Math.max(max_col, parsed.c1);
+    content = roomFor(content, room_to(parsed));
     return parsed;
   });
-  assertResource(context, "maxRowsPerSheet", max_row + 1);
-  assertResource(context, "maxColumnsPerSheet", max_col + 1);
+  assertResource(context, "maxRowsPerSheet", content.rows);
+  assertResource(context, "maxColumnsPerSheet", content.columns);
 
   const auto_filter = parseAutoFilter(root, context, reference.name);
 
@@ -307,16 +352,14 @@ export function parseSheet(
     if (display.length > MAX_HYPERLINK_DISPLAY_LENGTH) continue;
     hyperlinks[index] = { ...hyperlink, display };
   }
-  for (const hyperlink of hyperlinks) {
-    max_row = Math.max(max_row, hyperlink.range.end.row);
-    max_col = Math.max(max_col, hyperlink.range.end.col);
+  let ruled = NO_ROOM;
+  for (const placed of [...hyperlinks, ...conditional_formats, ...validations]) {
+    for (const { end } of areas_of(placed)) {
+      ruled = roomFor(ruled, { rows: end.row + 1, columns: end.col + 1 });
+    }
   }
-  for (const rule of [...conditional_formats, ...validations]) {
-    max_row = Math.max(max_row, rule.range.end.row);
-    max_col = Math.max(max_col, rule.range.end.col);
-  }
-  assertResource(context, "maxRowsPerSheet", max_row + 1);
-  assertResource(context, "maxColumnsPerSheet", max_col + 1);
+  assertResource(context, "maxRowsPerSheet", ruled.rows);
+  assertResource(context, "maxColumnsPerSheet", ruled.columns);
 
   const comments = parseComments(
     packageFile,
@@ -325,6 +368,28 @@ export function parseSheet(
     context,
   );
   const tables = parseTables(packageFile, root, relationships, reference.name, context, styles);
+  for (const { range } of tables) {
+    content = roomFor(content, { rows: range.end.row + 1, columns: range.end.col + 1 });
+  }
+
+  // Excel freezes panes past the used range, as on an empty sheet with its top row frozen.
+  content = roomFor(content, { rows: frozen_rows, columns: Math.max(1, frozen_cols) });
+  const wanted = [ruled, { rows: 0, columns: set_columns }, { rows: row_maximum + 1, columns: 0 }];
+  let room = content;
+  for (const lines of wanted) room = roomWithin(room, lines, context);
+  const all = wanted.reduce(roomFor, content);
+  if (room.rows < all.rows || room.columns < all.columns) {
+    emitWarning(context, {
+      code: "unsupported-feature",
+      message: `The sheet has room for ${room.rows} rows and ${room.columns} columns. Sizes, formats and rules of empty cells after them were left out`,
+      sheet: reference.name,
+    });
+  }
+  // The file's own claim can be wrong, so it never costs anything else its place.
+  const with_claimed = roomWithin(room, claimed, context);
+  if (with_claimed.rows >= claimed.rows && with_claimed.columns >= claimed.columns) {
+    room = with_claimed;
+  }
   // Excel stores the rows an AutoFilter hides, the sheet's or a table's, as
   // hidden rows; a table's filters only its data rows, below the header.
   const filter_ranges: CellRect[] = tables.flatMap((table) =>
@@ -344,12 +409,15 @@ export function parseSheet(
       : [],
   );
   if (auto_filter && auto_filter.columns.length > 0) filter_ranges.push(auto_filter.range);
+  const has_row = (row: number) => row < room.rows;
+  const kept_row_meta = row_meta.filter(([row]) => has_row(row));
   const shown_row_meta =
-    filter_ranges.length > 0 ? rowMetaShownByFilter(row_meta, filter_ranges) : row_meta;
+    filter_ranges.length > 0 ? rowMetaShownByFilter(kept_row_meta, filter_ranges) : kept_row_meta;
   const hidden_outline_rows = new Set(
     shown_row_meta.filter(([, metadata]) => metadata.hidden).map(([row]) => row),
   );
-  const row_groups = outline_row_groups(outline_levels, collapsed_rows, hidden_outline_rows);
+  const kept_levels = new Map([...outline_levels].filter(([row]) => has_row(row)));
+  const row_groups = outline_row_groups(kept_levels, collapsed_rows, hidden_outline_rows);
   for (const relationship of relationships) {
     if (
       ["comments", "vmlDrawing", "hyperlink", "table"].some((kind) =>
@@ -378,9 +446,8 @@ export function parseSheet(
     place,
     cellCount: cell_count,
     valuesIn: values_in,
-    // Excel freezes panes past the used range, as on an empty sheet with its top row frozen.
-    rowCount: Math.max(0, max_row + 1, frozen_rows),
-    columnCount: Math.max(1, max_col + 1, frozen_cols),
+    rowCount: room.rows,
+    columnCount: room.columns,
     columns,
     rowMeta: shown_row_meta,
     merges,
@@ -392,12 +459,12 @@ export function parseSheet(
     ...(right_to_left ? { rightToLeft: true } : {}),
     ...(split ? { split } : {}),
     ...(tab_color ? { tabColor: tab_color } : {}),
-    validations,
-    conditionalFormats: conditional_formats,
+    validations: within_room(validations, room),
+    conditionalFormats: within_room(conditional_formats, room),
     ...(sort_state ? { sortState: sort_state } : {}),
     ...(auto_filter ? { autoFilter: auto_filter } : {}),
     notes: comments.comments,
-    hyperlinks,
+    hyperlinks: within_room(hyperlinks, room),
     hasUnsupportedValidation: Boolean(validation_collection && validations.length === 0),
     tables,
     hasConditionalFormatting: hasConditionalFormats(root),
