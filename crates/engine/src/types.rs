@@ -46,7 +46,7 @@ pub(crate) const RANGE_CELL_LIMIT: u64 = 4 * crate::calc::SHEET_ROWS as u64;
 /// parser.
 pub(crate) const MAX_FUNCTION_ARGS: usize = 255;
 
-pub type CellKey = (u32, u32);
+pub(crate) type CellKey = (u32, u32);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct AbsCellKey {

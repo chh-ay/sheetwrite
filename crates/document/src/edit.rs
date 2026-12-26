@@ -27,7 +27,7 @@ pub use edits::workbook::{
     CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook, LockState,
     NoOrder, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells, UndoList,
 };
-pub use moved_cells::{AfterMove, MadeBy, MoveRefusal, MovedCells};
+pub use moved_cells::{MadeBy, MovedCells};
 pub use undo_steps::kept_cells::{FormulaFollow, KeptCells, KeptContent, KeptPiece, WrittenAs};
 pub use undo_steps::others_cells::OthersCells;
 pub use undo_steps::{

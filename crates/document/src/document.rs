@@ -97,7 +97,7 @@ impl MovedObjects {
 }
 
 /// The tabs change before the objects, as in [`DocumentChanges`].
-pub type TabAndObjectChanges = (Vec<TabChange>, ObjectChanges);
+pub(crate) type TabAndObjectChanges = (Vec<TabChange>, ObjectChanges);
 
 impl From<ObjectChanges> for DocumentChanges {
     fn from(objects: ObjectChanges) -> Self {

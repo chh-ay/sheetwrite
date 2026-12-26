@@ -8,9 +8,7 @@ mod line_origins;
 mod test_blocks;
 mod writers;
 
-pub use compare::Difference;
-pub use compare::Presence;
-pub use compare::Window;
+pub use compare::{Difference, Presence, Window};
 pub use line_origins::KeptLines;
 pub use writers::Writer;
 

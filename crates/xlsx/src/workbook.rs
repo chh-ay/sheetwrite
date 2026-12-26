@@ -34,7 +34,7 @@ const RELATIONSHIPS: [&str; 3] = [
     "http://schemas.microsoft.com/office/2017/06/relationships/",
 ];
 
-pub type PartSheetReader<'a, F> = SheetReader<'a, PartReader<'a, F>>;
+pub(crate) type PartSheetReader<'a, F> = SheetReader<'a, PartReader<'a, F>>;
 
 /// An open workbook. Everything but the cells is read; the cells follow one sheet at a time, in
 /// any order.

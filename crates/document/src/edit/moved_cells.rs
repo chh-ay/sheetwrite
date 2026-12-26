@@ -171,7 +171,7 @@ pub(crate) struct CutBetweenSheets<'a> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MoveRefusal {
+pub(crate) enum MoveRefusal {
     /// Only a part of a merge would move.
     Torn,
     /// Excel asks for whole rows of a table, or for the whole table.
@@ -188,7 +188,7 @@ pub enum MoveRefusal {
 /// What becomes of an object, or of its cells, when cells move.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[must_use]
-pub enum AfterMove<T> {
+pub(crate) enum AfterMove<T> {
     Same,
     Changed {
         /// `None` when nothing is left there.

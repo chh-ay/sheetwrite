@@ -26,7 +26,7 @@ const COMMA: u8 = b',';
 
 /// ASCII, so that it never splits a UTF-8 character.
 #[must_use]
-pub const fn is_delimiter(delimiter: u8) -> bool {
+pub(crate) const fn is_delimiter(delimiter: u8) -> bool {
     delimiter.is_ascii() && !matches!(delimiter, 0 | QUOTE | LINE_FEED | CARRIAGE_RETURN)
 }
 

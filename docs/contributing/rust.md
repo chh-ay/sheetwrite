@@ -54,11 +54,19 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   lists the crates each crate may depend on, and which crates may use a
   JavaScript binding such as `wasm-bindgen`. A new crate adds its row. Inside a
   crate, modules that depend on each other in a circle can't be read, tested or
-  replaced alone, so a cycle may only shrink. `scripts/rust-module-cycles.json`
+  replaced alone, so a cycle may only shrink. In a public folder such as `sheet`,
+  each part (`pub(crate) mod`) counts as a module. `scripts/rust-module-cycles.json`
   lists today's cycles and who uses whom in them. The check names the lines
   that pull another module in, or that add a use between two modules already
   there. Pass what a lower module needs into it instead of naming the higher one.
   After a batch of merges, `--update` records the cycles that became smaller.
+- **The front door of a crate is `lib.rs`.** In `document` it names the subjects,
+  such as `sheet` or `chart`, each with one line of what it is, and a type is
+  imported from its subject: `sheetwrite_document::chart::Chart`. A subject's own
+  file hands out what its parts have. The compiler can't tell there whether an
+  item is public without need, so `pub` means that every crate may use it, and
+  everything else is `pub(crate)`. The other crates have one braced `pub use` for
+  each module, with only what a caller outside needs.
 - **Spelling and dependencies.** The same check runs `typos` over the crate
   sources (`.typos.toml` lists the Excel function names it would flag) and
   `cargo deny` for the licenses, bans and sources of every dependency
@@ -75,9 +83,8 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   code (the check lists the files over it) and may not pass 1,500. Tests live
   in a sibling `tests.rs` or `<module>_tests.rs`, and a test file may not pass
   1,000 lines. A module with two or more `x_*.rs` parts beside `x.rs` moves
-  into an `x/` folder, and each `pub use` re-exports one item, so `mod` and
-  `pub use` lists read one sorted item per line. A function of 25 or more lines
-  has a blank line between its steps, unless its body is a single expression.
+  into an `x/` folder. A function of 25 or more lines has a blank line between
+  its steps, unless its body is a single expression.
   The files that broke these
   rules when they were adopted are listed in
   `scripts/rust-shape-exceptions.json`. Its entries only shrink: `--update`

@@ -57,7 +57,7 @@ pub struct CustomCallOrigin {
     pub cell: Option<CellKey>,
 }
 
-pub type CustomImplementation = Rc<dyn Fn(&[CustomArgument], CustomCallOrigin) -> Value>;
+pub(crate) type CustomImplementation = Rc<dyn Fn(&[CustomArgument], CustomCallOrigin) -> Value>;
 
 pub struct CustomFunction {
     pub implementation: CustomImplementation,

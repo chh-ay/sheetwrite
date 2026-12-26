@@ -29,7 +29,7 @@ pub enum JsonKind {
     Object,
 }
 
-pub type NextKey<'a> = Option<Cow<'a, str>>;
+pub(crate) type NextKey<'a> = Option<Cow<'a, str>>;
 
 #[derive(Clone, Debug)]
 pub struct JsonReader<'a> {
