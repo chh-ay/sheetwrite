@@ -86,18 +86,13 @@ fn insert(
         Some(index) => sheets.get(index)?.raw().cast_signed(),
     };
 
-    let range = parse(&name.formula).ok().and_then(|ast| fixed_range(&ast));
-    if let Some(FixedRange { sheet, corners }) = range {
-        // A range past the sheet's last cell stays a formula, so that it doesn't make the sheet
-        // larger.
-        let handle = store.sheet_called(&sheet);
-        let id = handle.and_then(|on| {
-            let sheet = on.raw();
-            insert_as(shown, scope, NameTarget::Range { sheet, corners }, store)
-        });
-        if id.is_some() {
-            return id;
-        }
+    let parsed = parse(&name.formula).ok();
+    let range = parsed.as_ref().and_then(fixed_range).and_then(|fixed| {
+        let sheet = store.sheet_called(fixed.sheet)?;
+        insert_range(shown, scope, sheet, fixed.corners, store)
+    });
+    if range.is_some() {
+        return range;
     }
 
     let linked = links.spell(&name.formula);
@@ -109,6 +104,19 @@ fn insert(
     let spelled = formula_from_file(text, "");
     let source = format!("={}", spelled.as_deref().unwrap_or(text));
     insert_as(shown, scope, NameTarget::Formula(&source), store)
+}
+
+/// `None` also for a range past the sheet's last cell. As a formula, such a name keeps its range
+/// without making the sheet larger.
+pub(super) fn insert_range(
+    name: &str,
+    scope: i32,
+    sheet: SheetHandle,
+    corners: [usize; 4],
+    store: &mut CellStore,
+) -> Option<NameId> {
+    let sheet = sheet.raw();
+    insert_as(name, scope, NameTarget::Range { sheet, corners }, store)
 }
 
 /// Inserts one name; `None` when the workbook can't take it.
@@ -127,13 +135,15 @@ pub(super) fn insert_as(
 }
 
 /// A reference such as `Sheet1!$A$1:$B$2`.
-pub(super) struct FixedRange {
-    pub(super) sheet: String,
+pub(super) struct FixedRange<'a> {
+    pub(super) sheet: &'a str,
+    /// The part after the sheet.
+    pub(super) cells: &'a Ast,
     /// The first row and column, then the last ones.
     pub(super) corners: [usize; 4],
 }
 
-pub(super) fn fixed_range(ast: &Ast) -> Option<FixedRange> {
+pub(super) fn fixed_range(ast: &Ast) -> Option<FixedRange<'_>> {
     let Ast::Detached(reference) = ast else {
         return None;
     };
@@ -150,7 +160,8 @@ pub(super) fn fixed_range(ast: &Ast) -> Option<FixedRange> {
     };
 
     is_fixed(flags).then(|| FixedRange {
-        sheet: reference.sheet.name.clone(),
+        sheet: &reference.sheet.name,
+        cells: &reference.target,
         corners: corners.map(usize_from_u32),
     })
 }

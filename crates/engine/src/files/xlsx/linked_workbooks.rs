@@ -4,10 +4,10 @@ use rustc_hash::FxHashSet;
 use sheetwrite_document::{FileProblems, ProblemCode};
 use sheetwrite_xlsx::{LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook};
 
-use super::names::{fixed_range, insert_as, report_name, FixedRange};
+use super::names::{fixed_range, insert_as, insert_range, report_name, FixedRange};
 use super::sheet_size::SheetSize;
 use super::{cell_values, ImportError};
-use crate::calc::{parse, NameId};
+use crate::calc::{parse, write_ast, write_sheet_name, NameId};
 use crate::cells::MAX_DENSE_CELLS;
 use crate::formula_xlsx::renamed_workbooks;
 use crate::sheet_handle::SheetHandle;
@@ -180,23 +180,22 @@ impl Linked {
         );
 
         // The file keeps values only for cells, so a name of anything else can't be calculated.
+        let parsed = parse(&name.formula).ok()?;
         let FixedRange {
-            sheet: saved_sheet,
-            corners: saved,
-        } = fixed_range(&parse(&name.formula).ok()?)?;
-        let [first_row, first_column, last_row, last_column] = saved;
-        let handle = store.sheet_called(&format!("[{}]{saved_sheet}", self.name))?;
+            sheet,
+            cells,
+            corners,
+        } = fixed_range(&parsed)?;
+        let linked_sheet = format!("[{}]{sheet}", self.name);
+        let handle = store.sheet_called(&linked_sheet)?;
 
-        // Cells past the last one with a value are blank.
-        let cells = &store.sheets[handle].cells;
-        let corners = [
-            first_row,
-            first_column,
-            last_row.min(cells.row_count() - 1).max(first_row),
-            last_column.min(cells.n_cols() - 1).max(first_column),
-        ];
-        let sheet = handle.raw();
-        insert_as(&shown, -1, NameTarget::Range { sheet, corners }, store)
+        insert_range(&shown, -1, handle, corners, store).or_else(|| {
+            let mut formula = String::from("=");
+            write_sheet_name(&linked_sheet, true, &mut formula);
+            formula.push('!');
+            write_ast(cells, &mut formula);
+            insert_as(&shown, -1, NameTarget::Formula(&formula), store)
+        })
     }
 }
 

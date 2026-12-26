@@ -802,6 +802,30 @@ fn formulas_read_what_a_linked_workbook_had_last() {
     );
 }
 
+/// The file has only the cells with a value, here the first ten rows of a hundred.
+#[test]
+fn a_name_of_a_linked_workbook_keeps_the_size_of_its_range() {
+    let link = "<sheetNames><sheetName val=\"Annual\"/></sheetNames>\
+         <definedNames><definedName name=\"Sales\" refersTo=\"=Annual!$A$1:$A$100\"/></definedNames>\
+         <sheetDataSet><sheetData sheetId=\"0\"><row r=\"1\"><cell r=\"A1\"><v>4</v></cell></row>\
+         <row r=\"10\"><cell r=\"A10\"><v>12</v></cell></row></sheetData></sheetDataSet>";
+    let file = write_workbook_with(
+        &[
+            "<row r=\"1\"><c r=\"A1\"><f>ROWS([1]!Sales)</f></c><c r=\"B1\"><f>SUM([1]!Sales)</f></c>\
+           <c r=\"C1\"><f>INDEX([1]!Sales,50)</f></c></row>",
+        ],
+        &Extras {
+            link,
+            ..Extras::default()
+        },
+    );
+
+    let (store, attached) = load(file);
+    let results = [0, 1, 2].map(|column| shown(&store, attached.sheets[0], 0, column));
+    assert_eq!(results, ["100", "16", "0"]);
+    assert_eq!(problems(&attached), []);
+}
+
 /// Once with a sheet small enough to stay in blocks, once with one that goes to pages.
 #[test]
 fn gives_an_area_before_the_store_has_it() {
