@@ -241,10 +241,10 @@ fn c01_a_redo_asks_the_locks_for_a_value_in_an_inserted_row() {
 
 fn remove_row_as_other(workbook: &mut Workbook, row: u32) {
     let lines = Lines::new(Axis::Row, row, 1).unwrap();
-    let remove = Change::Shift {
+    let remove = Change::Move(MoveChange::Shift {
         sheet: SheetId::new("s1").unwrap(),
         shift: Shift::Lines(LineShift::Remove(lines)),
-    };
+    });
     workbook.make_confirmed(vec![remove]).unwrap();
 }
 

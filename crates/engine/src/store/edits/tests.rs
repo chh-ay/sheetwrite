@@ -4,8 +4,8 @@ use sheetwrite_base::{Area, Axis, CellPos, Col, LineShift, Lines, Row, Shift};
 use sheetwrite_document::{
     apply_edits, check_edits, edits_from_json, from_json, AllowedChange, CellInput, Change,
     DocumentChanges, EditOptions, EditResult, EditStatus, EditableWorkbook, EditedWorkbook,
-    Formula, Permissions, ProblemCode, RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId,
-    TriedCell, UndoList,
+    Formula, MoveChange, Permissions, ProblemCode, RuleAnswer, RuleValue, SettingsChange,
+    SheetArea, SheetId, TriedCell, UndoList,
 };
 
 use super::changes_in_steps::WholeEdit;
@@ -344,10 +344,10 @@ fn a_lock_goes_with_its_row_when_a_row_is_inserted_above() {
     let mut write_after_insert = |cell: &str| {
         let list = edits_from_json(&write(cell, "7")).unwrap();
         let first_row = Lines::new(Axis::Row, 0, 1).unwrap();
-        let insert = Change::Shift {
+        let insert = Change::Move(MoveChange::Shift {
             sheet: SheetId::new("s1").unwrap(),
             shift: Shift::Lines(LineShift::Insert(first_row)),
-        };
+        });
 
         let (result, _) = open(&mut store, |mut workbook| {
             workbook

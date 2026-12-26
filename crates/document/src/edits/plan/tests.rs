@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use super::{PlannedList, Planner};
 use crate::address::A1Reference;
 use crate::cell_block::{BlockCell, BlockSize};
-use crate::change::Change;
+use crate::change::{CellChange, Change};
 use crate::edits::apply::{EditOptions, Permissions};
 use crate::edits::edit::edits_from_json;
 use crate::edits::result::{EditResult, EditStatus};
@@ -409,11 +409,12 @@ fn one_value_is_stored_once_for_all_its_cells() {
         for edit in edits_from_json(&edits).unwrap() {
             planner.plan(0, edit);
         }
-        let Change::Cells { block, .. } = list.changes[0].change() else {
+        let Change::Cells(CellChange::Block { cells: placed, .. }) = list.changes[0].change()
+        else {
             panic!("a write");
         };
 
-        let cells = block.content().unwrap().columns().flatten();
+        let cells = placed.block().content().unwrap().columns().flatten();
         let texts: BTreeSet<_> = cells
             .map(|cell| match cell {
                 BlockCell::Text(text) => text.as_ptr(),

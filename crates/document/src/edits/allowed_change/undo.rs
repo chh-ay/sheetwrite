@@ -5,8 +5,7 @@ use sheetwrite_base::{Area, Cut, LineMove, LineShift, Lines, PartShift, Shift};
 use super::moves::{refused_cut, refused_pivots, refused_shift, refused_sort};
 use super::AllowedChange;
 use crate::block_area::cells_of_lines;
-use crate::change::after_earlier_lines::AfterEarlier;
-use crate::change::{on_sheet, Change, ChangeRefusal, NoRoom, WrittenCells};
+use crate::change::{on_sheet, CellChange, Change, ChangeRefusal, MoveChange, NoRoom};
 use crate::edits::apply::Permissions;
 use crate::edits::closed_cells::{refused_content, refused_formats, Asked};
 use crate::edits::problems::RefusedCells;
@@ -89,10 +88,10 @@ impl UndoQuestions {
         let mut earlier = EarlierLines::default();
         let questions = changes.into_iter().map(|change| {
             let asked = questions_of(change, &earlier);
-            if let Change::Shift {
+            if let Change::Move(MoveChange::Shift {
                 sheet,
                 shift: Shift::Lines(edit),
-            } = change
+            }) = change
             {
                 earlier.0.push((sheet, *edit));
             }
@@ -272,7 +271,7 @@ fn questions_of(change: &Change, earlier: &EarlierLines<'_>) -> Vec<Question> {
     };
 
     match change {
-        Change::Shift { sheet, shift } => {
+        Change::Move(MoveChange::Shift { sheet, shift }) => {
             let question = match *shift {
                 Shift::Lines(edit) => {
                     let now = earlier.shift_now(sheet, edit).map(Shift::Lines);
@@ -286,26 +285,27 @@ fn questions_of(change: &Change, earlier: &EarlierLines<'_>) -> Vec<Question> {
             };
             question.into_iter().collect()
         }
-        Change::CutToSheet {
+        Change::Move(MoveChange::CutToSheet {
             source,
             target,
             cut,
-        } => cut_now(source, target, *cut).into_iter().collect(),
-        Change::Permute(sort) => {
+        }) => cut_now(source, target, *cut).into_iter().collect(),
+        Change::Move(MoveChange::Permute(sort)) => {
             let areas = sort.areas().into_iter();
             let sorted = areas.map(|area| on_sheet(sort.sheet_id(), area));
             let now = sorted.filter_map(|cells| place_now(&cells));
             now.map(Question::Sort).collect()
         }
-        Change::Cells { .. }
-        | Change::ScatteredCells { .. }
-        | Change::ClearCells(_)
-        | Change::Styles { .. } => {
-            let Some(WrittenCells { sheet_id, areas }) = change.written_cells() else {
-                return Vec::new();
+        Change::Cells(cells) => {
+            let is_format = match cells {
+                CellChange::FollowedFormulas { .. } => return Vec::new(),
+                CellChange::Styles { .. } => true,
+                CellChange::Block { .. }
+                | CellChange::ScatteredCells { .. }
+                | CellChange::ClearCells(_) => false,
             };
-            let is_format = matches!(change, Change::Styles { .. });
-            let written = areas.into_iter().map(|area| on_sheet(sheet_id, area));
+            let areas = cells.written_areas().into_iter();
+            let written = areas.map(|area| on_sheet(cells.sheet_id(), area));
             let now = written.filter_map(|cells| place_now(&cells));
             now.map(|cells| {
                 if is_format {
@@ -316,8 +316,7 @@ fn questions_of(change: &Change, earlier: &EarlierLines<'_>) -> Vec<Question> {
             })
             .collect()
         }
-        // Nobody asked for the cells of a formula that only follows a move.
-        Change::FollowedFormulas { .. } | Change::Document(_) => Vec::new(),
+        Change::Document(_) => Vec::new(),
     }
 }
 
@@ -357,12 +356,14 @@ fn without(changes: &[Change], stops: &[Vec<Stop>]) -> Result<Vec<Change>, Chang
             continue;
         }
 
+        // A step that moves cells is stopped as a whole, before.
+        let Change::Cells(cells) = change else {
+            continue;
+        };
         let areas = of_change.iter().flat_map(|stop| stop.cells.areas.iter());
-        match change.without(&areas.copied().collect::<Vec<_>>()) {
-            Ok(AfterEarlier::Left { changes, .. }) => left.extend(changes),
-            Ok(AfterEarlier::NoLongerFits) => {}
-            Err(_) => return Err(ChangeRefusal::NoRoom(NoRoom::Memory)),
-        }
+        let rest = cells.without(&areas.copied().collect::<Vec<_>>());
+        let rest = rest.map_err(|_| ChangeRefusal::NoRoom(NoRoom::Memory))?;
+        left.extend(rest.changes.into_iter().map(Change::from));
     }
 
     Ok(left)

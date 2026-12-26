@@ -3,8 +3,9 @@ mod findings;
 
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
-    edits_from_json, Change, DocumentChanges, EditOptions, EditResult, EditStatus, OnRefusedCell,
-    OthersChange, ProblemCode, ScatteredCells, SettingsChange, SheetId, UndoOptions,
+    edits_from_json, CellChange, Change, DocumentChanges, EditOptions, EditResult, EditStatus,
+    MoveChange, OnRefusedCell, OthersChange, ProblemCode, ScatteredCells, SettingsChange, SheetId,
+    UndoOptions,
 };
 
 use super::steps::Finished;
@@ -220,7 +221,7 @@ fn a_formula_that_somebody_else_wrote_over_mine_stays() {
     write(&mut workbook, "Data!A1", r#"{"formula":"=1+1"}"#);
     write(&mut workbook, "Data!A1", r#"{"formula":"=2+2"}"#);
     let (sheet, cells) = formula_in_a1("=3+3");
-    let theirs = Change::ScatteredCells { sheet, cells };
+    let theirs = Change::Cells(CellChange::ScatteredCells { sheet, cells });
     workbook.make_confirmed(vec![theirs]).unwrap();
 
     let undone = workbook.undo(&UndoOptions::default());
@@ -234,11 +235,11 @@ fn remove_row_5_and_undo(workbook: &mut Workbook, a1: &'static str) {
     let [remove, insert] = [LineShift::Remove(row_5), LineShift::Insert(row_5)].map(|edit| {
         let sheet = SheetId::new("s1").unwrap();
         let shift = Shift::Lines(edit);
-        Change::Shift { sheet, shift }
+        Change::Move(MoveChange::Shift { sheet, shift })
     });
     let b5 = cells((4, 1), block(1, 1, &[Content::Number(7.0)], None));
     let (sheet, cells) = formula_in_a1(a1);
-    let followed = Change::FollowedFormulas { sheet, cells };
+    let followed = Change::Cells(CellChange::FollowedFormulas { sheet, cells });
     workbook.make_confirmed(vec![remove]).unwrap();
     workbook.make_confirmed(vec![insert, b5, followed]).unwrap();
 }
@@ -264,10 +265,10 @@ fn undo_finds_my_cells_in_their_new_rows() {
     write(&mut workbook, "Data!A1:B1", "[[3,4]]");
     write_as_other(&mut workbook, (0, 1), Content::Number(9.0));
     let above = LineShift::Insert(Lines::new(Axis::Row, 0, 1).unwrap());
-    let insert = Change::Shift {
+    let insert = Change::Move(MoveChange::Shift {
         sheet: SheetId::new("s1").unwrap(),
         shift: Shift::Lines(above),
-    };
+    });
     workbook.make_confirmed(vec![insert]).unwrap();
     assert_eq!(shown(&workbook), ["", "", "3", "9"]);
 
@@ -370,10 +371,10 @@ fn a_sort_that_lost_a_row_stays_and_so_does_what_it_moved() {
     make(&mut workbook, SORT_DOWN);
     assert_eq!(shown(&workbook), ["9", "", "5", ""]);
     let first_row = LineShift::Remove(Lines::new(Axis::Row, 0, 1).unwrap());
-    let remove = Change::Shift {
+    let remove = Change::Move(MoveChange::Shift {
         sheet: SheetId::new("s1").unwrap(),
         shift: Shift::Lines(first_row),
-    };
+    });
     workbook.make_confirmed(vec![remove]).unwrap();
 
     let sorted = workbook.undo(&UndoOptions::default());
@@ -481,10 +482,10 @@ fn pushed_cells_come_back_in_the_rows_that_somebody_else_moved() {
     );
     assert_eq!(shown(&workbook), ["2", "", "", ""]);
     let above = LineShift::Insert(Lines::new(Axis::Row, 0, 1).unwrap());
-    let insert = Change::Shift {
+    let insert = Change::Move(MoveChange::Shift {
         sheet: SheetId::new("s1").unwrap(),
         shift: Shift::Lines(above),
-    };
+    });
     workbook.make_confirmed(vec![insert]).unwrap();
 
     workbook.undo(&UndoOptions::default());
@@ -515,10 +516,10 @@ fn all_numbers(workbook: &Workbook) -> Vec<f64> {
 /// refused with its reason, the sheet has to be as if I had never pushed anything.
 fn check_pushed_cells(action: &str, shift: &str, theirs: LineShift) {
     let their_edit = || {
-        vec![Change::Shift {
+        vec![Change::Move(MoveChange::Shift {
             sheet: SheetId::new("s1").unwrap(),
             shift: Shift::Lines(theirs),
-        }]
+        })]
     };
     let mut expected = filled_4_by_4();
     expected.make_confirmed(their_edit()).unwrap();

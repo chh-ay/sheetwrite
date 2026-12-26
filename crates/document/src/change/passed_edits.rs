@@ -5,7 +5,7 @@ use sheetwrite_base::{LineShift, Shift};
 
 use super::after_earlier_lines::{AfterEarlier, EarlierLines};
 use super::line_order::{InsertedBy, LineOrder};
-use super::Change;
+use super::{Change, MoveChange};
 use crate::cell_block::builder::BlockError;
 use crate::formula::FormulaReferences;
 use crate::ids::SheetId;
@@ -178,20 +178,22 @@ fn lines_after_mine(mine: LineShift, theirs: LineShift, left: &[Change]) -> Opti
 pub(crate) const fn moves_cells_out_of_lines(change: &Change) -> bool {
     matches!(
         change,
-        Change::Permute(_)
-            | Change::CutToSheet { .. }
-            | Change::Shift {
-                shift: Shift::Cut(_) | Shift::Part(_),
-                ..
-            }
+        Change::Move(
+            MoveChange::Permute(_)
+                | MoveChange::CutToSheet { .. }
+                | MoveChange::Shift {
+                    shift: Shift::Cut(_) | Shift::Part(_),
+                    ..
+                }
+        )
     )
 }
 
 const fn lines_of(change: &Change) -> Option<(&SheetId, LineShift)> {
-    if let Change::Shift {
+    if let Change::Move(MoveChange::Shift {
         sheet,
         shift: Shift::Lines(edit),
-    } = change
+    }) = change
     {
         Some((sheet, *edit))
     } else {
@@ -200,8 +202,8 @@ const fn lines_of(change: &Change) -> Option<(&SheetId, LineShift)> {
 }
 
 fn on_sheet(sheet: &SheetId, edit: LineShift) -> Change {
-    Change::Shift {
+    Change::Move(MoveChange::Shift {
         sheet: sheet.clone(),
         shift: Shift::Lines(edit),
-    }
+    })
 }

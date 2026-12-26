@@ -2,7 +2,9 @@
 //! cells do.
 
 use sheetwrite_base::{Area, Axis, CellPos, LineShift, Lines, PartShift, Shift};
-use sheetwrite_document::{Change, ChangeRefusal, MadeBy, ObjectChanges, SheetArea, SheetId};
+use sheetwrite_document::{
+    Change, ChangeRefusal, MadeBy, MoveChange, ObjectChanges, SheetArea, SheetId,
+};
 
 use super::sorts_and_cuts::first_of;
 use crate::cell_area::cell_at;
@@ -76,10 +78,10 @@ impl CellStore {
             .ok_or(ChangeRefusal::NotMadeHere)?;
 
         let lost_cells = lost.map(|gone| across.with_lines(gone));
-        let mut undo = vec![Change::Shift {
+        let mut undo = vec![Change::Move(MoveChange::Shift {
             sheet: sheet_id.clone(),
             shift: Shift::Part(part).reversed(),
-        }];
+        })];
         if let Some(area) = lost_cells {
             undo.push(self.area_before(sheet_id, sheet, area)?);
         }

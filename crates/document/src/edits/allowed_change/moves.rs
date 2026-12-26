@@ -8,7 +8,7 @@ use super::AllowedChange;
 use crate::address::A1Reference;
 use crate::block_area::cells_not_left_alone;
 use crate::change::row_sort::RowSort;
-use crate::change::Change;
+use crate::change::{Change, MoveChange};
 use crate::edits::closed_cells::{
     closed_cells, closed_ranges, lock_references, locked_on_sheet, refused_content,
     refused_on_sheet, Asked, ClosedBy,
@@ -48,10 +48,10 @@ impl AllowedChange {
         let fallen_off = past_the_end.map(|lines| Shift::Lines(LineShift::Remove(lines)));
         let shifts = fallen_off.into_iter().chain([shift]);
         let change = |shift| {
-            Self::of_this_person(Change::Shift {
+            Self::of_this_person(Change::Move(MoveChange::Shift {
                 sheet: sheet.sheet_id.clone(),
                 shift,
-            })
+            }))
         };
         Ok(shifts.map(change).collect())
     }
@@ -73,7 +73,7 @@ impl AllowedChange {
             area: cut.target(),
         };
         none_or(refused_cut(&from, &to, workbook, asked))?;
-        let change = Change::cut_between(&source.sheet_id, &target.sheet_id, cut);
+        let change = MoveChange::cut_between(&source.sheet_id, &target.sheet_id, cut).into();
         Ok(Self::of_this_person(change))
     }
 
@@ -90,7 +90,8 @@ impl AllowedChange {
         asked: &Asked<'_>,
     ) -> Judged<Vec<Self>> {
         none_or(refused_sort(target, workbook, asked))?;
-        let moved = RowSort::new(&target.sheet_area(target.area), order).map(Change::Permute);
+        let moved = RowSort::new(&target.sheet_area(target.area), order)
+            .map(|sort| Change::from(MoveChange::Permute(sort)));
         let remembered = keys_in_table(target, keys, workbook);
         let changes = moved.into_iter().chain(remembered);
         Ok(changes.map(Self::of_this_person).collect())

@@ -53,23 +53,62 @@ impl ScatteredCells {
     }
 }
 
+/// A block and the cells that it fills.
+#[derive(Clone, Debug)]
+pub struct BlockCells {
+    area: Area,
+    block: Box<CellBlock>,
+}
+
+impl BlockCells {
+    /// `None` unless the block has the size of the area.
+    #[must_use]
+    pub fn new(area: Area, block: CellBlock) -> Option<Self> {
+        let placed = Self::at(area.first(), block)?;
+        (placed.area == area).then_some(placed)
+    }
+
+    /// `None` when it goes past the largest sheet.
+    #[must_use]
+    pub fn at(first: CellPos, block: CellBlock) -> Option<Self> {
+        let area = area_of_block(first, block.size())?;
+        Some(Self {
+            area,
+            block: Box::new(block),
+        })
+    }
+
+    #[must_use]
+    pub const fn area(&self) -> Area {
+        self.area
+    }
+
+    #[must_use]
+    pub const fn block(&self) -> &CellBlock {
+        &self.block
+    }
+
+    #[must_use]
+    pub fn into_block(self) -> Box<CellBlock> {
+        self.block
+    }
+}
+
 /// One step on the document, applied here and sent to peers.
 #[derive(Clone, Debug)]
 pub enum Change {
-    Shift {
+    Cells(CellChange),
+    Move(MoveChange),
+    /// Tabs, settings of sheets and objects, which change together.
+    Document(DocumentChanges),
+}
+
+/// It writes into cells and leaves all of them in their places.
+#[derive(Clone, Debug)]
+pub enum CellChange {
+    Block {
         sheet: SheetId,
-        shift: Shift,
-    },
-    CutToSheet {
-        source: SheetId,
-        target: SheetId,
-        cut: Cut,
-    },
-    Permute(RowSort),
-    Cells {
-        sheet: SheetId,
-        first: CellPos,
-        block: Box<CellBlock>,
+        cells: BlockCells,
     },
     ScatteredCells {
         sheet: SheetId,
@@ -88,137 +127,71 @@ pub enum Change {
         sheet: SheetId,
         styles: StyleRuns,
     },
-    /// Tabs, settings of sheets and objects, which change together.
-    Document(DocumentChanges),
 }
 
-/// The cells that a change writes, all on one sheet.
-#[derive(Debug)]
-pub(crate) struct WrittenCells<'c> {
-    pub sheet_id: &'c SheetId,
-    pub areas: Vec<Area>,
+/// Afterwards, other cells are in the places of the sheet.
+#[derive(Clone, Debug)]
+pub enum MoveChange {
+    Shift {
+        sheet: SheetId,
+        shift: Shift,
+    },
+    CutToSheet {
+        source: SheetId,
+        target: SheetId,
+        cut: Cut,
+    },
+    Permute(RowSort),
 }
 
-impl Change {
-    /// `None` for a change that isn't only to cells.
-    pub(crate) fn written_cells(&self) -> Option<WrittenCells<'_>> {
-        let (sheet_id, areas) = match self {
-            Self::Cells {
-                sheet,
-                first,
-                block,
-            } => (sheet, vec![area_of_block(*first, block.size())?]),
-            Self::ScatteredCells { sheet, cells } | Self::FollowedFormulas { sheet, cells } => {
-                let places = cells.places().iter();
-                (sheet, places.map(|&at| Area::new(at, at)).collect())
-            }
-            Self::ClearCells(cells) => (&cells.sheet_id, vec![cells.area]),
-            Self::Styles { sheet, styles } => (sheet, vec![styles.area()]),
-            Self::Shift { .. } | Self::CutToSheet { .. } | Self::Permute(_) | Self::Document(_) => {
-                return None
-            }
-        };
-        Some(WrittenCells { sheet_id, areas })
+impl From<CellChange> for Change {
+    fn from(cells: CellChange) -> Self {
+        Self::Cells(cells)
     }
+}
 
-    /// Where cells have another content or place afterwards. Empty for whole lines, which
-    /// take their cells along, and for what isn't cells.
-    pub(crate) fn touched_areas(&self) -> Vec<SheetArea> {
-        let Some(written) = self.written_cells() else {
-            return self.moved_areas();
-        };
-
-        let areas = written.areas.into_iter();
-        areas.map(|area| on_sheet(written.sheet_id, area)).collect()
+impl From<MoveChange> for Change {
+    fn from(moved: MoveChange) -> Self {
+        Self::Move(moved)
     }
+}
 
-    /// Whether other cells are in the places of the sheet after the change.
-    #[must_use]
-    pub const fn moves_cells(&self) -> bool {
-        matches!(
-            self,
-            Self::Shift { .. } | Self::CutToSheet { .. } | Self::Permute(_)
-        )
-    }
-
-    /// What a cut, a sort or a shift of cells puts in another place.
-    pub(crate) fn moved_areas(&self) -> Vec<SheetArea> {
+impl CellChange {
+    pub(crate) const fn sheet_id(&self) -> &SheetId {
         match self {
-            Self::Shift {
-                sheet,
-                shift: Shift::Part(part),
-            } => {
-                let whole_sheet = cells_of_lines(part.across());
-                let pushed = whole_sheet.and_then(|cells| cells_not_left_alone(cells, *part));
-                pushed
-                    .into_iter()
-                    .map(|area| on_sheet(sheet, area))
-                    .collect()
-            }
-            Self::Shift {
-                sheet,
-                shift: Shift::Cut(cut),
-            } => vec![on_sheet(sheet, cut.source()), on_sheet(sheet, cut.target())],
-
-            Self::CutToSheet {
-                source,
-                target,
-                cut,
-            } => vec![
-                on_sheet(source, cut.source()),
-                on_sheet(target, cut.target()),
-            ],
-            Self::Permute(sort) => {
-                let areas = sort.areas().into_iter();
-                areas.map(|area| on_sheet(sort.sheet_id(), area)).collect()
-            }
-
-            Self::Shift {
-                shift: Shift::Lines(_),
-                ..
-            }
-            | Self::Cells { .. }
-            | Self::ScatteredCells { .. }
-            | Self::FollowedFormulas { .. }
-            | Self::ClearCells(_)
-            | Self::Styles { .. }
-            | Self::Document(_) => Vec::new(),
+            Self::Block { sheet, .. }
+            | Self::ScatteredCells { sheet, .. }
+            | Self::FollowedFormulas { sheet, .. }
+            | Self::Styles { sheet, .. } => sheet,
+            Self::ClearCells(cells) => &cells.sheet_id,
         }
     }
 
-    /// Of the cells and styles. Everything else in a change is small.
+    pub(crate) fn written_areas(&self) -> Vec<Area> {
+        match self {
+            Self::Block { cells, .. } => vec![cells.area()],
+            Self::ScatteredCells { cells, .. } | Self::FollowedFormulas { cells, .. } => {
+                let places = cells.places().iter();
+                places.map(|&at| Area::new(at, at)).collect()
+            }
+            Self::ClearCells(cells) => vec![cells.area],
+            Self::Styles { styles, .. } => vec![styles.area()],
+        }
+    }
+
     fn byte_length(&self) -> usize {
-        let held = match self {
-            Self::Cells { block, .. } => block.byte_length(),
+        match self {
+            Self::Block { cells, .. } => cells.block().byte_length(),
             Self::ScatteredCells { cells, .. } | Self::FollowedFormulas { cells, .. } => {
                 size_of_val(cells.places()) + cells.block().byte_length()
             }
             Self::Styles { styles, .. } => size_of_val(styles.runs()),
-            Self::Shift { .. }
-            | Self::CutToSheet { .. }
-            | Self::Permute(_)
-            | Self::ClearCells(_)
-            | Self::Document(_) => 0,
-        };
-        size_of::<Self>() + held
-    }
-
-    /// Whether cells get other places or the document beside them changes. The changes
-    /// after it are written in terms of what it leaves.
-    #[must_use]
-    pub const fn is_structural(&self) -> bool {
-        match self {
-            Self::Shift { .. } | Self::CutToSheet { .. } | Self::Permute(_) | Self::Document(_) => {
-                true
-            }
-            Self::Cells { .. }
-            | Self::ScatteredCells { .. }
-            | Self::FollowedFormulas { .. }
-            | Self::ClearCells(_)
-            | Self::Styles { .. } => false,
+            Self::ClearCells(_) => 0,
         }
     }
+}
 
+impl MoveChange {
     /// Also for a cut inside of one sheet.
     #[must_use]
     pub fn cut_between(source: &SheetId, target: &SheetId, cut: Cut) -> Self {
@@ -234,6 +207,81 @@ impl Change {
                 cut,
             }
         }
+    }
+
+    /// What a cut, a sort or a shift of cells puts in another place. Empty for whole lines,
+    /// which take their cells along.
+    pub(crate) fn moved_areas(&self) -> Vec<SheetArea> {
+        match self {
+            Self::Shift {
+                shift: Shift::Lines(_),
+                ..
+            } => Vec::new(),
+            Self::Shift {
+                sheet,
+                shift: Shift::Part(part),
+            } => {
+                let whole_sheet = cells_of_lines(part.across());
+                let pushed = whole_sheet.and_then(|cells| cells_not_left_alone(cells, *part));
+                pushed
+                    .into_iter()
+                    .map(|area| on_sheet(sheet, area))
+                    .collect()
+            }
+            Self::Shift {
+                sheet,
+                shift: Shift::Cut(cut),
+            } => vec![on_sheet(sheet, cut.source()), on_sheet(sheet, cut.target())],
+            Self::CutToSheet {
+                source,
+                target,
+                cut,
+            } => vec![
+                on_sheet(source, cut.source()),
+                on_sheet(target, cut.target()),
+            ],
+            Self::Permute(sort) => {
+                let areas = sort.areas().into_iter();
+                areas.map(|area| on_sheet(sort.sheet_id(), area)).collect()
+            }
+        }
+    }
+}
+
+impl Change {
+    /// Where cells have another content or place afterwards. Empty for whole lines, which
+    /// take their cells along, and for what isn't cells.
+    pub(crate) fn touched_areas(&self) -> Vec<SheetArea> {
+        match self {
+            Self::Cells(cells) => {
+                let areas = cells.written_areas().into_iter();
+                areas.map(|area| on_sheet(cells.sheet_id(), area)).collect()
+            }
+            Self::Move(moved) => moved.moved_areas(),
+            Self::Document(_) => Vec::new(),
+        }
+    }
+
+    /// Whether other cells are in the places of the sheet after the change.
+    #[must_use]
+    pub const fn moves_cells(&self) -> bool {
+        matches!(self, Self::Move(_))
+    }
+
+    /// Of the cells and styles. Everything else in a change is small.
+    fn byte_length(&self) -> usize {
+        let held = match self {
+            Self::Cells(cells) => cells.byte_length(),
+            Self::Move(_) | Self::Document(_) => 0,
+        };
+        size_of::<Self>() + held
+    }
+
+    /// Whether cells get other places or the document beside them changes. The changes
+    /// after it are written in terms of what it leaves.
+    #[must_use]
+    pub const fn is_structural(&self) -> bool {
+        matches!(self, Self::Move(_) | Self::Document(_))
     }
 }
 

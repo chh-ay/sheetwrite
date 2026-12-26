@@ -1,7 +1,8 @@
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{
-    BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset, CellSource, Change,
-    ChangeRefusal, NewFormula, NoRoom, ScatteredCells, SheetArea, SheetId, Undo,
+    BlockCells, BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellChange, CellOffset,
+    CellSource, Change, ChangeRefusal, NewFormula, NoRoom, ScatteredCells, SheetArea, SheetId,
+    Undo,
 };
 
 use crate::sheet_handle::SheetHandle;
@@ -153,11 +154,11 @@ pub(crate) fn block(
 }
 
 pub(crate) fn cells(first: (usize, usize), block: CellBlock) -> Change {
-    Change::Cells {
+    let write = CellChange::Block {
         sheet: sheet_id(),
-        first: at(first.0, first.1),
-        block: Box::new(block),
-    }
+        cells: BlockCells::at(at(first.0, first.1), block).unwrap(),
+    };
+    write.into()
 }
 
 /// Makes the change to `store` with one call for each cell.
@@ -207,7 +208,7 @@ pub(in crate::store) fn random_change(random: &mut Random, by_cell: &mut CellSto
                 by_cell.clear_cell(0, row, column, style);
             }
         }
-        return Change::ClearCells(area(first, last));
+        return Change::Cells(CellChange::ClearCells(area(first, last)));
     }
 
     let write = RandomWrite {
@@ -314,15 +315,15 @@ fn a_refused_list_changes_nothing() {
         ),
         (
             store(None),
-            Change::ScatteredCells {
+            Change::Cells(CellChange::ScatteredCells {
                 sheet: sheet_id(),
                 cells: ScatteredCells::new(vec![at(1, 1), at(ROWS, 0)], two.clone()).unwrap(),
-            },
+            }),
             ChangeRefusal::OutsideSheet(area((ROWS, 0), (ROWS, 0))),
         ),
         (
             store(None),
-            Change::ClearCells(elsewhere.clone()),
+            Change::Cells(CellChange::ClearCells(elsewhere.clone())),
             ChangeRefusal::NoSuchSheet(elsewhere.sheet_id),
         ),
         (
@@ -363,7 +364,10 @@ fn a_clear_needs_room_only_for_filled_cells() {
     load_all(&mut store);
 
     let undo = store
-        .make_confirmed(&[Change::ClearCells(area((0, 0), (ROWS - 1, COLUMNS - 1)))])
+        .make_confirmed(&[Change::Cells(CellChange::ClearCells(area(
+            (0, 0),
+            (ROWS - 1, COLUMNS - 1),
+        )))])
         .unwrap()
         .undo;
     assert_eq!(store.unsaved_cells(SheetHandle::from_raw(0)).len(), 2);
@@ -387,7 +391,7 @@ fn a_list_is_saved_as_one() {
     let changes = [
         cells((3, 1), two(1.0)),
         cells((4, 1), two(2.0)),
-        Change::ClearCells(area((0, 0), (0, 1))),
+        Change::Cells(CellChange::ClearCells(area((0, 0), (0, 1)))),
     ];
     let made = store.make_confirmed(&changes).unwrap();
     assert_eq!(store.unsaved_cells(SheetHandle::from_raw(0)).len(), 4);
@@ -408,10 +412,10 @@ fn colour(number: u32) -> CellBlock {
 #[test]
 fn a_cell_that_is_not_loaded_gets_no_colour() {
     let number = block(1, 1, &[Content::Number(1.0)], None);
-    let scattered = Change::ScatteredCells {
+    let scattered = Change::Cells(CellChange::ScatteredCells {
         sheet: sheet_id(),
         cells: ScatteredCells::new(vec![at(1, 1)], colour(7)).unwrap(),
-    };
+    });
 
     for changes in [
         vec![cells((1, 1), colour(7))],

@@ -4,7 +4,7 @@ use sheetwrite_base::{Area, Cut, LineShift, Shift};
 
 use crate::address::A1Reference;
 use crate::block_area::cells_not_left_alone;
-use crate::change::{on_sheet, Change, ChangeRefusal, NoRoom};
+use crate::change::{on_sheet, Change, ChangeRefusal, MoveChange, NoRoom};
 use crate::edits::allowed_change::{changes_table, has_unknown_objects, AllowedChange, Undone};
 use crate::edits::apply::{changed_since, OnRefusedCell, Permissions};
 use crate::edits::closed_cells::Asked;
@@ -232,7 +232,7 @@ fn list_moves(moved: &Change, workbook: &impl UndoableWorkbook, list: &mut Plann
     let cells_of = |sheet_id| workbook.sheet_with_id(sheet_id).map(|sheet| sheet.cells);
 
     match moved {
-        Change::Shift { sheet, shift } => list.add_moves(match *shift {
+        Change::Move(MoveChange::Shift { sheet, shift }) => list.add_moves(match *shift {
             Shift::Lines(edit) => shifted(sheet, edit, cells_of(sheet)),
             Shift::Part(part) => {
                 let pushed = cells_of(sheet).and_then(|cells| cells_not_left_alone(cells, part));
@@ -240,23 +240,18 @@ fn list_moves(moved: &Change, workbook: &impl UndoableWorkbook, list: &mut Plann
             }
             Shift::Cut(cut) => cut_from_to(sheet, sheet, cut),
         }),
-        Change::CutToSheet {
+        Change::Move(MoveChange::CutToSheet {
             source,
             target,
             cut,
-        } => list.add_moves(cut_from_to(source, target, *cut)),
-        Change::Permute(sort) => {
+        }) => list.add_moves(cut_from_to(source, target, *cut)),
+        Change::Move(MoveChange::Permute(sort)) => {
             let areas = sort.areas().into_iter();
             let sorted = areas.map(|area| named(sort.sheet_id(), area));
             list.written_cells.extend(sorted);
         }
 
-        Change::Cells { .. }
-        | Change::ScatteredCells { .. }
-        | Change::FollowedFormulas { .. }
-        | Change::ClearCells(_)
-        | Change::Styles { .. }
-        | Change::Document(_) => {}
+        Change::Cells(_) | Change::Document(_) => {}
     }
 }
 

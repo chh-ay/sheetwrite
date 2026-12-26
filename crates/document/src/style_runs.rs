@@ -1,4 +1,4 @@
-use sheetwrite_base::Area;
+use sheetwrite_base::{Area, Axis};
 
 /// Neighbouring cells with one style.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +49,45 @@ impl StyleRuns {
             area,
             runs: vec![run],
         }
+    }
+
+    /// The styles of parts of the area, each where it is now. `None` unless each part keeps
+    /// its size and is in the area.
+    pub(crate) fn of_parts(&self, parts: &[(Area, Area)]) -> Option<Vec<Self>> {
+        let mut end = 0;
+        let ends = self.runs.iter().map(|run| {
+            end += run.cell_count;
+            end
+        });
+        let ends: Vec<u64> = ends.collect();
+
+        let row_count = u64::from(self.area.lines(Axis::Row).count());
+        let first = self.area.first();
+        let of_part = |&(before, after): &(Area, Area)| {
+            let mut runs: Vec<StyleRun> = Vec::new();
+            for column in before.first().col.index()..=before.last().col.index() {
+                let above = u64::from(column.checked_sub(first.col.index())?) * row_count;
+                let from = u64::from(before.first().row.index().checked_sub(first.row.index())?);
+                let mut at = above + from;
+                let last = at + u64::from(before.lines(Axis::Row).count());
+                let mut run = ends.partition_point(|&end| end <= at);
+                while at < last {
+                    let style = self.runs.get(run)?.style;
+                    let until = last.min(ends[run]);
+                    match runs.last_mut() {
+                        Some(own) if own.style == style => own.cell_count += until - at,
+                        _ => runs.push(StyleRun {
+                            cell_count: until - at,
+                            style,
+                        }),
+                    }
+                    at = until;
+                    run += 1;
+                }
+            }
+            Self::from_runs(after, runs)
+        };
+        parts.iter().map(of_part).collect()
     }
 
     pub(crate) fn changes_nothing(&self) -> bool {

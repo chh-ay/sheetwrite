@@ -2,7 +2,8 @@
 
 use sheetwrite_base::{Area, Axis, Cut};
 use sheetwrite_document::{
-    BlockParts, Change, ChangeRefusal, MadeBy, ObjectChanges, RowSort, SheetId,
+    BlockCells, BlockError, BlockParts, CellChange, Change, ChangeRefusal, MadeBy, MoveChange,
+    ObjectChanges, RowSort, SheetId,
 };
 
 use crate::cell_area::cell_at;
@@ -19,7 +20,7 @@ impl CellStore {
         made_by: MadeBy,
     ) -> Result<Vec<Change>, ChangeRefusal> {
         let areas = sort.areas();
-        let mut undo = vec![Change::Permute(sort.reversed())];
+        let mut undo = vec![Change::Move(MoveChange::Permute(sort.reversed()))];
         for &area in &areas {
             let sheet = self.sheet_with(sort.sheet_id(), area)?;
             undo.extend(self.formulas_lost_by_sort(sheet, sort, area)?);
@@ -86,10 +87,10 @@ impl CellStore {
         let cells = self
             .scattered_before(sheet, places.collect(), BlockParts::Content)
             .map_err(no_memory)?;
-        Ok(Some(Change::FollowedFormulas {
+        Ok(Some(Change::Cells(CellChange::FollowedFormulas {
             sheet: sort.sheet_id().clone(),
             cells,
-        }))
+        })))
     }
 
     pub(super) fn make_cut(
@@ -102,7 +103,11 @@ impl CellStore {
         let from = self.sheet_with(source, cut.source())?;
         let to = self.sheet_with(target, cut.target())?;
 
-        let mut undo = vec![Change::cut_between(target, source, cut.reversed())];
+        let mut undo = vec![Change::from(MoveChange::cut_between(
+            target,
+            source,
+            cut.reversed(),
+        ))];
         // In this order: where the two areas overlap, both hold the same.
         undo.push(self.area_before(target, to, cut.target())?);
         undo.push(self.area_before(source, from, cut.source())?);
@@ -144,11 +149,12 @@ impl CellStore {
         let block = self
             .block_before(sheet, area, BlockParts::ContentAndStyles)
             .map_err(no_memory)?;
-        Ok(Change::Cells {
+        let cells = BlockCells::new(area, block).ok_or_else(|| no_memory(BlockError::TooLarge))?;
+        let before = CellChange::Block {
             sheet: sheet_id.clone(),
-            first: area.first(),
-            block: Box::new(block),
-        })
+            cells,
+        };
+        Ok(before.into())
     }
 
     pub(super) fn sheet_with(

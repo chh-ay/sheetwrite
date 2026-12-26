@@ -8,7 +8,7 @@ use sheetwrite_base::{Area, CellError, CellPos, Col, Lines, Row};
 use crate::areas::Areas;
 use crate::block_area::{area_of_block, cells_of, offset_in};
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
-use crate::change::{Change, ChangeRefusal, NoRoom};
+use crate::change::{CellChange, Change, ChangeRefusal, NoRoom};
 use crate::document::RowsToRemove;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::{apply_edits, check_edits, EditOptions, OnRefusedCell, Permissions};
@@ -236,36 +236,35 @@ impl Model {
     /// What the change gives the cells that it touches.
     fn contents(&self, change: &Change) -> Vec<Content> {
         match change {
-            Change::Cells {
+            Change::Cells(CellChange::Block {
                 sheet,
-                first,
-                block,
-            } => {
+                cells: placed,
+            }) => {
+                let block = placed.block();
                 let area = SheetArea {
                     sheet_id: sheet.clone(),
-                    area: area_of_block(*first, block.size()).unwrap(),
+                    area: placed.area(),
                 };
 
                 block_cells(&area, block)
             }
-            Change::ClearCells(area) => {
+            Change::Cells(CellChange::ClearCells(area)) => {
                 let filled = self.cells.keys().chain(&self.not_loaded);
                 let cleared = filled.filter(|place| is_in(area, place));
 
                 cleared.map(|place| (place.clone(), None)).collect()
             }
-            Change::Styles { .. } => Vec::new(),
-            Change::Shift { .. }
-            | Change::CutToSheet { .. }
-            | Change::Permute { .. }
-            | Change::ScatteredCells { .. }
-            | Change::FollowedFormulas { .. }
+            Change::Cells(CellChange::Styles { .. }) => Vec::new(),
+            Change::Move(_)
+            | Change::Cells(
+                CellChange::ScatteredCells { .. } | CellChange::FollowedFormulas { .. },
+            )
             | Change::Document(_) => panic!("the plan of cell edits gave {change:?}"),
         }
     }
 
     fn make(&mut self, change: &Change) {
-        if let Change::Styles { sheet, styles } = change {
+        if let Change::Cells(CellChange::Styles { sheet, styles }) = change {
             let of_cells = cells_of(styles.area()).zip(styles.styles());
             let changed = of_cells.filter_map(|(at, style)| Some((place(sheet, at), style?)));
             self.styles.extend(changed);

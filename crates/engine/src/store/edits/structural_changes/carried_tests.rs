@@ -2,7 +2,7 @@
 //! workbook as editing the lines first and then making what is left of it.
 
 use sheetwrite_base::{Axis, Cut, LineMove, LineShift, Lines, Shift};
-use sheetwrite_document::{Change, PassedEdit, RowOrder, RowSort, SheetId};
+use sheetwrite_document::{CellChange, Change, MoveChange, PassedEdit, RowOrder, RowSort, SheetId};
 
 use super::tests::{everything, shift_on};
 use crate::store::edits::made_changes::tests::{area, at, block, cells, Content};
@@ -86,7 +86,9 @@ fn made_after(store: &mut CellStore, mine: &Change, theirs: &[Change]) -> usize 
 /// Rows `first` to `last` of the first two columns, in this order.
 fn sort_of(first: usize, last: usize, order: &[u32]) -> Change {
     let row_order = RowOrder::from_permutation(order.to_vec()).unwrap();
-    Change::Permute(RowSort::new(&area((first, 0), (last, 1)), row_order).unwrap())
+    Change::Move(MoveChange::Permute(
+        RowSort::new(&area((first, 0), (last, 1)), row_order).unwrap(),
+    ))
 }
 
 fn lines_on_first(edit: LineShift) -> Change {
@@ -228,10 +230,10 @@ fn a_sort_that_is_refused_at_its_second_part_changes_nothing() {
 
 #[test]
 fn an_edit_with_a_cut_or_a_sort_is_made_whole_or_not_at_all() {
-    let cut = Change::Shift {
+    let cut = Change::Move(MoveChange::Shift {
         sheet: SheetId::new("s1").unwrap(),
         shift: Shift::Cut(Cut::new(area((0, 0), (0, 1)).area, at(4, 3)).unwrap()),
-    };
+    });
     let sort = sort_of(8, 10, &[1, 2, 0]);
     let written = cells((12, 0), block(1, 1, &[Content::Text("typed")], None));
     let remove = |row| lines_on_first(LineShift::Remove(one(Axis::Row, row)));
@@ -257,28 +259,28 @@ fn an_edit_with_a_cut_or_a_sort_is_made_whole_or_not_at_all() {
 /// Whether the cut takes cells of the row, or the text is typed there.
 fn is_written_at(change: &Change, row: u32) -> bool {
     match change {
-        Change::Shift {
+        Change::Move(MoveChange::Shift {
             shift: Shift::Cut(cut),
             ..
-        } => cut.source().lines(Axis::Row).contains(row),
-        Change::Cells { first, .. } => first.row.index() == row,
-        Change::Shift { .. }
-        | Change::CutToSheet { .. }
-        | Change::Permute(_)
-        | Change::ScatteredCells { .. }
-        | Change::FollowedFormulas { .. }
-        | Change::ClearCells(_)
-        | Change::Styles { .. }
+        }) => cut.source().lines(Axis::Row).contains(row),
+        Change::Cells(CellChange::Block { cells, .. }) => cells.area().first().row.index() == row,
+        Change::Move(_)
+        | Change::Cells(
+            CellChange::ScatteredCells { .. }
+            | CellChange::FollowedFormulas { .. }
+            | CellChange::ClearCells(_)
+            | CellChange::Styles { .. },
+        )
         | Change::Document(_) => false,
     }
 }
 
 #[test]
 fn a_cut_is_made_whole_or_not_at_all() {
-    let cut = Change::Shift {
+    let cut = Change::Move(MoveChange::Shift {
         sheet: SheetId::new("s1").unwrap(),
         shift: Shift::Cut(Cut::new(area((0, 0), (0, 1)).area, at(4, 3)).unwrap()),
-    };
+    });
     let between = lines_on_first(LineShift::Insert(one(Axis::Column, 1)));
     let remove = |column| lines_on_first(LineShift::Remove(one(Axis::Column, column)));
 

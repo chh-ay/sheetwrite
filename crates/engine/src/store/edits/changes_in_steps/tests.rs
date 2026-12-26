@@ -1,4 +1,4 @@
-use sheetwrite_document::Change;
+use sheetwrite_document::{CellChange, Change};
 
 use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::edits::made_changes::tests::{
@@ -44,7 +44,7 @@ fn a_refused_step_leaves_the_ones_before_it() {
     let mut random = Random(3);
     let mut by_cell = self::store(None);
     let good = random_change(&mut random, &mut by_cell);
-    let outside = Change::ClearCells(area((ROWS, 0), (ROWS, 0)));
+    let outside = Change::Cells(CellChange::ClearCells(area((ROWS, 0), (ROWS, 0))));
 
     let mut alone = self::store(None);
     alone.make_confirmed(std::slice::from_ref(&good)).unwrap();

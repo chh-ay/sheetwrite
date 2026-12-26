@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, CellInput, Change,
+    AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, CellChange, CellInput, Change,
     ChangeRefusal, CopiedCells, CopiedStyles, EditOptions, EditableWorkbook, EditedSheet,
     EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState, NoOrder,
     NoTyping, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove,
@@ -292,18 +292,20 @@ impl EditableWorkbook for FileEdits<'_> {
     fn make(&mut self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
         for change in changes {
             let (sheet_id, cells) = match change.into_change() {
-                Change::Cells {
-                    sheet,
-                    first,
-                    block,
-                } => (sheet, ChangedCells::Written { first, block }),
-                Change::ClearCells(area) => (area.sheet_id, ChangedCells::Cleared(area.area)),
-                Change::Shift { .. }
-                | Change::CutToSheet { .. }
-                | Change::Permute { .. }
-                | Change::ScatteredCells { .. }
-                | Change::FollowedFormulas { .. }
-                | Change::Styles { .. }
+                Change::Cells(CellChange::Block { sheet, cells }) => {
+                    let first = cells.area().first();
+                    let block = cells.into_block();
+                    (sheet, ChangedCells::Written { first, block })
+                }
+                Change::Cells(CellChange::ClearCells(area)) => {
+                    (area.sheet_id, ChangedCells::Cleared(area.area))
+                }
+                Change::Move(_)
+                | Change::Cells(
+                    CellChange::ScatteredCells { .. }
+                    | CellChange::FollowedFormulas { .. }
+                    | CellChange::Styles { .. },
+                )
                 | Change::Document(_) => return Err(ChangeRefusal::NotMadeHere),
             };
             if let Some(sheet) = self.0.sheet_with_id_mut(&sheet_id) {

@@ -1,5 +1,5 @@
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
-use sheetwrite_document::{Change, ChangeRefusal, SheetId};
+use sheetwrite_document::{Change, ChangeRefusal, MoveChange, SheetId};
 
 use crate::store::edits::made_changes::tests::{store, COLUMNS, ROWS};
 use crate::store::pivot_tests::{fixture, install, SUM};
@@ -76,10 +76,10 @@ fn shift_of(shift: LineShift) -> Change {
 }
 
 pub(super) fn shift_on(sheet: &str, shift: LineShift) -> Change {
-    Change::Shift {
+    Change::Move(MoveChange::Shift {
         sheet: SheetId::new(sheet).unwrap(),
         shift: Shift::Lines(shift),
-    }
+    })
 }
 
 #[test]

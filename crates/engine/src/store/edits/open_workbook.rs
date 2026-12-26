@@ -7,8 +7,8 @@ use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, AlreadyClosed, BlockSize, CalculatedCells, CellBlock, CellInput, Change,
     ChangeRefusal, CopiedCells, CopiedStyles, DocumentObject, EditableWorkbook, EditedSheet,
-    EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState, NoOrder,
-    NoTyping, ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange,
+    EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState, MoveChange,
+    NoOrder, NoTyping, ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange,
     ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId,
     SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
     UndoQuestions, UndoableWorkbook, ValidationRule,
@@ -89,7 +89,7 @@ impl<'s> OpenWorkbook<'s> {
             let is_sorted_spill = store.can_have_spills()
                 && steps
                     .way_back()
-                    .any(|change| matches!(change, Change::Permute(_)));
+                    .any(|change| matches!(change, Change::Move(MoveChange::Permute(_))));
             (closes_cells || is_sorted_spill).then(|| UndoQuestions::of(steps.way_back()))
         };
         questions.map_or_else(AlreadyClosed::default, |all| all.already_closed(self))

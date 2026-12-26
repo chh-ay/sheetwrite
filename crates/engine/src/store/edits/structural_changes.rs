@@ -12,9 +12,9 @@ use std::collections::BTreeMap;
 
 use sheetwrite_base::{Area, Axis, CellPos, LineMove, LineShift, Lines, Shift};
 use sheetwrite_document::{
-    BlockError, BlockParts, BlockSize, CellBlockBuilder, CellOffset, CellSource, Change,
-    ChangeRefusal, DocumentChanges, MadeBy, NewFormula, NoRoom, ObjectChanges, ScatteredCells,
-    SheetArea, SheetId,
+    BlockCells, BlockError, BlockParts, BlockSize, CellBlockBuilder, CellChange, CellOffset,
+    CellSource, Change, ChangeRefusal, DocumentChanges, MadeBy, MoveChange, NewFormula, NoRoom,
+    ObjectChanges, ScatteredCells, SheetArea, SheetId,
 };
 
 use super::made_changes::no_memory;
@@ -29,11 +29,13 @@ use crate::store::CellStore;
 const fn is_cut(change: &Change) -> bool {
     matches!(
         change,
-        Change::CutToSheet { .. }
-            | Change::Shift {
-                shift: Shift::Cut(_),
-                ..
-            }
+        Change::Move(
+            MoveChange::CutToSheet { .. }
+                | MoveChange::Shift {
+                    shift: Shift::Cut(_),
+                    ..
+                }
+        )
     )
 }
 
@@ -97,30 +99,26 @@ impl CellStore {
         };
 
         match change {
-            Change::Shift {
+            Change::Move(MoveChange::Shift {
                 sheet,
                 shift: Shift::Cut(cut),
-            } => self.make_cut([sheet; 2], *cut, behind, made_by),
-            Change::CutToSheet {
+            }) => self.make_cut([sheet; 2], *cut, behind, made_by),
+            Change::Move(MoveChange::CutToSheet {
                 source,
                 target,
                 cut,
-            } => self.make_cut([source, target], *cut, behind, made_by),
-            Change::Shift {
+            }) => self.make_cut([source, target], *cut, behind, made_by),
+            Change::Move(MoveChange::Shift {
                 sheet,
                 shift: Shift::Lines(shift),
-            } => self.make_line_shift(sheet, *shift, made_by),
-            Change::Shift {
+            }) => self.make_line_shift(sheet, *shift, made_by),
+            Change::Move(MoveChange::Shift {
                 sheet,
                 shift: Shift::Part(part),
-            } => self.make_part_shift(sheet, *part, made_by),
-            Change::Permute(sort) => self.make_sort(sort, made_by),
+            }) => self.make_part_shift(sheet, *part, made_by),
+            Change::Move(MoveChange::Permute(sort)) => self.make_sort(sort, made_by),
             Change::Document(changes) => self.make_document_change(changes, made_by),
-            Change::Cells { .. }
-            | Change::ScatteredCells { .. }
-            | Change::FollowedFormulas { .. }
-            | Change::ClearCells(_)
-            | Change::Styles { .. } => Err(ChangeRefusal::NotMadeHere),
+            Change::Cells(_) => Err(ChangeRefusal::NotMadeHere),
         }
     }
 
@@ -128,15 +126,10 @@ impl CellStore {
     /// may be taken back.
     pub(super) fn note_results_before_move(&mut self, change: &Change) {
         let sheet_ids = match change {
-            Change::Shift { sheet, .. } => vec![sheet],
-            Change::CutToSheet { source, target, .. } => vec![source, target],
-            Change::Permute(sort) => vec![sort.sheet_id()],
-            Change::Document(_)
-            | Change::Cells { .. }
-            | Change::ScatteredCells { .. }
-            | Change::FollowedFormulas { .. }
-            | Change::ClearCells(_)
-            | Change::Styles { .. } => Vec::new(),
+            Change::Move(MoveChange::Shift { sheet, .. }) => vec![sheet],
+            Change::Move(MoveChange::CutToSheet { source, target, .. }) => vec![source, target],
+            Change::Move(MoveChange::Permute(sort)) => vec![sort.sheet_id()],
+            Change::Cells(_) | Change::Document(_) => Vec::new(),
         };
 
         for sheet in sheet_ids.into_iter().filter_map(|id| self.tabs.with_id(id)) {
@@ -196,10 +189,10 @@ impl CellStore {
             .with_id(sheet_id)
             .ok_or_else(|| ChangeRefusal::NoSuchSheet(sheet_id.clone()))?;
 
-        let mut undo = vec![Change::Shift {
+        let mut undo = vec![Change::Move(MoveChange::Shift {
             sheet: sheet_id.clone(),
             shift: Shift::Lines(shift.reversed()),
-        }];
+        })];
         match shift {
             LineShift::Insert(lines) => {
                 self.check_lines(sheet_id, sheet, lines.axis(), lines.first())?;
@@ -213,11 +206,11 @@ impl CellStore {
                 let cells = removed
                     .map(|area| {
                         let block = self.block_before(sheet, area, BlockParts::ContentAndStyles)?;
-                        Ok(Change::Cells {
+                        let removed = CellChange::Block {
                             sheet: sheet_id.clone(),
-                            first: area.first(),
-                            block: Box::new(block),
-                        })
+                            cells: BlockCells::new(area, block).ok_or(BlockError::TooLarge)?,
+                        };
+                        Ok(Change::from(removed))
                     })
                     .transpose()
                     .map_err(no_memory)?;
@@ -291,10 +284,10 @@ impl CellStore {
                 .scattered_before(on_sheet, lost, BlockParts::Content)
                 .map_err(no_memory)?;
             if let Some(sheet_id) = self.tabs.id(on_sheet).cloned() {
-                undo.push(Change::FollowedFormulas {
+                undo.push(Change::Cells(CellChange::FollowedFormulas {
                     sheet: sheet_id,
                     cells,
-                });
+                }));
             }
         }
 
@@ -312,10 +305,10 @@ impl CellStore {
         for (sheet, cells) in by_sheet {
             // Nobody can undo an edit on a sheet that is gone.
             if let Some(sheet_id) = self.tabs.id(SheetHandle::from_raw(sheet)) {
-                changes.push(Change::FollowedFormulas {
+                changes.push(Change::Cells(CellChange::FollowedFormulas {
                     sheet: sheet_id.clone(),
                     cells: scattered_formulas(&cells).map_err(no_memory)?,
-                });
+                }));
             }
         }
 

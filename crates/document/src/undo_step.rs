@@ -8,9 +8,8 @@ use already_closed::AlreadyClosed;
 
 use crate::block_area::cells_of_lines;
 use crate::cell_block::builder::BlockError;
-use crate::change::after_earlier_lines::AfterEarlier;
 use crate::change::passed_edits::{moves_cells_out_of_lines, PassedEdit};
-use crate::change::{on_sheet, Change, Undo};
+use crate::change::{on_sheet, CellChange, Change, MoveChange, Undo};
 use crate::document::DocumentChanges;
 use crate::formula::FormulaReferences;
 use crate::ids::{ObjectScope, SheetId};
@@ -73,10 +72,10 @@ impl OthersChange {
     /// what is in them.
     #[must_use]
     pub fn of(change: &Change) -> Vec<Self> {
-        if let Change::Shift {
+        if let Change::Move(MoveChange::Shift {
             sheet,
             shift: Shift::Lines(edit),
-        } = change
+        }) = change
         {
             return vec![Self::Lines {
                 sheet: sheet.clone(),
@@ -100,7 +99,7 @@ impl OthersChange {
             return parts;
         }
 
-        if matches!(change, Change::FollowedFormulas { .. }) {
+        if matches!(change, Change::Cells(CellChange::FollowedFormulas { .. })) {
             return Vec::new();
         }
 
@@ -241,8 +240,9 @@ impl UndoStep {
                 continue;
             }
             let areas: Vec<Area> = shared.iter().map(|cells| cells.area).collect();
-            if let AfterEarlier::Left { changes, .. } = change.without(&areas)? {
-                left.extend(changes);
+            if let Change::Cells(cells) = change {
+                let rest = cells.without(&areas)?;
+                left.extend(rest.changes.into_iter().map(Change::from));
             }
             left_out.extend(shared);
         }
@@ -261,15 +261,15 @@ impl UndoStep {
         edit: LineShift,
         formulas: &dyn FormulaReferences,
     ) -> Result<Vec<OthersChange>, BlockError> {
-        let theirs = Change::Shift {
+        let theirs = Change::Move(MoveChange::Shift {
             sheet: sheet.clone(),
             shift: Shift::Lines(edit),
-        };
+        });
         let mine = self.undo.changes();
         let passed = PassedEdit::new(mine, vec![theirs.clone()], formulas)?;
 
         let earlier = if passed.left.is_empty() && mine.iter().any(moves_cells_out_of_lines) {
-            let moved = mine.iter().flat_map(Change::moved_areas);
+            let moved = mine.iter().flat_map(moved_areas);
             for cells in moved.collect::<Vec<_>>() {
                 self.torn.add(cells.sheet_id, cells.area);
             }
@@ -318,10 +318,10 @@ fn held_by_others(
     others: &[SheetArea],
     objects: &[SheetArea],
 ) -> Option<SheetArea> {
-    let removed = if let Change::Shift {
+    let removed = if let Change::Move(MoveChange::Shift {
         sheet,
         shift: Shift::Lines(LineShift::Remove(lines)),
-    } = change
+    }) = change
     {
         cells_of_lines(*lines).map(|area| on_sheet(sheet, area))
     } else {
@@ -335,7 +335,7 @@ fn held_by_others(
         }
     }
 
-    let mut taken = change.moved_areas();
+    let mut taken = moved_areas(change);
     taken.extend(removed);
     shared_cells(&taken, others).into_iter().next()
 }
@@ -351,11 +351,20 @@ fn shared_cells(cells: &[SheetArea], others: &[SheetArea]) -> Vec<SheetArea> {
     pairs.collect()
 }
 
+/// Nothing for a change that leaves cells in their places.
+fn moved_areas(change: &Change) -> Vec<SheetArea> {
+    if let Change::Move(moved) = change {
+        moved.moved_areas()
+    } else {
+        Vec::new()
+    }
+}
+
 fn place_after(change: &Change, place: SheetArea) -> Vec<SheetArea> {
-    if let Change::Shift {
+    if let Change::Move(MoveChange::Shift {
         sheet,
         shift: Shift::Lines(edit),
-    } = change
+    }) = change
     {
         if *sheet != place.sheet_id {
             return vec![place];
@@ -367,7 +376,7 @@ fn place_after(change: &Change, place: SheetArea) -> Vec<SheetArea> {
 
     // The cell can be anywhere in what a cut or a sort moves. Rather leave out too much than
     // write over what somebody else wrote.
-    let moved = change.moved_areas();
+    let moved = moved_areas(change);
     let is_in_it = moved
         .iter()
         .any(|area| area.sheet_id == place.sheet_id && area.area.intersects(place.area));

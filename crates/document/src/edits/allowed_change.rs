@@ -13,7 +13,7 @@ use sheetwrite_base::Area;
 
 use crate::block_area::area_of_block;
 use crate::cell_block::CellBlock;
-use crate::change::Change;
+use crate::change::{BlockCells, CellChange, Change};
 use crate::edits::closed_cells::{refused_content, refused_formats, Asked};
 use crate::edits::open_cells::open_cells;
 use crate::edits::problems::RefusedCells;
@@ -176,15 +176,12 @@ impl WritableCells {
     /// The block has the size of the cells.
     pub(super) fn write(self, block: CellBlock) -> Option<AllowedChange> {
         let SheetArea { sheet_id, area } = self.0 .0;
-        let first = area.first();
-
-        (area_of_block(first, block.size()) == Some(area)).then(|| {
-            AllowedChange::of_this_person(Change::Cells {
-                sheet: sheet_id,
-                first,
-                block: Box::new(block),
-            })
-        })
+        let cells = BlockCells::new(area, block)?;
+        let write = CellChange::Block {
+            sheet: sheet_id,
+            cells,
+        };
+        Some(AllowedChange::of_this_person(write.into()))
     }
 }
 
@@ -207,7 +204,7 @@ impl ClearableCells {
     }
 
     pub(super) fn clear(self) -> AllowedChange {
-        AllowedChange::of_this_person(Change::ClearCells(self.0 .0))
+        AllowedChange::of_this_person(Change::Cells(CellChange::ClearCells(self.0 .0)))
     }
 }
 
@@ -228,10 +225,10 @@ fn areas_and_problems(refused: Vec<RefusedCells>) -> WithReasons<Vec<Area>> {
 /// `None` when the styles reach beyond the cells.
 fn restyled(cells: &SheetArea, styles: StyleRuns) -> Option<AllowedChange> {
     cells.area.covers(styles.area()).then(|| {
-        AllowedChange::of_this_person(Change::Styles {
+        AllowedChange::of_this_person(Change::Cells(CellChange::Styles {
             sheet: cells.sheet_id.clone(),
             styles,
-        })
+        }))
     })
 }
 

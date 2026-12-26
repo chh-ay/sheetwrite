@@ -3,8 +3,8 @@
 use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
-    BlockCell, BlockError, BlockParts, BlockSize, CellBlock, CellOffset, Change, ChangeRefusal,
-    MadeBy, NoRoom, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
+    BlockCell, BlockCells, BlockError, BlockParts, BlockSize, CellBlock, CellChange, CellOffset,
+    Change, ChangeRefusal, MadeBy, NoRoom, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
 };
 
 use super::cells_before::parts_of;
@@ -184,34 +184,27 @@ impl CellStore {
 
     fn cell_write<'c>(&self, change: &'c Change) -> Result<CellWrite<'c>, ChangeRefusal> {
         let (sheet_id, cells) = match change {
-            Change::Cells {
-                sheet,
-                first,
-                block,
-            } => {
-                let area = self.area_on_sheet(sheet, *first, block.size())?;
-                (sheet, WrittenCells::Block(area, block))
+            Change::Cells(CellChange::Block { sheet, cells }) => {
+                self.check_inside(sheet, cells.area())?;
+                (sheet, WrittenCells::Block(cells.area(), cells.block()))
             }
-            Change::ScatteredCells { sheet, cells } => {
+            Change::Cells(CellChange::ScatteredCells { sheet, cells }) => {
                 self.check_scattered(sheet, cells)?;
                 (sheet, WrittenCells::Scattered(cells))
             }
-            Change::FollowedFormulas { sheet, cells } => {
+            Change::Cells(CellChange::FollowedFormulas { sheet, cells }) => {
                 self.check_scattered(sheet, cells)?;
                 (sheet, WrittenCells::Followed(cells))
             }
-            Change::ClearCells(area) => {
+            Change::Cells(CellChange::ClearCells(area)) => {
                 self.check_inside(&area.sheet_id, area.area)?;
                 (&area.sheet_id, WrittenCells::Cleared(area.area))
             }
-            Change::Styles { sheet, styles } => {
+            Change::Cells(CellChange::Styles { sheet, styles }) => {
                 self.check_inside(sheet, styles.area())?;
                 (sheet, WrittenCells::Styles(styles))
             }
-            Change::Shift { .. }
-            | Change::CutToSheet { .. }
-            | Change::Permute(_)
-            | Change::Document(_) => return Err(ChangeRefusal::NotMadeHere),
+            Change::Move(_) | Change::Document(_) => return Err(ChangeRefusal::NotMadeHere),
         };
 
         let sheet = self
@@ -223,28 +216,6 @@ impl CellStore {
             sheet,
             cells,
         })
-    }
-
-    fn area_on_sheet(
-        &self,
-        sheet_id: &SheetId,
-        first: CellPos,
-        size: BlockSize,
-    ) -> Result<Area, ChangeRefusal> {
-        let start = place(first);
-        let end = (
-            start.0.saturating_add(size.rows.get() - 1),
-            start.1.saturating_add(size.columns.get() - 1),
-        );
-
-        let area = area_between(start, end).ok_or_else(|| {
-            ChangeRefusal::OutsideSheet(SheetArea {
-                sheet_id: sheet_id.clone(),
-                area: Area::new(first, first),
-            })
-        })?;
-        self.check_inside(sheet_id, area)?;
-        Ok(area)
     }
 
     fn check_scattered(
@@ -346,17 +317,17 @@ impl CellStore {
         let (places, parts) = match write.cells {
             WrittenCells::Block(area, block) => {
                 let before = self.block_before(write.sheet, area, parts_of(block))?;
-                return Ok(Some(Change::Cells {
-                    sheet,
-                    first: area.first(),
-                    block: Box::new(before),
-                }));
+                let cells = BlockCells::new(area, before).ok_or(BlockError::TooLarge)?;
+                return Ok(Some(CellChange::Block { sheet, cells }.into()));
             }
             WrittenCells::Scattered(cells) => (cells.places().to_vec(), parts_of(cells.block())),
             WrittenCells::Followed(cells) => {
                 let places = cells.places().to_vec();
                 let cells = self.scattered_before(write.sheet, places, BlockParts::Content)?;
-                return Ok(Some(Change::FollowedFormulas { sheet, cells }));
+                return Ok(Some(Change::Cells(CellChange::FollowedFormulas {
+                    sheet,
+                    cells,
+                })));
             }
             WrittenCells::Cleared(area) => {
                 let filled = self.filled_cells(write.sheet_id, area);
@@ -369,10 +340,10 @@ impl CellStore {
                     .ok_or(BlockError::TooLarge)?;
                 let pairs = held.styles().zip(styles.styles());
                 let before = StyleRuns::new(styles.area(), pairs.map(|(old, new)| new.and(old)));
-                return Ok(Some(Change::Styles {
+                return Ok(Some(Change::Cells(CellChange::Styles {
                     sheet,
                     styles: before.ok_or(BlockError::TooLarge)?,
-                }));
+                })));
             }
         };
         if places.is_empty() {
@@ -380,7 +351,10 @@ impl CellStore {
         }
 
         let cells = self.scattered_before(write.sheet, places, parts)?;
-        Ok(Some(Change::ScatteredCells { sheet, cells }))
+        Ok(Some(Change::Cells(CellChange::ScatteredCells {
+            sheet,
+            cells,
+        })))
     }
 
     /// Needs reserved room, and then it can't fail.
