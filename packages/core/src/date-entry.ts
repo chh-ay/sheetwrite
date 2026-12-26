@@ -1,6 +1,6 @@
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
-import { numberFormatDateKind } from "./number-format-kind.js";
+import { numberFormatDateKind } from "./number-texts.js";
 import type { Column } from "./types/cell.js";
 import type { CellEditor, DatePickerOptions } from "./types/grid.js";
 

@@ -66,7 +66,7 @@ type Answer =
   | { readonly refused: { readonly code: string } }
   | {
       readonly changed: readonly {
-        readonly type: ObjectType | "table" | "settings";
+        readonly type: ObjectType | "table" | "conditionalFormat" | "settings";
         readonly sheetId: SheetId;
         /** Only the places of the objects are new. */
         readonly shifted?: true;
@@ -153,6 +153,8 @@ export class SheetObjects {
     /** Whether the edit that applies is in someone else's document already, or an undo. */
     private readonly by_peer: () => boolean,
     private readonly rows: SheetRows,
+    /** The grid still keeps its own conditional formats, and sends them again. */
+    private readonly slop_formats_moved: (sheet: SheetId) => void,
   ) {}
 
   /** The engine takes away merges that meet someone else's table. */
@@ -348,6 +350,11 @@ export class SheetObjects {
 
     const with_tables: Sheet[] = [];
     for (const { type, sheetId: sheet_id, shifted } of moved.changed) {
+      if (type === "conditionalFormat") {
+        this.slop_formats_moved(sheet_id);
+        continue;
+      }
+
       const sheet = this.sheets.find(sheet_id);
       // An edit can remove the sheet itself.
       if (!sheet) continue;
@@ -357,10 +364,11 @@ export class SheetObjects {
     }
 
     // A removed sheet comes back with its own objects.
-    const here = moved.undo.filter((change) => this.sheets.find(change.sheetId) !== undefined);
+    const is_shown = ({ type, sheetId }: { type: string; sheetId: SheetId }): boolean =>
+      type !== "conditionalFormat" && this.sheets.find(sheetId) !== undefined;
+    const here = moved.undo.filter(is_shown);
     const after_back = (moved.afterMovingBack ?? []).filter(
-      (change): change is ObjectChange =>
-        !is_of_table(change) && this.sheets.find(change.sheetId) !== undefined,
+      (change): change is ObjectChange => !is_of_table(change) && is_shown(change),
     );
 
     return {

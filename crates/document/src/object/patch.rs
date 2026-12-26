@@ -72,6 +72,19 @@ impl ObjectPatch {
         self.fields.is_empty()
     }
 
+    pub(crate) const fn fields(&self) -> FieldSet {
+        self.fields
+    }
+
+    /// `None` if these are all.
+    pub(crate) fn without_fields(self, fields: FieldSet) -> Option<Self> {
+        let left = Self {
+            fields: self.fields.without(fields),
+            ..self
+        };
+        (!left.is_empty()).then_some(left)
+    }
+
     pub(crate) fn changes_nothing_in(&self, object: &DocumentObject) -> bool {
         *self.whole == *object
     }

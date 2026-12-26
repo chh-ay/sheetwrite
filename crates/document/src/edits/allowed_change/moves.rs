@@ -6,6 +6,7 @@ use sheetwrite_base::{Area, Axis, Cut, LineShift, Lines, PartShift, Shift};
 
 use super::AllowedChange;
 use crate::address::A1Reference;
+use crate::block_area::cells_not_left_alone;
 use crate::change::row_sort::RowSort;
 use crate::change::Change;
 use crate::edits::apply::Permissions;
@@ -18,6 +19,7 @@ use crate::edits::target::Target;
 use crate::edits::workbook::{CalculatedCells, EditedSheet, EditedWorkbook, ProtectedWorkbook};
 use crate::formula::EndFromCell;
 use crate::ids::ObjectScope;
+use crate::moved_cells::MadeBy;
 use crate::object::change::{ObjectChange, ObjectChanges};
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
@@ -38,11 +40,13 @@ impl AllowedChange {
         workbook: &dyn EditedWorkbook,
         given: &Permissions,
     ) -> Judged<Vec<Self>> {
-        none_or(match shift {
-            Shift::Lines(lines) => line_problems(sheet, lines, workbook, given),
-            Shift::Part(part) => push_problems(sheet, part, workbook, given),
-            Shift::Cut(cut) => cut_problems(sheet, sheet, cut, workbook, given),
-        })?;
+        none_or(shift_problems(
+            sheet,
+            shift,
+            MadeBy::ThisPerson,
+            workbook,
+            given,
+        ))?;
 
         let past_the_end = match shift {
             Shift::Lines(lines) => lines_past_the_end(sheet, lines),
@@ -133,6 +137,20 @@ fn lines_past_the_end(sheet: &EditedSheet, shift: LineShift) -> Option<Lines> {
     Lines::between(axis, first_without_place, own.last())
 }
 
+pub(super) fn shift_problems(
+    sheet: &EditedSheet,
+    shift: Shift,
+    made_by: MadeBy,
+    workbook: &dyn EditedWorkbook,
+    given: &Permissions,
+) -> Vec<Problem> {
+    match shift {
+        Shift::Lines(lines) => line_problems(sheet, lines, made_by, workbook, given),
+        Shift::Part(part) => push_problems(sheet, part, workbook, given),
+        Shift::Cut(cut) => cut_problems(sheet, sheet, cut, workbook, given),
+    }
+}
+
 /// Only blank cells may be pushed off the end of the sheet.
 fn lost_cells(lost: &Target<'_>, workbook: &dyn EditedWorkbook) -> Option<Problem> {
     let cells = lost.sheet_area(lost.area);
@@ -153,36 +171,42 @@ fn lost_cells(lost: &Target<'_>, workbook: &dyn EditedWorkbook) -> Option<Proble
 fn line_problems(
     sheet: &EditedSheet,
     shift: LineShift,
+    made_by: MadeBy,
     workbook: &dyn EditedWorkbook,
     given: &Permissions,
 ) -> Vec<Problem> {
-    let on_sheet = |action| refused_on_sheet(sheet, action, workbook).into_iter();
+    let refused = |shift| refused_on_sheet(sheet, action_of(shift), workbook);
+    let on_sheet = refused(shift)
+        // An undo takes back an edit that was allowed, and a redo makes it again.
+        .filter(|_| made_by != MadeBy::Undo || refused(shift.reversed()).is_some());
     let mut problems: Vec<Problem> = match shift {
         // As in Excel: closed cells move along and stay closed.
-        LineShift::Insert(lines) => {
-            let action = match lines.axis() {
-                Axis::Row => SheetAction::InsertRows,
-                Axis::Column => SheetAction::InsertColumns,
-            };
+        LineShift::Insert(_) => {
             let lost = lines_past_the_end(sheet, shift).and_then(|last| {
                 let area = sheet.cells.with_lines(last);
                 lost_cells(&Target { sheet, area }, workbook)
             });
-            on_sheet(action).chain(lost).collect()
+            on_sheet.into_iter().chain(lost).collect()
         }
         LineShift::Remove(lines) => {
-            let action = match lines.axis() {
-                Axis::Row => SheetAction::DeleteRows,
-                Axis::Column => SheetAction::DeleteColumns,
-            };
             let area = sheet.cells.with_lines(lines);
-            let closed = closed_problems(&Target { sheet, area }, workbook, given);
-            on_sheet(action).chain(closed).collect()
+            let target = Target { sheet, area };
+            // The person has inserted these lines, and a lock has nothing to protect in them.
+            let removed = target.sheet_area(area);
+            let is_own_and_blank = made_by == MadeBy::Undo
+                && workbook.cells_not_loaded(&removed).is_none()
+                && workbook.first_content(&removed).is_none();
+            let closed = if is_own_and_blank {
+                Vec::new()
+            } else {
+                closed_problems(&target, workbook, given)
+            };
+            on_sheet.into_iter().chain(closed).collect()
         }
         LineShift::Move(moved) => {
             let taken = sheet.cells.with_lines(moved.from());
             let lost = lost_locks(sheet, taken, workbook, given);
-            on_sheet(SheetAction::MoveLines).chain(lost).collect()
+            on_sheet.into_iter().chain(lost).collect()
         }
     };
 
@@ -193,6 +217,16 @@ fn line_problems(
         fixed_problem(cells, sheet)
     }));
     problems
+}
+
+const fn action_of(shift: LineShift) -> SheetAction {
+    match (shift, shift.axis()) {
+        (LineShift::Insert(_), Axis::Row) => SheetAction::InsertRows,
+        (LineShift::Insert(_), Axis::Column) => SheetAction::InsertColumns,
+        (LineShift::Remove(_), Axis::Row) => SheetAction::DeleteRows,
+        (LineShift::Remove(_), Axis::Column) => SheetAction::DeleteColumns,
+        (LineShift::Move(_), Axis::Row | Axis::Column) => SheetAction::MoveLines,
+    }
 }
 
 /// Spills aren't asked: Excel pushes cells beside and across one, and the spill then fills
@@ -258,19 +292,6 @@ fn cells_pushed_off(whole_sheet: Area, part: PartShift) -> Option<Area> {
     Some(whole_sheet.with_lines(lines).with_lines(part.across()))
 }
 
-/// The cells that go or are pushed, up to the end of the sheet.
-fn cells_not_left_alone(whole_sheet: Area, part: PartShift) -> Option<Area> {
-    let axis = part.shift().axis();
-    let last = whole_sheet.lines(axis).last();
-    let first = match part.shift() {
-        LineShift::Insert(lines) | LineShift::Remove(lines) => lines.first(),
-        LineShift::Move(moved) => moved.from().first().min(moved.landing().first()),
-    };
-
-    let lines = Lines::between(axis, first, last)?;
-    Some(whole_sheet.with_lines(lines).with_lines(part.across()))
-}
-
 /// Whole lines take their locks along, but only a lock can move with them: not a range
 /// that is closed as a whole.
 fn lost_locks(
@@ -293,7 +314,7 @@ fn lost_locks(
 /// A cut must not part cells from the ones that say whether they are locked, also
 /// if the caller may change them. Spills aren't asked: in Excel a cut of cells without
 /// their formula leaves them where they are, and one with the formula takes all along.
-fn cut_problems(
+pub(super) fn cut_problems(
     source: &EditedSheet,
     target: &EditedSheet,
     cut: Cut,
@@ -321,7 +342,7 @@ fn cut_problems(
     problems
 }
 
-fn sort_problems(
+pub(super) fn sort_problems(
     target: &Target<'_>,
     workbook: &dyn EditedWorkbook,
     given: &Permissions,

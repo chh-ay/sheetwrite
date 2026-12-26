@@ -3,7 +3,7 @@
 // `SHEETWRITE_ENGINE_FAMILIES=lazy`, so no other test has loaded the families.
 import { describe, expect, it } from "bun:test";
 
-import { conditionalFormulas, conditionalPaint } from "../src/conditional-paint-loader.js";
+import { conditionalPaint } from "../src/conditional-paint-loader.js";
 import { isEngineFamilyLoaded, onEngineFamilies } from "../src/engine.js";
 import { previewFormula } from "../src/functions.js";
 import {
@@ -140,7 +140,7 @@ describe("functions whose code loads on demand", () => {
   });
 
   it("colors cells by a rule once its code has loaded, without an edit", async () => {
-    await Promise.all([conditionalPaint.load(), conditionalFormulas.load()]);
+    await conditionalPaint.load();
     expect(isEngineFamilyLoaded("math")).toBe(false);
     const cell = { row: 0, col: 0 };
     const workbook = makeWorkbook(1);
@@ -158,14 +158,16 @@ describe("functions whose code loads on demand", () => {
     };
 
     try {
-      const arrival = next_arrival();
       let changes = 0;
       const stop = store.on("change", () => (changes += 1));
       expect(color()).toBeUndefined();
 
-      await arrival;
+      // The code of the format and that of its formula arrive one after the other.
+      while (!isEngineFamilyLoaded("math") || !isEngineFamilyLoaded("objects")) {
+        await next_arrival();
+      }
       stop();
-      expect(changes).toBe(1);
+      expect(changes).toBeGreaterThan(0);
       expect(color()).toBe("#00ff00");
     } finally {
       store.dispose();

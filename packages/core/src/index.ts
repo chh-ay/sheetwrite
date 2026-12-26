@@ -54,7 +54,11 @@ export {
   loadEngineFamilies,
 } from "./engine.js";
 
-export { type EngineMemoryReleaseReport, releaseEngineMemory } from "./engine-memory.js";
+export {
+  engineMemoryBytes,
+  type EngineMemoryReleaseReport,
+  releaseEngineMemory,
+} from "./engine-memory.js";
 
 export {
   isSheetwriteError,
@@ -119,30 +123,6 @@ export {
 } from "./persistence.js";
 
 export { PIVOT_CALCULATED_FIELD_BASE, PIVOT_GROUP_FIELD_BASE } from "./pivot-calculations.js";
-
-export {
-  assertRuntimeResourceSnapshot,
-  type BoundaryDirection,
-  type BoundaryOperationStats,
-  type BoundaryTransferKind,
-  createRuntimeResourceSnapshot,
-  decodeStoreMemoryStats,
-  diffRuntimeResourcePhases,
-  emptyStoreMemoryStats,
-  observeRuntimeMemory,
-  RUNTIME_RESOURCE_SCHEMA_VERSION,
-  type RuntimeMemoryObservation,
-  type RuntimeResourceOperation,
-  type RuntimeResourcePhase,
-  type RuntimeResourcePhaseDelta,
-  type RuntimeResourceSnapshot,
-  STORE_MEMORY_HASH_ESTIMATE_VERSION,
-  STORE_MEMORY_PROTOCOL_VERSION,
-  type StoreMemoryBreakdown,
-  type TransientResourcePeak,
-  WASM_MEMORY_OWNERS,
-  type WasmMemoryOwner,
-} from "./resource-accounting.js";
 
 export {
   createRowBridge,
@@ -437,7 +417,6 @@ export type {
   ReplacePreview,
   ReplaceResult,
   ResolvedCell,
-  ResourceOwnerBytes,
   RestoreProvenance,
   RibbonConfig,
   RibbonMode,
@@ -497,6 +476,7 @@ export type {
   Transaction,
   TransactionApplicationOptions,
   TransactionResourceLimits,
+  TransientResourcePeak,
   ValidationErrorStyle,
   ValidationPolicy,
   VersionBatchMember,

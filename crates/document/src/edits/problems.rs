@@ -115,6 +115,8 @@ pub(super) fn sheet_problem(sheet: &EditedSheet, action: SheetAction) -> Problem
         SheetAction::PushCells => "inserting or deleting single cells",
         SheetAction::Sort => "sorting",
         SheetAction::Filter => "filtering",
+        SheetAction::MergeCells => "merging cells",
+        SheetAction::SetValidationRules => "setting validation rules",
         SheetAction::InsertLinks => "inserting links",
         SheetAction::GroupLines => "grouping rows and columns",
         SheetAction::EditObjects => "changing notes, charts and pictures",
@@ -208,6 +210,39 @@ pub(super) fn fixed_problem(cells: CalculatedCells, sheet: &EditedSheet) -> Prob
             Problem::new(ProblemCode::SplitsSpill, message).at(reference)
         }
     }
+}
+
+/// Cells that an undo leaves as somebody else wrote them.
+pub(super) fn changed_by_other(sheet: &EditedSheet, areas: &[Area]) -> Option<Problem> {
+    changed_by_other_as(sheet, areas, |reference| {
+        format!("{reference} stays as it is. Somebody else has changed it since, or it couldn't be undone.")
+    })
+}
+
+/// Cells that an undo can't move back.
+pub(super) fn torn_by_other(sheet: &EditedSheet, areas: &[Area]) -> Option<Problem> {
+    changed_by_other_as(sheet, areas, |reference| {
+        format!(
+            "The cells of {reference} were moved, and somebody else has changed rows or columns \
+             among them since. So they stay as they are."
+        )
+    })
+}
+
+fn changed_by_other_as(
+    sheet: &EditedSheet,
+    areas: &[Area],
+    message: impl FnOnce(&A1Reference) -> String,
+) -> Option<Problem> {
+    let first = *areas.first()?;
+    let reference = A1Reference::new(Some(&sheet.name), first);
+    let mut problem = Problem::new(ProblemCode::ChangedByOther, message(&reference)).at(reference);
+    if areas.len() > 1 {
+        problem.count = Some(u32_from_usize(areas.len()));
+        problem.places = Some(Places::on_sheet(&sheet.name, areas));
+    }
+
+    Some(problem)
 }
 
 /// Why the workbook can't make changes that a plan gave.

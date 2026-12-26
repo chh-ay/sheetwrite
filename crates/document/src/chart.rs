@@ -137,6 +137,10 @@ record! {
 impl FollowsCells for Chart {
     const PLACE_FIELDS: &'static [&'static str] = &["anchor"];
 
+    fn anchor(&self) -> Option<&Anchor> {
+        Some(&self.anchor)
+    }
+
     fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self> {
         let ChartData::Series(series) = &self.data else {
             return WithoutMissingSheets::Same;

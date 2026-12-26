@@ -139,7 +139,7 @@ export const FORMULA_PROTOCOL = "formula-benchmark-v2";
 const FORMULA_BASELINE_FILE = "bench/results/formula-results.json";
 const FORMULA_CAPTURE = "formula capture";
 const RUNNER_GC_POLICY = "Bun.gc(true) before every measured sample";
-const ALLOCATION_FIELDS = ["retainedBytes", "peakTransientBytes", "transientAllocations"] as const;
+const ALLOCATION_FIELDS = ["peakTransientBytes", "transientAllocations"] as const;
 const MIB = 1024 * 1024;
 const TIMING_REGRESSION_RATIO = 1.25;
 const TIMING_REGRESSION_FLOOR_MS = 0.1;
@@ -158,20 +158,18 @@ export const FORMULA_GATE_TOLERANCE =
 export const TIMING_METHOD =
   "one complete untimed warmup fixture, then monotonic wall time for each fresh fixture after forced GC";
 export const ALLOCATION_METHOD =
-  "post-run store-owned allocated bytes plus evaluator peak transient matrix bytes and matrix allocation count for each timed fixture";
+  "evaluator peak transient matrix bytes and matrix allocation count for each timed fixture";
 export const CORRECTNESS_METHOD =
   "every warmup and measured fixture is checked against the workload's exact expected output before its sample is accepted";
 
 export type FormulaOutput = number | string;
 
 export interface FormulaAllocationSample {
-  retainedBytes: number;
   peakTransientBytes: number;
   transientAllocations: number;
 }
 
 export interface FormulaAllocationStat {
-  retainedBytes: Stat;
   peakTransientBytes: Stat;
   transientAllocations: Stat;
 }
@@ -551,7 +549,6 @@ function validate_provenance(
 const ALLOCATION_CEILINGS: Readonly<
   Record<(typeof ALLOCATION_FIELDS)[number], readonly [number, string]>
 > = {
-  retainedBytes: [512 * MIB, "exceeded the 512 MiB attributed retained-allocation ceiling"],
   peakTransientBytes: [256 * MIB, "exceeded the 256 MiB transient-allocation ceiling"],
   transientAllocations: [1_000_000, "exceeded the transient-allocation-count ceiling"],
 };
@@ -865,11 +862,7 @@ export function validateFormulaRegression(
       });
     }
     if (previous.allocationStat !== undefined) {
-      for (const allocation of [
-        "retainedBytes",
-        "peakTransientBytes",
-        "transientAllocations",
-      ] as const) {
+      for (const allocation of ALLOCATION_FIELDS) {
         for (const field of ["median", "p95"] as const) {
           const before = previous.allocationStat[allocation][field];
           assert_within_gate({

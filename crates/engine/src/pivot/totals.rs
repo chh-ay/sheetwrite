@@ -85,13 +85,6 @@ impl TextIds {
             self.free.push(id);
         }
     }
-
-    pub(super) fn retained_bytes(&self) -> usize {
-        self.ids.capacity() * (size_of::<Rc<str>>() + size_of::<u32>() + 1)
-            + self.texts.capacity() * size_of::<Option<Rc<str>>>()
-            + self.uses.capacity() * size_of::<u32>()
-            + self.ids.keys().map(|text| text.len()).sum::<usize>()
-    }
 }
 
 #[derive(Default)]
@@ -339,22 +332,6 @@ impl Partial {
                 variance.sqrt()
             },
         )
-    }
-
-    pub(super) fn retained_bytes(&self) -> usize {
-        // A B-tree entry costs its key and value plus a share of the node.
-        const BTREE_ENTRY_OVERHEAD: usize = 8;
-        self.sum.retained_bytes()
-            + self.errors.as_ref().map_or(0, |errors| {
-                size_of::<BTreeMap<u32, FormulaError>>()
-                    + errors.len()
-                        * (size_of::<u32>() + size_of::<FormulaError>() + BTREE_ENTRY_OVERHEAD)
-            })
-            + self.multiset.as_ref().map_or(0, |multiset| {
-                size_of::<BTreeMap<(u8, u64), u32>>()
-                    + multiset.len()
-                        * (size_of::<(u8, u64)>() + size_of::<u32>() + BTREE_ENTRY_OVERHEAD)
-            })
     }
 }
 

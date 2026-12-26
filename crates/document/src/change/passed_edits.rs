@@ -22,8 +22,8 @@ pub struct PassedEdit {
 }
 
 impl PassedEdit {
-    /// `changes` were made without knowing of `earlier`. An edit with a cut or a sort is made
-    /// whole or not at all: half of it is nothing that anybody asked for.
+    /// `changes` were made without knowing of `earlier`. An edit that moves cells out of
+    /// their lines is made whole or not at all: half of it is nothing that anybody asked for.
     ///
     /// # Errors
     ///
@@ -33,7 +33,7 @@ impl PassedEdit {
         earlier: Vec<Change>,
         formulas: &dyn FormulaReferences,
     ) -> Result<Self, BlockError> {
-        let must_be_whole = changes.iter().any(is_cut_or_sort);
+        let must_be_whole = changes.iter().any(moves_cells_out_of_lines);
         let earlier_without_mine = must_be_whole.then(|| earlier.clone());
         let mut passed = Self {
             left: Vec::with_capacity(changes.len()),
@@ -174,13 +174,14 @@ fn lines_after_mine(mine: LineShift, theirs: LineShift, left: &[Change]) -> Opti
     with_mine.edits_to(&with_both)
 }
 
-const fn is_cut_or_sort(change: &Change) -> bool {
+/// A sort, a cut, or cells that are pushed aside.
+pub(crate) const fn moves_cells_out_of_lines(change: &Change) -> bool {
     matches!(
         change,
         Change::Permute(_)
             | Change::CutToSheet { .. }
             | Change::Shift {
-                shift: Shift::Cut(_),
+                shift: Shift::Cut(_) | Shift::Part(_),
                 ..
             }
     )

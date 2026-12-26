@@ -5,7 +5,6 @@
 //! so that a listener sees the lists as they are after the change.
 
 mod bytes;
-pub(crate) mod kept_cells;
 pub(crate) mod others_cells;
 
 use std::rc::Rc;
@@ -14,7 +13,6 @@ use sheetwrite_base::LineShift;
 
 use crate::ids::SheetId;
 use crate::sheet_area::SheetArea;
-use kept_cells::KeptCells;
 use others_cells::OthersCells;
 
 /// The person's own action, held outside of this crate under this number.
@@ -31,32 +29,10 @@ pub enum Direction {
 }
 
 /// One part of a step. The parts of a step apply in their order.
-#[derive(Clone, Debug)]
-pub enum StepPart {
-    /// Only writes cells.
-    Cells(KeptCells),
-    Elsewhere {
-        action: ActionId,
-        byte_length: usize,
-    },
-}
-
-/// Where a part is: the `index`th of those that undo or redo the step.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PartPlace {
-    pub step: StepId,
-    pub direction: Direction,
-    pub index: usize,
-}
-
-/// Rows or columns that someone else edited, as they are where a part applies.
-#[derive(Clone, Debug)]
-pub struct OthersLines {
-    pub sheet: SheetId,
-    /// The name that formulas use for the sheet there.
-    pub sheet_name: Rc<str>,
-    /// In the order in which they were made.
-    pub edits: Vec<LineShift>,
+#[derive(Clone, Copy, Debug)]
+pub struct StepPart {
+    pub action: ActionId,
+    pub byte_length: usize,
 }
 
 /// What a person did, as [`UndoSteps::push`] takes it.
@@ -208,27 +184,10 @@ impl StepId {
     }
 }
 
-impl StepPart {
-    #[must_use]
-    pub fn byte_length(&self) -> usize {
-        match self {
-            Self::Cells(cells) => cells.byte_length(),
-            Self::Elsewhere { byte_length, .. } => *byte_length,
-        }
-    }
-
-    const fn action(&self) -> Option<ActionId> {
-        match self {
-            Self::Cells(_) => None,
-            Self::Elsewhere { action, .. } => Some(*action),
-        }
-    }
-}
-
 impl Step {
     fn byte_length(&self) -> usize {
         let parts = self.work.undo.iter().chain(&self.work.redo);
-        parts.map(StepPart::byte_length).sum()
+        parts.map(|part| part.byte_length).sum()
     }
 
     fn parts(&self, direction: Direction) -> &[StepPart] {
@@ -459,9 +418,9 @@ impl UndoSteps {
         // What is left of a part can keep its action.
         let is_kept = |action: ActionId| {
             let mut parts = step.work.undo.iter().chain(&step.work.redo);
-            parts.any(|part| part.action() == Some(action))
+            parts.any(|part| part.action == action)
         };
-        let is_gone = |part: &StepPart| !part.action().is_some_and(is_kept);
+        let is_gone = |part: &StepPart| !is_kept(part.action);
         let old_parts = replaced.into_iter().flatten().flatten();
         self.drop_parts(old_parts.filter(is_gone).collect());
 
@@ -539,30 +498,6 @@ impl UndoSteps {
         }
     }
 
-    /// Moves the cells of a part, and the references in its formulas.
-    pub fn follow_lines(&mut self, place: PartPlace, lines: &OthersLines) {
-        if let Some(cells) = self.kept_cells(place) {
-            for &edit in &lines.edits {
-                cells.follow_lines(&lines.sheet, &lines.sheet_name, edit);
-            }
-        }
-    }
-
-    /// Writes the name that someone else gave a sheet into the formulas of a part.
-    pub fn follow_new_name(&mut self, place: PartPlace, from: &Rc<str>, to: &Rc<str>) {
-        if let Some(cells) = self.kept_cells(place) {
-            cells.follow_new_name(from, to);
-        }
-    }
-
-    fn kept_cells(&mut self, place: PartPlace) -> Option<&mut KeptCells> {
-        let step = self.step_mut(place.step)?;
-        match step.parts_mut(place.direction).get_mut(place.index)? {
-            StepPart::Cells(cells) => Some(cells),
-            StepPart::Elsewhere { .. } => None,
-        }
-    }
-
     /// Someone else wrote in these cells, given as they are where the step
     /// applies next.
     pub fn others_wrote(&mut self, id: StepId, areas: impl IntoIterator<Item = SheetArea>) {
@@ -574,14 +509,13 @@ impl UndoSteps {
     }
 
     /// Moves the cells that others wrote, as [`Self::others_wrote`] got them.
-    pub fn move_others_cells(&mut self, id: StepId, lines: &OthersLines) {
+    pub fn move_others_cells(&mut self, id: StepId, sheet: &SheetId, edits: &[LineShift]) {
         if let Some(step) = self.step_mut(id) {
-            step.others_cells.follow_lines(lines);
+            step.others_cells.follow_lines(sheet, edits);
         }
     }
 
-    /// Removes what someone else's edit left empty: parts without cells, and the
-    /// actions in `emptied`. A step that can't be undone and redone any more does
+    /// Removes the actions that someone else's edit left empty. A step that can't be undone and redone any more does
     /// nothing. It stays, so that undoing it doesn't undo the one before it.
     pub fn remove_emptied(&mut self, id: StepId, emptied: &[ActionId]) {
         let Some(step) = self.step_mut(id) else {
@@ -591,10 +525,7 @@ impl UndoSteps {
         let mut removed = Vec::new();
         for direction in [Direction::Undo, Direction::Redo] {
             let parts = step.parts_mut(direction);
-            removed.extend(parts.extract_if(.., |part| match part {
-                StepPart::Cells(cells) => cells.pieces().is_empty(),
-                StepPart::Elsewhere { action, .. } => emptied.contains(action),
-            }));
+            removed.extend(parts.extract_if(.., |part| emptied.contains(&part.action)));
         }
 
         if step.work.undo.is_empty() || step.work.redo.is_empty() {
@@ -672,11 +603,8 @@ impl UndoSteps {
     }
 
     fn drop_parts(&mut self, parts: Vec<StepPart>) {
-        self.dropped
-            .extend(parts.into_iter().filter_map(|part| match part {
-                StepPart::Elsewhere { action, .. } => Some(action),
-                StepPart::Cells(_) => None,
-            }));
+        let actions = parts.into_iter().map(|part| part.action);
+        self.dropped.extend(actions);
     }
 
     /// Where others wrote on the sheets that the step applies to next.

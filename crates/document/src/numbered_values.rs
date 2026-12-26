@@ -73,4 +73,11 @@ impl<T: Record + PartialEq> NumberedValues<T> {
         self.numbers.insert(to_json(&value).into(), number);
         *listed = value;
     }
+
+    /// Forgets those after the first `count`. Nothing may hold one of their numbers.
+    pub(crate) fn truncate(&mut self, count: usize) {
+        for value in self.listed.drain(count.min(self.listed.len())..) {
+            self.numbers.remove(to_json(&value).as_str());
+        }
+    }
 }

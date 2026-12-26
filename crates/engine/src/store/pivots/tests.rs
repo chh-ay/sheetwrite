@@ -111,6 +111,13 @@ pub(crate) fn fixture(rows: usize) -> (CellStore, u32, u32) {
     (store, source, output)
 }
 
+/// Fills cells of `output` from A1 on.
+pub(crate) fn make_fixture_pivot(store: &mut CellStore, source: u32, output: u32) {
+    let pivot = fixture_pivot(source, 12, &[SUM]);
+    assert!(store.set_pivots(output, &pivot.numbers(), vec!["pivot".into()]));
+    store.recompute(output);
+}
+
 /// Installs the fixture pivot at A1 of `output` and requires its output.
 pub(crate) fn install(store: &mut CellStore, source: u32, output: u32, rows: usize, kinds: &[u32]) {
     let payload = fixture_pivot(source, rows, kinds).numbers();
@@ -635,35 +642,15 @@ fn pivot_extents_report_the_blocked_output_past_the_last_row() {
 }
 
 #[test]
-fn pivot_memory_stats_release_cache_when_definition_is_removed() {
-    const ROWS: usize = 600;
-    // Each source row keeps two group ids and one value contribution.
-    const ROW_INDEX_BYTES: usize = 2 * 4 + 1 + 8;
-    let (mut store, source, output) = fixture(ROWS);
-    let metadata = |store: &CellStore| {
-        store.store_memory_stats().owners[SHEET_INDEXES_METADATA].allocated_bytes
-    };
-    let before = metadata(&store);
-
-    install(&mut store, source, output, ROWS, &[SUM]);
-
-    let retained = metadata(&store);
-    let cache_bytes = store
-        .pivots
-        .as_ref()
-        .expect("installed registry")
-        .retained_bytes();
-    assert!(cache_bytes > ROWS * ROW_INDEX_BYTES);
-    assert!(retained >= before + cache_bytes);
+fn removing_the_last_pivot_frees_its_cache_and_clears_its_cells() {
+    let (mut store, source, output) = fixture(6);
+    install(&mut store, source, output, 6, &[SUM]);
+    assert!(store.pivots.is_some());
 
     assert!(store.set_pivots(output, &[], Vec::new()));
     store.recompute(output);
 
     assert!(store.pivots.is_none());
-    // This owner also counts the dependency graph and sheet indexes, whose
-    // capacity estimates can change when the removal recomputes, so require
-    // only that most of the cache was released, not its exact size.
-    assert!(metadata(&store) < retained - cache_bytes.div_euclid(2));
     assert_eq!(store.get_cell(output, 2, 1).kind(), KIND_EMPTY);
 }
 

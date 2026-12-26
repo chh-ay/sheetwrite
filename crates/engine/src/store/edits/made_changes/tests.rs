@@ -27,7 +27,7 @@ pub(in crate::store) fn index(number: usize) -> u32 {
     u32::try_from(number).unwrap()
 }
 
-pub(in crate::store) fn at(row: usize, column: usize) -> CellPos {
+pub(crate) fn at(row: usize, column: usize) -> CellPos {
     CellPos {
         row: Row::new(index(row)).unwrap(),
         col: Col::new(index(column)).unwrap(),
@@ -90,7 +90,7 @@ pub(in crate::store) fn seen(store: &CellStore) -> Vec<String> {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(in crate::store) enum Content {
+pub(crate) enum Content {
     Blank,
     Number(f64),
     Text(&'static str),
@@ -110,7 +110,7 @@ const CONTENTS: [Content; 9] = [
     Content::Formula("=SEQUENCE(2,2)"),
 ];
 
-pub(in crate::store) fn block(
+pub(crate) fn block(
     rows: usize,
     columns: usize,
     contents: &[Content],
@@ -152,7 +152,7 @@ pub(in crate::store) fn block(
     built.finish()
 }
 
-pub(in crate::store) fn cells(first: (usize, usize), block: CellBlock) -> Change {
+pub(crate) fn cells(first: (usize, usize), block: CellBlock) -> Change {
     Change::Cells {
         sheet: sheet_id(),
         first: at(first.0, first.1),

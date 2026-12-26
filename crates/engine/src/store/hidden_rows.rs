@@ -1,3 +1,5 @@
+use sheetwrite_document::ObjectType;
+
 use super::CellStore;
 use crate::sheet_handle::SheetHandle;
 use crate::types::{CellKey, FormulaEntry};
@@ -50,7 +52,8 @@ impl CellStore {
     }
 
     pub fn reads_row_visibility(&self) -> bool {
-        self.formula_slots.has_subtotals() || self.conditional_rules.has_formula_rules()
+        self.formula_slots.has_subtotals()
+            || self.document().objects().has(ObjectType::ConditionalFormat)
     }
 }
 

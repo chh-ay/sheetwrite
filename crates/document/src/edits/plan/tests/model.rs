@@ -5,18 +5,19 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sheetwrite_base::{Area, CellError, CellPos, Col, Lines, Row};
 
-use super::super::{cells_of, offset_in};
 use crate::areas::Areas;
+use crate::block_area::{area_of_block, cells_of, offset_in};
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
 use crate::change::{Change, ChangeRefusal, NoRoom};
 use crate::document::RowsToRemove;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::{apply_edits, check_edits, EditOptions, OnRefusedCell, Permissions};
 use crate::edits::cell_input::CellInput;
-use crate::edits::edit::{edits_from_json, Edit};
+use crate::edits::copied_parts::CopiedStyles;
+use crate::edits::edit::{edits_from_json, Edit, FillRule};
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
-    area_of_block, CalculatedCells, EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit,
+    CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit,
     LockState, NoOrder, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells,
     UndoList,
 };
@@ -268,7 +269,9 @@ impl Model {
             | Change::CutToSheet { .. }
             | Change::Permute { .. }
             | Change::ScatteredCells { .. }
-            | Change::Document(_) => panic!("the plan of cell edits gave {change:?}"),
+            | Change::FollowedFormulas { .. }
+            | Change::Document(_)
+            | Change::FollowedObjects(_) => panic!("the plan of cell edits gave {change:?}"),
         }
     }
 
@@ -335,7 +338,7 @@ impl Model {
         if self.has_memory {
             assert_eq!(checked.status, result.status);
             assert_eq!(checked.problems, result.problems);
-            assert_eq!(checked.effects, result.effects);
+            assert_eq!(checked.written_cells, result.written_cells);
         }
         result
     }
@@ -648,8 +651,40 @@ impl EditedWorkbook for Model {
         self.first_content(area).is_none()
     }
 
+    fn has_object(&self, _cells: &SheetArea, _object_type: ObjectType) -> bool {
+        false
+    }
+
+    fn add_styles(&self, _styles: &[Style]) -> Option<Vec<u32>> {
+        None
+    }
+
     fn sorted_rows(&self, _rows: &SheetArea, _keys: &SortKeys) -> Result<RowOrder, NoOrder> {
         Err(NoOrder::NotHere)
+    }
+
+    fn copied_cells(&self, _cells: &SheetArea, _is_values: bool) -> Option<CopiedCells> {
+        None
+    }
+
+    fn series_after(
+        &self,
+        _source: Area,
+        _copied: &CopiedCells,
+        _target: Area,
+        _rule: &FillRule,
+    ) -> Option<Vec<Option<CellInput<'static>>>> {
+        None
+    }
+
+    fn styles_after_paste(
+        &self,
+        _sheet_id: &SheetId,
+        _pasted: &StyleRuns,
+        _parts: CopiedStyles,
+        _keeps_locks: bool,
+    ) -> Option<StyleRuns> {
+        None
     }
 
     /// `=@` stands for a formula with references: it says how far it moved.
@@ -852,8 +887,41 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.has_nothing(area)
     }
 
+    fn has_object(&self, cells: &SheetArea, object_type: ObjectType) -> bool {
+        self.model.has_object(cells, object_type)
+    }
+
+    fn add_styles(&self, styles: &[Style]) -> Option<Vec<u32>> {
+        self.model.add_styles(styles)
+    }
+
     fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Result<RowOrder, NoOrder> {
         self.model.sorted_rows(rows, keys)
+    }
+
+    fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells> {
+        self.model.copied_cells(cells, is_values)
+    }
+
+    fn series_after(
+        &self,
+        source: Area,
+        copied: &CopiedCells,
+        target: Area,
+        rule: &FillRule,
+    ) -> Option<Vec<Option<CellInput<'static>>>> {
+        self.model.series_after(source, copied, target, rule)
+    }
+
+    fn styles_after_paste(
+        &self,
+        sheet_id: &SheetId,
+        pasted: &StyleRuns,
+        parts: CopiedStyles,
+        keeps_locks: bool,
+    ) -> Option<StyleRuns> {
+        self.model
+            .styles_after_paste(sheet_id, pasted, parts, keeps_locks)
     }
 
     fn formula_at<'t>(

@@ -35,6 +35,10 @@ record! {
         /// Refuses the list when the workbook has changed since this revision.
         /// Without it, the list is planned on the workbook as it is now.
         expected_local_revision: Option<u32> = "expectedLocalRevision",
+        /// The `localRevision` of an edit that changed something and needs this one, too:
+        /// the page can measure the column widths of a pivot only once it's drawn. Both are
+        /// one step for the user.
+        completes: Option<u32> = "completes",
     }
 }
 
@@ -45,6 +49,7 @@ impl Default for EditOptions {
             permissions: Permissions::default(),
             ignores_validation: false,
             expected_local_revision: None,
+            completes: None,
         }
     }
 }
@@ -118,16 +123,10 @@ pub fn apply_edits(
         workbook.take_back();
     }
 
-    let revision_after = finished.as_ref().map(|edit| edit.local_revision);
-    let mut result = EditResult {
-        was_applied: Some(finished.is_some()),
-        is_saved: finished.is_some().then_some(false),
-        ..EditResult::new(list, revision_after.unwrap_or(revision_before))
-    };
-    if let Some(edit) = finished {
-        result.effects.changed_objects = edit.changed_objects;
+    match finished {
+        Some(edit) => EditResult::finished(list, edit),
+        None => EditResult::new(list, revision_before),
     }
-    result
 }
 
 /// Plans each edit when the ones before it are made: a lock or a rule can read what
@@ -164,7 +163,10 @@ fn plan_edits(
     list
 }
 
-fn changed_since(expected: Option<u32>, workbook: &impl EditedWorkbook) -> Option<Problem> {
+pub(super) fn changed_since(
+    expected: Option<u32>,
+    workbook: &impl EditedWorkbook,
+) -> Option<Problem> {
     let current = workbook.local_revision();
     let earlier = expected.filter(|revision| *revision != current)?;
 

@@ -25,7 +25,7 @@ import type { DialogHost } from "./dialog-host.js";
 import { h } from "./dom.js";
 import { type Dropdown, type DropdownOption, dropdown } from "./dropdown.js";
 import { nestedDialogHost } from "./nested-dialog-host.js";
-import { numberFormatDateKind } from "./number-format-kind.js";
+import { numberFormatDateKind } from "./number-texts.js";
 import { looksLikeHeader } from "./sort-target.js";
 import type { SortKey } from "./types/document.js";
 import type { ApplyTransactionResult } from "./types/transaction.js";

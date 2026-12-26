@@ -5,12 +5,13 @@ use std::cell::RefCell;
 
 use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
-    EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit, Font, Formula, FormulaReference,
-    FormulaReferences, FrozenPanes, LockState, NewIds, NoOrder, NoTyping, ObjectId, ObjectKey,
-    ObjectScope, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder,
-    RowsToRemove, RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId, SheetProtection,
-    SortKeys, Style, StyleRuns, Table, Tabs, TriedCell, TypedCells, UndoList,
+    AllowedChange, BlockSize, CalculatedCells, CellBlock, CellInput, Change, ChangeRefusal,
+    CopiedCells, CopiedStyles, DocumentObject, EditableWorkbook, EditedSheet, EditedWorkbook,
+    FillRule, FinishedEdit, Font, Formula, FormulaReference, FormulaReferences, FrozenPanes,
+    LockState, NewIds, NoOrder, NoTyping, ObjectId, ObjectKey, ObjectScope, ObjectType,
+    Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue,
+    SettingsChange, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, Tabs,
+    TriedCell, TypedCells, UndoList, UndoableWorkbook,
 };
 
 use crate::calc::parse;
@@ -40,10 +41,6 @@ pub(crate) struct OpenWorkbook<'s> {
 /// What [`EditableWorkbook::finish`] leaves for the list of what the user can undo,
 /// which isn't part of the store.
 #[derive(Debug)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "`Workbook::undo` will read it, the next step")
-)]
 pub(crate) struct MadeEdit {
     pub changes: MadeChanges,
     pub undo_list: UndoList,
@@ -54,13 +51,14 @@ impl<'s> OpenWorkbook<'s> {
     /// was changed.
     pub(crate) fn new(
         store: &'s mut CellStore,
+        whole: WholeEdit<'s>,
         permissions: &'s Permissions,
         new_ids: &'s NewIds,
         read_typing: &'s ReadTyping<'s>,
         made: &'s mut Option<MadeEdit>,
     ) -> Self {
         Self {
-            steps: RefCell::new(store.changes_in_steps(WholeEdit::New(new_ids))),
+            steps: RefCell::new(store.changes_in_steps(whole)),
             permissions,
             new_ids,
             read_typing,
@@ -158,23 +156,11 @@ impl ProtectedWorkbook for OpenWorkbook<'_> {
 
 impl EditedWorkbook for OpenWorkbook<'_> {
     fn local_revision(&self) -> u32 {
-        self.read(|store| store.edit.commit_count)
+        self.read(CellStore::local_revision)
     }
 
     fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
-        self.read(|store| {
-            let handle = store.sheet_called(typed_name)?;
-            let cells = &store.sheets.get(handle.index())?.cells;
-
-            EditedSheet::new(
-                store.tabs.id(handle)?.clone(),
-                store.tabs.names()[handle].clone(),
-                BlockSize::new(
-                    u32_from_usize(cells.row_count()),
-                    u32_from_usize(cells.n_cols()),
-                )?,
-            )
-        })
+        self.read(|store| store.edited_sheet(store.sheet_called(typed_name)?))
     }
 
     fn tabs(&self) -> Tabs {
@@ -338,6 +324,21 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read(|store| store.has_nothing(area))
     }
 
+    fn has_object(&self, cells: &SheetArea, object_type: ObjectType) -> bool {
+        let scope = ObjectScope::Sheet(cells.sheet_id.clone());
+        self.read(|store| {
+            let objects = store.objects.document().objects();
+            objects.go_with(&scope, object_type, cells.area)
+        })
+    }
+
+    fn add_styles(&self, styles: &[Style]) -> Option<Vec<u32>> {
+        let mut steps = self.steps.borrow_mut();
+        let table = &mut steps.calculated_store().styles;
+        let numbers = styles.iter().map(|style| table.add(style.clone()).number());
+        Some(numbers.collect())
+    }
+
     fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Result<RowOrder, NoOrder> {
         self.read_results(|store| store.sorted_rows(rows, keys))
     }
@@ -348,6 +349,30 @@ impl EditedWorkbook for OpenWorkbook<'_> {
 
     fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns> {
         self.read_results(|store| store.styles_after(cells, change))
+    }
+
+    fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells> {
+        self.read_results(|store| store.copied_cells(cells, is_values))
+    }
+
+    fn series_after(
+        &self,
+        source: Area,
+        copied: &CopiedCells,
+        target: Area,
+        rule: &FillRule,
+    ) -> Option<Vec<Option<CellInput<'static>>>> {
+        self.read(|store| store.series_after(source, copied, target, rule))
+    }
+
+    fn styles_after_paste(
+        &self,
+        sheet_id: &SheetId,
+        pasted: &StyleRuns,
+        parts: CopiedStyles,
+        keeps_locks: bool,
+    ) -> Option<StyleRuns> {
+        self.read_results(|store| store.styles_after_paste(sheet_id, pasted, parts, keeps_locks))
     }
 
     fn formula_at<'t>(
@@ -405,6 +430,26 @@ impl EditableWorkbook for OpenWorkbook<'_> {
     }
 }
 
+impl UndoableWorkbook for OpenWorkbook<'_> {
+    fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet> {
+        self.read(|store| store.edited_sheet(store.tabs.with_id(sheet_id)?))
+    }
+
+    fn on_trial<T>(
+        &mut self,
+        changes: &[Change],
+        ask: impl FnOnce(&Self) -> T,
+    ) -> Result<T, ChangeRefusal> {
+        let steps = self.steps.get_mut();
+        let step_count = steps.step_count();
+        steps.try_undo(changes)?;
+
+        let answer = ask(self);
+        self.steps.get_mut().take_back_to(step_count);
+        Ok(answer)
+    }
+}
+
 const fn protected_range(object: &DocumentObject) -> Option<&ProtectedRange> {
     if let DocumentObject::ProtectedRange(range) = object {
         Some(range)
@@ -422,6 +467,24 @@ const fn table(object: &DocumentObject) -> Option<&Table> {
 }
 
 impl CellStore {
+    /// How many edits were made since the workbook was opened.
+    pub(crate) const fn local_revision(&self) -> u32 {
+        self.edit.commit_count
+    }
+
+    fn edited_sheet(&self, handle: SheetHandle) -> Option<EditedSheet> {
+        let cells = &self.sheets.get(handle.index())?.cells;
+
+        EditedSheet::new(
+            self.tabs.id(handle)?.clone(),
+            self.tabs.names()[handle].clone(),
+            BlockSize::new(
+                u32_from_usize(cells.row_count()),
+                u32_from_usize(cells.n_cols()),
+            )?,
+        )
+    }
+
     pub(super) fn objects_on(
         &self,
         sheet_id: &SheetId,
@@ -449,7 +512,11 @@ impl CellStore {
             .collect()
     }
 
-    fn spills_over(&self, sheet: SheetHandle, area: Area) -> impl Iterator<Item = Area> + '_ {
+    pub(super) fn spills_over(
+        &self,
+        sheet: SheetHandle,
+        area: Area,
+    ) -> impl Iterator<Item = Area> + '_ {
         let data = self.sheets.get(sheet.index()).into_iter();
         let installed = data.flat_map(move |own| own.spill.installed_over(rect_of(area)));
 

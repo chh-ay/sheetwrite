@@ -21,6 +21,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { setConditionalFormats } from "./conditional-formats.js";
 import { validateExactMatrix } from "./gate-protocol.js";
 import { writeNumberColumn, writeStringColumn, type PackedFixtureStore } from "./packed-fixture.js";
 import { now, summarize } from "./stats.js";
@@ -68,10 +69,6 @@ const FILTER_VALUE_SET = 0;
 const FILTER_CONTAINS = 1;
 const FILTER_NUMBER_COMPARE = 2;
 const COMPARE_GREATER = 0;
-const COND_GREATER = 0;
-const COND_TEXT_EQUAL = 3;
-const COND_CONTAINS = 5;
-const COND_FORMULA = 6;
 const SORT_ASCENDING = 1;
 const SORT_DESCENDING = 0;
 /** Conditional rule threshold on column A: about half the random 0..1000 values pass. */
@@ -228,18 +225,8 @@ interface Engine {
   setBool(sheet: number, row: number, col: number, value: boolean, style: number): void;
   setFormula(sheet: number, row: number, col: number, src: string, style: number): number;
   setBlockPacked: PackedFixtureStore["setBlockPacked"];
-  setConditionalRules(
-    sheet: number,
-    kinds: Uint8Array,
-    bounds: Uint32Array,
-    nums: Float64Array,
-    strs: string[],
-    flags: Uint8Array,
-    thresholds: Float64Array,
-    thresholdFormulas: string[],
-    /** Each rule's area count and areas; an older engine takes no such argument. */
-    areas: Uint32Array,
-  ): void;
+  setSheetName(sheet: number, id: string, name: string): boolean;
+  changeObjects(changes: string, madeByPeer: boolean): string;
   recompute(sheet: number): void;
   getCell(sheet: number, row: number, col: number): CellHandle;
   cellSnapshots(
@@ -672,49 +659,21 @@ function build_reader_cases(store: Engine): ReaderCase[] {
   const even_rows = Uint32Array.from({ length: ROWS / 2 }, (_, index) => index * 2);
 
   const conditional_sheet = fixtures.dataSheet(MAIN_COLUMNS);
-  const last_row = ROWS - 1;
-  store.setConditionalRules(
-    conditional_sheet,
-    Uint8Array.of(COND_GREATER, COND_TEXT_EQUAL, COND_CONTAINS, COND_FORMULA),
-    // (firstRow, col, lastRow, col) per rule: each rule covers one whole column A..D.
-    Uint32Array.of(
-      0,
-      COLUMN_A,
-      last_row,
-      COLUMN_A,
-      0,
-      COLUMN_B,
-      last_row,
-      COLUMN_B,
-      0,
-      COLUMN_C,
-      last_row,
-      COLUMN_C,
-      0,
-      COLUMN_D,
-      last_row,
-      COLUMN_D,
-    ),
-    Float64Array.of(COND_A_THRESHOLD, 0, 0, 0),
-    ["", "item-17", "x1", "=D1>A1*3"],
-    Uint8Array.of(0, 0, 0, 0),
-    new Float64Array(0),
-    [],
-    new Uint32Array(4),
-  );
+  setConditionalFormats(store, conditional_sheet, [
+    { areas: [`A1:A${ROWS}`], condition: { cellValue: { greater: COND_A_THRESHOLD } } },
+    { areas: [`B1:B${ROWS}`], condition: { cellValue: { equal: '="item-17"' } } },
+    { areas: [`C1:C${ROWS}`], condition: { text: { test: "contains", text: "x1" } } },
+    { areas: [`D1:D${ROWS}`], condition: { formula: "=D1>A1*3" } },
+  ]);
 
   const formula_rule_sheet = fixtures.dataSheet(MAIN_COLUMNS);
-  store.setConditionalRules(
-    formula_rule_sheet,
-    Uint8Array.of(COND_FORMULA),
-    Uint32Array.of(0, COLUMN_A, last_row, MAIN_COLUMNS - 1),
-    Float64Array.of(0),
-    [`=$A1>${COND_A_THRESHOLD}`],
-    Uint8Array.of(0),
-    new Float64Array(0),
-    [],
-    new Uint32Array(1),
-  );
+  setConditionalFormats(store, formula_rule_sheet, [
+    {
+      // All of MAIN_COLUMNS.
+      areas: [`A1:H${ROWS}`],
+      condition: { formula: `=$A1>${COND_A_THRESHOLD}` },
+    },
+  ]);
 
   // Range scenarios build their sheets last, after the main and conditional sheets.
   const range_cases = RANGE_FORMULAS.map(({ name, formula }): ReaderCase => ({
@@ -926,7 +885,7 @@ function build_reader_cases(store: Engine): ReaderCase[] {
       sink.numbers(store.persistedCellData(main_sheet)),
     ),
     cells_reader("rangeStyleIds whole sheet", (_, sink) =>
-      sink.integers(store.rangeStyleIds(main_sheet, 0, 0, last_row, MAIN_COLUMNS - 1)),
+      sink.integers(store.rangeStyleIds(main_sheet, 0, 0, ROWS - 1, MAIN_COLUMNS - 1)),
     ),
   ];
 

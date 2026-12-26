@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import { MAX_CONDITIONAL_FORMAT_RULES } from "../src/conditional-format.js";
-import { conditionalFormulas, conditionalPaint } from "../src/conditional-paint-loader.js";
+import { conditionalPaint } from "../src/conditional-paint-loader.js";
 import { validateWorkbookSnapshot } from "../src/document-protocol.js";
 import { initSheetwrite } from "../src/grid.js";
 import { PLAIN_LOOK } from "../src/plain-look.js";
@@ -11,7 +11,7 @@ import { makeWorkbook } from "./fixtures.js";
 
 beforeAll(async () => {
   await initSheetwrite();
-  await Promise.all([conditionalPaint.load(), conditionalFormulas.load()]);
+  await conditionalPaint.load();
 });
 
 function style_at(store: SheetwriteStore, row: number) {

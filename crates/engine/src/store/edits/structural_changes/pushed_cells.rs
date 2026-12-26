@@ -5,9 +5,9 @@ use sheetwrite_base::{Area, Axis, CellPos, LineShift, Lines, PartShift, Shift};
 use sheetwrite_document::{Change, ChangeRefusal, MadeBy, ObjectChanges, SheetArea, SheetId};
 
 use super::sorts_and_cuts::first_of;
+use crate::cell_area::cell_at;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
-use crate::store::edits::undo_record::cell_at;
 use crate::store::CellStore;
 
 impl CellStore {

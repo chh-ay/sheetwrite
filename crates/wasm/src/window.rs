@@ -1,4 +1,4 @@
-//! The cells a grid shows, packed for drawing, and conditional formats.
+//! The cells a grid shows, packed for drawing.
 
 use wasm_bindgen::prelude::*;
 
@@ -11,58 +11,6 @@ pub struct WindowView(pub(crate) sheetwrite_engine::WindowView);
 
 #[wasm_bindgen]
 impl CellStore {
-    /// Replace a sheet's conditional-format rules. Packed columnar encoding,
-    /// one entry per rule: `kinds` 0 gt / 1 lt / 2 eqNum / 3 eqStr / 4 eqEmpty /
-    /// 5 contains / 6 boolean formula / 7 top or bottom / 8 above or below
-    /// average / 9 duplicate or unique / 10 colour scale, data bar or icon
-    /// set; `bounds` = normalized `[r0, c0, r1, c1]` per rule; `nums` carries
-    /// the numeric operand (the rank of a top rule, the standard deviations
-    /// of an average rule); `strs` the text/formula operand; `flags` bit 0 =
-    /// match-case for `contains`, bit 1 = stop-if-true, bit 2 = percent,
-    /// bit 3 = bottom or below, bit 4 = or equal, bit 5 = unique.
-    /// `thresholds` holds, for each kind-10 rule in order, its threshold
-    /// count and then a kind and a value per threshold (see the
-    /// `THRESHOLD_*` kinds); `threshold_formulas` has one source per
-    /// threshold, empty where the value is a number. `areas` holds, for
-    /// every rule in order, its area count and then `[r0, c0, r1, c1]` per
-    /// area: 0 for a rule over its `bounds` alone; for a rule over several
-    /// areas (Excel's `sqref`), `bounds` is their bounding box and the first
-    /// area's top-left is the cell its formulas are written for.
-    ///
-    /// Formula strings are parsed once here, never once per visible cell.
-    /// Rules of unknown kind are left out. A formula over
-    /// `MAX_CONDITIONAL_FORMULA_BYTES`, or one with a syntax error, reads as
-    /// `#REF!`, so its rule is never true.
-    #[wasm_bindgen(js_name = setConditionalRules)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the rules as flat typed arrays, without building an object per rule"
-    )]
-    pub fn set_conditional_rules(
-        &mut self,
-        sheet: u32,
-        kinds: &[u8],
-        bounds: &[u32],
-        nums: &[f64],
-        strs: Vec<String>,
-        flags: &[u8],
-        thresholds: &[f64],
-        threshold_formulas: Vec<String>,
-        areas: &[u32],
-    ) {
-        self.0.store_for_old_calls().set_conditional_rules(
-            sheet,
-            kinds,
-            bounds,
-            nums,
-            strs,
-            flags,
-            thresholds,
-            threshold_formulas,
-            areas,
-        )
-    }
-
     /// One bulk read of a rectangular window for the renderer. Returns
     /// contiguous packed cell data (row-major over `rows x columns`) with pool IDs
     /// and window-local formula-error strings, avoiding per-cell boundary reads.

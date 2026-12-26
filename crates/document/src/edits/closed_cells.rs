@@ -4,11 +4,12 @@ use std::iter::repeat;
 
 use sheetwrite_base::{Area, Axis, CellPos};
 
+use crate::block_area::cells_of;
 use crate::edits::apply::Permissions;
 use crate::edits::problems::{
     locked_by_format_problem, refused_by_reason, sheet_problem, RefusedCells,
 };
-use crate::edits::target::{cells_of, Target};
+use crate::edits::target::Target;
 use crate::edits::workbook::{EditedSheet, LockState, ProtectedWorkbook};
 use crate::formula::{EndFromCell, Formula, ReferenceFromCell};
 use crate::ids::SheetId;

@@ -1,5 +1,5 @@
 use sheetwrite_base::CellKind;
-use sheetwrite_document::{BlockContent, BlockFormula, BlockSize, CellBlock};
+use sheetwrite_document::{BlockContent, BlockFormula, BlockParts, BlockSize, CellBlock};
 
 use super::*;
 use crate::cells::StyledCell;
@@ -312,9 +312,8 @@ impl CellStore {
         };
 
         let mode = self.edit.block_mode();
-        let parts = BlockParts::ContentAndStyles;
         if self
-            .prepare_edit(handle, EditedCells::Area(area), parts, mode)
+            .prepare_edit(handle, EditedCells::Area(area), mode)
             .is_err()
         {
             return false;

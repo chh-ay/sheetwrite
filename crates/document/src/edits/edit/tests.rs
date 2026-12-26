@@ -113,6 +113,60 @@ fn says_which_value_is_wrong_and_what_can_be_there() {
 }
 
 #[test]
+fn says_what_is_wrong_with_styles_and_parts() {
+    let styled = |rest: &str| format!(r#"{{"action":"writeCells","target":"Data!A1",{rest}}}"#);
+    let copied = |parts: &str| {
+        format!(r#"{{"action":"copyCells","source":"Data!A1","target":"Data!B1","parts":{parts}}}"#)
+    };
+    let both = "edits[1].parts takes one of content and values, and one of styles, \
+                stylesWithoutBorders and numberFormats.";
+
+    assert_messages(&[
+        (
+            styled(r#""styles":{"head":{}},"cellStyles":[["haed"]]"#),
+            ProblemCode::InvalidEdit,
+            "edits[1].cellStyles[0][0] is \"haed\", and styles has no such name.",
+        ),
+        (
+            styled(r#""values":[[1,2]],"styles":{"head":{}},"cellStyles":[["head"]]"#),
+            ProblemCode::InvalidEdit,
+            "edits[1].cellStyles needs as many rows and cells as values.",
+        ),
+        (
+            styled(r#""values":5,"styles":{"head":{}},"cellStyles":[["head"]]"#),
+            ProblemCode::InvalidEdit,
+            "edits[1].cellStyles needs as many rows and cells as values.",
+        ),
+        (
+            styled(r#""values":[[1]],"cellStyles":[["head"]]"#),
+            ProblemCode::InvalidEdit,
+            "edits[1].styles is missing.",
+        ),
+        (
+            styled(r#""styles":{"a":{},"a":{}},"cellStyles":[["a"]]"#),
+            ProblemCode::InvalidEdit,
+            "edits[1].styles.a is there twice.",
+        ),
+        (
+            styled(r#""styles":{"head":{"bold":true}},"cellStyles":[["head"]]"#),
+            ProblemCode::UnknownField,
+            "edits[1].styles.head.bold doesn't exist.",
+        ),
+        (
+            copied(r#"["content","values"]"#),
+            ProblemCode::InvalidEdit,
+            both,
+        ),
+        (
+            copied(r#"["styles","numberFormats"]"#),
+            ProblemCode::InvalidEdit,
+            both,
+        ),
+        (copied("[]"), ProblemCode::InvalidEdit, both),
+    ]);
+}
+
+#[test]
 fn a_known_edit_without_support_is_read_whatever_it_holds() {
     let edits = edits_from_json(r#"[{"action":"updateWorkbookSettings","any":1}]"#).unwrap();
 
@@ -126,7 +180,7 @@ fn a_known_edit_without_support_is_read_whatever_it_holds() {
 fn refuses_a_text_that_is_no_list_of_edits() {
     for text in ["", "{}", "null", "[1", "[] []"] {
         let problems = edits_from_json(text).unwrap_err();
-        let problem = &problems.as_slice()[0];
+        let problem = &problems[0];
         assert_eq!(problem.code, ProblemCode::InvalidEdit, "{text}");
         assert_eq!(problem.edit_index, None, "{text}");
     }

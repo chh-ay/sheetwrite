@@ -58,14 +58,14 @@ load the first time a formula needs them; see
 [Calculation engine](/docs/concepts/calculation-engine/) for recalculation,
 spills, and limits.
 
-`grid.getRuntimeResourceSnapshot(operation, phase)` and the store's method of
-the same name return a promise of the memory each owner holds. The first call
-waits for the engine's `memory` family, so read the report from a timer or a
-diagnostics action, never on an input or render path:
+[`engineMemoryBytes()`](/docs/api/core/engine-memory-bytes/) gives the memory that the engine has
+reserved. All grids of a page share it. It isn't the size of a workbook, and it never falls by
+itself; [Memory](/docs/performance/memory/) shows how to release it:
 
-```ts prelude="core" partial="requires an initialized grid" title="Read the resource report"
-const report = await grid.getRuntimeResourceSnapshot("scroll", "settled");
-console.info(report.jsOwners);
+```ts compile title="Read the engine's memory"
+import { engineMemoryBytes } from "@sheetwrite/core";
+
+console.info(`${Math.round(engineMemoryBytes() / 1024 / 1024)} MB`);
 ```
 
 ## Virtualization & scaled scroll
