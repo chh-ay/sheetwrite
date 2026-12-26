@@ -55,19 +55,16 @@ impl Table {
         })
     }
 
-    /// What the totals row shows when it comes: what it showed before it was hidden, or
-    /// what Excel begins with.
-    pub(crate) fn next_totals(&self, last_holds_numbers: bool) -> Vec<Option<ColumnTotal>> {
-        let columns = self.columns.as_slice();
-        let hidden: Vec<_> = columns
-            .iter()
-            .map(|column| column.hidden_total.clone())
-            .collect();
-        if self.had_totals || hidden.iter().any(Option::is_some) {
-            return hidden;
-        }
+    /// What the totals row showed before it was hidden. `None` if there never was one.
+    pub(crate) fn hidden_totals(&self) -> Option<Vec<Option<ColumnTotal>>> {
+        let columns = self.columns.as_slice().iter();
+        let hidden: Vec<_> = columns.map(|column| column.hidden_total.clone()).collect();
+        (self.had_totals || hidden.iter().any(Option::is_some)).then_some(hidden)
+    }
 
-        let mut totals = hidden;
+    /// What Excel begins with.
+    pub(crate) fn first_totals(&self, last_holds_numbers: bool) -> Vec<Option<ColumnTotal>> {
+        let mut totals = vec![None; self.columns.as_slice().len()];
         if let Some(first) = totals.first_mut() {
             *first = ShortText::new("Total").map(ColumnTotal::Label);
         }

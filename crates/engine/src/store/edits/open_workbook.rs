@@ -214,7 +214,7 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         })
     }
 
-    fn shows_only_numbers(&self, cells: &SheetArea) -> bool {
+    fn shows_only_numbers(&self, cells: &SheetArea) -> Result<bool, BlockError> {
         self.read_results(|store| store.shows_only_numbers(cells))
     }
 

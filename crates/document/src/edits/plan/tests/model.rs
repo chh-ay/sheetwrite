@@ -494,7 +494,7 @@ impl EditedWorkbook for Model {
         false
     }
 
-    fn shows_only_numbers(&self, _cells: &SheetArea) -> bool {
+    fn shows_only_numbers(&self, _cells: &SheetArea) -> Result<bool, BlockError> {
         unreachable!("there are no tables here")
     }
 
@@ -805,7 +805,7 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.is_table_name_taken(name)
     }
 
-    fn shows_only_numbers(&self, cells: &SheetArea) -> bool {
+    fn shows_only_numbers(&self, cells: &SheetArea) -> Result<bool, BlockError> {
         self.model.shows_only_numbers(cells)
     }
 

@@ -46,11 +46,11 @@ impl CellStore {
         format.and_then(NumberFormat::shown_code)
     }
 
-    pub(super) fn shows_only_numbers(&mut self, cells: &SheetArea) -> bool {
-        let Some(sheet) = self.tabs.with_id(&cells.sheet_id) else {
-            return false;
-        };
-
+    pub(super) fn shows_only_numbers(&mut self, cells: &SheetArea) -> Result<bool, BlockError> {
+        let sheet = self
+            .tabs
+            .with_id(&cells.sheet_id)
+            .ok_or(BlockError::InvalidContent)?;
         let looks = self.looks(cells, cells.area.first().col);
         let store = &*self;
         let mut filled = looks.iter().flat_map(|alike| {
@@ -58,7 +58,7 @@ impl CellStore {
             let positions = alike.area.cells();
             positions.filter_map(move |at| store.is_shown_as_number(sheet, at, code))
         });
-        filled.next() == Some(true) && filled.all(|is_number| is_number)
+        Ok(filled.next() == Some(true) && filled.all(|is_number| is_number))
     }
 
     /// `None` for an empty cell. A date is no number here.

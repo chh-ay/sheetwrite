@@ -12,7 +12,7 @@ use crate::edits::cell_input::CellInput;
 use crate::edits::edit::{DeleteShift, EditAction, InsertShift};
 use crate::edits::object_plan::ObjectPlace;
 use crate::edits::plan::moves::LinesEdit;
-use crate::edits::plan::{cell_of, invalid, not_possible, Planner};
+use crate::edits::plan::{cell_of, invalid, no_memory, not_possible, Planner};
 use crate::edits::table_plan::{first_row, last_row, no_such_table};
 use crate::edits::target::{Refusal, Target};
 use crate::edits::workbook::EditedSheet;
@@ -87,10 +87,10 @@ impl Planner<'_> {
             sheet,
             area: last_row(shown.area),
         };
-        let last_column = table.columns_with_cells().into_iter().flatten().last();
-        let last_holds_numbers = last_column
-            .is_some_and(|(_, data)| self.workbook.shows_only_numbers(&row.sheet_area(data)));
-        let totals = table.next_totals(last_holds_numbers);
+        let totals = match table.hidden_totals() {
+            Some(hidden) => hidden,
+            None => table.first_totals(self.last_column_holds_numbers(&row, &table)?),
+        };
         let written = self.new_totals(&row, &table, &totals)?;
 
         let down = LinesEdit::insert(Some(InsertShift::Down));
@@ -109,6 +109,15 @@ impl Planner<'_> {
             self.write_one(&cell, &new.input)?;
         }
         Ok(())
+    }
+
+    fn last_column_holds_numbers(&self, row: &Target<'_>, table: &Table) -> Result<bool, Refusal> {
+        let Some((_, data)) = table.columns_with_cells().into_iter().flatten().last() else {
+            return Ok(false);
+        };
+        let cells = row.sheet_area(data);
+        self.check_loaded(row, &cells)?;
+        self.workbook.shows_only_numbers(&cells).map_err(no_memory)
     }
 
     fn new_totals(

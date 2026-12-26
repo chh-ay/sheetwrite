@@ -169,8 +169,8 @@ impl EditedWorkbook for FileEdits<'_> {
     }
 
     /// Asked only for a table.
-    fn shows_only_numbers(&self, _cells: &SheetArea) -> bool {
-        false
+    fn shows_only_numbers(&self, _cells: &SheetArea) -> Result<bool, BlockError> {
+        Ok(false)
     }
 
     /// Asked only for a table.

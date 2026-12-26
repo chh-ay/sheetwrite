@@ -47,6 +47,20 @@ fn cells(store: &CellStore) -> [String; 7] {
     })
 }
 
+#[test]
+fn the_first_total_waits_for_the_cells_of_its_column() {
+    let mut unloaded = CellStore::new();
+    let sheet = unloaded.new_paged_sheet(8, 12, 0, 1 << 20, 0).unwrap();
+    unloaded.set_sheet_name(sheet, "s1", "Data");
+    let table = r#"{"id":"t1","name":"Sales","area":"A1:B3","columns":[{"id":"a","name":"Item"},{"id":"b","name":"Units"}]}"#;
+    put(&mut unloaded, &[("table", table)]);
+
+    let result = check(&mut unloaded, &set_rows(r#""totals":true"#));
+
+    let first_number = [(ProblemCode::NotLoaded, "Data!B2".to_owned())];
+    assert_eq!(codes(&result), first_number);
+}
+
 #[derive(Debug, PartialEq)]
 struct State {
     cells: [String; 7],

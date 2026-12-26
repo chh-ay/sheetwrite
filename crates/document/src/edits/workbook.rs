@@ -228,8 +228,12 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     fn is_table_name_taken(&self, name: &str) -> bool;
 
     /// Whether these cells of one column show numbers and nothing else but blanks. A date
-    /// isn't a number here, and a blank column has none.
-    fn shows_only_numbers(&self, cells: &SheetArea) -> bool;
+    /// isn't a number here, and a blank column has none. The cells are loaded.
+    ///
+    /// # Errors
+    ///
+    /// When their sheet isn't there.
+    fn shows_only_numbers(&self, cells: &SheetArea) -> Result<bool, BlockError>;
 
     /// The names that these cells give as headers of a table, from left to right: what they
     /// show, with their number formats. Blank cells give an empty one. The cells are loaded.
