@@ -358,7 +358,7 @@ impl CellStore {
         }
 
         let revision = self.edit.next_cell_revision();
-        if !self.can_dirty(edit, revision) {
+        if !self.reserve_blocks(edit, revision) {
             return BLOCK_RESOURCE_LIMIT;
         }
 
@@ -373,11 +373,11 @@ impl CellStore {
         };
         status_of_move(self.move_with_objects(sheets, cells, made_by, |store, _| {
             store.move_cell_references(edit);
-            let written =
-                store.move_block_cells(edit, revision) && store.clear_shift_gap(edit, revision);
+            store.move_block_cells(edit, revision);
+            store.clear_shift_gap(edit, revision);
             store.graph.invalidate();
 
-            written.then_some(())
+            Some(())
         }))
     }
 
@@ -501,60 +501,59 @@ impl CellStore {
     }
 
     /// Both blocks count together, so that the move changes every cell or none.
-    fn can_dirty(&self, edit: &CellMove, revision: Option<u64>) -> bool {
+    fn reserve_blocks(&mut self, edit: &CellMove, dirty_revision: Option<u64>) -> bool {
+        let Some(revision) = dirty_revision else {
+            return true;
+        };
+
         let (from, to) = (edit.block(edit.from), edit.block(edit.to));
-        let cells = &self.sheets[edit.from.sheet].cells;
+        let cells = &mut self.sheets[edit.from.sheet].cells;
         // Cells that move back empty the gap they leave; others keep what lies between.
         let moves_back = edit.to.row < edit.from.row || edit.to.column < edit.from.column;
         if edit.is_shift() && moves_back {
-            return cells.can_dirty_rects(&[from.union(to)], revision);
+            return cells.prepare_dirty_rects(&[from.union(to)], revision);
         }
         if edit.from.sheet == edit.to.sheet {
-            return cells.can_dirty_rects(&[from, to], revision);
+            return cells.prepare_dirty_rects(&[from, to], revision);
         }
-        cells.can_dirty_rects(&[from], revision)
+        cells.prepare_dirty_rects(&[from], revision)
             && self.sheets[edit.to.sheet]
                 .cells
-                .can_dirty_rects(&[to], revision)
+                .prepare_dirty_rects(&[to], revision)
     }
 
     /// A deletion that shifts cells up (or left) by more than the block it
     /// moves empties the deleted cells the block does not land on.
-    fn clear_shift_gap(&mut self, edit: &CellMove, revision: Option<u64>) -> bool {
-        let (from, to) = (edit.from, edit.to);
-        let sheet = from.sheet;
+    fn clear_shift_gap(&mut self, edit: &CellMove, revision: Option<u64>) {
         if !edit.is_shift() {
-            return true;
+            return;
         }
-        if from.column == to.column {
+
+        let (from, to) = (edit.from, edit.to);
+        let (first_row, rows, columns) = if from.column == to.column {
             let start = to.row + edit.rows;
-            if start >= from.row {
-                return true;
-            }
-            let mut empty = MovedColumn::blank((from.row - start) as usize);
-            return (from.column..from.column + edit.columns).all(|column| {
-                let at = RangeWriteAt {
-                    sheet,
-                    start: (start as usize, column as usize),
-                    revision,
-                };
-                self.write_moved_column(at, &mut empty)
-            });
+            let gap = from.row.saturating_sub(start);
+            (start, gap, from.column..from.column + edit.columns)
+        } else {
+            (from.row, edit.rows, to.column + edit.columns..from.column)
+        };
+        if rows == 0 {
+            return;
         }
-        let start = to.column + edit.columns;
-        let mut empty = MovedColumn::blank(edit.rows as usize);
-        (start..from.column).all(|column| {
+
+        let mut empty = MovedColumn::blank(rows as usize);
+        for column in columns {
             let at = RangeWriteAt {
-                sheet,
-                start: (from.row as usize, column as usize),
+                sheet: from.sheet,
+                start: (first_row as usize, column as usize),
                 revision,
             };
-            self.write_moved_column(at, &mut empty)
-        })
+            self.write_moved_column(at, &mut empty);
+        }
     }
 
     /// The whole block is read before any cell is written, so that blocks can overlap.
-    fn move_block_cells(&mut self, edit: &CellMove, revision: Option<u64>) -> bool {
+    fn move_block_cells(&mut self, edit: &CellMove, revision: Option<u64>) {
         let mut moved_columns = Vec::with_capacity(edit.columns as usize);
         for column in 0..edit.columns {
             let mut moved = MovedColumn::with_capacity(edit.rows as usize);
@@ -566,25 +565,23 @@ impl CellStore {
 
         let (from, to) = (edit.from, edit.to);
         let mut empty = MovedColumn::blank(edit.rows as usize);
-        let cleared = (from.column..from.column + edit.columns).all(|column| {
+        for column in from.column..from.column + edit.columns {
             let at = RangeWriteAt {
                 sheet: from.sheet,
                 start: (from.row as usize, column as usize),
                 revision,
             };
-            self.write_moved_column(at, &mut empty)
-        });
-        cleared
-            && (to.column..)
-                .zip(&mut moved_columns)
-                .all(|(column, moved)| {
-                    let at = RangeWriteAt {
-                        sheet: to.sheet,
-                        start: (to.row as usize, column as usize),
-                        revision,
-                    };
-                    self.write_moved_column(at, moved)
-                })
+            self.write_moved_column(at, &mut empty);
+        }
+
+        for (column, moved) in (to.column..).zip(&mut moved_columns) {
+            let at = RangeWriteAt {
+                sheet: to.sheet,
+                start: (to.row as usize, column as usize),
+                revision,
+            };
+            self.write_moved_column(at, moved);
+        }
     }
 
     /// Read the cell at `offset` in the source block: its storage goes to
