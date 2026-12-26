@@ -2226,8 +2226,6 @@
     [0, "0_;;-0", "0 ", ""],
     [-5, "0_;", "-5 ", ""],
     [0, "_;0;-0", " 0", ""],
-    ["abc", "@_;", "abc ", ""],
-    ["abc", "0;0;0;\"a\"_;@", "a abc", ""],
     [-5, "0*;;-0", "-5", "a semicolon behind * fills the cell and ends no section"],
     [-5, "@*;", "-5", ""],
     [5, "0_\\;-0", "5 ", "a backslash behind _ is the width of a gap and hides nothing"],

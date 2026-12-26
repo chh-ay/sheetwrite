@@ -260,6 +260,9 @@ fn text_functions() {
             ("=TEXT(1.23456E-5,\"General\")", "1.23456E-05"),
             ("=TEXT(0.5,\"A/P-hhhh.00mm\")", "P-12.0000"),
             ("=TEXT(\"abc\",\"0;-0;0;\"\"<\"\"@\"\">\"\"\")", "<abc>"),
+            // A semicolon behind `_` is the width of a gap and ends no section.
+            ("=TEXT(\"abc\",\"@_;\")", "abc "),
+            ("=TEXT(\"abc\",\"0;0;0;\"\"a\"\"_;@\")", "a abc"),
             ("=TEXT(\"50%\",\"0.00\")", "0.50"),
             ("=TEXT(1.5,\"[h]\")", "36"),
             ("=TEXT(1.5,\"[mm]\")", "2160"),
