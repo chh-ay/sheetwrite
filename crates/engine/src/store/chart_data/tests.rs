@@ -61,7 +61,7 @@ fn shown(label: &Label) -> String {
 
 /// The levels of the only categories, `-` where there is no label.
 fn levels(chart: &PlottedChart) -> Vec<String> {
-    let [categories] = &chart.categories[..] else {
+    let [categories] = &*chart.categories else {
         panic!("{:?}", chart.categories);
     };
     let show = |label: &Option<Label>| label.as_ref().map_or_else(|| "-".to_owned(), shown);
@@ -92,7 +92,7 @@ fn a_gap_is_no_number_and_no_label_is_none() {
     put_series(&mut store, "column", &[series]);
 
     let chart = plotted(&store, ALL);
-    let [series] = &chart.series[..] else {
+    let [series] = &*chart.series else {
         panic!("one series");
     };
     let numbers = [Some(1.5), Some(2.5), Some(4.0), None, None, Some(3.0), None];

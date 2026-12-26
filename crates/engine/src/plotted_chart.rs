@@ -3,7 +3,7 @@
 use sheetwrite_document::{NumberFormat, PivotSeriesKey, ScalarValue, SeriesFormat, SheetArea};
 
 /// Whoever takes an unfinished answer for a finished one doesn't compile.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Answer<T> {
     Final(T),
     Unfinished { so_far: T, missing: Missing },
@@ -76,7 +76,7 @@ pub struct PlottedSeries {
     pub has_lost_source: bool,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Categories {
     /// The outermost first. The last one labels each point.
     pub levels: Vec<Vec<Option<Label>>>,
@@ -88,7 +88,7 @@ pub struct Categories {
 
 /// Where there is none, a level has `None`: on an outer level the label before goes on. So
 /// `value` is never empty.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Label {
     pub value: ScalarValue,
     pub format: FormatPlace,

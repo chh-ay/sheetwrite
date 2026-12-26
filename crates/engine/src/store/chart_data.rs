@@ -154,9 +154,7 @@ impl ChartReader<'_> {
             let labels = self.cells_of_source(source);
             lost_categories = labels.is_lost;
             let lines = level_lines(chart_type, &cells, &labels);
-            let place = known
-                .iter()
-                .position(|(known, _)| *known == (source, lines));
+            let place = known.iter().position(|(from, _)| *from == (source, lines));
             CategoriesPlace(place.unwrap_or_else(|| {
                 known.push(((source, lines), self.categories(source, &labels, lines)));
                 known.len() - 1
@@ -212,8 +210,8 @@ impl ChartReader<'_> {
             (SeriesSource::Values(typed), ..) => {
                 let general = self.place_of(None);
                 let labels = typed.as_slice().iter().take(self.most_points);
-                let level = labels.map(|value| {
-                    let value = match value.as_ref()? {
+                let level = labels.map(|label| {
+                    let value = match label.as_ref()? {
                         SeriesValue::Number(number) => ScalarValue::Number(*number),
                         SeriesValue::Text(text) => ScalarValue::Text(shortened(text.as_str())),
                     };
@@ -262,17 +260,15 @@ impl ChartReader<'_> {
     fn cells_of(&self, reference: &CellReference) -> SourceCells {
         let found: Vec<_> = match reference {
             CellReference::Areas(areas) => {
-                let areas = areas.as_slice().iter();
-                areas
-                    .map(|area| {
-                        let area = area.as_ref()?;
-                        Some((self.store.tabs.with_id(&area.sheet_id)?, area.area))
-                    })
-                    .collect()
+                let on_sheets = areas.as_slice().iter().map(|source| {
+                    let SheetArea { sheet_id, area } = source.as_ref()?;
+                    Some((self.store.tabs.with_id(sheet_id)?, *area))
+                });
+                on_sheets.collect()
             }
             CellReference::Name(name) => {
-                let range = self.store.named_cells(name.as_str(), self.sheet);
-                vec![range.and_then(|range| {
+                let named = self.store.named_cells(name.as_str(), self.sheet);
+                vec![named.and_then(|range| {
                     let first = (range.row_start, range.col_start);
                     let area = area_between(first, (range.row_end, range.col_end))?;
                     Some((range.sheet, area))
@@ -280,13 +276,13 @@ impl ChartReader<'_> {
             }
         };
 
+        let is_lost = found.iter().any(Option::is_none);
+        let on_sheets = found.into_iter().flatten();
         SourceCells {
-            is_lost: found.iter().any(Option::is_none),
-            areas: found
-                .into_iter()
-                .flatten()
+            areas: on_sheets
                 .filter_map(|(sheet, area)| self.on_sheet(sheet, area))
                 .collect(),
+            is_lost,
         }
     }
 
@@ -331,8 +327,9 @@ impl ChartReader<'_> {
 
         let mut count = 0;
         let mut waits = false;
-        for (row, column, of_column) in places.take(most) {
-            let (row, column) = (usize_from_u32(row.index()), usize_from_u32(column.index()));
+        for (at_row, at_column, of_column) in places.take(most) {
+            let row = usize_from_u32(at_row.index());
+            let column = usize_from_u32(at_column.index());
             let (value, style) = if data.cells.is_loaded(row, column) {
                 let index = data.cells.index(row, column);
                 (
@@ -355,12 +352,12 @@ impl ChartReader<'_> {
         }
 
         if waits {
-            let area = SheetArea {
+            let without = SheetArea {
                 sheet_id: sheet_id.clone(),
                 area,
             };
-            if !self.waiting.contains(&area) {
-                self.waiting.push(area);
+            if !self.waiting.contains(&without) {
+                self.waiting.push(without);
             }
         }
         count
@@ -371,23 +368,23 @@ impl ChartReader<'_> {
             return known;
         }
 
-        let format = self.store.styles.get(style);
-        let place = self.place_of(format.and_then(|format| format.number_format.as_ref()));
+        let whole = self.store.styles.get(style);
+        let place = self.place_of(whole.and_then(|format| format.number_format.as_ref()));
         self.formats_of_styles.insert(style, place);
         place
     }
 
     fn format_of_column(&mut self, sheet_id: &SheetId, column: Col) -> FormatPlace {
         let settings = self.store.objects.document().settings(sheet_id);
-        let format = settings
+        let whole = settings
             .and_then(|sheet| sheet.columns.get(column.index()))
-            .and_then(|own| own.format.as_deref())
-            .and_then(|format| format.number_format.as_ref());
-        self.place_of(format)
+            .and_then(|own| own.format.as_deref());
+        self.place_of(whole.and_then(|format| format.number_format.as_ref()))
     }
 
-    fn place_of(&mut self, format: Option<&NumberFormat>) -> FormatPlace {
-        let format = format.unwrap_or(&NumberFormat::BuiltIn(BuiltInFormat::GENERAL));
+    /// A cell without a format of its own shows General.
+    fn place_of(&mut self, own: Option<&NumberFormat>) -> FormatPlace {
+        let format = own.unwrap_or(&NumberFormat::BuiltIn(BuiltInFormat::GENERAL));
         let place = self.formats.iter().position(|known| known == format);
         FormatPlace(place.unwrap_or_else(|| {
             self.formats.push(format.clone());
@@ -423,8 +420,8 @@ fn level_lines(chart_type: ChartType, values: &SourceCells, labels: &SourceCells
         return None;
     }
 
-    let run_along_a_row = values.only_area().is_some_and(|(_, values)| {
-        !has_several(values, Axis::Row) && has_several(values, Axis::Column)
+    let run_along_a_row = values.only_area().is_some_and(|(_, numbers)| {
+        !has_several(numbers, Axis::Row) && has_several(numbers, Axis::Column)
     });
     Some(if run_along_a_row {
         Axis::Row
@@ -433,12 +430,12 @@ fn level_lines(chart_type: ChartType, values: &SourceCells, labels: &SourceCells
     })
 }
 
-fn to_label(value: &Value, format: FormatPlace) -> Option<Label> {
-    let value = match value {
+fn to_label(shown: &Value, format: FormatPlace) -> Option<Label> {
+    let value = match shown {
         Value::Blank => return None,
         Value::Number(number) => ScalarValue::Number(FiniteNumber::new(*number)?),
         Value::Text(text) => ScalarValue::Text(shortened(text)),
-        Value::Bool(value) => ScalarValue::Logical(*value),
+        Value::Bool(logical) => ScalarValue::Logical(*logical),
         Value::Error(error) => ScalarValue::Text(shortened(error.shown_text())),
     };
     Some(Label { value, format })
