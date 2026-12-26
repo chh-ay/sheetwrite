@@ -215,12 +215,14 @@ fn follow_cut(
         } else {
             vec![area]
         };
+
         // The cut needs these cells, which somebody wrote after they had become blank. It
         // isn't made then, so all of its cells stay as they are.
         if sheet_id == *target && stays.iter().any(|rest| rest.intersects(cut.target())) {
             after.add(source.clone(), cut.source());
             after.add(target.clone(), cut.target());
         }
+
         for rest in stays {
             after.add(sheet_id.clone(), rest);
         }

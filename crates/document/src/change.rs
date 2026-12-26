@@ -224,6 +224,13 @@ impl MoveChange {
     /// What a cut, a sort or a shift of cells puts in another place. Empty for whole lines,
     /// which take their cells along.
     pub(crate) fn moved_areas(&self) -> Vec<SheetArea> {
+        let of_cut = |source, target, cut: &Cut| {
+            vec![
+                on_sheet(source, cut.source()),
+                on_sheet(target, cut.target()),
+            ]
+        };
+
         match self {
             Self::Shift {
                 shift: Shift::Lines(_),
@@ -243,15 +250,12 @@ impl MoveChange {
             Self::Shift {
                 sheet,
                 shift: Shift::Cut(cut),
-            } => vec![on_sheet(sheet, cut.source()), on_sheet(sheet, cut.target())],
+            } => of_cut(sheet, sheet, cut),
             Self::CutToSheet {
                 source,
                 target,
                 cut,
-            } => vec![
-                on_sheet(source, cut.source()),
-                on_sheet(target, cut.target()),
-            ],
+            } => of_cut(source, target, cut),
             Self::Permute(sort) => {
                 let areas = sort.areas().into_iter();
                 areas.map(|area| on_sheet(sort.sheet_id(), area)).collect()

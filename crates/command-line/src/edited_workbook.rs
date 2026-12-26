@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, CellChange, CellInput, Change,
+    AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, CellChange, Change,
     ChangeRefusal, CopiedCells, CopiedStyles, EditOptions, EditableWorkbook, EditedSheet,
     EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState, NoOrder,
     NoTyping, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove,

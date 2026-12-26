@@ -1,6 +1,6 @@
-//! One test for each finding of the line review of #2408.
+//! What an undo does when somebody else has changed or closed cells since.
 
-use sheetwrite_document::{from_json, ObjectChanges, SheetProtection};
+use sheetwrite_document::{from_json, Direction, ObjectChanges, SheetProtection};
 
 use super::*;
 use crate::sheet_handle::SheetHandle;
@@ -46,7 +46,7 @@ fn protect_sheet(workbook: &mut Workbook) {
 }
 
 #[test]
-fn f01_a_cleared_formula_does_not_come_back_into_a_closed_cell() {
+fn a_cleared_formula_does_not_come_back_into_a_closed_cell() {
     let mut workbook = empty();
     write(&mut workbook, "Data!A1", r#"{"formula":"=1+1"}"#);
     make(
@@ -62,7 +62,7 @@ fn f01_a_cleared_formula_does_not_come_back_into_a_closed_cell() {
 }
 
 #[test]
-fn f02_a_joined_edit_leaves_somebody_elses_value() {
+fn a_joined_edit_leaves_somebody_elses_value() {
     let mut workbook = empty();
     let first = write(&mut workbook, "Data!A2", "[[1]]");
     write_as_other(&mut workbook, (1, 0), Content::Number(9.0));
@@ -80,7 +80,7 @@ fn f02_a_joined_edit_leaves_somebody_elses_value() {
 }
 
 #[test]
-fn f03_an_inserted_row_with_somebody_elses_object_stays() {
+fn an_inserted_row_with_somebody_elses_object_stays() {
     for (object_type, json) in [
         ("note", r#"{"id":"n9","cell":"B1","text":"theirs"}"#),
         ("merge", r#"{"id":"m9","area":"A1:B1"}"#),
@@ -106,7 +106,7 @@ fn f03_an_inserted_row_with_somebody_elses_object_stays() {
 }
 
 #[test]
-fn f04_a_cell_that_an_undo_skips_is_not_unsaved() {
+fn a_cell_that_an_undo_skips_is_not_unsaved() {
     let mut workbook = paged();
     write(&mut workbook, "Data!A1:A2", "[[1],[2]]");
     workbook.store.mark_range_clean(0, 0, 7, 0, 3);
@@ -120,14 +120,14 @@ fn f04_a_cell_that_an_undo_skips_is_not_unsaved() {
 }
 
 #[test]
-fn f05_what_the_server_confirmed_is_saved() {
+fn what_the_server_confirmed_is_saved() {
     let mut workbook = paged();
     write_as_other(&mut workbook, (0, 0), Content::Number(9.0));
     assert_eq!(unsaved(&workbook), 0);
 }
 
 #[test]
-fn f07_an_undo_waits_for_the_cell_that_its_lock_reads() {
+fn an_undo_waits_for_the_cell_that_its_lock_reads() {
     let mut workbook = paged();
     write(&mut workbook, "Data!A1", "[[1]]");
     protect(
@@ -148,7 +148,7 @@ fn f07_an_undo_waits_for_the_cell_that_its_lock_reads() {
 
 /// The undo opens row 1. Row 2 is closed for good.
 #[test]
-fn f08_only_the_cells_that_stay_are_named() {
+fn only_the_cells_that_stay_are_named() {
     let mut workbook = empty();
     protect(&mut workbook, ROWS_THAT_ARE_DONE);
     write(&mut workbook, "Data!A1:B2", r#"[[1,"Open"],[2,"Open"]]"#);
@@ -171,7 +171,7 @@ fn f08_only_the_cells_that_stay_are_named() {
 }
 
 #[test]
-fn f09_a_check_says_what_the_edit_does() {
+fn a_check_says_what_the_edit_does() {
     let mut workbook = empty();
     let first = write(&mut workbook, "Data!A1", "[[1]]");
     workbook.undo(&UndoOptions::default());
@@ -189,7 +189,7 @@ fn f09_a_check_says_what_the_edit_does() {
 }
 
 #[test]
-fn f10_a_style_that_was_there_already_asks_nothing() {
+fn a_style_that_was_there_already_asks_nothing() {
     let mut workbook = empty();
     let bold = |target: &str| {
         format!(
@@ -206,7 +206,7 @@ fn f10_a_style_that_was_there_already_asks_nothing() {
 }
 
 #[test]
-fn f14_a_redo_names_the_same_moved_cells_as_its_edit() {
+fn a_redo_names_the_same_moved_cells_as_its_edit() {
     let mut workbook = empty();
     write(&mut workbook, "Data!A2:A3", "[[1],[2]]");
     let push = r#"{"action":"insertCells","target":"Data!A2","shift":"down"}"#;
@@ -218,10 +218,10 @@ fn f14_a_redo_names_the_same_moved_cells_as_its_edit() {
     assert_eq!(redone.moved_cells, made.moved_cells);
 }
 
-/// `CodeShape`'s case: the 5 stands for itself, although its row is new. The row lies inside
-/// the range: one above it would only push the range down.
+/// The 5 stands for itself, although its row is new. The row lies inside the range: one above
+/// it would only push the range down.
 #[test]
-fn c01_a_redo_asks_the_locks_for_a_value_in_an_inserted_row() {
+fn a_redo_asks_the_locks_for_a_value_in_an_inserted_row() {
     let mut workbook = empty();
     write(&mut workbook, "Data!A1:A2", "[[1],[2]]");
     let edits = r#"[{"action":"insertCells","target":"Data!2:2"},
@@ -250,7 +250,7 @@ fn remove_row_as_other(workbook: &mut Workbook, row: u32) {
 
 /// The second edit deletes the very row that holds their value. The undo brings it back.
 #[test]
-fn s02_their_value_comes_back_with_the_row_that_i_deleted() {
+fn their_value_comes_back_with_the_row_that_i_deleted() {
     let mut workbook = empty();
     let first = write(&mut workbook, "Data!A2", "[[1]]");
     write_as_other(&mut workbook, (1, 0), Content::Number(9.0));
@@ -266,10 +266,9 @@ fn s02_their_value_comes_back_with_the_row_that_i_deleted() {
     assert_eq!(shown(&workbook), ["", "", "9", ""]);
 }
 
-/// The rule of the old list: a step that somebody emptied stays, so that undoing it doesn't
-/// undo the one before it.
+/// A step that somebody emptied stays, so that undoing it doesn't undo the one before it.
 #[test]
-fn s03_one_undo_never_takes_back_the_edit_before_the_last_one() {
+fn one_undo_never_takes_back_the_edit_before_the_last_one() {
     let mut workbook = empty();
     write(&mut workbook, "Data!A3", "[[8]]");
     write(&mut workbook, "Data!A1", "[[1]]");
@@ -286,7 +285,7 @@ fn s03_one_undo_never_takes_back_the_edit_before_the_last_one() {
 }
 
 #[test]
-fn s04_each_place_is_named_once() {
+fn each_place_is_named_once() {
     let mut workbook = empty();
     let edits = r#"[{"action":"writeCells","target":"Data!A1:B2","values":[[1,2],[3,4]]},
         {"action":"setCellStyle","target":"Data!A1:B2","style":{"font":{"bold":true}}}]"#;
@@ -312,7 +311,7 @@ fn s04_each_place_is_named_once() {
 
 /// Nobody changed anything, so nothing may stop the undo of a cut on a protected sheet.
 #[test]
-fn s01_a_cut_on_a_protected_sheet_can_be_undone() {
+fn a_cut_on_a_protected_sheet_can_be_undone() {
     let mut workbook = empty();
     write(&mut workbook, "Data!B1:B3", "[[1],[2],[3]]");
     make(
@@ -328,4 +327,20 @@ fn s01_a_cut_on_a_protected_sheet_can_be_undone() {
     let undone = workbook.undo(&UndoOptions::default());
 
     assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+}
+
+#[test]
+fn the_row_order_of_a_sort_counts_in_the_memory_of_the_steps() {
+    let bytes_of_sort = |rows: usize| {
+        let mut workbook = empty();
+        let values: Vec<_> = (1..=rows).map(|value| format!("[{value}]")).collect();
+        let target = format!("Data!A1:A{rows}");
+        write(&mut workbook, &target, &format!("[{}]", values.join(",")));
+        let sort = SORT_DOWN.replace("A1:B2", &format!("A1:B{rows}"));
+        make(&mut workbook, &sort);
+        let step = workbook.steps.take(Direction::Undo).unwrap();
+        step.byte_length()
+    };
+
+    assert!(bytes_of_sort(8) > bytes_of_sort(2));
 }

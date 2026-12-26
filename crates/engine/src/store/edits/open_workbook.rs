@@ -5,7 +5,7 @@ use std::cell::RefCell;
 
 use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, AllowedUndo, AlreadyClosed, BlockSize, CalculatedCells, CellBlock, CellInput,
+    AllowedChange, AllowedUndo, AlreadyClosed, BlockSize, CalculatedCells, CellBlock,
     ChangeRefusal, CopiedCells, CopiedStyles, DocumentObject, EditPart, EditableWorkbook,
     EditedSheet, EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState,
     MadeBy, MoveChange, NoOrder, NoTyping, ObjectScope, ObjectType, OnDemandObject, Permissions,
@@ -430,8 +430,8 @@ impl UndoableWorkbook for OpenWorkbook<'_> {
     }
 
     fn make_undo(&mut self, part: AllowedUndo) -> Result<(), ChangeRefusal> {
-        let part = part.into_part();
-        self.steps.get_mut().make_part(&part, MadeBy::Undo)?;
+        let steps = self.steps.get_mut();
+        steps.make_part(&part.into_part(), MadeBy::Undo)?;
         self.note_already_closed();
         Ok(())
     }

@@ -130,14 +130,14 @@ impl Steps {
 
 fn go_past(
     steps: &mut VecDeque<UndoStep>,
-    theirs: Vec<OthersChange>,
+    changes: Vec<OthersChange>,
     formulas: &dyn FormulaReferences,
 ) {
-    if theirs.is_empty() {
+    if changes.is_empty() {
         return;
     }
 
-    let mut theirs = PassingChanges::from(theirs);
+    let mut theirs = PassingChanges::from(changes);
     let from_newest = steps.iter_mut().rev();
     let fitted = from_newest.map_while(|step| step.go_past(&mut theirs, formulas).ok());
     let fitted_count = fitted.count();

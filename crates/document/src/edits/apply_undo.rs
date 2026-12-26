@@ -211,11 +211,13 @@ fn list_made(
                 | InPlaceChange::Objects(_) => None,
                 InPlaceChange::Cells(cells) => Some(cells),
             });
+
             for cells in cells {
                 for area in cells.written_areas() {
                     written.add(cells.sheet_id().clone(), area);
                 }
             }
+
             if changes
                 .iter()
                 .any(|change| matches!(change, InPlaceChange::Objects(_)))

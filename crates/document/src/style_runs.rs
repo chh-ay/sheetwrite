@@ -132,7 +132,7 @@ impl StyleRuns {
     fn areas_of(&self, cells: Range<u64>) -> impl Iterator<Item = Area> + '_ {
         let [rows, columns] = [Axis::Row, Axis::Column].map(|axis| self.area.lines(axis));
         let row_count = u64::from(rows.count());
-        let touched = cells.start / row_count..cells.end.div_ceil(row_count);
+        let touched = cells.start.div_euclid(row_count)..cells.end.div_ceil(row_count);
         touched.map(move |index| {
             let top = index * row_count;
             let [first, end] = [cells.start.max(top), cells.end.min(top + row_count)]

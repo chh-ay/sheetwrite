@@ -49,6 +49,8 @@ struct CellWrite<'c> {
     cells: WrittenCells<'c>,
 }
 
+type PlacesOnSheet = (SheetHandle, Vec<Place>);
+
 enum WrittenCells<'c> {
     Block(Area, &'c CellBlock),
     Scattered(&'c ScatteredCells),
@@ -65,12 +67,14 @@ impl CellStore {
     ///
     /// Why they can't be made.
     pub fn check_changes(&self, changes: &[Change]) -> Result<(), ChangeRefusal> {
-        let cells = changes.iter().map(|change| match change {
-            Change::Cells(cells) => Ok(cells),
-            Change::Move(_) | Change::Document(_) => Err(ChangeRefusal::NotMadeHere),
-        });
-        let cells: Vec<_> = cells.collect::<Result<_, _>>()?;
-        self.checked(&cells, UnsavedLimit::OfThisList)?;
+        let only_cells: Vec<_> = changes
+            .iter()
+            .map(|change| match change {
+                Change::Cells(cells) => Ok(cells),
+                Change::Move(_) | Change::Document(_) => Err(ChangeRefusal::NotMadeHere),
+            })
+            .collect::<Result<_, _>>()?;
+        self.checked(&only_cells, UnsavedLimit::OfThisList)?;
         Ok(())
     }
 
@@ -141,17 +145,16 @@ impl CellStore {
 
     /// Cells that hold just what the server has once these changes are written. When it only
     /// has the style, a cell that waits to be saved goes on waiting.
-    pub(super) fn cells_saved_by(
-        &self,
-        checked: &CheckedChanges<'_>,
-    ) -> Vec<(SheetHandle, Vec<Place>)> {
+    pub(super) fn cells_saved_by(&self, checked: &CheckedChanges<'_>) -> Vec<PlacesOnSheet> {
         let waiting = |write: &&CellWrite<'_>| self.sheets[write.sheet].cells.has_unsaved_marks();
         let writes = checked.writes.iter().filter(waiting);
+
         let saved = writes.map(|write| {
             let cells = &self.sheets[write.sheet].cells;
             let is_saved = |&(row, column): &Place| {
                 !cells.is_unsaved(usize_from_u32(row), usize_from_u32(column))
             };
+
             let places = match write.cells {
                 WrittenCells::Block(area, block) if block.content().is_some() => {
                     cells_of(area).collect()

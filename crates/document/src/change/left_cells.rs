@@ -57,15 +57,17 @@ pub(super) trait LeftCells {
         match change {
             CellChange::Block { sheet, cells } => self.block(sheet, cells),
             CellChange::ScatteredCells { sheet, cells } => {
-                self.scattered_cells(sheet, cells, |sheet, cells| CellChange::ScatteredCells {
-                    sheet,
-                    cells,
+                self.scattered_cells(sheet, cells, |on_sheet, left| CellChange::ScatteredCells {
+                    sheet: on_sheet,
+                    cells: left,
                 })
             }
             CellChange::FollowedFormulas { sheet, cells } => {
-                self.scattered_cells(sheet, cells, |sheet, cells| CellChange::FollowedFormulas {
-                    sheet,
-                    cells,
+                self.scattered_cells(sheet, cells, |on_sheet, left| {
+                    CellChange::FollowedFormulas {
+                        sheet: on_sheet,
+                        cells: left,
+                    }
                 })
             }
             CellChange::ClearCells(area) => Ok(self.cleared_cells(area)),

@@ -441,6 +441,11 @@ impl Theirs {
         Ok(left)
     }
 
+    fn object_in(&self, cells: &SheetArea) -> Option<&SheetArea> {
+        let mut objects = self.objects.iter();
+        objects.find(|own| own.sheet_id == cells.sheet_id && cells.area.covers(own.area))
+    }
+
     /// Lines with somebody else's cell or whole object aren't removed, and what they wrote into
     /// cut or pushed cells isn't moved. A sort takes their cells along with the rows that they
     /// wrote to.
@@ -451,23 +456,16 @@ impl Theirs {
                 shift: Shift::Lines(LineShift::Remove(lines)),
             } => {
                 let removed = on_sheet(sheet, cells_of_lines(*lines)?);
-                let mut on_it = self.objects.iter().filter(|own| own.sheet_id == *sheet);
-                if let Some(object) = on_it.find(|own| removed.area.covers(own.area)) {
+                if let Some(object) = self.object_in(&removed) {
                     return Some(object.clone());
                 }
                 vec![removed]
             }
-            MoveChange::Shift {
-                shift: Shift::Lines(LineShift::Insert(_) | LineShift::Move(_)),
-                ..
-            }
-            | MoveChange::Permute(_) => Vec::new(),
-            MoveChange::Shift {
-                shift: Shift::Part(_) | Shift::Cut(_),
-                ..
-            }
-            | MoveChange::CutToSheet { .. } => moved.moved_areas(),
+            MoveChange::Permute(_) => Vec::new(),
+            // Empty for lines that are inserted or moved.
+            MoveChange::Shift { .. } | MoveChange::CutToSheet { .. } => moved.moved_areas(),
         };
+
         taken.iter().find_map(|cells| {
             let area = self.cells.among(cells).next()?;
             Some(on_sheet(&cells.sheet_id, area))

@@ -60,8 +60,9 @@ impl Workbook {
     }
 
     fn completes_undone(&self, options: &EditOptions) -> bool {
-        let first = options.completes;
-        first.is_some_and(|first| self.steps.place_of(first) == StepPlace::Undone)
+        options
+            .completes
+            .is_some_and(|first| self.steps.place_of(first) == StepPlace::Undone)
     }
 
     /// Says what [`Self::edit`] would do. It takes `&mut self` because a lock can need a

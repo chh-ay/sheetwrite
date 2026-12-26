@@ -7,6 +7,7 @@
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos, Cut, LineMove, LineShift, Lines, PartShift, Shift};
 
+use super::left_cells::CellsLeft;
 use super::left_cells::LeftCells;
 use super::row_sort::RowSort;
 use super::{Change, MoveChange};
@@ -66,11 +67,7 @@ impl Change {
     /// When there is no room for the cells that are left.
     pub fn after(&self, earlier: EarlierLines<'_>) -> Result<AfterEarlier, BlockError> {
         match self {
-            Self::Cells(cells) => {
-                let left = earlier.left_of(cells)?;
-                let changes = left.changes.into_iter().map(Self::from).collect();
-                Ok(AfterEarlier::of(changes, left.is_shortened))
-            }
+            Self::Cells(cells) => Ok(earlier.left_of(cells)?.into()),
             Self::Move(MoveChange::Shift {
                 sheet,
                 shift: Shift::Lines(shift),
@@ -91,6 +88,13 @@ impl Change {
             }) => Ok(earlier.push(sheet, *part)),
             Self::Document(changes) => Ok(earlier.document(changes)),
         }
+    }
+}
+
+impl From<CellsLeft> for AfterEarlier {
+    fn from(left: CellsLeft) -> Self {
+        let changes = left.changes.into_iter().map(Change::from).collect();
+        Self::of(changes, left.is_shortened)
     }
 }
 

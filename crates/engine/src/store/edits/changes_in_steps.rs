@@ -226,12 +226,16 @@ impl ChangesInSteps<'_> {
                 continue;
             }
 
-            let cells = alike.iter().filter_map(|change| match change {
-                InPlaceChange::Cells(cells) => Some(cells),
-                InPlaceChange::Objects(_) => None,
-            });
-            let cells: Vec<_> = cells.collect();
-            let checked = self.store.checked(&cells, UnsavedLimit::OfWholeEdit)?;
+            let side_by_side: Vec<_> = alike
+                .iter()
+                .filter_map(|change| match change {
+                    InPlaceChange::Cells(cells) => Some(cells),
+                    InPlaceChange::Objects(_) => None,
+                })
+                .collect();
+            let checked = self
+                .store
+                .checked(&side_by_side, UnsavedLimit::OfWholeEdit)?;
             let before = self.store.changes_back(&checked)?;
             let saved = if made_by == MadeBy::Peer {
                 self.store.cells_saved_by(&checked)
@@ -313,13 +317,13 @@ impl ChangesInSteps<'_> {
             return Ok(None);
         }
 
-        let marks = self.calculated_store().marks_of_own_edit()?;
-        let Some(marks) = marks.map(DocumentChanges::from) else {
+        let Some(marks) = self.calculated_store().marks_of_own_edit()? else {
             return Ok(None);
         };
-        let part = EditPart::InPlace(vec![marks.clone().into()]);
+        let changes = DocumentChanges::from(marks);
+        let part = EditPart::InPlace(vec![changes.clone().into()]);
         self.make_part(&part, MadeBy::ThisPerson)?;
-        Ok(Some(Change::Document(marks)))
+        Ok(Some(Change::Document(changes)))
     }
 
     /// Whether the edit could be finished as it is now.
