@@ -122,6 +122,23 @@ fn pivot_groups_dates_by_years_and_months() {
         sales_column(&store, output, 1)[2..],
         ["10", "50", "", "40", "100"]
     );
+
+    // Verified in Excel, 26 December 2026: a month goes by its number or its shown text.
+    let report = store.add_sheet(1, 1);
+    store.set_sheet_name(output, "output", "Output");
+    for (month, expected) in [
+        ("2", "50"),
+        ("\"Feb\"", "50"),
+        ("\"February\"", "#REF!"),
+        ("3", "#REF!"),
+    ] {
+        let formula = format!(
+            "=GETPIVOTDATA(\"Amount\",Output!A1,\"Years (Date)\",2024,\"Months (Date)\",{month})"
+        );
+        store.set_formula(report, 0, 0, &formula, 0);
+        store.recompute(report);
+        assert_eq!(shown(&store, report, 0, 0), expected, "{month}");
+    }
 }
 
 /// Show Values As, a calculated field and a sort by value, with Excel's

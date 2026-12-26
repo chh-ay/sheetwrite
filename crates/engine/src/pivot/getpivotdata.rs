@@ -83,7 +83,8 @@ impl PivotCache {
         matches!(kept, Some([_])) && same_item(&self.page_cell(layout, page, 1), item)
     }
 
-    /// No named fields give the root. A grouped field's item is named by its text.
+    /// No named fields give the root. A grouped field's item is named by its text or its number,
+    /// such as `Jan` or 1.
     fn named_group(&self, on_rows: bool, items: &[(String, Value)]) -> Result<u32, FormulaError> {
         let (axis, fields) = if on_rows {
             (&self.row_axis, &self.definition.rows)
