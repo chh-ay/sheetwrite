@@ -77,7 +77,7 @@ pub(super) fn refused_by_reason(
 
 fn count_places(problem: &mut Problem, sheet: &EditedSheet, areas: &[Area]) {
     if areas.len() > 1 {
-        problem.count = Some(u32_from_usize(areas.len()));
+        problem.count = u32_from_usize(areas.len());
         problem.places = Some(Places::on_sheet(&sheet.name, areas));
     }
 }

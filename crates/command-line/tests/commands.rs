@@ -192,13 +192,13 @@ fn validate_finds_errors_circles_and_results_that_are_out_of_date() {
             json!([
                 "no-saved-result",
                 "Data!C2",
-                null,
+                1,
                 "The program that wrote the file saved no results for its formulas."
             ]),
             json!([
                 "saved-result-differs",
                 "Data!A2",
-                null,
+                1,
                 "=A1*2 gives 4, but the file has 5."
             ]),
             json!(["cell-error", "Data!B1:B2", 2, "=A1/0 shows #DIV/0!."]),
