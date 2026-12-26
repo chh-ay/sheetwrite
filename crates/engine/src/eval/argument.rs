@@ -91,22 +91,20 @@ impl Argument {
 
 #[derive(Clone, Copy)]
 pub(super) struct ReferenceCall<'a> {
-    pub(super) node: &'a Ast,
+    node: &'a Ast,
     pub(super) func: Func,
     pub(super) arguments: &'a [Ast],
 }
 
-impl<'a> ReferenceCall<'a> {
-    fn of(node: &'a Ast) -> Option<Self> {
-        let Ast::Func(func, arguments, _) = node else {
-            return None;
-        };
-        Some(Self {
-            node,
-            func: *func,
-            arguments,
+/// `arguments` with `node` in the place of `replaced`, which is one of them.
+fn with_argument(arguments: &[Ast], replaced: &Ast, node: &Ast) -> Box<[Ast]> {
+    arguments
+        .iter()
+        .map(|argument| {
+            let is_replaced = std::ptr::eq(argument, replaced);
+            if is_replaced { node } else { argument }.clone()
         })
-    }
+        .collect()
 }
 
 /// The argument whose cells a call of `func` returns some of, when that
@@ -448,7 +446,7 @@ impl CellStore {
                         pass.shapes(self.name_scope(at.sheet)),
                     ) =>
                     {
-                        self.listed_references(call, at, pass)
+                        self.listed_references(*func, arguments, at, pass)
                     }
                     None => self.eval_reference_call(call, at, pass),
                 }
@@ -551,37 +549,19 @@ impl CellStore {
             return self.eval_computed(call.node, at, pass);
         }
 
-        let with_source = |node: &Ast| {
-            let arguments = call.arguments.iter().map(|argument| {
-                if std::ptr::eq(argument, source) {
-                    node.clone()
-                } else {
-                    argument.clone()
-                }
-            });
-            Ast::call(call.func, arguments.collect())
-        };
+        let with_source = |node| with_argument(call.arguments, source, node);
         let evaluated = match self.eval_argument(source, at.deeper(), pass) {
             Argument::Reference(Reference::Range(range)) if has_several_positions => {
-                let several = with_source(&reference_ast(range));
-                return match ReferenceCall::of(&several) {
-                    Some(resolved) => self.listed_references(resolved, at, pass),
-                    None => Argument::error(FormulaError::Value),
-                };
+                let arguments = with_source(&reference_ast(range));
+                return self.listed_references(call.func, &arguments, at, pass);
             }
             Argument::Reference(reference) => {
                 return self.selected_reference(call, reference, at, pass);
             }
             Argument::References(list) => {
-                let places = with_source(&list.places().into_node());
-                let chosen = list.chosen(self.eval_computed(&places, at, pass));
-                // `INDEX(list,2,1)` is the reference, `INDEX(list,2)` a list of it.
-                return match chosen {
-                    Argument::Reference(Reference::Range(range)) if call.arguments.len() == 2 => {
-                        Argument::References(ReferenceList::one(range))
-                    }
-                    picked => picked,
-                };
+                let places = Ast::call(call.func, with_source(&list.places().into_node()));
+                let picked = self.eval_computed(&places, at, pass);
+                return list.chosen(picked, call.arguments.len() == 2);
             }
             // `DROP(INDEX(A1:A3,9),1)` is INDEX's #REF!.
             Argument::Value(Value::Error(error)) if !has_several_positions => {
@@ -590,7 +570,7 @@ impl CellStore {
             evaluated @ (Argument::Array(_) | Argument::Value(_)) => evaluated.into_node(),
         };
 
-        self.eval_computed(&with_source(&evaluated), at, pass)
+        self.eval_computed(&Ast::call(call.func, with_source(&evaluated)), at, pass)
     }
 
     #[expect(

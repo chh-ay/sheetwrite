@@ -4,7 +4,7 @@ use crate::calc::Ast;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sorting::{positions_by_number, sort_indices_by};
 use crate::store::CellStore;
-use crate::types::{FormulaError, Value};
+use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::super::almost_whole::position_from;
 use super::super::argument::Argument;
@@ -72,6 +72,30 @@ fn numbers_only(values: &[Value]) -> Option<Vec<f64>> {
 }
 
 impl CellStore {
+    /// The columns to sort by, or their orders. A single error is the result; an error
+    /// inside an array is a wrong key.
+    fn sort_operand(
+        &self,
+        argument: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<Operand> {
+        if may_be_reference_list(argument, pass.shapes(self.name_scope(at.sheet))) {
+            let keys = match self.eval_argument(argument, at.deeper(), pass) {
+                Argument::References(list) => self.first_cells(&list, at, pass),
+                other @ (Argument::Reference(_) | Argument::Array(_) | Argument::Value(_)) => {
+                    self.argument_matrix(other, at, pass)?
+                }
+            };
+            return Ok(Operand::Array(keys));
+        }
+
+        match self.operator_operand(argument, at.sheet, pass, at.depth)? {
+            Operand::Scalar(Value::Error(error)) => Err(error),
+            values @ (Operand::Scalar(_) | Operand::Array(_)) => Ok(values),
+        }
+    }
+
     /// `lines` counts the rows or columns to choose from.
     pub(super) fn sort_keys(
         &self,
@@ -87,22 +111,12 @@ impl CellStore {
             }]);
         }
 
-        // A single error is the result; an error inside an array is a wrong key.
         let mut operand = |index: usize| {
             let Some(ast) = optional_ast(arguments, index) else {
                 return Ok(Operand::Scalar(Value::Number(1.0)));
             };
 
-            if may_be_reference_list(ast, pass.shapes(self.name_scope(at.sheet))) {
-                if let Argument::References(list) = self.eval_argument(ast, at.deeper(), pass) {
-                    return Ok(Operand::Array(self.first_cells(&list, at, pass)));
-                }
-            }
-
-            match self.operator_operand(ast, at.sheet, pass, at.depth)? {
-                Operand::Scalar(Value::Error(error)) => Err(error),
-                values @ (Operand::Scalar(_) | Operand::Array(_)) => Ok(values),
-            }
+            self.sort_operand(ast, at, pass)
         };
 
         let sort_index = operand(1)?;

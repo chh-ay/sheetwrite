@@ -232,6 +232,9 @@ pub(crate) struct UnknownCall {
     pub(crate) args: Box<[Ast]>,
 }
 
+/// The cells of each entry of a list of references, or why it has none.
+pub(crate) type ReferenceEntries = Rc<[crate::types::FormulaResult<crate::types::CellRange>]>;
+
 /// The row-major values of an array constant.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ArrayLiteral {
@@ -240,7 +243,7 @@ pub(crate) struct ArrayLiteral {
     pub(crate) values: Rc<[Value]>,
     /// The cells behind each value, for a list of references that evaluation
     /// writes into a tree. A formula can't write one.
-    pub(crate) references: Option<Rc<[crate::types::FormulaResult<crate::types::CellRange>]>>,
+    pub(crate) references: Option<ReferenceEntries>,
 }
 
 impl ArrayLiteral {

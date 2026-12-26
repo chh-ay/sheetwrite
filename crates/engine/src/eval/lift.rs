@@ -148,8 +148,8 @@ impl LiftedArgs {
     /// there is only its values.
     pub(super) const fn lifting_ranges_at(self, index: usize) -> Self {
         Self {
-            references: self.references & !(1 << index),
             refused_ranges: self.refused_ranges & !(1 << index),
+            references: self.references & !(1 << index),
             ..self
         }
     }
@@ -284,7 +284,7 @@ pub(super) fn literal(value: &Value) -> Ast {
 
 /// An argument of a lifted call, evaluated once for all elements.
 pub(super) struct LiftedOperand {
-    pub(super) values: Operand,
+    values: Operand,
     /// Of an argument that needs the reference itself: `values` are then the places
     /// of its entries.
     references: Option<ReferenceList>,
@@ -305,11 +305,31 @@ impl LiftedOperand {
         }
     }
 
+    const fn source(&self) -> Source<'_> {
+        self.values.source()
+    }
+
+    pub(super) const fn is_scalar(&self) -> bool {
+        matches!(self.values, Operand::Scalar(_))
+    }
+
     /// The argument that stands for `value`, one of this operand's.
-    pub(super) fn element_node(&self, value: &Value) -> Ast {
+    fn element_node(&self, value: &Value) -> Ast {
         match &self.references {
             Some(list) => list.entry_node(value),
             None => literal(value),
+        }
+    }
+
+    /// The argument at a place of the result, for a call that would take an array of
+    /// one element for a list.
+    pub(super) fn node_at(&self, row: usize, column: usize) -> Ast {
+        match self.values.shown_at(row, column) {
+            Value::Error(error) => Ast::Error(error),
+            Value::Blank => Ast::Num(0.0),
+            value @ (Value::Number(_) | Value::Text(_) | Value::Bool(_)) => {
+                self.element_node(&value)
+            }
         }
     }
 }
@@ -547,57 +567,43 @@ impl CellStore {
         Some(self.lookup_numbers(one_key, numbers, pass))
     }
 
-    /// One argument that takes one value, evaluated once for every element:
-    /// its array, or its value. An array that fails as a whole is that error
-    /// in every element.
+    /// The argument at `index`, which takes one value, evaluated once for every
+    /// element: its array, or its value. An array that fails as a whole is that
+    /// error in every element. A list of references is its values, unless the
+    /// function reads the cells behind it: one cell each where it refuses ranges.
     fn lifted_operand(
         &self,
         argument: &Ast,
-        refuses_range: bool,
+        (lifted_args, index): (LiftedArgs, usize),
         at: EvalAt,
         pass: &mut EvalPass<'_>,
-    ) -> FormulaResult<Operand> {
-        Ok(match self.eval_argument(argument, at.deeper(), pass) {
+    ) -> FormulaResult<LiftedOperand> {
+        let refuses_range = lifted_args.refuses_range(index);
+        let reads_cells = lifted_args.takes_reference(index);
+
+        let values = match self.eval_argument(argument, at.deeper(), pass) {
             Argument::Value(value) => Operand::Scalar(value),
             Argument::Reference(cell @ Reference::Range(range)) if is_single_cell(range) => {
                 Operand::Scalar(self.eval_one_cell(&cell, at.depth + 1, pass))
             }
             Argument::Reference(_) if refuses_range => return Err(FormulaError::Value),
+            Argument::References(list) if reads_cells && refuses_range => {
+                Operand::Array(self.lone_cells(&list, at, pass))
+            }
+            Argument::References(list) if reads_cells => return Ok(LiftedOperand::listing(list)),
             array @ (Argument::Reference(_) | Argument::References(_) | Argument::Array(_)) => {
                 match self.argument_matrix(array, at, pass) {
                     Ok(matrix) => Operand::Array(matrix),
                     Err(error) => Operand::Scalar(Value::Error(error)),
                 }
             }
-        })
-    }
+        };
 
-    /// [`Self::lifted_operand`] for an argument that also reads the cells behind a
-    /// list of references: those of one cell each when it refuses ranges, and else
-    /// whatever the function reads of a range.
-    fn listed_operand(
-        &self,
-        argument: &Ast,
-        refuses_range: bool,
-        at: EvalAt,
-        pass: &mut EvalPass<'_>,
-    ) -> FormulaResult<LiftedOperand> {
-        if may_be_reference_list(argument, pass.shapes(self.name_scope(at.sheet))) {
-            if let Argument::References(list) = self.eval_argument(argument, at.deeper(), pass) {
-                return Ok(if refuses_range {
-                    LiftedOperand::of(Operand::Array(self.lone_cells(&list, at, pass)))
-                } else {
-                    LiftedOperand::listing(list)
-                });
-            }
-        }
-
-        self.lifted_operand(argument, refuses_range, at, pass)
-            .map(LiftedOperand::of)
+        Ok(LiftedOperand::of(values))
     }
 
     /// An argument that needs the reference itself, evaluated once when it may be a
-    /// list of them. `None` for one that gives no reference: the call reads it.
+    /// list of them. `None` leaves the argument to the call.
     fn reference_operand(
         &self,
         argument: &Ast,
@@ -623,10 +629,11 @@ impl CellStore {
                 let failed = ReferenceList::failed(Extent::CELL, error);
                 Some(LiftedOperand::listing(failed))
             }
-            Argument::Reference(Reference::Union(_))
-            | Argument::Value(Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank) => {
-                None
+            Argument::Value(Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank) => {
+                let refused = ReferenceList::failed(Extent::CELL, FormulaError::Value);
+                Some(LiftedOperand::listing(refused))
             }
+            Argument::Reference(Reference::Union(_)) => None,
         }
     }
 
@@ -642,16 +649,14 @@ impl CellStore {
         let mut operands = Vec::with_capacity(arguments.len());
         let mut bytes = 0_usize;
         for (index, argument) in arguments.iter().enumerate() {
-            let refuses_range = lifted_args.refuses_range(index);
-            let operand = match (lifted_args.takes(index), lifted_args.takes_reference(index)) {
-                _ if matches!(argument, Ast::Missing) => None,
-                (true, true) => Some(self.listed_operand(argument, refuses_range, at, pass)?),
-                (true, false) => {
-                    let values = self.lifted_operand(argument, refuses_range, at, pass)?;
-                    Some(LiftedOperand::of(values))
-                }
-                (false, true) => self.reference_operand(argument, at, pass),
-                (false, false) => None,
+            let operand = if matches!(argument, Ast::Missing) {
+                None
+            } else if lifted_args.takes(index) {
+                Some(self.lifted_operand(argument, (lifted_args, index), at, pass)?)
+            } else if lifted_args.takes_reference(index) {
+                self.reference_operand(argument, at, pass)
+            } else {
+                None
             };
 
             if let Some(evaluated) = &operand {
@@ -695,9 +700,7 @@ impl CellStore {
         let shared = self.shared_arguments(arguments, &operands, at, pass);
         if (rows, columns) == (1, 1)
             && arguments.iter().zip(&operands).all(|(argument, operand)| {
-                !operand
-                    .as_ref()
-                    .is_some_and(|held| matches!(held.values, Operand::Array(_)))
+                operand.as_ref().is_none_or(LiftedOperand::is_scalar)
                     || self.gives_one_value(argument, at, pass)
             })
         {
@@ -718,10 +721,10 @@ impl CellStore {
             shared_cells: shared.cells,
             spent: 0,
         };
-        let sources: Vec<Source<'_>> = operands
+        let sources: Vec<_> = operands
             .iter()
             .flatten()
-            .map(|held| held.values.source())
+            .map(LiftedOperand::source)
             .collect();
         // Each element is another random number.
         let repeats = if func == Func::RandBetween {
