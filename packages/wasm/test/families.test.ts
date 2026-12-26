@@ -51,6 +51,14 @@ async function run_lazily(probe: string): Promise<unknown> {
   return JSON.parse(stdout);
 }
 
+it("moves cells around a broken name before the code for objects is there", async () => {
+  expect(await run_lazily("./broken-name-probe.ts")).toEqual({
+    "row 3 goes": ["changed", "changed", "changed", "changed", "changed", "changed"],
+    "its sheet goes": ["changed", "changed", "changed"],
+    loaded: false,
+  });
+});
+
 it("undoes and redoes edits of a workbook without objects before their code is there", async () => {
   expect(await run_lazily("./split-edits-probe.ts")).toEqual({
     steps: [

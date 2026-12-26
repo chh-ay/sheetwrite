@@ -6,7 +6,6 @@ pub(crate) mod shifted;
 
 use crate::anchor::Anchor;
 use crate::areas::Areas;
-use crate::defined_name::NameTarget;
 use crate::formula::FormulaChange;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::images::ImageId;
@@ -262,11 +261,11 @@ impl DocumentObject {
 
     /// Whether only code that is loaded on demand can say where it goes when cells
     /// move: it may have formulas, and one object can become several.
-    pub(crate) const fn follows_on_demand(&self) -> bool {
+    pub(crate) fn follows_on_demand(&self) -> bool {
         match self {
             Self::OnDemand(_) => true,
             Self::ProtectedRange(range) => range.locked_when.is_some(),
-            Self::DefinedName(name) => matches!(name.target, NameTarget::Formula(_)),
+            Self::DefinedName(name) => name.target.formula_that_moves().is_some(),
             Self::Note(_)
             | Self::Link(_)
             | Self::Merge(_)

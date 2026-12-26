@@ -10,6 +10,7 @@ use crate::tabs::Tabs;
 use crate::text_rules::is_within;
 
 const NAME_UNITS_MAX: usize = 255;
+const BROKEN: &str = "=#REF!";
 
 checked_text! {
     /// Any name that Excel takes.
@@ -36,7 +37,15 @@ record! {
 impl NameTarget {
     /// Not a formula that can be checked, but the one that Excel leaves too.
     fn broken() -> Option<Self> {
-        Formula::new("=#REF!").map(Self::Formula)
+        Formula::new(BROKEN).map(Self::Formula)
+    }
+
+    /// `None` for a broken name too: it must stay usable without the code that reads formulas.
+    pub(crate) fn formula_that_moves(&self) -> Option<&Formula> {
+        match self {
+            Self::Formula(formula) if formula.as_str() != BROKEN => Some(formula),
+            Self::Formula(_) | Self::Cells(_) => None,
+        }
     }
 }
 
@@ -92,11 +101,7 @@ impl OwnFormulas for DefinedName {
     }
 
     fn with_formulas(&self, _areas: Option<Areas>, change: &mut FormulaChange<'_>) -> Option<Self> {
-        let NameTarget::Formula(formula) = &self.target else {
-            return None;
-        };
-
-        Some(Self {
+        self.target.formula_that_moves().map(|formula| Self {
             target: NameTarget::Formula(change(formula)),
             ..self.clone()
         })
