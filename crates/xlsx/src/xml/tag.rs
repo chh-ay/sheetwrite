@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::fmt;
 use std::ops::Range;
 
@@ -5,22 +6,74 @@ use super::is_space;
 use super::text::{check_references, RawText, TextKind};
 use crate::error::XmlFault;
 
-/// Excel writes at most a few dozen.
+/// Excel writes at most a few dozen. [`Asked`] has a bit for each.
 const ATTRIBUTES_MAX: usize = 128;
 /// The names of all open elements are kept, and the format's own have a few dozen letters.
 const NAME_BYTES_MAX: usize = 1024;
 
-/// A start tag. Names keep their prefix, as in `x:row`.
+/// What the code that got a tag asked for.
+#[derive(Debug, Default)]
+pub(super) struct Asked {
+    /// Most tags have no attribute, or code that goes through all of them. Those need only this.
+    may_lack_some: Cell<bool>,
+    /// A bit for each attribute, by its place. It counts only while `may_lack_some`.
+    attributes: Cell<u128>,
+    is_element_unread: Cell<bool>,
+}
+
+impl Asked {
+    pub(super) fn begin(&self, attribute_count: usize) {
+        if attribute_count > 0 {
+            self.may_lack_some.set(true);
+            self.attributes.set(0);
+        }
+    }
+
+    /// Whatever is left of the tag, nobody needs to know.
+    pub(super) fn settle(&self) {
+        self.may_lack_some.set(false);
+        self.is_element_unread.set(false);
+    }
+
+    pub(super) const fn may_lack_some(&self) -> bool {
+        self.may_lack_some.get()
+    }
+
+    pub(super) const fn has(&self, index: usize) -> bool {
+        self.attributes.get() & (1 << index) != 0
+    }
+
+    pub(super) const fn is_element_unread(&self) -> bool {
+        self.is_element_unread.get()
+    }
+
+    fn add(&self, index: usize) {
+        self.attributes.set(self.attributes.get() | (1 << index));
+    }
+
+    fn remove(&self, index: usize) {
+        let before = if self.may_lack_some.replace(true) {
+            self.attributes.get()
+        } else {
+            u128::MAX
+        };
+        self.attributes.set(before & !(1 << index));
+    }
+}
+
+/// A start tag. Names keep their prefix, as in `x:row`. It notes which attributes are asked for;
+/// the reader collects the others.
 #[derive(Clone, Copy)]
 pub struct StartTag<'a> {
     pub(super) tag: &'a [u8],
     pub(super) name_end: usize,
     pub(super) spans: &'a [AttributeSpan],
+    pub(super) asked: &'a Asked,
 }
 
 #[derive(Debug)]
 pub(super) struct AttributeSpan {
-    name: Range<usize>,
+    pub(super) name: Range<usize>,
     value: Range<usize>,
 }
 
@@ -60,8 +113,15 @@ impl<'a> StartTag<'a> {
         QualifiedName::split(self.name()).local
     }
 
+    /// All of them count as asked for. Give those that the caller doesn't know to
+    /// [`Self::set_attribute_unread`].
     #[must_use]
-    pub const fn attributes(self) -> Attributes<'a> {
+    pub fn attributes(self) -> Attributes<'a> {
+        self.asked.may_lack_some.set(false);
+        self.each()
+    }
+
+    const fn each(self) -> Attributes<'a> {
         Attributes {
             tag: self,
             index: 0,
@@ -71,16 +131,57 @@ impl<'a> StartTag<'a> {
     /// The value of the attribute written `name`, prefix included.
     #[must_use]
     pub fn attribute(self, name: &[u8]) -> Option<RawText<'a>> {
-        self.attributes()
-            .find(|attribute| attribute.name == name)
-            .map(|attribute| attribute.value)
+        self.attribute_where(|written| written == name)
+    }
+
+    pub(crate) fn attribute_where(self, is_wanted: impl Fn(&[u8]) -> bool) -> Option<RawText<'a>> {
+        let index = self.place_of(is_wanted)?;
+        self.asked.add(index);
+        let value = self.spans[index].value.clone();
+        Some(RawText::new(&self.tag[value], TextKind::Attribute))
+    }
+
+    /// For an element that the caller doesn't know.
+    pub(crate) fn set_unread(self) {
+        self.asked.is_element_unread.set(true);
+    }
+
+    #[cold]
+    pub(crate) fn set_attribute_unread(self, name: &[u8]) {
+        if let Some(index) = self.place_of(|written| written == name) {
+            self.asked.remove(index);
+        }
+    }
+
+    /// For attributes that aren't read on purpose. Say why at the call.
+    #[inline]
+    pub(crate) fn leave_out(self, names: &[&[u8]]) {
+        for (index, attribute) in self.each().enumerate() {
+            if names.contains(&attribute.name) {
+                self.asked.add(index);
+            }
+        }
+    }
+
+    /// Leaves an attribute out if it says what also holds without it.
+    pub(crate) fn leave_out_usual(self, name: &[u8], usual: &[u8]) {
+        let mut attributes = self.each();
+        let place = attributes
+            .position(|attribute| attribute.name == name && attribute.value.bytes() == usual);
+        if let Some(index) = place {
+            self.asked.add(index);
+        }
+    }
+
+    fn place_of(self, is_wanted: impl Fn(&[u8]) -> bool) -> Option<usize> {
+        self.each().position(|attribute| is_wanted(attribute.name))
     }
 
     /// The namespace this tag itself declares for its name, as the root of every part does.
     #[must_use]
     pub fn declared_namespace(self) -> Option<RawText<'a>> {
         let prefix = QualifiedName::split(self.name()).prefix;
-        self.attributes()
+        self.each()
             .find(|attribute| {
                 let declaration = QualifiedName::split(attribute.name);
                 if prefix.is_empty() {

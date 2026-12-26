@@ -47,8 +47,14 @@ fn unreadable(cell: &str) -> (ProblemCode, String) {
 pub(super) fn load(file: Vec<u8>) -> (CellStore, AttachedWorkbook) {
     let workbook = read(file, 1_000_000).expect("the workbook is sound");
     let mut store = CellStore::new();
-    let attached = workbook.attach(&mut store, &[]).expect("the cells fit");
+    let attached = attach(workbook, &mut store);
     (store, attached)
+}
+
+/// Each cell format gets the style with its own number.
+fn attach(workbook: LoadedWorkbook, store: &mut CellStore) -> AttachedWorkbook {
+    let styles: Vec<u32> = (0..workbook.format_count()).collect();
+    workbook.attach(store, &styles).expect("the cells fit")
 }
 
 fn load_sheets(sheets: &[&str]) -> (CellStore, Vec<u32>) {
@@ -431,7 +437,7 @@ fn counts_the_filled_cells_of_all_sheets_and_not_the_empty_ones() {
 
     let workbook = read(write_workbook(&sheets), 6).expect("six cells are allowed");
     let mut store = CellStore::new();
-    let attached = workbook.attach(&mut store, &[]).expect("the cells fit");
+    let attached = attach(workbook, &mut store);
     for sheet in attached.sheets {
         assert_eq!(store.get_cell(sheet, 1_048_575, 19).num(), 2.0);
     }
@@ -891,7 +897,7 @@ fn takes_an_area_out_before_the_store_has_it() {
         assert!(!workbook.has_formula_in(0, area));
         assert_eq!(workbook.values_in(0, area), []);
         let mut store = CellStore::new();
-        let sheet = workbook.attach(&mut store, &[]).unwrap().sheets[0];
+        let sheet = attach(workbook, &mut store).sheets[0];
         for (row, column) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
             assert_eq!(shown(&store, sheet, row, column), "");
             assert_eq!(formula(&store, sheet, row, column), None);

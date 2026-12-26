@@ -98,8 +98,9 @@ impl RichErrors {
                         let is_rich = is_named(tag, b"name", RICH_VALUE);
                         rich_type = rich_type.or_else(|| is_rich.then_some(type_count));
                     }
+                    // Only the errors are looked for here. Cells report other rich values.
                     b"futureMetadata" if !is_named(tag, b"name", RICH_VALUE) => {
-                        xml.skip_element()?;
+                        xml.leave_out()?;
                     }
                     b"valueMetadata" => is_in_values = true,
                     b"bk" if is_in_values => errors.0.push(None),
@@ -113,7 +114,7 @@ impl RichErrors {
                         fill_last(&mut errors.0, entry.copied().flatten());
                     }
                     b"metadataTypes" | b"futureMetadata" | b"extLst" | b"ext" | b"rc" => {}
-                    _ => xml.skip_element()?,
+                    _ => xml.leave_out()?,
                 },
                 Token::Finish => return Ok(errors),
                 Token::End | Token::Text(_) => {}
@@ -134,12 +135,20 @@ fn fill_last<T>(entries: &mut [Option<T>], found: Option<T>) {
     }
 }
 
-const fn error_of_type(error_type: u32) -> Option<CellError> {
-    match error_type {
-        8 => Some(CellError::Spill),
-        13 => Some(CellError::Calc),
-        _ => None,
-    }
+/// The errors that Excel writes as rich values, with its numbers for them.
+const ERROR_TYPES: [(CellError, u32); 2] = [(CellError::Spill, 8), (CellError::Calc, 13)];
+
+fn error_of_type(error_type: u32) -> Option<CellError> {
+    let mut types = ERROR_TYPES.iter();
+    let found = types.find(|(_, number)| *number == error_type);
+    found.map(|(error, _)| *error)
+}
+
+/// `None` for an error that a file writes in the cell itself.
+pub(crate) fn type_of_error(error: CellError) -> Option<u32> {
+    let mut types = ERROR_TYPES.iter();
+    let found = types.find(|(known, _)| *known == error);
+    found.map(|(_, number)| *number)
 }
 
 fn is_named(tag: StartTag<'_>, attribute: &[u8], name: &[u8]) -> bool {

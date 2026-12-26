@@ -1,8 +1,7 @@
 //! What `xl/metadata.xml` says about cells: which formulas spill, and why cells show the newer errors
 //! `#SPILL!` and `#CALC!`. The reasons are rich values, in parts of their own.
 
-use sheetwrite_base::CellError;
-
+use crate::rich_errors::type_of_error;
 use crate::sheet::{ErrorReason, SpillObstacle, WrittenCell, WrittenValue};
 use crate::spreadsheet::{MAIN_NAMESPACE, OFFICE_RELATIONSHIPS};
 use crate::xml::writer::{DistinctElements, OpenTag};
@@ -251,25 +250,6 @@ impl WrittenMetadata {
 
         root.end();
         xml
-    }
-}
-
-/// Excel's number of the error, for those that it writes as rich values.
-const fn type_of_error(error: CellError) -> Option<u32> {
-    match error {
-        CellError::Spill => Some(8),
-        CellError::Calc => Some(13),
-        CellError::DivZero
-        | CellError::Ref
-        | CellError::Num
-        | CellError::Value
-        | CellError::Name
-        | CellError::Na
-        | CellError::Loading
-        | CellError::Null
-        | CellError::GettingData
-        | CellError::Circular
-        | CellError::Busy => None,
     }
 }
 

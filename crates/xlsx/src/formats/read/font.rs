@@ -19,7 +19,7 @@ pub(super) fn read_font(
         match xml.next_token()? {
             Token::Start(tag) => {
                 set_property(&mut font, tag, palette, problems);
-                xml.skip_element()?;
+                xml.finish_element()?;
             }
             Token::End | Token::Finish => return Ok(font),
             Token::Text(_) => {}
@@ -65,6 +65,6 @@ fn set_property(
             font.character_set = known(problems, set);
         }
         b"scheme" => font.theme_font = known(problems, FileWord::from_word(value)),
-        _ => {}
+        _ => tag.set_unread(),
     }
 }

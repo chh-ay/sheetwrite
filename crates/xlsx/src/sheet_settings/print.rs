@@ -73,6 +73,17 @@ impl FoundSettings {
             problems.report(OWN_PAPER_SIZE, None);
         }
 
+        // The printer's own, whose settings are a part that is reported.
+        tag.leave_out(&[
+            b"r:id",
+            b"horizontalDpi",
+            b"verticalDpi",
+            b"usePrinterDefaults",
+        ]);
+        // Either the pages or the scale count, and a first number only with its flag.
+        tag.leave_out(&[b"fitToWidth", b"fitToHeight", b"scale", b"firstPageNumber"]);
+        tag.leave_out_usual(b"copies", b"1");
+
         let size = match self.settings.page_setup.size {
             Some(PrintSize::FitPages(_)) => {
                 Some(PrintSize::FitPages(read_page_counts(tag, problems)))
@@ -159,7 +170,7 @@ impl FoundSettings {
                     b"firstHeader" => &mut first.header,
                     b"firstFooter" => &mut first.footer,
                     _ => {
-                        xml.skip_element()?;
+                        xml.skip_unread()?;
                         continue;
                     }
                 },
@@ -189,7 +200,14 @@ impl FoundSettings {
         problems: &mut FileProblems,
     ) -> Result<()> {
         let mut lines = Vec::new();
+        // A break can also be for a part of the line only.
+        let last_across: &[u8] = match axis {
+            Axis::Row => b"16383",
+            Axis::Column => b"1048575",
+        };
         read_children(xml, |tag| {
+            tag.leave_out_usual(b"min", b"0");
+            tag.leave_out_usual(b"max", last_across);
             if tag.local_name() == b"brk" && has_flag(tag, b"man") {
                 let line = setting(tag, b"id", problems, parse_index);
                 lines.extend(line.filter(|&after| 0 < after && after < axis.length()));

@@ -114,6 +114,19 @@ fn a_new_cell_takes_the_format_of_its_row_or_column_and_widens_the_used_area() {
     );
 }
 
+/// As the reader takes them. Excel writes no such file.
+#[test]
+fn of_two_entries_for_a_column_the_later_one_counts() {
+    let cols =
+        "<cols><col min=\"1\" max=\"5\" style=\"1\"/><col min=\"3\" max=\"3\" style=\"2\"/></cols>";
+
+    let changed = change_sheet(&format!("{cols}<sheetData/>"), &[number("C1", 5.0)]).unwrap();
+    assert_eq!(
+        changed,
+        format!("{cols}<sheetData><row r=\"1\"><c r=\"C1\" s=\"2\"><v>5</v></c></row></sheetData>")
+    );
+}
+
 #[test]
 fn a_sheet_without_cells_gets_some_and_a_sheet_without_a_place_refuses() {
     let changed = change_sheet("<sheetData />", &[number("B1", 1.0)]).unwrap();

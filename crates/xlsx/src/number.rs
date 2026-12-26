@@ -48,6 +48,17 @@ pub(crate) fn parse_index(text: &[u8]) -> Option<u32> {
     })
 }
 
+/// A boolean value of a cell, which some programs write in capitals.
+pub(crate) const fn parse_bool(text: &[u8]) -> Option<bool> {
+    match text.trim_ascii() {
+        b"1" => Some(true),
+        b"0" => Some(false),
+        word if word.eq_ignore_ascii_case(b"true") => Some(true),
+        word if word.eq_ignore_ascii_case(b"false") => Some(false),
+        _ => None,
+    }
+}
+
 pub(crate) const fn parse_flag(text: &[u8]) -> bool {
     matches!(text.trim_ascii(), b"1" | b"true")
 }

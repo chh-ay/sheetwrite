@@ -2,8 +2,9 @@ use std::fmt;
 use std::ops::Range;
 
 use super::is_space;
-use super::tag::{same_name, scan_start_tag, AttributeSpan, StartTag};
+use super::tag::{same_name, scan_start_tag, Asked, AttributeSpan, StartTag};
 use super::text::{check_references, RawText, TextKind};
+use super::unread::Unread;
 use crate::error::{Error, Result, XmlFault};
 use crate::input::Input;
 use sheetwrite_base::number_conversion::u64_from_usize;
@@ -44,6 +45,11 @@ pub struct XmlReader<I> {
     open_names: Vec<u8>,
     open_name_ends: Vec<usize>,
     attributes: Vec<AttributeSpan>,
+    /// Where the tag given last starts, and which of its attributes were asked for.
+    tag_start: usize,
+    asked: Asked,
+    /// `None` when nobody wants to know.
+    left_over: Option<Unread>,
     markup: Markup,
 }
 
@@ -92,8 +98,20 @@ impl<I: Input> XmlReader<I> {
             open_names: Vec::new(),
             open_name_ends: Vec::new(),
             attributes: Vec::new(),
+            tag_start: 0,
+            asked: Asked::default(),
+            left_over: None,
             markup: Markup::default(),
         }
+    }
+
+    /// Collects from now on what no code asks for, for [`Self::take_unread`].
+    pub(crate) fn collect_unread(&mut self) {
+        self.left_over = Some(Unread::default());
+    }
+
+    pub(crate) fn take_unread(&mut self) -> Unread {
+        self.left_over.take().unwrap_or_default()
     }
 
     /// Copies all that is read from now on, for [`Self::take_markup`].
@@ -125,28 +143,91 @@ impl<I: Input> XmlReader<I> {
     }
 
     pub fn next_token(&mut self) -> Result<Token<'_>> {
+        if self.asked.may_lack_some() {
+            self.collect_attributes();
+        }
+
         let found = match self.find_token() {
             Ok(found) => found,
             Err(error) => return Err(self.locate(error)),
         };
 
         Ok(match found {
-            Found::Start { tag, name_end } => Token::Start(StartTag {
-                tag: &self.window[tag],
-                name_end,
-                spans: &self.attributes,
-            }),
+            Found::Start { tag, name_end } => {
+                self.tag_start = tag.start;
+                if self.left_over.is_some() {
+                    self.asked.begin(self.attributes.len());
+                }
+
+                Token::Start(StartTag {
+                    tag: &self.window[tag],
+                    name_end,
+                    spans: &self.attributes,
+                    asked: &self.asked,
+                })
+            }
             Found::End => Token::End,
             Found::Text(span, kind) => Token::Text(RawText::new(&self.window[span], kind)),
             Found::Finish => Token::Finish,
         })
     }
 
-    /// Passes over the element whose start tag was given last, up to its end tag.
-    pub fn skip_element(&mut self) -> Result<()> {
+    #[inline(never)]
+    fn collect_attributes(&mut self) {
+        let element = &self.open_names[self.innermost_name_start()..];
+        if let Some(left_over) = &mut self.left_over {
+            let tag = &self.window[self.tag_start..];
+            let attributes = self.attributes.iter().enumerate();
+            for (_, span) in attributes.filter(|(index, _)| !self.asked.has(*index)) {
+                left_over.add_attribute(element, &tag[span.name.clone()]);
+            }
+        }
+        self.asked.settle();
+    }
+
+    /// Goes to the end of the element whose start tag was given last and read. Elements inside it
+    /// are collected as unread.
+    pub(crate) fn finish_element(&mut self) -> Result<()> {
+        if self.asked.is_element_unread() {
+            return self.skip_unread();
+        }
+
+        loop {
+            match self.next_token()? {
+                Token::Start(_) => self.skip_unread()?,
+                Token::End | Token::Finish => return Ok(()),
+                Token::Text(_) => {}
+            }
+        }
+    }
+
+    /// Passes over the element whose start tag was given last, and collects it as unread.
+    pub(crate) fn skip_unread(&mut self) -> Result<()> {
+        if let Some(left_over) = &mut self.left_over {
+            let name_start = match self.open_name_ends[..] {
+                [.., parent_end, _] => parent_end,
+                [_] | [] => 0,
+            };
+            let parent_start = match self.open_name_ends[..] {
+                [.., before, _, _] => before,
+                [_, _] | [_] | [] => 0,
+            };
+            let parent = &self.open_names[parent_start..name_start];
+            left_over.add_element(parent, &self.open_names[name_start..]);
+        }
+
+        self.leave_out()
+    }
+
+    /// Passes over the element whose start tag was given last, and collects nothing of it. Say why
+    /// at the call.
+    pub fn leave_out(&mut self) -> Result<()> {
+        self.asked.settle();
         let depth = self.open_name_ends.len();
         while self.open_name_ends.len() >= depth {
-            self.next_token()?;
+            if let Err(error) = self.find_token() {
+                return Err(self.locate(error));
+            }
         }
 
         Ok(())
@@ -157,7 +238,7 @@ impl<I: Input> XmlReader<I> {
         loop {
             match self.next_token()? {
                 Token::Text(text) => target.push_str(&text.decode()),
-                Token::Start(_) => self.skip_element()?,
+                Token::Start(_) => self.skip_unread()?,
                 Token::End | Token::Finish => return Ok(()),
             }
         }

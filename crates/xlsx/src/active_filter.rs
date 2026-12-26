@@ -18,9 +18,11 @@ pub(crate) fn has_condition(xml: &mut XmlReader<impl Input>) -> Result<bool> {
     loop {
         match xml.next_token()? {
             Token::Start(tag) if tag.local_name() == b"filterColumn" => {
+                tag.leave_out(&[b"colId", b"hiddenButton", b"showButton"]);
                 is_active |= has_child(xml)?;
             }
-            Token::Start(_) => xml.skip_element()?,
+            // Whoever reads the open element reports that a filter's settings are lost.
+            Token::Start(_) => xml.leave_out()?,
             Token::End | Token::Finish => return Ok(is_active),
             Token::Text(_) => {}
         }
@@ -33,7 +35,7 @@ fn has_child(xml: &mut XmlReader<impl Input>) -> Result<bool> {
         match xml.next_token()? {
             Token::Start(_) => {
                 found = true;
-                xml.skip_element()?;
+                xml.leave_out()?;
             }
             Token::End | Token::Finish => return Ok(found),
             Token::Text(_) => {}

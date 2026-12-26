@@ -124,7 +124,7 @@ fn without_elements(xml: &str, unwanted: impl Fn(StartTag<'_>) -> bool) -> Resul
             Token::Start(tag) if unwanted(tag) => {
                 let byte_count = tag.byte_count();
                 let start = usize_from_u64(reader.offset()) - byte_count;
-                reader.skip_element()?;
+                reader.leave_out()?;
                 kept.push_str(&xml[copied_end..start]);
                 copied_end = usize_from_u64(reader.offset());
             }

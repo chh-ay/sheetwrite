@@ -4,7 +4,7 @@ use sheetwrite_base::{CellError, CellPos};
 use crate::address::parse_cell;
 use crate::error::{Result, SheetFault};
 use crate::input::Input;
-use crate::number::{parse_flag, parse_index, parse_number};
+use crate::number::{parse_bool, parse_index, parse_number};
 use crate::package::relationships::{Relationship, Target};
 use crate::problem::{PROGRAM_LINK, UNKNOWN_ERROR};
 use crate::spreadsheet::{check_root, has_flag, parse_error, read_text, relationship_id};
@@ -68,11 +68,11 @@ enum ValueType {
 impl LinkedWorkbook {
     /// `None` for a link that isn't to a workbook but to a running program (DDE or OLE).
     pub(crate) fn read(
-        mut xml: XmlReader<impl Input>,
+        xml: &mut XmlReader<impl Input>,
         relationships: &[Relationship],
         problems: &mut FileProblems,
     ) -> Result<Option<Self>> {
-        check_root(&mut xml, LINKED_WORKBOOKS.word.as_bytes())?;
+        check_root(xml, LINKED_WORKBOOKS.word.as_bytes())?;
 
         let mut book_address = None;
         let mut sheets: Vec<LinkedSheet> = Vec::new();
@@ -103,7 +103,7 @@ impl LinkedWorkbook {
                         let place = tag.attribute(b"r");
                         let at = place.and_then(|written| parse_cell(written.bytes()));
                         let value_type = ValueType::parse(tag);
-                        let read = read_value(&mut xml, value_type, problems)?;
+                        let read = read_value(xml, value_type, problems)?;
 
                         let target = at.zip(sheets.get_mut(current));
                         let (at, sheet) = target.ok_or_else(|| xml.locate(SheetFault::Link))?;
@@ -111,9 +111,17 @@ impl LinkedWorkbook {
                             .cells
                             .extend(read.map(|value| LinkedCell { at, value }));
                     }
-                    b"definedName" => names.extend(LinkedName::read(tag)),
-                    b"sheetNames" | b"sheetDataSet" | b"row" | b"definedNames" => {}
-                    _ => xml.skip_element()?,
+                    b"definedName" => {
+                        let name = LinkedName::read(tag);
+                        names.extend(name.map_err(|fault| xml.locate(fault))?);
+                    }
+                    b"sheetNames" | b"sheetDataSet" | b"definedNames" => {}
+                    // Each cell says its row too.
+                    b"row" => tag.leave_out(&[b"r"]),
+                    // Further addresses of the same file, for one that has moved. A link to a
+                    // running program is reported below as a whole.
+                    b"alternateUrls" | b"ddeLink" | b"oleLink" => xml.leave_out()?,
+                    _ => xml.skip_unread()?,
                 },
                 Token::Finish => break,
                 Token::End | Token::Text(_) => {}
@@ -134,17 +142,19 @@ impl LinkedWorkbook {
 
 impl LinkedName {
     /// `None` for a name that refers to nothing.
-    fn read(tag: StartTag<'_>) -> Option<Self> {
-        let formula = tag.attribute(b"refersTo")?.decode();
-        let sheet = tag.attribute(b"sheetId");
+    fn read(tag: StartTag<'_>) -> Result<Option<Self>, SheetFault> {
+        let name = tag.attribute(b"name").ok_or(SheetFault::Link)?;
+        let sheet = match tag.attribute(b"sheetId") {
+            Some(written) => Some(parse_index(written.bytes()).ok_or(SheetFault::Link)?),
+            None => None,
+        };
 
-        Some(Self {
-            name: tag.attribute(b"name")?.decode().into_owned(),
-            sheet: sheet
-                .and_then(|written| parse_index(written.bytes()))
-                .map(usize_from_u32),
-            formula: formula.strip_prefix('=').unwrap_or(&formula).to_owned(),
-        })
+        let formula = tag.attribute(b"refersTo").map(|written| written.decode());
+        Ok(formula.map(|text| Self {
+            name: name.decode().into_owned(),
+            sheet: sheet.map(usize_from_u32),
+            formula: text.strip_prefix('=').unwrap_or(&text).to_owned(),
+        }))
     }
 }
 
@@ -180,7 +190,7 @@ fn read_value(
     loop {
         match xml.next_token()? {
             Token::Start(tag) if tag.local_name() == b"v" => read_text(xml, &mut text)?,
-            Token::Start(_) => xml.skip_element()?,
+            Token::Start(_) => xml.skip_unread()?,
             Token::End | Token::Finish => break,
             Token::Text(_) => {}
         }
@@ -195,7 +205,10 @@ fn read_value(
             let number = parse_number(text.as_bytes());
             LinkedValue::Number(number.ok_or_else(|| xml.locate(SheetFault::Value))?)
         }
-        ValueType::Bool => LinkedValue::Bool(parse_flag(text.as_bytes())),
+        ValueType::Bool => {
+            let is_true = parse_bool(text.as_bytes());
+            LinkedValue::Bool(is_true.ok_or_else(|| xml.locate(SheetFault::Value))?)
+        }
         ValueType::Text => LinkedValue::Text(text),
         ValueType::Error => LinkedValue::Error(parse_error(&text).unwrap_or_else(|| {
             problems.report(UNKNOWN_ERROR, None);

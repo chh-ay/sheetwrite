@@ -13,7 +13,14 @@ const BUILT_IN: &str = "_xlnm.";
 
 pub(super) fn report_name(problems: &mut FileProblems, name: &str) {
     let message = format!("The name {name} can't be used here.");
-    problems.report((ProblemCode::NameNotLoaded, &message), None);
+    problems.report_own((ProblemCode::NameNotLoaded, &message), more_names, None);
+}
+
+fn more_names(count: u32) -> String {
+    match count {
+        1 => "1 more name can't be used here.".to_owned(),
+        _ => format!("{count} more names can't be used here."),
+    }
 }
 
 enum Reading<'a> {
@@ -111,11 +118,11 @@ fn insert(
 pub(super) fn insert_range(
     name: &str,
     scope: i32,
-    sheet: SheetHandle,
+    on: SheetHandle,
     corners: [usize; 4],
     store: &mut CellStore,
 ) -> Option<NameId> {
-    let sheet = sheet.raw();
+    let sheet = on.raw();
     insert_as(name, scope, NameTarget::Range { sheet, corners }, store)
 }
 

@@ -10,6 +10,7 @@ use super::formulas::{FormulaReader, SheetFormulas, SheetTable};
 use super::hidden_rows::{filter_rows, take_filtered_rows};
 use super::linked_workbooks::LinkedWorkbooks;
 use super::sheet_size::{SheetSize, PLACES_MAX};
+use super::unread::unread_problems;
 use super::{cell_values, FoundCell, FoundValue, ImportError};
 use crate::cells::{payload_num, payload_str_id, StyledCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -116,6 +117,7 @@ impl LoadedSheet {
         self.rows = reader.rows().to_vec();
         self.markup = reader.take_markup();
         self.problems = reader.problems().to_vec();
+        self.problems.extend(unread_problems(&reader.take_unread()));
         self.spills.sort_unstable_by_key(|(at, _)| *at);
         Ok(())
     }

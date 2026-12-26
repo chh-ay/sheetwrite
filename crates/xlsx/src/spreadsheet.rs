@@ -51,7 +51,8 @@ pub(crate) fn has_flag(tag: StartTag<'_>, name: &[u8]) -> bool {
         .is_some_and(|flag| parse_flag(flag.bytes()))
 }
 
-/// Gives the start tag of each element in the open one, up to its end. What is inside them is skipped.
+/// Gives the start tag of each element in the open one, up to its end. `read` marks those that it
+/// doesn't know with [`StartTag::set_unread`].
 pub(crate) fn read_children(
     xml: &mut XmlReader<impl Input>,
     mut read: impl FnMut(StartTag<'_>),
@@ -60,7 +61,7 @@ pub(crate) fn read_children(
         match xml.next_token()? {
             Token::Start(tag) => {
                 read(tag);
-                xml.skip_element()?;
+                xml.finish_element()?;
             }
             Token::End | Token::Finish => return Ok(()),
             Token::Text(_) => {}
@@ -78,9 +79,8 @@ pub(crate) fn number_or_zero(tag: StartTag<'_>, name: &[u8]) -> Option<u32> {
 
 /// The value of `r:id`, whose prefix is the file's choice.
 pub(crate) fn relationship_id(tag: StartTag<'_>) -> Option<Cow<'_, str>> {
-    let mut attributes = tag.attributes();
-    let id = attributes.find(|attribute| attribute.name.ends_with(b":id"))?;
-    Some(id.value.decode())
+    let id = tag.attribute_where(|name| name.ends_with(b":id"))?;
+    Some(id.decode())
 }
 
 pub(crate) fn parse_error(text: &str) -> Option<CellError> {
@@ -104,11 +104,14 @@ impl Rich {
                         rich.has_runs = true;
                         read_run(xml, target)?;
                     }
-                    b"rPh" | b"phoneticPr" => {
+                    // Whoever opened the file hears of these once for each text.
+                    b"rPh" => {
                         rich.has_phonetic = true;
-                        xml.skip_element()?;
+                        xml.leave_out()?;
                     }
-                    _ => xml.skip_element()?,
+                    // How a reading aid looks, which every text of some programs has without one.
+                    b"phoneticPr" => xml.leave_out()?,
+                    _ => xml.skip_unread()?,
                 },
                 Token::End | Token::Finish => return Ok(rich),
                 Token::Text(_) => {}
@@ -121,7 +124,9 @@ fn read_run(xml: &mut XmlReader<impl Input>, target: &mut String) -> Result<()> 
     loop {
         match xml.next_token()? {
             Token::Start(tag) if tag.local_name() == b"t" => read_text(xml, target)?,
-            Token::Start(_) => xml.skip_element()?,
+            // `has_runs` stands for the formats of all runs.
+            Token::Start(tag) if tag.local_name() == b"rPr" => xml.leave_out()?,
+            Token::Start(_) => xml.skip_unread()?,
             Token::End | Token::Finish => return Ok(()),
             Token::Text(_) => {}
         }

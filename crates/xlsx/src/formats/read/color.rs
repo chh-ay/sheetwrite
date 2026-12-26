@@ -33,7 +33,8 @@ impl Palette {
                             .0
                             .push(written.and_then(|value| parse_rgb(value.bytes())));
                     }
-                    _ => xml.skip_element()?,
+                    // `Styles::read` reads the same part and all that isn't the palette.
+                    _ => xml.leave_out()?,
                 },
                 Token::Finish => return Ok(palette),
                 Token::End | Token::Text(_) => {}
@@ -51,9 +52,9 @@ impl Palette {
             match xml.next_token()? {
                 Token::Start(tag) if tag.local_name() == b"color" => {
                     color = known(problems, self.parse_color(tag));
-                    xml.skip_element()?;
+                    xml.finish_element()?;
                 }
-                Token::Start(_) => xml.skip_element()?,
+                Token::Start(_) => xml.skip_unread()?,
                 Token::End | Token::Finish => return Ok(color),
                 Token::Text(_) => {}
             }
@@ -62,6 +63,8 @@ impl Palette {
 
     /// Where a colour is written in more than one way, Excel takes the theme's first, then `rgb`.
     pub(crate) fn parse_color(&self, tag: StartTag<'_>) -> Option<Color> {
+        // The ways that don't count say the same colour for older programs.
+        tag.leave_out(&[b"theme", b"rgb", b"indexed", b"auto"]);
         let index = |name: &[u8]| parse_index(tag.attribute(name)?.bytes());
         let tint = tag
             .attribute(b"tint")

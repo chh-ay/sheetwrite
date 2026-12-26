@@ -32,7 +32,7 @@ use crate::error::{Result, SheetFault};
 use crate::escaped_text::decode_escapes;
 use crate::formats::{Palette, Styles};
 use crate::input::Input;
-use crate::number::{parse_flag, parse_index, parse_number};
+use crate::number::{parse_bool, parse_index, parse_number};
 use crate::problem::{
     DATA_TABLE, DATE_TEXT, OVERLAPPING_ARRAY, PHONETIC_TEXT, RICH_TEXT, UNKNOWN_ERROR,
 };
@@ -45,6 +45,7 @@ use crate::spreadsheet::{check_root, parse_error, read_text, Rich};
 use crate::subjects::WORKSHEETS;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
+use crate::xml::unread::Unread;
 
 /// Turns the formulas of a file into the text a document keeps. The engine does this, because it
 /// alone can move a formula to another cell and knows how Excel spells functions in files.
@@ -156,6 +157,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
             xml.keep_markup();
         }
 
+        xml.collect_unread();
         check_root(&mut xml, WORKSHEETS.word.as_bytes())?;
 
         Ok(Self {
@@ -240,6 +242,11 @@ impl<'a, I: Input> SheetReader<'a, I> {
         self.problems.as_slice()
     }
 
+    /// What no code asked for, once [`Self::next_block`] gave `None`. Empty the second time.
+    pub fn take_unread(&mut self) -> Unread {
+        self.xml.take_unread()
+    }
+
     fn find_cells(&mut self) -> Result<()> {
         loop {
             match self.xml.next_token()? {
@@ -276,6 +283,9 @@ impl<'a, I: Input> SheetReader<'a, I> {
                 let parsed = parse_row(tag, self.next_row).and_then(|row| {
                     let settings =
                         RowSettings::parse(tag, row, self.shared.styles.cell_format_count())?;
+                    // A format counts only with `customFormat`, and a mark for the height only with
+                    // the height. Thick borders only made Excel choose the height.
+                    tag.leave_out(&[b"s", b"customHeight", b"thickTop", b"thickBot"]);
                     Ok((row, settings))
                 });
                 let (row, settings) = parsed.map_err(|fault| self.xml.locate(fault))?;
@@ -285,7 +295,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
             }
             Token::Start(tag) => {
                 skipped::add_unknown_element(&mut self.problems, "sheet", tag.local_name());
-                self.xml.skip_element()
+                self.xml.leave_out()
             }
             Token::End | Token::Finish => self.finish(),
             Token::Text(_) => Ok(()),
@@ -353,7 +363,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
                 }
                 Token::Start(tag) => {
                     skipped::add_unknown_element(&mut self.problems, "row", tag.local_name());
-                    self.xml.skip_element()?;
+                    self.xml.leave_out()?;
                 }
                 Token::End | Token::Finish => return Ok(()),
                 Token::Text(_) => {}
@@ -393,7 +403,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
                     }
                     name => {
                         skipped::add_unknown_element(&mut self.problems, "cell", name);
-                        self.xml.skip_element()?;
+                        self.xml.leave_out()?;
                     }
                 },
                 Token::End | Token::Finish => break,
@@ -508,7 +518,9 @@ fn parse_value<'a>(
         CellType::Number => parse_number(text.as_bytes())
             .map(Value::Number)
             .ok_or(SheetFault::Value),
-        CellType::Bool => Ok(Value::Bool(parse_flag(text.as_bytes()))),
+        CellType::Bool => parse_bool(text.as_bytes())
+            .map(Value::Bool)
+            .ok_or(SheetFault::Value),
         CellType::Shared => parse_index(text.as_bytes())
             .and_then(|index| Some(Value::Shared(index, strings.get(index)?)))
             .ok_or(SheetFault::SharedString),
@@ -540,7 +552,7 @@ impl CellTag {
                 b"t" => cell_type = CellType::parse(value),
                 b"cm" => is_marked = parse_index(value).is_some_and(|index| index > 0),
                 b"vm" => rich_value = parse_index(value).unwrap_or(0),
-                _ => {}
+                _ => tag.set_attribute_unread(attribute.name),
             }
         }
 
@@ -586,6 +598,8 @@ pub(crate) fn fills_from(area: Area, at: CellPos) -> bool {
 impl FormulaTag {
     fn parse(tag: StartTag<'_>, at: CellPos) -> Result<Self, SheetFault> {
         let attribute = |name: &[u8]| tag.attribute(name).map(|value| value.bytes());
+        // When Excel calculates, and the cells of a shared formula, which each say so themselves.
+        tag.leave_out(&[b"ca", b"aca", b"ref"]);
         let mut area = None;
         let kind = match attribute(b"t") {
             Some(b"shared") => {
@@ -601,7 +615,11 @@ impl FormulaTag {
                 });
                 Some(FormulaKind::Array)
             }
-            Some(b"dataTable") => None,
+            // `DATA_TABLE` is reported for the whole table.
+            Some(b"dataTable") => {
+                tag.leave_out(&[b"dt2D", b"dtr", b"r1", b"r2", b"del1", b"del2"]);
+                None
+            }
             Some(_) | None => Some(FormulaKind::Normal),
         };
 
@@ -631,7 +649,7 @@ fn read_value(xml: &mut XmlReader<impl Input>, target: &mut String) -> Result<()
     loop {
         match xml.next_token()? {
             Token::Text(text) => target.push_str(&text.decode()),
-            Token::Start(_) => xml.skip_element()?,
+            Token::Start(_) => xml.skip_unread()?,
             Token::End | Token::Finish => return Ok(()),
         }
     }

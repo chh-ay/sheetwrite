@@ -131,6 +131,21 @@ fn reports_names_that_stand_for_macros() {
     }
 }
 
+#[test]
+fn a_name_with_a_sharp_s_is_the_same_as_with_two() {
+    let listed = names(
+        "<definedName name=\"Maße\">5</definedName><definedName name=\"MASSE\">6</definedName>",
+    );
+    let workbook = Parts {
+        after_sheets: &listed,
+        ..Parts::default()
+    }
+    .open()
+    .unwrap();
+
+    assert_eq!(workbook.names(), [defined("MASSE", "6")]);
+}
+
 /// Excel opens none of these.
 #[test]
 fn refuses_names_that_lead_nowhere() {
@@ -255,7 +270,7 @@ fn reads_a_linked_workbook() {
                <sheetName val=\"Unread\"/><sheetName val=\"Unlisted\"/></sheetNames>\
                <definedNames><definedName name=\"Rate\" refersTo=\"='Q'!$A$1\"/></definedNames>\
                <sheetDataSet><sheetData sheetId=\"0\"><row r=\"2\"><cell r=\"B2\"><v>7.5</v></cell>\
-               <cell r=\"C2\" t=\"str\"><v>x</v></cell><cell r=\"D2\" t=\"b\"><v>1</v></cell>\
+               <cell r=\"C2\" t=\"str\"><v>x</v></cell><cell r=\"D2\" t=\"b\"><v>TRUE</v></cell>\
                <cell r=\"E2\" t=\"e\"><v>#N/A</v></cell><cell r=\"F2\"/></row></sheetData>\
                <sheetData sheetId=\"1\" refreshError=\"1\"/></sheetDataSet></externalBook>",
         ..Parts::default()
@@ -330,10 +345,16 @@ fn refuses_links_that_lead_nowhere() {
         )
     };
     let two_books = "<externalBook r:id=\"rId1\"/><externalBook r:id=\"rId1\"/>".to_owned();
+    // Without its sheet, the name would stand for the whole workbook.
+    let name_of_no_sheet = "<externalBook r:id=\"rId1\"><definedNames>\
+                            <definedName name=\"N\" refersTo=\"=S!$A$1\" sheetId=\"x\"/>\
+                            </definedNames></externalBook>"
+        .to_owned();
     let twice = "<externalReferences><externalReference r:id=\"rId2\"/>\
                  <externalReference r:id=\"rId2\"/></externalReferences>";
 
     for (after_sheets, link) in [
+        (LINK_LIST, name_of_no_sheet),
         (LINK_LIST, book("rId9", "")),
         (LINK_LIST, book("rId1", "<cell r=\"?\"/>")),
         (twice, book("rId1", "")),

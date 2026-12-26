@@ -36,6 +36,8 @@ mod subjects;
 mod tables;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod unread_tests;
 mod workbook;
 #[cfg(test)]
 mod workbook_tests;
@@ -108,5 +110,7 @@ pub use xml::tag::Attribute;
 pub use xml::tag::Attributes;
 pub use xml::tag::StartTag;
 pub use xml::text::RawText;
+pub use xml::unread::Unread;
+pub use xml::unread::UnreadKind;
 pub use zip::reader::PartReader;
 pub use zip::writer::DeflatedBytes;

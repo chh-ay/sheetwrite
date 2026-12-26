@@ -353,6 +353,7 @@ fn refuses_cells_that_make_no_sense() {
         ("<row><c s=\"6\"/></row>", SheetFault::Style),
         ("<row><c><v>1,5</v></c></row>", SheetFault::Value),
         ("<row><c><v>inf</v></c></row>", SheetFault::Value),
+        ("<row><c t=\"b\"><v>yes</v></c></row>", SheetFault::Value),
         (
             "<row><c t=\"s\"><v>2</v></c></row>",
             SheetFault::SharedString,
@@ -514,7 +515,6 @@ fn says_what_it_skipped_and_what_that_can_change() {
     assert_eq!(
         spell(&workbook.problems().cloned().collect::<Vec<_>>()),
         [
-            "The 1904 date system can't be read here.! 1",
             "Iterative calculation can't be read here.! 1",
             "Calculation with displayed precision can't be read here.! 1",
             "The unknown workbook element <novelty> can't be read here.! 1",

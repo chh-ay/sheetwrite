@@ -26,6 +26,7 @@ mod spill_room;
 mod tables;
 #[cfg(test)]
 mod test_workbook;
+mod unread;
 
 use std::io::{Read, Seek};
 
@@ -46,6 +47,7 @@ use self::outside_data::reads_outside_data;
 use self::reach::{widen, Reach};
 use self::sheet::LoadedSheet;
 use self::spill_room::make_room_for_spills;
+use self::unread::unread_problems;
 use crate::convert::usize_from_u32;
 use crate::families::Module;
 use crate::sheet_handle::SheetHandle;
@@ -220,7 +222,11 @@ impl LoadedWorkbook {
             tables: workbook.tables().to_vec(),
             links,
             format_count: workbook.cell_format_count(),
-            problems: workbook.problems().cloned().collect(),
+            problems: workbook
+                .problems()
+                .cloned()
+                .chain(unread_problems(workbook.unread()))
+                .collect(),
             settings: workbook.settings(),
         })
     }
@@ -323,6 +329,7 @@ impl LoadedWorkbook {
         store: &mut CellStore,
         styles: &[u32],
     ) -> Result<AttachedWorkbook, ImportError> {
+        self.check_styles(styles)?;
         store.begin_page_load();
         let mut of_workbook = FileProblems::default();
         let handles = self.add_sheets(store, &mut of_workbook)?;
@@ -373,6 +380,12 @@ impl LoadedWorkbook {
         sheets: &[Option<u32>],
         styles: &[u32],
     ) -> Result<Vec<FileProblems>, ImportError> {
+        self.check_styles(styles)?;
+        if sheets.len() != self.sheets.len() {
+            let message = "Each sheet of the file needs a sheet, or none on purpose.";
+            return Err(ImportError::Store(message.to_owned()));
+        }
+
         let all = std::mem::take(&mut self.sheets).into_iter().zip(sheets);
         let wanted =
             all.filter_map(|(sheet, target)| Some((sheet, SheetHandle::from_raw((*target)?))));
@@ -393,6 +406,16 @@ impl LoadedWorkbook {
             None => Ok(FileProblems::default()),
         });
         of_sheets.collect()
+    }
+
+    /// Cells would otherwise get a style that has nothing to do with theirs.
+    fn check_styles(&self, styles: &[u32]) -> Result<(), ImportError> {
+        if styles.len() == usize_from_u32(self.format_count) {
+            return Ok(());
+        }
+
+        let message = "Each cell format of the file needs a style.";
+        Err(ImportError::Store(message.to_owned()))
     }
 
     /// Gives for each sheet what the store couldn't take.
@@ -441,11 +464,7 @@ impl LoadedWorkbook {
         handles: &[SheetHandle],
         styles: &[u32],
     ) -> Result<Vec<FileProblems>, ImportError> {
-        let formats = 0..self.format_count;
-        let style_of = |format: u32| styles.get(usize_from_u32(format)).copied();
-        let loaded_styles: Vec<u32> = std::iter::once(0)
-            .chain(formats.map(|format| style_of(format).unwrap_or(format)))
-            .collect();
+        let loaded_styles: Vec<u32> = std::iter::once(0).chain(styles.iter().copied()).collect();
 
         let last_set = self.sheets.iter().map(LoadedSheet::last_set_column);
         let set_columns: Vec<_> = last_set.collect();
