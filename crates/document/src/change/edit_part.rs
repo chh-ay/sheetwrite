@@ -58,6 +58,13 @@ impl InPlaceChange {
             Self::Objects(_) => None,
         }
     }
+
+    pub(crate) const fn as_objects(&self) -> Option<&DocumentChanges> {
+        match self {
+            Self::Cells(_) => None,
+            Self::Objects(changes) => Some(changes),
+        }
+    }
 }
 
 impl EditPart {
@@ -149,10 +156,8 @@ impl EditPart {
     }
 
     pub(crate) fn changes_object(&self, key: &ObjectKey) -> bool {
-        self.in_place().any(|change| match change {
-            InPlaceChange::Cells(_) => false,
-            InPlaceChange::Objects(changes) => changes.objects.get(key).is_some(),
-        })
+        let mut changes = self.in_place().filter_map(InPlaceChange::as_objects);
+        changes.any(|own| own.objects.get(key).is_some())
     }
 
     /// Somebody else has changed this object since. Returns whether the part changes it, too.

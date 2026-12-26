@@ -578,9 +578,9 @@ fn a_merge_that_goes_back_to_its_sheet_is_not_missed() {
         &mut workbook,
         r#"{"action":"moveCells","source":"Data!A1:B1","startCell":"Other!A1"}"#,
     );
-    let theirs = r#"[{"type":"merge","sheetId":"s2","put":{"id":"o9","area":"D5:E5"}}]"#;
-    let theirs: ObjectChanges = from_json(theirs).unwrap();
-    let theirs = Change::Document(DocumentChanges::from(theirs));
+    let json = r#"[{"type":"merge","sheetId":"s2","put":{"id":"o9","area":"D5:E5"}}]"#;
+    let merge: ObjectChanges = from_json(json).unwrap();
+    let theirs = Change::Document(DocumentChanges::from(merge));
     workbook.make_confirmed(vec![theirs]).unwrap();
 
     let undone = workbook.undo(&UndoOptions::default());
