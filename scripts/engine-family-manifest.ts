@@ -130,7 +130,7 @@ function hook_path(name: string): string | undefined {
 
 /** `(a|b)_family$` as `a_family$` and `b_family$`, so that each name can be asked for alone. */
 function alternatives(pattern: string): string[] {
-  // The innermost group first; one with a `?` behind it stays.
+  // The innermost group first. One with a `?` behind it stays, so a wrong name in it isn't noticed.
   const group = /\((?!\?)([^()]*\|[^()]*)\)(?![?*+{])/u.exec(pattern);
   if (group?.[1] === undefined) return [pattern];
   const before = pattern.slice(0, group.index);
@@ -139,8 +139,8 @@ function alternatives(pattern: string): string[] {
 }
 
 /**
- * Fails for each path and each name in a rule that finds no function. A renamed or moved function
- * would otherwise go into the primary module without a word.
+ * Fails for each path and each name in a rule that finds no function, which would otherwise go into
+ * the primary module without a word.
  */
 function check_rules_find_functions(graph: CallGraph, rules: FamilyRules): void {
   const functions = [...graph.defined, ...graph.table];
@@ -156,7 +156,9 @@ function check_rules_find_functions(graph: CallGraph, rules: FamilyRules): void 
   );
   if (stale.length > 0) {
     const lines = [...new Set(stale)].join("\n");
-    throw new Error(`these rules in families.json match no function:\n${lines}`);
+    throw new Error(
+      `these names in families.json match no function (renamed, moved or inlined):\n${lines}`,
+    );
   }
 }
 
