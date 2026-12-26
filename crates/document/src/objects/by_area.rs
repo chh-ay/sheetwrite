@@ -201,8 +201,6 @@ fn for_each_on_demand_area(
         for sparkline in group.sparklines.as_slice() {
             visit(Area::new(sparkline.cell, sparkline.cell));
         }
-    } else {
-        // Others aren't found by their cells.
     }
 }
 

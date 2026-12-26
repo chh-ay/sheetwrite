@@ -421,6 +421,11 @@ export class ReadWindowController {
     this.cancel_frame();
   }
 
+  /** Paint again; the store has a running engine. */
+  thaw(): void {
+    this.frozen = false;
+  }
+
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;

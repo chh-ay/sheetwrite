@@ -24,7 +24,7 @@ use crate::store::lost_formulas::MoveLosses;
 use crate::store::objects::{status_of_move, ObjectMove};
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
-use sheetwrite_base::{Area, Axis, LineMove, LineShift};
+use sheetwrite_base::{Area, Axis, LineMove, LineShift, Lines};
 use sheetwrite_document::MadeBy;
 
 /// The cells of one moved column, read before any cell is written: their
@@ -88,10 +88,6 @@ impl PermutedBlock {
 }
 
 impl CellStore {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn permute_rows(
         &mut self,
         sheet: u32,
@@ -169,10 +165,6 @@ impl CellStore {
         }))
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn move_rows(
         &mut self,
         sheet: u32,
@@ -182,13 +174,9 @@ impl CellStore {
         made_by: MadeBy,
     ) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
-        self.move_block(handle, false, (from, count, to), made_by)
+        self.move_block(handle, Axis::Row, from, count, to, made_by)
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn move_cols(
         &mut self,
         sheet: u32,
@@ -198,13 +186,9 @@ impl CellStore {
         made_by: MadeBy,
     ) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
-        self.move_block(handle, true, (from, count, to), made_by)
+        self.move_block(handle, Axis::Column, from, count, to, made_by)
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn move_losses(
         &self,
         sheet: u32,
@@ -229,10 +213,6 @@ impl CellStore {
         })
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn permute_rows_losses(
         &self,
         sheet: u32,
@@ -384,17 +364,17 @@ impl CellStore {
         revision: Option<u64>,
         adjust: bool,
     ) -> bool {
+        let first_row = u32_from_usize(block.start_row);
         let mut moved = MovedColumn::with_capacity(block.rows);
         for column in block.start_col..block.start_col + block.columns {
+            let at_column = u32_from_usize(column);
             moved.slots.clear();
-            for (target, &source) in order.iter().enumerate() {
-                let row_delta = sorted_row_delta(adjust, target, source);
+            for (target, &source) in (0..).zip(order) {
+                let row_delta = sorted_row_delta(adjust, usize_from_u32(target), source);
                 self.read_moved_cell(
                     block.sheet,
-                    [
-                        (block.start_row + source as usize, column),
-                        (block.start_row + target, column),
-                    ],
+                    (first_row + source, at_column),
+                    (first_row + target, at_column),
                     row_delta,
                     &mut moved,
                 );
@@ -420,13 +400,15 @@ impl CellStore {
         revision: Option<u64>,
     ) -> bool {
         let rows = self.sheets[sheet].cells.row_count();
+        let first_column = u32_from_usize(start);
         let mut columns = Vec::with_capacity(order.len());
-        for (target, &source) in order.iter().enumerate() {
+        for (target, &source) in (0..).zip(order) {
             let mut column = MovedColumn::with_capacity(rows);
-            for row in 0..rows {
+            for row in 0..u32_from_usize(rows) {
                 self.read_moved_cell(
                     sheet,
-                    [(row, start + source as usize), (row, start + target)],
+                    (row, first_column + source),
+                    (row, first_column + target),
                     0,
                     &mut column,
                 );
@@ -497,16 +479,18 @@ impl CellStore {
         )
     }
 
-    /// Read the cell at the first address that moves to the second: its
-    /// storage goes to the column's slots, and the source of a formula,
-    /// adjusted for a sort that moves its row by `row_delta`, to its sources.
+    /// Read the cell at `source` that moves to `target`: its storage goes to
+    /// the column's slots, and the source of a formula, adjusted for a sort
+    /// that moves its row by `row_delta`, to its sources.
     fn read_moved_cell(
         &self,
         sheet: SheetHandle,
-        [(source_row, source_col), (target_row, target_col)]: [(usize, usize); 2],
+        source: CellKey,
+        target: CellKey,
         row_delta: i32,
         column: &mut MovedColumn,
     ) {
+        let (source_row, source_col) = (usize_from_u32(source.0), usize_from_u32(source.1));
         let data = &self.sheets[sheet];
         if self.edit.writes_saved_cells() && !data.cells.is_loaded(source_row, source_col) {
             column.push_unread();
@@ -525,13 +509,13 @@ impl CellStore {
             return;
         }
 
-        let moved = self.moved_source(sheet, source_row, source_col, row_delta);
-        let (Some(found), Some(key)) = (moved, cell_key(target_row, target_col)) else {
+        let Some(found) = self.moved_source(sheet, source_row, source_col, row_delta) else {
             slots.push(StyledCell::empty(style));
             return;
         };
         slots.push(StyledCell::formula(style));
-        sources.insert(key, self.parse_formula_entry(&found, sheet, key.0, key.1));
+        let entry = self.parse_formula_entry(&found, sheet, target.0, target.1);
+        sources.insert(target, entry);
     }
 
     fn moved_source(
@@ -553,8 +537,10 @@ impl CellStore {
     fn move_block(
         &mut self,
         sheet: SheetHandle,
-        columns: bool,
-        (from, count, to): (usize, usize, usize),
+        axis: Axis,
+        from: usize,
+        count: usize,
+        to: usize,
         made_by: MadeBy,
     ) -> u32 {
         let Some(data) = self
@@ -565,14 +551,17 @@ impl CellStore {
             return BLOCK_INVALID;
         };
         let (rows, column_count) = (data.cells.row_count(), data.cells.n_cols());
-        let length = if columns { column_count } else { rows };
+        let length = match axis {
+            Axis::Row => rows,
+            Axis::Column => column_count,
+        };
         let fits = u32::try_from(length).is_ok()
             && from.checked_add(count).is_some_and(|end| end <= length)
             && to.checked_add(count).is_some_and(|end| end <= length);
         if !fits {
             return BLOCK_INVALID;
         }
-        let Some(moved) = lines_of(columns, u32_from_usize(from), u32_from_usize(count))
+        let Some(moved) = Lines::new(axis, u32_from_usize(from), u32_from_usize(count))
             .and_then(|lines| LineMove::new(lines, u32_from_usize(to)))
         else {
             return BLOCK_INVALID;
@@ -583,10 +572,9 @@ impl CellStore {
 
         let start = from.min(to);
         let span = from.max(to) + count - start;
-        let (rect_start, rect_size) = if columns {
-            ((0, start), (rows, span))
-        } else {
-            ((start, 0), (span, column_count))
+        let (rect_start, rect_size) = match axis {
+            Axis::Row => ((start, 0), (span, column_count)),
+            Axis::Column => ((0, start), (rows, span)),
         };
         let revision = self.edit.next_cell_revision();
         if !self.sheets[sheet]
@@ -603,7 +591,7 @@ impl CellStore {
                 let order = moved_order(start, span, LineShift::Move(moved));
                 let is_empty = rect_size.0 == 0 || rect_size.1 == 0;
                 let written = is_empty
-                    || if columns {
+                    || if axis == Axis::Column {
                         store.permute_columns(sheet, start, &order, revision)
                     } else {
                         let rows = PermutedBlock {
