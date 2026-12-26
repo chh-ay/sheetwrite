@@ -182,6 +182,9 @@ pub enum UndoList {
 
 /// What it takes to say which cells protected ranges close. It changes nothing.
 pub trait ProtectedWorkbook {
+    /// The sheets with a protected range.
+    fn sheets_with_ranges(&self) -> Vec<EditedSheet>;
+
     /// Those with a cell in one of the areas.
     fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange>;
 
@@ -421,6 +424,10 @@ pub trait EditableWorkbook: EditedWorkbook {
 /// A workbook in which edits are taken back.
 pub trait UndoableWorkbook: EditableWorkbook {
     fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet>;
+
+    /// The cells that these styles would unlock, or whose hidden formula they would show.
+    /// Asked only on a protected sheet.
+    fn less_protected_by(&self, sheet_id: &SheetId, styles: &StyleRuns) -> Vec<Area>;
 
     /// Makes a part of an undo. It doesn't finish the edit.
     ///

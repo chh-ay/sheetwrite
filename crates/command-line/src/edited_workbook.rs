@@ -66,6 +66,10 @@ fn is_covered(whole: Area, areas: &[Area]) -> bool {
 pub(crate) struct FileEdits<'f>(pub(crate) &'f mut WorkbookFile);
 
 impl ProtectedWorkbook for FileEdits<'_> {
+    fn sheets_with_ranges(&self) -> Vec<EditedSheet> {
+        Vec::new()
+    }
+
     /// The reader doesn't give them yet; `edit` refuses a protected sheet as a whole. Without
     /// them, nothing asks for the locks below, which are closed to be safe.
     fn protected_ranges(&self, _sheet_id: &SheetId, _areas: &[Area]) -> Vec<ProtectedRange> {

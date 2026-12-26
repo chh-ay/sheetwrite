@@ -15,7 +15,8 @@ record! {
         label: Option<KeptText> = "label",
         permission: Option<KeptText> = "permission",
         /// Closes only the cells for which it is true. It is written for the first
-        /// cell of the first area, and says which rows or columns are done.
+        /// cell of the first area, and says which rows or columns are done. Whoever may
+        /// change the cells that it reads can open the others, so close those cells, too.
         locked_when: Option<Formula> = "lockedWhen",
     }
 }

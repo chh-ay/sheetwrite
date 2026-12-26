@@ -1,4 +1,8 @@
+use crate::change::Change;
 use crate::edits::edit::Edit;
+use crate::edits::locks::allowed_change::AllowedChange;
+use crate::edits::locks::closed_cells::Asked;
+use crate::edits::locks::opened_cells::CellsToKeepClosed;
 use crate::edits::plan::{PlannedList, Planner};
 use crate::edits::problems::change_problem;
 use crate::edits::result::EditResult;
@@ -77,13 +81,17 @@ pub fn check_edits(
         // Only making it tells whether a move tears a merge or a table apart.
         let has_moves = left.iter().any(|allowed| allowed.change().is_structural());
         let checked = if has_moves {
-            let made = workbook.make(left);
-            made.and_then(|()| workbook.check_changes(Vec::new()))
+            let made = make(left, &mut workbook, options);
+            made.and_then(|()| {
+                let checked = workbook.check_changes(Vec::new());
+                checked.map_err(|refusal| Box::new(change_problem(refusal)))
+            })
         } else {
-            workbook.check_changes(left)
+            let checked = workbook.check_changes(left);
+            checked.map_err(|refusal| Box::new(change_problem(refusal)))
         };
-        if let Err(refusal) = checked {
-            list.refuse(change_problem(refusal));
+        if let Err(problem) = checked {
+            list.refuse(*problem);
         }
     }
 
@@ -101,8 +109,8 @@ pub fn apply_edits(
     let mut list = plan_edits(edits, &mut workbook, options);
     let left = list.take_changes();
     if !list.is_refused {
-        if let Err(refusal) = workbook.make(left) {
-            list.refuse(change_problem(refusal));
+        if let Err(problem) = make(left, &mut workbook, options) {
+            list.refuse(*problem);
         }
     }
 
@@ -143,8 +151,8 @@ fn plan_edits(
     for (index, edit) in (0..).zip(edits) {
         let earlier = list.take_changes();
         if !earlier.is_empty() {
-            if let Err(refusal) = workbook.make(earlier) {
-                list.refuse(change_problem(refusal));
+            if let Err(problem) = make(earlier, workbook, options) {
+                list.refuse(*problem);
                 return list;
             }
         }
@@ -158,6 +166,26 @@ fn plan_edits(
     }
 
     list
+}
+
+/// The changes of one edit. When they are refused, they can be made all the same, so the
+/// workbook has to be taken back.
+fn make(
+    changes: Vec<AllowedChange>,
+    workbook: &mut impl EditableWorkbook,
+    options: &EditOptions,
+) -> Result<(), Box<Problem>> {
+    let asked = Asked::for_edit(&options.permissions);
+    let moves = changes.iter().filter_map(|allowed| match allowed.change() {
+        Change::Move(moved) => Some(moved),
+        Change::Cells(_) | Change::Document(_) => None,
+    });
+    let kept = CellsToKeepClosed::before(&moves.collect::<Vec<_>>(), workbook, &asked);
+
+    let made = workbook.make(changes);
+    made.map_err(|refusal| Box::new(change_problem(refusal)))?;
+    let opened = kept.and_then(|cells| cells.opened(workbook, &asked));
+    opened.map_or(Ok(()), |problem| Err(Box::new(problem)))
 }
 
 pub(super) fn changed_since(

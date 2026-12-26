@@ -116,6 +116,21 @@ pub(super) fn locked_by_format_problem(
     })
 }
 
+/// `None` without an area.
+pub(super) fn opened_cells_problem(sheet: &EditedSheet, areas: &[Area]) -> Option<Problem> {
+    let reference = A1Reference::new(Some(&sheet.name), *areas.first()?);
+    let message = format!(
+        "This would open {reference}: a lock reads cells that are closed themselves, and they \
+         would move."
+    );
+    let mut problem = Problem::new(ProblemCode::Locked, message)
+        .with_hint("Leave the closed cells in their places, or ask who protected them.")
+        .at(reference);
+
+    count_places(&mut problem, sheet, areas);
+    Some(problem)
+}
+
 /// `None` without such cells.
 pub(super) fn changed_locks_problem(sheet: &EditedSheet, areas: Vec<Area>) -> Option<RefusedCells> {
     let reference = A1Reference::new(Some(&sheet.name), *areas.first()?);

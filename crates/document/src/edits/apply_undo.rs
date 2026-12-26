@@ -9,6 +9,7 @@ use crate::change::{on_sheet, CellChange, ChangeRefusal, MoveChange, NoRoom};
 use crate::edits::apply::{changed_since, OnRefusedCell, Permissions};
 use crate::edits::locks::allowed_change::AllowedUndo;
 use crate::edits::locks::closed_cells::Asked;
+use crate::edits::locks::opened_cells::CellsToKeepClosed;
 use crate::edits::plan::PlannedList;
 use crate::edits::problems::{
     change_problem, changed_by_other, nothing_left_to_undo, torn_by_other,
@@ -172,8 +173,19 @@ fn make_left_of(
             // When a cell is refused, the rest is only made to ask about all of them. Then
             // it's taken back.
             list_made(&allowed, workbook, list, &mut written);
+            let kept = if let EditPart::Move(own) = allowed.part() {
+                CellsToKeepClosed::before(&[&own.moved], workbook, &asked)
+            } else {
+                None
+            };
             workbook.make_undo(allowed)?;
             has_made_any = true;
+
+            let now = Asked::for_edit(&options.permissions);
+            if let Some(problem) = kept.and_then(|cells| cells.opened(workbook, &now)) {
+                stopped.push(problem);
+                break;
+            }
         }
     }
 

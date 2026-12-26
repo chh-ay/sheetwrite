@@ -361,6 +361,13 @@ fn is_on(own: &Areas, areas: &[Area]) -> bool {
 }
 
 impl ProtectedWorkbook for Model {
+    fn sheets_with_ranges(&self) -> Vec<EditedSheet> {
+        let own = self.sheet("Data").ok();
+        own.into_iter()
+            .filter(|_| !self.protected.is_empty())
+            .collect()
+    }
+
     fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange> {
         let is_here = sheet_id.as_str() == "s1";
         let mut ranges = self.protected.clone();
@@ -688,6 +695,10 @@ pub(super) struct ModelInSteps<'m> {
 }
 
 impl ProtectedWorkbook for ModelInSteps<'_> {
+    fn sheets_with_ranges(&self) -> Vec<EditedSheet> {
+        self.model.sheets_with_ranges()
+    }
+
     fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange> {
         self.model.protected_ranges(sheet_id, areas)
     }

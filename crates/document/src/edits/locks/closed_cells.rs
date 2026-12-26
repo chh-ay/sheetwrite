@@ -12,13 +12,14 @@ use crate::edits::open_cells::open_cells;
 use crate::edits::problems::{
     changed_locks_problem, locked_by_format_problem, refused_by_reason, sheet_problem, RefusedCells,
 };
-use crate::edits::workbook::{EditedSheet, LockState, ProtectedWorkbook};
+use crate::edits::workbook::{EditedSheet, LockState, ProtectedWorkbook, UndoableWorkbook};
 use crate::formula::{EndFromCell, Formula, ReferenceFromCell};
 use crate::ids::SheetId;
 use crate::problem::ProblemCode;
 use crate::protected_range::ProtectedRange;
 use crate::sheet_protection::SheetAction;
 use crate::style::Style;
+use crate::style_runs::StyleRuns;
 use crate::undo_step::already_closed::{AlreadyClosed, Closer};
 
 /// For whom the locks are asked, and what they said before.
@@ -207,6 +208,23 @@ fn changed_locks(
         }
     });
     changed_locks_problem(sheet, changed.collect())
+}
+
+/// The cells of a protected sheet that an undo would unlock, or whose formula it would show.
+/// What its own edit had locked may come back.
+pub(in crate::edits) fn less_protected(
+    sheet: &EditedSheet,
+    styles: &[&StyleRuns],
+    workbook: &impl UndoableWorkbook,
+    asked: &Asked<'_>,
+) -> Option<RefusedCells> {
+    let sheet_id = &sheet.sheet_id;
+    workbook.sheet_protection(sheet_id)?;
+    let weaker = styles
+        .iter()
+        .flat_map(|given| workbook.less_protected_by(sheet_id, given));
+    let since = asked.closed_since(&Closer::ProtectedSheet, sheet_id, weaker.collect());
+    changed_locks_problem(sheet, since)
 }
 
 fn refused_by_ranges(

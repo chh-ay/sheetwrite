@@ -118,6 +118,21 @@ impl FormulaReferences for OpenWorkbook<'_> {
 }
 
 impl ProtectedWorkbook for OpenWorkbook<'_> {
+    fn sheets_with_ranges(&self) -> Vec<EditedSheet> {
+        self.read(|store| {
+            let handles =
+                (0..store.sheets.len()).map(|at| SheetHandle::from_raw(u32_from_usize(at)));
+            let sheets = handles.filter_map(|handle| store.edited_sheet(handle).ok());
+            let has_ranges = |sheet: &EditedSheet| {
+                let whole = &[sheet.whole];
+                !store
+                    .objects_on(&sheet.sheet_id, ObjectType::ProtectedRange, whole)
+                    .is_empty()
+            };
+            sheets.filter(has_ranges).collect()
+        })
+    }
+
     fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange> {
         self.read(|store| {
             let found = store
@@ -443,6 +458,10 @@ impl EditableWorkbook for OpenWorkbook<'_> {
 impl UndoableWorkbook for OpenWorkbook<'_> {
     fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet> {
         self.read(|store| store.edited_sheet(store.tabs.with_id(sheet_id)?).ok())
+    }
+
+    fn less_protected_by(&self, sheet_id: &SheetId, styles: &StyleRuns) -> Vec<Area> {
+        self.read_results(|store| store.less_protected_by(sheet_id, styles))
     }
 
     fn make_undo(&mut self, part: AllowedUndo) -> Result<(), ChangeRefusal> {

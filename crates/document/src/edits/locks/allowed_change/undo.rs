@@ -7,7 +7,9 @@ use crate::change::edit_part::{EditPart, InPlaceChange, MovePart};
 use crate::change::{on_sheet, CellChange, ChangeRefusal, MoveChange};
 use crate::document::DocumentChanges;
 use crate::edits::apply::Permissions;
-use crate::edits::locks::closed_cells::{refused_content, refused_formats, Asked, FormatWish};
+use crate::edits::locks::closed_cells::{
+    less_protected, refused_content, refused_formats, Asked, FormatWish,
+};
 use crate::edits::problems::RefusedCells;
 use crate::edits::target::Target;
 use crate::edits::workbook::{EditedSheet, UndoableWorkbook};
@@ -15,6 +17,7 @@ use crate::ids::SheetId;
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
+use crate::style_runs::StyleRuns;
 use crate::undo_step::already_closed::{AlreadyClosed, Closer};
 
 /// A part of an undo that nothing has closed since its edit. Whoever makes an undo takes
@@ -123,6 +126,8 @@ struct WrittenCells<'p> {
     sheet_id: &'p SheetId,
     writes: Writes,
     areas: Vec<Area>,
+    /// Those that the cells get.
+    styles: Vec<&'p StyleRuns>,
 }
 
 /// What stands beside a move belongs to it and asks nothing.
@@ -161,15 +166,24 @@ fn written_cells(changes: &[InPlaceChange]) -> Result<Vec<WrittenCells<'_>>, Cha
 
         let sheet_id = cells.sheet_id();
         let areas = cells.written_areas();
+        let styles = if let CellChange::Styles { styles, .. } = cells {
+            Some(styles)
+        } else {
+            None
+        };
         let same = written
             .iter_mut()
             .find(|other| other.writes == writes && other.sheet_id == sheet_id);
         match same {
-            Some(known) => known.areas.extend(areas),
+            Some(known) => {
+                known.areas.extend(areas);
+                known.styles.extend(styles);
+            }
             None => written.push(WrittenCells {
                 sheet_id,
                 writes,
                 areas,
+                styles: styles.into_iter().collect(),
             }),
         }
     }
@@ -255,10 +269,16 @@ fn stops_of_cells(
         sheet_id,
         writes,
         areas,
+        styles,
     } = written;
     let sheet = sheet_with_id(sheet_id, workbook)?;
     let refused = match writes {
-        Writes::Formats => refused_formats(&sheet, areas, workbook, asked, FormatWish::KeepsLocks),
+        Writes::Formats => {
+            let wish = FormatWish::KeepsLocks;
+            let mut refused = refused_formats(&sheet, areas, workbook, asked, wish);
+            refused.extend(less_protected(&sheet, styles, workbook, asked));
+            refused
+        }
         Writes::Content => {
             let mut refused = refused_pivots(&sheet, areas, workbook, asked);
             refused.extend(refused_content(&sheet, areas, workbook, asked));
