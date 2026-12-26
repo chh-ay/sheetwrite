@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 
 import { loadEngineFamilies } from "../src/engine.js";
 import { buildGrid } from "../src/grid-start.js";
@@ -44,6 +44,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  mock.restore();
   for (const cleanup of cleanups.splice(0).reverse()) cleanup();
   document.body.replaceChildren();
 });
@@ -448,4 +449,32 @@ it("a restart of the engine leaves a paged sheet with its unsaved edits, and onl
     true,
     false,
   ]);
+});
+
+it("a late save of a change that a restart left out doesn't confirm a newer edit", async () => {
+  const { grid, store, unsaved, answer_until_quiet, edit } = open_grid("paged", "late");
+  await answer_until_quiet();
+  await loadEngineFamilies(["memory"]);
+  await store.keepDocument();
+  const set = (value: string): DocumentOp => ({ ...typed, value: { kind: "literal", value } });
+  edit(set("bad"));
+  const { applyPatches: apply_patches } = StoreDataEngine.prototype;
+  spyOn(StoreDataEngine.prototype, "applyPatches").mockImplementation(function (
+    this: StoreDataEngine,
+    ...given
+  ) {
+    if (JSON.stringify(given[0]).includes("bad")) throw new Error("refused");
+    return Reflect.apply(apply_patches, this, given);
+  });
+  spyOn(globalThis, "reportError").mockImplementation(() => {});
+
+  await restart(grid, typed);
+  const [left_out] = unsaved.splice(0);
+  edit(set("newer"));
+  store.acknowledgeOperations(left_out!.patches, transactionStorageRevision(left_out!));
+  const columns = [{ start: 0, end: 1, keys: ["a"] }];
+  const row = { a: "from the server" } as DataSourcePage["rows"][number];
+  store.loadPage("s", { start: 0, columns, rows: Array.from({ length: ROWS }, () => row) });
+
+  expect(shown_cells(store)[BOLD_ROW]![0]!.value).toBe("newer");
 });
