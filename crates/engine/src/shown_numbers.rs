@@ -9,10 +9,11 @@ use sheetwrite_document::CellInput;
 
 use crate::clock::ChosenClock;
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::eval::number_format::{format_text, section_color, NumberForm};
+use crate::eval::number_format::{format_text, section_color};
 use crate::eval::number_locale::{NumberLocale, NumberLocales};
 use crate::eval::text_entry::{percent_fraction, Conventions, Entry, EntryFormat, TypedInput};
 use crate::files::csv::{convert, convert_typed, ColumnType, Convert, FieldValue};
+use sheetwrite_base::format_code::NumberForm;
 
 /// What a typed text is, as `read_entries` numbers it.
 mod entry_kind {

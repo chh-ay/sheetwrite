@@ -1,9 +1,10 @@
 //! TEXT against the recorded number formats in
 //! `test/fixtures/number-format-cases.json`.
 
-use super::number_format::{general_in_places, NumberForm};
+use super::number_format::general_in_places;
 use super::value::format_basic_text;
 use crate::types::Value;
+use sheetwrite_base::format_code::NumberForm;
 
 const CASES: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),

@@ -469,7 +469,14 @@ async function assemble_loaded(
     sheetIds: sheet_ids,
     resolvedMetadata: resolved_metadata,
     formatsFromType: formats_from_type,
-  } = buildWorkbookSheets(source_sheets, sheetwrite_metadata, loaded.styles, context);
+  } = buildWorkbookSheets(
+    source_sheets,
+    sheetwrite_metadata,
+    loaded.styles,
+    // Excel and others write this part, and Sheetwrite doesn't.
+    loaded.packageFile.archive.has("docProps/app.xml"),
+    context,
+  );
   const active_sheet = workbookActiveSheet(workbook_root, references, source_references, sheets);
   const native_named_ranges = parseNativeDefinedNames(
     workbook_root,

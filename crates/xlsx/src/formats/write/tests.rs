@@ -352,6 +352,39 @@ fn a_number_format_has_excels_number_if_there_is_one() {
     assert_eq!(id_of(code("0.000")), 164);
 }
 
+/// Recorded: with 207, Excel doesn't open the file.
+#[test]
+fn past_excels_206_number_formats_a_value_gets_a_similar_one() {
+    let own = |code: &str| FormatCode::new(code).map(NumberFormat::Code).unwrap();
+    let mut formats = NewFormats::default();
+    for number in 0..206 {
+        let id = formats.number_format_id(&own(&format!("0\"{number}\"")));
+        assert_eq!(id, 164 + number);
+    }
+
+    let more = ["yyyy", "h:mm\"!\"", "0.0%\"!\"", "0.0\"!\"", "yyyy"];
+    let ids = more.map(|code| formats.number_format_id(&own(code)));
+    assert_eq!(ids, [14, 21, 10, 4, 14]);
+    assert_eq!(formats.number_format_id(&own("0\"205\"")), 369);
+    let [problem] = formats.problems().as_slice() else {
+        panic!("one problem for all of them")
+    };
+    assert_eq!(
+        (problem.code, problem.count),
+        (ProblemCode::SimplifiedFormat, Some(4))
+    );
+    assert!(problem.message.contains("from yyyy on"));
+
+    let change = Style {
+        number_format: Some(own("mmmm")),
+        ..Style::default()
+    };
+    formats.place_of_change(&change);
+    let xml = part(&write_formats(formats, 0).unwrap(), "xl/styles.xml");
+    assert!(xml.contains("<numFmts count=\"206\">"));
+    assert!(inside(&xml, "dxfs").contains("<numFmt numFmtId=\"14\""));
+}
+
 #[test]
 fn a_change_can_turn_something_off() {
     let changes = [
@@ -440,17 +473,31 @@ fn past_excels_limit_a_cell_keeps_its_number_format_and_protection() {
     });
 
     // Recorded in Excel: 65,430 formats open, 65,431 don't.
-    for number in 0..2_000 {
-        let code = FormatCode::new(&format!("0\"{number}\"")).map(NumberFormat::Code);
-        formats.place_of(Style {
-            number_format: code,
-            ..colored(70_000)
-        });
+    let codes = (0..300).filter_map(|number| FormatCode::new(&format!("0\"{number}\"")));
+    let built_in = (0..=163).filter_map(BuiltInFormat::new);
+    let number_formats = codes
+        .map(NumberFormat::Code)
+        .chain(built_in.map(NumberFormat::BuiltIn));
+    for number_format in number_formats {
+        for (locked, hidden) in [(true, false), (true, true), (false, false), (false, true)] {
+            formats.place_of(Style {
+                number_format: Some(number_format.clone()),
+                protection: CellProtection {
+                    locked: Some(locked),
+                    formula_hidden: Some(hidden),
+                },
+                ..colored(70_000)
+            });
+        }
     }
-    assert_eq!(formats.count(), 65_430);
-    assert_eq!(formats.place_of(colored(63_999)), 63_999);
+    assert!((65_000..=65_430).contains(&formats.count()));
+    assert_eq!(formats.place_of(colored(63_949)), 63_949);
     let problems = formats.problems().as_slice();
-    assert_eq!(kept_differently(problems), [ProblemCode::SimplifiedFormat]);
+    // One says that cells lost their look, the other that they show a similar number format.
+    assert_eq!(
+        kept_differently(problems),
+        [ProblemCode::SimplifiedFormat, ProblemCode::SimplifiedFormat]
+    );
 
     let read = open(write_formats(formats, place).unwrap());
     assert_eq!(

@@ -137,7 +137,8 @@ fn reads_every_part_of_a_format() {
     assert_eq!(date, BuiltInFormat::new(14).map(NumberFormat::BuiltIn));
     assert_eq!(workbook.cell_format(3), Some(Style::default()));
     assert_eq!(workbook.cell_format(4), None);
-    assert_eq!(problems(&workbook), []);
+    // The file has no number format 999.
+    assert_eq!(problems(&workbook), [ProblemCode::UnknownFormat]);
 }
 
 /// What Excel 16 kept of each.
@@ -230,7 +231,8 @@ fn a_change_reads_its_fill_differently_from_a_cell() {
     ] {
         let fill = format!("<fill><patternFill{pattern}>{colors}</patternFill></fill>");
         let workbook = open(&format!(
-            "<fills>{fill}</fills><cellXfs><xf/></cellXfs><dxfs><dxf>{fill}</dxf></dxfs>"
+            "<fills><fill/><fill/>{fill}</fills><cellXfs><xf fillId=\"2\"/></cellXfs>\
+             <dxfs><dxf>{fill}</dxf></dxfs>"
         ))
         .unwrap();
 
@@ -291,13 +293,14 @@ fn a_line_of_an_unknown_style_changes_nothing() {
     assert_eq!(problems(&workbook), [ProblemCode::UnknownFormat]);
 }
 
-/// Recorded in Excel with a red fill there.
+/// Recorded in Excel with red fills there.
 #[test]
-fn the_second_fill_of_a_file_is_gray_dots() {
+fn the_first_two_fills_of_a_file_are_nothing_and_gray_dots() {
     let red =
         "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFFF0000\"/></patternFill></fill>";
     let workbook = open(&format!(
-        "<fills><fill/>{red}{red}</fills><cellXfs><xf fillId=\"1\"/><xf fillId=\"2\"/></cellXfs>"
+        "<fills>{red}{red}{red}</fills>\
+         <cellXfs><xf fillId=\"1\"/><xf fillId=\"2\"/><xf fillId=\"0\"/></cellXfs>"
     ))
     .unwrap();
 
@@ -305,6 +308,7 @@ fn the_second_fill_of_a_file_is_gray_dots() {
     assert_eq!(workbook.cell_format(0).unwrap().fill, gray);
     let solid = Some(Fill::Solid(plain(RED)));
     assert_eq!(workbook.cell_format(1).unwrap().fill, solid);
+    assert_eq!(workbook.cell_format(2).unwrap().fill, None);
 }
 
 #[test]

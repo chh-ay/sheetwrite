@@ -292,6 +292,7 @@ export async function loadEngine(source?: EngineSource, preload?: Preload): Prom
       const instance = await createEngine(restart ?? source);
       engine_instance = instance;
       stopped_module = undefined;
+      families.onAsked(requestEngineFamilies);
     } finally {
       initialization = undefined;
     }
@@ -330,11 +331,10 @@ export function isEngineFamilyLoaded(name: EngineFamily): boolean {
 }
 
 /**
- * Starts loading the families that engine calls asked for since the last
- * request: one engine call, made after each commit and painted frame. The
- * formulas that need them show `#GETTING_DATA` until they arrive and
- * recalculate. The loader tries a failed one again by itself a few times;
- * after that only a request with `retry` does, for a change by the user.
+ * Starts loading the families that engine calls asked for; the engine has this called whatever made
+ * it calculate. The formulas that need them show `#GETTING_DATA` until they arrive and recalculate.
+ * The loader tries a failed one again by itself a few times; after that only a request with `retry`
+ * does, for a change by the user.
  */
 export function requestEngineFamilies(options?: { retry: boolean }): void {
   if (!engine_instance) return;
@@ -384,7 +384,7 @@ export function onEngineFamilyFailure(
         "engine",
         errorMessage(
           "engine-family-failed",
-          `Sheetwrite: engine families failed to load: ${names.join(", ")}. Formulas that need them show #GETTING_DATA. Check that the page can reach the files in "families/" next to the engine's .wasm file. Sheetwrite tries again when the browser is back online and at the next edit.`,
+          `Sheetwrite: engine families failed to load: ${names.join(", ")}. Formulas that need them show #GETTING_DATA. Check that the page can reach the files in "families/" next to the engine's .wasm file, and that all are from one version of Sheetwrite. Sheetwrite tries again when the browser is back online and at the next edit.`,
         ),
         { cause, retryable: true },
       ),
