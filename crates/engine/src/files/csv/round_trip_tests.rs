@@ -7,8 +7,11 @@ use super::column::{ColumnRequest, ColumnSummary};
 use super::export::{used_size, Content, Export, ExportOptions};
 use super::field::{ColumnType, Convert};
 use super::import::{Import, ImportOptions, LoadedFile, QuotedFields};
+use super::number_text::push_number;
 use crate::cells::{payload_num, payload_str_id, MAX_DENSE_CELLS};
 use crate::convert::u32_from_usize;
+use crate::eval::number_format::NumberForm;
+use crate::eval::number_locale::NumberLocale;
 use crate::eval::text_entry::{Conventions, EntryFormat};
 use crate::query::find::formats::FormatTable;
 use crate::sheet_handle::SheetHandle;
@@ -402,4 +405,43 @@ fn a_sheet_that_holds_too_much_is_refused_and_leaves_the_store_as_it_was() {
     };
 
     assert_eq!((limit, place.row), (Limit::Rows, 1));
+}
+
+#[test]
+fn a_cell_the_formula_bar_and_a_file_agree_on_what_is_a_date() {
+    const NUMBER: f64 = 45_000.6;
+    let locale = NumberLocale::us();
+
+    for (code, in_cell, in_bar, in_file) in [
+        (
+            "aaa",
+            "Wed",
+            Some("3/15/2023  2:24:00 PM"),
+            "2023-03-15 14:24:00",
+        ),
+        (
+            "mmmm",
+            "March",
+            Some("3/15/2023  2:24:00 PM"),
+            "2023-03-15 14:24:00",
+        ),
+        (
+            "e",
+            "2023",
+            Some("3/15/2023  2:24:00 PM"),
+            "2023-03-15 14:24:00",
+        ),
+        ("AM/PM", "PM", None, "45000.6"),
+        ("@_d", "45000.6", None, "45000.6"),
+    ] {
+        let mut text = String::new();
+        push_number(&mut text, NUMBER, NumberForm::of_code(code));
+        assert_eq!(locale.cell_text(NUMBER, code), in_cell, "{code}");
+        assert_eq!(
+            locale.formula_bar_text(NUMBER, code).as_deref(),
+            in_bar,
+            "{code}"
+        );
+        assert_eq!(text, in_file, "{code}");
+    }
 }

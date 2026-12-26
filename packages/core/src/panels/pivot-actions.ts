@@ -8,7 +8,7 @@
 
 import { cellA1 } from "../a1.js";
 import { serialToDate } from "../date-serial.js";
-import { numberFormatDateKind } from "../number-format-kind.js";
+import { numberFormatDateKind } from "../number-texts.js";
 import { AGGREGATION_LABELS, pivotValueCaption } from "../pivot-calculations.js";
 import { pivotDialogsOf } from "../pivot-dialog-host.js";
 import { sourceFieldSpan } from "../pivot-source-cells.js";

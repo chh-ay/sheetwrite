@@ -127,7 +127,7 @@ import {
 } from "../hyperlink.js";
 import { LoadProblems, UnreadTexts } from "../load-problems.js";
 import { formulaNameKey } from "../name-key.js";
-import { numberFormatDateKind } from "../number-format-kind.js";
+import { numberFormatDateKind } from "../number-texts.js";
 import { movedCellBounds, patchSheetId, pivotWrittenRange } from "../operation-facts.js";
 import { packedCellValue, packedSources } from "../packed-cell.js";
 import {

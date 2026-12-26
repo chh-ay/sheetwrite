@@ -1,12 +1,12 @@
 import { cellErrorCode } from "./cell-error.js";
 import { CellTexts } from "./cell-texts.js";
-import { numberFormatDateKind } from "./number-format-kind.js";
 import { numberLocale } from "./number-locales.js";
 import {
   ENTRY_BOOLEAN,
   ENTRY_NUMBER,
   ENTRY_TEXT,
   formatNumber,
+  numberFormatForm,
   TypedTexts,
 } from "./number-texts.js";
 import type { CellScalar, CellValue, Column } from "./types/cell.js";
@@ -75,21 +75,6 @@ function reads_back(text: string, value: number, locale: string | undefined): bo
   return read !== null && in_15_digits(read) === in_15_digits(value);
 }
 
-/** Each format code's date kind; a workbook uses few codes, and Find asks once per cell. */
-const DATE_KIND_LIMIT = 256;
-const date_kinds = new Map<string, "date" | "time" | null>();
-
-function date_kind_of(format: string | undefined): "date" | "time" | null {
-  if (format === undefined) return null;
-  let kind = date_kinds.get(format);
-  if (kind === undefined) {
-    kind = numberFormatDateKind(format);
-    if (date_kinds.size >= DATE_KIND_LIMIT) date_kinds.clear();
-    date_kinds.set(format, kind);
-  }
-  return kind;
-}
-
 /** Most characters a plain shortest number text of at most 15 significant digits has. */
 const PLAIN_15_DIGITS_LENGTH = 15;
 
@@ -124,15 +109,15 @@ export function formulaBarText(
   numberFormat: string | undefined,
   locale?: string,
 ): string | null {
-  const kind = date_kind_of(numberFormat);
+  const form = numberFormatForm(numberFormat);
+  if (form === "decimal") return null;
   const shown = numberLocale(locale);
-  if (kind === null) {
-    if (!numberFormat?.endsWith("%")) return null;
+  if (form === "percent") {
     const percent = percent_text(value * 100);
     return `${shown.decimal === "." ? percent : percent.replace(".", shown.decimal)}%`;
   }
   const code =
-    kind === "time" && value < 1
+    form === "time" && value < 1
       ? shown.longTime
       : Number.isInteger(value) && !shown.wholeDateShowsTime
         ? shown.shortDate

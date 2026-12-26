@@ -1,11 +1,11 @@
 use sheetwrite_delimited::{Occurrences, Place, Quotes, WriteOptions, Writer};
 
 use super::field::{convert, Convert, FieldValue};
-use super::number_text::{push_number, NumberForm};
+use super::number_text::push_number;
 use crate::cells::{payload_num, payload_str_id};
 use crate::convert::usize_from_u32;
 use crate::eval::boolean_text;
-use crate::eval::number_format::format_text;
+use crate::eval::number_format::{format_text, NumberForm};
 use crate::eval::text_entry::Conventions;
 use crate::query::find::formats::{FindFormats, FormatTable, FormattedText};
 use crate::sheet::SheetData;

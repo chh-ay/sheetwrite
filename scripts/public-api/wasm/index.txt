@@ -665,6 +665,7 @@ interface InitOutput
       number,
       number];
     readonly numberformatter_new: () => number;
+    readonly numberformatter_numberForm: (a: number, b: number, c: number) => number;
     readonly numberformatter_readColumn: (a: number, b: number, c: number, d: number, e: number, f: number) => [number,
       number,
       number,
@@ -903,6 +904,7 @@ class NumberFormatter
     [Symbol.dispose]: () => void;
     entryFormats: (locale: string) => string[];
     free: () => void;
+    numberForm: (code: string) => number;
     readColumn: (text: string, spans: Uint32Array | number[], holds_dates: boolean) => Float64Array;
     readEntries: (text: string, spans: Uint32Array | number[], locale: string) => Float64Array;
     setLocales: (packed: string[]) => void;

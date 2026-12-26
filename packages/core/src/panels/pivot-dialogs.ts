@@ -14,7 +14,7 @@ import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import { formatCellsDialog } from "../format-cells.js";
 import { loadDialogHost } from "../grid-dialogs.js";
-import { numberFormatDateKind } from "../number-format-kind.js";
+import { numberFormatDateKind } from "../number-texts.js";
 import { AGGREGATION_LABELS, PIVOT_GROUP_FIELD_BASE } from "../pivot-calculations.js";
 import { sourceDataRange } from "../pivot-source-cells.js";
 import { PLAIN_LOOK } from "../plain-look.js";
