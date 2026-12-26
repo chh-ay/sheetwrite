@@ -310,3 +310,32 @@ fn a_data_source_without_rows_is_a_sheet_without_cells() {
         assert_eq!(codes(&result), [(code, target.to_owned())]);
     }
 }
+
+/// Nothing is written there, but the edit names the cells.
+#[test]
+fn locked_blank_cells_of_whole_lines_refuse_an_edit_behind_the_stored_ones() {
+    let locked = r#"{"id":"r","areas":["K5","B30"]}"#;
+    for edit in [
+        r#"{"action":"copyCells","source":"Data!3:3","target":"Data!5:5","parts":["content"]}"#,
+        r#"{"action":"copyCells","source":"Data!A:A","target":"Data!B:B"}"#,
+        r#"{"action":"fillCells","source":"Data!4:4","target":"Data!5:5"}"#,
+        r#"{"action":"writeCells","target":"Data!5:5","values":3}"#,
+        r#"{"action":"enterText","target":"Data!B:B","text":"3"}"#,
+        r#"{"action":"clearCells","target":"Data!B:B"}"#,
+        r#"{"action":"setCellStyle","target":"Data!5:5","style":{"font":{"bold":true}}}"#,
+    ] {
+        for size in [SMALL, LARGE] {
+            let mut store = sheet_of(size);
+            put(&mut store, &[("protectedRange", locked)]);
+            let result = apply(&mut store, &format!("[{edit}]")).0;
+            assert_eq!(result.status, EditStatus::Refused, "{size:?} {edit}");
+            let expected = codes(&result);
+            assert!(
+                expected
+                    .iter()
+                    .all(|(code, _)| *code == ProblemCode::Protected),
+                "{size:?} {edit}: {expected:?}"
+            );
+        }
+    }
+}

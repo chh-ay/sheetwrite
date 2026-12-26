@@ -202,9 +202,10 @@ impl Planner<'_> {
             }
             CellInputs::One(value) => {
                 for &area in address.areas() {
+                    let area = self.used_part(&sheet, area, sheet.stored);
                     let target = Target {
                         sheet: &sheet,
-                        area: without_unused_lines(area, sheet.stored),
+                        area,
                     };
                     is_all_there &= self.write_one(&target, &value)?;
                 }
@@ -292,9 +293,10 @@ impl Planner<'_> {
         let mut is_all_there = true;
 
         for &area in address.areas() {
+            let area = self.used_part(&sheet, area, sheet.stored);
             let target = Target {
                 sheet: &sheet,
-                area: without_unused_lines(area, sheet.stored),
+                area,
             };
             is_all_there &= self.type_into(&target, text, written_at)?;
         }
@@ -394,9 +396,16 @@ impl Planner<'_> {
         let mut is_all_there = true;
 
         for &area in address.areas() {
+            let used = without_unused_lines(area, sheet.stored);
+            for unused in unused_parts(&sheet, area, used) {
+                let given = &self.options.permissions;
+                let (_, problems) =
+                    RestylableCells::ask(&unused, self.workbook, given, change.is_none());
+                self.refuse(problems);
+            }
             let target = Target {
                 sheet: &sheet,
-                area: without_unused_lines(area, sheet.stored),
+                area: used,
             };
             is_all_there &= self.restyle(&target, change)?;
         }
@@ -648,6 +657,17 @@ impl Planner<'_> {
         }
     }
 
+    /// As [`without_unused_lines`]. Locks are asked about the whole lines: a closed cell can
+    /// be blank, and how many cells the sheet stores must not change the answer.
+    fn used_part(&mut self, sheet: &EditedSheet, named: Area, stored: Area) -> Area {
+        let used = without_unused_lines(named, stored);
+        for unused in unused_parts(sheet, named, used) {
+            self.ask_locks(&unused);
+        }
+
+        used
+    }
+
     /// Reports the cells that protected ranges close.
     fn ask_locks(&mut self, target: &Target<'_>) -> JudgedCells {
         let given = &self.options.permissions;
@@ -763,6 +783,15 @@ fn without_unused_lines(area: Area, stored: Area) -> Area {
     });
 
     used.fold(area, Area::with_lines)
+}
+
+/// The cells of `named` outside of `used`, as far as the sheet can have them.
+fn unused_parts(sheet: &EditedSheet, named: Area, used: Area) -> Vec<Target<'_>> {
+    let inside = named.intersection(sheet.whole).into_iter();
+    inside
+        .flat_map(|area| area.without(used))
+        .map(|area| Target { sheet, area })
+        .collect()
 }
 
 fn check_inside(target: &Target<'_>) -> Result<(), Refusal> {

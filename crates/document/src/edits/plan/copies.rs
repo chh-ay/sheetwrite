@@ -168,9 +168,16 @@ impl Planner<'_> {
         let sheet = sheet_of(self.workbook, address)?;
         let copied = self.copied(EditAction::CopyCells, source, taken)?;
         let pasted_to = pasted_area(address, copied.size)?;
+        let room = copied.with_room(sheet.stored);
+        // Formats alone go onto locked cells, too.
+        let area = if taken.content.is_some() {
+            self.used_part(&sheet, pasted_to, room)
+        } else {
+            without_unused_lines(pasted_to, room)
+        };
         let target = Target {
             sheet: &sheet,
-            area: without_unused_lines(pasted_to, copied.with_room(sheet.stored)),
+            area,
         };
         let pasted = Pasted {
             action: EditAction::CopyCells,
@@ -250,7 +257,7 @@ impl Planner<'_> {
         for &area in address.areas() {
             let target = Target {
                 sheet: &sheet,
-                area: without_unused_lines(area, sheet.stored),
+                area: self.used_part(&sheet, area, sheet.stored),
             };
             let series = match copied.pieces.as_slice() {
                 [piece] if rule.kind != FillKind::Copy && taken.content.is_some() => {
