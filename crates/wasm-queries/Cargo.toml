@@ -1,6 +1,6 @@
 [package]
 name = "sheetwrite-wasm-queries"
-version = "0.8.1"
+version = "0.9.0"
 edition = "2021"
 license = "MIT"
 description = "The JavaScript exports of the query steps."

@@ -1,5 +1,998 @@
 # @sheetwrite/wasm
 
+## 0.9.0
+
+### Minor Changes
+
+- [#2214](https://github.com/chh-ay/sheetwrite/pull/2214) [`d4ab4ed`](https://github.com/chh-ay/sheetwrite/commit/d4ab4ed30996b361d33e6a3186965e1b003d1de1) Thanks [@chh-ay](https://github.com/chh-ay)! - Bond functions and day counts follow Excel.
+  
+  - `ACCRINT` with `calc_method` FALSE, a long first period, or a first interest date before the issue date returns Excel's interest.
+  - Bonds that mature on the 29th or 30th keep that day after a February in `COUPNCD`, `COUPPCD`, `COUPDAYBS`, `COUPDAYSNC`, `PRICE`, `YIELD`, `DURATION`, `ODDFPRICE` and `ODDLPRICE`.
+  - `YIELD` with one coupon left matches Excel for every `basis`.
+  - `YEARFRAC` is positive whatever the order of the dates, and dates in 1900 count as in Excel.
+  - `DAYS360` follows Excel at the end of February.
+  - `DAY`, `MONTH`, `YEAR`, `WEEKDAY` and `DAYS360` round the time to a whole second, so a time less than half a second before midnight is the next day.
+  - A date outside 1900 to 9999 is `#NUM!` in all bond functions, as are a redemption of 0 in the `ODD…` functions and a yield too large to calculate with.
+
+- [#2278](https://github.com/chh-ay/sheetwrite/pull/2278) [`e850ab4`](https://github.com/chh-ay/sheetwrite/commit/e850ab42f217648ed01037b05ff9a6d0741687f9) Thanks [@chh-ay](https://github.com/chh-ay)! - A cell past a sheet's last row or column is empty for formulas, as in Excel, no longer `#REF!`. A sheet opened from an Excel file ends at its last filled row, so formulas that look further down failed: with 8 filled rows, `=A20`, `=A5+A20`, `=SUM(A15:A20)`, `=INDEX(A1:A20,15)` and `=IF(A20="","empty",A20)` were all `#REF!`. They now give 0, the value of A5, 0, 0 and `empty`, and follow when the sheet grows and the cells get values.
+  
+  This holds for names, other sheets, `OFFSET` and `INDIRECT` as well. A reference past Excel's own edge (row 1,048,576, column `XFD`) stays `#REF!`, and so does one to a deleted sheet, row or column. A reference past the saved cells of a linked workbook also stays `#REF!`, because nobody knows what is there.
+  
+  **Upgrading:** if your app has sheets of a fixed size and relied on `#REF!` to notice a formula that points outside them, compare the reference with the sheet's `rowCount` and its columns instead.
+
+- [#2190](https://github.com/chh-ay/sheetwrite/pull/2190) [`c5cc8fb`](https://github.com/chh-ay/sheetwrite/commit/c5cc8fb42162613cd163a71b2ffbd885eb291860) Thanks [@chh-ay](https://github.com/chh-ay)! - CSV and TSV files open as workbooks and are written as streams, through the engine:
+  
+  - `openCsv(source, options?)` reads a file, bytes, a stream or text into a new workbook with one sheet, which `await createGrid(container, { workbook })` shows. It finds the delimiter (comma, semicolon, tab, pipe or a `sep=` line) and the encoding (UTF-8, UTF-16 or Windows-1252), and gives each column its type. Identifiers such as `00123` and numbers of 16 digits or more stay text, and so does `3,14159` in a file read as `en-US`; `fieldConversion: "likeExcel"` reads a file as Excel opens it.
+  - `problems` lists everything that was guessed or did not fit, each with its cell: a guessed delimiter, bytes that are no character, a quote that never closes, rows of unequal length, fields that do not have their column's type.
+  - `previewCsv(source, options?)` returns the delimiter, encoding, column types and first rows, and imports nothing.
+  - `exportCsv(workbook, options?)` writes a sheet, its view or a range as a stream or as text, with any delimiter, line end and encoding. It writes exact values, the text the cells show, or formulas.
+  - `createGrid` accepts a workbook that already exists as `workbook`. The grid does not dispose it.
+  
+  **Breaking:** `fromCsv`, `parseCsv`, `toCsv`, `toCsvStream`, `toTsv`, `toTsvStream` and the `DelimitedText…` types and errors are gone.
+  
+  - `fromCsv(text, columns)` becomes `openCsv(text, { columnRules: ["text", "number"] })`. The first line is now the sheet's first row, not the column names.
+  - `toCsv(sheet, store)` becomes `exportCsv(store, { sheet: sheet.id }).readAllText()`, and `toTsv(range, store)` becomes `exportCsv(store, { scope: { range }, delimiter: "\t" }).readAllText()`. `toCsvStream` and `toTsvStream` become `.stream`. For the column names in the first row, pass them as `headerRow`.
+  - **Changed default:** text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is written exactly as it is; 0.8.1 put a `'` before it. `exportCsv(store, { prefixFormulaLikeText: true })` brings that back. Use it when the file holds text typed by people you don't trust and will be opened in a spreadsheet app. The report's `problems` counts the texts that start with `=`, `+`, `-` or `@` either way, and names the first ten.
+  - **Changed default:** copied cells follow the same rule. Text such as `=1+1` reaches other apps exactly as it is, without the `'` that 0.8.1 put before it. To get the `'`, use `exportCsv(store, { scope: { range }, delimiter: "\t", prefixFormulaLikeText: true })`.
+  - Pasted text from elsewhere that reads as a formula, such as `=SUM(A1)`, is stored as exactly that text and still never runs; 0.8.1 stored it with a `'` before it.
+  - `grid.exportCsv(filename)` becomes `grid.downloadCsv(filename)` and returns a promise with what it wrote. The action `exportCsv` of `grid.actions`, context menus and toolbars becomes `downloadCsv` too.
+  - A file past a limit fails with a `SheetwriteError` whose `code` is `resource-limit`; `context` names the limit and the cell. The error codes that start with `delimited-` are gone.
+
+- [#2207](https://github.com/chh-ay/sheetwrite/pull/2207) [`440d060`](https://github.com/chh-ay/sheetwrite/commit/440d060b2568e80f2ad1308ccb3ac5bf78df869f) Thanks [@chh-ay](https://github.com/chh-ay)! - - **Undo after someone else moved, inserted or deleted lines:** undoing your own moved rows, columns or cells could move the wrong ones and write over others without a message. Each step now follows the other person's edits. Where no exact place is left, for example because both moved the same rows, that step and the ones before it are given up, and the message says so.
+  - **Inserting cells above the sheet's last row** could push a name, note, rule or format past it, and the document could no longer be saved. As in Excel, a range now ends at the sheet's edge, a name that is pushed off reads `#REF!`, and a rule or format goes. A note, link or merged cell that would leave the sheet refuses the edit. The same goes for the last column.
+  - **Changed result: a range whose edge is a moved row or column.** When row 4 moves below row 6, `=SUM(A1:A4)` now becomes `=SUM(A1:A6)`, as in Excel; before, it became `=SUM(A1:A3)`. Formulas, names, print areas and chart series follow this rule.
+
+- [#2119](https://github.com/chh-ay/sheetwrite/pull/2119) [`e516cab`](https://github.com/chh-ay/sheetwrite/commit/e516cab917b2eeeacf1aa743e94d8d7e7047e62d) Thanks [@chh-ay](https://github.com/chh-ay)! - Undo no longer replaces your server's values with blanks. An edit over cells
+  that `getRows` had not delivered yet was accepted, and undoing it wrote a blank,
+  or the text `#GETTING_DATA`, into those cells and sent it on. The grid now
+  refuses such an edit and says why beside the cell: typing, pasting, filling,
+  clearing, formatting, merging, moving and sorting, in dense and paged storage.
+  Sorting a range with `permuteRows` in a paged sheet no longer blanks rows that
+  are not loaded, and copying a cell that is still loading no longer puts
+  `#GETTING_DATA` on the clipboard.
+  
+  Undo of an edit over a typed error value, such as `#N/A`, brings back the error
+  instead of its text, so `ISNA` of the cell is true again.
+  
+  Deleting a sheet whose cells are not all loaded clears the undo history, as
+  deleting a sheet does in Excel.
+  
+  **Breaking:**
+  
+  - Before: `applyTransaction` answered `{ status: "noop", reason: "incomplete-data" }`.
+    After: `{ status: "rejected", issues: [{ kind: "incomplete-data", ranges, message, … }] }`.
+    Load `ranges`, then apply the transaction again.
+  - `CellChange.oldValue` is `null` for a cell that was not loaded before the change.
+  - `store.canApplyLocally` is gone; apply the transaction and read its result.
+  - `store.captureRangeHistory` throws `IncompleteDataError` when the range holds
+    cells that are not loaded.
+
+- [#2291](https://github.com/chh-ay/sheetwrite/pull/2291) [`54c03cc`](https://github.com/chh-ay/sheetwrite/commit/54c03cc8c8059c05abf16b54cbc6dc81d404d892) Thanks [@chh-ay](https://github.com/chh-ay)! - **Upgrading? Add one line to pages that start with a sheet.** The engine is larger than in 0.8.1. Without the line, the first visit shows its values about 0.2 seconds later than with 0.8.1; with it, about 0.1 seconds sooner (measured on "Fast 4G" with a slow processor). The line lets the engine download beside your JavaScript instead of after it. With Vite, also for React, Vue and Svelte, it is the new plugin:
+  
+  ```ts
+  import { sheetwrite } from "@sheetwrite/core/vite";
+  
+  export default defineConfig({ plugins: [sheetwrite()] });
+  ```
+  
+  In Next.js, put the script into the page:
+  
+  ```tsx
+  import { engineDownloadScript } from "@sheetwrite/core/engine-download";
+  
+  const engine = new URL("@sheetwrite/wasm/engine.wasm", import.meta.url);
+  
+  <script dangerouslySetInnerHTML={{ __html: engineDownloadScript(engine) }} />;
+  ```
+  
+  For webpack, Bun, esbuild and other setups, the docs have the line to copy. All of them work with a strict Content Security Policy. In development, a page that could use this says so once in the console. See [Make the first load faster](https://www.sheetwrite.dev/docs/start/first-load/).
+
+- [#2399](https://github.com/chh-ay/sheetwrite/pull/2399) [`a70e242`](https://github.com/chh-ay/sheetwrite/commit/a70e242f48702a657085d67d8c4bad657253f570) Thanks [@chh-ay](https://github.com/chh-ay)! - `engineMemoryBytes()` gives the memory that the engine has reserved, in bytes. All grids of a page share it. It isn't the size of a workbook, and it never falls by itself, only after `releaseEngineMemory()`.
+  
+  **Breaking:** the report that split this memory into 18 parts is gone: `grid.getRuntimeResourceSnapshot()`, the store's method of the same name, `resetRuntimeResourceAccounting()` and `withResourceOperation()`.
+  
+  ```ts
+  // Before
+  const report = await grid.getRuntimeResourceSnapshot("scroll", "settled");
+  const bytes = report.wasm.wasmCommittedBytes;
+  
+  // After
+  import { engineMemoryBytes } from "@sheetwrite/core";
+  const bytes = engineMemoryBytes();
+  ```
+  
+  What else was in the report:
+  
+  - **The browser's own figures** (`report.runtime`): read `performance.memory`, or `process.memoryUsage()` in Node and Bun.
+  - **The pages that a data source keeps:** `store.getPagedStats(sheet)`, as before.
+  - **The size of each part, the texts and tiles that a grid caches, and the counts of calls into the engine:** gone, without a replacement.
+  
+  These exports of `@sheetwrite/core` go with it: `assertRuntimeResourceSnapshot`, `createRuntimeResourceSnapshot`, `decodeStoreMemoryStats`, `diffRuntimeResourcePhases`, `emptyStoreMemoryStats`, `observeRuntimeMemory`, `RUNTIME_RESOURCE_SCHEMA_VERSION`, `STORE_MEMORY_HASH_ESTIMATE_VERSION`, `STORE_MEMORY_PROTOCOL_VERSION`, `WASM_MEMORY_OWNERS` and their types. `VisibleWindowView` loses `ffiBoundaryCalls`, `ffiInputBytes` and `ffiLargestTransferBytes`, and `SheetwriteErrorOperation` loses `"resource-diagnostics"`. In `@sheetwrite/wasm`, `CellStore` loses `memoryStats()` and `wasmCommittedBytes()`; read `getMemory().buffer.byteLength`.
+
+- [#2222](https://github.com/chh-ay/sheetwrite/pull/2222) [`fb4b415`](https://github.com/chh-ay/sheetwrite/commit/fb4b415484dd3ed4bbecdb969e6f7f3ff15a126b) Thanks [@chh-ay](https://github.com/chh-ay)! - More everyday formulas give Excel's result:
+  
+  - `COUNT` counts numbers typed as text and logical values in the call: `=COUNT("5",TRUE)` is 2.
+  - `TIME` and `DATE` take negative parts, and `HOUR`, `MINUTE` and `SECOND` round to the nearest second.
+  - `XLOOKUP` and `XMATCH` take match mode 3, a regular expression. `MATCH` reads only the sign of its match type, and modes given as a fraction round down.
+  - `LAMBDA` takes optional parameters in brackets: `=LAMBDA(a,[b],IF(ISOMITTED(b),a,a+b))(1)`. XLSX files keep them.
+  - `TEXTJOIN` takes turns with several delimiters, `REGEXEXTRACT` puts all matches in one row instead of a column, and `INDEX` gives a whole row of a calculated table with one index.
+  - `LARGE` and `AGGREGATE` 14 round a fraction up. The field number of `DSUM` and its relatives can be a fraction or `TRUE`.
+  - `FREQUENCY` ignores bins that are no numbers, `XIRR` takes dates before the first one and any first guess, and `FACTDOUBLE(-1)` is 1.
+  - `NEGBINOM.DIST` with a probability of 0 or 1 is `#NUM!`, `SUMX2MY2` and its relatives without a pair of numbers are `#DIV/0!`, `SHEETS` of a value is `#N/A`, `BYROW` without a `LAMBDA` is `#CALC!`, and `TYPE` of a `LAMBDA` is 128.
+
+- [#2336](https://github.com/chh-ay/sheetwrite/pull/2336) [`63a0578`](https://github.com/chh-ay/sheetwrite/commit/63a0578d8379823113e198ca45e1e45639861f53) Thanks [@chh-ay](https://github.com/chh-ay)! - The finance functions calculate the way Excel does, so they have its last digits and give an error where it gives one:
+  
+  - `RATE` takes the same steps as Excel's search. A long loan with many small payments can now give `#NUM!`, as `=RATE(1825,-7,10000)` does: that search takes more steps than Excel allows. For daily payments, a first guess of 0.01 helps: `=RATE(1825,-7,10000,0,0,0.01)`. For monthly and yearly payments, keep the default.
+  - `PMT`, `IPMT` and `PPMT` give `#NUM!` at a rate of -100% or below. `PPMT` keeps a principal that is tiny beside the payment, and `IPMT` and `PPMT` take a loan of less than one period.
+  - `PV`, `FV`, `EFFECT` and `NOMINAL` go through `1 + rate`, and lose the digits that Excel loses at a tiny rate.
+  - `TBILLEQ` gives `#NUM!` for a discount that leaves no price, `SYD` for a negative salvage, and `DB`, `DDB`, `VDB`, `ISPMT`, `MIRR` and `XNPV` for numbers too large to calculate with. `ACCRINT` gives `#VALUE!` for a text as its method.
+
+- [#2217](https://github.com/chh-ay/sheetwrite/pull/2217) [`c837dfc`](https://github.com/chh-ay/sheetwrite/commit/c837dfcbe83e7e58eaeecf6961b0c38d3f96d853) Thanks [@chh-ay](https://github.com/chh-ay)! - The grid shows numbers and dates with the same rules as `TEXT`, Find and CSV files, and more number formats look as they do in Excel:
+  
+  - A format without a digit before the point shows the whole part: 2.5 in `.0` is `2.5`. It was `.5`.
+  - Excel's Long Date shows `January 1`, not `January 01`. `[$-F800]` and `[$-F400]` show the long date and the long time of the column's `numberLocale`.
+  - With three sections and a condition in the first, the second takes the negative numbers and the third the rest.
+  - A General number in a narrow column shortens as in Excel, which counts characters instead of measuring them. A small number shows in full when it fits: `0.00001`.
+  - A percentage such as `1999%` reads as 19.99 exactly, in cells of a CSV file, in `VALUE` and in conditions.
+  - A new number format or `numberLocale` of a column shows at once, not only after the next change of the layout.
+  
+  **Breaking:** `formatNumber`, and `renderChartSvg` of `@sheetwrite/charts/svg`, need a loaded engine. Call `await initSheetwrite()` once before you use them; until then they throw an error that says so. The React, Vue and Svelte components load the engine when they mount.
+  
+  ```ts
+  import { renderChartSvg } from "@sheetwrite/charts/svg";
+  import { formatNumber, initSheetwrite } from "@sheetwrite/core";
+  
+  await initSheetwrite(); // new: once, before the first call
+  formatNumber(1234.5, "#,##0.00");
+  renderChartSvg(view, { width: 320, height: 200 });
+  ```
+  
+  **Breaking:** `¤` in a number format shows as `¤`, as in Excel. It showed `$`. Write the currency sign you want, such as `[$€-407]`.
+
+- [#2400](https://github.com/chh-ay/sheetwrite/pull/2400) [`d80761c`](https://github.com/chh-ay/sheetwrite/commit/d80761cb3308406486de74d40bdc1027286f6fcf) Thanks [@chh-ay](https://github.com/chh-ay)! - When the engine stops after an internal mistake, an editable grid now starts a new one and goes on. Every finished change is there, saved or not, and a message shows the one that isn't, with a button to copy its text. Undo starts anew. Before, the grid could look alive while it took no more edits, and everything since the last save was lost.
+  
+  - `engine-failed` also tells which change was being made (`change`). After `preventDefault()` the grid doesn't restart and shows no message.
+  - `engine-restarted` is new and comes after every restart. Its `notMade` gives the finished changes that the new workbook doesn't have, when one of them can't be made again.
+  - An editable grid loads `families/memory.wasm` about a second after its start. If your app serves the engine's files by name, serve this one too.
+  - If your app destroys the grid and creates another one in `engine-failed`, call `event.preventDefault()` there.
+
+- [#2164](https://github.com/chh-ay/sheetwrite/pull/2164) [`abab42b`](https://github.com/chh-ay/sheetwrite/commit/abab42b4558b9083e032dd581a3b63b16b71660a) Thanks [@chh-ay](https://github.com/chh-ay)! - Growing a sheet at its end no longer changes formulas. `=SUM(A1:A100)` on a sheet of 30 rows became `=SUM(A1:A110)` when a paste, a pivot table, a query or `insertRows(30, 10)` added 10 rows below the last one; it now stays as written, also after undo and after restoring an older version.
+  
+  The operations `addRows`, `removeRows`, `addColumns` and `removeColumns` have a new option `atEnd: true` for this. Without it, references follow as before. With it:
+  
+  - An operation that isn't at the sheet's end is refused.
+  - Rows or columns that hold data aren't taken away. So undoing "add rows" is refused, with the address of the cell, while someone else's data is in the last rows. Before, that data was deleted.
+  
+  `@sheetwrite/wasm` has `resizeRows` and `resizeColumns`.
+
+- [#2246](https://github.com/chh-ay/sheetwrite/pull/2246) [`a3d3022`](https://github.com/chh-ay/sheetwrite/commit/a3d3022728eb372b715e8155d282ccf9e1d27f84) Thanks [@chh-ay](https://github.com/chh-ay)! - Texts in your data (`data`, or the pages of a data source) are read by the engine, with the rules of typed CSV columns. An amount such as `59,00` no longer turns into 5,900.
+  
+  In a `number`, `currency` or `date` column:
+  
+  | Text | Column | Before | Now |
+  |---|---|---|---|
+  | `59,00` | `currency` | 5,900 | text |
+  | `£5` | `currency` | 5 | text |
+  | `25/12/2026` | `date` | 25 December 2026 | text |
+  | `1899-04-28` | `date` | -247 | text, as Excel has no dates before 1900 |
+  | `1,234.50` | `number` | text | 1,234.5 |
+  | `12%` | `number` | text | 0.12 |
+  | `0x10` | `number` | 16 | text |
+  
+  Texts are read as US English, whatever the column's `numberLocale`, because data from a server doesn't change with the reader. Pass numbers, `1234.5`, `2026-12-25` or `2026-12-25T09:30:00`; these read as before. An amount with a currency sign, commas or parentheses keeps 15 digits, as Excel does; a plain number keeps all.
+  
+  A text that doesn't fit its column stays text and is reported once for the column, with an example and the cells: in the new grid event `data-problem` (`onDataProblem` in React and Svelte, `data-problem` in Vue), in the new store option `onDataProblem`, and as a console warning.
+  
+  - AutoComplete also completes a text such as `£5`, which is now a text.
+  - The Data Validation dialog takes the numbers, dates and times that a cell takes, such as `10%` or `15-Jan-2026`.
+  - A cell typed as ` '59` keeps its apostrophe, as in Excel.
+  
+  **Breaking:** `parseDateInput` is gone. Use the reader that cells use, after `await initSheetwrite()`:
+  
+  ```ts
+  // before
+  const serial = parseDateInput("2026-05-04");
+  
+  // after
+  const { value } = parseCellEntry("2026-05-04", "date");
+  ```
+
+- [#2222](https://github.com/chh-ay/sheetwrite/pull/2222) [`fb4b415`](https://github.com/chh-ay/sheetwrite/commit/fb4b415484dd3ed4bbecdb969e6f7f3ff15a126b) Thanks [@chh-ay](https://github.com/chh-ay)! - Your own functions work on a site whose Content Security Policy allows `connect-src 'self'` only. The engine code that registers them was a small module of its own. Vite could put it into the JavaScript as a `data:` URL, which such a policy blocks, and `initSheetwrite` failed. It is now part of the main module.
+  
+  **Breaking:** the engine family `functions` is gone. If your add-on lists it, remove it: `engineFamilies: ["functions"]` becomes no `engineFamilies` at all. Apps that use `functionsAddon` change nothing. An unknown family name now gives an error that names it.
+
+- [#2214](https://github.com/chh-ay/sheetwrite/pull/2214) [`d4ab4ed`](https://github.com/chh-ay/sheetwrite/commit/d4ab4ed30996b361d33e6a3186965e1b003d1de1) Thanks [@chh-ay](https://github.com/chh-ay)! - **File › Import CSV** opens a CSV, TSV or text file in the grid. A window shows the first rows with each column's type and lets the user correct the encoding, the delimiter, the type detection and the language of the numbers and dates. `grid.actions.importCsv()` and the toolbar action `importCsv` run the same command.
+  
+  - Import CSV and Import XLSX ask before a file replaces a workbook that holds something, and offer to export it first. Import XLSX replaced it without a question.
+  - `openCsv(source, { rowsPastLimit: "leaveOut" })` opens the first rows of a file with more rows than `limits.maxRows`, and reports a problem `rows-left-out`.
+  - A file with zero bytes reports a problem `binary-data`: it is probably no text file.
+  - When a file passes `limits.maxCells`, the error's `context` says in `rowsThatFit` how many of its first rows can be opened.
+  - The ribbon's **File** tab now shows without the XLSX add-on too.
+
+- [#2290](https://github.com/chh-ay/sheetwrite/pull/2290) [`764e594`](https://github.com/chh-ay/sheetwrite/commit/764e5943c4575830ffc96d07efc402f53344f2b5) Thanks [@chh-ay](https://github.com/chh-ay)! - **Workbooks with many large, mostly empty sheets open now, and take far less memory.** Until now empty cells counted toward the size limit, so 50 sheets with only a few filled cells each could be refused.
+  
+  **Breaking:** one limit replaces three. `maxFilledCells` (25,000,000 by default and at most) counts the cells of the whole workbook that have content or a format of their own. `maxDenseCells`, `maxLocalPagedCells` and `maxLogicalCellsPerSheet` are gone from `SnapshotResourceLimits`.
+  
+  - If you lowered `maxDenseCells` or `maxLocalPagedCells` to bound memory for untrusted files, set `maxFilledCells` instead.
+  - An edit that would fill too many cells is rejected with a `resource-limit` issue whose resource is `filled-cells`. It replaces `sheet-cells` and `local-paged-cells`.
+  - Another user's edit is never refused for this limit.
+  - In `@sheetwrite/wasm`, `CellStore.setStorageLimits` and `isLocalPaged` are gone. The engine chooses how it stores a sheet, and `storedCells()` counts the filled cells.
+
+- [#2429](https://github.com/chh-ay/sheetwrite/pull/2429) [`bf70d13`](https://github.com/chh-ay/sheetwrite/commit/bf70d130e91532d6e4023d27a17ee56a495bb8ff) Thanks [@chh-ay](https://github.com/chh-ay)! - Protected ranges, and the keys, headers and languages of columns, follow their cells when somebody changes an XLSX file in Excel or LibreOffice. If a row is inserted there, the lock is on the same cells when Sheetwrite opens the file again. Before, it stayed on the old address, so other cells were locked and the right ones open. Sort keys, view filters, long lists of choices and PivotTables that only Sheetwrite knows follow, too.
+  
+  - A sheet copied in Excel is locked like the one it comes from.
+  - If the cells of a protected range were deleted, a warning names it.
+  - After sorting, a protected range stays in its place, as in Sheetwrite itself.
+  
+  For this, Sheetwrite writes hidden names such as `_sheetwrite_marks_1a2b_1` into the file. Excel's Name Manager doesn't show them. If they are gone, everything stays on its old address, and a warning says which protected ranges to check.
+
+- [#2270](https://github.com/chh-ay/sheetwrite/pull/2270) [`7f3b1b8`](https://github.com/chh-ay/sheetwrite/commit/7f3b1b84981c23bda039ce2f43d13e35ec35792c) Thanks [@chh-ay](https://github.com/chh-ay)! - Functions that load on demand cope better with a bad connection.
+  
+  - Each engine family installs as soon as it arrives. One that fails or is slow no longer keeps the others' formulas at `#GETTING_DATA`.
+  - A family that fails is tried again after 1, 2, 4 and 8 seconds, then when the browser is back online and at the next edit. Before, each painted frame could ask for it again.
+  - The new grid event `engine-family-error` tells your app once per outage, with the families and the cause. The waiting cells then show the text `#GETTING_DATA` instead of the loading bar.
+  - In `@sheetwrite/wasm`, `families.loadPending` takes `{ names, retry }`, and `families.onFailure` and `families.hasFailed` are new.
+
+- [#2253](https://github.com/chh-ay/sheetwrite/pull/2253) [`16679b4`](https://github.com/chh-ay/sheetwrite/commit/16679b4675f4a7828bef2bbe567717d05fc1efcc) Thanks [@chh-ay](https://github.com/chh-ay)! - Workbooks with many defined names open much faster, because a workbook's names are set in one step and a changed name recalculates only what uses it.
+  
+  - **A workbook with a name that can't be used** still doesn't load, and the error now says why: the name isn't allowed, a table has it, its formula doesn't parse, or its sheet or range is missing.
+  - **Undoing the removal of a sheet** also brings back the formulas and names that read a name through it, such as `=Plan!Rate`. They stayed `#REF!` before, until the workbook was opened again.
+  - **Breaking in `@sheetwrite/wasm`:** `CellStore.setNames` replaces `setNamedFormula` and `setNamedRange`. It takes one name or many and returns the ones it left out, each with a reason:
+  
+    ```ts
+    // before
+    store.setNamedFormula("Rate", -1, "=0.2");
+    store.setNamedRange("Prices", -1, sheet, 0, 0, 9, 0);
+    // now
+    store.setNames(["Rate", "=0.2", "Prices", ""], Int32Array.of(-1, -1, 0, 0, 0, 0, -1, sheet, 0, 0, 9, 0));
+    ```
+
+- [#2196](https://github.com/chh-ay/sheetwrite/pull/2196) [`7162df6`](https://github.com/chh-ay/sheetwrite/commit/7162df6808ef0ccb415a87eeed1b754627d3f175) Thanks [@chh-ay](https://github.com/chh-ay)! - Notes, links, merged cells and protected ranges always follow their cells, and undo puts them back exactly, also after someone else has inserted, deleted or moved rows and columns. Before, undoing a deleted note could put it on another row.
+  
+  **What you have to change:**
+  
+  - `ProtectedRange` and `CellHyperlink` have `ranges`, a list, in place of `range`. Write `ranges: [range]`. When a part of the cells moves away, one protected range or link keeps several areas.
+  - `CellHyperlink` has no `style`. Format the cells of the link instead; without a format of their own they look like a link, as before.
+  - The target of a link keeps its address when rows, columns or cells are inserted, deleted or moved, as in Excel. It used to follow its cells. The link itself still moves with its own cell. A link whose target ends up past the sheet's last row or column stays, but can't be followed.
+  - A link to a sheet that is removed stays, with `target: { kind: "broken" }`. It used to disappear.
+  - Lists of links and protected ranges are in the order of their IDs.
+  
+  A merge that loses all its cells but one goes away, as in Excel.
+  
+  **Old workbooks still open when they have more than today's limits allow.** This is what happens to it:
+  
+  - **Left out, because it shows nothing:** a merge of one cell, and an empty note.
+  - **Kept as it is:** a sheet name that Excel wouldn't take, a sheet id of any length, a note of more than 32,767 characters, and a label or `permissionKey` of more than 255 characters or with a line break. Only a new edit with such a text is refused.
+  - **Changed:** half of a character, such as a cut-off emoji, becomes `�`. A link or protected range with one `range` gets `ranges`, and a link loses its own `style`: it looks like a link again, unless its cells have a format.
+  - **In an XLSX file:** a note that is too long is cut, with a warning. A sheet name that Excel wouldn't take still stops the export, and the error names the sheet.
+
+- [#2270](https://github.com/chh-ay/sheetwrite/pull/2270) [`7f3b1b8`](https://github.com/chh-ay/sheetwrite/commit/7f3b1b84981c23bda039ce2f43d13e35ec35792c) Thanks [@chh-ay](https://github.com/chh-ay)! - When two spilled arrays want the same cell, the one that held it first keeps it, as in Excel, and the workbook remembers that. Before, the winner depended on what your copy had calculated last. With `=SEQUENCE(1,3)` in A8 and then `=SEQUENCE(3)` in B6, a saved workbook could open with other values than it was saved with, and two people could see different ones.
+  
+  - Undo and redo bring the earlier array back, and inserted, deleted, sorted and moved cells take the choice along.
+  - XLSX files keep it too, in the range that Excel saves with each array.
+  - Someone's Delete no longer gets lost when another person's array has meanwhile spilled into the deleted cells. Before, sync refused it, and the workbook had to be reloaded without the unsent edits.
+  - The sheet has the new list `spillHolders`, and the document the new operation `setSpillHolders`. An edit adds the operation by itself where it is needed, so a host only has to store and forward it like the others. A transaction can therefore hold one operation more per sheet than the edit you sent, which matters if your server sets its own limit.
+  
+  **Upgrade:** a workbook saved before has no such list. If two arrays in it want the same cell, the formula that comes first in the sheet, row by row, gets it. Everyone who edits a document together needs this version, because an older one refuses the new operation.
+
+- [#2246](https://github.com/chh-ay/sheetwrite/pull/2246) [`a3d3022`](https://github.com/chh-ay/sheetwrite/commit/a3d3022728eb372b715e8155d282ccf9e1d27f84) Thanks [@chh-ay](https://github.com/chh-ay)! - **Breaking in `@sheetwrite/wasm`:** `CellStore.pagedDirtyCoordinates` is gone. `plannedUnsavedCells` says whether the unsaved cells of a transaction fit.
+
+- [#2425](https://github.com/chh-ay/sheetwrite/pull/2425) [`e04a9d2`](https://github.com/chh-ay/sheetwrite/commit/e04a9d21121aa443b9d5ef937efd570c4ec6093f) Thanks [@chh-ay](https://github.com/chh-ay)! - A pivot's filter at "(All)" counts every row, also those with a new item. Before, it was a list of the items of that moment: a new product was left out of the totals, and the filter showed "(Multiple Items)", though nobody had changed it ([#2417](https://github.com/chh-ay/sheetwrite/issues/2417)).
+  
+  - **With some items unticked, a new item stays out, as in Excel.** If an XLSX file has "Include new items in manual filter" switched on, new items count. Before, that setting was ignored, and lost when the file was saved. It works the same for report filters, row and column fields, and slicers.
+  - **A single chosen item stays chosen** when the source has no other item. The filter showed "(All)" then, and `GETPIVOTDATA` gave `#REF!` for the item; now it gives its value.
+  - **A field with more than 10,000 items can stand in the Filters area.** If somebody unticks an item of such a field, the grid says that this isn't possible. Before, all items after the first 10,000 dropped out of the totals.
+  - **Files saved with an earlier version** can hold a list that once was "(All)", if a new item came before the file was saved. Nobody can tell these apart from a real choice, so such a filter keeps its items. Tick "(Select All)" in it once. A filter or slicer that kept no item at all shows all items now, with a warning, because Excel has no such filter.
+  
+  **Breaking:** a filter lists its items in `only` or `allBut`, no longer in `values`. `setSlicerSelection` takes the same, and refuses a plain list.
+  
+  ```ts
+  // Before
+  filters: [{ field: 2, values: ["Desk", "Chair"] }];
+  grid.setSlicerSelection("region-slicer", ["East"]);
+  
+  // After
+  filters: [{ field: 2, only: ["Desk", "Chair"] }]; // these two, and no new item
+  filters: [{ field: 2, allBut: ["Lamp"] }]; // all but this one, new items too
+  filters: [{ field: 2 }]; // "(All)"
+  grid.setSlicerSelection("region-slicer", { only: ["East"] });
+  ```
+
+- [#2263](https://github.com/chh-ay/sheetwrite/pull/2263) [`92773d2`](https://github.com/chh-ay/sheetwrite/commit/92773d278724a2f6e5b22f92517c41bfad53cab9) Thanks [@chh-ay](https://github.com/chh-ay)! - **Breaking in `@sheetwrite/wasm`:** a `RangeSnapshot` moves to a new copy of the engine without a place in a sheet: use `RangeSnapshot.fromMemoryState(bytes)` in place of `store.importRangeMemoryState(bytes, sheet, row, col)`.
+
+- [#2263](https://github.com/chh-ay/sheetwrite/pull/2263) [`92773d2`](https://github.com/chh-ay/sheetwrite/commit/92773d278724a2f6e5b22f92517c41bfad53cab9) Thanks [@chh-ay](https://github.com/chh-ay)! - 21 functions that few workbooks use now load the first time a formula calls one, so that pages without them don't download them. They join the engine families that hold the functions of their area:
+  
+  - `finance`: `PV`, `FV`, `PMT`, `IPMT`, `PPMT`, `NPV`, `IRR` and `RATE`
+  - `text`: `PROPER`, `REPT`, `CLEAN`, `CHAR`, `CODE`, `UNICHAR`, `UNICODE` and `NUMBERVALUE`
+  - `dates`: `WEEKNUM`, `WORKDAY`, `NETWORKDAYS`, `YEARFRAC` and `DAYS360`
+  
+  Until its family arrives, such a formula shows `#GETTING_DATA`, as other functions on demand do. To have them from the start, name the families: `await createGrid(host, { workbook, engine: { preload: ["finance", "text", "dates"] } })`.
+  
+  Conditional formatting rules, data validation rules and the preview of a formula now ask for the code their functions need. Before, a validation rule let the first entry pass while its function was loading, a color rule waited for the next edit, and a preview kept showing that it was loading.
+
+- [#2222](https://github.com/chh-ay/sheetwrite/pull/2222) [`fb4b415`](https://github.com/chh-ay/sheetwrite/commit/fb4b415484dd3ed4bbecdb969e6f7f3ff15a126b) Thanks [@chh-ay](https://github.com/chh-ay)! - Undo and redo leave cells alone that someone else has written in since.
+  
+  - **A cell that you both wrote:** you typed 1, someone else typed 7 over it, and your undo or redo replaced the 7. Now the 7 stays, and the rest of your step is undone. The status bar says how many cells were left out, and the `history-step` event has the number as `spared`.
+  - **Redo of inserted rows:** you inserted rows, someone else typed in them, and you pressed undo and then redo. The rows came back empty. An undo that would delete or cover what someone else wrote is now refused, and the message names the cell.
+  - **An undo that stays refused:** the first refusal keeps the step, so it works again once the reason is gone. If the next undo is refused for the same reason, that step and the ones before it are given up, with a message. Before, such a step blocked every older one.
+
+- [#2263](https://github.com/chh-ay/sheetwrite/pull/2263) [`92773d2`](https://github.com/chh-ay/sheetwrite/commit/92773d278724a2f6e5b22f92517c41bfad53cab9) Thanks [@chh-ay](https://github.com/chh-ay)! - A name read through a sheet, such as `=Plan!Rate`, now follows its sheet as `=Plan!A1` does.
+  
+  - **A formula typed before its sheet exists** calculates as soon as a sheet is added or gets that name. `=Late!Rate` stayed `#REF!` before.
+  - **Renaming a sheet** also updates `=Plan!Rate` while `Rate` isn't defined yet, and keeps the name as you typed it.
+  - **Undoing an added or renamed sheet** gives back every formula as it was. A formula that was waiting for the sheet turned into `=#REF!` or got another sheet's name before.
+  - **`=INDIRECT("Late!B2")`** calculates when `Late` is added as the last sheet. It stayed `#REF!` before, until the next edit that recalculates it.
+  - **`IFERROR` works around a missing sheet:** `=IFERROR(Late!A1,0)` is `0`, no longer `#REF!`.
+  
+  `CellStore.formulasAwaitingSheet` in `@sheetwrite/wasm` lists the formulas that wait for a sheet of a given name.
+
+- [#2253](https://github.com/chh-ay/sheetwrite/pull/2253) [`16679b4`](https://github.com/chh-ay/sheetwrite/commit/16679b4675f4a7828bef2bbe567717d05fc1efcc) Thanks [@chh-ay](https://github.com/chh-ay)! - On a sheet with a data source, an edit that is refused near the limit of unsaved cells leaves the sheet as it was. Before, rows that the edit had removed could stay blank, with the error "Transaction rollback failed". Moved rows and columns now count towards the limit, and a cut that inserts cells is no longer refused although it fits. If an edit can be neither finished nor taken back, its grid now reports `engine-failed` and stops, instead of going on with half an edit; other grids go on.
+
+- [#2162](https://github.com/chh-ay/sheetwrite/pull/2162) [`decbec3`](https://github.com/chh-ay/sheetwrite/commit/decbec30aba955af8858061de6d816906eabb841) Thanks [@chh-ay](https://github.com/chh-ay)! - **Breaking:** a cell can no longer hold a value of kind `"ref"`. Write a formula that names the other cell instead. A formula shows the same value, and it becomes `#REF!` when the row it names is deleted, as in Excel, where a `"ref"` cell went empty.
+  
+  Saved documents and operations that hold a `"ref"` value, or a packed block with `refs`, are refused with an error that shows the formula to write. A workbook that an earlier version exported to XLSX with such cells still opens with their formulas, but its Sheetwrite metadata is skipped with an `invalid-metadata` warning.
+  
+  - `{ kind: "ref", target }` in `CellValue`: use `{ kind: "formula", src: "=Data!A1" }`.
+  - `refs` in a packed cell block: add the cells to `formulas`.
+  - `Store.getRefTarget(addr)`: use `getFormula(addr)`.
+  - `refs` in `ClipboardWindowView` and in a compact range history: read `formulas`.
+  - `referenceSimulationLimit`: remove the option, because nothing needs the limit now.
+  - `admissionReferenceEntriesScanned` and `admissionReferenceMapsMaterialized` in the paged statistics: remove them, because nothing is scanned.
+  - The `"paged-reference-simulation"` issue: remove its case, because it can't occur.
+  
+  In `@sheetwrite/wasm`:
+  
+  - `referenceOffsets` and `referenceTargets` in a cell block: add the cells to `formulaOffsets` and `formulaSources`. The block writers of `CellStore` lose the two arguments.
+  - `CellStore.referenceTarget`, `referencesTargeting` and `captureReferences`: use `formulaSource` or `captureSources`.
+  - `referenceOffsets()` and `referenceTargets()` of `SourceSnapshot` and `RangeSnapshot`: use `formulaOffsets()` and `formulaSources()`.
+  - `RangeSnapshot.exportMemoryState(sheet)`: call it without the argument.
+  - `CellStore.persistedCellData(sheet)`: a record has seven fields before its formula text, without the source kind.
+
+- [#2322](https://github.com/chh-ay/sheetwrite/pull/2322) [`c06e0ed`](https://github.com/chh-ay/sheetwrite/commit/c06e0edcb3b7fb8b7170317d5304f580596e061f) Thanks [@chh-ay](https://github.com/chh-ay)! - Prices and balances come out as in Excel where a number lies a hair beside 0 or a whole number:
+  
+  | Formula | Before | Now |
+  | --- | --- | --- |
+  | `=0.5-0.4-0.1` | -2.78E-17 | 0 |
+  | `=SUM(0.3,-0.1,-0.2)` | -2.78E-17 | 0 |
+  | `=INT(100*1.15)` | 114 | 115 |
+  | `=TRUNC(0.29*100,1)` | 28.9 | 29 |
+  | `=MOD(7,0.7)` | 0 | 4.44E-16 |
+  | `=MOD(1E16,7)` | 4 | `#NUM!` |
+  
+  - A formula that ends in `+` or `-` gives 0 when almost nothing is left. `SUM`, `AVERAGE`, `AVERAGEA`, `SUBTOTAL` and `AGGREGATE` do the same with the last number they add. Parentheses around the formula keep the rest, as in Excel: `=(0.5-0.4-0.1)` is still -2.78E-17.
+  - `INT` and `TRUNC` read their number at 15 digits, as `ROUNDDOWN` already did.
+  - `MOD` gives the exact remainder, and `#NUM!` when the quotient is 1,125,900,000,000 or more.
+  - `SUBTOTAL` 1 and 101 average as `AVERAGE` does, to the last digit.
+
+- [#2290](https://github.com/chh-ay/sheetwrite/pull/2290) [`764e594`](https://github.com/chh-ay/sheetwrite/commit/764e5943c4575830ffc96d07efc402f53344f2b5) Thanks [@chh-ay](https://github.com/chh-ay)! - **A large document that was saved opens again, as long as the memory has room for it.** Until now a workbook could grow past a size limit that was checked only when it was opened, so it was saved without a word and then refused. About 7,000,000 filled cells were enough (512 MiB of JSON), and people working together could reach the other limits sooner.
+  
+  - `createGrid` with a `snapshot` and `SheetwriteStore.fromSnapshot` apply `maxSheets`, `maxMetadataEntries`, `maxSerializedBytes` and `maxFilledCells` only when you set them. If you open documents of people you don't know, set the ones you relied on. `validateWorkbookSnapshot` keeps its defaults.
+  - Opening is faster: 8,000,000 numbers in under 2 seconds instead of about 5, on a fast laptop. For this, opening no longer looks for getters in cells, symbol keys and named fields of arrays. Data from `JSON.parse` or IndexedDB never has them, so only an app that builds such a snapshot in its own code notices. `validateWorkbookSnapshot` still refuses them.
+  - A document that needs more memory than is left is refused before it is opened, and the other open workbooks go on. A large one opens in a second engine first to find out, which then ends.
+  - `replaceSnapshot` applies the `snapshotResourceLimits` that the store was created with. Before, it ignored them.
+  - After a sync conflict, the server's copy of the document is taken whatever its size. It was refused from 32 MiB on, about 430,000 cells.
+  - When a workbook with more than 25,000,000 filled cells opens, the grid's `data-problem` event says so with the new code `above-cell-limit`. Edits that add cells are refused until others are cleared.
+  - An XLSX file can have 25,000,000 filled cells instead of 4,194,304 cells (`maxCells`), and one with more is refused while it is read, not after.
+
+- [#2246](https://github.com/chh-ay/sheetwrite/pull/2246) [`a3d3022`](https://github.com/chh-ay/sheetwrite/commit/a3d3022728eb372b715e8155d282ccf9e1d27f84) Thanks [@chh-ay](https://github.com/chh-ay)! - The engine's search loads when Find opens or the first search runs, as the engine family `search`, so that pages that never search don't download it. Searching doesn't wait for it. Until it arrives, Sheetwrite finds the same cells in JavaScript, which takes longer on a large sheet. `loadEngineFamilies(["search"])` loads it earlier.
+  
+  If you call `CellStore.search` or its `findTexts…` methods from `@sheetwrite/wasm` directly in a browser, call `await families.load(["search"])` first.
+  
+  Find in JavaScript, which a custom store also uses, now finds `TRUE` and `FALSE` with Match case, numbers from 1e21 up and below 1e-6 by their digits, and `i` with a wildcard search for `ı`, as the engine does. Replace follows the same rule for `ı`.
+
+- [#2150](https://github.com/chh-ay/sheetwrite/pull/2150) [`3019d68`](https://github.com/chh-ay/sheetwrite/commit/3019d6853bd80888776aaf2d857f27ed8c2580f6) Thanks [@chh-ay](https://github.com/chh-ay)! - A formula finds a sheet by its name only, as in Excel. It used to try the sheet's `id` first. In a workbook where the sheet with the id `sheet1` was renamed to "Data" and a new sheet was named "Sheet1", `=sheet1!A1` read the "Data" sheet and `=Sheet1!A1` the new one; now both read "Sheet1". `INDIRECT` follows the same rule.
+  
+  **Breaking:** a sheet id in a formula no longer works. `='sales-2024'!A1` becomes `='Sales 2024'!A1`. An id that is no sheet's name shows `#REF!`; an id that is also another sheet's name now reads that other sheet. This applies to saved workbooks too: if your code wrote ids into formulas or `INDIRECT` texts, replace them with the names before you load the workbook.
+
+- [#2143](https://github.com/chh-ay/sheetwrite/pull/2143) [`c542079`](https://github.com/chh-ay/sheetwrite/commit/c5420798e4c337d1fcb97a7c31b09c393ad5c4ae) Thanks [@chh-ay](https://github.com/chh-ay)! - **Breaking:** a sheet can no longer be larger than Excel's, 1,048,576 rows by 16,384 columns. `maxRowsPerSheet` and `maxColumnsPerSheet` still lower the limit, but a higher value is refused when you set it: formulas can't name the cells past Excel's last row and column. If your data has more rows, split it over several sheets, or use a paged data source that filters on the server.
+
+- [#2401](https://github.com/chh-ay/sheetwrite/pull/2401) [`6878a0d`](https://github.com/chh-ay/sheetwrite/commit/6878a0dd7199f0cfb499026439be34bb83508bf3) Thanks [@chh-ay](https://github.com/chh-ay)! - **An array formula or a pivot table that runs past a sheet's last row or column calculates whole, as in Excel.** Until now it showed `#SPILL!` there. It still does past row 1,048,576 or column XFD, or where a cell is in the way.
+  
+  - Formulas that read the array and XLSX export get all of its values. A grid whose sheet has fewer rows than the array shows the part that fits.
+  - Adding rows or columns at the end of a sheet no longer calculates every formula of the workbook. With 100,000 formulas it takes a fraction of a millisecond in place of 6 ms.
+  - All array formulas and pivot tables of a workbook together can fill 8,388,608 cells, eight full columns, instead of two. Past that, a formula still shows `#NUM!`.
+
+- [#2183](https://github.com/chh-ay/sheetwrite/pull/2183) [`1182593`](https://github.com/chh-ay/sheetwrite/commit/11825934f7d4a511bd8afe26023fc1026c0c77f9) Thanks [@chh-ay](https://github.com/chh-ay)! - - **Part of a spill can be cut, inserted or deleted**, as in Excel: its cells move as empty ones and the spill stays. Before, the edit was refused. Undo of a cut into a spill works for the same reason.
+  - **Hiding many rows is fast:** 5,000 rows on a sheet of 200,000 took 4.5 s, and undoing their deletion as long; both now take under 0.1 s.
+  - **A table row that is moved to the table's last place** can be undone. Before, undo was refused.
+
+- [#2327](https://github.com/chh-ay/sheetwrite/pull/2327) [`4ba0d1b`](https://github.com/chh-ay/sheetwrite/commit/4ba0d1b4253c206b24b32a27c439367fce8d6a25) Thanks [@chh-ay](https://github.com/chh-ay)! - A style has Excel's properties, names and units, and the cells of XLSX files keep all of it: theme colors with their tint, all 13 border styles, superscript, a font's family and character set, the reading order, and whether a cell is locked or hides its formula. Before, a file lost them when it was opened and saved.
+  
+  - **Off stays off.** In a bold column, the Bold button can turn bold off for a cell. The same goes for italic, underline, strikethrough and wrap, also after saving, in XLSX files and after undo.
+  - **A cell's format is whole, as in Excel.** A cell shows its own format, else its column's, else the workbook's `plainStyle`, and never a mix. So a later change of a column's format doesn't reach cells that have their own. `styleRange` and the ribbon start from what a cell shows, so making a cell bold keeps its column's fill.
+  - **A column of an XLSX file has the number format that the file gives it,** as in Excel. Before, it took the format that all its formatted cells had. With one cell in `0.00%`, typing 5 into an empty cell below it showed a percentage; now it shows 5.
+  - **Dates and amounts from XLSX files look as in Excel.** A file names Excel's built-in formats only by number, and 15 of them had another format here or none. The short date, for example, showed 12-24-26 and now shows 12/24/2026.
+  - **The cell editor shows text where the cell does.** In a tall row it was always in the middle, also over text at the top.
+  - **Wrong styles are refused** with a message that names the field, such as "style.bold doesn't exist. In a style, it is font.bold."
+  
+  **Breaking:** the type `CellStyle` is gone; use `Style`. Sizes are in points, not pixels.
+  
+  ```ts
+  // Before
+  grid.styleRange(range, {
+    bold: true,
+    fontFamily: "Georgia",
+    fontSize: 16,
+    color: "#1f3a5f",
+    backgroundColor: "#eef1f5",
+    align: "right",
+    verticalAlign: "middle",
+    wrap: true,
+    textRotation: 45,
+    numberFormat: "0.0%",
+    border: { all: { color: "#cccccc", width: 1 }, bottom: { color: "[#111111](https://github.com/chh-ay/sheetwrite/issues/111111)", width: 2 } },
+  });
+  
+  // After
+  const thin = { style: "thin", color: "#cccccc" } as const;
+  grid.styleRange(range, {
+    font: { bold: true, name: "Georgia", size: 12, color: "#1f3a5f" },
+    fill: { solid: "#eef1f5" },
+    alignment: {
+      horizontal: "right",
+      vertical: "center",
+      wrapText: true,
+      rotation: { degrees: 45 },
+    },
+    numberFormat: { code: "0.0%" },
+    borders: { left: thin, right: thin, top: thin, bottom: { style: "medium", color: "[#111111](https://github.com/chh-ay/sheetwrite/issues/111111)" } },
+  });
+  ```
+  
+  **Breaking:** text is at the bottom of its cell, as in Excel. It was in the middle. To have the old look, set it once:
+  
+  ```ts
+  const workbook: Workbook = { ...rest, plainStyle: { alignment: { vertical: "center" } } };
+  ```
+  
+  **Breaking:** 0.9.0 doesn't open workbooks, edits or version histories that 0.8 or older saved. Save each workbook as an XLSX file with 0.8 and open that file. Values, formulas, rules, charts, PivotTables and nearly all formats come along. These don't: the format of column headers (`headerStyle`) and number formats in conditional formats, which the import's warnings name, and colors that aren't written as `#rrggbb`, such as `red`, which 0.8 leaves out of the file without a warning. A border of width 3 gets width 2, and a date column without a number format now shows dates. Keep the old workbook until you have looked at the new one. `schemaVersion` in a snapshot is now `2`; one with `1` is refused with a message that says this.
+  
+  **Also breaking:**
+  
+  - `getCell(...).style` is `null` for a cell without a format of its own. It was `{}`.
+  - `getFocusCellStyle()`, the `styles` of `getVisibleWindow()` and custom cell renderers give a `PaintedStyle`: what the grid paints, with colors as `#rrggbb` and sizes in pixels.
+  - `grid.actions.setFontSize(size)` takes points. `setVerticalAlign("middle")` is `setVerticalAlign("center")`, and `setTextRotation(45)` is `setTextRotation({ degrees: 45 })`.
+  - Colors are `#rrggbb`; other CSS colors are refused.
+  - `sanitizeCellStyle` and `isCellFontFamily` are gone. The engine checks every style, and a font name can be any text of up to 31 characters.
+  - `CellAlign`, `CellVerticalAlign`, `CellTextRotation` and `CellUnderline` are now fields of `Alignment` and `FontStyle`. `CellBorders` is `Borders`, `CellBorder` is `Border`, `CellPatternStyle` is `PatternStyle`, and `CellGradientFill` is `Gradient`.
+
+- [#2190](https://github.com/chh-ay/sheetwrite/pull/2190) [`c5cc8fb`](https://github.com/chh-ay/sheetwrite/commit/c5cc8fb42162613cd163a71b2ffbd885eb291860) Thanks [@chh-ay](https://github.com/chh-ay)! - Table references work as in Excel, when typed and in XLSX files.
+  
+  - `=SUM(Sales)`, `=Sales[#All]`, `=SUM(Sales[[Q1]:[Q4]])`, `=Sales[[#This Row],[Price]]` and combined sections such as `[[#Headers],[#Data],[Price]]` calculate. `=Sales[@Price]` also works in a cell beside its table.
+  - An exported file spells table references as Excel saves them, for example `Sales[[#This Row],[Price]]` for `[@Price]`, and an import shows them as Excel does.
+  - A table header may hold any character.
+  - **Breaking:** in a formula, a column name needs `'` before each `[`, `]`, `#`, `'` and `@`, as in Excel: `=SUM(Sales[It's])` is now `=SUM(Sales[It''s])`. After `@`, a name with a `:` or such a character needs its own brackets: `=[@Time: start]` is now `=[@[Time: start]]`. The formula bar offers the right spelling for the old one.
+  - Defined names follow a table or column that is renamed.
+  - **For code that calls the engine directly:** `formulasToXlsx`, `formulasFromXlsx` and `formulasForXlsxExport` take an optional last argument, `{ names, holder }`, with the names of the workbook's tables and the table that holds the formulas. `convertXlsxFormulas` and `exportXlsxFormulas` take both as required arguments.
+
+- [#2368](https://github.com/chh-ay/sheetwrite/pull/2368) [`e555260`](https://github.com/chh-ay/sheetwrite/commit/e55526059cd5ae296c8cdc97568e800e916cdeb3) Thanks [@chh-ay](https://github.com/chh-ay)! - The engine alone decides whether a table fits the workbook:
+  
+  - `assertWorkbookTables`, `validWorkbookTable` and `WorkbookTableResourceLimits` are removed. Use `validateWorkbookSnapshot` to check a saved workbook.
+  - `DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS` keeps `maxTables`, `maxColumnsPerTable` and `maxNameLength`.
+  - `CellStore.setTable` takes `isNew` as its last argument, and refuses a new table whose ID is taken.
+  - Merging filled cells in a table is refused at once. Before, a dialog first asked which values may be discarded.
+  - The error texts `workbook-table-invalid` and `workbook-table-limit-exceeded` are gone. A store that can't open a table throws `store-table-invalid` with the code `invalid-snapshot`, also when there are too many tables.
+
+- [#2345](https://github.com/chh-ay/sheetwrite/pull/2345) [`00cba38`](https://github.com/chh-ay/sheetwrite/commit/00cba38f45335f4c1db1f03c02018363e93058cd) Thanks [@chh-ay](https://github.com/chh-ay)! - Tables follow inserted, deleted and moved rows and columns as in Excel:
+  
+  - A row from elsewhere can be moved into a table. It was refused.
+  - `removeRows` refuses to delete all rows of data of a table and keep the rest. The grid's own Delete still leaves one empty row, as Excel does.
+  - A column inserted into a table is called `Column1`, `Column2` and so on, instead of having the name of the sheet's column.
+  - Undo brings back formulas such as `=ROWS(Sales[#Totals])` after a table without a totals row was deleted. They stayed `#REF!`.
+  - A saved workbook with a table that has no row for data opens without that table. Its cells stay, and the console names the table.
+  - Cells in a table can't be merged, as in Excel. A file with merged cells on a table opens with the cells split, and the import report names them. If someone else makes a table on cells you merged, they are split, and a message says so.
+
+- [#2207](https://github.com/chh-ay/sheetwrite/pull/2207) [`440d060`](https://github.com/chh-ay/sheetwrite/commit/440d060b2568e80f2ad1308ccb3ac5bf78df869f) Thanks [@chh-ay](https://github.com/chh-ay)! - - **A saved workbook that couldn't be opened again:** deleting rows could take a table's header or totals row, while the table still claimed to have both. With one row left, the workbook was refused on opening. Rows of a table now follow Excel's rules, and a workbook in that state opens: the setting that can't be true is dropped, and `validateWorkbookSnapshot` lists it in `repairs`. Development builds report a workbook that couldn't be opened as it was saved.
+  - **Deleting rows of a table, as in Excel:** the header row goes only together with the whole table. Without its totals row, a table goes on without totals. A table that would lose all of its data keeps one empty row.
+  - **Moving rows in a table, as in Excel:** they trade places among the rows of data. Moving the header, the totals or a data row out of the table is refused. The table keeps its size, and undo works.
+  - **Merged cells:** moving some of a merged cell's rows or columns is refused, as in Excel. Before, it could throw "Merged regions may not overlap". A row or column that lands inside a merged cell takes it apart.
+  - **Rows that someone else deleted or moved are never refused for these reasons.** If their edit cuts through a table or merged cell that you just made, the table goes on with the rows that stayed, and the merged cell is taken apart.
+
+- [#2230](https://github.com/chh-ay/sheetwrite/pull/2230) [`0358ba6`](https://github.com/chh-ay/sheetwrite/commit/0358ba65db51f2b4e588a0c76771de9380bd8ebc) Thanks [@chh-ay](https://github.com/chh-ay)! - Texts sort and compare in the order Excel puts them, in every script: the sheet's sort, `SORT`, `<`, `>`, sorted lookups, and the lists of filters, slicers and pivots.
+  
+  - Accents decide only between texts with the same letters, so `Ärger` stands between `Arger` and `azur`, not after `zebra`.
+  - Hyphens and apostrophes decide last, also in formulas.
+  - `=`, `XLOOKUP`, `XMATCH`, `COUNTIF`, `SUMIFS`, `UNIQUE`, `GROUPBY`, `SWITCH` and the database functions call two texts equal when Excel does: `straße` and `strasse`, or `é` written as one character or as two.
+  
+  **Upgrade:** sorted results change for texts with accents, signs, hyphens or letters outside English. `UNIQUE`, `GROUPBY` and `COUNTIF` can count texts together that they kept apart before. To keep such texts apart, compare them with `EXACT`.
+
+- [#2201](https://github.com/chh-ay/sheetwrite/pull/2201) [`27742d1`](https://github.com/chh-ay/sheetwrite/commit/27742d1a52dac9f612f937574237b57faf76fd80) Thanks [@chh-ay](https://github.com/chh-ay)! - `TODAY()` and `NOW()` show the user's local time, as Excel does, daylight saving time included. They used UTC before, so `TODAY()` was a day off for some hours of each day. A date typed without a year, such as `Jan 15`, takes the year from the same clock.
+  
+  `store.recalculateVolatile(date)` shows the date in local time too. For a result that is the same in every time zone, pass a local time such as `new Date(2026, 6, 13, 18)` instead of a fixed instant.
+
+- [#2237](https://github.com/chh-ay/sheetwrite/pull/2237) [`8df049f`](https://github.com/chh-ay/sheetwrite/commit/8df049fe78b408f37f16362da1eb6f9c094ec62c) Thanks [@chh-ay](https://github.com/chh-ay)! - Typing into a cell and pasting text read numbers, dates and amounts as Excel does, with the same rules as CSV files:
+  
+  - `$4.50` gets Excel's currency format, which shows negative amounts in red and in parentheses.
+  - `0x10` stays text. Text with spaces around it, such as ` TRUE `, stays text in a General column.
+  - Numbers with more than 15 digits keep 15, as in Excel. Pressing Enter on an unchanged cell keeps its number exactly.
+  - A column's `numberLocale` counts everywhere: 1.5 opens as `1,5` in a German column, a paste and Replace read text in it, and `£5` in British, `¥500` in Japanese or `CHF 5` in Swiss columns are amounts.
+  - Enter on an editor whose text you didn't change no longer overwrites what someone else wrote in the cell meanwhile.
+  - A `currency` column keeps `59,00` as text instead of making it 5,900. A `date` column takes the dates Excel reads in the column's locale, so in US English `25/12/2026` and `2024-01-02T03:04` stay text.
+  
+  Your own formula bar: `getActiveCellInput()` and `getCellInput()` give the text in the column's locale, and now that locale too. Pass it on, or `1,234` in a German column becomes 1234: `parseCellEntry(text, input.format, undefined, input.numberLocale)`.
+  
+  **Breaking:** `parseCellEntry` replaces `parseCellInput`, `parseCellLiteralInput` and `parseCurrencyInput`. It returns what the cell stores and, in a `general` column, the number format that shows the entry as typed. It needs a loaded engine, so call `await initSheetwrite()` once before.
+  
+  ```ts
+  // before
+  const value = parseCellInput(text, "general");
+  const amount = parseCurrencyInput("$1,234.50");
+  
+  // after
+  const { value, numberFormat } = parseCellEntry(text, "general");
+  const amount = parseCellEntry("$1,234.50", "currency").value;
+  ```
+
+- [#2164](https://github.com/chh-ay/sheetwrite/pull/2164) [`abab42b`](https://github.com/chh-ay/sheetwrite/commit/abab42b4558b9083e032dd581a3b63b16b71660a) Thanks [@chh-ay](https://github.com/chh-ay)! - Undo and redo no longer bring back a formula that reads the wrong cells after someone else inserts or deletes rows or columns. After you cleared `=B8*2` and someone else inserted a row above row 8, undo brought back `=B8*2`; it now brings back `=B9*2`, as the formula would read if you had never cleared it. This also covers pasted formulas, deleted sheets and deleted defined names, and a sheet that someone else renames.
+  
+  `@sheetwrite/wasm` has `formulaAfterEdit` in place of `shiftFormulaAxis`, `moveFormulaAxis` and `moveFormulaCells`. It takes the edit as one array of numbers and also follows references that name the edited sheet. `renameFormulaSheet` is new.
+
+- [#2164](https://github.com/chh-ay/sheetwrite/pull/2164) [`abab42b`](https://github.com/chh-ay/sheetwrite/commit/abab42b4558b9083e032dd581a3b63b16b71660a) Thanks [@chh-ay](https://github.com/chh-ay)! - Undo of deleted or moved rows and columns brings back everything they took, as in Excel:
+  
+  - **Formulas:** `=SUM(C1:C10)` is `=SUM(C1:C10)` again after row 10 is deleted and restored, and `=F1` no longer stays `=#REF!`. This holds on every sheet and for table references.
+  - **Around the cells:** names, tables, notes, links, merges, row heights, conditional formats, validation rules and protected ranges.
+  - **A refused transaction** that deleted rows on the way leaves the document as it was.
+  
+  References change as Excel changes them:
+  
+  - A range loses an end that is cut to another sheet: with B1 cut away, `=SUM(B1:B9)` is `=SUM(B2:B9)`.
+  - `=SUM(A5:A1048576)` becomes `=SUM(A4:A1048576)` when row 1 is deleted, and no longer `=SUM(A4:A1048575)`.
+  - A name whose cells are deleted or pasted over stays and reads `#REF!`. Before, a deleted one was gone and its formulas read `#NAME?`.
+  
+  Undo leaves a note, merge, name, rule or setting alone when someone else has changed it since. If they added, deleted or moved rows or columns in the meantime, cells, formulas, notes, merges and row heights come back in their new place; a name whose cells you deleted is left out. A cell into which someone else has sorted another value stays as it is.
+  
+  A refused undo stays in the list when it can work later, for example once rows are loaded. One that is too large never can, so it is given up with a message, as before. If it moved cells, the steps before it go too, because they would write to the wrong cells.
+  
+  Two fixes on the way: a formula that spilled from another sheet and became `#REF!` left its old values below it, and a merge could shrink to a single cell.
+  
+  In `@sheetwrite/wasm`, `addRows`, `removeRows`, `insertCols` and `removeCols` return the formulas that undo has to write again (`LostFormulas`), or `undefined` when they refuse, instead of `true` or `false`. `moveLosses` and `moveCellsLosses` return `MoveLosses`. `rangeAfterCellMove` is new.
+
+- [#2270](https://github.com/chh-ay/sheetwrite/pull/2270) [`7f3b1b8`](https://github.com/chh-ay/sheetwrite/commit/7f3b1b84981c23bda039ce2f43d13e35ec35792c) Thanks [@chh-ay](https://github.com/chh-ay)! - When a paged sheet holds as many unsaved cells as `dirtyCellLimit` allows:
+  
+  - Undo and redo still work. They were refused until enough changes were saved.
+  - The grid tells the user in a notice why another edit changed nothing and what to do: "A sheet can hold 1,000,000 changed cells that aren't saved yet, and this would be more. Save your changes, then try again." Before, only the `mutation-rejected` event said something, in words for developers.
+
+- [#2230](https://github.com/chh-ay/sheetwrite/pull/2230) [`0358ba6`](https://github.com/chh-ay/sheetwrite/commit/0358ba65db51f2b4e588a0c76771de9380bd8ebc) Thanks [@chh-ay](https://github.com/chh-ay)! - Undo of a sort works when the sort freed the way for an array. A value stood in the way of `=SEQUENCE(3)`, and you sorted it away. Undo was then refused, because the array had filled its cells. The same goes for redo, when someone else's array lies across the sorted cells by then, and for a sort by someone else that cuts through an array in your copy.
+
+- [#2421](https://github.com/chh-ay/sheetwrite/pull/2421) [`7543c26`](https://github.com/chh-ay/sheetwrite/commit/7543c269b93e921efd0f572e22e69295932cc61c) Thanks [@chh-ay](https://github.com/chh-ay)! - Comparing two versions names removed, added and moved rows and columns. Before, `archive.diffVersions` and the **Version History** panel left out a deleted row with its data, and could say "No changes between these versions" when a row was deleted or moved.
+  
+  - `HistoryDiffPage` has a new `lines` list: which rows and columns were added, removed or moved, and by whom.
+  - The cells of removed rows and columns are in the new `removedCells` and `removedDetails`. With `cells`, they count towards `maxEntries`.
+  - When an automatic version between the two was removed, the cells of rows and columns added in that time are compared, too.
+  - If a part of the versions can't be compared, `diffVersions` rejects with the code `integrity`. Before, that part counted as unchanged.
+  
+  **Breaking:** `HistoryDiffCursor` has a new field, `removed`. Pass a `cursor` back unchanged, as before; don't build one yourself.
+  
+  **Breaking:** in `@sheetwrite/wasm/history`, `DiffKernel` has new methods. A call that can't answer throws an error with the reason.
+
+- [#2249](https://github.com/chh-ay/sheetwrite/pull/2249) [`cb5c15e`](https://github.com/chh-ay/sheetwrite/commit/cb5c15edd36ca641805210a04e51f3f93b84a582) Thanks [@chh-ay](https://github.com/chh-ay)! - XLSX export writes the cells of an open workbook straight from the engine, a few rows at a time. A large workbook takes about half the time, and the page keeps reacting while the file is made. Exporting a `WorkbookSnapshot` takes longer than before, because it is opened as a workbook first: if you have the store, pass that to `toXlsxWorkbook`. Users and your app can go on editing meanwhile: the file has the workbook as it was when the export started writing, also when it is read as a stream.
+  
+  A file has more of what the grid shows:
+  
+  - An export waits for functions and data model rows that are still loading. Before, their formulas and pivot tables could be missing their values.
+  - A plain `WorkbookSnapshot` is exported with the results of its formulas.
+  - A pivot table's cells are its current output alone. Before, rows of an older, longer output could stay below it, and the label in its corner was missing.
+  - A formula whose text result reads like an error, such as `"#VALUE!"`, stays a text.
+  
+  **Breaking:** the options `compression` and `resourceLimits.maxSharedStrings` are gone. Every export gives the same bytes in every runtime, as `"deterministic"` did, and is faster than `"native"` was. `resourceLimits.maxOutputBytes` counts the bytes of the finished file, and `maxTotalUncompressedBytes` and `maxEntryUncompressedBytes` count what the file unpacks to. An export from a grid isn't refused any more because its snapshot would be too large.
+
+- [#2391](https://github.com/chh-ay/sheetwrite/pull/2391) [`4cbe5f0`](https://github.com/chh-ay/sheetwrite/commit/4cbe5f0f365ab21e4753c816bc2e3e5463996698) Thanks [@chh-ay](https://github.com/chh-ay)! - Saving an XLSX file keeps more, and its warnings say what to do.
+  
+  - A workbook with more cell formats than Excel can open keeps 63,950 of them. The other cells keep only their number format and protection, and a warning says so. Before, saving stopped with an error above 65,536 formats, and Excel repaired files above about 64,000.
+  - Conditional formats keep their number format when a file is saved.
+  - Opening a file with named cell styles, such as Good, gives a warning: the cells keep their look but no longer follow the style.
+  - A warning says in a sentence what was lost, and gives no internal names.
+  - The command `inspect --json` has `message`, a whole sentence, instead of `name` under `notRead`.
+
+### Patch Changes
+
+- [#2214](https://github.com/chh-ay/sheetwrite/pull/2214) [`d4ab4ed`](https://github.com/chh-ay/sheetwrite/commit/d4ab4ed30996b361d33e6a3186965e1b003d1de1) Thanks [@chh-ay](https://github.com/chh-ay)! - A calculated position, size or code that is a hair below a whole number counts as that number, as in Excel:
+  
+  | Formula | Before | Now |
+  | --- | --- | --- |
+  | `=LEFT("abcdef",3-0.0000001)` | `ab` | `abc` |
+  | `=ROUND(1.23456,3-0.0000001)` | 1.23 | 1.235 |
+  | `=DATE(2024-0.0000001,1,1)` | 1/1/2023 | 1/1/2024 |
+  | `=INDEX(A1:A6,3-0.0000001)` | the second row | the third row |
+  | `=FLOOR.MATH(0.29*100)` | 28 | 29 |
+  
+  - **Which functions:** `INDEX`, `VLOOKUP`, `HLOOKUP`, `XLOOKUP`, `SORT`, `SORTBY`, `SEQUENCE`, `RANDARRAY`, `LEFT`, `RIGHT`, `FIND`, `SEARCH`, `REPLACE`, `SUBSTITUTE`, `TEXTBEFORE`, `TEXTAFTER`, `ROUND`, `FIXED`, `DOLLAR`, `DATE`, `TIME`, `WEEKDAY`, `WEEKNUM`, `ADDRESS`, `CHAR`, `FACT`, `DB`, `SUBTOTAL`, `AGGREGATE`, `T.TEST`, `TDIST` and the field number of `DSUM` and its relatives. "A hair" is less than 0.00000024.
+  - **`MID`, `REPT`, `CHOOSE`, `OFFSET` and `ROUNDDOWN` cut the fraction off,** in Excel too.
+  - `FLOOR.MATH`, `CEILING.MATH`, `MROUND`, `ISEVEN` and `ISODD` read their number at 15 digits.
+  - `LEFT`, `RIGHT`, `MID` and `REPT` give `#VALUE!` for any number below zero, also for -0.000000001, where they gave empty text.
+  - `=INDEX(A1:B6,3,-0.000000001)` counts as column 0 again and no longer gives `#VALUE!`.
+
+- [#2142](https://github.com/chh-ay/sheetwrite/pull/2142) [`93d8bb3`](https://github.com/chh-ay/sheetwrite/commit/93d8bb33de4f97df0213b7a576d750f362abdaf0) Thanks [@chh-ay](https://github.com/chh-ay)! - Array functions take an argument whose size only the calculation tells. `=SORT(IF(D1>0,A1:A4,0))`, `=UNIQUE(SEQUENCE(D1))`, `=MAP(IF(D1>0,A1:A4,0),LAMBDA(v,v*2))` and `=SORT(TRIMRANGE(A1:B8))` give the array instead of `#VALUE!`. This also covers `FILTER`, `TRANSPOSE`, `TAKE`, `DROP`, `SCAN`, `BYROW`, `BYCOL`, `HSTACK`, `VSTACK`, `SORTBY`, `MMULT`, `MINVERSE`, `FREQUENCY`, `LINEST` and `TREND`.
+  
+  `TAKE`, `DROP` and `INDEX` keep every row or column when that argument is left empty, so `=TAKE(A1:B4,,1)` gives the first column, and `=SUM(INDEX(A1:B4,,2))` adds up the second. `DROP` with a count of 0 keeps everything instead of giving `#CALC!`, `TAKE` and `DROP` take counts of any size, and `=SEQUENCE(0)` is `#CALC!` instead of `#VALUE!`, as in Excel.
+  
+  An array that is too large is refused before anything is calculated when the formula tells its size. 400 cells with `=SUM(HSTACK(SEQUENCE(600000),SEQUENCE(600000)))` took several seconds and now take about a millisecond.
+
+- [#2190](https://github.com/chh-ay/sheetwrite/pull/2190) [`c5cc8fb`](https://github.com/chh-ay/sheetwrite/commit/c5cc8fb42162613cd163a71b2ffbd885eb291860) Thanks [@chh-ay](https://github.com/chh-ay)! - A function called once for each value of an array calculates its other arguments only once. `MATCH` or `XLOOKUP` of many values in a calculated list is several times faster, and `=LARGE(RANDARRAY(50),SEQUENCE(50))` takes every value from the same random numbers. Formulas such as `=SEQUENCE(SEQUENCE(1048576))`, which build a large array for each of a million values, end in `#NUM!` instead of freezing the page.
+
+- [#2112](https://github.com/chh-ay/sheetwrite/pull/2112) [`d97b807`](https://github.com/chh-ay/sheetwrite/commit/d97b8075792948edec62b5cfaed301beb6c53cf3) Thanks [@chh-ay](https://github.com/chh-ay)! - Give a result for every value when a function gets several at once. `=SUM(SUMIFS(B1:B9,A1:A9,{4,6}))` added up only the rows that match 4 and showed no error; it now adds the rows that match 4 and those that match 6, as Excel does. The same goes for `COUNTIFS`, `AVERAGEIFS`, `MAXIFS`, `MINIFS`, `CONCATENATE`, and for further arguments of functions such as `XLOOKUP` and `XMATCH` (the search mode), `DSUM` (the field) and `TOCOL`.
+
+- [#2326](https://github.com/chh-ay/sheetwrite/pull/2326) [`317f60f`](https://github.com/chh-ay/sheetwrite/commit/317f60f5776cca9dde88335bf71a8f91aad01e77) Thanks [@chh-ay](https://github.com/chh-ay)! - A saved formula gets the array mark wherever Excel needs it to keep all its values. `=SUMPRODUCT(IF(A1:A5>2,1,0))` was saved without it, and Excel then showed 0 instead of 3. The same goes for `=SUM(Double(Prices)*2)`, with `Double` as a name for a `LAMBDA`, and for functions that Sheetwrite doesn't know.
+  
+  In a file from an older Excel, `@` now stands where Excel shows it, also inside `LET` and `LAMBDA` and before `IF` and `CHOOSE`. `=INDEX(A1:A5,2)` no longer gets one.
+
+- [#2326](https://github.com/chh-ay/sheetwrite/pull/2326) [`317f60f`](https://github.com/chh-ay/sheetwrite/commit/317f60f5776cca9dde88335bf71a8f91aad01e77) Thanks [@chh-ay](https://github.com/chh-ay)! - A formula that calculates with a name for several cells keeps its result in Excel and when Sheetwrite opens the file again. `=SUM(Prices*2)`, with `Prices` as `A1:A5`, is saved as an array formula, as `=SUM(A1:A5*2)` already was; before, Excel took only one of the prices. The same goes for names of a `LET` inside another function, and for a `LAMBDA` that is called with several cells or gets them from `BYROW` or `BYCOL`, and for a name for an array: `=SUM(LARGE(Prices,Top))`, with `Top` as `{1,2}`, keeps both values. `=@Prices` is saved the way Excel writes it.
+
+- [#2348](https://github.com/chh-ay/sheetwrite/pull/2348) [`ba349af`](https://github.com/chh-ay/sheetwrite/commit/ba349af7cb4cfc0b5bcf0d1822594bb4402aade4) Thanks [@chh-ay](https://github.com/chh-ay)! - Array formulas no longer fail because of others in the same workbook. With `=UNIQUE(A:A)` and `=UNIQUE(B:B)`, the second could show `#NUM!` when the workbook opened, although each was right when typed. The same went for `FILTER`, `TOCOL` and other arrays whose size only their result tells, and for small arrays that came after one that is too large.
+
+- [#2330](https://github.com/chh-ay/sheetwrite/pull/2330) [`bf4a5b5`](https://github.com/chh-ay/sheetwrite/commit/bf4a5b5610f4f40a5b7bf1bd8d82cfdb5ad13d5d) Thanks [@chh-ay](https://github.com/chh-ay)! - Array formulas over whole columns and long ranges give Excel's results, and long arrays are calculated faster:
+  
+  - `ROW` and `COLUMN` of a range give every row or column. `=SUM(ROW(A1:A10))` is 55, where it was 1, and `=MAX(IF(A:A<>"",ROW(A:A)))` finds the last filled row, where it gave 1.
+  - A calculated range keeps the size that you write, also past the sheet's last row. `=COUNT(A1:A2000*1)` on a sheet of 1,000 rows is 2,000, where it was 1,000.
+  - `UNIQUE`, `SORT`, `FILTER`, `VLOOKUP` with a list of values and other array functions take whole columns on a sheet with Excel's full 1,048,576 rows. They gave `#NUM!` there, and `=SUM(IFERROR(VLOOKUP(A:A,A:B,2,FALSE),0))` showed 0 without an error.
+  - A calculated row can be wider than a sheet: `=SUM(TOROW(A:A))` works, and `=TOROW(A:A)` shows `#SPILL!` as in Excel.
+  - Arithmetic and comparisons over 1,000 cells or more, as in `=SUM((A1:A1000=5)*B1:B1000)`, take about 40% less time, and `FILTER` about 30% less.
+  
+  **Upgrading:** `=ROW(A1:A3)` in a cell now fills three cells, as in Excel, and shows `#SPILL!` when one of them isn't free. Write `=ROW()` or `=ROW(A1)` for one row number.
+
+- [#2412](https://github.com/chh-ay/sheetwrite/pull/2412) [`b132804`](https://github.com/chh-ay/sheetwrite/commit/b1328046b871e78ee0d4e37db6dcb590de923899) Thanks [@chh-ay](https://github.com/chh-ay)! - A saved document whose formulas need a part of the engine that loads later, such as `FACT`, `ROMAN` or `DEC2BIN`, shows their results as soon as it opens. Before, those cells stayed gray until somebody edited a cell.
+  
+  `families.onAsked(listener)` of `@sheetwrite/wasm` tells when an engine call needs a part that isn't loaded. Code that uses that package without `@sheetwrite/core` calls `families.loadPending()` there.
+
+- [#2291](https://github.com/chh-ay/sheetwrite/pull/2291) [`54c03cc`](https://github.com/chh-ay/sheetwrite/commit/54c03cc8c8059c05abf16b54cbc6dc81d404d892) Thanks [@chh-ay](https://github.com/chh-ay)! - A cell of an XLSX file no longer takes the fill, font, borders, number format or alignment of its column when its own format has none, as in Excel. Black text on a cell without a fill, for example, was unreadable in a column with a black fill, and was saved like that.
+  
+  The export warns when it writes a typed `#GETTING_DATA` as `#N/A`, because an XLSX file can't hold that error.
+
+- [#2343](https://github.com/chh-ay/sheetwrite/pull/2343) [`31a1030`](https://github.com/chh-ay/sheetwrite/commit/31a1030a0d9e5b03bc2ed767a28021e0c365e814) Thanks [@chh-ay](https://github.com/chh-ay)! - `CHOOSEROWS` and `CHOOSECOLS` take every entry of a list, as in Excel: `=CHOOSECOLS(A:C,{1,3})` gives the first and the third column. They used only the first entry and gave a wrong result without an error.
+
+- [#2134](https://github.com/chh-ay/sheetwrite/pull/2134) [`936cd1e`](https://github.com/chh-ay/sheetwrite/commit/936cd1e084ecadf0b1969412dec0394b65400285) Thanks [@chh-ay](https://github.com/chh-ay)! - Circular references survive `releaseEngineMemory()`. After it, a new formula that reads a circular one showed a number instead of 0, and `circularReferences` was empty.
+
+- [#2230](https://github.com/chh-ay/sheetwrite/pull/2230) [`0358ba6`](https://github.com/chh-ay/sheetwrite/commit/0358ba65db51f2b4e588a0c76771de9380bd8ebc) Thanks [@chh-ay](https://github.com/chh-ay)! - `CORREL`, `COVARIANCE.S`, `COVARIANCE.P` and `COVAR` match Excel to the last digit, and show the same error as Excel when a formula has more than one mistake.
+
+- [#2363](https://github.com/chh-ay/sheetwrite/pull/2363) [`9a934ba`](https://github.com/chh-ay/sheetwrite/commit/9a934ba67da8d2f6df97eb74a13f24c91b9cf773) Thanks [@chh-ay](https://github.com/chh-ay)! - Functions over lists, such as `SUM`, `COUNT` and `AVERAGE`, tell a typed value, a cell and an array apart as Excel does. Some sums change:
+  
+  - A single value from `IF`, `CHOOSE`, `IFS` or `SWITCH` counts as typed, also when another branch is a range: `=SUM(5,IF(1,"2",A1:A3))` is 7, where it was 5.
+  - An empty cell that `IF`, `CHOOSE` or `IFERROR` picks for an array is 0: with an empty A1, `=MIN(5,IF({TRUE},A1))` is 0, where it was 5.
+  - `COUNTA` counts the empty values of an array: `=COUNTA(+A1:A5)` is 5 for five empty cells, where it was 0.
+  - A range written with one cell is one value: with 1 in A1, `=COUNT(A1:A1=1)` is 1, where it was 0.
+  - `AVERAGEA`, `MAXA`, `MINA`, `STDEVA`, `STDEVPA`, `VARA` and `VARPA` don't count an array's logical values, and only `AVERAGEA` counts its text, as 0: `=MINA(2,{TRUE})` is 2, where it was 1. An empty text as an argument is `#VALUE!`: `=AVERAGEA(2,"")` was 1.
+  - `ROWS` and `COLUMNS` of one value are 1, where they were `#VALUE!`: `=ROWS(5)`.
+  
+  Other functions see the 0 for a picked empty cell too: `=IF({TRUE},A1)&""` is `"0"` in Excel, and so it is for `TEXTJOIN`, `LEN`, `MATCH` and `SORT`.
+
+- [#2322](https://github.com/chh-ay/sheetwrite/pull/2322) [`c06e0ed`](https://github.com/chh-ay/sheetwrite/commit/c06e0edcb3b7fb8b7170317d5304f580596e061f) Thanks [@chh-ay](https://github.com/chh-ay)! - Conditional counts and sums are more correct and faster:
+  
+  - `SUMIF`, `SUMIFS`, `AVERAGEIF`, `AVERAGEIFS`, `MAXIFS` and `MINIFS` read the summed cell only in rows that match, as Excel does. With a summed range from `INDIRECT` or `OFFSET`, a formula in another row that reads the result counted as a circular reference, and both showed 0.
+  - They and `COUNTIF`, `COUNTIFS` and `COUNTBLANK` are faster over long ranges. Over 1,000,000 numbers, `COUNTIF` and `COUNTIFS` take about 40% less time than in 0.8.1.
+
+- [#2291](https://github.com/chh-ay/sheetwrite/pull/2291) [`54c03cc`](https://github.com/chh-ay/sheetwrite/commit/54c03cc8c8059c05abf16b54cbc6dc81d404d892) Thanks [@chh-ay](https://github.com/chh-ay)! - Formulas over a range that is longer or wider than its sheet count all of its empty cells, as in Excel. A file that ends at row 100 showed wrong numbers for `A1:A1000` or `A:A`, without an error:
+  
+  - `COUNTBLANK`, `COUNTIF` and `COUNTIFS` count the empty cells past the last row or column when they match. `=COUNTBLANK(A1:A20)` over 8 rows with one empty cell shows 13, not 1.
+  - `SUMIFS`, `AVERAGEIFS`, `MAXIFS` and `MINIFS` accept ranges on sheets of different length.
+  - `MATCH`, `XMATCH`, `XLOOKUP` and `LOOKUP` search the range as you write it: a range four columns wide is no list for `MATCH`, even if the sheet has only one of them, and searches that halve the range count its empty end.
+  
+  Formulas nested in a range argument, such as `=MATCH(1,IF(…,A1:A2,1))` or `=COUNTIF(IF(…,A1:A2,B1:B2),1)` inside each other, no longer take two or three times as long with every level.
+
+- [#2142](https://github.com/chh-ay/sheetwrite/pull/2142) [`93d8bb3`](https://github.com/chh-ay/sheetwrite/commit/93d8bb33de4f97df0213b7a576d750f362abdaf0) Thanks [@chh-ay](https://github.com/chh-ay)! - Criteria and comparisons match Excel:
+  
+  - `COUNTIF`, `SUMIF`, `AVERAGEIF`, their `IFS` forms and the database functions read text that looks like a number, a date, a percentage or an amount as that number, so `COUNTIF(A1:A9,10)` also counts a cell with the text "10". Before, such cells were skipped without an error.
+  - An error is a criterion like any other: `COUNTIF(A1:A9,"#N/A")` counts the cells with that error, and `">#N/A"` orders them as Excel does. A database function no longer fails because its criteria hold an error.
+  - `"="` counts empty cells and `"<>"` the others, and spaces in a criterion count: `" abc"` is not "abc".
+  - `=`, `<`, `>`, `SWITCH` and criteria compare 15 digits, so `=0.1+0.2=0.3` is TRUE. Lookups, `UNIQUE` and sorting still compare every digit.
+  - A custom filter's `equals` keeps cells by the text they show, as Excel's filter does.
+  - `GCD`, `LCM` and `MULTINOMIAL` return `#VALUE!` for a logical value.
+
+- [#2139](https://github.com/chh-ay/sheetwrite/pull/2139) [`767058e`](https://github.com/chh-ay/sheetwrite/commit/767058efcadcbebdef58d16c708853293f01e309) Thanks [@chh-ay](https://github.com/chh-ay)! - `grid.dataEdge(row, col, dRow, dCol)` returns `col` when `dRow` and `dCol` are both 0. It used to run forever and freeze the page.
+
+- [#2384](https://github.com/chh-ay/sheetwrite/pull/2384) [`2e805b2`](https://github.com/chh-ay/sheetwrite/commit/2e805b2952ba987580c3089352c949b9f9637a06) Thanks [@chh-ay](https://github.com/chh-ay)! - A workbook opens when its data model holds more than 1,024 relationships, measures, calculated columns and date tables in all. Each kind may have 1,024, as before; the engine wrongly counted all of them together.
+  
+  `CellStore.setStoredTable()` returns nothing now. It returned `false` past limits that are checked before the call. If you use the engine package alone, check the sizes yourself: at most 1,024 tables of 16,384 columns.
+
+- [#2201](https://github.com/chh-ay/sheetwrite/pull/2201) [`27742d1`](https://github.com/chh-ay/sheetwrite/commit/27742d1a52dac9f612f937574237b57faf76fd80) Thanks [@chh-ay](https://github.com/chh-ay)! - Exporting a workbook no longer stops the engine when a cell holds a formula with hundreds of nested brackets. Excel refuses such a formula, so the file gets the cell's value, with a warning that names the formula.
+
+- [#2121](https://github.com/chh-ay/sheetwrite/pull/2121) [`8292a4f`](https://github.com/chh-ay/sheetwrite/commit/8292a4f4e4ad50c234c7a2a500c74be30036b338) Thanks [@chh-ay](https://github.com/chh-ay)! - `VDB`, `DDB`, `DB` and `AMORDEGRC` give the same digits as Excel for every recorded life up to a million periods. Long lives, such as `=AMORLINC(1000,1,2,0,1E9,1E-9)`, no longer take seconds, and `VDB` gave `#NUM!` past a million periods. `AMORDEGRC` also calculates lives of 2 to 3 and of 4 to 5 years, which were `#NUM!`, and `AMORLINC` and `AMORDEGRC` with a rate of 0 are `#NUM!`, all as in Excel.
+
+- [#2234](https://github.com/chh-ay/sheetwrite/pull/2234) [`8ad5a6d`](https://github.com/chh-ay/sheetwrite/commit/8ad5a6d92c7b294c14ceeb273160561fcc634e0e) Thanks [@chh-ay](https://github.com/chh-ay)! - An edit that thousands of spilled arrays read no longer takes time that grows with the square of their number: with 3,200 of them, about 19 ms instead of 755.
+
+- [#2234](https://github.com/chh-ay/sheetwrite/pull/2234) [`8ad5a6d`](https://github.com/chh-ay/sheetwrite/commit/8ad5a6d92c7b294c14ceeb273160561fcc634e0e) Thanks [@chh-ay](https://github.com/chh-ay)! - An argument left empty counts as an empty value, as in Excel: 0, empty text or FALSE. `=ROUND(2.567,)` is 3 instead of `#VALUE!`, `=AVERAGE(5,)` is 2.5 instead of 5, and `=COUNT(5,)` is 2 instead of 1. Functions from the Analysis ToolPak, such as `EDATE`, give `#N/A` when a required argument is empty. Where Excel refuses an empty argument when a formula is entered, such as `=COUNTIF(,4)`, the grid does too and says why.
+  
+  An empty cell or a TRUE that `IF`, `CHOOSE`, `INDEX`, `XLOOKUP`, `LET` or `LAMBDA` passes on is still read as a cell: `=SUM(IF(TRUE,B1))` skips TRUE in B1, as `=SUM(B1)` does.
+
+- [#2406](https://github.com/chh-ay/sheetwrite/pull/2406) [`5cd6f52`](https://github.com/chh-ay/sheetwrite/commit/5cd6f522caf290aba5840f75feed822a62ed070f) Thanks [@chh-ay](https://github.com/chh-ay)! - A file of the engine that comes from another version, for example out of a cache after an update, never runs with your engine. Before, such a file could join it, and formulas then showed wrong numbers or errors without any message. Or it was refused, and the formulas that need it stayed `#GETTING_DATA` for good.
+  
+  Now it counts as a file that failed to load: Sheetwrite tries it again past the browser's cache. If the right file doesn't come, the grid emits `engine-family-error`, and `error.cause` names the file.
+
+- [#2373](https://github.com/chh-ay/sheetwrite/pull/2373) [`164c03a`](https://github.com/chh-ay/sheetwrite/commit/164c03aa5e7b3a35c2d022f79759bd7b4df7228d) Thanks [@chh-ay](https://github.com/chh-ay)! - The engine is built with link-time optimization. No API change, and formulas give the same results.
+
+- [#2142](https://github.com/chh-ay/sheetwrite/pull/2142) [`93d8bb3`](https://github.com/chh-ay/sheetwrite/commit/93d8bb33de4f97df0213b7a576d750f362abdaf0) Thanks [@chh-ay](https://github.com/chh-ay)! - One error no longer spoils a whole array, as in Excel:
+  
+  - `SORT`, `SORTBY`, `GROUPBY` and `PIVOTBY` sort errors after the other values, and empty cells last in both directions. Before, one error made the whole result that error, and empty cells sorted as 0.
+  - `MAP`, `BYROW`, `BYCOL`, `MAKEARRAY` and `SCAN` keep an error in its own cell: `MAP({1,0,2},LAMBDA(x,1/x))` is `1, #DIV/0!, 0.5`.
+  - `MAP` over arrays of different sizes is `#N/A` where one of them has no value.
+  - `SORT` takes a list of columns and a list of orders, as in `SORT(A1:C9,{1,2},{1,-1})`.
+
+- [#2287](https://github.com/chh-ay/sheetwrite/pull/2287) [`3b6525b`](https://github.com/chh-ay/sheetwrite/commit/3b6525bf897f78dc99ac47f1074fad028dacc1f1) Thanks [@chh-ay](https://github.com/chh-ay)! - Everyday functions read unusual arguments as Excel does:
+  
+  - `AND`, `OR` and `XOR` skip text written as an argument that isn't a logical value: `=OR(3,4,"abc")` is TRUE, not `#VALUE!`.
+  - `MODE`, `MODE.SNGL` and `MODE.MULT` skip written text and TRUE or FALSE. Of several values that are equally frequent, `MODE.SNGL` gives the first, not the smallest.
+  - The complex number functions read text without `i` or `j` as any number written as text: `=IMREAL("50%")` is 0.5, and dates and times work too. Empty text is `#NUM!`.
+  - The functions from the Analysis ToolPak refuse TRUE and FALSE: `=EDATE(TRUE,1)` is `#VALUE!`.
+  - `CUMPRINC` and `CUMIPMT` round a start such as 2.5 up, take a loan with a part of a period, and keep their digits at a high rate.
+  - `DB` accepts a period or a life below 1.
+  - `INDEX` selects a whole row or column for FALSE and for text such as `"50%"` that rounds down to 0.
+  - `LOOKUP` reads on past a result range that is shorter than its list.
+  - `=COUNTBLANK(#REF!)` is `#REF!`.
+
+- [#2237](https://github.com/chh-ay/sheetwrite/pull/2237) [`8df049f`](https://github.com/chh-ay/sheetwrite/commit/8df049fe78b408f37f16362da1eb6f9c094ec62c) Thanks [@chh-ay](https://github.com/chh-ay)! - `XLOOKUP` and `XMATCH` find exact matches several times faster when many formulas read one long, unsorted list.
+
+- [#2393](https://github.com/chh-ay/sheetwrite/pull/2393) [`75e644c`](https://github.com/chh-ay/sheetwrite/commit/75e644cda65c85dd62a29c97646f768379db7688) Thanks [@chh-ay](https://github.com/chh-ay)! - `MAP`, `SCAN`, `MAKEARRAY` and the other functions that call a `LAMBDA` for each value calculate faster.
+
+- [#2344](https://github.com/chh-ay/sheetwrite/pull/2344) [`defd2ef`](https://github.com/chh-ay/sheetwrite/commit/defd2ef736f30d92b210e66581e9e807dd71a9c7) Thanks [@chh-ay](https://github.com/chh-ay)! - Array formulas over a few cells are calculated faster. Conditions and arithmetic such as `=SUMPRODUCT((A1:A5=3)*B1:B5)` take about 20% less time, and functions of one value over a long range, such as `=SUM(LEN(A1:A1000))`, about 10% less.
+
+- [#2352](https://github.com/chh-ay/sheetwrite/pull/2352) [`a12749c`](https://github.com/chh-ay/sheetwrite/commit/a12749cabec2ff5de190ce85046cfcbbb2c36604) Thanks [@chh-ay](https://github.com/chh-ay)! - `VLOOKUP`, `HLOOKUP` and `XLOOKUP` take a little less time to calculate.
+
+- [#2326](https://github.com/chh-ay/sheetwrite/pull/2326) [`317f60f`](https://github.com/chh-ay/sheetwrite/commit/317f60f5776cca9dde88335bf71a8f91aad01e77) Thanks [@chh-ay](https://github.com/chh-ay)! - `UNIQUE` is faster over many different values: over 100,000 texts it takes about a third of the time, over 100,000 numbers about 20% less. Opening or pasting many different texts takes slightly less time.
+
+- [#2107](https://github.com/chh-ay/sheetwrite/pull/2107) [`a237d84`](https://github.com/chh-ay/sheetwrite/commit/a237d84f4d2070f0c8436d4d01cdbba4a9543416) Thanks [@chh-ay](https://github.com/chh-ay)! - `FILTERXML` reads an XPath expression with any number of `and`, `or`, `|`, `=`, `+` or `*` in a row. About 800 in one expression used to stop the engine: the workbook could not be used any more, and text functions failed in every other open workbook. Comparing two long lists of nodes in a condition is also faster and counts towards the work limit, so it ends in `#NUM!` instead of freezing the page.
+
+- [#2270](https://github.com/chh-ay/sheetwrite/pull/2270) [`7f3b1b8`](https://github.com/chh-ay/sheetwrite/commit/7f3b1b84981c23bda039ce2f43d13e35ec35792c) Thanks [@chh-ay](https://github.com/chh-ay)! - Find no longer misses very large and very small numbers, such as 1E+300 and 1E-300, in a column without a number format. It lost them a moment after the find bar opened.
+
+- [#2253](https://github.com/chh-ay/sheetwrite/pull/2253) [`16679b4`](https://github.com/chh-ay/sheetwrite/commit/16679b4675f4a7828bef2bbe567717d05fc1efcc) Thanks [@chh-ay](https://github.com/chh-ay)! - Find is right when a page has two grids. It could miss a number in a number format, or match the number behind a date: `1` in a cell that shows "January". The same happened after another grid on the same store closed its find bar, and after `releaseEngineMemory()`.
+
+- [#2142](https://github.com/chh-ay/sheetwrite/pull/2142) [`93d8bb3`](https://github.com/chh-ay/sheetwrite/commit/93d8bb33de4f97df0213b7a576d750f362abdaf0) Thanks [@chh-ay](https://github.com/chh-ay)! - `FORECAST.ETS` and its related functions decide as Excel does whether a timeline steps by calendar months, quarters and years or by days. More than four dates an even 30, 31, 90 or 183 days apart go by days, and a target far in the future gives a forecast instead of `#NUM!`. Calendar dates with a date some days off, a time of day or a missing month still go by the calendar. Dates too uneven to have a usual gap give `#NUM!`. `FORECAST.ETS.STAT` shows the same step as Excel for quarterly and half-yearly dates.
+
+- [#2142](https://github.com/chh-ay/sheetwrite/pull/2142) [`93d8bb3`](https://github.com/chh-ay/sheetwrite/commit/93d8bb33de4f97df0213b7a576d750f362abdaf0) Thanks [@chh-ay](https://github.com/chh-ay)! - When a `FORECAST.ETS` formula has more than one mistake, it shows the same error as Excel: `#VALUE!` for text that isn't a number, then `#N/A` for values and a timeline of different sizes, then `#NUM!` for an option out of range.
+
+- [#2161](https://github.com/chh-ay/sheetwrite/pull/2161) [`d844ff5`](https://github.com/chh-ay/sheetwrite/commit/d844ff5d8cceafc5636c0b1a7bf02bff04802837) Thanks [@chh-ay](https://github.com/chh-ay)! - `FORECAST.ETS`, `FORECAST.ETS.CONFINT` and `FORECAST.ETS.STAT` add several values on one date in the same order as Excel, so their averages and sums no longer differ from Excel in the last digits.
+
+- [#2230](https://github.com/chh-ay/sheetwrite/pull/2230) [`0358ba6`](https://github.com/chh-ay/sheetwrite/commit/0358ba65db51f2b4e588a0c76771de9380bd8ebc) Thanks [@chh-ay](https://github.com/chh-ay)! - `FORECAST.ETS` and its related functions find the season of up to 2,048 dates in about half the time.
+
+- [#2420](https://github.com/chh-ay/sheetwrite/pull/2420) [`6b942bf`](https://github.com/chh-ay/sheetwrite/commit/6b942bf0be322e961aeb504ebf192bba82c60d95) Thanks [@chh-ay](https://github.com/chh-ay)! - Dates in Japanese, Chinese and Korean workbooks stay dates. Excel saves some of their formats only as a number (27 to 36 and 50 to 58). Sheetwrite showed such a date as a plain number and lost its format when it saved the file. Now it shows the date as English Excel does, and a cell keeps the number of its format. The import warns about a number that has no format, and keeps it, too.
+  
+  If something in the hidden sheet with Sheetwrite's own data can't be read, only that entry is left out, and a warning names it. Before, one such entry lost everything in that sheet: the headers and keys of the columns, their languages, protected ranges and dashboards. A warning about lost protection always comes, also after the 64 that an import gives at most, and says in `lost` what is affected.
+  
+  Validation rules that Excel's format can't hold come back from that sheet when Sheetwrite opens the file again: checkboxes, lists that also take other values, and lists of more than 255 characters. If another program has saved the file in between, the long lists are left out and named in a warning, because their cells may have moved. A rule that somebody deleted in Excel stays deleted, and a file no longer fails to open because a protected range ends below its last row.
+  
+  After another program has saved the file, Sheetwrite takes more care with its own data. Notes, links, conditional formats and row groups that were all deleted there no longer come back. The columns of a table find their IDs by name, so a relationship in the data model still joins the right columns when a column was inserted or moved. Protected ranges stay on the cells they had, also in a sheet that Excel protects itself, and a warning names them, because the cells may have moved.
+
+- [#2194](https://github.com/chh-ay/sheetwrite/pull/2194) [`24dcd2b`](https://github.com/chh-ay/sheetwrite/commit/24dcd2b76203adfa2f479a7c7a8aa56729a549c3) Thanks [@chh-ay](https://github.com/chh-ay)! - A chain of formulas can be as long as the sheet. In a running balance, `=B1+A2` copied down, every row past 256 used to show `#NUM!`. This includes chains through `OFFSET` and `INDIRECT`.
+  
+  A formula can name its own cell as the first argument of `OFFSET`, as in Excel. A running balance written as `=OFFSET(B2,-1,0)+A2` in B2 used to count as a circular reference and show 0.
+
+- [#2162](https://github.com/chh-ay/sheetwrite/pull/2162) [`decbec3`](https://github.com/chh-ay/sheetwrite/commit/decbec30aba955af8858061de6d816906eabb841) Thanks [@chh-ay](https://github.com/chh-ay)! - A formula that is calculated before the code of its functions has loaded in the browser now always gets its value once the code is there. `=IFERROR(AGGREGATE(18,4,A1:A9,0.5),"none")` could stay at `none`, and `=AGGREGATE(18,4,A1:A9,0.5)` or `=LAMBDA(x,x*{1;2})(3)` at `#GETTING_DATA`. While it waits, a formula shows `#GETTING_DATA`; `IFERROR` and `ISERROR` no longer take that for an error of the formula.
+
+- [#2190](https://github.com/chh-ay/sheetwrite/pull/2190) [`c5cc8fb`](https://github.com/chh-ay/sheetwrite/commit/c5cc8fb42162613cd163a71b2ffbd885eb291860) Thanks [@chh-ay](https://github.com/chh-ay)! - On a sheet with `datasourceStorage: { mode: "paged" }`, a formula that reads rows still loading shows `#GETTING_DATA` until they arrive, also when it handles errors. With half of `A1:A10` loaded, `=IFERROR(SUM(A1:A10),0)` showed 0, and `=IF(ISERROR(A8),"missing","ok")` showed "missing" for a row that was on its way. `ISBLANK`, `ISNUMBER`, `TYPE` and `CELL` wait in the same way. In dense storage, formulas still calculate with the rows that are there.
+
+- [#2190](https://github.com/chh-ay/sheetwrite/pull/2190) [`c5cc8fb`](https://github.com/chh-ay/sheetwrite/commit/c5cc8fb42162613cd163a71b2ffbd885eb291860) Thanks [@chh-ay](https://github.com/chh-ay)! - A `#GETTING_DATA` that a file holds as a value is an ordinary error again, as in Excel, also when other formulas pass it on: with `=A1` in B1, `=IFERROR(B1,"x")` shows `x` instead of loading forever. And a formula that reads a cell of a page that isn't loaded yet waits for it: `=IFERROR(Data!A6,0)` used to show 0 until the page arrived.
+
+- [#2440](https://github.com/chh-ay/sheetwrite/pull/2440) [`2849ac5`](https://github.com/chh-ay/sheetwrite/commit/2849ac5dc475ec8c364992b623511cc0de743938) Thanks [@chh-ay](https://github.com/chh-ay)! - An error from the function in `GROUPBY` or `PIVOTBY` stays in its own group. `=GROUPBY(A1:A9,B1:B9,LAMBDA(v,FILTER(v,v>99)))` was a single `#CALC!`; now each group without a match shows it and the others show their value. A function that returns an array, such as `LAMBDA(v,TAKE(v,1))`, gives `#VALUE!` in its groups, as in Excel.
+  
+  `=EXPAND(A1:B3,D9)` with an empty D9 is `#VALUE!`, as in Excel, because an empty cell is a size of 0. Only a size left out keeps the array's own.
+  
+  `=COUNT(XLOOKUP(2,A1:A3,D1:D3&""))` counts the found text when it's a number, as in Excel. It gave 0.
+
+- [#2201](https://github.com/chh-ay/sheetwrite/pull/2201) [`27742d1`](https://github.com/chh-ay/sheetwrite/commit/27742d1a52dac9f612f937574237b57faf76fd80) Thanks [@chh-ay](https://github.com/chh-ay)! - `NETWORKDAYS`, `NETWORKDAYS.INTL`, `WORKDAY` and `WORKDAY.INTL` give `#VALUE!` when a holiday is `TRUE`, `FALSE` or an empty text, as Excel does. They left such an entry out and showed a number.
+  
+  `WORKDAY` and `WORKDAY.INTL` round a fraction of a day down, so `=WORKDAY(45000,-0.5)` is one workday back, and a move of zero days returns the start date even when a holiday is `TRUE` or text.
+
+- [#2402](https://github.com/chh-ay/sheetwrite/pull/2402) [`9d1e742`](https://github.com/chh-ay/sheetwrite/commit/9d1e7420f8f51d8960d39025974015002911ff09) Thanks [@chh-ay](https://github.com/chh-ay)! - A `LAMBDA` that calls itself through many nested array functions gives `#NUM!` when it goes too deep. With `LET`, `XLOOKUP`, `VLOOKUP`, `LOOKUP`, `SUMPRODUCT`, `AGGREGATE` or `MODE` nested eight times, it could overflow the browser's stack, and then no cell calculated any more.
+  
+  Such formulas reach `#NUM!` a little earlier: with eight nested `VSTACK` after 48 calls instead of 60. A plain recursion goes as deep as before, for example 226 calls of a `LAMBDA` with one parameter.
+
+- [#2201](https://github.com/chh-ay/sheetwrite/pull/2201) [`27742d1`](https://github.com/chh-ay/sheetwrite/commit/27742d1a52dac9f612f937574237b57faf76fd80) Thanks [@chh-ay](https://github.com/chh-ay)! - `HYPGEOM.DIST` answers at once for any population: `=HYPGEOM.DIST(1E7,2E7,2E7,4E7,TRUE)` took seconds, and larger ones took much longer and gave a wrong number. It also keeps more exact digits, and gives 0 or 1 for more successes than the sample can hold, as Excel does, not `#NUM!`.
+  
+  `REGEXTEST`, `REGEXEXTRACT` and `REGEXREPLACE` can't freeze the page any more. A pattern that would take too long is `#VALUE!`, as in Excel, and all patterns of one recalculation share a limit of a few seconds. Repeats up to `a{65535}` work. `$` also matches before the line break that ends a text, and lines may end with a carriage return, both as in Excel. A few constructs that Excel reads differently, such as `\b{start}`, `(?R)` and `a**`, are now `#VALUE!` instead of a wrong match.
+
+- [#2398](https://github.com/chh-ay/sheetwrite/pull/2398) [`2f3cddb`](https://github.com/chh-ay/sheetwrite/commit/2f3cddb3a1582e00192d7cd82b845fd1ab13f6e2) Thanks [@chh-ay](https://github.com/chh-ay)! - A `LET` that gives a range or an array a name and ends in one value works inside `MAP`, `BYROW`, `BYCOL`, `SCAN`, `REDUCE` and `MAKEARRAY`, as an argument of `VSTACK`, and behind a defined name: `=MAP(A1:A3,LAMBDA(a,LET(prices,B1:B9,SUM(prices)*a)))`. Before, it gave `#VALUE!`. The same goes for a name of an empty cell that the `LET` doesn't use.
+  
+  `REDUCE` goes on after a step that fails with an error, also when the step works with arrays, so a later step can recover with `IFERROR`.
+
+- [#2172](https://github.com/chh-ay/sheetwrite/pull/2172) [`cf1daa5`](https://github.com/chh-ay/sheetwrite/commit/cf1daa52ffc759503f84e855da0ac499793f56c3) Thanks [@chh-ay](https://github.com/chh-ay)! - `LET` calculates each name once, as Excel does:
+  
+  - A `LET` inside a `LAMBDA` that is itself inside a `LET` kept the values of the first call: `LET(k,1,MAP({1,2,3},LAMBDA(n,LET(s,n*2,s+s))))` was 4, 4, 4 instead of 4, 8, 12, without an error.
+  - An array bound to a name is no longer calculated again at every use, so formulas that read it inside a `LAMBDA` are many times faster.
+  - Names that use an earlier name twice, step after step, no longer end in `#NUM!` after 14 steps, also in a `LET` inside another one.
+
+- [#2201](https://github.com/chh-ay/sheetwrite/pull/2201) [`27742d1`](https://github.com/chh-ay/sheetwrite/commit/27742d1a52dac9f612f937574237b57faf76fd80) Thanks [@chh-ay](https://github.com/chh-ay)! - A list or a range as a position of `INDEX` gives one result for each element, as in Excel: `=INDEX(A1:B9,{1;3},2)` returns two values, and `=INDEX(SORT(A1:B9,2,-1),SEQUENCE(3),{1,2})` the first three rows of the sorted table. Before, only the first element counted. `INDEX` of several rows and columns without a column is `#REF!` instead of `#VALUE!`.
+  
+  A list as a count of `TAKE`, `DROP` or `TRIMRANGE` no longer counts as its first number. As in Excel, `=DROP(A1:B6,{0},1)` is `#VALUE!`, and `=TAKE({1,2;3,4},{1;2})` gives the first value of each result.
+
+- [#2230](https://github.com/chh-ay/sheetwrite/pull/2230) [`0358ba6`](https://github.com/chh-ay/sheetwrite/commit/0358ba65db51f2b4e588a0c76771de9380bd8ebc) Thanks [@chh-ay](https://github.com/chh-ay)! - A formula can no longer make a workbook unreadable by calling a value thousands of times, as in `=LAMBDA(x,x)()()()…`. It ended with "Maximum call stack size exceeded", and every later read of the workbook failed. More than 64 calls in a row are now refused, like functions nested more than 64 levels deep, and the cell shows `#VALUE!`.
+  
+  A long measure could close the workbook, from about 175 added terms, and so could 32 measures that use one another with a few additions each. They now calculate, however many terms they add. Only a measure nested too deep is refused, with `#VALUE!`. A calculated pivot field nested too deep closed the workbook as well; it can now nest 64 levels, like a formula in a cell, and shows `#NAME?` beyond that. It can also have more than 128 operators in a row.
+
+- [#2190](https://github.com/chh-ay/sheetwrite/pull/2190) [`c5cc8fb`](https://github.com/chh-ay/sheetwrite/commit/c5cc8fb42162613cd163a71b2ffbd885eb291860) Thanks [@chh-ay](https://github.com/chh-ay)! - Formulas can hold as many operators in a row as Excel allows. `=1+1+1+…` with 4,096 terms used to stop the engine, so the workbook could not be used any more, and more than 256 terms gave `#NUM!`. The same goes for `&`, `*`, `/`, `^`, signs (`---1`) and percent signs (`1%%%`). Two comparisons in a row (`=1=1=1`) and a repeated `@` are accepted, as in Excel.
+
+- [#2384](https://github.com/chh-ay/sheetwrite/pull/2384) [`2e805b2`](https://github.com/chh-ay/sheetwrite/commit/2e805b2952ba987580c3089352c949b9f9637a06) Thanks [@chh-ay](https://github.com/chh-ay)! - A conditional format with a formula of up to 8,192 characters now applies in any script. The engine counted bytes, so a long formula with accents or Chinese, Japanese or Korean text was saved but never applied.
+
+- [#2112](https://github.com/chh-ay/sheetwrite/pull/2112) [`d97b807`](https://github.com/chh-ay/sheetwrite/commit/d97b8075792948edec62b5cfaed301beb6c53cf3) Thanks [@chh-ay](https://github.com/chh-ay)! - Find a match below an error. `MATCH`, `XMATCH`, `VLOOKUP`, `HLOOKUP`, `LOOKUP` and `XLOOKUP` returned the first error they met in the list instead of passing over it, and matched an empty cell when looking for `0`, `FALSE` or `""`. Both now work as in Excel, and so do approximate and binary searches of lists that hold mixed types or aren't sorted.
+
+- [#2201](https://github.com/chh-ay/sheetwrite/pull/2201) [`27742d1`](https://github.com/chh-ay/sheetwrite/commit/27742d1a52dac9f612f937574237b57faf76fd80) Thanks [@chh-ay](https://github.com/chh-ay)! - `VLOOKUP` and `HLOOKUP` with an array of column or row numbers match Excel: a missing key, or a number the table doesn't have, gives one error for the whole call, and with several keys only the first number counts, so `=SUM(VLOOKUP({4;8},A1:B6,{1,2},FALSE))` no longer adds cells that Excel leaves out.
+  
+  `XMATCH`, `LOOKUP` and `XLOOKUP` accept a calculated value as their list, as in `=XMATCH(5,SUM(A5))`, which gave `#VALUE!`. `COUNT` and `COUNTA` treat an array that fails as a whole as one error.
+
+- [#2270](https://github.com/chh-ay/sheetwrite/pull/2270) [`7f3b1b8`](https://github.com/chh-ay/sheetwrite/commit/7f3b1b84981c23bda039ce2f43d13e35ec35792c) Thanks [@chh-ay](https://github.com/chh-ay)! - Lookups in a list of formulas, such as `=IF(B1="","",B1)`, are as fast as in a list of values when several formulas read the list: `MATCH`, `XMATCH`, `VLOOKUP`, `HLOOKUP`, `XLOOKUP`, and `COUNTIF`, `SUMIF` and their relatives. 4,000 lookups in 4,000 such rows took about a second after each edit of the list, and take a few milliseconds now.
+
+- [#2329](https://github.com/chh-ay/sheetwrite/pull/2329) [`a4b7f73`](https://github.com/chh-ay/sheetwrite/commit/a4b7f7384a2ab01ce0e01d4003b7eecd32177e55) Thanks [@chh-ay](https://github.com/chh-ay)! - Fewer things stop an array formula from spilling, and changes to notes, links, merged cells and protected ranges are faster:
+  
+  - Data validation and protected ranges no longer stop an array formula from spilling. Both showed `#SPILL!`, where Excel shows the values.
+  - An array formula in a merged cell shows `#SPILL!` now, as in Excel.
+  - Adding many notes, links, merged cells or protected ranges one after the other no longer gets slower with each one.
+  - A new merge calculates only the array formulas again that it touches, not every formula of its sheet.
+
+- [#2254](https://github.com/chh-ay/sheetwrite/pull/2254) [`4844c57`](https://github.com/chh-ay/sheetwrite/commit/4844c57c24a4d6e318028d530df8ccf2b9415fd4) Thanks [@chh-ay](https://github.com/chh-ay)! - A wide sheet with few cells opens at once and takes little memory. An `.xlsx` file with a full first row and one cell in row 1,200 took 13 seconds and 1 GB; it now takes under a second and about 200 MB.
+
+- [#2400](https://github.com/chh-ay/sheetwrite/pull/2400) [`d80761c`](https://github.com/chh-ay/sheetwrite/commit/d80761cb3308406486de74d40bdc1027286f6fcf) Thanks [@chh-ay](https://github.com/chh-ay)! - Formulas that gave a wrong result without an error:
+  
+  - `LET` with another `LET` inside the function of its first value: `=LET(a,SUM(LET(b,1,b)),a+a)` is 2. It was `#NAME?`.
+  - `FORECAST.ETS`, `FORECAST.ETS.SEASONALITY` and `FORECAST.ETS.STAT` over a timeline of more than four billion steps give `#NUM!`. They gave 0 or a number.
+  - Two texts that differ only in the last of more than 256 accents on one letter are no longer equal.
+  - `$LAMBDA_CALL`, a name of our own, could be typed as a function. It is `#NAME?` now.
+
+- [#2325](https://github.com/chh-ay/sheetwrite/pull/2325) [`b830166`](https://github.com/chh-ay/sheetwrite/commit/b83016604864ad8185a95e0695775f3c32f8a3a2) Thanks [@chh-ay](https://github.com/chh-ay)! - Measures over a large data model table no longer slow down when several of its columns hold only small whole numbers. `SUMX(FILTER(…),CALCULATE(…))` over 100,000 rows of eight such columns could take many seconds, and is now as fast as with any other numbers.
+
+- [#2190](https://github.com/chh-ay/sheetwrite/pull/2190) [`c5cc8fb`](https://github.com/chh-ay/sheetwrite/commit/c5cc8fb42162613cd163a71b2ffbd885eb291860) Thanks [@chh-ay](https://github.com/chh-ay)! - - A cell that blocks a spill can be cut or dragged away. `=SEQUENCE(5)` in A1 with a value in A3 shows `#SPILL!`; moving A3 to D3 was refused, and now A1 spills, as in Excel.
+  - When another client sorts rows, or moves rows, columns or cells, in a sheet that is still loading, the rows that are not loaded here stay "loading" and are requested again. They used to turn into blank cells, which the next sort here could save over your data.
+  - `moveCells` on the engine checks its limit of unsaved cells for both blocks before it changes anything.
+
+- [#2222](https://github.com/chh-ay/sheetwrite/pull/2222) [`fb4b415`](https://github.com/chh-ay/sheetwrite/commit/fb4b415484dd3ed4bbecdb969e6f7f3ff15a126b) Thanks [@chh-ay](https://github.com/chh-ay)! - - Defined names can no longer stop the engine. A chain of about 2,500 names that each used the next, or fewer names with deeply nested formulas, ended with "Maximum call stack size exceeded". The formula that reads such a chain now shows `#NUM!`. The same holds for about 250 names that each use the one before inside `VSTACK`, `HSTACK`, `TOCOL`, `LINEST`, `FREQUENCY` or `GROUPBY`.
+  - Several hundred names that each use the one defined after it load at once. 600 of them took half a minute.
+  - A spill shrinks with the defined name it reads. When a name changed from three cells to one, `=Values` kept showing the other two values.
+  - `store.circularReferences()` also lists loops that only `OFFSET` or `INDIRECT` closes, so the warning and the status bar show them.
+  - `OFFSET` can start from a name for cells that hold the formula itself, as in Excel. `=SUM(OFFSET(Own,0,-2,1,1))`, where `Own` is the formula's cell, counted as a circular reference and showed 0.
+  - `=OFFSET(G4,0,0,4)` in G4 is a circular reference and shows 0, as in Excel, also when a filled cell would block its spill. It showed `#SPILL!`.
+
+- [#2252](https://github.com/chh-ay/sheetwrite/pull/2252) [`659d835`](https://github.com/chh-ay/sheetwrite/commit/659d8355b04849017bc5c5bffcf8612129437a41) Thanks [@chh-ay](https://github.com/chh-ay)! - A defined name with a `LAMBDA` that calls itself more than once and uses `OFFSET` or `INDIRECT` no longer freezes the page. With `Fib` defined as `=LAMBDA(n,IF(n<3,1,Fib(n-1)+Fib(n-2)+0*OFFSET($A$1,0,0)))`, `=Fib(15)` ran for minutes and is now 610 at once.
+
+- [#2326](https://github.com/chh-ay/sheetwrite/pull/2326) [`317f60f`](https://github.com/chh-ay/sheetwrite/commit/317f60f5776cca9dde88335bf71a8f91aad01e77) Thanks [@chh-ay](https://github.com/chh-ay)! - A formula from an older Excel with a name for several cells gives the same result as in Excel. `=Prices`, with `Prices` as `A1:A5`, takes the cell in its own row, and `#VALUE!` in a row without one; before, it filled the cells below it or gave `#SPILL!`. Sheetwrite shows such a formula as Excel does, `=@Prices`. A name for an array such as `{1,2}` gives one value in the same way. `=SUM(Prices)`, array formulas and formulas that Excel marks as dynamic stay as they are.
+
+- [#2387](https://github.com/chh-ay/sheetwrite/pull/2387) [`33df0b0`](https://github.com/chh-ay/sheetwrite/commit/33df0b02d5d4a2292699c7cde91b9419eccc4f82) Thanks [@chh-ay](https://github.com/chh-ay)! - `TEXT` and cells show rarer number formats as Excel does:
+  
+  - A `#` behind a `0` shows nothing without a digit: 0.5 with `0##` is `01`, where it was `001`. Group commas count their places across text: 1234567.891 with `0"x"#,##0` is `1,23x4,568`.
+  - A comma after text is text, and it groups or scales only directly behind a digit. With an exponent, commas and `%` scale nothing: 12.3 with `0E+0,` is `1E+1`, where it was `1E-2`.
+  - Fractions take text around the slash, `%`, and digits behind them: 0.5 with `?"x"/?` is `1x/2`. A number too large for the denominator of `?/100` is `#VALUE!`. With digits behind a written denominator, as in `?/8 0`, Excel finds the fraction freely, and so do we: 1/12 is `1/8 20`.
+  - The number under a fraction can stand behind text: 2.75 with `0/[$€-407]10` is a fraction over 10. A fraction of zero takes the room of `0/1`, and none with `# #/#`: 5 is `5`, where it had four spaces behind it. A denominator with `0` keeps its places: 0.5 with `#/0#?0` is `1/020`.
+  - An empty `?` in front of a group comma makes that a space, too, so numbers with `??,???` stand in line.
+  - `.0` shows the fraction of a second behind any unit of a date or time, so 45000.123 with `h:mm.0` is `2:57.2`, where it was `2:57.0`.
+  - With `[h]`, `[m]` or `[s]`, the largest unit counts on wherever it stands: 1.5 with `[h]h` is `3636`. Behind another unit it shows the number that Excel shows there, which isn't the hours: 45000.123 with `d [h]` is `15 184`.
+  - `b` is the Buddhist year, `aaa` the name of the day, and `A/P` works alone.
+  - A condition that no section meets is `#VALUE!` with `General` or a text section, as in `[>=100]General`.
+  - `AM/PM` changes only the last hour before it, and each fraction of a second has its own digits. Seconds or minutes in front of `[s]` or `[m]`, as in `ss [s]`, are `#VALUE!`.
+  - The formula bar and CSV files treat a cell as a date, a time or a percentage whenever its format makes it one, also with `mmmm`, `aaa`, `e`, `0.0%_)` or `0%" of all"`. Before, they showed such a cell's plain number.
+
+- [#2207](https://github.com/chh-ay/sheetwrite/pull/2207) [`440d060`](https://github.com/chh-ay/sheetwrite/commit/440d060b2568e80f2ad1308ccb3ac5bf78df869f) Thanks [@chh-ay](https://github.com/chh-ay)! - `TEXT`, and Find in formatted cells, show more number formats as Excel does:
+  
+  - With three sections and a condition in the first, the second takes the negative numbers and the third the rest: 4 in `[>=100]0;-0;0.0` is `4.0`.
+  - `TEXT` answers `#VALUE!` for more codes that Excel refuses, such as `#,##0 /` or a condition in the third section.
+  - `mm` after an hour means minutes even with a weekday or text in between: `TEXT(A1,"h ddd mm")`. After a second it does when the minutes aren't shown yet.
+  - `e` in a date format is the year, and `AM/PM` works on its own.
+  - A negative number in a date format is an error in every section. Elapsed times such as `[h]` still take it.
+  - A first section without a condition takes only numbers above zero when the second one has a condition: `0;[>=100]0.0`. A number that no section takes is an error.
+  - `0.` writes its decimal point, and `[<0]0` shows a negative number without its sign.
+  - Fractions use every digit of the number, `0 0/0` shows 1 as `1 0/1`, and one without a whole-number part ends at Excel's largest numerator: `TEXT(3E9,"?/?")` is an error.
+
+- [#2145](https://github.com/chh-ay/sheetwrite/pull/2145) [`93366a5`](https://github.com/chh-ay/sheetwrite/commit/93366a5caaf039a0b7980ccc8e6aa911d859e35a) Thanks [@chh-ay](https://github.com/chh-ay)! - `OFFSET` accepts a negative height or width, as Excel does: `=SUM(OFFSET(A10,0,0,-3))` adds the three cells that end at A10. It used to give `#VALUE!`. A height or width of 0 now gives `#REF!`, also as in Excel.
+
+- [#2190](https://github.com/chh-ay/sheetwrite/pull/2190) [`c5cc8fb`](https://github.com/chh-ay/sheetwrite/commit/c5cc8fb42162613cd163a71b2ffbd885eb291860) Thanks [@chh-ay](https://github.com/chh-ay)! - Read array constants in imported XLSX formulas as Excel does. `=SUM(COUNTIF(A1:A9,{4,6}))` from a workbook without dynamic arrays was imported as `=SUM(COUNTIF(A1:A9,@{4,6}))`. It counted only the 4s and showed no error. The same happened with `SUMIF`, `LARGE` and every other function around an array constant inside `SUM`. Workbooks that you imported before this version keep the wrong `@`: import the XLSX file again, or delete the `@` before the `{`.
+
+- [#2377](https://github.com/chh-ay/sheetwrite/pull/2377) [`65257be`](https://github.com/chh-ay/sheetwrite/commit/65257bea2e25eeec6072a20af8319fdc81b4cdd2) Thanks [@chh-ay](https://github.com/chh-ay)! - A formula keeps its spill when formulas with a one-cell range such as `=A1:A1*2` and `=B8:B8*2` were typed before it. `=E7:F10*2` showed `#VALUE!` then, and in the opposite order the one-cell formulas could spill.
+
+- [#2422](https://github.com/chh-ay/sheetwrite/pull/2422) [`755b9b1`](https://github.com/chh-ay/sheetwrite/commit/755b9b1a9e82c2de88956bb9d5aca61b3ff4b22e) Thanks [@chh-ay](https://github.com/chh-ay)! - Formulas that could give an array but end in one value, or fail, give the same results as in Excel in more places:
+  
+  - `TYPE` looks at the result and not at how the formula is written: `=TYPE(LET(p,A1:A3,SUM(p)))` is 1 and not 64.
+  - An error in place of an array is the result of the whole function: `=ROWS(VSTACK(IF(TRUE,NA(),A1:A3),1))` is `#N/A` and not 2.
+  - A `LAMBDA` can handle an argument that fails: `=LAMBDA(x,IFERROR(x,0))(FILTER(A1:A3,A1:A3>99))` is 0 and not `#CALC!`.
+
+- [#2358](https://github.com/chh-ay/sheetwrite/pull/2358) [`9cd855b`](https://github.com/chh-ay/sheetwrite/commit/9cd855bce11ae02231561ff461b9161aa3836ce7) Thanks [@chh-ay](https://github.com/chh-ay)! - Text of an Excel file in the theme's black takes the grid's own text color, unless its cell has a fill, so it can be read on a dark grid.
+
+- [#2397](https://github.com/chh-ay/sheetwrite/pull/2397) [`0dac100`](https://github.com/chh-ay/sheetwrite/commit/0dac100ae8ad8737e90e55b3bbff8290b6ed577f) Thanks [@chh-ay](https://github.com/chh-ay)! - A number typed over a cell in a percent format is a percentage, as in Excel: `7` is 7%, where it was 700%. The editor adds the `%` behind the caret with the first digit, so you see it before Enter. `0.5` is 0.5%, and `.5` stays 50%, also as in Excel. A pasted `7`, or one typed after F2 or in the formula bar, still means 700%.
+  
+  In a cell with a number format, `1/2%` is read as half a percent.
+
+- [#2162](https://github.com/chh-ay/sheetwrite/pull/2162) [`decbec3`](https://github.com/chh-ay/sheetwrite/commit/decbec30aba955af8858061de6d816906eabb841) Thanks [@chh-ay](https://github.com/chh-ay)! - Pivot tables order "(blank)" and pick Top 10 items as Excel does, and an edited pivot shows the same as a new one. "(blank)" is first when a field is sorted Z to A, and follows its value in a sort by value; Running Total and Difference From count in the order shown. Top 10 by items keeps every item tied with the last one. The caption of a report filter changes with the filter. Editing a source row in the same change as a filter could stop the engine, and the source of a pivot with a Top 10 filter used more memory with every edit.
+
+- [#2169](https://github.com/chh-ay/sheetwrite/pull/2169) [`d629143`](https://github.com/chh-ay/sheetwrite/commit/d629143a4d6cc3dbcf7db18e5ed99caa1744a73d) Thanks [@chh-ay](https://github.com/chh-ay)! - A pivot table with a report filter and no row field no longer stops the engine. That also happened when the source column of the only row field was deleted. Pivots without a row field have Excel's layout: with a column field and one value, the value's name is beside the numbers and the last column is "Grand Total"; with only a column field, the item names show without an empty row below. `getPivotResult` also returns `reportCols`, the columns of the report below its filter rows, because those rows can be wider.
+
+- [#2303](https://github.com/chh-ay/sheetwrite/pull/2303) [`6611e20`](https://github.com/chh-ay/sheetwrite/commit/6611e20c912951da6021b08b6c11d0cbd11ca65e) Thanks [@chh-ay](https://github.com/chh-ay)! - Powers give Excel's results: `=0^0` is `#NUM!` instead of 1, and an odd root of a negative number calculates, so `=(-8)^(1/3)` is -2 instead of `#NUM!`. `POWER` follows the same rule.
+  
+  An empty cell counts as 0 in `IMPRODUCT`, so the product of a range of empty cells is 0 instead of 1.
+
+- [#2135](https://github.com/chh-ay/sheetwrite/pull/2135) [`5e99a9b`](https://github.com/chh-ay/sheetwrite/commit/5e99a9b1d463b6f2c987510b41bb3ba51facae26) Thanks [@chh-ay](https://github.com/chh-ay)! - `PREVIOUSYEAR` and `NEXTYEAR` accept a year end inside a month, as Excel does. With `"7/20"`, the previous year now runs from July 21 through July 20; it used to run from July 1 through June 30.
+
+- [#2390](https://github.com/chh-ay/sheetwrite/pull/2390) [`b5797f7`](https://github.com/chh-ay/sheetwrite/commit/b5797f79fda78362cfbb3d81a60f72218ca880e9) Thanks [@chh-ay](https://github.com/chh-ay)! - Queries run faster: over 10,000 and 100,000 rows, joins and groups take about a quarter less time, and filters 13% less. The WebAssembly file of `@sheetwrite/queries` is 12 KB larger, compressed.
+  
+  `@sheetwrite/queries` now takes the same queries that a workbook can save, also when you run them without a workbook. What was allowed only there is refused:
+  
+  | | Before | Now |
+  | --- | --- | --- |
+  | Conditions inside one another | 64 levels | 48 levels |
+  | Id or name of a column | any length | 1 to 255 characters |
+  | Text to compare with | any length | 32,767 characters, as many as a cell holds |
+  | Columns of a source | any number | 1 to 16,384 |
+  | Half an emoji in a name or a text, as after a `slice` in the middle of it | found nothing | refused |
+  | A count of rows that also names a column, written as Power Query | wrote a query that Excel can't run | refused, as when you run it |
+  
+  - **Power Query import:** a query whose web address holds a user name or a password, or is longer than 255 characters, stays text and is listed as unsupported. A workbook could not save it.
+  - A definition that is not valid fails with the diagnostic `definition`, also for a CSV delimiter, which had `csv-options`. A column id or name that is not allowed fails with `column-name`.
+
+- [#2201](https://github.com/chh-ay/sheetwrite/pull/2201) [`27742d1`](https://github.com/chh-ay/sheetwrite/commit/27742d1a52dac9f612f937574237b57faf76fd80) Thanks [@chh-ay](https://github.com/chh-ay)! - `FORECAST`, `FORECAST.LINEAR`, `SLOPE`, `INTERCEPT`, `PEARSON`, `RSQ` and `STEYX` show the same error as Excel when a formula has more than one mistake, and `#VALUE!` for an empty list. `FORECAST` with an empty first argument forecasts for 0. `COUNT` and `COUNTA` no longer show an error when an array function inside them fails.
+
+- [#2201](https://github.com/chh-ay/sheetwrite/pull/2201) [`27742d1`](https://github.com/chh-ay/sheetwrite/commit/27742d1a52dac9f612f937574237b57faf76fd80) Thanks [@chh-ay](https://github.com/chh-ay)! - `FORECAST`, `FORECAST.LINEAR`, `SLOPE`, `INTERCEPT`, `PEARSON`, `RSQ` and `STEYX` match Excel to the last digit.
+
+- [#2298](https://github.com/chh-ay/sheetwrite/pull/2298) [`4b27b1b`](https://github.com/chh-ay/sheetwrite/commit/4b27b1b5932528141f2365d90a3f1ae16cb43185) Thanks [@chh-ay](https://github.com/chh-ay)! - Conditional formats know the date in every workbook. A rule such as `=A1<TODAY()` for overdue dates, and the rules "Yesterday", "Today" and "Last 7 days", marked nothing unless some cell also had a formula with `TODAY()`, `NOW()` or another function that recalculates on its own. The date also moves on with each edit, your own or another person's, so a workbook that stays open past midnight shows the new day after the next change.
+
+- [#2346](https://github.com/chh-ay/sheetwrite/pull/2346) [`ce1cd90`](https://github.com/chh-ay/sheetwrite/commit/ce1cd90503750fb25da6d5de7c150e9dace95de5) Thanks [@chh-ay](https://github.com/chh-ay)! - The engines are built with Rust 1.101.0 (was 1.100.1). No API change, and formulas give the same results.
+
+- [#2230](https://github.com/chh-ay/sheetwrite/pull/2230) [`0358ba6`](https://github.com/chh-ay/sheetwrite/commit/0358ba65db51f2b4e588a0c76771de9380bd8ebc) Thanks [@chh-ay](https://github.com/chh-ay)! - **Rows from a server:** after someone inserted rows and then sorted or cut cells across them, the changed cells counted as unsaved forever, even once the server had confirmed the edit. They stayed in memory and used up the limit for unsaved cells. They now count as saved.
+
+- [#2367](https://github.com/chh-ay/sheetwrite/pull/2367) [`f83a95b`](https://github.com/chh-ay/sheetwrite/commit/f83a95b69940791acc1f9dc942229f64b32d7577) Thanks [@chh-ay](https://github.com/chh-ay)! - Whole columns in `LET`, `LAMBDA` and `BYCOL` calculate in time with their data. `=LET(r,A:A*1,SUM(r)+MAX(r))` over 1,000 rows takes less than a millisecond instead of 30, and 3 MB instead of 44. `=LET(r,A:A*1,TAKE(SORT(r),2))` and `=BYCOL(A:B,LAMBDA(c,ROWS(UNIQUE(c))))` give their result instead of `#NUM!`. `BYROW` over 5 to 40 rows takes 12 to 18% less time.
+
+- [#2303](https://github.com/chh-ay/sheetwrite/pull/2303) [`6611e20`](https://github.com/chh-ay/sheetwrite/commit/6611e20c912951da6021b08b6c11d0cbd11ca65e) Thanks [@chh-ay](https://github.com/chh-ay)! - `COUNTIF`, `COUNTIFS`, `SUMIF` and `SUMIFS` with a number as the criterion recalculate faster over short ranges. Which numbers count as equal at 15 digits is now worked out only when a cell comes that close. Numbers below 1E-294 equal themselves: `=COUNTIF(A1:A3,4E-308)` could show 0 although a cell held that number.
+
+- [#2298](https://github.com/chh-ay/sheetwrite/pull/2298) [`4b27b1b`](https://github.com/chh-ay/sheetwrite/commit/4b27b1b5932528141f2365d90a3f1ae16cb43185) Thanks [@chh-ay](https://github.com/chh-ay)! - Formulas beside spilled arrays always show the current value:
+  
+  - A formula that reads an array showing `#SPILL!` follows it when the array gets room or loses it. It could keep the old value after an edit, after undo and after opening the workbook.
+  - Arrays whose size depends on the cells of other arrays, also through `OFFSET` and `INDIRECT`, are right after one calculation. Some showed old values or `#VALUE!` until the next edit. An edit in 2,000 rows of such arrays takes milliseconds instead of tenths of a second.
+  - In a circular reference through the cells of an array, the array keeps its values and the formula that closes the loop shows 0, as in Excel. With iterative calculation on, such a loop iterates.
+
+- [#2278](https://github.com/chh-ay/sheetwrite/pull/2278) [`e850ab4`](https://github.com/chh-ay/sheetwrite/commit/e850ab42f217648ed01037b05ff9a6d0741687f9) Thanks [@chh-ay](https://github.com/chh-ay)! - **A workbook without a grid no longer waits forever for a formula's value.** When code in a browser or worker opened a `SheetwriteStore` and kept only a promise or an event of it, the store could be removed from memory while the formula's code was still loading, so its `change` event never came. The store now stays until the code has arrived. Grids were never affected.
+
+- [#2161](https://github.com/chh-ay/sheetwrite/pull/2161) [`d844ff5`](https://github.com/chh-ay/sheetwrite/commit/d844ff5d8cceafc5636c0b1a7bf02bff04802837) Thanks [@chh-ay](https://github.com/chh-ay)! - `SUBTOTAL` and `AGGREGATE` leave out hidden rows and nested subtotals when their range comes from another function, as Excel does: `=SUBTOTAL(109,INDEX(A1:B9,0,1))`, `IF`, `CHOOSE`, `TAKE`, `DROP`, `XLOOKUP`, `OFFSET`, `INDIRECT`, `LET`, a `LAMBDA` parameter or a union. Before, some of these counted hidden rows without an error and others were `#VALUE!`. `ISREF`, `AREAS`, `CELL` and the range operator recognize the same references, and `MAP`, `BYROW`, `BYCOL`, `SCAN` and `REDUCE` pass each cell or row as a reference.
+
+- [#2161](https://github.com/chh-ay/sheetwrite/pull/2161) [`d844ff5`](https://github.com/chh-ay/sheetwrite/commit/d844ff5d8cceafc5636c0b1a7bf02bff04802837) Thanks [@chh-ay](https://github.com/chh-ay)! - A formula in a table whose result is more than one cell shows `#SPILL!`, and so does a spill that reaches a table, as in Excel. Both used to spill, and Excel refused to open an exported workbook that had such a formula in a table. The values come back when the table no longer covers them.
+
+- [#2385](https://github.com/chh-ay/sheetwrite/pull/2385) [`b976200`](https://github.com/chh-ay/sheetwrite/commit/b976200e66a0f4174d440bd4916300e54edfbdae) Thanks [@chh-ay](https://github.com/chh-ay)! - `TEXT` shows month and day names in the language that a date code names, as Excel does: `=TEXT(45000,"[$-407]mmmm")` is `März`, no longer `March`. German, French and English are known.
+  
+  A code can name a language without a region, in `TEXT` and in the format of a cell: `[$-7]mmmm` shows German names. Before, a cell showed them in the language of its column.
+  
+  A column whose `numberLocale` is no language no longer makes numbers of other columns show in US English.
+  
+  A grid with numbers shows its first values a little sooner. It no longer prepares four languages before the first number.
+
+- [#2142](https://github.com/chh-ay/sheetwrite/pull/2142) [`93d8bb3`](https://github.com/chh-ay/sheetwrite/commit/93d8bb33de4f97df0213b7a576d750f362abdaf0) Thanks [@chh-ay](https://github.com/chh-ay)! - `TEXT` gives Excel's results in more cases:
+  
+  - Text that reads as a number is formatted as that number: `TEXT("7","00")` is "07". It was "7".
+  - Other text and logical values use the format's text section: `TEXT("abc","0.0;-0.0;0;>@<")` is ">abc<".
+  - `[h]`, `[mm]` and `[s]` alone show elapsed time, so `TEXT(1.5,"[h]")` is "36". They gave empty text, in cells too.
+  - `General` and `@` show a number as a cell of standard width does: `TEXT(1/3,"General")` is "0.333333333".
+  - A format without a digit before the point, such as `.0`, no longer loses the whole part: `TEXT(12.3,".0")` is "12.3". It was ".3".
+  - A number that misses the condition of a format's only section is shown as `General`: `TEXT(12.3,"[>=100]#")` is "12.3".
+  - A format Excel refuses, such as `"0 kg"` without quotes around the unit, is `#VALUE!`. Write `"0 ""kg"""` instead.
+  
+  `NUMBERVALUE` reads dates, times and amounts, and `ADDRESS` puts quotes only around the sheet names that need them: `ADDRESS(1,1,,,"Sheet2")` is `Sheet2!$A$1`.
+
+- [#2234](https://github.com/chh-ay/sheetwrite/pull/2234) [`8ad5a6d`](https://github.com/chh-ay/sheetwrite/commit/8ad5a6d92c7b294c14ceeb273160561fcc634e0e) Thanks [@chh-ay](https://github.com/chh-ay)! - Typing on a sheet with many spilled arrays no longer checks each of them, only those that something blocks.
+
+- [#2234](https://github.com/chh-ay/sheetwrite/pull/2234) [`8ad5a6d`](https://github.com/chh-ay/sheetwrite/commit/8ad5a6d92c7b294c14ceeb273160561fcc634e0e) Thanks [@chh-ay](https://github.com/chh-ay)! - Clearing, pasting over or undoing a range reads only the formulas in it, not every formula on the sheet. For one cell of a sheet with 100,000 formulas, that is 100 times faster.
+
+- [#2270](https://github.com/chh-ay/sheetwrite/pull/2270) [`7f3b1b8`](https://github.com/chh-ay/sheetwrite/commit/7f3b1b84981c23bda039ce2f43d13e35ec35792c) Thanks [@chh-ay](https://github.com/chh-ay)! - - A formula that nobody can read, such as `=ROW( ,1)`, no longer stops a workbook from being opened or saved as XLSX.
+  - `=A1:.B2:C3#` no longer stops the saving either: XLSX export writes it as Excel spells it. In a chain of ranges, the `#` belongs to the last pair, so `=A1:B2:C3:D4#` is saved with the spill of `C3:D4`, not of `D4`.
+
+- [#2156](https://github.com/chh-ay/sheetwrite/pull/2156) [`92d8796`](https://github.com/chh-ay/sheetwrite/commit/92d8796f8f9e0dd56bcea22ad1e08ac5c6310db5) Thanks [@chh-ay](https://github.com/chh-ay)! - `WORKDAY.INTL` and `NETWORKDAYS.INTL` accept a range of weekends, as Excel does: `=WORKDAY.INTL(A1,5,C1:C2)` gives one date for each weekend. It used to give `#VALUE!`.
+
+- [#2201](https://github.com/chh-ay/sheetwrite/pull/2201) [`27742d1`](https://github.com/chh-ay/sheetwrite/commit/27742d1a52dac9f612f937574237b57faf76fd80) Thanks [@chh-ay](https://github.com/chh-ay)! - `getDataWindow`, `getVisibleWindow` and `getClipboardWindow` read a column outside the sheet, such as `-1`, as empty on a paged sheet too. There it stopped the engine, and every later call on the workbook failed.
+
+- [#2201](https://github.com/chh-ay/sheetwrite/pull/2201) [`27742d1`](https://github.com/chh-ay/sheetwrite/commit/27742d1a52dac9f612f937574237b57faf76fd80) Thanks [@chh-ay](https://github.com/chh-ay)! - `XLOOKUP` returns a whole row or column when its return range has several: `=XLOOKUP(6,A1:A6,B1:D6)` fills three cells, where it showed `#VALUE!`. The result works like any other range, for example in `INDEX`, `SORT` or `XLOOKUP(…):XLOOKUP(…)`. With several keys, each gives its first cell. A row as the return range for a column of keys is now `#VALUE!`, as in Excel, and no longer a wrong value.
+
+- [#2263](https://github.com/chh-ay/sheetwrite/pull/2263) [`92773d2`](https://github.com/chh-ay/sheetwrite/commit/92773d278724a2f6e5b22f92517c41bfad53cab9) Thanks [@chh-ay](https://github.com/chh-ay)! - The engine reads the cells and formulas of an `.xlsx` file. Some files read differently, mostly as Excel reads them:
+  
+  - The cells of a shared formula all use the text of its first cell.
+  - Of two array formulas that need the same cells, the first one spills; the other cells keep the values saved in the file.
+  - A file with a table that has the name of a defined name is refused. Before, the table was dropped.
+  - Times and durations in a workbook with 1904 dates no longer move by four years.
+  
+  A refused file now names the part and the byte where reading stopped. The limits `maxXmlElements` and `maxXmlTextBytes` no longer count the cells of a worksheet; `maxCells` still does.
+
+- [#2392](https://github.com/chh-ay/sheetwrite/pull/2392) [`fcc0ee0`](https://github.com/chh-ay/sheetwrite/commit/fcc0ee0f01d04ef3ad087bbfe3c251efdc93d56f) Thanks [@chh-ay](https://github.com/chh-ay)! - Excel can open every workbook that is saved here, however many formats it has.
+  
+  - Excel refuses a file with more than 206 number formats of its own. Of a workbook with more, 206 are kept, and the other cells show their value in a similar format of Excel: a date stays a date, a percentage a percentage. A warning says how many number formats that concerns. Before, Excel couldn't open such a file.
+  - A cell whose file gives it the second fill of the list shows gray dots, as in Excel; before, it had no fill.
+
+- [#2278](https://github.com/chh-ay/sheetwrite/pull/2278) [`e850ab4`](https://github.com/chh-ay/sheetwrite/commit/e850ab42f217648ed01037b05ff9a6d0741687f9) Thanks [@chh-ay](https://github.com/chh-ay)! - Opening an `.xlsx` file that needs more memory than the engine has left is refused with a `resource-limit` error that says so. Open workbooks stay as they are, with their unsaved edits. Before, the open failed with an internal message, and later edits could fail too.
+
+- [#2278](https://github.com/chh-ay/sheetwrite/pull/2278) [`e850ab4`](https://github.com/chh-ay/sheetwrite/commit/e850ab42f217648ed01037b05ff9a6d0741687f9) Thanks [@chh-ay](https://github.com/chh-ay)! - A pivot table whose source is no longer in the file no longer keeps the whole `.xlsx` file from opening. On a worksheet the pivot is left out, its cells keep their values, and `onWarning` names it. On a dashboard it shows `#REF!`.
+  
+  Deleting the table that a pivot with measures reads works again: the pivot shows `#REF!`, and undo brings it back.
+  
+  When the engine refuses a workbook, the error gives the engine's reason. Before, some errors blamed the cell limit instead.
+
+- [#2337](https://github.com/chh-ay/sheetwrite/pull/2337) [`0643046`](https://github.com/chh-ay/sheetwrite/commit/06430465077a3890c8ca78918e720e6cd02207c1) Thanks [@chh-ay](https://github.com/chh-ay)! - `YIELD` and `ODDFYIELD` search as Excel does and give `#NUM!` where that search finds no yield: `=YIELD(44000,45000,15,95,100,2)`, with a coupon of 1,500%, was 6.6. They also find yields below -100%, which were `#NUM!`. Ordinary bonds keep their yields.
+
 ## 0.8.1
 
 ### Patch Changes
