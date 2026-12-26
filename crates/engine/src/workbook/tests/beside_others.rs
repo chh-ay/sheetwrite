@@ -559,20 +559,19 @@ fn a_redo_that_deletes_an_older_merge_is_not_held_by_a_new_table() {
 #[test]
 fn every_row_of_one_step_that_somebody_wrote_in_is_named() {
     let mut workbook = empty();
-    let rows = r#"[{"action":"insertCells","target":"Data!2:2"},
-        {"action":"insertCells","target":"Data!5:5"}]"#;
+    // The second one moves the first to row 6, and the undo takes the second back first.
+    let rows = r#"[{"action":"insertCells","target":"Data!5:5"},
+        {"action":"insertCells","target":"Data!2:2"}]"#;
     let made = workbook.edit(edits_from_json(rows).unwrap(), &EditOptions::default());
     assert_eq!(codes(&made), []);
-    write_as_other(&mut workbook, (1, 0), Content::Number(7.0));
-    write_as_other(&mut workbook, (4, 2), Content::Number(8.0));
 
+    write_as_other(&mut workbook, (5, 2), Content::Number(8.0));
     let undone = workbook.undo(&UndoOptions::default());
+    assert_eq!(places_named(&undone), [("Data!C6".to_owned(), 1)]);
 
-    let [problem] = undone.problems.as_slice() else {
-        panic!("{undone:?}");
-    };
-    let location = problem.location.as_ref().unwrap().to_string();
-    assert_eq!((location.as_str(), problem.count), ("Data!A2", 2));
+    write_as_other(&mut workbook, (1, 0), Content::Number(7.0));
+    let undone = workbook.undo(&UndoOptions::default());
+    assert_eq!(places_named(&undone), [("Data!A2".to_owned(), 2)]);
 }
 
 #[test]
