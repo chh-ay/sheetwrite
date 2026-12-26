@@ -823,11 +823,6 @@ impl<'a, 'p> Context<'a, 'p> {
             .eval_matrix_arg(body, self.sheet, self.pass, BODY_DEPTH)
     }
 
-    fn matrix(&mut self, expression: &Ast) -> Result<EvalMatrix, FormulaError> {
-        self.store
-            .eval_matrix_arg(expression, self.sheet, self.pass, self.depth + 1)
-    }
-
     /// A single value is a 1×1 array, as Excel reads `MAP(3,LAMBDA(a,a+1))`. A computed error ends
     /// the helper; an error in a cell is an element.
     fn source(&mut self, expression: &Ast) -> Result<HelperSource, FormulaError> {
