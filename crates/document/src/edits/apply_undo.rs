@@ -4,7 +4,7 @@ use sheetwrite_base::{Area, Cut, LineShift, Shift};
 
 use crate::address::A1Reference;
 use crate::block_area::cells_that_shift;
-use crate::change::edit_part::{EditPart, InPlaceChange, UndoPart};
+use crate::change::edit_part::{EditPart, InPlaceChange};
 use crate::change::{on_sheet, CellChange, ChangeRefusal, MoveChange, NoRoom};
 use crate::edits::allowed_change::AllowedUndo;
 use crate::edits::apply::{changed_since, OnRefusedCell, Permissions};
@@ -19,6 +19,7 @@ use crate::ids::SheetId;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::record;
 use crate::sheet_area::SheetArea;
+use crate::undo_step::undo::UndoPart;
 use crate::undo_step::{LeftOfStep, UndoStep};
 use crate::undo_steps::others_cells::OthersCells;
 
@@ -114,7 +115,10 @@ pub fn apply_undo(
     }
 }
 
-/// Returns the closed cells that it left out, or `None` when nothing was left to make.
+/// The closed cells that an undo left out.
+type LeftOut = Vec<SheetArea>;
+
+/// Returns `None` when nothing was left to make.
 ///
 /// Each part is asked when the ones before it are made: their cells can hold what a lock of
 /// the next part reads.
@@ -123,14 +127,12 @@ fn make_left_of(
     workbook: &mut impl UndoableWorkbook,
     options: &UndoOptions,
     list: &mut PlannedList,
-) -> Result<Option<Vec<SheetArea>>, NotMade> {
+) -> Result<Option<LeftOut>, NotMade> {
     if step.is_empty() {
         list.problems.push(nothing_left_to_undo().as_warning());
         return Ok(None);
     }
-    let Ok(left) = step.left() else {
-        return Err(ChangeRefusal::NoRoom(NoRoom::Memory).into());
-    };
+    let left = step.left().map_err(ChangeRefusal::from)?;
     let (parts, others) = match left {
         LeftOfStep::Parts { parts, others } => (parts, others),
         LeftOfStep::HeldBy(cells) => {
@@ -175,8 +177,10 @@ fn make_left_of(
     if stopped.is_empty() || is_skipping {
         let warnings = stopped.into_iter().map(Problem::as_warning);
         list.problems.extend(warnings);
-        let written = written.areas().into_iter();
-        list.written_cells = written.map(|cells| reference(&cells, workbook)).collect();
+        let references = written.areas().into_iter();
+        list.written_cells = references
+            .map(|cells| reference(&cells, workbook))
+            .collect();
         return Ok(has_made_any.then_some(left_out));
     }
 
@@ -231,7 +235,8 @@ const fn can_work_later(refusal: &ChangeRefusal) -> bool {
         | ChangeRefusal::NoSuchSheet(_)
         | ChangeRefusal::OutsideSheet(_)
         | ChangeRefusal::Document(_)
-        | ChangeRefusal::NotMadeHere => false,
+        | ChangeRefusal::NotMadeHere
+        | ChangeRefusal::Fault(_) => false,
     }
 }
 

@@ -5,7 +5,7 @@ use std::iter::from_fn;
 
 use sheetwrite_document::{
     AllowedChange, Change, ChangeRefusal, DocumentChanges, EditPart, InPlaceChange, MadeBy,
-    MovePart, SheetId, Undo, UndoPart,
+    MovePart, SheetId, StyleTable, Undo, UndoPart,
 };
 
 use super::carried_along::CarriedAlong;
@@ -289,6 +289,11 @@ impl ChangesInSteps<'_> {
     #[must_use]
     pub(crate) const fn store(&self) -> &CellStore {
         self.store
+    }
+
+    /// Styles that are added here go again when the edit is taken back.
+    pub(crate) const fn styles(&mut self) -> &mut StyleTable {
+        &mut self.store.styles
     }
 
     /// The store with the results of the steps so far. For questions that try a value

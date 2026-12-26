@@ -3,7 +3,6 @@
 use super::{CellChange, Change, MoveChange};
 use crate::document::DocumentChanges;
 use crate::object::change::ObjectKey;
-use crate::undo_step::already_closed::AlreadyClosed;
 
 /// What takes a part back is a part again.
 #[derive(Clone, Debug)]
@@ -93,8 +92,8 @@ impl EditPart {
                 after,
             }) => (before, Some(moved), after),
         };
-        let before = before.into_iter().map(Change::from);
-        before
+        let first = before.into_iter().map(Change::from);
+        first
             .chain(moved.map(Change::Move))
             .chain(after.into_iter().map(Change::from))
     }
@@ -102,6 +101,13 @@ impl EditPart {
     #[must_use]
     pub const fn moves_cells(&self) -> bool {
         matches!(self, Self::Move(_))
+    }
+
+    pub(crate) const fn moved(&self) -> Option<&MoveChange> {
+        match self {
+            Self::InPlace(_) => None,
+            Self::Move(own) => Some(&own.moved),
+        }
     }
 
     #[must_use]
@@ -129,7 +135,7 @@ impl EditPart {
     }
 
     /// Somebody else has changed this object since.
-    fn leave_out(&mut self, key: &ObjectKey) {
+    pub(crate) fn leave_out(&mut self, key: &ObjectKey) {
         for changes in self.in_place_lists() {
             changes.retain_mut(|change| match change {
                 InPlaceChange::Cells(_) => true,
@@ -142,7 +148,7 @@ impl EditPart {
     }
 
     /// Of the cells, the styles and the order of a sort. Everything else is small.
-    fn byte_length(&self) -> usize {
+    pub(crate) fn byte_length(&self) -> usize {
         let held = self.in_place().map(|change| {
             let of_cells = match change {
                 InPlaceChange::Cells(cells) => cells.byte_length(),
@@ -158,69 +164,5 @@ impl EditPart {
             Self::Move(_) | Self::InPlace(_) => 0,
         };
         size_of::<Self>() + held.sum::<usize>() + of_sort
-    }
-}
-
-/// What takes one part of an edit back.
-#[derive(Clone, Debug)]
-pub struct UndoPart {
-    pub part: EditPart,
-    /// What stopped it already, right after its part was made. Its cells are where they are
-    /// when its turn comes.
-    pub already_closed: AlreadyClosed,
-}
-
-impl From<EditPart> for UndoPart {
-    fn from(part: EditPart) -> Self {
-        Self {
-            part,
-            already_closed: AlreadyClosed::default(),
-        }
-    }
-}
-
-/// What takes an edit back, the last part first.
-#[derive(Clone, Debug, Default)]
-pub struct Undo {
-    parts: Vec<UndoPart>,
-    /// Every new edit asks it of all steps.
-    byte_length: usize,
-}
-
-impl Undo {
-    #[must_use]
-    pub fn new(parts: Vec<UndoPart>) -> Self {
-        let mut undo = Self {
-            parts,
-            byte_length: 0,
-        };
-        undo.count_bytes();
-        undo
-    }
-
-    #[must_use]
-    pub fn parts(&self) -> &[UndoPart] {
-        &self.parts
-    }
-
-    /// About the memory that it takes.
-    #[must_use]
-    pub const fn byte_length(&self) -> usize {
-        self.byte_length
-    }
-
-    /// Somebody else has changed this object since.
-    pub(crate) fn leave_out(&mut self, key: &ObjectKey) {
-        for own in &mut self.parts {
-            own.part.leave_out(key);
-        }
-        self.parts.retain(|own| !own.part.is_empty());
-        self.count_bytes();
-    }
-
-    fn count_bytes(&mut self) {
-        let lengths = self.parts.iter();
-        let lengths = lengths.map(|own| own.part.byte_length() + own.already_closed.byte_length());
-        self.byte_length = lengths.sum();
     }
 }

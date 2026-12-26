@@ -11,7 +11,6 @@ use crate::cell_area::cell_at;
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::blocks::BLOCK_OK;
-use crate::store::edits::made_changes::no_memory;
 use crate::store::CellStore;
 
 impl CellStore {
@@ -86,9 +85,7 @@ impl CellStore {
                 first.col.index() + offset % columns.count(),
             )
         });
-        let cells = self
-            .scattered_before(sheet, places.collect(), BlockParts::Content)
-            .map_err(no_memory)?;
+        let cells = self.scattered_before(sheet, places.collect(), BlockParts::Content)?;
         Ok(Some(CellChange::FollowedFormulas {
             sheet: sort.sheet_id().clone(),
             cells,
@@ -135,7 +132,7 @@ impl CellStore {
                 [row, column, row_count, column_count, to_row, to_column],
                 false,
             )
-            .ok_or(ChangeRefusal::NotMadeHere)?;
+            .ok_or(ChangeRefusal::Fault("the cells of a cut"))?;
         let status = self.make_cell_move(&edit, objects, made_by);
         self.finish_move(status, back)
     }
@@ -146,10 +143,8 @@ impl CellStore {
         sheet: SheetHandle,
         area: Area,
     ) -> Result<CellChange, ChangeRefusal> {
-        let block = self
-            .block_before(sheet, area, BlockParts::ContentAndStyles)
-            .map_err(no_memory)?;
-        let cells = BlockCells::new(area, block).ok_or_else(|| no_memory(BlockError::TooLarge))?;
+        let block = self.block_before(sheet, area, BlockParts::ContentAndStyles)?;
+        let cells = BlockCells::new(area, block).ok_or(BlockError::OutsideBlock)?;
         Ok(CellChange::Block {
             sheet: sheet_id.clone(),
             cells,

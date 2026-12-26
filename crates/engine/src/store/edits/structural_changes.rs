@@ -16,7 +16,6 @@ use sheetwrite_document::{
     MovePart, NewFormula, NoRoom, ObjectChanges, ScatteredCells, SheetArea, SheetId,
 };
 
-use super::made_changes::no_memory;
 use crate::cell_area::area_between;
 use crate::cell_area::cell_at;
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -238,20 +237,12 @@ impl CellStore {
             LineShift::Remove(lines) => {
                 let removed = self.area_of_lines(sheet_id, sheet, lines)?;
                 let cells = removed
-                    .map(|area| {
-                        let block = self.block_before(sheet, area, BlockParts::ContentAndStyles)?;
-                        let removed = CellChange::Block {
-                            sheet: sheet_id.clone(),
-                            cells: BlockCells::new(area, block).ok_or(BlockError::TooLarge)?,
-                        };
-                        Ok(InPlaceChange::from(removed))
-                    })
-                    .transpose()
-                    .map_err(no_memory)?;
+                    .map(|area| self.area_before(sheet_id, sheet, area))
+                    .transpose()?;
                 let Some(lost) = self.shift_lines(sheet, lines, false, made_by) else {
                     return Err(self.why_not_moved());
                 };
-                back.after.extend(cells);
+                back.after.extend(cells.map(InPlaceChange::from));
                 back.after.extend(self.formulas_back(lost)?);
             }
             LineShift::Move(moved) => {
@@ -314,9 +305,7 @@ impl CellStore {
         let mut undo = Vec::with_capacity(places.len());
         for (handle, lost) in places {
             let on_sheet = SheetHandle::from_raw(handle);
-            let cells = self
-                .scattered_before(on_sheet, lost, BlockParts::Content)
-                .map_err(no_memory)?;
+            let cells = self.scattered_before(on_sheet, lost, BlockParts::Content)?;
             if let Some(sheet_id) = self.tabs.id(on_sheet).cloned() {
                 undo.push(InPlaceChange::Cells(CellChange::FollowedFormulas {
                     sheet: sheet_id,
@@ -341,7 +330,7 @@ impl CellStore {
             if let Some(sheet_id) = self.tabs.id(SheetHandle::from_raw(sheet)) {
                 changes.push(InPlaceChange::Cells(CellChange::FollowedFormulas {
                     sheet: sheet_id.clone(),
-                    cells: scattered_formulas(&cells).map_err(no_memory)?,
+                    cells: scattered_formulas(&cells)?,
                 }));
             }
         }
@@ -361,7 +350,8 @@ impl CellStore {
             return Ok(());
         }
 
-        let before = Lines::new(axis, first - 1, 1).ok_or(ChangeRefusal::NotMadeHere)?;
+        let before = Lines::new(axis, first - 1, 1)
+            .ok_or(ChangeRefusal::Fault("the line before an insert"))?;
         self.area_of_lines(sheet_id, sheet, before).map(|_| ())
     }
 
@@ -383,7 +373,8 @@ impl CellStore {
             Axis::Row => ((lines.first(), 0), (lines.last(), last_across)),
             Axis::Column => ((0, lines.first()), (last_across, lines.last())),
         };
-        let area = area_between(corners.0, corners.1).ok_or(ChangeRefusal::NotMadeHere)?;
+        let area = area_between(corners.0, corners.1)
+            .ok_or(ChangeRefusal::Fault("the cells of whole lines"))?;
 
         if usize_from_u32(lines.last()) < length {
             Ok((across > 0).then_some(area))
@@ -427,7 +418,7 @@ fn scattered_formulas(cells: &[CellBefore]) -> Result<ScatteredCells, BlockError
         places.extend(cell_at(sheet_row, sheet_column));
     }
 
-    ScatteredCells::new(places, block.finish()).ok_or(BlockError::TooLarge)
+    ScatteredCells::new(places, block.finish()).ok_or(BlockError::OutsideBlock)
 }
 
 #[cfg(test)]

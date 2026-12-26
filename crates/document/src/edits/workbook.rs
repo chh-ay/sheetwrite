@@ -82,8 +82,7 @@ pub struct TriedCell<'v> {
 /// Why nobody can type into cells.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NoTyping {
-    /// This workbook can't read typed texts.
-    NotHere,
+    Refused(ChangeRefusal),
     /// The number locale of a column that nobody has passed: `1,5` is another number in each.
     UnknownLocale(String),
 }
@@ -107,6 +106,10 @@ pub struct TypedCells {
     pub style: Option<u32>,
 }
 
+/// What a fill writes, down one column of its target after the other. `None` is a copy of
+/// the source cell.
+pub type SeriesCells = Vec<Option<CellInput<'static>>>;
+
 /// The result of a formula in a validation rule.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum RuleValue {
@@ -127,12 +130,11 @@ pub enum RuleAnswer {
 }
 
 /// Why rows can't be sorted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NoOrder {
     /// Merged cells don't divide the rows into records of one size.
     MergedCells,
-    /// This workbook can't sort.
-    NotHere,
+    Refused(ChangeRefusal),
 }
 
 /// Whether an edit goes into the list of what the user can undo.
@@ -255,8 +257,12 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// [`Objects::go_with`]: crate::objects::Objects::go_with
     fn has_object(&self, cells: &SheetArea, object_type: ObjectType) -> bool;
 
-    /// The numbers of the styles in this workbook. `None` where cells can't get styles.
-    fn add_styles(&self, styles: &[Style]) -> Option<Vec<u32>>;
+    /// The numbers of the styles in this workbook.
+    ///
+    /// # Errors
+    ///
+    /// Why the workbook can't take them.
+    fn add_styles(&self, styles: &[Style]) -> Result<Vec<u32>, ChangeRefusal>;
 
     /// The rows in the order of the keys, without a header.
     ///
@@ -270,32 +276,53 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     fn typed_cells(&self, cells: &SheetArea, text: &str) -> Result<Vec<TypedCells>, NoTyping>;
 
     /// The styles of the cells after a change of what they show, or without a style of
-    /// their own. `None` where cells can't get styles.
-    fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns>;
+    /// their own.
+    ///
+    /// # Errors
+    ///
+    /// Why the cells can't get them.
+    fn styles_after(
+        &self,
+        cells: &SheetArea,
+        change: Option<&Style>,
+    ) -> Result<StyleRuns, ChangeRefusal>;
 
     /// The cells are loaded. Without `is_values`, a cell that only shows a part of a spill
-    /// comes as blank. `None` where cells can't be copied.
-    fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells>;
+    /// comes as blank.
+    ///
+    /// # Errors
+    ///
+    /// Why they can't be copied.
+    fn copied_cells(
+        &self,
+        cells: &SheetArea,
+        is_values: bool,
+    ) -> Result<CopiedCells, ChangeRefusal>;
 
-    /// What a fill of the target writes, down one column after the other, with `None` for a
-    /// cell that gets a copy of its source cell. `None` where cells can't be filled.
+    /// # Errors
+    ///
+    /// Why the cells can't be filled.
     fn series_after(
         &self,
         source: Area,
         copied: &CopiedCells,
         target: Area,
         rule: &FillRule,
-    ) -> Option<Vec<Option<CellInput<'static>>>>;
+    ) -> Result<SeriesCells, ChangeRefusal>;
 
     /// The styles of the cells after a paste of these. With `keeps_locks`, each cell
-    /// stays as locked as it is. `None` where cells can't get styles.
+    /// stays as locked as it is.
+    ///
+    /// # Errors
+    ///
+    /// Why the cells can't get them.
     fn styles_after_paste(
         &self,
         sheet_id: &SheetId,
         pasted: &StyleRuns,
         parts: CopiedStyles,
         keeps_locks: bool,
-    ) -> Option<StyleRuns>;
+    ) -> Result<StyleRuns, ChangeRefusal>;
 
     /// The formula in cell `at` that says what `text` says in `written_at`.
     ///

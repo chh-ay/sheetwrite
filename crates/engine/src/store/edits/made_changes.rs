@@ -99,7 +99,7 @@ impl CellStore {
     ) -> Result<Vec<CellChange>, ChangeRefusal> {
         let mut undo = Vec::with_capacity(checked.writes.len());
         for write in &checked.writes {
-            undo.extend(self.change_back(write).map_err(no_memory)?);
+            undo.extend(self.change_back(write)?);
         }
 
         Ok(undo)
@@ -112,7 +112,7 @@ impl CellStore {
         revision: u64,
     ) -> Result<(), ChangeRefusal> {
         if !self.reserve_room(&checked.room, revision) {
-            return Err(NO_MEMORY);
+            return Err(ChangeRefusal::NoRoom(NoRoom::Memory));
         }
         for write in &checked.writes {
             self.write_cells(write);
@@ -334,7 +334,7 @@ impl CellStore {
         let (places, parts) = match write.cells {
             WrittenCells::Block(area, block) => {
                 let before = self.block_before(write.sheet, area, parts_of(block))?;
-                let cells = BlockCells::new(area, before).ok_or(BlockError::TooLarge)?;
+                let cells = BlockCells::new(area, before).ok_or(BlockError::OutsideBlock)?;
                 return Ok(Some(CellChange::Block { sheet, cells }));
             }
             WrittenCells::Scattered(cells) => (cells.places().to_vec(), parts_of(cells.block())),
@@ -545,12 +545,6 @@ impl CellStore {
             }
         }
     }
-}
-
-const NO_MEMORY: ChangeRefusal = ChangeRefusal::NoRoom(NoRoom::Memory);
-
-pub(super) const fn no_memory(_: BlockError) -> ChangeRefusal {
-    NO_MEMORY
 }
 
 const fn place(at: CellPos) -> Place {

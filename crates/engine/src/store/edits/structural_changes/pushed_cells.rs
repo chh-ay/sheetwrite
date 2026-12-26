@@ -21,7 +21,7 @@ impl CellStore {
         made_by: MadeBy,
     ) -> Result<MovePart, ChangeRefusal> {
         let (LineShift::Insert(lines) | LineShift::Remove(lines)) = part.shift() else {
-            return Err(ChangeRefusal::NotMadeHere);
+            return Err(ChangeRefusal::Fault("the kind of a shift"));
         };
         let axis = lines.axis();
         let across = Area::new(CellPos::A1, CellPos::A1).with_lines(part.across());
@@ -76,7 +76,7 @@ impl CellStore {
                 [row, column, row_count, column_count, to_row, to_column],
                 true,
             )
-            .ok_or(ChangeRefusal::NotMadeHere)?;
+            .ok_or(ChangeRefusal::Fault("the cells of a push"))?;
 
         let lost_cells = lost.map(|gone| across.with_lines(gone));
         let mut back = back_by(MoveChange::Shift {

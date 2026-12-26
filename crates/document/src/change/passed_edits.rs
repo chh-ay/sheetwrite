@@ -199,7 +199,7 @@ fn lines_after_mine(mine: LineShift, theirs: LineShift, left: &[Change]) -> Opti
     with_mine.edits_to(&with_both)
 }
 
-fn is_out_of_lines(change: &Change) -> bool {
+const fn is_out_of_lines(change: &Change) -> bool {
     matches!(change, Change::Move(moved) if moves_cells_out_of_lines(moved))
 }
 

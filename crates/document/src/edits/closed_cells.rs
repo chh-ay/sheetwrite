@@ -143,8 +143,8 @@ pub(super) fn refused_formats(
     is_clear: bool,
 ) -> Vec<RefusedCells> {
     let mut refused = refused_by_ranges(target, workbook, asked);
-    let on_sheet = refused_on_sheet(target.sheet, SheetAction::FormatCells, workbook, asked);
-    let Some(on_sheet) = on_sheet else {
+    let forbidden = refused_on_sheet(target.sheet, SheetAction::FormatCells, workbook, asked);
+    let Some(on_sheet) = forbidden else {
         return refused;
     };
     if is_clear {

@@ -1,3 +1,6 @@
+use std::ops::Range;
+
+use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u64};
 use sheetwrite_base::{Area, Axis, Lines};
 
 /// Neighbouring cells with one style.
@@ -59,35 +62,52 @@ impl StyleRuns {
             end += run.cell_count;
             end
         });
-        let ends: Vec<u64> = ends.collect();
+        let ends_of_runs: Vec<u64> = ends.collect();
 
-        let row_count = u64::from(self.area.lines(Axis::Row).count());
-        let first = self.area.first();
         let of_part = |&(before, after): &(Area, Area)| {
-            let mut runs: Vec<StyleRun> = Vec::new();
-            for column in before.first().col.index()..=before.last().col.index() {
-                let above = u64::from(column.checked_sub(first.col.index())?) * row_count;
-                let from = u64::from(before.first().row.index().checked_sub(first.row.index())?);
-                let mut at = above + from;
-                let last = at + u64::from(before.lines(Axis::Row).count());
-                let mut run = ends.partition_point(|&end| end <= at);
-                while at < last {
-                    let style = self.runs.get(run)?.style;
-                    let until = last.min(ends[run]);
-                    match runs.last_mut() {
-                        Some(own) if own.style == style => own.cell_count += until - at,
-                        _ => runs.push(StyleRun {
-                            cell_count: until - at,
-                            style,
-                        }),
-                    }
-                    at = until;
-                    run += 1;
-                }
+            if !self.area.covers(before) {
+                return None;
+            }
+            let mut runs = Vec::new();
+            for cells in self.columns_of(before) {
+                self.add_runs(&ends_of_runs, cells, &mut runs);
             }
             Self::from_runs(after, runs)
         };
         parts.iter().map(of_part).collect()
+    }
+
+    /// The cells of each column of the part, as the runs count them.
+    fn columns_of(&self, part: Area) -> impl Iterator<Item = Range<u64>> {
+        let row_count = u64::from(self.area.lines(Axis::Row).count());
+        let first = self.area.first();
+        let above = u64::from(part.first().row.index() - first.row.index());
+        let count = u64::from(part.lines(Axis::Row).count());
+
+        let columns = part.first().col.index()..=part.last().col.index();
+        columns.map(move |column| {
+            let start = u64::from(column - first.col.index()) * row_count + above;
+            start..start + count
+        })
+    }
+
+    fn add_runs(&self, ends: &[u64], cells: Range<u64>, runs: &mut Vec<StyleRun>) {
+        let first = ends.partition_point(|&end| end <= cells.start);
+        let mut at = cells.start;
+        for (run, &end) in self.runs.iter().zip(ends).skip(first) {
+            if at == cells.end {
+                break;
+            }
+            let until = cells.end.min(end);
+            match runs.last_mut() {
+                Some(own) if own.style == run.style => own.cell_count += until - at,
+                _ => runs.push(StyleRun {
+                    cell_count: until - at,
+                    style: run.style,
+                }),
+            }
+            at = until;
+        }
     }
 
     /// The cells that get a style. One area when all of them do.
@@ -96,32 +116,36 @@ impl StyleRuns {
             return vec![self.area];
         }
 
-        let rows = self.area.lines(Axis::Row);
-        let columns = self.area.lines(Axis::Column);
-        let (mut column, mut row) = (columns.first(), rows.first());
         let mut areas = Vec::new();
+        let mut start = 0;
         for run in &self.runs {
-            let mut left = run.cell_count;
-            while left > 0 {
-                let to_end = rows.last() - row + 1;
-                let count = u32::try_from(left).map_or(to_end, |count| count.min(to_end));
-                if run.style.is_some() {
-                    let own_rows = Lines::between(Axis::Row, row, row + count - 1);
-                    let own_column = Lines::new(Axis::Column, column, 1);
-                    let part = own_rows
-                        .zip(own_column)
-                        .map(|(rows, column)| self.area.with_lines(rows).with_lines(column));
-                    areas.push(part.expect("a run lies in its area"));
-                }
-                left -= u64::from(count);
-                row += count;
-                if row > rows.last() {
-                    row = rows.first();
-                    column += 1;
-                }
+            let end = start + run.cell_count;
+            if run.style.is_some() {
+                areas.extend(self.areas_of(start..end));
             }
+            start = end;
         }
         areas
+    }
+
+    /// One area for each column.
+    fn areas_of(&self, cells: Range<u64>) -> impl Iterator<Item = Area> + '_ {
+        let [rows, columns] = [Axis::Row, Axis::Column].map(|axis| self.area.lines(axis));
+        let row_count = u64::from(rows.count());
+        let touched = cells.start / row_count..cells.end.div_ceil(row_count);
+        touched.map(move |index| {
+            let top = index * row_count;
+            let [first, end] = [cells.start.max(top), cells.end.min(top + row_count)]
+                .map(|at| u32_from_usize(usize_from_u64(at - top)));
+            let own_rows = Lines::new(Axis::Row, rows.first() + first, end - first);
+            let column = columns.first() + u32_from_usize(usize_from_u64(index));
+            let own_column = Lines::new(Axis::Column, column, 1);
+            let part = own_rows
+                .zip(own_column)
+                .map(|(rows, column)| self.area.with_lines(rows).with_lines(column));
+            // Locks are asked about these cells, so rather too many than too few.
+            part.unwrap_or(self.area)
+        })
     }
 
     pub(crate) fn changes_nothing(&self) -> bool {

@@ -12,15 +12,19 @@ pub(crate) struct AreaIndex {
 
 impl FromIterator<Area> for AreaIndex {
     fn from_iter<I: IntoIterator<Item = Area>>(areas: I) -> Self {
-        let mut areas: Vec<Area> = areas.into_iter().collect();
-        areas.sort_unstable_by_key(|area| (area.first().row.index(), area.first().col.index()));
+        let mut index = Self {
+            areas: areas.into_iter().collect(),
+            last_rows: Vec::new(),
+        };
+        let by_first_cell = |area: &Area| (area.first().row.index(), area.first().col.index());
+        index.areas.sort_unstable_by_key(by_first_cell);
+
         let mut last = 0;
-        let last_rows = areas.iter().map(|area| {
+        index.last_rows.extend(index.areas.iter().map(|area| {
             last = last.max(area.last().row.index());
             last
-        });
-        let last_rows = last_rows.collect();
-        Self { areas, last_rows }
+        }));
+        index
     }
 }
 

@@ -66,30 +66,30 @@ impl Change {
     /// When there is no room for the cells that are left.
     pub fn after(&self, earlier: EarlierLines<'_>) -> Result<AfterEarlier, BlockError> {
         match self {
-            Change::Cells(cells) => {
+            Self::Cells(cells) => {
                 let left = earlier.left_of(cells)?;
-                let changes = left.changes.into_iter().map(Change::from).collect();
+                let changes = left.changes.into_iter().map(Self::from).collect();
                 Ok(AfterEarlier::of(changes, left.is_shortened))
             }
-            Change::Move(MoveChange::Shift {
+            Self::Move(MoveChange::Shift {
                 sheet,
                 shift: Shift::Lines(shift),
             }) => Ok(earlier.lines(sheet, *shift)),
-            Change::Move(MoveChange::Shift {
+            Self::Move(MoveChange::Shift {
                 sheet,
                 shift: Shift::Cut(cut),
             }) => Ok(earlier.cut(sheet, sheet, *cut)),
-            Change::Move(MoveChange::CutToSheet {
+            Self::Move(MoveChange::CutToSheet {
                 source,
                 target,
                 cut,
             }) => Ok(earlier.cut(source, target, *cut)),
-            Change::Move(MoveChange::Permute(sort)) => Ok(earlier.sort(sort)),
-            Change::Move(MoveChange::Shift {
+            Self::Move(MoveChange::Permute(sort)) => Ok(earlier.sort(sort)),
+            Self::Move(MoveChange::Shift {
                 sheet,
                 shift: Shift::Part(part),
             }) => Ok(earlier.push(sheet, *part)),
-            Change::Document(changes) => Ok(earlier.document(changes)),
+            Self::Document(changes) => Ok(earlier.document(changes)),
         }
     }
 }

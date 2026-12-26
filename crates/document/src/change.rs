@@ -10,6 +10,7 @@ use sheetwrite_base::{Area, CellPos, Cut, Shift};
 
 use self::row_sort::RowSort;
 use crate::block_area::{area_of_block, cells_not_left_alone, cells_of_lines};
+use crate::cell_block::builder::BlockError;
 use crate::cell_block::CellBlock;
 use crate::document::{DocumentChanges, DocumentRefusal};
 use crate::ids::SheetId;
@@ -314,8 +315,22 @@ pub enum ChangeRefusal {
     NotLoaded(SheetArea),
     /// The document refuses it, for example a move that would tear a merge apart.
     Document(DocumentRefusal),
-    /// The engine can't make this kind of change. It never works.
+    /// This workbook can't make this kind of change. It goes once the engine makes changes of
+    /// tabs, the command line edits with the engine, and an undo knows every kind of object.
     NotMadeHere,
+    /// A mistake of our own, and what it is about, such as "the styles of a copy".
+    Fault(&'static str),
+}
+
+impl From<BlockError> for ChangeRefusal {
+    fn from(error: BlockError) -> Self {
+        match error {
+            BlockError::TooLarge => Self::NoRoom(NoRoom::Memory),
+            BlockError::OutsideBlock => Self::Fault("a cell outside its block"),
+            BlockError::PartNotHeld => Self::Fault("a part that a block doesn't hold"),
+            BlockError::InvalidContent => Self::Fault("the content of a block"),
+        }
+    }
 }
 
 pub(crate) fn on_sheet(sheet: &SheetId, area: Area) -> SheetArea {

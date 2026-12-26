@@ -29,8 +29,8 @@ pub struct AlreadyClosed(Vec<(Closer, OthersCells)>);
 
 impl AlreadyClosed {
     pub(crate) fn add(&mut self, closer: &Closer, sheet_id: &SheetId, areas: &[Area]) {
-        let place = self.0.iter().position(|(own, _)| own == closer);
-        let place = place.unwrap_or_else(|| {
+        let known = self.0.iter().position(|(own, _)| own == closer);
+        let place = known.unwrap_or_else(|| {
             self.0.push((closer.clone(), OthersCells::default()));
             self.0.len() - 1
         });

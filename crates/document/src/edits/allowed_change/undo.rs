@@ -4,7 +4,7 @@ use sheetwrite_base::{Area, Cut, Shift};
 
 use super::moves::{refused_cut, refused_pivots, refused_shift, refused_sort};
 use crate::change::edit_part::{EditPart, InPlaceChange, MovePart};
-use crate::change::{on_sheet, CellChange, ChangeRefusal, MoveChange, NoRoom};
+use crate::change::{on_sheet, CellChange, ChangeRefusal, MoveChange};
 use crate::document::DocumentChanges;
 use crate::edits::apply::Permissions;
 use crate::edits::closed_cells::{refused_content, refused_formats, Asked};
@@ -105,13 +105,15 @@ struct Stop {
     cells: RefusedCells,
 }
 
-/// What stops each change of the part. A move has one entry: what stands beside it belongs to
+/// One list for each change of the part. A move has only one: what stands beside it belongs to
 /// it and asks nothing.
+type StopsOfPart = Vec<Vec<Stop>>;
+
 fn stops(
     part: &EditPart,
     workbook: &impl UndoableWorkbook,
     asked: &Asked<'_>,
-) -> Result<Vec<Vec<Stop>>, ChangeRefusal> {
+) -> Result<StopsOfPart, ChangeRefusal> {
     match part {
         EditPart::Move(MovePart { moved, .. }) => Ok(vec![stops_of_move(moved, workbook, asked)?]),
         EditPart::InPlace(changes) => {
@@ -286,11 +288,9 @@ fn without(
             continue;
         }
 
-        let closed = of_change.iter().flat_map(|stop| stop.cells.areas.iter());
-        let closed: Vec<Area> = closed.copied().collect();
-        let rest = cells
-            .without(&closed)
-            .map_err(|_| ChangeRefusal::NoRoom(NoRoom::Memory))?;
+        let areas = of_change.iter().flat_map(|stop| stop.cells.areas.iter());
+        let closed: Vec<Area> = areas.copied().collect();
+        let rest = cells.without(&closed)?;
         left.extend(rest.changes.into_iter().map(InPlaceChange::from));
     }
     Ok(left)

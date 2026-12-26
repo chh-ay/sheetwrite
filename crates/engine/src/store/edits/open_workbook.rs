@@ -9,9 +9,9 @@ use sheetwrite_document::{
     ChangeRefusal, CopiedCells, CopiedStyles, DocumentObject, EditPart, EditableWorkbook,
     EditedSheet, EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState,
     MadeBy, MoveChange, NoOrder, NoTyping, ObjectScope, ObjectType, OnDemandObject, Permissions,
-    ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea,
-    SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
-    UndoPart, UndoableWorkbook, ValidationRule,
+    ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SeriesCells,
+    SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells,
+    UndoList, UndoPart, UndoableWorkbook, ValidationRule,
 };
 
 use crate::calc::parse;
@@ -313,11 +313,11 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         })
     }
 
-    fn add_styles(&self, styles: &[Style]) -> Option<Vec<u32>> {
+    fn add_styles(&self, styles: &[Style]) -> Result<Vec<u32>, ChangeRefusal> {
         let mut steps = self.steps.borrow_mut();
-        let table = &mut steps.calculated_store().styles;
+        let table = steps.styles();
         let numbers = styles.iter().map(|style| table.add(style.clone()).number());
-        Some(numbers.collect())
+        Ok(numbers.collect())
     }
 
     fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Result<RowOrder, NoOrder> {
@@ -328,11 +328,19 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read_results(|store| store.typed_cells(cells, text, self.read_typing))
     }
 
-    fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns> {
+    fn styles_after(
+        &self,
+        cells: &SheetArea,
+        change: Option<&Style>,
+    ) -> Result<StyleRuns, ChangeRefusal> {
         self.read_results(|store| store.styles_after(cells, change))
     }
 
-    fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells> {
+    fn copied_cells(
+        &self,
+        cells: &SheetArea,
+        is_values: bool,
+    ) -> Result<CopiedCells, ChangeRefusal> {
         self.read_results(|store| store.copied_cells(cells, is_values))
     }
 
@@ -342,7 +350,7 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         copied: &CopiedCells,
         target: Area,
         rule: &FillRule,
-    ) -> Option<Vec<Option<CellInput<'static>>>> {
+    ) -> Result<SeriesCells, ChangeRefusal> {
         self.read(|store| store.series_after(source, copied, target, rule))
     }
 
@@ -352,7 +360,7 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         pasted: &StyleRuns,
         parts: CopiedStyles,
         keeps_locks: bool,
-    ) -> Option<StyleRuns> {
+    ) -> Result<StyleRuns, ChangeRefusal> {
         self.read_results(|store| store.styles_after_paste(sheet_id, pasted, parts, keeps_locks))
     }
 

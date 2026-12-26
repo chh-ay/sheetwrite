@@ -66,7 +66,8 @@ impl Marks {
     }
 
     pub(super) fn all(&self) -> MarkedCells {
-        MarkedCells::of(self.0.iter().map(Rc::as_ref))
+        let marks: Vec<_> = self.0.iter().map(Rc::as_ref).collect();
+        MarkedCells::of(&marks)
     }
 }
 
@@ -96,11 +97,11 @@ impl SharedMarks {
         sheet: &SheetId,
         edit: LineShift,
     ) -> Rc<OthersCells> {
-        let known = self.moved.iter().find(|known| {
-            Rc::ptr_eq(&known.before, own) && known.sheet == *sheet && known.edit == edit
+        let known = self.moved.iter().find(|moved| {
+            Rc::ptr_eq(&moved.before, own) && moved.sheet == *sheet && moved.edit == edit
         });
-        if let Some(known) = known {
-            return Rc::clone(&known.after);
+        if let Some(same) = known {
+            return Rc::clone(&same.after);
         }
 
         let mut moved = OthersCells::clone(own);
@@ -121,23 +122,18 @@ impl SharedMarks {
 pub(super) struct MarkedCells(Vec<(SheetId, AreaIndex)>);
 
 impl MarkedCells {
-    fn of<'m>(marks: impl IntoIterator<Item = &'m OthersCells>) -> Self {
-        let mut on_sheets: Vec<(SheetId, Vec<Area>)> = Vec::new();
-        for own in marks {
-            for sheet in own.sheets() {
-                let areas = own.on_sheet(sheet);
-                match on_sheets.iter_mut().find(|(known, _)| known == sheet) {
-                    Some((_, known)) => known.extend(areas),
-                    None => on_sheets.push((sheet.clone(), areas.collect())),
-                }
+    fn of(marks: &[&OthersCells]) -> Self {
+        let mut sheets: Vec<&SheetId> = Vec::new();
+        for sheet in marks.iter().flat_map(|own| own.sheets()) {
+            if !sheets.contains(&sheet) {
+                sheets.push(sheet);
             }
         }
-        let on_sheets = on_sheets.into_iter();
-        Self(
-            on_sheets
-                .map(|(sheet, areas)| (sheet, areas.into_iter().collect()))
-                .collect(),
-        )
+        let on_sheets = sheets.into_iter().map(|sheet| {
+            let areas = marks.iter().flat_map(|own| own.on_sheet(sheet));
+            (sheet.clone(), areas.collect())
+        });
+        Self(on_sheets.collect())
     }
 
     /// The marked cells among these.
@@ -151,14 +147,13 @@ impl MarkedCells {
 
     /// The marks after a move.
     pub(super) fn after(&self, moved: &MoveChange) -> Self {
-        Self::of([&places_after(moved, self.areas())])
+        Self::of(&[&places_after(moved, self.areas())])
     }
 
     fn areas(&self) -> impl Iterator<Item = SheetArea> + '_ {
-        self.0.iter().flat_map(|(sheet, areas)| {
-            let areas = areas.all();
-            areas.map(move |area| on_sheet(sheet, area))
-        })
+        self.0
+            .iter()
+            .flat_map(|(sheet, areas)| areas.all().map(move |area| on_sheet(sheet, area)))
     }
 }
 
@@ -173,17 +168,7 @@ pub(super) fn places_after(
         MoveChange::Shift {
             sheet,
             shift: shift @ (Shift::Lines(_) | Shift::Part(_)),
-        } => {
-            for SheetArea { sheet_id, area } in marks {
-                if sheet_id == *sheet {
-                    for piece in shift.pieces(area) {
-                        after.add(sheet_id.clone(), piece);
-                    }
-                } else {
-                    after.add(sheet_id, area);
-                }
-            }
-        }
+        } => follow_shift(sheet, *shift, marks, &mut after),
         MoveChange::Shift {
             sheet,
             shift: Shift::Cut(cut),
@@ -198,6 +183,23 @@ pub(super) fn places_after(
     after
 }
 
+fn follow_shift(
+    sheet: &SheetId,
+    shift: Shift,
+    marks: impl IntoIterator<Item = SheetArea>,
+    after: &mut OthersCells,
+) {
+    for SheetArea { sheet_id, area } in marks {
+        if sheet_id != *sheet {
+            after.add(sheet_id, area);
+            continue;
+        }
+        for piece in shift.pieces(area) {
+            after.add(sheet_id.clone(), piece);
+        }
+    }
+}
+
 fn follow_cut(
     [source, target]: [&SheetId; 2],
     cut: Cut,
@@ -205,11 +207,14 @@ fn follow_cut(
     after: &mut OthersCells,
 ) {
     for SheetArea { sheet_id, area } in marks {
-        let mut stays = vec![area];
-        if sheet_id == *source {
-            after_part(after, target, cut.moved_part(area));
-            stays = area.without(cut.source());
-        }
+        let stays = if sheet_id == *source {
+            if let Some(moved) = cut.moved_part(area) {
+                after.add(target.clone(), moved);
+            }
+            area.without(cut.source())
+        } else {
+            vec![area]
+        };
         // The cut needs these cells, which somebody wrote after they had become blank. It
         // isn't made then, so all of its cells stay as they are.
         if sheet_id == *target && stays.iter().any(|rest| rest.intersects(cut.target())) {
@@ -222,20 +227,12 @@ fn follow_cut(
     }
 }
 
-fn after_part(after: &mut OthersCells, sheet: &SheetId, part: Option<Area>) {
-    if let Some(area) = part {
-        after.add(sheet.clone(), area);
-    }
-}
-
 fn follow_sort(
     sort: &RowSort,
     marks: impl IntoIterator<Item = SheetArea>,
     after: &mut OthersCells,
 ) {
     let back = sort.order().reversed();
-    let new_places = back.as_slice();
-    let first_row = sort.rows().first();
     let sorted = sort.areas();
 
     for SheetArea { sheet_id, area } in marks {
@@ -244,26 +241,30 @@ fn follow_sort(
             continue;
         }
 
-        for rest in area.without_all(&sorted) {
-            after.add(sheet_id.clone(), rest);
-        }
-        for own in sorted.iter().filter_map(|part| part.intersection(area)) {
-            let rows = own.lines(Axis::Row);
-            let start = usize_from_u32(rows.first() - first_row);
-            let mut places = new_places[start..start + usize_from_u32(rows.count())].to_vec();
-            places.sort_unstable();
-            let runs = places.chunk_by(|&row, &next| row + 1 == next);
-            if runs.clone().count() > SORTED_PIECES_MAX {
-                after.add(sheet_id.clone(), own.with_lines(sort.rows()));
-                continue;
-            }
-            for run in runs {
-                let first = first_row + run[0];
-                let last = first_row + run[run.len() - 1];
-                if let Some(lines) = Lines::between(Axis::Row, first, last) {
-                    after.add(sheet_id.clone(), own.with_lines(lines));
-                }
-            }
+        let moved = sorted.iter().filter_map(|part| part.intersection(area));
+        let new_places = moved.flat_map(|own| places_in_order(own, sort, back.as_slice()));
+        for place in area.without_all(&sorted).into_iter().chain(new_places) {
+            after.add(sheet_id.clone(), place);
         }
     }
+}
+
+/// Where the rows of `own` are after the sort, whose rows go to `new_places`.
+fn places_in_order(own: Area, sort: &RowSort, new_places: &[u32]) -> Vec<Area> {
+    let first_row = sort.rows().first();
+    let rows = own.lines(Axis::Row);
+    let start = usize_from_u32(rows.first() - first_row);
+    let mut places = new_places[start..start + usize_from_u32(rows.count())].to_vec();
+    places.sort_unstable();
+
+    let runs = places.chunk_by(|&row, &next| row + 1 == next);
+    if runs.clone().count() > SORTED_PIECES_MAX {
+        return vec![own.with_lines(sort.rows())];
+    }
+    let pieces = runs.filter_map(|run| {
+        let (first, last) = (run.first()?, run.last()?);
+        let lines = Lines::between(Axis::Row, first_row + first, first_row + last)?;
+        Some(own.with_lines(lines))
+    });
+    pieces.collect()
 }

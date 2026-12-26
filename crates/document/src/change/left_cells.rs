@@ -57,25 +57,15 @@ pub(super) trait LeftCells {
         match change {
             CellChange::Block { sheet, cells } => self.block(sheet, cells),
             CellChange::ScatteredCells { sheet, cells } => {
-                let (left, is_shortened) = self.scattered_cells(sheet, cells)?;
-                let changes = left.into_iter().map(|cells| CellChange::ScatteredCells {
-                    sheet: sheet.clone(),
+                self.scattered_cells(sheet, cells, |sheet, cells| CellChange::ScatteredCells {
+                    sheet,
                     cells,
-                });
-                Ok(CellsLeft {
-                    changes: changes.collect(),
-                    is_shortened,
                 })
             }
             CellChange::FollowedFormulas { sheet, cells } => {
-                let (left, is_shortened) = self.scattered_cells(sheet, cells)?;
-                let changes = left.into_iter().map(|cells| CellChange::FollowedFormulas {
-                    sheet: sheet.clone(),
+                self.scattered_cells(sheet, cells, |sheet, cells| CellChange::FollowedFormulas {
+                    sheet,
                     cells,
-                });
-                Ok(CellsLeft {
-                    changes: changes.collect(),
-                    is_shortened,
                 })
             }
             CellChange::ClearCells(area) => Ok(self.cleared_cells(area)),
@@ -97,22 +87,22 @@ pub(super) trait LeftCells {
                 })?;
             changes.push(CellChange::Block {
                 sheet: sheet.clone(),
-                cells: BlockCells::new(after, part).ok_or(BlockError::TooLarge)?,
+                cells: BlockCells::new(after, part).ok_or(BlockError::OutsideBlock)?,
             });
         }
 
         Ok(CellsLeft {
-            is_shortened: is_shortened(whole, &parts),
             changes,
+            is_shortened: is_shortened(whole, &parts),
         })
     }
 
-    /// Returns whether some of them are gone, too.
     fn scattered_cells(
         &self,
         sheet: &SheetId,
         cells: &ScatteredCells,
-    ) -> Result<(Option<ScatteredCells>, bool), BlockError> {
+        change: impl FnOnce(SheetId, ScatteredCells) -> CellChange,
+    ) -> Result<CellsLeft, BlockError> {
         let count = cells.places().len();
         let mut rows = Vec::with_capacity(count);
         let mut places = Vec::with_capacity(count);
@@ -124,15 +114,21 @@ pub(super) trait LeftCells {
         }
         let is_shortened = places.len() < count;
         if places.is_empty() {
-            return Ok((None, is_shortened));
+            return Ok(CellsLeft {
+                changes: Vec::new(),
+                is_shortened,
+            });
         }
 
         let size = BlockSize::new(u32_from_usize(places.len()), 1).ok_or(BlockError::TooLarge)?;
         let block = cells
             .block()
             .selected(size, &rows, &mut |text| self.formula(sheet, text))?;
-        let left = ScatteredCells::new(places, block).ok_or(BlockError::TooLarge)?;
-        Ok((Some(left), is_shortened))
+        let left = ScatteredCells::new(places, block).ok_or(BlockError::OutsideBlock)?;
+        Ok(CellsLeft {
+            changes: vec![change(sheet.clone(), left)],
+            is_shortened,
+        })
     }
 
     fn cleared_cells(&self, area: &SheetArea) -> CellsLeft {
