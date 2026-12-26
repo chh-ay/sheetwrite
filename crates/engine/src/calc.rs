@@ -87,10 +87,9 @@ mod template;
 mod tests;
 mod write;
 
-pub(crate) use sheetwrite_base::a1_notation::excel_quotes_sheet_name;
-pub(crate) use sheetwrite_base::a1_notation::sheet_name_needs_quotes;
-pub(crate) use sheetwrite_base::a1_notation::write_column_letters;
-pub(crate) use sheetwrite_base::a1_notation::write_sheet_name;
+pub(crate) use sheetwrite_base::a1_notation::{
+    excel_quotes_sheet_name, sheet_name_needs_quotes, write_column_letters, write_sheet_name,
+};
 
 pub(crate) use address::*;
 pub(crate) use ast::*;
@@ -101,10 +100,9 @@ pub(crate) use parser::*;
 pub(crate) use refs::*;
 pub(crate) use relative::*;
 pub(crate) use rename::*;
-pub(crate) use signatures::is_left_out_when_empty;
-pub(crate) use signatures::is_required_argument;
-pub(crate) use signatures::needs_list_values;
-pub(crate) use signatures::profile_of;
+pub(crate) use signatures::{
+    is_left_out_when_empty, is_required_argument, needs_list_values, profile_of,
+};
 pub(crate) use structural::*;
 pub(crate) use table_reference::*;
 pub(crate) use template::*;

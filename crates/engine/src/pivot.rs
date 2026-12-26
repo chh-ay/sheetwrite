@@ -47,15 +47,11 @@ pub(crate) const GROUP_FIELD_BASE: usize = 16_384;
 pub(crate) const CALC_FIELD_BASE: usize = 32_768;
 
 pub(crate) use cell_path::{CellArea, CellPath};
-pub(crate) use layout::Form;
 use layout::Siblings;
 pub(crate) use layout::{
-    Collapsed, ItemName, ItemOrder, LevelOptions, LineKind, OutputOptions, PivotLayout,
+    Collapsed, Form, ItemName, ItemOrder, LevelOptions, LineKind, OutputOptions, PivotLayout,
 };
-pub(crate) use update::Changes;
-pub(crate) use update::MustRebuild;
-pub(crate) use update::SourceChange;
-pub(crate) use update::UpdatedCache;
+pub(crate) use update::{Changes, MustRebuild, SourceChange, UpdatedCache};
 
 /// More groups give `#NUM!`.
 pub(crate) const MAX_PIVOT_GROUPS: usize = 100_000;

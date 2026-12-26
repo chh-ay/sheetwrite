@@ -28,16 +28,11 @@ mod users;
 mod uses;
 mod values;
 
-pub use defining::NameInput;
-pub use defining::NameRefusal;
-pub use defining::NameTarget;
-pub use defining::RefusedName;
+pub use defining::{NameInput, NameRefusal, NameTarget, RefusedName};
 pub(super) use definition::DefinedName;
 pub(crate) use definition::NameFacts;
 pub(super) use kept::KeptNames;
-pub(crate) use values::NameValues;
-pub(crate) use values::NamesByValues;
-pub(crate) use values::NamesOnSheet;
+pub(crate) use values::{NameValues, NamesByValues, NamesOnSheet};
 
 use definition::{set_bound_expression, Definition, SheetFacts};
 use order::FormulaPosition;

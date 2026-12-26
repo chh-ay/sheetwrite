@@ -19,16 +19,11 @@ mod order;
 mod spill_edges;
 
 pub(super) use circular::circular_components;
-pub(crate) use dirty_walk::all_readers;
-pub(crate) use dirty_walk::always_calculated_formulas;
 pub(super) use dirty_walk::collect_affected_formulas;
-pub(crate) use dirty_walk::visit_direct_readers;
+pub(crate) use dirty_walk::{all_readers, always_calculated_formulas, visit_direct_readers};
 use node_states::NodeStates;
-pub(super) use order::order_formulas;
-pub(super) use order::OrderInputs;
-pub(super) use spill_edges::ChosenReads;
-pub(super) use spill_edges::Counts;
-pub(super) use spill_edges::SpillEdges;
+pub(super) use order::{order_formulas, OrderInputs};
+pub(super) use spill_edges::{ChosenReads, Counts, SpillEdges};
 
 /// Queued formula changes always patch the index below this count. Above it, a
 /// batch changing more than `1 / PATCH_FORMULA_DIVISOR` of the workbook's

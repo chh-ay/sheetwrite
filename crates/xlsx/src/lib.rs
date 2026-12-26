@@ -40,69 +40,31 @@ mod workbook_writer;
 mod xml;
 mod zip;
 
-pub use columns::ColumnSettings;
-pub use columns::ColumnWidth;
+pub use columns::{ColumnSettings, ColumnWidth};
 pub use date_system::DateSystem;
 pub use defined_names::DefinedName;
-pub use error::ChangeFault;
-pub use error::Error;
-pub use error::ErrorKind;
-pub use error::Excess;
-pub use error::PackageFault;
-pub use error::Result;
-pub use error::SheetFault;
-pub use error::XmlFault;
-pub use error::ZipFault;
+pub use error::{
+    ChangeFault, Error, ErrorKind, Excess, PackageFault, Result, SheetFault, XmlFault, ZipFault,
+};
 pub use formats::NewFormats;
 pub use input::Input;
 pub use limits::Limits;
-pub use linked_workbooks::LinkedCell;
-pub use linked_workbooks::LinkedName;
-pub use linked_workbooks::LinkedSheet;
-pub use linked_workbooks::LinkedValue;
-pub use linked_workbooks::LinkedWorkbook;
-pub use package::relationships::Relationship;
-pub use package::relationships::Target;
-pub use package::NewPart;
-pub use package::PackageReader;
-pub use package::PackageWriter;
-pub use rows::RowHeight;
-pub use rows::RowSettings;
-pub use sheet::CellChange;
-pub use sheet::ErrorReason;
-pub use sheet::FileFormula;
-pub use sheet::FormulaKind;
-pub use sheet::FormulaText;
-pub use sheet::NewContent;
-pub use sheet::PlacedBlock;
-pub use sheet::SheetReader;
-pub use sheet::SpillObstacle;
-pub use sheet::WrittenCell;
-pub use sheet::WrittenFormula;
-pub use sheet::WrittenValue;
-pub use tables::ColumnFormula;
-pub use tables::ColumnTotal;
-pub use tables::Table;
-pub use tables::TableColumn;
-pub use tables::TotalFunction;
-pub use workbook::PartSheetReader;
-pub use workbook::Sheet;
-pub use workbook::SheetChanges;
-pub use workbook::Visibility;
-pub use workbook::WorkbookReader;
-pub use workbook_writer::ExtraPart;
-pub use workbook_writer::NewRelationship;
-pub use workbook_writer::NewSheet;
-pub use workbook_writer::NewWorkbook;
-pub use workbook_writer::SheetPieces;
-pub use workbook_writer::SheetWriter;
-pub use workbook_writer::WorkbookPieces;
-pub use workbook_writer::WorkbookWriter;
-pub use xml::reader::Token;
-pub use xml::reader::XmlReader;
-pub use xml::tag::Attribute;
-pub use xml::tag::Attributes;
-pub use xml::tag::StartTag;
+pub use linked_workbooks::{LinkedCell, LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook};
+pub use package::relationships::{Relationship, Target};
+pub use package::{NewPart, PackageReader, PackageWriter};
+pub use rows::{RowHeight, RowSettings};
+pub use sheet::{
+    CellChange, ErrorReason, FileFormula, FormulaKind, FormulaText, NewContent, PlacedBlock,
+    SheetReader, SpillObstacle, WrittenCell, WrittenFormula, WrittenValue,
+};
+pub use tables::{ColumnFormula, ColumnTotal, Table, TableColumn, TotalFunction};
+pub use workbook::{PartSheetReader, Sheet, SheetChanges, Visibility, WorkbookReader};
+pub use workbook_writer::{
+    ExtraPart, NewRelationship, NewSheet, NewWorkbook, SheetPieces, SheetWriter, WorkbookPieces,
+    WorkbookWriter,
+};
+pub use xml::reader::{Token, XmlReader};
+pub use xml::tag::{Attribute, Attributes, StartTag};
 pub use xml::text::RawText;
 pub use zip::reader::PartReader;
 pub use zip::writer::DeflatedBytes;

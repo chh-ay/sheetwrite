@@ -34,10 +34,7 @@ mod search_tests;
 
 pub(crate) use search::SearchState;
 use search::{find_match, find_stored_number, Fallback, Occurrence, PagedList, Search};
-pub(crate) use states::KnownList;
-pub(crate) use states::LookupRangeState;
-pub(crate) use states::LookupStates;
-pub(crate) use states::RememberedLists;
+pub(crate) use states::{KnownList, LookupRangeState, LookupStates, RememberedLists};
 
 /// A position, a count or a mode. Excel rounds it down, so `CHOOSE(1.5,…)`
 /// picks the first choice and a row of -0.1 is as wrong as one of -1.

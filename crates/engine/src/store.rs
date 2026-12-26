@@ -105,8 +105,7 @@ mod unsaved_before;
 
 use crate::cell_area::area_between;
 pub(crate) use blocks::{BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
-pub use cell_reads::CellOut;
-pub use cell_reads::CellSnapshot;
+pub use cell_reads::{CellOut, CellSnapshot};
 use circular::Circular;
 use edit_state::{EditState, WriteMode};
 use edits::room::EditedCells;

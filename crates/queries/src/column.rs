@@ -14,11 +14,8 @@ use crate::name_index::NameIndex;
 
 mod parts;
 mod rows;
-pub use parts::ColumnParts;
-pub use parts::ColumnValues;
-pub use parts::MixedParts;
-pub(crate) use rows::Rows;
-pub(crate) use rows::SelectedBatch;
+pub use parts::{ColumnParts, ColumnValues, MixedParts};
+pub(crate) use rows::{Rows, SelectedBatch};
 
 /// The error of a value that does not convert to the type of its column.
 pub(crate) const CONVERSION_ERROR: Value<'static> = Value::Error("conversion");

@@ -5,8 +5,7 @@ mod areas;
 mod formulas;
 mod placed_cells;
 
-pub(crate) use formulas::LoadedFormula;
-pub(crate) use formulas::SavedResult;
+pub(crate) use formulas::{LoadedFormula, SavedResult};
 pub(crate) use placed_cells::PlacedCells;
 
 use crate::cells::{encode_str_id, MAX_DENSE_CELLS};

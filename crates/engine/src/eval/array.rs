@@ -43,15 +43,11 @@ mod spill_reference;
 mod trim;
 
 use items::{item_hash, items_equal};
-pub(crate) use produces::ast_produces_array;
-pub(crate) use produces::call_shape;
-pub(crate) use produces::node_shape;
-pub(crate) use produces::produces_array_with;
-pub(super) use produces::static_integer;
-pub(super) use produces::xlookup_returns_array;
-pub(crate) use produces::Shapes;
-pub(crate) use several::gives_several;
-pub(crate) use several::written_extent;
+pub(crate) use produces::{
+    ast_produces_array, call_shape, node_shape, produces_array_with, Shapes,
+};
+pub(super) use produces::{static_integer, xlookup_returns_array};
+pub(crate) use several::{gives_several, written_extent};
 use sort_keys::{order_by_keys, SortKey};
 
 #[derive(Clone, Copy)]

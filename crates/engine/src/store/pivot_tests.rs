@@ -14,8 +14,7 @@ mod related_tests;
 mod show_as_tests;
 mod update_tests;
 use payload::FirstValueFilter;
-pub(super) use payload::ModelSource;
-pub(super) use payload::PivotPayload;
+pub(super) use payload::{ModelSource, PivotPayload};
 
 // Wire codes of `setPivots` (see `CellStore::set_pivots`), pinned here so the
 // tests fail when the format changes.
