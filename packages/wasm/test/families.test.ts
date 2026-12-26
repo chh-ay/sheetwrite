@@ -78,6 +78,19 @@ it("tells that cells wait until the formulas that recalculated ask for nothing m
   expect(told).toEqual([true, false]);
 });
 
+it("tells a listener that comes later what an engine asked for before", async () => {
+  const loader = createFamilyLoader({ compile: async () => FITTING });
+  loader.attach(ENGINE);
+  loader.noteAsked();
+  await Bun.sleep(0);
+
+  loader.onAsked(() => {
+    void loader.loadPending({ names: ["dates"] });
+  });
+  await Bun.sleep(0);
+  expect(loader.isResident("dates")).toBe(true);
+});
+
 describe("a family that does not load", () => {
   beforeEach(() => {
     jest.useFakeTimers();

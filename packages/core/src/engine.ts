@@ -290,9 +290,9 @@ export async function loadEngine(source?: EngineSource, preload?: Preload): Prom
   initialization = (async () => {
     try {
       const instance = await createEngine(restart ?? source);
-      families.onAsked(requestEngineFamilies);
       engine_instance = instance;
       stopped_module = undefined;
+      families.onAsked(requestEngineFamilies);
     } finally {
       initialization = undefined;
     }

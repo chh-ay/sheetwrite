@@ -3,9 +3,10 @@
 //!
 //! A family's code runs only while its module is resident. The engine asks
 //! before every call into a family: a family that is not resident records
-//! itself in the pending mask and tells the loader, which fetches it after the
-//! engine call. The formula shows `#GETTING_DATA` until the loader marks the
-//! family resident and recalculates the formulas that show it.
+//! itself in the pending mask and calls the hook of [`on_family_request`], so
+//! that the host loads it after the engine call. The formula shows
+//! `#GETTING_DATA` until the host marks the family resident and recalculates
+//! the formulas that show it.
 //!
 //! An instance that was not split (tests, the native build) has every family
 //! resident from the start. The loader of a split engine clears the mask
@@ -53,15 +54,15 @@ impl Module {
     }
 }
 
-/// Tells the loader that an engine call needs a family that isn't there.
-type TellLoader = fn();
+/// Tells the host that an engine call needs a family that isn't there.
+type TellHost = fn();
 
 thread_local! {
     /// The families whose module is instantiated in this engine instance.
     static RESIDENT: Cell<u32> = const { Cell::new(u32::MAX) };
     /// The families an engine call needed while they were not resident.
     static PENDING: Cell<u32> = const { Cell::new(0) };
-    static ON_REQUEST: Cell<Option<TellLoader>> = const { Cell::new(None) };
+    static ON_REQUEST: Cell<Option<TellHost>> = const { Cell::new(None) };
 }
 
 /// Whether `module`'s code can run. A family that cannot is recorded as
@@ -88,18 +89,19 @@ pub(crate) fn is_loaded(module: Module) -> bool {
 pub(crate) fn request(module: Module) {
     let pending = PENDING.with(|pending| pending.replace(pending.get() | module.bit()));
     if pending == 0 {
-        if let Some(tell_loader) = ON_REQUEST.with(Cell::get) {
-            tell_loader();
+        if let Some(tell_host) = ON_REQUEST.with(Cell::get) {
+            tell_host();
         }
     }
 
     not_loaded::wait();
 }
 
-/// Calls `tell_loader` when a family is missing and none was before, whatever made the engine
-/// calculate. It runs inside that engine call, so it must neither call the engine nor fail.
-pub fn on_family_request(tell_loader: TellLoader) {
-    ON_REQUEST.with(|hook| hook.set(Some(tell_loader)));
+/// Calls `tell_host` when a family is missing, whatever made the engine calculate, and not again
+/// before [`take_pending_families`]. It runs inside that engine call, so it must neither call the
+/// engine nor fail.
+pub fn on_family_request(tell_host: TellHost) {
+    ON_REQUEST.with(|hook| hook.set(Some(tell_host)));
 }
 
 pub fn set_resident_families(mask: u32) {

@@ -12,7 +12,8 @@ extern "C" {
 }
 
 /// Sets which families are resident. The loader of a split engine passes the
-/// families it instantiated with the primary, before the first other call.
+/// families it instantiated with the primary, before the first other call; from
+/// then on the engine calls `familyAsked` when it needs one that isn't there.
 /// Only the package's loader calls it, so its type is not published.
 #[wasm_bindgen(js_name = setResidentFamilies, skip_typescript)]
 pub fn set_resident_families(mask: u32) {
