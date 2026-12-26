@@ -28,13 +28,11 @@ export interface Rect {
 
 type NameTarget = { formula: string } | { sheet: number; rect: Rect };
 
-/** A conditional-format rule: a kind of `CONDITIONAL_*` in core's wire tags, with its operands. */
+/** A conditional format. Its condition is written as the document has it. */
 export interface ConditionalRule {
-  kind: number;
-  number: number;
-  /** The text or the formula to compare with; a formula is written for the first area's corner. */
-  text: string;
-  flags: number;
+  /** A formula is written for the first area's corner. */
+  condition: { formula: string } | { cellValue: { greater: number } } | { is: "duplicate" };
+  stop: boolean;
   areas: Rect[];
 }
 

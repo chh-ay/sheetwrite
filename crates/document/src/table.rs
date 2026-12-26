@@ -93,7 +93,7 @@ record! {
 }
 
 record! {
-    Table {
+    Table changed by field {
         id: ObjectId = "id",
         name: TableName = "name",
         /// With the header and the totals row.
@@ -207,6 +207,8 @@ impl Table {
 }
 
 impl FollowsCells for Table {
+    const PLACE_FIELDS: &'static [&'static str] = &["area"];
+
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }

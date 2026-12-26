@@ -13,6 +13,8 @@ use crate::edits::copied_parts::{CopiedStyles, CopyOperation};
 use crate::edits::edit::FillRule;
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
+use crate::object::change::{ObjectChanges, ObjectKey};
+use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
@@ -22,7 +24,6 @@ use crate::sorted_rows::RowOrder;
 use crate::style::Style;
 use crate::style_runs::StyleRuns;
 use crate::table::Table;
-use crate::validation_rule::ValidationRule;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditedSheet {
@@ -135,6 +136,13 @@ pub enum RuleAnswer {
     NotLoaded,
 }
 
+#[derive(Debug)]
+pub struct FinishedEdit {
+    pub local_revision: u32,
+    /// Those that changed, as they are now.
+    pub changed_objects: ObjectChanges,
+}
+
 /// Why rows can't be sorted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoOrder {
@@ -208,8 +216,18 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// By the name as someone typed it, in capital or small letters.
     fn sheet(&self, typed_name: &str) -> Option<EditedSheet>;
 
+    fn object(&self, key: &ObjectKey) -> Option<DocumentObject>;
+
+    /// Another one each time.
+    fn new_object_id(&self) -> ObjectId;
+
     /// Those with a cell in one of the areas.
-    fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule>;
+    fn objects_on(
+        &self,
+        sheet_id: &SheetId,
+        object_type: ObjectType,
+        areas: &[Area],
+    ) -> Vec<DocumentObject>;
 
     /// Those with a cell in one of the areas.
     fn tables(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<Table>;
@@ -263,11 +281,12 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// nothing we know, so the answer is `false`.
     fn holds(&self, area: &SheetArea, block: &CellBlock) -> bool;
 
-    /// As [`Self::holds`], for blank cells.
-    fn is_blank(&self, area: &SheetArea) -> bool;
+    /// The first cell, row by row, that holds something itself. What a spill shows isn't
+    /// in the cell. Cells that aren't loaded count as blank.
+    fn first_content(&self, area: &SheetArea) -> Option<CellPos>;
 
-    /// As [`Self::is_blank`], and without a sparkline, a note, a link or a merge that has
-    /// all its cells there.
+    /// Neither content of a cell, nor a sparkline, a note, a link or a merge that has all its
+    /// cells there.
     fn has_nothing(&self, area: &SheetArea) -> bool;
 
     /// Whether an object of the type goes with the cells, as [`Objects::go_with`] says.
@@ -371,13 +390,13 @@ pub trait EditableWorkbook: EditedWorkbook {
     /// Why none of these was made. Those of earlier calls stay.
     fn make(&mut self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal>;
 
-    /// Keeps all changes with one new revision, which it returns, and as one entry
-    /// of the undo list if they go there.
+    /// Keeps all changes with one new revision, and as one entry of the undo list if they
+    /// go there.
     ///
     /// # Errors
     ///
     /// Why they can't be kept. Then everything is as it was before the first one.
-    fn finish(self, undo_list: UndoList) -> Result<u32, ChangeRefusal>
+    fn finish(self, undo_list: UndoList) -> Result<FinishedEdit, ChangeRefusal>
     where
         Self: Sized;
 
@@ -390,8 +409,6 @@ pub trait EditableWorkbook: EditedWorkbook {
 /// A workbook in which edits are taken back.
 pub trait UndoableWorkbook: EditableWorkbook {
     fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet>;
-
-    fn has_formula(&self, sheet_id: &SheetId, at: CellPos) -> bool;
 
     /// Makes changes after those of earlier calls, asks, and takes them back. Nobody has
     /// asked their locks.

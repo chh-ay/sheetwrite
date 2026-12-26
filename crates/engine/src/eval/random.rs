@@ -61,7 +61,7 @@ impl RandomSource {
         self.0.get().state()
     }
 
-    pub(crate) fn next_seed(&self) -> u64 {
+    pub(super) fn next_seed(&self) -> u64 {
         let mut generator = self.0.get();
         let seed = generator.next_u64();
         self.0.set(generator);

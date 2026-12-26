@@ -1,11 +1,15 @@
 pub(crate) mod moved_formulas;
 mod moved_rules;
 mod on_demand_move;
+mod patches;
 mod tables;
+pub(crate) mod without_cells;
 
 pub use tables::RenamedColumn;
 pub use tables::RowsToRemove;
 pub use tables::TypedHeaders;
+
+use std::collections::BTreeSet;
 
 use moved_formulas::with_new_formulas;
 use on_demand_move::follow_family;
@@ -18,6 +22,7 @@ use crate::moved_cells::{
     AfterMove, LineEdit, MadeBy, MoveRefusal, MovedCells, WithoutMissingSheets,
 };
 use crate::object::change::{ObjectChanges, ObjectKey};
+use crate::object::patch::ObjectPatch;
 use crate::object::refusal::ObjectRefusal;
 use crate::object::shared::SharedObject;
 use crate::object::shifted::Shifted;
@@ -54,6 +59,8 @@ pub struct DocumentChanges {
     pub tabs: Vec<TabChange>,
     pub settings: Vec<(SheetId, SettingsChange)>,
     pub objects: ObjectChanges,
+    /// Of objects that are there, or that `objects` puts there.
+    pub patches: Vec<ObjectPatch>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -204,8 +211,9 @@ impl Document {
         changes: DocumentChanges,
         made_by: MadeBy,
     ) -> Result<DocumentChanges, DocumentRefusal> {
-        let (tabs, objects) =
-            self.change_tabs_and_objects(changes.tabs, changes.objects, made_by)?;
+        let patched = self.with_patched_objects(changes.objects, changes.patches)?;
+        let (tabs, mut objects) =
+            self.change_tabs_and_objects(changes.tabs, patched.changes, made_by)?;
 
         let mut settings_undo = Vec::new();
         for sheet_id in self.removed_by(&tabs) {
@@ -227,10 +235,12 @@ impl Document {
 
         // The undo removes an added sheet, and its settings with it.
         settings_undo.retain(|(sheet_id, _)| !removes(&tabs, sheet_id));
+        let patches = self.patches_back(&mut objects, patched.keys);
         Ok(DocumentChanges {
             tabs,
             settings: settings_undo,
             objects,
+            patches,
         })
     }
 
@@ -366,27 +376,27 @@ impl Document {
         Ok(previous)
     }
 
-    /// Takes away the merges that have met a table through somebody else's edit or an
-    /// undo. Everyone's document comes to this by itself, so it is part of what has
-    /// changed, but not of the edit. Returns `previous` with those merges.
-    fn without_merges_on_tables(
+    /// Takes away what gives way to other objects after somebody else's edit or an undo. It
+    /// is part of what has changed, but not of the edit. Returns `previous` with it.
+    fn without_those_giving_way(
         &mut self,
         previous: ObjectChanges,
         made_by: MadeBy,
     ) -> ObjectChanges {
         let leaving = match made_by {
-            MadeBy::ThisPerson => Vec::new(),
-            MadeBy::Undo | MadeBy::Peer => rules::merges_on_tables(&self.objects, &previous),
+            MadeBy::ThisPerson => BTreeSet::new(),
+            MadeBy::Undo => rules::merges_on_tables(&self.objects, &previous),
+            MadeBy::Peer => rules::giving_way(&self.objects, &previous),
         };
         if leaving.is_empty() {
             return previous;
         }
 
-        let removed = ObjectChanges::default().removing(leaving.clone());
+        let removed = ObjectChanges::default().removing(leaving.iter().cloned().collect());
         let gone = self.objects.apply(removed);
         let mut changed = previous.joined_with(gone);
-        // Where a merge came with this edit and goes, nothing has changed.
-        changed.retain(|key, before| before.is_some() || leaving.binary_search(key).is_err());
+        // Where one came with this edit and goes, nothing has changed.
+        changed.retain(|key, before| before.is_some() || !leaving.contains(key));
 
         changed
     }
@@ -400,7 +410,7 @@ impl Document {
         made_by: MadeBy,
     ) -> Result<ObjectChanges, ObjectRefusal> {
         let applied = self.objects.apply(changes);
-        let replaced = self.without_merges_on_tables(applied, made_by);
+        let replaced = self.without_those_giving_way(applied, made_by);
         let outcome = rules::check(&self.objects, &self.images, &replaced);
         let previous = moved.joined_with(replaced);
         if let Err(refusal) = outcome {
@@ -493,6 +503,7 @@ impl Document {
                 tabs: Vec::new(),
                 settings: self.move_settings(moved),
                 objects: objects.not_restored_by_moving_back,
+                patches: Vec::new(),
             },
         })
     }
@@ -629,7 +640,7 @@ impl Document {
 
         let made_by = moved.maker();
         let changed = self.change_after_move(existing, moved_objects, made_by)?;
-        let previous = self.without_merges_on_tables(changed, made_by);
+        let previous = self.without_those_giving_way(changed, made_by);
         self.objects.read_formulas(formulas);
         let checked = rules::check_tables(&self.objects, &previous);
         let back = match checked.and_then(|()| self.changes_of_move(&moved.reversed(), formulas)) {

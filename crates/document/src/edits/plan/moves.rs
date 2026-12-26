@@ -391,7 +391,7 @@ impl Planner<'_> {
         match judged {
             Ok(changes) => {
                 self.list.changes.extend(changes);
-                self.list.add_moves(moved);
+                self.list.moved_cells.extend(moved);
             }
             Err(problems) => self.refuse(problems),
         }

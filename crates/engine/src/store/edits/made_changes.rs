@@ -4,7 +4,7 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     BlockCell, BlockError, BlockParts, BlockSize, CellBlock, CellOffset, Change, ChangeRefusal,
-    MadeBy, NoRoom, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
+    MadeBy, NoRoom, ObjectChanges, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
 };
 
 use super::cells_before::parts_of;
@@ -32,6 +32,8 @@ pub(crate) struct MadeChanges {
     /// Marks of spills that a new edit needed, made already and in the undo. They are
     /// sent behind its changes.
     pub added: Option<Change>,
+    /// Those that changed, as they are now.
+    pub changed_objects: ObjectChanges,
     /// A data source that has saved the cells says so with this number.
     pub revision: u64,
 }
@@ -52,6 +54,7 @@ struct CellWrite<'c> {
 enum WrittenCells<'c> {
     Block(Area, &'c CellBlock),
     Scattered(&'c ScatteredCells),
+    Followed(&'c ScatteredCells),
     /// Those of the area that aren't blank become blank.
     Cleared(Area),
     Styles(&'c StyleRuns),
@@ -157,7 +160,9 @@ impl CellStore {
     fn note_results_in(&mut self, write: &CellWrite<'_>) {
         let places: Vec<Place> = match write.cells {
             WrittenCells::Block(area, _) | WrittenCells::Cleared(area) => cells_of(area).collect(),
-            WrittenCells::Scattered(cells) => cells.places().iter().copied().map(place).collect(),
+            WrittenCells::Scattered(cells) | WrittenCells::Followed(cells) => {
+                cells.places().iter().copied().map(place).collect()
+            }
             WrittenCells::Styles(_) => Vec::new(),
         };
 
@@ -190,10 +195,12 @@ impl CellStore {
                 (sheet, WrittenCells::Block(area, block))
             }
             Change::ScatteredCells { sheet, cells } => {
-                for &place in cells.places() {
-                    self.check_inside(sheet, Area::new(place, place))?;
-                }
+                self.check_scattered(sheet, cells)?;
                 (sheet, WrittenCells::Scattered(cells))
+            }
+            Change::FollowedFormulas { sheet, cells } => {
+                self.check_scattered(sheet, cells)?;
+                (sheet, WrittenCells::Followed(cells))
             }
             Change::ClearCells(area) => {
                 self.check_inside(&area.sheet_id, area.area)?;
@@ -206,7 +213,8 @@ impl CellStore {
             Change::Shift { .. }
             | Change::CutToSheet { .. }
             | Change::Permute(_)
-            | Change::Document(_) => return Err(ChangeRefusal::NotMadeHere),
+            | Change::Document(_)
+            | Change::FollowedObjects(_) => return Err(ChangeRefusal::NotMadeHere),
         };
 
         let sheet = self
@@ -242,6 +250,15 @@ impl CellStore {
         Ok(area)
     }
 
+    fn check_scattered(
+        &self,
+        sheet_id: &SheetId,
+        cells: &ScatteredCells,
+    ) -> Result<(), ChangeRefusal> {
+        let mut places = cells.places().iter();
+        places.try_for_each(|&at| self.check_inside(sheet_id, Area::new(at, at)))
+    }
+
     pub(super) fn check_inside(&self, sheet_id: &SheetId, area: Area) -> Result<(), ChangeRefusal> {
         let sheet = self.tabs.with_id(sheet_id);
         let data = sheet.and_then(|handle| self.sheets.get(handle.index()));
@@ -273,15 +290,18 @@ impl CellStore {
                 WrittenCells::Block(area, block) if block.content().is_none() => {
                     cells_of(area).find(is_unknown)
                 }
-                WrittenCells::Scattered(all) if all.block().content().is_none() => {
+                WrittenCells::Scattered(all) | WrittenCells::Followed(all)
+                    if all.block().content().is_none() =>
+                {
                     all.places().iter().copied().map(place).find(is_unknown)
                 }
                 WrittenCells::Styles(styles) => {
                     styled_cells(styles).map(|(at, _)| at).find(is_unknown)
                 }
-                WrittenCells::Block(..) | WrittenCells::Scattered(_) | WrittenCells::Cleared(_) => {
-                    None
-                }
+                WrittenCells::Block(..)
+                | WrittenCells::Scattered(_)
+                | WrittenCells::Followed(_)
+                | WrittenCells::Cleared(_) => None,
             }?;
 
             Some(SheetArea {
@@ -306,7 +326,7 @@ impl CellStore {
                     self.add_written(&mut room, write.sheet_id, cells_of(area))?;
                     self.add_formulas(&mut room, block)?;
                 }
-                WrittenCells::Scattered(cells) => {
+                WrittenCells::Scattered(cells) | WrittenCells::Followed(cells) => {
                     let places = cells.places().iter().copied().map(place);
                     self.add_written(&mut room, write.sheet_id, places)?;
                     self.add_formulas(&mut room, cells.block())?;
@@ -336,6 +356,11 @@ impl CellStore {
                 }));
             }
             WrittenCells::Scattered(cells) => (cells.places().to_vec(), parts_of(cells.block())),
+            WrittenCells::Followed(cells) => {
+                let places = cells.places().to_vec();
+                let cells = self.scattered_before(write.sheet, places, BlockParts::Content)?;
+                return Ok(Some(Change::FollowedFormulas { sheet, cells }));
+            }
             WrittenCells::Cleared(area) => {
                 let filled = self.filled_cells(write.sheet_id, area);
                 let places = filled.filter_map(|at| area_between(at, at).map(Area::first));
@@ -365,7 +390,9 @@ impl CellStore {
     fn write_cells(&mut self, write: &CellWrite<'_>) {
         match write.cells {
             WrittenCells::Block(area, block) => self.write_block(write.sheet, area, block),
-            WrittenCells::Scattered(cells) => self.write_scattered(write.sheet, cells),
+            WrittenCells::Scattered(cells) | WrittenCells::Followed(cells) => {
+                self.write_scattered(write.sheet, cells);
+            }
             WrittenCells::Styles(styles) => {
                 let revision = self.edit.next_cell_revision();
                 let cells = &mut self.sheets[write.sheet].cells;

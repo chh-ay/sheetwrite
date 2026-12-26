@@ -137,7 +137,7 @@ record! {
 
 record! {
     /// Sparklines that share their settings.
-    SparklineGroup {
+    SparklineGroup changed by field {
         id: ObjectId = "id",
         sparklines: Sparklines = "sparklines",
         sparkline_type: SparklineType = "sparklineType",
@@ -166,6 +166,8 @@ impl SparklineGroup {
 }
 
 impl FollowsCells for SparklineGroup {
+    const PLACE_FIELDS: &'static [&'static str] = &["sparklines"];
+
     fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self> {
         let sparklines = self.sparklines.0.iter().map(|sparkline| Sparkline {
             cell: sparkline.cell,

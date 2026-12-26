@@ -6,6 +6,8 @@ use crate::edits::cell_input::{name_of, CellInputs};
 use crate::edits::cell_styles::CellStyles;
 use crate::edits::copied_parts::{CopiedParts, CopyOptions};
 use crate::edits::received_block::{ReceivedBlock, ReceivedBlocks};
+use crate::ids::ObjectId;
+use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode, Problems};
 use crate::record::{
     checked_list, choice, entries_from_json, from_json, Choice, Fields, Input, Record, RecordError,
@@ -21,16 +23,15 @@ choice! {
         ClearCells = "clearCells",
         EnterText = "enterText",
         SetCellStyle = "setCellStyle",
+        MergeCells = "mergeCells",
         InsertCells = "insertCells",
         DeleteCells = "deleteCells",
         MoveCells = "moveCells",
         SortRows = "sortRows",
         SetColumnLayout = "setColumnLayout",
         SetRowLayout = "setRowLayout",
-        SetSheetObject = "setSheetObject",
-        RemoveSheetObject = "removeSheetObject",
-        SetDefinedName = "setDefinedName",
-        RemoveDefinedName = "removeDefinedName",
+        SetObject = "setObject",
+        RemoveObject = "removeObject",
         AddSheet = "addSheet",
         UpdateSheetSettings = "updateSheetSettings",
         RemoveSheet = "removeSheet",
@@ -41,12 +42,16 @@ choice! {
 choice! {
     ClearedPart {
         Content = "content",
+        /// Conditional formats too.
         Styles = "styles",
+        Notes = "notes",
+        Links = "links",
+        ValidationRules = "validationRules",
     }
 }
 
 checked_list! {
-    ClearedParts of ClearedPart, up to 2
+    ClearedParts of ClearedPart, up to 5
 }
 
 impl ClearedParts {
@@ -109,6 +114,24 @@ choice! {
     }
 }
 
+/// An object that is new or changes. Without a sheet, it belongs to the workbook.
+#[derive(Clone, Debug)]
+pub struct GivenObject {
+    pub(super) sheet_name: Option<String>,
+    pub(super) object_type: ObjectType,
+    /// `None` makes a new object.
+    pub(super) id: Option<ObjectId>,
+    /// A JSON object: all fields of a new object, or only those that change.
+    pub(super) fields: Box<str>,
+}
+
+#[derive(Clone, Debug)]
+pub struct NamedObject {
+    pub(super) sheet_name: Option<String>,
+    pub(super) object_type: ObjectType,
+    pub(super) id: ObjectId,
+}
+
 #[derive(Clone, Debug)]
 pub enum Edit {
     /// A target of one cell is the first cell of a block.
@@ -121,7 +144,10 @@ pub enum Edit {
     },
     /// Reads the text as if someone typed it in each of the cells. A formula is
     /// written for the first one.
-    EnterText { target: A1Reference, text: String },
+    EnterText {
+        target: A1Reference,
+        text: String,
+    },
     /// Changes only what the style names. The rest stays as each cell shows it.
     SetCellStyle {
         target: A1Reference,
@@ -144,9 +170,15 @@ pub enum Edit {
     },
     ClearCells {
         target: A1Reference,
-        /// Only the content without it, as Excel's Delete key does.
+        /// Only the content without it, as Excel's Delete key does. Links go with it.
         parts: Option<ClearedParts>,
     },
+    /// Leaves the first content of the area, in its first cell.
+    MergeCells {
+        target: A1Reference,
+    },
+    SetObject(GivenObject),
+    RemoveObject(NamedObject),
     /// Whole rows and columns need no `shift`.
     InsertCells {
         target: A1Reference,
@@ -175,7 +207,7 @@ pub enum Edit {
 const ACTION_CHARACTERS_MAX: usize = 64;
 
 const LIST_FORM: &str = r#"a list, such as [{"action": …}]"#;
-const EDIT_FORM: &str = r#"an object, such as {"action": …}"#;
+pub(super) const EDIT_FORM: &str = r#"an object, such as {"action": …}"#;
 const OPTIONS_FORM: &str = r#"an object, such as {"onRefusedCell": "skip"}"#;
 
 /// Why an entry of the list is no edit.
@@ -286,6 +318,29 @@ impl Edit {
                     style: fields.field("style"),
                 }
             }
+            EditAction::MergeCells => {
+                let fields = Fields::open(input, &["action", "target"]);
+                Self::MergeCells {
+                    target: fields.field("target"),
+                }
+            }
+            EditAction::SetObject => {
+                let fields = Fields::open(input, &["action", "sheetName", "type", "id", "object"]);
+                Self::SetObject(GivenObject {
+                    sheet_name: fields.field("sheetName"),
+                    object_type: fields.field("type"),
+                    id: fields.field("id"),
+                    fields: fields.read("object", |object| object.raw_object()),
+                })
+            }
+            EditAction::RemoveObject => {
+                let fields = Fields::open(input, &["action", "sheetName", "type", "id"]);
+                Self::RemoveObject(NamedObject {
+                    sheet_name: fields.field("sheetName"),
+                    object_type: fields.field("type"),
+                    id: fields.field("id"),
+                })
+            }
             EditAction::InsertCells => {
                 let fields = Fields::open(input, &["action", "target", "shift"]);
                 Self::InsertCells {
@@ -320,10 +375,6 @@ impl Edit {
             }
             EditAction::SetColumnLayout
             | EditAction::SetRowLayout
-            | EditAction::SetSheetObject
-            | EditAction::RemoveSheetObject
-            | EditAction::SetDefinedName
-            | EditAction::RemoveDefinedName
             | EditAction::AddSheet
             | EditAction::UpdateSheetSettings
             | EditAction::RemoveSheet
@@ -396,7 +447,7 @@ fn unknown_edit(place: &str, unknown: &UnknownAction) -> Problem {
 }
 
 /// `place` holds something else than `form`, or something is wrong inside it.
-fn unreadable(place: &str, form: &str, error: &RecordError) -> Problem {
+pub(super) fn unreadable(place: &str, form: &str, error: &RecordError) -> Problem {
     let invalid = |message: String| Problem::new(ProblemCode::InvalidEdit, message);
     let at = |field: &str| {
         let separator = if field.is_empty() { "" } else { "." };

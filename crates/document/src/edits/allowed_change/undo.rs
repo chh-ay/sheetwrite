@@ -5,9 +5,9 @@ use sheetwrite_base::{Area, LineShift, Shift};
 use super::moves::{cut_problems, shift_problems, sort_problems};
 use super::AllowedChange;
 use crate::block_area::{area_of_block, cells_of_lines};
-use crate::cell_block::{BlockCell, CellOffset};
 use crate::change::after_earlier_lines::AfterEarlier;
 use crate::change::{on_sheet, Change, ChangeRefusal, NoRoom, WrittenCells};
+use crate::document::DocumentChanges;
 use crate::edits::apply::Permissions;
 use crate::edits::closed_cells::{refused_content, refused_formats};
 use crate::edits::open_cells::open_cells;
@@ -16,7 +16,6 @@ use crate::edits::target::Target;
 use crate::edits::workbook::{CalculatedCells, EditedSheet, EditedWorkbook, UndoableWorkbook};
 use crate::ids::SheetId;
 use crate::moved_cells::MadeBy;
-use crate::object::change::ObjectKey;
 use crate::object_type::ObjectType;
 use crate::problem::Problem;
 use crate::sheet_area::SheetArea;
@@ -182,9 +181,11 @@ fn move_problems(
 
         Change::Cells { .. }
         | Change::ScatteredCells { .. }
+        | Change::FollowedFormulas { .. }
         | Change::ClearCells(_)
         | Change::Styles { .. }
-        | Change::Document(_) => Vec::new(),
+        | Change::Document(_)
+        | Change::FollowedObjects(_) => Vec::new(),
     })
 }
 
@@ -243,7 +244,10 @@ fn closed_of(
     given: &Permissions,
 ) -> Result<ClosedOfChange, ChangeRefusal> {
     let mut found = ClosedOfChange::default();
-    let Some(WrittenCells { sheet_id, areas }) = asked_cells(change, workbook) else {
+    // Nobody asked for the cells of a formula that only follows a move.
+    let asked =
+        (!matches!(change, Change::FollowedFormulas { .. })).then(|| change.written_cells());
+    let Some(WrittenCells { sheet_id, areas }) = asked.flatten() else {
         return Ok(found);
     };
 
@@ -297,56 +301,24 @@ fn filled_by_pivots(target: &Target<'_>, workbook: &dyn EditedWorkbook) -> Vec<R
     refused.collect()
 }
 
-/// Not a formula that gets another text because its references moved: the edit didn't ask
-/// for those cells either.
-fn asked_cells<'c>(
-    change: &'c Change,
-    workbook: &impl UndoableWorkbook,
-) -> Option<WrittenCells<'c>> {
-    let mut written = change.written_cells()?;
-    if let Change::ScatteredCells {
-        sheet: sheet_id,
-        cells,
-    } = change
-    {
-        let content = cells.block().content();
-        let places = (0..).zip(cells.places());
-        let asked = places.filter(|&(row, &at)| {
-            let offset = CellOffset { row, column: 0 };
-            let after = content.and_then(|own| own.cell(offset));
-            !matches!(after, Some(BlockCell::Formula(_))) || !workbook.has_formula(sheet_id, at)
-        });
-        written.areas = asked.map(|(_, &at)| Area::new(at, at)).collect();
-    }
-
-    Some(written)
-}
-
-/// The table remembers other keys of a sort, also when no row changes its place.
-pub(in crate::edits) fn changes_table(change: &Change) -> bool {
-    let Change::Document(own) = change else {
+/// The marks of spills only repeat what the sheet shows, so nothing is undone with them alone.
+pub(in crate::edits) fn has_only_marks(change: &Change) -> bool {
+    let (Change::Document(own) | Change::FollowedObjects(own)) = change else {
         return false;
     };
-    let mut objects = own.objects.iter();
-    objects.any(|(key, _)| key.object_type == ObjectType::Table)
-}
+    let DocumentChanges {
+        tabs,
+        settings,
+        objects,
+        patches,
+    } = own;
+    let mut changed = objects.iter().map(|(key, _)| key.object_type);
+    let mut patched = patches.iter().map(|patch| patch.whole().object_type());
 
-/// Objects that nothing says yet what an undo has to ask for. Beside a move they belong to
-/// it. Alone, a step has the marks of spills, which say what the sheet shows already, and
-/// the keys that a table remembers of a sort.
-pub(in crate::edits) fn has_unknown_objects(changes: &[Change]) -> bool {
-    !changes.iter().any(Change::moves_cells)
-        && changes.iter().any(|change| {
-            let Change::Document(own) = change else {
-                return false;
-            };
-            let is_known = |key: &ObjectKey| {
-                matches!(key.object_type, ObjectType::SpillHolder | ObjectType::Table)
-            };
-            !own.tabs.is_empty()
-                || !own.settings.is_empty()
-                || !own.objects.iter().all(|(key, _)| is_known(key))
-        })
+    tabs.is_empty()
+        && settings.is_empty()
+        && changed.all(|kind| kind == ObjectType::SpillHolder)
+        && patched.all(|kind| kind == ObjectType::SpillHolder)
 }
 
 /// For each change, the cells that both lists close.
@@ -412,7 +384,7 @@ pub(in crate::edits) fn count_of_first_part(changes: &[Change]) -> usize {
 /// room. A sort takes nothing away.
 fn comes_with(moved: &Change, next: &Change) -> bool {
     match next {
-        Change::Document(_) => true,
+        Change::FollowedObjects(_) => true,
         Change::Cells { .. } | Change::ClearCells(_) | Change::Styles { .. } => {
             if matches!(moved, Change::Permute(_)) {
                 return false;
@@ -427,6 +399,8 @@ fn comes_with(moved: &Change, next: &Change) -> bool {
             })
         }
         Change::ScatteredCells { .. }
+        | Change::FollowedFormulas { .. }
+        | Change::Document(_)
         | Change::Shift { .. }
         | Change::CutToSheet { .. }
         | Change::Permute(_) => false,

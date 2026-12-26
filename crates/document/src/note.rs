@@ -37,7 +37,7 @@ impl Record for NoteText {
 
 record! {
     /// A cell has at most one.
-    Note {
+    Note changed by field {
         id: ObjectId = "id",
         cell: CellPos = "cell",
         text: NoteText = "text",
@@ -47,6 +47,8 @@ record! {
 }
 
 impl FollowsCells for Note {
+    const PLACE_FIELDS: &'static [&'static str] = &["cell"];
+
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }

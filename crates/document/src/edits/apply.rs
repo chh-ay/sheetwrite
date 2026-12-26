@@ -106,7 +106,7 @@ pub fn apply_edits(
         }
     }
 
-    let mut local_revision = revision_before;
+    let mut finished = None;
     let has_changes = list.has_changes();
     if has_changes {
         // A user who lacks a permission couldn't undo what it was given for.
@@ -116,14 +116,17 @@ pub fn apply_edits(
             UndoList::LeftOut
         };
         match workbook.finish(undo_list) {
-            Ok(revision) => local_revision = revision,
+            Ok(edit) => finished = Some(edit),
             Err(refusal) => list.refuse(change_problem(refusal)),
         }
     } else {
         workbook.take_back();
     }
 
-    EditResult::new(list, local_revision)
+    match finished {
+        Some(edit) => EditResult::finished(list, edit),
+        None => EditResult::new(list, revision_before),
+    }
 }
 
 /// Plans each edit when the ones before it are made: a lock or a rule can read what

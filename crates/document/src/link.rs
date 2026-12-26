@@ -11,7 +11,7 @@ use crate::text_rules::is_within;
 const ADDRESS_UNITS_MAX: usize = 2_048;
 
 /// An `http:`, `https:` or `mailto:` address that names no user or password and
-/// hides no control character. The browser checks it again before it opens it.
+/// hides no control character.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WebAddress(Box<str>);
 
@@ -153,7 +153,7 @@ impl Record for LinkLabel {
 }
 
 record! {
-    Link {
+    Link changed by field {
         id: ObjectId = "id",
         areas: Areas = "areas",
         target: LinkTarget = "target",
@@ -162,7 +162,7 @@ record! {
 }
 
 impl Link {
-    fn with_areas(&self, areas: Areas) -> Self {
+    pub(crate) fn with_areas(&self, areas: Areas) -> Self {
         Self {
             areas,
             ..self.clone()
@@ -171,6 +171,8 @@ impl Link {
 }
 
 impl FollowsCells for Link {
+    const PLACE_FIELDS: &'static [&'static str] = &["areas"];
+
     fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self> {
         match &self.target {
             LinkTarget::Cells(cells) if tabs.tab(&cells.sheet_id).is_none() => {

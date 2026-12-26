@@ -20,15 +20,18 @@ pub(crate) fn own_name_key(object_type: ObjectType, name: &str) -> String {
 
 /// The name that some others may not have.
 pub(crate) fn own_name(object: &DocumentObject) -> Option<&str> {
-    if let DocumentObject::DefinedName(defined) = object {
-        return Some(defined.name.as_str());
-    }
+    let on_demand = match object {
+        DocumentObject::DefinedName(defined) => return Some(defined.name.as_str()),
+        DocumentObject::Table(table) => return Some(table.name.as_str()),
+        DocumentObject::Note(_)
+        | DocumentObject::Link(_)
+        | DocumentObject::Merge(_)
+        | DocumentObject::ProtectedRange(_)
+        | DocumentObject::SpillHolder(_) => return None,
+        DocumentObject::OnDemand(on_demand) => on_demand.object(),
+    };
 
-    if let DocumentObject::Table(table) = object {
-        return Some(table.name.as_str());
-    }
-
-    match object.on_demand()? {
+    match on_demand {
         OnDemandObject::NamedView(view) => Some(view.name.as_str()),
         OnDemandObject::Slicer(slicer) => Some(slicer.name.as_str()),
         OnDemandObject::Timeline(timeline) => Some(timeline.name.as_str()),

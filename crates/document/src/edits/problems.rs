@@ -113,10 +113,13 @@ pub(super) fn sheet_problem(sheet: &EditedSheet, action: SheetAction) -> Problem
         SheetAction::PushCells => "inserting or deleting single cells",
         SheetAction::Sort => "sorting",
         SheetAction::Filter => "filtering",
+        SheetAction::MergeCells => "merging cells",
+        SheetAction::SetValidationRules => "setting validation rules",
         SheetAction::InsertLinks => "inserting links",
         SheetAction::EditObjects => "changing notes, charts and pictures",
         SheetAction::ChangePivots => "changing pivot tables",
     };
+
     let message = format!(
         "The sheet {} is protected and doesn't allow {what}.",
         sheet.name
@@ -273,63 +276,17 @@ pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
     }
 }
 
-/// Why the objects around moved cells don't let them go.
-fn object_problem(refusal: &ObjectRefusal) -> Problem {
-    let (code, message) = match refusal {
-        ObjectRefusal::TearsMerge(_) | ObjectRefusal::OverlapsMerge(_) => (
-            ProblemCode::SplitsMerge,
-            "The move would split merged cells.".to_owned(),
-        ),
-        ObjectRefusal::TearsTable(_) | ObjectRefusal::OverlapsTable(_) => (
-            ProblemCode::SplitsTable,
-            "The move would split a table.".to_owned(),
-        ),
-        ObjectRefusal::RemovesTableHeader(_) => (
-            ProblemCode::SplitsTable,
-            "A table's header row can't go without the rest of the table.".to_owned(),
-        ),
-        ObjectRefusal::RemovesTableRows(_) => (
-            ProblemCode::SplitsTable,
-            "A table keeps at least one row under its header.".to_owned(),
-        ),
-        ObjectRefusal::PartsCellsFromLock(_) => (
-            ProblemCode::Locked,
-            "The move would part cells from the ones that say whether they are locked. \
-             Insert, delete or move whole rows or columns instead."
-                .to_owned(),
-        ),
-        ObjectRefusal::NotFound(_)
-        | ObjectRefusal::CellHasNote(_)
-        | ObjectRefusal::CellHasSparkline(_)
-        | ObjectRefusal::TableDoesntFitItsArea(_)
-        | ObjectRefusal::FormulaTooLong(_)
-        | ObjectRefusal::TooManyAreas(_)
-        | ObjectRefusal::TooMany(_)
-        | ObjectRefusal::NameTaken(_)
-        | ObjectRefusal::RelatesTableToItself(_)
-        | ObjectRefusal::ColumnsAlreadyRelated(_)
-        | ObjectRefusal::TablesAlreadyRelated(_)
-        | ObjectRefusal::ClosesRelationshipCycle(_)
-        | ObjectRefusal::OutputTableTaken(_)
-        | ObjectRefusal::JoinsMissingQuery { .. }
-        | ObjectRefusal::JoinsItself(_)
-        | ObjectRefusal::PivotHasProblem { .. }
-        | ObjectRefusal::PivotsReadDifferentSources(_)
-        | ObjectRefusal::OverlapsDashboardItem(_)
-        | ObjectRefusal::ImageNotFound(_) => (
-            ProblemCode::InvalidEdit,
-            format!("The workbook refuses the edit: {}.", refusal.code()),
-        ),
-    };
-
+/// Why the objects of the workbook don't allow a change.
+pub(super) fn object_problem(refusal: &ObjectRefusal) -> Problem {
     let object = refusal.object().map(|key| ProblemObject {
         object_type: key.object_type,
         id: key.id.clone(),
         name: None,
     });
+
     Problem {
         object,
-        ..Problem::new(code, message)
+        ..Problem::new(refusal.code(), refusal.message())
     }
 }
 

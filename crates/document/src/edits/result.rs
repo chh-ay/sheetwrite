@@ -1,5 +1,7 @@
 use crate::address::A1Reference;
 use crate::edits::plan::PlannedList;
+use crate::edits::workbook::FinishedEdit;
+use crate::object::change::ObjectChanges;
 use crate::problem::Problem;
 use crate::record::{choice, record, ObjectWriter};
 
@@ -28,11 +30,21 @@ pub struct EditResult {
     pub written_cells: Vec<A1Reference>,
     /// Rows that go from the end of a sheet move none.
     pub moved_cells: Vec<NewPlace>,
+    /// As they are now, also those that changed along without being asked for. Empty for a
+    /// check.
+    pub changed_objects: ObjectChanges,
     /// In the order of the edits.
     pub problems: Vec<Problem>,
 }
 
 impl EditResult {
+    pub(super) fn finished(list: PlannedList, edit: FinishedEdit) -> Self {
+        Self {
+            changed_objects: edit.changed_objects,
+            ..Self::new(list, edit.local_revision)
+        }
+    }
+
     /// For a call that found nothing to do.
     #[must_use]
     pub fn unchanged(local_revision: u32) -> Self {
@@ -41,12 +53,13 @@ impl EditResult {
 
     /// For a call that can't be read.
     #[must_use]
-    pub const fn refused(problems: Vec<Problem>, local_revision: u32) -> Self {
+    pub fn refused(problems: Vec<Problem>, local_revision: u32) -> Self {
         Self {
             status: EditStatus::Refused,
             local_revision,
             written_cells: Vec::new(),
             moved_cells: Vec::new(),
+            changed_objects: ObjectChanges::default(),
             problems,
         }
     }
@@ -59,6 +72,7 @@ impl EditResult {
         object.field("localRevision", &self.local_revision);
         object.list("writtenCells", &self.written_cells);
         object.list("movedCells", &self.moved_cells);
+        object.field("changedObjects", &self.changed_objects);
         object.list("problems", &self.problems);
         object.close();
         out
@@ -82,6 +96,7 @@ impl EditResult {
             local_revision,
             written_cells,
             moved_cells,
+            changed_objects: ObjectChanges::default(),
             problems: list.problems,
         }
     }

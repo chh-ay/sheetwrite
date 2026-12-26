@@ -1,5 +1,6 @@
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{CellError, CellKind};
+use std::num::TryFromIntError;
 
 use super::texts::Texts;
 use super::{
@@ -71,6 +72,13 @@ pub enum BlockError {
     InvalidContent,
 }
 
+/// A count of rows, cells or bytes that a block can't have.
+impl From<TryFromIntError> for BlockError {
+    fn from(_: TryFromIntError) -> Self {
+        Self::TooLarge
+    }
+}
+
 /// Cells that are not set stay blank, with style 0.
 #[derive(Debug)]
 pub struct CellBlockBuilder {
@@ -127,9 +135,7 @@ impl CellBlockBuilder {
             return Err(BlockError::InvalidContent);
         }
 
-        let index = u32::try_from(content.formulas.len())
-            .ok()
-            .ok_or(BlockError::TooLarge)?;
+        let index = u32::try_from(content.formulas.len())?;
         content.formulas.push(formula);
 
         Ok(FormulaId(index))

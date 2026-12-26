@@ -1,3 +1,4 @@
+// Really wanted: Workbook::edit with setObject, removeObject and mergeCells; its result names the changed objects.
 /**
  * Notes, hyperlinks, merged cells, protected ranges and spill holders. The engine holds them and
  * moves them with their cells. The lists of `Sheet` are copies to draw and check
@@ -10,13 +11,7 @@ import { cellA1 } from "../a1.js";
 import { compareCodeUnits } from "../plain-data.js";
 import type { CellHyperlink } from "../types/cell.js";
 import type { CellAddress, MergeRange, Range, SheetId } from "../types/coordinates.js";
-import type {
-  CellNote,
-  DocumentOp,
-  ProtectedRange,
-  Sheet,
-  SpillHolderChange,
-} from "../types/document.js";
+import type { DocumentOp, ProtectedRange, Sheet, SpillHolderChange } from "../types/document.js";
 import {
   linkObject,
   linkOf,
@@ -67,7 +62,7 @@ type Answer =
   | { readonly refused: { readonly code: string } }
   | {
       readonly changed: readonly {
-        readonly type: ObjectType | "table";
+        readonly type: ObjectType | "table" | "conditionalFormat";
         readonly sheetId: SheetId;
         /** Only the places of the objects are new. */
         readonly shifted?: true;
@@ -153,6 +148,8 @@ export class SheetObjects {
     private readonly sheets: SheetRegistry,
     /** Whether the edit that applies is in someone else's document already, or an undo. */
     private readonly by_peer: () => boolean,
+    /** The grid still keeps its own conditional formats, and sends them again. */
+    private readonly slop_formats_moved: (sheet: SheetId) => void,
   ) {}
 
   /** The engine takes away merges that meet someone else's table. */
@@ -175,8 +172,20 @@ export class SheetObjects {
       // A file can have them, and they show nothing.
       const notes = sheet.notes?.filter(({ text }) => text.length > 0);
       const merges = sheet.merges?.filter(({ r0, c0, r1, c1 }) => r0 !== r1 || c0 !== c1);
-      if (notes && !this.open_notes(sheet, notes)) return false;
-      if (merges && !this.open_merges(sheet, merges)) return false;
+
+      if (merges?.length) {
+        const objects = merges.map((merge) => ({ id: this.next_id(), area: mergeArea(merge) }));
+        for (const put of objects) changes.push({ type: "merge", sheetId: sheet_id, put });
+        shows.push(() => this.show(sheet, "merge", source_of(sheet_id, "merge", objects)));
+      }
+
+      if (notes?.length) {
+        const objects = notes.map(({ addr, text, visible }) =>
+          noteObject(this.next_id(), addr, text, visible === true),
+        );
+        for (const put of objects) changes.push({ type: "note", sheetId: sheet_id, put });
+        shows.push(() => this.show(sheet, "note", source_of(sheet_id, "note", objects)));
+      }
 
       if (sheet.hyperlinks?.length) {
         const links = sheet.hyperlinks.map(linkObject).sort(by_id);
@@ -202,49 +211,6 @@ export class SheetObjects {
     if (changes.length > 0 && this.change(changes) === "refused") return false;
 
     for (const show of shows) show();
-
-    return true;
-  }
-
-  private open_notes(sheet: Sheet, notes: readonly CellNote[]): boolean {
-    const cells = new Uint32Array(notes.length * 2);
-    const shown: number[] = [];
-    notes.forEach(({ addr, visible }, position) => {
-      cells[position * 2] = addr.row;
-      cells[position * 2 + 1] = addr.col;
-      if (visible) shown.push(position);
-    });
-
-    const texts = JSON.stringify(notes.map(({ text }) => text.toWellFormed()));
-    const handle = this.sheets.handleOf(sheet.id);
-    const first_id = this.take_ids(notes.length);
-    if (!this.wasm().openNotes(handle, first_id, cells, texts, Uint32Array.from(shown))) {
-      return false;
-    }
-
-    this.show(sheet, "note", {
-      shown: notes.map(({ addr: { row, col }, text, visible }) => ({
-        addr: { sheet: sheet.id, row, col },
-        text,
-        ...(visible ? { visible: true } : {}),
-      })),
-      ids: () => counted_ids(first_id, notes.length),
-    });
-
-    return true;
-  }
-
-  private open_merges(sheet: Sheet, merges: readonly MergeRange[]): boolean {
-    const areas = new Uint32Array(merges.length * 4);
-    merges.forEach(({ r0, c0, r1, c1 }, position) => areas.set([r0, c0, r1, c1], position * 4));
-
-    const first_id = this.take_ids(merges.length);
-    if (!this.wasm().openMerges(this.sheets.handleOf(sheet.id), first_id, areas)) return false;
-
-    this.show(sheet, "merge", {
-      shown: merges.map(({ r0, c0, r1, c1 }) => ({ r0, c0, r1, c1 })),
-      ids: () => counted_ids(first_id, merges.length),
-    });
 
     return true;
   }
@@ -385,6 +351,11 @@ export class SheetObjects {
 
     const with_tables: Sheet[] = [];
     for (const { type, sheetId: sheet_id, shifted } of moved.changed) {
+      if (type === "conditionalFormat") {
+        this.slop_formats_moved(sheet_id);
+        continue;
+      }
+
       const sheet = this.sheets.find(sheet_id);
       // An edit can remove the sheet itself.
       if (!sheet) continue;
@@ -393,10 +364,11 @@ export class SheetObjects {
     }
 
     // A removed sheet comes back with its own objects.
-    const here = moved.undo.filter((change) => this.sheets.find(change.sheetId) !== undefined);
+    const is_shown = ({ type, sheetId }: { type: string; sheetId: SheetId }): boolean =>
+      type !== "conditionalFormat" && this.sheets.find(sheetId) !== undefined;
+    const here = moved.undo.filter(is_shown);
     const after_back = (moved.afterMovingBack ?? []).filter(
-      (change): change is ObjectChange =>
-        !is_of_table(change) && this.sheets.find(change.sheetId) !== undefined,
+      (change): change is ObjectChange => !is_of_table(change) && is_shown(change),
     );
 
     return {
@@ -469,21 +441,10 @@ export class SheetObjects {
     showList(sheet, type, new ObjectList(type, () => source));
   }
 
+  /** The engine sorts objects by id, so a new one comes after those before it. */
   private next_id(): string {
-    return id_text(this.take_ids(1));
-  }
+    this.last_id += 1;
 
-  /** The first of `count` new numbers. */
-  private take_ids(count: number): number {
-    const first = this.last_id + 1;
-    this.last_id += count;
-
-    return first;
+    return this.last_id.toString().padStart(12, "0");
   }
 }
-
-/** The engine sorts objects by id, so a new one comes after those before it. It counts the same way. */
-const id_text = (number: number): string => number.toString().padStart(12, "0");
-
-const counted_ids = (first: number, count: number): string[] =>
-  Array.from({ length: count }, (_, position) => id_text(first + position));

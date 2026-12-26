@@ -847,6 +847,56 @@ fn a_merge_goes_where_it_meets_a_table_that_somebody_else_made() {
     }
 }
 
+#[test]
+fn what_was_there_first_stays_when_somebody_else_puts_another_one_there() {
+    let put = |kind: &str, object: &str| {
+        let change = format!(r#"{{"type":"{kind}","sheetId":"s1","put":{object}}}"#);
+        crate::from_json::<ObjectChange>(&change).unwrap()
+    };
+    let note = |id: &str, cell: &str| {
+        let object = format!(r#"{{"id":"{id}","cell":"{cell}","text":"{id}"}}"#);
+        put("note", &object)
+    };
+    let merged = |id: &str, area: &str| {
+        let object = format!(r#"{{"id":"{id}","area":"{area}"}}"#);
+        put("merge", &object)
+    };
+
+    for (there, arriving, staying) in [
+        (
+            note("n2", "B2"),
+            vec![note("n1", "B2"), note("n3", "C3")],
+            vec![note("n2", "B2"), note("n3", "C3")],
+        ),
+        (
+            merged("m2", "B2:C3"),
+            vec![merged("m1", "C3:D4")],
+            vec![merged("m2", "B2:C3")],
+        ),
+        // The second gives way to the first, so the third has room.
+        (
+            note("n", "A1"),
+            vec![
+                merged("m1", "B2:C3"),
+                merged("m2", "C3:D4"),
+                merged("m3", "D4:E5"),
+            ],
+            vec![
+                note("n", "A1"),
+                merged("m1", "B2:C3"),
+                merged("m3", "D4:E5"),
+            ],
+        ),
+    ] {
+        let mut document = with(vec![there]);
+        let arrived = ObjectChanges::new(arriving).unwrap();
+        document
+            .change_tabs_and_objects(Vec::new(), arrived, MadeBy::Peer)
+            .unwrap();
+        assert_eq!(objects(&document), objects(&with(staying)));
+    }
+}
+
 /// The merge only moves along with its row, so nothing but the undo knows where it was.
 #[test]
 fn a_merge_in_a_row_that_a_peer_moves_into_a_table_comes_back_with_the_undo() {

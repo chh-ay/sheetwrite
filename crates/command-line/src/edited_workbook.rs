@@ -6,12 +6,12 @@ use std::sync::LazyLock;
 use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, CellInput, Change,
-    ChangeRefusal, CopiedCells, CopiedStyles, CopyOperation, EditOptions, EditableWorkbook,
-    EditedSheet, EditedWorkbook, FillRule, Follows, Formula, FormulaReference, FormulaReferences,
-    LockState, NoOrder, NoTyping, ObjectType, Operands, Permissions, ProtectedRange,
-    ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId,
-    SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
-    ValidationRule,
+    ChangeRefusal, CopiedCells, CopiedStyles, CopyOperation, DocumentObject, EditOptions,
+    EditableWorkbook, EditedSheet, EditedWorkbook, FillRule, FinishedEdit, Follows, Formula,
+    FormulaReference, FormulaReferences, LockState, NewIds, NoOrder, NoTyping, ObjectChanges,
+    ObjectId, ObjectKey, ObjectType, Operands, Permissions, ProtectedRange, ProtectedWorkbook,
+    RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys,
+    Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -124,9 +124,24 @@ impl EditedWorkbook for FileEdits<'_> {
         )
     }
 
+    /// The reader doesn't give them yet.
+    fn object(&self, _key: &ObjectKey) -> Option<DocumentObject> {
+        None
+    }
+
+    /// Nothing gets it: [`FileEdits::make`] refuses every object.
+    fn new_object_id(&self) -> ObjectId {
+        NewIds::new(0).next()
+    }
+
     /// The reader doesn't give them yet either, and `edit` says so. Without them, nothing asks for
     /// the values below.
-    fn validation_rules(&self, _sheet_id: &SheetId, _areas: &[Area]) -> Vec<ValidationRule> {
+    fn objects_on(
+        &self,
+        _sheet_id: &SheetId,
+        _object_type: ObjectType,
+        _areas: &[Area],
+    ) -> Vec<DocumentObject> {
         Vec::new()
     }
 
@@ -217,12 +232,18 @@ impl EditedWorkbook for FileEdits<'_> {
         })
     }
 
+    fn first_content(&self, area: &SheetArea) -> Option<CellPos> {
+        let sheet = self.0.sheet_with_id(&area.sheet_id)?;
+        let places = sheet.cells_in(area.area).map(|(at, _)| at);
+        places.min_by_key(|at| (at.row, at.col))
+    }
+
     fn sorted_rows(&self, _rows: &SheetArea, _keys: &SortKeys) -> Result<RowOrder, NoOrder> {
         Err(NoOrder::NotHere)
     }
 
     fn has_nothing(&self, area: &SheetArea) -> bool {
-        self.is_blank(area)
+        self.first_content(area).is_none()
     }
 
     fn has_object(&self, _cells: &SheetArea, _object_type: ObjectType) -> bool {
@@ -231,12 +252,6 @@ impl EditedWorkbook for FileEdits<'_> {
 
     fn add_styles(&self, _styles: &[Option<Style>]) -> Option<Vec<u32>> {
         None
-    }
-
-    fn is_blank(&self, area: &SheetArea) -> bool {
-        self.0
-            .sheet_with_id(&area.sheet_id)
-            .is_none_or(|sheet| sheet.cells_in(area.area).next().is_none())
     }
 
     fn copied_cells(&self, _cells: &SheetArea, _is_values: bool) -> Option<CopiedCells> {
@@ -327,8 +342,10 @@ impl EditableWorkbook for FileEdits<'_> {
                 | Change::CutToSheet { .. }
                 | Change::Permute { .. }
                 | Change::ScatteredCells { .. }
+                | Change::FollowedFormulas { .. }
                 | Change::Styles { .. }
-                | Change::Document(_) => return Err(ChangeRefusal::NotMadeHere),
+                | Change::Document(_)
+                | Change::FollowedObjects(_) => return Err(ChangeRefusal::NotMadeHere),
             };
             if let Some(sheet) = self.0.sheet_with_id_mut(&sheet_id) {
                 sheet.change(cells);
@@ -338,12 +355,15 @@ impl EditableWorkbook for FileEdits<'_> {
         Ok(())
     }
 
-    fn finish(self, _undo_list: UndoList) -> Result<u32, ChangeRefusal> {
+    fn finish(self, _undo_list: UndoList) -> Result<FinishedEdit, ChangeRefusal> {
         for sheet in &mut self.0.sheets {
             sheet.finish_changes();
         }
 
-        Ok(self.local_revision())
+        Ok(FinishedEdit {
+            local_revision: self.local_revision(),
+            changed_objects: ObjectChanges::default(),
+        })
     }
 
     /// The command ends when its edits are refused, and the file was only read.

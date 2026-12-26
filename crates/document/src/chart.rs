@@ -103,7 +103,7 @@ whole_number! {
 }
 
 record! {
-    Chart {
+    Chart changed by field {
         id: ObjectId = "id",
         anchor: Anchor = "anchor",
         layer: Layer = "layer",
@@ -135,6 +135,8 @@ record! {
 }
 
 impl FollowsCells for Chart {
+    const PLACE_FIELDS: &'static [&'static str] = &["anchor"];
+
     fn anchor(&self) -> Option<&Anchor> {
         Some(&self.anchor)
     }

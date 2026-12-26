@@ -59,20 +59,27 @@ impl CellStore {
             .map(Area::first)
     }
 
-    /// A cell that shows a part of a spill holds nothing itself.
-    pub(super) fn is_area_blank(&self, area: &SheetArea) -> bool {
-        let Some(data) = self.sheet_data(area) else {
-            return false;
-        };
+    /// Row by row. A cell that shows a part of a spill holds nothing itself.
+    pub(super) fn first_content(&self, area: &SheetArea) -> Option<CellPos> {
+        let data = self.sheet_data(area)?;
         let [r0, c0, r1, c1] = places_of(area.area);
+        let has_content = |row, column| {
+            data.cells
+                .loaded_source_at(row, column)
+                .is_some_and(|(kind, _)| kind != KIND_EMPTY)
+        };
 
-        data.cells.range_fully_loaded(r0, c0, r1, c1)
-            && (c0..=c1).all(|column| {
-                let mut filled = data.cells.filled_rows(column, r0..r1 + 1);
-                filled.all(|row| {
-                    data.cells.source_kind_at(data.cells.index(row, column)) == KIND_EMPTY
-                })
-            })
+        let mut found = None;
+        let mut end = r1 + 1;
+        for column in c0..=c1 {
+            let mut filled = data.cells.filled_rows(column, r0..end);
+            if let Some(row) = filled.find(|&row| has_content(row, column)) {
+                found = Some((u32_from_usize(row), u32_from_usize(column)));
+                // Only a cell further up can still come before it.
+                end = row;
+            }
+        }
+        found.and_then(|at| area_between(at, at)).map(Area::first)
     }
 
     /// Blank, and without a sparkline, a note, a link or a merge that has all its cells there.
@@ -85,7 +92,8 @@ impl CellStore {
             .filter_map(DocumentObject::only_place);
         let mut linked = on_cells(ObjectType::Link).into_iter().filter_map(link);
 
-        self.is_area_blank(area)
+        self.first_cell_not_loaded(area).is_none()
+            && self.first_content(area).is_none()
             && on_cells(ObjectType::SparklineGroup).is_empty()
             && !placed.any(is_there)
             && !linked.any(|own| own.areas.as_slice().iter().copied().any(is_there))

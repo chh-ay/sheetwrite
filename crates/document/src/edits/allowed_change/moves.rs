@@ -226,8 +226,10 @@ fn line_problems(
             let area = sheet.cells.with_lines(lines);
             let target = Target { sheet, area };
             // The person has inserted these lines, and a lock has nothing to protect in them.
-            let is_own_and_blank =
-                made_by == MadeBy::Undo && workbook.is_blank(&target.sheet_area(area));
+            let removed = target.sheet_area(area);
+            let is_own_and_blank = made_by == MadeBy::Undo
+                && workbook.cells_not_loaded(&removed).is_none()
+                && workbook.first_content(&removed).is_none();
             let closed = if is_own_and_blank {
                 Vec::new()
             } else {

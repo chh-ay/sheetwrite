@@ -17,14 +17,17 @@ use crate::edits::copied_parts::{CopiedStyles, CopyOperation};
 use crate::edits::edit::{edits_from_json, Edit, FillRule};
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
-    CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook, Follows,
-    LockState, NoOrder, NoTyping, Operands, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell,
-    TypedCells, UndoList,
+    CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit,
+    Follows, LockState, NoOrder, NoTyping, Operands, ProtectedWorkbook, RuleAnswer, RuleValue,
+    TriedCell, TypedCells, UndoList,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
+use crate::object::change::{ObjectChanges, ObjectKey};
+use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
+use crate::on_demand_object::OnDemandObject;
 use crate::protected_range::ProtectedRange;
 use crate::record::from_json;
 use crate::sheet_area::SheetArea;
@@ -260,7 +263,9 @@ impl Model {
             | Change::CutToSheet { .. }
             | Change::Permute { .. }
             | Change::ScatteredCells { .. }
-            | Change::Document(_) => panic!("the plan of cell edits gave {change:?}"),
+            | Change::FollowedFormulas { .. }
+            | Change::Document(_)
+            | Change::FollowedObjects(_) => panic!("the plan of cell edits gave {change:?}"),
         }
     }
 
@@ -444,11 +449,30 @@ impl EditedWorkbook for Model {
         EditedSheet::new(SheetId::new(id).unwrap(), name.to_owned(), self.size)
     }
 
-    fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
-        let is_here = sheet_id.as_str() == "s1";
+    fn object(&self, _key: &ObjectKey) -> Option<DocumentObject> {
+        None
+    }
+
+    fn new_object_id(&self) -> ObjectId {
+        ObjectId::new("new").unwrap()
+    }
+
+    fn objects_on(
+        &self,
+        sheet_id: &SheetId,
+        object_type: ObjectType,
+        areas: &[Area],
+    ) -> Vec<DocumentObject> {
+        if sheet_id.as_str() != "s1" || object_type != ObjectType::ValidationRule {
+            return Vec::new();
+        }
+
         let mut rules = self.rules.clone();
-        rules.retain(|rule| is_here && is_on(&rule.areas, areas));
+        rules.retain(|rule| is_on(&rule.areas, areas));
         rules
+            .into_iter()
+            .map(|rule| OnDemandObject::ValidationRule(Box::new(rule)).into())
+            .collect()
     }
 
     fn tables(&self, _sheet_id: &SheetId, _areas: &[Area]) -> Vec<Table> {
@@ -585,13 +609,14 @@ impl EditedWorkbook for Model {
             })
     }
 
-    fn is_blank(&self, area: &SheetArea) -> bool {
-        let mut held = self.cells.keys().chain(&self.not_loaded);
-        !held.any(|place| is_in(area, place))
+    fn first_content(&self, area: &SheetArea) -> Option<CellPos> {
+        // The places are in the order of rows, then columns.
+        let held = self.cells.keys().find(|held| is_in(area, held))?;
+        Some(position(held.1, held.2))
     }
 
     fn has_nothing(&self, area: &SheetArea) -> bool {
-        self.is_blank(area)
+        self.first_content(area).is_none()
     }
 
     fn has_object(&self, _cells: &SheetArea, _object_type: ObjectType) -> bool {
@@ -740,8 +765,21 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.sheet(typed_name)
     }
 
-    fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
-        self.model.validation_rules(sheet_id, areas)
+    fn object(&self, key: &ObjectKey) -> Option<DocumentObject> {
+        self.model.object(key)
+    }
+
+    fn new_object_id(&self) -> ObjectId {
+        self.model.new_object_id()
+    }
+
+    fn objects_on(
+        &self,
+        sheet_id: &SheetId,
+        object_type: ObjectType,
+        areas: &[Area],
+    ) -> Vec<DocumentObject> {
+        self.model.objects_on(sheet_id, object_type, areas)
     }
 
     fn tables(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<Table> {
@@ -805,8 +843,8 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.holds(area, block)
     }
 
-    fn is_blank(&self, area: &SheetArea) -> bool {
-        self.model.is_blank(area)
+    fn first_content(&self, area: &SheetArea) -> Option<CellPos> {
+        self.model.first_content(area)
     }
 
     fn has_nothing(&self, area: &SheetArea) -> bool {
@@ -900,7 +938,7 @@ impl EditableWorkbook for ModelInSteps<'_> {
         Ok(())
     }
 
-    fn finish(self, undo_list: UndoList) -> Result<u32, ChangeRefusal> {
+    fn finish(self, undo_list: UndoList) -> Result<FinishedEdit, ChangeRefusal> {
         if let Err(refusal) = self.model.check_changes(Vec::new()) {
             self.take_back();
             return Err(refusal);
@@ -912,7 +950,10 @@ impl EditableWorkbook for ModelInSteps<'_> {
         // Each list of a test has all the room.
         self.model.unsaved.clear();
         self.model.revision += 1;
-        Ok(self.model.revision)
+        Ok(FinishedEdit {
+            local_revision: self.model.revision,
+            changed_objects: ObjectChanges::default(),
+        })
     }
 
     fn take_back(self) {

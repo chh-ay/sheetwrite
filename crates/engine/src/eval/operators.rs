@@ -103,19 +103,24 @@ fn pair_result(operator: BinaryOperator, left: &Value, right: &Value) -> Value {
 }
 
 #[inline]
-pub(crate) fn comparison(op: CmpOp, left: &Value, right: &Value) -> Value {
+pub(super) fn comparison(op: CmpOp, left: &Value, right: &Value) -> Value {
     let ordering = match compare_operands(left, right) {
         Ok(ordering) => ordering,
         Err(error) => return Value::Error(error),
     };
-    Value::Bool(match op {
-        CmpOp::Eq => ordering == Ordering::Equal,
-        CmpOp::Ne => ordering != Ordering::Equal,
-        CmpOp::Lt => ordering == Ordering::Less,
-        CmpOp::Gt => ordering == Ordering::Greater,
-        CmpOp::Le => matches!(ordering, Ordering::Less | Ordering::Equal),
-        CmpOp::Ge => matches!(ordering, Ordering::Greater | Ordering::Equal),
-    })
+    Value::Bool(ordering_passes(op, ordering))
+}
+
+#[inline]
+pub(crate) const fn ordering_passes(op: CmpOp, ordering: Ordering) -> bool {
+    match op {
+        CmpOp::Eq => ordering.is_eq(),
+        CmpOp::Ne => ordering.is_ne(),
+        CmpOp::Lt => ordering.is_lt(),
+        CmpOp::Gt => ordering.is_gt(),
+        CmpOp::Le => ordering.is_le(),
+        CmpOp::Ge => ordering.is_ge(),
+    }
 }
 
 /// An element-wise argument: one value, or an array that broadcasts to the

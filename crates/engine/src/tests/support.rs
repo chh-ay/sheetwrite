@@ -492,3 +492,23 @@ pub(crate) fn on_a_small_stack(test: fn()) {
         .join()
         .expect("the test must finish on a small stack");
 }
+
+/// Conditional formats, the one that wins first. Each is its areas, and the rest of its JSON.
+pub(crate) fn put_formats(store: &mut CellStore, sheet: u32, formats: &[(&str, &str)]) {
+    let handle = SheetHandle::from_raw(sheet);
+    if store.tabs.id(handle).is_none() {
+        store.set_sheet_name(sheet, "s1", "Data");
+    }
+    let sheet_id = store.tabs.id(handle).unwrap().as_str().to_owned();
+    let changes: Vec<_> = (1..)
+        .zip(formats)
+        .map(|(priority, (listed, rest))| {
+            let areas = listed.replace(',', "\",\"");
+            format!(
+                r#"{{"type":"conditionalFormat","sheetId":"{sheet_id}","put":{{"id":"c{priority:03}","areas":["{areas}"],"priority":{priority},{rest}}}}}"#
+            )
+        })
+        .collect();
+    let answer = store.change_objects(&format!("[{}]", changes.join(",")));
+    assert!(!answer.contains("refused"), "{answer}");
+}

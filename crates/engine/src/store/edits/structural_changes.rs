@@ -62,9 +62,10 @@ pub(super) fn make_next<'c, T>(
     let (part, rest) = changes.split_at(cell_count.max(1).min(changes.len()));
 
     match (make(part), changes) {
-        (Err(ChangeRefusal::Document(_)), [moved, Change::Document(_), rest @ ..])
-            if is_cut(moved) =>
-        {
+        (
+            Err(ChangeRefusal::Document(_)),
+            [moved, Change::Document(_) | Change::FollowedObjects(_), rest @ ..],
+        ) if is_cut(moved) => {
             let made = make(&changes[..2])?;
             Ok(MadePart { made, rest })
         }
@@ -73,7 +74,7 @@ pub(super) fn make_next<'c, T>(
 }
 
 const fn only_objects(changes: &DocumentChanges) -> Result<&ObjectChanges, ChangeRefusal> {
-    if changes.tabs.is_empty() && changes.settings.is_empty() {
+    if changes.tabs.is_empty() && changes.settings.is_empty() && changes.patches.is_empty() {
         Ok(&changes.objects)
     } else {
         Err(ChangeRefusal::NotMadeHere)
@@ -92,7 +93,9 @@ impl CellStore {
         let no_objects = ObjectChanges::default();
         let (change, behind) = match part {
             [change] => (change, &no_objects),
-            [change, Change::Document(behind)] => (change, only_objects(behind)?),
+            [change, Change::Document(behind) | Change::FollowedObjects(behind)] => {
+                (change, only_objects(behind)?)
+            }
             _ => return Err(ChangeRefusal::NotMadeHere),
         };
 
@@ -115,9 +118,17 @@ impl CellStore {
                 shift: Shift::Part(part),
             } => self.make_part_shift(sheet, *part, made_by),
             Change::Permute(sort) => self.make_sort(sort, made_by),
-            Change::Document(changes) => self.make_document_change(changes, made_by),
+            Change::Document(changes) => {
+                let undo = self.make_document_change(changes, made_by)?;
+                Ok(vec![Change::Document(undo)])
+            }
+            Change::FollowedObjects(changes) => {
+                let undo = self.make_document_change(changes, made_by)?;
+                Ok(vec![Change::FollowedObjects(undo)])
+            }
             Change::Cells { .. }
             | Change::ScatteredCells { .. }
+            | Change::FollowedFormulas { .. }
             | Change::ClearCells(_)
             | Change::Styles { .. } => Err(ChangeRefusal::NotMadeHere),
         }
@@ -131,8 +142,10 @@ impl CellStore {
             Change::CutToSheet { source, target, .. } => vec![source, target],
             Change::Permute(sort) => vec![sort.sheet_id()],
             Change::Document(_)
+            | Change::FollowedObjects(_)
             | Change::Cells { .. }
             | Change::ScatteredCells { .. }
+            | Change::FollowedFormulas { .. }
             | Change::ClearCells(_)
             | Change::Styles { .. } => Vec::new(),
         };
@@ -172,15 +185,13 @@ impl CellStore {
         &mut self,
         changes: &DocumentChanges,
         made_by: MadeBy,
-    ) -> Result<Vec<Change>, ChangeRefusal> {
+    ) -> Result<DocumentChanges, ChangeRefusal> {
         if !changes.tabs.is_empty() {
             return Err(ChangeRefusal::NotMadeHere);
         }
 
-        let undo = self
-            .change_document(changes.clone(), made_by)
-            .map_err(ChangeRefusal::Document)?;
-        Ok(vec![Change::Document(undo)])
+        self.change_document(changes.clone(), made_by)
+            .map_err(ChangeRefusal::Document)
     }
 
     fn make_line_shift(
@@ -239,7 +250,7 @@ impl CellStore {
     /// The objects that the last move changed and that the move back doesn't restore.
     fn objects_back(&mut self) -> Option<Change> {
         let objects = self.take_objects_back()?;
-        Some(Change::Document(objects.into()))
+        Some(Change::FollowedObjects(objects.into()))
     }
 
     fn move_lines(
@@ -289,7 +300,7 @@ impl CellStore {
                 .scattered_before(on_sheet, lost, BlockParts::Content)
                 .map_err(no_memory)?;
             if let Some(sheet_id) = self.tabs.id(on_sheet).cloned() {
-                undo.push(Change::ScatteredCells {
+                undo.push(Change::FollowedFormulas {
                     sheet: sheet_id,
                     cells,
                 });
@@ -310,7 +321,7 @@ impl CellStore {
         for (sheet, cells) in by_sheet {
             // Nobody can undo an edit on a sheet that is gone.
             if let Some(sheet_id) = self.tabs.id(SheetHandle::from_raw(sheet)) {
-                changes.push(Change::ScatteredCells {
+                changes.push(Change::FollowedFormulas {
                     sheet: sheet_id.clone(),
                     cells: scattered_formulas(&cells).map_err(no_memory)?,
                 });

@@ -142,6 +142,20 @@ impl Area {
         Some(self.with_lines(rows).with_lines(columns))
     }
 
+    /// The smallest area that holds both.
+    #[must_use]
+    pub fn joined_with(self, other: Self) -> Self {
+        let first = CellPos {
+            row: self.first.row.min(other.first.row),
+            col: self.first.col.min(other.first.col),
+        };
+        let last = CellPos {
+            row: self.last.row.max(other.last.row),
+            col: self.last.col.max(other.last.col),
+        };
+        Self { first, last }
+    }
+
     /// Up to four areas that together hold the cells outside `hole`.
     #[must_use]
     pub fn without(self, hole: Self) -> Vec<Self> {

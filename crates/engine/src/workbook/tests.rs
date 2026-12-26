@@ -1,14 +1,15 @@
 mod copies;
+mod undone_objects;
 
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
-    edits_from_json, Change, DocumentChanges, EditOptions, EditResult, EditStatus, OnRefusedCell,
-    OthersChange, ProblemCode, SettingsChange, SheetId, UndoOptions,
+    edits_from_json, Change, DocumentChanges, EditOptions, EditResult, EditStatus, NewIds,
+    OnRefusedCell, OthersChange, ProblemCode, ScatteredCells, SettingsChange, SheetId, UndoOptions,
 };
 
 use super::steps::Finished;
 use super::Workbook;
-use crate::store::edits::made_changes::tests::{block, cells, Content};
+use crate::store::edits::made_changes::tests::{at, block, cells, Content};
 use crate::store::pivot_tests::{fixture, make_fixture_pivot};
 use crate::store::CellStore;
 
@@ -18,11 +19,15 @@ const INSERT_ROW_1: &str = r#"{"action":"insertCells","target":"Data!1:1"}"#;
 const SORT_DOWN: &str = r#"{"action":"sortRows","target":"Data!A1:B2","keys":[{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":true}]}"#;
 const STATUS_OF_FIRST_ROW: &str = r#"{"id":"r2","areas":["B1"]}"#;
 
+fn workbook_of(store: CellStore) -> Workbook {
+    Workbook::new(store, NewIds::new(1))
+}
+
 fn empty() -> Workbook {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(4, 8);
     store.set_sheet_name(sheet, "s1", "Data");
-    Workbook::new(store)
+    workbook_of(store)
 }
 
 fn write(workbook: &mut Workbook, target: &str, values: &str) -> EditResult {
@@ -204,6 +209,56 @@ fn nobody_can_take_back_what_somebody_else_wrote() {
     assert_eq!(redone.status, EditStatus::Unchanged);
     assert_eq!(codes(&redone), [ProblemCode::ChangedByOther]);
     assert_eq!(shown(&workbook), ["9", "8", "", ""]);
+}
+
+/// `text` in A1.
+fn formula_in_a1(text: &'static str) -> (SheetId, ScatteredCells) {
+    let formula = block(1, 1, &[Content::Formula(text)], None);
+    let cells = ScatteredCells::new(vec![at(0, 0)], formula).unwrap();
+    (SheetId::new("s1").unwrap(), cells)
+}
+
+#[test]
+fn a_formula_that_somebody_else_wrote_over_mine_stays() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1", r#"{"formula":"=1+1"}"#);
+    write(&mut workbook, "Data!A1", r#"{"formula":"=2+2"}"#);
+    let (sheet, cells) = formula_in_a1("=3+3");
+    let theirs = Change::ScatteredCells { sheet, cells };
+    workbook.make_confirmed(vec![theirs]).unwrap();
+
+    let undone = workbook.undo(&UndoOptions::default());
+    assert_eq!(codes(&undone), [ProblemCode::ChangedByOther]);
+    assert_eq!(shown(&workbook), ["6", "", "", ""]);
+}
+
+/// Somebody else removes row 5 and takes that back.
+fn remove_row_5_and_undo(workbook: &mut Workbook, a1: &'static str) {
+    let row_5 = Lines::new(Axis::Row, 4, 1).unwrap();
+    let [remove, insert] = [LineShift::Remove(row_5), LineShift::Insert(row_5)].map(|edit| {
+        let sheet = SheetId::new("s1").unwrap();
+        let shift = Shift::Lines(edit);
+        Change::Shift { sheet, shift }
+    });
+    let b5 = cells((4, 1), block(1, 1, &[Content::Number(7.0)], None));
+    let (sheet, cells) = formula_in_a1(a1);
+    let followed = Change::FollowedFormulas { sheet, cells };
+    workbook.make_confirmed(vec![remove]).unwrap();
+    workbook.make_confirmed(vec![insert, b5, followed]).unwrap();
+}
+
+#[test]
+fn a_formula_that_only_followed_their_rows_is_still_mine() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!B5", "7");
+    write(&mut workbook, "Data!A1", "3");
+    write(&mut workbook, "Data!A1", r#"{"formula":"=B5"}"#);
+    remove_row_5_and_undo(&mut workbook, "=B5");
+    assert_eq!(shown(&workbook), ["7", "", "", ""]);
+
+    let undone = workbook.undo(&UndoOptions::default());
+    assert_eq!(codes(&undone), []);
+    assert_eq!(shown(&workbook), ["3", "", "", ""]);
 }
 
 #[test]
@@ -451,7 +506,7 @@ fn filled_4_by_4() -> Workbook {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(6, 6);
     store.set_sheet_name(sheet, "s1", "Data");
-    let mut workbook = Workbook::new(store);
+    let mut workbook = workbook_of(store);
     let numbers: Vec<_> = (1_u8..=16)
         .map(|number| Content::Number(f64::from(number)))
         .collect();
@@ -767,7 +822,7 @@ fn a_redo_does_not_write_into_a_pivot_that_somebody_made_since() {
     let (mut store, source, output) = fixture(12);
     store.set_sheet_name(source, "s1", "Data");
     store.set_sheet_name(output, "s2", "Report");
-    let mut workbook = Workbook::new(store);
+    let mut workbook = workbook_of(store);
     write(&mut workbook, "Report!B2", "[[1]]");
     workbook.undo(&UndoOptions::default());
 

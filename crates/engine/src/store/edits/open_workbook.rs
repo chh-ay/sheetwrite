@@ -7,11 +7,11 @@ use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, CellInput, Change, ChangeRefusal,
     CopiedCells, CopiedStyles, CopyOperation, DocumentObject, EditableWorkbook, EditedSheet,
-    EditedWorkbook, FillRule, Follows, Formula, FormulaReference, FormulaReferences, LockState,
-    NoOrder, NoTyping, ObjectScope, ObjectType, OnDemandObject, Operands, Permissions,
-    ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea,
-    SheetId, SheetProtection, SortKeys, Style, StyleId, StyleRuns, Table, TriedCell, TypedCells,
-    UndoList, UndoableWorkbook, ValidationRule,
+    EditedWorkbook, FillRule, FinishedEdit, Follows, Formula, FormulaReference, FormulaReferences,
+    LockState, NewIds, NoOrder, NoTyping, ObjectId, ObjectKey, ObjectScope, ObjectType, Operands,
+    Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue,
+    SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleId, StyleRuns, Table, TriedCell,
+    TypedCells, UndoList, UndoableWorkbook,
 };
 
 use crate::calc::parse;
@@ -19,14 +19,13 @@ use crate::cell_area::area_between;
 use crate::convert::u32_from_usize;
 use crate::formula_rewrite::{translate_formula, turned_formula};
 use crate::sheet_handle::SheetHandle;
-use crate::store::edits::changes_in_steps::{ChangesInSteps, WholeEdit};
+use crate::store::edits::changes_in_steps::ChangesInSteps;
 use crate::store::edits::made_changes::MadeChanges;
 use crate::store::edits::paste_operations::calculated;
 use crate::store::edits::room::rect_of;
 use crate::store::edits::typing::ReadTyping;
 use crate::store::pivots::STATUS_STRIDE;
 use crate::store::CellStore;
-use crate::types::AbsCellKey;
 
 /// The workbook while a list of edits is planned and made. Dropped before
 /// [`EditableWorkbook::finish`], it leaves everything as it was.
@@ -35,6 +34,7 @@ pub(crate) struct OpenWorkbook<'s> {
     /// rule looks at it.
     steps: RefCell<ChangesInSteps<'s>>,
     permissions: &'s Permissions,
+    new_ids: &'s NewIds,
     read_typing: &'s ReadTyping<'s>,
     made: &'s mut Option<MadeEdit>,
 }
@@ -51,15 +51,16 @@ impl<'s> OpenWorkbook<'s> {
     /// `made` is written when the edit is finished, and stays as it is when nothing
     /// was changed.
     pub(crate) fn new(
-        store: &'s mut CellStore,
-        whole: WholeEdit,
+        steps: ChangesInSteps<'s>,
         permissions: &'s Permissions,
+        new_ids: &'s NewIds,
         read_typing: &'s ReadTyping<'s>,
         made: &'s mut Option<MadeEdit>,
     ) -> Self {
         Self {
-            steps: RefCell::new(store.changes_in_steps(whole)),
+            steps: RefCell::new(steps),
             permissions,
+            new_ids,
             read_typing,
             made,
         }
@@ -152,12 +153,23 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read(|store| store.edited_sheet(store.sheet_called(typed_name)?))
     }
 
-    fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
+    fn object(&self, key: &ObjectKey) -> Option<DocumentObject> {
+        self.read(|store| store.document().objects().object(key).cloned())
+    }
+
+    fn new_object_id(&self) -> ObjectId {
+        self.new_ids.next()
+    }
+
+    fn objects_on(
+        &self,
+        sheet_id: &SheetId,
+        object_type: ObjectType,
+        areas: &[Area],
+    ) -> Vec<DocumentObject> {
         self.read(|store| {
-            let found = store
-                .objects_on(sheet_id, ObjectType::ValidationRule, areas)
-                .into_iter();
-            found.filter_map(validation_rule).cloned().collect()
+            let found = store.objects_on(sheet_id, object_type, areas);
+            found.into_iter().cloned().collect()
         })
     }
 
@@ -275,8 +287,8 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read(|store| store.holds_block(area, block))
     }
 
-    fn is_blank(&self, area: &SheetArea) -> bool {
-        self.read(|store| store.is_area_blank(area))
+    fn first_content(&self, area: &SheetArea) -> Option<CellPos> {
+        self.read(|store| store.first_content(area))
     }
 
     fn has_nothing(&self, area: &SheetArea) -> bool {
@@ -400,11 +412,15 @@ impl EditableWorkbook for OpenWorkbook<'_> {
         self.steps.get_mut().make(changes)
     }
 
-    fn finish(self, undo_list: UndoList) -> Result<u32, ChangeRefusal> {
+    fn finish(self, undo_list: UndoList) -> Result<FinishedEdit, ChangeRefusal> {
         let revision_before = self.local_revision();
-        let changes = self.steps.into_inner().finish()?;
+        let mut changes = self.steps.into_inner().finish()?;
+        let changed_objects = std::mem::take(&mut changes.changed_objects);
         *self.made = Some(MadeEdit { changes, undo_list });
-        Ok(revision_before.wrapping_add(1))
+        Ok(FinishedEdit {
+            local_revision: revision_before.wrapping_add(1),
+            changed_objects,
+        })
     }
 
     fn take_back(self) {
@@ -415,16 +431,6 @@ impl EditableWorkbook for OpenWorkbook<'_> {
 impl UndoableWorkbook for OpenWorkbook<'_> {
     fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet> {
         self.read(|store| store.edited_sheet(store.tabs.with_id(sheet_id)?))
-    }
-
-    fn has_formula(&self, sheet_id: &SheetId, at: CellPos) -> bool {
-        self.read(|store| {
-            let sheet = store.tabs.with_id(sheet_id);
-            sheet.is_some_and(|handle| {
-                let key = AbsCellKey::new(handle, at.row.index(), at.col.index());
-                store.formula_id(key).is_some()
-            })
-        })
     }
 
     fn on_trial<T>(
@@ -453,14 +459,6 @@ const fn protected_range(object: &DocumentObject) -> Option<&ProtectedRange> {
 const fn table(object: &DocumentObject) -> Option<&Table> {
     if let DocumentObject::Table(table) = object {
         Some(table)
-    } else {
-        None
-    }
-}
-
-fn validation_rule(object: &DocumentObject) -> Option<&ValidationRule> {
-    if let OnDemandObject::ValidationRule(rule) = object.on_demand()? {
-        Some(rule)
     } else {
         None
     }

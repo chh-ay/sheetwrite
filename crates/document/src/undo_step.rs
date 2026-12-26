@@ -11,6 +11,7 @@ use crate::document::DocumentChanges;
 use crate::formula::FormulaReferences;
 use crate::ids::SheetId;
 use crate::object::change::ObjectKey;
+use crate::record::FieldSet;
 use crate::sheet_area::SheetArea;
 use crate::undo_steps::others_cells::OthersCells;
 
@@ -36,8 +37,15 @@ pub enum OthersChange {
     },
     Cells(SheetArea),
     Object(ObjectKey),
+    Fields(FieldsOfObject),
     /// No step knows yet what to do about them.
     TabsOrSettings,
+}
+
+#[derive(Clone, Debug)]
+pub struct FieldsOfObject {
+    key: ObjectKey,
+    fields: FieldSet,
 }
 
 /// What a step can still do beside other people.
@@ -69,18 +77,29 @@ impl OthersChange {
                 edit: *edit,
             }];
         }
-        if let Change::Document(changes) = change {
+        if let Change::Document(changes) | Change::FollowedObjects(changes) = change {
             let DocumentChanges {
                 tabs,
                 settings,
                 objects,
+                patches,
             } = changes;
             let keys = objects.iter().map(|(key, _)| key.clone());
             let mut parts: Vec<_> = keys.map(Self::Object).collect();
+            parts.extend(patches.iter().map(|patch| {
+                Self::Fields(FieldsOfObject {
+                    key: patch.key(),
+                    fields: patch.fields(),
+                })
+            }));
             if !tabs.is_empty() || !settings.is_empty() {
                 parts.push(Self::TabsOrSettings);
             }
             return parts;
+        }
+
+        if matches!(change, Change::FollowedFormulas { .. }) {
+            return Vec::new();
         }
 
         let areas = change.touched_areas().into_iter();
@@ -145,6 +164,10 @@ impl UndoStep {
                     self.undo.leave_out(&key);
                     for_step_before.push(OthersChange::Object(key));
                 }
+                OthersChange::Fields(changed) => {
+                    self.undo.leave_out_fields(&changed.key, changed.fields);
+                    for_step_before.push(OthersChange::Fields(changed));
+                }
                 OthersChange::TabsOrSettings => return None,
             }
         }
@@ -161,7 +184,10 @@ impl UndoStep {
                 sheet,
                 edit: edit.reversed(),
             },
-            OthersChange::Cells(_) | OthersChange::Object(_) | OthersChange::TabsOrSettings => part,
+            OthersChange::Cells(_)
+            | OthersChange::Object(_)
+            | OthersChange::Fields(_)
+            | OthersChange::TabsOrSettings => part,
         });
         parts.collect()
     }

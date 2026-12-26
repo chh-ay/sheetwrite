@@ -18,9 +18,16 @@ pub(super) fn sheet_of(
             .at(address.clone())
     })?;
 
+    sheet_called(workbook, name).map_err(|problem| Box::new(problem.at(address.clone())))
+}
+
+pub(super) fn sheet_called(
+    workbook: &dyn EditedWorkbook,
+    name: &str,
+) -> Result<EditedSheet, Refusal> {
     workbook.sheet(name).ok_or_else(|| {
         let message = format!("There is no sheet called {name}.");
-        Box::new(Problem::new(ProblemCode::SheetNotFound, message).at(address.clone()))
+        Box::new(Problem::new(ProblemCode::SheetNotFound, message))
     })
 }
 

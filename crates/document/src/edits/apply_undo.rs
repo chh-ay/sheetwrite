@@ -6,7 +6,7 @@ use crate::address::A1Reference;
 use crate::block_area::cells_not_left_alone;
 use crate::change::{on_sheet, Change, ChangeRefusal, NoRoom};
 use crate::edits::allowed_change::{
-    changes_table, count_of_first_part, has_unknown_objects, AllowedChange, NotUndone, UndoneCells,
+    count_of_first_part, has_only_marks, AllowedChange, NotUndone, UndoneCells,
 };
 use crate::edits::apply::{changed_since, OnRefusedCell, Permissions};
 use crate::edits::plan::PlannedList;
@@ -85,7 +85,7 @@ pub fn apply_undo(
         }
         Ok(left_out) => workbook
             .finish(UndoList::Added)
-            .map(|revision| (revision, StepAfter::Made { left_out })),
+            .map(|edit| (edit, StepAfter::Made { left_out })),
         Err(NotMade::Closed(after)) => {
             workbook.take_back();
             return (EditResult::new(list, revision_before), after);
@@ -97,7 +97,7 @@ pub fn apply_undo(
     };
 
     match finished {
-        Ok((revision, after)) => (EditResult::new(list, revision), after),
+        Ok((edit, after)) => (EditResult::finished(list, edit), after),
         Err(refusal) => {
             let after = if can_work_later(&refusal) {
                 StepAfter::Kept
@@ -131,9 +131,6 @@ fn make_left_of(
             return Err(NotMade::Closed(StepAfter::Dropped));
         }
     };
-    if has_unknown_objects(&changes) {
-        return Err(ChangeRefusal::NotMadeHere.into());
-    }
     let warnings = problems_of(&others, workbook, changed_by_other).into_iter();
     list.problems.extend(warnings.map(Problem::as_warning));
 
@@ -155,8 +152,19 @@ fn make_left_of(
                 }
             };
             list_moves(moved, workbook, list);
+            list.note_change();
             workbook.make(allowed)?;
             continue;
+        }
+
+        let judged = AllowedChange::judge_undone_objects(part, workbook, &options.permissions);
+        match judged {
+            Ok(()) => {}
+            Err(NotUndone::Refused(refusal)) => return Err(refusal.into()),
+            Err(NotUndone::Closed(problems)) => {
+                list.refuse_all(problems);
+                return Err(NotMade::Closed(StepAfter::Dropped));
+            }
         }
 
         let UndoneCells {
@@ -177,8 +185,8 @@ fn make_left_of(
             }));
         }
 
-        if allowed.iter().any(|one| changes_table(one.change())) {
-            list.add_moves([]);
+        if !allowed.iter().all(|one| has_only_marks(one.change())) {
+            list.note_change();
         }
         let written = allowed.iter().flat_map(|one| one.change().touched_areas());
         list.written_cells
@@ -239,7 +247,7 @@ fn list_moves(moved: &Change, workbook: &impl UndoableWorkbook, list: &mut Plann
     let cells_of = |sheet_id| workbook.sheet_with_id(sheet_id).map(|sheet| sheet.cells);
 
     match moved {
-        Change::Shift { sheet, shift } => list.add_moves(match *shift {
+        Change::Shift { sheet, shift } => list.moved_cells.extend(match *shift {
             Shift::Lines(edit) => shifted(sheet, edit, cells_of(sheet)),
             Shift::Part(part) => {
                 let pushed = cells_of(sheet).and_then(|cells| cells_not_left_alone(cells, part));
@@ -251,7 +259,7 @@ fn list_moves(moved: &Change, workbook: &impl UndoableWorkbook, list: &mut Plann
             source,
             target,
             cut,
-        } => list.add_moves(cut_from_to(source, target, *cut)),
+        } => list.moved_cells.extend(cut_from_to(source, target, *cut)),
         Change::Permute(sort) => {
             let areas = sort.areas().into_iter();
             let sorted = areas.map(|area| named(sort.sheet_id(), area));
@@ -260,9 +268,11 @@ fn list_moves(moved: &Change, workbook: &impl UndoableWorkbook, list: &mut Plann
 
         Change::Cells { .. }
         | Change::ScatteredCells { .. }
+        | Change::FollowedFormulas { .. }
         | Change::ClearCells(_)
         | Change::Styles { .. }
-        | Change::Document(_) => {}
+        | Change::Document(_)
+        | Change::FollowedObjects(_) => {}
     }
 }
 

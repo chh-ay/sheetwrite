@@ -15,42 +15,26 @@ use crate::anchor::Anchor;
 use crate::areas::Areas;
 use crate::formula::FormulaChange;
 use crate::ids::{ObjectScope, SheetId};
+use crate::record::{ChangedByField, FieldSet};
 use crate::sheet_area::SheetArea;
 use crate::sheet_cell::SheetCell;
 use crate::sorted_rows::{RowPlaces, SortedRows};
 use crate::tabs::Tabs;
 
-/// What moving cells makes of an object. An object that is on no cells and
-/// points to none stays as it is.
+/// What moving cells makes of an object.
 pub(crate) trait FollowsCells: Clone {
-    fn after_move(&self, _scope: &ObjectScope, _moved: &MovedCells<'_>) -> AfterMove<Self> {
-        AfterMove::Same
-    }
+    /// The fields that say on which cells it is, or none for an object that isn't on any.
+    const PLACE_FIELDS: &'static [&'static str];
+
+    /// Not asked for an object with formulas, see [`OwnFormulas`].
+    fn after_move(&self, scope: &ObjectScope, moved: &MovedCells<'_>) -> AfterMove<Self>;
 
     /// What is left of an object when a sheet that it points to isn't among
     /// `tabs`. Its own sheet is.
     fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self>;
 
-    /// The cells of a rule; `None` for every other type. The formulas of a rule are
-    /// written for the first cell of its first area, and those of other types for
-    /// A1.
-    fn rule_areas(&self) -> Option<&Areas> {
-        None
-    }
-
     /// Where a drawing is; `None` for every other type.
     fn anchor(&self) -> Option<&Anchor> {
-        None
-    }
-
-    /// The same object with `change` called for each formula in a fixed order, and
-    /// a rule on `areas` if there are any. `None` when it has no formula: then
-    /// [`Self::after_move`] says where it goes.
-    fn with_formulas(
-        &self,
-        _areas: Option<Areas>,
-        _change: &mut FormulaChange<'_>,
-    ) -> Option<Self> {
         None
     }
 
@@ -60,7 +44,54 @@ pub(crate) trait FollowsCells: Clone {
     }
 }
 
+/// The formulas that an object has of its own. Types that are `moved by NamedSheets` in
+/// `object_type.rs` implement it; the list there gives the others none.
+pub(crate) trait OwnFormulas: FollowsCells + ChangedByField {
+    /// The fields that a patch always changes together, because the formulas are written
+    /// for the first cell of the areas.
+    const CHANGED_TOGETHER: &'static [&'static str];
+
+    fn with_dependent_fields(&self, fields: FieldSet) -> FieldSet {
+        let together = FieldSet::named(Self::FIELDS, |name| Self::CHANGED_TOGETHER.contains(&name));
+
+        if fields.meets(together) {
+            fields.joined_with(together)
+        } else {
+            fields
+        }
+    }
+
+    /// Whether one of these fields says on which cells the object is.
+    fn have_its_place(&self, fields: FieldSet) -> bool {
+        let place = FieldSet::named(Self::FIELDS, |name| Self::PLACE_FIELDS.contains(&name));
+        fields.meets(place)
+    }
+
+    /// The cells of a rule, which is cut up when only some of them move. The formulas of
+    /// a rule are written for the first cell of its first area, and a name's for A1.
+    fn rule_areas(&self) -> Option<&Areas>;
+
+    /// The same object with `change` called for each formula in a fixed order, and
+    /// a rule on `areas` if there are any. `None` when it has no formula: then
+    /// [`FollowsCells::after_move`] says where it goes.
+    fn with_formulas(&self, areas: Option<Areas>, change: &mut FormulaChange<'_>) -> Option<Self>;
+}
+
+impl<T: OwnFormulas> OwnFormulas for Box<T> {
+    const CHANGED_TOGETHER: &'static [&'static str] = T::CHANGED_TOGETHER;
+
+    fn rule_areas(&self) -> Option<&Areas> {
+        T::rule_areas(self)
+    }
+
+    fn with_formulas(&self, areas: Option<Areas>, change: &mut FormulaChange<'_>) -> Option<Self> {
+        T::with_formulas(self, areas, change).map(Self::new)
+    }
+}
+
 impl<T: FollowsCells> FollowsCells for Box<T> {
+    const PLACE_FIELDS: &'static [&'static str] = T::PLACE_FIELDS;
+
     fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self> {
         T::without_missing_sheets(self, tabs).map(Self::new)
     }
@@ -73,16 +104,8 @@ impl<T: FollowsCells> FollowsCells for Box<T> {
         T::joined_with(self, part).map(Self::new)
     }
 
-    fn rule_areas(&self) -> Option<&Areas> {
-        T::rule_areas(self)
-    }
-
     fn anchor(&self) -> Option<&Anchor> {
         T::anchor(self)
-    }
-
-    fn with_formulas(&self, areas: Option<Areas>, change: &mut FormulaChange<'_>) -> Option<Self> {
-        T::with_formulas(self, areas, change).map(Self::new)
     }
 }
 
