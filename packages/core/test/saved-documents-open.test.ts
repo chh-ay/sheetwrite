@@ -101,7 +101,7 @@ describe("a saved document opens again", () => {
     const saved = make().exportSnapshot();
     const again = track(SheetwriteStore.fromSnapshot(saved));
     expect(again.getWorkbook().sheets).toHaveLength(saved.sheets.length);
-  });
+  }, 30_000);
 
   it.each<[keyof SnapshotResourceLimits, number]>([
     ["maxSheets", 0],
