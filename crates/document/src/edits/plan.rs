@@ -241,7 +241,8 @@ impl Planner<'_> {
             numbers.get(place).copied()
         };
 
-        let new = self.new_styles(&target, Some(CopiedStyles::Whole), &style_at);
+        let action = EditAction::WriteCells;
+        let new = self.new_styles(&target, action, Some(CopiedStyles::Whole), &style_at);
         let is_all_there = if let Some(CellInputs::Block(block)) = values {
             self.write_block(&target, block, new)?
         } else {

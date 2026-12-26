@@ -4,10 +4,7 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 use crate::cell_block::{BlockSize, CellOffset};
 use crate::edits::cell_input::{size_of_rows, CellInputs};
 use crate::record::{Fields, Input, Record};
-use crate::style::Style;
-
-/// Excel's limit for one workbook.
-const STYLES_MAX: usize = 65_490;
+use crate::style::{Style, CELL_FORMATS_MAX};
 
 /// A style for each cell of a block. In JSON, `styles` gives each one a name, and
 /// `cellStyles` has the names in the shape of `values`.
@@ -65,7 +62,7 @@ impl NamedStyles {
     fn read(input: &mut Input<'_, '_>) -> Self {
         let mut places = PlacesByName::default();
         let mut styles = Vec::new();
-        input.each_member(STYLES_MAX, |name, style| {
+        input.each_member(CELL_FORMATS_MAX, |name, style| {
             if places.0.insert(name.to_owned(), styles.len()).is_some() {
                 style.explain(|| "is there twice".to_owned());
             }

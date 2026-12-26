@@ -292,9 +292,10 @@ impl EditedWorkbook for OpenWorkbook<'_> {
     }
 
     fn has_object(&self, cells: &SheetArea, object_type: ObjectType) -> bool {
+        let scope = ObjectScope::Sheet(cells.sheet_id.clone());
         self.read(|store| {
-            let found = store.objects_on(&cells.sheet_id, object_type, &[cells.area]);
-            !found.is_empty()
+            let objects = store.objects.document().objects();
+            objects.go_with(&scope, object_type, cells.area)
         })
     }
 

@@ -92,16 +92,57 @@ fn a_copy_repeats_where_the_target_has_room_for_whole_ones() {
     assert_eq!(codes(&refused)[0].0, ProblemCode::InvalidEdit);
 }
 
+/// "Long" stores more rows than "Data".
 #[test]
-fn values_come_without_their_formulas_and_a_part_of_a_spill_as_values() {
+fn a_whole_column_is_copied_whole_whatever_the_sheets_store() {
+    let across = |source: &str, target: &str| {
+        format!(r#"[{{"action":"copyCells","source":"{source}","target":"{target}"}}]"#)
+    };
+    let mut store = store();
+    let long = store.add_sheet(8, 36);
+    store.set_sheet_name(long, "s2", "Long");
+    apply(
+        &mut store,
+        &format!("[{},{}]", write("A1", "1"), write("A12", "2")),
+    );
+    let nines = r#"[{"action":"writeCells","target":"Long!A:C","values":9}]"#;
+
+    for (target, column) in [("Long!A:A", 0), ("Long!B1", 1)] {
+        assert_eq!(codes(&apply(&mut store, nines).0), []);
+        assert_eq!(codes(&apply(&mut store, &across("Data!A:A", target)).0), []);
+        for row in 0..36 {
+            let expected = match row {
+                0 => 1.0,
+                11 => 2.0,
+                _ => 0.0,
+            };
+            let cell = store.get_cell(long, row, column);
+            assert_eq!(
+                cell.num().to_bits(),
+                f64::to_bits(expected),
+                "{target} {row}"
+            );
+        }
+    }
+
+    // A shorter sheet can't lose the rest without a word.
+    let refused = apply(&mut store, &across("Long!C:C", "Data!C:C")).0;
+    assert_eq!(codes(&refused)[0].0, ProblemCode::OutsideSheet);
+}
+
+#[test]
+fn a_spill_comes_with_its_formula_or_as_values() {
     let formulas = [
         write("A1", r#"{"formula":"=SEQUENCE(3)"}"#),
         write("B1", r#"{"formula":"=A2*10"}"#),
+        write("D1", "9"),
     ];
     for (source, more, expected) in [
         ("A1:A3", r#","parts":["values"]"#, "D1:1; D2:2; D3:3"),
         ("B1", r#","parts":["values"]"#, "D1:20"),
-        ("A2:A3", "", "D1:2; D2:3"),
+        ("A1:A2", "", "D1:1 =SEQUENCE(3); D2:2; D3:3"),
+        ("A2:A3", "", ""),
+        ("A2:A3", r#","parts":["values"]"#, "D1:2; D2:3"),
     ] {
         let mut store = store();
         apply(&mut store, &format!("[{}]", formulas.join(",")));
@@ -181,6 +222,20 @@ fn a_protected_sheet_can_leave_out_the_formats_and_never_takes_the_lock() {
         let cell = store.get_cell(0, 1, 1);
         assert_eq!(cell.num().to_bits(), f64::to_bits(value), "{case}");
         assert_eq!(store.styles_as_json(&[cell.style()]), style, "{case}");
+    }
+
+    // Excel pastes formats onto the locked C2, and doesn't fill them over it.
+    let only_formats =
+        r#"[{"action":"ACTION","source":"Data!A1","target":"Data!TARGET","parts":["styles"]}]"#;
+    for (action, target, status) in [
+        ("copyCells", "C2", EditStatus::Changed),
+        ("fillCells", "B1:C1", EditStatus::Refused),
+    ] {
+        let mut store = with_formats(formats);
+        let edit = only_formats
+            .replace("ACTION", action)
+            .replace("TARGET", target);
+        assert_eq!(apply(&mut store, &edit).0.status, status, "{action}");
     }
 
     // The locked C2 stays as it is.
@@ -278,4 +333,22 @@ fn a_copy_names_the_objects_that_stay_behind() {
     assert_eq!(named(&mut store, "A1:A2", ""), [merged]);
     assert!(named(&mut store, "A2:A3", "").is_empty());
     assert!(named(&mut store, "A1:A2", r#","parts":["content"]"#).is_empty());
+
+    // A table and a drawing stay behind only where all of them would have come along.
+    let table = r#"{"id":"t1","name":"Sales","area":"A5:B7","columns":[{"id":"a","name":"a"},{"id":"b","name":"b"}]}"#;
+    let corner = |cell: &str| format!(r#"{{"cell":"{cell}","xOffsetInEmu":0,"yOffsetInEmu":1}}"#);
+    let slicer = format!(
+        r#"{{"id":"s1","name":"Region","anchor":{{"span":{{"from":{},"to":{}}}}},"connections":[]}}"#,
+        corner("A9"),
+        corner("B11")
+    );
+    put(&mut store, &[("table", table), ("slicer", &slicer)]);
+    for (source, expected) in [
+        ("A5:B7", vec!["The tables of Data!A5:B7 aren't copied."]),
+        ("A6:B7", vec![]),
+        ("A9:B12", vec!["The slicers of Data!A9:B12 aren't copied."]),
+        ("A9:B10", vec![]),
+    ] {
+        assert_eq!(named(&mut store, source, ""), expected);
+    }
 }

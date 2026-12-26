@@ -97,6 +97,17 @@ fn a_fill_goes_on_as_in_excel() {
         ),
         (r#""auto""#, "JAN", "FEB, MAR", "OCT, NOV, DEC"),
         (r#""auto""#, "Jan, Mar", "May, Jul", "Jul, Sep, Nov"),
+        // `May` is a long name and a short one.
+        (r#""auto""#, "May", "June, July", "February, March, April"),
+        (r#""auto""#, "May, Jun", "Jul, Aug", "Feb, Mar, Apr"),
+        // Uneven steps
+        (r#""auto""#, "Jan, Feb, May", "Jan, Feb", "Jan, Feb, May"),
+        (
+            r#""auto""#,
+            "Item 1, Item 5, Item 6, Item 7",
+            "Item 1, Item 5",
+            "Item 5, Item 6, Item 7",
+        ),
         (lists, "High, Low", "Medium, High", "High, Low, Medium"),
         (
             r#""auto""#,

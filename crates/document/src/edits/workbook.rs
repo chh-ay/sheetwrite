@@ -93,6 +93,8 @@ pub struct CopiedCells {
     pub content: CellBlock,
     /// The style that each cell shows, also where that is the one of its column.
     pub styles: StyleRuns,
+    /// For each column, the style that its cells without one of their own show.
+    pub column_styles: Vec<u32>,
 }
 
 /// Cells in which a typed text makes the same.
@@ -247,7 +249,9 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// all its cells there.
     fn has_nothing(&self, area: &SheetArea) -> bool;
 
-    /// Whether an object of the type is on one of the cells.
+    /// Whether an object of the type goes with the cells, as [`Objects::go_with`] says.
+    ///
+    /// [`Objects::go_with`]: crate::objects::Objects::go_with
     fn has_object(&self, cells: &SheetArea, object_type: ObjectType) -> bool;
 
     /// The numbers of the styles in this workbook. `None` where cells can't get styles.
@@ -268,8 +272,8 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// their own. `None` where cells can't get styles.
     fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns>;
 
-    /// The cells are loaded. A part of a spill comes as a value when the formula of the
-    /// spill stays behind. `None` where cells can't be copied.
+    /// The cells are loaded. Without `is_values`, a cell that only shows a part of a spill
+    /// comes as blank. `None` where cells can't be copied.
     fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells>;
 
     /// What a fill of the target writes, down one column after the other, with `None` for a

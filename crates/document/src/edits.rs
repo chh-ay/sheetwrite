@@ -6,6 +6,7 @@ pub(crate) mod apply;
 pub(crate) mod cell_input;
 pub(crate) mod cell_styles;
 mod closed_cells;
+mod copied_objects;
 pub(crate) mod copied_parts;
 pub(crate) mod edit;
 mod open_cells;

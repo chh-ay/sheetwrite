@@ -57,13 +57,12 @@ impl CellStore {
         self.read_cells(sheet, size.ok_or(BlockError::TooLarge)?, parts, places)
     }
 
-    /// What the cells hold for a copy: a value where `is_value` says so, and else what
-    /// was typed. The results are there.
+    /// What the cells hold for a copy: the results, which are there, or what was typed.
     pub(super) fn copied_content(
         &self,
         sheet: SheetHandle,
         area: Area,
-        is_value: impl Fn(Place) -> bool,
+        is_values: bool,
     ) -> Result<CellBlock, BlockError> {
         let size = BlockSize::new(
             area.lines(Axis::Row).count(),
@@ -81,7 +80,7 @@ impl CellStore {
                 row: place.0 - area.first().row.index(),
                 column: place.1 - area.first().col.index(),
             };
-            let source = if is_value(place) {
+            let source = if is_values {
                 self.value_before(data, place, &mut copied)?
             } else {
                 self.source_before(data, place, &mut copied)?

@@ -1,10 +1,10 @@
 use sheetwrite_document::{
     Alignment, Border, Borders, BuiltInFormat, CellProtection, Color, FileProblems, Fill, Font,
     FontName, FontSize, Gradient, GradientShape, Loss, NumberFormat, Pattern, PatternFill,
-    ProblemCode, Rgb, Style,
+    ProblemCode, Rgb, Style, CELL_FORMATS_MAX,
 };
 
-use super::{number_of_rotation, Use, CELL_FORMATS_MAX};
+use super::{number_of_rotation, Use};
 use crate::distinct_texts::DistinctTexts;
 use crate::file_words::FileWord;
 use crate::spreadsheet::spreadsheet_part;

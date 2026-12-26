@@ -6,6 +6,9 @@ use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use super::Style;
 use crate::record::to_json;
 
+/// Excel opens a workbook with 65,430 cell formats and refuses one with 65,431.
+pub const CELL_FORMATS_MAX: usize = 65_430;
+
 /// A number means the same style for as long as the workbook is open, and nothing in
 /// another workbook.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

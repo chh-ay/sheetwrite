@@ -13,6 +13,7 @@ use crate::cell_block::{BlockSize, CellBlock, CellOffset};
 use crate::edits::allowed_change::{RestylableCells, WritableCells};
 use crate::edits::cell_input::CellInput;
 use crate::edits::closed_cells::refused_on_sheet;
+use crate::edits::copied_objects::InCopy;
 use crate::edits::copied_parts::{CopiedContent, CopiedParts, CopiedStyles};
 use crate::edits::edit::{EditAction, FillKind, FillRule};
 use crate::edits::problems::not_loaded_problem;
@@ -20,33 +21,23 @@ use crate::edits::target::{cells_of, sheet_of, Refusal, Target};
 use crate::edits::workbook::{area_of_block, CopiedCells};
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode};
+use crate::record::Choice;
 use crate::sheet_protection::SheetAction;
+use crate::style::StyleId;
 use crate::style_runs::StyleRuns;
-
-/// Until objects are edits, too.
-const LEFT_OUT_OF_COPIES: [(ObjectType, &str); 6] = [
-    (ObjectType::Note, "notes"),
-    (ObjectType::Link, "links"),
-    (ObjectType::Merge, "merged cells"),
-    (ObjectType::ValidationRule, "validation rules"),
-    (ObjectType::ConditionalFormat, "conditional formats"),
-    (ObjectType::SparklineGroup, "sparklines"),
-];
-/// As Excel does, a fill leaves the notes where they are.
-const LEFT_OUT_OF_FILLS: [(ObjectType, &str); 5] = {
-    let [_, others @ ..] = LEFT_OUT_OF_COPIES;
-    others
-};
 
 /// The copied areas as one block, without the gaps between them.
 struct Copied {
     pieces: Vec<CopiedPiece>,
     /// Along which one piece follows the other.
     axis: Axis,
+    /// Of the areas as they were named, also where the sheet stores less of a whole line.
     size: BlockSize,
 }
 
 struct CopiedPiece {
+    named: Area,
+    /// The stored cells of it. The others are blank.
     area: Area,
     cells: CopiedCells,
     /// Those of `cells`, one for each cell.
@@ -55,6 +46,7 @@ struct CopiedPiece {
 
 /// What the target gets.
 struct Pasted<'c> {
+    action: EditAction,
     copied: &'c Copied,
     /// Where one copy begins. The others lie around it.
     first: CellPos,
@@ -65,14 +57,50 @@ struct Pasted<'c> {
 /// The styles that cells get.
 #[derive(Clone, Copy)]
 pub(super) struct NewStyles<'s> {
+    action: EditAction,
     /// `None` leaves the cell as it is.
     pub(super) style_at: &'s dyn Fn(CellPos) -> Option<u32>,
     pub(super) parts: CopiedStyles,
 }
 
 impl CopiedPiece {
+    /// `None` for a formula without a result.
+    fn input(&self, at: CellPos) -> Option<CellInput<'_>> {
+        if self.area.contains(at) {
+            CellInput::from_block(cell_of(&self.cells.content, self.area, at)?)
+        } else {
+            Some(CellInput::Blank)
+        }
+    }
+
     fn style(&self, at: CellPos) -> Option<u32> {
-        self.styles.get(place_in(self.area, at)?).copied()?
+        if self.area.contains(at) {
+            return self.styles.get(place_in(self.area, at)?).copied()?;
+        }
+
+        // A column that isn't stored has no style.
+        let column = at.col.index() - self.area.first().col.index();
+        let of_column = self.cells.column_styles.get(usize::try_from(column).ok()?);
+        Some(of_column.copied().unwrap_or(StyleId::PLAIN.number()))
+    }
+}
+
+impl Copied {
+    /// The stored cells of the target's sheet, and as many more lines as the copy has where
+    /// it copies whole ones.
+    fn with_room(&self, stored: Area) -> Area {
+        let mut last = stored.last();
+        for piece in &self.pieces {
+            let own = piece.area.last();
+            if is_whole_along(piece.named, Axis::Row) {
+                last.row = last.row.max(own.row);
+            }
+            if is_whole_along(piece.named, Axis::Column) {
+                last.col = last.col.max(own.col);
+            }
+        }
+
+        Area::new(stored.first(), last)
     }
 }
 
@@ -90,7 +118,7 @@ impl Pasted<'_> {
         };
 
         for piece in pieces {
-            let count = piece.area.lines(*axis).count();
+            let count = piece.named.lines(*axis).count();
             let along = match axis {
                 Axis::Row => &mut offset.row,
                 Axis::Column => &mut offset.column,
@@ -100,7 +128,7 @@ impl Pasted<'_> {
                 continue;
             }
 
-            let first = piece.area.first();
+            let first = piece.named.first();
             let cell = CellPos {
                 row: Row::new(first.row.index() + offset.row)?,
                 col: Col::new(first.col.index() + offset.column)?,
@@ -116,6 +144,10 @@ impl Pasted<'_> {
     fn series_at(&self, target: Area, at: CellPos) -> Option<&CellInput<'static>> {
         self.series.get(place_in(target, at)?)?.as_ref()
     }
+}
+
+const fn is_whole_along(area: Area, axis: Axis) -> bool {
+    area.lines(axis).count() == axis.length()
 }
 
 /// Down one column after the other.
@@ -134,12 +166,14 @@ impl Planner<'_> {
     ) -> Result<(), Refusal> {
         let taken = parts.unwrap_or(CopiedParts::ALL);
         let sheet = sheet_of(self.workbook, address)?;
-        let copied = self.copied(source, taken)?;
+        let copied = self.copied(EditAction::CopyCells, source, taken)?;
+        let pasted_to = pasted_area(address, copied.size)?;
         let target = Target {
             sheet: &sheet,
-            area: pasted_area(address, copied.size, sheet.cells)?,
+            area: without_unused_lines(pasted_to, copied.with_room(sheet.cells)),
         };
         let pasted = Pasted {
+            action: EditAction::CopyCells,
             copied: &copied,
             first: target.area.first(),
             series: Vec::new(),
@@ -148,7 +182,7 @@ impl Planner<'_> {
 
         self.report_unchanged(&target.reference(target.area), is_all_there);
         if parts.is_none() {
-            self.report_left_out(source, &LEFT_OUT_OF_COPIES)?;
+            self.report_left_out(source, ObjectType::ALL)?;
         }
         Ok(())
     }
@@ -157,10 +191,13 @@ impl Planner<'_> {
     fn report_left_out(
         &mut self,
         source: &A1Reference,
-        left_out: &[(ObjectType, &str)],
+        object_types: &[ObjectType],
     ) -> Result<(), Refusal> {
         let sheet = sheet_of(self.workbook, source)?;
-        for &(object_type, name) in left_out {
+        for &object_type in object_types {
+            let InCopy::StaysBehind(name) = InCopy::of(object_type) else {
+                continue;
+            };
             let is_there = source.areas().iter().any(|&area| {
                 let target = Target {
                     sheet: &sheet,
@@ -207,7 +244,8 @@ impl Planner<'_> {
             return Err(invalid(message, hint, address));
         }
 
-        let copied = self.copied(source, taken)?;
+        let action = EditAction::FillCells;
+        let copied = self.copied(action, source, taken)?;
         let mut is_all_there = true;
         for &area in address.areas() {
             let target = Target {
@@ -220,11 +258,12 @@ impl Planner<'_> {
                     let found = self
                         .workbook
                         .series_after(piece.area, cells, target.area, rule);
-                    found.ok_or_else(|| not_possible(EditAction::FillCells))?
+                    found.ok_or_else(|| not_possible(action))?
                 }
                 _ => Vec::new(),
             };
             let pasted = Pasted {
+                action,
                 copied: &copied,
                 first: from.first(),
                 series,
@@ -234,7 +273,10 @@ impl Planner<'_> {
 
         self.report_unchanged(address, is_all_there);
         if parts.is_none() {
-            self.report_left_out(source, &LEFT_OUT_OF_FILLS)?;
+            // As Excel does, a fill leaves the notes where they are.
+            let all = ObjectType::ALL.iter().copied();
+            let others: Vec<_> = all.filter(|own| *own != ObjectType::Note).collect();
+            self.report_left_out(source, &others)?;
         }
         Ok(())
     }
@@ -251,22 +293,34 @@ impl Planner<'_> {
             let (piece, from) = pasted.cell_for(at)?;
             piece.style(from)
         };
-        let styles = self.new_styles(target, taken.styles, &style_at);
+        let styles = self.new_styles(target, pasted.action, taken.styles, &style_at);
         if taken.content.is_some() {
             return self.paste(target, pasted, styles);
         }
+        if pasted.action != EditAction::FillCells {
+            return self.give_styles(target, styles);
+        }
 
-        self.give_styles(target, styles)
+        // Excel pastes formats onto locked cells, and refuses to fill them over some.
+        let open = self.ask_locks(target).open();
+        let mut is_all_there = super::is_whole(&open, target.area);
+        for cells in &open {
+            let area = cells.area();
+            is_all_there &= self.give_styles(&Target { area, ..*target }, styles)?;
+        }
+        Ok(is_all_there)
     }
 
     /// `None` where the sheet doesn't allow them.
     pub(super) fn new_styles<'s>(
         &mut self,
         target: &Target<'_>,
+        action: EditAction,
         parts: Option<CopiedStyles>,
         style_at: &'s dyn Fn(CellPos) -> Option<u32>,
     ) -> Option<NewStyles<'s>> {
         let new = NewStyles {
+            action,
             style_at,
             parts: parts?,
         };
@@ -284,14 +338,19 @@ impl Planner<'_> {
         may_format
     }
 
-    fn copied(&self, source: &A1Reference, taken: CopiedParts) -> Result<Copied, Refusal> {
+    fn copied(
+        &self,
+        action: EditAction,
+        source: &A1Reference,
+        taken: CopiedParts,
+    ) -> Result<Copied, Refusal> {
         let sheet = sheet_of(self.workbook, source)?;
         let JoinedAreas { areas, axis } = joined(source)?;
         let mut pieces = Vec::with_capacity(areas.len());
-        for area in areas {
+        for named in areas {
             let from = Target {
                 sheet: &sheet,
-                area: without_unused_lines(area, sheet.cells),
+                area: without_unused_lines(named, sheet.cells),
             };
             check_inside(&from)?;
             let cells = from.sheet_area(from.area);
@@ -299,16 +358,17 @@ impl Planner<'_> {
 
             let is_values = taken.content == Some(CopiedContent::Values);
             let found = self.workbook.copied_cells(&cells, is_values);
-            let own = found.ok_or_else(|| not_possible(EditAction::CopyCells))?;
+            let own = found.ok_or_else(|| not_possible(action))?;
             let styles = own.styles.styles().collect();
             pieces.push(CopiedPiece {
+                named,
                 area: from.area,
                 cells: own,
                 styles,
             });
         }
 
-        let mut lines = pieces.iter().map(|piece| size_of(piece.area));
+        let mut lines = pieces.iter().map(|piece| size_of(piece.named));
         let first = lines.next().unwrap_or(BlockSize::ONE_CELL);
         let size = lines.fold(first, |all, own| match axis {
             Axis::Row => BlockSize {
@@ -355,16 +415,15 @@ impl Planner<'_> {
             return Ok(is_there);
         };
 
-        let mut is_all_there = is_there;
+        let mut is_shown = true;
         for cells in self.restylable(&Target { area, ..*target }) {
-            let is_shown = self.paste_styles(target, &cells, new)?;
-            is_all_there &= is_shown;
-            if is_there && !is_shown {
-                self.list.written_cells.push(target.reference(area));
-            }
+            is_shown &= self.paste_styles(target, &cells, new)?;
+        }
+        if is_there && !is_shown {
+            self.list.written_cells.push(target.reference(area));
         }
 
-        Ok(is_all_there)
+        Ok(is_there && is_shown)
     }
 
     /// As [`Self::paste_parts`]. Without new styles, the sheet doesn't allow them.
@@ -412,10 +471,9 @@ impl Planner<'_> {
                 continue;
             }
 
-            let found = pasted.cell_for(at).and_then(|(piece, from)| {
-                let cell = cell_of(&piece.cells.content, piece.area, from)?;
-                Some((CellInput::from_block(cell)?, from))
-            });
+            let found = pasted
+                .cell_for(at)
+                .and_then(|(piece, from)| Some((piece.input(from)?, from)));
             // Its formula has no result yet.
             let (mut input, from) =
                 found.ok_or_else(|| Box::new(not_loaded_problem(target.reference(area))))?;
@@ -450,7 +508,7 @@ impl Planner<'_> {
                 self.workbook
                     .styles_after_paste(sheet_id, &pasted, new.parts, keeps_locks)
             })
-            .ok_or_else(|| not_possible(EditAction::CopyCells))?;
+            .ok_or_else(|| not_possible(new.action))?;
         if after.changes_nothing() {
             return Ok(true);
         }
@@ -463,7 +521,7 @@ impl Planner<'_> {
 
 /// Each direction alone: one line there takes as many as the copy has, and more have to
 /// be a multiple of them. When one direction doesn't fit, the copy is pasted once.
-fn pasted_area(address: &A1Reference, size: BlockSize, sheet: Area) -> Result<Area, Refusal> {
+fn pasted_area(address: &A1Reference, size: BlockSize) -> Result<Area, Refusal> {
     let &[asked] = address.areas() else {
         let message = format!("{address} is more than one area.");
         return Err(invalid(message, "Paste to one area at a time.", address));
@@ -482,11 +540,10 @@ fn pasted_area(address: &A1Reference, size: BlockSize, sheet: Area) -> Result<Ar
         size
     };
 
-    let area = area_of_block(asked.first(), pasted).ok_or_else(|| {
+    area_of_block(asked.first(), pasted).ok_or_else(|| {
         let message = format!("The copy goes past the end of the sheet from {address}.");
         Box::new(Problem::new(ProblemCode::OutsideSheet, message).at(address.clone()))
-    })?;
-    Ok(without_unused_lines(area, sheet))
+    })
 }
 
 /// From the first to the last.

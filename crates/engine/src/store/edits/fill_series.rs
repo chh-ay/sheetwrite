@@ -3,6 +3,7 @@
 //! The source falls into runs of cells of one kind, and each run goes on by itself:
 //! `1, x` is followed by `2, x`, and `1, 2, x, 5` by `3, 4, x, 6`.
 
+use rustc_hash::FxHashMap;
 use sheetwrite_base::number_conversion::{f64_from_i64, u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Area, Axis};
 use sheetwrite_document::{
@@ -34,6 +35,15 @@ enum FilledCell<'t> {
     Other,
 }
 
+/// The lists of words that a fill goes on with, the built-in ones first.
+struct WordLists<'t>(Vec<WordList<'t>>);
+
+struct WordList<'t> {
+    words: Vec<&'t str>,
+    /// By the word in small letters.
+    places: FxHashMap<String, i64>,
+}
+
 enum Steps<'t> {
     Copied,
     Line {
@@ -50,7 +60,7 @@ enum Steps<'t> {
         first: f64,
     },
     Words {
-        list: Vec<&'t str>,
+        list: &'t [&'t str],
         first: i64,
         step: i64,
         sample: &'t str,
@@ -74,43 +84,87 @@ struct Series<'t> {
 }
 
 impl<'t> Series<'t> {
-    fn new(cells: &[FilledCell<'t>], rule: &'t FillRule) -> Self {
-        let count = length(cells);
-        let by_unit = cells
-            .first()
-            .and_then(|first| unit_steps(*first, rule.kind));
+    fn new(cells: &[FilledCell<'t>], kind: FillKind, lists: &'t WordLists<'t>) -> Self {
+        let mut series = Self {
+            count: length(cells),
+            runs: Vec::new(),
+        };
+        let by_unit = cells.first().and_then(|first| unit_steps(*first, kind));
         if let Some(steps) = by_unit {
-            let runs = vec![Run {
-                start: 0,
-                count,
-                steps,
-            }];
-            return Self { count, runs };
+            series.add(cells.len(), steps);
+            return series;
         }
 
-        let mut runs = Vec::new();
+        let is_copied = cells.len() == 1 && kind == FillKind::Auto;
         let mut rest = cells;
-        while !rest.is_empty() {
-            let (taken, steps) = first_run(rest, rule, cells.len() == 1);
-            runs.push(Run {
-                start: count - length(rest),
-                count: length(&rest[..taken]),
-                steps,
-            });
+        while let Some(first) = rest.first() {
+            let taken = match first {
+                FilledCell::Number(_) => series.add_numbers(rest, is_copied),
+                FilledCell::Text(_) => series.add_texts(rest, lists),
+                FilledCell::Other => series.add(1, Steps::Copied),
+            };
             rest = &rest[taken..];
         }
 
-        Self { count, runs }
+        series
+    }
+
+    /// After the runs that are there. Returns how many cells it has.
+    fn add(&mut self, cell_count: usize, steps: Steps<'t>) -> usize {
+        let start = self.runs.last().map_or(0, |last| last.start + last.count);
+        self.runs.push(Run {
+            start,
+            count: i64::from(u32_from_usize(cell_count)),
+            steps,
+        });
+        cell_count
+    }
+
+    fn add_numbers(&mut self, cells: &[FilledCell<'t>], is_copied: bool) -> usize {
+        let numbers: Vec<_> = cells
+            .iter()
+            .map_while(|cell| match cell {
+                FilledCell::Number(number) => Some(*number),
+                FilledCell::Text(_) | FilledCell::Other => None,
+            })
+            .collect();
+
+        self.add(numbers.len(), number_steps(&numbers, is_copied))
+    }
+
+    /// Words of one list, or texts that differ only in their number. With uneven steps, they
+    /// are copied.
+    fn add_texts(&mut self, cells: &[FilledCell<'t>], lists: &'t WordLists<'t>) -> usize {
+        let texts = cells.iter().map_while(|cell| match cell {
+            FilledCell::Text(text) => Some(*text),
+            FilledCell::Number(_) | FilledCell::Other => None,
+        });
+        if let Some((count, steps)) = lists.first_run(texts.clone()) {
+            return self.add(count, steps);
+        }
+
+        let mut alike: Vec<CountedText<'t>> = Vec::new();
+        for own in texts.map_while(CountedText::new) {
+            if alike.first().is_some_and(|first| !own.is_like(first)) {
+                break;
+            }
+            alike.push(own);
+        }
+        let Some(&text) = alike.first() else {
+            return self.add(1, Steps::Copied);
+        };
+        let numbers: Vec<_> = alike.iter().map(|own| own.number).collect();
+        let steps =
+            constant_step(&numbers).map_or(Steps::Copied, |step| Steps::Counted { text, step });
+        self.add(alike.len(), steps)
     }
 
     /// `place` counts from the first cell of the source, and is negative before it.
     /// `None` for a copy.
     fn at(&self, place: i64) -> Option<CellInput<'static>> {
         let within = place.rem_euclid(self.count);
-        let run = self
-            .runs
-            .iter()
-            .find(|run| within < run.start + run.count)?;
+        let begun = self.runs.partition_point(|run| run.start <= within);
+        let run = self.runs[..begun].last()?;
         let step = place.div_euclid(self.count) * run.count + within - run.start;
         run.steps.at(step)
     }
@@ -174,49 +228,6 @@ fn unit_steps<'t>(first: FilledCell<'_>, kind: FillKind) -> Option<Steps<'t>> {
         FillKind::Months => months(1),
         FillKind::Years => months(MONTHS_PER_YEAR),
     }
-}
-
-/// How many cells the first run has, and how it goes on.
-fn first_run<'t>(
-    cells: &[FilledCell<'t>],
-    rule: &'t FillRule,
-    is_alone: bool,
-) -> (usize, Steps<'t>) {
-    match cells.first() {
-        Some(FilledCell::Number(..)) => number_run(cells, is_alone && rule.kind == FillKind::Auto),
-        Some(FilledCell::Text(first)) => text_run(first, cells, &rule.lists),
-        Some(FilledCell::Other) | None => (1, Steps::Copied),
-    }
-}
-
-fn number_run<'t>(cells: &[FilledCell<'t>], is_copied: bool) -> (usize, Steps<'t>) {
-    let numbers: Vec<_> = cells
-        .iter()
-        .map_while(|cell| match cell {
-            FilledCell::Number(number) => Some(*number),
-            FilledCell::Text(_) | FilledCell::Other => None,
-        })
-        .collect();
-
-    (numbers.len(), number_steps(&numbers, is_copied))
-}
-
-fn text_run<'t>(
-    first: &'t str,
-    cells: &[FilledCell<'t>],
-    lists: &'t FillLists,
-) -> (usize, Steps<'t>) {
-    let texts: Vec<_> = cells
-        .iter()
-        .map_while(|cell| match cell {
-            FilledCell::Text(text) => Some(*text),
-            FilledCell::Number(..) | FilledCell::Other => None,
-        })
-        .collect();
-
-    word_run(&texts, lists)
-        .or_else(|| counted_run(first, &texts))
-        .unwrap_or((1, Steps::Copied))
 }
 
 /// A date alone counts days, a time hours, and a plain number stays when it `is_copied`.
@@ -300,48 +311,48 @@ fn line_through<'t>(values: &[f64]) -> Steps<'t> {
     }
 }
 
-/// Words of one list. Uneven steps through it are copied.
-fn word_run<'t>(texts: &[&'t str], lists: &'t FillLists) -> Option<(usize, Steps<'t>)> {
-    let built_in = WORD_LISTS.iter().map(|list| list.to_vec());
-    let own = lists.as_slice().iter().map(|list| {
-        let entries = list.as_slice().iter();
-        entries.map(|entry| entry.as_str()).collect()
-    });
+impl<'t> WordList<'t> {
+    fn new(words: Vec<&'t str>) -> Self {
+        let mut places = FxHashMap::default();
+        for (place, word) in (0..).zip(&words) {
+            places.entry(word.to_lowercase()).or_insert(place);
+        }
+        Self { words, places }
+    }
+}
 
-    let (list, places) = built_in.chain(own).find_map(|list: Vec<&'t str>| {
-        let place_of = |text: &&str| {
-            let is_same = |word: &&str| word.to_lowercase() == text.to_lowercase();
-            i64::try_from(list.iter().position(is_same)?).ok()
-        };
-        let places: Vec<i64> = texts.iter().map_while(place_of).collect();
-        (!places.is_empty()).then_some((list, places))
-    })?;
+impl<'t> WordLists<'t> {
+    fn new(own: &'t FillLists) -> Self {
+        let built_in = WORD_LISTS.iter().map(|list| WordList::new(list.to_vec()));
+        let custom = own.as_slice().iter().map(|list| {
+            let entries = list.as_slice().iter();
+            WordList::new(entries.map(|entry| entry.as_str()).collect())
+        });
+        Self(built_in.chain(custom).collect())
+    }
 
-    let steps = match (constant_step(&places), places.first(), texts.first()) {
-        (Some(step), Some(&first), Some(&sample)) => Steps::Words {
-            list,
+    /// How many of the texts are words of one list, and how they go on. `May` is in two
+    /// lists, so the one with the most of them counts, and else the first.
+    fn first_run(
+        &'t self,
+        texts: impl Iterator<Item = &'t str> + Clone,
+    ) -> Option<(usize, Steps<'t>)> {
+        let found = self.0.iter().rev().map(|list| {
+            let place_of = |text: &str| list.places.get(&text.to_lowercase()).copied();
+            let places: Vec<i64> = texts.clone().map_while(place_of).collect();
+            (list, places)
+        });
+        let (list, places) = found.max_by_key(|(_, places)| places.len())?;
+        let (&first, sample) = (places.first()?, texts.clone().next()?);
+
+        let steps = constant_step(&places).map_or(Steps::Copied, |step| Steps::Words {
+            list: &list.words,
             first,
             step,
             sample,
-        },
-        _ => Steps::Copied,
-    };
-    Some((places.len(), steps))
-}
-
-/// Texts that differ only in their number. With uneven steps, each counts by itself.
-fn counted_run<'t>(first: &'t str, texts: &[&'t str]) -> Option<(usize, Steps<'t>)> {
-    let text = CountedText::new(first)?;
-    let numbers: Vec<i64> = texts
-        .iter()
-        .map_while(|other| CountedText::new(other).filter(|own| own.is_like(&text)))
-        .map(|own| own.number)
-        .collect();
-
-    Some(match constant_step(&numbers) {
-        Some(step) => (numbers.len(), Steps::Counted { text, step }),
-        None => (1, Steps::Counted { text, step: 1 }),
-    })
+        });
+        Some((places.len(), steps))
+    }
 }
 
 /// Skips Saturday and Sunday. From a weekend, it counts from the weekday on the side that
@@ -389,6 +400,7 @@ impl CellStore {
         } else {
             (Axis::Column, Axis::Row)
         };
+        let words = WordLists::new(&rule.lists);
         let lines = 0..source.lines(across).count();
         let series: Vec<_> = lines
             .map(|line| {
@@ -399,7 +411,7 @@ impl CellStore {
                         Axis::Column => cell_at(line, place),
                     })
                     .collect();
-                Series::new(&cells, rule)
+                Series::new(&cells, rule.kind, &words)
             })
             .collect();
 

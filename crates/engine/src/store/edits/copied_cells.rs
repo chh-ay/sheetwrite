@@ -1,13 +1,11 @@
 //! What a copy of cells takes along, and what a paste makes of the formats.
 
-use sheetwrite_base::Area;
 use sheetwrite_document::{
     CopiedCells, CopiedStyles, SheetArea, SheetId, Style, StyleId, StyleRuns,
 };
 
 use super::held_cells::cells_of;
 use super::typing::columns_of;
-use super::undo_record::cell_at;
 use crate::store::CellStore;
 
 impl CellStore {
@@ -18,15 +16,7 @@ impl CellStore {
     ) -> Option<CopiedCells> {
         let sheet = self.tabs.with_id(&cells.sheet_id)?;
         let area = cells.area;
-        let cut_spills: Vec<Area> = self
-            .spills_over(sheet, area)
-            .filter(|spill| !area.contains(spill.first()))
-            .collect();
-        let is_value = |(row, column)| {
-            let is_in = |spill: &Area| cell_at(row, column).is_some_and(|at| spill.contains(at));
-            is_values || cut_spills.iter().any(is_in)
-        };
-        let content = self.copied_content(sheet, area, is_value).ok()?;
+        let content = self.copied_content(sheet, area, is_values).ok()?;
 
         let mut shown = Vec::new();
         for column in columns_of(area) {
@@ -36,7 +26,14 @@ impl CellStore {
             }
         }
         let styles = StyleRuns::new(area, shown)?;
-        Some(CopiedCells { content, styles })
+        let column_styles = columns_of(area)
+            .map(|column| self.style_of_column(&cells.sheet_id, column).number())
+            .collect();
+        Some(CopiedCells {
+            content,
+            styles,
+            column_styles,
+        })
     }
 
     /// A cell that shows the style already keeps its own, or none.
@@ -60,38 +57,38 @@ impl CellStore {
 
         // Cells below each other mostly show one style and get one.
         let mut last = None;
-        let cells_and_new = shown_styles.into_iter().zip(pasted.styles());
-        let after = cells_and_new.map(|cell| match last {
-            Some((known, style)) if known == cell => style,
-            _ => {
-                let (shown, new) = cell;
-                let style = new
-                    .map(|number| {
-                        self.pasted_style(StyleId::from_number(number), shown, parts, keeps_locks)
-                    })
-                    .filter(|style| *style != shown)
-                    .map(StyleId::number);
-                last = Some((cell, style));
-                style
-            }
-        });
+        let mut after = Vec::with_capacity(shown_styles.len());
+        for cell in shown_styles.into_iter().zip(pasted.styles()) {
+            let style = match (last, cell) {
+                (Some((known, style)), _) if known == cell => style,
+                (_, (_, None)) => None,
+                (_, (shown, Some(number))) => {
+                    let new = StyleId::from_number(number);
+                    let style = self.pasted_style(new, shown, parts, keeps_locks)?;
+                    (style != shown).then(|| style.number())
+                }
+            };
+            last = Some((cell, style));
+            after.push(style);
+        }
 
         StyleRuns::new(pasted.area(), after)
     }
 
+    /// `None` for a number that this workbook hasn't given.
     fn pasted_style(
         &mut self,
         new: StyleId,
         shown: StyleId,
         parts: CopiedStyles,
         keeps_locks: bool,
-    ) -> StyleId {
+    ) -> Option<StyleId> {
         if parts == CopiedStyles::Whole && !keeps_locks {
-            return new;
+            return Some(new);
         }
 
-        let style_of = |id| self.styles.get(id).unwrap_or_else(|| self.styles.plain());
-        let (mut style, cell) = (style_of(new).clone(), style_of(shown).clone());
+        let mut style = self.styles.get(new)?.clone();
+        let cell = self.styles.get(shown)?.clone();
         let locked = cell.protection.locked;
         match parts {
             CopiedStyles::Whole => {}
@@ -106,6 +103,6 @@ impl CellStore {
         if keeps_locks {
             style.protection.locked = locked;
         }
-        self.styles.add(style)
+        Some(self.styles.add(style))
     }
 }
