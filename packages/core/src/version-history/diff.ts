@@ -127,7 +127,7 @@ export type HistoryDiffLines = {
 } & SheetLines;
 
 /** The rows or columns of one entry of `HistoryDiffPage.lines`, without their sheet. */
-export type SheetLines = {
+type SheetLines = {
   /** Whether these are rows or columns. */
   readonly axis: "row" | "column";
   /** How many. */

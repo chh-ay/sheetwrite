@@ -101,7 +101,10 @@ export type {
   HistoryDiffCells,
   HistoryDiffCursor,
   HistoryDiffDetail,
+  HistoryDiffLines,
   HistoryDiffPage,
+  HistoryDiffRemovedCells,
+  HistoryDiffRemovedDetail,
   HistoryDiffRequest,
   HistoryDiffSheet,
 } from "./version-history/diff.js";
