@@ -570,19 +570,9 @@ fn a_protected_sheet_allows_the_edits_of_objects_that_excel_allows() {
             OBJECTS,
             [false; 2],
         ),
-        (None, on_both("definedName", name), "", [true; 2]),
-        (
-            Some(("definedName", name)),
-            renamed("definedName"),
-            "",
-            [true; 2],
-        ),
-        (
-            Some(("definedName", name)),
-            removed("definedName"),
-            "",
-            [true; 2],
-        ),
+        (None, on_both("name", name), "", [true; 2]),
+        (Some(("name", name)), renamed("name"), "", [true; 2]),
+        (Some(("name", name)), removed("name"), "", [true; 2]),
     ] {
         let mut store = store();
         let open_cells = r#"[{"action":"setCellStyle","target":"Data!B4:B5","style":{"protection":{"locked":false}}}]"#;
