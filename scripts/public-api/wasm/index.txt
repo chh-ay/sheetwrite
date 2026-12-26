@@ -720,7 +720,7 @@ interface InitOutput
       number,
       number,
       number];
-    readonly numberformatter_readEntries: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
+    readonly numberformatter_readEntries: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number,
       number,
       number,
       number];
@@ -961,7 +961,7 @@ class NumberFormatter
     free: () => void;
     numberForm: (code: string) => number;
     readColumn: (text: string, spans: Uint32Array | number[], holds_dates: boolean) => Float64Array;
-    readEntries: (text: string, spans: Uint32Array | number[], locale: string) => Float64Array;
+    readEntries: (text: string, spans: Uint32Array | number[], code: string, locale: string) => Float64Array;
     setLocales: (packed: string[]) => void;
     showNumbers: (numbers: Float64Array | number[], indices: Uint32Array | number[], formats: string[], places: Uint8Array | number[]) => Uint8Array;
     showText: (text: string, code: string) => string

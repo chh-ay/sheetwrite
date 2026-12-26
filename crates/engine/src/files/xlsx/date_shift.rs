@@ -6,7 +6,6 @@ use std::io::{Read, Seek};
 use sheetwrite_xlsx::{DateSystem, WorkbookReader};
 
 use crate::convert::usize_from_u32;
-use crate::eval::number_format::shows_date;
 
 /// The number that a workbook counting from 1900 has for 1 January 1904.
 const DAYS_TO_1904: f64 = 1462.0;
@@ -25,7 +24,7 @@ impl DateShift {
         };
         let shows_date = |index| {
             let format = workbook.cell_format(index)?.number_format?;
-            Some(shows_date(&format))
+            Some(format.shows_date())
         };
 
         Self {

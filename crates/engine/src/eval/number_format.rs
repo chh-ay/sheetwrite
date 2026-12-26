@@ -3,23 +3,17 @@
 //! `1.01`. Every rule here therefore works on those 15 decimal digits, never on a scaled binary
 //! value, so ROUND, TEXT and `&` agree with what a cell shows.
 
+use sheetwrite_base::format_code::{code_bytes, parse_section, sections, MAX_SECTIONS};
+
 use super::number_locale::Shown;
 use crate::convert::{i32_from_usize, usize_from_u32};
 use crate::float_text::rounded_digits;
 use crate::types::FormulaError;
 
-mod accepted;
-pub(super) mod date_parts;
 mod render;
 mod section_choice;
-mod shows_date;
-mod tokens;
-pub(super) use accepted::is_malformed;
-pub(crate) use date_parts::NumberForm;
 use render::render;
 use section_choice::{section_for, Choice};
-pub(crate) use shows_date::shows_date;
-use tokens::parse_section;
 
 const SIGNIFICANT_DIGITS: u32 = 15;
 /// In this range of decimal exponents General writes plain decimals, and scientific form otherwise.
@@ -397,51 +391,6 @@ fn push_exponent_digits(exponent: i32, width: usize, text: &mut String) {
     let digits = exponent.unsigned_abs().to_string();
     push_zeros(text, width.saturating_sub(digits.len()));
     text.push_str(&digits);
-}
-
-const MAX_SECTIONS: usize = 4;
-
-/// The bytes of a format code outside quotes and escapes, with their places. Every mark of a code
-/// is ASCII, so no part of a longer character passes for one.
-pub(super) fn code_bytes(code: &[u8]) -> impl Iterator<Item = (usize, u8)> + '_ {
-    let mut quoted = false;
-    let mut escaped = false;
-    code.iter().copied().enumerate().filter(move |&(_, byte)| {
-        let is_code = !quoted && !escaped && byte != b'"';
-        match byte {
-            _ if escaped => escaped = false,
-            b'"' => quoted = !quoted,
-            b'\\' => escaped = !quoted,
-            _ => {}
-        }
-        is_code
-    })
-}
-
-/// Splits at the `;` outside quotes and escapes; sections past the fourth are ignored. An array,
-/// not a `Vec`, because TEXT splits its code for every value it formats.
-fn sections(code: &str) -> ([&str; MAX_SECTIONS], usize) {
-    let mut parts = [""; MAX_SECTIONS];
-    let mut count = 0;
-    let mut start = 0;
-    for (index, _) in code_bytes(code.as_bytes()).filter(|&(_, byte)| byte == b';') {
-        parts[count] = &code[start..index];
-        count += 1;
-        if count == MAX_SECTIONS {
-            return (parts, count);
-        }
-        start = index + 1;
-    }
-    parts[count] = &code[start..];
-    (parts, count + 1)
-}
-
-/// `e` is the year, `b` the Buddhist one and `g` the era.
-const fn is_date_letter(ch: char) -> bool {
-    matches!(
-        ch,
-        'd' | 'D' | 'm' | 'M' | 'y' | 'Y' | 'h' | 'H' | 's' | 'S' | 'e' | 'b' | 'g' | 'G'
-    )
 }
 
 /// Writes the number in US English, as TEXT does; `None` when the code cannot be read. A percent

@@ -1,8 +1,9 @@
 //! What a pivot over the data model and a measure read of the workbook.
 
 use sheetwrite_document::{
-    CalculatedColumn, DateTable, Document, DocumentObject, Measure, ModelColumn, ObjectScope,
-    ObjectType, OnDemandObject, Relationship, StoredColumnType, Style, StyleId, StyleTable,
+    CalculatedColumn, DateTable, Document, DocumentObject, Measure, ModelColumn, NumberFormat,
+    ObjectScope, ObjectType, OnDemandObject, Relationship, StoredColumnType, Style, StyleId,
+    StyleTable,
 };
 
 use super::relationships::{KeyColumn, RelationshipError, RelationshipRows};
@@ -12,7 +13,6 @@ use super::CellStore;
 use crate::cells::{payload_num, payload_str_id};
 use crate::convert::usize_from_u32;
 use crate::data_model::{KeyCell, KeyIndex};
-use crate::eval::number_format::shows_date;
 use crate::eval::settled_cell_value;
 use crate::formula_slots::FormulaStore;
 use crate::sheet::SheetData;
@@ -380,7 +380,8 @@ impl ColumnCells<'_> {
 }
 
 fn style_shows_date(style: &Style) -> bool {
-    style.number_format.as_ref().is_some_and(shows_date)
+    let format = style.number_format.as_ref();
+    format.is_some_and(NumberFormat::shows_date)
 }
 
 fn data_rows(table: &Table) -> u32 {

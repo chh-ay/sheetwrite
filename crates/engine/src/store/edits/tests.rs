@@ -72,8 +72,8 @@ fn open<T>(
     then: impl FnOnce(OpenWorkbook<'_>) -> T,
 ) -> (T, Option<MadeEdit>) {
     let permissions = Permissions::new(Vec::new()).unwrap();
-    let read_typing = |text: &str, is_text_cell: bool, locale: &str| {
-        NumberFormatter::default().typed_input(text, is_text_cell, locale)
+    let read_typing = |text: &str, cell_format: Option<&str>, locale: &str| {
+        NumberFormatter::default().typed_input(text, cell_format, locale)
     };
     let mut made = None;
     let answer = then(OpenWorkbook::new(
