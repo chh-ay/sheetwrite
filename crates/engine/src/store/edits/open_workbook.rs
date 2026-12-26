@@ -5,22 +5,23 @@ use std::cell::RefCell;
 
 use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, BlockSize, CalculatedCells, CellBlock, CellInput, ChangeRefusal, CopiedCells,
-    CopiedStyles, DocumentObject, EditableWorkbook, EditedSheet, EditedWorkbook, FillRule, Formula,
-    FormulaReference, FormulaReferences, LockState, NoCells, NoOrder, NoTyping, ObjectScope,
-    ObjectType, OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder,
-    RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys, Style,
-    StyleRuns, Table, TriedCell, TypedCells, UndoList, ValidationRule,
+    AllowedChange, AllowedUndo, AlreadyClosed, BlockSize, CalculatedCells, CellBlock,
+    ChangeRefusal, CopiedCells, CopiedStyles, DocumentObject, EditPart, EditableWorkbook,
+    EditedSheet, EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState,
+    MadeBy, MoveChange, NoCells, NoOrder, NoTyping, ObjectScope, ObjectType, OnDemandObject,
+    Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue,
+    SeriesCells, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell,
+    TypedCells, UndoList, UndoPart, UndoableWorkbook, ValidationRule,
 };
 
 use crate::calc::parse;
 use crate::cell_area::area_between;
 use crate::convert::u32_from_usize;
 use crate::formula_rewrite::translate_formula;
+use crate::graph::DirtyRect;
 use crate::sheet_handle::SheetHandle;
-use crate::store::edits::changes_in_steps::{ChangesInSteps, WholeEdit};
+use crate::store::edits::changes_in_steps::{parts_of, ChangesInSteps, WholeEdit};
 use crate::store::edits::made_changes::MadeChanges;
-use crate::store::edits::room::rect_of;
 use crate::store::edits::typing::ReadTyping;
 use crate::store::pivots::STATUS_STRIDE;
 use crate::store::CellStore;
@@ -39,10 +40,6 @@ pub(crate) struct OpenWorkbook<'s> {
 /// What [`EditableWorkbook::finish`] leaves for the list of what the user can undo,
 /// which isn't part of the store.
 #[derive(Debug)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "`Workbook::undo` will read it, the next step")
-)]
 pub(crate) struct MadeEdit {
     pub changes: MadeChanges,
     pub undo_list: UndoList,
@@ -53,12 +50,13 @@ impl<'s> OpenWorkbook<'s> {
     /// was changed.
     pub(crate) fn new(
         store: &'s mut CellStore,
+        whole: WholeEdit,
         permissions: &'s Permissions,
         read_typing: &'s ReadTyping<'s>,
         made: &'s mut Option<MadeEdit>,
     ) -> Self {
         Self {
-            steps: RefCell::new(store.changes_in_steps(WholeEdit::New)),
+            steps: RefCell::new(store.changes_in_steps(whole)),
             permissions,
             read_typing,
             made,
@@ -73,6 +71,35 @@ impl<'s> OpenWorkbook<'s> {
     /// so what waits is calculated first.
     fn read_results<T>(&self, question: impl FnOnce(&mut CellStore) -> T) -> T {
         question(self.steps.borrow_mut().calculated_store())
+    }
+
+    /// Asked while the part is the newest one: an undo meets its cells where they are now.
+    /// Nearly every workbook closes nothing, and then this costs nothing.
+    fn note_already_closed(&mut self) {
+        let steps = self.steps.get_mut();
+        let document = steps.store().objects.document();
+        let closes_cells = document.closes_cells() || steps.store().pivots.is_some();
+        let can_have_spills = steps.store().can_have_spills();
+        let Some(newest) = steps.newest_undo() else {
+            unreachable!("a part was just made")
+        };
+        // An array can fill cells only once they are sorted.
+        let is_sorted_spill = can_have_spills
+            && matches!(&newest.part, EditPart::Move(own) if matches!(own.moved, MoveChange::Permute(_)));
+        if !closes_cells && !is_sorted_spill {
+            return;
+        }
+
+        // The questions read the workbook, so the part can't stay in it meanwhile.
+        let part = std::mem::replace(&mut newest.part, EditPart::InPlace(Vec::new()));
+        let already_closed = AlreadyClosed::right_after(&part, self);
+        let Some(newest) = self.steps.get_mut().newest_undo() else {
+            unreachable!("questions don't change the steps")
+        };
+        *newest = UndoPart {
+            part,
+            already_closed,
+        };
     }
 }
 
@@ -155,30 +182,13 @@ impl ProtectedWorkbook for OpenWorkbook<'_> {
 
 impl EditedWorkbook for OpenWorkbook<'_> {
     fn local_revision(&self) -> u32 {
-        self.read(|store| store.edit.commit_count)
+        self.read(CellStore::local_revision)
     }
 
     fn sheet(&self, typed_name: &str) -> Result<EditedSheet, NoCells> {
         self.read(|store| {
             let handle = store.sheet_called(typed_name).ok_or(NoCells::NoSuchSheet)?;
-            let cells = &store.sheets[handle].cells;
-            let is_fixed = cells.is_datasource_paged();
-            // A sheet still has all of its blank cells when every stored one was deleted.
-            let count_min = usize::from(!is_fixed);
-            let count = |stored: usize| u32_from_usize(stored.max(count_min));
-            let sheet = EditedSheet::new(
-                store.tabs.id(handle).ok_or(NoCells::NoSuchSheet)?.clone(),
-                store.tabs.names()[handle].clone(),
-                BlockSize::new(count(cells.row_count()), count(cells.n_cols()))
-                    .ok_or(NoCells::EmptySheet)?,
-            )
-            .ok_or(NoCells::NoSuchSheet)?;
-
-            Ok(if is_fixed {
-                sheet.of_fixed_size()
-            } else {
-                sheet
-            })
+            store.edited_sheet(handle)
         })
     }
 
@@ -317,11 +327,11 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         })
     }
 
-    fn add_styles(&self, styles: &[Style]) -> Option<Vec<u32>> {
+    fn add_styles(&self, styles: &[Style]) -> Result<Vec<u32>, ChangeRefusal> {
         let mut steps = self.steps.borrow_mut();
-        let table = &mut steps.calculated_store().styles;
+        let table = steps.styles();
         let numbers = styles.iter().map(|style| table.add(style.clone()).number());
-        Some(numbers.collect())
+        Ok(numbers.collect())
     }
 
     fn sorted_rows(&self, rows: &SheetArea, keys: &SortKeys) -> Result<RowOrder, NoOrder> {
@@ -332,11 +342,19 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read_results(|store| store.typed_cells(cells, text, self.read_typing))
     }
 
-    fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns> {
+    fn styles_after(
+        &self,
+        cells: &SheetArea,
+        change: Option<&Style>,
+    ) -> Result<StyleRuns, ChangeRefusal> {
         self.read_results(|store| store.styles_after(cells, change))
     }
 
-    fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells> {
+    fn copied_cells(
+        &self,
+        cells: &SheetArea,
+        is_values: bool,
+    ) -> Result<CopiedCells, ChangeRefusal> {
         self.read_results(|store| store.copied_cells(cells, is_values))
     }
 
@@ -346,7 +364,7 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         copied: &CopiedCells,
         target: Area,
         rule: &FillRule,
-    ) -> Option<Vec<Option<CellInput<'static>>>> {
+    ) -> Result<SeriesCells, ChangeRefusal> {
         self.read(|store| store.series_after(source, copied, target, rule))
     }
 
@@ -356,7 +374,7 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         pasted: &StyleRuns,
         parts: CopiedStyles,
         keeps_locks: bool,
-    ) -> Option<StyleRuns> {
+    ) -> Result<StyleRuns, ChangeRefusal> {
         self.read_results(|store| store.styles_after_paste(sheet_id, pasted, parts, keeps_locks))
     }
 
@@ -396,7 +414,16 @@ impl EditedWorkbook for OpenWorkbook<'_> {
 
 impl EditableWorkbook for OpenWorkbook<'_> {
     fn make(&mut self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {
-        self.steps.get_mut().make(changes)
+        let part_count = self.steps.get_mut().part_count();
+        for (part, made_by) in parts_of(changes) {
+            let steps = self.steps.get_mut();
+            if let Err(refusal) = steps.make_part(&part, made_by) {
+                steps.take_back_to(part_count);
+                return Err(refusal);
+            }
+            self.note_already_closed();
+        }
+        Ok(())
     }
 
     fn finish(self, undo_list: UndoList) -> Result<u32, ChangeRefusal> {
@@ -408,6 +435,19 @@ impl EditableWorkbook for OpenWorkbook<'_> {
 
     fn take_back(self) {
         self.steps.into_inner().take_back();
+    }
+}
+
+impl UndoableWorkbook for OpenWorkbook<'_> {
+    fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet> {
+        self.read(|store| store.edited_sheet(store.tabs.with_id(sheet_id)?).ok())
+    }
+
+    fn make_undo(&mut self, part: AllowedUndo) -> Result<(), ChangeRefusal> {
+        let steps = self.steps.get_mut();
+        steps.make_part(&part.into_part(), MadeBy::Undo)?;
+        self.note_already_closed();
+        Ok(())
     }
 }
 
@@ -436,6 +476,32 @@ fn validation_rule(object: &DocumentObject) -> Option<&ValidationRule> {
 }
 
 impl CellStore {
+    /// How many edits were made since the workbook was opened.
+    pub(crate) const fn local_revision(&self) -> u32 {
+        self.edit.commit_count
+    }
+
+    fn edited_sheet(&self, handle: SheetHandle) -> Result<EditedSheet, NoCells> {
+        let cells = &self.sheets[handle].cells;
+        let is_fixed = cells.is_datasource_paged();
+        // A sheet still has all of its blank cells when every stored one was deleted.
+        let count_min = usize::from(!is_fixed);
+        let count = |stored: usize| u32_from_usize(stored.max(count_min));
+        let sheet = EditedSheet::new(
+            self.tabs.id(handle).ok_or(NoCells::NoSuchSheet)?.clone(),
+            self.tabs.names()[handle].clone(),
+            BlockSize::new(count(cells.row_count()), count(cells.n_cols()))
+                .ok_or(NoCells::EmptySheet)?,
+        )
+        .ok_or(NoCells::NoSuchSheet)?;
+
+        Ok(if is_fixed {
+            sheet.of_fixed_size()
+        } else {
+            sheet
+        })
+    }
+
     pub(super) fn objects_on(
         &self,
         sheet_id: &SheetId,
@@ -469,7 +535,7 @@ impl CellStore {
         area: Area,
     ) -> impl Iterator<Item = Area> + '_ {
         let data = self.sheets.get(sheet.index()).into_iter();
-        let installed = data.flat_map(move |own| own.spill.installed_over(rect_of(area)));
+        let installed = data.flat_map(move |own| own.spill.installed_over(DirtyRect::of(area)));
 
         installed.filter_map(|range| area_between(range.anchor, (range.row_end, range.col_end)))
     }

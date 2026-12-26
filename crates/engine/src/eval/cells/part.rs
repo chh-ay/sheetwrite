@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use crate::convert::{div_floor, u32_from_usize, usize_from_u32};
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::Value;
 
 use super::super::shape::Extent;
@@ -326,7 +326,7 @@ impl Cells {
     /// An array whose first rows are `values`, row by row, and whose last one
     /// fills it up to `size`.
     pub(in crate::eval) fn with_repeated_end(size: Extent, mut values: Vec<Value>) -> Self {
-        let written = div_floor(values.len(), size.columns);
+        let written = values.len() / size.columns;
         if written == size.rows {
             return Self::from_rows(size, values);
         }

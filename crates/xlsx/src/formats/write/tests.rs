@@ -371,7 +371,7 @@ fn past_excels_206_number_formats_a_value_gets_a_similar_one() {
     };
     assert_eq!(
         (problem.code, problem.count),
-        (ProblemCode::SimplifiedFormat, Some(4))
+        (ProblemCode::SimplifiedFormat, 4)
     );
     assert!(problem.message.contains("from yyyy on"));
 

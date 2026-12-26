@@ -29,10 +29,6 @@ impl CellStore {
     /// Writes the number `value` with style `style` to the cell at `row`,
     /// `column` of `sheet`.
     #[wasm_bindgen(js_name = setNumber)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export on the load path: JavaScript passes the cell and value as plain arguments, without building an object per cell"
-    )]
     pub fn set_number(&mut self, sheet: u32, row: usize, column: usize, value: f64, style: u32) {
         self.0
             .store_for_old_calls()
@@ -42,10 +38,6 @@ impl CellStore {
     /// Writes the boolean `value` with style `style` to the cell at `row`,
     /// `column` of `sheet`.
     #[wasm_bindgen(js_name = setBool)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export on the load path: JavaScript passes the cell and value as plain arguments, without building an object per cell"
-    )]
     pub fn set_bool(&mut self, sheet: u32, row: usize, column: usize, value: bool, style: u32) {
         self.0
             .store_for_old_calls()
@@ -58,10 +50,6 @@ impl CellStore {
     ///
     /// @enginePublic Typed error constants complement the public scalar value setters.
     #[wasm_bindgen(js_name = setError)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars"
-    )]
     pub fn set_error(
         &mut self,
         sheet: u32,
@@ -78,10 +66,6 @@ impl CellStore {
     /// Writes the text `value` with style `style` to the cell at `row`, `column`
     /// of `sheet`.
     #[wasm_bindgen(js_name = setString)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export on the load path: JavaScript passes the cell and value as plain arguments, without building an object per cell"
-    )]
     pub fn set_string(&mut self, sheet: u32, row: usize, column: usize, value: &str, style: u32) {
         self.0
             .store_for_old_calls()
@@ -102,7 +86,6 @@ impl CellStore {
     /// Clear a rectangle while independently controlling contents and style.
     #[wasm_bindgen(js_name = clearRange)]
     #[expect(
-        clippy::too_many_arguments,
         clippy::fn_params_excessive_bools,
         reason = "wasm-bindgen export: JS passes flat scalars, typed arrays and booleans"
     )]
@@ -123,10 +106,6 @@ impl CellStore {
 
     /// Unique style ids present in a rectangle; cost stays inside WASM.
     #[wasm_bindgen(js_name = rangeStyleIds)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the sheet and rectangle as numbers, without building an object per call"
-    )]
     pub fn range_style_ids(
         &self,
         sheet: u32,
@@ -140,10 +119,6 @@ impl CellStore {
 
     /// Remap styles over a rectangle using parallel old/new id tables.
     #[wasm_bindgen(js_name = remapRangeStyles)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
-    )]
     pub fn remap_range_styles(
         &mut self,
         sheet: u32,
@@ -180,10 +155,6 @@ impl CellStore {
     /// Either way, that recompute visits just the edited formula and its
     /// dependents instead of every formula in the workbook.
     #[wasm_bindgen(js_name = setFormula)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export on the load path: JavaScript passes the cell, source and style as plain arguments, without building an object per cell"
-    )]
     pub fn set_formula(
         &mut self,
         sheet: u32,
@@ -241,10 +212,6 @@ impl CellStore {
     /// n-th string entry owns `text_offsets[n]..text_offsets[n + 1]`. A block
     /// without strings passes an empty buffer and `&[0]`.
     #[wasm_bindgen(js_name = setSparseBlock)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
-    )]
     pub fn set_sparse_block(
         &mut self,
         sheet: u32,
@@ -290,10 +257,6 @@ impl CellStore {
     /// status is `0` success, `1` invalid shape/bounds, `2` invalid or duplicate
     /// source metadata, and `3` paged dirty-capacity rejection.
     #[wasm_bindgen(js_name = setBlockPacked)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
-    )]
     pub fn set_block_packed(
         &mut self,
         sheet: u32,
@@ -334,10 +297,6 @@ impl CellStore {
     /// Text packing, source metadata and every status code behave exactly as in
     /// [`Self::set_block_packed`].
     #[wasm_bindgen(js_name = setColumnBlockPacked)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
-    )]
     pub fn set_column_block_packed(
         &mut self,
         sheet: u32,

@@ -28,7 +28,7 @@ pub use writers::Writer;
 
 use compare::{added, difference, removed};
 use line_origins::{LineOrigin, LineOrigins, RemovedLines};
-use sheetwrite_base::number_conversion::{div_floor, rem_floor, u32_from_usize, usize_from_u32};
+use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Area, Axis, CellPos, Col, Row};
 use sheetwrite_document::KeptLines;
 use writers::Writes;
@@ -204,11 +204,11 @@ fn scan<R: Copy, T>(
 ) -> Result<Changes<T>, CompareFault> {
     let width = usize_from_u32(area.lines(Axis::Column).count());
     let start = usize_from_u32(part.from);
-    let mut skipped = rem_floor(start, width);
+    let mut skipped = start % width;
     let mut list = Vec::new();
     let mut next = start;
 
-    for row in area.rows().skip(div_floor(start, width)) {
+    for row in area.rows().skip(start / width) {
         let about_row = of_row(row)?;
         for (place, column) in area.columns().enumerate().skip(skipped) {
             if list.len() == part.count_max {

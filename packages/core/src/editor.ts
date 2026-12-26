@@ -149,6 +149,8 @@ export interface BeginEditOptions {
    * only when the user moves into it.
    */
   focus: boolean;
+  /** False while nothing can be stored; the editor then stays open with its text. */
+  canCommit?: () => boolean;
   onCommit: (value: string, navigate: EditNavigate) => void;
   onCancel: () => void;
   /** Every change the user makes to the text: typing, paste, IME, undo, a picked reference. */
@@ -767,7 +769,7 @@ export class EditController {
   commit(navigate: EditNavigate): boolean {
     const opts = this.opts;
     const ta = this.textarea;
-    if (!opts || !ta || this.refusing) return false;
+    if (!opts || !ta || this.refusing || opts.canCommit?.() === false) return false;
     // A phone's keyboard may still be composing the number.
     this.write_percent_sign(ta);
     const completion = this.completion;

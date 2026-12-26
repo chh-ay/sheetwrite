@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use super::{PlannedList, Planner};
 use crate::address::A1Reference;
 use crate::cell_block::{BlockCell, BlockSize};
-use crate::change::Change;
+use crate::change::{CellChange, Change, ChangeRefusal, NoRoom};
 use crate::edits::apply::{EditOptions, Permissions};
 use crate::edits::edit::edits_from_json;
 use crate::edits::result::{EditResult, EditStatus};
@@ -37,7 +37,7 @@ fn places_of(problem: &Problem) -> Vec<A1Reference> {
 type Reported = (ProblemCode, Option<u32>, String);
 
 fn problems(result: &EditResult) -> Vec<Reported> {
-    let list = result.problems.as_slice().iter();
+    let list = result.problems.iter();
     list.map(|problem| {
         let location = problem.location.as_ref().map(ToString::to_string);
         (
@@ -50,7 +50,7 @@ fn problems(result: &EditResult) -> Vec<Reported> {
 }
 
 fn written(result: &EditResult) -> Vec<String> {
-    let cells = result.effects.written_cells.as_slice().iter();
+    let cells = result.written_cells.iter();
     cells.map(ToString::to_string).collect()
 }
 
@@ -67,10 +67,6 @@ fn writes_rows_one_value_and_a_formula_that_follows_its_cells() {
     );
 
     assert_eq!(result.status, EditStatus::Changed);
-    assert_eq!(
-        (result.was_applied, result.is_saved),
-        (Some(true), Some(false))
-    );
     assert_eq!(result.local_revision, 8);
     assert_eq!(
         written(&result),
@@ -100,7 +96,6 @@ fn assert_refused(model: &Model, edit: &str, code: ProblemCode, location: &str) 
         let result = edited.apply_json(&format!("[{good},{edit}]"), &options);
 
         assert_eq!(result.status, EditStatus::Refused, "{edit}");
-        assert_eq!(result.was_applied, Some(false), "{edit}");
         assert_eq!(
             problems(&result),
             [(code, Some(1), location.to_owned())],
@@ -217,13 +212,38 @@ fn refuses_edits_that_there_is_no_room_for() {
         let result = edited.apply_json(&edits, &EditOptions::default());
 
         assert_eq!(result.status, EditStatus::Refused);
-        assert_eq!(result.was_applied, Some(false));
         assert!(written(&result).is_empty());
         assert_eq!(
             problems(&result),
             [(ProblemCode::NoRoom, None, String::new())]
         );
         assert_eq!(&edited, model);
+    }
+}
+
+/// Only what the workbook really can't do may read as "isn't possible here yet".
+#[test]
+fn a_question_that_gets_no_answer_says_why() {
+    for (refusal, code) in [
+        (ChangeRefusal::NotMadeHere, ProblemCode::EditNotSupported),
+        (ChangeRefusal::NoRoom(NoRoom::Memory), ProblemCode::NoRoom),
+        (ChangeRefusal::Fault("a test"), ProblemCode::InternalFault),
+    ] {
+        for edit in [
+            r#"{"action":"copyCells","source":"Data!A1","target":"Data!B1"}"#,
+            r#"{"action":"sortRows","target":"Data!A1:B3","keys":[{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":false}]}"#,
+            r#"{"action":"enterText","target":"Data!A1","text":"no number"}"#,
+            r#"{"action":"writeCells","target":"Data!A1","styles":{"head":{"font":{"bold":true}}},"cellStyles":[["head"]]}"#,
+        ] {
+            let mut model = Model {
+                refusal: refusal.clone(),
+                ..Model::default()
+            };
+            let result = model.apply_json(&format!("[{edit}]"), &EditOptions::default());
+
+            let codes: Vec<_> = result.problems.iter().map(|problem| problem.code).collect();
+            assert_eq!(codes, [code], "{edit}");
+        }
     }
 }
 
@@ -269,10 +289,10 @@ fn a_protected_range_refuses_the_list_and_says_why() {
     assert_eq!(problems(&result), reported);
     assert_eq!(refused, model);
 
-    let problem = &result.problems.as_slice()[0];
+    let problem = &result.problems[0];
     let places: Vec<_> = places_of(problem).iter().map(ToString::to_string).collect();
     assert_eq!(places, ["Data!B2:C2", "Data!B4"]);
-    assert_eq!(problem.count, Some(2));
+    assert_eq!(problem.count, 2);
     assert_eq!(problem.severity, ProblemSeverity::Error);
     assert_eq!(
         problem.message,
@@ -300,7 +320,7 @@ fn a_protected_range_is_left_out_or_opened_by_its_permission() {
         problems(&partly),
         [(ProblemCode::Protected, Some(0), "Data!B2:C2".to_owned())]
     );
-    let mut left_out = partly.problems.as_slice().iter();
+    let mut left_out = partly.problems.iter();
     assert!(left_out.all(|problem| problem.severity == ProblemSeverity::Warning));
     assert_eq!(skipped.cells.len(), 9);
 
@@ -319,7 +339,7 @@ fn a_range_without_a_permission_is_closed_to_everyone() {
     let result = model.apply_json(edit, &with_permission("finance"));
     assert_eq!(result.status, EditStatus::Refused);
     assert_eq!(
-        result.problems.as_slice()[0].hint,
+        result.problems[0].hint,
         "Write outside Data!A1. The range has no permission, so nobody can change it."
     );
 }
@@ -335,7 +355,6 @@ fn an_edit_that_changes_nothing_says_so() {
         &EditOptions::default(),
     );
     assert_eq!(result.status, EditStatus::Unchanged);
-    assert_eq!(result.was_applied, Some(false));
     assert_eq!(
         problems(&result),
         [
@@ -416,11 +435,12 @@ fn one_value_is_stored_once_for_all_its_cells() {
         for edit in edits_from_json(&edits).unwrap() {
             planner.plan(0, edit);
         }
-        let Change::Cells { block, .. } = list.changes[0].change() else {
+        let Change::Cells(CellChange::Block { cells: placed, .. }) = list.changes[0].change()
+        else {
             panic!("a write");
         };
 
-        let cells = block.content().unwrap().columns().flatten();
+        let cells = placed.block().content().unwrap().columns().flatten();
         let texts: BTreeSet<_> = cells
             .map(|cell| match cell {
                 BlockCell::Text(text) => text.as_ptr(),

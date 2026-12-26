@@ -29,6 +29,7 @@ import {
   emitWarning,
   type XlsxCodecContext,
 } from "./resources.js";
+import { SheetRooms } from "./sheet-room.js";
 import { ParsedStyles } from "./styles.js";
 import { conditionInFile } from "./validation-condition.js";
 
@@ -39,22 +40,18 @@ function snapshot_columns(
   styles: ParsedStyles,
   context: XlsxCodecContext,
 ) {
-  const table_column_count = source.tables.reduce(
-    (maximum, table) => Math.max(maximum, table.range.end.col + 1),
-    0,
-  );
-  const column_count = Math.max(
-    1,
-    source.columnCount,
-    table_column_count,
-    meta?.columns.length ?? 0,
-  );
+  const column_count = Math.max(source.columnCount, meta?.columns.length ?? 0);
   assertResource(context, "maxColumnsPerSheet", column_count);
   const columns: Column[] = [];
   const keys = new Set<string>();
+  // The saved keys first, as a new column further left would take one of them.
+  const saved_keys = Array.from({ length: column_count }, (_, col) => {
+    const saved = meta?.columns[col];
+    return saved && claimColumnKey(saved.key, keys);
+  });
   for (let col = 0; col < column_count; col++) {
     const meta_column = meta?.columns[col];
-    const key = claimColumnKey(meta_column?.key ?? `column${col + 1}`, keys);
+    const key = saved_keys[col] ?? claimColumnKey(`column${col + 1}`, keys);
     const native_column = columnFromParsed(source, styles, col, key);
     if (!meta_column) {
       columns.push(native_column);
@@ -382,16 +379,17 @@ function locks_of(sheets: readonly SheetSnapshot[]): string[] {
 }
 
 /**
- * Names the locks after another program has saved the file. They come back on the cells they had,
- * which may have moved. Those of a saved sheet that no sheet of the file is any more are gone: it may
+ * Names the locks after another program has saved the file. Without marks they come back on the cells
+ * they had, which may have moved. Those of a saved sheet that no sheet of the file is any more are gone: it may
  * be deleted, or renamed and moved.
  */
 function warn_of_locks(
   sheets: readonly SheetSnapshot[],
   saved: readonly SheetSnapshot[],
+  is_placed: boolean,
   context: XlsxCodecContext,
 ): void {
-  const kept = locks_of(sheets);
+  const kept = is_placed ? [] : locks_of(sheets);
   if (kept.length > 0) {
     emitWarning(context, {
       code: "invalid-metadata",
@@ -422,6 +420,8 @@ export function buildWorkbookSheets(
     formatsFromType: formats_from_type,
     savedByOthers: saved_by_others,
   }: SheetwriteMetadata,
+  /** The saved data is where its cells are now, also if another program has moved them. */
+  is_placed: boolean,
   styles: ParsedStyles,
   context: XlsxCodecContext,
 ) {
@@ -442,6 +442,7 @@ export function buildWorkbookSheets(
   const used_table_ids = new Set<string>();
   const used_table_names = new Set<string>();
   const sheets: SheetSnapshot[] = [];
+  const rooms = new SheetRooms(context);
   const columns_with_format_from_type = new Set<Column>();
   for (const { source, meta, id, order } of identities) {
     checkAbort(context);
@@ -460,12 +461,9 @@ export function buildWorkbookSheets(
         columns_with_format_from_type.add(column);
       }
     }
-    const row_count = Math.max(
-      source.rowCount,
-      source.tables.reduce((maximum, table) => Math.max(maximum, table.range.end.row + 1), 0),
-    );
-    assertResource(context, "maxRowsPerSheet", row_count);
-    const validations = snapshot_validations(source, meta, id, saved_by_others, context);
+    const row_count = source.rowCount;
+    const has_old_places = saved_by_others && !is_placed;
+    const validations = snapshot_validations(source, meta, id, has_old_places, context);
     const native_notes = source.notes.map((note) => ({
       addr: { sheet: id, row: note.row, col: note.col },
       text: note.text,
@@ -513,7 +511,7 @@ export function buildWorkbookSheets(
         sheet: source.name,
       });
     }
-    sheets.push({
+    const sheet: SheetSnapshot = {
       id,
       name: source.name,
       order,
@@ -555,9 +553,11 @@ export function buildWorkbookSheets(
       ),
       ...(tables.length > 0 ? { tables } : {}),
       cells: [],
-    });
+    };
+    sheets.push(sheet);
+    rooms.hold(sheet, source.content);
   }
-  if (saved_by_others) warn_of_locks(sheets, metadata?.sheets ?? [], context);
+  if (saved_by_others) warn_of_locks(sheets, metadata?.sheets ?? [], is_placed, context);
   for (const owner of sheets) {
     // The file doesn't count the rows of what only the metadata has.
     const saved_areas = [
@@ -569,11 +569,13 @@ export function buildWorkbookSheets(
       if (hyperlink.target.kind !== "internal") continue;
       const target_range = hyperlink.target.range;
       const target = sheets.find((candidate) => candidate.id === target_range.sheet);
-      if (target) extendSheet(target, target_range.end.row, target_range.end.col);
+      if (target) rooms.extend(target, target_range.end.row, target_range.end.col);
     }
   }
+  for (const sheet of sheets) rooms.fit(sheet);
   return {
     sheets,
+    rooms,
     sheetIds: sheet_ids,
     resolvedMetadata: resolved_metadata,
     formatsFromType: columns_with_format_from_type,

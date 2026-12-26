@@ -5,7 +5,6 @@ use std::cmp::Ordering;
 
 use crate::formula_slots::{FormulaBits, FormulaId, FormulaStore, FormulaWork};
 use crate::sheet_handle::SheetHandle;
-use rustc_hash::FxHashSet;
 
 use crate::graph::{offset_or_search, DirtyRect, DirtySeeds, FORMULA_INDEX_PAGE_ROWS};
 use crate::sheet::SheetData;
@@ -17,7 +16,6 @@ mod dirty_walk;
 pub(crate) use dirty_walk::all_readers;
 pub(crate) use dirty_walk::always_calculated_formulas;
 pub(super) use dirty_walk::collect_affected_formulas;
-pub(crate) use dirty_walk::direct_readers;
 pub(crate) use dirty_walk::visit_direct_readers;
 
 /// Queued formula changes always patch the index below this count. Above it, a
