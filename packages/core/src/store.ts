@@ -82,7 +82,7 @@ import {
   registerStoreEngine,
 } from "./store/engine-registry.js";
 import { cellsToFill, expectFilledCells } from "./store/filled-cells.js";
-import { KeptDocument, weightOf } from "./store/kept-document.js";
+import { copyOfPage, KeptDocument, weightOf } from "./store/kept-document.js";
 import { requestMissingCode } from "./store/missing-code.js";
 import { StoreMutationPolicy } from "./store/mutation-policy.js";
 import { assertRoomToOpen, openingFailure } from "./store/opening.js";
@@ -510,15 +510,27 @@ export class SheetwriteStore implements Store {
     store.load_stored_tables();
 
     let step = 0;
+    let has_step_stopped = false;
+    // A step that fails costs only itself, so it leaves the list.
     const make_steps_until = (made: number): void => {
-      for (; step < steps.length && steps[step]!.after <= made; step++) {
-        steps[step]!.make(store.engine);
+      while (step < steps.length && steps[step]!.after <= made) {
+        try {
+          steps[step]!.make(store.engine);
+          step += 1;
+        } catch (error) {
+          steps.splice(step, 1);
+          // After a change that is left out, it can name a sheet that only that one had made.
+          if (made <= end) reportError(error);
+          has_step_stopped = store.generation !== engineGeneration();
+          if (has_step_stopped) throw error;
+        }
       }
     };
-    for (let index = 0; index < end; index++) {
-      const change = changes[index]!;
-      const is_from_others = kept.others.has(change);
-      try {
+    let index = 0;
+    try {
+      for (; index < end; index++) {
+        const change = changes[index]!;
+        const is_from_others = kept.others.has(change);
         make_steps_until(index);
         // A cut or a sort of rows that came after the copy would move blank cells now.
         // That can happen without a mistake of ours, so it has no reason to report.
@@ -527,22 +539,14 @@ export class SheetwriteStore implements Store {
           return { end: index, reason: undefined };
         }
         store.make_again(change, is_from_others);
-      } catch (reason) {
-        if (store.generation === engineGeneration()) store.dispose();
-        else forgetLiveStoreEngine(store);
-        return { end: index, reason };
       }
-    }
-    make_steps_until(end);
-    // Those after a change that is left out can be of one before it.
-    for (const later of steps.slice(step)) {
-      try {
-        later.make(store.engine);
-      } catch (error) {
-        if (store.generation !== engineGeneration()) throw error;
-        // It can name a sheet that only a change that is left out had made.
-        steps.splice(steps.indexOf(later), 1);
-      }
+      make_steps_until(end);
+      // Those after a change that is left out can be of one before it.
+      make_steps_until(Infinity);
+    } catch (reason) {
+      if (store.generation === engineGeneration()) store.dispose();
+      else forgetLiveStoreEngine(store);
+      return has_step_stopped ? { end, reason: undefined } : { end: index, reason };
     }
     // A save of the changes that were left out can still arrive, and mustn't confirm a newer edit.
     const last = changes.findLast((change) => transactionStorageRevision(change));
@@ -1307,11 +1311,9 @@ export class SheetwriteStore implements Store {
     this.engine.ensureColumns(sheet, columns);
     if (!this.kept || columns.length <= width) return;
 
-    const added = structuredClone(columns);
-    this.kept.addStep(
-      (engine) => engine.ensureColumns(sheet, structuredClone(added)),
-      columns.length,
-    );
+    const copy_of = (list: readonly Column[]) => list.map((column) => ({ ...column }));
+    const added = copy_of(columns);
+    this.kept.addStep((engine) => engine.ensureColumns(sheet, copy_of(added)), columns.length);
   }
 
   applyTransaction(
@@ -1675,7 +1677,7 @@ export class SheetwriteStore implements Store {
     }
     if (!kept) return;
 
-    const own_page = structuredClone(page);
+    const own_page = copyOfPage(page);
     const is_spared = protect && ((addr: CellAddress) => spared.has(place(addr)));
     kept.addStep(
       (engine) => engine.loadPage(sheet, own_page, is_spared, columnTypes),

@@ -1,4 +1,5 @@
 import { cellsReadToApply } from "../operation-facts.js";
+import type { DataSourcePage } from "../types/data.js";
 import type { DocumentOp, WorkbookSnapshot } from "../types/document.js";
 import type { Transaction } from "../types/transaction.js";
 import type { SheetHandles } from "./sheet-registry.js";
@@ -96,6 +97,23 @@ export class KeptDocument<Engine> {
       : this.cells;
     return new Uint8Array(await cells.arrayBuffer());
   }
+}
+
+/** An app's page can be a proxy, as Vue's `reactive` makes them, which `structuredClone` refuses. */
+export function copyOfPage({ start, columns, rows }: DataSourcePage): DataSourcePage {
+  const keys = columns.flatMap((band) => band.keys);
+  return {
+    start,
+    columns: plain_copy(columns),
+    rows: rows.map((row) => Object.fromEntries(keys.map((key) => [key, plain_copy(row[key]!)]))),
+  };
+}
+
+function plain_copy<Value>(value: Value): Value {
+  if (Array.isArray(value)) return value.map(plain_copy) as Value;
+  if (typeof value !== "object" || value === null || value instanceof Date) return value;
+  const fields = Object.entries(value).map(([key, field]) => [key, plain_copy(field)]);
+  return Object.fromEntries(fields) as Value;
 }
 
 export function weightOf(operations: readonly DocumentOp[]): number {

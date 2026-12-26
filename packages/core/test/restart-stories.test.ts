@@ -180,6 +180,57 @@ it.each(Object.entries(OTHER_CHANGES))("a restart makes %s again", async (_name,
   store.dispose();
 });
 
+/** As Vue's `reactive`: every object that is read from it is a proxy, too. */
+function reactive<Value extends object>(target: Value): Value {
+  return new Proxy(target, {
+    get(...read) {
+      const value: unknown = Reflect.get(...read);
+      return typeof value === "object" && value !== null ? reactive(value) : value;
+    },
+  });
+}
+
+it("rows and columns from an app's reactive state come back too", async () => {
+  const { store } = openDocument();
+  await store.keepDocument();
+  const { columns } = store.getWorkbook().sheets[0]!;
+  store.ensureColumns("a", reactive([...columns, column("added")]));
+  const bold = { value: { kind: "literal", value: 3 }, style: { font: { bold: true } } } as const;
+  const page = page_of([1, 2]);
+  store.loadPage("a", reactive({ ...page, rows: [...page.rows, { a0: bold }] }));
+  const expected = documentState(store);
+  stop_during(lost_edit(store));
+
+  expect(await store.restart(store.currentEpoch)).toEqual([]);
+  expect(documentState(store)).toEqual(expected);
+  store.dispose();
+});
+
+it.each([
+  ["throws", new Error("refused")],
+  ["stops the engine", new WebAssembly.RuntimeError("unreachable")],
+])("a call that %s in the new engine costs only itself", async (_how, error) => {
+  const { store } = openDocument();
+  await store.keepDocument();
+  expect(() => store.renameSheetFormulaIdentity("missing", "New")).toThrow();
+  const write = (row: number) =>
+    store.applyTransaction({ patches: [formula(at("a", row, 0), "=1+1")] });
+  write(0);
+  store.recalculateVolatile(new Date(2031, 4, 5));
+  write(1);
+  stop_during(lost_edit(store));
+
+  spyOn(StoreDataEngine.prototype, "recomputeVolatile").mockImplementation(() => {
+    throw error;
+  });
+  const report_error = spyOn(globalThis, "reportError").mockImplementation(() => {});
+
+  expect(await store.restart(store.currentEpoch)).toEqual([]);
+  expect([0, 1].map((row) => store.getCell(at("a", row, 0)).resolved)).toEqual([2, 2]);
+  expect(report_error).toHaveBeenCalledTimes(1);
+  store.dispose();
+});
+
 it("a step that a restart couldn't make doesn't spoil the next restart", async () => {
   const { store } = openDocument();
   await store.keepDocument();
