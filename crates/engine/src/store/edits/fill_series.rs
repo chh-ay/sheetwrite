@@ -4,6 +4,7 @@
 //! `1, x` is followed by `2, x`, and `1, 2, x, 5` by `3, 4, x, 6`.
 
 use rustc_hash::FxHashMap;
+use sheetwrite_base::format_code::NumberForm;
 use sheetwrite_base::number_conversion::{f64_from_i64, u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Area, Axis};
 use sheetwrite_document::{
@@ -13,7 +14,6 @@ use sheetwrite_document::{
 
 use super::held_cells::cells_of;
 use crate::eval::day_count::{Date, MONTHS_PER_YEAR};
-use crate::eval::number_format::NumberForm;
 use crate::store::CellStore;
 
 const HOUR: f64 = 1.0 / 24.0;
