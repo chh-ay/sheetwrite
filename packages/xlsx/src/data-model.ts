@@ -252,23 +252,6 @@ export function readExcelModelTables(
 }
 
 /**
- * The workbook's data model after Excel edited it: `saved`, Sheetwrite's own
- * model from its metadata, with the relationships of Excel's data model
- * between the worksheet tables of `tables` merged in by stable table and column
- * IDs. A saved relationship stays unless both its tables are in Excel's model
- * and Excel no longer has it, which is how Excel keeps a relationship that
- * was deleted there; one Excel has takes Excel's active or inactive state.
- * Excel's measures, from `excelPart`, join by name: a saved measure of the
- * same name keeps its ID and takes Excel's formula. Calculated columns join
- * the same way, by table and name. Date table marks and hierarchies follow
- * the rule of relationships, by table; a saved hierarchy of Excel's table
- * and name keeps its ID. `listedStored`, the tables only Excel's model holds,
- * take part in the merge as model tables and become the model's stored
- * tables, with the ID of the saved one of the same name.
- * Undefined when neither has relationships, measures, calculated columns,
- * date tables, hierarchies or stored tables.
- */
-/**
  * `model` without the relationships over a worksheet table's column that `saved` had and `sheets`
  * don't have any more, with a warning that names them. Excel's own model brings back one that it
  * renamed itself; without that part, nothing in the file says what became of the column.
@@ -315,6 +298,23 @@ export function withoutLostRelationships(
   return { ...model, relationships: model.relationships.filter((one) => !lost.includes(one)) };
 }
 
+/**
+ * The workbook's data model after Excel edited it: `saved`, Sheetwrite's own
+ * model from its metadata, with the relationships of Excel's data model
+ * between the worksheet tables of `tables` merged in by stable table and column
+ * IDs. A saved relationship stays unless both its tables are in Excel's model
+ * and Excel no longer has it, which is how Excel keeps a relationship that
+ * was deleted there; one Excel has takes Excel's active or inactive state.
+ * Excel's measures, from `excelPart`, join by name: a saved measure of the
+ * same name keeps its ID and takes Excel's formula. Calculated columns join
+ * the same way, by table and name. Date table marks and hierarchies follow
+ * the rule of relationships, by table; a saved hierarchy of Excel's table
+ * and name keeps its ID. `listedStored`, the tables only Excel's model holds,
+ * take part in the merge as model tables and become the model's stored
+ * tables, with the ID of the saved one of the same name.
+ * Undefined when neither has relationships, measures, calculated columns,
+ * date tables, hierarchies or stored tables.
+ */
 export function readExcelDataModel(
   workbookRoot: XmlElement,
   tables: ExcelModelTables | undefined,

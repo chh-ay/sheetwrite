@@ -427,10 +427,8 @@ export function buildWorkbookSheets(
 ) {
   const sheet_ids = new Map<string, string>();
   const resolved_metadata = claimSidecarSheets(sourceSheets, metadata, context);
-  const used_ids = new Set<string>();
-  for (const meta of resolved_metadata) {
-    if (meta) used_ids.add(meta.id);
-  }
+  // Also those of saved sheets that are gone: a new sheet with such an ID would pass for that one.
+  const used_ids = new Set(metadata?.sheets.map(({ id }) => id));
 
   const identities = sourceSheets.map((source, order) => {
     const meta = resolved_metadata[order];

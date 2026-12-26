@@ -194,6 +194,31 @@ describe("the hidden sheet of an XLSX file", () => {
     expect(warnings.map(({ lost }) => lost)).toEqual(["Protection: Second: Prices (A1:A1)"]);
   });
 
+  it("doesn't take a new sheet for a deleted one whose ID its name would give", async () => {
+    const written = await backend.toXlsxWorkbook(
+      book([
+        sheet("main", "Main", [["x"]]),
+        sheet("sheet2", "Second", [["y"]], {
+          protectedRanges: [{ id: "lock", label: "Prices", ranges: [range("sheet2", 0, 0)] }],
+        }),
+      ]),
+    );
+    const changed = saved_by_another(written, {
+      "xl/workbook.xml": (xml) => {
+        const [first = "", second = ""] = xml.match(/<sheet [^>]*>/gu) ?? [];
+        return xml.replace(`${first}${second}`, `${second.replace("Second", "Sheet2")}${first}`);
+      },
+    });
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const imported = await backend.fromXlsxWorkbook(changed, { onWarning: on_warning });
+
+    expect(imported.sheets.map(({ id, name }) => [name, id])).toEqual([
+      ["Sheet2", expect.not.stringMatching(/^sheet2$/u)],
+      ["Main", "main"],
+    ]);
+    expect(warnings.map(({ lost }) => lost)).toEqual(["Protection: Second: Prices (A1:A1)"]);
+  });
+
   it("is Sheetwrite's own again when Sheetwrite saves a file of another program", async () => {
     const by_libreoffice = await Bun.file(
       new URL("fixtures/libreoffice-metadata.xlsx", import.meta.url),
