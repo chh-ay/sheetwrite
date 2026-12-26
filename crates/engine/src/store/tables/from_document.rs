@@ -105,7 +105,7 @@ impl CellStore {
     }
 
     /// `None` when the sheet is gone.
-    fn sheet_of_table(&self, key: &ObjectKey) -> Option<SheetHandle> {
+    pub(super) fn sheet_of_table(&self, key: &ObjectKey) -> Option<SheetHandle> {
         match &key.scope {
             ObjectScope::Sheet(sheet_id) => self.tabs.with_id(sheet_id),
             ObjectScope::Workbook => None,

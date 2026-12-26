@@ -5,7 +5,7 @@ use std::path::Path;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
-use sheetwrite_base::{Area, CellPos, Col, Row};
+use sheetwrite_base::{name_key, sheet_name_key, Area, CellPos, Col, NameKey, Row, SheetNameKey};
 use sheetwrite_document::{
     A1Reference, BlockCell, BlockFormula, CellBlock, CellOffset, Problem, ProblemCode,
 };
@@ -32,8 +32,8 @@ pub(crate) struct WorkbookFile {
     pub(crate) sheets: Vec<FileSheet>,
     /// What belongs to no sheet and is not read.
     pub(crate) problems: Vec<Problem>,
-    /// The names that formulas may use because the workbook defines them, in lower case.
-    pub(crate) own_names: FxHashSet<String>,
+    /// The names that formulas may use because the workbook defines them.
+    pub(crate) own_names: FxHashSet<NameKey>,
 }
 
 #[derive(Debug)]
@@ -95,13 +95,12 @@ impl WorkbookFile {
         })
     }
 
-    /// Excel compares sheet names without regard to case.
     pub(crate) fn sheet_named(&self, name: &str) -> Result<&FileSheet, Problem> {
-        let wanted = name.to_lowercase();
+        let wanted = sheet_name_key(name);
         let found = self
             .sheets
             .iter()
-            .find(|sheet| sheet.name.to_lowercase() == wanted);
+            .find(|sheet| sheet_name_key(&sheet.name) == wanted);
 
         found.ok_or_else(|| {
             let names: Vec<&str> = self.sheets.iter().map(|sheet| &*sheet.name).collect();
@@ -114,7 +113,7 @@ impl WorkbookFile {
         let names = self.sheets.iter().enumerate();
         SheetIndexes(
             names
-                .map(|(index, sheet)| (sheet.name.to_lowercase(), index))
+                .map(|(index, sheet)| (sheet_name_key(&sheet.name), index))
                 .collect(),
         )
     }
@@ -124,9 +123,8 @@ impl WorkbookFile {
     }
 }
 
-/// The place of each sheet by its name in lower case.
 #[derive(Debug)]
-pub(crate) struct SheetIndexes(FxHashMap<String, usize>);
+pub(crate) struct SheetIndexes(FxHashMap<SheetNameKey, usize>);
 
 impl SheetIndexes {
     /// The sheet that a formula on the sheet `own_index` means. `None` when there is no such sheet.
@@ -156,7 +154,7 @@ impl SheetIndexes {
     }
 
     pub(crate) fn index_of_name(&self, name: &str) -> Option<usize> {
-        self.0.get(&name.to_lowercase()).copied()
+        self.0.get(&sheet_name_key(name)).copied()
     }
 }
 
@@ -269,9 +267,9 @@ fn is_excels_own(defined: &DefinedName) -> bool {
 fn table_headers_on<F: Read + Seek>(workbook: &WorkbookReader<F>, sheet_index: usize) -> Vec<Area> {
     let tables = workbook.tables().iter();
     tables
-        .filter(|table| table.sheet == sheet_index && table.has_header_row)
+        .filter(|table| table.sheet == sheet_index && !table.table.hides_header)
         .map(|table| {
-            let (first, last) = (table.area.first(), table.area.last());
+            let (first, last) = (table.area().first(), table.area().last());
             let end = CellPos {
                 row: first.row,
                 col: last.col,
@@ -281,18 +279,20 @@ fn table_headers_on<F: Read + Seek>(workbook: &WorkbookReader<F>, sheet_index: u
         .collect()
 }
 
-fn names_defined_by<F: Read + Seek>(workbook: &WorkbookReader<F>) -> FxHashSet<String> {
+fn names_defined_by<F: Read + Seek>(workbook: &WorkbookReader<F>) -> FxHashSet<NameKey> {
     let defined_names = workbook.names().iter();
     let names = defined_names
         .filter(|defined| !is_excels_own(defined))
-        .map(|defined| &defined.name);
-    let tables = workbook.tables().iter().map(|table| &table.name);
+        .map(|defined| defined.name.as_str());
+    let tables = workbook.tables().iter();
+    let table_names = tables.map(|table| table.table.name.as_str());
     // Formulas refer to a linked workbook by its number, `[1]` for the first.
-    let links = (1..=workbook.linked_workbooks().len()).map(|number| format!("[{number}]"));
+    let links =
+        (1..=workbook.linked_workbooks().len()).map(|number| name_key(&format!("[{number}]")));
 
     names
-        .chain(tables)
-        .map(|name| name.to_lowercase())
+        .chain(table_names)
+        .map(name_key)
         .chain(links)
         .collect()
 }

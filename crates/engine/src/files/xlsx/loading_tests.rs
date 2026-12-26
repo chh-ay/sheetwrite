@@ -6,7 +6,7 @@ use sheetwrite_xlsx::{Limits, LinkedWorkbook};
 
 use super::linked_workbooks::LinkedWorkbooks;
 use super::test_workbook::{write_workbook, write_workbook_with, Extras, MAIN};
-use super::{AttachedWorkbook, FoundValue, ImportError, ImportOptions, LoadedWorkbook};
+use super::{FoundValue, ImportError, ImportOptions, LoadedWorkbook};
 use crate::cells::{payload_num, payload_str_id};
 use crate::families::Module;
 use crate::formula_rewrite::translate_formula;
@@ -15,6 +15,7 @@ use crate::store::bulk_load::LoadRefusal;
 use crate::store::CellStore;
 use crate::types::{FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER, KIND_STRING};
 
+mod names;
 mod tables;
 
 fn read(file: Vec<u8>, filled_cells_max: usize) -> Result<LoadedWorkbook, ImportError> {
@@ -26,8 +27,34 @@ fn read(file: Vec<u8>, filled_cells_max: usize) -> Result<LoadedWorkbook, Import
     LoadedWorkbook::read(Cursor::new(file), &options)
 }
 
+pub(super) struct Opened {
+    pub(super) sheets: Vec<u32>,
+    pub(super) problems: Vec<FileProblems>,
+}
+
+/// Creates the sheets as the grid does, then fills them.
+fn open(workbook: LoadedWorkbook, store: &mut CellStore, styles: &[u32]) -> Opened {
+    let names = workbook.sheet_names();
+    let sized = names
+        .zip(workbook.sheet_sizes())
+        .zip(workbook.cell_counts());
+    let mut sheets = Vec::new();
+    for (number, ((name, (rows, columns)), cells)) in (1..).zip(sized) {
+        let sheet = store.add_sheet_for(columns, rows, Some(cells)).unwrap();
+        assert!(store.set_sheet_name(sheet.raw(), &format!("sheet-{number}"), name));
+        sheets.push(sheet.raw());
+    }
+
+    let targets: Vec<_> = sheets.iter().copied().map(Some).collect();
+    let filled = workbook.fill(store, &targets, styles);
+    Opened {
+        sheets,
+        problems: filled.expect("the cells fit"),
+    }
+}
+
 /// Each with its cell, or its text without one.
-pub(super) fn problems(attached: &AttachedWorkbook) -> Vec<(ProblemCode, String)> {
+pub(super) fn problems(attached: &Opened) -> Vec<(ProblemCode, String)> {
     let all = attached.problems.iter().flat_map(FileProblems::as_slice);
     all.map(|problem| {
         let place = problem.location.as_ref().map(ToString::to_string);
@@ -43,10 +70,10 @@ fn unreadable(cell: &str) -> (ProblemCode, String) {
     (ProblemCode::FormulaNotLoaded, format!("Sheet1!{cell}"))
 }
 
-pub(super) fn load(file: Vec<u8>) -> (CellStore, AttachedWorkbook) {
+pub(super) fn load(file: Vec<u8>) -> (CellStore, Opened) {
     let workbook = read(file, 1_000_000).expect("the workbook is sound");
     let mut store = CellStore::new();
-    let attached = workbook.attach(&mut store, &[]).expect("the cells fit");
+    let attached = open(workbook, &mut store, &[]);
     (store, attached)
 }
 
@@ -446,7 +473,7 @@ fn only_cells_of_the_file_get_its_first_format() {
         "<row r=\"1\"><c r=\"A1\"><v>1</v></c></row><row r=\"3\"><c r=\"C3\"><v>2</v></c></row>";
     let workbook = read(write_workbook(&[rows]), 1_000_000).expect("the workbook is sound");
     let mut store = CellStore::new();
-    let attached = workbook.attach(&mut store, &[7]).expect("the cells fit");
+    let attached = open(workbook, &mut store, &[7]);
 
     let sheet = attached.sheets[0];
     let cells = [(0, 0), (0, 1), (1, 1), (2, 2)];
@@ -480,7 +507,7 @@ fn counts_the_filled_cells_of_all_sheets_and_not_the_empty_ones() {
 
     let workbook = read(write_workbook(&sheets), 6).expect("six cells are allowed");
     let mut store = CellStore::new();
-    let attached = workbook.attach(&mut store, &[]).expect("the cells fit");
+    let attached = open(workbook, &mut store, &[]);
     for sheet in attached.sheets {
         assert_eq!(store.get_cell(sheet, 1_048_575, 19).num(), 2.0);
     }
@@ -489,184 +516,6 @@ fn counts_the_filled_cells_of_all_sheets_and_not_the_empty_ones() {
     assert!(
         matches!(refused, ImportError::TooManyFilledCells),
         "{refused:?}"
-    );
-}
-
-#[test]
-fn formulas_use_the_names_of_the_file() {
-    let names = "<definedName name=\"Rate\">Sheet2!$A$1</definedName>\
-         <definedName name=\"Doubled\">Rate*2</definedName>\
-         <definedName name=\"Own\" localSheetId=\"1\">Sheet1!$A$1</definedName>";
-    let file = write_workbook_with(
-        &[
-            "<row r=\"1\"><c r=\"A1\"><f>Rate+1</f></c><c r=\"B1\"><f>Doubled</f></c>\
-             <c r=\"C1\"><f>Own</f></c></row>",
-            "<row r=\"1\"><c r=\"A1\"><v>4</v></c><c r=\"B1\"><f>Own</f></c></row>",
-        ],
-        &Extras {
-            names,
-            ..Extras::default()
-        },
-    );
-
-    let (store, attached) = load(file);
-    assert_eq!(problems(&attached), []);
-    let first: Vec<String> = (0..3)
-        .map(|column| shown(&store, attached.sheets[0], 0, column))
-        .collect();
-    assert_eq!(first, ["5", "8", "#NAME?"]);
-    assert_eq!(shown(&store, attached.sheets[1], 0, 1), "5");
-}
-
-/// An older Excel takes one value of a name for several cells: the one in the formula's row or
-/// column. Excel shows that as `@`.
-#[test]
-fn an_old_formula_takes_one_value_of_a_name_for_several_cells() {
-    let names = "<definedName name=\"Prices\">Sheet1!$A$1:$A$3</definedName>\
-         <definedName name=\"Across\">Sheet1!$A$1:$C$1</definedName>\
-         <definedName name=\"Block\">Sheet1!$A$1:$B$2</definedName>\
-         <definedName name=\"Same\">Prices</definedName>\
-         <definedName name=\"Moved\">OFFSET(Sheet1!$A$1,0,0,3,1)</definedName>\
-         <definedName name=\"Rate\">Sheet1!$C$1</definedName>\
-         <definedName name=\"Own\">Sheet1!$C$1</definedName>\
-         <definedName name=\"Own\" localSheetId=\"1\">Sheet1!$A$1:$A$3</definedName>";
-    let cases = [
-        ("Prices", "=@Prices", "2"),
-        ("prices*2", "=@prices*2", "4"),
-        ("IF(A1=1,Prices,0)", "=@IF(A1=1,Prices,0)", "2"),
-        ("SUM(Prices*2)", "=SUM(@Prices*2)", "4"),
-        ("SUM(Prices)", "=SUM(Prices)", "6"),
-        ("SUMPRODUCT(Prices*2)", "=SUMPRODUCT(Prices*2)", "12"),
-        ("Block", "=@Block", "#VALUE!"),
-        ("Same", "=@Same", "2"),
-        ("Moved+1", "=@Moved+1", "3"),
-        ("Sheet1!Prices", "=@Sheet1!Prices", "2"),
-        ("Sheet2!Own", "=@Sheet2!Own", "2"),
-        ("Own", "=Own", "7"),
-        ("Rate*2", "=Rate*2", "14"),
-        ("SUM(@Prices)", "=SUM(@Prices)", "2"),
-    ];
-    let row: String = cases
-        .iter()
-        .map(|(written, _, _)| format!("<c><f>{written}</f></c>"))
-        .collect();
-    let file = write_workbook_with(
-        &[
-            &format!(
-                "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><v>5</v></c>\
-                 <c r=\"C1\"><v>7</v></c></row>\
-                 <row r=\"2\"><c r=\"A2\"><v>2</v></c><c r=\"D2\"/>{row}</row>\
-                 <row r=\"3\"><c r=\"A3\"><v>3</v></c></row>\
-                 <row r=\"9\"><c r=\"A9\"><f>Prices</f></c><c r=\"B9\"><f>Across</f></c></row>"
-            ),
-            "<row r=\"3\"><c r=\"B3\"><f>Own</f></c></row>",
-        ],
-        &Extras {
-            names,
-            ..Extras::default()
-        },
-    );
-
-    let (store, attached) = load(file);
-    assert_eq!(problems(&attached), []);
-    let sheet = attached.sheets[0];
-    for (column, (written, text, value)) in (4..).zip(cases) {
-        assert_eq!(formula(&store, sheet, 1, column).as_deref(), Some(text));
-        assert_eq!(shown(&store, sheet, 1, column), value, "{written}");
-    }
-    assert_eq!(shown(&store, sheet, 8, 0), "#VALUE!");
-    assert_eq!(shown(&store, sheet, 8, 1), "5");
-    assert_eq!(shown(&store, attached.sheets[1], 2, 1), "3");
-}
-
-#[test]
-fn a_shared_formula_takes_one_value_of_a_name_in_every_cell() {
-    let file = write_workbook_with(
-        &[
-            "<row r=\"1\"><c r=\"A1\"><v>1</v></c>\
-             <c r=\"B1\"><f t=\"shared\" si=\"0\" ref=\"B1:B2\">Prices+A1</f></c></row>\
-             <row r=\"2\"><c r=\"A2\"><v>2</v></c><c r=\"B2\"><f t=\"shared\" si=\"0\"/></c></row>",
-        ],
-        &Extras {
-            names: "<definedName name=\"Prices\">Sheet1!$A$1:$A$2</definedName>",
-            ..Extras::default()
-        },
-    );
-
-    let (store, attached) = load(file);
-    let sheet = attached.sheets[0];
-    assert_eq!(formula(&store, sheet, 1, 1).as_deref(), Some("=@Prices+A2"));
-    assert_eq!(shown(&store, sheet, 0, 1), "2");
-    assert_eq!(shown(&store, sheet, 1, 1), "4");
-}
-
-#[test]
-fn an_array_formula_keeps_every_value_of_a_name() {
-    let file = write_workbook_with(
-        &["<row r=\"1\"><c r=\"A1\"><v>1</v></c>\
-             <c r=\"B1\" cm=\"1\"><f t=\"array\" ref=\"B1:B2\">Prices</f></c>\
-             <c r=\"C1\"><f t=\"array\" ref=\"C1\">SUM(Prices*2)</f></c></row>\
-             <row r=\"2\"><c r=\"A2\"><v>2</v></c></row>"],
-        &Extras {
-            names: "<definedName name=\"Prices\">Sheet1!$A$1:$A$2</definedName>",
-            ..Extras::default()
-        },
-    );
-
-    let (store, attached) = load(file);
-    let sheet = attached.sheets[0];
-    assert_eq!(formula(&store, sheet, 0, 1).as_deref(), Some("=Prices"));
-    assert_eq!(shown(&store, sheet, 1, 1), "2");
-    assert_eq!(shown(&store, sheet, 0, 2), "6");
-}
-
-/// Binding each name on its own goes through all others every time: minutes for these.
-#[test]
-fn many_names_load_in_one_pass() {
-    let names: String = (1..=20_000)
-        .map(|row| format!("<definedName name=\"N_{row}\">Sheet1!$A$1*{row}</definedName>"))
-        .collect();
-    let file = write_workbook_with(
-        &["<row r=\"1\"><c r=\"A1\"><v>2</v></c><c r=\"B1\"><f>N_20000</f></c></row>"],
-        &Extras {
-            names: &names,
-            ..Extras::default()
-        },
-    );
-
-    let (store, attached) = load(file);
-    assert_eq!(problems(&attached), []);
-    assert_eq!(shown(&store, attached.sheets[0], 0, 1), "40000");
-}
-
-#[test]
-fn reports_only_the_names_that_are_lost() {
-    let names = "<definedName name=\"_xlnm.Print_Area\" localSheetId=\"0\">Sheet1!$A$1:$A$900\
-         </definedName><definedName name=\"_xlnm._FilterDatabase\" localSheetId=\"0\" hidden=\"1\">\
-         Sheet1!$A$1</definedName><definedName name=\"_xlnm.Criteria\" localSheetId=\"0\">\
-         Sheet1!$A$1</definedName>";
-    let file = write_workbook_with(
-        &["<row r=\"1\"><c r=\"A1\"><v>4</v></c></row>"],
-        &Extras {
-            names,
-            ..Extras::default()
-        },
-    );
-
-    let (store, attached) = load(file);
-    assert_eq!(
-        problems(&attached),
-        [(
-            ProblemCode::NameNotLoaded,
-            "The name _xlnm.Criteria can't be used here.".to_owned()
-        )]
-    );
-    let sheet = attached.sheets[0];
-    let area = store.named_formula_source("Print_Area", sheet.cast_signed());
-    assert_eq!(area.as_deref(), Some("=Sheet1!$A$1:$A$900"));
-    assert_eq!(
-        store.sheets[SheetHandle::from_raw(sheet)].cells.row_count(),
-        1
     );
 }
 
@@ -916,7 +765,7 @@ fn takes_an_area_out_before_the_store_has_it() {
         assert!(!workbook.has_formula_in(0, area));
         assert_eq!(workbook.values_in(0, area), []);
         let mut store = CellStore::new();
-        let sheet = workbook.attach(&mut store, &[]).unwrap().sheets[0];
+        let sheet = open(workbook, &mut store, &[]).sheets[0];
         for (row, column) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
             assert_eq!(shown(&store, sheet, row, column), "");
             assert_eq!(formula(&store, sheet, row, column), None);

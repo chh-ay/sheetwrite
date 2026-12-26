@@ -6,6 +6,7 @@ mod cells_before;
 pub(crate) mod changes_in_steps;
 mod copied_cells;
 mod fill_series;
+mod header_names;
 mod held_cells;
 pub(crate) mod made_changes;
 pub(crate) mod open_workbook;

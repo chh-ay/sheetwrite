@@ -115,6 +115,7 @@ pub(super) fn sheet_problem(sheet: &EditedSheet, action: SheetAction) -> Problem
         SheetAction::Filter => "filtering",
         SheetAction::MergeCells => "merging cells",
         SheetAction::SetValidationRules => "setting validation rules",
+        SheetAction::ChangeTables => "changing tables",
         SheetAction::InsertLinks => "inserting links",
         SheetAction::EditObjects => "changing notes, charts and pictures",
         SheetAction::ChangePivots => "changing pivot tables",

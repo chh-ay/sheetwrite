@@ -1,17 +1,17 @@
-use sheetwrite_base::{Axis, CellPos, LineMove, LineShift, Lines, Shift};
+use sheetwrite_base::{Axis, CellPos, Lines};
 
 use super::super::recorded_edits::{area, cell, edit, empty_document, objects, sheet};
 use super::super::{Document, DocumentRefusal};
-use crate::formula::a1_text::A1Text;
 use crate::ids::{ObjectId, ObjectScope};
-use crate::merge::{Merge, MergeArea};
-use crate::moved_cells::{MadeBy, MovedCells};
 use crate::object::change::{ObjectChange, ObjectChanges};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::sort_keys::TableSortKeys;
 use crate::table::{HeaderText, Table, TableColumn, TableColumns, TableName};
 use crate::ColumnId;
+
+mod merges;
+mod renewed_columns;
 
 /// A name, a table, the edits, and what Excel makes of the table: nothing when it
 /// goes, and `None` when Excel refuses. A table is written as `s1 B3:D8 totals
@@ -168,6 +168,18 @@ const RECORDED: &[Recorded] = &[
         "s1 B3:D7 H1,H2,H3",
         &["cut G3:G4 to C5"],
         Some("s1 B3:D7 H1,H2,H3"),
+    ),
+    (
+        "cut_over_whole",
+        "s1 B3:D7 H1,H2,H3",
+        &["cut G1:L9 to A1"],
+        Some(""),
+    ),
+    (
+        "cut_over_whole_other",
+        "Other B3:D7 H1,H2,H3",
+        &["cut G1:L9 to Other!A1"],
+        Some(""),
     ),
     (
         "cut_onto_header",
@@ -465,7 +477,8 @@ fn columns(names: &[&str]) -> TableColumns {
         .map(|(position, name)| TableColumn {
             id: ColumnId::new(&format!("c{position}")).unwrap(),
             name: HeaderText::new(name).unwrap(),
-            total: None,
+            formula: None,
+            hidden_total: None,
         });
 
     TableColumns::new(columns.collect()).unwrap()
@@ -604,6 +617,65 @@ fn a_filter_and_a_sort_key_go_with_their_column_as_in_excel() {
     }
 }
 
+/// An edit, the formula of the column and the hidden total afterwards.
+type EditOfFormulas = (&'static str, &'static str, &'static str);
+
+/// The table B3:D8 with `=B4*2+F4+$H$1+F20` in its column D and a hidden total `=C9/2`.
+const WITH_FORMULAS: &[EditOfFormulas] = &[
+    ("insert rows 1:1", "=B5*2+F5+$H$2+F21", "=C10/2"),
+    ("insert rows 4:4", "=B4*2+F4+$H$1+F20", "=C10/2"),
+    ("insert rows 6:6", "=B4*2+F4+$H$1+F21", "=C10/2"),
+    ("delete rows 4:4", "=B4*2+F4+$H$1+F20", "=C8/2"),
+    ("insert columns B:B", "=C4*2+G4+$I$1+G20", "=D9/2"),
+    ("insert columns C:C", "=B4*2+G4+$I$1+G20", "=D9/2"),
+    ("delete columns F:F", "=B4*2+#REF!+$G$1+#REF!", "=C9/2"),
+    ("cut B3:D8 to K3", "=K4*2+F4+$H$1+F20", "=C9/2"),
+    // The first cell leaves the table, and what it reads goes along with it.
+    ("cut D4:D4 to K9", "=B4*2+F4+$H$1+F20", "=C9/2"),
+];
+
+#[test]
+fn the_formulas_of_a_column_follow_moved_cells() {
+    for (words, formula, total) in WITH_FORMULAS {
+        let columns = r#"[{"id":"c0","name":"H1"},
+            {"id":"c1","name":"H2","hiddenTotal":{"formula":"=C9/2"}},
+            {"id":"c2","name":"H3","formula":"=B4*2+F4+$H$1+F20"}]"#;
+        let mut document = empty_document();
+        document
+            .change_from_json(&format!(
+                r#"[{{"type":"table","sheetId":"s1","put":{{"id":"t","name":"T","area":"B3:D8","columns":{columns}}}}}]"#
+            ))
+            .unwrap();
+        edit(&mut document, words).unwrap();
+
+        let all = objects(&document);
+        let DocumentObject::Table(after) = &all[0].1 else {
+            unreachable!()
+        };
+        let texts: Vec<_> = after
+            .columns
+            .as_slice()
+            .iter()
+            .flat_map(TableColumn::formulas)
+            .map(|text| text.as_str())
+            .collect();
+        assert_eq!(texts, [*total, *formula], "{words}");
+    }
+}
+
+#[test]
+fn a_shown_totals_row_has_no_hidden_total() {
+    let put = |has_totals: bool| {
+        let json = format!(
+            r#"[{{"type":"table","sheetId":"s1","put":{{"id":"t","name":"T","area":"B2:B8","totals":{has_totals},"columns":[{{"id":"c0","name":"H1","hiddenTotal":{{"function":"sum"}}}}]}}}}]"#
+        );
+        empty_document().change_from_json(&json)
+    };
+
+    assert!(put(false).is_ok());
+    assert!(put(true).is_err());
+}
+
 /// The buttons are in the header row.
 #[test]
 fn a_table_without_a_header_has_no_filter() {
@@ -666,22 +738,19 @@ fn a_typed_header_renames_its_column_and_the_undo_takes_it_back() {
         let texts: Vec<_> = typed.iter().map(|(at, text)| (cell(at), *text)).collect();
 
         let headers = document.type_headers(&sheet("s1"), &texts);
-        let shown: Vec<_> = headers.renamed.iter().map(|column| column.header).collect();
-        let undo = document
-            .change_as_this_person(headers.changes.into())
-            .unwrap();
+        let renamed = ObjectChanges::new(headers.tables).unwrap_or_default();
+        let undo = document.change_as_this_person(renamed.into()).unwrap();
 
         let all = objects(&document);
         let DocumentObject::Table(after) = &all[0].1 else {
             panic!()
         };
         assert_eq!(names(after), *recorded, "{name}");
-        assert!(
-            texts
-                .iter()
-                .all(|(at, _)| shown.contains(at) || *name == "cut_header_onto_header"),
-            "{name}"
-        );
+        for (at, _) in &texts {
+            let shown = headers.shown.iter().find(|(header, _)| header == at);
+            let position = after.header_at(*at).unwrap();
+            assert_eq!(shown.unwrap().1.as_str(), recorded[position], "{name}");
+        }
 
         document.change_as_this_person(undo).unwrap();
         assert_eq!(objects(&document), before, "{name}");
@@ -698,12 +767,12 @@ fn of_two_texts_for_one_header_the_later_one_counts() {
     ];
 
     let headers = document.type_headers(&sheet("s1"), &typed);
-    let after: Vec<_> = headers
-        .renamed
+    let shown: Vec<_> = headers
+        .shown
         .iter()
-        .map(|column| column.after.as_str())
+        .map(|(_, name)| name.as_str())
         .collect();
-    assert_eq!(after, ["Net", "Gross"]);
+    assert_eq!(shown, ["Net", "Gross"]);
 }
 
 /// Recorded in Excel: it keeps the first data row and empties it.
@@ -754,173 +823,6 @@ fn removing_every_data_row_leaves_one_empty_row() {
     let mut document = with(vec![table("T", "s1 B3:D7 H1,H2,H3")]);
     let refusal = edit(&mut document, "delete rows 4:7").unwrap_err();
     assert!(matches!(refusal, ObjectRefusal::RemovesTableRows(_)));
-}
-
-fn merge(at: &str) -> ObjectChange {
-    ObjectChange::Put {
-        scope: ObjectScope::Sheet(sheet("s1")),
-        object: DocumentObject::Merge(Merge {
-            id: ObjectId::new("m").unwrap(),
-            area: MergeArea::new(area(at)).unwrap(),
-        }),
-    }
-}
-
-#[test]
-fn tables_overlap_neither_each_other_nor_a_merge() {
-    let mut document = with(vec![table("T", "s1 B3:D7 H1,H2,H3"), merge("G4:H4")]);
-
-    let mut refused = |at: &str| {
-        let change = ObjectChanges::new(vec![table("U", at)]).unwrap();
-        document.change_as_this_person(change.into()).err()
-    };
-    assert!(matches!(
-        refused("s1 D7:E9 a,b"),
-        Some(DocumentRefusal::Object(ObjectRefusal::OverlapsTable(_)))
-    ));
-    assert!(matches!(
-        refused("s1 G3:H7 a,b"),
-        Some(DocumentRefusal::Object(ObjectRefusal::OverlapsMerge(_)))
-    ));
-    assert!(matches!(
-        refused("s1 L3:M7 a"),
-        Some(DocumentRefusal::Object(
-            ObjectRefusal::TableDoesntFitItsArea(_)
-        ))
-    ));
-    assert!(matches!(
-        refused("s1 L3:M3 a,b"),
-        Some(DocumentRefusal::Object(
-            ObjectRefusal::TableDoesntFitItsArea(_)
-        ))
-    ));
-    assert_eq!(refused("s1 E3:F7 a,b"), None);
-}
-
-/// Excel lets the table that was cut vanish without a word. We refuse the edit.
-#[test]
-fn a_table_or_a_merge_is_not_put_onto_a_table() {
-    let mut document = with(vec![
-        table("T", "s1 B3:D7 H1,H2,H3"),
-        table("U", "s1 G3:H7 a,b"),
-        merge("K1:L1"),
-    ]);
-    let before = objects(&document);
-
-    for words in ["cut B3:D7 to F5", "cut K1:L1 to C5"] {
-        let refusal = edit(&mut document, words).unwrap_err();
-        assert!(
-            matches!(refusal, ObjectRefusal::OverlapsTable(_)),
-            "{words}"
-        );
-    }
-
-    let onto_table = ObjectChanges::new(vec![merge("D7:E7")]).unwrap();
-    let refusal = document
-        .change_as_this_person(onto_table.into())
-        .unwrap_err();
-    assert!(matches!(
-        refusal,
-        DocumentRefusal::Object(ObjectRefusal::OverlapsTable(_))
-    ));
-    assert_eq!(objects(&document), before);
-}
-
-#[test]
-fn a_merge_goes_where_it_meets_a_table_that_somebody_else_made() {
-    let the_table = || table("T", "s1 B3:D7 H1,H2,H3");
-    let alone = objects(&with(vec![the_table()]));
-
-    for made_by in [MadeBy::Undo, MadeBy::Peer] {
-        for (there, arriving) in [(the_table(), merge("D7:E7")), (merge("D7:E7"), the_table())] {
-            let mut document = with(vec![there]);
-            let before = objects(&document);
-
-            let arrived = ObjectChanges::new(vec![arriving]).unwrap();
-            let changed = document.change_tabs_and_objects(Vec::new(), arrived, made_by);
-            assert_eq!(objects(&document), alone, "{made_by:?}");
-
-            let (_, undo) = changed.unwrap();
-            document.change_as_this_person(undo.into()).unwrap();
-            assert_eq!(objects(&document), before, "{made_by:?}");
-        }
-    }
-}
-
-#[test]
-fn what_was_there_first_stays_when_somebody_else_puts_another_one_there() {
-    let put = |kind: &str, object: &str| {
-        let change = format!(r#"{{"type":"{kind}","sheetId":"s1","put":{object}}}"#);
-        crate::from_json::<ObjectChange>(&change).unwrap()
-    };
-    let note = |id: &str, cell: &str| {
-        let object = format!(r#"{{"id":"{id}","cell":"{cell}","text":"{id}"}}"#);
-        put("note", &object)
-    };
-    let merged = |id: &str, area: &str| {
-        let object = format!(r#"{{"id":"{id}","area":"{area}"}}"#);
-        put("merge", &object)
-    };
-
-    for (there, arriving, staying) in [
-        (
-            note("n2", "B2"),
-            vec![note("n1", "B2"), note("n3", "C3")],
-            vec![note("n2", "B2"), note("n3", "C3")],
-        ),
-        (
-            merged("m2", "B2:C3"),
-            vec![merged("m1", "C3:D4")],
-            vec![merged("m2", "B2:C3")],
-        ),
-        // The second gives way to the first, so the third has room.
-        (
-            note("n", "A1"),
-            vec![
-                merged("m1", "B2:C3"),
-                merged("m2", "C3:D4"),
-                merged("m3", "D4:E5"),
-            ],
-            vec![
-                note("n", "A1"),
-                merged("m1", "B2:C3"),
-                merged("m3", "D4:E5"),
-            ],
-        ),
-    ] {
-        let mut document = with(vec![there]);
-        let arrived = ObjectChanges::new(arriving).unwrap();
-        document
-            .change_tabs_and_objects(Vec::new(), arrived, MadeBy::Peer)
-            .unwrap();
-        assert_eq!(objects(&document), objects(&with(staying)));
-    }
-}
-
-/// The merge only moves along with its row, so nothing but the undo knows where it was.
-#[test]
-fn a_merge_in_a_row_that_a_peer_moves_into_a_table_comes_back_with_the_undo() {
-    let mut document = with(vec![table("T", "s1 B3:D7 H1,H2,H3"), merge("B10:C10")]);
-    let before = objects(&document);
-    let sheet_id = sheet("s1");
-    let row = Lines::new(Axis::Row, 9, 1).unwrap();
-    let into_table = Shift::Lines(LineShift::Move(LineMove::new(row, 4).unwrap()));
-    let moved = MovedCells::on_sheet(&sheet_id, into_table).made_by(MadeBy::Peer);
-    let make = |document: &mut Document| {
-        let nothing_else = ObjectChanges::default();
-        document.move_objects(&moved, nothing_else, &A1Text)
-    };
-
-    let outcome = make(&mut document).unwrap();
-    assert_eq!(described(&document), "s1 B3:D8 H1,H2,H3");
-    assert_eq!(objects(&document).len(), 1);
-    document.take_back_objects(outcome);
-    assert_eq!(objects(&document), before);
-
-    let lost = make(&mut document).unwrap().not_restored_by_moving_back;
-    let back = moved.reversed().made_by(MadeBy::Undo);
-    document.move_objects(&back, lost, &A1Text).unwrap();
-    assert_eq!(objects(&document), before);
 }
 
 /// Excel refuses a name spelled like a table on every sheet.

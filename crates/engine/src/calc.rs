@@ -91,6 +91,10 @@ pub(crate) use sheetwrite_base::a1_notation::excel_quotes_sheet_name;
 pub(crate) use sheetwrite_base::a1_notation::sheet_name_needs_quotes;
 pub(crate) use sheetwrite_base::a1_notation::write_column_letters;
 pub(crate) use sheetwrite_base::a1_notation::write_sheet_name;
+pub(crate) use sheetwrite_base::name_key;
+pub(crate) use sheetwrite_base::sheet_name_key;
+pub(crate) use sheetwrite_base::NameKey;
+pub(crate) use sheetwrite_base::SheetNameKey;
 
 pub(crate) use address::*;
 pub(crate) use ast::*;

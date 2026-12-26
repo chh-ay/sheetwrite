@@ -14,6 +14,7 @@ import {
 } from "./formula-syntax.js";
 import { FUNCTION_FREQUENCY } from "./function-frequency.js";
 import type { FormulaArgumentMetadata, FormulaFunctionMetadata } from "./functions/types.js";
+import { formulaNameKey } from "./name-key.js";
 import { tableColumnText } from "./table-column-text.js";
 
 export type { FormulaDiagnostic };
@@ -386,8 +387,8 @@ function table_completion(
   const before = tokens[index - 1];
   const table_name =
     before?.kind === "ident" && before.to === token.from ? before.text : names.cellTable;
-  const key = table_name?.toUpperCase();
-  const table = names.tables.find((candidate) => candidate.name.toUpperCase() === key);
+  const key = table_name === undefined ? undefined : formulaNameKey(table_name);
+  const table = names.tables.find((candidate) => formulaNameKey(candidate.name) === key);
   if (table === undefined) return null;
 
   const open: number[] = [];

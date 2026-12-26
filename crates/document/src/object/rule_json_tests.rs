@@ -47,11 +47,11 @@ fn rules_tables_and_names_are_read_as_they_are_written() {
 
     texts.push(change(
         "table",
-        r#""name":"Sales","area":"A1:B6","totals":true,"columns":[{"id":"a","name":"Two\nlines","total":{"label":"Total"}},{"id":"b","name":"b","total":{"function":"sum"}}],"style":{"name":"TableStyleMedium2","rowStripes":true}"#,
+        r#""name":"Sales","area":"A1:B6","columns":[{"id":"a","name":"Two\nlines","hiddenTotal":{"label":"Total"}},{"id":"b","name":"b","formula":"=A2*2","hiddenTotal":{"function":"sum"}}],"style":{"name":"TableStyleMedium2","rowStripes":true}"#,
     ));
     texts.push(change(
         "name",
-        r#""name":"Rate","target":{"formula":"=1.2"}"#,
+        r#""name":"Rate","target":{"formula":"=1.2"},"comment":"With tax","hidden":true"#,
     ));
     texts.push(change(
         "name",

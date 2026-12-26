@@ -62,6 +62,25 @@ impl ObjectId {
         &self.0
     }
 
+    /// Every peer makes the same one for a name that it adds.
+    pub(crate) fn of_name(name: &str) -> Self {
+        Self(Rc::from(name.to_lowercase()))
+    }
+
+    /// This id, or the one with the lowest number that is free. Every peer makes the same one.
+    pub(crate) fn first_free(self, is_taken: impl Fn(&Self) -> bool) -> Self {
+        let mut id = self.clone();
+        for number in 2.. {
+            if !is_taken(&id) {
+                break;
+            }
+
+            id = self.with_number(number);
+        }
+
+        id
+    }
+
     /// `n1` becomes `n1-2`. Every peer makes the same one.
     pub(crate) fn with_number(&self, number: u32) -> Self {
         let ending = format!("-{number}");

@@ -1,14 +1,15 @@
 pub(crate) mod moved_formulas;
 mod moved_rules;
+mod names;
 mod on_demand_move;
 mod patches;
 mod tables;
 pub(crate) mod without_cells;
 
-pub use tables::RenamedColumn;
 pub use tables::RowsToRemove;
 pub use tables::TypedHeaders;
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use moved_formulas::with_new_formulas;
@@ -29,6 +30,7 @@ use crate::object::shifted::Shifted;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::objects::Objects;
+use crate::problem::Problem;
 use crate::rules;
 use crate::sheet_settings::{SettingsChange, SheetSettings};
 use crate::tabs::{TabChange, TabRefusal, Tabs};
@@ -63,6 +65,30 @@ pub struct DocumentChanges {
     pub patches: Vec<ObjectPatch>,
 }
 
+impl DocumentChanges {
+    /// Of an undo: each object that it gives back, whole or in some fields, as it was.
+    #[must_use]
+    pub fn objects_before(&self) -> Cow<'_, ObjectChanges> {
+        if self.patches.is_empty() {
+            return Cow::Borrowed(&self.objects);
+        }
+
+        let mut all = self.objects.clone();
+        for patch in &self.patches {
+            all.insert(patch.key(), Some(patch.shared().clone()));
+        }
+        Cow::Owned(all)
+    }
+
+    /// Of an undo: takes back first what was changed after it. An object that it gives
+    /// back whole is right already.
+    pub fn add_later_patches(&mut self, mut later: Vec<ObjectPatch>) {
+        later.retain(|patch| self.objects.get(&patch.key()).is_none());
+        later.append(&mut self.patches);
+        self.patches = later;
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DocumentRefusal {
     Tab(TabRefusal),
@@ -88,7 +114,7 @@ pub struct ShiftedObjects {
     pub lists: Vec<(ObjectScope, ObjectType)>,
 }
 
-/// What moving cells did to the objects.
+/// What moving or loading cells did to the objects.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MovedObjects {
     /// The changed objects as they were before, without the shifted ones.
@@ -98,6 +124,8 @@ pub struct MovedObjects {
     pub not_restored_by_moving_back: ObjectChanges,
     /// The same objects as moving the cells back leaves them.
     pub after_moving_back: ObjectChanges,
+    /// What a load corrected in the saved objects.
+    pub problems: Vec<Problem>,
 }
 
 impl MovedObjects {
@@ -515,6 +543,7 @@ impl Document {
             shifted: outcome.shifted_objects,
             not_restored_by_moving_back: outcome.not_restored_by_moving_back.objects,
             after_moving_back: ObjectChanges::default(),
+            problems: Vec::new(),
         });
         self.move_settings(&moved.reversed());
         self.restore_settings(outcome.not_restored_by_moving_back.settings);
@@ -660,6 +689,7 @@ impl Document {
             shifted: None,
             not_restored_by_moving_back,
             after_moving_back,
+            problems: Vec::new(),
         })
     }
 
@@ -786,6 +816,17 @@ impl Document {
         }
 
         Ok(self.objects.apply(changes))
+    }
+
+    /// As [`Self::change_formulas`]. What undoes it leaves the other fields alone.
+    pub fn change_formulas_by_field(
+        &mut self,
+        change: &FormulaRewrite<'_>,
+    ) -> Result<Vec<ObjectPatch>, ObjectRefusal> {
+        let mut undo = self.change_formulas(change)?;
+        let keys = undo.iter().map(|(key, _)| key.clone()).collect();
+
+        Ok(self.patches_back(&mut undo, keys))
     }
 
     fn object_after<'d>(

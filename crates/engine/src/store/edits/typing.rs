@@ -1,12 +1,13 @@
 //! What a typed text and a new format make of cells, by what each of them shows.
 
+use std::borrow::Cow;
 use std::iter::repeat_n;
 
 use rustc_hash::FxHashMap;
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, Col};
 use sheetwrite_document::{
-    FormatCode, NoTyping, NumberFormat, SheetArea, Style, StyleId, StyleRuns, TypedCells,
+    CellInput, FormatCode, NoTyping, NumberFormat, SheetArea, Style, StyleId, StyleRuns, TypedCells,
 };
 
 use crate::eval::text_entry::TypedInput;
@@ -27,11 +28,11 @@ impl CellStore {
         let mut typed = Vec::new();
         for column in columns_of(cells.area) {
             let locale = self.number_locale(cells, column);
-            let mut known: FxHashMap<StyleId, Option<TypedCells>> = FxHashMap::default();
+            let mut known: FxHashMap<_, Option<TypedCells>> = FxHashMap::default();
 
             for alike in self.looks(cells, column) {
                 let first = known
-                    .entry(alike.look.shown)
+                    .entry((alike.look.shown, alike.look.is_header))
                     .or_insert_with(|| self.typed_into(&alike, text, &locale, read_typing))
                     .as_ref()
                     .ok_or_else(|| NoTyping::UnknownLocale(locale.clone()))?;
@@ -60,9 +61,14 @@ impl CellStore {
             .unwrap_or_else(|| self.styles.plain());
         let format = style.number_format.as_ref();
         let shown_code = format.and_then(NumberFormat::shown_code);
-        let (input, entry_code) = read_typing(text, shown_code, locale)?;
+        let (mut input, entry_code) = read_typing(text, shown_code, locale)?;
+        // The header of a table column keeps what the person sees while typing.
+        if cells.look.is_header && matches!(input, CellInput::Number(_)) {
+            input = CellInput::Text(Cow::Owned(text.trim().to_owned()));
+        }
 
-        let entry_format = FormatCode::new(&entry_code).filter(|_| shown_code.is_none());
+        let entry_format =
+            FormatCode::new(&entry_code).filter(|_| shown_code.is_none() && !cells.look.is_header);
         let after = entry_format.map(|code| {
             let change = Style {
                 number_format: Some(NumberFormat::Code(code)),

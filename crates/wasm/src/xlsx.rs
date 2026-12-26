@@ -243,7 +243,8 @@ impl XlsxImport {
 
     /// Gives the cells to `sheets` of `store`, which hold nothing yet; the largest number leaves
     /// a sheet of the file out. `styles` has the store's style of each cell format of the file.
-    /// Returns what the store couldn't take, as JSON: a list of problems for each sheet of the file.
+    /// Returns what the store couldn't take, as JSON: first the problems that belong to no sheet,
+    /// then a list for each sheet of the file.
     #[wasm_bindgen(js_name = fill)]
     #[expect(
         clippy::needless_pass_by_value,

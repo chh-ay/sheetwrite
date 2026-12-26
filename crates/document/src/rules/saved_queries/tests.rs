@@ -122,8 +122,6 @@ fn a_name_and_an_output_table_belong_to_one_query() {
     ]);
 
     let same_name = document.refusal_of(vec![query_with("c", "GRÖSSE", &[], "")]);
-    assert_eq!(same_name, None);
-    let same_name = document.refusal_of(vec![query_with("d", "GRÖßE", &[], "")]);
     assert_eq!(same_name, Some(ObjectRefusal::NameTaken(key("a"))));
 
     let same_table = document.refusal_of(vec![query_into("e", "t1")]);

@@ -6,6 +6,7 @@ use crate::ids::{ObjectId, ObjectScope};
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, OwnFormulas, WithoutMissingSheets};
 use crate::record::{checked_text, one_of, record};
 use crate::sheet_area::SheetArea;
+use crate::short_text::ShortText;
 use crate::tabs::Tabs;
 use crate::text_rules::is_within;
 
@@ -30,6 +31,9 @@ record! {
         id: ObjectId = "id",
         name: NameText = "name",
         target: NameTarget = "target",
+        comment: Option<ShortText> = "comment",
+        /// Left out of the list of names. Formulas can use it.
+        is_hidden: bool = "hidden",
     }
 }
 
@@ -105,11 +109,11 @@ impl OwnFormulas for DefinedName {
 
 /// Recorded in Excel 16.0 (build 20625).
 fn is_name(name: &str) -> bool {
-    let is_word = |character: char| character.is_alphanumeric() || character == '_';
+    let is_word = |character: char| sheetwrite_base::is_in_name(character) || character == '_';
     let mut characters = name.chars();
     let starts_well = characters
         .next()
-        .is_some_and(|first| first.is_alphabetic() || matches!(first, '_' | '\\'));
+        .is_some_and(|first| sheetwrite_base::starts_name(first) || matches!(first, '_' | '\\'));
     let is_escape = name.starts_with('\\') && name.chars().count() == 2;
 
     starts_well

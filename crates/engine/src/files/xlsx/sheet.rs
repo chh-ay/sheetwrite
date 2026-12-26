@@ -1,6 +1,6 @@
 use sheetwrite_base::{Area, CellError};
 use sheetwrite_document::{BlockCell, BlockFormula, Problem};
-use sheetwrite_xlsx::{Input, PlacedBlock, RowSettings, SheetReader, Table};
+use sheetwrite_xlsx::{FileTable, Input, PlacedBlock, RowSettings, SheetReader};
 
 use super::date_shift::DateShift;
 use super::formulas::{FormulaReader, SheetFormulas, SheetTable};
@@ -201,11 +201,11 @@ impl LoadedSheet {
         &self.name
     }
 
-    pub(super) fn add_table(&mut self, table: &Table) {
-        let last = table.area.last();
+    pub(super) fn add_table(&mut self, table: &FileTable) {
+        let last = table.area().last();
         self.room.reach(last.row.index(), last.col.index());
         if table.is_filtered {
-            self.hidden.filtered_areas.push(table.area);
+            self.hidden.filtered_areas.push(table.area());
         }
     }
 
@@ -320,23 +320,19 @@ impl LoadedSheet {
         }
     }
 
-    pub(super) fn add_to(
+    /// Before the sheet is calculated, since spills take their cells then.
+    pub(super) fn mark_spill_holders(
         &self,
         store: &mut CellStore,
-        index: usize,
-    ) -> Result<SheetHandle, ImportError> {
-        let size = self.size();
-        let handle = store
-            .add_sheet_for(size.columns, size.rows, Some(self.cell_count()))
-            .map_err(ImportError::Store)?;
-        if !store.set_sheet_name(handle.raw(), &format!("sheet-{}", index + 1), &self.name) {
-            return Err(ImportError::Store(format!(
-                "the name of the sheet \"{}\" is taken",
-                self.name
-            )));
+        sheet: SheetHandle,
+    ) -> Result<(), ImportError> {
+        let holders: Vec<_> = self.spill_holders().collect();
+        if holders.is_empty() || store.open_spill_holders(sheet, &holders) {
+            return Ok(());
         }
 
-        Ok(handle)
+        let message = format!("The spills of {} can't be marked.", self.name);
+        Err(ImportError::Store(message))
     }
 
     pub(super) fn make_room(

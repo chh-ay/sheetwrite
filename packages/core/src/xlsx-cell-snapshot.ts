@@ -7,20 +7,20 @@ import type { SheetSnapshot, SnapshotCell, WorkbookSnapshot } from "./types/docu
 import type { SnapshotCells } from "./xlsx-cells.js";
 
 /**
- * The sheets of `snapshot` with their cells, out of a store that lives only for this call. A sheet
+ * `snapshot` with its cells, out of a store that lives only for this call. A sheet
  * can be larger than before, because the store makes room for its spills. What the
  * snapshot keeps of the file itself stays out of it: that is checked against the cells, which
  * aren't there yet.
  */
-export function snapshotCells(snapshot: WorkbookSnapshot, cells: SnapshotCells): SheetSnapshot[] {
+export function snapshotCells(snapshot: WorkbookSnapshot, cells: SnapshotCells): WorkbookSnapshot {
   const { xlsxSource: _source, ...workbook } = snapshot.workbook;
   const sheets = snapshot.sheets.map(formula_sheet);
   const checked = new CheckedSnapshot({ ...snapshot, workbook, sheets }, 0, cells);
   const store = SheetwriteStore.fromSnapshot(checked, { storage: "paged" });
   try {
-    const { sheets } = store.exportSnapshot();
-    save_loop_results(store, sheets);
-    return sheets;
+    const filled = store.exportSnapshot();
+    save_loop_results(store, filled.sheets);
+    return filled;
   } catch (error) {
     // After a trap the store can't be freed, so the engine has to stop before `dispose`.
     throw engineFailure(error);

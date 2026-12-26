@@ -188,7 +188,7 @@ impl<'a> FormulaTokens<'a> {
 
         let is_name_here = |local: &String| {
             let written = self.at(position);
-            written.is_some_and(|name| name.eq_ignore_ascii_case(local))
+            written.is_some_and(|name| sheetwrite_base::same_local_name(name, local))
         };
         local_names.iter().any(is_name_here)
     }

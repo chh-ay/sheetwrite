@@ -6,6 +6,7 @@ import {
   initSheetwrite,
   SheetwriteStore,
   validateWorkbookSnapshot,
+  validateWorkbookTableName,
   type Workbook,
   type WorkbookSnapshot,
   type WorkbookTable,
@@ -109,10 +110,37 @@ describe("canonical workbook tables", () => {
     second_store.dispose();
   });
 
-  it("requires NFC names and rejects namespace-conflicting snapshots before allocation", () => {
-    const non_canonical = snapshot([table("Cafe\u0301")]);
-    expect(validateWorkbookSnapshot(non_canonical).ok).toBe(false);
+  // Recorded in Excel 16.0 (build 20625), which changes none of them.
+  it("takes a name in any script as it was typed", () => {
+    for (const name of [
+      "ទំនិញ",
+      "ខ្មែរ",
+      "ក១២",
+      "ราคา",
+      "ที่",
+      "मूल्य",
+      "क\u094D\u200Dष",
+      "سِعْر",
+      "gia\u0301",
+      "gi\u00E1",
+      "Doanh_thu",
+      "😀",
+      "a€b",
+      "\u0E35a",
+      "→",
+      "½",
+    ]) {
+      expect(validateWorkbookTableName(name)).toEqual({ ok: true, name });
+      const saved = snapshot([table(name)]);
+      saved.workbook.namedRanges = [{ name: `${name}_2`, formula: "=5" }];
+      expect(validateWorkbookSnapshot(saved).ok).toBe(true);
+    }
+    for (const name of ["ំក", "១a", "\u0301a", "\u200Da", "€", "a b"]) {
+      expect(validateWorkbookTableName(name)).toEqual({ ok: false, code: "invalid-characters" });
+    }
+  });
 
+  it("rejects namespace-conflicting snapshots before allocation", () => {
     const duplicate_column_ids = snapshot([table()]);
     duplicate_column_ids.sheets[0]!.tables![0]!.columns[1]!.id = "amount-id";
     expect(validateWorkbookSnapshot(duplicate_column_ids).ok).toBe(false);
@@ -219,9 +247,9 @@ describe("canonical workbook tables", () => {
   });
 
   it("doesn't open a workbook whose table couldn't be saved", () => {
-    const decomposed = table();
-    decomposed.columns[0]!.name = "Cafe\u0301";
-    expect(() => new SheetwriteStore(workbook([decomposed]))).toThrow("invalid workbook table");
+    const too_long = table();
+    too_long.columns[0]!.name = "x".repeat(40_000);
+    expect(() => new SheetwriteStore(workbook([too_long]))).toThrow("invalid workbook table");
   });
 
   it("checks a saved table's names as strictly as an edit does", () => {

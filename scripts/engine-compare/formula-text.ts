@@ -101,7 +101,7 @@ export function formulaTextFacts(
         `column B deleted: ${edited.column_deleted(formula)}`,
         `row 1 moved to row 5: ${edited.row_moved(formula)}`,
         `A1:B2 cut to D4: ${edited.block_cut(formula)}`,
-        `column renamed: ${engine.renameStructuredReference(formula, "Sales", "Units", "Pieces")}`,
+        `column renamed: ${engine.renameStructuredReference(formula, "Sales", ["Units"], ["Pieces"])}`,
         `sheet removed: ${engine.removeFormulaSheet(formula, "Data")}`,
       ];
     }),

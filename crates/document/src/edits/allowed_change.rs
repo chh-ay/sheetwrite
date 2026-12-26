@@ -10,9 +10,10 @@ pub(super) use undo::has_only_marks;
 pub(super) use undo::NotUndone;
 pub(super) use undo::UndoneCells;
 
-use sheetwrite_base::{Area, CellPos, Cut, Shift};
+use sheetwrite_base::{Area, CellPos, Col, Cut, Row, Shift};
 
 use crate::block_area::area_of_block;
+use crate::cell_block::builder::BlockError;
 use crate::cell_block::CellBlock;
 use crate::change::Change;
 use crate::document::without_cells::{without_cells, WithoutCells};
@@ -26,7 +27,7 @@ use crate::edits::problems::RefusedCells;
 use crate::edits::target::Target;
 use crate::edits::workbook::{CalculatedCells, EditedSheet, EditedWorkbook, ProtectedWorkbook};
 use crate::formula::FormulaReferences;
-use crate::ids::ObjectScope;
+use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::MadeBy;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::patch::ObjectPatch;
@@ -38,6 +39,9 @@ use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
 use crate::sheet_protection::SheetAction;
 use crate::style_runs::StyleRuns;
+
+/// The new text of the formula in a cell, `None` when it stays.
+pub type RespellFormula<'r> = dyn Fn(&SheetId, CellPos, &str) -> Option<String> + 'r;
 
 /// Whoever makes changes takes nothing else, so no edit can forget to ask the locks.
 #[derive(Debug)]
@@ -76,6 +80,31 @@ impl AllowedChange {
     #[must_use]
     pub fn into_change(self) -> Change {
         self.change
+    }
+
+    /// With its formulas as `respell` writes them, for names that the edit changes. The
+    /// cells stay the ones whose locks were asked.
+    ///
+    /// # Errors
+    ///
+    /// When there is no room for the texts.
+    pub fn with_formulas(mut self, respell: &RespellFormula<'_>) -> Result<Self, BlockError> {
+        if let Change::Cells {
+            sheet,
+            first,
+            block,
+        } = &mut self.change
+        {
+            block.respell_formulas(&|at, text| {
+                let cell = CellPos {
+                    row: Row::new(first.row.index() + at.row)?,
+                    col: Col::new(first.col.index() + at.column)?,
+                };
+                respell(sheet, cell, text)
+            })?;
+        }
+
+        Ok(self)
     }
 }
 
@@ -167,7 +196,8 @@ impl EditedObject {
                 ProblemCode::EditNotSupported,
                 "Objects of this type can't be edited here yet.",
             )],
-            (LocksOfObject::Sheet(_), _) | (LocksOfObject::ItsCells { .. }, None) => Vec::new(),
+            (LocksOfObject::Sheet(_) | LocksOfObject::None, _)
+            | (LocksOfObject::ItsCells { .. }, None) => Vec::new(),
         }
     }
 
@@ -205,6 +235,7 @@ enum LocksOfObject {
     ItsPermission,
     /// Only whether a protected sheet allows it.
     Sheet(SheetAction),
+    None,
     /// Nobody has decided it yet.
     Unknown,
 }
@@ -214,7 +245,7 @@ impl LocksOfObject {
         match self {
             Self::ItsCells { action, .. } => action,
             Self::Sheet(action) => Some(action),
-            Self::ItsPermission | Self::Unknown => None,
+            Self::ItsPermission | Self::None | Self::Unknown => None,
         }
     }
 }
@@ -257,11 +288,11 @@ fn locks_of(object: &EditedObject) -> LocksOfObject {
             its_cells(AskedLocks::Content, Some(SheetAction::SetValidationRules))
         }
         ObjectType::ConditionalFormat => its_cells(AskedLocks::Format, None),
+        ObjectType::Table => its_cells(AskedLocks::Content, Some(SheetAction::ChangeTables)),
         ObjectType::ProtectedRange => LocksOfObject::ItsPermission,
         ObjectType::Note => LocksOfObject::Sheet(SheetAction::EditObjects),
+        ObjectType::DefinedName => LocksOfObject::None,
         ObjectType::SpillHolder
-        | ObjectType::Table
-        | ObjectType::DefinedName
         | ObjectType::NamedView
         | ObjectType::Picture
         | ObjectType::SparklineGroup

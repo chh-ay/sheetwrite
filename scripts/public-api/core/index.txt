@@ -3890,7 +3890,8 @@ type ProblemCode
     | "rows-left-out"
     | "formula-like-text"
     | "missing-character"
-    | "above-cell-limit";
+    | "above-cell-limit"
+    | "repaired";
 
 interface ProtectedRange
   export interface ProtectedRange {
@@ -6132,7 +6133,7 @@ function validateWorkbookSnapshot
   (input: unknown, options?: SnapshotValidationOptions): DocumentValidationResult
 
 function validateWorkbookTableName
-  (input: string, existingNames?: readonly string[], maxLength?: number): WorkbookTableNameValidationResult
+  (name: string, existingNames?: readonly string[], maxLength?: number): WorkbookTableNameValidationResult
 
 function withXlsxFormulaEngine
   <T>(use: (formulas: XlsxFormulaEngine) => T): Promise<T>

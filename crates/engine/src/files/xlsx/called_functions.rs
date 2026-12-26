@@ -18,8 +18,8 @@ pub(super) fn called_functions(formula: &str) -> impl Iterator<Item = &str> {
 
 fn last_name(before: &str) -> &str {
     let called = before.trim_end();
-    let is_in_name = |letter: char| letter.is_alphanumeric() || matches!(letter, '_' | '.');
-    let start = called.trim_end_matches(is_in_name).len();
+    let is_part = |letter: char| sheetwrite_base::is_in_name(letter) || matches!(letter, '_' | '.');
+    let start = called.trim_end_matches(is_part).len();
     let written = &called[start..];
     written.strip_prefix("_xlfn.").unwrap_or(written)
 }

@@ -53,8 +53,8 @@ fn text_with_too_many_brackets_is_refused_and_rewritten_without_overflow() {
                 formula_after_edit(&source, "Data", true, &[0, 0, 1]),
                 rename_formula_sheet(&source, "Data", "Other"),
                 remove_formula_sheet(&source, "Data"),
-                rename_structured_reference(&source, "Sales", "", "Orders"),
-                rename_structured_reference(&source, "Sales", "Qty", "Count"),
+                rename_structured_reference(&source, "Sales", &[String::new()], &["Orders".into()]),
+                rename_structured_reference(&source, "Sales", &["Qty".into()], &["Count".into()]),
             ];
             for text in rewritten {
                 assert_eq!(brackets(&text), brackets(&source), "{shown}");

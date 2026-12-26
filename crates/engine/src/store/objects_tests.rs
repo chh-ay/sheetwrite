@@ -75,8 +75,8 @@ fn objects_follow_an_edit_and_its_undo() {
     let answer = format!(
         r#"{{"changed":[{{"type":"note","sheetId":"s1"}}],"undo":{undo},"afterMovingBack":[{{"type":"note","sheetId":"s1","remove":"n1"}}]}}"#
     );
-    assert_eq!(store.take_moved_objects(), Some(answer));
-    assert_eq!(store.take_moved_objects(), None);
+    assert_eq!(store.take_side_effects(), Some(answer));
+    assert_eq!(store.take_side_effects(), None);
 
     assert!(store.move_only_objects([sheet; 2], ObjectMove::Shift(remove_rows(2, 1).reversed())));
     store.change_objects(&undo);
@@ -93,7 +93,7 @@ fn a_refused_edit_says_why_and_changes_nothing() {
     assert!(!store.move_only_objects([sheet; 2], ObjectMove::Shift(Shift::Cut(cut))));
 
     let refusal = r#"{"refused":{"code":"splits-merge","type":"merge","sheetId":"s1","id":"m1"}}"#;
-    assert_eq!(store.take_moved_objects().as_deref(), Some(refusal));
+    assert_eq!(store.take_side_effects().as_deref(), Some(refusal));
     assert_eq!(notes(&store, sheet), format!("[{}]", note(2)));
 }
 
@@ -111,7 +111,7 @@ fn objects_go_back_when_their_cells_could_not_move() {
     assert!(matches!(moved, Err(NotMoved::NoRoom)));
     assert_eq!(notes(&store, sheet), format!("[{}]", note(2)));
     assert_eq!(notes(&store, other), "[]");
-    assert_eq!(store.take_moved_objects(), None);
+    assert_eq!(store.take_side_effects(), None);
 }
 
 /// `A1` spills three rows down.
@@ -168,7 +168,7 @@ fn a_removed_sheet_takes_its_objects_along_until_it_comes_back() {
     assert!(store.remove_sheet(sheet.raw()));
     assert_eq!(store.sheet_objects(sheet.raw(), "note"), None);
 
-    let answer = store.take_moved_objects().unwrap();
+    let answer = store.take_side_effects().unwrap();
     assert!(answer.contains(&format!(r#""undo":{},"#, put_note("s1", 2))));
 }
 

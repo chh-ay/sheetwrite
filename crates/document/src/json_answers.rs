@@ -69,6 +69,10 @@ pub fn move_answer(moved: &MovedObjects) -> String {
     write_changed_places(&mut out, &moved.previous, shifted);
     write_changes(&mut out, "undo", &moved.not_restored_by_moving_back);
     write_changes(&mut out, "afterMovingBack", &moved.after_moving_back);
+    if !moved.problems.is_empty() {
+        out.push_str(",\"problems\":");
+        write_list(&mut out, &moved.problems);
+    }
     out.push('}');
     out
 }

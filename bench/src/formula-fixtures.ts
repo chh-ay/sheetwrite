@@ -1707,6 +1707,7 @@ function define_binding_names(store: CellStore, sheet: number): void {
  */
 function named_formulas_sheet(store: CellStore, count: number, uses_names = true): number {
   const sheet = store.addSheet(3, count);
+  store.setSheetName(sheet, "data", "Data");
   writeNumberColumn(
     store,
     sheet,

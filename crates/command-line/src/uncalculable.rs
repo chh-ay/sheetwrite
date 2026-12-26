@@ -3,7 +3,7 @@
 //! we don't know, as `IFERROR(MYMACRO(A1),0)` does.
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_base::Area;
+use sheetwrite_base::{name_key, Area, NameKey};
 use sheetwrite_document::{A1Reference, AffectedFormulas, Problem, ProblemCode};
 use sheetwrite_engine::{check_formula_syntax, function_names, local_names};
 
@@ -73,7 +73,7 @@ struct FormulaReasons<'a> {
     known_functions: FxHashSet<String>,
     /// Those that the workbook defines. Whether it can be calculated with them is said once for the
     /// workbook, not for each name.
-    own_names: &'a FxHashSet<String>,
+    own_names: &'a FxHashSet<NameKey>,
     sheet_indexes: SheetIndexes,
     /// In capitals.
     called_functions: FxHashSet<String>,
@@ -133,7 +133,7 @@ impl<'a> FormulaReasons<'a> {
                 let mut taking = TAKING_FUNCTION_NAMES.iter();
                 taking.any(|known| known.eq_ignore_ascii_case(function))
             });
-            if is_function && !is_taken && !self.own_names.contains(&bare.name.to_lowercase()) {
+            if is_function && !is_taken && !self.own_names.contains(&name_key(bare.name)) {
                 let message = format!(
                     "This program can't calculate yet with {} given by its name alone.",
                     bare.name
@@ -149,8 +149,7 @@ impl<'a> FormulaReasons<'a> {
             let is_function = self.known_functions.contains(&function);
             self.called_functions.insert(function);
 
-            let own_name = name.to_lowercase();
-            if is_function || self.own_names.contains(&own_name) {
+            if is_function || self.own_names.contains(&name_key(name)) {
                 continue;
             }
 

@@ -67,7 +67,7 @@ macro_rules! object_kinds {
                 Merge(crate::merge::Merge) = "merge" on Sheet, moved by ItsOwnSheet,
                 ProtectedRange(crate::protected_range::ProtectedRange) = "protectedRange" on Sheet, moved by NamedSheets,
                 SpillHolder(crate::spill_holder::SpillHolder) = "spillHolder" on Sheet, moved by ItsOwnSheet,
-                Table(Box<crate::table::Table>) = "table" on Sheet, moved by ItsOwnSheet,
+                Table(Box<crate::table::Table>) = "table" on Sheet, moved by NamedSheets,
                 DefinedName(crate::defined_name::DefinedName) = "name" on Sheet | Workbook, moved by NamedSheets,
             }
             on_demand {

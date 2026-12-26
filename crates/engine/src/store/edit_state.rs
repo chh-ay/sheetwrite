@@ -115,6 +115,17 @@ impl EditState {
         self.running = Running::PeerEdit { depth: 1 };
     }
 
+    /// Whether [`Self::end_load`] ends the only open load, and no edit goes on after it.
+    pub(super) const fn is_in_last_load(&self) -> bool {
+        matches!(
+            self.running,
+            Running::Load {
+                depth: 0 | 1,
+                interrupted_edit: None,
+            }
+        )
+    }
+
     /// Returns how the load wrote, or `None` when none is open.
     pub(super) const fn end_load(&mut self) -> Option<WriteMode> {
         let ended = self.load_mode();

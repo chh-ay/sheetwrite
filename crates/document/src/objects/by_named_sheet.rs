@@ -167,6 +167,17 @@ pub(crate) fn references_of(
     object: &DocumentObject,
     formulas: &dyn FormulaReferences,
 ) -> ObjectReferences {
+    if let DocumentObject::Table(table) = object {
+        let read: Vec<_> = table
+            .columns_with_cells()?
+            .flat_map(|(column, cells)| {
+                let own = column.formulas();
+                own.map(move |formula| formulas.references_from(formula, cells.first()))
+            })
+            .collect();
+        return (!read.is_empty()).then(|| Rc::from(read));
+    }
+
     let written_for = if let DocumentObject::ProtectedRange(range) = object {
         range.areas.first_cell()
     } else {

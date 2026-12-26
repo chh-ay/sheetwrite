@@ -99,7 +99,6 @@ import {
   checkField,
   checkFields,
   checkLength,
-  checkName,
   checkValue,
   type DocumentValidationError,
   type FieldReader,
@@ -1474,8 +1473,8 @@ function validate_workbook_table_column_shape(
   const column = recordAt(value, path, errors);
   if (!column) return;
   checkFields(column, path, errors, TABLE_COLUMN_FIELDS);
-  checkName(column, "id", MAX_TABLE_NAME_LENGTH, path, errors);
-  checkName(column, "name", MAX_TABLE_NAME_LENGTH, path, errors);
+  checkLength(column, "id", MAX_TABLE_NAME_LENGTH, path, errors);
+  checkLength(column, "name", MAX_TABLE_NAME_LENGTH, path, errors);
   checkLength(column, "totalsRowLabel", MAX_TOTALS_LABEL_LENGTH, path, errors);
   const filter = ownValue(column, "filter");
   if (filter !== undefined) validate_filter_shape(filter, `${path}.filter`, errors);
@@ -1516,7 +1515,7 @@ function validate_workbook_table_shape(
   const table = recordAt(value, path, errors);
   if (!table) return;
   checkFields(table, path, errors, partial ? TABLE_PATCH_NAME_FIELDS : TABLE_ID_FIELDS);
-  checkName(table, "name", MAX_TABLE_NAME_LENGTH, path, errors);
+  checkLength(table, "name", MAX_TABLE_NAME_LENGTH, path, errors);
 
   const range = ownValue(table, "range");
   if (range !== undefined || !partial) validate_range_shape(range, `${path}.range`, errors);
@@ -2186,12 +2185,7 @@ function validate_named_range_shape(
   if (!named_range) return;
   const name = ownValue(named_range, "name");
   checkValue(name, path, errors, "name", "id");
-  // Excel's rule, in NFC as names are compared.
-  if (
-    typeof name === "string" &&
-    name !== "" &&
-    (name !== name.normalize("NFC") || !isExcelName(name))
-  ) {
+  if (typeof name === "string" && name !== "" && !isExcelName(name)) {
     invalid(errors, `${path}.name`, "Named range name must be a valid Excel name");
   }
   checkField(named_range, path, errors, "scope", "string?");

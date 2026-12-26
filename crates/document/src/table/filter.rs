@@ -3,8 +3,7 @@ use sheetwrite_base::Axis;
 
 use crate::column_id::ColumnId;
 use crate::filter::FilterCondition;
-use crate::record::{checked_list, record};
-use crate::sorted_positions::are_different;
+use crate::record::{by_id, record};
 
 record! {
     /// The buttons in the header row of a table. Which rows it hides is in the
@@ -14,11 +13,12 @@ record! {
     }
 }
 
-checked_list! {
+by_id! {
     /// Only columns with a condition or without a button. One that the table
     /// doesn't have is without effect.
-    #[derive(Default)]
-    TableFilterColumns of TableFilterColumn, up to usize_from_u32(Axis::Column.length()), if have_own_ids
+    TableFilterColumns of TableFilterColumn, by column_id: ColumnId,
+    up to usize_from_u32(Axis::Column.length()),
+    changed by TableFilterColumnChange in TableFilterPatch
 }
 
 record! {
@@ -27,12 +27,6 @@ record! {
         condition: Option<FilterCondition> = "condition",
         hides_button: bool = "hidesButton",
     }
-}
-
-fn have_own_ids(columns: &[TableFilterColumn]) -> bool {
-    let id_of = |position: usize| columns.get(position).map(|column| &column.column_id);
-
-    are_different(columns.len(), &|one, other| id_of(one).cmp(&id_of(other)))
 }
 
 impl TableFilter {

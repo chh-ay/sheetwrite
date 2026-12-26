@@ -42,6 +42,8 @@ pub enum SheetAction {
     Filter,
     MergeCells,
     SetValidationRules,
+    /// Making, renaming, resizing or removing one, its totals row and its filter buttons.
+    ChangeTables,
     InsertLinks,
     /// Notes, charts, pictures and the like.
     EditObjects,
@@ -64,7 +66,8 @@ impl SheetProtection {
             SheetAction::MoveLines
             | SheetAction::PushCells
             | SheetAction::MergeCells
-            | SheetAction::SetValidationRules => false,
+            | SheetAction::SetValidationRules
+            | SheetAction::ChangeTables => false,
             SheetAction::Sort => self.allows_sorting,
             SheetAction::Filter => self.allows_filtering,
             SheetAction::InsertLinks => self.allows_inserting_links,

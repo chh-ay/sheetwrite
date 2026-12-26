@@ -442,6 +442,40 @@ describe("pinned external XLSX behavioral vectors", () => {
     SheetwriteStore.fromSnapshot(read).dispose();
   });
 
+  it("opens a file of 0.8.1 whose headers were typed over, and names the columns by their cells", async () => {
+    await initSheetwrite();
+    const file = await fixture("sheetwrite-0.8.1-table-headers.xlsx");
+    const problems: string[] = [];
+    const saved = await backend.fromXlsxWorkbook(file, {
+      onWarning: ({ message }) => problems.push(message),
+    });
+    // The snapshot is right already, so opening it finds nothing.
+    const store = SheetwriteStore.fromSnapshot(saved, {
+      onDataProblem: ({ message }) => problems.push(`opened: ${message}`),
+    });
+
+    const { sheets } = store.exportSnapshot();
+    const headers = sheets.map(({ id, tables }) => {
+      const [header, sum, doubled] = [
+        { row: 0, col: 1 },
+        { row: 0, col: 4 },
+        { row: 3, col: 2 },
+      ].map((at) => store.getCell({ sheet: id, ...at }).resolved);
+      expect([sum, doubled]).toEqual([10, 10]);
+      expect(header).toBe(tables![0]!.columns[1]!.name);
+      return header;
+    });
+    store.dispose();
+
+    expect(headers).toEqual(["Pieces", "Units", "2024", "Item2"]);
+    expect(problems).toEqual([
+      "The header cells of table RenamedSales did not match its columns: Units is Pieces now.",
+      "The header cells of table EmptiedSales did not match its columns: Units shows its name again.",
+      "The header cells of table NumberSales did not match its columns: Units is 2024 now.",
+      "The header cells of table TakenSales did not match its columns: Units is Item2 now.",
+    ]);
+  });
+
   // Excel's Name Manager keeps constants and formulas as names, not only cell ranges.
   // https://support.microsoft.com/en-us/office/define-and-use-names-in-formulas-4d0f13ac-53b7-422e-afd2-abd7ff379c64
   it("ports cases 30-31: imports scoped ranges, constant, dynamic and union names, and print areas and titles", async () => {

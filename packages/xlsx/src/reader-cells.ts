@@ -213,9 +213,10 @@ export function cellsForSnapshot(
     cells,
     sheets: targets,
     styles: Array.from({ length: cells.formatCount() }, (_, format) => styles.formatAt(format)),
-    onProblems: (problems) => {
+    onProblems: ([of_workbook = [], ...of_sheets]) => {
+      warnProblems(of_workbook, { part: "xl/workbook.xml" }, context);
       for (const [index, sheet] of sheets.entries()) {
-        const found = problems[sheet_order[index] ?? -1] ?? [];
+        const found = of_sheets[sheet_order[index] ?? -1] ?? [];
         warnProblems(found, { sheet: sheet.name }, context);
       }
     },
