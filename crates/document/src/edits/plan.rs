@@ -11,15 +11,15 @@ use crate::block_area::{area_of_block, cells_of, offset_in, size_of};
 use crate::cell_block::builder::{BlockError, BlockParts, CellBlockBuilder, CellSource};
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
 use crate::change::ChangeRefusal;
-use crate::edits::allowed_change::{
-    AllowedChange, ClearableCells, JudgedCells, OpenCells, RestylableCells, WritableCells,
-};
 use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
 use crate::edits::cell_styles::CellStyles;
-use crate::edits::closed_cells::{Asked, FormatWish};
 use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::{ClearedPart, ClearedParts, Edit, EditAction};
+use crate::edits::locks::allowed_change::{
+    AllowedChange, ClearableCells, JudgedCells, OpenCells, RestylableCells, WritableCells,
+};
+use crate::edits::locks::closed_cells::{Asked, FormatWish};
 use crate::edits::plan::moves::LinesEdit;
 use crate::edits::problems::{
     change_problem, fixed_problem, no_answer_problem, no_typing_problem, not_loaded_problem,

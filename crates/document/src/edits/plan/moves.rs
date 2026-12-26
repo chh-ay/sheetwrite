@@ -7,9 +7,9 @@ use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, PartShift, Sh
 use super::{fault, invalid, without_unused_lines, Planner};
 use crate::address::A1Reference;
 use crate::block_area::cells_that_shift;
-use crate::edits::allowed_change::{AllowedChange, Judged};
-use crate::edits::closed_cells::Asked;
 use crate::edits::edit::{DeleteShift, DestinationMode, InsertShift};
+use crate::edits::locks::allowed_change::{AllowedChange, Judged};
+use crate::edits::locks::closed_cells::Asked;
 use crate::edits::problems::no_order_problem;
 use crate::edits::result::NewPlace;
 use crate::edits::target::{sheet_of, Refusal, Target};

@@ -11,12 +11,12 @@ use super::{
 use crate::address::A1Reference;
 use crate::block_area::{area_of_block, cells_of, offset_in, size_of};
 use crate::cell_block::{BlockSize, CellBlock, CellOffset};
-use crate::edits::allowed_change::{RestylableCells, WritableCells};
 use crate::edits::cell_input::CellInput;
-use crate::edits::closed_cells::{refused_on_sheet, Asked, FormatWish};
 use crate::edits::copied_objects::InCopy;
 use crate::edits::copied_parts::{CopiedContent, CopiedParts, CopiedStyles};
 use crate::edits::edit::{EditAction, FillKind, FillRule};
+use crate::edits::locks::allowed_change::{RestylableCells, WritableCells};
+use crate::edits::locks::closed_cells::{refused_on_sheet, Asked, FormatWish};
 use crate::edits::problems::not_loaded_problem;
 use crate::edits::target::{sheet_of, Refusal, Target};
 use crate::edits::workbook::{CopiedCells, EditedSheet, SeriesCells};

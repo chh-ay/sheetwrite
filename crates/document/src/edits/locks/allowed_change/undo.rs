@@ -7,7 +7,7 @@ use crate::change::edit_part::{EditPart, InPlaceChange, MovePart};
 use crate::change::{on_sheet, CellChange, ChangeRefusal, MoveChange};
 use crate::document::DocumentChanges;
 use crate::edits::apply::Permissions;
-use crate::edits::closed_cells::{refused_content, refused_formats, Asked, FormatWish};
+use crate::edits::locks::closed_cells::{refused_content, refused_formats, Asked, FormatWish};
 use crate::edits::problems::RefusedCells;
 use crate::edits::target::Target;
 use crate::edits::workbook::{EditedSheet, UndoableWorkbook};

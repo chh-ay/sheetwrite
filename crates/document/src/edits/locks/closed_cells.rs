@@ -22,21 +22,24 @@ use crate::undo_step::already_closed::{AlreadyClosed, Closer};
 
 /// For whom the locks are asked, and what they said before.
 #[derive(Clone, Copy)]
-pub(super) struct Asked<'a> {
+pub(in crate::edits) struct Asked<'a> {
     /// For this call, besides the permissions of the workbook.
     given: &'a Permissions,
     already: Option<&'a AlreadyClosed>,
 }
 
 impl<'a> Asked<'a> {
-    pub(super) const fn for_edit(given: &'a Permissions) -> Self {
+    pub(in crate::edits) const fn for_edit(given: &'a Permissions) -> Self {
         Self {
             given,
             already: None,
         }
     }
 
-    pub(super) const fn for_undo(given: &'a Permissions, already: &'a AlreadyClosed) -> Self {
+    pub(in crate::edits) const fn for_undo(
+        given: &'a Permissions,
+        already: &'a AlreadyClosed,
+    ) -> Self {
         Self {
             given,
             already: Some(already),
@@ -45,7 +48,7 @@ impl<'a> Asked<'a> {
 
     /// The parts of the areas that count. For an undo, those that were closed right after
     /// its edit don't.
-    pub(super) fn closed_since(
+    pub(in crate::edits) fn closed_since(
         &self,
         closer: &Closer,
         sheet_id: &SheetId,
@@ -59,13 +62,13 @@ impl<'a> Asked<'a> {
 }
 
 /// Cells that lie together and are closed for the same reason.
-pub(super) struct ClosedCells {
-    pub(super) area: Area,
-    pub(super) reason: ClosedBy,
+pub(in crate::edits) struct ClosedCells {
+    pub(in crate::edits) area: Area,
+    pub(in crate::edits) reason: ClosedBy,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ClosedBy {
+pub(in crate::edits) enum ClosedBy {
     /// The range has no lock, so it closes all its cells.
     Range,
     Lock(LockState),
@@ -78,7 +81,7 @@ pub(super) enum ClosedBy {
 }
 
 impl ClosedBy {
-    pub(super) const fn code(self) -> ProblemCode {
+    pub(in crate::edits) const fn code(self) -> ProblemCode {
         match self {
             Self::Range => ProblemCode::Protected,
             Self::Lock(LockState::NotLoaded) => ProblemCode::NotLoaded,
@@ -92,7 +95,7 @@ impl ClosedBy {
 }
 
 /// Why a sheet that is protected as a whole doesn't allow this.
-pub(super) fn refused_on_sheet(
+pub(in crate::edits) fn refused_on_sheet(
     sheet: &EditedSheet,
     action: SheetAction,
     workbook: &dyn ProtectedWorkbook,
@@ -113,7 +116,7 @@ pub(super) fn refused_on_sheet(
 }
 
 /// The cells of the target whose content the caller may not change, by range and reason.
-pub(super) fn refused_content(
+pub(in crate::edits) fn refused_content(
     target: &Target<'_>,
     workbook: &dyn ProtectedWorkbook,
     asked: &Asked<'_>,
@@ -124,7 +127,7 @@ pub(super) fn refused_content(
 }
 
 /// The cells of the target that a protected sheet locks.
-pub(super) fn locked_on_sheet(
+pub(in crate::edits) fn locked_on_sheet(
     target: &Target<'_>,
     workbook: &dyn ProtectedWorkbook,
     asked: &Asked<'_>,
@@ -138,7 +141,7 @@ pub(super) fn locked_on_sheet(
 
 /// What somebody wants for the format of cells.
 #[derive(Clone, Copy)]
-pub(super) enum FormatWish<'s> {
+pub(in crate::edits) enum FormatWish<'s> {
     Clear,
     Change(&'s Style),
     /// Another format in which each cell stays as locked as it is.
@@ -148,7 +151,7 @@ pub(super) enum FormatWish<'s> {
 /// The cells of the target whose format the caller may not change. As in Excel, a
 /// protected sheet lets nobody change what locks a cell, and lets anybody clear the format
 /// of cells that aren't locked. They are locked then.
-pub(super) fn refused_formats(
+pub(in crate::edits) fn refused_formats(
     target: &Target<'_>,
     workbook: &dyn ProtectedWorkbook,
     asked: &Asked<'_>,
@@ -212,7 +215,7 @@ fn refused_by_ranges(
 
 /// The ranges on the areas that the caller has no permission for, neither from the
 /// workbook nor `given` for this call.
-pub(super) fn closed_ranges(
+pub(in crate::edits) fn closed_ranges(
     workbook: &dyn ProtectedWorkbook,
     asked: &Asked<'_>,
     sheet_id: &SheetId,
@@ -230,7 +233,7 @@ pub(super) fn closed_ranges(
 }
 
 /// The cells of the area that the range closes, as they are now.
-pub(super) fn closed_cells(
+pub(in crate::edits) fn closed_cells(
     workbook: &dyn ProtectedWorkbook,
     sheet_id: &SheetId,
     range: &ProtectedRange,
@@ -362,7 +365,7 @@ fn goes_along(ends: &[EndFromCell]) -> bool {
 
 /// What the lock reads, as seen from each cell. Not all of it when the workbook
 /// says that the lock doesn't name all.
-pub(super) fn lock_references(
+pub(in crate::edits) fn lock_references(
     workbook: &dyn ProtectedWorkbook,
     range: &ProtectedRange,
     lock: &Formula,

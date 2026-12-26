@@ -9,7 +9,7 @@ use crate::address::A1Reference;
 use crate::block_area::cells_not_left_alone;
 use crate::change::row_sort::RowSort;
 use crate::change::{Change, MoveChange};
-use crate::edits::closed_cells::{
+use crate::edits::locks::closed_cells::{
     closed_cells, closed_ranges, lock_references, locked_on_sheet, refused_content,
     refused_on_sheet, Asked, ClosedBy,
 };
