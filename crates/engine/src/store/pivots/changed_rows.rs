@@ -14,7 +14,6 @@ use crate::store::CellStore;
 pub(super) struct Pending {
     pub(super) rebuild: bool,
     pub(super) headers: bool,
-    pub(super) readmit: bool,
     /// The cache still has the old row filters.
     pub(super) refilter: bool,
     /// The rows are unsorted and possibly repeated.
@@ -23,14 +22,13 @@ pub(super) struct Pending {
 
 impl Pending {
     pub(super) const fn is_empty(&self) -> bool {
-        !self.rebuild && !self.headers && !self.readmit && !self.refilter && self.rows.is_empty()
+        !self.rebuild && !self.headers && !self.refilter && self.rows.is_empty()
     }
 
     /// Keeps the row buffer's capacity for the next pass.
     pub(super) fn clear(&mut self) {
         self.rebuild = false;
         self.headers = false;
-        self.readmit = false;
         self.refilter = false;
         self.rows.clear();
     }
@@ -65,12 +63,9 @@ impl CellStore {
 
         for (&owner, pivots) in &mut registry.sheets {
             for pivot in pivots {
-                let was_waiting = !pivot.pending.is_empty();
+                let was_waiting = pivot.is_waiting();
                 capture_pivot_change(pivot, owner, changes, &finished);
-                let notes = registry
-                    .before_edit
-                    .as_mut()
-                    .filter(|_| !pivot.pending.is_empty());
+                let notes = registry.before_edit.as_mut().filter(|_| pivot.is_waiting());
                 note_pivot(notes, owner, pivot, was_waiting);
             }
         }
@@ -85,27 +80,28 @@ fn capture_pivot_change(
     changes: PassChanges<'_>,
     finished: &dyn Fn(SheetHandle) -> bool,
 ) {
-    let skip = usize::from(pivot.source.is_some());
+    let skip = usize::from(pivot.calculation.source.is_some());
     let related = pivot
+        .calculation
         .related
         .iter()
         .flat_map(|rects| rects.iter().skip(skip));
     let mut dependency_changes = Pending::default();
-    for (index, &rect) in pivot.source.iter().chain(related).enumerate() {
+    for (index, &rect) in pivot.calculation.source.iter().chain(related).enumerate() {
         let pending = if index < skip {
-            &mut pivot.pending
+            &mut pivot.calculation.pending
         } else {
             &mut dependency_changes
         };
         capture_source(changes, rect, finished(rect.sheet), pending);
     }
     if !dependency_changes.is_empty() {
-        pivot.pending.rebuild = true;
+        pivot.calculation.pending.rebuild = true;
     }
 
     if let Some(attempt) = pivot.attempt.filter(|_| finished(owner)) {
-        let installed = pivot.error.is_none();
-        pivot.pending.readmit |= attempt_cut(&changes.sheets[owner], attempt, installed);
+        let installed = pivot.calculation.error.is_none();
+        pivot.readmit |= attempt_cut(&changes.sheets[owner], attempt, installed);
     }
 }
 

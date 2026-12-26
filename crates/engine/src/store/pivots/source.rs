@@ -173,7 +173,7 @@ impl CellStore {
             .pivots
             .as_deref()
             .and_then(|registry| registry.sheets.get(&sheet)?.get(index))
-            .and_then(|pivot| match &pivot.built_from.plan.source {
+            .and_then(|pivot| match &pivot.calculation.built_from.plan.source {
                 SourceRef::Model { fields, .. } => fields.get(field),
                 SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => None,
             });

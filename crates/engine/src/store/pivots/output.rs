@@ -256,7 +256,7 @@ impl CellStore {
         laid_out: LaidOutPivot,
         range: SpillRange,
     ) -> bool {
-        let Some(cache) = pivot.cache.as_ref() else {
+        let Some(cache) = pivot.calculation.cache.as_ref() else {
             return self.show_pivot_error(owner, pivot, FormulaError::Ref, None);
         };
 
@@ -266,7 +266,7 @@ impl CellStore {
         pivot.attempt = Some(range);
         match placed {
             Ok(()) => {
-                pivot.error = None;
+                pivot.calculation.error = None;
                 let columns = layout.columns;
                 pivot.layout = Some(Rc::new(layout));
                 let placed_changed = self.mark_pivot_cells_dirty(owner, changed);
@@ -334,7 +334,7 @@ impl CellStore {
         attempt: Option<SpillRange>,
     ) -> bool {
         pivot.layout = None;
-        pivot.error = Some(error);
+        pivot.calculation.error = Some(error);
         let (changed, shown_attempt) =
             self.show_output_error(owner, pivot.saved.anchor, error, attempt);
         pivot.attempt = shown_attempt;

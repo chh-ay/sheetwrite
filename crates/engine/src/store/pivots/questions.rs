@@ -127,7 +127,7 @@ impl CellStore {
         let mut status = Vec::with_capacity(pivots.len() * STATUS_STRIDE);
         for pivot in pivots {
             let (row, column) = pivot.saved.anchor;
-            let record: [u32; STATUS_STRIDE] = match (pivot.error, &pivot.layout) {
+            let record: [u32; STATUS_STRIDE] = match (pivot.calculation.error, &pivot.layout) {
                 (Some(error), _) => {
                     let user_anchor = data.formulas.contains((row, column))
                         || (data.cells.contains_cell(row as usize, column as usize)
@@ -165,7 +165,7 @@ impl CellStore {
             .and_then(|registry| registry.sheets.get(&sheet)?.get(index))
             .and_then(|pivot| {
                 let rows = self.model_rows();
-                OpenSource::open(&pivot.built_from, rows).ok()
+                OpenSource::open(&pivot.calculation.built_from, rows).ok()
             })
             .map(|source| source_fields(&source));
         fields.map_or_else(
@@ -212,7 +212,7 @@ impl CellStore {
 
         // Measure slots are blank in the cache; their values are computed
         // here, as `update_pivot` computes them for placed output.
-        let measures = match &pivot.built_from.plan.source {
+        let measures = match &pivot.calculation.built_from.plan.source {
             SourceRef::Model { table, fields } => {
                 pivot_measure_cells(self.model_rows(), cache, layout, table, fields)
             }
@@ -405,7 +405,7 @@ impl CellStore {
             .and_then(|registry| registry.sheets.get(&sheet))
             .and_then(|pivots| {
                 pivots.iter().find(|pivot| {
-                    pivot.error.is_none()
+                    pivot.calculation.error.is_none()
                         && pivot.attempt.is_some_and(|attempt| attempt.contains(cell))
                 })
             })
@@ -443,7 +443,11 @@ impl CellStore {
     fn settled_cache(&self, sheet: SheetHandle, index: usize) -> &PivotCache {
         let registry = self.pivots.as_deref().expect("the test made a pivot");
         let pivot = &registry.sheets[&sheet][index];
-        pivot.cache.as_ref().expect("a settled pivot has a cache")
+        pivot
+            .calculation
+            .cache
+            .as_ref()
+            .expect("a settled pivot has a cache")
     }
 }
 

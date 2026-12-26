@@ -58,11 +58,10 @@ impl CellStore {
             let saved = SheetPivot {
                 id,
                 anchor,
-                plan: Rc::new(PivotPlan::nothing()),
                 is_of_document: true,
             };
             let on_sheet = registry.sheets.entry(sheet).or_default();
-            on_sheet.push(Pivot::new(saved));
+            on_sheet.push(Pivot::new(saved, Rc::new(PivotPlan::nothing())));
             self.sheets[sheet].formulas.mark_cell_dirty(anchor);
         }
         registry.sheets.retain(|_, pivots| !pivots.is_empty());
@@ -104,15 +103,15 @@ impl CellStore {
             return true;
         }
 
-        let was_waiting = !pivot.pending.is_empty();
+        let was_waiting = pivot.is_waiting();
         note_pivot(notes, sheet, pivot, was_waiting);
         self.remove_pivot_output(sheet, pivot.saved.anchor);
         if let Some(moved_to) = anchor {
             pivot.saved.anchor = moved_to;
             pivot.layout = None;
             pivot.attempt = None;
-            pivot.pending.rebuild = true;
-            pivot.pending.readmit = true;
+            pivot.calculation.pending.rebuild = true;
+            pivot.readmit = true;
         }
         anchor.is_some()
     }

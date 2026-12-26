@@ -1,5 +1,9 @@
 //! Pivots that the document has, beside the same ones that `setPivots` sends.
 
+use sheetwrite_document::{
+    Change, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType,
+};
+
 use super::*;
 
 /// The fixture with named sheets, before any pivot.
@@ -135,6 +139,48 @@ fn a_changed_pivot_of_the_document_leaves_nothing_of_the_old_one() {
     assert!(answer.contains(r#""changed""#), "{answer}");
     assert!(is_blank(&grid(&store, output)));
     assert!(store.pivots.is_none());
+}
+
+#[test]
+fn a_removed_pivot_of_the_document_comes_back_with_its_output() {
+    let (mut store, _, output) = named_fixture();
+    put(&mut store, "B3", "");
+    let before = grid(&store, output);
+
+    let key = ObjectKey {
+        scope: ObjectScope::Workbook,
+        object_type: ObjectType::Pivot,
+        id: ObjectId::new("pivot").unwrap(),
+    };
+    let removal = ObjectChanges::new(vec![ObjectChange::Remove(key)]).unwrap();
+    let removed = [Change::Document(removal.into())];
+    let undo = store.make_confirmed(&removed).unwrap().undo;
+    store.recompute(output);
+    assert!(is_blank(&grid(&store, output)));
+
+    let redo = store.make_undo(&undo).unwrap().undo;
+    store.recompute(output);
+    assert_eq!(grid(&store, output), before);
+
+    store.make_undo(&redo).unwrap();
+    store.recompute(output);
+    assert!(is_blank(&grid(&store, output)));
+}
+
+#[test]
+fn a_pivot_of_the_document_goes_to_another_sheet_whole() {
+    let (mut store, _, output) = named_fixture();
+    let other = store.add_sheet(32, 22);
+    store.set_sheet_name(other, "other", "Other");
+    put(&mut store, "A1", "");
+    let before = grid(&store, output);
+
+    assert_eq!(store.move_cells(output, 0, 0, 1, 1, other, 0, 0, false), 0);
+    store.recompute(output);
+    store.recompute(other);
+
+    assert!(is_blank(&grid(&store, output)));
+    assert_eq!(grid(&store, other), before);
 }
 
 /// A field whose column is gone is left out, as Excel does at a refresh.

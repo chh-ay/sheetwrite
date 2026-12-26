@@ -9,7 +9,7 @@ use sheetwrite_document::{ModelColumn, ObjectType};
 
 use super::shown::note_pivot;
 use super::source::{PivotSourceArea, SourceRect};
-use super::{Pivot, SheetPivot, SourceRef};
+use super::{Pivot, PivotCalculation, SourceRef};
 use crate::eval::date::host_clock_year;
 use crate::pivot::PivotDefinition;
 use crate::store::model_rows::KeysSeen;
@@ -95,6 +95,22 @@ struct ModelInputs {
     year: Option<i64>,
 }
 
+/// What a calculation has to do again.
+enum OutOfDate {
+    RowFilters,
+    Everything,
+}
+
+impl PivotCalculation {
+    fn filter_again(&mut self) {
+        self.pending.refilter = true;
+        self.built_from = Rc::new(BuiltFrom {
+            plan: Rc::clone(&self.plan),
+            ..(*self.built_from).clone()
+        });
+    }
+}
+
 impl CellStore {
     fn model_inputs(&self) -> Rc<ModelInputs> {
         let objects = self.document().objects();
@@ -130,21 +146,65 @@ impl CellStore {
         has_same_dates
     }
 
-    /// Leaves out the plan.
-    fn reads_the_same(&self, pivot: &Pivot, model: &OnceCell<Rc<ModelInputs>>) -> bool {
-        let built_from = &pivot.built_from;
-        !pivot.awaited.has_a_loaded_one()
-            && built_from.area() == self.resolve_pivot_source(&pivot.saved.plan.source)
+    /// `None` when nothing but cells has changed since.
+    fn out_of_date(
+        &self,
+        calculation: &PivotCalculation,
+        model: &OnceCell<Rc<ModelInputs>>,
+    ) -> Option<OutOfDate> {
+        let PivotCalculation {
+            plan, built_from, ..
+        } = calculation;
+        let is_same_plan = Rc::ptr_eq(plan, &built_from.plan) || *plan == built_from.plan;
+        let takes_plan =
+            is_same_plan || (calculation.cache.is_some() && built_from.plan.refilters_to(plan));
+        let can_stay = takes_plan
+            && !calculation.pending.rebuild
+            && !calculation.awaited.has_a_loaded_one()
+            && built_from.area() == self.resolve_pivot_source(&plan.source)
             && built_from.model.as_ref().is_none_or(|built| {
                 self.is_same_model(built, model.get_or_init(|| self.model_inputs()))
-            })
+            });
+        match (can_stay, is_same_plan) {
+            (true, true) => None,
+            (true, false) => Some(OutOfDate::RowFilters),
+            (false, _) => Some(OutOfDate::Everything),
+        }
+    }
+
+    /// `failure` says why there is no newer plan.
+    fn begin_anew(
+        &self,
+        calculation: &mut PivotCalculation,
+        failure: Option<FormulaError>,
+        model: &OnceCell<Rc<ModelInputs>>,
+    ) {
+        let plan = &calculation.plan;
+        let resolved = self.resolve_pivot_source(&plan.source);
+        let area = failure.map_or(resolved, Err);
+        let reads_model = matches!(plan.source, SourceRef::Model { .. });
+        let read_model = || {
+            let now = model.get_or_init(|| self.model_inputs());
+            self.date_columns(now);
+            Rc::clone(now)
+        };
+
+        calculation.pending.rebuild = true;
+        calculation.built_from = Rc::new(BuiltFrom {
+            plan: Rc::clone(plan),
+            place: area.map(|found| SourcePlace {
+                rect: found.rect,
+                columns: found.names.map(Box::from),
+            }),
+            model: reads_model.then(read_model),
+        });
     }
 
     /// The old plan stays when there is an error, which the pivot shows then.
-    fn renew_plan(&self, saved: &mut SheetPivot) -> Result<(), FormulaError> {
-        let plan = self.plan_of_document(&saved.id)?;
-        if plan != *saved.plan {
-            saved.plan = Rc::new(plan);
+    fn renew_plan(&self, pivot: &mut Pivot) -> Result<(), FormulaError> {
+        let plan = self.plan_of_document(&pivot.saved.id)?;
+        if plan != *pivot.calculation.plan {
+            pivot.calculation.plan = Rc::new(plan);
         }
         Ok(())
     }
@@ -170,7 +230,7 @@ impl CellStore {
         });
         for (owner, pivot) in places {
             let failure = if has_old_plans && pivot.saved.is_of_document {
-                self.renew_plan(&mut pivot.saved).err()
+                self.renew_plan(pivot).err()
             } else {
                 None
             };
@@ -178,45 +238,23 @@ impl CellStore {
                 registry.planned_revision = None;
             }
 
-            let plan = &pivot.saved.plan;
-            let built_plan = &pivot.built_from.plan;
-            let is_same_plan = Rc::ptr_eq(plan, built_plan) || plan == built_plan;
-            let can_stay = failure.is_none()
-                && !pivot.pending.rebuild
-                && (is_same_plan || (pivot.cache.is_some() && built_plan.refilters_to(plan)))
-                && self.reads_the_same(pivot, &model);
-            if can_stay && is_same_plan {
-                continue;
-            }
-
-            let was_waiting = !pivot.pending.is_empty();
-            note_pivot(registry.before_edit.as_mut(), owner, pivot, was_waiting);
-            if can_stay {
-                pivot.pending.refilter = true;
-                pivot.built_from = Rc::new(BuiltFrom {
-                    plan: Rc::clone(&pivot.saved.plan),
-                    ..(*pivot.built_from).clone()
-                });
-                continue;
-            }
-
-            let resolved = self.resolve_pivot_source(&pivot.saved.plan.source);
-            let area = failure.map_or(resolved, Err);
-            let reads_model = matches!(pivot.saved.plan.source, SourceRef::Model { .. });
-            let read_model = || {
-                let now = model.get_or_init(|| self.model_inputs());
-                self.date_columns(now);
-                Rc::clone(now)
+            let found = match failure {
+                Some(_) => Some(OutOfDate::Everything),
+                None => self.out_of_date(&pivot.calculation, &model),
             };
-            pivot.pending.rebuild = true;
-            pivot.built_from = Rc::new(BuiltFrom {
-                plan: Rc::clone(&pivot.saved.plan),
-                place: area.map(|found| SourcePlace {
-                    rect: found.rect,
-                    columns: found.names.map(Box::from),
-                }),
-                model: reads_model.then(read_model),
-            });
+            let Some(out_of_date) = found else {
+                continue;
+            };
+
+            let was_waiting = pivot.is_waiting();
+            note_pivot(registry.before_edit.as_mut(), owner, pivot, was_waiting);
+            let calculation = &mut pivot.calculation;
+            match out_of_date {
+                OutOfDate::RowFilters => calculation.filter_again(),
+                OutOfDate::Everything => {
+                    self.begin_anew(calculation, failure, &model);
+                }
+            }
         }
         self.pivots = Some(registry);
     }

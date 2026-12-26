@@ -83,9 +83,9 @@ impl CellStore {
         let pivots = self.pivots.as_deref_mut().into_iter();
         for pivot in pivots.flat_map(PivotRegistry::pivots_mut) {
             // A stale cache rebuilds at the pivot's next source change.
-            if !pivot.pending.is_empty() {
-                pivot.pending.clear();
-                pivot.cache = None;
+            if pivot.is_waiting() {
+                pivot.wait_for_nothing();
+                pivot.calculation.cache = None;
             }
         }
     }
@@ -157,7 +157,7 @@ impl CellStore {
             let mut owner_changed = false;
             for pivot in pivots {
                 let collided = !detached && anchor_counts[&pivot.saved.anchor] > 1;
-                let is_waiting = !pivot.pending.is_empty();
+                let is_waiting = pivot.is_waiting();
                 let notes = registry
                     .before_edit
                     .as_mut()
@@ -188,8 +188,8 @@ impl CellStore {
         pivot: &mut Pivot,
         footprint: &mut Footprint,
     ) -> bool {
-        pivot.pending.clear();
-        pivot.cache = None;
+        pivot.wait_for_nothing();
+        pivot.calculation.cache = None;
         footprint.attempt = SpillRange::new(pivot.saved.anchor, 1, 1);
         self.show_pivot_error(owner, pivot, FormulaError::Spill, None)
     }
@@ -202,13 +202,13 @@ impl CellStore {
         footprints: &mut [Footprint],
         index: usize,
     ) -> bool {
-        if pivot.pending.rebuild {
-            pivot.awaited = AwaitedModules::default();
+        if pivot.calculation.pending.rebuild {
+            pivot.calculation.awaited = AwaitedModules::default();
         }
 
         let (has_changed, asked) =
             AwaitedModules::of(|| self.update_output(owner, pivot, footprints, index));
-        pivot.awaited = pivot.awaited.and(asked);
+        pivot.calculation.awaited = pivot.calculation.awaited.and(asked);
         has_changed
     }
 
@@ -219,10 +219,11 @@ impl CellStore {
         footprints: &mut [Footprint],
         index: usize,
     ) -> bool {
-        let readmit = pivot.pending.readmit;
-        let refreshed = refresh_cache(self.model_rows(), pivot);
-        pivot.pending.clear();
-        footprints[index].source = pivot.source;
+        let readmit = pivot.readmit;
+        let refreshed = refresh_cache(self.model_rows(), &mut pivot.calculation);
+        pivot.answers = None;
+        pivot.wait_for_nothing();
+        footprints[index].source = pivot.calculation.source;
         let changes = match refreshed {
             Ok(changes) => changes,
             Err(error) => {
@@ -231,7 +232,7 @@ impl CellStore {
             }
         };
 
-        let Some(cache) = pivot.cache.as_ref() else {
+        let Some(cache) = pivot.calculation.cache.as_ref() else {
             return self.show_pivot_error(owner, pivot, FormulaError::Ref, None);
         };
         if let Some(error) = cache.error() {
@@ -241,10 +242,11 @@ impl CellStore {
 
         // Unchanged groups and intact output: write only the changed cells.
         let anchor = pivot.saved.anchor;
-        let shown = pivot.error.is_none() && !readmit;
+        let shown = pivot.calculation.error.is_none() && !readmit;
         let intact = pivot.layout.as_ref().filter(|layout| {
             shown
                 && !pivot
+                    .calculation
                     .built_from
                     .plan
                     .definition
@@ -261,7 +263,7 @@ impl CellStore {
             }
         }
 
-        let source = &pivot.built_from.plan.source;
+        let source = &pivot.calculation.built_from.plan.source;
         let laid_out = match pivot_layout(self.model_rows(), cache, source) {
             Ok(laid_out) => laid_out,
             Err(error) => return self.show_pivot_error(owner, pivot, error, None),
@@ -272,7 +274,7 @@ impl CellStore {
         if anchor.1 as usize >= self.sheets[owner].cells.n_cols() {
             footprints[index].attempt = None;
             pivot.attempt = None;
-            pivot.error = None;
+            pivot.calculation.error = None;
             pivot.layout = Some(Rc::new(laid_out.layout));
             return false;
         }
@@ -284,6 +286,7 @@ impl CellStore {
         footprints[index].attempt = Some(range);
         // Excel refuses output over any table a model pivot reads.
         let meets_related = pivot
+            .calculation
             .related
             .iter()
             .flat_map(|rects| rects.iter())

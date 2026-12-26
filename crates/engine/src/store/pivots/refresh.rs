@@ -5,7 +5,7 @@ use std::rc::Rc;
 use super::answers::built_cache;
 use super::changed_rows::Pending;
 use super::source::{OpenSource, SourceRect};
-use super::{Pivot, SourceRef};
+use super::{PivotCalculation, SourceRef};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::pivot::{Changes, MustRebuild, PivotCache, PivotDefinition, SourceChange, UpdatedCache};
 use crate::store::model_rows::ModelRows;
@@ -15,11 +15,10 @@ use crate::types::FormulaError;
 /// is never cleared under a cache that did not take it.
 pub(super) fn refresh_cache(
     rows: ModelRows<'_>,
-    pivot: &mut Pivot,
+    calculation: &mut PivotCalculation,
 ) -> Result<Changes, FormulaError> {
-    let kept = pivot.cache.take();
-    pivot.answers = None;
-    let built_from = Rc::clone(&pivot.built_from);
+    let kept = calculation.cache.take();
+    let built_from = Rc::clone(&calculation.built_from);
     let definition = &built_from.plan.definition;
     for value in &definition.values {
         let missing = value.measure.as_ref();
@@ -30,22 +29,22 @@ pub(super) fn refresh_cache(
     let mut source = match OpenSource::open(&built_from, rows) {
         Ok(source) => source,
         Err(error) => {
-            pivot.source = None;
+            calculation.source = None;
             // A failed model still reads its tables, so fixing a key or
             // a missing table must wake it.
-            pivot.related = matches!(built_from.plan.source, SourceRef::Model { .. })
+            calculation.related = matches!(built_from.plan.source, SourceRef::Model { .. })
                 .then(|| table_rects(rows).collect());
             return Err(error);
         }
     };
     let rect = source.rect;
-    pivot.related = source
+    calculation.related = source
         .model
         .as_mut()
         .map(|model| std::mem::take(&mut model.dependencies));
     let mut values = definition.values.iter();
     let reads_measures = values.any(|value| value.measure.is_some());
-    if let Some(related) = pivot.related.as_mut().filter(|_| reads_measures) {
+    if let Some(related) = calculation.related.as_mut().filter(|_| reads_measures) {
         add_every_table(rows, related);
     }
 
@@ -55,10 +54,11 @@ pub(super) fn refresh_cache(
         .model
         .as_ref()
         .is_some_and(|model| model.reads_calculated);
-    let must_build = pivot.pending.rebuild || reads_calculated || pivot.source != Some(rect);
+    let must_build =
+        calculation.pending.rebuild || reads_calculated || calculation.source != Some(rect);
     let base_rows = usize_from_u32(rect.rows);
-    pivot.source = Some(rect);
-    let pending = &mut pivot.pending;
+    calculation.source = Some(rect);
+    let pending = &mut calculation.pending;
     let updated = kept
         .filter(|_| !must_build)
         .ok_or(MustRebuild)
@@ -74,7 +74,7 @@ pub(super) fn refresh_cache(
             changes: Changes::Layout,
         }
     };
-    pivot.cache = Some(cache);
+    calculation.cache = Some(cache);
     Ok(changes)
 }
 

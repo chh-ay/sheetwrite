@@ -83,6 +83,12 @@ const ITEM_ORDER_NUMBERS: usize = 2;
 /// This stands for any absent text, such as the name of a value field without a custom one.
 const NO_NAME: f64 = -1.0;
 
+/// A pivot as `setPivots` sends it.
+pub(super) struct SentPivot {
+    pub(super) saved: SheetPivot,
+    pub(super) plan: Rc<PivotPlan>,
+}
+
 struct Payload<'a> {
     numbers: &'a [f64],
     strings: &'a [String],
@@ -95,7 +101,7 @@ fn as_index(number: f64) -> Option<u32> {
         .then_some(number as u32)
 }
 
-pub(super) fn decode_definitions(numbers: &[f64], strings: &[String]) -> Option<Vec<SheetPivot>> {
+pub(super) fn decode_definitions(numbers: &[f64], strings: &[String]) -> Option<Vec<SentPivot>> {
     let mut payload = Payload {
         numbers,
         strings,
@@ -111,7 +117,7 @@ pub(super) fn decode_definitions(numbers: &[f64], strings: &[String]) -> Option<
     let mut ids = FxHashSet::default();
     definitions
         .iter()
-        .all(|definition| ids.insert(definition.id.as_str()))
+        .all(|sent| ids.insert(sent.saved.id.as_str()))
         .then_some(definitions)
 }
 
@@ -160,7 +166,7 @@ impl Payload<'_> {
     }
 
     /// Returns `None` also for a pivot that names a grouped or calculated field it lacks.
-    pub(super) fn definition(&mut self) -> Option<SheetPivot> {
+    pub(super) fn definition(&mut self) -> Option<SentPivot> {
         let id = self.text()?;
         let source = self.source()?;
         let anchor = (self.index()?, self.index()?);
@@ -209,11 +215,13 @@ impl Payload<'_> {
             calculated,
             value_sorts,
         };
-        derived_fields_exist(&definition).then(|| SheetPivot {
-            id,
-            anchor,
+        derived_fields_exist(&definition).then(|| SentPivot {
+            saved: SheetPivot {
+                id,
+                anchor,
+                is_of_document: false,
+            },
             plan: Rc::new(PivotPlan { source, definition }),
-            is_of_document: false,
         })
     }
 }

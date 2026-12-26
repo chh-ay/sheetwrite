@@ -35,7 +35,7 @@ use sheetwrite_document::ModelColumn;
 use self::answers::AnswersOnDemand;
 use self::built_from::{BuiltFrom, PivotPlan};
 use self::changed_rows::Pending;
-use self::payload::decode_definitions;
+use self::payload::{decode_definitions, SentPivot};
 use self::settle::Footprint;
 use self::shown::PivotsBeforeEdit;
 use self::source::SourceRect;
@@ -66,50 +66,77 @@ pub(super) enum SourceRef {
 struct SheetPivot {
     id: String,
     anchor: CellKey,
-    plan: Rc<PivotPlan>,
     /// `setPivots` sent the others, until all pivots are in the document.
     is_of_document: bool,
 }
 
+/// A pivot in cells: what it shows is calculated, then placed.
 pub(super) struct Pivot {
     saved: SheetPivot,
+    calculation: PivotCalculation,
+    layout: Option<Rc<PivotLayout>>,
+    /// In place of the cache, after an edit that changed it was taken back.
+    answers: Option<Box<AnswersOnDemand>>,
+    attempt: Option<SpillRange>,
+    /// The output has to be placed again, though it may be the same.
+    readmit: bool,
+}
+
+/// What a pivot shows, wherever that is seen. It knows no cell of its own.
+struct PivotCalculation {
+    plan: Rc<PivotPlan>,
     built_from: Rc<BuiltFrom>,
     /// The modules that its measures miss.
     awaited: AwaitedModules,
     /// `None` until built, and after a source error, a failed build, a
     /// cycle, or while its anchor collides with another pivot's.
     cache: Option<PivotCache>,
-    /// In place of the cache, after an edit that changed it was taken back.
-    answers: Option<Box<AnswersOnDemand>>,
     source: Option<SourceRect>,
     /// Every table a model pivot reads, base table first. Edits in them rebuild it, and output over
     /// any of them shows `#SPILL!`.
     related: Option<Box<[SourceRect]>>,
-    layout: Option<Rc<PivotLayout>>,
     error: Option<FormulaError>,
-    attempt: Option<SpillRange>,
     pending: Pending,
 }
 
 // The registry's `Vec<Pivot>` keeps spare slots, so every byte here is retained several times over.
 // Native test builds carry test-only fields.
 #[cfg(target_arch = "wasm32")]
-assert_size!(Pivot, 820);
+assert_size!(Pivot, 824);
 
 impl Pivot {
-    fn new(saved: SheetPivot) -> Self {
-        let built_from = Rc::new(BuiltFrom::nothing(Rc::clone(&saved.plan)));
+    fn new(saved: SheetPivot, plan: Rc<PivotPlan>) -> Self {
         Self {
             saved,
+            calculation: PivotCalculation::new(plan),
+            layout: None,
+            answers: None,
+            attempt: None,
+            readmit: false,
+        }
+    }
+
+    fn wait_for_nothing(&mut self) {
+        self.readmit = false;
+        self.calculation.pending.clear();
+    }
+
+    const fn is_waiting(&self) -> bool {
+        self.readmit || !self.calculation.pending.is_empty()
+    }
+}
+
+impl PivotCalculation {
+    fn new(plan: Rc<PivotPlan>) -> Self {
+        let built_from = Rc::new(BuiltFrom::nothing(Rc::clone(&plan)));
+        Self {
+            plan,
             built_from,
             awaited: AwaitedModules::default(),
             cache: None,
-            answers: None,
             source: None,
             related: None,
-            layout: None,
             error: None,
-            attempt: None,
             pending: Pending {
                 rebuild: true,
                 ..Pending::default()
@@ -140,7 +167,7 @@ impl PivotRegistry {
         self.sheets
             .values()
             .flatten()
-            .all(|pivot| pivot.pending.is_empty())
+            .all(|pivot| !pivot.is_waiting())
     }
 
     fn refresh_footprints(&mut self) {
@@ -149,7 +176,7 @@ impl PivotRegistry {
             .extend(self.sheets.iter().flat_map(|(&owner, pivots)| {
                 pivots.iter().map(move |pivot| Footprint {
                     owner,
-                    source: pivot.source,
+                    source: pivot.calculation.source,
                     attempt: pivot.attempt,
                 })
             }));
@@ -167,7 +194,7 @@ impl CellStore {
         };
         if definitions
             .iter()
-            .any(|sent| self.pivot_of_document(&sent.id).is_some())
+            .any(|sent| self.pivot_of_document(&sent.saved.id).is_some())
         {
             return false;
         }
@@ -182,28 +209,31 @@ impl CellStore {
             .partition(|pivot| pivot.saved.is_of_document);
         let mut previous: Vec<Option<Pivot>> = sent.into_iter().map(Some).collect();
         let mut next = Vec::with_capacity(definitions.len());
-        for definition in definitions {
+        for SentPivot { saved, plan } in definitions {
             let kept = previous
                 .iter_mut()
                 .find(|slot| {
                     slot.as_ref()
-                        .is_some_and(|pivot| pivot.saved.id == definition.id)
+                        .is_some_and(|pivot| pivot.saved.id == saved.id)
                 })
                 .and_then(Option::take);
             match kept {
-                Some(pivot) if pivot.saved == definition => next.push(pivot),
-                Some(mut pivot) if pivot.saved.anchor == definition.anchor => {
-                    pivot.saved = definition;
+                Some(pivot) if pivot.saved == saved && pivot.calculation.plan == plan => {
+                    next.push(pivot);
+                }
+                Some(mut pivot) if pivot.saved.anchor == saved.anchor => {
+                    pivot.saved = saved;
+                    pivot.calculation.plan = plan;
                     self.sheets[handle]
                         .formulas
                         .mark_cell_dirty(pivot.saved.anchor);
                     next.push(pivot);
                 }
                 replaced => {
-                    self.remove_moved_pivot_output(handle, replaced, definition.anchor);
+                    self.remove_moved_pivot_output(handle, replaced, saved.anchor);
                     let data = &mut self.sheets[handle];
-                    data.formulas.mark_cell_dirty(definition.anchor);
-                    next.push(Pivot::new(definition));
+                    data.formulas.mark_cell_dirty(saved.anchor);
+                    next.push(Pivot::new(saved, plan));
                 }
             }
         }

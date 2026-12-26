@@ -4,7 +4,7 @@
 use std::cell::OnceCell;
 
 use super::source::OpenSource;
-use super::Pivot;
+use super::{Pivot, PivotCalculation};
 use crate::pivot::{PivotCache, PivotDefinition, PivotLayout};
 use crate::store::model_layout::pivot_layout;
 use crate::store::model_rows::ModelRows;
@@ -29,7 +29,7 @@ impl CellStore {
         pivot: &'s Pivot,
     ) -> Option<(&'s PivotCache, &'s PivotLayout)> {
         let shown = pivot.layout.as_deref()?;
-        if let Some(cache) = &pivot.cache {
+        if let Some(cache) = &pivot.calculation.cache {
             return Some((cache, shown));
         }
 
@@ -37,14 +37,14 @@ impl CellStore {
             .answers
             .as_deref()?
             .0
-            .get_or_init(|| self.built_answers(pivot));
+            .get_or_init(|| self.built_answers(&pivot.calculation));
         built.as_ref().map(|both| (&both.cache, &both.layout))
     }
 
-    fn built_answers(&self, pivot: &Pivot) -> Option<BuiltAnswers> {
-        let plan = &pivot.built_from.plan;
+    fn built_answers(&self, calculation: &PivotCalculation) -> Option<BuiltAnswers> {
+        let plan = &calculation.built_from.plan;
         let rows = self.model_rows();
-        let mut source = OpenSource::open(&pivot.built_from, rows).ok()?;
+        let mut source = OpenSource::open(&calculation.built_from, rows).ok()?;
         if let Some(model) = source.model.as_mut() {
             model.list_items(&plan.definition);
         }

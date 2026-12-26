@@ -21,7 +21,7 @@ impl PivotShift {
     fn apply(self, owner: SheetHandle, pivot: &mut Pivot) {
         let saved = &mut pivot.saved;
         // The document moves its own; its new plan and place come before the next calculation.
-        let source_moved = !saved.is_of_document && self.move_source(&mut saved.plan);
+        let source_moved = !saved.is_of_document && self.move_source(&mut pivot.calculation.plan);
 
         if owner == self.sheet && !saved.is_of_document {
             let coordinate = match self.shift.axis() {
@@ -36,8 +36,8 @@ impl PivotShift {
         }
 
         if source_moved || owner == self.sheet {
-            pivot.pending.rebuild = true;
-            pivot.pending.readmit = true;
+            pivot.calculation.pending.rebuild = true;
+            pivot.readmit = true;
         }
     }
 
@@ -94,7 +94,7 @@ impl CellStore {
 
         for (&owner, pivots) in &mut registry.sheets {
             for pivot in pivots {
-                let was_waiting = !pivot.pending.is_empty();
+                let was_waiting = pivot.is_waiting();
                 let notes = registry.before_edit.as_mut();
                 note_pivot(notes, owner, pivot, was_waiting);
                 edit.apply(owner, pivot);

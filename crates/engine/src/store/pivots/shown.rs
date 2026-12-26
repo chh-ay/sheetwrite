@@ -17,6 +17,7 @@ pub(super) struct PivotsBeforeEdit(BTreeMap<PivotKey, ShownPivot>);
 
 /// Without the cache that it was made from.
 struct ShownPivot {
+    plan: Rc<PivotPlan>,
     built_from: Rc<BuiltFrom>,
     source: Option<SourceRect>,
     related: Option<Box<[SourceRect]>>,
@@ -39,11 +40,12 @@ pub(super) fn note_pivot(
     };
     let key = (sheet, pivot.saved.id.clone());
     noted.0.entry(key).or_insert_with(|| ShownPivot {
-        built_from: Rc::clone(&pivot.built_from),
-        source: pivot.source,
-        related: pivot.related.clone(),
+        plan: Rc::clone(&pivot.calculation.plan),
+        built_from: Rc::clone(&pivot.calculation.built_from),
+        source: pivot.calculation.source,
+        related: pivot.calculation.related.clone(),
         layout: pivot.layout.clone(),
-        error: pivot.error,
+        error: pivot.calculation.error,
         attempt: pivot.attempt,
         was_waiting,
     });
@@ -59,32 +61,34 @@ impl Pivot {
     fn described(&self) -> String {
         let Self {
             saved,
+            calculation,
+            layout,
+            answers: _, // compared by themselves
+            attempt,
+            readmit: _, // counted in what waits
+        } = self;
+        let super::PivotCalculation {
+            plan,
             built_from: _, // compared by its answers, which read it
             awaited: _,    // it only says when to build again
             cache: _,      // compared by its answers
-            answers: _,    // likewise
             source,
             related,
-            layout,
             error,
-            attempt,
             pending,
-        } = self;
+        } = calculation;
+
         let super::SheetPivot {
             id,
             anchor,
-            plan,
             is_of_document,
         } = saved;
-        // No edit changes the definition: it comes from the sheet's owner.
-        let saved_source = &plan.source;
-
         let lines = layout
             .as_ref()
             .map(|shown| (shown.rows, shown.columns, shown.header_rows));
         format!(
-            "{id} at {anchor:?} of {saved_source:?} (document {is_of_document}): reads {source:?} {related:?}, shows {lines:?} {error:?} in {attempt:?}, waits {}",
-            !pending.is_empty()
+            "{id} at {anchor:?} of {plan:?} (document {is_of_document}): reads {source:?} {related:?}, shows {lines:?} {error:?} in {attempt:?}, waits {}",
+            !pending.is_empty() || self.readmit
         )
     }
 }
@@ -98,7 +102,7 @@ impl PivotRegistry {
             .filter(|pivot| !pivot.saved.is_of_document)
             .map(|pivot| PivotPlace {
                 anchor: pivot.saved.anchor,
-                plan: Rc::clone(&pivot.saved.plan),
+                plan: Rc::clone(&pivot.calculation.plan),
             })
             .collect()
     }
@@ -108,12 +112,13 @@ impl PivotRegistry {
             .pivots_mut()
             .filter(|pivot| !pivot.saved.is_of_document);
         for (pivot, before) in sent.zip(places) {
-            let saved = &mut pivot.saved;
-            if saved.anchor != before.anchor || !Rc::ptr_eq(&saved.plan, &before.plan) {
-                saved.anchor = before.anchor;
-                saved.plan = before.plan;
-                pivot.pending.rebuild = true;
-                pivot.pending.readmit = true;
+            let is_same = pivot.saved.anchor == before.anchor
+                && Rc::ptr_eq(&pivot.calculation.plan, &before.plan);
+            if !is_same {
+                pivot.saved.anchor = before.anchor;
+                pivot.calculation.plan = before.plan;
+                pivot.calculation.pending.rebuild = true;
+                pivot.readmit = true;
             }
         }
     }
@@ -164,16 +169,17 @@ impl PivotRegistry {
             let Some(pivot) = pivots.find(|pivot| pivot.saved.id == id) else {
                 continue;
             };
-            pivot.built_from = before.built_from;
-            pivot.source = before.source;
-            pivot.related = before.related;
+            pivot.calculation.plan = before.plan;
+            pivot.calculation.built_from = before.built_from;
+            pivot.calculation.source = before.source;
+            pivot.calculation.related = before.related;
             pivot.layout = before.layout;
-            pivot.error = before.error;
+            pivot.calculation.error = before.error;
             pivot.attempt = before.attempt;
-            pivot.cache = None;
+            pivot.calculation.cache = None;
             pivot.answers = Some(Box::default());
-            pivot.pending.clear();
-            pivot.pending.rebuild = before.was_waiting;
+            pivot.wait_for_nothing();
+            pivot.calculation.pending.rebuild = before.was_waiting;
         }
     }
 }
