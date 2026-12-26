@@ -137,6 +137,7 @@ class CellStore
     removeSheet: (sheet: number) => boolean;
     removeTable: (id: string) => boolean;
     renameSheet: (sheet: number, id: string, name: string) => boolean;
+    repeatRevision: (revision: bigint) => void;
     resetFormulaMatrixResourceStats: () => void;
     resizeColumns: (sheet: number, length: number) => boolean;
     resizeRows: (sheet: number, length: number) => boolean;
@@ -506,6 +507,7 @@ interface InitOutput
     readonly cellstore_removeSheet: (a: number, b: number) => number;
     readonly cellstore_removeTable: (a: number, b: number, c: number) => number;
     readonly cellstore_renameSheet: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
+    readonly cellstore_repeatRevision: (a: number, b: bigint) => void;
     readonly cellstore_resetFormulaMatrixResourceStats: (a: number) => void;
     readonly cellstore_resizeColumns: (a: number, b: number, c: number) => number;
     readonly cellstore_resizeRows: (a: number, b: number, c: number) => number;
