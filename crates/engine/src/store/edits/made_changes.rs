@@ -85,6 +85,12 @@ impl CellStore {
         Ok(CheckedChanges { writes, room })
     }
 
+    /// Gives the sheets of a checked list the size that it needs.
+    pub(super) fn grow_for(&mut self, checked: &CheckedChanges<'_>) -> Result<(), ChangeRefusal> {
+        self.grow_sheets(&checked.room)
+            .map_err(ChangeRefusal::NoRoom)
+    }
+
     /// Each holds what its cells have before the first write, so an undo gives the
     /// same in every order.
     pub(super) fn changes_back(
@@ -243,14 +249,14 @@ impl CellStore {
     }
 
     pub(super) fn check_inside(&self, sheet_id: &SheetId, area: Area) -> Result<(), ChangeRefusal> {
-        let sheet = self.tabs.with_id(sheet_id);
-        let data = sheet.and_then(|handle| self.sheets.get(handle.index()));
-        let cells = data
-            .map(|own| &own.cells)
+        let sheet = self
+            .tabs
+            .with_id(sheet_id)
             .ok_or_else(|| ChangeRefusal::NoSuchSheet(sheet_id.clone()))?;
 
         let (row, column) = place(area.last());
-        if cells.contains_cell(usize_from_u32(row), usize_from_u32(column)) {
+        let cells = &self.sheets[sheet].cells;
+        if cells.is_inside(usize_from_u32(row), usize_from_u32(column)) {
             Ok(())
         } else {
             Err(ChangeRefusal::OutsideSheet(SheetArea {
@@ -303,22 +309,27 @@ impl CellStore {
         for write in writes {
             match write.cells {
                 WrittenCells::Block(area, block) => {
+                    room.reach(write.sheet, [area]);
                     self.add_written(&mut room, write.sheet_id, cells_of(area))?;
                     self.add_formulas(&mut room, block)?;
                 }
                 WrittenCells::Scattered(cells) => {
+                    let single_cells = cells.places().iter().map(|&at| Area::new(at, at));
+                    room.reach(write.sheet, single_cells);
                     let places = cells.places().iter().copied().map(place);
                     self.add_written(&mut room, write.sheet_id, places)?;
                     self.add_formulas(&mut room, cells.block())?;
                 }
                 WrittenCells::Cleared(area) => self.add_cleared(&mut room, write.sheet_id, area)?,
                 WrittenCells::Styles(styles) => {
+                    room.reach(write.sheet, [styles.area()]);
                     let places = styled_cells(styles).map(|(at, _)| at);
                     self.add_written(&mut room, write.sheet_id, places)?;
                 }
             }
         }
 
+        self.check_sizes(&room)?;
         Ok(room)
     }
 

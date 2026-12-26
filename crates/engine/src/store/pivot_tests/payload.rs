@@ -30,8 +30,10 @@ pub(in crate::store) struct PivotPayload<'a> {
     pub(in crate::store) value_field: usize,
     /// One value field per aggregation.
     pub(in crate::store) aggregations: &'a [u32],
-    /// Number keep-lists per field.
+    /// Number keep-lists per field; an empty one is a filter at "(All)".
     pub(in crate::store) filters: &'a [KeepList<'a>],
+    /// All numbers but these, per field.
+    pub(in crate::store) left_out: &'a [KeepList<'a>],
     /// Text keep-lists per field, as string slots; sent after `filters`.
     pub(in crate::store) text_filters: &'a [KeepList<'a>],
     /// Row fields sorted descending; the rest sort ascending.
@@ -86,6 +88,7 @@ impl Default for PivotPayload<'_> {
             value_field: 0,
             aggregations: &[],
             filters: &[],
+            left_out: &[],
             text_filters: &[],
             descending_rows: &[],
             flags: ROW_TOTALS | COLUMN_TOTALS,
@@ -140,13 +143,7 @@ impl PivotPayload<'_> {
             }
         }
 
-        numbers.push((self.filters.len() + self.text_filters.len()) as f64);
-        let keep_lists = (self.filters.iter().map(|list| (FILTER_NUMBER, list)))
-            .chain(self.text_filters.iter().map(|list| (FILTER_TEXT, list)));
-        for (kind, &(field, keep)) in keep_lists {
-            numbers.extend([field as f64, keep.len() as f64]);
-            numbers.extend(keep.iter().flat_map(|&value| [kind, value]));
-        }
+        self.push_filters(&mut numbers);
 
         numbers.push(self.descending_rows.len() as f64);
         for &field in self.descending_rows {
@@ -172,6 +169,31 @@ impl PivotPayload<'_> {
         }
         self.push_output_options(&mut numbers);
         numbers
+    }
+
+    fn push_filters(&self, numbers: &mut Vec<f64>) {
+        let lists: Vec<_> = (self
+            .filters
+            .iter()
+            .map(|list| (CHOICE_ONLY, FILTER_NUMBER, list)))
+        .chain(
+            self.left_out
+                .iter()
+                .map(|list| (CHOICE_ALL_BUT, FILTER_NUMBER, list)),
+        )
+        .chain(
+            self.text_filters
+                .iter()
+                .map(|list| (CHOICE_ONLY, FILTER_TEXT, list)),
+        )
+        .collect();
+        numbers.push(lists.len() as f64);
+        for (choice, kind, &(field, items)) in lists {
+            let is_all = choice == CHOICE_ONLY && items.is_empty();
+            let sent = if is_all { CHOICE_ALL } else { choice };
+            numbers.extend([field as f64, sent, items.len() as f64]);
+            numbers.extend(items.iter().flat_map(|&value| [kind, value]));
+        }
     }
 
     /// The output options: the levels `flags` or `row_levels` name, the

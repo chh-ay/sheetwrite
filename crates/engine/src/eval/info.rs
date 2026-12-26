@@ -3,9 +3,10 @@
 
 use sheetwrite_document::{is_within, Formula};
 
-use super::argument::Argument;
+use super::argument::{Argument, Reference};
 use super::matrix::{add_text_bytes, optional_ast, range_from_ast, EvalMatrix};
 use super::place::current_formula_origin;
+use super::reference::is_single_cell;
 use super::{address_text, not_loaded, EvalAt, EvalPass};
 use crate::calc::{Ast, Func};
 use crate::convert::{f64_from_usize, usize_from_u32};
@@ -556,11 +557,8 @@ impl CellStore {
             if arguments.len() != 1 {
                 return Value::Error(FormulaError::Value);
             }
-            let written_type = (func == Func::Type)
-                .then(|| self.type_of_written(&arguments[0], sheet, pass))
-                .flatten();
-            if let Some(code) = written_type {
-                return Value::Number(code);
+            if func == Func::Type {
+                return Value::Number(self.type_number(&arguments[0], at, pass));
             }
             // N and T take a reference: given a range they read its top-left
             // cell, as Excel does (`=SUM(N(A1:A3))` is A1's number).
@@ -580,13 +578,6 @@ impl CellStore {
                     Value::Error(error) if error != FormulaError::Na
                 )),
                 Func::IsNa => Value::Bool(value == Value::Error(FormulaError::Na)),
-                Func::Type => Value::number(match value {
-                    Value::Number(_) | Value::Blank => 1.0,
-                    Value::Text(text) if super::text::is_long_text(&text) => 64.0,
-                    Value::Text(_) => 2.0,
-                    Value::Bool(_) => 4.0,
-                    Value::Error(_) => 16.0,
-                }),
                 Func::ToNumber => match value {
                     Value::Number(number) => Value::number(number),
                     Value::Bool(flag) => Value::number(if flag { 1.0 } else { 0.0 }),
@@ -610,20 +601,29 @@ impl CellStore {
         self.eval_info_func(func, arguments, at.deeper(), pass)
     }
 
-    /// TYPE of an argument that its form decides: 128 for a LAMBDA, and 64 for
-    /// a range or any expression that makes an array, as Excel gives for
-    /// `=TYPE(ABS(C1:C2))` (verified in Excel 16.0.20625).
-    fn type_of_written(
-        &self,
-        argument: &Ast,
-        sheet: SheetHandle,
-        pass: &EvalPass<'_>,
-    ) -> Option<f64> {
-        let names = self.name_scope(sheet);
-        if matches!(names.bound_value(argument), Ast::Lambda(_)) {
-            return Some(128.0);
+    /// What TYPE gives: 64 for several cells or an array, such as `ABS(C1:C2)`,
+    /// but not for `LET(p,C1:C2,SUM(p))` (verified in Excel 16.0.20625).
+    fn type_number(&self, argument: &Ast, at: EvalAt, pass: &mut EvalPass<'_>) -> f64 {
+        if matches!(
+            self.name_scope(at.sheet).bound_value(argument),
+            Ast::Lambda(_)
+        ) {
+            return 128.0;
         }
-        super::array::produces_array_with(argument, || pass.shapes(names)).then_some(64.0)
+
+        let value = match self.eval_argument(argument, at.deeper(), pass) {
+            Argument::Array(_) => return 64.0,
+            Argument::Reference(Reference::Range(range)) if !is_single_cell(range) => return 64.0,
+            Argument::Reference(_) => self.eval_ast(argument, at.sheet, pass, at.depth + 1),
+            Argument::Value(value) => value,
+        };
+        match value {
+            Value::Number(_) | Value::Blank => 1.0,
+            Value::Text(text) if super::text::is_long_text(&text) => 64.0,
+            Value::Text(_) => 2.0,
+            Value::Bool(_) => 4.0,
+            Value::Error(_) => 16.0,
+        }
     }
 
     fn top_left_value(

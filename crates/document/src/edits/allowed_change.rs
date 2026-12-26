@@ -108,6 +108,20 @@ impl OpenCells {
     pub(super) const fn area(&self) -> Area {
         self.0.area
     }
+
+    /// The ones in `area`, if any.
+    pub(super) fn inside(self, area: Area) -> Option<Self> {
+        let SheetArea {
+            sheet_id,
+            area: own,
+        } = self.0;
+        own.intersection(area).map(|open| {
+            Self(SheetArea {
+                sheet_id,
+                area: open,
+            })
+        })
+    }
 }
 
 /// Cells whose format may change. On a protected sheet that says nothing about their

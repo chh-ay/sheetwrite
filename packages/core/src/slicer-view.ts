@@ -4,30 +4,27 @@
 // span filters its PivotTables. Both read their state from the PivotTables'
 // filters and change it through `select`, so a click is one undo step.
 
-import {
-  applyPivotViews,
-  slicerItemsOf,
-  type SlicerItemView,
-  timelineDatesOf,
-} from "./dashboard/dashboard-engine.js";
+import { applyPivotViews, slicerItemsOf, timelineDatesOf } from "./dashboard/dashboard-engine.js";
 import { dateToSerial, serialToDate } from "./date-serial.js";
 import { h } from "./dom.js";
 import { dropdown, type DropdownOption } from "./dropdown.js";
 import { iconNode } from "./icons/resolve.js";
 import { formatNumber } from "./number-texts.js";
 import { scalarLabel } from "./panels/pivot-model.js";
+import { chosenItems, everyItem, namedItems, takesAll, tickedItems } from "./pivot-item-choice.js";
 import { markScrollEnds } from "./scroll-ends.js";
 import { applySlicerStyle } from "./slicer-style.js";
-import { slicerPivots, slicerSelection, timelineSelection } from "./slicers.js";
+import { type SlicerChoice, slicerPivots, slicerSelection, timelineSelection } from "./slicers.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { CellScalar } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { IconOverrides } from "./types/grid.js";
+import type { PivotItemChoice } from "./types/pivot.js";
 import type { SheetSlicer, Slicer, Timeline, TimelineLevel } from "./types/slicer.js";
 import type { Store } from "./types/store.js";
 
 /** A slicer's new selection: the items or days to keep, or null for Clear Filter. */
-export type SlicerSelection = readonly CellScalar[] | { start: number; end: number } | null;
+export type SlicerSelection = SlicerChoice | null;
 
 export interface SlicerViewContext {
   readonly store: Store;
@@ -98,19 +95,18 @@ function header(caption: string, tools: readonly HTMLElement[]): HTMLElement {
   );
 }
 
-/** The items a click on `value` keeps; undefined keeps every item. */
+/** The choice after a click on `value`; undefined keeps every item. */
 function next_selection(
-  items: readonly SlicerItemView[],
-  current: readonly CellScalar[] | undefined,
+  items: readonly CellScalar[],
+  current: PivotItemChoice | undefined,
   value: CellScalar,
   adds: boolean,
-): readonly CellScalar[] | undefined {
-  if (!adds) return [value];
-  const kept = current ?? items.map((item) => item.value);
+): PivotItemChoice | undefined {
+  if (!adds) return namedItems(current, items, [value]);
+  const kept = chosenItems(current, items);
   const next = kept.includes(value) ? kept.filter((entry) => entry !== value) : [...kept, value];
-  // Excel keeps at least one item, and every item kept is no filter.
-  if (next.length === 0) return kept;
-  return next.length === items.length ? undefined : next;
+  // Excel keeps at least one item.
+  return next.length === 0 ? current : tickedItems(current, items, next);
 }
 
 function mount_item_slicer(host: HTMLElement, context: SlicerViewContext): MountedSlicer {
@@ -121,11 +117,12 @@ function mount_item_slicer(host: HTMLElement, context: SlicerViewContext): Mount
     const current = slicer;
     const sheets = context.store.getWorkbook().sheets;
     const kept = slicerSelection(sheets, current);
-    const items = (slicerItemsOf(context.store, context.sheet, current) ?? []).filter(
-      (item) => item.hasData || current.itemsWithNoData !== "hide",
-    );
+    const items = slicerItemsOf(context.store, context.sheet, current) ?? [];
+    const values = items.map((item) => item.value);
+    const selected = new Set(chosenItems(kept, values));
+    const shown = items.filter((item) => item.hasData || current.itemsWithNoData !== "hide");
     const format = field_format(context, current);
-    const choose = (selection: readonly CellScalar[] | undefined): void => {
+    const choose = (selection: PivotItemChoice | undefined): void => {
       if (!context.readOnly()) context.select(current, selection ?? null);
     };
 
@@ -134,8 +131,10 @@ function mount_item_slicer(host: HTMLElement, context: SlicerViewContext): Mount
       draw();
     });
     multi.setAttribute("aria-pressed", String(multi_select));
-    const clear = tool(context, "clearFilter", "Clear Filter (Alt+C)", () => choose(undefined));
-    clear.disabled = kept === undefined;
+    const clear = tool(context, "clearFilter", "Clear Filter (Alt+C)", () =>
+      choose(everyItem(kept)),
+    );
+    clear.disabled = takesAll(kept);
 
     const list = h("div", {
       class: "sheetwrite-slicer-items",
@@ -149,7 +148,7 @@ function mount_item_slicer(host: HTMLElement, context: SlicerViewContext): Mount
       "--sheetwrite-slicer-button-height",
       `${current.buttonHeight ?? DEFAULT_BUTTON_HEIGHT}px`,
     );
-    for (const item of items) {
+    for (const item of shown) {
       // Excel dims an item no row has under the other filters; it stays selectable.
       const button = h(
         "button",
@@ -157,14 +156,14 @@ function mount_item_slicer(host: HTMLElement, context: SlicerViewContext): Mount
           type: "button",
           class: "sheetwrite-slicer-item",
           role: "option",
-          "aria-selected": String(kept === undefined || kept.some((entry) => entry === item.value)),
+          "aria-selected": String(selected.has(item.value)),
           "data-empty": item.hasData ? null : "",
         },
         item_label(item.value, format),
       );
       button.addEventListener("click", (event) =>
         choose(
-          next_selection(items, kept, item.value, multi_select || event.ctrlKey || event.metaKey),
+          next_selection(values, kept, item.value, multi_select || event.ctrlKey || event.metaKey),
         ),
       );
       list.appendChild(button);
@@ -180,8 +179,10 @@ function mount_item_slicer(host: HTMLElement, context: SlicerViewContext): Mount
     if (!event.altKey || slicer === null) return;
     // Excel's slicer shortcuts: Alt+S turns Multi-Select on or off, Alt+C clears.
     if (event.code === "KeyS") multi_select = !multi_select;
-    else if (event.code === "KeyC") context.select(slicer, null);
-    else return;
+    else if (event.code === "KeyC" && slicer.kind === "slicer") {
+      const kept = slicerSelection(context.store.getWorkbook().sheets, slicer);
+      context.select(slicer, everyItem(kept) ?? null);
+    } else return;
     event.preventDefault();
     draw();
   });
