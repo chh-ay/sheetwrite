@@ -10,7 +10,7 @@ use sheetwrite_base::Area;
 
 use crate::cell_block::CellBlock;
 use crate::change::{BlockCells, CellChange, Change};
-use crate::edits::closed_cells::{refused_content, refused_formats, Asked};
+use crate::edits::closed_cells::{refused_content, refused_formats, Asked, FormatWish};
 use crate::edits::open_cells::open_cells;
 use crate::edits::problems::RefusedCells;
 use crate::edits::target::Target;
@@ -133,9 +133,9 @@ impl RestylableCells {
         target: &Target<'_>,
         workbook: &dyn ProtectedWorkbook,
         asked: &Asked<'_>,
-        is_clear: bool,
+        wish: FormatWish<'_>,
     ) -> WithReasons<Vec<Self>> {
-        let refused = refused_formats(target, workbook, asked, is_clear);
+        let refused = refused_formats(target, workbook, asked, wish);
         let (closed, problems) = areas_and_problems(refused);
         let open = open_cells(target.area, &closed).into_iter();
         let cells = open.map(|area| Self(target.sheet_area(area)));

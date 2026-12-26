@@ -18,6 +18,7 @@ use crate::edits::target::Target;
 use crate::edits::workbook::{CalculatedCells, EditedSheet, EditedWorkbook, ProtectedWorkbook};
 use crate::formula::EndFromCell;
 use crate::ids::ObjectScope;
+use crate::moved_cells::LeftBehind;
 use crate::object::change::{ObjectChange, ObjectChanges};
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
@@ -412,7 +413,7 @@ pub(super) fn refused_sort(
             .all(|cells| matches!(cells.reason, ClosedBy::Lock(_)));
         if is_sortable {
             let areas: Vec<Area> = closed.iter().map(|cells| cells.area).collect();
-            let problems = RangeOnSheet::new(range, sheet, workbook).unsorted_by(area);
+            let problems = RangeOnSheet::new(range, sheet, workbook).unsorted_by(area, workbook);
             refused.extend(problems.into_iter().map(|problem| RefusedCells {
                 problem,
                 areas: areas.clone(),
@@ -583,26 +584,21 @@ impl<'w> RangeOnSheet<'w> {
     }
 
     /// Why a locked row would lose its lock in a sort of `cells`.
-    fn unsorted_by(&self, cells: Area) -> Vec<Problem> {
+    fn unsorted_by(&self, cells: Area, workbook: &dyn ProtectedWorkbook) -> Vec<Problem> {
         let mut problems = Vec::new();
         let areas = self.range.areas.as_slice().iter().copied();
         let own: Vec<Area> = areas.filter(|area| area.intersects(cells)).collect();
 
         let needed = own.iter().map(|area| area.lines(Axis::Column));
-        let beside = self.read_beside.iter().copied();
-        let read = beside.filter(|lines| lines.axis() == Axis::Column);
-        for columns in needed.chain(read) {
-            if !cells.lines(Axis::Column).covers(columns) {
-                problems.push(self.problem(
-                    cells,
-                    format!(
-                        "The sort leaves out a part of {}, which belongs to the locked rows of {}.",
-                        name_of(columns),
-                        self.name()
-                    ),
-                    "Sort the whole rows.",
-                ));
-            }
+        let parted = needed.filter(|columns| !cells.lines(Axis::Column).covers(*columns));
+        let locks = self.range.locked_when.iter();
+        let references = locks.flat_map(|lock| lock_references(workbook, self.range, lock));
+        let first_cell = self.range.areas.first_cell();
+        let left_behind = references.filter_map(|reference| {
+            LeftBehind::by_sort(&self.sheet.sheet_id, cells, first_cell, &reference)
+        });
+        for left in parted.map(LeftBehind::Columns).chain(left_behind) {
+            problems.push(self.left_behind_problem(cells, left));
         }
 
         let sorted = cells.lines(Axis::Row);
@@ -621,20 +617,42 @@ impl<'w> RangeOnSheet<'w> {
             }
         }
 
-        let fixed = self.read_for_all.iter().copied();
-        for read_cells in fixed.filter(|read_cells| read_cells.intersects(cells)) {
-            let place = A1Reference::new(Some(&self.sheet.name), read_cells);
-            problems.push(self.problem(
-                read_cells,
-                format!(
-                    "{place} says which cells {} locks, so it can't be sorted.",
-                    self.name()
-                ),
-                "Leave its row out of the sort.",
-            ));
-        }
-
         problems
+    }
+
+    fn left_behind_problem(&self, sorted: Area, left: LeftBehind) -> Problem {
+        let name = self.name();
+        match left {
+            LeftBehind::Columns(columns) => self.problem(
+                sorted,
+                format!(
+                    "The sort leaves out a part of {}, which belongs to the locked rows of {name}.",
+                    name_of(columns)
+                ),
+                "Sort the whole rows.",
+            ),
+            LeftBehind::SortedCells(read) => {
+                let place = A1Reference::new(Some(&self.sheet.name), read);
+                self.problem(
+                    read,
+                    format!("{place} says which cells {name} locks, so it can't be sorted."),
+                    "Leave its row out of the sort.",
+                )
+            }
+            LeftBehind::OtherSheet => self.problem(
+                sorted,
+                format!("Another sheet says which rows {name} locks, and it isn't sorted along."),
+                "Sort only rows that aren't locked.",
+            ),
+            LeftBehind::GrowingRange => self.problem(
+                sorted,
+                format!(
+                    "The lock of {name} reads all rows down to that of the cell, so a sort would \
+                     change what it says."
+                ),
+                "Sort only rows that aren't locked.",
+            ),
+        }
     }
 }
 

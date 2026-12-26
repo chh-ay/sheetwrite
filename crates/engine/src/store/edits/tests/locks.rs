@@ -30,7 +30,7 @@ fn no_format_takes_the_lock_off_a_cell_of_a_protected_sheet() {
 
     for unlock in [of_all, of_each] {
         let mut store = store();
-        apply(&mut store, &write("A1", "1"));
+        apply(&mut store, &write("Data!A1", "1"));
         protect(&mut store, r#"{"allowsFormattingCells":true}"#);
 
         let written = &write("Data!A1", "5");
@@ -45,20 +45,50 @@ fn no_format_takes_the_lock_off_a_cell_of_a_protected_sheet() {
     }
 }
 
-/// Row 1 is locked, as `Status` says, and the sort would put its cells into row 2.
+/// Past the rows and columns that are stored. Each edit would take protected cells away,
+/// open some of them, or move what another lock reads.
 #[test]
-fn no_sort_takes_a_row_from_a_lock_that_reads_another_sheet() {
-    let mut store = store();
-    let status = store.add_sheet(1, 2);
-    store.set_sheet_name(status, "s2", "Status");
-    store.set_string(status, 0, 0, "Done", 0);
-    let written = apply(&mut store, &write("Data!A1:A2", "[[1],[2]]")).0;
-    assert_eq!(written.status, EditStatus::Changed);
-    let lock = r#"{"id":"r1","areas":["A1:B2"],"lockedWhen":"=Status!$A1=\"Done\""}"#;
-    put(&mut store, &[("protectedRange", lock)]);
+fn blank_cells_of_a_protected_range_are_as_closed_as_others() {
+    for lock in ["", r#","lockedWhen":"=$A$1=1""#] {
+        for edit in [
+            r#"{"action":"deleteCells","target":"Data!5:5"}"#,
+            r#"{"action":"deleteCells","target":"Data!B:B"}"#,
+            r#"{"action":"deleteCells","target":"Data!B15:B16","shift":"up"}"#,
+            r#"{"action":"deleteCells","target":"Data!B11:B12","shift":"up"}"#,
+            r#"{"action":"insertCells","target":"Data!B11","shift":"down"}"#,
+            r#"{"action":"insertCells","target":"Data!H5","shift":"right"}"#,
+            r#"{"action":"moveCells","source":"Data!A10:C22","startCell":"Data!N1"}"#,
+            r#"{"action":"moveCells","source":"Data!F4:L6","startCell":"Data!A30"}"#,
+            r#"{"action":"moveCells","source":"Data!B21","startCell":"Data!G12"}"#,
+        ] {
+            let mut store = store();
+            apply(&mut store, &write("Data!A1", "1"));
+            let range = format!(r#"{{"id":"r1","areas":["B20:B22","K4:L6"]{lock}}}"#);
+            put(&mut store, &[("protectedRange", &range)]);
 
-    let sort = r#"[{"action":"sortRows","target":"Data!A1:B2","keys":[{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":true}]}]"#;
-    let result = apply(&mut store, sort).0;
-    assert_eq!(codes(&result)[0].0, ProblemCode::Protected);
-    assert_eq!(store.get_cell(0, 0, 0).num().to_bits(), 1.0f64.to_bits());
+            let result = apply(&mut store, &format!("[{edit}]")).0;
+            assert_eq!(result.status, EditStatus::Refused, "{edit}{lock}");
+        }
+    }
+}
+
+/// Row 1 is locked, and the sort would put its cells into row 2, which is open.
+#[test]
+fn no_sort_takes_a_row_from_a_lock_that_reads_more_than_the_row() {
+    for lock in [r#"=Status!$A1=\"Done\""#, "=SUM($A$1:$A1)=1"] {
+        let mut store = store();
+        let status = store.add_sheet(1, 2);
+        store.set_sheet_name(status, "s2", "Status");
+        store.set_string(status, 0, 0, "Done", 0);
+        let written = apply(&mut store, &write("Data!A1:A2", "[[1],[2]]")).0;
+        assert_eq!(written.status, EditStatus::Changed);
+        let range = format!(r#"{{"id":"r1","areas":["A1:B2"],"lockedWhen":"{lock}"}}"#);
+        put(&mut store, &[("protectedRange", &range)]);
+
+        let sort = r#"[{"action":"sortRows","target":"Data!A1:B2","keys":[{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":true}]}]"#;
+        let result = apply(&mut store, sort).0;
+        assert_eq!(result.status, EditStatus::Refused, "{lock}");
+        assert_eq!(codes(&result)[0].0, ProblemCode::Protected, "{lock}");
+        assert_eq!(store.get_cell(0, 0, 0).num().to_bits(), 1.0f64.to_bits());
+    }
 }

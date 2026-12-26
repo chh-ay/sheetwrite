@@ -1,6 +1,7 @@
 mod formulas;
 mod tables;
 
+pub(crate) use formulas::LeftBehind;
 pub(crate) use formulas::ReadByLock;
 pub(crate) use formulas::SameFormulas;
 pub(crate) use tables::ColumnEdit;

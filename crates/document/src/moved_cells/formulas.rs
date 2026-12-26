@@ -39,6 +39,45 @@ pub(crate) struct ReadByLock {
     pub(crate) on_target_sheet: Vec<ReferenceFromCell>,
 }
 
+/// What a lock reads that doesn't go along when rows are sorted, so that a cell would be
+/// locked by other values than before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LeftBehind {
+    /// Columns that the sort leaves out.
+    Columns(Lines),
+    /// Read for all rows, and among the sorted ones.
+    SortedCells(Area),
+    /// The same row of another sheet.
+    OtherSheet,
+    /// From a fixed row to that of the cell.
+    GrowingRange,
+}
+
+impl LeftBehind {
+    /// `reference` is one of a lock on the sheet, written for `first_cell`.
+    pub(crate) fn by_sort(
+        sheet_id: &SheetId,
+        sorted: Area,
+        first_cell: CellPos,
+        reference: &ReferenceFromCell,
+    ) -> Option<Self> {
+        let read = reference.seen_from(first_cell).area()?;
+        let is_elsewhere = reference.sheet_id.as_ref().is_some_and(|id| id != sheet_id);
+
+        match reference.rows.map(|end| end.distance().is_some()) {
+            [true, true] if is_elsewhere => Some(Self::OtherSheet),
+            [true, true] => {
+                let columns = read.lines(Axis::Column);
+                (!sorted.lines(Axis::Column).covers(columns)).then_some(Self::Columns(columns))
+            }
+            [false, false] => {
+                (!is_elsewhere && read.intersects(sorted)).then_some(Self::SortedCells(read))
+            }
+            [true, false] | [false, true] => Some(Self::GrowingRange),
+        }
+    }
+}
+
 impl MovedCells<'_> {
     /// A lock reads the row or the column of each cell. The edit is refused if a
     /// cell would then read another one, because that could open it. An undo isn't

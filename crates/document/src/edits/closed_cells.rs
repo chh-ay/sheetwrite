@@ -6,8 +6,9 @@ use sheetwrite_base::{Area, Axis, Lines};
 
 use crate::block_area::cells_of;
 use crate::edits::apply::Permissions;
+use crate::edits::open_cells::open_cells;
 use crate::edits::problems::{
-    locked_by_format_problem, refused_by_reason, sheet_problem, RefusedCells,
+    changed_locks_problem, locked_by_format_problem, refused_by_reason, sheet_problem, RefusedCells,
 };
 use crate::edits::target::Target;
 use crate::edits::workbook::{EditedSheet, LockState, ProtectedWorkbook};
@@ -16,6 +17,7 @@ use crate::ids::SheetId;
 use crate::problem::ProblemCode;
 use crate::protected_range::ProtectedRange;
 use crate::sheet_protection::SheetAction;
+use crate::style::Style;
 use crate::undo_step::already_closed::{AlreadyClosed, Closer};
 
 /// For whom the locks are asked, and what they said before.
@@ -134,30 +136,61 @@ pub(super) fn locked_on_sheet(
     locked_by_format_problem(target.sheet, areas)
 }
 
-/// The cells of the target whose format the caller may not change. As in Excel, anybody
-/// may clear the format of cells that aren't locked. They are locked then.
+/// What somebody wants for the format of cells.
+#[derive(Clone, Copy)]
+pub(super) enum FormatWish<'s> {
+    Clear,
+    Change(&'s Style),
+    /// Another format in which each cell stays as locked as it is.
+    KeepsLocks,
+}
+
+/// The cells of the target whose format the caller may not change. As in Excel, a
+/// protected sheet lets nobody change what locks a cell, and lets anybody clear the format
+/// of cells that aren't locked. They are locked then.
 pub(super) fn refused_formats(
     target: &Target<'_>,
     workbook: &dyn ProtectedWorkbook,
     asked: &Asked<'_>,
-    is_clear: bool,
+    wish: FormatWish<'_>,
 ) -> Vec<RefusedCells> {
     let mut refused = refused_by_ranges(target, workbook, asked);
-    let forbidden = refused_on_sheet(target.sheet, SheetAction::FormatCells, workbook, asked);
-    let Some(on_sheet) = forbidden else {
-        return refused;
-    };
-    if is_clear {
+    if matches!(wish, FormatWish::Clear) {
         refused.extend(locked_on_sheet(target, workbook, asked));
-    } else {
+        return refused;
+    }
+
+    let answer = refused_on_sheet(target.sheet, SheetAction::FormatCells, workbook, asked);
+    if let Some(on_sheet) = answer {
         refused.push(RefusedCells {
             problem: on_sheet.problem.at(target.reference(target.area)),
             areas: vec![target.area],
             ..on_sheet
         });
+        return refused;
     }
 
+    if let FormatWish::Change(style) = wish {
+        refused.extend(changed_locks(target, workbook, style));
+    }
     refused
+}
+
+/// The cells of a protected sheet that the style would lock or unlock.
+fn changed_locks(
+    target: &Target<'_>,
+    workbook: &dyn ProtectedWorkbook,
+    style: &Style,
+) -> Option<RefusedCells> {
+    workbook.sheet_protection(&target.sheet.sheet_id)?;
+    let locked = || workbook.locked_by_format(&target.sheet_area(target.area));
+    let areas = match (style.protection.formula_hidden, style.protection.locked) {
+        (Some(_), _) => vec![target.area],
+        (None, Some(false)) => locked(),
+        (None, Some(true)) => open_cells(target.area, &locked()),
+        (None, None) => Vec::new(),
+    };
+    changed_locks_problem(target.sheet, areas)
 }
 
 fn refused_by_ranges(

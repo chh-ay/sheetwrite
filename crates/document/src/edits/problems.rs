@@ -116,6 +116,26 @@ pub(super) fn locked_by_format_problem(
     })
 }
 
+/// `None` without such cells.
+pub(super) fn changed_locks_problem(sheet: &EditedSheet, areas: Vec<Area>) -> Option<RefusedCells> {
+    let reference = A1Reference::new(Some(&sheet.name), *areas.first()?);
+    let message = format!(
+        "The sheet {} is protected, so nobody can change whether {reference} is locked or hides \
+         its formula.",
+        sheet.name
+    );
+    let mut problem = Problem::new(ProblemCode::ProtectedSheet, message)
+        .with_hint("Take the protection off the sheet, or leave protection out of the style.")
+        .at(reference);
+
+    count_places(&mut problem, sheet, &areas);
+    Some(RefusedCells {
+        problem,
+        areas,
+        closer: Closer::ProtectedSheet,
+    })
+}
+
 pub(super) fn sheet_problem(sheet: &EditedSheet, action: SheetAction) -> Problem {
     let what = match action {
         SheetAction::FormatCells => "formatting cells",

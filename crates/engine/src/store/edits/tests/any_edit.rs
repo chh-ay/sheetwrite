@@ -98,9 +98,11 @@ impl Random {
                 }
             }
             "sortRows" => {
-                let last = self.below(6) + 2;
+                // On the protected sheet, the rows from 5 on are open.
+                let first = self.one_of(&["1", "5"]);
+                let last = self.below(6) + 6;
                 let key = r#"{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":true}"#;
-                format!(r#""target":"Data!A1:D{last}","keys":[{key}]"#)
+                format!(r#""target":"Data!A{first}:D{last}","keys":[{key}]"#)
             }
             _ => String::new(),
         };
