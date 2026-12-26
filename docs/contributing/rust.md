@@ -76,9 +76,8 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   code (the check lists the files over it) and may not pass 1,500. Tests live
   in a sibling `tests.rs` or `<module>_tests.rs`, and a test file may not pass
   1,000 lines. A module with two or more `x_*.rs` parts beside `x.rs` moves
-  into an `x/` folder, and each `pub use` re-exports one item, so `mod` and
-  `pub use` lists read one sorted item per line. The files that broke these
-  rules when they were adopted are listed in
+  into an `x/` folder. The files that broke these rules when they were adopted
+  are listed in
   `scripts/rust-shape-exceptions.json`. Its entries only shrink: `--update`
   lowers a ceiling or drops an entry, never adds or raises one, and a pull
   request never raises one by hand. A file may sit below its ceiling for a
@@ -86,6 +85,8 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   check lists such entries, and `--update` lowers them. Before adding code to
   a file over its cap, move an area out of it into its own module, in its own
   pull request.
+- **Exports.** Group what a module hands out in one `pub use` with braces, and
+  hand out only what a caller outside needs.
 
 The engine's exports are in `crates/wasm`, one file per topic. An export has a
 JavaScript name, its docs and the conversions, and calls `sheetwrite_engine`

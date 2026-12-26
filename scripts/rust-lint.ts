@@ -276,8 +276,6 @@ interface ShapeExceptions {
   inline_tests: Record<string, number>;
   /** `x.rs` files not yet moved into `x/`: their `x_*.rs` siblings. */
   flat_modules: Record<string, number>;
-  /** Files with `pub use` lists: the statements that name more than one item. */
-  grouped_reexports: Record<string, number>;
   /**
    * Files that throw to JavaScript from inside Rust. Clippy can't forbid it: the code that
    * `#[wasm_bindgen]` generates calls the same functions.
@@ -292,12 +290,9 @@ const SHAPE_FIXES: Record<ShapeRule, string> = {
   lines: "over its line cap; move code into its own module",
   inline_tests: "tests belong in a sibling tests.rs or <module>_tests.rs",
   flat_modules: "move x.rs and its x_*.rs files into x/",
-  grouped_reexports: "give each re-exported item its own `pub use` line",
   javascript_throws:
     "return `Result<_, JsError>` from the export; a throw inside Rust leaves its store borrowed, and every later call on it fails",
 };
-
-const GROUPED_REEXPORT = /^\s*pub(\([\w:]+\))?\s+use\s+[^;]*\{[^;}]*,[^;]*;/gm;
 
 interface ShapeFile {
   path: string;
@@ -365,7 +360,6 @@ function measure_shape(files: readonly ShapeFile[]): {
     lines: {},
     inline_tests: {},
     flat_modules: {},
-    grouped_reexports: {},
     javascript_throws: {},
   };
   const over_target: string[] = [];
@@ -378,8 +372,6 @@ function measure_shape(files: readonly ShapeFile[]): {
     if (size > cap) needed.lines[path] = size;
     if (!test_file && size > FILE_LINES_TARGET) over_target.push(`${path} (${size})`);
     if (!test_file && inline_test_modules > 0) needed.inline_tests[path] = inline_test_modules;
-    const grouped = text.match(GROUPED_REEXPORT)?.length ?? 0;
-    if (grouped > 0) needed.grouped_reexports[path] = grouped;
     const throws = countJavaScriptThrows(text);
     if (throws > 0) needed.javascript_throws[path] = throws;
     const stem = path.replace(/\.rs$/, "");
@@ -419,9 +411,9 @@ function compare_shape(
 
 /**
  * File and module shape: line caps for source and test files (source files
- * counted without their `#[cfg(test)]` code), tests in sibling files, a
- * folder for a module with two or more `x_*.rs` parts, and one item per
- * `pub use`. With `update`, lowers the exceptions to what is still needed.
+ * counted without their `#[cfg(test)]` code), tests in sibling files, and a
+ * folder for a module with two or more `x_*.rs` parts. With `update`, lowers
+ * the exceptions to what is still needed.
  */
 async function check_shape(update: boolean): Promise<void> {
   const { needed, over_target } = measure_shape(await read_crate_files());

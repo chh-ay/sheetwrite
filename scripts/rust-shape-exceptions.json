@@ -49,14 +49,5 @@
     "crates/history/src/touch.rs": 1
   },
   "flat_modules": {},
-  "grouped_reexports": {
-    "crates/engine/src/eval/analysis/mod.rs": 1,
-    "crates/engine/src/eval/mod.rs": 6,
-    "crates/engine/src/lib.rs": 6,
-    "crates/engine/src/pivot.rs": 2,
-    "crates/engine/src/store.rs": 1,
-    "crates/queries/src/lib.rs": 4,
-    "crates/queries/src/power_query.rs": 2
-  },
   "javascript_throws": {}
 }
