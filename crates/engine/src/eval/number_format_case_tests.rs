@@ -1,7 +1,7 @@
 //! TEXT against the recorded number formats in
 //! `test/fixtures/number-format-cases.json`.
 
-use super::number_format::general_in_places;
+use super::number_format::{format_number, general_in_places, section_color};
 use super::value::format_basic_text;
 use crate::types::Value;
 use sheetwrite_base::format_code::NumberForm;
@@ -69,6 +69,28 @@ fn text_matches_the_shared_cases() {
         rows.len(),
         failures.join("\n")
     );
+}
+
+/// A code comes from a file or a cell. Each of these took the square of its length or more, and 4,000
+/// each of `/` and `[s]` took 8.6 seconds. At the length here, that is minutes at least.
+#[test]
+fn a_long_code_takes_time_in_proportion_to_its_length() {
+    const REPEATS: usize = 100_000;
+    for (first, second) in [
+        ("[", "0"),
+        (",", "0"),
+        ("/", "0"),
+        ("x", "E+"),
+        ("x", "/7"),
+        ("/", "s"),
+        ("/", "[s]"),
+        ("[h]", "[s]"),
+    ] {
+        let code = first.repeat(REPEATS) + &second.repeat(REPEATS);
+        // What it shows is no question here, only that it ends.
+        drop(format_number(1234.5, &code));
+        assert_eq!(section_color(1234.5, &code), 0);
+    }
 }
 
 #[test]

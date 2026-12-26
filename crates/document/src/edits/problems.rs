@@ -275,7 +275,8 @@ pub fn steps_lost(reason: ChangeRefusal) -> Problem {
 }
 
 /// Why the workbook can't make changes that a plan gave.
-pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
+#[must_use]
+pub fn change_problem(refusal: ChangeRefusal) -> Problem {
     match refusal {
         ChangeRefusal::NoRoom(no_room) => no_room_problem(no_room),
         ChangeRefusal::NotLoaded(cells) => {
