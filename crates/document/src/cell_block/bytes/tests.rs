@@ -2,7 +2,7 @@ use sheetwrite_base::CellError;
 
 use super::*;
 use crate::cell_block::builder::{BlockParts, CellBlockBuilder, CellSource, NewFormula};
-use crate::cell_block::{BlockCell, CellOffset};
+use crate::cell_block::BlockCell;
 
 struct Random(u64);
 
@@ -243,11 +243,57 @@ fn each_error_has_a_fixed_number_in_the_bytes() {
 
     let bytes = builder.finish().to_bytes();
 
-    let kinds = 21..32;
-    let numbers = 36..36 + 11 * 8;
-    let expected: Vec<u8> = (0..11_u64).flat_map(u64::to_le_bytes).collect();
-    assert_eq!(bytes[kinds], [4; 11]);
-    assert_eq!(bytes[numbers], expected);
+    // All kinds are 4, so that is one entry behind its header.
+    let expected: Vec<u8> = (0..11_u32).flat_map(u32::to_le_bytes).collect();
+    assert_eq!(bytes[21], 4);
+    assert_eq!(bytes[26..26 + 11 * 4], expected);
+}
+
+/// The file is written by hand, so that writer and reader can't change together.
+#[test]
+fn the_layout_of_version_1_stays() {
+    let example: Vec<u8> = include_str!("version-1.hex")
+        .lines()
+        .flat_map(|line| line.split('#').next().unwrap().split_whitespace())
+        .map(|byte| u8::from_str_radix(byte, 16).unwrap())
+        .collect();
+
+    let size = BlockSize::new(3, 2).unwrap();
+    let mut builder = CellBlockBuilder::new(size, BlockParts::ContentAndStyles).unwrap();
+    let text = builder.add_text("Zoë").unwrap();
+    let new = NewFormula {
+        text: builder.add_text("=A1").unwrap(),
+        held_spill: None,
+        saved: None,
+    };
+    let formula = builder.add_formula(new).unwrap();
+    let cells = [
+        CellSource::Number(1.5),
+        CellSource::Text(text),
+        CellSource::Blank,
+        CellSource::Bool(true),
+        CellSource::Formula(formula),
+        CellSource::Error(CellError::Ref),
+    ];
+    for (at, source) in offsets(size).zip(cells) {
+        builder.set_content(at, source).unwrap();
+        builder.set_style(at, 7).unwrap();
+    }
+    let block = builder.finish();
+
+    assert_eq!(block.to_bytes(), example);
+    let read = CellBlock::from_bytes(&example, 6).unwrap();
+    assert_eq!(all_a_reader_sees(&read), all_a_reader_sees(&block));
+}
+
+#[test]
+fn a_false_count_of_texts_reserves_nothing() {
+    let block = CellBlockBuilder::new(BlockSize::new(1, 1).unwrap(), BlockParts::Content).unwrap();
+    let mut bytes = block.finish().to_bytes();
+    // Behind the head, the kind of the one cell and the length of all texts.
+    bytes[30..34].copy_from_slice(&u32::MAX.to_le_bytes());
+
+    assert_eq!(read_error(&bytes, 1), Some(ReadError::Damaged));
 }
 
 #[test]

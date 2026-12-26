@@ -1,0 +1,15 @@
+# A block of 3 rows and 2 columns, version 1. Down the columns it holds 1.5, "Zoë",
+# nothing, true, =A1 and #REF!, and all cells have the style 7. Rust and JavaScript have
+# to write these bytes for it, and every later version has to read them.
+53 57 43 42  # tag
+01 00 00 00  # version
+03 00 00 00 02 00 00 00  # rows, columns
+03  # content and styles
+0d 00 00 00 01 02 00 03 08 04  # kinds
+02 00 00 00 00 00 00 00 00 00 f8 3f  # numbers: one, repeated
+09 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 01 00 00 00  # indexes: text 0, true, formula 0, error 1
+07 00 00 00 5a 6f c3 ab 3d 41 31  # all texts
+02 00 00 00 05 00 00 00 04 00 00 00 03 00 00 00  # how long each of the two is
+01 00 00 00 02 00 00 00 01 00 00 00  # formulas: text 1
+00 00 00 00  # formulas with a saved result or a held spill
+0c 00 00 00 07 00 00 00  # styles: 7, repeated

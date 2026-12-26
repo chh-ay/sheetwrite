@@ -31,7 +31,7 @@ fn write(workbook: &mut Workbook, target: &str, values: &str) -> EditResult {
 }
 
 fn make(workbook: &mut Workbook, edit: &str) -> EditResult {
-    let edits = edits_from_json(&format!("[{edit}]")).unwrap();
+    let edits = edits_from_json(&format!("[{edit}]"), Vec::new()).unwrap();
     let result = workbook.edit(edits, &EditOptions::default());
     assert_eq!(result.status, EditStatus::Changed, "{result:?}");
     result
@@ -44,7 +44,7 @@ fn complete(workbook: &mut Workbook, first: &EditResult, cell: &str) -> EditResu
         completes: Some(first.local_revision),
         ..EditOptions::default()
     };
-    workbook.edit(edits_from_json(&edits).unwrap(), &options)
+    workbook.edit(edits_from_json(&edits, Vec::new()).unwrap(), &options)
 }
 
 /// Somebody else's edit, which no lock stops.
@@ -375,7 +375,10 @@ fn rows_are_sorted_back_although_an_array_fills_them_now() {
         r#"[{{"action":"writeCells","target":"Data!B1","values":[[{{"formula":"=SEQUENCE(1,ROW())"}}]]}},{}]"#,
         SORT_DOWN.replace("A1:B2", "A1:C2")
     );
-    let made = workbook.edit(edits_from_json(&edits).unwrap(), &EditOptions::default());
+    let made = workbook.edit(
+        edits_from_json(&edits, Vec::new()).unwrap(),
+        &EditOptions::default(),
+    );
     assert_eq!(made.status, EditStatus::Changed, "{made:?}");
 
     let undone = workbook.undo(&UndoOptions::default());
@@ -392,7 +395,10 @@ fn cells_that_were_cleared_beside_a_sort_ask_their_locks() {
         r#"[{{"action":"clearCells","target":"Data!B1"}},{}]"#,
         SORT_DOWN.replace("A1:B2", "A1:A2")
     );
-    let made = workbook.edit(edits_from_json(&edits).unwrap(), &EditOptions::default());
+    let made = workbook.edit(
+        edits_from_json(&edits, Vec::new()).unwrap(),
+        &EditOptions::default(),
+    );
     assert_eq!(made.status, EditStatus::Changed, "{made:?}");
     protect(&mut workbook, r#"{"id":"r1","areas":["B1"]}"#);
 
@@ -585,7 +591,10 @@ fn cells_that_were_written_before_a_sort_ask_their_locks() {
     write(&mut workbook, "Data!B2", r#"[["x"]]"#);
     let edits =
         format!(r#"[{{"action":"writeCells","target":"Data!A2","values":[[9]]}},{SORT_DOWN}]"#);
-    let made = workbook.edit(edits_from_json(&edits).unwrap(), &EditOptions::default());
+    let made = workbook.edit(
+        edits_from_json(&edits, Vec::new()).unwrap(),
+        &EditOptions::default(),
+    );
     assert_eq!(made.status, EditStatus::Changed, "{made:?}");
     protect(
         &mut workbook,
@@ -616,7 +625,7 @@ fn the_oldest_steps_go_when_there_are_more_than_200() {
 }
 
 fn insert_row_with(workbook: &mut Workbook, options: &EditOptions) {
-    let edits = edits_from_json(&format!("[{INSERT_ROW_1}]")).unwrap();
+    let edits = edits_from_json(&format!("[{INSERT_ROW_1}]"), Vec::new()).unwrap();
     let result = workbook.edit(edits, options);
     assert_eq!(result.status, EditStatus::Changed, "{result:?}");
 }

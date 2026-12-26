@@ -152,7 +152,7 @@ pub(crate) type ReadEntries<T> = Vec<Result<T, RecordError>>;
 pub(crate) fn entries_from_json<T>(
     text: &str,
     count_max: usize,
-    read: impl Fn(&mut Input<'_, '_>) -> T,
+    mut read: impl FnMut(&mut Input<'_, '_>) -> T,
 ) -> Result<ReadEntries<T>, RecordError> {
     let mut list = JsonReader::new(text.as_bytes());
     if list.skip().and_then(|()| list.end()).is_err() {

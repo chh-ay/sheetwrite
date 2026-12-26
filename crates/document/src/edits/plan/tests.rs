@@ -406,7 +406,7 @@ fn one_value_is_stored_once_for_all_its_cells() {
             options: &options,
             list: &mut list,
         };
-        for edit in edits_from_json(&edits).unwrap() {
+        for edit in edits_from_json(&edits, Vec::new()).unwrap() {
             planner.plan(0, edit);
         }
         let Change::Cells { block, .. } = list.changes[0].change() else {

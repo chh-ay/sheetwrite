@@ -247,6 +247,8 @@ pub use edits::edit::FillKind;
 pub use edits::edit::FillLists;
 pub use edits::edit::FillRule;
 pub use edits::edit::InsertShift;
+pub use edits::received_block::BlockRefusal;
+pub use edits::received_block::ReceivedBlock;
 pub use edits::result::EditResult;
 pub use edits::result::EditStatus;
 pub use edits::result::NewPlace;
