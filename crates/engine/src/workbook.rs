@@ -157,8 +157,8 @@ impl Workbook {
         steps.make(changes.into_iter().map(AllowedChange::confirmed).collect())?;
         steps.finish()?;
 
-        let theirs = Finished::WithoutStep(theirs);
-        let lost = self.steps.take_in(theirs, &self.store.object_formulas());
+        let finished = Finished::WithoutStep(theirs);
+        let lost = self.steps.take_in(finished, &self.store.object_formulas());
         Ok(lost.map(steps_lost))
     }
 

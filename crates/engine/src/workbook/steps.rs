@@ -52,6 +52,7 @@ impl Steps {
             }
             Finished::RestOfNewest(rest) => {
                 let lost = go_past(&mut self.redo, rest.what_stays(), formulas);
+
                 if let Some(mut newest) = self.take(Direction::Undo) {
                     newest.join(rest);
                     self.put(Direction::Undo, newest);
@@ -62,6 +63,7 @@ impl Steps {
                 let lost_redo = go_past(&mut self.redo, done.clone(), formulas);
                 let lost_undo = go_past(&mut self.undo, done, formulas);
                 self.count_bytes();
+
                 lost_undo.or(lost_redo)
             }
         }

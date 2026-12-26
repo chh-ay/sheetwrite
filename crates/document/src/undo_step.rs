@@ -441,65 +441,74 @@ impl Theirs {
         Ok(left)
     }
 
-    /// A whole object in cells that the move removes or pastes over.
-    fn object_wiped_by(&self, moved: &MoveChange) -> Option<&SheetArea> {
-        let (sheet, wiped, taken_along) = match moved {
-            MoveChange::Shift {
-                sheet,
-                shift: Shift::Lines(LineShift::Remove(lines)),
-            } => (sheet, cells_of_lines(*lines)?, None),
-            MoveChange::Shift {
-                sheet,
-                shift: Shift::Part(part),
-            } => {
-                let LineShift::Remove(lines) = part.shift() else {
-                    return None;
-                };
-                let across = cells_of_lines(part.across())?;
-                (sheet, cells_of_lines(lines)?.intersection(across)?, None)
-            }
-            MoveChange::Shift {
-                sheet,
-                shift: Shift::Cut(cut),
-            } => (sheet, cut.target(), Some(cut.source())),
-            MoveChange::CutToSheet { target, cut, .. } => (target, cut.target(), None),
-            MoveChange::Shift {
-                shift: Shift::Lines(LineShift::Insert(_) | LineShift::Move(_)),
-                ..
-            }
-            | MoveChange::Permute(_) => return None,
-        };
-
-        self.objects.iter().find(|own| {
-            own.sheet_id == *sheet
-                && wiped.covers(own.area)
-                && taken_along.is_none_or(|source: Area| !source.covers(own.area))
-        })
-    }
-
     /// Somebody else's cell or whole object isn't removed, and what they wrote into cut or
     /// pushed cells isn't moved. A sort takes their cells along with the rows that they
     /// wrote to.
     fn held_by(&self, moved: &MoveChange) -> Option<SheetArea> {
-        if let Some(object) = self.object_wiped_by(moved) {
-            return Some(object.clone());
+        let wiped = cells_wiped_by(moved);
+        if let Some(cells) = &wiped {
+            let mut objects = self.objects.iter();
+            if let Some(object) = objects.find(|object| cells.has_all_of(object)) {
+                return Some(object.clone());
+            }
         }
 
-        let taken = match moved {
-            MoveChange::Shift {
-                sheet,
-                shift: Shift::Lines(LineShift::Remove(lines)),
-            } => vec![on_sheet(sheet, cells_of_lines(*lines)?)],
+        let moved_cells = match moved {
             MoveChange::Permute(_) => Vec::new(),
-            // Empty for lines that are inserted or moved.
+            // Empty for whole lines.
             MoveChange::Shift { .. } | MoveChange::CutToSheet { .. } => moved.moved_areas(),
         };
-
-        taken.iter().find_map(|cells| {
-            let area = self.cells.among(cells).next()?;
-            Some(on_sheet(&cells.sheet_id, area))
-        })
+        let wiped_cells = wiped.map(|own| own.cells);
+        wiped_cells
+            .into_iter()
+            .chain(moved_cells)
+            .find_map(|cells| {
+                let area = self.cells.among(&cells).next()?;
+                Some(on_sheet(&cells.sheet_id, area))
+            })
     }
+}
+
+/// What is in these cells before a move is gone after it.
+struct WipedCells {
+    cells: SheetArea,
+    /// A cut takes along what is in its source, also where that overlaps its target.
+    taken_along: Option<Area>,
+}
+
+impl WipedCells {
+    fn has_all_of(&self, object: &SheetArea) -> bool {
+        object.sheet_id == self.cells.sheet_id
+            && self.cells.area.covers(object.area)
+            && self
+                .taken_along
+                .is_none_or(|source| !source.covers(object.area))
+    }
+}
+
+/// Each kind of move has to say here what it removes or pastes over.
+fn cells_wiped_by(moved: &MoveChange) -> Option<WipedCells> {
+    let (sheet, area, taken_along) = match moved {
+        MoveChange::Shift { sheet, shift } => match shift {
+            Shift::Lines(LineShift::Remove(lines)) => (sheet, cells_of_lines(*lines)?, None),
+            Shift::Part(part) => match part.shift() {
+                LineShift::Remove(lines) => {
+                    let across = cells_of_lines(part.across())?;
+                    (sheet, cells_of_lines(lines)?.intersection(across)?, None)
+                }
+                LineShift::Insert(_) | LineShift::Move(_) => return None,
+            },
+            Shift::Cut(cut) => (sheet, cut.target(), Some(cut.source())),
+            Shift::Lines(LineShift::Insert(_) | LineShift::Move(_)) => return None,
+        },
+        MoveChange::CutToSheet { target, cut, .. } => (target, cut.target(), None),
+        MoveChange::Permute(_) => return None,
+    };
+
+    Some(WipedCells {
+        cells: on_sheet(sheet, area),
+        taken_along,
+    })
 }
 
 /// What is left of the part once `passing` was made before it. More than one when somebody has
