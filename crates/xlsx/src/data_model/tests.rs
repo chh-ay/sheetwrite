@@ -42,10 +42,6 @@ fn stored_table() -> Files {
     names.into_iter().map(read).collect()
 }
 
-fn utf16(text: &str) -> Vec<u8> {
-    text.encode_utf16().flat_map(u16::to_le_bytes).collect()
-}
-
 fn part_of(files: &Files) -> Vec<u8> {
     let file = |(name, content): &(String, Vec<u8>)| NewFile {
         path: format!(r"db.0.db\Sales.0.dim\{name}"),

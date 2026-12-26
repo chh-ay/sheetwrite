@@ -5,10 +5,19 @@ mod backup;
 mod backup_writer;
 pub(crate) mod definitions;
 mod dictionary;
+mod hierarchy_members;
 mod lz77;
+mod model_writer;
+pub(crate) mod new_model;
 mod packing;
 mod segments;
+mod server_objects;
+mod source_cipher;
+mod store_words;
+mod table_files;
+mod table_objects;
 mod table_store;
+mod table_store_writer;
 #[cfg(test)]
 mod tests;
 

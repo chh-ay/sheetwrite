@@ -11,6 +11,8 @@ publish = false
 name = "sheetwrite_xlsx"
 
 [dependencies]
+# The connection texts of a data model are encrypted with Triple DES.
+des = { version = "0.9", default-features = false }
 # Pure Rust without `unsafe`, and a third of the WebAssembly size of `flate2` on `zlib-rs`.
 miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 rustc-hash = "2.1.5"

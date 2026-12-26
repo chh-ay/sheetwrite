@@ -9,10 +9,10 @@ use sheetwrite_base::number_conversion::{
 };
 use sheetwrite_document::{PackedColumn, PackedValues, StoredColumnType};
 
-const BLANK_ID: i32 = 2;
+pub(super) const BLANK_ID: i32 = 2;
 /// The value of a run whose rows are among the packed ones.
 const PACKED_RUN: i32 = -1;
-const SEGMENT_ROWS: usize = 1_048_576;
+pub(super) const SEGMENT_ROWS: usize = 1_048_576;
 /// Excel reserves so many words for the runs of a segment.
 const RUN_WORDS: usize = 16;
 const BIT_WIDTHS: [u32; 14] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 16, 21, 32];
@@ -54,6 +54,10 @@ impl<'c> NewColumn<'c> {
         let numbers = match column.values() {
             PackedValues::Texts(texts) => {
                 return Self::with_values(ids, NewValues::Texts(texts));
+            }
+            // A column of blanks has no values that say its type.
+            PackedValues::Numbers(_) if column.column_type() == StoredColumnType::Text => {
+                return Self::with_values(ids, NewValues::Texts(&[]));
             }
             PackedValues::Numbers(numbers) => Cow::Borrowed(&**numbers),
             PackedValues::Scaled { base, magnitude } => {
@@ -120,6 +124,23 @@ impl NewValues<'_> {
         }
     }
 
+    /// The number of its kind in a dictionary, and in the store of its table.
+    pub(super) const fn dictionary_number(&self) -> i8 {
+        match self {
+            Self::Longs(_) => 0,
+            Self::Reals(_) => 1,
+            Self::Texts(_) => 2,
+        }
+    }
+
+    pub(super) const fn dictionary_class(&self) -> &'static str {
+        match self {
+            Self::Longs(_) => "XMHashDataDictionary<XM_Long>",
+            Self::Reals(_) => "XMHashDataDictionary<XM_Real>",
+            Self::Texts(_) => "XMHashDataDictionary<XM_String>",
+        }
+    }
+
     pub(super) fn fit_in_32_bits(&self) -> bool {
         let range = f64::from(i32::MIN)..=f64::from(i32::MAX);
         match self {
@@ -142,11 +163,12 @@ fn renumbered(ids: &[i32], used: &[i32]) -> Vec<i32> {
     ids.iter().map(new_id).collect()
 }
 
-fn id_of(place: usize) -> i32 {
+/// The id of the value at `place`.
+pub(super) fn id_of(place: usize) -> i32 {
     PackedColumn::FIRST_ID + u32_from_usize(place).cast_signed()
 }
 
-const fn index_of(id: i32) -> usize {
+pub(super) const fn index_of(id: i32) -> usize {
     usize_from_u32(id.cast_unsigned())
 }
 
@@ -271,6 +293,11 @@ impl OrderLayout {
         }
     }
 
+    pub(super) fn segment_sizes(self) -> impl Iterator<Item = usize> {
+        let starts = (0..self.record_count).step_by(self.records_per_segment);
+        starts.map(move |start| self.records_per_segment.min(self.record_count - start))
+    }
+
     fn file(self, records: &[i32]) -> Vec<u8> {
         let mut file = Vec::new();
         for segment in records.chunks(self.records_per_segment) {
@@ -311,9 +338,6 @@ pub(super) fn members_file(values: &[i32], first: i32) -> Vec<u8> {
     file
 }
 
-const LONGS: i32 = 0;
-const REALS: i32 = 1;
-const TEXTS: i32 = 2;
 const HASH_BIN_BYTES: i32 = 64;
 const PAGE_BEGIN: u32 = 0xAABB_CCDD;
 const PAGE_END: u32 = 0xABCD_ABCD;
@@ -321,11 +345,14 @@ const PAGE_END: u32 = 0xABCD_ABCD;
 pub(super) fn dictionary_file(values: &NewValues<'_>) -> Vec<u8> {
     let mut file = Vec::new();
     match values {
-        NewValues::Texts(texts) => push_texts(&mut file, texts),
+        NewValues::Texts(texts) => {
+            push_dictionary_head(&mut file, values, 8);
+            push_texts(&mut file, texts);
+        }
 
         NewValues::Longs(numbers) => {
             let is_narrow = values.fit_in_32_bits();
-            push_dictionary_head(&mut file, LONGS, if is_narrow { 8 } else { 16 });
+            push_dictionary_head(&mut file, values, if is_narrow { 8 } else { 16 });
             push_size(&mut file, numbers.len());
             push_i32(&mut file, if is_narrow { 4 } else { 8 });
             for number in &**numbers {
@@ -335,7 +362,7 @@ pub(super) fn dictionary_file(values: &NewValues<'_>) -> Vec<u8> {
         }
 
         NewValues::Reals(numbers) => {
-            push_dictionary_head(&mut file, REALS, 16);
+            push_dictionary_head(&mut file, values, 16);
             push_size(&mut file, numbers.len());
             push_i32(&mut file, 8);
             for number in &**numbers {
@@ -356,9 +383,10 @@ const fn whole(number: f64) -> i64 {
 }
 
 /// A dictionary can have a table of hashes, which Excel makes itself if there is none.
-fn push_dictionary_head(file: &mut Vec<u8>, kind: i32, entry_bytes: i32) {
-    push_i32(file, kind);
-    push_i32(file, if kind == TEXTS { 1 } else { -1 });
+fn push_dictionary_head(file: &mut Vec<u8>, values: &NewValues<'_>, entry_bytes: i32) {
+    let is_text = matches!(values, NewValues::Texts(_));
+    push_i32(file, i32::from(values.dictionary_number()));
+    push_i32(file, if is_text { 1 } else { -1 });
     push_i32(file, entry_bytes);
     push_i32(file, HASH_BIN_BYTES);
     push_i32(file, (HASH_BIN_BYTES - 12).div_euclid(entry_bytes));
@@ -366,8 +394,6 @@ fn push_dictionary_head(file: &mut Vec<u8>, kind: i32, entry_bytes: i32) {
 }
 
 fn push_texts(file: &mut Vec<u8>, texts: &[Rc<str>]) {
-    push_dictionary_head(file, TEXTS, 8);
-
     // Each ends with a 0. A handle is the place of its first unit, and the page.
     let mut units = Vec::new();
     let mut handles = Vec::with_capacity(texts.len());

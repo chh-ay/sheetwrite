@@ -1,0 +1,491 @@
+//! Writes the definitions of a model as the objects of an Analysis Services server ([MS-XLDM] 2.2,
+//! [MS-SSAS]): the database, its cube, its measures and where its queries come from. The tables are
+//! in `table_objects`.
+
+use super::new_model::{PivotMeasure, PlacedModel, PlacedTable, Summary, TableQuery};
+use super::table_objects::write_all_hierarchies;
+use crate::xml::writer::{Element, OpenTag};
+
+const NAMESPACES: &str = concat!(
+    r#" xmlns="http://schemas.microsoft.com/analysisservices/2003/engine""#,
+    r#" xmlns:ddl2="http://schemas.microsoft.com/analysisservices/2003/engine/2""#,
+    r#" xmlns:ddl200="http://schemas.microsoft.com/analysisservices/2010/engine/200""#,
+    r#" xmlns:ddl200_200="http://schemas.microsoft.com/analysisservices/2010/engine/200/200""#,
+    r#" xmlns:ddl300="http://schemas.microsoft.com/analysisservices/2011/engine/300""#,
+    r#" xmlns:ddl300_300="http://schemas.microsoft.com/analysisservices/2011/engine/300/300""#,
+    r#" xmlns:ddl400="http://schemas.microsoft.com/analysisservices/2012/engine/400""#,
+    r#" xmlns:xsd="http://www.w3.org/2001/XMLSchema""#,
+    r#" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance""#,
+);
+const SCHEMA_NAMESPACES: &str = concat!(
+    r#" xmlns="" xmlns:xs="http://www.w3.org/2001/XMLSchema""#,
+    r#" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata""#,
+    r#" xmlns:msprop="urn:schemas-microsoft-com:xml-msprop""#,
+);
+
+/// It never changes, so equal models are equal files.
+pub(super) const TIME: &str = "2026-01-01T00:00:00";
+pub(super) const NO_BINDING_CHANGE: &str =
+    "<LastBindingChange>1601-01-01T00:00:00</LastBindingChange>";
+pub(super) const IN_MEMORY: &str = r#"<StorageMode valuens="ddl200_200">InMemory</StorageMode>"#;
+pub(super) const NO_CACHING: &str = concat!(
+    "<ProactiveCaching><SilenceInterval>-PT1S</SilenceInterval><Latency>-PT1S</Latency>",
+    "<SilenceOverrideInterval>-PT1S</SilenceOverrideInterval>",
+    "<ForceRebuildInterval>-PT1S</ForceRebuildInterval><Enabled>false</Enabled>",
+    "<AggregationStorage>Regular</AggregationStorage><OnlineMode>Immediate</OnlineMode>",
+    r#"<Source xsi:type="ProactiveCachingInheritedBinding">"#,
+    "<NotificationTechnique>Client</NotificationTechnique></Source></ProactiveCaching>",
+);
+/// In a model with a query, the cube and the tables of queries name the view that lists them.
+pub(super) const IN_VIEW: &str = concat!(
+    r#"<Source xsi:type="DataSourceViewBinding">"#,
+    "<DataSourceViewID>Sandbox</DataSourceViewID></Source>",
+);
+
+/// The definition of one object: what all of them have.
+pub(super) struct ServerObject<'a> {
+    pub(super) element: &'static str,
+    pub(super) object_type: Option<&'static str>,
+    /// The ids of the objects around it, outermost first.
+    pub(super) parents: &'a [(&'static str, &'a str)],
+    pub(super) id: &'a str,
+    pub(super) name: &'a str,
+    pub(super) version: u32,
+    pub(super) object_id: &'a str,
+    pub(super) ordinal: usize,
+    pub(super) data_files: &'a str,
+}
+
+impl ServerObject<'_> {
+    pub(super) fn xml(&self, write_rest: impl FnOnce(&mut Element<'_>)) -> Vec<u8> {
+        let mut xml = String::new();
+        let mut load = OpenTag::new(&mut xml, "Load")
+            .attribute_piece(NAMESPACES)
+            .content();
+        if !self.parents.is_empty() {
+            let mut parents = load.child("ParentObject").content();
+            for (name, id) in self.parents {
+                parents.child(name).text(*id);
+            }
+        }
+
+        let mut definition = load.child("ObjectDefinition").content();
+        let mut object = definition
+            .child(self.element)
+            .optional_attribute("xsi:type", self.object_type)
+            .content();
+        object.child("Name").text(self.name);
+        object.child("ID").text(self.id);
+        object.child("CreatedTimestamp").text(TIME);
+        object.child("LastSchemaUpdate").text(TIME);
+        object.child("ObjectVersion").text(self.version);
+        object.child("ObjectID").text(self.object_id);
+        object.child("Ordinal").text(self.ordinal);
+        object.fixed("<PersistLocation>0</PersistLocation><System>false</System>");
+        object.child("DataFileList").text(self.data_files);
+        object.fixed("<Description/>");
+        write_rest(&mut object);
+
+        object.end();
+        definition.end();
+        load.end();
+        xml.into_bytes()
+    }
+}
+
+/// Remarks that Excel reads, each a name and a value.
+pub(super) fn write_annotations(object: &mut Element<'_>, annotations: &[(&str, &str)]) {
+    let mut list = object.child("Annotations").content();
+    for (name, value) in annotations {
+        let mut annotation = list.child("Annotation").content();
+        annotation.child("Name").text(*name);
+        annotation.child("Value").text(*value);
+    }
+}
+
+pub(super) fn database_xml(model: &PlacedModel<'_>, object_id: &str) -> Vec<u8> {
+    let database = ServerObject {
+        element: "Database",
+        object_type: None,
+        parents: &[],
+        id: model.id,
+        name: "Microsoft_SQLServer_AnalysisServices",
+        version: 0,
+        object_id,
+        ordinal: 0,
+        data_files: "0.CryptKey.bin",
+    };
+
+    database.xml(|object| {
+        write_annotations(object, &[("ClientCompatibilityLevel", "300")]);
+        object.child("LastProcessed").text(TIME);
+        // The password is empty, encrypted with the model's key.
+        object.fixed(concat!(
+            "<AggregationPrefix/><Language>1033</Language><Collation/>",
+            "<ddl400:DefaultCollationVersion>100</ddl400:DefaultCollationVersion>",
+            "<Visible>true</Visible><MasterDataSourceID/>",
+            "<ProcessingPriority>0</ProcessingPriority>",
+            "<ddl200_200:StorageEngineUsed>InMemory</ddl200_200:StorageEngineUsed>",
+            "<ddl200:CompatibilityLevel>1103</ddl200:CompatibilityLevel><Translations/>",
+            "<DataSourceImpersonationInfo><ImpersonationMode>Default</ImpersonationMode>",
+            "<Account/><Password>CAAAAAEAAIg6GAvzEtkB+jTzJBzOVRPc \n</Password>",
+            "</DataSourceImpersonationInfo><DataVersion>0</DataVersion>",
+        ));
+    })
+}
+
+pub(super) fn cube_xml(model: &PlacedModel<'_>, object_id: &str) -> Vec<u8> {
+    let cube = ServerObject {
+        element: "Cube",
+        object_type: None,
+        parents: &[("DatabaseID", model.id)],
+        id: "Model",
+        name: "Model",
+        version: 0,
+        object_id,
+        ordinal: 0,
+        data_files: "",
+    };
+    cube.xml(|object| {
+        write_annotations(object, &[("DefaultMeasure", "__No measures defined")]);
+        object.fixed(concat!(
+            "<LastProcessed>1699-12-31T00:00:00</LastProcessed><Language>1033</Language>",
+            "<Collation/><DefaultMeasure/><Visible>true</Visible><AggregationPrefix/>",
+        ));
+        object.fixed(IN_MEMORY);
+        object.fixed(concat!(
+            "<ProcessingMode>Regular</ProcessingMode><ProcessingPriority>0</ProcessingPriority>",
+            "<ScriptCacheProcessingMode>Regular</ScriptCacheProcessingMode>",
+            "<ScriptErrorHandlingMode>IgnoreNone</ScriptErrorHandlingMode><StorageLocation/>",
+            "<EstimatedRows>0</EstimatedRows>",
+        ));
+        if model.tables.iter().any(|table| table.query.is_some()) {
+            object.fixed(IN_VIEW);
+        }
+        object.fixed(NO_CACHING);
+        object.fixed("<Translations/>");
+
+        let mut dimensions = object.child("Dimensions").content();
+        for table in &model.tables {
+            write_cube_dimension(&mut dimensions, table);
+        }
+        dimensions.end();
+
+        object.fixed(concat!(
+            "<Kpis/><Actions/><StructureVersion>0</StructureVersion>",
+            "<DataVersion>-1</DataVersion><CalcVersion>0</CalcVersion>",
+        ));
+        object.fixed(NO_BINDING_CHANGE);
+        object.child("LastUpdate").text(TIME);
+        let tables = model.tables.iter();
+        let files: Vec<_> = tables
+            .map(|table| format!("{}.0.det.xml", table.name))
+            .collect();
+        object
+            .child("MeasureGroupFileList")
+            .text(files.join(";").as_str());
+        object.fixed(concat!(
+            "<PerspectiveFileList/><AssemblyFileList>MdxScript.0.scr.xml</AssemblyFileList>",
+            "<PermissionFileList/>",
+        ));
+    })
+}
+
+/// People see every column but the one that numbers the rows.
+fn write_cube_dimension(dimensions: &mut Element<'_>, table: &PlacedTable<'_>) {
+    let mut dimension = dimensions.child("Dimension").content();
+    for name in ["ID", "Name", "DimensionID"] {
+        dimension.child(name).text(table.name);
+    }
+    dimension.fixed(concat!(
+        "<Visible>true</Visible>",
+        "<HierarchyUniqueNameStyle>IncludeDimensionName</HierarchyUniqueNameStyle>",
+        "<MemberUniqueNameStyle>Native</MemberUniqueNameStyle>",
+        "<AllMemberAggregationUsage>Default</AllMemberAggregationUsage><Translations/>",
+    ));
+
+    let mut attributes = dimension.child("Attributes").content();
+    let columns = table.columns.iter().map(|column| (column.name, "true"));
+    for (name, is_visible) in columns.chain([(table.row_number(), "false")]) {
+        let mut attribute = attributes.child("Attribute").content();
+        attribute.child("AttributeID").text(name);
+        attribute.fixed(concat!(
+            "<AggregationUsage>Default</AggregationUsage>",
+            "<AttributeHierarchyEnabled>true</AttributeHierarchyEnabled>",
+        ));
+        attribute
+            .child("AttributeHierarchyVisible")
+            .text(is_visible);
+        attribute.fixed(concat!(
+            "<AttributeHierarchyOptimizedState>FullyOptimized",
+            "</AttributeHierarchyOptimizedState>",
+        ));
+    }
+    attributes.end();
+
+    write_all_hierarchies(&mut dimension, table, |list, hierarchy| {
+        let mut element = list.child("Hierarchy").content();
+        element.child("HierarchyID").text(hierarchy.name);
+        element.fixed(concat!(
+            "<Enabled>true</Enabled><Visible>true</Visible>",
+            "<OptimizedState>FullyOptimized</OptimizedState>",
+        ));
+    });
+}
+
+/// The measures, as the statements that make them.
+pub(super) fn script_xml(model: &PlacedModel<'_>, object_id: &str) -> Vec<u8> {
+    let script = ServerObject {
+        element: "MdxScript",
+        object_type: None,
+        parents: &[("DatabaseID", model.id), ("CubeID", "Model")],
+        id: "MdxScript",
+        name: "MdxScript",
+        version: 0,
+        object_id,
+        ordinal: 0,
+        data_files: "",
+    };
+    script.xml(|object| {
+        object.fixed("<DefaultScript>true</DefaultScript>");
+        let mut commands = object.child("Commands").content();
+        commands.fixed(concat!(
+            "<Command><Text>CALCULATE; \n",
+            "CREATE MEMBER CURRENTCUBE.Measures.[__No measures defined] AS 1, VISIBLE = 0; \n",
+            "ALTER CUBE CURRENTCUBE UPDATE DIMENSION Measures, ",
+            "Default_Member = [__No measures defined]; </Text></Command>",
+        ));
+        for measure in model.measures {
+            write_measure(
+                &mut commands,
+                &measure.table,
+                &measure.name,
+                &measure.formula,
+            );
+        }
+        for measure in model.pivot_measures {
+            write_pivot_measure(&mut commands, measure);
+        }
+        commands.end();
+
+        write_measure_properties(object, model);
+    })
+}
+
+fn write_measure(commands: &mut Element<'_>, table: &str, name: &str, formula: &str) {
+    let line = "-".repeat(58);
+    let place = format!("{}{}", dax_table(table), dax_column(name));
+    let mut command = commands.child("Command").content();
+    command.child("Text").text(
+        format!(
+            "{line}\n-- PowerPivot measures command (do not modify manually) --\n{line}\n\n\n\
+             CREATE MEASURE {place}={formula};\n"
+        )
+        .as_str(),
+    );
+    write_annotations(&mut command, &[("FullName", name), ("Table", table)]);
+}
+
+fn write_pivot_measure(commands: &mut Element<'_>, measure: &PivotMeasure) {
+    let PivotMeasure {
+        name,
+        column,
+        summary,
+    } = measure;
+    let (function, aggregation) = match summary {
+        Summary::Sum => ("SUM", "Sum"),
+        Summary::Count => ("COUNTA", "Count"),
+        Summary::Average => ("AVERAGE", "Average"),
+        Summary::Min => ("MIN", "Min"),
+        Summary::Max => ("MAX", "Max"),
+    };
+    let table = dax_table(&column.table);
+    let formula = format!("{function}({table}{})", dax_column(&column.column));
+
+    let mut command = commands.child("Command").content();
+    command.child("Text").text(
+        format!(
+            "-- Excel measure command (do not modify manually) --\n\n\n\
+             CREATE MEASURE [Model].{table}{}={formula};\n",
+            dax_column(name)
+        )
+        .as_str(),
+    );
+    let annotations = [
+        ("Type", "Implicit"),
+        ("Application", "Excel"),
+        ("Column", &column.column),
+        ("Aggregation", aggregation),
+        ("FullName", name),
+        ("Table", &column.table),
+    ];
+    write_annotations(&mut command, &annotations);
+}
+
+const NO_COLORS_AND_FONTS: &str = concat!(
+    "<ForeColor/><BackColor/><FontName/><FontSize/><FontFlags/><NonEmptyBehavior/>",
+    "<AssociatedMeasureGroupID/><DisplayFolder/><Language/>",
+);
+
+fn write_measure_properties(script: &mut Element<'_>, model: &PlacedModel<'_>) {
+    let mut list = script.child("CalculationProperties").content();
+    for measure in model.measures {
+        let mut property = calculation_property(&mut list, &dax_column(&measure.name));
+        property.fixed("<FormatString>''</FormatString>");
+        property.fixed(NO_COLORS_AND_FONTS);
+
+        let mut annotations = property.child("Annotations").content();
+        for (name, value) in [("Type", "User"), ("IsPrivate", "False")] {
+            let mut annotation = annotations.child("Annotation").content();
+            annotation.child("Name").text(name);
+            annotation.child("Value").text(value);
+        }
+        write_format(&mut annotations, "General");
+        annotations.end();
+        property.fixed("<Translations/>");
+    }
+    if model.measures.is_empty() && model.pivot_measures.is_empty() {
+        return;
+    }
+
+    let mut hidden = calculation_property(&mut list, "Measures.[__No measures defined]");
+    hidden.fixed("<Visible>false</Visible><FormatString/>");
+    hidden.fixed(NO_COLORS_AND_FONTS);
+    hidden.fixed("<Translations/>");
+    hidden.end();
+    for measure in model.pivot_measures {
+        let mut property = calculation_property(&mut list, &dax_column(&measure.name));
+        property.fixed("<Visible>false</Visible><FormatString/>");
+        property.fixed(NO_COLORS_AND_FONTS);
+        property.fixed(concat!(
+            "<Translations/><ddl300:VisualizationProperties>",
+            "<ddl300:IsSimpleMeasure>true</ddl300:IsSimpleMeasure>",
+            "</ddl300:VisualizationProperties>",
+        ));
+    }
+}
+
+fn calculation_property<'e>(list: &'e mut Element<'_>, reference: &str) -> Element<'e> {
+    let mut property = list.child("CalculationProperty").content();
+    property.child("CalculationReference").text(reference);
+    property.fixed("<CalculationType>Member</CalculationType><Description/>");
+    property
+}
+
+/// The annotation that says how Excel shows values.
+pub(super) fn write_format(annotations: &mut Element<'_>, format: &str) {
+    let mut annotation = annotations.child("Annotation").content();
+    annotation.child("Name").text("Format");
+    let mut value = annotation.child("Value").content();
+    let tag = value.child("Format").attribute("Format", format);
+    _ = tag.attribute("xmlns", "");
+}
+
+/// The texts of a data source that are encrypted.
+pub(super) struct SealedTexts {
+    pub(super) connection: String,
+    pub(super) password: String,
+}
+
+/// Where a query comes from.
+pub(super) fn data_source_xml(
+    model: &PlacedModel<'_>,
+    query: &TableQuery,
+    object_id: &str,
+    sealed: &SealedTexts,
+) -> Vec<u8> {
+    let source = ServerObject {
+        element: "DataSource",
+        object_type: Some("RelationalDataSource"),
+        parents: &[("DatabaseID", model.id)],
+        id: &query.data_source,
+        name: &query.connection,
+        version: 0,
+        object_id,
+        ordinal: 0,
+        data_files: "",
+    };
+
+    source.xml(|object| {
+        write_annotations(object, &[("ConnectionEditUISource", "SqlServer")]);
+        object.fixed("<PermissionFileList/>");
+        object
+            .child("ConnectionString")
+            .text(sealed.connection.as_str());
+        object.fixed("<Timeout>P0D</Timeout>");
+
+        let mut user = object.child("ImpersonationInfo").content();
+        user.fixed("<ImpersonationMode>ImpersonateCurrentUser</ImpersonationMode><Account/>");
+        user.child("Password").text(sealed.password.as_str());
+        user.end();
+
+        object.fixed(concat!(
+            "<MaxActiveConnections>10</MaxActiveConnections>",
+            "<Isolation>ReadCommitted</Isolation>",
+        ));
+    })
+}
+
+/// The view of the tables that queries load, or none without such a table. Calculated columns
+/// belong to the model, so the view doesn't list them.
+pub(super) fn view_xml(model: &PlacedModel<'_>, object_id: &str) -> Option<Vec<u8>> {
+    let of_queries = || {
+        let tables = model.tables.iter();
+        tables.filter_map(|table| Some((table, table.query?)))
+    };
+    let (_, first) = of_queries().next()?;
+    let view = ServerObject {
+        element: "DataSourceView",
+        object_type: None,
+        parents: &[("DatabaseID", model.id)],
+        id: "Sandbox",
+        name: "Sandbox",
+        version: 0,
+        object_id,
+        ordinal: 0,
+        data_files: "",
+    };
+    Some(view.xml(|object| {
+        let mut schema = object.child("Schema").content();
+        let mut inner = schema
+            .child("xs:schema")
+            .attribute("id", "NewDataSet")
+            .attribute_piece(SCHEMA_NAMESPACES)
+            .content();
+        let mut set = inner
+            .child("xs:element")
+            .attribute("name", "NewDataSet")
+            .attribute("msdata:IsDataSet", "true")
+            .attribute("msdata:Locale", "en-US")
+            .content();
+        let mut kind = set.child("xs:complexType").content();
+        let mut choice = kind
+            .child("xs:choice")
+            .attribute("minOccurs", 0_u8)
+            .attribute("maxOccurs", "unbounded")
+            .content();
+        for (table, query) in of_queries() {
+            // The view itself names the source of its first table.
+            let source = (query.data_source != first.data_source).then_some(&*query.data_source);
+            super::table_objects::write_view_table(&mut choice, table, query, source);
+        }
+        choice.end();
+        kind.end();
+        set.end();
+        inner.end();
+
+        schema.fixed(r#"<NewDataSet xmlns=""/>"#);
+        schema.end();
+        object.child("DataSourceID").text(&*first.data_source);
+    }))
+}
+
+/// `'It''s'`
+fn dax_table(name: &str) -> String {
+    format!("'{}'", name.replace('\'', "''"))
+}
+
+/// `[a]]b]`, for a column or a measure.
+fn dax_column(name: &str) -> String {
+    format!("[{}]", name.replace(']', "]]"))
+}
