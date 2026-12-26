@@ -1,5 +1,4 @@
 import type {
-  DataValidationOperand,
   DataValidationRule,
   Range,
   SheetSnapshot,
@@ -40,6 +39,7 @@ import { quotedSheet, sheetRows } from "./writer-cells.js";
 import { conditionalFormatsXml } from "./writer-conditional.js";
 import { appendTableRule, sortStateFits, tableXml } from "./writer-tables.js";
 import type { AbsoluteCell, WorkbookWriteHook, ExtraRelationship } from "./writer.js";
+import { conditionInFile } from "./validation-condition.js";
 import { encodeXstring, escapeXml, XmlBuffer } from "./xml.js";
 import { type ZipPart } from "./zip.js";
 
@@ -139,44 +139,10 @@ function validation_xml(
   sheet: string,
 ): string | null {
   const condition = rule.condition;
-  // XLSX keeps a validation formula without its leading `=`.
-  const formula_text = (formula: string): string => formula.slice(1);
-  const operand_text = (operand: DataValidationOperand): string =>
-    typeof operand === "number" ? String(operand) : formula_text(operand);
-  let type: string;
-  let operator = "";
-  let formulas: string[];
-  if (condition.kind === "any") {
-    type = "none";
-    formulas = [];
-  } else if (condition.kind === "custom") {
-    type = "custom";
-    formulas = [formula_text(condition.formula)];
-  } else if (condition.kind === "list" && "source" in condition) {
-    type = "list";
-    formulas = [formula_text(condition.source)];
-  } else if (condition.kind === "list" || condition.kind === "checkbox") {
-    const values =
-      condition.kind === "list"
-        ? condition.values
-        : [condition.checkedValue ?? true, condition.uncheckedValue ?? false];
-    const text_values = values.map((value) =>
-      value === null ? "" : typeof value === "boolean" ? (value ? "TRUE" : "FALSE") : String(value),
-    );
-    if (text_values.some((value) => /[,\r\n]/.test(value))) return null;
-    const list = text_values.join(",").replaceAll('"', '""');
-    if (Array.from(list).length + 2 > 255) return null;
-    type = "list";
-    formulas = [`"${list}"`];
-  } else {
-    type = condition.kind === "number" ? (condition.integer ? "whole" : "decimal") : condition.kind;
-    const comparison = condition.comparison;
-    if (!comparison) return null;
-    operator = comparison.operator;
-    formulas = ("value" in comparison ? [comparison.value] : [comparison.min, comparison.max]).map(
-      operand_text,
-    );
-  }
+  const in_file = conditionInFile(condition);
+  if (!in_file) return null;
+
+  const { type, operator, formulas } = in_file;
   const texts = [
     ["error", rule.helpText, 255],
     ["errorTitle", rule.errorTitle, 32],
