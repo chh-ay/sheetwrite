@@ -20,7 +20,7 @@ use crate::style_runs::StyleRuns;
 
 /// Cells anywhere on a sheet: row `i` of a block with one column goes to place
 /// `i`. An undo puts back formulas all over a sheet with it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ScatteredCells {
     places: Vec<CellPos>,
     block: Box<CellBlock>,
@@ -56,7 +56,7 @@ impl ScatteredCells {
 }
 
 /// A block and the cells that it fills.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct BlockCells {
     area: Area,
     block: Box<CellBlock>,
@@ -106,7 +106,7 @@ pub enum Change {
 }
 
 /// It writes into cells and leaves all of them in their places.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum CellChange {
     Block {
         sheet: SheetId,

@@ -1,6 +1,6 @@
 //! An undo keeps what somebody else has made since, and says what it couldn't take back.
 
-use sheetwrite_base::{Area, Cut};
+use sheetwrite_base::{Area, Cut, PartShift};
 use sheetwrite_document::{from_json, ObjectChanges, PassedEdit, StyleRuns};
 
 use super::*;
@@ -253,20 +253,50 @@ fn what_i_typed_wins_over_somebody_elses_earlier_value_and_format() {
     );
 }
 
+/// It isn't saved yet, so it stays where I typed it, whatever they do with the cell.
 #[test]
-fn what_i_typed_goes_along_with_the_cell_that_somebody_cuts() {
+fn what_i_typed_stays_beside_somebody_elses_cut_or_deletion() {
+    let first = SheetId::new("s1").unwrap();
     let cut = Cut::new(Area::new(at(1, 1), at(1, 1)), at(1, 3)).unwrap();
-    for (target, sheet) in [("s1", 0), ("s2", 1)] {
-        let theirs = |_: &Workbook| {
-            let [from, to] = ["s1", target].map(|id| SheetId::new(id).unwrap());
-            MoveChange::cut_between(&from, &to, cut).into()
-        };
+    let second_row = Lines::new(Axis::Row, 1, 1).unwrap();
+    let deleted = PartShift::new(
+        LineShift::Remove(second_row),
+        Lines::new(Axis::Column, 1, 1).unwrap(),
+    );
+    let moves = [
+        MoveChange::cut_between(&first, &first, cut),
+        MoveChange::cut_between(&first, &SheetId::new("s2").unwrap(), cut),
+        MoveChange::Shift {
+            sheet: first.clone(),
+            shift: Shift::Part(deleted.unwrap()),
+        },
+    ];
+    for theirs in moves {
+        let workbook = with_999_waiting(|_| theirs.clone().into());
 
-        let workbook = with_999_waiting(theirs);
-
-        assert_eq!(number(&workbook, sheet, 1, 3), 999.0, "{target}");
-        assert_eq!(number(&workbook, 0, 1, 1), 0.0, "{target}");
+        assert_eq!(number(&workbook, 0, 1, 1), 999.0, "{theirs:?}");
     }
+}
+
+/// They put the cell of one onto the cell of the other.
+#[test]
+fn two_values_that_i_typed_both_stay_beside_somebody_elses_cut() {
+    let mut workbook = two_sheets();
+    let sheet = SheetId::new("s1").unwrap();
+    let cut = Cut::new(Area::new(at(0, 0), at(0, 0)), at(0, 1)).unwrap();
+    let theirs: Change = MoveChange::cut_between(&sheet, &sheet, cut).into();
+    let mut earlier = vec![theirs.clone()];
+    workbook.make_confirmed(vec![theirs]).unwrap();
+
+    for (column, typed) in [(0, 1.0), (1, 2.0)] {
+        let mine = cells((0, column), block(1, 1, &[Content::Number(typed)], None));
+        let formulas = workbook.store.object_formulas();
+        let waiting = PassedEdit::new(&[mine], earlier, &formulas).unwrap();
+        workbook.make_confirmed(waiting.left).unwrap();
+        earlier = waiting.earlier;
+    }
+
+    assert_eq!(shown(&workbook)[..2], ["1", "2"]);
 }
 
 #[test]
@@ -406,4 +436,150 @@ fn a_link_beside_my_cut_does_not_hold_its_undo() {
 
     assert_eq!(codes(&undone), []);
     assert_eq!(number(&workbook, 0, 0, 0), 5.0);
+}
+
+/// B2 is in the row that comes back, and its formula reads a cell that somebody pushes up. Where
+/// that cell is without my row can't be told.
+#[test]
+fn a_formula_in_a_row_that_comes_back_never_reads_another_cell() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A3", "[[7]]");
+    write(&mut workbook, "Data!B2", r#"[[{"formula":"=A3"}]]"#);
+    make(
+        &mut workbook,
+        r#"{"action":"deleteCells","target":"Data!2:2"}"#,
+    );
+    let first = |axis| Lines::new(axis, 0, 1).unwrap();
+    let pushed = PartShift::new(LineShift::Remove(first(Axis::Row)), first(Axis::Column));
+    let theirs = Change::Move(MoveChange::Shift {
+        sheet: SheetId::new("s1").unwrap(),
+        shift: Shift::Part(pushed.unwrap()),
+    });
+    workbook.make_confirmed(vec![theirs]).unwrap();
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(formula(&workbook, 1, 1), "", "{undone:?}");
+    assert_eq!(places_named(&undone), [("Data!B2".to_owned(), 1)]);
+}
+
+/// Each of them would fit by itself, but my row would bring the merge into the table.
+#[test]
+fn an_undo_does_not_bring_somebodys_merge_into_their_table() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(6, 14);
+    store.set_sheet_name(sheet, "s1", "Data");
+    let mut workbook = Workbook::new(store);
+    write(&mut workbook, "Data!A5", "[[5]]");
+    make(
+        &mut workbook,
+        r#"{"action":"moveCells","source":"Data!5:5","startCell":"Data!A11",
+            "destinationMode":"insert"}"#,
+    );
+    let table = r#"{"id":"o9","name":"Theirs","area":"B3:C7",
+        "columns":[{"id":"b","name":"b"},{"id":"c","name":"c"}]}"#;
+    put_as_other(&mut workbook, "table", table);
+    put_as_other(&mut workbook, "merge", r#"{"id":"m9","area":"B10:C10"}"#);
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    let merges = workbook.store().sheet_objects(0, "merge");
+    assert!(merges.unwrap().contains("B10:C10"), "{undone:?}");
+    assert_eq!(codes(&undone), [ProblemCode::ChangedByOther], "{undone:?}");
+}
+
+#[test]
+fn every_row_of_one_step_that_somebody_wrote_in_is_named() {
+    let mut workbook = empty();
+    let rows = r#"[{"action":"insertCells","target":"Data!2:2"},
+        {"action":"insertCells","target":"Data!5:5"}]"#;
+    let made = workbook.edit(edits_from_json(rows).unwrap(), &EditOptions::default());
+    assert_eq!(codes(&made), []);
+    write_as_other(&mut workbook, (1, 0), Content::Number(7.0));
+    write_as_other(&mut workbook, (4, 2), Content::Number(8.0));
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    let [problem] = undone.problems.as_slice() else {
+        panic!("{undone:?}");
+    };
+    let location = problem.location.as_ref().unwrap().to_string();
+    assert_eq!((location.as_str(), problem.count), ("Data!A2", 2));
+}
+
+#[test]
+fn an_undo_that_writes_only_what_is_there_already_says_so() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1:B1", "[[1,2]]");
+    write(&mut workbook, "Data!A1:B1", "[[1,3]]");
+    write_as_other(&mut workbook, (0, 1), Content::Number(4.0));
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Unchanged, "{undone:?}");
+    assert_eq!(places_named(&undone), [("Data!B1".to_owned(), 1)]);
+    assert!(!workbook.can_redo());
+}
+
+/// I make an edit, somebody puts an object at `at`, and I take my edit back.
+/// `held`: the undo isn't made. `out`: my old value stays out. `made`: all of it comes back.
+#[test]
+fn what_an_undo_does_beside_each_kind_of_object() {
+    let in_row = r#"{"action":"insertCells","target":"Data!2:2"}"#;
+    let push = r#"{"action":"insertCells","target":"Data!A2:B2","shift":"down"}"#;
+    let cut = r#"{"action":"moveCells","source":"Data!C1:D2","startCell":"Data!A2"}"#;
+    let clear = r#"{"action":"clearCells","target":"Data!A1:B3"}"#;
+    let restored = r#"{"action":"deleteCells","target":"Data!2:2"}"#;
+    let kinds = ["merge", "table", "conditionalFormat", "link"];
+    for (mine, at, expected) in [
+        // The rows of a table are its header and at least one more, so it ends below mine.
+        (in_row, "A2:B2", ["held", "", "held", "held"]),
+        (in_row, "A1:B3", ["made", "made", "made", "made"]),
+        (in_row, "A3:B4", ["made", "made", "made", "made"]),
+        (push, "A2:B3", ["held", "held", "held", "held"]),
+        (push, "C2:D3", ["made", "made", "made", "made"]),
+        (cut, "A2:B3", ["held", "held", "held", "held"]),
+        (cut, "A4:B5", ["made", "made", "made", "made"]),
+        (clear, "A1:B3", ["out", "out", "made", "made"]),
+        (restored, "A1:B2", ["out", "made", "made", "made"]),
+    ] {
+        for (kind, expected) in kinds.into_iter().zip(expected) {
+            if expected.is_empty() {
+                continue;
+            }
+            let mut workbook = empty();
+            write(&mut workbook, "Data!A1:B3", "[[1,2],[3,4],[5,6]]");
+            make(&mut workbook, mine);
+            let json = match kind {
+                "merge" => format!(r#"{{"id":"o9","area":"{at}"}}"#),
+                "table" => format!(
+                    r#"{{"id":"o9","name":"Theirs","area":"{at}",
+                    "columns":[{{"id":"a","name":"a"}},{{"id":"b","name":"b"}}]}}"#
+                ),
+                "conditionalFormat" => format!(
+                    r#"{{"id":"o9","areas":["{at}"],"priority":1,
+                    "condition":{{"formula":"=TRUE"}}}}"#
+                ),
+                _ => format!(
+                    r#"{{"id":"o9","areas":["{at}"],"target":{{"web":"https://example.com"}}}}"#
+                ),
+            };
+            put_as_other(&mut workbook, kind, &json);
+
+            let undone = workbook.undo(&UndoOptions::default());
+
+            let outcome = match (undone.status, undone.problems.is_empty()) {
+                (EditStatus::Refused, _) => "held",
+                (_, false) => "out",
+                (_, true) => "made",
+            };
+            let after = workbook.store().sheet_objects(0, kind);
+            let is_there = after.is_some_and(|own| own.contains("o9"));
+            assert_eq!(
+                (outcome, is_there),
+                (expected, true),
+                "{mine}, {kind} on {at}: {undone:?}"
+            );
+        }
+    }
 }

@@ -20,7 +20,9 @@ use crate::problem::{Problem, ProblemCode};
 use crate::record::record;
 use crate::sheet_area::SheetArea;
 use crate::undo_step::undo::UndoPart;
-use crate::undo_step::{each_once, LeftOfStep, PartLeft, PartsLeft, UndoStep};
+use crate::undo_step::{
+    each_once, places_before, without_covered, LeftOfStep, PartsLeft, UndoStep,
+};
 use crate::undo_steps::others_cells::OthersCells;
 
 /// What becomes of the step that was to be undone or done again.
@@ -138,34 +140,49 @@ fn make_left_of(
             return Err(NotMade::Closed(StepAfter::Dropped));
         }
     };
-    let not_coming_back = not_coming_back(&left, workbook);
-    let has_places = not_coming_back.iter().any(|own| own.location.is_some());
-    if left.parts.is_empty() && !has_places {
+    let mut not_coming_back = not_coming_back(&left, workbook);
+    if left.parts.is_empty() && not_coming_back.cells.is_empty() {
         list.problems.push(nothing_left_to_undo().as_warning());
         return Ok(None);
     }
 
-    let is_whole = left.parts.iter().any(|part| part.own.part.moves_cells());
+    let is_whole = left.parts.iter().any(|part| part.part.moves_cells());
     let is_skipping = !is_whole && options.on_refused_cell == OnRefusedCell::Skip;
+    let theirs = &left.others_objects;
+    let on_cells = |workbook: &_| -> Vec<Vec<SheetArea>> {
+        let objects = theirs.iter();
+        objects
+            .map(|key| UndoableWorkbook::cells_of_object(workbook, key))
+            .collect()
+    };
+    let objects_before = on_cells(&*workbook);
+
+    let mut held_by = left.held_by;
+    let mut moves = Vec::new();
+    let mut covered = Vec::new();
     let mut left_out = Vec::new();
     let mut stopped = Vec::new();
     let mut has_made_any = false;
     let mut written = OthersCells::default();
-    for PartLeft { own, mut held_by } in left.parts {
-        let UndoPart {
-            part,
-            already_closed,
-        } = own;
-        if let Some(moved) = part.moved() {
-            held_by.extend(workbook.objects_that_hold(&left.others_objects, moved));
+    for UndoPart {
+        part,
+        already_closed,
+    } in &left.parts
+    {
+        let moved = part.moved();
+        if let Some(moved) = moved {
+            let holding = workbook.objects_that_hold(theirs, moved);
+            held_by.extend(places_before(&moves, holding));
         }
-        if !held_by.is_empty() {
-            list.forget_changes();
-            list.refuse_all(problems_of(&each_once(held_by), workbook, changed_by_other));
-            return Err(NotMade::Closed(StepAfter::Dropped));
+        let [before, after] = [None, moved].map(|own| workbook.covered_cells(theirs, own));
+        let part = without_covered(part, before, after, &mut covered);
+        let part = part.map_err(ChangeRefusal::from)?;
+        moves.extend(moved);
+        if part.is_empty() {
+            continue;
         }
 
-        let asked = Asked::for_undo(&options.permissions, &already_closed);
+        let asked = Asked::for_undo(&options.permissions, already_closed);
         let undone = AllowedUndo::ask(part, workbook, &asked)?;
         left_out.extend(undone.left_out);
         stopped.extend(undone.problems);
@@ -173,15 +190,33 @@ fn make_left_of(
             break;
         }
         if let Some(allowed) = undone.allowed {
-            // When a cell is refused, the rest is only made to ask about all of them. Then
-            // it's taken back.
+            // When a cell is refused or held, the rest is only made to ask about all of them.
+            // Then it's taken back.
             list_made(&allowed, workbook, list, &mut written);
-            workbook.make_undo(allowed)?;
-            has_made_any = true;
+            match workbook.make_undo(allowed) {
+                Ok(()) => has_made_any = true,
+                Err(_) if !held_by.is_empty() => break,
+                Err(refusal) => return Err(refusal.into()),
+            }
         }
     }
 
-    list.problems.extend(not_coming_back);
+    // Each of two objects can fit by itself where both together don't.
+    let gone = objects_before.into_iter().zip(on_cells(&*workbook));
+    held_by.extend(
+        gone.filter(|(_, now)| now.is_empty())
+            .flat_map(|(own, _)| own),
+    );
+    if !held_by.is_empty() {
+        list.forget_changes();
+        not_coming_back.cells.extend(held_by);
+        list.refuse_all(not_coming_back.problems(workbook));
+        return Err(NotMade::Closed(StepAfter::Dropped));
+    }
+
+    not_coming_back.cells.extend(covered);
+    let warnings = not_coming_back.problems(workbook).into_iter();
+    list.problems.extend(warnings.map(Problem::as_warning));
 
     let is_unknown = |problem: &Problem| problem.code == ProblemCode::NotLoaded;
     let is_unjudged = stopped.iter().any(is_unknown);
@@ -205,21 +240,33 @@ fn make_left_of(
     }))
 }
 
-/// Names every place of the step that others have changed, cut or deleted since.
-fn not_coming_back(left: &PartsLeft, workbook: &impl UndoableWorkbook) -> Vec<Problem> {
-    let mut cells = left.cells.clone();
-    let mut has_gone = left.has_gone;
+/// What others have changed, cut or deleted since.
+struct NotComingBack {
+    cells: Vec<SheetArea>,
+    has_gone: bool,
+}
+
+fn not_coming_back(left: &PartsLeft, workbook: &impl UndoableWorkbook) -> NotComingBack {
+    let mut all = NotComingBack {
+        cells: left.cells.clone(),
+        has_gone: left.has_gone,
+    };
     for key in &left.objects {
         let now = workbook.cells_of_object(key);
-        has_gone |= now.is_empty();
-        cells.extend(now);
+        all.has_gone |= now.is_empty();
+        all.cells.extend(now);
     }
+    all
+}
 
-    let mut problems = problems_of(&each_once(cells), workbook, changed_by_other);
-    if has_gone {
-        problems.push(partly_gone());
+impl NotComingBack {
+    fn problems(self, workbook: &impl UndoableWorkbook) -> Vec<Problem> {
+        let mut problems = problems_of(&each_once(self.cells), workbook, changed_by_other);
+        if self.has_gone {
+            problems.push(partly_gone());
+        }
+        problems
     }
-    problems.into_iter().map(Problem::as_warning).collect()
 }
 
 /// What the part writes and moves, as an edit reports it. What only comes back beside a move

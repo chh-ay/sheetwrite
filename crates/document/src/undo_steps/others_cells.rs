@@ -42,6 +42,10 @@ impl OthersCells {
         on_sheets.map(|(_, areas)| areas.area_count()).sum()
     }
 
+    pub(crate) fn byte_length(&self) -> usize {
+        self.area_count() * size_of::<Area>()
+    }
+
     /// Sheet by sheet.
     pub(crate) fn areas(&self) -> Vec<SheetArea> {
         let on_sheets = self.sheets().flat_map(|sheet| {

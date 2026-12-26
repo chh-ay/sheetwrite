@@ -624,7 +624,7 @@ pub use undo_step::undo::Undo;
 pub use undo_step::undo::UndoPart;
 pub use undo_step::PassingChanges;
 pub use undo_step::UndoStep;
-pub use undo_step::{cells_of_object, objects_that_hold, OthersChange};
+pub use undo_step::{cells_of_object, covered_cells, objects_that_hold, OthersChange};
 pub use undo_steps::others_cells::OthersCells;
 pub use undo_steps::ActionId;
 pub use undo_steps::AfterRefusal;

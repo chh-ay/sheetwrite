@@ -160,7 +160,7 @@ impl MarkedCells {
 pub(super) struct MarkedAreas(Vec<(SheetId, AreaIndex)>);
 
 impl MarkedAreas {
-    fn of(marks: &[&OthersCells]) -> Self {
+    pub(super) fn of(marks: &[&OthersCells]) -> Self {
         let mut sheets: Vec<&SheetId> = Vec::new();
         for sheet in marks.iter().flat_map(|own| own.sheets()) {
             if !sheets.contains(&sheet) {
@@ -183,7 +183,12 @@ impl MarkedAreas {
         met.filter_map(|area| area.intersection(cells.area))
     }
 
-    fn after(&self, moved: &MoveChange) -> Self {
+    pub(super) fn has_any_in(&self, sheet: &SheetId, area: Area) -> bool {
+        let on_it = self.0.iter().find(|(own, _)| own == sheet);
+        on_it.is_some_and(|(_, own)| own.meeting(area).next().is_some())
+    }
+
+    pub(super) fn after(&self, moved: &MoveChange) -> Self {
         Self::of(&[&cells_after(moved, self.areas())])
     }
 

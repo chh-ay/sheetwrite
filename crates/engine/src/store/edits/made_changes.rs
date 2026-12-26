@@ -4,7 +4,8 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     BlockCell, BlockCells, BlockError, BlockParts, CellBlock, CellChange, CellOffset, Change,
-    ChangeRefusal, NoRoom, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
+    ChangeRefusal, EditPart, InPlaceChange, NoRoom, ScatteredCells, SheetArea, SheetId, StyleRuns,
+    Undo, UndoPart,
 };
 
 use super::cells_before::parts_of;
@@ -338,6 +339,24 @@ impl CellStore {
 
         self.check_sizes(&room)?;
         Ok(room)
+    }
+
+    /// Whether these parts would leave everything as it is. A move or an object counts as a
+    /// change.
+    pub(crate) fn is_already(&self, parts: &[UndoPart]) -> bool {
+        let is_there = |change: &InPlaceChange| {
+            let InPlaceChange::Cells(cells) = change else {
+                return false;
+            };
+            let Ok(write) = self.cell_write(cells) else {
+                return false;
+            };
+            matches!(self.change_back(&write), Ok(Some(now)) if now == *cells)
+        };
+        parts.iter().all(|own| match &own.part {
+            EditPart::InPlace(changes) => changes.iter().all(is_there),
+            EditPart::Move(_) => false,
+        })
     }
 
     /// `None` for a clear of cells that are blank already.

@@ -430,6 +430,9 @@ pub trait UndoableWorkbook: EditableWorkbook {
     /// As [`crate::undo_step::objects_that_hold`] says, with the parts so far in place.
     fn objects_that_hold(&self, theirs: &[ObjectKey], moved: &MoveChange) -> Vec<SheetArea>;
 
+    /// As [`crate::undo_step::covered_cells`] says, with the parts so far in place.
+    fn covered_cells(&self, theirs: &[ObjectKey], moved: Option<&MoveChange>) -> Vec<SheetArea>;
+
     /// Makes a part of an undo. It doesn't finish the edit.
     ///
     /// # Errors

@@ -126,7 +126,7 @@ impl LeftCells for EarlierLines<'_> {
 
     fn formula(&self, sheet: &SheetId, text: &str) -> String {
         let moved = MovedCells::on_sheet(self.sheet_id, Shift::Lines(self.edit));
-        formula_after(&moved, text, sheet, sheet, self.formulas)
+        formula_after(&moved, text, sheet, self.formulas)
     }
 }
 

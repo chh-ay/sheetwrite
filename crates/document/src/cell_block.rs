@@ -88,7 +88,7 @@ pub(crate) struct Stored {
     pub(crate) payload: u64,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FormulaCell {
     pub(crate) text: u32,
     pub(crate) held_spill: Option<BlockSize>,
@@ -96,7 +96,7 @@ pub(crate) struct FormulaCell {
 }
 
 /// Column by column, because the engine reads sheets that way.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Content {
     pub(crate) kinds: Vec<BlockKind>,
     pub(crate) payloads: Vec<u64>,
@@ -204,14 +204,14 @@ impl Content {
 
 /// Styles are numbers of the workbook the block was taken from, so it can be
 /// written only to that workbook, and nothing sends one to a peer yet.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CellBlock {
     size: BlockSize,
     data: BlockData,
 }
 
 /// Each list has one entry per cell of the block.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 enum BlockData {
     Content(Content),
     Styles(Vec<u32>),

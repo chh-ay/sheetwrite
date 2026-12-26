@@ -13,7 +13,6 @@ use self::undo::{Undo, UndoPart};
 use crate::areas::Areas;
 use crate::block_area::cells_of_lines;
 use crate::cell_block::builder::{BlockError, BlockParts};
-use crate::change::earlier_move::Asker;
 use crate::change::edit_part::{EditPart, InPlaceChange, MovePart};
 use crate::change::passed_edits::{lines_of, moves_cells_out_of_lines, Passing};
 use crate::change::{on_sheet, CellChange, Change, ChangeRefusal, MoveChange};
@@ -97,7 +96,10 @@ pub(crate) enum LeftOfStep {
 
 #[derive(Debug, Default)]
 pub(crate) struct PartsLeft {
-    pub parts: Vec<PartLeft>,
+    pub parts: Vec<UndoPart>,
+    /// What others wrote, where a part would remove or move it: where it is now. The step
+    /// can't be made then.
+    pub held_by: Vec<SheetArea>,
     /// Those of others. A part that would move one of them can't be made.
     pub others_objects: Vec<ObjectKey>,
     /// Cells that don't come back. Each area once, sheet by sheet.
@@ -105,13 +107,6 @@ pub(crate) struct PartsLeft {
     /// Objects that don't come back, because others changed them, too.
     pub objects: Vec<ObjectKey>,
     pub has_gone: bool,
-}
-
-#[derive(Debug)]
-pub(crate) struct PartLeft {
-    pub own: UndoPart,
-    /// What others wrote, where the part would remove or move it. It can't be made then.
-    pub held_by: Vec<SheetArea>,
 }
 
 impl From<Vec<OthersChange>> for PassingChanges {
@@ -198,7 +193,10 @@ impl UndoStep {
 
     #[must_use]
     pub fn byte_length(&self) -> usize {
-        self.edits.iter().map(|edit| edit.undo.byte_length()).sum()
+        let edits = self.edits.iter();
+        edits
+            .map(|edit| edit.undo.byte_length() + edit.left_behind.byte_length())
+            .sum()
     }
 
     /// Fits the step to the workbook after `theirs`, and `theirs` to the step that was made
@@ -235,6 +233,7 @@ impl UndoStep {
             match edit.left()? {
                 LeftOfStep::Parts(own) => {
                     all.parts.extend(own.parts);
+                    all.held_by.extend(own.held_by);
                     all.others_objects.extend(own.others_objects);
                     all.cells.extend(own.cells);
                     all.objects.extend(own.objects);
@@ -369,10 +368,15 @@ impl UndoOfEdit {
         let still_behind = cells_after(moved, self.left_behind.areas()).areas();
         self.left_behind = still_behind.into_iter().chain(taken_along).collect();
 
-        let mut passing = Passing::new(vec![Change::Move(moved.clone())], Asker::UndoStep);
+        let mut passing = Passing::new(vec![Change::Move(moved.clone())]);
+        let traced = has_moves.then(|| (self.undo.clone(), self.has_gone));
         self.pass_parts(&mut passing, formulas)?;
-        if passing.has_lost_track {
-            let cells = self.after_undo(moved.moved_areas().into_iter().collect());
+        if let (true, Some((undo, has_gone))) = (passing.has_lost_track, traced) {
+            self.undo = undo;
+            self.has_gone = has_gone;
+            let cells: OthersCells = moved.moved_areas().into_iter().collect();
+            self.leave_out_formulas_that_read(&cells, formulas)?;
+            let cells = self.after_undo(cells);
             return Ok(vec![OthersChange::Untraced(cells.into())]);
         }
 
@@ -404,7 +408,7 @@ impl UndoOfEdit {
         cells: &OthersCells,
         formulas: &dyn FormulaReferences,
     ) -> Result<(), BlockError> {
-        let mut read = cells.clone();
+        let mut read = MarkedAreas::of(&[cells]);
         let mut parts = Vec::with_capacity(self.undo.parts().len());
         for UndoPart {
             part,
@@ -418,7 +422,7 @@ impl UndoOfEdit {
                 }
                 EditPart::Move(own) => {
                     let before = without_readers(&own.before, &read, left_behind, formulas)?;
-                    read = cells_after(&own.moved, read.areas());
+                    read = read.after(&own.moved);
                     EditPart::Move(MovePart {
                         before,
                         moved: own.moved.clone(),
@@ -450,7 +454,7 @@ impl UndoOfEdit {
         });
         let must_be_whole = self.moves().any(|own| moves_cells_out_of_lines(&own.moved));
         let before = must_be_whole.then(|| self.undo.clone());
-        let mut passing = Passing::new(vec![theirs.clone()], Asker::UndoStep);
+        let mut passing = Passing::new(vec![theirs.clone()]);
         self.pass_parts(&mut passing, formulas)?;
 
         let torn = before.filter(|_| passing.is_shortened);
@@ -491,16 +495,18 @@ impl UndoOfEdit {
             has_gone: self.has_gone,
             ..PartsLeft::default()
         };
+        let mut moves = Vec::new();
         for own in self.undo.parts() {
-            let held_by = own.part.moved().map(|moved| held_by(&theirs, moved));
+            if let Some(moved) = own.part.moved() {
+                let held = held_by(&theirs, moved);
+                left.held_by.extend(places_before(&moves, held));
+                moves.push(moved);
+            }
             let part = left_of(&own.part, &mut theirs, &mut left.cells)?;
             if !part.is_empty() {
-                left.parts.push(PartLeft {
-                    own: UndoPart {
-                        part,
-                        already_closed: own.already_closed.clone(),
-                    },
-                    held_by: held_by.unwrap_or_default(),
+                left.parts.push(UndoPart {
+                    part,
+                    already_closed: own.already_closed.clone(),
                 });
             }
         }
@@ -513,6 +519,74 @@ impl UndoOfEdit {
 pub(crate) fn each_once(cells: Vec<SheetArea>) -> Vec<SheetArea> {
     let all: OthersCells = cells.into_iter().collect();
     all.areas()
+}
+
+/// Where cells were before these moves.
+pub(crate) fn places_before(moves: &[&MoveChange], cells: Vec<SheetArea>) -> Vec<SheetArea> {
+    moves.iter().rev().fold(cells, |after, moved| {
+        cells_after(&moved.reversed(), after).areas()
+    })
+}
+
+/// The part without content in cells that somebody's merge hides, or that are the header of
+/// their table. `before` and `after` are those cells on each side of its move.
+pub(crate) fn without_covered(
+    part: &EditPart,
+    before: Vec<SheetArea>,
+    after: Vec<SheetArea>,
+    left_out: &mut Vec<SheetArea>,
+) -> Result<EditPart, BlockError> {
+    let covered = |cells: Vec<SheetArea>| MarkedCells {
+        content: MarkedAreas::of(&[&cells.into_iter().collect()]),
+        styles: MarkedAreas::default(),
+    };
+    Ok(match part {
+        EditPart::InPlace(changes) => {
+            EditPart::InPlace(without(changes, &covered(before), left_out)?)
+        }
+        EditPart::Move(own) => EditPart::Move(MovePart {
+            before: without(&own.before, &covered(before), left_out)?,
+            moved: own.moved.clone(),
+            after: without(&own.after, &covered(after), left_out)?,
+        }),
+    })
+}
+
+/// Cells of others where a value of mine would be hidden or would rename a column: everything
+/// under a merge but its first cell, and the header of a table. As they are after the move.
+#[must_use]
+pub fn covered_cells(
+    objects: &Objects,
+    theirs: &[ObjectKey],
+    moved: Option<&MoveChange>,
+    formulas: &dyn FormulaReferences,
+) -> Vec<SheetArea> {
+    let moved_cells = moved.and_then(|own| Some(own.as_moved_cells()?.made_by(MadeBy::Undo)));
+    let mut covered = Vec::new();
+    for key in theirs {
+        let (ObjectScope::Sheet(sheet), Some(now)) = (&key.scope, objects.object(key)) else {
+            continue;
+        };
+        let after = moved_cells.as_ref().and_then(|own| {
+            let references = references_of(now, formulas);
+            let pieces = pieces_after_move(now, &key.scope, own, references, formulas);
+            pieces.ok()?
+        });
+        let object = after
+            .as_ref()
+            .and_then(|own| own.only_one_on_own_sheet())
+            .unwrap_or(now);
+        let areas = match object {
+            DocumentObject::Merge(merge) => {
+                let area = merge.area.area();
+                area.without(Area::new(area.first(), area.first()))
+            }
+            DocumentObject::Table(table) => table.header_area().into_iter().collect(),
+            _ => continue,
+        };
+        covered.extend(areas.into_iter().map(|area| on_sheet(sheet, area)));
+    }
+    covered
 }
 
 /// The part without what others wrote. `theirs` goes past its move.
@@ -680,7 +754,7 @@ fn cells_taken_along(cells: &CellChange, moved: &MoveChange) -> Vec<SheetArea> {
 /// The changes without formulas that read these cells. The ones that a person wrote are named.
 fn without_readers(
     changes: &[InPlaceChange],
-    read: &OthersCells,
+    read: &MarkedAreas,
     named: &mut OthersCells,
     formulas: &dyn FormulaReferences,
 ) -> Result<Vec<InPlaceChange>, BlockError> {
@@ -690,7 +764,8 @@ fn without_readers(
             left.push(change.clone());
             continue;
         };
-        let readers = cells.cells_that_read(read, formulas);
+        let is_read = |sheet: &SheetId, area| read.has_any_in(sheet, area);
+        let readers = cells.cells_that_read(&is_read, formulas);
         if readers.is_empty() {
             left.push(change.clone());
             continue;

@@ -4,7 +4,6 @@
 use sheetwrite_base::{LineShift, Shift};
 
 use super::after_earlier_lines::{objects_after, AfterEarlier, EarlierLines};
-use super::earlier_move::Asker;
 use super::line_order::{InsertedBy, LineOrder};
 use super::{Change, MoveChange};
 use crate::cell_block::builder::BlockError;
@@ -36,7 +35,7 @@ impl PassedEdit {
         earlier: Vec<Change>,
         formulas: &dyn FormulaReferences,
     ) -> Result<Self, BlockError> {
-        let (passed, _) = Self::of(changes, earlier, Asker::WaitingEdit, formulas)?;
+        let (passed, _) = Self::of(changes, earlier, formulas)?;
         Ok(passed)
     }
 
@@ -44,12 +43,11 @@ impl PassedEdit {
     fn of(
         changes: &[Change],
         earlier: Vec<Change>,
-        asker: Asker,
         formulas: &dyn FormulaReferences,
     ) -> Result<(Self, bool), BlockError> {
         let must_be_whole = changes.iter().any(is_out_of_lines);
         let earlier_without_mine = must_be_whole.then(|| earlier.clone());
-        let mut passing = Passing::new(earlier, asker);
+        let mut passing = Passing::new(earlier);
         let mut left = Vec::with_capacity(changes.len());
         for change in changes {
             left.extend(passing.pass(change.clone(), formulas)?);
@@ -93,16 +91,14 @@ pub(crate) struct Passing {
     /// Where an earlier cut or push goes without the changes so far can't be told. It's in
     /// [`Self::earlier`] as it was.
     pub has_lost_track: bool,
-    asker: Asker,
 }
 
 impl Passing {
-    pub(crate) const fn new(earlier: Vec<Change>, asker: Asker) -> Self {
+    pub(crate) const fn new(earlier: Vec<Change>) -> Self {
         Self {
             earlier,
             is_shortened: false,
             has_lost_track: false,
-            asker,
         }
     }
 
@@ -119,7 +115,7 @@ impl Passing {
             let mut others = vec![other];
             let mut left = Vec::with_capacity(mine.len());
             for part in mine {
-                let pair = one_past_all(part, others, self.asker, formulas)?;
+                let pair = one_past_all(part, others, formulas)?;
                 self.is_shortened |= pair.is_shortened;
                 self.has_lost_track |= pair.has_lost_track;
                 left.extend(pair.mine);
@@ -146,14 +142,13 @@ struct Pair {
 fn one_past_all(
     mine: Change,
     theirs: Vec<Change>,
-    asker: Asker,
     formulas: &dyn FormulaReferences,
 ) -> Result<Pair, BlockError> {
     if let [only] = theirs.as_slice() {
-        return both_ways(&mine, only, asker, formulas);
+        return both_ways(&mine, only, formulas);
     }
 
-    let (passed, has_lost_track) = PassedEdit::of(&[mine], theirs, asker, formulas)?;
+    let (passed, has_lost_track) = PassedEdit::of(&[mine], theirs, formulas)?;
     Ok(Pair {
         mine: passed.left,
         theirs: passed.earlier,
@@ -165,11 +160,10 @@ fn one_past_all(
 fn both_ways(
     mine: &Change,
     theirs: &Change,
-    asker: Asker,
     formulas: &dyn FormulaReferences,
 ) -> Result<Pair, BlockError> {
     let Some((sheet, their_edit)) = lines_of(theirs) else {
-        return beside_no_lines(mine, theirs, asker, formulas);
+        return beside_no_lines(mine, theirs, formulas);
     };
 
     let earlier = EarlierLines {
@@ -209,7 +203,6 @@ fn both_ways(
 fn beside_no_lines(
     mine: &Change,
     theirs: &Change,
-    asker: Asker,
     formulas: &dyn FormulaReferences,
 ) -> Result<Pair, BlockError> {
     let mut pair = Pair {
@@ -227,7 +220,7 @@ fn beside_no_lines(
 
     match mine {
         Change::Cells(cells) => {
-            let left = cells.after_move(moved, asker, formulas)?;
+            let left = cells.after_move(&moved_cells, formulas)?;
             pair.mine = left.changes.into_iter().map(Change::from).collect();
             pair.is_shortened = left.is_shortened;
         }

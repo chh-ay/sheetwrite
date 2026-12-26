@@ -121,8 +121,17 @@ impl Workbook {
             StepAfter::Made { left_out } if left_out.is_empty() => Vec::new(),
             StepAfter::Made { left_out } => vec![OthersChange::cells(left_out)],
         };
-        // What wrote only what was there already is nothing to do again.
-        let changed = made.filter(|_| result.status != EditStatus::Unchanged);
+        // What wrote only what was there already is nothing to do again. That needs somebody
+        // else's change, which is named then.
+        let changed = made.filter(|own| {
+            let may_be_nothing = !result.problems.is_empty();
+            !(may_be_nothing && self.store.is_already(own.changes.undo.parts()))
+        });
+        let changed = changed.filter(|_| result.status != EditStatus::Unchanged);
+        if changed.is_none() && result.status == EditStatus::Changed {
+            result.status = EditStatus::Unchanged;
+            result.written_cells.clear();
+        }
         if let Some(MadeEdit { changes, .. }) = changed {
             let back = match direction {
                 Direction::Undo => Direction::Redo,
