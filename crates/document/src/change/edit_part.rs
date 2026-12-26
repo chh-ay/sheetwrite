@@ -127,15 +127,20 @@ impl EditPart {
         }
     }
 
-    pub(crate) fn in_place(&self) -> impl Iterator<Item = &InPlaceChange> {
-        let (first, second) = match self {
-            Self::InPlace(changes) => (changes.as_slice(), &[][..]),
-            Self::Move(own) => (own.before.as_slice(), own.after.as_slice()),
-        };
-        first.iter().chain(second)
+    pub(crate) fn in_place(&self) -> impl DoubleEndedIterator<Item = &InPlaceChange> {
+        let [before, after] = self.around_move();
+        before.iter().chain(after)
     }
 
-    fn in_place_lists(&mut self) -> impl Iterator<Item = &mut Vec<InPlaceChange>> {
+    /// What stands before its move and after it. All of it is before when there is none.
+    pub(crate) const fn around_move(&self) -> [&[InPlaceChange]; 2] {
+        match self {
+            Self::InPlace(changes) => [changes.as_slice(), &[]],
+            Self::Move(own) => [own.before.as_slice(), own.after.as_slice()],
+        }
+    }
+
+    pub(crate) fn in_place_lists(&mut self) -> impl Iterator<Item = &mut Vec<InPlaceChange>> {
         let (first, second) = match self {
             Self::InPlace(changes) => (changes, None),
             Self::Move(own) => (&mut own.before, Some(&mut own.after)),

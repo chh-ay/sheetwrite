@@ -1,6 +1,6 @@
 //! An undo keeps what somebody else has made since, and says what it couldn't take back.
 
-use sheetwrite_base::{Area, Cut, PartShift};
+use sheetwrite_base::{Area, CellPos, Col, Cut, PartShift, Row};
 use sheetwrite_document::{from_json, ObjectChanges, PassedEdit, StyleRuns};
 
 use super::*;
@@ -467,6 +467,146 @@ fn a_formula_in_a_row_that_comes_back_never_reads_another_cell() {
     assert_eq!(places_named(&undone), [("Data!B2".to_owned(), 1)]);
 }
 
+/// Only the formula is wrong there, not how the cell looks.
+#[test]
+fn a_formula_that_stays_out_leaves_its_format() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A3", "[[7]]");
+    write(&mut workbook, "Data!B2", r#"[[{"formula":"=A3"}]]"#);
+    set_style(&mut workbook, "Data!B2", r#"{"font":{"bold":true}}"#);
+    let bold = workbook.store().cell_style_id(0, 1, 1);
+    make(
+        &mut workbook,
+        r#"{"action":"deleteCells","target":"Data!2:2"}"#,
+    );
+    push_a1_away_as_other(&mut workbook);
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(formula(&workbook, 1, 1), "", "{undone:?}");
+    assert_eq!(workbook.store().cell_style_id(0, 1, 1), bold, "{undone:?}");
+}
+
+/// D3 comes back, so the formula that read it has to read it again, wherever it is now.
+#[test]
+fn a_formula_that_somebody_pushed_aside_reads_my_row_again() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!D3", "[[7]]");
+    write(&mut workbook, "Data!C2", r#"[[{"formula":"=D3"}]]"#);
+    make(
+        &mut workbook,
+        r#"{"action":"deleteCells","target":"Data!3:3"}"#,
+    );
+    let first = Lines::new(Axis::Column, 0, 1).unwrap();
+    let rows = Lines::new(Axis::Row, 1, 2).unwrap();
+    let pushed = PartShift::new(LineShift::Remove(first), rows);
+    let theirs = Change::Move(MoveChange::Shift {
+        sheet: SheetId::new("s1").unwrap(),
+        shift: Shift::Part(pushed.unwrap()),
+    });
+    workbook.make_confirmed(vec![theirs]).unwrap();
+    assert_eq!(formula(&workbook, 1, 1), "=#REF!");
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert!(
+        formula(&workbook, 1, 1) == "=D3" || places_named(&undone) == [("Data!B2".to_owned(), 1)],
+        "{} {undone:?}",
+        formula(&workbook, 1, 1)
+    );
+}
+
+#[test]
+fn a_formula_that_somebody_cut_away_is_named_where_it_is() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!D3", "[[7]]");
+    write(&mut workbook, "Data!C2", r#"[[{"formula":"=D3"}]]"#);
+    make(
+        &mut workbook,
+        r#"{"action":"deleteCells","target":"Data!3:3"}"#,
+    );
+    let at = |row, column| CellPos {
+        row: Row::new(row).unwrap(),
+        col: Col::new(column).unwrap(),
+    };
+    let cut = Cut::new(Area::new(at(1, 2), at(1, 2)), at(4, 0)).unwrap();
+    let theirs = Change::Move(MoveChange::Shift {
+        sheet: SheetId::new("s1").unwrap(),
+        shift: Shift::Cut(cut),
+    });
+    workbook.make_confirmed(vec![theirs]).unwrap();
+    assert_eq!(formula(&workbook, 4, 0), "=#REF!");
+
+    // My row 3 pushes it down to row 6.
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(formula(&workbook, 5, 0), "=#REF!");
+    assert_eq!(places_named(&undone), [("Data!A6".to_owned(), 1)]);
+}
+
+/// The row comes back inside their table, where no merge can be.
+#[test]
+fn a_merge_that_does_not_come_back_with_my_row_is_named() {
+    let mut workbook = empty();
+    put_as_other(&mut workbook, "merge", r#"{"id":"m9","area":"B2:C2"}"#);
+    write(&mut workbook, "Data!A2", "[[7]]");
+    make(
+        &mut workbook,
+        r#"{"action":"deleteCells","target":"Data!2:2"}"#,
+    );
+    let table = r#"{"id":"o9","name":"Theirs","area":"B1:C4",
+        "columns":[{"id":"b","name":"b"},{"id":"c","name":"c"}]}"#;
+    put_as_other(&mut workbook, "table", table);
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(number(&workbook, 0, 1, 0), 7.0, "{undone:?}");
+    assert_eq!(places_named(&undone), [("Data!B2:C2".to_owned(), 1)]);
+}
+
+#[test]
+fn a_merge_that_goes_back_to_its_sheet_is_not_missed() {
+    let mut store = CellStore::new();
+    for (id, name) in [("s1", "Data"), ("s2", "Other")] {
+        let sheet = store.add_sheet(6, 8);
+        store.set_sheet_name(sheet, id, name);
+    }
+    let mut workbook = Workbook::new(store);
+    write(&mut workbook, "Data!A1", "[[7]]");
+    put_as_other(&mut workbook, "merge", r#"{"id":"m9","area":"A1:B1"}"#);
+    make(
+        &mut workbook,
+        r#"{"action":"moveCells","source":"Data!A1:B1","startCell":"Other!A1"}"#,
+    );
+    let theirs = r#"[{"type":"merge","sheetId":"s2","put":{"id":"o9","area":"D5:E5"}}]"#;
+    let theirs: ObjectChanges = from_json(theirs).unwrap();
+    let theirs = Change::Document(DocumentChanges::from(theirs));
+    workbook.make_confirmed(vec![theirs]).unwrap();
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+    let merges = workbook.store().sheet_objects(0, "merge").unwrap();
+    assert!(merges.contains("A1:B1"), "{merges}");
+}
+
+/// A1 gets 3 and then 1 again, which is what it had.
+#[test]
+fn a_cell_written_twice_counts_as_it_ends() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1", "[[1,2]]");
+    let twice = r#"[{"action":"writeCells","target":"Data!A1:B1","values":[[3,4]]},
+        {"action":"writeCells","target":"Data!A1","values":[[1]]}]"#;
+    let made = workbook.edit(edits_from_json(twice).unwrap(), &EditOptions::default());
+    assert_eq!(codes(&made), []);
+    write_as_other(&mut workbook, (0, 1), Content::Number(5.0));
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Unchanged, "{undone:?}");
+    assert!(!workbook.can_redo());
+}
+
 /// C5 also reads A3. Where that cell is after their push can't be told.
 #[test]
 fn a_formula_that_stays_broken_after_an_undo_is_named() {
@@ -558,20 +698,22 @@ fn a_redo_that_deletes_an_older_merge_is_not_held_by_a_new_table() {
 
 #[test]
 fn every_row_of_one_step_that_somebody_wrote_in_is_named() {
-    let mut workbook = empty();
-    // The second one moves the first to row 6, and the undo takes the second back first.
-    let rows = r#"[{"action":"insertCells","target":"Data!5:5"},
-        {"action":"insertCells","target":"Data!2:2"}]"#;
-    let made = workbook.edit(edits_from_json(rows).unwrap(), &EditOptions::default());
-    assert_eq!(codes(&made), []);
+    let named_after = |theirs: &[(usize, usize)]| {
+        let mut workbook = empty();
+        write(&mut workbook, "Data!A1", "[[1],[2],[3],[4],[5]]");
+        // The second one moves the first to row 6, and the undo takes the second back first.
+        let rows = r#"[{"action":"insertCells","target":"Data!5:5"},
+            {"action":"insertCells","target":"Data!2:2"}]"#;
+        let made = workbook.edit(edits_from_json(rows).unwrap(), &EditOptions::default());
+        assert_eq!(codes(&made), []);
+        for &at in theirs {
+            write_as_other(&mut workbook, at, Content::Number(8.0));
+        }
+        places_named(&workbook.undo(&UndoOptions::default()))
+    };
 
-    write_as_other(&mut workbook, (5, 2), Content::Number(8.0));
-    let undone = workbook.undo(&UndoOptions::default());
-    assert_eq!(places_named(&undone), [("Data!C6".to_owned(), 1)]);
-
-    write_as_other(&mut workbook, (1, 0), Content::Number(7.0));
-    let undone = workbook.undo(&UndoOptions::default());
-    assert_eq!(places_named(&undone), [("Data!A2".to_owned(), 2)]);
+    assert_eq!(named_after(&[(5, 2)]), [("Data!C6".to_owned(), 1)]);
+    assert_eq!(named_after(&[(5, 2), (1, 0)]), [("Data!A2".to_owned(), 2)]);
 }
 
 #[test]

@@ -164,7 +164,7 @@ impl Workbook {
         let changed = made.filter(|own| {
             let may_be_nothing = !result.problems.is_empty();
             result.status != EditStatus::Unchanged
-                && !(may_be_nothing && self.store.is_already(own.changes.undo.parts()))
+                && !(may_be_nothing && self.store.is_already(&own.changes.undo))
         });
         if changed.is_none() && result.status == EditStatus::Changed {
             result.status = EditStatus::Unchanged;

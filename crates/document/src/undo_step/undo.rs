@@ -7,6 +7,7 @@ use crate::document::DocumentChanges;
 use crate::object::change::ObjectKey;
 use crate::object_type::ObjectType;
 use crate::sheet_area::SheetArea;
+use crate::undo_steps::others_cells::OthersCells;
 
 /// What takes one part of an edit back.
 #[derive(Clone, Debug)]
@@ -85,6 +86,51 @@ impl Undo {
     #[must_use]
     pub fn parts(&self) -> &[UndoPart] {
         &self.parts
+    }
+
+    pub(crate) fn into_parts(self) -> Vec<UndoPart> {
+        self.parts
+    }
+
+    /// Whether every cell ends as it is now: only its last write counts. `is_there` says it of
+    /// one write. A move or an object counts as a change.
+    #[must_use]
+    pub fn changes_nothing(&self, is_there: impl Fn(&CellChange) -> bool) -> bool {
+        let mut later_content = OthersCells::default();
+        let mut later_styles = OthersCells::default();
+        for own in self.parts.iter().rev() {
+            if own.part.moves_cells() {
+                return false;
+            }
+            for change in own.part.in_place().rev() {
+                let Some(cells) = change.as_cells() else {
+                    return false;
+                };
+                let ends_so = |written: CellChange| {
+                    let later = if written.parts().has_content() {
+                        &later_content
+                    } else {
+                        &later_styles
+                    };
+                    let areas: Vec<_> = later.on_sheet(written.sheet_id()).collect();
+                    let rest = written.without(&areas);
+                    rest.is_ok_and(|left| left.changes.iter().all(&is_there))
+                };
+                if !is_there(cells) && !cells.split().into_iter().all(ends_so) {
+                    return false;
+                }
+
+                for area in cells.written_areas() {
+                    if cells.parts().has_content() {
+                        later_content.add(cells.sheet_id().clone(), area);
+                    }
+                    if cells.parts().has_styles() {
+                        later_styles.add(cells.sheet_id().clone(), area);
+                    }
+                }
+            }
+        }
+        true
     }
 
     /// Those of the edit that this takes back.

@@ -1,5 +1,7 @@
 //! Takes back what a person did, or does it again, where the locks allow it.
 
+use std::collections::BTreeMap;
+
 use sheetwrite_base::{Area, Cut, LineShift, Shift};
 
 use crate::address::A1Reference;
@@ -15,13 +17,15 @@ use crate::edits::problems::{
 };
 use crate::edits::result::{EditResult, NewPlace};
 use crate::edits::workbook::{EditedSheet, UndoList, UndoableWorkbook};
-use crate::ids::SheetId;
+use crate::ids::{ObjectScope, SheetId};
 use crate::object::change::ObjectKey;
+use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::record;
 use crate::sheet_area::SheetArea;
 use crate::undo_step::{
-    each_once, places_after, places_before, without_covered, LeftOfStep, PartsLeft, UndoStep,
+    can_cover_cells, cells_of_object, each_once, places_after, places_before, without_covered,
+    LeftOfStep, PartsLeft, UndoStep,
 };
 use crate::undo_steps::others_cells::OthersCells;
 
@@ -210,7 +214,12 @@ fn make_parts(
     list: &mut PlannedList,
 ) -> Result<MadeParts, NotMade> {
     let theirs = &left.others_objects;
-    let mut older = workbook.older_merges_beside(theirs);
+    let covering: Vec<_> = theirs
+        .iter()
+        .filter(|key| can_cover_cells(key))
+        .cloned()
+        .collect();
+    let mut older = workbook.older_merges_beside(&covering);
     older.retain(|key| !left.parts.iter().any(|own| own.part.changes_object(key)));
     let on_cells = |own: &_, keys: &[ObjectKey]| -> Vec<Vec<SheetArea>> {
         let places = |key| UndoableWorkbook::cells_of_object(own, key);
@@ -223,16 +232,20 @@ fn make_parts(
         held_by: left.held_by,
         ..MadeParts::default()
     };
-    let mut moves = Vec::new();
-    for own in &left.parts {
-        let moved = own.part.moved();
-        if let Some(own_move) = moved {
+    let mut moves: Vec<MoveChange> = Vec::new();
+    let mut coming_back = MergesComingBack::new();
+    for own in left.parts {
+        // Only what others have made is looked up through them.
+        let moved = own.part.moved().filter(|_| !theirs.is_empty()).cloned();
+        if let Some(own_move) = &moved {
             let holding = workbook.objects_that_hold(theirs, own_move);
             all.held_by.extend(places_before(&moves, holding));
         }
-        let [before, after] = [None, moved].map(|made| workbook.covered_cells(theirs, made));
-        let part = without_covered(&own.part, before, after, &mut all.covered)
+        let covered = |made| workbook.covered_cells(&covering, made);
+        let [before, after] = [None, moved.as_ref()].map(covered);
+        let part = without_covered(own.part, before, after, &mut all.covered)
             .map_err(ChangeRefusal::from)?;
+        let moves_before = moves.len();
         moves.extend(moved);
         if part.is_empty() {
             continue;
@@ -247,6 +260,9 @@ fn make_parts(
         }
         if let Some(allowed) = undone.allowed {
             list_made(&allowed, workbook, list, &mut all.written);
+            if !covering.is_empty() {
+                add_merges(&mut coming_back, allowed.part(), moves_before);
+            }
             match workbook.make_undo(allowed) {
                 Ok(()) => all.has_made_any = true,
                 Err(_) if !all.held_by.is_empty() => break,
@@ -260,14 +276,56 @@ fn make_parts(
     let gone = both.filter(|(_, now)| now.is_empty());
     all.held_by.extend(gone.flat_map(|(before, _)| before));
 
-    // An older merge may only go with its cells.
-    let both = older_before.into_iter().zip(on_cells(&*workbook, &older));
-    let gone = both.filter(|(before, now)| {
-        let mut left_of_it = places_after(&moves, before.clone()).into_iter();
-        now.is_empty() && left_of_it.any(|own| own.area.first() != own.area.last())
-    });
-    all.held_by.extend(gone.flat_map(|(before, _)| before));
+    // A merge may only go with its cells, whether it was there before or comes back. Nobody
+    // made room for one that comes back, so the rest of the step is made without it.
+    for (key, before) in older.iter().zip(older_before) {
+        let after = places_after(&moves, before.clone());
+        if is_merge_lost(key, &after, workbook) {
+            all.held_by.extend(before);
+        }
+    }
+    for (key, (moves_before, cells)) in &coming_back {
+        let after = places_after(&moves[*moves_before..], cells.clone());
+        if is_merge_lost(key, &after, workbook) {
+            all.covered.extend(after);
+        }
+    }
     Ok(all)
+}
+
+/// The cells of each merge, and how many moves of the step were made before it was put there.
+type MergesComingBack = BTreeMap<ObjectKey, (usize, Vec<SheetArea>)>;
+
+fn add_merges(merges: &mut MergesComingBack, part: &EditPart, moves_before: usize) {
+    for (changes, moves_before) in part.around_move().into_iter().zip(moves_before..) {
+        for change in changes {
+            let InPlaceChange::Objects(changes) = change else {
+                continue;
+            };
+            let own = changes.objects.iter();
+            for (key, object) in own.filter(|(key, _)| key.object_type == ObjectType::Merge) {
+                if let Some(merge) = object {
+                    let cells = cells_of_object(key, merge);
+                    merges.insert(key.clone(), (moves_before, cells));
+                } else {
+                    merges.remove(key);
+                }
+            }
+        }
+    }
+}
+
+/// `cells` is where it has to be. A cut can have taken it to another sheet.
+fn is_merge_lost(key: &ObjectKey, cells: &[SheetArea], workbook: &impl UndoableWorkbook) -> bool {
+    let is_there = |own: &SheetArea| {
+        let on_its_sheet = ObjectKey {
+            scope: ObjectScope::Sheet(own.sheet_id.clone()),
+            ..key.clone()
+        };
+        !workbook.cells_of_object(&on_its_sheet).is_empty()
+    };
+    let has_cells = cells.iter().any(|own| own.area.first() != own.area.last());
+    has_cells && !cells.iter().any(is_there)
 }
 
 /// What others have changed, cut or deleted since.
