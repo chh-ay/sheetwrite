@@ -236,7 +236,7 @@ async function read_model_part(
       const { model, problems } = await part.slopObjects(slopModelTables(tables, stored), saved);
       for (const message of problems)
         emitWarning(context, { code: "unsupported-feature", message });
-      return slopFilledModel(model, stored);
+      return stored.length > 0 ? { ...model, storedTables: stored } : model;
     } finally {
       part.dispose();
     }
@@ -490,7 +490,9 @@ async function assemble_loaded(
     context,
     read_options.preserveOpaqueParts !== false,
   );
-  const data_model = withoutLostRelationships(read_model, metadata?.sheets ?? [], sheets, context);
+  const data_model = slopFilledModel(
+    withoutLostRelationships(read_model, metadata?.sheets ?? [], sheets, context),
+  );
   const plain_style = loaded.styles.at(0).style;
   const snapshot: WorkbookSnapshot = {
     schemaVersion: 2,
@@ -503,10 +505,7 @@ async function assemble_loaded(
       ...(default_font ? { defaultFont: default_font } : {}),
       ...(Object.keys(plain_style).length > 0 ? { plainStyle: plain_style } : {}),
       ...(loaded.styles.themeColors ? { themeColors: loaded.styles.themeColors } : {}),
-      // A model with only measures is still a model.
-      ...(data_model?.relationships.length || data_model?.measures?.length
-        ? { dataModel: structuredClone(data_model) }
-        : {}),
+      ...(data_model ? { dataModel: structuredClone(data_model) } : {}),
       ...(external_links.links.length ? { externalLinks: external_links.links } : {}),
     },
     sheets,

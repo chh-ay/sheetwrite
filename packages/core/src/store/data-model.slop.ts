@@ -31,8 +31,9 @@ function slop_objects(
   for (const key of date_keys) add("dateTable", key.table, slop_column(key));
   for (const mark of model?.dateTables ?? []) add("dateTable", mark.table, slop_column(mark));
   for (const one of model?.relationships ?? []) add("relationship", one.id, slop_relationship(one));
-  for (const { id, name, table, formula } of model?.measures ?? []) {
-    add("measure", id, { id, name, tableId: table, formula });
+  for (const [position, measure] of (model?.measures ?? []).entries()) {
+    const { id, name, table, formula } = measure;
+    add("measure", id, { id, name, tableId: table, formula, position });
   }
   for (const [position, column] of (model?.calculatedColumns ?? []).entries()) {
     const { id, name, table, formula } = column;
@@ -72,16 +73,13 @@ export function slopModelOf(changes: string): DataModel {
   const objects = JSON.parse(changes) as { type: string; put: SlopObject }[];
   const all = (type: string) => objects.filter((one) => one.type === type).map(({ put }) => put);
   const column = ({ tableId, columnId }: SlopColumn) => ({ table: tableId, column: columnId });
-  const lists = {
-    measures: all("measure").map(({ id, name, tableId, formula }) => ({
-      id,
-      name,
-      table: tableId,
-      formula,
-    })),
-    calculatedColumns: all("calculatedColumn")
+  const formulas = (type: string) =>
+    all(type)
       .sort((one, other) => one.position - other.position)
-      .map(({ id, name, tableId, formula }) => ({ id, name, table: tableId, formula })),
+      .map(({ id, name, tableId, formula }) => ({ id, name, table: tableId, formula }));
+  const lists = {
+    measures: formulas("measure"),
+    calculatedColumns: formulas("calculatedColumn"),
     dateTables: all("dateTable").map(column),
     hierarchies: all("hierarchy").map(({ id, name, tableId, levels }) => ({
       id,

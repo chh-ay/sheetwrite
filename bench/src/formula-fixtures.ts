@@ -2270,7 +2270,7 @@ function measure_pivot_fixture(count: number): TimedFixture {
   );
   const measures = ORDER_MEASURES.map((formula, index) => ({
     type: "measure",
-    put: { id: `m${index}`, name: `Measure ${index}`, tableId: "orders", formula },
+    put: { id: `m${index}`, name: `Measure ${index}`, tableId: "orders", formula, position: index },
   }));
   const answer = store.changeObjects(JSON.stringify(measures), false);
   assert(!("refused" in JSON.parse(answer)), "measures set");

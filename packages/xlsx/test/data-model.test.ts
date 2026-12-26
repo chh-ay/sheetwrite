@@ -18,7 +18,7 @@ import {
   type WorkbookTable,
 } from "@sheetwrite/core";
 import { type ExcelModelColumn, OpenExcelModel, shownFormat } from "@sheetwrite/core/codec";
-import { unzipSync, zipSync } from "fflate";
+import { strFromU8, unzipSync, zipSync } from "fflate";
 
 import { sheetwriteWorkbookBackend, xlsxAddon } from "../src/index.js";
 import { writeModelBackup } from "../src/model/container.js";
@@ -543,105 +543,69 @@ const DATA_MODEL_EXTENSION = `<extLst><ext uri="{FCE2AD5D-F65C-4FA6-A056-5C36A17
 const connection = (name: string, source: string, id: number) =>
   `<connection id="${id}" name="${name}" type="102" refreshedVersion="6" minRefreshableVersion="5"><extLst><ext uri="{DE250136-89BD-433C-8126-D09CA5730AF9}" xmlns:x15="http://schemas.microsoft.com/office/spreadsheetml/2010/11/main"><x15:connection id=""><x15:rangePr sourceName="${source}"/></x15:connection></ext></extLst></connection>`;
 
-it("imports Excel's active relationships between worksheet tables and reports the rest", async () => {
-  const measure = { id: "total", name: "Total", table: "orders", formula: "=SUM(Orders[Amount])" };
-  const from_excel = { ...orders_to_customers, id: "excel-relationship-1" };
-  const double_join =
-    "Excel data model relationship Orders[Amount] → Clients[Region] was not imported because it would join two tables a second time";
-  const outside =
-    "Excel data model relationship Orders[Customer] → Calendar[Date] was not imported because a table is not a worksheet table";
-  const cases: {
-    table_name: string;
-    /** The connection's range: the table name, or a defined name that refers to the table. */
-    source_name: string;
-    defined_name?: string;
-    /** Sheetwrite's own model, saved in its metadata. */
-    saved?: WorkbookSnapshot["workbook"]["dataModel"];
-    /** Excel deleted the relationship of the saved model. */
-    deleted?: boolean;
-    expected: WorkbookSnapshot["workbook"]["dataModel"];
-  }[] = [
-    // The connection names the worksheet table, also in another case and Unicode form.
-    {
-      table_name: "Customers",
-      source_name: "Customers",
-      expected: { relationships: [from_excel] },
-    },
-    {
-      table_name: "\u00C4rzte",
-      source_name: "A\u0308RZTE",
-      expected: { relationships: [from_excel] },
-    },
+it("finds the worksheet tables of Excel's data model through their connections", async () => {
+  const model = { relationships: [orders_to_customers] };
+  for (const [table_name, source_name] of [
     // Excel names a table it added to the model by a hidden defined name.
-    {
-      table_name: "Customers",
-      source_name: "_xlcn.WorksheetConnection_main.xlsxCustomers1",
-      defined_name: "_xlcn.WorksheetConnection_main.xlsxCustomers1",
-      expected: { relationships: [from_excel] },
-    },
-    // A relationship made in Excel joins the saved model; one Excel kept keeps its ID.
-    {
-      table_name: "Customers",
-      source_name: "Customers",
-      saved: { relationships: [], measures: [measure] },
-      expected: { relationships: [from_excel], measures: [measure] },
-    },
-    {
-      table_name: "Customers",
-      source_name: "Customers",
-      saved: { relationships: [orders_to_customers] },
-      expected: { relationships: [orders_to_customers] },
-    },
-    // A relationship deleted in Excel, between two model tables, is gone.
-    {
-      table_name: "Customers",
-      source_name: "Customers",
-      saved: { relationships: [orders_to_customers], measures: [measure] },
-      deleted: true,
-      expected: { relationships: [], measures: [measure] },
-    },
-  ];
-  for (const entry of cases) {
-    const extension = entry.deleted
-      ? DATA_MODEL_EXTENSION.replace(/<x15:modelRelationships>.*<\/x15:modelRelationships>/, "")
-      : DATA_MODEL_EXTENSION;
-    const defined_names =
-      entry.defined_name === undefined
-        ? ""
-        : `<definedNames><definedName name="${entry.defined_name}" hidden="1">${entry.table_name}[]</definedName></definedNames>`;
-    // An Excel data model that relates the worksheet tables, as Excel writes it.
-    const saved = editParts(await toXlsxWorkbook(authored(entry.saved, [], entry.table_name)), {
-      // Excel's model replaces the one Sheetwrite wrote.
-      "xl/workbook.xml": (xml) =>
-        xml
-          .replace(/<definedNames>.*<\/definedNames>/su, "")
-          .replace(/<extLst>.*<\/extLst>/su, "")
-          .replace("</sheets>", `</sheets>${defined_names}`)
-          .replace("</workbook>", `${extension}</workbook>`),
-      "xl/connections.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><connections xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${connection("WorksheetConnection_Orders", "Orders", 1)}${connection("WorksheetConnection_Customers", entry.source_name, 2)}</connections>`,
-      "xl/_rels/workbook.xml.rels": (xml) =>
+    ["Customers", "_xlcn.WorksheetConnection_Customers"],
+    ["Customers", "Customers"],
+    ["\u00C4rzte", "A\u0308RZTE"],
+  ] as const) {
+    const saved = editParts(await toXlsxWorkbook(authored(model, [], table_name)), {
+      "xl/connections.xml": (xml) =>
         xml.replace(
-          "</Relationships>",
-          '<Relationship Id="rIdModel1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/connections" Target="connections.xml"/></Relationships>',
-        ),
-      "[Content_Types].xml": (xml) =>
-        xml.replace(
-          "</Types>",
-          '<Override PartName="/xl/connections.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml"/></Types>',
+          `sourceName="_xlcn.WorksheetConnection_${table_name}"`,
+          `sourceName="${source_name}"`,
         ),
     });
-    const { warnings, onWarning: on_warning } = collectWarnings();
-    const reopened = await fromXlsxWorkbook(saved, { onWarning: on_warning });
+    const reopened = await fromXlsxWorkbook(saved);
+    expect(reopened.workbook.dataModel).toEqual(model);
+  }
+});
 
-    // The model table "Clients" loads the worksheet table through its connection.
-    expect(reopened.workbook.dataModel).toEqual(entry.expected);
-    const reported = entry.deleted ? [] : [outside, double_join];
-    // Calendar has no column store in this part, which a separate warning reports.
-    expect(
-      warnings
-        .map((warning) => warning.message)
-        .filter((message) => message.startsWith("Excel data model relationship")),
-    ).toEqual(reported);
+it("keeps a data model that has only a hierarchy", async () => {
+  const model = {
+    relationships: [],
+    hierarchies: [{ id: "place", name: "Place", table: "customers", levels: ["region", "id"] }],
+  };
+  const reopened = await fromXlsxWorkbook(await toXlsxWorkbook(authored(model)));
+  expect(reopened.workbook.dataModel).toEqual(model);
+});
+
+it("takes the relationships that Excel's model has, with the ids that Sheetwrite saved", async () => {
+  const measure = { id: "total", name: "Total", table: "orders", formula: "=SUM(Orders[Amount])" };
+  const only_measure = { relationships: [], measures: [measure] };
+  const both = { relationships: [orders_to_customers], measures: [measure] };
+  const made_in_excel = {
+    ...both,
+    relationships: [{ ...orders_to_customers, id: "relationship-1" }],
+  };
+  const buyers = {
+    id: "buyers",
+    name: "Buyers",
+    table: "customers",
+    formula: "=COUNTROWS(Customers)",
+  };
+  const deleted_in_excel = { relationships: [], measures: [measure, buyers] };
+  for (const { excel, saved, expected } of [
+    { excel: both, saved: only_measure, expected: made_in_excel },
+    { excel: both, saved: both, expected: both },
+    {
+      excel: deleted_in_excel,
+      saved: { ...both, measures: [measure, buyers] },
+      expected: deleted_in_excel,
+    },
+    // Excel's model never had the table Customers, so nobody deleted the relationship there.
+    { excel: only_measure, saved: both, expected: both },
+  ]) {
+    const by_excel = unzipSync(await toXlsxWorkbook(authored(excel)));
+    const from = (name: string) => by_excel[name] ?? new Uint8Array();
+    const file = editParts(await toXlsxWorkbook(authored(saved)), {
+      "xl/workbook.xml": strFromU8(from("xl/workbook.xml")),
+      "xl/connections.xml": strFromU8(from("xl/connections.xml")),
+      "xl/model/item.data": from("xl/model/item.data"),
+    });
+    expect((await fromXlsxWorkbook(file)).workbook.dataModel).toEqual(expected);
   }
 });
 

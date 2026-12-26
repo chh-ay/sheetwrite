@@ -94,22 +94,6 @@ function connection_sources(
   return sources;
 }
 
-/** Whether two tables are joined already, directly or through other relationships. */
-function joined(parents: Map<string, string>, left: string, right: string): boolean {
-  const root = (table: string): string => {
-    let current = table;
-    for (let parent = parents.get(current); parent !== undefined; parent = parents.get(current)) {
-      current = parent;
-    }
-    return current;
-  };
-  const left_root = root(left);
-  const right_root = root(right);
-  if (left_root === right_root) return true;
-  parents.set(left_root, right_root);
-  return false;
-}
-
 /** The tables of Excel's data model, and the worksheet tables that hold them. */
 export interface ExcelModelTables {
   /** The worksheet table of each model table that has one, by model table name. */
@@ -258,12 +242,8 @@ export function slopModelTables(
 }
 
 /** Undefined for a model that has nothing in it. */
-export function slopFilledModel(
-  model: DataModel,
-  stored: readonly StoredTable[],
-): DataModel | undefined {
-  const filled = stored.length > 0 ? { ...model, storedTables: [...stored] } : model;
-  return Object.values(filled).some((list) => list.length > 0) ? filled : undefined;
+export function slopFilledModel(model: DataModel | undefined): DataModel | undefined {
+  return model && Object.values(model).some((list) => list.length > 0) ? model : undefined;
 }
 
 /** A relationship of Excel's model, by model table and column names. */

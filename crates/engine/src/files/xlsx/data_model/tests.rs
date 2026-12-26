@@ -53,6 +53,7 @@ fn objects() -> ModelObjects {
             name: name("Total"),
             table_id: id("t2"),
             formula: dax("=VAR Loaded2 = 1 RETURN SUMX(Loaded, Loaded2) + COUNTA(Loaded[Area])"),
+            position: 0,
         }],
         calculated_columns: vec![CalculatedColumn {
             id: id("double"),
@@ -93,6 +94,19 @@ fn a_model_comes_back_from_the_names_of_a_file_as_it_was() {
 
     let read = read_model(&written, &tables, &objects());
     assert_eq!(read.objects, objects());
+    assert_eq!(messages(&read.problems), [""; 0]);
+}
+
+#[test]
+fn saved_objects_of_tables_that_excel_does_not_know_stay() {
+    // Excel's model has only `Loaded`, whose mark as a date table somebody removed there.
+    let read = opened_model(&Definitions::default(), &tables()[1..], &objects());
+
+    let expected = ModelObjects {
+        date_tables: Vec::new(),
+        ..objects()
+    };
+    assert_eq!(read.objects, expected);
     assert_eq!(messages(&read.problems), [""; 0]);
 }
 
@@ -169,6 +183,7 @@ fn everything_that_excel_cannot_hold_is_told() {
         name: name("region"),
         table_id: id("t1"),
         formula: dax("=COUNTROWS('Gone')"),
+        position: 1,
     });
     model.hierarchies[0].name = name("In $");
 

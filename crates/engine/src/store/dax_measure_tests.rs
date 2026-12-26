@@ -251,11 +251,13 @@ impl TestModel {
     }
 
     pub(super) fn measure(self, id: &str, table_id: &str, name: &str, formula: &str) -> Self {
+        let position = u32_from_usize(self.0.len());
         self.with(OnDemandObject::Measure(Measure {
             id: ObjectId::new(id).unwrap(),
             name: ModelName::new(name).unwrap(),
             table_id: ObjectId::new(table_id).unwrap(),
             formula: DaxFormula::new(formula).unwrap(),
+            position,
         }))
     }
 

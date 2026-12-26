@@ -71,13 +71,15 @@ impl ModelObjects {
                 _ => {}
             }
         }
+        all.measures.sort_by_key(|one| one.position);
+        all.calculated_columns.sort_by_key(|one| one.position);
         all
     }
 }
 
 /// The model of a file as a document that has nothing else, and what of it can't be used here.
-/// `saved` has the objects that this program wrote beside Excel's model, as changes. `None` while
-/// the code for it isn't loaded.
+/// `saved` has the objects that this program wrote beside Excel's model, as changes. The ones that
+/// Excel never had in its model stay. `None` while the code for it isn't loaded.
 ///
 /// # Errors
 ///
@@ -95,9 +97,24 @@ pub fn model_from_excel(
     Some(document.change_from_json(saved).map(|_| {
         let ReadModel {
             document, problems, ..
-        } = read_model(definitions, tables, &ModelObjects::of(&document));
+        } = opened_model(definitions, tables, &ModelObjects::of(&document));
         (document, problems)
     }))
+}
+
+fn opened_model(
+    definitions: &Definitions,
+    tables: &[ModelTable],
+    saved: &ModelObjects,
+) -> ReadModel {
+    let mut reader = FromExcel {
+        tables,
+        saved,
+        read: ReadModel::default(),
+    };
+    reader.read(definitions);
+    reader.keep_unknown_to_excel(definitions);
+    reader.read
 }
 
 /// Characters that the names of Excel's files inside the model can't have.
@@ -191,13 +208,61 @@ impl FromExcel<'_> {
                 None => self.read.unread.relationships.push(relationship.clone()),
             }
         }
-        for measure in &definitions.measures {
+        for (position, measure) in (0..).zip(&definitions.measures) {
             let what = || format!("The measure {}", measure.name);
-            let read = self.measure(measure, &what);
+            let read = self.measure(measure, position, &what);
             match self.allowed(read, &what, OnDemandObject::Measure) {
                 Some(object) => self.read.objects.measures.push(object),
                 None => self.read.unread.measures.push(measure.clone()),
             }
+        }
+    }
+
+    /// Adds the saved objects of tables that Excel's model doesn't have. If it has the table,
+    /// somebody deleted the object in Excel. A measure stays in both cases, because an older
+    /// version may have saved it only beside the model.
+    fn keep_unknown_to_excel(&mut self, definitions: &Definitions) {
+        let saved = self.saved;
+        let tables = self.tables;
+        let is_unknown = |id: &ObjectId| tables.iter().all(|table| table.id != *id);
+
+        let columns = saved.calculated_columns.iter();
+        for column in columns.filter(|one| is_unknown(&one.table_id)) {
+            let what = || format!("The calculated column {}", column.name.as_str());
+            let kept = self.allowed(Ok(column.clone()), &what, OnDemandObject::CalculatedColumn);
+            self.read.objects.calculated_columns.extend(kept);
+        }
+        let hierarchies = saved.hierarchies.iter();
+        for hierarchy in hierarchies.filter(|one| is_unknown(&one.table_id)) {
+            let what = || format!("The hierarchy {}", hierarchy.name.as_str());
+            let kept = self.allowed(Ok(hierarchy.clone()), &what, OnDemandObject::Hierarchy);
+            self.read.objects.hierarchies.extend(kept);
+        }
+        for mark in saved.date_tables.iter().filter(|one| is_unknown(&one.id)) {
+            let what = || format!("The mark of the date table {}", mark.id.as_str());
+            let kept = self.allowed(Ok(mark.clone()), &what, OnDemandObject::DateTable);
+            self.read.objects.date_tables.extend(kept);
+        }
+        let relationships = saved.relationships.iter().filter(|one| {
+            is_unknown(&one.foreign_key.table_id) || is_unknown(&one.primary_key.table_id)
+        });
+        for relationship in relationships {
+            let what = || format!("The relationship {}", relationship.id.as_str());
+            let kept = self.allowed(
+                Ok(relationship.clone()),
+                &what,
+                OnDemandObject::Relationship,
+            );
+            self.read.objects.relationships.extend(kept);
+        }
+        let measures = saved.measures.iter().filter(|saved| {
+            let mut of_file = definitions.measures.iter();
+            !of_file.any(|one| same_name(saved.name.as_str(), &one.name))
+        });
+        for measure in measures {
+            let what = || format!("The measure {}", measure.name.as_str());
+            let kept = self.allowed(Ok(measure.clone()), &what, OnDemandObject::Measure);
+            self.read.objects.measures.extend(kept);
         }
     }
 
@@ -249,6 +314,7 @@ impl FromExcel<'_> {
     fn measure(
         &self,
         measure: &FormulaDefinition,
+        position: u32,
         what: &dyn Fn() -> String,
     ) -> Translated<Measure> {
         let is_it = |one: &&Measure| same_name(one.name.as_str(), &measure.name);
@@ -260,6 +326,7 @@ impl FromExcel<'_> {
             name: model_name(&measure.name, what)?,
             table_id: self.table(&measure.table, what)?.id.clone(),
             formula: self.formula_from_excel(&measure.formula, what)?,
+            position,
         })
     }
 
@@ -628,6 +695,7 @@ impl ForExcel<'_> {
             name,
             table_id,
             formula,
+            position: _,
         } = measure;
         let subject = Subject {
             object_type: ObjectType::Measure,
