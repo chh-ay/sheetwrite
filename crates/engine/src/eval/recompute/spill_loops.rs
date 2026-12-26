@@ -343,7 +343,7 @@ impl CellStore {
         if self.join_group(chain, affected, results) {
             return;
         }
-        let formulas = match self.whole_loop(chain, affected, results) {
+        let mut formulas = match self.whole_loop(chain, affected, results) {
             Ok(formulas) => formulas,
             Err(beside) => {
                 for &id in chain {
@@ -358,6 +358,9 @@ impl CellStore {
             return;
         }
 
+        if self.circular.is_iterating() {
+            formulas = self.swept_as_one(&formulas, results);
+        }
         let mut open = self.open_loop(formulas, results);
         let is_alone = open.has_array && open.spills.len() == open.formulas.len();
         if let Some(limits) = self.circular.limits().filter(|_| !is_alone) {
@@ -398,6 +401,20 @@ impl CellStore {
         self.send_all_back(users, affected, results);
         self.send_readers_back(affected, results);
         true
+    }
+
+    /// `formulas` and the loops that one of them was in before, row by row. One of those
+    /// that still runs ends its loop itself.
+    fn swept_as_one(&self, formulas: &[FormulaId], results: &mut FormulaResults) -> Vec<FormulaId> {
+        let joined = results.spill_pass().waits.join_loops(formulas).to_vec();
+        let mut all = FormulaWork::default();
+        all.extend(formulas.iter().copied());
+        all.extend(
+            joined
+                .into_iter()
+                .filter(|&id| !results.visiting.contains(id)),
+        );
+        self.in_rows(&all)
     }
 
     fn open_loop(&self, formulas: Vec<FormulaId>, results: &mut FormulaResults) -> OpenLoop {
@@ -527,9 +544,8 @@ impl CellStore {
             }
             // What a formula reads can change with the values. One that joins has the
             // loop start over with all of them.
-            let mut formulas = FormulaWork::default();
-            formulas.extend(self.formula_ids(&swept));
-            *open = self.open_loop(self.in_rows(&formulas), results);
+            let members: Vec<_> = self.formula_ids(&swept).collect();
+            *open = self.open_loop(self.swept_as_one(&members, results), results);
         }
         results.spill_pass().waits.swept = None;
 

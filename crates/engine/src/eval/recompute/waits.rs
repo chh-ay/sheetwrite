@@ -10,12 +10,17 @@
 //! Being in a group never shows, neither in a value nor in the list of loops: a group
 //! only decides which formulas start again together.
 //!
+//! While loops iterate, a member of the group can still change what a fixed formula
+//! read. Then its loop runs again, and loops that do so in turns are swept as one.
+//!
 //! **Why this ends.** Compare two moments of a pass by these numbers, the first that
 //! differs decides:
 //! 1. groups that can still be joined,
 //! 2. waits between groups that aren't known yet,
-//! 3. formulas of a group that aren't fixed,
-//! 4. waits within a group that aren't known yet.
+//! 3. loops of a group that iterate and can still be joined, or sent back by a member
+//!    for the first time,
+//! 4. formulas of a group that aren't fixed,
+//! 5. waits within a group that aren't known yet.
 //!
 //! Every step in [`Waits`] lowers one of them, and only those after it can rise
 //! again: a group that starts again forgets what is fixed in it and its own waits.
@@ -35,6 +40,52 @@ struct Wait {
     is_known: bool,
 }
 
+/// Sets of formulas that only grow. Each formula is in one at most.
+#[derive(Default)]
+struct Groups {
+    of: FormulaMap<Option<usize>>,
+    members: Vec<Vec<FormulaId>>,
+}
+
+impl Groups {
+    fn get(&self, id: FormulaId) -> Option<usize> {
+        self.of.get(id).copied().flatten()
+    }
+
+    /// Whether both are one formula or in one group.
+    fn are_together(&self, id: FormulaId, other: FormulaId) -> bool {
+        let group = self.get(id);
+        id == other || (group.is_some() && group == self.get(other))
+    }
+
+    /// Makes one group of `formulas` and of all groups that one of them is in. Returns
+    /// it, and whether it is new.
+    fn join(&mut self, formulas: &[FormulaId]) -> (usize, bool) {
+        let first = formulas.first().and_then(|&id| self.get(id));
+        if let Some(group) = first {
+            if formulas.iter().all(|&id| self.get(id) == Some(group)) {
+                return (group, false);
+            }
+        }
+
+        let group = self.members.len();
+        let mut all = Vec::with_capacity(formulas.len());
+        for &id in formulas {
+            let before = self.get(id);
+            if before == Some(group) {
+                continue;
+            }
+            let joining = before.map_or(vec![id], |known| std::mem::take(&mut self.members[known]));
+            for &member in &joining {
+                *self.of.get_or_insert(member, None) = Some(group);
+            }
+            all.extend(joining);
+        }
+        self.members.push(all);
+        (group, true)
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Waits {
     of: FormulaMap<Vec<Wait>>,
@@ -44,8 +95,9 @@ pub(crate) struct Waits {
     /// names a cell that they changed.
     sent_by: FormulaMap<Vec<FormulaId>>,
 
-    group_of: FormulaMap<usize>,
-    groups: Vec<Vec<FormulaId>>,
+    groups: Groups,
+    /// Loops within the groups that are swept as one.
+    loops: Groups,
     /// Formulas in a loop, whose result stays until their group starts again.
     fixed: FormulaBits,
     /// The group whose loop is being swept. Its sweeps end by the limit of iterations.
@@ -171,66 +223,69 @@ impl Waits {
 
     /// Whether both are one formula or in one group.
     pub(super) fn are_together(&self, id: FormulaId, other: FormulaId) -> bool {
-        let group = self.group_of(id);
-        id == other || (group.is_some() && group == self.group_of(other))
+        self.groups.are_together(id, other)
     }
 
     pub(super) const fn has_groups(&self) -> bool {
-        !self.groups.is_empty()
+        !self.groups.members.is_empty()
     }
 
     pub(super) fn group_of(&self, id: FormulaId) -> Option<usize> {
-        self.group_of.get(id).copied()
+        self.groups.get(id)
     }
 
     pub(super) fn members(&self, group: usize) -> &[FormulaId] {
-        &self.groups[group]
+        &self.groups.members[group]
     }
 
     /// Makes one group of `formulas` and of all groups that one of them is in. Returns
     /// it, and whether it is new.
     pub(super) fn join(&mut self, formulas: &[FormulaId]) -> (usize, bool) {
-        let first = formulas.first().and_then(|&id| self.group_of(id));
-        if let Some(group) = first {
-            if formulas.iter().all(|&id| self.group_of(id) == Some(group)) {
-                return (group, false);
-            }
+        let (group, is_new) = self.groups.join(formulas);
+        if is_new {
+            self.runs = 0;
         }
+        (group, is_new)
+    }
 
-        let group = self.groups.len();
-        let mut all = Vec::with_capacity(formulas.len());
-        for &id in formulas {
-            match self.group_of(id) {
-                Some(before) if before == group => {}
-                Some(before) => {
-                    let members = std::mem::take(&mut self.groups[before]);
-                    self.move_to(group, &members);
-                    all.extend(members);
-                }
-                None => {
-                    self.move_to(group, &[id]);
-                    all.push(id);
-                }
-            }
+    /// The loop that `formulas` form with those that one of them was in before.
+    pub(super) fn join_loops(&mut self, formulas: &[FormulaId]) -> &[FormulaId] {
+        let (at, _) = self.loops.join(formulas);
+        &self.loops.members[at]
+    }
+
+    /// Opens the loop of the fixed formula `id`, which iterates, because the member
+    /// `cause` of its group changed what `id` read. The second time, both are one loop.
+    /// Returns its formulas, or none if it is one already.
+    pub(super) fn open_loop(&mut self, id: FormulaId, cause: FormulaId) -> Vec<FormulaId> {
+        if self.loops.are_together(id, cause) {
+            return Vec::new();
         }
-        self.groups.push(all);
+        let causes = self.sent_by.get_or_insert(id, Vec::new());
+        let is_known = causes.contains(&cause);
+        if !is_known {
+            causes.push(cause);
+        }
+        let joining = if is_known { vec![id, cause] } else { vec![id] };
+        let formulas = self.join_loops(&joining).to_vec();
+        for &member in &formulas {
+            self.fixed.remove(member);
+        }
         self.runs = 0;
-        (group, true)
+        formulas
     }
 
-    fn move_to(&mut self, group: usize, members: &[FormulaId]) {
-        for &id in members {
-            *self.group_of.get_or_insert(id, group) = group;
-        }
-    }
-
-    /// Has `group` start again: nothing in it is fixed, and nobody waits for another
-    /// member.
+    /// Has `group` start again: nothing in it is fixed, and nothing known about how its
+    /// members rest on each other.
     pub(super) fn start_again(&mut self, group: usize) {
-        for &id in &self.groups[group] {
+        for &id in &self.groups.members[group] {
             self.fixed.remove(id);
-            let all = self.of.get_or_insert(id, Vec::new());
-            all.retain(|wait| self.group_of.get(wait.other) != Some(&group));
+            *self.loops.of.get_or_insert(id, None) = None;
+            let is_outside = |other: FormulaId| self.groups.get(other) != Some(group);
+            let waits = self.of.get_or_insert(id, Vec::new());
+            waits.retain(|wait| is_outside(wait.other));
+            let causes = self.sent_by.get_or_insert(id, Vec::new());
+            causes.retain(|&cause| is_outside(cause));
         }
     }
 

@@ -456,10 +456,18 @@ impl CellStore {
             let waits = &mut spill_pass.waits;
             let is_swept = own_group.is_some() && waits.swept == own_group;
             if is_swept || waits.are_together(id, cause) {
-                if !waits.is_fixed(id) {
+                let formulas = if !waits.is_fixed(id) {
+                    vec![id]
+                } else if self.circular.is_iterating() && !is_swept {
+                    waits.open_loop(id, cause)
+                } else {
+                    continue;
+                };
+                for &id in &formulas {
+                    self.circular.take_spill_loop_of(id);
                     self.take_back(id, affected, results);
-                    sent.append(&mut self.users_of(&[id], results.spill_pass()));
                 }
+                sent.append(&mut self.users_of(&formulas, results.spill_pass()));
                 continue;
             }
 
