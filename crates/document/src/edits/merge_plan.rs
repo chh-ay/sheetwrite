@@ -6,7 +6,7 @@ use crate::address::A1Reference;
 use crate::edits::allowed_change::{AskedCells, EditedObject, WritableCells};
 use crate::edits::edit::EditAction;
 use crate::edits::object_plan::ObjectPlace;
-use crate::edits::plan::{allowed, no_answer, Planner};
+use crate::edits::plan::{allowed, no_answer, without_unused_lines, Planner};
 use crate::edits::target::{sheet_of, Refusal, Target};
 use crate::edits::workbook::EditedSheet;
 use crate::ids::SheetId;
@@ -119,14 +119,15 @@ impl Planner<'_> {
             corner
         };
         let reference = target.reference(merged.area());
-        let covered = merged
-            .area()
-            .without_all(&[corner, kept].map(|at| Area::new(at, at)));
-
-        let parts = covered
-            .iter()
-            .map(|&area| allowed(cells.part(area), &reference))
-            .collect::<Result<Vec<_>, _>>()?;
+        let staying = [corner, kept].map(|at| Area::new(at, at));
+        let covered = merged.area().without_all(&staying);
+        let parts_of = |areas: &[Area]| {
+            let parts = areas.iter();
+            parts
+                .map(|&area| allowed(cells.part(area), &reference))
+                .collect::<Result<Vec<_>, _>>()
+        };
+        let parts = parts_of(&covered)?;
 
         // A note never moves along.
         self.remove_notes(target.sheet, place, &merged.area().without(at_corner));
@@ -150,8 +151,10 @@ impl Planner<'_> {
             },
         )?;
 
+        // Objects can be on cells of a whole row that the sheet doesn't store, but no content.
+        let stored = without_unused_lines(merged.area(), target.sheet.stored);
         let mut is_written = false;
-        for part in parts {
+        for part in parts_of(&stored.without_all(&staying))? {
             let styles = self
                 .workbook
                 .styles_after(part.open().cells(), None)

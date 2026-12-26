@@ -262,6 +262,32 @@ fn a_merge_leaves_what_excel_leaves() {
 }
 
 #[test]
+fn whole_rows_and_columns_are_merged_past_the_stored_cells() {
+    for (target, content, note, merged) in [
+        ("Data!6:7", (6, 1), "Z7", "6:7"),
+        ("Data!B:C", (6, 2), "C99", "B:C"),
+    ] {
+        let mut store = store();
+        store.set_number(0, content.0, content.1, 5.0, 0);
+        let far_note = format!(r#"{{"id":"n","cell":"{note}","text":"Far"}}"#);
+        put(&mut store, &[("note", &far_note)]);
+
+        let (result, _) = apply(&mut store, &merge(target));
+
+        assert_eq!(result.status, EditStatus::Changed, "{target}: {result:?}");
+        let corner = if merged == "6:7" { (5, 0) } else { (0, 1) };
+        let shown = store.get_cell(0, corner.0, corner.1).num();
+        assert_eq!(shown.to_bits(), 5.0f64.to_bits(), "{target}");
+        assert_eq!(store.sheet_objects(0, "note").unwrap(), "[]", "{target}");
+        let merges = store.sheet_objects(0, "merge").unwrap();
+        assert!(
+            merges.contains(&format!(r#""area":"{merged}""#)),
+            "{merges}"
+        );
+    }
+}
+
+#[test]
 fn a_merge_inside_a_spill_stops_it() {
     let mut store = store();
     store.set_formula(0, 1, 1, "=SEQUENCE(3)", 0);
