@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use rustc_hash::FxHashMap;
 use sheetwrite_base::sheet_name_key;
 use sheetwrite_document::{
     NamedSheets, SealedFrame, SealedLink, SealedPiece, SealedTarget, SheetId,
@@ -18,10 +19,11 @@ const FORMULA_ATTRIBUTES: [&[u8]; 3] = [b"textlink", b"fmlaLink", b"fmlaRange"];
 
 /// The sheets of the file, and which of them has the drawing.
 #[derive(Clone, Copy)]
-pub(super) struct SheetNames<'s> {
-    pub(super) names: &'s [String],
-    pub(super) ids: &'s [SheetId],
-    pub(super) own: usize,
+pub(crate) struct SheetNames<'s> {
+    /// By the keys of the names.
+    pub(crate) places: &'s FxHashMap<String, usize>,
+    pub(crate) ids: &'s [SheetId],
+    pub(crate) own: usize,
 }
 
 #[derive(Default)]
@@ -97,13 +99,9 @@ impl FoundSheets {
             return;
         }
 
-        let key = sheet_name_key(&name);
-        let place = sheets
-            .names
-            .iter()
-            .position(|known| sheet_name_key(known) == key);
+        let place = sheets.places.get(&sheet_name_key(&name));
         self.found
-            .extend(place.and_then(|index| sheets.ids.get(index)).cloned());
+            .extend(place.and_then(|index| sheets.ids.get(*index)).cloned());
     }
 
     /// Too many sheets count as all.
@@ -134,14 +132,16 @@ fn references(formula: &str) -> impl Iterator<Item = &str> {
 #[cfg(test)]
 mod tests {
     use super::{FoundSheets, SheetNames};
+    use sheetwrite_base::sheet_name_key;
     use sheetwrite_document::SheetId;
 
     #[test]
     fn a_formula_names_the_sheets_that_it_reads() {
-        let names = ["Own", "It's data", "Other"].map(str::to_owned);
+        let names = [("Own", 0), ("It's data", 1), ("Other", 2)];
+        let places = names.map(|(name, place)| (sheet_name_key(name), place));
         let ids = ["own", "data", "other"].map(|id| SheetId::new(id).unwrap());
         let sheets = SheetNames {
-            names: &names,
+            places: &places.into_iter().collect(),
             ids: &ids,
             own: 0,
         };

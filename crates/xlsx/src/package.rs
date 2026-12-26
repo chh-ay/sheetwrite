@@ -52,7 +52,7 @@ impl<F: Read + Seek> PackageReader<F> {
         self.archive.own_name(name)
     }
 
-    fn content_type(&mut self, part: &str) -> Result<Option<String>> {
+    pub(crate) fn content_type(&mut self, part: &str) -> Result<Option<String>> {
         let types = match self.content_types.take() {
             Some(known) => known,
             None => ContentTypes::read(self.xml(CONTENT_TYPES_ENTRY)?)?,
@@ -137,7 +137,7 @@ struct Contents {
     /// Names of parts that come later, spelled as in `names`.
     claimed_names: FxHashSet<String>,
     /// By the start of a name.
-    last_numbers: FxHashMap<&'static str, u32>,
+    last_numbers: FxHashMap<String, u32>,
     /// The names of the images that the file has.
     images: FxHashMap<ContentId, String>,
     relationships: NewRelationships,
@@ -198,7 +198,7 @@ impl<W: Write> PackageWriter<W> {
     }
 
     /// Such as `xl/charts/chart3.xml` for the third part with this start and end.
-    pub(crate) fn claim_numbered_name(&mut self, stem: &'static str, extension: &str) -> PartName {
+    pub(crate) fn claim_numbered_name(&mut self, stem: &str, extension: &str) -> PartName {
         self.contents.claim_numbered_name(stem, extension)
     }
 
@@ -260,7 +260,7 @@ impl<W: Write> NewPart<W> {
     }
 
     /// For a part that comes after this one.
-    pub(crate) fn claim_numbered_name(&mut self, stem: &'static str, extension: &str) -> PartName {
+    pub(crate) fn claim_numbered_name(&mut self, stem: &str, extension: &str) -> PartName {
         self.contents.claim_numbered_name(stem, extension)
     }
 
@@ -296,13 +296,13 @@ impl Contents {
         PartName(name)
     }
 
-    fn claim_numbered_name(&mut self, stem: &'static str, extension: &str) -> PartName {
-        let mut number = self.last_numbers.get(stem).copied().unwrap_or(0);
+    fn claim_numbered_name(&mut self, stem: &str, extension: &str) -> PartName {
+        let mut number = self.last_numbers.remove(stem).unwrap_or(0);
         loop {
             number += 1;
             let name = format!("{stem}{number}{extension}");
             if self.is_free(&name) {
-                self.last_numbers.insert(stem, number);
+                self.last_numbers.insert(stem.to_owned(), number);
                 return self.claim(name);
             }
         }
@@ -322,14 +322,7 @@ impl Contents {
         let folder_end = ascii.rfind('/').map_or(0, |slash| slash + 1);
         let dot = ascii[folder_end..].rfind('.');
         let (stem, extension) = ascii.split_at(dot.map_or(ascii.len(), |place| folder_end + place));
-        let mut number = 2;
-        loop {
-            let name = format!("{stem}-{number}{extension}");
-            if self.is_free(&name) {
-                return self.claim(name);
-            }
-            number += 1;
-        }
+        self.claim_numbered_name(&format!("{stem}-"), extension)
     }
 
     /// Without `of_part`, for the package itself.

@@ -95,24 +95,24 @@ fn each_piece_gets_its_own_parts_and_only_images_are_shared() {
         names,
         [
             chart_part("xl/charts/chart1.xml"),
+            chart_part("xl/charts/chart1-1.xml"),
             chart_part("xl/charts/chart1-2.xml"),
-            chart_part("xl/charts/chart1-3.xml"),
         ]
     );
-    assert_eq!(part(&file, "xl/charts/chart1-3.xml"), "<other/>");
+    assert_eq!(part(&file, "xl/charts/chart1-2.xml"), "<other/>");
 
     let mut saved = PackageReader::open(Cursor::new(file), &Limits::default()).unwrap();
-    let shapes = saved.relationships("xl/drawings/drawing2-3.xml").unwrap();
+    let shapes = saved.relationships("xl/drawings/drawing2-2.xml").unwrap();
     assert_eq!(
         shapes,
         [
-            to_part("rId1", "xl/charts/chart1-3.xml"),
+            to_part("rId1", "xl/charts/chart1-2.xml"),
             to_part("rId2", "xl/media/image1.png"),
             link("rId3", Target::Location("Sheet2!A1".to_owned())),
             link("rId4", Target::External("https://example.com/".to_owned())),
         ]
     );
-    let shapes_type = saved.content_type("xl/drawings/drawing2-3.xml").unwrap();
+    let shapes_type = saved.content_type("xl/drawings/drawing2-2.xml").unwrap();
     assert_eq!(shapes_type.as_deref(), Some("shapes"));
     assert_eq!(
         saved

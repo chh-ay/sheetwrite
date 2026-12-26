@@ -2,15 +2,18 @@
 //! chart, a picture and a connector. So was `excel-diagram.xlsx`: a diagram, a group, two shapes
 //! with a connector tied to both, a picture with a link, and one that is cropped and turned.
 
+use std::collections::BTreeSet;
 use std::io::Cursor;
 
 use sheetwrite_base::Axis;
 use sheetwrite_document::{
-    Anchor, Contents, FileProblems, Images, KeptFrame, NewIds, OnDemandObject, Picture, SheetId,
+    Anchor, ContentId, Contents, FileProblems, Images, KeptFrame, NewIds, OnDemandObject, Picture,
+    SheetId,
 };
 
 use super::LinePlaces;
 use crate::drawings::{DrawingTarget, DrawnObjects};
+use crate::package::relationships::Target;
 use crate::tests::fixture;
 use crate::workbook_writer::tests::{part, plain_sheet};
 use crate::{Limits, NewSheet, NewWorkbook, PackageReader, WorkbookReader};
@@ -177,6 +180,69 @@ fn what_was_read_from_excel_is_saved_and_read_again() {
     let mut package = PackageReader::open(Cursor::new(&file), &Limits::default()).unwrap();
     let related = package.relationships("xl/drawings/drawing1.xml").unwrap();
     assert_eq!(related.len(), 2, "a chart and an image: {related:?}");
+}
+
+/// Content type and bytes of everything that the drawing leads to, without the names, which a save
+/// may change.
+fn parts_below(file: &[u8]) -> Vec<String> {
+    let mut package = PackageReader::open(Cursor::new(file), &Limits::default()).unwrap();
+    let mut unread = vec!["xl/drawings/drawing1.xml".to_owned()];
+    let mut reached = BTreeSet::new();
+    while let Some(owner) = unread.pop() {
+        let links = package.relationships(&owner).unwrap().into_iter();
+        let targets = links.filter_map(|link| match link.target {
+            Target::Part(name) => Some(name),
+            Target::Location(_) | Target::External(_) | Target::Unusable(_) => None,
+        });
+        unread.extend(targets.filter(|name| reached.insert(name.clone())));
+    }
+
+    let mut parts: Vec<_> = reached
+        .iter()
+        .map(|name| {
+            let bytes = package.shared_bytes(name).unwrap();
+            let content_type = package.content_type(name).unwrap().unwrap();
+            format!("{content_type} {}", ContentId::of(&bytes).to_text())
+        })
+        .collect();
+    parts.sort();
+    parts
+}
+
+#[test]
+fn every_drawing_in_the_repository_is_saved_with_all_its_parts() {
+    for name in [
+        "excel-diagram.xlsx",
+        "excel-drawings.xlsx",
+        "excel-pivot-chart-colors-1-start.xlsx",
+        "excel-pivot-chart-colors-2-b-hidden.xlsx",
+        "excel-pivot-chart-combo-1-start.xlsx",
+        "excel-pivot-chart-values-1-start.xlsx",
+        "preserve-WithChart.xlsx",
+        "preserve-picture.xlsx",
+    ] {
+        let before = fixture(name);
+        let reader = WorkbookReader::open(Cursor::new(&before), &Limits::default()).unwrap();
+        let sheet_count = reader.sheets().len();
+        let first = (0..sheet_count)
+            .map(|sheet| open_sheet(before.clone(), sheet))
+            .find(|opened| !opened.objects.is_empty())
+            .unwrap_or_else(|| panic!("{name} has a drawing"));
+        assert_eq!(first.problems.as_slice(), [], "{name}");
+
+        let file = save(&first, pictures(&first.objects));
+
+        assert_eq!(parts_below(&before), parts_below(&file), "{name}");
+        let second = open(file);
+        let places = |opened: &Opened| -> Vec<_> {
+            let kept = kept_frames(&opened.objects).into_iter();
+            let shown = pictures(&opened.objects).into_iter();
+            kept.map(|frame| (frame.anchor, frame.layer))
+                .chain(shown.map(|picture| (picture.anchor, picture.layer)))
+                .collect()
+        };
+        assert_eq!(places(&first), places(&second), "{name}");
+    }
 }
 
 #[test]

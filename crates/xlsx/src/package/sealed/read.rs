@@ -73,9 +73,7 @@ impl Sealer {
         let part = SealedPart {
             name: name.clone(),
             content_type: content_type_of(package, name.as_str())?,
-            content: contents
-                .add(bytes)
-                .map_err(|_refusal| NotSealed::TooLarge)?,
+            content: contents.add(bytes)?,
             links: sealed_links(package, &related)?,
         };
         self.taken.insert(key, part.clone());

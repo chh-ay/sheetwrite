@@ -11,6 +11,7 @@ mod write;
 use sheetwrite_document::{FileProblems, ImageFormat, Images, KeptFrame, Picture};
 
 use self::frame::{Frame, FrameContent, Place};
+pub(crate) use self::named_sheets::SheetNames;
 pub use self::read::DrawingTarget;
 pub use self::read::LinePlaces;
 pub(crate) use self::write::NewDrawing;

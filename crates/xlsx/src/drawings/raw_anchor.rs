@@ -51,20 +51,17 @@ impl RawAnchor {
 
     /// `None` when a number is missing.
     pub(super) fn settle(&self, lines: &dyn LinePlaces) -> Option<Anchor> {
-        if let Some([from_left, from_top]) = both(self.position) {
+        if let [Some(from_left), Some(from_top)] = self.position {
             return Some(Anchor::Fixed(AnchorAtPosition {
-                from_left,
-                from_top,
-                size: size_of(both(self.size)?),
+                from_left: Emu::new(from_left)?,
+                from_top: Emu::new(from_top)?,
+                size: size_of(self.size)?,
             }));
         }
 
         let from = corner(self.from)?;
-        if let Some(size) = both(self.size) {
-            return Some(Anchor::Cell(AnchorAtCell {
-                corner: from,
-                size: size_of(size),
-            }));
+        if let Some(size) = size_of(self.size) {
+            return Some(Anchor::Cell(AnchorAtCell { corner: from, size }));
         }
 
         let to = corner(self.to)?;
@@ -78,8 +75,8 @@ impl RawAnchor {
 
         // The file has both corners, but the object keeps its size.
         let [start, end] = [&from, &to].map(|at| distance_to(at, lines));
-        let length = |side: usize| Emu::new(end[side].saturating_sub(start[side]));
-        let size = size_of([length(0)?, length(1)?]);
+        let length = |side: usize| Some(end[side].saturating_sub(start[side]));
+        let size = size_of([length(0), length(1)])?;
         Some(if self.kind == AnchorKind::Cell {
             Anchor::Cell(AnchorAtCell { corner: from, size })
         } else {
@@ -99,12 +96,11 @@ fn distance_to(corner: &Corner, lines: &dyn LinePlaces) -> [u64; 2] {
     [left + corner.x_offset.get(), top + corner.y_offset.get()]
 }
 
-fn both([first, second]: [Option<u64>; 2]) -> Option<[Emu; 2]> {
-    Some([Emu::new(first?)?, Emu::new(second?)?])
-}
-
-const fn size_of([width, height]: [Emu; 2]) -> Size {
-    Size { width, height }
+fn size_of(lengths: [Option<u64>; 2]) -> Option<Size> {
+    Some(Size {
+        width: Emu::new(lengths[0]?)?,
+        height: Emu::new(lengths[1]?)?,
+    })
 }
 
 /// A place past the end of the sheet counts as its last line.

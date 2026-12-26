@@ -2,6 +2,7 @@ use std::fmt;
 use std::io::{Read, Seek};
 use std::rc::Rc;
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::Axis;
 use sheetwrite_document::{
     AltText, Contents, FileProblems, Images, KeptFrame, Layer, Loss, NewIds, OnDemandObject,
@@ -66,8 +67,7 @@ impl<'f> FoundFrame<'f> {
     }
 
     pub(crate) fn target_part(&self, link: &str) -> Option<&'f str> {
-        let mut links = self.drawing.links.iter();
-        match &links.find(|known| known.id == link)?.target {
+        match &self.drawing.links.get(link)?.target {
             Target::Part(name) => Some(name),
             Target::Location(_) | Target::External(_) | Target::Unusable(_) => None,
         }
@@ -103,33 +103,30 @@ pub(crate) type ReadFrame = fn(&FoundFrame<'_>, &mut FrameSources<'_>) -> FrameR
 /// What all frames of a drawing share.
 struct DrawingPart<'p> {
     name: &'p str,
-    links: Vec<Relationship>,
+    /// By their ids.
+    links: FxHashMap<String, Relationship>,
     sheets: SheetNames<'p>,
 }
 
-/// The objects of a drawing, from the lowest to the highest. `own_sheet` is the place of its sheet
-/// among the names.
+/// The objects of a drawing, from the lowest to the highest.
 pub(crate) fn read_drawing<F: Read + Seek>(
     package: &mut PackageReader<F>,
     name: &str,
-    (sheet_names, own_sheet): (&[String], usize),
+    sheets: SheetNames<'_>,
     target: &mut DrawingTarget<'_>,
     problems: &mut FileProblems,
 ) -> Result<Vec<OnDemandObject>> {
     let xml = package.text(name)?;
+    let links = package.relationships(name)?.into_iter();
     let drawing = DrawingPart {
         name,
-        links: package.relationships(name)?,
-        sheets: SheetNames {
-            names: sheet_names,
-            ids: target.sheet_ids,
-            own: own_sheet,
-        },
+        links: links.map(|link| (link.id.clone(), link)).collect(),
+        sheets,
     };
 
     let mut sealer = Sealer::default();
     let mut objects = Vec::new();
-    for (index, raw) in raw_frames(&xml, name)?.into_iter().enumerate() {
+    for (layer, raw) in (0..).zip(raw_frames(&xml, name)?) {
         let Some(anchor) = raw.anchor.settle(target.lines) else {
             problems.report(NO_PLACE, None);
             continue;
@@ -150,7 +147,7 @@ pub(crate) fn read_drawing<F: Read + Seek>(
             place: Place {
                 id: target.new_ids.next(),
                 anchor,
-                layer: Layer(i32::try_from(index).unwrap_or(i32::MAX)),
+                layer: Layer(layer),
                 is_unlocked: raw.is_unlocked,
                 is_left_out_of_print: raw.is_left_out_of_print,
             },
@@ -193,6 +190,15 @@ fn kept_frame(place: Place, frame: SealedFrame) -> OnDemandObject {
 }
 
 impl DrawingPart<'_> {
+    /// Each link once, also when the frame names it twice.
+    fn links_named<'i>(&self, ids: impl Iterator<Item = &'i str>) -> Vec<Relationship> {
+        let mut seen = FxHashSet::default();
+        ids.filter(|id| seen.insert(*id))
+            .filter_map(|id| self.links.get(id))
+            .cloned()
+            .collect()
+    }
+
     fn seal<F: Read + Seek>(
         &self,
         raw: &RawFrame,
@@ -201,16 +207,13 @@ impl DrawingPart<'_> {
         contents: &mut Contents,
     ) -> Result<SealedFrame, NotSealed> {
         let element = KeptElement::check(raw.xml.as_bytes(), self.name)?;
-        let is_named = |link: &&Relationship| element.links().any(|id| id == link.id);
-        let mut own_links: Vec<_> = self.links.iter().filter(is_named).cloned().collect();
-        let of_data = links_in_diagram_data(package, &own_links)?;
-        let is_new = |link: &&Relationship| of_data.contains(&link.id) && !is_named(link);
-        own_links.extend(self.links.iter().filter(is_new).cloned());
+        let of_frame = self.links_named(element.links());
+        let in_data = links_in_diagram_data(package, &of_frame)?;
+        let all = element.links().chain(in_data.iter().map(String::as_str));
+        let own_links = self.links_named(all);
 
         let below = sealer.seal(package, &own_links, contents)?;
-        let content = contents
-            .add(Rc::from(raw.xml.as_bytes()))
-            .map_err(|_refusal| NotSealed::TooLarge)?;
+        let content = contents.add(Rc::from(raw.xml.as_bytes()))?;
         let piece = SealedPiece {
             content,
             links: below.links,

@@ -208,7 +208,7 @@ fn copies_of_a_chart_have_their_own_parts_and_a_diagram_keeps_its_links() {
             .id
             .as_str()
     };
-    let charts = ["xl/charts/chart1.xml", "xl/charts/chart1-2.xml"].map(id_of);
+    let charts = ["xl/charts/chart1.xml", "xl/charts/chart1-1.xml"].map(id_of);
     assert_eq!(id_of("xl/diagrams/data1.xml"), "rId1");
     assert_ne!(charts[0], charts[1]);
     assert!(!charts.contains(&"rId1"), "{charts:?}");

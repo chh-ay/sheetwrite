@@ -5,7 +5,7 @@
 mod read;
 mod write;
 
-use sheetwrite_document::{Loss, ProblemCode, SealedLink, SealedTarget, ShortText};
+use sheetwrite_document::{ContentRefusal, Loss, ProblemCode, SealedLink, SealedTarget, ShortText};
 
 pub(crate) use self::read::Sealer;
 pub(crate) use self::write::{shared_target, Written};
@@ -24,6 +24,15 @@ impl From<Error> for NotSealed {
     /// Only this content is lost, so what exactly is wrong with it helps nobody.
     fn from(_: Error) -> Self {
         Self::Damaged
+    }
+}
+
+impl From<ContentRefusal> for NotSealed {
+    fn from(refusal: ContentRefusal) -> Self {
+        match refusal {
+            ContentRefusal::WrongId => Self::Damaged,
+            ContentRefusal::TooManyBytes => Self::TooLarge,
+        }
     }
 }
 

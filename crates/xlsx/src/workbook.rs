@@ -3,12 +3,14 @@ mod changed;
 use std::io::{Read, Seek};
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use sheetwrite_base::sheet_name_key;
 use sheetwrite_document::{FileProblems, OnDemandObject, Problem, Style};
 
 pub use self::changed::SheetChanges;
 use crate::date_system::DateSystem;
 use crate::defined_names::{DefinedName, DefinedNames};
 use crate::drawings::read::{read_drawing, DrawingTarget};
+use crate::drawings::SheetNames;
 use crate::error::{Error, PackageFault, Result, SheetFault};
 use crate::formats::{Palette, Styles};
 use crate::input::Input;
@@ -43,6 +45,8 @@ pub struct WorkbookReader<F> {
     package: PackageReader<F>,
     main_part: String,
     sheets: Vec<Sheet>,
+    /// By the keys of their names.
+    sheet_places: FxHashMap<String, usize>,
     date_system: DateSystem,
     strings: SharedStrings,
     rich_errors: RichErrors,
@@ -129,10 +133,15 @@ impl<F: Read + Seek> WorkbookReader<F> {
             linked_workbooks.push(linked);
         }
 
+        let named = listed.sheets.iter().enumerate();
+        let sheet_places = named
+            .map(|(place, sheet)| (sheet_name_key(&sheet.name), place))
+            .collect();
         Ok(Self {
             package,
             main_part,
             sheets: listed.sheets,
+            sheet_places,
             date_system: listed.date_system,
             strings,
             rich_errors,
@@ -242,8 +251,12 @@ impl<F: Read + Seek> WorkbookReader<F> {
             return Ok(Vec::new());
         };
 
-        let names: Vec<String> = self.sheets.iter().map(|sheet| sheet.name.clone()).collect();
-        read_drawing(&mut self.package, part, (&names, index), target, problems)
+        let sheets = SheetNames {
+            places: &self.sheet_places,
+            ids: target.sheet_ids,
+            own: index,
+        };
+        read_drawing(&mut self.package, part, sheets, target, problems)
     }
 }
 
