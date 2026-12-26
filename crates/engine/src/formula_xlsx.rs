@@ -981,19 +981,27 @@ pub fn convert_xlsx_formulas(
     changed_formula_batch(joined, ends, conversion, &tables, changed_indices)
 }
 
-/// The formula of a file in the editor's spelling, or `None` when it is spelled the same.
-/// `is_legacy` is for one that Excel reads with implicit intersection.
-#[must_use]
-pub fn typed_formula(source: &str, is_legacy: bool) -> Option<String> {
-    let tables = FormulaTables::default();
-    if !is_legacy {
-        return changed_formula_from_xlsx(source, &tables);
-    }
+/// How Excel reads a formula of a file whose operand gives several values where one is expected.
+#[derive(Clone, Copy, Debug)]
+pub enum SeveralValues {
+    /// As an array, so that the formula can fill several cells.
+    Array,
+    /// It takes the value in the formula's own row or column, as Excel did before dynamic arrays.
+    Intersection,
+}
 
-    // With no workbook, a name stands for nothing.
-    let bindings = Bindings::default();
-    let shapes = Shapes::top(NameScope::new(&bindings, SheetHandle::from_raw(0)));
-    changed_formula_from_legacy_xlsx(source, &tables, shapes)
+/// The formula of a file in the editor's spelling, or `None` when it is spelled the same.
+#[must_use]
+pub fn typed_formula(source: &str, several: SeveralValues) -> Option<String> {
+    match several {
+        SeveralValues::Array => formula_from_file(source, ""),
+        SeveralValues::Intersection => {
+            // With no workbook, a name stands for nothing.
+            let bindings = Bindings::default();
+            let shapes = Shapes::top(NameScope::new(&bindings, SheetHandle::from_raw(0)));
+            changed_formula_from_legacy_xlsx(source, &FormulaTables::default(), shapes)
+        }
+    }
 }
 
 /// The formula in the spelling of a file, or `None` when it is spelled the same, and whether Excel

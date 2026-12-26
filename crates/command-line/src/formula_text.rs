@@ -1,6 +1,6 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::CellPos;
-use sheetwrite_engine::{formula_for_file, translate_formula, typed_formula};
+use sheetwrite_engine::{formula_for_file, translate_formula, typed_formula, SeveralValues};
 use sheetwrite_xlsx::{FileFormula, FormulaKind, FormulaText};
 
 /// Turns the formulas of one sheet of a file into the text that people type.
@@ -74,6 +74,10 @@ fn typed_text(formula: FileFormula<'_>) -> String {
     let written = format!("={}", formula.text);
     // A formula without the mark was saved for an Excel before dynamic arrays, unless it fills an
     // area. The program doesn't read tables yet, so references to them keep the file's spelling.
-    let is_legacy = !formula.is_marked && formula.kind != FormulaKind::Array;
-    typed_formula(&written, is_legacy).unwrap_or(written)
+    let several = if formula.is_marked || formula.kind == FormulaKind::Array {
+        SeveralValues::Array
+    } else {
+        SeveralValues::Intersection
+    };
+    typed_formula(&written, several).unwrap_or(written)
 }

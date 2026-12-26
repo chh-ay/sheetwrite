@@ -5,6 +5,7 @@
 #[path = "commands/support.rs"]
 mod support;
 
+use std::io;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -242,6 +243,15 @@ fn a_zone_that_is_not_found_is_named_once_when_a_formula_asks_for_the_date() {
     );
     assert_eq!(lost.exit_code, 0);
     assert!(!lost.output.contains("zone"), "{}", lost.output);
+
+    let (_, closed_pipe) = io::pipe().unwrap();
+    let unheard = Command::new(env!("CARGO_BIN_EXE_sheetwrite"))
+        .env("TZ", "Not/AZone")
+        .args(["recalc", &with_date])
+        .stderr(closed_pipe)
+        .output()
+        .unwrap();
+    assert_ne!(unheard.stdout, b"", "the report comes without the warning");
 
     for unasked in [
         run_in_zone("Not/AZone", &["recalc", &without_date]),

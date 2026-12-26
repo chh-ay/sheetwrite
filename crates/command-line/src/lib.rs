@@ -95,8 +95,10 @@ fn write_outcome(
 ) -> io::Result<()> {
     if let Some(missing) = &outcome.missing_zone {
         let warning = format!("warning: {missing}\n");
-        messages.write_all(without_controls(warning.as_bytes()).as_bytes())?;
+        // The report comes also when nobody reads the messages.
+        let _is_read = messages.write_all(without_controls(warning.as_bytes()).as_bytes());
     }
+
     if is_json {
         outcome.report.write_json(output)?;
     } else {

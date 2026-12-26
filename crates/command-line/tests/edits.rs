@@ -211,6 +211,22 @@ fn each_run_calculates_with_its_own_time() {
     }
 }
 
+#[test]
+fn a_refusal_says_how_many_problems_it_leaves_out() {
+    let book = one_sheet("many-problems.xlsx", ROWS);
+    let edit = json!({"action": "writeCells", "target": "Other!A1", "values": 1});
+    let edits = write_edits("many-problems.json", &json!(vec![edit; 1_003]));
+    let command = ["edit", &book, "--edits", &edits];
+
+    let (exit_code, report) = run_for_json(&command);
+    let listed_count = report["problems"].as_array().unwrap().len();
+    assert_eq!(
+        (exit_code, listed_count, &report["omittedProblemCount"]),
+        (4, 1_000, &json!(3))
+    );
+    assert!(run(&command).messages.ends_with("and 3 more problems\n"));
+}
+
 /// Each refusal leaves no new file.
 #[test]
 fn what_cannot_be_done_is_refused_with_its_reason() {

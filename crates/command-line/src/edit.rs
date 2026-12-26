@@ -2,6 +2,7 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 
 use serde::Serialize;
+use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_document::{
     apply_edits, edits_from_json, Edit, EditOptions, EditStatus, Problem, ProblemCode,
 };
@@ -11,9 +12,7 @@ use crate::calculation::Calculation;
 use crate::cell_content::CellContent;
 use crate::edited_workbook::FileEdits;
 use crate::recalculate::ChangedResults;
-use crate::report::{
-    counted, write_json_line, write_problems, ExitStatus, Failure, Outcome, ProblemList, Report,
-};
+use crate::report::{counted, write_json_line, ExitStatus, Failure, Outcome, ProblemList, Report};
 use crate::saved_workbook::SaveTarget;
 use crate::workbook_file::WorkbookFile;
 
@@ -25,9 +24,8 @@ struct EditReport {
     /// `null` when nothing was saved.
     saved_to: Option<String>,
     status: &'static str,
+    #[serde(flatten)]
     problems: ProblemList,
-    /// Of the edits themselves, when there are too many to name each.
-    omitted_problem_count: u32,
     written_count: usize,
     omitted_written_count: usize,
     written: Vec<WrittenCell>,
@@ -49,10 +47,13 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     let mut workbook = WorkbookFile::open(source)?;
 
     let result = apply_edits(edits, FileEdits(&mut workbook), &EditOptions::default());
-    let mut problems = result.problems.as_slice().to_vec();
-    let omitted_counts = result.effects.omitted_counts;
+    let omitted_count = result.effects.omitted_counts.problems.unwrap_or(0);
+    let mut list = ProblemList {
+        problems: result.problems.as_slice().to_vec(),
+        omitted_problem_count: usize_from_u32(omitted_count),
+    };
     if result.status == EditStatus::Refused {
-        return Err(Failure::new(ExitStatus::Refused, problems));
+        return Err(Failure::new(ExitStatus::Refused, list));
     }
 
     let headers = changed_headers(&workbook);
@@ -65,10 +66,10 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
         return Err(Failure::new(ExitStatus::Refused, protected));
     }
 
-    problems.extend(unchecked_content(&workbook));
+    list.problems.extend(unchecked_content(&workbook));
     let calculation = Calculation::of(&workbook, &asked.calculation)
         .map_err(|reasons| Failure::new(ExitStatus::Refused, reasons))?;
-    problems.extend(calculation.warnings_after_edits());
+    list.problems.extend(calculation.warnings_after_edits());
 
     let is_changed = result.status == EditStatus::Changed;
     let saved_to = match target {
@@ -84,8 +85,7 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
         file: workbook.name.clone(),
         saved_to,
         status: if is_changed { "changed" } else { "unchanged" },
-        problems: ProblemList(problems),
-        omitted_problem_count: omitted_counts.problems.unwrap_or(0),
+        problems: list,
         written_count: written.len() + omitted_written_count,
         omitted_written_count,
         written,
@@ -113,8 +113,7 @@ fn read_edits(path: &Path) -> Result<Vec<Edit>, Failure> {
         let problem = Problem::new(ProblemCode::FileAccess, message);
         Failure::new(ExitStatus::FileFailed, vec![problem])
     })?;
-    edits_from_json(&list)
-        .map_err(|problems| Failure::new(ExitStatus::WrongArguments, problems.as_slice().to_vec()))
+    edits_from_json(&list).map_err(|problems| Failure::new(ExitStatus::WrongArguments, problems))
 }
 
 /// A table keeps the names of its columns outside the cells too. Excel repairs a workbook in which
@@ -219,11 +218,7 @@ impl Report for EditReport {
         }
 
         self.results.write_text(output)?;
-        write_problems(&self.problems.0, output)?;
-        if self.omitted_problem_count > 0 {
-            writeln!(output, "and {} more problems", self.omitted_problem_count)?;
-        }
-
+        self.problems.write_text(output)?;
         match &self.saved_to {
             Some(path) if self.status == "unchanged" => {
                 writeln!(
