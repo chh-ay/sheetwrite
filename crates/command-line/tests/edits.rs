@@ -9,6 +9,10 @@ mod support;
 #[path = "edits/files.rs"]
 mod files;
 
+#[cfg(test)]
+#[path = "edits/clock_probes.rs"]
+mod clock_probes;
+
 use std::path::PathBuf;
 use std::process::Command;
 use std::{fs, io};
