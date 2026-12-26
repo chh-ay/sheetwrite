@@ -182,6 +182,7 @@ impl Planner<'_> {
             Edit::MergeCells { target } => self.merge_cells(&target),
             Edit::SetObject(object) => self.set_object(object),
             Edit::RemoveObject(object) => self.remove_object(object),
+            Edit::TableToCells { name } => self.table_to_cells(&name),
             Edit::CreateTable {
                 target,
                 has_header_row,

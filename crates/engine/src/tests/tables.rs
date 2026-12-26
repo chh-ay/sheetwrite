@@ -113,16 +113,17 @@ fn stable_table_and_column_identities_rewrite_formula_source_on_rename_and_remov
     assert_close(number(&store, sheet, 0, 2), 7.0);
     assert_close(number(&store, sheet, 1, 1), 14.0);
 
+    // Its cells stay, so the formulas go on reading them.
     assert!(store.remove_table("table-id"));
     assert_eq!(
         store.formula_source(sheet, 0, 3).as_deref(),
-        Some("=SUM(#REF!)")
+        Some("=SUM(Unnamed0!$A$2:$B$3)")
     );
     assert_eq!(
         store.formula_source(sheet, 0, 2).as_deref(),
-        Some("=SUM(#REF!)")
+        Some("=SUM(Unnamed0!$A$2:$A$3)")
     );
-    assert_eq!(string(&store, sheet, 0, 2).as_deref(), Some("#REF!"));
+    assert_close(number(&store, sheet, 0, 2), 7.0);
 }
 
 #[test]

@@ -61,18 +61,17 @@ pub(crate) fn rename_sheet_refs(ast: &mut Ast, handle: SheetHandle, name: &str) 
     }
 }
 
-/// The cells of a table reference after an edit of its table; `None` when
-/// the reference no longer reads anything.
-pub(crate) type TableRefresh<'a> = dyn Fn(&StructuredRef) -> Option<StructuredRef> + 'a;
+/// What stands for a table reference after an edit of its table.
+pub(crate) type TableRefresh<'a> = dyn Fn(&StructuredRef) -> Ast + 'a;
 
-/// Refresh each reference to table slot `table` with `refresh`; a reference
-/// it drops becomes `#REF!`. Returns whether the tree names the table.
+/// Refresh each reference to table slot `table` with `refresh`. Returns whether
+/// the tree names the table.
 pub(crate) fn refresh_table_refs(ast: &mut Ast, table: u16, refresh: &TableRefresh<'_>) -> bool {
     if let Ast::Structured(reference) = ast {
         if reference.table != table {
             return false;
         }
-        *ast = refresh(reference).map_or(Ast::InvalidRef, Ast::Structured);
+        *ast = refresh(reference);
         return true;
     }
     ast.fold_children_mut(&mut |child| refresh_table_refs(child, table, refresh))

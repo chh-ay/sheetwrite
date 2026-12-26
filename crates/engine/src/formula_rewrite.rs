@@ -7,11 +7,14 @@
 //! in the store (whole columns and rows, the `XFD1048576` sheet edge, `#REF!`
 //! for a reference that leaves the sheet).
 
+use std::borrow::Cow;
+
 use crate::calc::{
-    area, lex_token, parse, parse_a1, rename_tables_in, same_name, sheet_name_key,
-    sheet_name_needs_quotes, translate_relative_refs, write_ast, write_ast_with_names,
-    write_sheet_name, AreaEnd, AreaRef, Ast, CellRef, Func, NewColumnName, NewTableName, NodeVisit,
-    Tok, WrittenNames, LAMBDA_CALL,
+    area, bind_defined_names, lex_token, parse, parse_a1, refresh_table_refs, rename_tables_in,
+    resolve_structured_refs, same_name, sheet_name_key, sheet_name_needs_quotes,
+    translate_relative_refs, write_ast, write_ast_with_names, write_sheet_name, AreaEnd, AreaRef,
+    Ast, CellRef, Func, NewColumnName, NewTableName, NodeVisit, StructuredRef, TableBinder, Tok,
+    WrittenNames, WrittenTableRef, LAMBDA_CALL,
 };
 use crate::cell_area::{area_at, area_between};
 use crate::cell_move::{shifted_cells, BlockAt, CellMove, Fate};
@@ -254,6 +257,54 @@ pub(crate) fn rename_tables(
 
     let as_written = WrittenNames {
         sheets: &[],
+        tables: None,
+        names: None,
+    };
+    write_references_as(source, &ast, &as_written, Spelling::Typed)
+}
+
+/// References to these tables, which are gone from the workbook, become plain ones. For a
+/// formula of an object, which isn't in the row of a table. `bind` still knows the tables.
+pub(crate) fn tables_to_cells(
+    source: &str,
+    gone: &[u16],
+    bind: &TableBinder<'_>,
+    sheet_names: &[String],
+) -> String {
+    let Ok(parsed) = parse(source) else {
+        return source.to_owned();
+    };
+
+    let bound_if_gone = |written: &WrittenTableRef<'_>| {
+        written.table.as_ref()?;
+        let reference = bind(written)?;
+        gone.contains(&reference.table).then_some(reference)
+    };
+
+    // A table's name alone reads as any other name, which LET or LAMBDA can declare.
+    let mut is_changed = false;
+    let mut ast = bind_defined_names(parsed, &mut |used| {
+        if used.is_called || used.on_sheet.is_some() {
+            return None;
+        }
+        let whole = bound_if_gone(&WrittenTableRef::whole(Cow::Borrowed(used.name)))?;
+        is_changed = true;
+        Some(whole.as_plain())
+    });
+    is_changed |=
+        resolve_structured_refs(&mut ast, SheetHandle::NONE, 0, 0, &|written, _, _, _| {
+            bound_if_gone(written)
+        });
+    if !is_changed {
+        return source.to_owned();
+    }
+
+    for table in gone {
+        refresh_table_refs(&mut ast, *table, &StructuredRef::as_plain);
+    }
+
+    let as_written = WrittenNames {
+        sheets: sheet_names,
         tables: None,
         names: None,
     };

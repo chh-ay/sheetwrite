@@ -1,5 +1,6 @@
-//! Making a table of cells, as Excel does: every column gets a header with a name of its own,
-//! merges go, and a table has at least one row for data. Recorded in Excel 16.0 (build 20625).
+//! Making a table of cells and the way back, as Excel does: every column gets a header with a
+//! name of its own, merges go, and a table has at least one row for data. Recorded in Excel
+//! 16.0 (build 20625).
 
 use sheetwrite_base::{Area, Axis, Lines};
 
@@ -10,7 +11,8 @@ use crate::edits::edit::{EditAction, InsertShift};
 use crate::edits::object_plan::ObjectPlace;
 use crate::edits::plan::moves::LinesEdit;
 use crate::edits::plan::{invalid, not_possible, Planner};
-use crate::edits::table_plan::first_row;
+use crate::edits::table_plan::{first_row, no_such_table};
+use crate::edits::table_rows_plan::check_filter_shows_all;
 use crate::edits::target::{sheet_of, Refusal, Target};
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
@@ -85,6 +87,18 @@ impl Planner<'_> {
             &place,
             EditedObject::New(DocumentObject::Table(Box::new(table))),
         );
+        Ok(())
+    }
+
+    /// A removed table in a change to objects says that formulas keep reading its cells.
+    pub(super) fn table_to_cells(&mut self, name: &str) -> Result<(), Refusal> {
+        let (sheet, table) = self
+            .workbook
+            .table_named(name)
+            .ok_or_else(|| no_such_table(name))?;
+        check_filter_shows_all(&sheet, &table)?;
+        let before = DocumentObject::Table(Box::new(table));
+        self.keep_object(&ObjectPlace::on_sheet(sheet), EditedObject::Removed(before));
         Ok(())
     }
 

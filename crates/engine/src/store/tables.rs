@@ -51,6 +51,16 @@ impl TableRefusal {
     }
 }
 
+/// What a formula reads whose table is gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WithoutTable {
+    /// The same cells, by a plain reference: when a change to objects removes the table, as
+    /// turning it into cells, undoing a new one or going back to an older version do.
+    ItsCells,
+    /// `#REF!`: when a move takes the table away, with its cells or under others.
+    Nothing,
+}
+
 /// Makes the new entry of the formula in the cell it is given after a table
 /// edit, reading the tables (and the defined names) of the formula's sheet as
 /// they are now; `None` leaves it unchanged.
@@ -277,11 +287,15 @@ impl CellStore {
     /// Has the formulas follow the tables among changed objects. Returns those that
     /// changing the tables back doesn't restore, such as `Sales[Units]` after that column
     /// left the table.
-    pub(super) fn tables_have_changed(&mut self, before: &ObjectChanges) -> Vec<CellBefore> {
+    pub(super) fn tables_have_changed(
+        &mut self,
+        before: &ObjectChanges,
+        without: WithoutTable,
+    ) -> Vec<CellBefore> {
         let keys = tables_among(before);
         let mut lost = self.users_of_reduced_tables(&keys);
         let edits = self.read_changed_tables(&keys);
-        self.after_table_edits(&edits);
+        self.after_table_edits(&edits, without);
 
         let text_now = |at: AbsCellKey| {
             let (row, column) = at.local();
@@ -326,7 +340,7 @@ impl CellStore {
     /// the dependency index and they recalculate. A defined name's formula
     /// uses tables through expansions the index does not list, so the users
     /// of such names are bound again too.
-    pub(super) fn after_table_edits(&mut self, edits: &[TableEdit]) {
+    pub(super) fn after_table_edits(&mut self, edits: &[TableEdit], without: WithoutTable) {
         if edits.is_empty() {
             return;
         }
@@ -334,7 +348,7 @@ impl CellStore {
         for TableEdit { slot, previous } in edits {
             self.recheck_spills_at(*slot, previous.as_ref());
             if let Some(table) = previous {
-                self.refresh_table_users(*slot, table);
+                self.refresh_table_users(*slot, table, without);
             }
         }
         // The formulas holding a table reference that no table bound may
@@ -471,7 +485,11 @@ impl CellStore {
 
     /// Refreshes the cells of the formulas that use the table in `slot`,
     /// which was `previous`, by stable column id.
-    fn refresh_table_users(&mut self, slot: u16, previous: &Table) {
+    fn refresh_table_users(&mut self, slot: u16, previous: &Table, without: WithoutTable) {
+        // Its cells can be gone with their sheet.
+        let reads_cells = without == WithoutTable::ItsCells
+            && self.bindings.tables.get(slot).is_none()
+            && self.is_live(previous.sheet);
         let own_rows = !self
             .bindings
             .tables
@@ -486,7 +504,11 @@ impl CellStore {
         let renamed = if respelled { users.clone() } else { Vec::new() };
         self.rebind_table_users(users, &|entry, location, names| {
             let refresh = |reference: &StructuredRef| {
-                refreshed_reference(names, previous, reference, location.row)
+                let plain = reads_cells.then(|| reference.as_plain());
+                let refreshed = || refreshed_reference(names, previous, reference, location.row);
+                plain
+                    .or_else(|| refreshed().map(Ast::Structured))
+                    .unwrap_or(Ast::InvalidRef)
             };
             entry.refresh_table(slot, names, &refresh)
         });

@@ -269,6 +269,34 @@ impl StructuredRef {
         ))
     }
 
+    /// The same cells without the table: `Data!$B$2:$B$4`, and `Data!$B2` for `[@Units]`.
+    /// Recorded in Excel 16.0 (build 20625).
+    pub(crate) fn as_plain(&self) -> Ast {
+        let cells = match self.cells() {
+            Ok(cells) => cells,
+            Err(FormulaError::Ref) => return Ast::InvalidRef,
+            Err(error) => return Ast::Error(error),
+        };
+
+        let sheet = SheetRef {
+            handle: cells.sheet,
+        };
+        let flags = RefFlags::new(self.section != TableRows::ThisRow, true);
+        let (first, last) = (
+            (cells.row_start, cells.col_start),
+            (cells.row_end, cells.col_end),
+        );
+        if first == last {
+            return Ast::AbsCell(sheet, first.0, first.1, flags);
+        }
+
+        let both = RangeFlags {
+            start: flags,
+            end: flags,
+        };
+        Ast::AbsRange(sheet, first.0, first.1, last.0, last.1, both)
+    }
+
     /// The columns as they are written, by sheet column.
     pub(crate) const fn columns(&self) -> TableColumns<u16> {
         if self.form.whole_table() {

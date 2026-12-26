@@ -24,6 +24,7 @@ use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::blocks::BLOCK_OK;
 use crate::store::lost_formulas::{CellBefore, MoveLosses};
+use crate::store::tables::WithoutTable;
 use crate::store::CellStore;
 
 const fn is_cut(change: &Change) -> bool {
@@ -119,10 +120,12 @@ impl CellStore {
             } => self.make_part_shift(sheet, *part, made_by),
             Change::Permute(sort) => self.make_sort(sort, made_by),
             Change::Document(changes) => {
-                self.make_document_change(changes, made_by, Change::Document)
+                let without = WithoutTable::ItsCells;
+                self.make_document_change(changes, made_by, without, Change::Document)
             }
             Change::FollowedObjects(changes) => {
-                self.make_document_change(changes, made_by, Change::FollowedObjects)
+                let without = WithoutTable::Nothing;
+                self.make_document_change(changes, made_by, without, Change::FollowedObjects)
             }
             Change::Cells { .. }
             | Change::ScatteredCells { .. }
@@ -183,6 +186,7 @@ impl CellStore {
         &mut self,
         changes: &DocumentChanges,
         made_by: MadeBy,
+        without: WithoutTable,
         change_back: fn(DocumentChanges) -> Change,
     ) -> Result<Vec<Change>, ChangeRefusal> {
         if !changes.tabs.is_empty() {
@@ -190,7 +194,7 @@ impl CellStore {
         }
 
         let undo = self
-            .change_document(changes.clone(), made_by)
+            .change_document(changes.clone(), made_by, without)
             .map_err(ChangeRefusal::Document)?;
         let mut back = vec![change_back(undo.changes)];
         back.extend(self.formulas_back(undo.lost_formulas)?);

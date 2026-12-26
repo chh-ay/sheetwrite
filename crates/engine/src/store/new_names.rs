@@ -1,14 +1,19 @@
-//! Writes the new name of a table or a column in the formulas of objects, which are text.
-//! Those of cells are bound to the table, and follow it by themselves.
+//! Writes the new name of a table or a column in the formulas of objects, which are text, or
+//! its cells when it is gone. Those of cells are bound to the table, and follow it by
+//! themselves.
 
 use std::collections::BTreeMap;
 
 use sheetwrite_document::{
-    Document, DocumentChanges, DocumentObject, DocumentRefusal, HeaderText, ObjectChanges, Table,
+    Document, DocumentChanges, DocumentObject, DocumentRefusal, HeaderText, ObjectChanges,
+    ObjectType, Table,
 };
 
-use crate::calc::same_name;
-use crate::formula_rewrite::rename_tables;
+use crate::calc::{same_name, WrittenTableRef};
+use crate::formula_rewrite::{rename_tables, tables_to_cells};
+use crate::sheet_handle::SheetHandle;
+use crate::tables::TableSlots;
+use crate::types::AbsCellKey;
 
 struct RenamedTable {
     before: String,
@@ -41,6 +46,39 @@ pub(super) fn write_new_names(
                 },
             )
         })
+        .map_err(DocumentRefusal::Object)?;
+
+    undo.add_later_patches(patches);
+    Ok(())
+}
+
+/// As [`write_new_names`]. `tables` still has those that were just removed.
+pub(super) fn write_cells_of_tables(
+    document: &mut Document,
+    undo: &mut DocumentChanges,
+    tables: &TableSlots,
+    sheet_names: &[String],
+) -> Result<(), DocumentRefusal> {
+    let gone: Vec<_> = undo
+        .objects_before()
+        .iter()
+        .filter(|(key, _)| key.object_type == ObjectType::Table)
+        .filter(|(key, _)| document.objects().object(key).is_none())
+        .filter_map(|(key, _)| Some(tables.with_id(key.id.as_str())?.0))
+        .collect();
+    if gone.is_empty() {
+        return Ok(());
+    }
+
+    // An object has no cell in the row of a table.
+    let nowhere = AbsCellKey {
+        sheet: SheetHandle::NONE,
+        row: 0,
+        column: 0,
+    };
+    let bind = |written: &WrittenTableRef<'_>| tables.bind(written, nowhere);
+    let patches = document
+        .change_formulas_by_field(&|formula| tables_to_cells(formula, &gone, &bind, sheet_names))
         .map_err(DocumentRefusal::Object)?;
 
     undo.add_later_patches(patches);

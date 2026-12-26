@@ -5,12 +5,12 @@ mod merges_in_spills;
 
 use super::lost_formulas::CellBefore;
 use super::object_formulas::ObjectFormulas;
-use super::tables::tables_among;
+use super::tables::{tables_among, WithoutTable};
 use super::*;
 use crate::families::{is_loaded, request, Module};
 use crate::formula_rewrite::{remove_formula_sheet, rename_formula_sheet, shift_from};
 use crate::formula_slots::FormulaBits;
-use crate::store::new_names::write_new_names;
+use crate::store::new_names::{write_cells_of_tables, write_new_names};
 use crate::tables::TableEdit;
 use sheetwrite_base::{CellPos, Cut, LineMove, LineShift, PartShift, Shift};
 use sheetwrite_document::{
@@ -141,10 +141,10 @@ impl CellStore {
     }
 
     /// Returns the formulas that changing the objects back doesn't restore.
-    fn objects_changed(&mut self, undo: &ObjectChanges) -> Vec<CellBefore> {
+    fn objects_changed(&mut self, undo: &ObjectChanges, without: WithoutTable) -> Vec<CellBefore> {
         self.spill_holders_changed(undo);
         self.objects.note_merges(undo);
-        let lost = self.tables_have_changed(undo);
+        let lost = self.tables_have_changed(undo, without);
         self.names_have_changed(undo);
 
         lost
@@ -208,7 +208,7 @@ impl CellStore {
 
         match changed {
             Ok(undo) => {
-                self.objects_changed(&undo);
+                self.objects_changed(&undo, WithoutTable::ItsCells);
                 if !tables_among(&undo).is_empty() {
                     self.recompute_all_sheets();
                 }
@@ -308,7 +308,7 @@ impl CellStore {
         };
 
         moved_tables.extend(self.read_last_moved_tables());
-        self.after_table_edits(&moved_tables);
+        self.after_table_edits(&moved_tables, WithoutTable::Nothing);
 
         Ok(moved)
     }
@@ -329,7 +329,7 @@ impl CellStore {
                 .document
                 .change_tabs_and_objects(Vec::new(), changes, made_by)?;
         let mut undo = DocumentChanges::from(objects);
-        if let Err(refusal) = write_new_names(&mut self.objects.document, &mut undo) {
+        if let Err(refusal) = self.write_object_formulas(&mut undo, WithoutTable::ItsCells) {
             let taken_back = self.objects.document.change_tabs_and_objects(
                 Vec::new(),
                 undo.objects,
@@ -340,8 +340,24 @@ impl CellStore {
         }
 
         let before = undo.objects_before().into_owned();
-        self.objects_changed(&before);
+        self.objects_changed(&before, WithoutTable::ItsCells);
         Ok(before)
+    }
+
+    /// The formulas of objects follow the tables that have just changed.
+    fn write_object_formulas(
+        &mut self,
+        undo: &mut DocumentChanges,
+        without: WithoutTable,
+    ) -> Result<(), DocumentRefusal> {
+        let document = &mut self.objects.document;
+        write_new_names(document, undo)?;
+        match without {
+            WithoutTable::ItsCells => {
+                write_cells_of_tables(document, undo, &self.bindings.tables, self.tabs.names())
+            }
+            WithoutTable::Nothing => Ok(()),
+        }
     }
 
     /// Changes objects and settings together, or none of them.
@@ -349,16 +365,17 @@ impl CellStore {
         &mut self,
         changes: DocumentChanges,
         made_by: MadeBy,
+        without: WithoutTable,
     ) -> Result<DocumentUndo, DocumentRefusal> {
         self.check_names(&changes.objects)?;
         let mut undo = self.objects.document.change_made_by(changes, made_by)?;
-        if let Err(refusal) = write_new_names(&mut self.objects.document, &mut undo) {
+        if let Err(refusal) = self.write_object_formulas(&mut undo, without) {
             let taken_back = self.objects.document.change_made_by(undo, MadeBy::Undo);
             debug_assert!(taken_back.is_ok(), "the document was like this before");
             return Err(refusal);
         }
 
-        let lost_formulas = self.objects_changed(&undo.objects_before());
+        let lost_formulas = self.objects_changed(&undo.objects_before(), without);
         Ok(DocumentUndo {
             changes: undo,
             lost_formulas,

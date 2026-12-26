@@ -32,6 +32,7 @@ choice! {
         RemoveObject = "removeObject",
         SetQueryResult = "setQueryResult",
         CreateTable = "createTable",
+        TableToCells = "tableToCells",
         ResizeTable = "resizeTable",
         SetTableRows = "setTableRows",
         AddSheet = "addSheet",
@@ -184,6 +185,10 @@ pub enum Edit {
     RemoveObject(NamedObject),
     /// Writes what a refresh has brought into the query's table.
     SetQueryResult(Box<GivenQueryResult>),
+    /// Leaves the cells as they are. Formulas that name the table read the same cells.
+    TableToCells {
+        name: String,
+    },
     /// Without a header row, the cells move down to make room for one.
     CreateTable {
         target: A1Reference,
@@ -341,6 +346,12 @@ impl Edit {
                 let known = ["action", "id", "definitions", "columnNames", "rows"];
                 let fields = Fields::open(input, &known);
                 Self::SetQueryResult(Box::new(GivenQueryResult::read(&fields)))
+            }
+            EditAction::TableToCells => {
+                let fields = Fields::open(input, &["action", "name"]);
+                Self::TableToCells {
+                    name: fields.field("name"),
+                }
             }
             EditAction::CreateTable => {
                 let fields = Fields::open(input, &["action", "target", "hasHeaderRow", "name"]);

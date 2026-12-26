@@ -4,7 +4,8 @@ mod undone_objects;
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
     edits_from_json, Change, DocumentChanges, EditOptions, EditResult, EditStatus, NewIds,
-    OnRefusedCell, OthersChange, ProblemCode, ScatteredCells, SettingsChange, SheetId, UndoOptions,
+    ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType, OnRefusedCell,
+    OthersChange, ProblemCode, ScatteredCells, SettingsChange, SheetId, UndoOptions,
 };
 
 use super::steps::Finished;
@@ -12,6 +13,7 @@ use super::Workbook;
 use crate::store::edits::made_changes::tests::{at, block, cells, Content};
 use crate::store::pivot_tests::{fixture, make_fixture_pivot};
 use crate::store::CellStore;
+use crate::tests::support::formula_text;
 
 /// Closes the rows in which column B says "Done".
 const ROWS_THAT_ARE_DONE: &str = r#"{"id":"r1","areas":["A1:B6"],"lockedWhen":"=$B1=\"Done\""}"#;
@@ -96,6 +98,38 @@ fn shown(workbook: &Workbook) -> [String; 4] {
 fn codes(result: &EditResult) -> Vec<ProblemCode> {
     let problems = result.problems.iter();
     problems.map(|problem| problem.code).collect()
+}
+
+/// My formula waits for the server while somebody else turns its table into cells. Their
+/// edit counts first, so mine is taken off, and goes on again after it.
+#[test]
+fn a_formula_whose_table_became_cells_meanwhile_is_the_same_for_everybody() {
+    let removal = ObjectChange::Remove(ObjectKey {
+        scope: ObjectScope::Sheet(SheetId::new("s1").unwrap()),
+        object_type: ObjectType::Table,
+        id: ObjectId::new("t1").unwrap(),
+    });
+    let to_cells = Change::Document(ObjectChanges::new(vec![removal]).unwrap().into());
+    let formula = r#"[[{"formula":"=SUM(Sales[Count])"}]]"#;
+    let in_c1 = |workbook: &Workbook| {
+        let store = workbook.store();
+        let shown = store.get_cell(0, 0, 2).string();
+        (formula_text(store, 0, 0, 2), shown)
+    };
+
+    let mut mine = with_table();
+    write(&mut mine, "Data!C1", formula);
+    let taken_off = mine.undo(&UndoOptions::default());
+    assert_eq!(taken_off.status, EditStatus::Changed);
+    mine.make_confirmed(vec![to_cells.clone()]).unwrap();
+    write(&mut mine, "Data!C1", formula);
+
+    let mut theirs = with_table();
+    theirs.make_confirmed(vec![to_cells]).unwrap();
+    write(&mut theirs, "Data!C1", formula);
+
+    assert_eq!(in_c1(&mine), in_c1(&theirs));
+    assert_eq!(in_c1(&mine).1.as_deref(), Some("#NAME?"));
 }
 
 #[test]

@@ -25,6 +25,7 @@ mod object_edits;
 mod query_results;
 mod table_rows;
 mod tables;
+mod tables_to_cells;
 
 const ROW_COUNT: u32 = 12;
 const COLUMN_COUNT: u32 = 8;

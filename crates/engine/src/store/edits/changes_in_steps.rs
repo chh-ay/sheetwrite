@@ -17,6 +17,7 @@ use super::structural_changes::make_next;
 use crate::eval::{RandomSource, SpillHolderChange};
 use crate::formula_slots::{ChangedFormulas, FormulaId};
 use crate::graph::{DirtyRect, DirtyState};
+use crate::store::tables::WithoutTable;
 use crate::store::CellStore;
 use crate::types::AbsCellKey;
 
@@ -103,7 +104,7 @@ impl CellStore {
 impl CellStore {
     fn take_names_back(&mut self, names: Option<DocumentChanges>) {
         if let Some(before) = names {
-            let taken_back = self.change_document(before, MadeBy::Undo);
+            let taken_back = self.change_document(before, MadeBy::Undo, WithoutTable::ItsCells);
             debug_assert!(taken_back.is_ok(), "the tables were like this before");
         }
     }
@@ -258,7 +259,10 @@ impl ChangesInSteps<'_> {
         // Before the cells: a formula beside a new header means the new name.
         let renamed = ObjectChanges::new(tables).filter(|list| !list.is_empty());
         let made = renamed
-            .map(|list| self.store.change_document(list.into(), made_by))
+            .map(|list| {
+                self.store
+                    .change_document(list.into(), made_by, WithoutTable::ItsCells)
+            })
             .transpose()
             .map_err(ChangeRefusal::Document)?;
         // Formulas follow a new name there and back.
