@@ -229,6 +229,16 @@ describe("createNameBox", () => {
     });
     expect(input.value).toBe("D4");
 
+    // A change elsewhere leaves pasted text, which comes without a key.
+    input.focus();
+    input.value = "b3";
+    input.dispatchEvent(new InputEvent("input", { inputType: "insertFromPaste" }));
+    const range = { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } };
+    grid.applyTransaction({
+      patches: [{ op: "setNamedRange", namedRange: { name: "Total", range } }],
+    });
+    expect(input.value).toBe("b3");
+
     enter("b3");
     expect(grid.getSelection()).toEqual({ kind: "cell", addr: { sheet: "s1", row: 2, col: 1 } });
     expect(focused).toBe(1);

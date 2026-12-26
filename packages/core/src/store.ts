@@ -34,8 +34,11 @@ import { isAllocationFailure, noRoomError } from "./engine-room.js";
 import {
   engineFailedError,
   engineGeneration,
+  forgetTrap,
   getEngine,
+  isEngineFault,
   isEngineTrap,
+  loadEngine,
   stopEngine,
   stopStore,
 } from "./engine.js";
@@ -43,6 +46,7 @@ import { SheetwriteError } from "./errors.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "./grid-constants.js";
 import { releaseOwnedArrays } from "./json-bytes.js";
 import { patchSheetId } from "./operation-facts.js";
+import { PageTurns } from "./page-turns.js";
 import {
   clonePivots,
   PIVOT_FIELD_NAME_EXISTS,
@@ -78,6 +82,7 @@ import {
   registerStoreEngine,
 } from "./store/engine-registry.js";
 import { cellsToFill, expectFilledCells } from "./store/filled-cells.js";
+import { copyOfPage, KeptDocument, weightOf } from "./store/kept-document.js";
 import { requestMissingCode } from "./store/missing-code.js";
 import { StoreMutationPolicy } from "./store/mutation-policy.js";
 import { assertRoomToOpen, openingFailure } from "./store/opening.js";
@@ -92,7 +97,10 @@ import {
   viewSortPatch,
 } from "./store/view-patches.js";
 import { withoutStaleXlsxGraphs } from "./store/xlsx-graphs.js";
-import { setTransactionStorageRevision } from "./transaction-admission.js";
+import {
+  setTransactionStorageRevision,
+  transactionStorageRevision,
+} from "./transaction-admission.js";
 import type { InverseApplicationOptions, TransactionInverses } from "./transaction-inverses.js";
 import { TransactionPreparation } from "./transaction-preparation.js";
 import { appliedTransaction, rollbackPrefix, takeBackApplied } from "./transaction-rollback.js";
@@ -148,6 +156,12 @@ export { IncompleteDataError };
 
 /** Rows `cellValues` reads per engine call: few calls, and an early stop reads little. */
 const CELL_VALUES_ROWS = 4_096;
+
+/** The storage revisions of undo and redo start here; the engine calls it `NEEDS_NO_ROOM`. */
+const HISTORY_REVISION = 1n << 63n;
+
+/** Copies that a change interrupted before one is made without a pause. */
+const LOST_COPIES_MAX = 30;
 
 /** Storage layout plus snapshot and transaction resource ceilings for one store. */
 export interface SheetwriteStoreOptions extends StoreDataEngineOptions {
@@ -226,10 +240,25 @@ export class SheetwriteStore implements Store {
   private readonly filled_cells_max: number;
   private document_id?: string;
   private document_version?: number;
-  /** Engine generation at construction; a different current value means the instance stopped. */
-  private readonly generation = engineGeneration();
+  /** Engine generation of its cells; a different current value means the instance stopped. */
+  private generation = engineGeneration();
   /** Set when an edit could be neither finished nor taken back. */
   private failure: SheetwriteError | null = null;
+  /** From which a new engine makes this workbook again; null until {@link keepDocument}. */
+  private kept: KeptDocument<StoreDataEngine> | null = null;
+  /** Loaded pages and columns, which `epoch` doesn't count. */
+  private load_count = 0;
+  /** How often the data source confirmed a save. */
+  private confirmation_count = 0;
+  /** How often the document changed while it was copied, one time after the other. */
+  private lost_copies = 0;
+  /** The last restart, and the epoch at which the engine had stopped. */
+  private restarted: {
+    readonly at: number;
+    readonly leftOut: Promise<readonly Transaction[]>;
+  } | null = null;
+  /** This person's change that is being made; still there when the engine stopped during it. */
+  private unfinished: Transaction | null = null;
   /** Held by this store alone; {@link watchEngineFamilies} holds it weakly. */
   private readonly family_watcher: FamilyWatcher = (mask) =>
     this.recalculate_engine(() => this.data_engine.recalculateFamilies(mask));
@@ -240,7 +269,7 @@ export class SheetwriteStore implements Store {
   constructor(
     private workbook: Workbook,
     data?: ColumnarData,
-    options: SheetwriteStoreOptions = {},
+    private readonly options: SheetwriteStoreOptions = {},
   ) {
     // Frozen once here so exported snapshots share the payloads instead of copying them.
     if (workbook.xlsxSource) workbook.xlsxSource = freezeXlsxSource(workbook.xlsxSource);
@@ -345,8 +374,202 @@ export class SheetwriteStore implements Store {
         store?.dispose();
       }
 
+      if (isEngineFault(error)) throw stopEngine(error, engineGeneration());
+      // The document was too large; the engine goes on with the others.
+      forgetTrap();
       throw openingFailure(error);
     }
+  }
+
+  /**
+   * Keeps the document outside the engine from now on, so that {@link restart}
+   * loses nothing. Call it again when `isKeptOutdated`, which starts the list of
+   * changes anew. It needs the engine family `memory`, and works in short turns.
+   * When something changes between two of them, it gives up, and what was kept
+   * before stays. After many such times in a row it takes one long turn, so
+   * that the changes since don't fill the memory.
+   *
+   * @internal
+   */
+  async keepDocument(): Promise<void> {
+    this.assert_engine_running();
+    const { moment } = this;
+    const turns = new PageTurns();
+    const in_one_turn = this.lost_copies >= LOST_COPIES_MAX;
+    const pieces: Uint8Array<ArrayBuffer>[] = [];
+
+    try {
+      const snapshot = this.engine.documentWithoutCells(this.document_id, this.document_version);
+      const handles = this.engine.sheets.copyHandles();
+      const known = this.engine.loads.copyKnown();
+      for (;;) {
+        const piece = this.engine.cellsPiece(pieces.length);
+        if (!piece) break;
+
+        pieces.push(piece);
+        if (in_one_turn || !turns.isOver) continue;
+        await turns.pause();
+        const runs = this.generation === engineGeneration() && !this.data_engine.isDisposed;
+        if (runs && this.moment === moment) continue;
+
+        this.lost_copies += 1;
+        return;
+      }
+      this.lost_copies = 0;
+      this.kept = new KeptDocument(snapshot, handles, known, new Blob(pieces), this.load_count);
+    } catch (error) {
+      throw this.stop_on_trap(error);
+    }
+
+    await this.kept.pack();
+  }
+
+  /** Another number after everything that changes what the engine holds. */
+  private get moment(): number {
+    return this.epoch + this.load_count + this.confirmation_count;
+  }
+
+  /** @internal */
+  get isKept(): boolean {
+    return this.kept !== null;
+  }
+
+  /** @internal */
+  get isKeptOutdated(): boolean {
+    return this.kept?.isOutdated === true;
+  }
+
+  /** @internal Every change since the document was kept; still there when the engine stopped. */
+  get changesSinceKept(): readonly Transaction[] {
+    return this.kept?.changes ?? [];
+  }
+
+  /** @internal Another number after every change and every restart. */
+  get currentEpoch(): number {
+    return this.epoch;
+  }
+
+  /** @internal This person's change during which the engine stopped, or null when it did something else. */
+  get stoppedChange(): Transaction | null {
+    return this.unfinished;
+  }
+
+  /**
+   * Makes the workbook again in the running engine after its own one stopped.
+   * Gives the changes that aren't in it: none, or, when one of them can't be
+   * made again, that one and all after it. Those can't be made without it,
+   * because they may name cells by where it put them.
+   *
+   * Every grid on this store asks for it, with the epoch at which the engine
+   * stopped; they share one new workbook.
+   *
+   * @internal
+   */
+  restart(stopped_at: number): Promise<readonly Transaction[]> {
+    if (this.restarted?.at !== stopped_at) {
+      this.restarted = { at: stopped_at, leftOut: this.start_again() };
+    }
+    return this.restarted.leftOut;
+  }
+
+  private async start_again(): Promise<readonly Transaction[]> {
+    const { kept } = this;
+    if (!kept) throw engineFailedError();
+
+    const cells = await kept.cellBytes();
+    let reason: unknown;
+    for (let end = kept.changes.length; ;) {
+      await loadEngine();
+      const made = this.made_again(kept, cells, end);
+      if (!(made instanceof SheetwriteStore)) {
+        end = made.end;
+        reason ??= made.reason;
+        continue;
+      }
+
+      // A change that was made once can be made again, so this is a mistake of ours.
+      if (reason !== undefined) reportError(reason);
+      this.failure = null;
+      this.unfinished = null;
+      this.exchange_with(made);
+      return kept.cut(end);
+    }
+  }
+
+  /** A store with the first `end` changes, or where one of them can't be made again, and why. */
+  private made_again(
+    kept: KeptDocument<StoreDataEngine>,
+    cells: Uint8Array,
+    end: number,
+  ): SheetwriteStore | { readonly end: number; readonly reason: unknown } {
+    const { snapshot, changes, steps } = kept;
+    const store = new SheetwriteStore(workbookOf(snapshot), undefined, this.options);
+    store.document_id = snapshot.documentId;
+    store.document_version = snapshot.version;
+    store.data_engine.restoreCells(cells, kept, this.data_engine);
+    store.load_stored_tables();
+
+    let step = 0;
+    let has_step_stopped = false;
+    // A step that fails costs only itself, so it leaves the list.
+    const make_steps_until = (made: number): void => {
+      while (step < steps.length && steps[step]!.after <= made) {
+        try {
+          steps[step]!.make(store.engine);
+          step += 1;
+        } catch (cause) {
+          const error = store.stop_on_trap(cause);
+          steps.splice(step, 1);
+          // After a change that is left out, it can name a sheet that only that one had made.
+          if (made <= end) reportError(error);
+          has_step_stopped = store.generation !== engineGeneration();
+          if (has_step_stopped) throw error;
+        }
+      }
+    };
+    let index = 0;
+    try {
+      for (; index < end; index++) {
+        const change = changes[index]!;
+        const is_from_others = kept.others.has(change);
+        make_steps_until(index);
+        // A cut or a sort of rows that came after the copy would move blank cells now.
+        // That can happen without a mistake of ours, so it has no reason to report.
+        if (!is_from_others && store.engine.loads.refusal(change.patches)) {
+          store.dispose();
+          return { end: index, reason: undefined };
+        }
+        store.make_again(change, is_from_others);
+      }
+      make_steps_until(end);
+      // Those after a change that is left out can be of one before it.
+      make_steps_until(Infinity);
+    } catch (reason) {
+      if (store.generation === engineGeneration()) store.dispose();
+      else forgetLiveStoreEngine(store);
+      return has_step_stopped ? { end, reason: undefined } : { end: index, reason };
+    }
+    // A save of the changes that were left out can still arrive, and mustn't confirm a newer edit.
+    const last = changes.findLast((change) => transactionStorageRevision(change));
+    if (last) store.data_engine.repeatRevision(transactionStorageRevision(last)! + 1n);
+    return store;
+  }
+
+  /** The change keeps its storage revision, by which the data source confirms it. */
+  private make_again(change: Transaction, is_from_others: boolean): void {
+    const revision = transactionStorageRevision(change);
+    if (revision) this.data_engine.repeatRevision(revision);
+    const result = this.applyTransaction(
+      { patches: change.patches },
+      {
+        source: "remote",
+        localReplay: !is_from_others,
+        // Undo and redo have a bit in their revision, for which the reason decides.
+        commitReason: revision && revision >= HISTORY_REVISION ? "undo" : undefined,
+      },
+    );
+    if (result.status === "applied") return;
+    throw new Error("Sheetwrite: a restart can't make a change again", { cause: result });
   }
 
   /** Replace only after a separate store has validated and hydrated every sheet. */
@@ -372,11 +595,17 @@ export class SheetwriteStore implements Store {
   takeOver(filled: SheetwriteStore): void {
     this.assert_engine_running();
     filled.assert_engine_running();
+    this.exchange_with(filled);
+    this.kept = null;
+  }
 
+  /** As {@link takeOver}; the engine of this store may have stopped. */
+  private exchange_with(filled: SheetwriteStore): void {
     const previous = this.engine;
     exchangeStoreEngines(this, filled);
     this.data_engine = filled.data_engine;
     filled.data_engine = previous;
+    [this.generation, filled.generation] = [filled.generation, this.generation];
 
     const previous_workbook = this.workbook;
     this.workbook = filled.workbook;
@@ -708,11 +937,13 @@ export class SheetwriteStore implements Store {
 
   recalculateVolatile(now = new Date()): void {
     this.assert_engine_running();
+    const kept_now = new Date(now);
     try {
       this.engine.recomputeVolatile(now);
     } catch (error) {
       throw this.stop_on_trap(error);
     }
+    this.kept?.setClock((engine) => engine.recomputeVolatile(kept_now));
 
     this.epoch += 1;
     const event: ChangeEvent = {
@@ -1076,7 +1307,14 @@ export class SheetwriteStore implements Store {
   }
 
   ensureColumns(sheet: SheetId, columns: readonly Column[]): void {
+    this.load_count += 1;
+    const width = this.engine.sheets.sheetMeta(sheet).columns.length;
     this.engine.ensureColumns(sheet, columns);
+    if (!this.kept || columns.length <= width) return;
+
+    const copy_of = (list: readonly Column[]) => list.map((column) => ({ ...column }));
+    const added = copy_of(columns);
+    this.kept.addStep((engine) => engine.ensureColumns(sheet, copy_of(added)), columns.length);
   }
 
   applyTransaction(
@@ -1097,12 +1335,19 @@ export class SheetwriteStore implements Store {
         : undefined;
     const owned = copied ? { ...tx, patches: copied } : tx;
     const preparation = new TransactionPreparation(owned.patches);
+    const options = typeof reasonOrOptions === "string" ? {} : reasonOrOptions;
+    const is_from_others = options.source === "remote" && options.localReplay !== true;
+    this.unfinished = is_from_others ? null : owned;
     try {
-      return this.apply_prepared_transaction(owned, reasonOrOptions, preparation);
+      const result = this.apply_prepared_transaction(owned, reasonOrOptions, preparation);
+      this.unfinished = null;
+      return result;
     } catch (error) {
       // Change listeners run inside this call too: a trap in a listener's
       // engine read stops the engine the same way.
-      throw this.stop_on_trap(error);
+      const thrown = this.stop_on_trap(error);
+      if (this.isRunning) this.unfinished = null;
+      throw thrown;
     } finally {
       preparation.dispose();
     }
@@ -1244,8 +1489,11 @@ export class SheetwriteStore implements Store {
     this.epoch += 1;
     const transaction = appliedTransaction(effective_tx, effects.appliedPatches);
     setTransactionStorageRevision(transaction, effects.storageRevision);
+    // The change is made; what stops the engine from here on isn't its fault.
+    this.unfinished = null;
+    this.kept?.add(transaction, this.load_count, remote_load);
     // A formula of this commit may call a family that is not loaded yet.
-    requestMissingCode(this.workbook.sheets);
+    this.go_on_after_stop(() => requestMissingCode(this.workbook.sheets));
 
     if (this.listeners.size > 0) {
       const event: ChangeEvent = {
@@ -1256,8 +1504,8 @@ export class SheetwriteStore implements Store {
         epoch: this.epoch,
       };
 
-      this.engine.captureChartRecalculation(event.epoch);
-      for (const listener of this.listeners) listener(event);
+      this.go_on_after_stop(() => this.engine.captureChartRecalculation(event.epoch));
+      for (const listener of this.listeners) this.go_on_after_stop(() => listener(event));
     }
 
     return {
@@ -1267,6 +1515,20 @@ export class SheetwriteStore implements Store {
       ...(policy.warnings.length > 0 ? { warnings: policy.warnings } : {}),
       ...(policy.rejections.length > 0 ? { rejections: policy.rejections } : {}),
     };
+  }
+
+  /**
+   * Runs a step after a change was made. When the engine stops in it, or has
+   * stopped before, the change stays made: a restart brings it back, so whoever
+   * saves changes must still get it.
+   */
+  private go_on_after_stop(step: () => void): void {
+    try {
+      step();
+    } catch (error) {
+      const thrown = this.stop_on_trap(error);
+      if (this.isRunning) throw thrown;
+    }
   }
 
   /** When it fails, the workbook holds half a transaction that nobody was told of, so it stops. */
@@ -1359,7 +1621,14 @@ export class SheetwriteStore implements Store {
   }
 
   acknowledgeOperations(operations: readonly DocumentOp[], storageRevision?: bigint): void {
-    this.engine.acknowledgeOperations(operations, storageRevision);
+    this.confirmation_count += 1;
+    // An edit that is saved gives way to newer values of the data source, in a new engine too.
+    this.kept?.addStep(
+      (engine) => engine.acknowledgeOperations(operations, storageRevision),
+      weightOf(operations),
+    );
+    // The server goes on saving without the engine; a new one learns it from the kept list.
+    if (this.isRunning) this.engine.acknowledgeOperations(operations, storageRevision);
   }
 
   exportSnapshot(): WorkbookSnapshot {
@@ -1368,12 +1637,18 @@ export class SheetwriteStore implements Store {
 
   /** Updates formulas that name the sheet to its new name. */
   renameSheetFormulaIdentity(sheet: SheetId, name: string): boolean {
-    return this.engine.renameSheetFormulaIdentity(sheet, name);
+    this.load_count += 1;
+    const is_renamed = this.engine.renameSheetFormulaIdentity(sheet, name);
+    this.kept?.addStep((engine) => engine.renameSheetFormulaIdentity(sheet, name));
+    return is_renamed;
   }
 
   /** Turns references to a deleted sheet into `#REF!` in the remaining formulas. */
   removeSheetFormulaIdentity(sheet: SheetId): boolean {
-    return this.engine.removeSheetFormulaIdentity(sheet);
+    this.load_count += 1;
+    const is_removed = this.engine.removeSheetFormulaIdentity(sheet);
+    this.kept?.addStep((engine) => engine.removeSheetFormulaIdentity(sheet));
+    return is_removed;
   }
 
   /** Writes a data source's page. Cells for which `protect` returns `true` keep their value; `columnTypes` are the source's. */
@@ -1384,11 +1659,31 @@ export class SheetwriteStore implements Store {
     columnTypes?: DataColumnTypes,
   ): void {
     this.assert_engine_running();
+    this.load_count += 1;
+    // A grid asks its data source again after a restart. For the pages of an app nobody asks.
+    const kept = this.engine.loads.awaitsPages ? null : this.kept;
+    const spared = new Set<string>();
+    const place = ({ row, col }: CellAddress) => `${row},${col}`;
+    const spares =
+      protect &&
+      ((addr: CellAddress) => {
+        const is_spared = protect(addr);
+        if (is_spared && kept) spared.add(place(addr));
+        return is_spared;
+      });
     try {
-      this.engine.loadPage(sheet, page, protect, columnTypes);
+      this.engine.loadPage(sheet, page, spares, columnTypes);
     } catch (error) {
       throw this.stop_on_trap(error);
     }
+    if (!kept) return;
+
+    const own_page = copyOfPage(page);
+    const is_spared = protect && ((addr: CellAddress) => spared.has(place(addr)));
+    kept.addStep(
+      (engine) => engine.loadPage(sheet, own_page, is_spared, columnTypes),
+      page.rows.length * page.columns.reduce((sum, { keys }) => sum + keys.length, 0),
+    );
   }
 
   /** Calls `dispose()`, so `using store = new SheetwriteStore(…)` frees the engine memory when its scope ends, also on a throw. */
@@ -1405,6 +1700,10 @@ export class SheetwriteStore implements Store {
     if (this.generation !== engineGeneration()) return;
 
     this.engine.dispose();
+  }
+
+  private get isRunning(): boolean {
+    return !this.failure && this.generation === engineGeneration();
   }
 
   /** Refuse work once the engine stopped: its instance can be half-written. */

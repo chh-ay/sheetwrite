@@ -5,7 +5,7 @@ use sheetwrite_base::{Area, Axis, CellPos, Lines};
 
 use crate::ids::SheetId;
 use crate::record::checked_text;
-use crate::text_rules::is_within;
+use crate::text_rules::{is_within, FORMULA_UNITS_MAX};
 
 #[cfg(test)]
 pub(crate) mod a1_text;
@@ -19,7 +19,7 @@ checked_text! {
 
 impl Formula {
     /// As long as Excel's longest formula.
-    pub const UNITS_MAX: usize = 8_192;
+    pub const UNITS_MAX: usize = FORMULA_UNITS_MAX;
 }
 
 /// What becomes of each formula of an object.

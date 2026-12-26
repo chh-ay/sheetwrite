@@ -5,7 +5,7 @@
 //! around twice it.
 
 use super::model::slope;
-use crate::convert::{div_floor, excel_integer, f64_from_usize};
+use crate::convert::{f64_from_usize, u32_from_usize, whole_number};
 use core::f64::consts::PI;
 use core::ops::RangeInclusive;
 
@@ -48,9 +48,7 @@ pub(super) fn seasonality(full_series: &[f64]) -> usize {
     if count >= POWER_OF_TWO_FROM {
         count = 1 << (usize::BITS - 1 - count.leading_zeros());
     }
-    let values = full_series
-        .get(full_series.len() - count..)
-        .unwrap_or_default();
+    let values = &full_series[full_series.len() - count..];
     if count < 2 {
         return 0;
     }
@@ -99,12 +97,13 @@ fn ratio(numerator: f64, denominator: f64) -> f64 {
     }
 }
 
-/// Rounds half away from zero.
+/// Rounds half away from zero. `value` is a length or period from the count of points, so it is
+/// finite and not negative.
 fn whole(value: f64) -> usize {
-    excel_integer(value.round())
-        .ok()
-        .and_then(|number| usize::try_from(number).ok())
-        .unwrap_or(0)
+    whole_number(
+        value.round(),
+        "a length or period is finite and not negative",
+    )
 }
 
 #[derive(Debug)]
@@ -263,7 +262,7 @@ impl Periodogram {
             weighted += value * position(index);
         }
         let mean = sum / size;
-        let count_u32 = u32::try_from(count).unwrap_or(u32::MAX);
+        let count_u32 = u32_from_usize(count);
         let squares_less_one = f64::from(count_u32.wrapping_mul(count_u32).wrapping_sub(1));
         let line = weighted / (2.0 * size * squares_less_one / 24.0);
         let mut levelled: Vec<f64> = values
@@ -279,7 +278,7 @@ impl Periodogram {
             levelled[index] *= weight;
             levelled[count - 1 - index] *= weight;
         }
-        let powers: Vec<f64> = transform(&levelled, 1..=div_floor(count, 2))
+        let powers: Vec<f64> = transform(&levelled, 1..=count / 2)
             .iter()
             .map(|bin| {
                 let magnitude = bin.real * bin.real + bin.imaginary * bin.imaginary;
@@ -415,11 +414,7 @@ fn short_stage(periodogram: &Periodogram) -> Short {
             second = power;
         }
     }
-    let cap = if 2 * count < 25 {
-        div_floor(2 * count, 5)
-    } else {
-        5
-    };
+    let cap = if 2 * count < 25 { 2 * count / 5 } else { 5 };
     let accepted = if (2..=cap).contains(&period) {
         ratio(best, second) > 2.0 - 3.0 / size && best > periodogram.mean
     } else {
@@ -444,12 +439,13 @@ struct Line {
     intercept: f64,
 }
 
+/// `points` is not empty.
 fn fitted_line(points: &[Point]) -> Line {
     let size = f64_from_usize(points.len());
     if points.len() < 2 {
         return Line {
             slope: 0.0,
-            intercept: points.first().map_or(0.0, |point| point.value),
+            intercept: points[0].value,
         };
     }
     let mean_position = points.iter().fold(0.0, |sum, point| sum + point.position) / size;
@@ -505,7 +501,7 @@ fn lag_range(period: usize, count: usize) -> LagRange {
     if high > count {
         high = low;
     }
-    let half = div_floor(period, 2);
+    let half = period / 2;
     if half < high {
         low = low.max(half);
     }
@@ -528,7 +524,7 @@ fn score_range(acf: &[f64], count: usize, range: LagRange, doubled: bool) -> Opt
             best = lag;
         }
     }
-    let period = if doubled { div_floor(best, 2) } else { best };
+    let period = if doubled { best / 2 } else { best };
     if REPEATS * f64_from_usize(period) > f64_from_usize(count) || best == low || best == high {
         return None;
     }
@@ -703,7 +699,7 @@ fn scored_pool(periodogram: &Periodogram, acf: &[f64], candidates: &[Entry]) -> 
         let Some(Peak { period }) = peak else {
             continue;
         };
-        let correlation = acf.get(period).copied().unwrap_or(0.0);
+        let correlation = acf[period];
         if correlation < ACF_FLOOR {
             continue;
         }
@@ -725,7 +721,8 @@ fn long_stage(periodogram: &Periodogram, acf: &[f64], short: Short) -> usize {
         return pool.first().map_or(1, |entry| entry.period);
     }
     if (2..=5).contains(&short.period) {
-        let correlation = acf.get(short.period).copied().unwrap_or(0.0);
+        // A short period repeats in the series, so it is one of the lags.
+        let correlation = acf[short.period];
         match pool.iter_mut().find(|entry| entry.period == short.period) {
             Some(entry) => {
                 entry.power = short.power;
@@ -754,8 +751,8 @@ fn long_stage(periodogram: &Periodogram, acf: &[f64], short: Short) -> usize {
 
 /// Measures over the last whole periods of `values`.
 fn amplitude(values: &[f64], period: usize) -> f64 {
-    let used = div_floor(values.len(), period) * period;
-    let tail = values.get(values.len() - used..).unwrap_or_default();
+    let used = (values.len() / period) * period;
+    let tail = &values[values.len() - used..];
     let mut real = 0.0;
     let mut imaginary = 0.0;
     for (index, value) in tail.iter().enumerate() {

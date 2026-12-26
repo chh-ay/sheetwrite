@@ -1,5 +1,6 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 
+import { loadEngineFamilies } from "../src/engine.js";
 import { buildGrid } from "../src/grid-start.js";
 import {
   type DataSource,
@@ -9,9 +10,10 @@ import {
   SheetwriteStore,
 } from "../src/index.js";
 import { encodeRowOrder, ROW_ORDER_ENCODING } from "../src/row-order.js";
+import { StoreDataEngine } from "../src/store/data-engine.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { transactionStorageRevision } from "../src/transaction-admission.js";
-import type { Range, Workbook } from "../src/types.js";
+import type { Grid, Range, Transaction, Workbook, WorkbookSnapshot } from "../src/types.js";
 
 const ROWS = 12;
 const BOLD_ROW = 4;
@@ -42,6 +44,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  mock.restore();
   for (const cleanup of cleanups.splice(0).reverse()) cleanup();
   document.body.replaceChildren();
 });
@@ -56,7 +59,8 @@ function flush_frames(): void {
 
 function workbook(): Workbook {
   const columns = KEYS.map((key) => ({ key, header: key, width: 80 }));
-  return { activeSheet: "s", sheets: [{ id: "s", name: "S", rowCount: ROWS, columns }] };
+  const sheets = ["s", "t"].map((id) => ({ id, name: id.toUpperCase(), rowCount: ROWS, columns }));
+  return { activeSheet: "s", sheets };
 }
 
 function range(r0: number, c0: number, r1: number, c1: number): Range {
@@ -83,6 +87,13 @@ function load_all(store: SheetwriteStore): void {
   store.loadPage("s", { start: 0, columns, rows: rows as DataSourcePage["rows"] });
 }
 
+function blank_snapshot(): WorkbookSnapshot {
+  const store = new SheetwriteStore(workbook());
+  const snapshot = store.exportSnapshot();
+  store.dispose();
+  return snapshot;
+}
+
 function new_server(): SheetwriteStore {
   const server = new SheetwriteStore(workbook());
   load_all(server);
@@ -91,12 +102,18 @@ function new_server(): SheetwriteStore {
 }
 
 /** A grid whose pages hold what the server had when they were asked for, however late they come. */
-function open_grid(mode: "paged" | "dense") {
+function open_grid(
+  mode: "paged" | "dense",
+  saves: "at once" | "late" | "never" = "at once",
+  snapshot?: WorkbookSnapshot,
+) {
   const server = new_server();
+  const requests: string[] = [];
   let answers: Array<{ signal: AbortSignal; send: () => Promise<DataSourcePage> }> = [];
   const datasource: DataSource = {
     capabilities: { columns: "windowed" },
-    getRows: ({ start, end, columns, signal }) => {
+    getRows: ({ sheet, start, end, columns, signal }) => {
+      if (sheet === "s") requests.push(`${start}-${end}`);
       const asked = new Set(columns.flatMap(({ keys }) => keys));
       const rows = shown_cells(server)
         .slice(start, end)
@@ -127,7 +144,7 @@ function open_grid(mode: "paged" | "dense") {
   Object.defineProperties(host, { clientWidth: { value: 600 }, clientHeight: { value: 900 } });
   document.body.appendChild(host);
   const grid = buildGrid(host, {
-    workbook: workbook(),
+    ...(snapshot ? { snapshot } : { workbook: workbook() }),
     datasource,
     datasourceStorage: { mode, chunkRows: 16 },
   });
@@ -135,10 +152,17 @@ function open_grid(mode: "paged" | "dense") {
   const { store } = grid;
   if (!(store instanceof SheetwriteStore)) throw new Error("the grid made another store");
 
+  const unsaved: Transaction[] = [];
+  const save = () => {
+    for (const transaction of unsaved.splice(0)) {
+      expect(server.applyTransaction({ patches: transaction.patches }).status).toBe("applied");
+      store.acknowledgeOperations(transaction.patches, transactionStorageRevision(transaction));
+    }
+  };
   store.on("change", ({ source, transaction }) => {
     if (source !== "local") return;
-    expect(server.applyTransaction({ patches: transaction.patches }).status).toBe("applied");
-    store.acknowledgeOperations(transaction.patches, transactionStorageRevision(transaction));
+    unsaved.push(transaction);
+    if (saves === "at once") save();
   });
 
   flush_frames();
@@ -151,8 +175,12 @@ function open_grid(mode: "paged" | "dense") {
   };
 
   return {
+    grid,
     server,
     store,
+    requests,
+    unsaved,
+    save,
     answer,
     /** A saved edit of this grid's user. */
     edit: (patch: DocumentOp) =>
@@ -253,6 +281,22 @@ function wrong_cells(store: SheetwriteStore, server: SheetwriteStore) {
   );
 }
 
+type OpenedGrid = ReturnType<typeof open_grid>;
+
+/** Stops the engine during `patch`; gives the message after the restart. */
+async function restart(grid: Grid, patch: DocumentOp): Promise<string> {
+  const { promise: restarted, resolve } = Promise.withResolvers<string>();
+  grid.notify = ({ message }) => {
+    resolve(message);
+    return { dismiss() {} };
+  };
+  spyOn(StoreDataEngine.prototype, "applyPatches").mockImplementationOnce(() => {
+    throw new WebAssembly.RuntimeError("unreachable");
+  });
+  expect(() => grid.applyTransaction({ patches: [patch] })).toThrow();
+  return restarted;
+}
+
 describe.each(["paged", "dense"] as const)("pages that arrive late in a %s sheet", (mode) => {
   it.each(saved_edits)("don't take back %s", async (_name, patch) => {
     const { server, store, answer, edit } = open_grid(mode);
@@ -262,6 +306,181 @@ describe.each(["paged", "dense"] as const)("pages that arrive late in a %s sheet
     await answer();
 
     expect(shown_cells(store)).toEqual(shown_cells(server));
+  });
+
+  it.each(saved_edits)(
+    "come again after a restart of the engine, with %s",
+    async (_name, patch) => {
+      const { grid, server, store, answer, answer_until_quiet, edit } = open_grid(mode);
+      await loadEngineFamilies(["memory"]);
+      await store.keepDocument();
+      await answer();
+      edit(patch);
+      // As the grid does at the next quiet moment.
+      if (store.isKeptOutdated) await store.keepDocument();
+
+      expect(await restart(grid, patch)).toContain("The last change wasn't made");
+      expect(wrong_cells(store, server)).toEqual([]);
+      await answer_until_quiet();
+
+      expect(shown_cells(store)).toEqual(shown_cells(server));
+    },
+  );
+
+  const refused_edits: typeof saved_edits = [["a typed value", typed], ...saved_edits];
+  /** Everything after which the grid no longer knows by itself which rows are loaded. */
+  const interruptions: Array<[name: string, run: (opened: OpenedGrid) => unknown]> = [
+    [
+      "a look at another sheet",
+      ({ grid }) => {
+        grid.setActiveSheet("t");
+        flush_frames();
+        grid.setActiveSheet("s");
+      },
+    ],
+    [
+      "a row inserted and removed again",
+      ({ edit }) => {
+        edit({ op: "addRows", sheet: "s", at: ROWS, count: 1 });
+        edit({ op: "removeRows", sheet: "s", at: ROWS, count: 1 });
+      },
+    ],
+  ];
+  // The server of these tests stops with the engine, so it can save nothing after that.
+  const with_restart: typeof interruptions = [
+    ...interruptions,
+    ["a restart of the engine", ({ grid }) => restart(grid, typed)],
+  ];
+  it.each(
+    refused_edits.flatMap(([edit, patch]) =>
+      with_restart.map(([interruption, run]) => ({ edit, patch, interruption, run })),
+    ),
+  )("leave $edit that the server refused, also after $interruption", async ({ patch, run }) => {
+    const opened = open_grid(mode, "never");
+    const { store, answer_until_quiet } = opened;
+    await answer_until_quiet();
+    await loadEngineFamilies(["memory"]);
+    await store.keepDocument();
+    opened.edit(patch);
+    const edited = shown_cells(store);
+
+    await run(opened);
+    await answer_until_quiet();
+
+    expect(shown_cells(store)).toEqual(edited);
+  });
+
+  it.each(
+    (["at once", "late"] as const).flatMap((saves) =>
+      interruptions.map(([interruption, run]) => ({ saves, interruption, run })),
+    ),
+  )("leave a value that the server saves $saves, also after $interruption", async (given) => {
+    const opened = open_grid(mode, given.saves);
+    const { server, store, save, answer_until_quiet } = opened;
+    await answer_until_quiet();
+    await loadEngineFamilies(["memory"]);
+    await store.keepDocument();
+    opened.edit(typed);
+
+    await given.run(opened);
+    await answer_until_quiet();
+    save();
+    await answer_until_quiet();
+
+    expect(shown_cells(store)[BOLD_ROW]![0]!.value).toBe(999);
+    expect(shown_cells(store)).toEqual(shown_cells(server));
+  });
+
+  it("fill a sheet from a snapshot, whose own cells say nothing of the rows", async () => {
+    const saved = new SheetwriteStore(workbook());
+    saved.applyTransaction({
+      patches: [{ op: "set", addr: { sheet: "s", row: 2, col: 0 }, value: NEW_VALUE }],
+    });
+    const { grid, server, store, answer_until_quiet, edit } = open_grid(
+      mode,
+      "never",
+      saved.exportSnapshot(),
+    );
+    saved.dispose();
+    await answer_until_quiet();
+    expect(shown_cells(store)).toEqual(shown_cells(server));
+
+    edit(typed);
+    const edited = shown_cells(store);
+    grid.setActiveSheet("t");
+    flush_frames();
+    grid.setActiveSheet("s");
+    await answer_until_quiet();
+    expect(shown_cells(store)).toEqual(edited);
+  });
+
+  it("leave a value typed into a row that came after the copy, and bring its format", async () => {
+    const { grid, store, answer_until_quiet, edit } = open_grid(mode, "never");
+    await loadEngineFamilies(["memory"]);
+    await store.keepDocument();
+    await answer_until_quiet();
+    edit(typed);
+    // Paged storage takes nothing from a page for an unsaved cell, so its format comes after the save.
+    const seen = () =>
+      mode === "dense"
+        ? shown_cells(store)
+        : shown_cells(store).map((row) => row.map(({ value }) => value));
+    const edited = seen();
+
+    expect(await restart(grid, typed)).toContain("The last change wasn't made");
+    await answer_until_quiet();
+
+    expect(seen()).toEqual(edited);
+  });
+
+  it("aren't cut or sorted while they are blank after a restart, which says so", async () => {
+    const { grid, server, store, answer_until_quiet, edit } = open_grid(mode, "never");
+    await loadEngineFamilies(["memory"]);
+    await store.keepDocument();
+    await answer_until_quiet();
+    edit(saved_edits[2]![1]);
+    const report_error = spyOn(globalThis, "reportError").mockImplementation(() => {});
+
+    expect(await restart(grid, typed)).toContain("The last 2 changes weren't made");
+    // Nobody made a mistake, so an app's error handler hears nothing.
+    expect(report_error).not.toHaveBeenCalled();
+    await answer_until_quiet();
+
+    expect(shown_cells(store)).toEqual(shown_cells(server));
+  });
+
+  it.each(with_restart)("are asked for once, also after %s", async (_name, run) => {
+    for (const snapshot of [undefined, blank_snapshot()]) {
+      const opened = open_grid(mode, "at once", snapshot);
+      await opened.answer_until_quiet();
+      await loadEngineFamilies(["memory"]);
+      await opened.store.keepDocument();
+      const asked = [...opened.requests];
+      expect(asked).toEqual([`0-${ROWS}`]);
+
+      await run(opened);
+      await opened.answer_until_quiet();
+
+      expect(opened.requests).toEqual(asked);
+      await initSheetwrite();
+    }
+  });
+
+  it("leave an edit in rows of which only some are there", async () => {
+    const { grid, store, answer_until_quiet, edit } = open_grid(mode, "never");
+    // The app has loaded two of three columns, down to the edited row.
+    const row = { a: "x", b: "y" } as DataSourcePage["rows"][number];
+    const columns = [{ start: 0, end: 2, keys: ["a", "b"] }];
+    store.loadPage("s", { start: 0, columns, rows: Array.from({ length: 5 }, () => row) });
+    edit({ op: "set", addr: { sheet: "s", row: 4, col: 0 }, value: NEW_VALUE });
+
+    grid.setActiveSheet("t");
+    grid.setActiveSheet("s");
+    await answer_until_quiet();
+
+    const edited = shown_cells(store)[4]!;
+    expect([edited[0]!.value, edited[2]!.value]).toEqual([999, "t4"]);
+    expect(shown_cells(store)[5]!.map(({ value }) => value)).toEqual([5, 105, "t5"]);
   });
 
   it.each(edits_of_others)(
@@ -278,4 +497,107 @@ describe.each(["paged", "dense"] as const)("pages that arrive late in a %s sheet
       expect(shown_cells(store)).toEqual(shown_cells(server));
     },
   );
+});
+
+it("a restart of the engine leaves a paged sheet with its unsaved edits, and only those", async () => {
+  const { grid, store, unsaved, answer_until_quiet, edit, receive } = open_grid("paged", "late");
+  await answer_until_quiet();
+  await loadEngineFamilies(["memory"]);
+  const type = (row: number, value: string): DocumentOp => ({
+    op: "set",
+    addr: { sheet: "s", row, col: 0 },
+    value: { kind: "literal", value },
+  });
+  edit(type(0, "before the copy"));
+  await store.keepDocument();
+  // It counts as an edit, but there is nothing of it to repeat.
+  expect(grid.applyTransaction({ patches: [type(ROWS, "outside")] }).status).toBe("noop");
+  edit(type(1, "after it"));
+  receive(type(2, "from somebody else"));
+  edit(type(3, "taken back"));
+  grid.undo();
+  grid.redo();
+
+  await restart(grid, typed);
+  const older = unsaved.splice(0);
+  edit(type(5, "newer"));
+  // The server confirms the older edits only now, and then sends all rows.
+  for (const transaction of older) {
+    store.acknowledgeOperations(transaction.patches, transactionStorageRevision(transaction));
+  }
+  const columns = [{ start: 0, end: 1, keys: ["a"] }];
+  const row = { a: "from the server" } as DataSourcePage["rows"][number];
+  store.loadPage("s", { start: 0, columns, rows: Array.from({ length: 6 }, () => row) });
+
+  const shown = shown_cells(store).slice(0, 6);
+  expect(shown.map(([first]) => first!.value === "from the server")).toEqual([
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+  ]);
+});
+
+it("edits that were saved before the engine stopped give way to newer values of the server", async () => {
+  const { grid, store, unsaved, save, answer_until_quiet, edit } = open_grid("paged", "late");
+  await answer_until_quiet();
+  await loadEngineFamilies(["memory"]);
+  const type = (row: number): DocumentOp => ({ ...typed, addr: { sheet: "s", row, col: 0 } });
+  edit(type(0));
+  await store.keepDocument();
+  save();
+  edit(type(1));
+  save();
+  edit(type(2));
+  expect(unsaved).toHaveLength(1);
+
+  await restart(grid, typed);
+  const columns = [{ start: 0, end: 1, keys: ["a"] }];
+  const row = { a: "newer" } as DataSourcePage["rows"][number];
+  store.loadPage("s", { start: 0, columns, rows: Array.from({ length: 3 }, () => row) });
+
+  const shown = shown_cells(store).slice(0, 3);
+  expect(shown.map(([first]) => first!.value)).toEqual(["newer", "newer", 999]);
+});
+
+it("a late save of a change that a restart left out doesn't confirm a newer edit", async () => {
+  const { grid, store, unsaved, answer_until_quiet, edit } = open_grid("paged", "late");
+  await answer_until_quiet();
+  await loadEngineFamilies(["memory"]);
+  await store.keepDocument();
+  const set = (value: string): DocumentOp => ({ ...typed, value: { kind: "literal", value } });
+  edit(set("bad"));
+  const { applyPatches: apply_patches } = StoreDataEngine.prototype;
+  spyOn(StoreDataEngine.prototype, "applyPatches").mockImplementation(function (
+    this: StoreDataEngine,
+    ...given
+  ) {
+    if (JSON.stringify(given[0]).includes("bad")) throw new Error("refused");
+    return Reflect.apply(apply_patches, this, given);
+  });
+  spyOn(globalThis, "reportError").mockImplementation(() => {});
+
+  await restart(grid, typed);
+  const [left_out] = unsaved.splice(0);
+  edit(set("newer"));
+  store.acknowledgeOperations(left_out!.patches, transactionStorageRevision(left_out!));
+  const columns = [{ start: 0, end: 1, keys: ["a"] }];
+  const row = { a: "from the server" } as DataSourcePage["rows"][number];
+  store.loadPage("s", { start: 0, columns, rows: Array.from({ length: ROWS }, () => row) });
+
+  expect(shown_cells(store)[BOLD_ROW]![0]!.value).toBe("newer");
+});
+
+it("a dense sheet leaves an unsaved value that someone moves together with rows that aren't there", async () => {
+  const { store, answer, answer_until_quiet, edit, receive } = open_grid("dense", "never");
+  const row = { a: "x", b: "y", c: "z" } as DataSourcePage["rows"][number];
+  store.loadPage("s", { start: 4, columns: [{ start: 0, end: 3, keys: KEYS }], rows: [row] });
+  edit(typed);
+  receive({ op: "moveCells", range: range(3, 0, 5, 2), to: { sheet: "s", row: 7, col: 0 } });
+  await answer();
+  await answer_until_quiet();
+
+  expect(shown_cells(store)[8]![0]!.value).toBe(999);
 });

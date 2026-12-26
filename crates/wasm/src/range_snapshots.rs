@@ -23,10 +23,6 @@ impl CellStore {
     /// Capture only the formulas of a rectangle. The returned opaque object is
     /// compact in formula count, not cell count.
     #[wasm_bindgen(js_name = captureSources)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the sheet and rectangle as numbers, without building an object per call"
-    )]
     pub fn capture_sources(
         &self,
         sheet: u32,
@@ -67,10 +63,6 @@ impl CellStore {
 
     /// Capture a dense rectangle into an opaque store-local history resource.
     #[wasm_bindgen(js_name = captureRange)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the sheet and rectangle as numbers, without building an object per call"
-    )]
     pub fn capture_range(
         &self,
         sheet: u32,

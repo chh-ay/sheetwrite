@@ -92,6 +92,12 @@ export type EngineInstance = Omit<typeof WasmExports, "default"> & {
 
   /** Drop all glue roots after releasing owned resources. This instance is then unusable. */
   retire(): void;
+
+  /**
+   * Calls `listener` with everything that a call into this instance throws, before the caller
+   * gets it. A later listener replaces it.
+   */
+  onFailedCall(listener: (error: unknown) => void): void;
 };
 
 /**

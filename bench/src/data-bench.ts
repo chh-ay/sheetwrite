@@ -69,7 +69,6 @@ import { SEMVER_VERSION } from "./engine-versions.js";
 import {
   boolean,
   checkEvidence,
-  COUNT,
   dict,
   ISO_TIMESTAMP,
   list,
@@ -92,7 +91,6 @@ import {
   validateRawStat,
 } from "./gate-protocol.js";
 import { createHandsontable } from "./handsontable-runtime.js";
-import { writeStringColumn } from "./packed-fixture.js";
 import { packageVersion, protocolCaptureMeta } from "./protocol-meta.js";
 import {
   collect,
@@ -480,20 +478,11 @@ export interface MemoryProfile {
   readonly wasmDeltaBytes: number | null;
 }
 
-export interface QueryResourceMetrics {
-  readonly composedFilterMatches: number;
-  readonly containsCacheConstructions: number;
-  readonly lowDistinctCount: number;
-  readonly highDistinctCount: number;
-  readonly ownedDistinctStrings: number;
-}
-
 /** Timed workloads for one engine at one row count. */
 export interface TimedEngineResult {
   readonly rows: number;
   readonly stats: Record<Workload, DataStat>;
   readonly notes: Partial<Record<Workload, string>>;
-  readonly queryResources: QueryResourceMetrics | null;
   /**
    * Sheetwrite-only query scenarios. Engines without a query engine report an
    * empty record; artifacts recorded before the section existed omit it.
@@ -593,15 +582,6 @@ function data_row(engine: EngineId): Shape {
     rows: number({ min: 1, integer: true }),
     stats: object(Object.fromEntries(WORKLOADS.map((workload) => [workload, DATA_STAT]))),
     notes: dict(text(), oneOf(WORKLOADS)),
-    queryResources: sheetwrite
-      ? object({
-          composedFilterMatches: COUNT,
-          containsCacheConstructions: COUNT,
-          lowDistinctCount: COUNT,
-          highDistinctCount: COUNT,
-          ownedDistinctStrings: COUNT,
-        })
-      : literal(null),
     queries: sheetwrite ? dict(DATA_STAT, QUERY_SCENARIO) : optional(literal({})),
     memory: object({
       heapDeltaBytes: NON_NEGATIVE,
@@ -674,18 +654,6 @@ export function validateDataBenchmark(
         }
       }
       if (engine === "sheetwrite") {
-        const resources = row.queryResources!;
-        if (
-          resources.composedFilterMatches <= 0 ||
-          resources.composedFilterMatches > rows ||
-          resources.containsCacheConstructions !== 2 ||
-          resources.lowDistinctCount !== 7 ||
-          resources.highDistinctCount !== rows ||
-          resources.ownedDistinctStrings !==
-            resources.lowDistinctCount + resources.highDistinctCount
-        ) {
-          throw new Error(`${engine} ${rows} query resource counters violate structural bounds`);
-        }
         validate_sheetwrite_queries(rows, row.queries!, expectedMode);
       }
       const memory_key = dataMatrixKey(engine, rows, "memory");
@@ -881,48 +849,6 @@ function make_seeded_query_store(ds: ColumnarDataset): SheetwriteStore {
   return new SheetwriteStore(make_workbook(ds.rowCount), toSheetwriteColumnar(ds));
 }
 
-function probe_query_resources(ds: ColumnarDataset): QueryResourceMetrics {
-  const store = new (getEngine().CellStore)();
-
-  try {
-    const sheet = store.addSheet(2, ds.rowCount);
-    for (const [col, values] of [ds.city, ds.customer].entries()) {
-      writeStringColumn(store, sheet, col, 0, values, 0);
-    }
-
-    store.resetQueryResourceStats();
-    const matched = store.filterRowsMulti(
-      sheet,
-      Uint32Array.of(0, 1),
-      Uint8Array.of(1, 1),
-      Uint8Array.of(0, 0),
-      new Float64Array(2),
-      new Uint32Array(2),
-      Uint32Array.of(1, 1),
-      new Float64Array(),
-      ["o", "Customer"],
-    );
-    const low = store.distinctValues(sheet, 0, 0);
-    const high = store.distinctValues(sheet, 1, 0);
-    const low_distinct_count = low.takeKinds().length;
-    const high_distinct_count = high.takeKinds().length;
-    low.free();
-    high.free();
-
-    const stats = store.queryResourceStats();
-
-    return {
-      composedFilterMatches: matched.length,
-      containsCacheConstructions: stats[0] ?? 0,
-      lowDistinctCount: low_distinct_count,
-      highDistinctCount: high_distinct_count,
-      ownedDistinctStrings: stats[1] ?? 0,
-    };
-  } finally {
-    store.free();
-  }
-}
-
 async function bench_sheetwrite(
   ds: ColumnarDataset,
   columnar: SheetwriteColumnar,
@@ -1021,7 +947,6 @@ async function bench_sheetwrite(
     plan("distinctHigh", rows),
   );
 
-  const query_resources = probe_query_resources(ds);
   store.clearView(SHEET);
   void distinct_sink;
   // (f) aggregate — WASM column sum.
@@ -1170,7 +1095,7 @@ async function bench_sheetwrite(
 
   query_store.dispose();
   store.dispose();
-  return { rows, stats, notes: {}, queryResources: query_resources, queries };
+  return { rows, stats, notes: {}, queries };
 }
 
 /** Source value of one fixture cell, addressed by workbook column and data row. */
@@ -1581,7 +1506,7 @@ async function bench_handsontable(ds: ColumnarDataset): Promise<Omit<EngineResul
   void agg_sink;
 
   hot.destroy();
-  return { rows, stats, notes, queryResources: null, queries: {} };
+  return { rows, stats, notes, queries: {} };
 }
 
 const retain: unknown[] = [];
