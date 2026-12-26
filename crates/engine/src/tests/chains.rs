@@ -604,25 +604,17 @@ const RANGE_ARGUMENTS: [&str; 20] = [
     "@,6,@,1",
 ];
 
-/// A spill empties and fills cells within one calculation, after B1 has read them. For
-/// every function, B1 has to show the same as over typed numbers, however it reads the
-/// range, also where the sheet is kept in pages. E1:H1 read the same ranges, so that
-/// each finds what the pass has kept for the one before.
-#[test]
-fn every_reader_of_a_range_notices_cells_that_change_late() {
-    // The spill of A1 first has the size `rows`, then less or more, then `rows` again.
-    let spills = |rows: usize, change: i32| {
-        [
-            (
-                0,
-                0,
-                format!("=SEQUENCE({rows}+SUM(INDIRECT(\"C21:C22\"))+SUM(INDIRECT(\"D21:D22\")))"),
-            ),
-            (19, 2, format!("=SEQUENCE(2,1,0,{change})")),
-            (19, 3, format!("=SEQUENCE(2,1,0,{})", -change)),
-        ]
-    };
-    // Random numbers, the time, and what asks for the formula of a cell.
+/// Readers of the same ranges, so that each finds what the pass kept for another one.
+const READERS_BESIDE: [(usize, &str); 4] = [
+    (4, "=SUM(A5:A7)"),
+    (5, "=LARGE(A5:A7,1)"),
+    (6, "=MATCH(6,A5:A7,0)"),
+    (7, "=SUM(A1:A7)"),
+];
+
+/// Every function over the range, in every way that it could take one. Not those that
+/// give random numbers or the time, or ask for the formula of a cell.
+fn formulas_over_a_range() -> Vec<String> {
     let left_out = [
         "RAND",
         "RANDARRAY",
@@ -632,66 +624,82 @@ fn every_reader_of_a_range_notices_cells_that_change_late() {
         "ISFORMULA",
         "FORMULATEXT",
     ];
-    let beside = [
-        (4, "=SUM(A5:A7)"),
-        (5, "=LARGE(A5:A7,1)"),
-        (6, "=MATCH(6,A5:A7,0)"),
-        (7, "=SUM(A1:A7)"),
-    ];
-    let results = |store: &CellStore, sheet: u32| -> Vec<String> {
-        let spilled = (0..19).map(|row| shown(store, sheet, row, 1));
-        let others = beside
-            .iter()
-            .map(|&(column, _)| shown(store, sheet, 0, column));
-        spilled.chain(others).collect()
-    };
+    let names = calc::function_names();
+    names
+        .iter()
+        .filter(|name| !left_out.contains(&name.as_str()))
+        .flat_map(|name| {
+            RANGE_ARGUMENTS.map(|arguments| {
+                let ranges = arguments.replace('@', "A5:A7").replace('~', "A1:A7");
+                format!("=VSTACK({name}({ranges}),1)")
+            })
+        })
+        .collect()
+}
+
+fn shown_by_readers(store: &CellStore, sheet: u32) -> Vec<String> {
+    let spilled = (0..19).map(|row| shown(store, sheet, row, 1));
+    let beside = READERS_BESIDE.map(|(column, _)| shown(store, sheet, 0, column));
+    spilled.chain(beside).collect()
+}
+
+/// What `formula` in B1 and the readers beside it show, when the spill of A1 first has
+/// the size `rows`, then `change` rows more, then `rows` again, all in one calculation.
+fn read_while_cells_change(
+    formula: &str,
+    (rows, change): (usize, i32),
+    in_pages: bool,
+) -> Vec<String> {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(8, 40);
+    if in_pages {
+        store.convert_sheet_to_local_paged(SheetHandle::from_raw(sheet));
+    }
+
+    let size = format!("=SEQUENCE({rows}+SUM(INDIRECT(\"C21:C22\"))+SUM(INDIRECT(\"D21:D22\")))");
+    store.set_formula(sheet, 0, 0, &size, 0);
+    store.set_formula(sheet, 19, 2, &format!("=SEQUENCE(2,1,0,{change})"), 0);
+    store.set_formula(sheet, 19, 3, &format!("=SEQUENCE(2,1,0,{})", -change), 0);
+    store.set_formula(sheet, 0, 1, formula, 0);
+    for (column, beside) in READERS_BESIDE {
+        store.set_formula(sheet, 0, column, beside, 0);
+    }
+    store.commit_sources();
+    shown_by_readers(&store, sheet)
+}
+
+/// A spill empties and fills cells within one calculation, after B1 has read them. For
+/// every function, B1 has to show the same as over typed numbers, however it reads the
+/// range, also where the sheet is kept in pages.
+#[test]
+fn every_reader_of_a_range_notices_cells_that_change_late() {
+    let formulas = formulas_over_a_range();
     let mut wrong = Vec::new();
     let mut compared = 0;
-    for (rows, change) in [(7, -4), (3, 4)] {
+    for size in [(7, -4), (3, 4)] {
         let mut typed = CellStore::new();
         let numbers = typed.add_sheet(8, 40);
-        for row in 0..rows {
+        for row in 0..size.0 {
             typed.set_number(numbers, row, 0, (row + 1) as f64, 0);
         }
-        for (column, formula) in beside {
-            typed.set_formula(numbers, 0, column, formula, 0);
+        for (column, beside) in READERS_BESIDE {
+            typed.set_formula(numbers, 0, column, beside, 0);
         }
-        for name in calc::function_names() {
-            if left_out.contains(&name.as_str()) {
+
+        for formula in &formulas {
+            typed.set_formula(numbers, 0, 1, formula, 0);
+            typed.commit_sources();
+            let expected = shown_by_readers(&typed, numbers);
+            if expected[0].starts_with('#') {
                 continue;
             }
-            for arguments in RANGE_ARGUMENTS {
-                let arguments = arguments.replace('@', "A5:A7").replace('~', "A1:A7");
-                let formula = format!("=VSTACK({name}({arguments}),1)");
-                typed.set_formula(numbers, 0, 1, &formula, 0);
-                typed.commit_sources();
-                let expected = results(&typed, numbers);
-                if expected[0].starts_with('#') {
-                    continue;
-                }
-                for in_pages in [false, true] {
-                    let mut store = CellStore::new();
-                    let sheet = store.add_sheet(8, 40);
-                    if in_pages {
-                        store.convert_sheet_to_local_paged(SheetHandle::from_raw(sheet));
-                    }
-                    for (row, column, input) in &spills(rows, change) {
-                        store.set_formula(sheet, *row, *column, input, 0);
-                    }
-                    store.set_formula(sheet, 0, 1, &formula, 0);
-                    for (column, formula) in beside {
-                        store.set_formula(sheet, 0, column, formula, 0);
-                    }
-                    store.commit_sources();
-                    let late = results(&store, sheet);
-                    if late != expected {
-                        wrong.push(format!(
-                            "{formula}, in pages: {in_pages}, {change}: {late:?}"
-                        ));
-                    }
-                    compared += 1;
-                }
-            }
+
+            compared += 2;
+            wrong.extend([false, true].into_iter().filter_map(|in_pages| {
+                let late = read_while_cells_change(formula, size, in_pages);
+                (late != expected)
+                    .then(|| format!("{formula}, {size:?}, pages {in_pages}: {late:?}"))
+            }));
         }
     }
     assert!(

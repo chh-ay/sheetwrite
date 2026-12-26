@@ -5,3 +5,5 @@
 Only cells that a formula really reads can make a circular reference, as in Excel. `=INDEX(A1:A3,1)` in B1 and `=B1+1` in A2 counted as one, and both showed 0, although `INDEX` reads only A1.
 
 Which of two array formulas gets the cells that both need now depends only on the sheet, not on what was calculated before.
+
+Two formulas that read the same cells no longer show an old value when an array fills those cells in the same calculation. With `=SEQUENCE(1+SUM(D2:D3))` in A1, `=SEQUENCE(2+H3)` in D1 and `=SUM(D2:D3)` in G1, G1 showed 0 instead of 2.
