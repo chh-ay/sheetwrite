@@ -8,6 +8,7 @@ use crate::cells::{
 };
 use crate::sheet_handle::SheetHandle;
 
+mod challenge_reads;
 pub(crate) mod live_bytes;
 pub(crate) mod support;
 use support::*;
