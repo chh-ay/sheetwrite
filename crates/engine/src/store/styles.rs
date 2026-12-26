@@ -20,8 +20,12 @@ impl CellStore {
     ///
     /// Why the text is no style.
     pub fn style_number(&mut self, format: &str) -> Result<u32, RecordError> {
-        let style: Style = from_json(format)?;
-        Ok(self.styles.add(style).number())
+        Ok(self.add_style(from_json(format)?))
+    }
+
+    /// The number by which cells name the style.
+    pub fn add_style(&mut self, style: Style) -> u32 {
+        self.styles.add(style).number()
     }
 
     /// The numbers of what the cells look like after a change, where `shown` is what
