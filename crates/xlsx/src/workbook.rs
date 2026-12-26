@@ -54,6 +54,7 @@ pub struct WorkbookReader<F> {
     linked_workbooks: Vec<Option<LinkedWorkbook>>,
     problems: FileProblems,
     keeps_sheet_markup: bool,
+    keeps_filled_values: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,6 +148,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
             linked_workbooks,
             problems,
             keeps_sheet_markup: false,
+            keeps_filled_values: false,
         })
     }
 
@@ -208,6 +210,12 @@ impl<F: Read + Seek> WorkbookReader<F> {
         self.keeps_sheet_markup = true;
     }
 
+    /// Sheets opened from now on also give what the file saved in the cells that formulas fill,
+    /// for a caller that shows a file without calculating it.
+    pub const fn keep_filled_values(&mut self) {
+        self.keeps_filled_values = true;
+    }
+
     /// Reads the cells of the sheet at `index` of [`Self::sheets`]. `None` if it has no cells.
     pub fn sheet(&mut self, index: usize) -> Result<Option<PartSheetReader<'_, F>>> {
         let Some(Sheet {
@@ -226,6 +234,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
             date_system: self.date_system,
             styles: &self.styles,
             keeps_sheet_markup: self.keeps_sheet_markup,
+            keeps_filled_values: self.keeps_filled_values,
         };
 
         let mut reader = SheetReader::new(self.package.xml(part)?, name, shared)?;

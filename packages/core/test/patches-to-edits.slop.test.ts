@@ -743,8 +743,14 @@ function run_story(seed: number, tally: Map<string, number>): string | undefined
 
     const sheet = one_of(below, sheets);
     if (sheet.rowCount < LINES_MIN || sheet.columns.length < LINES_MIN) return undefined;
-    const [kind, make] = one_of(below, Object.entries(KINDS));
-    const patches = make(below, sheet, patched);
+    let kind = "";
+    let patches: DocumentOp[] = [];
+    // Many steps need an object that is there, such as a rule to remove.
+    for (let attempt = 0; attempt < 8 && patches.length === 0; attempt++) {
+      const [chosen, make] = one_of(below, Object.entries(KINDS));
+      kind = chosen;
+      patches = make(below, sheet, patched);
+    }
     // Another patch in the same step, on cells that every sheet has.
     const corner = { ...sheet, rowCount: LINES_MIN - 1, columns: sheet.columns.slice(0, 4) };
     if (patches.length > 0 && below(3) === 0) {

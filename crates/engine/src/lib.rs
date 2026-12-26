@@ -111,7 +111,7 @@ pub use eval::custom::CustomFunction;
 pub use eval::custom::CustomImplementation;
 pub use eval::needed_code::request_code_of;
 pub use eval::SpillHolderChange;
-pub use families::{set_resident_families, take_pending_families};
+pub use families::{on_family_request, set_resident_families, take_pending_families};
 pub use formula_rewrite::formula_after_edit;
 pub use formula_rewrite::line_edits;
 pub use formula_rewrite::range_after_cell_move;
