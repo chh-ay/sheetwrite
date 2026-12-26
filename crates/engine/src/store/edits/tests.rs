@@ -17,8 +17,10 @@ use crate::store::CellStore;
 use crate::types::KIND_EMPTY;
 use crate::{translate_formula, KIND_BOOL, KIND_FORMULA};
 
+mod any_edit;
 mod copies;
 mod fills;
+mod locks;
 mod moves;
 mod past_the_end;
 

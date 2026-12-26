@@ -345,7 +345,8 @@ fn unknown_edit(place: &str, unknown: &UnknownAction) -> Problem {
         UnknownAction::Word(word) => format!("{place}.action is \"{word}\", which doesn't exist."),
     };
 
-    Problem::new(ProblemCode::UnknownEdit, message)
+    let actions = EditAction::WORDS.join(", ");
+    Problem::new(ProblemCode::UnknownEdit, message).with_hint(format!("The actions are {actions}."))
 }
 
 /// `place` is that of the edit, or of the list.
