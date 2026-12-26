@@ -41,6 +41,8 @@ pub struct View<'w> {
     /// The texts of all cells, one after the other.
     pub texts: String,
     pub looks: Vec<Cow<'w, Style>>,
+    /// The number locales of its columns. US English can be an empty tag.
+    pub locales: Vec<&'w str>,
     /// Those with a cell in the part.
     pub merges: Vec<ViewedMerge>,
 }
@@ -54,9 +56,9 @@ pub struct ViewedCell {
     pub text_end: u32,
     /// Of the number format's section, 1 to 56 as in `[Color 10]`; 0 without one.
     pub section_color: u8,
-    /// Its text has all digits. Whoever draws it shortens it to the width of the cell, in the
-    /// number locale of its column.
-    pub is_general_number: bool,
+    /// Only for a number shown as General: the place of its number locale in the locales of the
+    /// view. Its text has all digits, and whoever draws it shortens it to the width of the cell.
+    pub general_locale: Option<u16>,
 }
 
 #[expect(
@@ -154,6 +156,7 @@ impl CellStore {
                 cells: Vec::with_capacity(part.rows.len() * part.columns.len()),
                 texts: String::new(),
                 looks: Vec::new(),
+                locales: Vec::new(),
                 merges: Vec::new(),
             },
         };
@@ -177,6 +180,7 @@ struct Reader<'w, 'r> {
 struct ViewedColumn<'r> {
     look: u32,
     locale: &'r NumberLocale,
+    locale_place: u16,
 }
 
 impl<'w> Reader<'w, '_> {
@@ -204,6 +208,7 @@ impl<'w> Reader<'w, '_> {
                 Ok(ViewedColumn {
                     look: self.place_of(beneath.look),
                     locale: known_locale(locales, beneath.locale)?,
+                    locale_place: self.place_of_locale(beneath.locale),
                 })
             })
             .collect::<Result<_, Problem>>()?;
@@ -241,7 +246,7 @@ impl<'w> Reader<'w, '_> {
                 let code = code_of(style);
                 ViewedFormat {
                     place: self.memory.format(code, shown_columns[at].locale),
-                    is_general: code.is_empty(),
+                    general_locale: code.is_empty().then_some(shown_columns[at].locale_place),
                     changes_text: may_change_text(code),
                 }
             });
@@ -253,14 +258,14 @@ impl<'w> Reader<'w, '_> {
 
     fn add_cell(&mut self, stored: &WindowCells, slot: usize, look: u32, format: ViewedFormat) {
         let mut section_color = 0;
-        let mut is_general_number = false;
+        let mut general_locale = None;
         let value = match stored.kind(slot) {
             KIND_NUMBER => {
                 let number = stored.number(slot);
                 let (text, color) = self.memory.shown_number(number, format.place);
                 self.view.texts.push_str(text);
                 section_color = color;
-                is_general_number = format.is_general;
+                general_locale = format.general_locale;
                 ViewedValue::Number(number)
             }
             KIND_BOOL => {
@@ -281,7 +286,7 @@ impl<'w> Reader<'w, '_> {
             look,
             text_end: u32_from_usize(self.view.texts.len()),
             section_color,
-            is_general_number,
+            general_locale,
         });
     }
 
@@ -351,6 +356,16 @@ impl<'w> Reader<'w, '_> {
         })
     }
 
+    fn place_of_locale(&mut self, tag: &'w str) -> u16 {
+        let locales = &mut self.view.locales;
+        let known = locales.iter().position(|&one| one == tag);
+        let place = known.unwrap_or_else(|| {
+            locales.push(tag);
+            locales.len() - 1
+        });
+        u16::try_from(place).expect("a sheet has fewer columns than this can count")
+    }
+
     fn place_of(&mut self, look: Cow<'w, Style>) -> u32 {
         let known = self
             .view
@@ -368,7 +383,7 @@ impl<'w> Reader<'w, '_> {
 #[derive(Clone, Copy)]
 struct ViewedFormat {
     place: FormatPlace,
-    is_general: bool,
+    general_locale: Option<u16>,
     changes_text: bool,
 }
 

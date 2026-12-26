@@ -126,12 +126,9 @@ fn each_cell_has_the_text_and_the_look_of_its_place() {
 
         assert_eq!(shown, expected);
         assert_eq!(view.cells[3].section_color, 3);
-        let general = view.cells.iter().filter(|cell| cell.is_general_number);
-        assert_eq!(
-            general.count(),
-            2,
-            "only G1 and A1 are shortened to their width"
-        );
+        let general = view.cells.iter().filter_map(|cell| cell.general_locale);
+        let locales = general.map(|place| view.locales[usize::from(place)]);
+        assert!(locales.eq(["de-DE", ""]), "of G1 and A1");
         assert!(
             look_of(view, 12).font.color.is_some(),
             "D1 looks like a link"
