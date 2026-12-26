@@ -1635,15 +1635,17 @@ export class SheetwriteStore implements Store {
   /** Updates formulas that name the sheet to its new name. */
   renameSheetFormulaIdentity(sheet: SheetId, name: string): boolean {
     this.load_count += 1;
+    const is_renamed = this.engine.renameSheetFormulaIdentity(sheet, name);
     this.kept?.addStep((engine) => engine.renameSheetFormulaIdentity(sheet, name));
-    return this.engine.renameSheetFormulaIdentity(sheet, name);
+    return is_renamed;
   }
 
   /** Turns references to a deleted sheet into `#REF!` in the remaining formulas. */
   removeSheetFormulaIdentity(sheet: SheetId): boolean {
     this.load_count += 1;
+    const is_removed = this.engine.removeSheetFormulaIdentity(sheet);
     this.kept?.addStep((engine) => engine.removeSheetFormulaIdentity(sheet));
-    return this.engine.removeSheetFormulaIdentity(sheet);
+    return is_removed;
   }
 
   /** Writes a data source's page. Cells for which `protect` returns `true` keep their value; `columnTypes` are the source's. */

@@ -71,7 +71,8 @@ export class KeptDocument<Engine> {
 
   /** As {@link addStep}, for a new time, which makes the one before it needless. */
   setClock(make: (engine: Engine) => void): void {
-    if (this.clock) this.steps.splice(this.steps.indexOf(this.clock), 1);
+    const before = this.steps.findIndex((step) => step === this.clock);
+    if (before >= 0) this.steps.splice(before, 1);
     this.clock = this.addStep(make);
   }
 
