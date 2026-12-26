@@ -1,7 +1,12 @@
 import type { WorkbookSnapshot } from "@sheetwrite/core";
 
 import { areaA1 } from "./cell-reference.js";
-import { boundedErrorText, emitWarning, validateCodecSnapshot, type XlsxCodecContext } from "./resources.js";
+import {
+  boundedErrorText,
+  emitWarning,
+  validateCodecSnapshot,
+  type XlsxCodecContext,
+} from "./resources.js";
 
 type Fields = Record<string, unknown>;
 type Step = string | number;
@@ -50,17 +55,15 @@ function steps_of(path: string): Step[] {
 function place_to_leave_out(steps: readonly Step[]): readonly Step[] | undefined {
   const start = steps[0] === "sheets" && typeof steps[1] === "number" ? 2 : 1;
   if (steps[start] === undefined || (start === 1 && steps[0] !== "workbook")) return undefined;
-  if (steps[start] === "columns") return steps.length > start + 2 ? steps.slice(0, start + 3) : undefined;
+  if (steps[start] === "columns")
+    return steps.length > start + 2 ? steps.slice(0, start + 3) : undefined;
 
   const entry = steps.findIndex((step, at) => at > start && typeof step === "number");
   return steps.slice(0, entry === -1 ? start + 1 : entry + 1);
 }
 
 function value_at(root: unknown, steps: readonly Step[]): unknown {
-  return steps.reduce<unknown>(
-    (value, step) => (is_fields(value) ? value[step] : undefined),
-    root,
-  );
+  return steps.reduce<unknown>((value, step) => (is_fields(value) ? value[step] : undefined), root);
 }
 
 function is_area(value: unknown): value is Parameters<typeof areaA1>[0] {
@@ -70,7 +73,10 @@ function is_area(value: unknown): value is Parameters<typeof areaA1>[0] {
 /** The entry in words, such as `validation rule "region" (A2:A5)`. */
 function described(entry: unknown, steps: readonly Step[], start: number): string {
   const list = String(steps[start]);
-  const what = typeof steps.at(-1) === "number" ? (ENTRY_NAMES[list] ?? list) : `"${steps.slice(start).join(".")}"`;
+  const what =
+    typeof steps.at(-1) === "number"
+      ? (ENTRY_NAMES[list] ?? list)
+      : `"${steps.slice(start).join(".")}"`;
   if (!is_fields(entry)) return what;
 
   const label = [entry.label, entry.name, entry.id].find((name) => typeof name === "string");

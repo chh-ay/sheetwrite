@@ -383,7 +383,9 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
 
   // Excel leaves out `s="0"`, and writes a blank cell only to hide the format of its column.
   it("saves each number format under the number that the file has for it", async () => {
-    const local_numbers = [27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 50, 51, 52, 53, 54, 55, 56, 57, 58];
+    const local_numbers = [
+      27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 50, 51, 52, 53, 54, 55, 56, 57, 58,
+    ];
     const unknown_numbers = [59, 99, 163];
     const numbers = [14, 37, ...local_numbers, ...unknown_numbers];
     const formats = numbers.map(
@@ -402,7 +404,9 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
     // Read from the file's text, so that a fault which reading and writing share shows.
     const numbers_in = (bytes: Uint8Array): number[] => {
       const listed = /<cellXfs.*<\/cellXfs>/su.exec(partText(bytes, "xl/styles.xml"))?.[0] ?? "";
-      const by_place = [...listed.matchAll(/<xf numFmtId="(\d+)"/gu)].map((found) => Number(found[1]));
+      const by_place = [...listed.matchAll(/<xf numFmtId="(\d+)"/gu)].map((found) =>
+        Number(found[1]),
+      );
       const cells = partText(bytes, "xl/worksheets/sheet1.xml").matchAll(/<c r="A\d+" s="(\d+)"/gu);
       return [...cells].map((found) => by_place[Number(found[1])] ?? -1);
     };

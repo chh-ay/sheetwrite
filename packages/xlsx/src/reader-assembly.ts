@@ -23,8 +23,8 @@ import type { ParsedSheet } from "./reader-types.js";
 import { readerFailure } from "./reader-values.js";
 import { claimColumnKey, extendSheet } from "./reader-workbook.js";
 import { assertResource, checkAbort, emitWarning, type XlsxCodecContext } from "./resources.js";
-import { conditionInFile } from "./validation-condition.js";
 import { ParsedStyles } from "./styles.js";
+import { conditionInFile } from "./validation-condition.js";
 
 function snapshot_columns(
   source: ParsedSheet,
@@ -143,12 +143,14 @@ function snapshot_validations(source: ParsedSheet, meta: SheetSnapshot | undefin
   // Such as a list that is too long for a file. One that Excel's user gave the area goes before it.
   const areas = new Set(source.validations.map(({ range }) => areaA1(range)));
   const only_saved = saved.filter(
-    ({ condition, range }) =>
-      conditionInFile(condition) === undefined && !areas.has(areaA1(range)),
+    ({ condition, range }) => conditionInFile(condition) === undefined && !areas.has(areaA1(range)),
   );
   return [
     ...native_validations,
-    ...structuredClone(only_saved).map((rule) => ({ ...rule, range: { ...rule.range, sheet: id } })),
+    ...structuredClone(only_saved).map((rule) => ({
+      ...rule,
+      range: { ...rule.range, sheet: id },
+    })),
   ];
 }
 

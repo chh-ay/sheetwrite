@@ -1,9 +1,4 @@
-import type {
-  DataValidationRule,
-  Range,
-  SheetSnapshot,
-  WorkbookSnapshot,
-} from "@sheetwrite/core";
+import type { DataValidationRule, Range, SheetSnapshot, WorkbookSnapshot } from "@sheetwrite/core";
 import {
   cellA1,
   rangeA1,
@@ -34,12 +29,12 @@ import {
 } from "./resources.js";
 import { slicerListExtensions } from "./slicers.js";
 import { StylesRegistry } from "./styles.js";
+import { conditionInFile } from "./validation-condition.js";
 import { autoFilterXml } from "./writer-autofilter.js";
 import { quotedSheet, sheetRows } from "./writer-cells.js";
 import { conditionalFormatsXml } from "./writer-conditional.js";
 import { appendTableRule, sortStateFits, tableXml } from "./writer-tables.js";
 import type { AbsoluteCell, WorkbookWriteHook, ExtraRelationship } from "./writer.js";
-import { conditionInFile } from "./validation-condition.js";
 import { encodeXstring, escapeXml, XmlBuffer } from "./xml.js";
 import { type ZipPart } from "./zip.js";
 

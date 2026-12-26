@@ -12,15 +12,15 @@ import { collectWarnings, editParts, partNames, sheetAt } from "./workbook-fixtu
  * can't say about rules: a checkbox, a list that takes other values too, and one of 40 long names.
  */
 const file_of_0_8 = () =>
-  Bun.file(
-    new URL("../../../test/fixtures/hidden-sheet-by-0.8.1.xlsx", import.meta.url),
-  ).bytes();
+  Bun.file(new URL("../../../test/fixtures/hidden-sheet-by-0.8.1.xlsx", import.meta.url)).bytes();
 
 /** What only the hidden sheet says about columns, locks and the dashboard. */
 function expect_the_hidden_sheet(imported: WorkbookSnapshot): void {
   const orders = sheetAt(imported);
   const sums = { sheet: "s", start: { row: 1, col: 1 }, end: { row: 2, col: 1 } };
-  expect(orders.columns.map(({ key, header, numberLocale }) => [key, header, numberLocale])).toEqual([
+  expect(
+    orders.columns.map(({ key, header, numberLocale }) => [key, header, numberLocale]),
+  ).toEqual([
     ["region", "Sales region", undefined],
     ["amount", "Amount", "de-DE"],
     ["done", "Done", undefined],
@@ -65,7 +65,10 @@ describe("the hidden sheet of an XLSX file", () => {
         sheetAt(snapshot).validationRules?.map(({ id, ...rule }) => [id, rule]),
       );
       expect([...rules.keys()].sort()).toEqual(["cities", "done", "regions"]);
-      expect(rules.get("done")).toMatchObject({ condition: { kind: "checkbox" }, policy: "reject" });
+      expect(rules.get("done")).toMatchObject({
+        condition: { kind: "checkbox" },
+        policy: "reject",
+      });
       expect(rules.get("regions")).toMatchObject({
         condition: { kind: "list", values: ["North", "South"], allowCustom: true },
         policy: "warn",
@@ -83,8 +86,13 @@ describe("the hidden sheet of an XLSX file", () => {
         broken++;
         return `${start}sometimes`;
       });
-    const texts = partNames(written).filter((name) => /worksheets\/sheet|sharedStrings/u.test(name));
-    const edited = editParts(written, Object.fromEntries(texts.map((name) => [name, break_policy])));
+    const texts = partNames(written).filter((name) =>
+      /worksheets\/sheet|sharedStrings/u.test(name),
+    );
+    const edited = editParts(
+      written,
+      Object.fromEntries(texts.map((name) => [name, break_policy])),
+    );
     expect(broken).toBe(1);
 
     const { warnings, onWarning: on_warning } = collectWarnings();
