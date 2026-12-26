@@ -283,6 +283,57 @@ fn undo_finds_my_cells_in_their_new_rows() {
     assert_eq!(shown(&workbook), ["", "", "3", "9"]);
 }
 
+fn insert_row_1_as_other(workbook: &mut Workbook) -> usize {
+    let insert = LineShift::Insert(Lines::new(Axis::Row, 0, 1).unwrap());
+    let changes = vec![Change::Move(MoveChange::Shift {
+        sheet: SheetId::new("s1").unwrap(),
+        shift: Shift::Lines(insert),
+    })];
+    match workbook.make_confirmed(changes) {
+        Ok(Confirmed::Made(problems)) => problems.len(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn my_undo_writes_nowhere_else_when_their_insert_pushed_my_cell_off() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1", "1");
+    write(&mut workbook, "Data!B1048575:B1048576", "[[6],[7]]");
+    assert_eq!(insert_row_1_as_other(&mut workbook), 1);
+    let last = |workbook: &Workbook| {
+        [1_048_574, 1_048_575].map(|row| workbook.store().get_cell(0, row, 1).num())
+    };
+    assert_eq!(last(&workbook), [0.0, 6.0]);
+
+    workbook.undo(&UndoOptions::default());
+    assert_eq!(last(&workbook), [0.0, 0.0]);
+    assert_eq!(shown(&workbook), ["", "", "1", ""]);
+    workbook.redo(&UndoOptions::default());
+    assert_eq!(last(&workbook), [0.0, 6.0]);
+
+    workbook.undo(&UndoOptions::default());
+    workbook.undo(&UndoOptions::default());
+    assert_eq!(shown(&workbook), ["", "", "", ""]);
+}
+
+/// The undo inserts a row, and only a confirmed insert may push content off.
+#[test]
+fn my_undo_of_a_delete_does_not_push_their_last_row_off() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1", "1");
+    make(
+        &mut workbook,
+        r#"{"action":"deleteCells","target":"Data!1:1"}"#,
+    );
+    write_as_other(&mut workbook, (1_048_575, 1), Content::Number(9.0));
+
+    let undone = workbook.undo(&UndoOptions::default());
+    assert_eq!(undone.status, EditStatus::Refused, "{undone:?}");
+    assert_eq!(codes(&undone), [ProblemCode::OutsideSheet]);
+    assert_eq!(workbook.store().get_cell(0, 1_048_575, 1).num(), 9.0);
+}
+
 /// Whoever has the image makes the change, so it must not be passed over here.
 #[test]
 fn a_confirmed_picture_waits_for_its_image() {

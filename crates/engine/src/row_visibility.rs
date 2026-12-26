@@ -306,7 +306,7 @@ fn push_merged(runs: &mut Vec<RowRun>, run: RowRun) {
 
 #[cfg(test)]
 mod tests {
-    use super::{RowVisibility, SkippedRows};
+    use super::*;
 
     fn hidden_rows(visibility: &RowVisibility, skipped: SkippedRows) -> Vec<u32> {
         let mut hidden = visibility.hidden_rows(skipped);
@@ -345,6 +345,20 @@ mod tests {
         visibility.insert_rows(3, 2);
 
         assert_eq!(hidden_rows(&visibility, SkippedRows::Hidden), [2, 5, 6, 10]);
+    }
+
+    #[test]
+    fn hidden_rows_that_are_pushed_past_the_last_one_go() {
+        let last = Axis::Row.length() - 1;
+        let mut visibility = RowVisibility::default();
+        visibility.replace(&[1, 1, last - 2, last - 1], &[last, last]);
+
+        visibility.insert_rows(0, 2);
+
+        let runs = visibility.0.unwrap();
+        let hidden = [(3, 3), (last, last)].map(|(start, end)| RowRun { start, end });
+        assert_eq!(runs.manual, hidden);
+        assert_eq!(runs.filtered, []);
     }
 
     #[test]

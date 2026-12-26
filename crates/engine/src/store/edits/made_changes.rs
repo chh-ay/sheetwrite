@@ -1,7 +1,7 @@
 //! Makes changes to cells, and gives back what undoes them.
 
 use rustc_hash::FxHashMap;
-use sheetwrite_base::{Area, CellPos};
+use sheetwrite_base::{Area, Axis, CellPos};
 use sheetwrite_document::{
     BlockCell, BlockCells, BlockError, BlockParts, CellBlock, CellChange, CellOffset, Change,
     ChangeRefusal, NoRoom, Problem, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
@@ -231,7 +231,9 @@ impl CellStore {
     fn cell_write<'c>(&self, change: &'c CellChange) -> Result<CellWrite<'c>, ChangeRefusal> {
         let (sheet_id, cells) = match change {
             CellChange::Block { sheet, cells } => {
-                self.check_inside(sheet, cells.area())?;
+                if !self.brings_lines_back(sheet, cells.area()) {
+                    self.check_inside(sheet, cells.area())?;
+                }
                 (sheet, WrittenCells::Block(cells.area(), cells.block()))
             }
             CellChange::ScatteredCells { sheet, cells } => {
@@ -270,6 +272,25 @@ impl CellStore {
     ) -> Result<(), ChangeRefusal> {
         let mut places = cells.places().iter();
         places.try_for_each(|&at| self.check_inside(sheet_id, Area::new(at, at)))
+    }
+
+    /// Whole lines right behind the last ones: the way back of an insert that pushed them
+    /// off. A sheet with a data source, too, gets them again.
+    fn brings_lines_back(&self, sheet_id: &SheetId, area: Area) -> bool {
+        let Some(last) = self
+            .tabs
+            .with_id(sheet_id)
+            .and_then(|sheet| self.last_stored_cell(sheet.raw()))
+        else {
+            return false;
+        };
+        let stored = Area::new(CellPos::A1, last);
+
+        [Axis::Row, Axis::Column].into_iter().any(|axis| {
+            let across = axis.other();
+            area.lines(axis).first() == stored.lines(axis).last() + 1
+                && area.lines(across) == stored.lines(across)
+        })
     }
 
     pub(super) fn check_inside(&self, sheet_id: &SheetId, area: Area) -> Result<(), ChangeRefusal> {
