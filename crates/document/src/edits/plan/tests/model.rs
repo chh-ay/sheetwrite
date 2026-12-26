@@ -622,8 +622,8 @@ impl EditedWorkbook for Model {
         &self,
         _operation: CopyOperation,
         _operands: &[Operands<'_>],
-    ) -> Option<Vec<Option<CellInput<'static>>>> {
-        None
+    ) -> Vec<Option<CellInput<'static>>> {
+        Vec::new()
     }
 
     fn series_after(
@@ -646,8 +646,8 @@ impl EditedWorkbook for Model {
         None
     }
 
-    fn styles_when_emptied(&self, _cells: &SheetArea) -> Option<StyleRuns> {
-        None
+    fn styles_when_emptied(&self, _cells: &SheetArea) -> Vec<Option<u32>> {
+        Vec::new()
     }
 
     /// `=@` stands for a formula with references: it says how far it moved.
@@ -841,7 +841,7 @@ impl EditedWorkbook for ModelInSteps<'_> {
         &self,
         operation: CopyOperation,
         operands: &[Operands<'_>],
-    ) -> Option<Vec<Option<CellInput<'static>>>> {
+    ) -> Vec<Option<CellInput<'static>>> {
         self.model.calculated(operation, operands)
     }
 
@@ -866,7 +866,7 @@ impl EditedWorkbook for ModelInSteps<'_> {
             .styles_after_paste(sheet_id, pasted, parts, keeps_locks)
     }
 
-    fn styles_when_emptied(&self, cells: &SheetArea) -> Option<StyleRuns> {
+    fn styles_when_emptied(&self, cells: &SheetArea) -> Vec<Option<u32>> {
         self.model.styles_when_emptied(cells)
     }
 

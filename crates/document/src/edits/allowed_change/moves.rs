@@ -118,9 +118,9 @@ fn kept_locks(
     let kept = workbook.styles_when_emptied(&SheetArea {
         sheet_id: source.sheet_id.clone(),
         area,
-    })?;
+    });
     let of_emptied = cells_of(area)
-        .zip(kept.styles())
+        .zip(kept)
         .map(|(at, style)| style.filter(|_| is_emptied(at)));
     let styles = StyleRuns::new(area, of_emptied)?;
 
