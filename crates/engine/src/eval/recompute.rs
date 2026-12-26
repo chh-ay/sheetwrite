@@ -233,6 +233,9 @@ impl CellStore {
         let mut seeds: Vec<SheetHandle> = SheetHandle::enumerate(self.sheets.iter())
             .filter_map(|(sheet, data)| data.formulas.has_dirty().then_some(sheet))
             .collect();
+        if seeds.is_empty() && !self.has_waiting_pivots() {
+            return;
+        }
 
         if !seeds.is_empty() {
             seeds.extend(

@@ -244,8 +244,11 @@ impl ChangesInSteps<'_> {
         self.store
     }
 
-    /// Calculates an own edit and adds the marks that it needs.
     fn add_marks(&mut self) -> Result<Option<Change>, ChangeRefusal> {
+        if self.whole != WholeEdit::New || !self.store.knows_all_spills() {
+            return Ok(None);
+        }
+
         let Some(marks) = self.calculated_store().marks_of_own_edit()? else {
             return Ok(None);
         };
@@ -274,19 +277,10 @@ impl ChangesInSteps<'_> {
     /// are taken back then.
     pub(crate) fn finish(mut self) -> Result<MadeChanges, ChangeRefusal> {
         self.check_limits()?;
-        let can_need_marks = self.whole == WholeEdit::New && self.store.knows_all_spills();
-        let added = if can_need_marks {
-            self.add_marks()?
-        } else {
-            None
-        };
+        let added = self.add_marks()?;
         self.before = None;
         self.store.stop_noting();
-        if can_need_marks && added.is_none() {
-            self.store.commit_calculated();
-        } else {
-            self.store.commit_sources();
-        }
+        self.store.commit_sources();
 
         let steps = std::mem::take(&mut self.undo_of_steps);
         Ok(MadeChanges {

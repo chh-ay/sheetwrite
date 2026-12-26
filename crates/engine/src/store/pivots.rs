@@ -931,10 +931,17 @@ impl CellStore {
         }
     }
 
+    /// Whether a pivot has changes that its output doesn't show yet.
+    pub(crate) fn has_waiting_pivots(&self) -> bool {
+        self.pivots
+            .as_deref()
+            .is_some_and(|registry| !registry.is_idle())
+    }
+
     /// Works round by round, until nothing changes. Pending changes wait, recorded, while the pivot
     /// family is not resident.
     pub(crate) fn settle_pivots(&mut self) {
-        if self.pivots.as_deref().is_none_or(PivotRegistry::is_idle)
+        if !self.has_waiting_pivots()
             || !crate::families::is_resident(crate::families::Module::Pivot)
         {
             return;
@@ -1024,7 +1031,7 @@ impl CellStore {
     fn update_pivots(&mut self) -> Vec<SheetHandle> {
         // Every change that needs output work marks a pivot pending, also a structural edit that
         // moves anchors.
-        if self.pivots.as_deref().is_none_or(PivotRegistry::is_idle) {
+        if !self.has_waiting_pivots() {
             return Vec::new();
         }
         let Some(mut registry) = self.pivots.take() else {

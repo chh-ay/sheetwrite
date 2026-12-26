@@ -915,28 +915,12 @@ impl CellStore {
             self.recompute_changed();
         }
 
-        self.end_commit(ended_load);
-        self.recalculated_rect_count()
-    }
-
-    /// [`Self::commit_sources`] when the results of the edit are there already.
-    pub(crate) fn commit_calculated(&mut self) {
-        debug_assert!(
-            self.sheets.iter().all(|data| !data.formulas.has_dirty()),
-            "nothing changed since the results were calculated"
-        );
-        self.edit.commit_count = self.edit.commit_count.wrapping_add(1);
-        let ended_load = self.edit.end_load();
-        self.move_filled_sheets_to_dense();
-        self.end_commit(ended_load);
-    }
-
-    fn end_commit(&mut self, ended_load: Option<WriteMode>) {
         // An edit goes on after a load inside it.
         if ended_load.is_none() {
             self.edit.end_edit();
             self.maybe_collect_strings();
         }
+        self.recalculated_rect_count()
     }
 
     #[expect(
