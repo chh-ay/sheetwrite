@@ -53,11 +53,14 @@ pub(super) fn sealed_connection(name: &str, starting_block: u64) -> String {
     format!("{START}{sealed}{END}")
 }
 
-/// The query of a connection that Excel sealed with the key in `key_file`. `None` for a connection
-/// to something else, and for one that this key doesn't open.
+/// The query of a connection that Excel sealed with the key in `key_file`. Excel also takes a text
+/// in the clear and leaves it so. `None` for a connection to something else, and for one that this
+/// key doesn't open.
 pub(super) fn sealed_query(connection: &str, key_file: &[u8]) -> Option<String> {
-    let sealed = connection.strip_prefix(START)?.strip_suffix(END)?;
-    let text = open(sealed, key_file)?;
+    let text = match connection.strip_prefix(START) {
+        Some(sealed) => open(sealed.strip_suffix(END)?, key_file)?,
+        None => connection.to_owned(),
+    };
     let location = text.strip_prefix(QUERY)?;
     let Some(quoted) = location.strip_prefix('"') else {
         return Some(location.split(';').next()?.to_owned());

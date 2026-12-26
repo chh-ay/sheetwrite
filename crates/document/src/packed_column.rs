@@ -59,6 +59,18 @@ impl PackedColumn {
         self.column_type
     }
 
+    /// The same numbers under another type of numbers. Texts stay texts.
+    #[must_use]
+    pub fn with_number_type(self, column_type: StoredColumnType) -> Self {
+        match self.values {
+            PackedValues::Texts(_) => self,
+            PackedValues::Numbers(_) | PackedValues::Scaled { .. } => Self {
+                column_type,
+                ..self
+            },
+        }
+    }
+
     /// One for each row, in Excel's storage order.
     #[must_use]
     pub const fn ids(&self) -> &[i32] {

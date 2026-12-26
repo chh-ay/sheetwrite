@@ -199,8 +199,8 @@ function extension_xml(tables: readonly ModelTable[], plan: ExcelModelPlan): str
 function model_loss(context: XlsxCodecContext, what: string, reason: string): void {
   emitWarning(context, {
     code: "model-loss",
-    message: `Excel's data model loses something, because ${reason}. ${what}`,
-    lost: `Of Excel's data model: ${what}`,
+    message: `Excel's data model loses this, because ${reason}: ${what}.`,
+    lost: `In Excel's data model: ${what}`,
     part: "xl/model/item.data",
   });
 }
@@ -324,7 +324,7 @@ export function prepareDataModel(
   const plan = model.plan(tables, snapshot.workbook.dataModel, written);
   if ("refused" in plan) return refuse(plan.refused.join(" "));
 
-  for (const loss of plan.losses) model_loss(context, loss, "it is written anew after a change");
+  for (const loss of plan.losses) model_loss(context, loss, "it was changed and is written anew");
   const filled = new Set(
     (snapshot.workbook.queries ?? []).flatMap((query) =>
       query.output ? [query.output.table] : [],

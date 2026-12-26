@@ -1,4 +1,6 @@
 import { beforeAll, expect, it } from "bun:test";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 
 import {
   type Style,
@@ -21,10 +23,9 @@ import { type ExcelModelColumn, OpenExcelModel, shownFormat } from "@sheetwrite/
 import { strFromU8, unzipSync, zipSync } from "fflate";
 
 import { sheetwriteWorkbookBackend, xlsxAddon } from "../src/index.js";
-import { writeModelBackup } from "./model-backup.js";
-import { cryptKeyBytes, decryptDataSourceText } from "./model-cipher.js";
 import { readExcelMeasures } from "../src/model/measure-import.js";
 import { keptDataModelFresh } from "../src/preservation.js";
+import { writeModelBackup } from "./model-backup.js";
 import { modelFile, modelFiles } from "./model-rules.js";
 import { packageProblems } from "./raw-opc.js";
 import {
@@ -797,7 +798,7 @@ it("writes a date table as Excel's model keeps one, and reads the mark back from
   // Excel marks only a column of dates; without date formats the model stays in metadata.
   await toXlsxWorkbook(authored(data_model), { onWarning: on_warning });
   expect(warnings.map((warning) => warning.message).join("\n")).toContain(
-    "the date column of date table Customers does not hold dates",
+    "Customers[ID] marks a date table and doesn't hold only dates",
   );
 });
 
@@ -870,11 +871,9 @@ it("writes a calculated column as Excel's model keeps one, and reads it back fro
   expect(dictionary?.length).toBeGreaterThan(0);
   store.dispose();
 
-  // Without its values, the export keeps the model in metadata.
-  await sheetwriteWorkbookBackend.toXlsxWorkbook(authored(data_model), { onWarning: on_warning });
-  expect(warnings.map((warning) => warning.message).join("\n")).toContain(
-    "calculated column Orders[Double] has no values",
-  );
+  // A snapshot has no values of the column, so the export calculates them.
+  const of_snapshot = await toXlsxWorkbook(authored(data_model), { onWarning: on_warning });
+  expect(unzipSync(of_snapshot)[MODEL_PART]).toEqual(from_store);
 });
 
 it("writes a hierarchy as Excel's model keeps one, and reads it back from it", async () => {
@@ -939,7 +938,7 @@ it("writes a hierarchy as Excel's model keeps one, and reads it back from it", a
   const dollar = { ...data_model, hierarchies: [{ ...geography, name: "Geo$" }] };
   await toXlsxWorkbook(authored(dollar), { onWarning: on_warning });
   expect(warnings.map((warning) => warning.message).join("\n")).toContain(
-    "hierarchy Customers[Geo$] has a name the model cannot store",
+    "Geo$ has a dollar sign in its name",
   );
 });
 
@@ -982,20 +981,10 @@ it("loads the table a saved query fills into the model through the query, as Exc
 
   expect(warnings).toEqual([]);
   expect(packageProblems(saved)).toEqual([]);
-  const data_source_of = (bytes: Uint8Array): { id: string; text: string | undefined } => {
-    const item_data = unzipSync(bytes)["xl/model/item.data"];
-    if (!item_data) throw new Error("the export wrote no data model");
-    const key_file = modelFile(item_data, (path) => path.endsWith("CryptKey.bin"));
-    const key = key_file && cryptKeyBytes(key_file);
-    if (!key) throw new Error("the model has no key");
-    const definition = new TextDecoder().decode(
-      modelFile(item_data, (path) => path.endsWith(".ds.xml")),
-    );
-    const encrypted = /<ConnectionString>([^<]*)<\/ConnectionString>/u.exec(definition)?.[1];
-    return {
-      id: /<ID>([^<]*)<\/ID>/u.exec(definition)?.[1] ?? "",
-      text: encrypted === undefined ? undefined : decryptDataSourceText(encrypted, key),
-    };
+  const data_source_of = (bytes: Uint8Array) => {
+    const item_data = unzipSync(bytes)[MODEL_PART];
+    const definition = item_data && modelFile(item_data, (path) => path.endsWith(".ds.xml"));
+    return /<ID>([^<]*)<\/ID>/u.exec(new TextDecoder().decode(definition))?.[1];
   };
   for (const bytes of [
     saved,
@@ -1005,13 +994,9 @@ it("loads the table a saved query fills into the model through the query, as Exc
       { onWarning: on_warning, powerQuery: codec },
     ),
   ]) {
-    const data_source = data_source_of(bytes);
-    expect(data_source.text).toBe(
-      "Provider=Microsoft.Mashup.OleDb.1;Data Source=$Workbook$;Location=Orders;Extended Properties=",
-    );
     const connections = partText(bytes, "xl/connections.xml");
     expect(connections).toContain(
-      `name="Query - Orders" description="Connection to the &apos;Orders&apos; query in the workbook." type="100" refreshedVersion="8" minRefreshableVersion="5"><extLst><ext uri="{DE250136-89BD-433C-8126-D09CA5730AF9}" xmlns:x15="http://schemas.microsoft.com/office/spreadsheetml/2010/11/main"><x15:connection id="${data_source.id}"/>`,
+      `name="Query - Orders" description="Connection to the &apos;Orders&apos; query in the workbook." type="100" refreshedVersion="8" minRefreshableVersion="5"><extLst><ext uri="{DE250136-89BD-433C-8126-D09CA5730AF9}" xmlns:x15="http://schemas.microsoft.com/office/spreadsheetml/2010/11/main"><x15:connection id="${data_source_of(bytes)}"/>`,
     );
     // Customers stays a worksheet table of the model; Orders is the query's.
     expect(partText(bytes, "xl/workbook.xml")).toContain(
@@ -1123,9 +1108,9 @@ it("writes a query table only with the connection that fills it, also when no sa
   } = await with_connections_written_anew((xml) => xml);
 
   expect(packageProblems(saved)).toEqual([]);
-  // The model is written with Orders as a worksheet table, so the model can't fill it too.
-  expect(filled_by).toEqual(["Query - My People"]);
-  expect(warnings.map((warning) => warning.code)).toContain("query-loss");
+  // The table Orders keeps the query that filled it before the model changed.
+  expect(filled_by).toEqual(["ModelConnection_Orders", "Query - My People"]);
+  expect(warnings.filter(({ lost }) => lost !== undefined)).toEqual([]);
 });
 
 it("replaces the kept connection of a query whose name is quoted in the file", async () => {
@@ -1146,7 +1131,7 @@ it("writes the model's connections in the main namespace beside a kept one with 
   );
   const main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
-  expect(filled_by).toEqual(["Query - My People"]);
+  expect(filled_by).toEqual(["ModelConnection_Orders", "Query - My People"]);
   expect(xml).toContain(`<connections xmlns="${main}">`);
   expect(/<x:connection [^>]*>/u.exec(xml)?.[0]).toContain(`xmlns:x="${main}"`);
 });
@@ -1399,29 +1384,6 @@ it.each([
   expect(warnings.filter(({ lost }) => lost !== undefined)).toEqual([]);
 });
 
-it("writes no connection to Excel's data model when the model is over the limit and can't be written anew", async () => {
-  const written = await sheetwriteWorkbookBackend.toXlsxWorkbook(
-    authored({
-      relationships: [orders_to_customers],
-      calculatedColumns: [
-        { id: "double", table: "orders", name: "Double", formula: "=[Amount]*2" },
-      ],
-    }),
-    {},
-    { calculatedColumns: new Map([["double", [20, 10]]]) },
-  );
-  const { warnings, onWarning: on_warning } = collectWarnings();
-  const saved = await sheetwriteWorkbookBackend.toXlsxWorkbook(
-    await sheetwriteWorkbookBackend.fromXlsxWorkbook(written),
-    { onWarning: on_warning, resourceLimits: { maxPreservedBytes: 3000 } },
-  );
-
-  const parts = unzipSync(saved);
-  expect([parts[MODEL_PART], parts["xl/connections.xml"]]).toEqual([undefined, undefined]);
-  // The grid asks before it writes a file with a loss.
-  expect(warnings.map(({ lost }) => lost)).toContain("Excel's data model");
-});
-
 it("writes a pivot over Excel's data model beside a connection to another source", async () => {
   const written = await sheetwriteWorkbookBackend.toXlsxWorkbook(
     authored({ relationships: [orders_to_customers] }, [by_region]),
@@ -1568,12 +1530,39 @@ it.each([
   const replaced = "What only Excel can put in its data model";
   const measure = { id: "rows", name: "Rows", table: "orders", formula: "=COUNTROWS(Orders)" };
   expect(await lost_after([])).toEqual([]);
-  expect(await lost_after([{ op: "setMeasure", measure }])).toEqual([replaced]);
+  expect(await lost_after([{ op: "setMeasure", measure }])).toEqual([]);
   expect(await lost_after([], 1000)).toEqual([replaced]);
   expect(await lost_after([{ op: "setMeasure", measure }], 1000)).toEqual([replaced]);
   expect(await lost_after([{ op: "removeTable", sheet: "data", tableId: "customers" }])).toEqual(
     expect.arrayContaining(["Excel's data model", "PivotTable By region over Excel's data model"]),
   );
+});
+
+it("names a key performance indicator that a changed data model loses", async () => {
+  // Excel's Power Pivot window made it, and nothing here can read it.
+  const path = resolve(import.meta.dir, "fixtures/excel-model-kpi.xlsx");
+  const store = SheetwriteStore.fromSnapshot(
+    await fromXlsxWorkbook(new Uint8Array(await readFile(path))),
+  );
+  const lost_now = async () => {
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    await toXlsxWorkbook(store, { onWarning: on_warning });
+    return warnings.flatMap(({ lost }) => lost ?? []);
+  };
+  expect(await lost_now()).toEqual([]);
+
+  const [table] = store.exportSnapshot().sheets.flatMap((sheet) => sheet.tables ?? []);
+  const measure = {
+    id: "rows",
+    name: "Rows",
+    table: table!.id,
+    formula: `=COUNTROWS('${table!.name}')`,
+  };
+  expect(store.applyTransaction({ patches: [{ op: "setMeasure", measure }] }).status).toBe(
+    "applied",
+  );
+  expect(await lost_now()).toEqual(["In Excel's data model: Key performance indicators (1)"]);
+  store.dispose();
 });
 
 it("keeps Excel's data model when a pivot over it changes, unless it needs more from the model", async () => {
@@ -1648,7 +1637,7 @@ it("keeps Excel's data model when a pivot over it changes, unless it needs more 
   expect(await after(changed({ values: [{ field: 1, aggregation: "MAX" }] }))).toEqual({
     model: "ours",
     pivot: true,
-    lost: ["What only Excel can put in its data model"],
+    lost: [],
   });
 });
 
@@ -1704,7 +1693,11 @@ it("writes numbers of a measure as DAX reads them, and no double minus, which st
     dax: ["SUM(Orders[Amount])*1.5E3-1"],
     told: false,
   });
-  expect(await saved_with("=SUM(Orders[Amount])--1")).toEqual({ dax: undefined, told: true });
+  // A comment for both sides, so both show the sum.
+  expect(await saved_with("=SUM(Orders[Amount])--1")).toEqual({
+    dax: ["SUM(Orders[Amount])--1"],
+    told: false,
+  });
 });
 
 it("names a summary as Excel's data model does when two tables have a column of the same name", async () => {

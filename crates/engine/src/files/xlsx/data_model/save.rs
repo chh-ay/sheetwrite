@@ -245,7 +245,7 @@ impl OldModel {
         });
         let tables = known.collect::<Result<_, Error>>()?;
         let left_out = left_outs.iter();
-        let left_out = left_out.map(|(what, count)| format!("{}: {count}", kind_name(what)));
+        let left_out = left_out.map(|(what, count)| format!("{} ({count})", kind_name(what)));
         Ok(Self {
             left_out: left_out.collect(),
             tables,
@@ -710,8 +710,12 @@ fn check_keys(tables: &mut [PlannedTable], definitions: &Definitions) -> Result<
                 types.into_iter().all(is_number)
                     && [foreign, primary].into_iter().all(|(table, column)| {
                         let column = &tables[table].columns[column];
-                        column.column_type == *wanted
-                            || matches!(&column.rows, Rows::Raw(raw) if raw.fits(*wanted))
+                        match &column.rows {
+                            Rows::Raw(raw) => raw.fits(*wanted),
+                            Rows::Packed(_) | Rows::Old(..) => {
+                                [column.column_type, StoredColumnType::Decimal].contains(wanted)
+                            }
+                        }
                     })
             });
         let Some(common) = common else {
@@ -812,7 +816,8 @@ impl PlannedModel {
                     let mut old = old.borrow_mut();
                     // The columns read before are freed by now.
                     old.forget_used_bytes();
-                    Ok(Cow::Owned(old.column(&self.old_layouts[*table], *index)?))
+                    let rows = old.column(&self.old_layouts[*table], *index)?;
+                    Ok(Cow::Owned(rows.with_number_type(column.column_type)))
                 }
                 (Rows::Raw(_) | Rows::Old(..), _) => unreachable!("a planned model has its rows"),
             }
