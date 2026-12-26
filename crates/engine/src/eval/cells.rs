@@ -368,7 +368,7 @@ impl<'a> Cells<'a> {
     pub(super) fn counting(first: f64, rows: usize) -> Self {
         let mut cells = CellsBuilder::new(Extent { rows, columns: 1 });
         cells.push_tail(TailRow::Counting(first), rows);
-        cells.finish()
+        cells.finish().shortened()
     }
 
     pub(super) const fn size(&self) -> Extent {

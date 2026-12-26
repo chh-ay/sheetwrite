@@ -397,42 +397,76 @@ fn number_pair<'c>(
     ))
 }
 
-/// The operands' values at one place of the result.
-pub(in crate::eval) struct Elements<'e, 'c> {
-    columns: &'e [Element<'c>],
-    row: usize,
-    /// Whether a number was read that is another one in each row.
-    has_read_count: &'e Cell<bool>,
+/// The operands' values at one place of the result, each read when it is asked for.
+pub(in crate::eval) enum Elements<'e, 'c> {
+    Short {
+        operands: &'e [ShortOperand<'c>],
+        row: usize,
+        column: usize,
+    },
+    Rows {
+        columns: &'e [Element<'c>],
+        row: usize,
+        /// Whether a number was read that is another one in each row.
+        has_read_count: &'e Cell<bool>,
+    },
 }
 
 impl Elements<'_, '_> {
     /// The value of operand `index`; empty for one that wasn't given.
     #[inline]
     pub(in crate::eval) fn value(&self, index: usize) -> Value {
-        let Some(&Element {
-            rows, is_one_row, ..
-        }) = self.columns.get(index)
-        else {
-            return Value::Blank;
-        };
-        if matches!(rows, RowsOfColumn::Counting(_)) && !is_one_row {
-            self.has_read_count.set(true);
-        }
+        match *self {
+            Self::Short {
+                operands,
+                row,
+                column,
+            } => operands
+                .get(index)
+                .map_or(Value::Blank, |operand| operand.value(row, column).clone()),
+            Self::Rows {
+                columns,
+                row,
+                has_read_count,
+            } => {
+                let Some(&Element {
+                    rows, is_one_row, ..
+                }) = columns.get(index)
+                else {
+                    return Value::Blank;
+                };
+                if matches!(rows, RowsOfColumn::Counting(_)) && !is_one_row {
+                    has_read_count.set(true);
+                }
 
-        rows.value(if is_one_row { 0 } else { self.row })
+                rows.value(if is_one_row { 0 } else { row })
+            }
+        }
     }
 
     /// Whether an operand is smaller than the result and has nothing here.
     pub(in crate::eval) fn has_outside(&self) -> bool {
-        self.columns.iter().any(|element| element.is_outside)
+        match *self {
+            Self::Short {
+                operands,
+                row,
+                column,
+            } => operands
+                .iter()
+                .any(|operand| operand.at(row, column).is_none()),
+            Self::Rows { columns, .. } => columns.iter().any(|element| element.is_outside),
+        }
     }
 
     /// Whether operand `index` is a number that counts up from row to row.
     /// What doesn't read it is the same in all of them.
     pub(in crate::eval) fn counts(&self, index: usize) -> bool {
-        self.columns.get(index).is_some_and(|element| {
-            !element.is_one_row && matches!(element.rows, RowsOfColumn::Counting(_))
-        })
+        match *self {
+            Self::Short { .. } => false,
+            Self::Rows { columns, .. } => columns.get(index).is_some_and(|element| {
+                !element.is_one_row && matches!(element.rows, RowsOfColumn::Counting(_))
+            }),
+        }
     }
 }
 
@@ -494,7 +528,7 @@ impl<'c> OperandRows<'c> {
         let has_read_count = Cell::new(false);
         let mut same = Vec::new();
         for index in 0..self.distinct_columns {
-            same.push(calculate(&Elements {
+            same.push(calculate(&Elements::Rows {
                 columns: &self.column(index),
                 row: 0,
                 has_read_count: &has_read_count,
@@ -525,7 +559,7 @@ impl<'c> OperandRows<'c> {
 
             let mut values = ColumnValues::with_capacity(count);
             for row in 0..count {
-                values.push(calculate(&Elements {
+                values.push(calculate(&Elements::Rows {
                     columns: &columns,
                     row,
                     has_read_count: &has_read_count,
@@ -536,46 +570,6 @@ impl<'c> OperandRows<'c> {
 
         Ok(block)
     }
-}
-
-/// [`calculate_elements`] for a result of up to [`SHORT_CELLS`].
-fn calculate_short(
-    operands: &[Source<'_>],
-    size: Extent,
-    calculate: &mut Calculate<'_>,
-) -> FormulaResult<Cells<'static>> {
-    let has_read_count = Cell::new(false);
-    let short: Option<Vec<ShortOperand<'_>>> = operands
-        .iter()
-        .map(|&operand| ShortOperand::of(operand))
-        .collect();
-
-    // Operators have two operands; calls with more get a list.
-    let mut two = [Element::OUTSIDE; 2];
-    let mut more = Vec::new();
-    let elements = if let Some(fitting) = two.get_mut(..operands.len()) {
-        fitting
-    } else {
-        more.resize(operands.len(), Element::OUTSIDE);
-        more.as_mut_slice()
-    };
-
-    short_cells(size, |row, column| {
-        if let Some(lists) = &short {
-            for (element, list) in elements.iter_mut().zip(lists) {
-                *element = Element::shown(list.at(row, column));
-            }
-        } else {
-            for (element, operand) in elements.iter_mut().zip(operands) {
-                *element = operand.element(row, column);
-            }
-        }
-        calculate(&Elements {
-            columns: elements,
-            row: 0,
-            has_read_count: &has_read_count,
-        })
-    })
 }
 
 /// The array of `size` that `calculate` gives for each element of `operands`.
@@ -600,7 +594,19 @@ pub(in crate::eval) fn calculate_pairs(
     calculate: &mut Calculate<'_>,
 ) -> FormulaResult<Cells<'static>> {
     if size.cells() <= SHORT_CELLS {
-        return calculate_short(operands, size, calculate);
+        let short: Option<Vec<ShortOperand<'_>>> = operands
+            .iter()
+            .map(|&operand| ShortOperand::of(operand))
+            .collect();
+        if let Some(operands) = &short {
+            return short_cells(size, |row, column| {
+                calculate(&Elements::Short {
+                    operands,
+                    row,
+                    column,
+                })
+            });
+        }
     }
     // Only a single row or a few are wider than a sheet.
     if size.columns > SPILL_MAX_COLS && size.cells() > SPILL_MAX_CELLS {
