@@ -17,7 +17,7 @@ use sheetwrite_document::{
     DocumentRefusal, FrozenColumnCount, FrozenPanes, FrozenRowCount, MadeBy, MovedCells,
     MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal, ObjectScope, ObjectType, OnDemandCode,
     RecordError, RowOrder, SettingsChange, SheetId, SheetKind, SheetName, SheetSettings,
-    SheetVisibility, SortedRows, Tab, TabChange,
+    SheetVisibility, SortedRows, Tab, TabChange, WorkbookSettings,
 };
 
 /// The names of sheets and the frozen rows and columns are given from outside,
@@ -211,7 +211,7 @@ impl CellStore {
         self.tables_have_changed(undo);
     }
 
-    pub(super) const fn document(&self) -> &Document {
+    pub(crate) const fn document(&self) -> &Document {
         &self.objects.document
     }
 
@@ -385,6 +385,23 @@ impl CellStore {
         if sheets[1] != sheets[0] {
             self.read_hidden_rows(sheets[1]);
         }
+    }
+
+    /// For a sheet of a file that is opened, before anything is calculated: nobody made an edit, and
+    /// there is nothing to undo.
+    pub(crate) fn load_settings(
+        &mut self,
+        sheet: SheetHandle,
+        sheet_id: &SheetId,
+        settings: SheetSettings,
+    ) {
+        self.objects.document.set_settings(sheet_id, settings);
+        self.read_hidden_rows(sheet);
+    }
+
+    /// For a file that is opened, once its sheets are there.
+    pub(crate) fn load_workbook_settings(&mut self, settings: WorkbookSettings) {
+        self.objects.document.set_workbook_settings(settings);
     }
 
     /// Changes objects and settings together, or none of them. Returns what undoes it.

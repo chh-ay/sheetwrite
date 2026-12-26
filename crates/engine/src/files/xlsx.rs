@@ -31,9 +31,12 @@ use std::io::{Read, Seek};
 
 pub use crate::store::bulk_load::LoadRefusal;
 use sheetwrite_base::Area;
-use sheetwrite_document::{FileProblems, Loss, Problem, ProblemCode};
+use sheetwrite_document::{
+    DocumentChanges, FileProblems, Loss, MadeBy, Problem, ProblemCode, SheetVisibility,
+    WorkbookSettings,
+};
 pub use sheetwrite_xlsx::Limits;
-use sheetwrite_xlsx::{DefinedName, RowSettings, Table, WorkbookReader};
+use sheetwrite_xlsx::{DefinedName, RowSettings, Table, Visibility, WorkbookReader};
 
 use self::date_shift::DateShift;
 use self::export::position;
@@ -72,6 +75,11 @@ pub struct ImportOptions {
     /// For a caller that reads what the engine doesn't: see [`LoadedWorkbook::take_markup`].
     pub keeps_markup: bool,
 }
+
+const NO_VISIBLE_SHEET: Loss<'static> = (
+    ProblemCode::ContentNotRead,
+    "Every sheet of the workbook is hidden. They are shown here, with tabs of the usual color.",
+);
 
 const SPILL_NEEDS_ROOM: Loss<'static> = (
     ProblemCode::SpillNeedsRoom,
@@ -150,6 +158,15 @@ pub struct LoadedWorkbook {
     links: LinkedWorkbooks,
     format_count: u32,
     problems: Vec<Problem>,
+    settings: WorkbookSettings,
+}
+
+const fn visibility_of(sheet: Visibility) -> SheetVisibility {
+    match sheet {
+        Visibility::Visible => SheetVisibility::Visible,
+        Visibility::Hidden => SheetVisibility::Hidden,
+        Visibility::VeryHidden => SheetVisibility::VeryHidden,
+    }
 }
 
 impl LoadedWorkbook {
@@ -169,7 +186,8 @@ impl LoadedWorkbook {
         let mut sheets = Vec::with_capacity(names.len());
         let mut cells_left = options.filled_cells_max;
         for (index, name) in names.into_iter().enumerate() {
-            let mut sheet = LoadedSheet::new(name, cells_left);
+            let visibility = visibility_of(workbook.sheets()[index].visibility);
+            let mut sheet = LoadedSheet::new(name, visibility, cells_left);
             let on_sheet = workbook
                 .tables()
                 .iter()
@@ -189,6 +207,8 @@ impl LoadedWorkbook {
                 sheet.add_table(table);
             }
 
+            sheet.separate_filtered_rows();
+
             sheet.check_size()?;
             cells_left -= sheet.cell_count();
             sheets.push(sheet);
@@ -201,6 +221,7 @@ impl LoadedWorkbook {
             links,
             format_count: workbook.cell_format_count(),
             problems: workbook.problems().cloned().collect(),
+            settings: workbook.settings(),
         })
     }
 
@@ -298,7 +319,7 @@ impl LoadedWorkbook {
     /// style of each cell format of the file. After an error the store has a part of the workbook,
     /// so it is of no more use.
     pub fn attach(
-        self,
+        mut self,
         store: &mut CellStore,
         styles: &[u32],
     ) -> Result<AttachedWorkbook, ImportError> {
@@ -310,6 +331,8 @@ impl LoadedWorkbook {
             store.open_spill_holders(*handle, &holders);
         }
 
+        self.give_settings(store, &handles, &mut of_workbook);
+
         let mut problems = vec![of_workbook];
         problems.extend(self.fill_and_calculate(store, &handles, styles)?);
         Ok(AttachedWorkbook {
@@ -318,7 +341,29 @@ impl LoadedWorkbook {
         })
     }
 
+    /// The workbook's own come last, because its protection can lock the tabs.
+    fn give_settings(
+        &mut self,
+        store: &mut CellStore,
+        handles: &[SheetHandle],
+        problems: &mut FileProblems,
+    ) {
+        let sheets = self.sheets.iter_mut().zip(handles);
+        let of_tabs = sheets.filter_map(|(sheet, handle)| sheet.give_settings(store, *handle));
+        let changes = DocumentChanges {
+            tabs: of_tabs.flatten().collect(),
+            ..DocumentChanges::default()
+        };
+        if store.change_document(changes, MadeBy::ThisPerson).is_err() {
+            problems.report(NO_VISIBLE_SHEET, None);
+        }
+
+        let settings = std::mem::take(&mut self.settings);
+        store.load_workbook_settings(settings);
+    }
+
     /// Fills sheets that the store has already, in the order of the file; `None` leaves one out.
+    /// The caller gave the store their settings too.
     /// They hold nothing yet, and names, tables and linked workbooks are there, so that formulas
     /// bind. After an error the store has a part of the workbook, so it is of no more use. Gives for
     /// each sheet of the file what the store couldn't take.

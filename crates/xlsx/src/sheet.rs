@@ -6,7 +6,7 @@ mod written_cell;
 use std::fmt;
 
 use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Row};
-use sheetwrite_document::{BlockSize, FileProblems, Problem};
+use sheetwrite_document::{BlockSize, Color, FileProblems, Problem, SheetSettings};
 
 pub use self::changed_cells::CellChange;
 pub use self::changed_cells::NewContent;
@@ -24,19 +24,22 @@ pub use self::written_cell::WrittenFormula;
 pub use self::written_cell::WrittenValue;
 use crate::active_filter::{filter_area, has_condition};
 use crate::address::{parse_area, parse_cell};
-use crate::columns::{read_columns, ColumnSettings};
+use crate::columns::Columns;
 use crate::date_system::DateSystem;
 use crate::date_text::parse_date;
+use crate::defined_names::DefinedName;
 use crate::error::{Result, SheetFault};
 use crate::escaped_text::decode_escapes;
+use crate::formats::Palette;
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index, parse_number};
 use crate::problem::{
     DATA_TABLE, DATE_TEXT, OVERLAPPING_ARRAY, PHONETIC_TEXT, RICH_TEXT, UNKNOWN_ERROR,
 };
 use crate::rich_errors::RichErrors;
-use crate::rows::RowSettings;
+use crate::rows::{self, RowSettings};
 use crate::shared_strings::SharedStrings;
+use crate::sheet_settings::{FoundSettings, SettingsContent};
 use crate::skipped;
 use crate::spreadsheet::{check_root, parse_error, read_text, Rich};
 use crate::subjects::WORKSHEETS;
@@ -73,6 +76,7 @@ pub enum FormulaKind {
 pub(crate) struct Shared<'a> {
     pub(crate) strings: &'a SharedStrings,
     pub(crate) rich_errors: &'a RichErrors,
+    pub(crate) palette: &'a Palette,
     pub(crate) date_system: DateSystem,
     pub(crate) cell_format_count: u32,
     pub(crate) keeps_sheet_markup: bool,
@@ -88,7 +92,8 @@ pub struct SheetReader<'a, I> {
     value: String,
     formula: String,
     kept_formula: String,
-    columns: Vec<ColumnSettings>,
+    columns: Columns,
+    settings: FoundSettings,
     rows: Vec<RowSettings>,
     filtered_area: Option<Area>,
     problems: FileProblems,
@@ -130,6 +135,21 @@ struct FormulaTag {
     area: Option<Area>,
 }
 
+/// An element beside the cells, after its start tag.
+enum Element {
+    Settings(SettingsContent),
+    Skipped(skipped::Rest),
+}
+
+impl Element {
+    fn open(tag: StartTag<'_>, settings: &mut FoundSettings, problems: &mut FileProblems) -> Self {
+        match settings.open(tag, problems) {
+            Some(content) => Self::Settings(content),
+            None => Self::Skipped(skipped::add_sheet_element(problems, tag)),
+        }
+    }
+}
+
 impl<'a, I: Input> SheetReader<'a, I> {
     pub(crate) fn new(mut xml: XmlReader<I>, name: &str, shared: Shared<'a>) -> Result<Self> {
         if shared.keeps_sheet_markup {
@@ -148,11 +168,18 @@ impl<'a, I: Input> SheetReader<'a, I> {
             value: String::new(),
             formula: String::new(),
             kept_formula: String::new(),
-            columns: Vec::new(),
+            columns: Columns::default(),
+            settings: FoundSettings::default(),
             rows: Vec::new(),
             filtered_area: None,
             problems: FileProblems::on_sheet(name),
         })
+    }
+
+    /// `sheet` is its place in the workbook's list.
+    pub(crate) fn read_page_names(&mut self, names: &[DefinedName], sheet: usize) {
+        self.settings
+            .read_page_names(names, sheet, &mut self.problems);
     }
 
     /// The next cells of the sheet, or `None` once the whole part was read. No two blocks overlap.
@@ -171,9 +198,23 @@ impl<'a, I: Input> SheetReader<'a, I> {
         }
     }
 
-    /// The settings of columns, which come before the cells. Where two overlap, the later counts.
-    pub fn columns(&self) -> &[ColumnSettings] {
-        &self.columns
+    /// The last column with a width or a format of its own.
+    pub fn last_set_column(&self) -> Option<u32> {
+        self.columns.last()
+    }
+
+    /// Once [`Self::next_block`] gave `None`. [`Self::problems`] has what couldn't be read only after
+    /// this.
+    pub fn take_settings(&mut self) -> SheetSettings {
+        SheetSettings {
+            rows: rows::runs_for_document(&self.rows, &mut self.problems),
+            columns: self.columns.take_runs(),
+            ..std::mem::take(&mut self.settings.settings)
+        }
+    }
+
+    pub const fn tab_color(&self) -> Option<Color> {
+        self.settings.tab_color
     }
 
     pub fn rows(&self) -> &[RowSettings] {
@@ -207,13 +248,18 @@ impl<'a, I: Input> SheetReader<'a, I> {
                     self.xml.leave_out_content();
                     return Ok(());
                 }
+
                 Token::Start(tag) if tag.local_name() == b"cols" => {
-                    let format_count = self.shared.cell_format_count;
-                    read_columns(&mut self.xml, format_count, &mut self.columns)?;
+                    self.columns.read(
+                        &mut self.xml,
+                        self.shared.cell_format_count,
+                        self.settings.settings.line_defaults.width,
+                        &mut self.problems,
+                    )?;
                 }
                 Token::Start(tag) => {
-                    let rest = skipped::add_sheet_element(&mut self.problems, tag);
-                    skipped::skip(&mut self.problems, rest, &mut self.xml)?;
+                    let element = Element::open(tag, &mut self.settings, &mut self.problems);
+                    self.finish_element(element)?;
                 }
                 Token::Finish => {
                     self.phase = Phase::Finished;
@@ -258,8 +304,8 @@ impl<'a, I: Input> SheetReader<'a, I> {
                     self.read_filter(area)?;
                 }
                 Token::Start(tag) => {
-                    let rest = skipped::add_sheet_element(&mut self.problems, tag);
-                    skipped::skip(&mut self.problems, rest, &mut self.xml)?;
+                    let element = Element::open(tag, &mut self.settings, &mut self.problems);
+                    self.finish_element(element)?;
                 }
                 Token::Finish => break,
                 Token::End | Token::Text(_) => {}
@@ -269,6 +315,18 @@ impl<'a, I: Input> SheetReader<'a, I> {
         self.tiles.finish();
         self.phase = Phase::Finished;
         Ok(())
+    }
+
+    fn finish_element(&mut self, element: Element) -> Result<()> {
+        match element {
+            Element::Settings(content) => self.settings.read_content(
+                content,
+                &mut self.xml,
+                self.shared.palette,
+                &mut self.problems,
+            ),
+            Element::Skipped(rest) => skipped::skip(&mut self.problems, rest, &mut self.xml),
+        }
     }
 
     fn read_filter(&mut self, area: Option<Area>) -> Result<()> {
@@ -302,19 +360,13 @@ impl<'a, I: Input> SheetReader<'a, I> {
         }
     }
 
-    fn column_style(&self, column: u32) -> u32 {
-        let mut runs = self.columns.iter().rev();
-        let holder = runs.find(|run| (run.columns.first()..=run.columns.last()).contains(&column));
-        holder.map_or(0, |run| run.style)
-    }
-
     fn set_blank(&mut self, cell: CellTag, is_filled: bool) -> Result<()> {
         if cell.style != 0 {
             return self.tiles.set(cell.at, cell.style, Value::Blank, None);
         }
 
         // Without it, the column's format would show here.
-        if is_filled || self.column_style(cell.at.col.index()) != 0 {
+        if is_filled || self.columns.style_of(cell.at.col.index()) != 0 {
             return self.tiles.set_plain_blank(cell.at);
         }
         Ok(())

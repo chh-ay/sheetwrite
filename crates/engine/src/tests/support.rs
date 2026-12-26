@@ -506,8 +506,13 @@ pub(crate) fn hide_rows(store: &mut CellStore, sheet: u32, first: u32, last: u32
         ..RowPatch::default()
     };
     let rows = Lines::between(Axis::Row, first, last);
-    let handle = SheetHandle::from_raw(sheet);
-    assert!(store.change_rows(handle, LineRuns::alike(rows, hidden)));
+    let sheet_id = store.tabs.id(SheetHandle::from_raw(sheet)).unwrap().clone();
+    let patches = SettingsChange::Rows(LineRuns::alike(rows, hidden));
+    let changes = DocumentChanges {
+        settings: vec![(sheet_id, patches)],
+        ..DocumentChanges::default()
+    };
+    store.change_document(changes, MadeBy::Peer).unwrap();
 }
 
 /// Freezes the first rows and columns of the sheet with this id.

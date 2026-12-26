@@ -1,5 +1,3 @@
-use sheetwrite_document::{DocumentChanges, LineRuns, MadeBy, RowPatch, SettingsChange};
-
 use super::CellStore;
 use crate::sheet_handle::SheetHandle;
 use crate::types::{CellKey, FormulaEntry};
@@ -25,20 +23,6 @@ impl CellStore {
             self.recalculate_hidden_row_readers(handle);
         }
         true
-    }
-
-    /// For a sheet that is opened. Returns `false`, changing nothing, for one that has no
-    /// name yet.
-    #[must_use]
-    pub(crate) fn change_rows(&mut self, sheet: SheetHandle, patches: LineRuns<RowPatch>) -> bool {
-        let Some(sheet_id) = self.tabs.id(sheet).cloned() else {
-            return false;
-        };
-        let changes = DocumentChanges {
-            settings: vec![(sheet_id, SettingsChange::Rows(patches))],
-            ..DocumentChanges::default()
-        };
-        self.change_document(changes, MadeBy::Peer).is_ok()
     }
 
     /// Reads again which rows the document hides. The index that SUBTOTAL uses decides

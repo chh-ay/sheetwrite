@@ -137,9 +137,7 @@ fn protected_sheets(workbook: &WorkbookFile) -> Vec<Problem> {
     let mut problems = Vec::new();
     for sheet in &workbook.sheets {
         let has_edits = sheet.changed_cells().next().is_some();
-        let mut codes = sheet.problems.iter().map(|problem| problem.code);
-        let is_protected = codes.any(|code| code == ProblemCode::SheetProtectionNotRead);
-        if has_edits && is_protected {
+        if has_edits && sheet.is_protected {
             let message = format!("The sheet {} is protected.", sheet.name);
             let problem = Problem::new(ProblemCode::Protected, message);
             problems.push(problem.with_hint("Write to another sheet, or use --ignore-protection."));

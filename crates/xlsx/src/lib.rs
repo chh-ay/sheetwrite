@@ -29,6 +29,7 @@ mod rich_errors;
 mod rows;
 mod shared_strings;
 mod sheet;
+mod sheet_settings;
 mod skipped;
 mod spreadsheet;
 mod subjects;
@@ -42,8 +43,6 @@ mod workbook_writer;
 mod xml;
 mod zip;
 
-pub use columns::ColumnSettings;
-pub use columns::ColumnWidth;
 pub use data_model::ModelReader;
 pub use data_model::TableLayout;
 pub use date_system::DateSystem;
