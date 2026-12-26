@@ -215,6 +215,122 @@ fn a_cut_names_the_headers_that_it_empties_or_fills() {
     }
 }
 
+/// All ways that a header cell changes: by an edit, its undo, its redo, and in the workbook
+/// of somebody else.
+#[expect(clippy::too_many_lines, reason = "one table of edits")]
+#[test]
+fn whatever_changes_a_header_names_its_column() {
+    let list = [
+        r#"{"action":"insertCells","target":"Data!B:B"}"#,
+        r#"{"action":"insertCells","target":"Data!A:A"}"#,
+        r#"{"action":"insertCells","target":"Data!1:1"}"#,
+        r#"{"action":"insertCells","target":"Data!2:2"}"#,
+        r#"{"action":"insertCells","target":"Data!B1:B4","shift":"right"}"#,
+        r#"{"action":"insertCells","target":"Data!B1","shift":"right"}"#,
+        r#"{"action":"insertCells","target":"Data!B1","shift":"down"}"#,
+        r#"{"action":"insertCells","target":"Data!A1:C1","shift":"down"}"#,
+        r#"{"action":"deleteCells","target":"Data!B:B"}"#,
+        r#"{"action":"deleteCells","target":"Data!1:1"}"#,
+        r#"{"action":"deleteCells","target":"Data!B1:B4","shift":"left"}"#,
+        r#"{"action":"deleteCells","target":"Data!B1","shift":"left"}"#,
+        r#"{"action":"deleteCells","target":"Data!A1:C1","shift":"up"}"#,
+        r#"{"action":"moveCells","source":"Data!B1","startCell":"Data!E1"}"#,
+        r#"{"action":"moveCells","source":"Data!B1","startCell":"Data!C1"}"#,
+        r#"{"action":"moveCells","source":"Data!A1:C2","startCell":"Data!E1"}"#,
+        r#"{"action":"moveCells","source":"Data!A1:C4","startCell":"Data!E2"}"#,
+        r#"{"action":"moveCells","source":"Data!A1:C4","startCell":"Data!B2"}"#,
+        r#"{"action":"moveCells","source":"Data!B1:B4","startCell":"Data!E1"}"#,
+        r#"{"action":"moveCells","source":"Data!E7","startCell":"Data!B1"}"#,
+        r#"{"action":"moveCells","source":"Data!A7:B7","startCell":"Data!B1"}"#,
+        r#"{"action":"moveCells","source":"Data!1:1","startCell":"Data!A8","destinationMode":"insert"}"#,
+        r#"{"action":"moveCells","source":"Data!7:7","startCell":"Data!A1","destinationMode":"insert"}"#,
+        r#"{"action":"moveCells","source":"Data!7:7","startCell":"Data!A2","destinationMode":"insert"}"#,
+        r#"{"action":"moveCells","source":"Data!B:B","startCell":"Data!A1","destinationMode":"insert"}"#,
+        r#"{"action":"moveCells","source":"Data!B:B","startCell":"Data!F1","destinationMode":"insert"}"#,
+        r#"{"action":"sortRows","target":"Data!A1:C4","keys":[{"column":"B","by":{"value":{"isCaseSensitive":false}},"isDescending":false}]}"#,
+        r#"{"action":"sortRows","target":"Data!A1:C7","keys":[{"column":"B","by":{"value":{"isCaseSensitive":false}},"isDescending":false}]}"#,
+        r#"{"action":"sortRows","target":"Data!A2:C4","keys":[{"column":"B","by":{"value":{"isCaseSensitive":false}},"isDescending":true}]}"#,
+        r#"{"action":"copyCells","source":"Data!A1:C2","target":"Data!B1"}"#,
+        r#"{"action":"copyCells","source":"Data!A7:B7","target":"Data!B1"}"#,
+        r#"{"action":"fillCells","source":"Data!A1","target":"Data!B1:C1"}"#,
+        r#"{"action":"fillCells","source":"Data!A2:C2","target":"Data!A1:C1"}"#,
+        r#"{"action":"clearCells","target":"Data!A1:C4"}"#,
+        r#"{"action":"clearCells","target":"Data!B:B"}"#,
+        r#"{"action":"mergeCells","target":"Data!B1:C1"}"#,
+        r#"{"action":"resizeTable","name":"Sales","target":"Data!A1:D4"}"#,
+        r#"{"action":"setTableRows","name":"Sales","header":false}"#,
+        r#"{"action":"writeCells","target":"Data!A1:E1","values":[["Price","Item","Units",1,2]]}"#,
+        r#"{"action":"writeCells","target":"Data!B1","values":[[{"formula":"=A7"}]]}"#,
+    ];
+
+    let mut wrong = Vec::new();
+    for edit in list {
+        let with_names_below = |mut store: CellStore| {
+            store.set_string(0, 6, 0, "x", 0);
+            store.set_string(0, 6, 1, "Item", 0);
+            store
+        };
+        let mut note = |when: &str, store: &CellStore| {
+            let columns = columns_with_headers(store);
+            let differs = |own: &NamedColumn| own.header.as_ref().is_some_and(|it| *it != own.name);
+            if columns.iter().any(differs) {
+                wrong.push(format!("{when}: {edit}: {columns:?}"));
+            }
+        };
+
+        let mut store = with_names_below(sales());
+        let before = whole_store(&store);
+        let (_, Some(made)) = apply(&mut store, &format!("[{edit}]")) else {
+            assert_eq!(whole_store(&store), before, "{edit}");
+            continue;
+        };
+
+        note("edit", &store);
+        let redo = store.make_undo(&made.changes.undo).unwrap().undo;
+        note("undo", &store);
+        store.make_undo(&redo).unwrap();
+        note("redo", &store);
+
+        let parts = redo.parts().iter().map(|own| own.part.clone());
+        let sent: Vec<_> = parts.flat_map(|part| part.into_changes()).collect();
+        let mut other = with_names_below(sales());
+        other.make_confirmed(&sent).unwrap();
+        note("other", &other);
+        assert_eq!(
+            columns_with_headers(&other),
+            columns_with_headers(&store),
+            "{edit}"
+        );
+    }
+
+    assert_eq!(wrong, [""; 0]);
+}
+
+#[derive(Debug, PartialEq)]
+struct NamedColumn {
+    name: String,
+    /// `None` when the header is hidden.
+    header: Option<String>,
+}
+
+fn columns_with_headers(store: &CellStore) -> Vec<NamedColumn> {
+    let Some((_, table)) = store.bindings.tables.with_id("t") else {
+        return Vec::new();
+    };
+    let row = crate::convert::usize_from_u32(table.row_start);
+    let header_of =
+        |column: usize| string(store, table.sheet.raw(), row, column).unwrap_or_default();
+
+    let columns = table.columns.iter();
+    columns
+        .map(|own| NamedColumn {
+            name: own.name.clone(),
+            header: (table.header_row)
+                .then(|| header_of(crate::convert::usize_from_u32(own.column))),
+        })
+        .collect()
+}
+
 fn area_named(text: &str) -> Area {
     let reference = A1Reference::read(text).unwrap();
     reference.areas()[0]

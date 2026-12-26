@@ -244,9 +244,7 @@ impl ChangesInSteps<'_> {
                 let made = self.store.make_move_of(own, made_by)?;
                 self.store.mark_sheets_saved(&saved);
                 back.moved = Some(made.back);
-                // A cut can empty header cells, or bring other contents into them.
-                let headers = self.store.headers_after_cut(&own.moved)?;
-                let named = self.store.headers_named_by(&headers)?;
+                let named = self.store.headers_after_move(&own.moved)?;
                 self.write_with_names(&[], named, made_by, &mut back.after)?;
                 self.write_in_place(made.left, made_by, WithoutTable::Nothing, &mut back.after)
             }
