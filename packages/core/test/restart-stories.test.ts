@@ -142,7 +142,7 @@ describe("a workbook made again after its engine stopped", () => {
       const expected_next = documentState(twin.store);
 
       stop_during(lost_edit(store));
-      expect(await store.restart()).toEqual([]);
+      expect(await store.restart(store.currentEpoch)).toEqual([]);
       expect(documentState(store), `story ${seed}`).toEqual(expected);
 
       expect(store.applyTransaction({ patches: next }).status).toBe(next_status);

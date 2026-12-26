@@ -160,6 +160,9 @@ const CELL_VALUES_ROWS = 4_096;
 /** The storage revisions of undo and redo start here; the engine calls it `NEEDS_NO_ROOM`. */
 const HISTORY_REVISION = 1n << 63n;
 
+/** Copies that a change interrupted before one is made without a pause. */
+const LOST_COPIES_MAX = 30;
+
 /** Storage layout plus snapshot and transaction resource ceilings for one store. */
 export interface SheetwriteStoreOptions extends StoreDataEngineOptions {
   /** Overrides canonical snapshot/workbook allocation ceilings before construction. */
@@ -245,7 +248,14 @@ export class SheetwriteStore implements Store {
   private kept: KeptDocument | null = null;
   /** Loaded pages and columns, which `epoch` doesn't count. */
   private load_count = 0;
-  /** The change that is being made; still there when the engine stopped during it. */
+  /** How often the data source confirmed a save. */
+  private confirmation_count = 0;
+  /** How often the document changed while it was copied, one time after the other. */
+  private lost_copies = 0;
+  /** The last restart, and the epoch at which the engine had stopped. */
+  private restarted: { readonly at: number; readonly leftOut: Promise<readonly Transaction[]> } | null =
+    null;
+  /** This person's change that is being made; still there when the engine stopped during it. */
   private unfinished: Transaction | null = null;
   /** Held by this store alone; {@link watchEngineFamilies} holds it weakly. */
   private readonly family_watcher: FamilyWatcher = (mask) =>
@@ -374,7 +384,8 @@ export class SheetwriteStore implements Store {
    * loses nothing. Call it again when `isKeptOutdated`, which starts the list of
    * changes anew. It needs the engine family `memory`, and works in short turns.
    * When something changes between two of them, it gives up, and what was kept
-   * before stays.
+   * before stays. After many such times in a row it takes one long turn, so
+   * that the changes since don't fill the memory.
    *
    * @internal
    */
@@ -382,6 +393,7 @@ export class SheetwriteStore implements Store {
     this.assert_engine_running();
     const { moment } = this;
     const turns = new PageTurns();
+    const in_one_turn = this.lost_copies >= LOST_COPIES_MAX;
     const pieces: Uint8Array<ArrayBuffer>[] = [];
 
     try {
@@ -393,11 +405,15 @@ export class SheetwriteStore implements Store {
         if (!piece) break;
 
         pieces.push(piece);
-        if (!turns.isOver) continue;
+        if (in_one_turn || !turns.isOver) continue;
         await turns.pause();
         const runs = this.generation === engineGeneration() && !this.data_engine.isDisposed;
-        if (!runs || this.moment !== moment) return;
+        if (runs && this.moment === moment) continue;
+
+        this.lost_copies += 1;
+        return;
       }
+      this.lost_copies = 0;
       this.kept = new KeptDocument(snapshot, handles, known, new Blob(pieces), this.load_count);
     } catch (error) {
       throw this.stop_on_trap(error);
@@ -408,7 +424,7 @@ export class SheetwriteStore implements Store {
 
   /** Another number after everything that changes what the engine holds. */
   private get moment(): number {
-    return this.epoch + this.load_count;
+    return this.epoch + this.load_count + this.confirmation_count;
   }
 
   /** @internal */
@@ -426,7 +442,12 @@ export class SheetwriteStore implements Store {
     return this.kept?.changes ?? [];
   }
 
-  /** @internal The change during which the engine stopped, or null when it did something else. */
+  /** @internal Another number after every change and every restart. */
+  get currentEpoch(): number {
+    return this.epoch;
+  }
+
+  /** @internal This person's change during which the engine stopped, or null when it did something else. */
   get stoppedChange(): Transaction | null {
     return this.unfinished;
   }
@@ -437,9 +458,19 @@ export class SheetwriteStore implements Store {
    * made again, that one and all after it. Those can't be made without it,
    * because they may name cells by where it put them.
    *
+   * Every grid on this store asks for it, with the epoch at which the engine
+   * stopped; they share one new workbook.
+   *
    * @internal
    */
-  async restart(): Promise<readonly Transaction[]> {
+  restart(stopped_at: number): Promise<readonly Transaction[]> {
+    if (this.restarted?.at !== stopped_at) {
+      this.restarted = { at: stopped_at, leftOut: this.start_again() };
+    }
+    return this.restarted.leftOut;
+  }
+
+  private async start_again(): Promise<readonly Transaction[]> {
     const { kept } = this;
     if (!kept) throw engineFailedError();
 
@@ -468,15 +499,23 @@ export class SheetwriteStore implements Store {
     cells: Uint8Array,
     end: number,
   ): SheetwriteStore | { readonly end: number; readonly reason: unknown } {
-    const { snapshot, changes } = kept;
+    const { snapshot, changes, confirmations } = kept;
     const store = new SheetwriteStore(workbookOf(snapshot), undefined, this.options);
     store.document_id = snapshot.documentId;
     store.document_version = snapshot.version;
     store.data_engine.restoreCells(cells, kept, this.data_engine);
     store.load_stored_tables();
 
+    let confirmed = 0;
+    const confirm_until = (made: number): void => {
+      for (; confirmations[confirmed] && confirmations[confirmed]!.after <= made; confirmed++) {
+        const { operations, revision } = confirmations[confirmed]!;
+        store.engine.acknowledgeOperations(operations, revision);
+      }
+    };
     for (let index = 0; index < end; index++) {
       try {
+        confirm_until(index);
         store.make_again(changes[index]!, kept.others.has(changes[index]!));
       } catch (reason) {
         if (store.generation === engineGeneration()) store.dispose();
@@ -484,6 +523,8 @@ export class SheetwriteStore implements Store {
         return { end: index, reason };
       }
     }
+    // Those after a change that is left out can be of one before it.
+    confirm_until(Infinity);
     // A save of the changes that were left out can still arrive, and mustn't confirm a newer edit.
     const last = changes.findLast((change) => transactionStorageRevision(change));
     if (last) store.data_engine.repeatRevision(transactionStorageRevision(last)! + 1n);
@@ -1266,7 +1307,9 @@ export class SheetwriteStore implements Store {
         : undefined;
     const owned = copied ? { ...tx, patches: copied } : tx;
     const preparation = new TransactionPreparation(owned.patches);
-    this.unfinished = owned;
+    const options = typeof reasonOrOptions === "string" ? {} : reasonOrOptions;
+    const is_from_others = options.source === "remote" && options.localReplay !== true;
+    this.unfinished = is_from_others ? null : owned;
     try {
       const result = this.apply_prepared_transaction(owned, reasonOrOptions, preparation);
       this.unfinished = null;
@@ -1274,7 +1317,9 @@ export class SheetwriteStore implements Store {
     } catch (error) {
       // Change listeners run inside this call too: a trap in a listener's
       // engine read stops the engine the same way.
-      throw this.stop_on_trap(error);
+      const thrown = this.stop_on_trap(error);
+      if (!this.failure && this.generation === engineGeneration()) this.unfinished = null;
+      throw thrown;
     } finally {
       preparation.dispose();
     }
@@ -1534,6 +1579,8 @@ export class SheetwriteStore implements Store {
   }
 
   acknowledgeOperations(operations: readonly DocumentOp[], storageRevision?: bigint): void {
+    this.confirmation_count += 1;
+    this.kept?.confirm(operations, storageRevision);
     this.engine.acknowledgeOperations(operations, storageRevision);
   }
 

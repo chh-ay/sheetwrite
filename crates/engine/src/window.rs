@@ -591,11 +591,8 @@ fn next_areas(input: &mut impl Iterator<Item = u32>) -> Box<[[u32; 4]]> {
     let count = input.next().unwrap_or_default() as usize;
     let mut areas = Vec::with_capacity(count.min(SHEET_COLS as usize));
     for _ in 0..count {
-        let (Some(r0), Some(c0), Some(r1), Some(c1)) =
-            (input.next(), input.next(), input.next(), input.next())
-        else {
-            break;
-        };
+        let [r0, c0, r1, c1] =
+            std::array::from_fn(|_| input.next().expect("core sends four numbers for each area"));
         areas.push([r0.min(r1), c0.min(c1), r0.max(r1), c0.max(c1)]);
     }
     areas.into_boxed_slice()

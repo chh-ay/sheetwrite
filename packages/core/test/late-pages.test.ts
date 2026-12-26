@@ -538,6 +538,28 @@ it("a restart of the engine leaves a paged sheet with its unsaved edits, and onl
   ]);
 });
 
+it("edits that were saved before the engine stopped give way to newer values of the server", async () => {
+  const { grid, store, unsaved, save, answer_until_quiet, edit } = open_grid("paged", "late");
+  await answer_until_quiet();
+  await loadEngineFamilies(["memory"]);
+  const type = (row: number): DocumentOp => ({ ...typed, addr: { sheet: "s", row, col: 0 } });
+  edit(type(0));
+  await store.keepDocument();
+  save();
+  edit(type(1));
+  save();
+  edit(type(2));
+  expect(unsaved).toHaveLength(1);
+
+  await restart(grid, typed);
+  const columns = [{ start: 0, end: 1, keys: ["a"] }];
+  const row = { a: "newer" } as DataSourcePage["rows"][number];
+  store.loadPage("s", { start: 0, columns, rows: Array.from({ length: 3 }, () => row) });
+
+  const shown = shown_cells(store).slice(0, 3);
+  expect(shown.map(([first]) => first!.value)).toEqual(["newer", "newer", 999]);
+});
+
 it("a late save of a change that a restart left out doesn't confirm a newer edit", async () => {
   const { grid, store, unsaved, answer_until_quiet, edit } = open_grid("paged", "late");
   await answer_until_quiet();

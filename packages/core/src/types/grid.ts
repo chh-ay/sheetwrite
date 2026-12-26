@@ -1371,9 +1371,9 @@ export interface GridEvents {
    */
   "engine-failed": EngineFailedEvent;
   /**
-   * Emitted after the grid restarted by itself, when the workbook doesn't have
-   * all changes: one of them can't be made again, so `notMade` holds it
-   * and every change after it, in their order.
+   * Emitted after the grid restarted by itself. `notMade` is empty when the
+   * workbook has every finished change. When one of them can't be made again,
+   * it holds that one and every change after it, in their order.
    */
   "engine-restarted": { notMade: readonly Transaction[] };
   /**

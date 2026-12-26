@@ -1,11 +1,21 @@
 import { cellsReadToApply } from "../operation-facts.js";
-import type { WorkbookSnapshot } from "../types/document.js";
+import type { DocumentOp, WorkbookSnapshot } from "../types/document.js";
 import type { Transaction } from "../types/transaction.js";
 import type { SheetHandles } from "./sheet-registry.js";
 import type { KnownCells } from "./unloaded-cells.js";
 
-/** The document is copied anew when the changes since hold more operations than this. */
-const OPERATIONS_MAX = 20_000;
+/** The document is copied anew when the changes since weigh more than this. */
+const WEIGHT_MAX = 200_000;
+
+/** Of one operation, beside a weight of 1 for each cell that it holds. */
+const OPERATION_WEIGHT = 10;
+
+/** That the data source has saved `operations`, told when `after` changes were made. */
+interface Confirmation {
+  after: number;
+  readonly operations: readonly DocumentOp[];
+  readonly revision: bigint | undefined;
+}
 
 /**
  * A document at one moment, outside the engine, and every change since. A new
@@ -14,9 +24,11 @@ const OPERATIONS_MAX = 20_000;
  */
 export class KeptDocument {
   readonly changes: Transaction[] = [];
+  /** In the order in which they came; also of changes from before the copy. */
+  readonly confirmations: Confirmation[] = [];
   /** The changes that the data source or another person sent. */
   readonly others = new WeakSet<Transaction>();
-  private operations = 0;
+  private weight = 0;
   private lacks_read_cells = false;
   private is_packed = false;
 
@@ -36,23 +48,32 @@ export class KeptDocument {
 
   /** Whether the document should be copied anew at the next quiet moment. */
   get isOutdated(): boolean {
-    return this.lacks_read_cells || this.operations > OPERATIONS_MAX;
+    return this.lacks_read_cells || this.weight > WEIGHT_MAX;
   }
 
   /** Takes a change that was made completely, its calculation included, after `loads` loads. */
   add(change: Transaction, loads: number, is_from_others: boolean): void {
     this.changes.push(change);
     if (is_from_others) this.others.add(change);
-    this.operations += change.patches.length;
+    this.weight += weight_of(change.patches);
     // A cut or a sort needs its rows, which can have come after the copy.
     this.lacks_read_cells ||=
       loads !== this.loads && change.patches.some((patch) => cellsReadToApply(patch).length > 0);
   }
 
+  /** An edit that is saved gives way to newer values of the data source, in a new engine too. */
+  confirm(operations: readonly DocumentOp[], revision: bigint | undefined): void {
+    this.confirmations.push({ after: this.changes.length, operations, revision });
+    this.weight += weight_of(operations);
+  }
+
   /** Takes out and returns the changes from `end` on. */
   cut(end: number): readonly Transaction[] {
     const later = this.changes.splice(end);
-    for (const { patches } of later) this.operations -= patches.length;
+    for (const { patches } of later) this.weight -= weight_of(patches);
+    for (const confirmation of this.confirmations) {
+      confirmation.after = Math.min(confirmation.after, end);
+    }
     return later;
   }
 
@@ -68,6 +89,15 @@ export class KeptDocument {
       : this.cells;
     return new Uint8Array(await cells.arrayBuffer());
   }
+}
+
+function weight_of(operations: readonly DocumentOp[]): number {
+  let weight = operations.length * OPERATION_WEIGHT;
+  for (const operation of operations) {
+    if (operation.op === "setRange") weight += operation.cells.length;
+    else if (operation.op === "setBlock") weight += operation.block.values.length;
+  }
+  return weight;
 }
 
 function through(bytes: Blob, by: CompressionStream | DecompressionStream): Promise<Blob> {

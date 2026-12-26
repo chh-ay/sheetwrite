@@ -315,6 +315,116 @@ describe("restart after an engine failure", () => {
     grid.destroy();
   });
 
+  it("asks for the document again when a change of others met the stopped engine", async () => {
+    const { grid, store } = await mount_kept_grid();
+    const reloads: number[] = [];
+    const never_answers = {
+      load: () => new Promise<never>(() => {}),
+      commit: () => new Promise<never>(() => {}),
+    };
+    const sync = new SyncCoordinator(grid, never_answers, { documentId: "d", serverVersion: 0 });
+    sync.on((event) => {
+      if (event.type === "reload-required") reloads.push(event.receivedVersion);
+    });
+    const receive = (version: number) =>
+      sync.applyVersionedOperation({ version, operations: [set_text(`theirs ${version}`)] });
+
+    const notice = notice_with(grid, "had to restart");
+    const apply_patches = spyOn(StoreDataEngine.prototype, "applyPatches").mockImplementation(
+      trap_and_poison,
+    );
+    await receive(1);
+    apply_patches.mockRestore();
+    // This one comes while the new engine starts.
+    await receive(1);
+
+    // Nobody here made that change, so nobody is told that theirs is lost.
+    expect(await notice).toContain("If your last change is missing");
+    expect(reloads).toEqual([1]);
+
+    await sync.resumeAfterReload({ ...store.exportSnapshot(), version: 1 });
+    await receive(2);
+    expect(text_at(grid, 0)).toBe("theirs 2");
+    sync.destroy();
+    grid.destroy();
+  });
+
+  it("makes one new workbook for all grids of a store, also for one that comes later", async () => {
+    const { grid, store } = await mount_kept_grid();
+    const second = mount_grid(store);
+    for (const text of ["first", "bad"]) grid.applyTransaction({ patches: [set_text(text)] });
+    const report_error = spyOn(globalThis, "reportError").mockImplementation(() => {});
+    const notices = [grid, second].map((each) => notice_with(each, "had to restart"));
+    stop_through(grid);
+    fail_at_every("bad");
+
+    for (const message of await Promise.all(notices)) {
+      expect(message).toContain("The last 2 changes weren't made: “bad” in A1; “lost” in A1");
+    }
+    expect(report_error).toHaveBeenCalledTimes(1);
+
+    const third = mount_grid(store);
+    const failed = mock(() => {});
+    third.on("engine-failed", failed);
+    await Promise.resolve();
+    expect(failed).not.toHaveBeenCalled();
+    expect(third.applyTransaction({ patches: [set_text("after")] }).status).toBe("applied");
+    for (const each of [grid, second, third]) each.destroy();
+  });
+
+  it("doesn't name a change that failed long before the engine stopped", async () => {
+    const { grid } = await mount_kept_grid();
+    // So that the next picture reads the cells.
+    grid.applyTransaction({ patches: [set_text("typed")] });
+    const apply = spyOn(StoreDataEngine.prototype, "applyPatches").mockImplementation(() => {
+      throw new Error("refused");
+    });
+    caught(() => grid.applyTransaction({ patches: [set_text("refused")] }));
+    apply.mockRestore();
+    const read = spyOn(SheetwriteStore.prototype, "getVisibleWindow").mockImplementation(trap);
+    grid.on("engine-failed", () => read.mockRestore());
+
+    const notice = notice_with(grid, "had to restart");
+    grid.refresh();
+
+    expect(await notice).toContain("If your last change is missing");
+    grid.destroy();
+  });
+
+  it("makes no workbook for a grid that the app destroys when it hears of the stop", async () => {
+    const { grid, store } = await mount_kept_grid();
+    const restart = spyOn(store, "restart");
+    const failed = Promise.withResolvers<void>();
+    grid.on("engine-failed", () => {
+      grid.destroy();
+      failed.resolve();
+    });
+    stop_through(grid);
+    await failed.promise;
+    await import("../src/engine-restart.js");
+    await Promise.resolve();
+
+    expect(restart).not.toHaveBeenCalled();
+  });
+
+  it("copies the document in the end when it never stops changing", async () => {
+    await loadEngineFamilies(["memory"]);
+    const store = new SheetwriteStore(makeWorkbook(5), makeColumnarData(5));
+    let now = 0;
+    // Every look at the clock ends a turn.
+    spyOn(performance, "now").mockImplementation(() => (now += 1000));
+    let tries = 0;
+    for (; !store.isKept && tries < 100; tries++) {
+      const copied = store.keepDocument();
+      store.applyTransaction({ patches: [set_text(`feed ${tries}`)] });
+      await copied;
+    }
+
+    expect(tries).toBeGreaterThan(1);
+    expect(store.isKept).toBe(true);
+    store.dispose();
+  });
+
   it("keeps the notes from before and between two restarts", async () => {
     const { grid } = await mount_kept_grid();
     const notes = ["before", "between", "after"];

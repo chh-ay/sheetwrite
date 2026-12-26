@@ -128,8 +128,7 @@ impl Reader {
         text_sink.start_reading(true)?;
         match text_sink.body {
             Body::Reading(scanner) => scanner.finish(text_sink.sink),
-            // Not reached: the reading has started above.
-            Body::Sampling(_) => Ok(()),
+            Body::Sampling(_) => unreachable!("the reading has started above"),
         }
     }
 

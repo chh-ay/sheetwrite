@@ -17,6 +17,7 @@ import {
   normalizeSheetwriteError,
   SheetwriteError,
   type SheetwriteErrorContext,
+  type SheetwriteErrorMessage,
 } from "./errors.js";
 import { JsonByteLengthError } from "./json-bytes.js";
 import { cloneJsonValue } from "./plain-data.js";
@@ -365,6 +366,8 @@ export class SyncCoordinator {
   private readonly dispose_grid: () => void;
   /** Set when a restart of the engine left out changes, until the app loads the document again. */
   private lacks_changes = false;
+  /** Tells that the grid didn't take a version of others, because the engine stopped. */
+  private tell_missed: (() => void) | undefined;
   private readonly ready_promise: Promise<void>;
   private dispose_remote?: () => void;
   private hydrating: boolean;
@@ -407,7 +410,10 @@ export class SyncCoordinator {
       reserve: (operations) => this.reserve_local_transaction(operations),
       preservesOperations: true,
     });
-    const stop_listening = grid.on("engine-restarted", () => {
+    const stop_listening = grid.on("engine-restarted", ({ notMade }) => {
+      const { tell_missed } = this;
+      this.tell_missed = undefined;
+      if (notMade.length === 0) return tell_missed?.();
       this.lacks_changes = true;
       this.emit_reload_required(this.version);
     });
@@ -1828,31 +1834,45 @@ export class SyncCoordinator {
     }
 
     if (operation.operations.length > 0) {
-      const outcome = this.grid.applyRemoteOperations(
+      const is_applied = this.apply_inbound(
         withoutPendingMarks(operation.operations, this.queue.toArray()),
-      );
-      if (
-        outcome.status === "conflict" ||
-        outcome.status === "rejected" ||
-        outcome.status === "noop"
-      ) {
-        this.reject_inbound(
-          new SyncProtocolError(
-            "remote-operations-rejected",
-            errorMessage(
-              "sync-remote-operation-not-applied",
-              `Remote operation ${operation.version} was not applied by the grid`,
-            ),
+        operation.version,
+        () =>
+          errorMessage(
+            "sync-remote-operation-not-applied",
+            `Remote operation ${operation.version} was not applied by the grid`,
           ),
-          operation.version,
-        );
-        return false;
-      }
+      );
+      if (!is_applied) return false;
     }
 
     this.accept_remote_version(operation.version);
     this.emit({ type: "remote-applied", operation: cloneVersionedOperation(operation) });
     return true;
+  }
+
+  /** Whether the grid took the operations of others from `version` on; if not, the sync says so. */
+  private apply_inbound(
+    operations: readonly DocumentOp[],
+    version: number,
+    message: () => SheetwriteErrorMessage,
+  ): boolean {
+    const reject = (): void =>
+      this.reject_inbound(
+        new SyncProtocolError("remote-operations-rejected", message()),
+        version,
+      );
+    try {
+      const { status } = this.grid.applyRemoteOperations(operations);
+      if (status !== "conflict" && status !== "rejected" && status !== "noop") return true;
+    } catch (error) {
+      if (!(error instanceof SheetwriteError) || error.code !== "engine-failed") throw error;
+      // The grid can take the document again only when a new engine runs.
+      this.tell_missed ??= reject;
+      return false;
+    }
+    reject();
+    return false;
   }
 
   private accept_remote_version(version: number): void {
@@ -1951,24 +1971,13 @@ export class SyncCoordinator {
       ),
     );
     if (operations.length > 0) {
-      const outcome = this.grid.applyRemoteOperations(operations);
-      if (
-        outcome.status === "conflict" ||
-        outcome.status === "rejected" ||
-        outcome.status === "noop"
-      ) {
-        this.reject_inbound(
-          new SyncProtocolError(
-            "remote-operations-rejected",
-            errorMessage(
-              "sync-remote-batch-not-applied",
-              `Remote atomic batch ${first.version}-${last.version} was not applied by the grid`,
-            ),
-          ),
-          first.version,
-        );
-        return false;
-      }
+      const is_applied = this.apply_inbound(operations, first.version, () =>
+        errorMessage(
+          "sync-remote-batch-not-applied",
+          `Remote atomic batch ${first.version}-${last.version} was not applied by the grid`,
+        ),
+      );
+      if (!is_applied) return false;
     }
 
     this.accept_remote_version(last.version);

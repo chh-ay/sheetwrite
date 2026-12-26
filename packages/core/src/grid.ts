@@ -2010,6 +2010,8 @@ export class GridImpl implements Grid {
       } finally {
         for (const fn of this.listeners["engine-failed"]) fn(event);
       }
+      // A listener may have destroyed the grid to make a new one.
+      if (this.lifetime.closed) return;
       if (is_prevented) this.interactions.reconcile("read-only");
       else void this.restart_after_stop(stopped, was_read_only);
     });
@@ -2017,11 +2019,12 @@ export class GridImpl implements Grid {
 
   private async restart_after_stop(stopped: Transaction | null, read_only: boolean): Promise<void> {
     const store = this.loadable;
+    const stopped_at = store?.currentEpoch;
     // Without a change, the same picture or calculation would stop the next engine too.
     // Two grids of a page share the engine. When a picture of one stops the new engine as well,
     // the other can't tell that it wasn't its own and gives up too, if it wasn't edited in between.
     const stops_again = stopped === null && this.restarted_at === this.store_epoch;
-    if (!store?.isKept) {
+    if (!store?.isKept || stopped_at === undefined) {
       this.say_stopped();
       return;
     }
@@ -2031,10 +2034,11 @@ export class GridImpl implements Grid {
       await restart_after_stop(
         {
           store,
+          stoppedAt: stopped_at,
           signal: this.lifetime.signal,
           resume: () => this.resume(read_only),
-          tellNotMade: (changes) => {
-            for (const fn of this.listeners["engine-restarted"]) fn({ notMade: changes });
+          tellRestarted: (notMade) => {
+            for (const fn of this.listeners["engine-restarted"]) fn({ notMade });
           },
           notify: (options) => this.notify(options),
           sayStopped: (action) => this.say_stopped(action),

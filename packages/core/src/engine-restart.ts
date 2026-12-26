@@ -10,11 +10,13 @@ import type { Transaction } from "./types/transaction.js";
 /** What a restart does with the grid that shows the store. */
 export interface RestartHost {
   readonly store: SheetwriteStore;
+  /** The epoch of the store when the engine stopped. */
+  readonly stoppedAt: number;
   readonly signal: AbortSignal;
   /** Shows the workbook of the new engine, with the selection as it was. */
   resume(): void;
-  /** Gives everybody who must know the changes that the workbook doesn't have. */
-  tellNotMade(changes: readonly Transaction[]): void;
+  /** Tells everybody who must know, with the finished changes that the workbook doesn't have. */
+  tellRestarted(not_made: readonly Transaction[]): void;
   notify(options: NoticeOptions): Notice;
   /** Says that the spreadsheet can't go on. */
   sayStopped(action?: NoticeOptions["action"]): void;
@@ -120,7 +122,7 @@ export async function restartAfterStop(
   if (stops_again) return give_up();
 
   try {
-    later = await host.store.restart();
+    later = await host.store.restart(host.stoppedAt);
   } catch (error) {
     if (host.signal.aborted) return;
     give_up();
@@ -130,7 +132,7 @@ export async function restartAfterStop(
   if (host.signal.aborted) return;
 
   host.resume();
-  if (later.length > 0) host.tellNotMade(later);
+  host.tellRestarted(later);
 
   const not_made = [...later, ...last];
   const text = contents_of(not_made);
