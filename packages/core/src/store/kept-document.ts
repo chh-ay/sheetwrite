@@ -14,6 +14,8 @@ const OPERATIONS_MAX = 20_000;
  */
 export class KeptDocument {
   readonly changes: Transaction[] = [];
+  /** The changes that the data source or another person sent. */
+  readonly others = new WeakSet<Transaction>();
   private operations = 0;
   private lacks_read_cells = false;
   private is_packed = false;
@@ -38,8 +40,9 @@ export class KeptDocument {
   }
 
   /** Takes a change that was made completely, its calculation included, after `loads` loads. */
-  add(change: Transaction, loads: number): void {
+  add(change: Transaction, loads: number, is_from_others: boolean): void {
     this.changes.push(change);
+    if (is_from_others) this.others.add(change);
     this.operations += change.patches.length;
     // A cut or a sort needs its rows, which can have come after the copy.
     this.lacks_read_cells ||=

@@ -13,7 +13,7 @@ import { encodeRowOrder, ROW_ORDER_ENCODING } from "../src/row-order.js";
 import { StoreDataEngine } from "../src/store/data-engine.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { transactionStorageRevision } from "../src/transaction-admission.js";
-import type { Grid, Range, Transaction, Workbook } from "../src/types.js";
+import type { Grid, Range, Transaction, Workbook, WorkbookSnapshot } from "../src/types.js";
 
 const ROWS = 12;
 const BOLD_ROW = 4;
@@ -95,7 +95,11 @@ function new_server(): SheetwriteStore {
 }
 
 /** A grid whose pages hold what the server had when they were asked for, however late they come. */
-function open_grid(mode: "paged" | "dense", saves: "at once" | "late" | "never" = "at once") {
+function open_grid(
+  mode: "paged" | "dense",
+  saves: "at once" | "late" | "never" = "at once",
+  snapshot?: WorkbookSnapshot,
+) {
   const server = new_server();
   let answers: Array<{ signal: AbortSignal; send: () => Promise<DataSourcePage> }> = [];
   const datasource: DataSource = {
@@ -131,7 +135,7 @@ function open_grid(mode: "paged" | "dense", saves: "at once" | "late" | "never" 
   Object.defineProperties(host, { clientWidth: { value: 600 }, clientHeight: { value: 900 } });
   document.body.appendChild(host);
   const grid = buildGrid(host, {
-    workbook: workbook(),
+    ...(snapshot ? { snapshot } : { workbook: workbook() }),
     datasource,
     datasourceStorage: { mode, chunkRows: 16 },
   });
@@ -377,6 +381,62 @@ describe.each(["paged", "dense"] as const)("pages that arrive late in a %s sheet
     expect(shown_cells(store)).toEqual(shown_cells(server));
   });
 
+  it("fill a sheet from a snapshot, whose own cells say nothing of the rows", async () => {
+    const saved = new SheetwriteStore(workbook());
+    saved.applyTransaction({
+      patches: [{ op: "set", addr: { sheet: "s", row: 2, col: 0 }, value: NEW_VALUE }],
+    });
+    const { grid, server, store, answer_until_quiet, edit } = open_grid(
+      mode,
+      "never",
+      saved.exportSnapshot(),
+    );
+    saved.dispose();
+    await answer_until_quiet();
+    expect(shown_cells(store)).toEqual(shown_cells(server));
+
+    edit(typed);
+    const edited = shown_cells(store);
+    grid.setActiveSheet("t");
+    flush_frames();
+    grid.setActiveSheet("s");
+    await answer_until_quiet();
+    expect(shown_cells(store)).toEqual(edited);
+  });
+
+  it("leave a value typed into a row that came after the copy, and bring its format", async () => {
+    const { grid, store, answer_until_quiet, edit } = open_grid(mode, "never");
+    await loadEngineFamilies(["memory"]);
+    await store.keepDocument();
+    await answer_until_quiet();
+    edit(typed);
+    // Paged storage takes nothing from a page for an unsaved cell, so its format comes after the save.
+    const seen = () =>
+      mode === "dense"
+        ? shown_cells(store)
+        : shown_cells(store).map((row) => row.map(({ value }) => value));
+    const edited = seen();
+
+    expect(await restart(grid, typed)).toContain("The last change wasn't made");
+    await answer_until_quiet();
+
+    expect(seen()).toEqual(edited);
+  });
+
+  it("aren't cut or sorted while they are blank after a restart, which says so", async () => {
+    const { grid, server, store, answer_until_quiet, edit } = open_grid(mode, "never");
+    await loadEngineFamilies(["memory"]);
+    await store.keepDocument();
+    await answer_until_quiet();
+    edit(saved_edits[2]![1]);
+    spyOn(globalThis, "reportError").mockImplementation(() => {});
+
+    expect(await restart(grid, typed)).toContain("The last 2 changes weren't made");
+    await answer_until_quiet();
+
+    expect(shown_cells(store)).toEqual(shown_cells(server));
+  });
+
   it("leave an edit in rows of which only some are there", async () => {
     const { grid, store, answer_until_quiet, edit } = open_grid(mode, "never");
     // The app has loaded two of three columns, down to the edited row.
@@ -477,4 +537,16 @@ it("a late save of a change that a restart left out doesn't confirm a newer edit
   store.loadPage("s", { start: 0, columns, rows: Array.from({ length: ROWS }, () => row) });
 
   expect(shown_cells(store)[BOLD_ROW]![0]!.value).toBe("newer");
+});
+
+it("a dense sheet leaves an unsaved value that someone moves together with rows that aren't there", async () => {
+  const { store, answer, answer_until_quiet, edit, receive } = open_grid("dense", "never");
+  const row = { a: "x", b: "y", c: "z" } as DataSourcePage["rows"][number];
+  store.loadPage("s", { start: 4, columns: [{ start: 0, end: 3, keys: KEYS }], rows: [row] });
+  edit(typed);
+  receive({ op: "moveCells", range: range(3, 0, 5, 2), to: { sheet: "s", row: 7, col: 0 } });
+  await answer();
+  await answer_until_quiet();
+
+  expect(shown_cells(store)[8]![0]!.value).toBe(999);
 });

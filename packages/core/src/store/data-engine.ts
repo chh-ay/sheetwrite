@@ -267,7 +267,7 @@ import {
   pushesOffSheet,
 } from "./move-cells.js";
 import { listOf, shownObject } from "./object-lists.js";
-import { hostValue, readPageCells } from "./page-cells.js";
+import { hostValue, type PageCell, readPageCells } from "./page-cells.js";
 import {
   MERGED_CELLS_SORT_MESSAGE,
   type SortRangePlan,
@@ -5531,6 +5531,7 @@ export class StoreDataEngine {
       (col, unread) => this.loadProblems.columnLoaded(meta, col, unread),
     );
 
+    this.keep_edited_values(sheet, start, block_start, block_end - block_start, cells);
     this.loads.pageLoaded(sheet, columns, start, start + row_count, skipped);
     if (cells.length === 0) return;
     const bounds: Range = {
@@ -5548,6 +5549,25 @@ export class StoreDataEngine {
     }
 
     if (!accepted) throw new Error("datasource page contains invalid persisted sources");
+  }
+
+  /** The source doesn't have to know an edit yet, so a page brings only the format of its cell. */
+  private keep_edited_values(
+    sheet: SheetId,
+    first_row: number,
+    first_col: number,
+    width: number,
+    cells: readonly PageCell[],
+  ): void {
+    for (const cell of cells) {
+      const row = first_row + Math.floor(cell.offset / width);
+      const col = first_col + (cell.offset % width);
+      if (!this.loads.needsFormatOnly(sheet, row, col)) continue;
+      const formula = this.getFormula({ sheet, row, col });
+      cell.value = formula
+        ? { kind: "formula", src: formula }
+        : literal_value(this.getCell({ sheet, row, col }));
+    }
   }
 
   hydrateSnapshot(snapshot: WorkbookSnapshot, cells?: SnapshotCells): void {

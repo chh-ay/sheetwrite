@@ -1578,9 +1578,7 @@ export class DatasourceController {
   }
 
   /**
-   * Align the known loaded bands with what the store actually holds. A dense store
-   * keeps all it has ever loaded, so its rows are only added: asking for them again
-   * would put the source's values over edits that it hasn't saved.
+   * Align the known loaded bands with what the store actually holds.
    *
    * Of a paged store, a row band that it holds in full is added outright. Otherwise one span
    * call per column returns the loaded runs, and every band row outside a run is
@@ -1598,10 +1596,8 @@ export class DatasourceController {
     const sheet = this.options.activeSheet();
     const engine = storeEngine(loadable);
     if (!loadable.isPaged(sheet)) {
-      if (!engine?.loads.awaitsPages || this.loaded.covers(start, end, columns)) return;
-      const bands = this.canonical_bands(columns, this.schema());
-      this.loaded.add(columns, start, end);
-      engine.loads.removeIncomplete(this.loaded, sheet, bands, start, end);
+      if (this.loaded.covers(start, end, columns)) return;
+      engine?.loads.addArrived(this.loaded, sheet, columns, start, end);
       return;
     }
     if (loadable.areColumnsFullyLoaded(sheet, start, end, columns)) {

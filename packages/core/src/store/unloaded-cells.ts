@@ -135,9 +135,10 @@ function copy_of(cells: CellsBySheet): CellsBySheet {
 export class CellLoads {
   private complete = new Set<SheetId>();
   /**
-   * Blank cells that are known although the engine cannot say so: in a paged sheet the cells
-   * made here that nothing wrote yet, in a dense one every cell a page or an edit brought.
-   * `null` when every cell is known.
+   * Cells that are known although the engine cannot say so: in a paged sheet the blank ones
+   * made here that nothing wrote yet, in a dense one every cell a page or an edit brought. In a
+   * dense sheet from a snapshot, no other cell is from the data source, which still has to be
+   * asked for it. `null` when every cell is known.
    */
   private blanks: CellsBySheet | null;
   /** Cells whose value someone else wrote before their page came, so their format is unknown. */
@@ -178,15 +179,29 @@ export class CellLoads {
   /** A blank cell of a dense sheet is known only once a page brought it. */
   awaitPages(): void {
     this.blanks ??= new Map(
-      this.sheets.workbook.sheets
-        .filter((sheet) => !this.complete.has(sheet.id))
-        .map((sheet) => [sheet.id, new SparseColumnIntervals()]),
+      this.sheets.workbook.sheets.map((sheet) => [sheet.id, new SparseColumnIntervals()]),
     );
   }
 
-  /** Whether a cell can be unread at all. */
-  get awaitsPages(): boolean {
-    return this.blanks !== null;
+  /**
+   * Adds to `loaded` what a page or an edit brought into a dense sheet, which keeps all of it.
+   * Asking for it again would put the source's values over edits that it hasn't saved.
+   */
+  addArrived(
+    loaded: SparseColumnIntervals,
+    sheet: SheetId,
+    columns: readonly number[],
+    start: number,
+    end: number,
+  ): void {
+    const arrived = this.blanks?.get(sheet);
+    if (!arrived) return;
+    for (const column of columns) {
+      for (const rows of arrived.rows(column)?.intersections(start, end) ?? []) {
+        loaded.add([column], rows.start, rows.end);
+      }
+    }
+    this.removeUnformatted(loaded, sheet, columns, start, end);
   }
 
   snapshotLoaded(sheet: SheetId): void {
@@ -246,6 +261,12 @@ export class CellLoads {
 
       this.removeUnformatted(loaded, sheet, column_indices(band.start, band.end), start, end);
     }
+  }
+
+  /** Whether an edit wrote the value of a cell in a dense sheet whose format is still unknown. */
+  needsFormatOnly(sheet: SheetId, row: number, col: number): boolean {
+    const rows = this.paged ? undefined : this.unformatted.get(sheet)?.rows(col);
+    return rows?.intersects(row, row + 1) === true;
   }
 
   /** Takes the cells whose value is known and whose format is not out of `loaded`. */
@@ -627,8 +648,19 @@ export class CellLoads {
         this.unformatted_in(sheet).add(columns, start.row, end.row + 1);
       }
 
-      if (this.moves_known_cells) this.blanksWritten(block);
-      else this.blanks?.get(sheet)?.remove(columns, start.row, end.row + 1);
+      if (this.moves_known_cells) {
+        this.blanksWritten(block);
+        continue;
+      }
+      this.blanks?.get(sheet)?.remove(columns, start.row, end.row + 1);
+      if (this.paged) continue;
+      // What moved with its value stays; only the others can be asked for again.
+      const unread = this.within(block, Number.POSITIVE_INFINITY)?.ranges ?? [];
+      this.blanksWritten(block);
+      for (const { start: from, end: to } of unread) {
+        const unread_columns = column_indices(from.col, to.col + 1);
+        this.blanks?.get(sheet)?.remove(unread_columns, from.row, to.row + 1);
+      }
     }
   }
 }

@@ -477,7 +477,7 @@ export class SheetwriteStore implements Store {
 
     for (let index = 0; index < end; index++) {
       try {
-        store.make_again(changes[index]!);
+        store.make_again(changes[index]!, kept.others.has(changes[index]!));
       } catch (reason) {
         if (store.generation === engineGeneration()) store.dispose();
         else forgetLiveStoreEngine(store);
@@ -491,15 +491,18 @@ export class SheetwriteStore implements Store {
   }
 
   /** The change keeps its storage revision, by which the data source confirms it. */
-  private make_again(change: Transaction): void {
+  private make_again(change: Transaction, is_from_others: boolean): void {
+    // A cut or a sort of rows that came after the copy would move blank cells now.
+    const unread = is_from_others ? null : this.engine.loads.refusal(change.patches);
+    if (unread) throw new Error(unread.message);
+
     const revision = transactionStorageRevision(change);
     if (revision) this.data_engine.repeatRevision(revision);
     const result = this.applyTransaction(
       { patches: change.patches },
       {
         source: "remote",
-        // In paged storage, a change without a revision came from the server.
-        localReplay: this.options.storage !== "paged" || Boolean(revision),
+        localReplay: !is_from_others,
         // Undo and redo have a bit in their revision, for which the reason decides.
         commitReason: revision && revision >= HISTORY_REVISION ? "undo" : undefined,
       },
@@ -1415,7 +1418,7 @@ export class SheetwriteStore implements Store {
     setTransactionStorageRevision(transaction, effects.storageRevision);
     // The change is made; what stops the engine from here on isn't its fault.
     this.unfinished = null;
-    this.kept?.add(transaction, this.load_count);
+    this.kept?.add(transaction, this.load_count, remote_load);
     // A formula of this commit may call a family that is not loaded yet.
     requestMissingCode(this.workbook.sheets);
 
