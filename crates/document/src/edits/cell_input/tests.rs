@@ -118,7 +118,7 @@ fn a_block_beside_the_text_is_named_exactly_once() {
             "edits[1].values names the block 0 a second time.",
             "The block 1 belongs to no edit.",
             "edits[0].values needs one of formula, error and block.",
-            "edits[0].values names a block with styles, and takes only content.",
+            "edits[0].styles is missing.",
         ]
     );
 }
