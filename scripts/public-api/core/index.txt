@@ -5023,6 +5023,7 @@ class SheetwriteStore
     circularReferences: () => readonly (readonly CellAddress[])[];
     clearView: (sheet: SheetId) => ApplyTransactionResult;
     columnFilters: (sheet: SheetId) => ReadonlyMap<number, ColumnFilter>;
+    currentEpoch: number;
     dataEdge: (sheet: SheetId, row: number, col: number, dRow: number, dCol: number) => number;
     dataRowAt: (sheet: SheetId, viewRow: number) => number;
     dispose: () => void;
@@ -5088,7 +5089,7 @@ class SheetwriteStore
     replaceSnapshot: (snapshot: WorkbookSnapshot) => void;
     resetFormulaMatrixResourcePeak: () => void;
     resetRangeMutationAllocationStats: () => void;
-    restart: () => Promise<readonly Transaction[]>;
+    restart: (stopped_at: number) => Promise<readonly Transaction[]>;
     rowGroups: (sheet: SheetId) => readonly RowGroup[];
     searchCells: (sheet: SheetId, query: string, opts?: {
       matchCase?: boolean;

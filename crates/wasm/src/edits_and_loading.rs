@@ -107,6 +107,8 @@ impl CellStore {
     }
 
     /// The next edit gets `revision`: a new engine makes it again after its own one stopped.
+    /// It goes together with `acknowledgeRevision`, once each edit has an `EditId` that a
+    /// restart keeps.
     #[wasm_bindgen(js_name = repeatRevision)]
     pub fn repeat_revision(&mut self, revision: u64) {
         self.0.store_for_old_calls().repeat_revision(revision)

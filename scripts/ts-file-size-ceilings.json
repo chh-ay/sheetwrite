@@ -41,12 +41,12 @@
     },
     {
       "file": "packages/core/src/store.ts",
-      "lines": 1804,
+      "lines": 1811,
       "reason": "the store keeps its document outside the engine and makes it again after a stop"
     },
     {
       "file": "packages/core/src/sync.ts",
-      "lines": 2311,
+      "lines": 2308,
       "reason": "no more edits after a restart that left some out, until the document is loaded again"
     }
   ]

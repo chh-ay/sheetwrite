@@ -1858,10 +1858,7 @@ export class SyncCoordinator {
     message: () => SheetwriteErrorMessage,
   ): boolean {
     const reject = (): void =>
-      this.reject_inbound(
-        new SyncProtocolError("remote-operations-rejected", message()),
-        version,
-      );
+      this.reject_inbound(new SyncProtocolError("remote-operations-rejected", message()), version);
     try {
       const { status } = this.grid.applyRemoteOperations(operations);
       if (status !== "conflict" && status !== "rejected" && status !== "noop") return true;

@@ -253,8 +253,10 @@ export class SheetwriteStore implements Store {
   /** How often the document changed while it was copied, one time after the other. */
   private lost_copies = 0;
   /** The last restart, and the epoch at which the engine had stopped. */
-  private restarted: { readonly at: number; readonly leftOut: Promise<readonly Transaction[]> } | null =
-    null;
+  private restarted: {
+    readonly at: number;
+    readonly leftOut: Promise<readonly Transaction[]>;
+  } | null = null;
   /** This person's change that is being made; still there when the engine stopped during it. */
   private unfinished: Transaction | null = null;
   /** Held by this store alone; {@link watchEngineFamilies} holds it weakly. */
@@ -480,7 +482,8 @@ export class SheetwriteStore implements Store {
       await loadEngine();
       const made = this.made_again(kept, cells, end);
       if (!(made instanceof SheetwriteStore)) {
-        ({ end, reason } = made);
+        end = made.end;
+        reason ??= made.reason;
         continue;
       }
 
@@ -514,9 +517,17 @@ export class SheetwriteStore implements Store {
       }
     };
     for (let index = 0; index < end; index++) {
+      const change = changes[index]!;
+      const is_from_others = kept.others.has(change);
       try {
         confirm_until(index);
-        store.make_again(changes[index]!, kept.others.has(changes[index]!));
+        // A cut or a sort of rows that came after the copy would move blank cells now.
+        // That can happen without a mistake of ours, so it has no reason to report.
+        if (!is_from_others && store.engine.loads.refusal(change.patches)) {
+          store.dispose();
+          return { end: index, reason: undefined };
+        }
+        store.make_again(change, is_from_others);
       } catch (reason) {
         if (store.generation === engineGeneration()) store.dispose();
         else forgetLiveStoreEngine(store);
@@ -533,10 +544,6 @@ export class SheetwriteStore implements Store {
 
   /** The change keeps its storage revision, by which the data source confirms it. */
   private make_again(change: Transaction, is_from_others: boolean): void {
-    // A cut or a sort of rows that came after the copy would move blank cells now.
-    const unread = is_from_others ? null : this.engine.loads.refusal(change.patches);
-    if (unread) throw new Error(unread.message);
-
     const revision = transactionStorageRevision(change);
     if (revision) this.data_engine.repeatRevision(revision);
     const result = this.applyTransaction(

@@ -439,9 +439,11 @@ describe.each(["paged", "dense"] as const)("pages that arrive late in a %s sheet
     await store.keepDocument();
     await answer_until_quiet();
     edit(saved_edits[2]![1]);
-    spyOn(globalThis, "reportError").mockImplementation(() => {});
+    const report_error = spyOn(globalThis, "reportError").mockImplementation(() => {});
 
     expect(await restart(grid, typed)).toContain("The last 2 changes weren't made");
+    // Nobody made a mistake, so an app's error handler hears nothing.
+    expect(report_error).not.toHaveBeenCalled();
     await answer_until_quiet();
 
     expect(shown_cells(store)).toEqual(shown_cells(server));
