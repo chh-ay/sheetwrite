@@ -45,9 +45,8 @@ pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
     match function {
         Function::SERIESSUM => LiftedArgs::at(&[0, 1, 2]).of_tool_pak(),
         Function::MULTINOMIAL => LiftedArgs::NONE.of_tool_pak(),
-        Function::SUMSQ | Function::SUMX2MY2 | Function::SUMX2PY2 | Function::SUMXMY2 => {
-            LiftedArgs::NONE
-        }
+        Function::SUMSQ => LiftedArgs::NONE.reading_first_cells(),
+        Function::SUMX2MY2 | Function::SUMX2PY2 | Function::SUMXMY2 => LiftedArgs::NONE,
         Function::FACTDOUBLE | Function::SQRTPI => LiftedArgs::ALL.of_tool_pak(),
         Function::CEILING_MATH
         | Function::COMBIN

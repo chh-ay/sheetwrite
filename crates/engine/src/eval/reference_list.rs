@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use crate::calc::{lifted_args, ArrayLiteral, Ast, Func, Shape, LAMBDA_CALL};
-use crate::convert::{f64_from_usize, u32_from_usize};
+use crate::convert::{f64_from_usize, u32_from_usize, usize_from_u32};
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, FormulaResult, Value};
 
@@ -56,19 +56,21 @@ impl ReferenceList {
         &self.entries
     }
 
+    fn map(&self, mut value: impl FnMut(CellRange) -> Value) -> EvalMatrix {
+        let values = self
+            .entries
+            .iter()
+            .map(|entry| entry.map_or_else(Value::Error, &mut value))
+            .collect();
+        EvalMatrix::new(self.size.rows, self.size.columns, values)
+    }
+
     pub(super) fn first(&self) -> FormulaResult<CellRange> {
         self.entries[0]
     }
 
-    fn entry_values(&self) -> Vec<Value> {
-        self.entries
-            .iter()
-            .map(|entry| Value::Error(entry.err().unwrap_or(FormulaError::Value)))
-            .collect()
-    }
-
     pub(super) fn values(&self) -> EvalMatrix {
-        EvalMatrix::new(self.size.rows, self.size.columns, self.entry_values())
+        self.map(|_| Value::Error(FormulaError::Value))
     }
 
     /// The place of each entry in the list, in the list's shape.
@@ -113,7 +115,7 @@ impl ReferenceList {
     pub(super) fn into_node(self) -> Ast {
         Ast::Array(Box::new(ArrayLiteral {
             columns: u32_from_usize(self.size.columns),
-            values: self.entry_values().into(),
+            values: self.values().written_out().into(),
             references: Some(self.entries),
         }))
     }
@@ -275,25 +277,31 @@ impl CellStore {
         Ok(Argument::References(ReferenceList { size, entries }))
     }
 
-    /// The values of the first cell of each reference, which SUM adds up.
+    /// The first cell of each reference.
     pub(super) fn first_cells(
         &self,
         list: &ReferenceList,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
-    ) -> Vec<Value> {
-        list.entries()
-            .iter()
-            .map(|entry| match entry {
-                Ok(range) => self.eval_at(
-                    EvalAt::new(range.sheet, at.depth + 1),
-                    range.row_start as usize,
-                    range.col_start as usize,
-                    pass,
-                ),
-                Err(error) => Value::Error(*error),
-            })
-            .collect()
+    ) -> EvalMatrix {
+        list.map(|range| {
+            self.eval_at(
+                EvalAt::new(range.sheet, at.depth + 1),
+                usize_from_u32(range.row_start),
+                usize_from_u32(range.col_start),
+                pass,
+            )
+        })
+    }
+
+    /// The cell of each reference, `#VALUE!` for one to several cells.
+    pub(super) fn lone_cells(
+        &self,
+        list: &ReferenceList,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> EvalMatrix {
+        list.map(|range| self.eval_one_cell(&Reference::Range(range), at.depth + 1, pass))
     }
 }
 

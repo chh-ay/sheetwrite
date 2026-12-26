@@ -161,21 +161,6 @@ pub(super) trait ArgumentList {
         matrix.try_each(&mut |value| self.push_value(value, source))?;
         Ok(matrix.cells().size())
     }
-
-    /// Adds the first cell of each reference of a list as an element of an array:
-    /// `=SUM(OFFSET(A1,{0;1},0,2,1))` is A1 + A2.
-    fn push_references(
-        &mut self,
-        list: &ReferenceList,
-        at: EvalAt,
-        store: &CellStore,
-        pass: &mut EvalPass<'_>,
-    ) -> FormulaResult<Extent> {
-        for value in store.first_cells(list, at, pass) {
-            self.push_value(value, ValueSource::Array)?;
-        }
-        Ok(list.size())
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -335,7 +320,10 @@ impl CellStore {
                 .push_value(value, ValueSource::Typed)
                 .map(|()| Extent::CELL),
             Argument::Array(matrix) => list.push_matrix(&matrix),
-            Argument::References(references) => list.push_references(&references, at, self, pass),
+            Argument::References(references) if lifted_args(func).reads_first_cells() => {
+                list.push_matrix(&self.first_cells(&references, at, pass))
+            }
+            Argument::References(references) => list.push_matrix(&references.values()),
             Argument::Reference(Reference::Range(area)) => {
                 list.push_area(area, at.depth, self, pass)
             }
@@ -589,7 +577,9 @@ impl CellStore {
                 return list.chosen(self.eval_computed(&chosen, at, pass));
             }
             // `DROP(INDEX(A1:A3,9),1)` is INDEX's #REF!.
-            Argument::Value(Value::Error(error)) => return Argument::error(error),
+            Argument::Value(Value::Error(error)) if !has_several_positions => {
+                return Argument::error(error);
+            }
             evaluated @ (Argument::Array(_) | Argument::Value(_)) => evaluated.into_node(),
         };
 

@@ -40,10 +40,9 @@ pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
             LiftedArgs::at(&[1])
         }
         Function::PERCENTRANK_EXC | Function::PERCENTRANK_INC => LiftedArgs::at(&[1, 2]),
-        Function::RANK_AVG => LiftedArgs::at(&[0, 2]),
-        Function::AVEDEV
-        | Function::DEVSQ
-        | Function::HARMEAN
+        Function::RANK_AVG => LiftedArgs::at(&[0, 2]).references_elsewhere(),
+        Function::AVEDEV | Function::DEVSQ => LiftedArgs::NONE.reading_first_cells(),
+        Function::HARMEAN
         | Function::INTERCEPT
         | Function::KURT
         | Function::PEARSON

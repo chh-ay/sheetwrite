@@ -30,7 +30,7 @@ use super::matrix::{
 };
 use super::range_view::ValueRows;
 use super::reference::{is_runtime_reference, is_single_cell, RewriteAt, RewriteScope};
-use super::reference_list::lists_references;
+use super::reference_list::{lists_references, takes_reference_list};
 use super::shape::Extent;
 use super::value::{bool_from_value, number_from_value};
 use super::{EvalAt, EvalPass};
@@ -473,6 +473,13 @@ impl CellStore {
             Ast::Func(Func::TrimRange, arguments, _) => self
                 .eval_lifted_family(ast, sheet, pass, depth + 1)
                 .unwrap_or_else(|| self.eval_trim_range(arguments, sheet, pass, depth + 1)),
+            Ast::Func(
+                func @ (Func::Row | Func::Column | Func::FormulaText | Func::IsFormula),
+                arguments,
+                _,
+            ) if takes_reference_list(*func, arguments, pass.shapes(self.name_scope(sheet))) => {
+                self.eval_lifted_family(ast, sheet, pass, depth + 1)?
+            }
             Ast::Func(func @ (Func::Row | Func::Column), arguments, _)
                 if ast_produces_array(ast, pass.shapes(self.name_scope(sheet))) =>
             {

@@ -32,7 +32,7 @@ pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
     match function {
         Function::GROUPBY => LiftedArgs::at(&[3, 4, 7]),
         Function::PIVOTBY => LiftedArgs::at(&[4, 5, 7]),
-        Function::PERCENTOF => LiftedArgs::NONE,
+        Function::PERCENTOF => LiftedArgs::NONE.reading_first_cells(),
     }
 }
 

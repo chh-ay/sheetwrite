@@ -39,7 +39,7 @@ pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
     match function {
         Function::PERCENTILE | Function::QUARTILE => LiftedArgs::at(&[1]),
         Function::PERCENTRANK => LiftedArgs::at(&[1, 2]),
-        Function::RANK => LiftedArgs::at(&[0, 2]),
+        Function::RANK => LiftedArgs::at(&[0, 2]).references_elsewhere(),
         Function::PROB => LiftedArgs::at(&[2, 3]),
         Function::FREQUENCY
         | Function::GROWTH

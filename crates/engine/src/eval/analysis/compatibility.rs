@@ -49,12 +49,10 @@ family_functions! {
 /// lists.
 pub(super) const fn lifted_args(function: Function) -> LiftedArgs {
     match function {
-        Function::COVAR
-        | Function::MODE
-        | Function::STDEV
-        | Function::STDEVP
-        | Function::VAR
-        | Function::VARP => LiftedArgs::NONE,
+        Function::COVAR | Function::MODE => LiftedArgs::NONE,
+        Function::STDEV | Function::STDEVP | Function::VAR | Function::VARP => {
+            LiftedArgs::NONE.reading_first_cells()
+        }
         Function::BETADIST
         | Function::BETAINV
         | Function::BINOMDIST

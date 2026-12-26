@@ -31,7 +31,10 @@ family_functions! {
     DVARP,
 }
 
-pub(super) const VALUE_ARGS: LiftedArgs = LiftedArgs::at(&[1]).refusing_ranges();
+pub(super) const VALUE_ARGS: LiftedArgs = LiftedArgs::at(&[1])
+    .refusing_ranges()
+    .reading_references()
+    .references_elsewhere();
 
 const ARGUMENT_COUNT: usize = 3;
 type CriteriaRows<'a> = Vec<Vec<Condition<'a>>>;

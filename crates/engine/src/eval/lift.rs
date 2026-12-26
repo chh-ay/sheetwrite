@@ -35,13 +35,15 @@ const FIRST_REPEATED: usize = u16::BITS as usize - 2;
 /// to 255 arguments of SUMIFS. A range in one of `refused_ranges` is `#VALUE!`,
 /// and so is TRUE or FALSE in one of `refused_logicals`. An argument in
 /// `references` needs the reference itself: a list of references there runs the
-/// call once for each, and a list anywhere else is only its values.
+/// call once for each. A list anywhere else is only its values, or the first cell
+/// of each reference with `reads_first_cells`.
 #[derive(Clone, Copy)]
 pub(crate) struct LiftedArgs {
     positions: u16,
     refused_ranges: u16,
     refused_logicals: u16,
     references: u16,
+    reads_first_cells: bool,
     from_tool_pak: bool,
 }
 
@@ -57,6 +59,7 @@ impl LiftedArgs {
             refused_ranges: 0,
             refused_logicals: 0,
             references: 0,
+            reads_first_cells: false,
             from_tool_pak: false,
         }
     }
@@ -92,9 +95,23 @@ impl LiftedArgs {
     /// ranges of SUMIFS do.
     pub(crate) const fn references_elsewhere(self) -> Self {
         Self {
-            references: !self.positions,
+            references: self.references | !self.positions,
             ..self
         }
+    }
+
+    /// The same arguments, of a function that reads the first cell of each
+    /// reference of a list as one array: `=SUM(OFFSET(A1,{0;1},0,2,1))` is A1 + A2,
+    /// while MEDIAN of that list is `#VALUE!`.
+    pub(crate) const fn reading_first_cells(self) -> Self {
+        Self {
+            reads_first_cells: true,
+            ..self
+        }
+    }
+
+    pub(super) const fn reads_first_cells(self) -> bool {
+        self.reads_first_cells
     }
 
     /// The same arguments, which read the cell behind each reference of a list
@@ -553,6 +570,30 @@ impl CellStore {
         })
     }
 
+    /// [`Self::lifted_operand`] for an argument that also reads the cells behind a
+    /// list of references: those of one cell each when it refuses ranges, and else
+    /// whatever the function reads of a range.
+    fn listed_operand(
+        &self,
+        argument: &Ast,
+        refuses_range: bool,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<LiftedOperand> {
+        if may_be_reference_list(argument, pass.shapes(self.name_scope(at.sheet))) {
+            if let Argument::References(list) = self.eval_argument(argument, at.deeper(), pass) {
+                return Ok(if refuses_range {
+                    LiftedOperand::of(Operand::Array(self.lone_cells(&list, at, pass)))
+                } else {
+                    LiftedOperand::listing(list)
+                });
+            }
+        }
+
+        self.lifted_operand(argument, refuses_range, at, pass)
+            .map(LiftedOperand::of)
+    }
+
     /// An argument that needs the reference itself, evaluated once when it may be a
     /// list of them. `None` for one that gives no reference: the call reads it.
     fn reference_operand(
@@ -593,19 +634,16 @@ impl CellStore {
         let mut operands = Vec::with_capacity(arguments.len());
         let mut bytes = 0_usize;
         for (index, argument) in arguments.iter().enumerate() {
-            let as_reference = lifted_args
-                .takes_reference(index)
-                .then(|| self.reference_operand(argument, at, pass))
-                .flatten();
-            let is_lifted = as_reference.is_none()
-                && lifted_args.takes(index)
-                && !matches!(argument, Ast::Missing);
-            let operand = if is_lifted {
-                let refuses_range = lifted_args.refuses_range(index);
-                let values = self.lifted_operand(argument, refuses_range, at, pass)?;
-                Some(LiftedOperand::of(values))
-            } else {
-                as_reference
+            let refuses_range = lifted_args.refuses_range(index);
+            let operand = match (lifted_args.takes(index), lifted_args.takes_reference(index)) {
+                _ if matches!(argument, Ast::Missing) => None,
+                (true, true) => Some(self.listed_operand(argument, refuses_range, at, pass)?),
+                (true, false) => {
+                    let values = self.lifted_operand(argument, refuses_range, at, pass)?;
+                    Some(LiftedOperand::of(values))
+                }
+                (false, true) => self.reference_operand(argument, at, pass),
+                (false, false) => None,
             };
             if let Some(evaluated) = &operand {
                 bytes = bytes

@@ -7,8 +7,10 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, Value};
 
 use super::super::almost_whole::position_from;
+use super::super::argument::Argument;
 use super::super::matrix::optional_ast;
 use super::super::operators::Operand;
+use super::super::reference_list::may_be_reference_list;
 use super::super::value::compare_sorted;
 use super::super::{EvalAt, EvalPass};
 
@@ -90,6 +92,12 @@ impl CellStore {
             let Some(ast) = optional_ast(arguments, index) else {
                 return Ok(Operand::Scalar(Value::Number(1.0)));
             };
+
+            if may_be_reference_list(ast, pass.shapes(self.name_scope(at.sheet))) {
+                if let Argument::References(list) = self.eval_argument(ast, at.deeper(), pass) {
+                    return Ok(Operand::Array(self.first_cells(&list, at, pass)));
+                }
+            }
 
             match self.operator_operand(ast, at.sheet, pass, at.depth)? {
                 Operand::Scalar(Value::Error(error)) => Err(error),

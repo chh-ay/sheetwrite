@@ -13,6 +13,8 @@ use std::rc::Rc;
 use super::super::argument::{Argument, ArgumentList, Reference, ValueSource};
 use super::super::array::ast_produces_array;
 use super::super::matrix::{EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
+use super::super::reference::is_single_cell;
+use super::super::reference_list::{may_be_reference_list, ReferenceList};
 use super::super::shape::{Extent, SizeBound};
 use super::super::value::number_from_value;
 use super::super::{calc_reason::CalcReason, EvalAt, EvalPass};
@@ -29,7 +31,6 @@ use crate::types::{
 mod accumulate;
 mod resolve;
 
-use super::super::reference_list::{may_be_reference_list, ReferenceList};
 use accumulate::{reduce, reduce_produces_array, scan};
 pub(crate) use resolve::resolve_parameters;
 use resolve::valid_parameters;
@@ -722,10 +723,17 @@ impl Drop for OpenCall<'_, '_, '_> {
 struct HelperSource {
     matrix: EvalMatrix,
     range: Source,
+    /// What each entry of a list of references passes on: the reference itself, while
+    /// `matrix` has only its first cell.
+    entries: Option<Vec<Slot>>,
 }
 
 impl HelperSource {
     fn element(&self, index: usize) -> Slot {
+        if let Some(entries) = &self.entries {
+            return entries[index].clone();
+        }
+
         let source = self.range.map(|range| {
             let row = range.row_start + u32_from_usize(index.div_euclid(self.matrix.columns));
             let column = range.col_start + u32_from_usize(index.rem_euclid(self.matrix.columns));
@@ -836,6 +844,7 @@ impl<'a, 'p> Context<'a, 'p> {
         let one_value = |value| HelperSource {
             matrix: EvalMatrix::new(1, 1, vec![value]),
             range: None,
+            entries: None,
         };
 
         match evaluated {
@@ -849,19 +858,43 @@ impl<'a, 'p> Context<'a, 'p> {
                         .store
                         .eval_range_matrix(range, self.pass, self.depth + 1)?,
                     range: Some(range),
+                    entries: None,
                 })
             }
-            Argument::References(list) => Ok(HelperSource {
-                matrix: list.values(),
-                range: None,
-            }),
+            Argument::References(list) => {
+                let entries = list.entries().iter().map(|entry| match entry {
+                    Ok(range) => self.passed_range(*range, !is_single_cell(*range)),
+                    Err(error) => Ok(Slot::element(Value::Error(*error), None)),
+                });
+                let passed = entries.collect::<FormulaResult<_>>()?;
+
+                Ok(HelperSource {
+                    matrix: self.store.first_cells(&list, at, self.pass),
+                    range: None,
+                    entries: Some(passed),
+                })
+            }
             Argument::Array(matrix) => Ok(HelperSource {
                 matrix,
                 range: None,
+                entries: None,
             }),
             Argument::Value(Value::Error(error)) => Err(error),
             Argument::Value(value) => Ok(one_value(value)),
         }
+    }
+
+    /// A reference as an argument: its cells, or its one cell.
+    fn passed_range(&mut self, source: CellRange, is_array: bool) -> FormulaResult<Slot> {
+        if is_array {
+            let depth = self.depth + 1;
+            let cells = self.store.eval_range_matrix(source, self.pass, depth)?;
+            return Ok(Slot::array(cells, Some(source)));
+        }
+
+        let cell = Reference::Range(source);
+        let value = self.store.eval_one_cell(&cell, self.depth + 2, self.pass);
+        Ok(Slot::element(value, Some(source)))
     }
 
     fn dimension(&mut self, expression: &Ast) -> Result<usize, FormulaError> {
@@ -928,23 +961,8 @@ impl<'a, 'p> Context<'a, 'p> {
         let is_array = ast_produces_array(argument, self.shapes());
         let at = EvalAt::new(self.sheet, self.depth + 1);
         Ok(match self.store.eval_argument(argument, at, self.pass) {
-            Argument::Reference(reference) => {
-                let source = match reference {
-                    Reference::Range(range) => range,
-                    Reference::Union(_) => return Err(FormulaError::Value),
-                };
-
-                if is_array {
-                    let depth = self.depth + 1;
-                    let cells = self.store.eval_range_matrix(source, self.pass, depth)?;
-                    Slot::array(cells, Some(source))
-                } else {
-                    let value = self
-                        .store
-                        .eval_one_cell(&reference, self.depth + 2, self.pass);
-                    Slot::element(value, Some(source))
-                }
-            }
+            Argument::Reference(Reference::Range(range)) => self.passed_range(range, is_array)?,
+            Argument::Reference(Reference::Union(_)) => return Err(FormulaError::Value),
             Argument::References(list) => Slot::References(list),
             Argument::Array(matrix) => Slot::array(matrix, None),
             Argument::Value(Value::Error(error)) if is_array => return Err(error),
@@ -1309,6 +1327,7 @@ fn by_line(
     let HelperSource {
         matrix: array,
         range,
+        ..
     } = context.source(&arguments[0])?;
     let count = if by_row { array.rows } else { array.columns };
     let callee = context.callee(&arguments[1])?;
