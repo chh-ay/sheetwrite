@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use super::{Image, ImageFormat, ImageRefusal, Images, NewImage};
@@ -42,17 +43,12 @@ fn an_id_is_read_as_it_is_written() {
 }
 
 #[test]
-fn holds_an_image_once_and_drops_it_only_when_asked() {
+fn holds_an_image_once() {
     let mut images = Images::default();
     let first = add(&mut images, png(b"first")).unwrap();
-    let second = add(&mut images, png(b"second")).unwrap();
+    add(&mut images, png(b"second")).unwrap();
     assert_eq!(add(&mut images, png(b"first")), Ok(first));
     assert_eq!(images.iter().count(), 2);
-
-    images.keep_only(|id| id == second);
-
-    assert_eq!(images.get(first), None);
-    assert!(images.get(second).is_some());
 }
 
 #[test]
@@ -152,16 +148,13 @@ fn a_picture_needs_its_image_and_an_undo_finds_it_again() {
         .unwrap();
     let put_back = document.change_as_this_person(remove).unwrap();
 
-    document.drop_unused_contents(|named| named == id);
+    assert!(document.named_contents().is_empty());
     document.change_as_this_person(put_back).unwrap();
-
-    // The picture alone keeps it now.
-    document.drop_unused_contents(|_| false);
-    assert!(document.images().get(id).is_some());
+    assert!(document.named_contents().contains(&id));
 }
 
 #[test]
-fn an_image_and_its_png_stay_and_go_together() {
+fn a_saved_file_needs_an_image_with_its_png() {
     let mut document = Document::with_sheets(&["s1", "s2"]);
     let svg = NewImage {
         format: ImageFormat::Svg,
@@ -171,17 +164,12 @@ fn an_image_and_its_png_stay_and_go_together() {
     };
     let id = ContentId::of(&svg.bytes);
     document.add_image(id, svg).unwrap();
-    let remove = document
+    document
         .change_as_this_person(put_picture(id).into())
         .unwrap();
 
-    document.drop_unused_contents(|_| false);
-    let png = document.images().get(id).unwrap().png_for_excel.unwrap();
-    assert_eq!(&**document.contents().get(png).unwrap(), PNG_START);
-
-    document.change_as_this_person(remove).unwrap();
-    document.drop_unused_contents(|_| false);
-    assert_eq!(document.contents().iter().count(), 0);
+    let png = ContentId::of(PNG_START);
+    assert_eq!(document.named_contents(), BTreeSet::from([id, png]));
 }
 
 #[test]
@@ -197,8 +185,4 @@ fn all_images_together_have_a_limit() {
         Err(ImageRefusal::TooManyBytes)
     );
     assert!(add(&mut images, png(b"ab")).is_ok());
-
-    // What was dropped makes room.
-    images.keep_only(|_| false);
-    assert!(add(&mut images, png(b"abc")).is_ok());
 }

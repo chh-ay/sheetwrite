@@ -5,6 +5,7 @@ use crate::ids::{ObjectId, ObjectScope};
 use crate::link::ADDRESS_UNITS_MAX;
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::{checked_list, checked_text, choice, one_of, record};
+use crate::repeats::first_repeat;
 use crate::short_text::ShortText;
 use crate::tabs::Tabs;
 use crate::text_rules::is_within;
@@ -43,7 +44,10 @@ checked_list! {
 }
 
 fn have_own_ids(links: &[SealedLink]) -> bool {
-    are_different(links.iter().map(|link| link.id.as_str()))
+    first_repeat(links.len(), &|one, other| {
+        links[one].id.cmp(&links[other].id)
+    })
+    .is_none()
 }
 
 record! {
@@ -62,13 +66,10 @@ checked_list! {
 }
 
 fn have_own_names(parts: &[SealedPart]) -> bool {
-    are_different(parts.iter().map(|part| part.name.as_str()))
-}
-
-fn are_different<'t>(texts: impl Iterator<Item = &'t str>) -> bool {
-    let mut sorted: Vec<_> = texts.collect();
-    sorted.sort_unstable();
-    sorted.windows(2).all(|pair| pair[0] != pair[1])
+    first_repeat(parts.len(), &|one, other| {
+        parts[one].name.cmp(&parts[other].name)
+    })
+    .is_none()
 }
 
 record! {
@@ -86,16 +87,26 @@ impl SealedPiece {
         parts.chain([self.content])
     }
 
-    /// Whether each link that names a part finds it. `own_name` is that of the piece itself.
+    /// Whether each link that names a part finds exactly one. `own_name` is that of the piece
+    /// itself, for a link back to it.
     pub(crate) fn is_whole(&self, own_name: Option<&ShortText>) -> bool {
         let parts = self.parts.as_slice();
+        if parts.iter().any(|part| Some(&part.name) == own_name) {
+            return false;
+        }
+
+        let mut names: Vec<_> = parts
+            .iter()
+            .map(|part| &part.name)
+            .chain(own_name)
+            .collect();
+        names.sort_unstable();
+
         let links = parts.iter().flat_map(|part| part.links.as_slice());
         links
             .chain(self.links.as_slice())
             .all(|link| match &link.target {
-                SealedTarget::Part(name) => {
-                    own_name == Some(name) || parts.iter().any(|part| part.name == *name)
-                }
+                SealedTarget::Part(name) => names.binary_search(&name).is_ok(),
                 SealedTarget::Place(_) | SealedTarget::Outside(_) => true,
             })
     }

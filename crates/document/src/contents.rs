@@ -129,9 +129,4 @@ impl Contents {
         self.held.insert(place, (id, bytes));
         Ok(())
     }
-
-    pub fn keep_only(&mut self, is_named: impl Fn(ContentId) -> bool) {
-        self.held.retain(|(id, _)| is_named(*id));
-        self.byte_count = self.held.iter().map(|(_, bytes)| bytes.len()).sum();
-    }
 }
