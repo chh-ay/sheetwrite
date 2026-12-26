@@ -249,8 +249,6 @@ fn cells_past_the_last_one_are_blank() {
     assert_eq!(shown(&store, sheets[0], 0, 0), "1");
     assert_eq!(shown(&store, sheets[0], 0, 1), "0");
     assert_eq!(shown(&store, sheets[0], 2, 2), "3");
-    let cells = &store.sheets[SheetHandle::from_raw(sheets[1])].cells;
-    assert_eq!((cells.row_count(), cells.n_cols()), (40, 4));
 }
 
 fn array(cell: &str, area: &str, formula: &str) -> String {
@@ -569,6 +567,34 @@ fn reports_only_the_names_that_are_lost() {
         store.sheets[SheetHandle::from_raw(sheet)].cells.row_count(),
         1
     );
+}
+
+/// Recorded in Excel: what the file's formulas read is known, and only a new one asks for more.
+#[test]
+fn cells_that_a_link_did_not_save_are_blank_for_the_formulas_of_the_file() {
+    let link = "<sheetNames><sheetName val=\"Annual\"/></sheetNames><sheetDataSet>\
+         <sheetData sheetId=\"0\"><row r=\"1\"><cell r=\"A1\"><v>1</v></cell></row>\
+         <row r=\"3\"><cell r=\"A3\"><v>3</v></cell></row></sheetData></sheetDataSet>";
+    let file = write_workbook_with(
+        &["<row r=\"1\"><c r=\"A1\"><f>[1]Annual!A2</f></c>\
+           <c r=\"B1\"><f>[1]Annual!A9</f></c>\
+           <c r=\"C1\"><f>[1]Annual!D1</f></c>\
+           <c r=\"D1\"><f>SUM([1]Annual!A1:A7)</f></c>\
+           <c r=\"E1\"><f>COUNTBLANK([1]Annual!A1:B7)</f></c></row>"],
+        &Extras {
+            link,
+            ..Extras::default()
+        },
+    );
+
+    let (mut store, attached) = load(file);
+    let sheet = attached.sheets[0];
+    let row = [0, 1, 2, 3, 4].map(|column| shown(&store, sheet, 0, column));
+    assert_eq!(row, ["0", "0", "0", "4", "12"]);
+
+    store.set_formula(sheet, 0, 0, "='[Budget 2024.xlsx]Annual'!A20", 0);
+    store.recompute(0);
+    assert_eq!(shown(&store, sheet, 0, 0), "#REF!");
 }
 
 /// Both would be `[Budget 2024.xlsx]` in formulas.

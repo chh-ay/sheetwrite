@@ -18,7 +18,6 @@ mod names;
 mod outside_data;
 #[cfg(test)]
 mod outside_data_tests;
-mod reach;
 mod sheet;
 mod sheet_size;
 mod tables;
@@ -36,10 +35,10 @@ use sheetwrite_xlsx::{DefinedName, RowSettings, Table, WorkbookReader};
 use self::date_shift::DateShift;
 use self::export::position;
 use self::formulas::{SheetFormulas, SheetTable, Unreadable};
-use self::linked_workbooks::LinkedWorkbooks;
+use self::linked_workbooks::{make_room_for_read_cells, LinkedWorkbooks};
 use self::outside_data::reads_outside_data;
-use self::reach::{widen, Reach};
 use self::sheet::LoadedSheet;
+use self::sheet_size::widen;
 use crate::convert::usize_from_u32;
 use crate::families::Module;
 use crate::sheet_handle::SheetHandle;
@@ -421,9 +420,8 @@ impl LoadedWorkbook {
             })
             .unzip();
 
+        make_room_for_read_cells(&formulas, store);
         // The sheets of the file have no cells yet, so none has to move.
-        let reach = Reach::of(&formulas, store);
-        reach.make_room(store);
         let set = handles.iter().zip(set_columns);
         let last_columns = set.filter_map(|(handle, column)| Some((*handle, column?)));
         widen(store, last_columns);
