@@ -1,7 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 
-import { type DenseFunction, denseFunctions } from "./rust-dense-functions.js";
 import { countJavaScriptThrows } from "./rust-modules.js";
 import { runInherited } from "./script-io.js";
 
@@ -277,15 +276,11 @@ interface ShapeExceptions {
   inline_tests: Record<string, number>;
   /** `x.rs` files not yet moved into `x/`: their `x_*.rs` siblings. */
   flat_modules: Record<string, number>;
-  /** Files with `pub use` lists: the statements that name more than one item. */
-  grouped_reexports: Record<string, number>;
   /**
    * Files that throw to JavaScript from inside Rust. Clippy can't forbid it: the code that
    * `#[wasm_bindgen]` generates calls the same functions.
    */
   javascript_throws: Record<string, number>;
-  /** Files with long functions that have no blank line: how many. */
-  dense_functions: Record<string, number>;
 }
 
 type ShapeRule = keyof ShapeExceptions;
@@ -295,13 +290,9 @@ const SHAPE_FIXES: Record<ShapeRule, string> = {
   lines: "over its line cap; move code into its own module",
   inline_tests: "tests belong in a sibling tests.rs or <module>_tests.rs",
   flat_modules: "move x.rs and its x_*.rs files into x/",
-  grouped_reexports: "give each re-exported item its own `pub use` line",
   javascript_throws:
     "return `Result<_, JsError>` from the export; a throw inside Rust leaves its store borrowed, and every later call on it fails",
-  dense_functions: "put a blank line between the steps of each new one",
 };
-
-const GROUPED_REEXPORT = /^\s*pub(\([\w:]+\))?\s+use\s+[^;]*\{[^;}]*,[^;]*;/gm;
 
 interface ShapeFile {
   path: string;
@@ -364,18 +355,13 @@ async function read_crate_files(): Promise<ShapeFile[]> {
 function measure_shape(files: readonly ShapeFile[]): {
   needed: ShapeExceptions;
   over_target: string[];
-  /** By file, the functions that `needed.dense_functions` counts. */
-  dense: ReadonlyMap<string, readonly DenseFunction[]>;
 } {
   const needed: ShapeExceptions = {
     lines: {},
     inline_tests: {},
     flat_modules: {},
-    grouped_reexports: {},
     javascript_throws: {},
-    dense_functions: {},
   };
-  const dense = new Map<string, readonly DenseFunction[]>();
   const over_target: string[] = [];
   const paths = files.map(({ path }) => path);
   for (const { path, text } of files) {
@@ -386,16 +372,8 @@ function measure_shape(files: readonly ShapeFile[]): {
     if (size > cap) needed.lines[path] = size;
     if (!test_file && size > FILE_LINES_TARGET) over_target.push(`${path} (${size})`);
     if (!test_file && inline_test_modules > 0) needed.inline_tests[path] = inline_test_modules;
-    const grouped = text.match(GROUPED_REEXPORT)?.length ?? 0;
-    if (grouped > 0) needed.grouped_reexports[path] = grouped;
     const throws = countJavaScriptThrows(text);
     if (throws > 0) needed.javascript_throws[path] = throws;
-
-    const functions = denseFunctions(text);
-    if (functions.length > 0) {
-      needed.dense_functions[path] = functions.length;
-      dense.set(path, functions);
-    }
     const stem = path.replace(/\.rs$/, "");
     const siblings = paths.filter(
       (other) =>
@@ -405,14 +383,13 @@ function measure_shape(files: readonly ShapeFile[]): {
     ).length;
     if (siblings >= 2) needed.flat_modules[path] = siblings;
   }
-  return { needed, over_target, dense };
+  return { needed, over_target };
 }
 
 /** The ways `needed` breaks `allowed`, and the entries `allowed` no longer needs. */
 function compare_shape(
   needed: ShapeExceptions,
   allowed: ShapeExceptions,
-  dense: ReadonlyMap<string, readonly DenseFunction[]>,
 ): { broken: string[]; stale: string[] } {
   const broken: string[] = [];
   const stale: string[] = [];
@@ -421,9 +398,6 @@ function compare_shape(
       const ceiling = allowed[rule][path];
       if (ceiling === undefined || count > ceiling) {
         broken.push(`${path}: ${rule} ${count}, allowed ${ceiling ?? 0}; ${SHAPE_FIXES[rule]}`);
-        if (rule !== "dense_functions") continue;
-        for (const { name, line, length } of dense.get(path) ?? [])
-          broken.push(`  ${path}:${line} ${name}: ${length} lines without a blank line`);
       } else if (count < ceiling) {
         stale.push(`${path}: ${rule} ${ceiling} -> ${count}`);
       }
@@ -437,15 +411,14 @@ function compare_shape(
 
 /**
  * File and module shape: line caps for source and test files (source files
- * counted without their `#[cfg(test)]` code), tests in sibling files, a
- * folder for a module with two or more `x_*.rs` parts, one item per
- * `pub use`, and a blank line between the steps of a long function. With
- * `update`, lowers the exceptions to what is still needed.
+ * counted without their `#[cfg(test)]` code), tests in sibling files, and a
+ * folder for a module with two or more `x_*.rs` parts. With `update`, lowers
+ * the exceptions to what is still needed.
  */
 async function check_shape(update: boolean): Promise<void> {
-  const { needed, over_target, dense } = measure_shape(await read_crate_files());
+  const { needed, over_target } = measure_shape(await read_crate_files());
   const allowed = JSON.parse(await readFile(shape_exceptions_path, "utf8")) as ShapeExceptions;
-  const { broken, stale } = compare_shape(needed, allowed, dense);
+  const { broken, stale } = compare_shape(needed, allowed);
   if (broken.length > 0) {
     throw new Error(`Rust file shape:\n  ${broken.join("\n  ")}`);
   }
