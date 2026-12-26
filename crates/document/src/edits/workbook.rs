@@ -270,8 +270,8 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// in the cell. Cells that aren't loaded count as blank.
     fn first_content(&self, area: &SheetArea) -> Option<CellPos>;
 
-    /// Neither content of a cell, nor a sparkline, a note, a link or a merge that has all its
-    /// cells there.
+    /// Neither content of a cell, nor a sparkline, a note, a link, nor a merge or protected
+    /// range that has all its cells there.
     fn has_nothing(&self, area: &SheetArea) -> bool;
 
     /// Whether an object of the type goes with the cells, as [`Objects::go_with`] says.

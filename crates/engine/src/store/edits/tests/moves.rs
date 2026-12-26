@@ -366,6 +366,11 @@ fn moves_that_cannot_be_made_say_why_and_change_nothing() {
             r#"{"action":"insertCells","target":"Data!G3","shift":"down"}"#,
             ProblemCode::OutsideSheet,
         ),
+        // The protected range in F12, although its cell is open now.
+        (
+            r#"{"action":"insertCells","target":"Data!F3","shift":"down"}"#,
+            ProblemCode::OutsideSheet,
+        ),
         (
             r#"{"action":"insertCells","target":"Data!C5","shift":"right"}"#,
             ProblemCode::SplitsMerge,
@@ -400,6 +405,10 @@ fn moves_that_cannot_be_made_say_why_and_change_nothing() {
             &[
                 ("note", r#"{"id":"n1","cell":"H12","text":"last"}"#),
                 ("merge", r#"{"id":"m1","area":"D5:D6"}"#),
+                (
+                    "protectedRange",
+                    r#"{"id":"r1","areas":["F12"],"lockedWhen":"=FALSE"}"#,
+                ),
                 (
                     "sparklineGroup",
                     r#"{"id":"g1","sparklineType":"line","sparklines":[{"cell":"G12","source":{"name":"Totals"}}]}"#,
