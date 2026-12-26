@@ -282,7 +282,7 @@ impl Planner<'_> {
             source: source.reference(source.area),
             target: target.reference(target.area),
         };
-        self.keep_judged(judged.map(|change| vec![change]), [moved]);
+        self.keep_judged(judged, [moved]);
         Ok(())
     }
 

@@ -1,5 +1,6 @@
 mod copies;
 mod moves;
+mod operations;
 
 use std::borrow::Cow;
 
@@ -28,7 +29,7 @@ use crate::edits::result::NewPlace;
 use crate::edits::target::{sheet_of, Refusal, Target};
 use crate::edits::validation::{failing_cells, ActiveRule, NewContent};
 use crate::edits::value_problems::value_problems;
-use crate::edits::workbook::{EditableWorkbook, EditedSheet, TypedCells};
+use crate::edits::workbook::{EditableWorkbook, EditedSheet, Follows, TypedCells};
 use crate::ids::SheetId;
 use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
@@ -41,6 +42,14 @@ const CELLS_MAX: u64 = 20_000_000;
 
 /// The tests reach a small limit without filling memory.
 const FORMULA_BYTES_MAX: usize = if cfg!(test) { 1024 } else { 256 * 1024 * 1024 };
+
+fn formula_problem(message: String, target: &Target<'_>, at: CellPos) -> Refusal {
+    Box::new(
+        Problem::new(ProblemCode::FormulaSyntax, message)
+            .with_hint("Correct the formula, or write it as {\"text\": …}.")
+            .at(target.reference(Area::new(at, at))),
+    )
+}
 
 /// What the edits of a list come to, as far as they are planned.
 #[derive(Default)]
@@ -152,8 +161,8 @@ impl Planner<'_> {
             Edit::CopyCells {
                 source,
                 target,
-                parts,
-            } => self.copy_cells(&source, &target, parts),
+                options,
+            } => self.copy_cells(&source, &target, options),
             Edit::FillCells {
                 source,
                 target,
@@ -589,16 +598,9 @@ impl Planner<'_> {
         written_at: CellPos,
         at: CellPos,
     ) -> Result<Cow<'t, str>, Refusal> {
-        let sheet_id = &target.sheet.sheet_id;
         self.workbook
-            .formula_at(sheet_id, text, written_at, at)
-            .map_err(|message| {
-                Box::new(
-                    Problem::new(ProblemCode::FormulaSyntax, message)
-                        .with_hint("Correct the formula, or write it as {\"text\": …}.")
-                        .at(target.reference(Area::new(at, at))),
-                )
-            })
+            .formula_at(text, written_at, at, Follows::Along)
+            .map_err(|message| formula_problem(message, target, at))
     }
 
     /// Those of the block in one piece of the target.

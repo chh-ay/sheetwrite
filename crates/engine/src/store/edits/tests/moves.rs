@@ -39,6 +39,56 @@ fn numbered() -> CellStore {
 }
 
 #[test]
+fn a_cell_that_a_cut_empties_stays_open_on_a_protected_sheet() {
+    let open_cells = r#"[
+        {"action":"writeCells","target":"Data!B2:B5","values":[[2],[3],[4],[5]]},
+        {"action":"setCellStyle","target":"Data!B2:B5","style":{"protection":{"locked":false}}}
+    ]"#;
+    let are_open = |store: &CellStore| {
+        [1, 2, 3, 4].map(|row| {
+            let style = store.get_cell(0, row, 1).style();
+            store.styles_as_json(&[style]).contains(r#""locked":false"#)
+        })
+    };
+
+    // B2:B5 after the cut, as Excel leaves them.
+    for (is_protected, source, start, expected) in [
+        (true, "B3", "B5", [true; 4]),
+        (true, "B2:B3", "B3", [true; 4]),
+        (false, "B3", "B5", [true, false, true, true]),
+    ] {
+        let case = format!("{source} to {start}, protected: {is_protected}");
+        let mut store = store();
+        apply(&mut store, open_cells);
+        if is_protected {
+            let protection = SettingsChange::Protection(Some(Box::new(from_json("{}").unwrap())));
+            let of_sheet = DocumentChanges {
+                settings: vec![(SheetId::new("s1").unwrap(), protection)],
+                ..DocumentChanges::default()
+            };
+            store.make_confirmed(&[Change::Document(of_sheet)]).unwrap();
+        }
+
+        let cut = format!(
+            r#"[{{"action":"moveCells","source":"Data!{source}","startCell":"Data!{start}"}}]"#
+        );
+        let (result, made) = apply(&mut store, &cut);
+        assert_eq!(codes(&result), [], "{case}");
+        assert_eq!(are_open(&store), expected, "{case}");
+        let first = usize_from_u32(u32::from(source == "B3")) + 1;
+        assert_eq!(store.get_cell(0, first, 1).kind(), KIND_EMPTY, "{case}");
+
+        store.make_undo(&made.unwrap().changes.undo).unwrap();
+        assert_eq!(are_open(&store), [true; 4], "undo {case}");
+        assert_eq!(
+            store.get_cell(0, first, 1).num().to_bits(),
+            f64::from(u32::try_from(first).unwrap() + 1).to_bits(),
+            "undo {case}"
+        );
+    }
+}
+
+#[test]
 #[expect(clippy::too_many_lines, reason = "one table of moves")]
 fn cells_come_and_go_and_move_with_the_formulas_that_read_them() {
     let changed = |moved: &[&str]| {

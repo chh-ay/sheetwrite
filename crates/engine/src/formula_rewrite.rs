@@ -9,20 +9,29 @@
 
 use crate::calc::{
     area, lex_token, parse_a1, read_brackets, same_name, sheet_name_key, sheet_name_needs_quotes,
-    translate_relative_refs, write_ast, write_ast_with_names, write_sheet_name, write_table_ref,
-    AreaEnd, AreaRef, Ast, CellRef, Func, NodeVisit, TableSpelling, Tok, WrittenNames, LAMBDA_CALL,
+    translate_relative_refs, turn_reference, write_ast, write_ast_with_names, write_sheet_name,
+    write_table_ref, AreaEnd, AreaRef, Ast, CellRef, Func, NodeVisit, TableSpelling, Tok,
+    WrittenNames, LAMBDA_CALL,
 };
 use crate::cell_area::{area_at, area_between};
 use crate::cell_move::{shifted_cells, BlockAt, CellMove, Fate};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameTable;
 use crate::types::FormulaError;
-use sheetwrite_base::{Axis, Carried, Cut, LineMove, LineShift, Lines, Shift};
+use sheetwrite_base::{Axis, Carried, CellPos, Cut, LineMove, LineShift, Lines, Shift};
 
 #[must_use]
 pub fn translate_formula(source: &str, row_delta: i32, col_delta: i32) -> String {
     rewrite_references(source, &mut |reference, _| {
         translate_relative_refs(reference, i64::from(row_delta), i64::from(col_delta));
+        WrittenSheet::AsBefore
+    })
+}
+
+/// The formula at `from` as a transposed copy of it says it at `to`.
+pub(crate) fn turned_formula(source: &str, from: CellPos, to: CellPos) -> String {
+    rewrite_references(source, &mut |reference, _| {
+        turn_reference(reference, from, to);
         WrittenSheet::AsBefore
     })
 }

@@ -166,47 +166,55 @@ impl<'t> CellInput<'t> {
 }
 
 impl CellInputs {
-    pub(super) fn read(input: &mut Input<'_, '_>, blocks: &mut ReceivedBlocks) -> Self {
+    /// With the styles that a packed block brings.
+    pub(super) fn read(
+        input: &mut Input<'_, '_>,
+        blocks: &mut ReceivedBlocks,
+    ) -> (Self, Option<CellBlock>) {
         if input.kind() == Some(JsonKind::Object) {
             return Self::read_named(input, blocks);
         }
         if input.kind() != Some(JsonKind::Array) {
-            return Self::One(CellInput::read(input).into_owned());
+            return (Self::One(CellInput::read(input).into_owned()), None);
         }
 
         let size = size_of_rows(&mut input.copy(), "values").filter(|_| !input.has_fault());
         let Some(rows_and_columns) = size else {
-            return Self::Nothing;
+            return (Self::Nothing, None);
         };
 
         let block = read_rows(input, rows_and_columns).ok();
-        input.checked(block.map(Self::Block), || Self::Nothing)
+        let inputs = input.checked(block.map(Self::Block), || Self::Nothing);
+        (inputs, None)
     }
 
     /// `{"block":0}`, or one cell as in [`CellInput::named`].
-    fn read_named(input: &mut Input<'_, '_>, blocks: &mut ReceivedBlocks) -> Self {
+    fn read_named(
+        input: &mut Input<'_, '_>,
+        blocks: &mut ReceivedBlocks,
+    ) -> (Self, Option<CellBlock>) {
         let fields = Fields::open(input, &["formula", "error", "block"]);
         let block: Option<u32> = fields.field("block");
         let Some(place) = block else {
             let cell = CellInput::named(&fields, input).without_fault(input);
-            return Self::One(cell.into_owned());
+            return (Self::One(cell.into_owned()), None);
         };
 
-        let content = if fields.has("formula") || fields.has("error") {
+        let parts = if fields.has("formula") || fields.has("error") {
             Err("needs one of formula, error and block".to_owned())
         } else {
             blocks.take(place).and_then(|own| {
-                own.into_content()
-                    .ok_or_else(|| "names a block with styles, and takes only content".to_owned())
+                own.into_parts()
+                    .ok_or_else(|| "names a block without content".to_owned())
             })
         };
-        content.map_or_else(
-            |reason| {
+        match parts {
+            Ok((content, styles)) => (Self::Block(content), styles),
+            Err(reason) => {
                 input.explain(|| reason);
-                Self::Nothing
-            },
-            Self::Block,
-        )
+                (Self::Nothing, None)
+            }
+        }
     }
 }
 

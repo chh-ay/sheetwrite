@@ -11,6 +11,29 @@ choice! {
     }
 }
 
+choice! {
+    /// Calculates with the target's numbers in place of overwriting them, as in Excel's
+    /// Paste Special.
+    CopyOperation {
+        Add = "add",
+        Subtract = "subtract",
+        Multiply = "multiply",
+        Divide = "divide",
+    }
+}
+
+/// The choices of Excel's Paste Special.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CopyOptions {
+    /// Everything without it.
+    pub parts: Option<CopiedParts>,
+    pub operation: Option<CopyOperation>,
+    /// A blank cell of the source leaves its target as it is, with its style.
+    pub skips_blanks: bool,
+    /// Rows become columns.
+    pub is_transposed: bool,
+}
+
 /// What a paste takes over, as in Excel's Paste Special.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CopiedParts {

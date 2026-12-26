@@ -31,7 +31,7 @@ impl CellStore {
 
             for alike in self.looks(cells, column) {
                 let first = known
-                    .entry(alike.look.shown)
+                    .entry(alike.look.shown())
                     .or_insert_with(|| self.typed_into(&alike, text, &locale, read_typing))
                     .as_ref()
                     .ok_or_else(|| NoTyping::UnknownLocale(locale.clone()))?;
@@ -53,7 +53,7 @@ impl CellStore {
         locale: &str,
         read_typing: &ReadTyping<'_>,
     ) -> Option<TypedCells> {
-        let shown = cells.look.shown;
+        let shown = cells.look.shown();
         let style = self
             .styles
             .get(shown)
@@ -86,9 +86,9 @@ impl CellStore {
         let mut after = Vec::new();
         for column in columns_of(cells.area) {
             for AlikeCells { area, look } in self.looks(cells, column) {
-                let entry = known.entry(look.shown);
+                let entry = known.entry(look.shown());
                 let style = *entry.or_insert_with(|| match change {
-                    Some(laid_over) => self.styles.changed(look.shown, laid_over),
+                    Some(laid_over) => self.styles.changed(look.shown(), laid_over),
                     None => StyleId::NOT_LISTED,
                 });
                 let changed = (style != look.own).then_some(style.number());

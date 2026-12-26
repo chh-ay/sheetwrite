@@ -9,6 +9,7 @@ mod fill_series;
 mod held_cells;
 pub(crate) mod made_changes;
 pub(crate) mod open_workbook;
+mod paste_operations;
 pub(super) mod room;
 pub(crate) mod rule_formulas;
 mod sort_order;

@@ -144,6 +144,7 @@ pub(crate) use lookup::SearchState;
 pub(crate) use matrix::range_from_ast as static_range;
 use matrix::{argument_range, range_from_ast, EvalMatrix};
 pub(crate) use matrix::{intersection_range, matrix_resource_stats, reset_matrix_resource_stats};
+pub(crate) use operators::binary as operator_result;
 pub(crate) use random::RandomSource;
 use range_fold::MixedFold;
 pub(crate) use range_operator::read_envelopes;

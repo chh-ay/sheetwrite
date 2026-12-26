@@ -13,12 +13,13 @@ use crate::document::RowsToRemove;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::{apply_edits, check_edits, EditOptions, OnRefusedCell, Permissions};
 use crate::edits::cell_input::CellInput;
-use crate::edits::copied_parts::CopiedStyles;
+use crate::edits::copied_parts::{CopiedStyles, CopyOperation};
 use crate::edits::edit::{edits_from_json, Edit, FillRule};
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
-    CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook, LockState,
-    NoOrder, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells, UndoList,
+    CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook, Follows,
+    LockState, NoOrder, NoTyping, Operands, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell,
+    TypedCells, UndoList,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
@@ -597,7 +598,7 @@ impl EditedWorkbook for Model {
         false
     }
 
-    fn add_styles(&self, _styles: &[Style]) -> Option<Vec<u32>> {
+    fn add_styles(&self, _styles: &[Option<Style>]) -> Option<Vec<u32>> {
         None
     }
 
@@ -605,7 +606,23 @@ impl EditedWorkbook for Model {
         Err(NoOrder::NotHere)
     }
 
+    fn merges(&self, _cells: &SheetArea) -> Vec<Area> {
+        Vec::new()
+    }
+
     fn copied_cells(&self, _cells: &SheetArea, _is_values: bool) -> Option<CopiedCells> {
+        None
+    }
+
+    fn content_of(&self, _cells: &SheetArea) -> Option<CellBlock> {
+        None
+    }
+
+    fn calculated(
+        &self,
+        _operation: CopyOperation,
+        _operands: &[Operands<'_>],
+    ) -> Option<Vec<Option<CellInput<'static>>>> {
         None
     }
 
@@ -629,13 +646,17 @@ impl EditedWorkbook for Model {
         None
     }
 
+    fn styles_when_emptied(&self, _cells: &SheetArea) -> Option<StyleRuns> {
+        None
+    }
+
     /// `=@` stands for a formula with references: it says how far it moved.
     fn formula_at<'t>(
         &self,
-        _sheet_id: &SheetId,
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
+        _follows: Follows,
     ) -> Result<Cow<'t, str>, String> {
         if text == "=(" {
             return Err("The formula ends too early.".to_owned());
@@ -796,7 +817,7 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.has_object(cells, object_type)
     }
 
-    fn add_styles(&self, styles: &[Style]) -> Option<Vec<u32>> {
+    fn add_styles(&self, styles: &[Option<Style>]) -> Option<Vec<u32>> {
         self.model.add_styles(styles)
     }
 
@@ -804,8 +825,24 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.sorted_rows(rows, keys)
     }
 
+    fn merges(&self, cells: &SheetArea) -> Vec<Area> {
+        self.model.merges(cells)
+    }
+
     fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells> {
         self.model.copied_cells(cells, is_values)
+    }
+
+    fn content_of(&self, cells: &SheetArea) -> Option<CellBlock> {
+        self.model.content_of(cells)
+    }
+
+    fn calculated(
+        &self,
+        operation: CopyOperation,
+        operands: &[Operands<'_>],
+    ) -> Option<Vec<Option<CellInput<'static>>>> {
+        self.model.calculated(operation, operands)
     }
 
     fn series_after(
@@ -829,14 +866,18 @@ impl EditedWorkbook for ModelInSteps<'_> {
             .styles_after_paste(sheet_id, pasted, parts, keeps_locks)
     }
 
+    fn styles_when_emptied(&self, cells: &SheetArea) -> Option<StyleRuns> {
+        self.model.styles_when_emptied(cells)
+    }
+
     fn formula_at<'t>(
         &self,
-        sheet_id: &SheetId,
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
+        follows: Follows,
     ) -> Result<Cow<'t, str>, String> {
-        self.model.formula_at(sheet_id, text, written_at, at)
+        self.model.formula_at(text, written_at, at, follows)
     }
 
     fn check_changes(&self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {

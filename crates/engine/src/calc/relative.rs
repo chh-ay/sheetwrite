@@ -1,5 +1,7 @@
 //! Moving relative references when a formula is copied or filled.
 
+use sheetwrite_base::{CellPos, Col, Row};
+
 use super::*;
 
 /// Move the relative parts of the A1 references in `ast` by `row_delta` rows
@@ -20,6 +22,38 @@ pub(crate) fn translate_relative_refs(ast: &mut Ast, row_delta: i64, col_delta: 
     };
     if !translate_relative_refs_inner(ast, translation) {
         *ast = Ast::InvalidRef;
+    }
+}
+
+/// Turn a reference as a transposed copy does: what lies two columns right of the formula
+/// at `from` lies two rows below the one at `to`. As in Excel, a reference
+/// with a `$` stays as it is, and whole lines end where the sheet does.
+pub(crate) fn turn_reference(reference: &mut Ast, from: CellPos, to: CellPos) {
+    let turn = Turn { from, to };
+    let is_inside =
+        if let Ast::Cell(row, column, flags) | Ast::AbsCell(_, row, column, flags) = reference {
+            turn.turn_cell(row, column, *flags)
+        } else if let Ast::Range(row_start, col_start, row_end, col_end, flags)
+        | Ast::AbsRange(_, row_start, col_start, row_end, col_end, flags) = reference
+        {
+            turn.turn_range(RangeCorners {
+                row_start,
+                col_start,
+                row_end,
+                col_end,
+                flags,
+            })
+        } else if let Ast::SheetSpan(span) = reference {
+            turn.turn_range(RangeCorners::of_span(span))
+        } else {
+            if let Ast::Detached(detached) = reference {
+                turn_reference(&mut detached.target, from, to);
+            }
+            true
+        };
+
+    if !is_inside {
+        *reference = Ast::InvalidRef;
     }
 }
 
@@ -259,6 +293,89 @@ impl Translation {
         }
         true
     }
+}
+
+/// How [`turn_reference`] turns references, with the cell of the formula before and after.
+#[derive(Clone, Copy)]
+struct Turn {
+    from: CellPos,
+    to: CellPos,
+}
+
+impl Turn {
+    /// The new row and column, which can lie outside of the sheet.
+    fn place(self, row: u32, column: u32) -> (i64, i64) {
+        let distance = |place: u32, from: u32| i64::from(place) - i64::from(from);
+        (
+            i64::from(self.to.row.index()) + distance(column, self.from.col.index()),
+            i64::from(self.to.col.index()) + distance(row, self.from.row.index()),
+        )
+    }
+
+    /// As [`Translation::move_cell`].
+    fn turn_cell(self, row: &mut u32, column: &mut u32, flags: RefFlags) -> bool {
+        if flags.row_abs() || flags.col_abs() {
+            return true;
+        }
+
+        let (turned_row, turned_column) = self.place(*row, *column);
+        let Some(turned) = in_sheet(turned_row, turned_column) else {
+            return false;
+        };
+
+        (*row, *column) = (turned.row.index(), turned.col.index());
+        true
+    }
+
+    /// As [`Translation::move_range`].
+    fn turn_range(self, corners: RangeCorners<'_>) -> bool {
+        let RangeCorners {
+            row_start: r0,
+            col_start: c0,
+            row_end: r1,
+            col_end: c1,
+            flags,
+        } = corners;
+        let is_columns = *r0 == 0 && *r1 == SHEET_ROWS - 1;
+        let is_rows = *c0 == 0 && *c1 == SHEET_COLS - 1;
+        let has_dollar = |end: RefFlags| {
+            // Those of whole lines have none on the axis that they fill.
+            (end.row_abs() && !is_columns) || (end.col_abs() && !is_rows)
+        };
+        if has_dollar(flags.start) || has_dollar(flags.end) {
+            return true;
+        }
+
+        let (mut last_row, mut last_column) = self.place(*r1, *c1);
+        if is_columns {
+            last_column = last_column.min(i64::from(SHEET_COLS - 1));
+        }
+        if is_rows {
+            last_row = last_row.min(i64::from(SHEET_ROWS - 1));
+        }
+        let (first_row, first_column) = self.place(*r0, *c0);
+        let (Some(first), Some(last)) = (
+            in_sheet(first_row, first_column),
+            in_sheet(last_row, last_column),
+        ) else {
+            return false;
+        };
+
+        (*r0, *c0) = (first.row.index(), first.col.index());
+        (*r1, *c1) = (last.row.index(), last.col.index());
+        if is_columns || is_rows {
+            flags.start = RefFlags::new(is_rows, is_columns);
+            flags.end = flags.start;
+        }
+        true
+    }
+}
+
+fn in_sheet(row: i64, column: i64) -> Option<CellPos> {
+    Some(CellPos {
+        row: Row::new(u32::try_from(row).ok()?)?,
+        col: Col::new(u32::try_from(column).ok()?)?,
+    })
 }
 
 /// Move the relative references in `ast` by `translation`. Returns false

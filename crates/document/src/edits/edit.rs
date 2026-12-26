@@ -4,7 +4,7 @@ use sheetwrite_base::JsonKind;
 use crate::address::A1Reference;
 use crate::edits::cell_input::{name_of, CellInputs};
 use crate::edits::cell_styles::CellStyles;
-use crate::edits::copied_parts::CopiedParts;
+use crate::edits::copied_parts::{CopiedParts, CopyOptions};
 use crate::edits::received_block::{ReceivedBlock, ReceivedBlocks};
 use crate::problem::{Problem, ProblemCode, Problems};
 use crate::record::{
@@ -131,8 +131,7 @@ pub enum Edit {
     CopyCells {
         source: A1Reference,
         target: A1Reference,
-        /// Everything without it.
-        parts: Option<CopiedParts>,
+        options: CopyOptions,
     },
     /// The target has the same rows or the same columns as the source, beside it. Several
     /// areas leave out the rows between them.
@@ -140,7 +139,7 @@ pub enum Edit {
         source: A1Reference,
         target: A1Reference,
         rule: FillRule,
-        /// As with [`Self::CopyCells`].
+        /// Everything without it.
         parts: Option<CopiedParts>,
     },
     ClearCells {
@@ -210,21 +209,45 @@ impl Edit {
                 let known = ["action", "target", "values", "styles", "cellStyles"];
                 let fields = Fields::open(input, &known);
                 let has_styles = fields.has("styles") || fields.has("cellStyles");
-                let values = (fields.has("values") || !has_styles)
-                    .then(|| fields.read("values", |own| CellInputs::read(own, blocks)));
+                let (values, places) = if fields.has("values") || !has_styles {
+                    let (inputs, places) =
+                        fields.read("values", |own| CellInputs::read(own, blocks));
+                    (Some(inputs), places)
+                } else {
+                    (None, None)
+                };
+                let styles = match places {
+                    Some(block) => Some(CellStyles::of_block(&fields, block)),
+                    None => has_styles.then(|| CellStyles::read(&fields, values.as_ref())),
+                };
                 Self::WriteCells {
                     target: fields.field("target"),
-                    styles: has_styles
-                        .then(|| Box::new(CellStyles::read(&fields, values.as_ref()))),
                     values,
+                    styles: styles.map(Box::new),
                 }
             }
             EditAction::CopyCells => {
-                let fields = Fields::open(input, &["action", "source", "target", "parts"]);
+                let known = [
+                    "action",
+                    "source",
+                    "target",
+                    "parts",
+                    "operation",
+                    "skipBlanks",
+                    "transpose",
+                ];
+                let fields = Fields::open(input, &known);
+                let skips_blanks: Option<bool> = fields.field("skipBlanks");
+                let is_transposed: Option<bool> = fields.field("transpose");
                 Self::CopyCells {
                     source: fields.field("source"),
                     target: fields.field("target"),
-                    parts: read_copied_parts(&fields),
+                    options: CopyOptions {
+                        parts: read_copied_parts(&fields),
+                        operation: fields.field("operation"),
+                        skips_blanks: skips_blanks.unwrap_or(false),
+                        is_transposed: is_transposed.unwrap_or(false),
+                    },
                 }
             }
             EditAction::FillCells => {

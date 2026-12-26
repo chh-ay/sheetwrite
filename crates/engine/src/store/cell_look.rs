@@ -12,7 +12,18 @@ use crate::store::CellStore;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::store) struct Look {
     pub own: StyleId,
-    pub shown: StyleId,
+    /// What the cell shows without a format of its own.
+    pub beneath: StyleId,
+}
+
+impl Look {
+    pub(in crate::store) fn shown(self) -> StyleId {
+        if self.own == StyleId::NOT_LISTED {
+            self.beneath
+        } else {
+            self.own
+        }
+    }
 }
 
 /// Cells of one column, one below the other.
@@ -35,13 +46,10 @@ impl CellStore {
             .map(|row| {
                 let place = (usize_from_u32(row), usize_from_u32(column.index()));
                 let cell = self.get_cell(sheet.raw(), place.0, place.1);
-                let own = StyleId::from_number(cell.style());
-                let shown = if own == StyleId::NOT_LISTED {
-                    of_column
-                } else {
-                    own
-                };
-                Look { own, shown }
+                Look {
+                    own: StyleId::from_number(cell.style()),
+                    beneath: of_column,
+                }
             })
             .collect();
 
@@ -73,7 +81,7 @@ impl CellStore {
         let columns = cells.area.lines(Axis::Column);
         for column in (columns.first()..=columns.last()).filter_map(Col::new) {
             let looks = self.looks(cells, column).into_iter();
-            let shown = looks.filter(|alike| self.is_locked_by(alike.look.shown));
+            let shown = looks.filter(|alike| self.is_locked_by(alike.look.shown()));
             let in_column = joined_rows(shown.map(|alike| alike.area));
 
             if rows_of(&in_column) == rows_of(&in_last_column) {
@@ -88,7 +96,7 @@ impl CellStore {
         locked
     }
 
-    fn is_locked_by(&self, shown: StyleId) -> bool {
+    pub(in crate::store) fn is_locked_by(&self, shown: StyleId) -> bool {
         let style = self.styles.get(shown);
         style.is_none_or(|own| own.protection.locked != Some(false))
     }
@@ -137,9 +145,8 @@ fn show_as_link(looks: &mut [Look], asked: Area, linked: Area, of_link: StyleId)
     let start = usize_from_u32(linked.first().row.index() - asked.first().row.index());
     let row_count = usize_from_u32(linked.lines(Axis::Row).count());
 
-    let rows = looks.iter_mut().skip(start).take(row_count);
-    for look in rows.filter(|look| look.own == StyleId::NOT_LISTED) {
-        look.shown = of_link;
+    for look in looks.iter_mut().skip(start).take(row_count) {
+        look.beneath = of_link;
     }
 }
 

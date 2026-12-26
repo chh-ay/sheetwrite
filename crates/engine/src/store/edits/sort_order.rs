@@ -14,12 +14,7 @@ impl CellStore {
         rows: &SheetArea,
         keys: &SortKeys,
     ) -> Result<RowOrder, NoOrder> {
-        let merged = self.objects_on(&rows.sheet_id, ObjectType::Merge, &[rows.area]);
-        let merges: Vec<Area> = merged
-            .into_iter()
-            .filter_map(|merge| merge.only_place())
-            .collect();
-        let height = record_height(&merges, rows.area).ok_or(NoOrder::MergedCells)?;
+        let height = record_height(&self.merges_in(rows), rows.area).ok_or(NoOrder::MergedCells)?;
         let sheet = self.tabs.with_id(&rows.sheet_id).ok_or(NoOrder::NotHere)?;
 
         let lines = rows.area.lines(Axis::Row);
@@ -44,6 +39,13 @@ impl CellStore {
         }
 
         RowOrder::from_permutation(order).ok_or(NoOrder::NotHere)
+    }
+
+    /// Those with a cell there.
+    pub(super) fn merges_in(&self, cells: &SheetArea) -> Vec<Area> {
+        let merged = self.objects_on(&cells.sheet_id, ObjectType::Merge, &[cells.area]);
+        let areas = merged.into_iter().filter_map(|merge| merge.only_place());
+        areas.collect()
     }
 
     fn sorted_starts(&self, sheet: u32, starts: &[u32], keys: &SortKeys) -> Vec<u32> {

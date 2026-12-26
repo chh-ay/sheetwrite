@@ -1,19 +1,28 @@
-use rustc_hash::FxHashMap;
 use sheetwrite_base::number_conversion::usize_from_u32;
+use sheetwrite_base::JsonKind;
 
-use crate::cell_block::{BlockSize, CellOffset};
-use crate::edits::cell_input::{size_of_rows, CellInputs};
+use crate::cell_block::{BlockSize, CellBlock, CellOffset};
+use crate::edits::cell_input::{name_of, size_of_rows, CellInputs};
 use crate::record::{Fields, Input, Record};
 use crate::style::{Style, CELL_FORMATS_MAX};
 
-/// A style for each cell of a block. In JSON, `styles` gives each one a name, and
-/// `cellStyles` has the names in the shape of `values`.
+/// A style for each cell of a block. In JSON, `styles` is the list of them, and
+/// `cellStyles` has the places in it, in the shape of `values`. A packed block brings
+/// the places itself.
 #[derive(Clone, Debug)]
 pub struct CellStyles {
-    pub(super) styles: Vec<Style>,
+    /// `None` takes the cell's own format away, so it shows that of its row or column.
+    pub(super) styles: Vec<Option<Style>>,
     size: BlockSize,
-    /// Row by row, the place in `styles`. `None` leaves the style of the cell alone.
-    places: Vec<Option<usize>>,
+    places: StylePlaces,
+}
+
+#[derive(Clone, Debug)]
+enum StylePlaces {
+    /// Row by row. `None` leaves the style of the cell alone.
+    Listed(Vec<Option<usize>>),
+    /// The style of each cell is a place.
+    Packed(CellBlock),
 }
 
 impl CellStyles {
@@ -22,13 +31,43 @@ impl CellStyles {
     }
 
     pub(super) fn place(&self, at: CellOffset) -> Option<usize> {
-        let columns = usize_from_u32(self.size.columns.get());
-        let position = usize_from_u32(at.row) * columns + usize_from_u32(at.column);
-        self.places.get(position).copied()?
+        match &self.places {
+            StylePlaces::Listed(places) => {
+                let columns = usize_from_u32(self.size.columns.get());
+                let position = usize_from_u32(at.row) * columns + usize_from_u32(at.column);
+                places.get(position).copied()?
+            }
+            StylePlaces::Packed(block) => block.styles()?.style(at).map(usize_from_u32),
+        }
+    }
+
+    pub(super) fn of_block(fields: &Fields<'_, '_>, mut block: CellBlock) -> Self {
+        if fields.has("cellStyles") {
+            fields.read("cellStyles", |input| {
+                input.explain(|| "is there twice: the block has styles, too".to_owned());
+            });
+        }
+
+        let styles = fields.read("styles", |input| {
+            let styles: Vec<Option<Style>> = input.list(CELL_FORMATS_MAX);
+            let places: Vec<u32> = (0..).take(styles.len()).collect();
+            if block.renumber_styles(&places).is_err() {
+                input.explain(|| {
+                    let count = styles.len();
+                    format!("has {count} entries, and the block names a place after them")
+                });
+            }
+            styles
+        });
+        Self {
+            styles,
+            size: block.size(),
+            places: StylePlaces::Packed(block),
+        }
     }
 
     pub(super) fn read(fields: &Fields<'_, '_>, values: Option<&CellInputs>) -> Self {
-        let NamedStyles { places, styles } = fields.read("styles", NamedStyles::read);
+        let styles = fields.read("styles", |input| input.list(CELL_FORMATS_MAX));
 
         fields.read("cellStyles", |input| {
             let size = size_of_rows(&mut input.copy(), "cellStyles");
@@ -41,58 +80,43 @@ impl CellStyles {
                 input.explain(|| "needs as many rows and cells as values".to_owned());
             }
 
+            let places = places_in_styles(input, styles.len());
             Self {
                 styles,
                 size: size.unwrap_or(BlockSize::ONE_CELL),
-                places: places.of_cells(input),
+                places: StylePlaces::Listed(places),
             }
         })
     }
 }
 
-struct NamedStyles {
-    places: PlacesByName,
-    styles: Vec<Style>,
+/// Row by row.
+fn places_in_styles(input: &mut Input<'_, '_>, style_count: usize) -> Vec<Option<usize>> {
+    let mut places = Vec::new();
+    input.each_entry(usize::MAX, |row| {
+        row.each_entry(usize::MAX, |cell| {
+            places.push(place_in_styles(cell, style_count))
+        });
+    });
+    places
 }
 
-#[derive(Default)]
-struct PlacesByName(FxHashMap<String, usize>);
-
-impl NamedStyles {
-    fn read(input: &mut Input<'_, '_>) -> Self {
-        let mut places = PlacesByName::default();
-        let mut styles = Vec::new();
-        input.each_member(CELL_FORMATS_MAX, |name, style| {
-            if places.0.insert(name.to_owned(), styles.len()).is_some() {
-                style.explain(|| "is there twice".to_owned());
+fn place_in_styles(cell: &mut Input<'_, '_>, style_count: usize) -> Option<usize> {
+    match cell.kind() {
+        Some(JsonKind::Null) => None,
+        Some(JsonKind::Number) => {
+            let place = usize_from_u32(u32::read(cell));
+            if place >= style_count {
+                cell.explain(|| {
+                    format!("is {place}, and styles has {style_count} entries, counted from 0")
+                });
             }
-            styles.push(Style::read(style));
-        });
-
-        Self { places, styles }
-    }
-}
-
-impl PlacesByName {
-    /// Row by row.
-    fn of_cells(&self, input: &mut Input<'_, '_>) -> Vec<Option<usize>> {
-        let mut places = Vec::new();
-        input.each_entry(usize::MAX, |row| {
-            row.each_entry(usize::MAX, |cell| places.push(self.of_cell(cell)));
-        });
-        places
-    }
-
-    fn of_cell(&self, cell: &mut Input<'_, '_>) -> Option<usize> {
-        if cell.is_null() {
-            return None;
+            Some(place)
         }
-
-        let name = cell.string();
-        let place = self.0.get(name.as_ref()).copied();
-        if place.is_none() {
-            cell.explain(|| format!("is \"{name}\", and styles has no such name"));
+        other => {
+            let given = name_of(other);
+            cell.explain(|| format!("is {given}, and takes a place in styles, such as 0, or null"));
+            None
         }
-        place
     }
 }

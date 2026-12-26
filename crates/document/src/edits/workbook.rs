@@ -9,7 +9,7 @@ use crate::document::RowsToRemove;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::Permissions;
 use crate::edits::cell_input::CellInput;
-use crate::edits::copied_parts::CopiedStyles;
+use crate::edits::copied_parts::{CopiedStyles, CopyOperation};
 use crate::edits::edit::FillRule;
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
@@ -98,6 +98,15 @@ pub struct CopiedCells {
     pub column_styles: Vec<u32>,
 }
 
+/// The two sides of an operation in one cell.
+#[derive(Clone, Debug)]
+pub struct Operands<'c> {
+    /// `None` for a formula, which takes the number on the right into its text.
+    pub left: Option<f64>,
+    /// No formula.
+    pub right: CellInput<'c>,
+}
+
 /// Cells in which a typed text makes the same.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TypedCells {
@@ -133,6 +142,14 @@ pub enum NoOrder {
     MergedCells,
     /// This workbook can't sort.
     NotHere,
+}
+
+/// How the references of a copied formula follow it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Follows {
+    Along,
+    /// With rows for columns, as in a transposed copy.
+    Turned,
 }
 
 /// Whether an edit goes into the list of what the user can undo.
@@ -236,6 +253,9 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// The areas of more than one cell that one formula fills, if they meet the cells.
     fn spills(&self, cells: &SheetArea) -> Vec<Area>;
 
+    /// Those with a cell in the area.
+    fn merges(&self, cells: &SheetArea) -> Vec<Area>;
+
     /// The first cells of the area that aren't loaded from the data source.
     fn cells_not_loaded(&self, area: &SheetArea) -> Option<Area>;
 
@@ -255,8 +275,11 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// [`Objects::go_with`]: crate::objects::Objects::go_with
     fn has_object(&self, cells: &SheetArea, object_type: ObjectType) -> bool;
 
-    /// The numbers of the styles in this workbook. `None` where cells can't get styles.
-    fn add_styles(&self, styles: &[Style]) -> Option<Vec<u32>>;
+    /// The numbers of the styles in this workbook, with [`StyleId::NOT_LISTED`] for
+    /// `None`. No numbers where cells can't get styles.
+    ///
+    /// [`StyleId::NOT_LISTED`]: crate::style::StyleId::NOT_LISTED
+    fn add_styles(&self, styles: &[Option<Style>]) -> Option<Vec<u32>>;
 
     /// The rows in the order of the keys, without a header.
     ///
@@ -276,6 +299,18 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// The cells are loaded. Without `is_values`, a cell that only shows a part of a spill
     /// comes as blank. `None` where cells can't be copied.
     fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells>;
+
+    /// What the cells hold, with formulas as texts. `None` where a paste can't ask that.
+    fn content_of(&self, cells: &SheetArea) -> Option<CellBlock>;
+
+    /// The result for each pair, or the number on the right where there is no left side.
+    /// `None` for a pair whose right side is no number, although a text can be one and a
+    /// blank counts as 0. `None` for all where cells can't be calculated.
+    fn calculated(
+        &self,
+        operation: CopyOperation,
+        operands: &[Operands<'_>],
+    ) -> Option<Vec<Option<CellInput<'static>>>>;
 
     /// What a fill of the target writes, down one column after the other, with `None` for a
     /// cell that gets a copy of its source cell. `None` where cells can't be filled.
@@ -297,6 +332,10 @@ pub trait EditedWorkbook: ProtectedWorkbook {
         keeps_locks: bool,
     ) -> Option<StyleRuns>;
 
+    /// What the cells need to keep their locks when a cut empties them. `None` where cells
+    /// can't get styles.
+    fn styles_when_emptied(&self, cells: &SheetArea) -> Option<StyleRuns>;
+
     /// The formula in cell `at` that says what `text` says in `written_at`.
     ///
     /// # Errors
@@ -304,10 +343,10 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// What is wrong with a formula that can't be read, as a sentence.
     fn formula_at<'t>(
         &self,
-        sheet_id: &SheetId,
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
+        follows: Follows,
     ) -> Result<Cow<'t, str>, String>;
 
     /// Asked once for all changes, because together they can need more room than

@@ -37,10 +37,11 @@ impl ReceivedBlock {
         self.0.size()
     }
 
-    /// `None` when it has styles, too.
-    pub(crate) fn into_content(self) -> Option<CellBlock> {
+    /// The content, and the styles as places in the list of the edit. `None` for a block
+    /// without content.
+    pub(crate) fn into_parts(self) -> Option<(CellBlock, Option<CellBlock>)> {
         let Self(block) = self;
-        block.styles().is_none().then_some(block)
+        block.content().is_some().then(|| block.split_off_styles())
     }
 
     /// The block for a workbook that has the number `styles[n]` for the style `n` of the

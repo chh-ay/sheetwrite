@@ -6,20 +6,22 @@ use std::cell::RefCell;
 use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockSize, CalculatedCells, CellBlock, CellInput, Change, ChangeRefusal,
-    CopiedCells, CopiedStyles, DocumentObject, EditableWorkbook, EditedSheet, EditedWorkbook,
-    FillRule, Formula, FormulaReference, FormulaReferences, LockState, NoOrder, NoTyping,
-    ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook,
-    RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys,
-    Style, StyleRuns, Table, TriedCell, TypedCells, UndoList, UndoableWorkbook, ValidationRule,
+    CopiedCells, CopiedStyles, CopyOperation, DocumentObject, EditableWorkbook, EditedSheet,
+    EditedWorkbook, FillRule, Follows, Formula, FormulaReference, FormulaReferences, LockState,
+    NoOrder, NoTyping, ObjectScope, ObjectType, OnDemandObject, Operands, Permissions,
+    ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea,
+    SheetId, SheetProtection, SortKeys, Style, StyleId, StyleRuns, Table, TriedCell, TypedCells,
+    UndoList, UndoableWorkbook, ValidationRule,
 };
 
 use crate::calc::parse;
 use crate::cell_area::area_between;
 use crate::convert::u32_from_usize;
-use crate::formula_rewrite::translate_formula;
+use crate::formula_rewrite::{translate_formula, turned_formula};
 use crate::sheet_handle::SheetHandle;
 use crate::store::edits::changes_in_steps::{ChangesInSteps, WholeEdit};
 use crate::store::edits::made_changes::MadeChanges;
+use crate::store::edits::paste_operations::calculated;
 use crate::store::edits::room::rect_of;
 use crate::store::edits::typing::ReadTyping;
 use crate::store::pivots::STATUS_STRIDE;
@@ -250,6 +252,10 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         })
     }
 
+    fn merges(&self, cells: &SheetArea) -> Vec<Area> {
+        self.read(|store| store.merges_in(cells))
+    }
+
     fn pivots(&self, sheet_id: &SheetId) -> Vec<Area> {
         if self.read(|store| store.pivots.is_none()) {
             return Vec::new();
@@ -285,10 +291,13 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         })
     }
 
-    fn add_styles(&self, styles: &[Style]) -> Option<Vec<u32>> {
+    fn add_styles(&self, styles: &[Option<Style>]) -> Option<Vec<u32>> {
         let mut steps = self.steps.borrow_mut();
         let table = &mut steps.calculated_store().styles;
-        let numbers = styles.iter().map(|style| table.add(style.clone()).number());
+        let numbers = styles.iter().map(|style| {
+            let own = style.clone().map(|format| table.add(format));
+            own.unwrap_or(StyleId::NOT_LISTED).number()
+        });
         Some(numbers.collect())
     }
 
@@ -306,6 +315,22 @@ impl EditedWorkbook for OpenWorkbook<'_> {
 
     fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells> {
         self.read_results(|store| store.copied_cells(cells, is_values))
+    }
+
+    fn content_of(&self, cells: &SheetArea) -> Option<CellBlock> {
+        self.read(|store| {
+            let sheet = store.tabs.with_id(&cells.sheet_id)?;
+            store.copied_content(sheet, cells.area, false).ok()
+        })
+    }
+
+    fn calculated(
+        &self,
+        operation: CopyOperation,
+        operands: &[Operands<'_>],
+    ) -> Option<Vec<Option<CellInput<'static>>>> {
+        let results = operands.iter().map(|pair| calculated(operation, pair));
+        Some(results.collect())
     }
 
     fn series_after(
@@ -328,13 +353,21 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         self.read_results(|store| store.styles_after_paste(sheet_id, pasted, parts, keeps_locks))
     }
 
+    fn styles_when_emptied(&self, cells: &SheetArea) -> Option<StyleRuns> {
+        self.read_results(|store| store.styles_when_emptied(cells))
+    }
+
     fn formula_at<'t>(
         &self,
-        _sheet_id: &SheetId,
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
+        follows: Follows,
     ) -> Result<Cow<'t, str>, String> {
+        if follows == Follows::Turned {
+            return Ok(Cow::Owned(turned_formula(text, written_at, at)));
+        }
+
         if written_at == at {
             return match parse(text) {
                 Ok(_) => Ok(Cow::Borrowed(text)),

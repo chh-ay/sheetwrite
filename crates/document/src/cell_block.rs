@@ -252,6 +252,24 @@ impl CellBlock {
     }
 
     /// Gives each style `n` the number `numbers[n]`.
+    /// Leaves only the content. `None` for a block that holds just one of the two.
+    pub(crate) fn split_off_styles(self) -> (Self, Option<Self>) {
+        let Self { size, data } = self;
+        match data {
+            BlockData::Both(content, styles) => (
+                Self {
+                    size,
+                    data: BlockData::Content(content),
+                },
+                Some(Self {
+                    size,
+                    data: BlockData::Styles(styles),
+                }),
+            ),
+            BlockData::Content(_) | BlockData::Styles(_) => (Self { size, data }, None),
+        }
+    }
+
     pub(crate) fn renumber_styles(&mut self, numbers: &[u32]) -> Result<(), UnknownStyle> {
         let size = self.size;
         if let BlockData::Styles(styles) | BlockData::Both(_, styles) = &mut self.data {

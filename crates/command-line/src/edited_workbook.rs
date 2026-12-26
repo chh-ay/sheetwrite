@@ -6,11 +6,12 @@ use std::sync::LazyLock;
 use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, CellInput, Change,
-    ChangeRefusal, CopiedCells, CopiedStyles, EditOptions, EditableWorkbook, EditedSheet,
-    EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState, NoOrder,
-    NoTyping, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove,
-    RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table,
-    TriedCell, TypedCells, UndoList, ValidationRule,
+    ChangeRefusal, CopiedCells, CopiedStyles, CopyOperation, EditOptions, EditableWorkbook,
+    EditedSheet, EditedWorkbook, FillRule, Follows, Formula, FormulaReference, FormulaReferences,
+    LockState, NoOrder, NoTyping, ObjectType, Operands, Permissions, ProtectedRange,
+    ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId,
+    SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
+    ValidationRule,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -194,6 +195,11 @@ impl EditedWorkbook for FileEdits<'_> {
         Vec::new()
     }
 
+    /// Only a copy asks, and cells of a file can't be copied.
+    fn merges(&self, _cells: &SheetArea) -> Vec<Area> {
+        Vec::new()
+    }
+
     fn cells_not_loaded(&self, _area: &SheetArea) -> Option<Area> {
         None
     }
@@ -223,7 +229,7 @@ impl EditedWorkbook for FileEdits<'_> {
         false
     }
 
-    fn add_styles(&self, _styles: &[Style]) -> Option<Vec<u32>> {
+    fn add_styles(&self, _styles: &[Option<Style>]) -> Option<Vec<u32>> {
         None
     }
 
@@ -234,6 +240,18 @@ impl EditedWorkbook for FileEdits<'_> {
     }
 
     fn copied_cells(&self, _cells: &SheetArea, _is_values: bool) -> Option<CopiedCells> {
+        None
+    }
+
+    fn content_of(&self, _cells: &SheetArea) -> Option<CellBlock> {
+        None
+    }
+
+    fn calculated(
+        &self,
+        _operation: CopyOperation,
+        _operands: &[Operands<'_>],
+    ) -> Option<Vec<Option<CellInput<'static>>>> {
         None
     }
 
@@ -257,13 +275,20 @@ impl EditedWorkbook for FileEdits<'_> {
         None
     }
 
+    fn styles_when_emptied(&self, _cells: &SheetArea) -> Option<StyleRuns> {
+        None
+    }
+
     fn formula_at<'t>(
         &self,
-        _sheet_id: &SheetId,
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
+        follows: Follows,
     ) -> Result<Cow<'t, str>, String> {
+        if follows == Follows::Turned {
+            return Err("Formulas can't be transposed in a file.".to_owned());
+        }
         if let Some(fault) = check_formula_syntax(text) {
             return Err(fault.message());
         }
