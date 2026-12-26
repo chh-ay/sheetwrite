@@ -93,13 +93,13 @@ fn open(sealed: &str, key_file: &[u8]) -> Option<String> {
     let (blocks, []) = bytes.as_chunks::<BLOCK_BYTES>() else {
         return None;
     };
-    let [_, starting_block, blocks @ ..] = blocks else {
+    let [_, starting_block, sealed_blocks @ ..] = blocks else {
         return None;
     };
 
     let mut plain = Vec::with_capacity(bytes.len());
     let mut last = u64::from_be_bytes(*starting_block);
-    for block in blocks {
+    for block in sealed_blocks {
         let mut mixed = Array(*block);
         cipher.decrypt_block(&mut mixed);
         plain.extend((u64::from_be_bytes(mixed.0) ^ last).to_be_bytes());

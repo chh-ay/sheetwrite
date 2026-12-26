@@ -56,8 +56,10 @@ pub(super) struct NewFile {
 
 impl NewFile {
     pub(super) fn new(path: String, content: Vec<u8>) -> Self {
-        let content = content.into_boxed_slice();
-        Self { path, content }
+        Self {
+            path,
+            content: content.into_boxed_slice(),
+        }
     }
 }
 

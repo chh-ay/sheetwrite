@@ -84,6 +84,13 @@ fn definitions() -> Definitions {
     }
 }
 
+fn heads(names: &[&str], columns: &[PackedColumn]) -> Vec<(String, StoredColumnType)> {
+    let named = names.iter().zip(columns);
+    named
+        .map(|(name, column)| ((*name).to_owned(), column.column_type()))
+        .collect()
+}
+
 #[test]
 fn a_written_model_reads_back_as_it_was() {
     let known = definitions();
@@ -98,7 +105,6 @@ fn a_written_model_reads_back_as_it_was() {
         texts(&[3, 3], &["Here"]),
         numbers(StoredColumnType::Date, &[45_000.0, 45_001.5]),
     ];
-    let head = |name: &str, column: &PackedColumn| (name.to_owned(), column.column_type());
     let query = TableQuery {
         name: r#"Regions; "all""#.to_owned(),
         connection: r#"Query - Regions; "all""#.to_owned(),
@@ -106,19 +112,11 @@ fn a_written_model_reads_back_as_it_was() {
     };
     let tables = [
         NewTable {
-            columns: ["Region", "Second", "Units", "Double"]
-                .into_iter()
-                .zip(&sales)
-                .map(|(name, column)| head(name, column))
-                .collect(),
+            columns: heads(&["Region", "Second", "Units", "Double"], &sales),
             query: None,
         },
         NewTable {
-            columns: ["ID", "Area", "Opened"]
-                .into_iter()
-                .zip(&regions)
-                .map(|(name, column)| head(name, column))
-                .collect(),
+            columns: heads(&["ID", "Area", "Opened"], &regions),
             query: Some(query.clone()),
         },
     ];

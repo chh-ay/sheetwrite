@@ -60,10 +60,9 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
             });
             query.map_or(TableSource::Other, TableSource::Query)
         };
-        let known = tables.into_iter().map(|[id, name]| KnownTable {
-            source: source_of(&id),
-            id,
-            name,
+        let known = tables.into_iter().map(|[id, name]| {
+            let source = source_of(&id);
+            KnownTable { id, name, source }
         });
         Ok(known.collect())
     }
@@ -80,7 +79,7 @@ fn first_texts<const N: usize>(xml: &[u8], names: [&str; N]) -> Result<[String; 
                 let place = names
                     .iter()
                     .position(|name| name.as_bytes() == tag.local_name());
-                wanted = place.filter(|place| found[*place].is_none());
+                wanted = place.filter(|index| found[*index].is_none());
                 if let Some(place) = wanted {
                     found[place] = Some(String::new());
                 }

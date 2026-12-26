@@ -178,12 +178,9 @@ fn id_from(model: u128, number: u64) -> u128 {
 }
 
 fn guid(id: u128) -> String {
-    let digits = format!("{id:032x}");
-    let (first, rest) = digits.split_at(8);
-    let (second, rest) = rest.split_at(4);
-    let (third, rest) = rest.split_at(4);
-    let (fourth, last) = rest.split_at(4);
-    format!("{first}-{second}-{third}-{fourth}-{last}")
+    let [second, third, fourth] = [80, 64, 48].map(|shift| id >> shift & 0xffff);
+    let (first, last) = (id >> 96, id & 0xffff_ffff_ffff);
+    format!("{first:08x}-{second:04x}-{third:04x}-{fourth:04x}-{last:012x}")
 }
 
 fn placed_table<'a>(
