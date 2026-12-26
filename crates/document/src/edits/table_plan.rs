@@ -1,7 +1,9 @@
 //! Changing which cells a table has. Its header cells show the names of its columns, so they
 //! change along with it.
 
-use sheetwrite_base::{sheet_name_key, Area, Axis, CellPos};
+use std::collections::BTreeSet;
+
+use sheetwrite_base::{sheet_name_key, Area, Axis, CellPos, Lines};
 
 use crate::address::A1Reference;
 use crate::edits::object_plan::ObjectPlace;
@@ -28,10 +30,17 @@ impl Planner<'_> {
             return Ok(());
         }
 
-        let target = Target {
-            sheet: &sheet,
-            area,
-        };
+        self.change_table_area(&sheet, before, area)
+    }
+
+    /// The first cell of the area is that of the table.
+    pub(super) fn change_table_area(
+        &mut self,
+        sheet: &EditedSheet,
+        before: Table,
+        area: Area,
+    ) -> Result<(), Refusal> {
+        let target = Target { sheet, area };
         self.check_size(&target)?;
         let header_texts = if before.hides_header {
             Vec::new()
@@ -40,22 +49,27 @@ impl Planner<'_> {
         };
         let texts: Vec<_> = header_texts.iter().map(String::as_str).collect();
         let resized = before.resized(area, &texts).ok_or_else(|| {
+            let (name, place) = (before.name.as_str(), target.reference(area));
             invalid(
-                format!(
-                    "{name} needs at least one of its columns and a row for data in {address}."
-                ),
+                format!("{name} needs at least one of its columns and a row for data in {place}."),
                 "Name an area that shares cells with the table.",
-                address,
+                &place,
             )
         })?;
 
         let old_totals = before.has_totals.then(|| last_row(before.area));
+        let new_columns = new_columns(&before, &resized);
+        // Before they are headers, so that an undo finds them as plain cells again.
+        if !resized.hides_header {
+            for column in new_columns {
+                self.write_headers(sheet, &resized, column)?;
+            }
+        }
         self.keep_changed(
             &ObjectPlace::on_sheet(sheet.clone()),
             DocumentObject::Table(Box::new(before)),
-            DocumentObject::Table(Box::new(resized.clone())),
+            DocumentObject::Table(Box::new(resized)),
         );
-        self.write_missing_headers(&sheet, &resized, &texts)?;
         old_totals.map_or(Ok(()), |cells| self.move_totals(&target, cells))
     }
 
@@ -95,41 +109,39 @@ impl Planner<'_> {
     }
 
     /// What the first row of the target shows.
-    fn header_texts(&self, target: &Target<'_>) -> Result<Vec<String>, Refusal> {
+    pub(super) fn header_texts(&self, target: &Target<'_>) -> Result<Vec<String>, Refusal> {
         let header = target.sheet_area(first_row(target.area));
         self.check_loaded(target, &header)?;
         self.workbook.header_texts(&header).map_err(no_block)
     }
-
-    /// Writes the names that the header cells don't show yet.
-    fn write_missing_headers(
-        &mut self,
-        sheet: &EditedSheet,
-        table: &Table,
-        shown: &[&str],
-    ) -> Result<(), Refusal> {
-        if table.hides_header {
-            return Ok(());
-        }
-
-        let names = table.columns.as_slice().iter().map(|column| &column.name);
-        let cells = first_row(table.area).cells();
-        for ((name, at), text) in names.zip(cells).zip(shown) {
-            if name.as_str() != *text {
-                self.write_headers(sheet, table, Area::new(at, at).lines(Axis::Column))?;
-            }
-        }
-
-        Ok(())
-    }
 }
 
-fn no_such_table(name: &str) -> Refusal {
+/// Their header cells may only show the name so far, as a number or a formula does.
+fn new_columns(before: &Table, after: &Table) -> Vec<Lines> {
+    let known: BTreeSet<_> = before
+        .columns
+        .as_slice()
+        .iter()
+        .map(|column| &column.id)
+        .collect();
+    let columns = after
+        .columns
+        .as_slice()
+        .iter()
+        .zip(first_row(after.area).cells());
+
+    columns
+        .filter(|(column, _)| !known.contains(&column.id))
+        .map(|(_, at)| Area::new(at, at).lines(Axis::Column))
+        .collect()
+}
+
+pub(super) fn no_such_table(name: &str) -> Refusal {
     let message = format!("There is no table called {name}.");
     Box::new(Problem::new(ProblemCode::ObjectNotFound, message))
 }
 
-const fn first_row(area: Area) -> Area {
+pub(super) const fn first_row(area: Area) -> Area {
     let (first, last) = (area.first(), area.last());
     Area::new(
         first,
@@ -140,7 +152,7 @@ const fn first_row(area: Area) -> Area {
     )
 }
 
-const fn last_row(area: Area) -> Area {
+pub(super) const fn last_row(area: Area) -> Area {
     let (first, last) = (area.first(), area.last());
     Area::new(
         CellPos {

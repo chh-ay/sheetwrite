@@ -1,5 +1,6 @@
 mod filter;
 mod headers;
+mod special_rows;
 
 pub use filter::TableFilter;
 pub use filter::TableFilterColumn;
@@ -133,6 +134,8 @@ record! {
         area: Area = "area",
         hides_header: bool = "hideHeader",
         has_totals: bool = "totals",
+        /// It showed a totals row before, which comes back as it was, also with blank cells.
+        had_totals: bool = "hadTotals",
         columns: TableColumns = "columns",
         style: Option<TableStyle> = "style",
         filter: Option<TableFilter> = "filter",
@@ -142,6 +145,36 @@ record! {
 }
 
 impl Table {
+    /// Without a look. Its columns are called after `headers`; a blank one gets a name, and
+    /// of two equal ones the second gets a number.
+    pub(crate) fn plain(
+        id: ObjectId,
+        name: TableName,
+        area: Area,
+        headers: &[&str],
+    ) -> Option<Self> {
+        let first_column = TableColumn {
+            id: ColumnId::numbered(1),
+            name: HeaderText::new("1")?,
+            formula: None,
+            hidden_total: None,
+        };
+        let start = Self {
+            id,
+            name,
+            area: area.with_lines(Lines::new(Axis::Column, area.first().col.index(), 1)?),
+            hides_header: false,
+            has_totals: false,
+            had_totals: false,
+            columns: TableColumns::new(vec![first_column])?,
+            style: None,
+            filter: None,
+            sort_keys: None,
+        };
+
+        start.with_columns_named(headers)
+    }
+
     pub(crate) const fn cells(&self) -> TableCells {
         TableCells {
             area: self.area,
@@ -282,6 +315,7 @@ impl Table {
 
         let filter = before.filter.clone().filter(|_| !self.hides_header);
         Self {
+            had_totals: !self.has_totals && (before.has_totals || before.had_totals),
             style: before.style.clone(),
             filter,
             sort_keys: before.sort_keys.clone(),

@@ -502,6 +502,14 @@ impl EditedWorkbook for Model {
         None
     }
 
+    fn is_table_name_taken(&self, _name: &str) -> bool {
+        false
+    }
+
+    fn shows_only_numbers(&self, _cells: &SheetArea) -> Result<bool, BlockError> {
+        unreachable!("there are no tables here")
+    }
+
     fn header_texts(&self, _cells: &SheetArea) -> Result<Vec<String>, BlockError> {
         unreachable!("there are no tables here")
     }
@@ -812,6 +820,14 @@ impl EditedWorkbook for ModelInSteps<'_> {
 
     fn table_named(&self, name: &str) -> Option<(EditedSheet, Table)> {
         self.model.table_named(name)
+    }
+
+    fn is_table_name_taken(&self, name: &str) -> bool {
+        self.model.is_table_name_taken(name)
+    }
+
+    fn shows_only_numbers(&self, cells: &SheetArea) -> Result<bool, BlockError> {
+        self.model.shows_only_numbers(cells)
     }
 
     fn header_texts(&self, cells: &SheetArea) -> Result<Vec<String>, BlockError> {

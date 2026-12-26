@@ -501,6 +501,7 @@ fn table(name: &str, words: &str) -> ObjectChange {
             area: area(at),
             hides_header: flag == "no-header",
             has_totals: flag == "totals",
+            had_totals: false,
             columns: columns(&names.split(',').collect::<Vec<_>>()),
             style: None,
             filter: None,

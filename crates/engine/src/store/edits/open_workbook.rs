@@ -243,12 +243,20 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         })
     }
 
+    fn is_table_name_taken(&self, name: &str) -> bool {
+        self.read(|store| store.document().is_table_name_taken(name))
+    }
+
     fn table_named(&self, name: &str) -> Option<(EditedSheet, Table)> {
         self.read(|store| {
             let (sheet_id, table) = store.document().table_named(name)?;
             let sheet = store.edited_sheet(store.tabs.with_id(&sheet_id)?).ok()?;
             Some((sheet, table.clone()))
         })
+    }
+
+    fn shows_only_numbers(&self, cells: &SheetArea) -> Result<bool, BlockError> {
+        self.read_results(|store| store.shows_only_numbers(cells))
     }
 
     fn header_texts(&self, cells: &SheetArea) -> Result<Vec<String>, BlockError> {

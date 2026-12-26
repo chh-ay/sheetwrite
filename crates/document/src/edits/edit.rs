@@ -31,7 +31,10 @@ choice! {
         SetObject = "setObject",
         RemoveObject = "removeObject",
         SetQueryResult = "setQueryResult",
+        CreateTable = "createTable",
+        TableToCells = "tableToCells",
         ResizeTable = "resizeTable",
+        SetTableRows = "setTableRows",
         AddSheet = "addSheet",
         UpdateSheetSettings = "updateSheetSettings",
         RemoveSheet = "removeSheet",
@@ -182,11 +185,28 @@ pub enum Edit {
     RemoveObject(NamedObject),
     /// Writes what a refresh has brought into the query's table.
     SetQueryResult(Box<GivenQueryResult>),
+    /// Leaves the cells as they are. Formulas that name the table read the same cells.
+    TableToCells {
+        name: String,
+    },
+    /// Without a header row, the cells move down to make room for one.
+    CreateTable {
+        target: A1Reference,
+        has_header_row: bool,
+        /// `Table1` or the next free number without one.
+        name: Option<String>,
+    },
     /// Names new columns by what their header cells show, and writes the names that are missing.
     ResizeTable {
         name: String,
         /// With the header and the totals row.
         target: A1Reference,
+    },
+    /// Shows or hides the header and the totals row. What isn't named stays.
+    SetTableRows {
+        name: String,
+        header: Option<bool>,
+        totals: Option<bool>,
     },
     /// Whole rows and columns need no `shift`.
     InsertCells {
@@ -327,11 +347,33 @@ impl Edit {
                 let fields = Fields::open(input, &known);
                 Self::SetQueryResult(Box::new(GivenQueryResult::read(&fields)))
             }
+            EditAction::TableToCells => {
+                let fields = Fields::open(input, &["action", "name"]);
+                Self::TableToCells {
+                    name: fields.field("name"),
+                }
+            }
+            EditAction::CreateTable => {
+                let fields = Fields::open(input, &["action", "target", "hasHeaderRow", "name"]);
+                Self::CreateTable {
+                    target: fields.field("target"),
+                    has_header_row: fields.field("hasHeaderRow"),
+                    name: fields.field("name"),
+                }
+            }
             EditAction::ResizeTable => {
                 let fields = Fields::open(input, &["action", "name", "target"]);
                 Self::ResizeTable {
                     name: fields.field("name"),
                     target: fields.field("target"),
+                }
+            }
+            EditAction::SetTableRows => {
+                let fields = Fields::open(input, &["action", "name", "header", "totals"]);
+                Self::SetTableRows {
+                    name: fields.field("name"),
+                    header: fields.field("header"),
+                    totals: fields.field("totals"),
                 }
             }
             EditAction::InsertCells => {

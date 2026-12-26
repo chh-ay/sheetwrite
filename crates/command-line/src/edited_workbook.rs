@@ -171,6 +171,15 @@ impl EditedWorkbook for FileEdits<'_> {
         None
     }
 
+    fn is_table_name_taken(&self, _name: &str) -> bool {
+        false
+    }
+
+    /// Asked only for a table.
+    fn shows_only_numbers(&self, _cells: &SheetArea) -> Result<bool, BlockError> {
+        Ok(false)
+    }
+
     /// Asked only for a table.
     fn header_texts(&self, _cells: &SheetArea) -> Result<Vec<String>, BlockError> {
         Ok(Vec::new())

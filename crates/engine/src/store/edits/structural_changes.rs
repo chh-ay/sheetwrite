@@ -21,6 +21,7 @@ use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::blocks::BLOCK_OK;
 use crate::store::lost_formulas::{CellBefore, MoveLosses};
+use crate::store::tables::WithoutTable;
 use crate::store::CellStore;
 
 const fn is_cut(moved: &MoveChange) -> bool {
@@ -112,25 +113,27 @@ impl CellStore {
     /// Writes what making a part gave. The part is made, so this can't be refused.
     pub(super) fn write_part_back(&mut self, back: &EditPart) {
         match back {
-            EditPart::InPlace(changes) => self.write_in_place_back(changes),
+            EditPart::InPlace(changes) => {
+                self.write_in_place_back(changes, WithoutTable::ItsCells);
+            }
             EditPart::Move(part) => {
-                self.write_in_place_back(&part.before);
+                self.write_in_place_back(&part.before, WithoutTable::Nothing);
                 let made = self.make_move_of(part, MadeBy::Undo);
                 let left = match made {
                     Ok(own) => own.left,
                     Err(refusal) => unreachable!("a move that was made goes back: {refusal:?}"),
                 };
-                self.write_in_place_back(left);
+                self.write_in_place_back(left, WithoutTable::Nothing);
             }
         }
     }
 
-    fn write_in_place_back(&mut self, changes: &[InPlaceChange]) {
+    fn write_in_place_back(&mut self, changes: &[InPlaceChange], without: WithoutTable) {
         for change in changes {
             match change {
                 InPlaceChange::Cells(cells) => self.write_cells_back(cells),
                 InPlaceChange::Objects(objects) => {
-                    let made = self.make_document_change(objects, MadeBy::Undo);
+                    let made = self.make_document_change(objects, MadeBy::Undo, without);
                     assert!(made.is_ok(), "objects that were there come back: {made:?}");
                 }
             }
@@ -206,13 +209,14 @@ impl CellStore {
         &mut self,
         changes: &DocumentChanges,
         made_by: MadeBy,
+        without: WithoutTable,
     ) -> Result<Vec<InPlaceChange>, ChangeRefusal> {
         if !changes.tabs.is_empty() {
             return Err(ChangeRefusal::NotMadeHere);
         }
 
         let undo = self
-            .change_document(changes.clone(), made_by)
+            .change_document(changes.clone(), made_by, without)
             .map_err(ChangeRefusal::Document)?;
         let mut back = vec![undo.changes.into()];
         back.extend(self.formulas_back(undo.lost_formulas)?);

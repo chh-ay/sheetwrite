@@ -176,7 +176,7 @@ fn reads_a_table() {
 
     // The second column has no number, and the third one that is taken.
     let expected = r#"{
-        "id": "xlsx-table-7", "name": "Sales", "area": "B2:E9",
+        "id": "xlsx-table-7", "name": "Sales", "area": "B2:E9", "hadTotals": true,
         "columns": [
             {"id": "xlsx-table-7-column-3", "name": "Two\nlines", "hiddenTotal": {"label": "All"}},
             {"id": "xlsx-table-7-column-1", "name": "Net", "hiddenTotal": {"function": "countNums"}},

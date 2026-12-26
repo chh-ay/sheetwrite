@@ -157,8 +157,8 @@ pub(crate) use text::SearchedText;
 pub(crate) use unfinished::UnfinishedFormulas;
 use value::{bool_from_value, cached_formula_value};
 pub(crate) use value::{
-    boolean_text, calculated_slot, compare_operands, fold_case_into, number_from_text, text_entry,
-    text_from_value,
+    boolean_text, calculated_slot, compare_operands, fold_case_into, format_basic_text,
+    number_from_text, text_entry, text_from_value,
 };
 pub(crate) use wildcard::Wildcard;
 

@@ -18,6 +18,7 @@ use crate::cells::StorageSize;
 use crate::eval::{RandomSource, SpillHolderChange};
 use crate::formula_slots::{ChangedFormulas, FormulaId};
 use crate::graph::{DirtyRect, DirtyState};
+use crate::store::tables::WithoutTable;
 use crate::store::CellStore;
 use crate::types::AbsCellKey;
 
@@ -224,9 +225,16 @@ impl ChangesInSteps<'_> {
         back: &mut BackSoFar,
     ) -> Result<(), ChangeRefusal> {
         match part {
-            EditPart::InPlace(changes) => self.write_in_place(changes, made_by, &mut back.before),
+            EditPart::InPlace(changes) => {
+                self.write_in_place(changes, made_by, WithoutTable::ItsCells, &mut back.before)
+            }
             EditPart::Move(own) => {
-                self.write_in_place(&own.before, made_by, &mut back.before)?;
+                self.write_in_place(
+                    &own.before,
+                    made_by,
+                    WithoutTable::Nothing,
+                    &mut back.before,
+                )?;
                 self.store.note_results_before_move(&own.moved);
                 let saved = if made_by == MadeBy::Peer {
                     self.store.saved_sheets_of(&own.moved)
@@ -240,7 +248,7 @@ impl ChangesInSteps<'_> {
                 let headers = self.store.headers_after_cut(&own.moved)?;
                 let named = self.store.headers_named_by(&headers)?;
                 self.write_with_names(&[], named, made_by, &mut back.after)?;
-                self.write_in_place(made.left, made_by, &mut back.after)
+                self.write_in_place(made.left, made_by, WithoutTable::Nothing, &mut back.after)
             }
         }
     }
@@ -250,12 +258,13 @@ impl ChangesInSteps<'_> {
         &mut self,
         changes: &[InPlaceChange],
         made_by: MadeBy,
+        without: WithoutTable,
         back: &mut Vec<BackStep>,
     ) -> Result<(), ChangeRefusal> {
         let are_cells = |change: &InPlaceChange| matches!(change, InPlaceChange::Cells(_));
         for alike in changes.chunk_by(|one, next| are_cells(one) && are_cells(next)) {
             if let [InPlaceChange::Objects(objects)] = alike {
-                let undo = self.store.make_document_change(objects, made_by)?;
+                let undo = self.store.make_document_change(objects, made_by, without)?;
                 back.extend(undo.into_iter().rev().map(BackStep::OfUndo));
                 continue;
             }
@@ -293,7 +302,9 @@ impl ChangesInSteps<'_> {
 
         // Before the cells: a formula beside a new header means the new name.
         if let Some(renamed) = ObjectChanges::new(tables).filter(|list| !list.is_empty()) {
-            let undo = self.store.change_document(renamed.into(), made_by);
+            let undo = self
+                .store
+                .change_document(renamed.into(), made_by, WithoutTable::ItsCells);
             // Formulas follow a new name there and back.
             let names = undo.map_err(ChangeRefusal::Document)?.changes;
             back.push(BackStep::Names(names.into()));

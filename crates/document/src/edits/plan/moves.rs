@@ -26,7 +26,7 @@ pub(in crate::edits) struct LinesEdit {
 }
 
 impl LinesEdit {
-    pub(super) fn insert(to: Option<InsertShift>) -> Self {
+    pub(in crate::edits) fn insert(to: Option<InsertShift>) -> Self {
         Self {
             along: to.map(|direction| match direction {
                 InsertShift::Down => Axis::Row,
@@ -36,7 +36,7 @@ impl LinesEdit {
         }
     }
 
-    pub(super) fn delete(to: Option<DeleteShift>) -> Self {
+    pub(in crate::edits) fn delete(to: Option<DeleteShift>) -> Self {
         Self {
             along: to.map(|direction| match direction {
                 DeleteShift::Up => Axis::Row,

@@ -9,6 +9,7 @@ use crate::ids::{ObjectScope, SheetId};
 use crate::object::change::ObjectChange;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
+use crate::rules::workbook_names;
 use crate::table::{HeaderText, Table};
 
 /// Texts put into header cells rename columns.
@@ -85,6 +86,12 @@ impl Document {
             ObjectScope::Sheet(sheet_id) => Some((sheet_id, table)),
             ObjectScope::Workbook => None,
         }
+    }
+
+    /// Whether a table or a defined name has this name, so that a new table can't.
+    #[must_use]
+    pub fn is_table_name_taken(&self, name: &str) -> bool {
+        workbook_names::is_taken(&self.objects, name)
     }
 
     /// The header cells of tables among these, one row for each table.

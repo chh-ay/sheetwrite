@@ -1,5 +1,5 @@
 mod copies;
-mod moves;
+pub(super) mod moves;
 pub(crate) mod query_result;
 
 use std::borrow::Cow;
@@ -195,7 +195,18 @@ impl Planner<'_> {
             Edit::MergeCells { target } => self.merge_cells(&target),
             Edit::SetObject(object) => self.set_object(object),
             Edit::RemoveObject(object) => self.remove_object(object),
+            Edit::TableToCells { name } => self.table_to_cells(&name),
+            Edit::CreateTable {
+                target,
+                has_header_row,
+                name,
+            } => self.create_table(&target, has_header_row, name.as_deref()),
             Edit::ResizeTable { name, target } => self.resize_table(&name, &target),
+            Edit::SetTableRows {
+                name,
+                header,
+                totals,
+            } => self.set_table_rows(&name, header, totals),
 
             Edit::InsertCells { target, shift } => {
                 self.insert_or_delete(&target, LinesEdit::insert(shift))
@@ -325,7 +336,7 @@ impl Planner<'_> {
     }
 
     /// Returns whether the cells are blank already.
-    fn add_clear(&mut self, address: &A1Reference) -> Result<bool, Refusal> {
+    pub(super) fn add_clear(&mut self, address: &A1Reference) -> Result<bool, Refusal> {
         let sheet = sheet_of(self.workbook, address)?;
         let mut is_all_there = true;
         let mut pieces = Vec::new();
@@ -683,7 +694,7 @@ impl Planner<'_> {
         Ok(())
     }
 
-    fn formula<'t>(
+    pub(super) fn formula<'t>(
         &self,
         target: &Target<'_>,
         text: &'t str,
@@ -902,7 +913,7 @@ fn check_inside(target: &Target<'_>) -> Result<(), Refusal> {
 }
 
 /// The cell that goes to `at` when the block goes to `area`.
-fn cell_of(block: &CellBlock, area: Area, at: CellPos) -> Option<BlockCell<'_>> {
+pub(super) fn cell_of(block: &CellBlock, area: Area, at: CellPos) -> Option<BlockCell<'_>> {
     block.content()?.cell(offset_in(area, at))
 }
 

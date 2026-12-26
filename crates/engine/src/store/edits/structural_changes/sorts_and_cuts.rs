@@ -13,6 +13,7 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::blocks::BLOCK_OK;
 use crate::store::edits::room::corners;
 use crate::store::objects::ObjectMove;
+use crate::store::tables::WithoutTable;
 use crate::store::CellStore;
 
 impl CellStore {
@@ -61,7 +62,7 @@ impl CellStore {
             assert_eq!(status, BLOCK_OK, "a sort that was made goes back");
             _ = self.objects_back();
         }
-        self.write_in_place_back(objects);
+        self.write_in_place_back(objects, WithoutTable::Nothing);
     }
 
     /// The formulas that the order back would leave different, where they are now.

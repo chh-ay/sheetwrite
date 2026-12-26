@@ -1,6 +1,6 @@
 //! What an undo does when somebody else has changed or closed cells since.
 
-use sheetwrite_document::{from_json, Direction, ObjectChanges, SheetProtection};
+use sheetwrite_document::{from_json, Direction, SheetProtection};
 
 use super::*;
 use crate::sheet_handle::SheetHandle;

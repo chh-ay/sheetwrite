@@ -13,7 +13,7 @@ mod saved_queries;
 mod slicers;
 mod sparklines;
 mod tables;
-mod workbook_names;
+pub(crate) mod workbook_names;
 
 use crate::ids::ObjectScope;
 use crate::images::Images;
