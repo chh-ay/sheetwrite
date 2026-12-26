@@ -175,13 +175,13 @@ impl CellStore {
 
         // With the values of its run, a formula beside the loop can lead to a member,
         // although it did not from empty cells. Then the wait closes a circle with it.
-        let mut beside: Vec<(FormulaId, FormulaId)> = reads.beside(&found).collect();
-        beside.retain(|&(member, read)| {
+        let mut unread: Vec<(FormulaId, FormulaId)> = reads.beside(&found).collect();
+        unread.retain(|&(member, read)| {
             matches!(start, LoopStart::Empty)
                 && results.can_go_first(read)
                 && results.spill_pass().waits.wait_for(member, read)
         });
-        let beside: Vec<FormulaId> = beside.into_iter().map(|(_, read)| read).collect();
+        let beside: Vec<FormulaId> = unread.into_iter().map(|(_, read)| read).collect();
         // None of its spills runs before them, also not on a guess.
         let spill_pass = results.spill_pass();
         for id in found.ids().filter(|&id| spill_pass.spills.ids.contains(id)) {
@@ -233,14 +233,19 @@ impl CellStore {
     ) {
         while let Some(id) = open.id_at(from) {
             from += 1;
-            // Nothing has a result that rests on a formula that never had one: a reader of
-            // the cells that a spill fills from the last pass waits for that spill. One that
-            // started again filled some in this pass.
+            // Nothing has a result that rests on a formula that never had one. In a group,
+            // one that started again had it.
             let has_had_one = !affected.contains(id)
+                || results.has(id)
                 || results.spill_pass().has_run(id)
-                || results.spill_pass().waits.wanted(id).is_some();
-            if results.has(id) || has_had_one {
+                || results.spill_pass().waits.group_of(id).is_some();
+            if has_had_one {
                 open.extend(self.open_readers(id, results));
+            } else if self.held_cells(id).is_some() {
+                // It joined the pass later, so some may rest on its cells from the last one.
+                let mut readers = self.open_readers(id, results);
+                readers.retain(|&reader| results.has(reader) || !affected.contains(reader));
+                open.extend(readers);
             }
         }
     }
