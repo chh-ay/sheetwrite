@@ -18,7 +18,7 @@ pub(crate) enum DaxName<'f> {
     MeasureOrColumn(&'f str),
 }
 
-type NewName<'r> = dyn FnMut(DaxName<'_>) -> Option<String> + 'r;
+pub(crate) type NewName<'r> = dyn FnMut(DaxName<'_>) -> Option<String> + 'r;
 
 /// The formula with the names that `replace` gives, without quotes or brackets, in place of its own.
 /// `None` for a name keeps it. All are replaced at once, so two of them can trade places. `None`
@@ -86,14 +86,15 @@ fn is_keyword(word: &str) -> bool {
 }
 
 /// A name is bare when it is a plain word DAX does not read as anything else, and quoted otherwise.
+/// Excel also wants quotes around letters beyond ASCII.
 fn table_name(name: &str) -> String {
     let plain = name
         .chars()
         .next()
-        .is_some_and(|first| first.is_alphabetic() || first == '_')
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
         && name
             .chars()
-            .all(|character| character.is_alphanumeric() || character == '_')
+            .all(|character| character.is_ascii_alphanumeric() || character == '_')
         && !is_keyword(name)
         && !is_function_name(name);
     if plain {

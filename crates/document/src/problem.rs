@@ -93,6 +93,10 @@ choice! {
         UnknownTotal = "unknown-total",
         NameNotLoaded = "name-not-loaded",
         TableNotLoaded = "table-not-loaded",
+        /// A relationship, a measure or another object of Excel's data model.
+        ModelObjectNotLoaded = "model-object-not-loaded",
+        /// Excel can't hold the data model as it is, so a file has only this program's own copy.
+        ModelNotWritten = "model-not-written",
         /// Another workbook with the same file name as one before it.
         LinkedWorkbookNotLoaded = "linked-workbook-not-loaded",
         /// The saved values of a sheet of another workbook, such as `[Budget.xlsx]Annual`.
@@ -188,6 +192,8 @@ impl ProblemCode {
             | Self::UnknownTotal
             | Self::NameNotLoaded
             | Self::TableNotLoaded
+            | Self::ModelObjectNotLoaded
+            | Self::ModelNotWritten
             | Self::LinkedWorkbookNotLoaded
             | Self::LinkedValuesNotLoaded
             | Self::SpillNeedsRoom
@@ -302,6 +308,8 @@ impl ProblemCode {
             Self::UnknownTotal => "Choose the total again.",
             Self::NameNotLoaded => "Check what the name refers to in Excel.",
             Self::TableNotLoaded => "Make the table again from its cells.",
+            Self::ModelObjectNotLoaded => "Make it again in the data model.",
+            Self::ModelNotWritten => "Change it in the data model, and save again.",
             Self::LinkedWorkbookNotLoaded => "Rename one of the files, and link it again in Excel.",
             Self::LinkedValuesNotLoaded => "Copy the values you need into this workbook.",
             Self::SpillNeedsRoom => "Make the formula return fewer rows or columns.",

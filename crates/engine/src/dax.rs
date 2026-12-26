@@ -84,6 +84,16 @@ pub fn rename_dax_reference(source: &str, table: &str, column: &str, to: &str) -
     dax_rename_family(source, [table, column], to)
 }
 
+/// See [`names::with_names`]. `None` also while the module isn't loaded.
+pub(crate) fn with_dax_names(source: &str, replace: &mut names::NewName<'_>) -> Option<String> {
+    is_resident(Module::Dax).then(|| dax_names_family(source, replace))?
+}
+
+#[inline(never)]
+fn dax_names_family(source: &str, replace: &mut names::NewName<'_>) -> Option<String> {
+    names::with_names(source, replace)
+}
+
 #[inline(never)]
 fn dax_syntax_family(text: &str) -> bool {
     check_syntax(text)
