@@ -826,6 +826,98 @@ fn results_that_follow_the_clock_are_renewed_with_an_edit() {
     }
 }
 
+/// Their results would be the same at most other times, or differ only beside their own cell.
+#[test]
+fn a_formula_that_reads_the_clock_is_renewed_whatever_it_gives() {
+    // Saved on 1 June 2024, day 45444. The edit is made on 2 January 2026, day 46024.
+    let last_30_days = r#"COUNTIFS(A1:A2,"&gt;="&amp;TODAY()-30,A1:A2,"&lt;="&amp;TODAY())"#;
+    for (first, renewed) in [
+        (
+            format!("<c r=\"C1\"><f>{last_30_days}</f><v>2</v></c>"),
+            json!([["Data!C1", 2, 0]]),
+        ),
+        (
+            "<c r=\"C1\"><f>IF(YEAR(TODAY())=2024,1,0)</f><v>1</v></c>\
+             <c r=\"D1\"><f>C1+1</f><v>2</v></c>"
+                .to_owned(),
+            json!([["Data!C1", 1, 0], ["Data!D1", 2, 1]]),
+        ),
+        (
+            "<c r=\"C1\" t=\"str\" cm=\"1\"><f t=\"array\" ref=\"C1:D1\">_xlfn.HSTACK(\"Date\",TODAY())</f>\
+             <v>Date</v></c><c r=\"D1\"><v>45444</v></c>"
+                .to_owned(),
+            json!([["Data!C1", "Date", "Date"]]),
+        ),
+        (
+            "<c r=\"C1\" cm=\"1\"><f t=\"array\" ref=\"C1\">_xlfn.SEQUENCE(DAY(TODAY()))</f><v>1</v></c>"
+                .to_owned(),
+            json!([["Data!C1", 1, 1]]),
+        ),
+    ] {
+        let rows = format!(
+            "<row r=\"1\"><c r=\"A1\"><v>45430</v></c>{first}</row>\
+             <row r=\"2\"><c r=\"A2\"><v>45440</v></c></row>"
+        );
+        let book = one_sheet("reads-clock.xlsx", &rows);
+        let sum = json!([{"action": "writeCells", "target": "Data!H1", "values": {"formula": "=SUM(C1:D2)"}}]);
+        let edits = write_edits("reads-clock.json", &sum);
+        let output = new_path("reads-clock-saved.xlsx");
+
+        let (_, report) = run_for_json(&[
+            "edit", &book, "--edits", &edits, "--now", "2026-01-02", "--output", &output,
+        ]);
+
+        let changes = report["results"]["changes"].as_array().unwrap().iter();
+        let of_file: Vec<_> = changes
+            .filter(|change| change["cell"] != "Data!H1")
+            .map(|change| json!([change["cell"], change["saved"], change["calculated"]]))
+            .collect();
+        assert_eq!(json!(of_file), renewed, "{report}");
+        // The date explains the difference.
+        assert_eq!(report["problems"], json!([]), "{report}");
+        let (_, again) = run_for_json(&["recalc", &output, "--now", "2026-01-02"]);
+        assert_eq!(again["changes"], json!([]), "{first}: {again}");
+    }
+}
+
+/// This program gets 2 in B1, so its results for the cells that read B1 are no better.
+#[test]
+fn a_right_result_is_not_replaced_by_one_that_reads_a_doubtful_cell() {
+    let kept = "<c r=\"B1\"><f>1+1</f><v>99</v></c><c r=\"C1\"><f>B1+TODAY()</f><v>46122</v></c>\
+                <c r=\"D1\"><f>B1+RAND()</f><v>99.5</v></c><c r=\"E1\"><f>C1*2</f><v>92244</v></c>";
+    let of_edit = "<c r=\"F1\"><f>B1+A1+TODAY()</f><v>46124</v></c>";
+    let rows = format!("<row r=\"1\"><c r=\"A1\"><v>2</v></c>{kept}{of_edit}</row>");
+    let book = one_sheet("held-back.xlsx", &rows);
+    let edits = write_edits(
+        "held-back.json",
+        &json!([{"action": "writeCells", "target": "Data!A1", "values": 3}]),
+    );
+    let output = new_path("held-back-saved.xlsx");
+
+    let (_, report) = run_for_json(&[
+        "edit",
+        &book,
+        "--edits",
+        &edits,
+        "--now",
+        "2026-01-01",
+        "--output",
+        &output,
+    ]);
+
+    let changed = json!([{"cell": "Data!F1", "formula": "=B1+A1+TODAY()", "saved": 46_124, "calculated": 46_028}]);
+    assert_eq!(report["results"]["changes"], changed, "{report}");
+    assert!(sheet_xml(&output).contains(kept), "{report}");
+    // One warning for the cells that stay, and one for the new result.
+    let problems = report["problems"].as_array().unwrap().iter();
+    let warned: Vec<_> = problems
+        .map(|problem| json!([problem["code"], problem["location"], problem["count"]]))
+        .collect();
+    let code = "saved-result-differs";
+    let expected = json!([[code, "Data!F1", 1], [code, "Data!B1", 4]]);
+    assert_eq!(json!(warned), expected, "{report}");
+}
+
 /// `NOW()` differs from the file at any time, which says nothing about the engine.
 #[test]
 fn a_result_that_no_edit_reaches_stays_and_is_named_when_ours_differs() {
