@@ -15,7 +15,7 @@ const KIND_NUMBER: u8 = 0;
 /// Excel stores 0 and 1.
 const KIND_BOOLEAN: u8 = 1;
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 enum StoredValues {
     /// Not sent yet: every row reads as blank.
     Pending,
@@ -27,7 +27,7 @@ enum StoredValues {
     Arithmetic { base: f64, magnitude: f64 },
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub(crate) struct StoredColumn {
     pub(crate) id: Box<str>,
     boolean: bool,
@@ -70,7 +70,7 @@ fn index_of(id: i32) -> usize {
     usize::try_from(id - FIRST_ID).unwrap_or(usize::MAX)
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub(crate) struct StoredTable {
     pub(crate) id: Box<str>,
     pub(crate) name: Box<str>,

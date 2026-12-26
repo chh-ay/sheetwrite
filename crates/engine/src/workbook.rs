@@ -3,14 +3,15 @@
 mod steps;
 
 use sheetwrite_document::{
-    apply_edits, apply_undo, check_edits, steps_lost, AllowedChange, Change, ChangeRefusal,
-    Direction, Edit, EditOptions, EditResult, OthersChange, Permissions, Problem, StepAfter,
-    UndoList, UndoOptions, UndoStep,
+    apply_edits, apply_restore, apply_undo, check_edits, steps_lost, AllowedChange, Change,
+    ChangeRefusal, Direction, Edit, EditOptions, EditResult, OthersChange, Permissions, Problem,
+    StepAfter, UndoList, UndoOptions, UndoStep,
 };
 
 use crate::shown_numbers::NumberFormatter;
 use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::edits::open_workbook::{MadeEdit, OpenWorkbook};
+use crate::store::edits::restored_version::{KeptLinesOfSheets, RestoredVersion};
 use crate::store::CellStore;
 use steps::{Finished, StepPlace, Steps};
 
@@ -90,6 +91,31 @@ impl Workbook {
     /// Makes again what [`Self::undo`] took back last.
     pub fn redo(&mut self, options: &UndoOptions) -> EditResult {
         self.take_step(Direction::Redo, options)
+    }
+
+    /// Makes the workbook what `version` is, as one edit that can be undone. When something
+    /// differs that can't be brought back yet, or that a lock closes, nothing is changed.
+    pub fn restore(
+        &mut self,
+        version: &Self,
+        kept: &KeptLinesOfSheets,
+        options: &UndoOptions,
+    ) -> EditResult {
+        let older = RestoredVersion {
+            store: &version.store,
+            kept,
+        };
+        // Its spills have their marks from the older version already.
+        let (mut result, made) = self.open(WholeEdit::MadeBefore, |workbook| {
+            apply_restore(&older, workbook, options)
+        });
+        if let Some(MadeEdit { changes, .. }) = made {
+            let finished = Finished::NewStep(UndoStep::new(changes.undo, result.local_revision));
+            let lost = self.steps.take_in(finished, &self.store.object_formulas());
+            result.problems.extend(lost.map(steps_lost));
+        }
+
+        result
     }
 
     /// Whether there is a step to take back. A lock can still refuse it.

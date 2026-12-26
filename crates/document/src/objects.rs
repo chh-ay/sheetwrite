@@ -1,6 +1,7 @@
 mod by_area;
 mod by_name;
 mod by_named_sheet;
+mod difference;
 mod sorted_blocks;
 
 use sheetwrite_base::Area;
@@ -75,7 +76,7 @@ impl Objects {
             .map(|object| &**object)
     }
 
-    /// In the order of their keys.
+    /// In the order of their [`ObjectKey`]s, on which [`Self::changes_to`] relies.
     pub(crate) fn all(&self) -> impl Iterator<Item = (&ObjectScope, &SharedObject)> {
         self.lists
             .iter()

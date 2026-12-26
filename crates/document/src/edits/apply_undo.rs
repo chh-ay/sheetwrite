@@ -201,7 +201,7 @@ fn make_left_of(
 
 /// What the part writes and moves, as an edit reports it. What only comes back beside a move
 /// isn't named.
-fn list_made(
+pub(super) fn list_made(
     allowed: &AllowedUndo,
     workbook: &impl UndoableWorkbook,
     list: &mut PlannedList,
@@ -314,7 +314,7 @@ fn list_moves(
     }
 }
 
-fn reference(cells: &SheetArea, workbook: &impl UndoableWorkbook) -> A1Reference {
+pub(super) fn reference(cells: &SheetArea, workbook: &impl UndoableWorkbook) -> A1Reference {
     let sheet = workbook.sheet_with_id(&cells.sheet_id);
     A1Reference::new(sheet.as_ref().map(|found| found.name.as_str()), cells.area)
 }
