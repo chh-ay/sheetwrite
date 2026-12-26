@@ -1,5 +1,962 @@
 # @sheetwrite/core
 
+## 0.9.0
+
+### Minor Changes
+
+- [#2190](https://github.com/chh-ay/sheetwrite/pull/2190) [`c5cc8fb`](https://github.com/chh-ay/sheetwrite/commit/c5cc8fb42162613cd163a71b2ffbd885eb291860) Thanks [@chh-ay](https://github.com/chh-ay)! - Function Arguments and the argument guide say what each argument means, for all arguments of every built-in function: what it is, the values it takes and what happens when you leave it out. A new optional `description` in `FormulaArgumentMetadata` lets custom functions do the same.
+  
+  - `listFunctions` returns the texts with the built-in functions, and `pairDescription` for the second argument of a pair such as `SUMIFS`'s `criteria_range, criteria`.
+  - For the last argument of `LET`, `MAP` and `SWITCH`, which follows arguments that repeat, both meanings are shown.
+  - Formula help lists the values of `AGGREGATE`'s `function_num`.
+  - The descriptions of `ASC`, `DBCS`, `LENB` and `CELL` no longer promise what these functions don't do.
+
+- [#2381](https://github.com/chh-ay/sheetwrite/pull/2381) [`f522ca7`](https://github.com/chh-ay/sheetwrite/commit/f522ca7d232367a54a63a0139d754d1192e8c058) Thanks [@chh-ay](https://github.com/chh-ay)! - `await createGrid(...)` is the one way to start a grid on a page. It loads the engine by itself.
+  
+  **Breaking:** `createGrid`, `createGridController` of `@sheetwrite/core/adapter` and `createSpreadsheetShell` of `@sheetwrite/core/shell` return promises. Await them. TypeScript shows each place that uses the result.
+  
+  ```ts
+  // Before
+  await initSheetwrite();
+  const grid = createGrid(host, { workbook, data });
+  
+  // After
+  const grid = await createGrid(host, { workbook, data });
+  ```
+  
+  A page that only makes a grid no longer needs `await initSheetwrite()`. It stays for code that uses the engine without a grid, such as stores, CSV, XLSX and formulas.
+  
+  **Breaking:** what `createGrid` threw is now a rejected promise. A `try` around a call without `await` no longer catches it.
+  
+  **Breaking:** `createGridFromSnapshot` and `SnapshotGridOptions` are gone. Pass the document as `snapshot`, in place of `workbook` and `data`:
+  
+  ```ts
+  // Before
+  const grid = createGridFromSnapshot(host, saved, { readOnly: true });
+  
+  // After
+  const grid = await createGrid(host, { snapshot: saved, readOnly: true });
+  ```
+  
+  - `engine: { source, preload, addons }` in the options takes the place of the call before the grid:
+  
+    ```ts
+    // Before
+    await initSheetwrite({ source, engine: { preload: ["finance"] }, addons: [chartsAddon()] });
+    const grid = createGrid(host, { workbook });
+  
+    // After
+    const grid = await createGrid(host, {
+      workbook,
+      engine: { source, preload: ["finance"], addons: [chartsAddon()] },
+    });
+    ```
+  
+  - `signal: AbortSignal` gives up a start, for example when a view goes away while the engine loads. No grid is made, and the promise rejects with the signal's reason.
+  - New types: `CreateGridOptions`, `GridSettings` (the settings without `workbook` and `data`) and `GridStartOptions`.
+  
+  **Breaking:** `initSheetwrite` takes the same options as `engine`, so `preload` is no longer nested. `EngineOptions` is the type for both, and `InitSheetwriteOptions` is gone:
+  
+  ```ts
+  // Before
+  await initSheetwrite({ engine: { preload: ["finance"] }, addons: [chartsAddon()] });
+  
+  // After
+  await initSheetwrite({ preload: ["finance"], addons: [chartsAddon()] });
+  ```
+  
+  **What happens before you listen can be read at any time.** `grid.getLoadProblems()` returns what loading the data found, such as texts that don't fit a number column. `grid.isLoading()` tells whether the rows shown wait for their data source. Before, only the events `data-problem` and `loading-change` told this, and they can come before `await createGrid(...)` gives you the grid. When the worker renderer can't be used, the console now says why.
+
+- [#2291](https://github.com/chh-ay/sheetwrite/pull/2291) [`54c03cc`](https://github.com/chh-ay/sheetwrite/commit/54c03cc8c8059c05abf16b54cbc6dc81d404d892) Thanks [@chh-ay](https://github.com/chh-ay)! - A cell of an XLSX file no longer takes the fill, font, borders, number format or alignment of its column when its own format has none, as in Excel. Black text on a cell without a fill, for example, was unreadable in a column with a black fill, and was saved like that.
+  
+  The export warns when it writes a typed `#GETTING_DATA` as `#N/A`, because an XLSX file can't hold that error.
+
+- [#2278](https://github.com/chh-ay/sheetwrite/pull/2278) [`e850ab4`](https://github.com/chh-ay/sheetwrite/commit/e850ab42f217648ed01037b05ff9a6d0741687f9) Thanks [@chh-ay](https://github.com/chh-ay)! - A cell past a sheet's last row or column is empty for formulas, as in Excel, no longer `#REF!`. A sheet opened from an Excel file ends at its last filled row, so formulas that look further down failed: with 8 filled rows, `=A20`, `=A5+A20`, `=SUM(A15:A20)`, `=INDEX(A1:A20,15)` and `=IF(A20="","empty",A20)` were all `#REF!`. They now give 0, the value of A5, 0, 0 and `empty`, and follow when the sheet grows and the cells get values.
+  
+  This holds for names, other sheets, `OFFSET` and `INDIRECT` as well. A reference past Excel's own edge (row 1,048,576, column `XFD`) stays `#REF!`, and so does one to a deleted sheet, row or column. A reference past the saved cells of a linked workbook also stays `#REF!`, because nobody knows what is there.
+  
+  **Upgrading:** if your app has sheets of a fixed size and relied on `#REF!` to notice a formula that points outside them, compare the reference with the sheet's `rowCount` and its columns instead.
+
+- [#2314](https://github.com/chh-ay/sheetwrite/pull/2314) [`fa88c91`](https://github.com/chh-ay/sheetwrite/commit/fa88c91e307824950967c0fb817d0660ce635a3e) Thanks [@chh-ay](https://github.com/chh-ay)! - The number format alone decides how a cell reads what is typed, as in Excel. Before, a column's `type` decided too, and the two could disagree: a `text` column was General for Excel, and a `date` column without a format showed plain numbers.
+  
+  - A cell or column in the Text format `@` keeps `007` as text, typed or pasted as plain text. It opens in the editor as `007`, without an apostrophe.
+  - Plain text from another app lands as if typed: each cell keeps its own font, fill and number format. Before, the paste cleared them. One difference from typing and from Excel stays: a formula from another app is stored as text and never runs.
+  - A typed percentage, amount or date gets its format in every General cell.
+  - An XLSX file keeps a column's number format when one of its cells has another one. Before, the column lost it, and its empty cells became General.
+  - A column's filter menu offers Text, Number or Date Filters by the rule we recorded in Excel: the kind with the most cells wins. Before, a value in many cells counted once, TRUE and FALSE counted as text, and so did errors.
+  
+  **Breaking:** a column has no `type`, and the type `CellFormat` is gone. A column that still has one is refused with a message that says what to use. Workbooks and XLSX files that 0.8 saved are converted when they're opened: a `text` column gets the format `@` and a `date` column `m/d/yyyy`, if they had none. A `text` column with another format, such as `0.00`, now reads `007` as a number.
+  
+  ```ts
+  // Before
+  columns: [
+    { key: "code", header: "Code", width: 80, type: "text" },
+    { key: "day", header: "Day", width: 100, type: "date" },
+  ]
+  data: { rowCount: 1, columns: { code: ["007"], day: ["2026-01-15"] } }
+  // After
+  columns: [
+    { key: "code", header: "Code", width: 80, numberFormat: "@" },
+    { key: "day", header: "Day", width: 100, numberFormat: "m/d/yyyy" },
+  ]
+  data: { rowCount: 1, columns: { code: ["007"], day: ["2026-01-15"] }, columnTypes: { day: "date" } }
+  ```
+  
+  - **Texts that are numbers or dates:** `columnTypes` of the data or the `DataSource` names their columns, as `"number"` or `"date"`. A column of numbers doesn't need it. Any other word is refused with a message.
+  - **The simple columns of the framework adapters** keep `type`, as `"number"`, `"date"` or `"text"`. Use `"number"` with a `numberFormat` instead of `"currency"`, and leave `"general"` out.
+  - **`parseCellEntry(text, numberFormat, locale)`** no longer takes a type, and `getCellInput()` returns the cell's `numberFormat` in place of `format`.
+  - **`store.loadPage(sheet, page, protect, columnTypes)`** takes the page as one value, `{ start, columns, rows }`, the same one a `DataSource` returns.
+  - **On a phone,** the editor always opens the full keyboard, since any cell can take a formula. It showed the number pad in `number` and `currency` columns.
+
+- [#2190](https://github.com/chh-ay/sheetwrite/pull/2190) [`c5cc8fb`](https://github.com/chh-ay/sheetwrite/commit/c5cc8fb42162613cd163a71b2ffbd885eb291860) Thanks [@chh-ay](https://github.com/chh-ay)! - CSV and TSV files open as workbooks and are written as streams, through the engine:
+  
+  - `openCsv(source, options?)` reads a file, bytes, a stream or text into a new workbook with one sheet, which `await createGrid(container, { workbook })` shows. It finds the delimiter (comma, semicolon, tab, pipe or a `sep=` line) and the encoding (UTF-8, UTF-16 or Windows-1252), and gives each column its type. Identifiers such as `00123` and numbers of 16 digits or more stay text, and so does `3,14159` in a file read as `en-US`; `fieldConversion: "likeExcel"` reads a file as Excel opens it.
+  - `problems` lists everything that was guessed or did not fit, each with its cell: a guessed delimiter, bytes that are no character, a quote that never closes, rows of unequal length, fields that do not have their column's type.
+  - `previewCsv(source, options?)` returns the delimiter, encoding, column types and first rows, and imports nothing.
+  - `exportCsv(workbook, options?)` writes a sheet, its view or a range as a stream or as text, with any delimiter, line end and encoding. It writes exact values, the text the cells show, or formulas.
+  - `createGrid` accepts a workbook that already exists as `workbook`. The grid does not dispose it.
+  
+  **Breaking:** `fromCsv`, `parseCsv`, `toCsv`, `toCsvStream`, `toTsv`, `toTsvStream` and the `DelimitedText…` types and errors are gone.
+  
+  - `fromCsv(text, columns)` becomes `openCsv(text, { columnRules: ["text", "number"] })`. The first line is now the sheet's first row, not the column names.
+  - `toCsv(sheet, store)` becomes `exportCsv(store, { sheet: sheet.id }).readAllText()`, and `toTsv(range, store)` becomes `exportCsv(store, { scope: { range }, delimiter: "\t" }).readAllText()`. `toCsvStream` and `toTsvStream` become `.stream`. For the column names in the first row, pass them as `headerRow`.
+  - **Changed default:** text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is written exactly as it is; 0.8.1 put a `'` before it. `exportCsv(store, { prefixFormulaLikeText: true })` brings that back. Use it when the file holds text typed by people you don't trust and will be opened in a spreadsheet app. The report's `problems` counts the texts that start with `=`, `+`, `-` or `@` either way, and names the first ten.
+  - **Changed default:** copied cells follow the same rule. Text such as `=1+1` reaches other apps exactly as it is, without the `'` that 0.8.1 put before it. To get the `'`, use `exportCsv(store, { scope: { range }, delimiter: "\t", prefixFormulaLikeText: true })`.
+  - Pasted text from elsewhere that reads as a formula, such as `=SUM(A1)`, is stored as exactly that text and still never runs; 0.8.1 stored it with a `'` before it.
+  - `grid.exportCsv(filename)` becomes `grid.downloadCsv(filename)` and returns a promise with what it wrote. The action `exportCsv` of `grid.actions`, context menus and toolbars becomes `downloadCsv` too.
+  - A file past a limit fails with a `SheetwriteError` whose `code` is `resource-limit`; `context` names the limit and the cell. The error codes that start with `delimited-` are gone.
+
+- [#2161](https://github.com/chh-ay/sheetwrite/pull/2161) [`d844ff5`](https://github.com/chh-ay/sheetwrite/commit/d844ff5d8cceafc5636c0b1a7bf02bff04802837) Thanks [@chh-ay](https://github.com/chh-ay)! - The grid asks again for rows whose `getRows` request failed: after 1, 2, 4, 8 and 16 seconds, as long as it still needs them. Before, rows could stay empty after a short outage until something repainted the grid, and a failing server got new requests on every repaint, such as each move of the selection.
+  
+  - `datasource-error` has a new field `retryInMs`: the pause before the next try, or `null` when the grid does not ask again by itself. The event fires for each failed try.
+  - `grid.refresh()` asks at once for all failed rows, for example from a "Try again" button.
+  - An error with `retryable: false` is never tried again. Set `retry: false` on the datasource when `getRows` has its own retries.
+  - `loading-change` keeps `waiting: true` while a next try is planned.
+  - The new exported type `DataSourceErrorEvent` describes the event.
+
+- [#2190](https://github.com/chh-ay/sheetwrite/pull/2190) [`c5cc8fb`](https://github.com/chh-ay/sheetwrite/commit/c5cc8fb42162613cd163a71b2ffbd885eb291860) Thanks [@chh-ay](https://github.com/chh-ay)! - The date picker can show week numbers: `datePicker: { weekNumbers: "iso" }`, or `"locale"` for the way the column's locale counts. They are off by default.
+  
+  The framework components compare the settings of `datePicker` and `rowSelection` by their fields. Settings written inline, such as `rowSelection={{ selectAll: "all" }}`, made a new grid on every render before.
+
+- [#2230](https://github.com/chh-ay/sheetwrite/pull/2230) [`0358ba6`](https://github.com/chh-ay/sheetwrite/commit/0358ba65db51f2b4e588a0c76771de9380bd8ebc) Thanks [@chh-ay](https://github.com/chh-ay)! - Rows and columns can be dragged to another place. Select whole rows or columns and drag the six dots on their header; a line shows where they land, and the drop is one undo step. The cell menu has Move Up, Move Down, Move Left and Move Right for the same, and Alt+Shift+Up and Alt+Shift+Down move rows. In code, call `grid.actions.moveRowUp()`, `moveRowDown()`, `moveColumnLeft()` or `moveColumnRight()`.
+
+- [#2207](https://github.com/chh-ay/sheetwrite/pull/2207) [`440d060`](https://github.com/chh-ay/sheetwrite/commit/440d060b2568e80f2ad1308ccb3ac5bf78df869f) Thanks [@chh-ay](https://github.com/chh-ay)! - - **Undo after someone else moved, inserted or deleted lines:** undoing your own moved rows, columns or cells could move the wrong ones and write over others without a message. Each step now follows the other person's edits. Where no exact place is left, for example because both moved the same rows, that step and the ones before it are given up, and the message says so.
+  - **Inserting cells above the sheet's last row** could push a name, note, rule or format past it, and the document could no longer be saved. As in Excel, a range now ends at the sheet's edge, a name that is pushed off reads `#REF!`, and a rule or format goes. A note, link or merged cell that would leave the sheet refuses the edit. The same goes for the last column.
+  - **Changed result: a range whose edge is a moved row or column.** When row 4 moves below row 6, `=SUM(A1:A4)` now becomes `=SUM(A1:A6)`, as in Excel; before, it became `=SUM(A1:A3)`. Formulas, names, print areas and chart series follow this rule.
+
+- [#2119](https://github.com/chh-ay/sheetwrite/pull/2119) [`e516cab`](https://github.com/chh-ay/sheetwrite/commit/e516cab917b2eeeacf1aa743e94d8d7e7047e62d) Thanks [@chh-ay](https://github.com/chh-ay)! - Undo no longer replaces your server's values with blanks. An edit over cells
+  that `getRows` had not delivered yet was accepted, and undoing it wrote a blank,
+  or the text `#GETTING_DATA`, into those cells and sent it on. The grid now
+  refuses such an edit and says why beside the cell: typing, pasting, filling,
+  clearing, formatting, merging, moving and sorting, in dense and paged storage.
+  Sorting a range with `permuteRows` in a paged sheet no longer blanks rows that
+  are not loaded, and copying a cell that is still loading no longer puts
+  `#GETTING_DATA` on the clipboard.
+  
+  Undo of an edit over a typed error value, such as `#N/A`, brings back the error
+  instead of its text, so `ISNA` of the cell is true again.
+  
+  Deleting a sheet whose cells are not all loaded clears the undo history, as
+  deleting a sheet does in Excel.
+  
+  **Breaking:**
+  
+  - Before: `applyTransaction` answered `{ status: "noop", reason: "incomplete-data" }`.
+    After: `{ status: "rejected", issues: [{ kind: "incomplete-data", ranges, message, … }] }`.
+    Load `ranges`, then apply the transaction again.
+  - `CellChange.oldValue` is `null` for a cell that was not loaded before the change.
+  - `store.canApplyLocally` is gone; apply the transaction and read its result.
+  - `store.captureRangeHistory` throws `IncompleteDataError` when the range holds
+    cells that are not loaded.
+
+- [#2291](https://github.com/chh-ay/sheetwrite/pull/2291) [`54c03cc`](https://github.com/chh-ay/sheetwrite/commit/54c03cc8c8059c05abf16b54cbc6dc81d404d892) Thanks [@chh-ay](https://github.com/chh-ay)! - **Upgrading? Add one line to pages that start with a sheet.** The engine is larger than in 0.8.1. Without the line, the first visit shows its values about 0.2 seconds later than with 0.8.1; with it, about 0.1 seconds sooner (measured on "Fast 4G" with a slow processor). The line lets the engine download beside your JavaScript instead of after it. With Vite, also for React, Vue and Svelte, it is the new plugin:
+  
+  ```ts
+  import { sheetwrite } from "@sheetwrite/core/vite";
+  
+  export default defineConfig({ plugins: [sheetwrite()] });
+  ```
+  
+  In Next.js, put the script into the page:
+  
+  ```tsx
+  import { engineDownloadScript } from "@sheetwrite/core/engine-download";
+  
+  const engine = new URL("@sheetwrite/wasm/engine.wasm", import.meta.url);
+  
+  <script dangerouslySetInnerHTML={{ __html: engineDownloadScript(engine) }} />;
+  ```
+  
+  For webpack, Bun, esbuild and other setups, the docs have the line to copy. All of them work with a strict Content Security Policy. In development, a page that could use this says so once in the console. See [Make the first load faster](https://www.sheetwrite.dev/docs/start/first-load/).
+
+- [#2399](https://github.com/chh-ay/sheetwrite/pull/2399) [`a70e242`](https://github.com/chh-ay/sheetwrite/commit/a70e242f48702a657085d67d8c4bad657253f570) Thanks [@chh-ay](https://github.com/chh-ay)! - `engineMemoryBytes()` gives the memory that the engine has reserved, in bytes. All grids of a page share it. It isn't the size of a workbook, and it never falls by itself, only after `releaseEngineMemory()`.
+  
+  **Breaking:** the report that split this memory into 18 parts is gone: `grid.getRuntimeResourceSnapshot()`, the store's method of the same name, `resetRuntimeResourceAccounting()` and `withResourceOperation()`.
+  
+  ```ts
+  // Before
+  const report = await grid.getRuntimeResourceSnapshot("scroll", "settled");
+  const bytes = report.wasm.wasmCommittedBytes;
+  
+  // After
+  import { engineMemoryBytes } from "@sheetwrite/core";
+  const bytes = engineMemoryBytes();
+  ```
+  
+  What else was in the report:
+  
+  - **The browser's own figures** (`report.runtime`): read `performance.memory`, or `process.memoryUsage()` in Node and Bun.
+  - **The pages that a data source keeps:** `store.getPagedStats(sheet)`, as before.
+  - **The size of each part, the texts and tiles that a grid caches, and the counts of calls into the engine:** gone, without a replacement.
+  
+  These exports of `@sheetwrite/core` go with it: `assertRuntimeResourceSnapshot`, `createRuntimeResourceSnapshot`, `decodeStoreMemoryStats`, `diffRuntimeResourcePhases`, `emptyStoreMemoryStats`, `observeRuntimeMemory`, `RUNTIME_RESOURCE_SCHEMA_VERSION`, `STORE_MEMORY_HASH_ESTIMATE_VERSION`, `STORE_MEMORY_PROTOCOL_VERSION`, `WASM_MEMORY_OWNERS` and their types. `VisibleWindowView` loses `ffiBoundaryCalls`, `ffiInputBytes` and `ffiLargestTransferBytes`, and `SheetwriteErrorOperation` loses `"resource-diagnostics"`. In `@sheetwrite/wasm`, `CellStore` loses `memoryStats()` and `wasmCommittedBytes()`; read `getMemory().buffer.byteLength`.
+
+- [#2222](https://github.com/chh-ay/sheetwrite/pull/2222) [`fb4b415`](https://github.com/chh-ay/sheetwrite/commit/fb4b415484dd3ed4bbecdb969e6f7f3ff15a126b) Thanks [@chh-ay](https://github.com/chh-ay)! - More everyday formulas give Excel's result:
+  
+  - `COUNT` counts numbers typed as text and logical values in the call: `=COUNT("5",TRUE)` is 2.
+  - `TIME` and `DATE` take negative parts, and `HOUR`, `MINUTE` and `SECOND` round to the nearest second.
+  - `XLOOKUP` and `XMATCH` take match mode 3, a regular expression. `MATCH` reads only the sign of its match type, and modes given as a fraction round down.
+  - `LAMBDA` takes optional parameters in brackets: `=LAMBDA(a,[b],IF(ISOMITTED(b),a,a+b))(1)`. XLSX files keep them.
+  - `TEXTJOIN` takes turns with several delimiters, `REGEXEXTRACT` puts all matches in one row instead of a column, and `INDEX` gives a whole row of a calculated table with one index.
+  - `LARGE` and `AGGREGATE` 14 round a fraction up. The field number of `DSUM` and its relatives can be a fraction or `TRUE`.
+  - `FREQUENCY` ignores bins that are no numbers, `XIRR` takes dates before the first one and any first guess, and `FACTDOUBLE(-1)` is 1.
+  - `NEGBINOM.DIST` with a probability of 0 or 1 is `#NUM!`, `SUMX2MY2` and its relatives without a pair of numbers are `#DIV/0!`, `SHEETS` of a value is `#N/A`, `BYROW` without a `LAMBDA` is `#CALC!`, and `TYPE` of a `LAMBDA` is 128.
+
+- [#2405](https://github.com/chh-ay/sheetwrite/pull/2405) [`f21ddc1`](https://github.com/chh-ay/sheetwrite/commit/f21ddc19f2a0c4a3d12584f777fb9fb6ea19a334) Thanks [@chh-ay](https://github.com/chh-ay)! - Saving a workbook keeps Excel's data model as Excel wrote it until somebody changes the data model itself. Before, a note, a wider column or a changed number on a sheet with one of its tables removed the data model from the saved file, and a table that was added to the data model without a query lost it with every save.
+  
+  The data model also stays when a table that it loaded is renamed or deleted, as in Excel. Only if a pivot of the grid reads the deleted table, the model can't stay, and the grid asks before it writes the file. Pivots over the data model stay pivots, too, and refresh from Excel's own model, with the names that their summaries have there. Moving, renaming, restyling or removing such a pivot, or inserting a row above it, leaves the data model alone; only a pivot that needs a new column or summary changes it. Without a data model, the saved file has no connection to one any more; Excel refused such files. Whenever the saved file doesn't have Excel's data model as Excel wrote it, for example after a new measure, the warning says so in a plain sentence with `lost`, and `Grid.confirmXlsxExport` asks before the file is written. Such a warning also arrives when there are more than 64 others. The same holds for a table that Excel can't refresh from its query any more, and for a pivot over the data model that can only be saved as cells.
+  
+  A measure with two minus signs in a row, such as `=SUM(Orders[Amount])--1`, isn't written to Excel's data model any more: Excel reads everything after them as a comment, and the result was wrong. A warning names the measure.
+  
+  **Breaking:** `XlsxSourceDataModel` no longer has `sheets`, because changed cells don't matter any more, and it has `pivots`, the PivotTables over the data model that the opened file held, and `needs`, the columns and summaries that they needed. `XlsxSourceDefinedName` and `XlsxSourceModelTable` have the optional `worksheetTable`, the worksheet table that a hidden name or a table of the model stands for, and `XlsxSourceModelTable` also its name at import, `worksheetTableName`.
+
+- [#2140](https://github.com/chh-ay/sheetwrite/pull/2140) [`e08690a`](https://github.com/chh-ay/sheetwrite/commit/e08690a22923d31b7c2b4acbdd1bcb1cddb85cc0) Thanks [@chh-ay](https://github.com/chh-ay)! - The formula bar has Excel's Cancel, Enter and Insert Function buttons. Cancel drops the edit and Enter stores it without leaving the cell, for an edit in the cell or in the bar, so a phone without an Escape key can cancel an edit. Insert Function starts a formula and lists the functions. The name box has an arrow that lists the workbook's names and tables and goes to the one you choose.
+  
+  The arrow at the end of the bar, or Ctrl+Shift+U, expands it to several lines, so a long formula shows whole. The function list always shows whole rows, and on a phone it no longer repeats the highlighted function's description above the list.
+  
+  Pressing the Enter key in the formula bar now moves to the next cell, as in Excel; it stayed on the cell before.
+  
+  The name box now has the role `combobox`, because it has a list. If your tests find it with `getByRole("textbox")`, look for `"combobox"` instead.
+  
+  If you place the row yourself with `createNameBox` and `createFormulaBar`, the buttons and the arrow come with them; remove your own "fx" label. The text fields are now `piece.field`, and `piece.element` is the box around the field and its buttons:
+  
+  ```ts
+  const formulaBar = createFormulaBar(row, grid);
+  formulaBar.field.placeholder = "Select a cell"; // was formulaBar.element
+  ```
+
+- [#2217](https://github.com/chh-ay/sheetwrite/pull/2217) [`c837dfc`](https://github.com/chh-ay/sheetwrite/commit/c837dfcbe83e7e58eaeecf6961b0c38d3f96d853) Thanks [@chh-ay](https://github.com/chh-ay)! - The grid shows numbers and dates with the same rules as `TEXT`, Find and CSV files, and more number formats look as they do in Excel:
+  
+  - A format without a digit before the point shows the whole part: 2.5 in `.0` is `2.5`. It was `.5`.
+  - Excel's Long Date shows `January 1`, not `January 01`. `[$-F800]` and `[$-F400]` show the long date and the long time of the column's `numberLocale`.
+  - With three sections and a condition in the first, the second takes the negative numbers and the third the rest.
+  - A General number in a narrow column shortens as in Excel, which counts characters instead of measuring them. A small number shows in full when it fits: `0.00001`.
+  - A percentage such as `1999%` reads as 19.99 exactly, in cells of a CSV file, in `VALUE` and in conditions.
+  - A new number format or `numberLocale` of a column shows at once, not only after the next change of the layout.
+  
+  **Breaking:** `formatNumber`, and `renderChartSvg` of `@sheetwrite/charts/svg`, need a loaded engine. Call `await initSheetwrite()` once before you use them; until then they throw an error that says so. The React, Vue and Svelte components load the engine when they mount.
+  
+  ```ts
+  import { renderChartSvg } from "@sheetwrite/charts/svg";
+  import { formatNumber, initSheetwrite } from "@sheetwrite/core";
+  
+  await initSheetwrite(); // new: once, before the first call
+  formatNumber(1234.5, "#,##0.00");
+  renderChartSvg(view, { width: 320, height: 200 });
+  ```
+  
+  **Breaking:** `¤` in a number format shows as `¤`, as in Excel. It showed `$`. Write the currency sign you want, such as `[$€-407]`.
+
+- [#2400](https://github.com/chh-ay/sheetwrite/pull/2400) [`d80761c`](https://github.com/chh-ay/sheetwrite/commit/d80761cb3308406486de74d40bdc1027286f6fcf) Thanks [@chh-ay](https://github.com/chh-ay)! - When the engine stops after an internal mistake, an editable grid now starts a new one and goes on. Every finished change is there, saved or not, and a message shows the one that isn't, with a button to copy its text. Undo starts anew. Before, the grid could look alive while it took no more edits, and everything since the last save was lost.
+  
+  - `engine-failed` also tells which change was being made (`change`). After `preventDefault()` the grid doesn't restart and shows no message.
+  - `engine-restarted` is new and comes after every restart. Its `notMade` gives the finished changes that the new workbook doesn't have, when one of them can't be made again.
+  - An editable grid loads `families/memory.wasm` about a second after its start. If your app serves the engine's files by name, serve this one too.
+  - If your app destroys the grid and creates another one in `engine-failed`, call `event.preventDefault()` there.
+
+- [#2164](https://github.com/chh-ay/sheetwrite/pull/2164) [`abab42b`](https://github.com/chh-ay/sheetwrite/commit/abab42b4558b9083e032dd581a3b63b16b71660a) Thanks [@chh-ay](https://github.com/chh-ay)! - Growing a sheet at its end no longer changes formulas. `=SUM(A1:A100)` on a sheet of 30 rows became `=SUM(A1:A110)` when a paste, a pivot table, a query or `insertRows(30, 10)` added 10 rows below the last one; it now stays as written, also after undo and after restoring an older version.
+  
+  The operations `addRows`, `removeRows`, `addColumns` and `removeColumns` have a new option `atEnd: true` for this. Without it, references follow as before. With it:
+  
+  - An operation that isn't at the sheet's end is refused.
+  - Rows or columns that hold data aren't taken away. So undoing "add rows" is refused, with the address of the cell, while someone else's data is in the last rows. Before, that data was deleted.
+  
+  `@sheetwrite/wasm` has `resizeRows` and `resizeColumns`.
+
+- [#2246](https://github.com/chh-ay/sheetwrite/pull/2246) [`a3d3022`](https://github.com/chh-ay/sheetwrite/commit/a3d3022728eb372b715e8155d282ccf9e1d27f84) Thanks [@chh-ay](https://github.com/chh-ay)! - Texts in your data (`data`, or the pages of a data source) are read by the engine, with the rules of typed CSV columns. An amount such as `59,00` no longer turns into 5,900.
+  
+  In a `number`, `currency` or `date` column:
+  
+  | Text | Column | Before | Now |
+  |---|---|---|---|
+  | `59,00` | `currency` | 5,900 | text |
+  | `£5` | `currency` | 5 | text |
+  | `25/12/2026` | `date` | 25 December 2026 | text |
+  | `1899-04-28` | `date` | -247 | text, as Excel has no dates before 1900 |
+  | `1,234.50` | `number` | text | 1,234.5 |
+  | `12%` | `number` | text | 0.12 |
+  | `0x10` | `number` | 16 | text |
+  
+  Texts are read as US English, whatever the column's `numberLocale`, because data from a server doesn't change with the reader. Pass numbers, `1234.5`, `2026-12-25` or `2026-12-25T09:30:00`; these read as before. An amount with a currency sign, commas or parentheses keeps 15 digits, as Excel does; a plain number keeps all.
+  
+  A text that doesn't fit its column stays text and is reported once for the column, with an example and the cells: in the new grid event `data-problem` (`onDataProblem` in React and Svelte, `data-problem` in Vue), in the new store option `onDataProblem`, and as a console warning.
+  
+  - AutoComplete also completes a text such as `£5`, which is now a text.
+  - The Data Validation dialog takes the numbers, dates and times that a cell takes, such as `10%` or `15-Jan-2026`.
+  - A cell typed as ` '59` keeps its apostrophe, as in Excel.
+  
+  **Breaking:** `parseDateInput` is gone. Use the reader that cells use, after `await initSheetwrite()`:
+  
+  ```ts
+  // before
+  const serial = parseDateInput("2026-05-04");
+  
+  // after
+  const { value } = parseCellEntry("2026-05-04", "date");
+  ```
+
+- [#2222](https://github.com/chh-ay/sheetwrite/pull/2222) [`fb4b415`](https://github.com/chh-ay/sheetwrite/commit/fb4b415484dd3ed4bbecdb969e6f7f3ff15a126b) Thanks [@chh-ay](https://github.com/chh-ay)! - Your own functions work on a site whose Content Security Policy allows `connect-src 'self'` only. The engine code that registers them was a small module of its own. Vite could put it into the JavaScript as a `data:` URL, which such a policy blocks, and `initSheetwrite` failed. It is now part of the main module.
+  
+  **Breaking:** the engine family `functions` is gone. If your add-on lists it, remove it: `engineFamilies: ["functions"]` becomes no `engineFamilies` at all. Apps that use `functionsAddon` change nothing. An unknown family name now gives an error that names it.
+
+- [#2214](https://github.com/chh-ay/sheetwrite/pull/2214) [`d4ab4ed`](https://github.com/chh-ay/sheetwrite/commit/d4ab4ed30996b361d33e6a3186965e1b003d1de1) Thanks [@chh-ay](https://github.com/chh-ay)! - **File › Import CSV** opens a CSV, TSV or text file in the grid. A window shows the first rows with each column's type and lets the user correct the encoding, the delimiter, the type detection and the language of the numbers and dates. `grid.actions.importCsv()` and the toolbar action `importCsv` run the same command.
+  
+  - Import CSV and Import XLSX ask before a file replaces a workbook that holds something, and offer to export it first. Import XLSX replaced it without a question.
+  - `openCsv(source, { rowsPastLimit: "leaveOut" })` opens the first rows of a file with more rows than `limits.maxRows`, and reports a problem `rows-left-out`.
+  - A file with zero bytes reports a problem `binary-data`: it is probably no text file.
+  - When a file passes `limits.maxCells`, the error's `context` says in `rowsThatFit` how many of its first rows can be opened.
+  - The ribbon's **File** tab now shows without the XLSX add-on too.
+
+- [#2214](https://github.com/chh-ay/sheetwrite/pull/2214) [`d4ab4ed`](https://github.com/chh-ay/sheetwrite/commit/d4ab4ed30996b361d33e6a3186965e1b003d1de1) Thanks [@chh-ay](https://github.com/chh-ay)! - `grid.importWorkbook` keeps the grid's custom functions. After an import, every formula that called one showed `#NAME?`, in the imported workbook and in new cells.
+  
+  It also takes a filled `SheetwriteStore`, so a CSV file opens in a grid that is already on the page: `grid.importWorkbook(async (signal) => (await openCsv(file, { signal })).workbook)`. The store belongs to the grid from then on. An import that is refused reports the operation `workbook-import` instead of `xlsx-import`.
+  
+  Dialogs open centred in the window, and large ones no longer reach past the edge of a phone's screen.
+
+- [#2168](https://github.com/chh-ay/sheetwrite/pull/2168) [`eea6b74`](https://github.com/chh-ay/sheetwrite/commit/eea6b744051cbbcccd89808ae4a31961f0db1419) Thanks [@chh-ay](https://github.com/chh-ay)! - Insert Function asks for a function and then for its arguments, as Excel's two dialogs do. The _fx_ button, the ribbon's Formulas tab, Shift+F3 and `grid.actions.insertFunction()` open it.
+  
+  - The dialog finds a function by its name, by what it does ("rounds a number") or by category, and lists your custom functions too.
+  - **Function Arguments** is a side panel, so the sheet stays usable: click or drag over cells to fill the argument you are in. It shows each argument's value and the formula's result. On a phone, **Select cells** uncovers the sheet.
+  
+  Every built-in function now has a sentence that says what it does. Formula help, Explain Formula and `listFunctions` showed only its group before ("Math and trigonometry function."); the group is in the new `category` field of `FormulaFunctionMetadata`, which custom functions can set as well.
+  
+  Formulas › Insert Function was a menu of custom functions, shown only in a grid that has some. It is now always there and opens the dialog.
+
+- [#2290](https://github.com/chh-ay/sheetwrite/pull/2290) [`764e594`](https://github.com/chh-ay/sheetwrite/commit/764e5943c4575830ffc96d07efc402f53344f2b5) Thanks [@chh-ay](https://github.com/chh-ay)! - **Workbooks with many large, mostly empty sheets open now, and take far less memory.** Until now empty cells counted toward the size limit, so 50 sheets with only a few filled cells each could be refused.
+  
+  **Breaking:** one limit replaces three. `maxFilledCells` (25,000,000 by default and at most) counts the cells of the whole workbook that have content or a format of their own. `maxDenseCells`, `maxLocalPagedCells` and `maxLogicalCellsPerSheet` are gone from `SnapshotResourceLimits`.
+  
+  - If you lowered `maxDenseCells` or `maxLocalPagedCells` to bound memory for untrusted files, set `maxFilledCells` instead.
+  - An edit that would fill too many cells is rejected with a `resource-limit` issue whose resource is `filled-cells`. It replaces `sheet-cells` and `local-paged-cells`.
+  - Another user's edit is never refused for this limit.
+  - In `@sheetwrite/wasm`, `CellStore.setStorageLimits` and `isLocalPaged` are gone. The engine chooses how it stores a sheet, and `storedCells()` counts the filled cells.
+
+- [#2270](https://github.com/chh-ay/sheetwrite/pull/2270) [`7f3b1b8`](https://github.com/chh-ay/sheetwrite/commit/7f3b1b84981c23bda039ce2f43d13e35ec35792c) Thanks [@chh-ay](https://github.com/chh-ay)! - Functions that load on demand cope better with a bad connection.
+  
+  - Each engine family installs as soon as it arrives. One that fails or is slow no longer keeps the others' formulas at `#GETTING_DATA`.
+  - A family that fails is tried again after 1, 2, 4 and 8 seconds, then when the browser is back online and at the next edit. Before, each painted frame could ask for it again.
+  - The new grid event `engine-family-error` tells your app once per outage, with the families and the cause. The waiting cells then show the text `#GETTING_DATA` instead of the loading bar.
+  - In `@sheetwrite/wasm`, `families.loadPending` takes `{ names, retry }`, and `families.onFailure` and `families.hasFailed` are new.
+
+- [#2190](https://github.com/chh-ay/sheetwrite/pull/2190) [`c5cc8fb`](https://github.com/chh-ay/sheetwrite/commit/c5cc8fb42162613cd163a71b2ffbd885eb291860) Thanks [@chh-ay](https://github.com/chh-ay)! - The name box has Excel's three dots after it, which change its width by dragging or with the arrow keys. The width stays until the page closes. A touch screen has no dots.
+  
+  The dots sit in the gap between the name box and the next element of its row. If you place the two pieces yourself, leave at least 8 px between them, and count one more Tab stop after the name box.
+
+- [#2196](https://github.com/chh-ay/sheetwrite/pull/2196) [`7162df6`](https://github.com/chh-ay/sheetwrite/commit/7162df6808ef0ccb415a87eeed1b754627d3f175) Thanks [@chh-ay](https://github.com/chh-ay)! - Notes, links, merged cells and protected ranges always follow their cells, and undo puts them back exactly, also after someone else has inserted, deleted or moved rows and columns. Before, undoing a deleted note could put it on another row.
+  
+  **What you have to change:**
+  
+  - `ProtectedRange` and `CellHyperlink` have `ranges`, a list, in place of `range`. Write `ranges: [range]`. When a part of the cells moves away, one protected range or link keeps several areas.
+  - `CellHyperlink` has no `style`. Format the cells of the link instead; without a format of their own they look like a link, as before.
+  - The target of a link keeps its address when rows, columns or cells are inserted, deleted or moved, as in Excel. It used to follow its cells. The link itself still moves with its own cell. A link whose target ends up past the sheet's last row or column stays, but can't be followed.
+  - A link to a sheet that is removed stays, with `target: { kind: "broken" }`. It used to disappear.
+  - Lists of links and protected ranges are in the order of their IDs.
+  
+  A merge that loses all its cells but one goes away, as in Excel.
+  
+  **Old workbooks still open when they have more than today's limits allow.** This is what happens to it:
+  
+  - **Left out, because it shows nothing:** a merge of one cell, and an empty note.
+  - **Kept as it is:** a sheet name that Excel wouldn't take, a sheet id of any length, a note of more than 32,767 characters, and a label or `permissionKey` of more than 255 characters or with a line break. Only a new edit with such a text is refused.
+  - **Changed:** half of a character, such as a cut-off emoji, becomes `�`. A link or protected range with one `range` gets `ranges`, and a link loses its own `style`: it looks like a link again, unless its cells have a format.
+  - **In an XLSX file:** a note that is too long is cut, with a warning. A sheet name that Excel wouldn't take still stops the export, and the error names the sheet.
+
+- [#2303](https://github.com/chh-ay/sheetwrite/pull/2303) [`6611e20`](https://github.com/chh-ay/sheetwrite/commit/6611e20c912951da6021b08b6c11d0cbd11ca65e) Thanks [@chh-ay](https://github.com/chh-ay)! - A number shows the same text everywhere. `getCellText`, Find, filter lists, the CSV export with `content: "displayText"` and Excel's filter lists in XLSX files skipped a number format in a column's `cellStyle`: with `cellStyle: { numberFormat: "0%" }`, the grid painted `50%` and `getCellText` gave `0.5`. Dragging a date down counts the days when only its column has the date format. Format Cells opens with the fonts, fills and alignment that a cell has from its column, and Recommended PivotTables knows a column as dates by its number format.
+  
+  **Breaking:** a column's number format has one place, `numberFormat`. Its `cellStyle` can't hold one any more. Saved workbooks and saved edits are converted when they're read.
+  
+  ```ts
+  // Before
+  { key: "share", header: "Share", width: 80, type: "number", cellStyle: { numberFormat: "0%", bold: true } }
+  // After
+  { key: "share", header: "Share", width: 80, numberFormat: "0%", cellStyle: { font: { bold: true } } }
+  ```
+
+- [#2270](https://github.com/chh-ay/sheetwrite/pull/2270) [`7f3b1b8`](https://github.com/chh-ay/sheetwrite/commit/7f3b1b84981c23bda039ce2f43d13e35ec35792c) Thanks [@chh-ay](https://github.com/chh-ay)! - When two spilled arrays want the same cell, the one that held it first keeps it, as in Excel, and the workbook remembers that. Before, the winner depended on what your copy had calculated last. With `=SEQUENCE(1,3)` in A8 and then `=SEQUENCE(3)` in B6, a saved workbook could open with other values than it was saved with, and two people could see different ones.
+  
+  - Undo and redo bring the earlier array back, and inserted, deleted, sorted and moved cells take the choice along.
+  - XLSX files keep it too, in the range that Excel saves with each array.
+  - Someone's Delete no longer gets lost when another person's array has meanwhile spilled into the deleted cells. Before, sync refused it, and the workbook had to be reloaded without the unsent edits.
+  - The sheet has the new list `spillHolders`, and the document the new operation `setSpillHolders`. An edit adds the operation by itself where it is needed, so a host only has to store and forward it like the others. A transaction can therefore hold one operation more per sheet than the edit you sent, which matters if your server sets its own limit.
+  
+  **Upgrade:** a workbook saved before has no such list. If two arrays in it want the same cell, the formula that comes first in the sheet, row by row, gets it. Everyone who edits a document together needs this version, because an older one refuses the new operation.
+
+- [#2207](https://github.com/chh-ay/sheetwrite/pull/2207) [`440d060`](https://github.com/chh-ay/sheetwrite/commit/440d060b2568e80f2ad1308ccb3ac5bf78df869f) Thanks [@chh-ay](https://github.com/chh-ay)! - PivotCharts made in Excel open as charts over their pivot. They follow the pivot's filters, sorting and source, can be edited, keep Excel's colors and combo types, and export as PivotCharts again. A chart can show a pivot on any sheet, not only its own (`ChartDefinition.pivot`), and the new `pivotSeries` gives single series of such a chart their own format, which stays with its item. Exporting a snapshot with a chart over a pivot now writes the chart's values; before, only an export from a grid or a store did.
+
+- [#2425](https://github.com/chh-ay/sheetwrite/pull/2425) [`e04a9d2`](https://github.com/chh-ay/sheetwrite/commit/e04a9d21121aa443b9d5ef937efd570c4ec6093f) Thanks [@chh-ay](https://github.com/chh-ay)! - A pivot's filter at "(All)" counts every row, also those with a new item. Before, it was a list of the items of that moment: a new product was left out of the totals, and the filter showed "(Multiple Items)", though nobody had changed it ([#2417](https://github.com/chh-ay/sheetwrite/issues/2417)).
+  
+  - **With some items unticked, a new item stays out, as in Excel.** If an XLSX file has "Include new items in manual filter" switched on, new items count. Before, that setting was ignored, and lost when the file was saved. It works the same for report filters, row and column fields, and slicers.
+  - **A single chosen item stays chosen** when the source has no other item. The filter showed "(All)" then, and `GETPIVOTDATA` gave `#REF!` for the item; now it gives its value.
+  - **A field with more than 10,000 items can stand in the Filters area.** If somebody unticks an item of such a field, the grid says that this isn't possible. Before, all items after the first 10,000 dropped out of the totals.
+  - **Files saved with an earlier version** can hold a list that once was "(All)", if a new item came before the file was saved. Nobody can tell these apart from a real choice, so such a filter keeps its items. Tick "(Select All)" in it once. A filter or slicer that kept no item at all shows all items now, with a warning, because Excel has no such filter.
+  
+  **Breaking:** a filter lists its items in `only` or `allBut`, no longer in `values`. `setSlicerSelection` takes the same, and refuses a plain list.
+  
+  ```ts
+  // Before
+  filters: [{ field: 2, values: ["Desk", "Chair"] }];
+  grid.setSlicerSelection("region-slicer", ["East"]);
+  
+  // After
+  filters: [{ field: 2, only: ["Desk", "Chair"] }]; // these two, and no new item
+  filters: [{ field: 2, allBut: ["Lamp"] }]; // all but this one, new items too
+  filters: [{ field: 2 }]; // "(All)"
+  grid.setSlicerSelection("region-slicer", { only: ["East"] });
+  ```
+
+- [#2169](https://github.com/chh-ay/sheetwrite/pull/2169) [`d629143`](https://github.com/chh-ay/sheetwrite/commit/d629143a4d6cc3dbcf7db18e5ed99caa1744a73d) Thanks [@chh-ay](https://github.com/chh-ay)! - A pivot table with a report filter and no row field no longer stops the engine. That also happened when the source column of the only row field was deleted. Pivots without a row field have Excel's layout: with a column field and one value, the value's name is beside the numbers and the last column is "Grand Total"; with only a column field, the item names show without an empty row below. `getPivotResult` also returns `reportCols`, the columns of the report below its filter rows, because those rows can be wider.
+
+- [#2113](https://github.com/chh-ay/sheetwrite/pull/2113) [`5767541`](https://github.com/chh-ay/sheetwrite/commit/57675417c60e8ba3df2531486d5ac18f3520897f) Thanks [@chh-ay](https://github.com/chh-ay)! - Power Query import no longer drops part of a query. A replacement value, culture, sort order, column list or any other argument that a saved query cannot hold now keeps the query as text and names the function in `unsupported`. Before, the query was imported without it and could give other rows than Excel.
+  
+  More queries import: two columns that swap names, a join after a rename, a group total named after a renamed column, a filter on a logical column (`each [Paid]`), and joins to queries with names such as `type` or `[#1](https://github.com/chh-ay/sheetwrite/issues/1) rates`.
+  
+  - `PowerQueryImport` has a new `losses` list. It names imported queries that refresh differently in Sheetwrite than in Excel, for example a whole-number column, which Excel rounds. XLSX import reports each as a `query-loss` warning. A custom Power Query codec may leave the list out.
+  - Query filters have a new predicate, `{ kind: "isTrue", column }`, written `Paid is true` in the query panel.
+  - CSV and JSON sources may start with a byte order mark, which Excel's "CSV UTF-8" format writes.
+  - Semi and anti joins export as `Table.NestedJoin`, so Excel returns only the columns of the kept side.
+  
+  Two results change to match Excel:
+  
+  - `onError: "null"` also turns errors that the column already had into null.
+  - Mixed values in keys, `min` and `max` order as dates, date/times, numbers, logicals, then texts.
+
+- [#2263](https://github.com/chh-ay/sheetwrite/pull/2263) [`92773d2`](https://github.com/chh-ay/sheetwrite/commit/92773d278724a2f6e5b22f92517c41bfad53cab9) Thanks [@chh-ay](https://github.com/chh-ay)! - 21 functions that few workbooks use now load the first time a formula calls one, so that pages without them don't download them. They join the engine families that hold the functions of their area:
+  
+  - `finance`: `PV`, `FV`, `PMT`, `IPMT`, `PPMT`, `NPV`, `IRR` and `RATE`
+  - `text`: `PROPER`, `REPT`, `CLEAN`, `CHAR`, `CODE`, `UNICHAR`, `UNICODE` and `NUMBERVALUE`
+  - `dates`: `WEEKNUM`, `WORKDAY`, `NETWORKDAYS`, `YEARFRAC` and `DAYS360`
+  
+  Until its family arrives, such a formula shows `#GETTING_DATA`, as other functions on demand do. To have them from the start, name the families: `await createGrid(host, { workbook, engine: { preload: ["finance", "text", "dates"] } })`.
+  
+  Conditional formatting rules, data validation rules and the preview of a formula now ask for the code their functions need. Before, a validation rule let the first entry pass while its function was loading, a color rule waited for the next edit, and a preview kept showing that it was loading.
+
+- [#2222](https://github.com/chh-ay/sheetwrite/pull/2222) [`fb4b415`](https://github.com/chh-ay/sheetwrite/commit/fb4b415484dd3ed4bbecdb969e6f7f3ff15a126b) Thanks [@chh-ay](https://github.com/chh-ay)! - Undo and redo leave cells alone that someone else has written in since.
+  
+  - **A cell that you both wrote:** you typed 1, someone else typed 7 over it, and your undo or redo replaced the 7. Now the 7 stays, and the rest of your step is undone. The status bar says how many cells were left out, and the `history-step` event has the number as `spared`.
+  - **Redo of inserted rows:** you inserted rows, someone else typed in them, and you pressed undo and then redo. The rows came back empty. An undo that would delete or cover what someone else wrote is now refused, and the message names the cell.
+  - **An undo that stays refused:** the first refusal keeps the step, so it works again once the reason is gone. If the next undo is refused for the same reason, that step and the ones before it are given up, with a message. Before, such a step blocked every older one.
+
+- [#2162](https://github.com/chh-ay/sheetwrite/pull/2162) [`decbec3`](https://github.com/chh-ay/sheetwrite/commit/decbec30aba955af8858061de6d816906eabb841) Thanks [@chh-ay](https://github.com/chh-ay)! - **Breaking:** a cell can no longer hold a value of kind `"ref"`. Write a formula that names the other cell instead. A formula shows the same value, and it becomes `#REF!` when the row it names is deleted, as in Excel, where a `"ref"` cell went empty.
+  
+  Saved documents and operations that hold a `"ref"` value, or a packed block with `refs`, are refused with an error that shows the formula to write. A workbook that an earlier version exported to XLSX with such cells still opens with their formulas, but its Sheetwrite metadata is skipped with an `invalid-metadata` warning.
+  
+  - `{ kind: "ref", target }` in `CellValue`: use `{ kind: "formula", src: "=Data!A1" }`.
+  - `refs` in a packed cell block: add the cells to `formulas`.
+  - `Store.getRefTarget(addr)`: use `getFormula(addr)`.
+  - `refs` in `ClipboardWindowView` and in a compact range history: read `formulas`.
+  - `referenceSimulationLimit`: remove the option, because nothing needs the limit now.
+  - `admissionReferenceEntriesScanned` and `admissionReferenceMapsMaterialized` in the paged statistics: remove them, because nothing is scanned.
+  - The `"paged-reference-simulation"` issue: remove its case, because it can't occur.
+  
+  In `@sheetwrite/wasm`:
+  
+  - `referenceOffsets` and `referenceTargets` in a cell block: add the cells to `formulaOffsets` and `formulaSources`. The block writers of `CellStore` lose the two arguments.
+  - `CellStore.referenceTarget`, `referencesTargeting` and `captureReferences`: use `formulaSource` or `captureSources`.
+  - `referenceOffsets()` and `referenceTargets()` of `SourceSnapshot` and `RangeSnapshot`: use `formulaOffsets()` and `formulaSources()`.
+  - `RangeSnapshot.exportMemoryState(sheet)`: call it without the argument.
+  - `CellStore.persistedCellData(sheet)`: a record has seven fields before its formula text, without the source kind.
+
+- [#2290](https://github.com/chh-ay/sheetwrite/pull/2290) [`764e594`](https://github.com/chh-ay/sheetwrite/commit/764e5943c4575830ffc96d07efc402f53344f2b5) Thanks [@chh-ay](https://github.com/chh-ay)! - **A large document that was saved opens again, as long as the memory has room for it.** Until now a workbook could grow past a size limit that was checked only when it was opened, so it was saved without a word and then refused. About 7,000,000 filled cells were enough (512 MiB of JSON), and people working together could reach the other limits sooner.
+  
+  - `createGrid` with a `snapshot` and `SheetwriteStore.fromSnapshot` apply `maxSheets`, `maxMetadataEntries`, `maxSerializedBytes` and `maxFilledCells` only when you set them. If you open documents of people you don't know, set the ones you relied on. `validateWorkbookSnapshot` keeps its defaults.
+  - Opening is faster: 8,000,000 numbers in under 2 seconds instead of about 5, on a fast laptop. For this, opening no longer looks for getters in cells, symbol keys and named fields of arrays. Data from `JSON.parse` or IndexedDB never has them, so only an app that builds such a snapshot in its own code notices. `validateWorkbookSnapshot` still refuses them.
+  - A document that needs more memory than is left is refused before it is opened, and the other open workbooks go on. A large one opens in a second engine first to find out, which then ends.
+  - `replaceSnapshot` applies the `snapshotResourceLimits` that the store was created with. Before, it ignored them.
+  - After a sync conflict, the server's copy of the document is taken whatever its size. It was refused from 32 MiB on, about 430,000 cells.
+  - When a workbook with more than 25,000,000 filled cells opens, the grid's `data-problem` event says so with the new code `above-cell-limit`. Edits that add cells are refused until others are cleared.
+  - An XLSX file can have 25,000,000 filled cells instead of 4,194,304 cells (`maxCells`), and one with more is refused while it is read, not after.
+
+- [#2246](https://github.com/chh-ay/sheetwrite/pull/2246) [`a3d3022`](https://github.com/chh-ay/sheetwrite/commit/a3d3022728eb372b715e8155d282ccf9e1d27f84) Thanks [@chh-ay](https://github.com/chh-ay)! - The engine's search loads when Find opens or the first search runs, as the engine family `search`, so that pages that never search don't download it. Searching doesn't wait for it. Until it arrives, Sheetwrite finds the same cells in JavaScript, which takes longer on a large sheet. `loadEngineFamilies(["search"])` loads it earlier.
+  
+  If you call `CellStore.search` or its `findTexts…` methods from `@sheetwrite/wasm` directly in a browser, call `await families.load(["search"])` first.
+  
+  Find in JavaScript, which a custom store also uses, now finds `TRUE` and `FALSE` with Match case, numbers from 1e21 up and below 1e-6 by their digits, and `i` with a wildcard search for `ı`, as the engine does. Replace follows the same rule for `ı`.
+
+- [#2150](https://github.com/chh-ay/sheetwrite/pull/2150) [`3019d68`](https://github.com/chh-ay/sheetwrite/commit/3019d6853bd80888776aaf2d857f27ed8c2580f6) Thanks [@chh-ay](https://github.com/chh-ay)! - A formula finds a sheet by its name only, as in Excel. It used to try the sheet's `id` first. In a workbook where the sheet with the id `sheet1` was renamed to "Data" and a new sheet was named "Sheet1", `=sheet1!A1` read the "Data" sheet and `=Sheet1!A1` the new one; now both read "Sheet1". `INDIRECT` follows the same rule.
+  
+  **Breaking:** a sheet id in a formula no longer works. `='sales-2024'!A1` becomes `='Sales 2024'!A1`. An id that is no sheet's name shows `#REF!`; an id that is also another sheet's name now reads that other sheet. This applies to saved workbooks too: if your code wrote ids into formulas or `INDIRECT` texts, replace them with the names before you load the workbook.
+
+- [#2143](https://github.com/chh-ay/sheetwrite/pull/2143) [`c542079`](https://github.com/chh-ay/sheetwrite/commit/c5420798e4c337d1fcb97a7c31b09c393ad5c4ae) Thanks [@chh-ay](https://github.com/chh-ay)! - **Breaking:** a sheet can no longer be larger than Excel's, 1,048,576 rows by 16,384 columns. `maxRowsPerSheet` and `maxColumnsPerSheet` still lower the limit, but a higher value is refused when you set it: formulas can't name the cells past Excel's last row and column. If your data has more rows, split it over several sheets, or use a paged data source that filters on the server.
+
+- [#2401](https://github.com/chh-ay/sheetwrite/pull/2401) [`6878a0d`](https://github.com/chh-ay/sheetwrite/commit/6878a0dd7199f0cfb499026439be34bb83508bf3) Thanks [@chh-ay](https://github.com/chh-ay)! - **An array formula or a pivot table that runs past a sheet's last row or column calculates whole, as in Excel.** Until now it showed `#SPILL!` there. It still does past row 1,048,576 or column XFD, or where a cell is in the way.
+  
+  - Formulas that read the array and XLSX export get all of its values. A grid whose sheet has fewer rows than the array shows the part that fits.
+  - Adding rows or columns at the end of a sheet no longer calculates every formula of the workbook. With 100,000 formulas it takes a fraction of a millisecond in place of 6 ms.
+  - All array formulas and pivot tables of a workbook together can fill 8,388,608 cells, eight full columns, instead of two. Past that, a formula still shows `#NUM!`.
+
+- [#2183](https://github.com/chh-ay/sheetwrite/pull/2183) [`1182593`](https://github.com/chh-ay/sheetwrite/commit/11825934f7d4a511bd8afe26023fc1026c0c77f9) Thanks [@chh-ay](https://github.com/chh-ay)! - - **Part of a spill can be cut, inserted or deleted**, as in Excel: its cells move as empty ones and the spill stays. Before, the edit was refused. Undo of a cut into a spill works for the same reason.
+  - **Hiding many rows is fast:** 5,000 rows on a sheet of 200,000 took 4.5 s, and undoing their deletion as long; both now take under 0.1 s.
+  - **A table row that is moved to the table's last place** can be undone. Before, undo was refused.
+
+- [#2327](https://github.com/chh-ay/sheetwrite/pull/2327) [`4ba0d1b`](https://github.com/chh-ay/sheetwrite/commit/4ba0d1b4253c206b24b32a27c439367fce8d6a25) Thanks [@chh-ay](https://github.com/chh-ay)! - A style has Excel's properties, names and units, and the cells of XLSX files keep all of it: theme colors with their tint, all 13 border styles, superscript, a font's family and character set, the reading order, and whether a cell is locked or hides its formula. Before, a file lost them when it was opened and saved.
+  
+  - **Off stays off.** In a bold column, the Bold button can turn bold off for a cell. The same goes for italic, underline, strikethrough and wrap, also after saving, in XLSX files and after undo.
+  - **A cell's format is whole, as in Excel.** A cell shows its own format, else its column's, else the workbook's `plainStyle`, and never a mix. So a later change of a column's format doesn't reach cells that have their own. `styleRange` and the ribbon start from what a cell shows, so making a cell bold keeps its column's fill.
+  - **A column of an XLSX file has the number format that the file gives it,** as in Excel. Before, it took the format that all its formatted cells had. With one cell in `0.00%`, typing 5 into an empty cell below it showed a percentage; now it shows 5.
+  - **Dates and amounts from XLSX files look as in Excel.** A file names Excel's built-in formats only by number, and 15 of them had another format here or none. The short date, for example, showed 12-24-26 and now shows 12/24/2026.
+  - **The cell editor shows text where the cell does.** In a tall row it was always in the middle, also over text at the top.
+  - **Wrong styles are refused** with a message that names the field, such as "style.bold doesn't exist. In a style, it is font.bold."
+  
+  **Breaking:** the type `CellStyle` is gone; use `Style`. Sizes are in points, not pixels.
+  
+  ```ts
+  // Before
+  grid.styleRange(range, {
+    bold: true,
+    fontFamily: "Georgia",
+    fontSize: 16,
+    color: "#1f3a5f",
+    backgroundColor: "#eef1f5",
+    align: "right",
+    verticalAlign: "middle",
+    wrap: true,
+    textRotation: 45,
+    numberFormat: "0.0%",
+    border: { all: { color: "#cccccc", width: 1 }, bottom: { color: "[#111111](https://github.com/chh-ay/sheetwrite/issues/111111)", width: 2 } },
+  });
+  
+  // After
+  const thin = { style: "thin", color: "#cccccc" } as const;
+  grid.styleRange(range, {
+    font: { bold: true, name: "Georgia", size: 12, color: "#1f3a5f" },
+    fill: { solid: "#eef1f5" },
+    alignment: {
+      horizontal: "right",
+      vertical: "center",
+      wrapText: true,
+      rotation: { degrees: 45 },
+    },
+    numberFormat: { code: "0.0%" },
+    borders: { left: thin, right: thin, top: thin, bottom: { style: "medium", color: "[#111111](https://github.com/chh-ay/sheetwrite/issues/111111)" } },
+  });
+  ```
+  
+  **Breaking:** text is at the bottom of its cell, as in Excel. It was in the middle. To have the old look, set it once:
+  
+  ```ts
+  const workbook: Workbook = { ...rest, plainStyle: { alignment: { vertical: "center" } } };
+  ```
+  
+  **Breaking:** 0.9.0 doesn't open workbooks, edits or version histories that 0.8 or older saved. Save each workbook as an XLSX file with 0.8 and open that file. Values, formulas, rules, charts, PivotTables and nearly all formats come along. These don't: the format of column headers (`headerStyle`) and number formats in conditional formats, which the import's warnings name, and colors that aren't written as `#rrggbb`, such as `red`, which 0.8 leaves out of the file without a warning. A border of width 3 gets width 2, and a date column without a number format now shows dates. Keep the old workbook until you have looked at the new one. `schemaVersion` in a snapshot is now `2`; one with `1` is refused with a message that says this.
+  
+  **Also breaking:**
+  
+  - `getCell(...).style` is `null` for a cell without a format of its own. It was `{}`.
+  - `getFocusCellStyle()`, the `styles` of `getVisibleWindow()` and custom cell renderers give a `PaintedStyle`: what the grid paints, with colors as `#rrggbb` and sizes in pixels.
+  - `grid.actions.setFontSize(size)` takes points. `setVerticalAlign("middle")` is `setVerticalAlign("center")`, and `setTextRotation(45)` is `setTextRotation({ degrees: 45 })`.
+  - Colors are `#rrggbb`; other CSS colors are refused.
+  - `sanitizeCellStyle` and `isCellFontFamily` are gone. The engine checks every style, and a font name can be any text of up to 31 characters.
+  - `CellAlign`, `CellVerticalAlign`, `CellTextRotation` and `CellUnderline` are now fields of `Alignment` and `FontStyle`. `CellBorders` is `Borders`, `CellBorder` is `Border`, `CellPatternStyle` is `PatternStyle`, and `CellGradientFill` is `Gradient`.
+
+- [#2124](https://github.com/chh-ay/sheetwrite/pull/2124) [`ecf7d0f`](https://github.com/chh-ay/sheetwrite/commit/ecf7d0f97fb42ce6e082550c5860a7b15e90c91d) Thanks [@chh-ay](https://github.com/chh-ay)! - `SyncCoordinator` sends local edits whether or not the app listens to remote edits. Calling the function that `subscribe` returns, or a remote source that failed, used to stop sending without an error until `setOnline(true)`.
+  
+  - A remote stream that ends by itself sets `state.connection` to `"error"` and fires an `error` event, as a stream that fails does. Before, it stayed `"online"`.
+  - `state.connectionError` says why remote edits stopped arriving. Call `subscribe` again to receive them: `setOnline(true)` no longer hides a broken source. The error ends by itself when remote edits arrive again, for example after a second try at filling a version gap.
+  - The version history panel says when changes from other people are not arriving, and saves a version while only the remote source is broken.
+  
+  **Breaking:** `flush()` resolves to an object that says whether every local edit is saved, instead of an array.
+  
+  ```ts
+  // Before
+  const responses = await sync.flush();
+  if (sync.pendingCount === 0) showSaved();
+  
+  // After
+  const result = await sync.flush();
+  if (result.status === "saved") showSaved();
+  else showWaiting(result.reason); // "offline", "conflict", "sending" or "destroyed"
+  // result.responses holds the server's responses
+  ```
+
+- [#2190](https://github.com/chh-ay/sheetwrite/pull/2190) [`c5cc8fb`](https://github.com/chh-ay/sheetwrite/commit/c5cc8fb42162613cd163a71b2ffbd885eb291860) Thanks [@chh-ay](https://github.com/chh-ay)! - Table references work as in Excel, when typed and in XLSX files.
+  
+  - `=SUM(Sales)`, `=Sales[#All]`, `=SUM(Sales[[Q1]:[Q4]])`, `=Sales[[#This Row],[Price]]` and combined sections such as `[[#Headers],[#Data],[Price]]` calculate. `=Sales[@Price]` also works in a cell beside its table.
+  - An exported file spells table references as Excel saves them, for example `Sales[[#This Row],[Price]]` for `[@Price]`, and an import shows them as Excel does.
+  - A table header may hold any character.
+  - **Breaking:** in a formula, a column name needs `'` before each `[`, `]`, `#`, `'` and `@`, as in Excel: `=SUM(Sales[It's])` is now `=SUM(Sales[It''s])`. After `@`, a name with a `:` or such a character needs its own brackets: `=[@Time: start]` is now `=[@[Time: start]]`. The formula bar offers the right spelling for the old one.
+  - Defined names follow a table or column that is renamed.
+  - **For code that calls the engine directly:** `formulasToXlsx`, `formulasFromXlsx` and `formulasForXlsxExport` take an optional last argument, `{ names, holder }`, with the names of the workbook's tables and the table that holds the formulas. `convertXlsxFormulas` and `exportXlsxFormulas` take both as required arguments.
+
+- [#2368](https://github.com/chh-ay/sheetwrite/pull/2368) [`e555260`](https://github.com/chh-ay/sheetwrite/commit/e55526059cd5ae296c8cdc97568e800e916cdeb3) Thanks [@chh-ay](https://github.com/chh-ay)! - The engine alone decides whether a table fits the workbook:
+  
+  - `assertWorkbookTables`, `validWorkbookTable` and `WorkbookTableResourceLimits` are removed. Use `validateWorkbookSnapshot` to check a saved workbook.
+  - `DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS` keeps `maxTables`, `maxColumnsPerTable` and `maxNameLength`.
+  - `CellStore.setTable` takes `isNew` as its last argument, and refuses a new table whose ID is taken.
+  - Merging filled cells in a table is refused at once. Before, a dialog first asked which values may be discarded.
+  - The error texts `workbook-table-invalid` and `workbook-table-limit-exceeded` are gone. A store that can't open a table throws `store-table-invalid` with the code `invalid-snapshot`, also when there are too many tables.
+
+- [#2345](https://github.com/chh-ay/sheetwrite/pull/2345) [`00cba38`](https://github.com/chh-ay/sheetwrite/commit/00cba38f45335f4c1db1f03c02018363e93058cd) Thanks [@chh-ay](https://github.com/chh-ay)! - Tables follow inserted, deleted and moved rows and columns as in Excel:
+  
+  - A row from elsewhere can be moved into a table. It was refused.
+  - `removeRows` refuses to delete all rows of data of a table and keep the rest. The grid's own Delete still leaves one empty row, as Excel does.
+  - A column inserted into a table is called `Column1`, `Column2` and so on, instead of having the name of the sheet's column.
+  - Undo brings back formulas such as `=ROWS(Sales[#Totals])` after a table without a totals row was deleted. They stayed `#REF!`.
+  - A saved workbook with a table that has no row for data opens without that table. Its cells stay, and the console names the table.
+  - Cells in a table can't be merged, as in Excel. A file with merged cells on a table opens with the cells split, and the import report names them. If someone else makes a table on cells you merged, they are split, and a message says so.
+
+- [#2207](https://github.com/chh-ay/sheetwrite/pull/2207) [`440d060`](https://github.com/chh-ay/sheetwrite/commit/440d060b2568e80f2ad1308ccb3ac5bf78df869f) Thanks [@chh-ay](https://github.com/chh-ay)! - - **A saved workbook that couldn't be opened again:** deleting rows could take a table's header or totals row, while the table still claimed to have both. With one row left, the workbook was refused on opening. Rows of a table now follow Excel's rules, and a workbook in that state opens: the setting that can't be true is dropped, and `validateWorkbookSnapshot` lists it in `repairs`. Development builds report a workbook that couldn't be opened as it was saved.
+  - **Deleting rows of a table, as in Excel:** the header row goes only together with the whole table. Without its totals row, a table goes on without totals. A table that would lose all of its data keeps one empty row.
+  - **Moving rows in a table, as in Excel:** they trade places among the rows of data. Moving the header, the totals or a data row out of the table is refused. The table keeps its size, and undo works.
+  - **Merged cells:** moving some of a merged cell's rows or columns is refused, as in Excel. Before, it could throw "Merged regions may not overlap". A row or column that lands inside a merged cell takes it apart.
+  - **Rows that someone else deleted or moved are never refused for these reasons.** If their edit cuts through a table or merged cell that you just made, the table goes on with the rows that stayed, and the merged cell is taken apart.
+
+- [#2230](https://github.com/chh-ay/sheetwrite/pull/2230) [`0358ba6`](https://github.com/chh-ay/sheetwrite/commit/0358ba65db51f2b4e588a0c76771de9380bd8ebc) Thanks [@chh-ay](https://github.com/chh-ay)! - Texts sort and compare in the order Excel puts them, in every script: the sheet's sort, `SORT`, `<`, `>`, sorted lookups, and the lists of filters, slicers and pivots.
+  
+  - Accents decide only between texts with the same letters, so `Ärger` stands between `Arger` and `azur`, not after `zebra`.
+  - Hyphens and apostrophes decide last, also in formulas.
+  - `=`, `XLOOKUP`, `XMATCH`, `COUNTIF`, `SUMIFS`, `UNIQUE`, `GROUPBY`, `SWITCH` and the database functions call two texts equal when Excel does: `straße` and `strasse`, or `é` written as one character or as two.
+  
+  **Upgrade:** sorted results change for texts with accents, signs, hyphens or letters outside English. `UNIQUE`, `GROUPBY` and `COUNTIF` can count texts together that they kept apart before. To keep such texts apart, compare them with `EXACT`.
+
+- [#2322](https://github.com/chh-ay/sheetwrite/pull/2322) [`c06e0ed`](https://github.com/chh-ay/sheetwrite/commit/c06e0edcb3b7fb8b7170317d5304f580596e061f) Thanks [@chh-ay](https://github.com/chh-ay)! - The `theme` option colours everything in the grid, not only the canvas. The cell editor, the date picker, the list and checkbox of data validation, the freeze bars and charts showed the default colours of the stylesheet, brown freeze bars for example, unless the app also set the `--sheetwrite-*` properties.
+  
+  Two things change for an app that sets these properties itself:
+  
+  - **Changing them later**, for example when the page turns dark: call `grid.replaceTheme(undefined)` after the change, or `grid.replaceTheme(theme)` with your `theme` option. The cells have always needed this call. The parts over the cells followed without it, so a grid could be half dark; now everything changes together.
+  - **Setting them on `.sheetwrite-viewport`** no longer has an effect. Set them on the element you pass to `createGrid`, or on one around it, or pass the colours as `theme`.
+  
+  The new `freezeBars: false` in `config` hides the two bars that a user drags to freeze rows and columns, for a small grid in a page.
+
+- [#2201](https://github.com/chh-ay/sheetwrite/pull/2201) [`27742d1`](https://github.com/chh-ay/sheetwrite/commit/27742d1a52dac9f612f937574237b57faf76fd80) Thanks [@chh-ay](https://github.com/chh-ay)! - `TODAY()` and `NOW()` show the user's local time, as Excel does, daylight saving time included. They used UTC before, so `TODAY()` was a day off for some hours of each day. A date typed without a year, such as `Jan 15`, takes the year from the same clock.
+  
+  `store.recalculateVolatile(date)` shows the date in local time too. For a result that is the same in every time zone, pass a local time such as `new Date(2026, 6, 13, 18)` instead of a fixed instant.
+
+- [#2237](https://github.com/chh-ay/sheetwrite/pull/2237) [`8df049f`](https://github.com/chh-ay/sheetwrite/commit/8df049fe78b408f37f16362da1eb6f9c094ec62c) Thanks [@chh-ay](https://github.com/chh-ay)! - Typing into a cell and pasting text read numbers, dates and amounts as Excel does, with the same rules as CSV files:
+  
+  - `$4.50` gets Excel's currency format, which shows negative amounts in red and in parentheses.
+  - `0x10` stays text. Text with spaces around it, such as ` TRUE `, stays text in a General column.
+  - Numbers with more than 15 digits keep 15, as in Excel. Pressing Enter on an unchanged cell keeps its number exactly.
+  - A column's `numberLocale` counts everywhere: 1.5 opens as `1,5` in a German column, a paste and Replace read text in it, and `£5` in British, `¥500` in Japanese or `CHF 5` in Swiss columns are amounts.
+  - Enter on an editor whose text you didn't change no longer overwrites what someone else wrote in the cell meanwhile.
+  - A `currency` column keeps `59,00` as text instead of making it 5,900. A `date` column takes the dates Excel reads in the column's locale, so in US English `25/12/2026` and `2024-01-02T03:04` stay text.
+  
+  Your own formula bar: `getActiveCellInput()` and `getCellInput()` give the text in the column's locale, and now that locale too. Pass it on, or `1,234` in a German column becomes 1234: `parseCellEntry(text, input.format, undefined, input.numberLocale)`.
+  
+  **Breaking:** `parseCellEntry` replaces `parseCellInput`, `parseCellLiteralInput` and `parseCurrencyInput`. It returns what the cell stores and, in a `general` column, the number format that shows the entry as typed. It needs a loaded engine, so call `await initSheetwrite()` once before.
+  
+  ```ts
+  // before
+  const value = parseCellInput(text, "general");
+  const amount = parseCurrencyInput("$1,234.50");
+  
+  // after
+  const { value, numberFormat } = parseCellEntry(text, "general");
+  const amount = parseCellEntry("$1,234.50", "currency").value;
+  ```
+
+- [#2161](https://github.com/chh-ay/sheetwrite/pull/2161) [`d844ff5`](https://github.com/chh-ay/sheetwrite/commit/d844ff5d8cceafc5636c0b1a7bf02bff04802837) Thanks [@chh-ay](https://github.com/chh-ay)! - Undo and redo return to exactly the values each step had:
+  
+  - Undo no longer loses a step. After typing into a row and deleting that row,
+    the second undo brought back nothing and undid the step before the typing.
+  - A single change that adds, deletes or moves cells and also writes some is
+    undone from its last operation to its first. Deleting row 2 and typing in
+    row 5 in one transaction lost the value that row 6 had, and redo wrote into the
+    wrong row. Moving cells and then merging over them could not be undone at all.
+  - When someone else deletes some of the rows a step wrote, undo restores the
+    others. When all of them are gone, undo says so and changes nothing, instead of
+    undoing the step before it.
+  
+  `history-step` events have a new field, `shortened`, which is `true` when someone
+  else deleted cells of the step.
+
+- [#2164](https://github.com/chh-ay/sheetwrite/pull/2164) [`abab42b`](https://github.com/chh-ay/sheetwrite/commit/abab42b4558b9083e032dd581a3b63b16b71660a) Thanks [@chh-ay](https://github.com/chh-ay)! - Undo of deleted or moved rows and columns brings back everything they took, as in Excel:
+  
+  - **Formulas:** `=SUM(C1:C10)` is `=SUM(C1:C10)` again after row 10 is deleted and restored, and `=F1` no longer stays `=#REF!`. This holds on every sheet and for table references.
+  - **Around the cells:** names, tables, notes, links, merges, row heights, conditional formats, validation rules and protected ranges.
+  - **A refused transaction** that deleted rows on the way leaves the document as it was.
+  
+  References change as Excel changes them:
+  
+  - A range loses an end that is cut to another sheet: with B1 cut away, `=SUM(B1:B9)` is `=SUM(B2:B9)`.
+  - `=SUM(A5:A1048576)` becomes `=SUM(A4:A1048576)` when row 1 is deleted, and no longer `=SUM(A4:A1048575)`.
+  - A name whose cells are deleted or pasted over stays and reads `#REF!`. Before, a deleted one was gone and its formulas read `#NAME?`.
+  
+  Undo leaves a note, merge, name, rule or setting alone when someone else has changed it since. If they added, deleted or moved rows or columns in the meantime, cells, formulas, notes, merges and row heights come back in their new place; a name whose cells you deleted is left out. A cell into which someone else has sorted another value stays as it is.
+  
+  A refused undo stays in the list when it can work later, for example once rows are loaded. One that is too large never can, so it is given up with a message, as before. If it moved cells, the steps before it go too, because they would write to the wrong cells.
+  
+  Two fixes on the way: a formula that spilled from another sheet and became `#REF!` left its old values below it, and a merge could shrink to a single cell.
+  
+  In `@sheetwrite/wasm`, `addRows`, `removeRows`, `insertCols` and `removeCols` return the formulas that undo has to write again (`LostFormulas`), or `undefined` when they refuse, instead of `true` or `false`. `moveLosses` and `moveCellsLosses` return `MoveLosses`. `rangeAfterCellMove` is new.
+
+- [#2270](https://github.com/chh-ay/sheetwrite/pull/2270) [`7f3b1b8`](https://github.com/chh-ay/sheetwrite/commit/7f3b1b84981c23bda039ce2f43d13e35ec35792c) Thanks [@chh-ay](https://github.com/chh-ay)! - When a paged sheet holds as many unsaved cells as `dirtyCellLimit` allows:
+  
+  - Undo and redo still work. They were refused until enough changes were saved.
+  - The grid tells the user in a notice why another edit changed nothing and what to do: "A sheet can hold 1,000,000 changed cells that aren't saved yet, and this would be more. Save your changes, then try again." Before, only the `mutation-rejected` event said something, in words for developers.
+
+- [#2312](https://github.com/chh-ay/sheetwrite/pull/2312) [`08dd294`](https://github.com/chh-ay/sheetwrite/commit/08dd29442d2069ec81e5dae0930ce8c49f4f3ddf) Thanks [@chh-ay](https://github.com/chh-ay)! - **Breaking:** a limit that does not exist is refused with an error, not ignored. This holds for `snapshotResourceLimits`, for `resourceLimits` of `validateWorkbookSnapshot`, for `transactionResourceLimits` and for `limits` of `openCsv` and `previewCsv`; limits for XLSX files and sync already worked like that. In plain JavaScript, an app that still sets `maxDenseCells`, `maxLocalPagedCells` or `maxLogicalCellsPerSheet` would otherwise have opened files without the protection it asked for. The error names the limit to set instead: `maxFilledCells`.
+
+- [#2421](https://github.com/chh-ay/sheetwrite/pull/2421) [`7543c26`](https://github.com/chh-ay/sheetwrite/commit/7543c269b93e921efd0f572e22e69295932cc61c) Thanks [@chh-ay](https://github.com/chh-ay)! - Comparing two versions names removed, added and moved rows and columns. Before, `archive.diffVersions` and the **Version History** panel left out a deleted row with its data, and could say "No changes between these versions" when a row was deleted or moved.
+  
+  - `HistoryDiffPage` has a new `lines` list: which rows and columns were added, removed or moved, and by whom.
+  - The cells of removed rows and columns are in the new `removedCells` and `removedDetails`. With `cells`, they count towards `maxEntries`.
+  - When an automatic version between the two was removed, the cells of rows and columns added in that time are compared, too.
+  - If a part of the versions can't be compared, `diffVersions` rejects with the code `integrity`. Before, that part counted as unchanged.
+  
+  **Breaking:** `HistoryDiffCursor` has a new field, `removed`. Pass a `cursor` back unchanged, as before; don't build one yourself.
+  
+  **Breaking:** in `@sheetwrite/wasm/history`, `DiffKernel` has new methods. A call that can't answer throws an error with the reason.
+
+- [#2303](https://github.com/chh-ay/sheetwrite/pull/2303) [`6611e20`](https://github.com/chh-ay/sheetwrite/commit/6611e20c912951da6021b08b6c11d0cbd11ca65e) Thanks [@chh-ay](https://github.com/chh-ay)! - **Large workbooks with charts or pivot tables open with much less memory.** Until now a single chart, pivot table or slicer sent all cells of the file through JavaScript when it was opened with File > Open. Now they stay in the engine, as they already did for other files. Workbooks with a data model still take the slower way.
+  
+  File > Open no longer refuses a workbook because its snapshot would be longer than 512 MiB as JSON text. `maxTotalUncompressedBytes` still limits the unpacked file, and `fromXlsxWorkbook` keeps both limits.
+  
+  - `XlsxSourceDependency.digest` is optional. A file that was opened with File > Open has no fingerprint of its cell values. If you export a snapshot of it without its store, charts and pivot tables that Sheetwrite keeps but can't show are left out, with a warning; export the store or the grid instead. `fromXlsxWorkbook` followed by `toXlsxWorkbook` keeps them as before.
+  - A store trusts the kept parts of a saved document. If you change cells in a saved document outside a store, remove `workbook.xlsxSource` from it, or a kept chart can show its old values in Excel.
+
+- [#2249](https://github.com/chh-ay/sheetwrite/pull/2249) [`cb5c15e`](https://github.com/chh-ay/sheetwrite/commit/cb5c15edd36ca641805210a04e51f3f93b84a582) Thanks [@chh-ay](https://github.com/chh-ay)! - XLSX export writes the cells of an open workbook straight from the engine, a few rows at a time. A large workbook takes about half the time, and the page keeps reacting while the file is made. Exporting a `WorkbookSnapshot` takes longer than before, because it is opened as a workbook first: if you have the store, pass that to `toXlsxWorkbook`. Users and your app can go on editing meanwhile: the file has the workbook as it was when the export started writing, also when it is read as a stream.
+  
+  A file has more of what the grid shows:
+  
+  - An export waits for functions and data model rows that are still loading. Before, their formulas and pivot tables could be missing their values.
+  - A plain `WorkbookSnapshot` is exported with the results of its formulas.
+  - A pivot table's cells are its current output alone. Before, rows of an older, longer output could stay below it, and the label in its corner was missing.
+  - A formula whose text result reads like an error, such as `"#VALUE!"`, stays a text.
+  
+  **Breaking:** the options `compression` and `resourceLimits.maxSharedStrings` are gone. Every export gives the same bytes in every runtime, as `"deterministic"` did, and is faster than `"native"` was. `resourceLimits.maxOutputBytes` counts the bytes of the finished file, and `maxTotalUncompressedBytes` and `maxEntryUncompressedBytes` count what the file unpacks to. An export from a grid isn't refused any more because its snapshot would be too large.
+
+- [#2391](https://github.com/chh-ay/sheetwrite/pull/2391) [`4cbe5f0`](https://github.com/chh-ay/sheetwrite/commit/4cbe5f0f365ab21e4753c816bc2e3e5463996698) Thanks [@chh-ay](https://github.com/chh-ay)! - Saving an XLSX file keeps more, and its warnings say what to do.
+  
+  - A workbook with more cell formats than Excel can open keeps 63,950 of them. The other cells keep only their number format and protection, and a warning says so. Before, saving stopped with an error above 65,536 formats, and Excel repaired files above about 64,000.
+  - Conditional formats keep their number format when a file is saved.
+  - Opening a file with named cell styles, such as Good, gives a warning: the cells keep their look but no longer follow the style.
+  - A warning says in a sentence what was lost, and gives no internal names.
+  - The command `inspect --json` has `message`, a whole sentence, instead of `name` under `notRead`.
+
+### Patch Changes
+
+- [#2412](https://github.com/chh-ay/sheetwrite/pull/2412) [`b132804`](https://github.com/chh-ay/sheetwrite/commit/b1328046b871e78ee0d4e37db6dcb590de923899) Thanks [@chh-ay](https://github.com/chh-ay)! - A saved document whose formulas need a part of the engine that loads later, such as `FACT`, `ROMAN` or `DEC2BIN`, shows their results as soon as it opens. Before, those cells stayed gray until somebody edited a cell.
+  
+  `families.onAsked(listener)` of `@sheetwrite/wasm` tells when an engine call needs a part that isn't loaded. Code that uses that package without `@sheetwrite/core` calls `families.loadPending()` there.
+
+- [#2386](https://github.com/chh-ay/sheetwrite/pull/2386) [`1d94690`](https://github.com/chh-ay/sheetwrite/commit/1d94690f84d25f8fab03408343ca43e8fd9e7853) Thanks [@chh-ay](https://github.com/chh-ay)! - What opens at a cell stays whole near the grid's edges. In the last rows, the grid's lower edge used to cut off a cell's drop-down list, the list of functions, the argument help and a formula's result; they now open over the cell when there is no room below it. In the last columns they move left instead of being cut off or squeezed.
+
+- [#2298](https://github.com/chh-ay/sheetwrite/pull/2298) [`4b27b1b`](https://github.com/chh-ay/sheetwrite/commit/4b27b1b5932528141f2365d90a3f1ae16cb43185) Thanks [@chh-ay](https://github.com/chh-ay)! - `.xlsx` files with charts open faster, most of all large ones: each chart is now checked by itself, not together with every column of the workbook. In a workbook with a dashboard, the charts on worksheets are now editable. Before, they were only kept in the file.
+
+- [#2291](https://github.com/chh-ay/sheetwrite/pull/2291) [`54c03cc`](https://github.com/chh-ay/sheetwrite/commit/54c03cc8c8059c05abf16b54cbc6dc81d404d892) Thanks [@chh-ay](https://github.com/chh-ay)! - Formulas over a range that is longer or wider than its sheet count all of its empty cells, as in Excel. A file that ends at row 100 showed wrong numbers for `A1:A1000` or `A:A`, without an error:
+  
+  - `COUNTBLANK`, `COUNTIF` and `COUNTIFS` count the empty cells past the last row or column when they match. `=COUNTBLANK(A1:A20)` over 8 rows with one empty cell shows 13, not 1.
+  - `SUMIFS`, `AVERAGEIFS`, `MAXIFS` and `MINIFS` accept ranges on sheets of different length.
+  - `MATCH`, `XMATCH`, `XLOOKUP` and `LOOKUP` search the range as you write it: a range four columns wide is no list for `MATCH`, even if the sheet has only one of them, and searches that halve the range count its empty end.
+  
+  Formulas nested in a range argument, such as `=MATCH(1,IF(…,A1:A2,1))` or `=COUNTIF(IF(…,A1:A2,B1:B2),1)` inside each other, no longer take two or three times as long with every level.
+
+- [#2375](https://github.com/chh-ay/sheetwrite/pull/2375) [`bdf7537`](https://github.com/chh-ay/sheetwrite/commit/bdf75370b62b4883b9e70aba4aafad6f008f425a) Thanks [@chh-ay](https://github.com/chh-ay)! - A list of operations that removes a sheet and then moves cells onto it is refused as a whole, with "Sheet … does not exist". Before, `applyTransaction` removed the sheet, skipped the move and answered `applied`, and the grid threw "unknown sheet" with the sheet already gone.
+
+- [#2139](https://github.com/chh-ay/sheetwrite/pull/2139) [`767058e`](https://github.com/chh-ay/sheetwrite/commit/767058efcadcbebdef58d16c708853293f01e309) Thanks [@chh-ay](https://github.com/chh-ay)! - `grid.dataEdge(row, col, dRow, dCol)` returns `col` when `dRow` and `dCol` are both 0. It used to run forever and freeze the page.
+
+- [#2190](https://github.com/chh-ay/sheetwrite/pull/2190) [`c5cc8fb`](https://github.com/chh-ay/sheetwrite/commit/c5cc8fb42162613cd163a71b2ffbd885eb291860) Thanks [@chh-ay](https://github.com/chh-ay)! - `grid.beginEdit(row, col)` on a cell outside the view scrolls the grid to that cell and opens the editor there. The browser used to scroll the grid's own box instead, which shifted the headers and cells and left the editor in blank space.
+
+- [#2334](https://github.com/chh-ay/sheetwrite/pull/2334) [`0c5dc63`](https://github.com/chh-ay/sheetwrite/commit/0c5dc639cebda3e2d817ac4b842a8aada2bb01e6) Thanks [@chh-ay](https://github.com/chh-ay)! - Undo, redo and everyone else who has the workbook open get exactly what an edit changed. When an edit had one part that can't be made, such as a merge of a single cell, and also changed which of two overlapping array formulas gets the cells, that second part was missing: undo took a step too many, and other people could see the other array.
+
+- [#2406](https://github.com/chh-ay/sheetwrite/pull/2406) [`5cd6f52`](https://github.com/chh-ay/sheetwrite/commit/5cd6f522caf290aba5840f75feed822a62ed070f) Thanks [@chh-ay](https://github.com/chh-ay)! - A file of the engine that comes from another version, for example out of a cache after an update, never runs with your engine. Before, such a file could join it, and formulas then showed wrong numbers or errors without any message. Or it was refused, and the formulas that need it stayed `#GETTING_DATA` for good.
+  
+  Now it counts as a file that failed to load: Sheetwrite tries it again past the browser's cache. If the right file doesn't come, the grid emits `engine-family-error`, and `error.cause` names the file.
+
+- [#2312](https://github.com/chh-ay/sheetwrite/pull/2312) [`08dd294`](https://github.com/chh-ay/sheetwrite/commit/08dd29442d2069ec81e5dae0930ce8c49f4f3ddf) Thanks [@chh-ay](https://github.com/chh-ay)! - When the grid refuses an edit of cells, notes, rows, columns or tables, it says why, once. Fill Down over hundreds of thousands of rows, typing into a protected cell, a note on one, or an undo that can't be done changed nothing and showed nothing. Now a notice tells the reason, such as "A5:A10 is protected, so nothing was changed." or "This change is too large to make in one step, so nothing was changed. Try it on fewer cells." In a grid with `mutationPolicy: "partial"`, it names the protected cells that an edit left out. Edits from your own code still tell only your code, in their result.
+
+- [#2207](https://github.com/chh-ay/sheetwrite/pull/2207) [`440d060`](https://github.com/chh-ay/sheetwrite/commit/440d060b2568e80f2ad1308ccb3ac5bf78df869f) Thanks [@chh-ay](https://github.com/chh-ay)! - Filters and view sorts run again only when you apply them, as in Excel. Inserting, removing, moving, hiding or showing a row, and adding a link or a picture, also filtered and sorted the whole sheet again, so a row you had just edited could disappear or jump. Now every shown row stays where it is, a new row shows beside its neighbour, and undoing a removed row brings it back without moving the others. **Data › Reapply** still filters again.
+
+- [#2270](https://github.com/chh-ay/sheetwrite/pull/2270) [`7f3b1b8`](https://github.com/chh-ay/sheetwrite/commit/7f3b1b84981c23bda039ce2f43d13e35ec35792c) Thanks [@chh-ay](https://github.com/chh-ay)! - Find no longer misses very large and very small numbers, such as 1E+300 and 1E-300, in a column without a number format. It lost them a moment after the find bar opened.
+
+- [#2253](https://github.com/chh-ay/sheetwrite/pull/2253) [`16679b4`](https://github.com/chh-ay/sheetwrite/commit/16679b4675f4a7828bef2bbe567717d05fc1efcc) Thanks [@chh-ay](https://github.com/chh-ay)! - Find is right when a page has two grids. It could miss a number in a number format, or match the number behind a date: `1` in a cell that shows "January". The same happened after another grid on the same store closed its find bar, and after `releaseEngineMemory()`.
+
+- [#2420](https://github.com/chh-ay/sheetwrite/pull/2420) [`6b942bf`](https://github.com/chh-ay/sheetwrite/commit/6b942bf0be322e961aeb504ebf192bba82c60d95) Thanks [@chh-ay](https://github.com/chh-ay)! - Dates in Japanese, Chinese and Korean workbooks stay dates. Excel saves some of their formats only as a number (27 to 36 and 50 to 58). Sheetwrite showed such a date as a plain number and lost its format when it saved the file. Now it shows the date as English Excel does, and a cell keeps the number of its format. The import warns about a number that has no format, and keeps it, too.
+  
+  If something in the hidden sheet with Sheetwrite's own data can't be read, only that entry is left out, and a warning names it. Before, one such entry lost everything in that sheet: the headers and keys of the columns, their languages, protected ranges and dashboards. A warning about lost protection always comes, also after the 64 that an import gives at most, and says in `lost` what is affected.
+  
+  Validation rules that Excel's format can't hold come back from that sheet when Sheetwrite opens the file again: checkboxes, lists that also take other values, and lists of more than 255 characters. If another program has saved the file in between, the long lists are left out and named in a warning, because their cells may have moved. A rule that somebody deleted in Excel stays deleted, and a file no longer fails to open because a protected range ends below its last row.
+  
+  After another program has saved the file, Sheetwrite takes more care with its own data. Notes, links, conditional formats and row groups that were all deleted there no longer come back. The columns of a table find their IDs by name, so a relationship in the data model still joins the right columns when a column was inserted or moved. Protected ranges stay on the cells they had, also in a sheet that Excel protects itself, and a warning names them, because the cells may have moved.
+
+- [#2190](https://github.com/chh-ay/sheetwrite/pull/2190) [`c5cc8fb`](https://github.com/chh-ay/sheetwrite/commit/c5cc8fb42162613cd163a71b2ffbd885eb291860) Thanks [@chh-ay](https://github.com/chh-ay)! - On a sheet with `datasourceStorage: { mode: "paged" }`, a formula that reads rows still loading shows `#GETTING_DATA` until they arrive, also when it handles errors. With half of `A1:A10` loaded, `=IFERROR(SUM(A1:A10),0)` showed 0, and `=IF(ISERROR(A8),"missing","ok")` showed "missing" for a row that was on its way. `ISBLANK`, `ISNUMBER`, `TYPE` and `CELL` wait in the same way. In dense storage, formulas still calculate with the rows that are there.
+
+- [#2190](https://github.com/chh-ay/sheetwrite/pull/2190) [`c5cc8fb`](https://github.com/chh-ay/sheetwrite/commit/c5cc8fb42162613cd163a71b2ffbd885eb291860) Thanks [@chh-ay](https://github.com/chh-ay)! - A `#GETTING_DATA` that a file holds as a value is an ordinary error again, as in Excel, also when other formulas pass it on: with `=A1` in B1, `=IFERROR(B1,"x")` shows `x` instead of loading forever. And a formula that reads a cell of a page that isn't loaded yet waits for it: `=IFERROR(Data!A6,0)` used to show 0 until the page arrived.
+
+- [#2381](https://github.com/chh-ay/sheetwrite/pull/2381) [`f522ca7`](https://github.com/chh-ay/sheetwrite/commit/f522ca7d232367a54a63a0139d754d1192e8c058) Thanks [@chh-ay](https://github.com/chh-ay)! - Keys pressed on a sheet tab no longer act on the cells as well. Delete on the tab of an empty sheet removed the sheet and also cleared the active cell of the sheet that showed next. The arrow keys, Enter and Tab also moved the active cell, and Space or a character opened the cell's editor. Shortcuts such as Ctrl+Z still work there.
+
+- [#2431](https://github.com/chh-ay/sheetwrite/pull/2431) [`b331855`](https://github.com/chh-ay/sheetwrite/commit/b331855d2fb27fabec562c6a1f3bea2117dd9513) Thanks [@chh-ay](https://github.com/chh-ay)! - XLSX files open when they name the sheet's last row and last column without content there. LibreOffice writes such a file after you delete a row and a column in a workbook from Excel; the import refused it with `maxLogicalCellsPerSheet`. A rule or a list on a whole column, together with a format or width for all columns, opens too.
+  
+  A sheet with all 1,048,576 rows has room for 4,095 columns. Widths, formats and rules of empty cells past that are left out, and `onWarning` says so. Protected ranges keep their place before all of these; if one still needs more cells than a sheet has, `onWarning` names it.
+
+- [#2263](https://github.com/chh-ay/sheetwrite/pull/2263) [`92773d2`](https://github.com/chh-ay/sheetwrite/commit/92773d278724a2f6e5b22f92517c41bfad53cab9) Thanks [@chh-ay](https://github.com/chh-ay)! - On a sheet with a data source, rows that arrive late no longer undo newer edits:
+  
+  - Formats, cleared formats and cut cells stay when an answer arrives that was asked for before them. Values already did.
+  - When someone else types into a cell that this grid hasn't loaded yet, the cell also gets its format as soon as its rows arrive. It stayed without one before.
+
+- [#2376](https://github.com/chh-ay/sheetwrite/pull/2376) [`9c37f7a`](https://github.com/chh-ay/sheetwrite/commit/9c37f7a4f7f0319fac8386df013ef44ab92cf4aa) Thanks [@chh-ay](https://github.com/chh-ay)! - A link whose cells aren't in the workbook any more says so when a user follows it. Ctrl+click and a tap did nothing before, and Open Hyperlink showed a technical error. `grid.activateHyperlink()` throws as before.
+
+- [#2329](https://github.com/chh-ay/sheetwrite/pull/2329) [`a4b7f73`](https://github.com/chh-ay/sheetwrite/commit/a4b7f7384a2ab01ce0e01d4003b7eecd32177e55) Thanks [@chh-ay](https://github.com/chh-ay)! - Fewer things stop an array formula from spilling, and changes to notes, links, merged cells and protected ranges are faster:
+  
+  - Data validation and protected ranges no longer stop an array formula from spilling. Both showed `#SPILL!`, where Excel shows the values.
+  - An array formula in a merged cell shows `#SPILL!` now, as in Excel.
+  - Adding many notes, links, merged cells or protected ranges one after the other no longer gets slower with each one.
+  - A new merge calculates only the array formulas again that it touches, not every formula of its sheet.
+
+- [#2338](https://github.com/chh-ay/sheetwrite/pull/2338) [`d1f00cc`](https://github.com/chh-ay/sheetwrite/commit/d1f00cc08e658640f7447df315023d3f552c6679) Thanks [@chh-ay](https://github.com/chh-ay)! - Merged cells below or across hidden and filtered rows show as one cell again. They showed as single cells, with the text cut off at the first one, and a click chose only one of them. When their first row or column is hidden, their text shows in the part that is left, as in Excel.
+
+- [#2190](https://github.com/chh-ay/sheetwrite/pull/2190) [`c5cc8fb`](https://github.com/chh-ay/sheetwrite/commit/c5cc8fb42162613cd163a71b2ffbd885eb291860) Thanks [@chh-ay](https://github.com/chh-ay)! - - A cell that blocks a spill can be cut or dragged away. `=SEQUENCE(5)` in A1 with a value in A3 shows `#SPILL!`; moving A3 to D3 was refused, and now A1 spills, as in Excel.
+  - When another client sorts rows, or moves rows, columns or cells, in a sheet that is still loading, the rows that are not loaded here stay "loading" and are requested again. They used to turn into blank cells, which the next sort here could save over your data.
+  - `moveCells` on the engine checks its limit of unsaved cells for both blocks before it changes anything.
+
+- [#2361](https://github.com/chh-ay/sheetwrite/pull/2361) [`423bc3a`](https://github.com/chh-ay/sheetwrite/commit/423bc3aa67417eea43cf87311293d60c7faa271c) Thanks [@chh-ay](https://github.com/chh-ay)! - The three dots that resize the name box have room of their own between the name box and the formula bar, as in Excel. They are easier to grab and get a background under the pointer.
+
+- [#2253](https://github.com/chh-ay/sheetwrite/pull/2253) [`16679b4`](https://github.com/chh-ay/sheetwrite/commit/16679b4675f4a7828bef2bbe567717d05fc1efcc) Thanks [@chh-ay](https://github.com/chh-ay)! - Workbooks with many defined names open much faster, because a workbook's names are set in one step and a changed name recalculates only what uses it.
+  
+  - **A workbook with a name that can't be used** still doesn't load, and the error now says why: the name isn't allowed, a table has it, its formula doesn't parse, or its sheet or range is missing.
+  - **Undoing the removal of a sheet** also brings back the formulas and names that read a name through it, such as `=Plan!Rate`. They stayed `#REF!` before, until the workbook was opened again.
+  - **Breaking in `@sheetwrite/wasm`:** `CellStore.setNames` replaces `setNamedFormula` and `setNamedRange`. It takes one name or many and returns the ones it left out, each with a reason:
+  
+    ```ts
+    // before
+    store.setNamedFormula("Rate", -1, "=0.2");
+    store.setNamedRange("Prices", -1, sheet, 0, 0, 9, 0);
+    // now
+    store.setNames(["Rate", "=0.2", "Prices", ""], Int32Array.of(-1, -1, 0, 0, 0, 0, -1, sheet, 0, 0, 9, 0));
+    ```
+
+- [#2364](https://github.com/chh-ay/sheetwrite/pull/2364) [`4292d82`](https://github.com/chh-ay/sheetwrite/commit/4292d82d8d4565ff868e08e92c57ad4d32bddc43) Thanks [@chh-ay](https://github.com/chh-ay)! - The outline of the active cell ends at its own edge when the column to its right is hidden. It ran on to the end of the sheet.
+
+- [#2228](https://github.com/chh-ay/sheetwrite/pull/2228) [`02aee12`](https://github.com/chh-ay/sheetwrite/commit/02aee1276a1993c35d23454cd6dead0e6b4359bd) Thanks [@chh-ay](https://github.com/chh-ay)! - **Merges that overlap don't stop a workbook from opening any more.** Before, it was refused with "Merged regions may not overlap". Now the first of the merges stays, each later one that overlaps a merge that stays is left out, and no cell loses its content. `validateWorkbookSnapshot` names the merges it left out in `repairs`, and opening the file logs them.
+  
+  Reading and writing an `.xlsx` file work the same way: a merge that overlaps is left out, and `onWarning` names it. Before, the whole file was refused. Exporting a snapshot whose table had one row left for its header and its totals now warns about the corrected table too.
+  
+  An edit that would make merges overlap is still refused.
+
+- [#2246](https://github.com/chh-ay/sheetwrite/pull/2246) [`a3d3022`](https://github.com/chh-ay/sheetwrite/commit/a3d3022728eb372b715e8155d282ccf9e1d27f84) Thanks [@chh-ay](https://github.com/chh-ay)! - **Breaking in `@sheetwrite/wasm`:** `CellStore.pagedDirtyCoordinates` is gone. `plannedUnsavedCells` says whether the unsaved cells of a transaction fit.
+
+- [#2397](https://github.com/chh-ay/sheetwrite/pull/2397) [`0dac100`](https://github.com/chh-ay/sheetwrite/commit/0dac100ae8ad8737e90e55b3bbff8290b6ed577f) Thanks [@chh-ay](https://github.com/chh-ay)! - A number typed over a cell in a percent format is a percentage, as in Excel: `7` is 7%, where it was 700%. The editor adds the `%` behind the caret with the first digit, so you see it before Enter. `0.5` is 0.5%, and `.5` stays 50%, also as in Excel. A pasted `7`, or one typed after F2 or in the formula bar, still means 700%.
+  
+  In a cell with a number format, `1/2%` is read as half a percent.
+
+- [#2207](https://github.com/chh-ay/sheetwrite/pull/2207) [`440d060`](https://github.com/chh-ay/sheetwrite/commit/440d060b2568e80f2ad1308ccb3ac5bf78df869f) Thanks [@chh-ay](https://github.com/chh-ay)! - Charts over a pivot, dashboard pivots and their XLSX export now find the value field of every cell when the pivot has several values before its column field or on rows. Before, a chart limited to one value could plot another value's columns, and cells could show another value's number format. Blank lines after items and a field's own subtotals no longer add points to such a chart.
+
+- [#2162](https://github.com/chh-ay/sheetwrite/pull/2162) [`decbec3`](https://github.com/chh-ay/sheetwrite/commit/decbec30aba955af8858061de6d816906eabb841) Thanks [@chh-ay](https://github.com/chh-ay)! - Pivot tables order "(blank)" and pick Top 10 items as Excel does, and an edited pivot shows the same as a new one. "(blank)" is first when a field is sorted Z to A, and follows its value in a sort by value; Running Total and Difference From count in the order shown. Top 10 by items keeps every item tied with the last one. The caption of a report filter changes with the filter. Editing a source row in the same change as a filter could stop the engine, and the source of a pivot with a Top 10 filter used more memory with every edit.
+
+- [#2316](https://github.com/chh-ay/sheetwrite/pull/2316) [`c1e1942`](https://github.com/chh-ay/sheetwrite/commit/c1e194272811c94ebf26b1a3f62a5dee5fc10ee9) Thanks [@chh-ay](https://github.com/chh-ay)! - Editors explain `Column`, `Sheet`, `ProtectedRange` and the `data` option in plainer words: what a column's `key` and `header` do, that the first column is `col` 0, and that locked ranges hold in the browser only.
+
+- [#2421](https://github.com/chh-ay/sheetwrite/pull/2421) [`7543c26`](https://github.com/chh-ay/sheetwrite/commit/7543c269b93e921efd0f572e22e69295932cc61c) Thanks [@chh-ay](https://github.com/chh-ay)! - Power Query import and export report more of what differs from Excel:
+  
+  - A query that joins a missing query, or that has a step which can't run, exports as an error with the reason. Before, the export left out the join, so Excel showed rows that the join would have removed.
+  - Import names a type conversion that Excel does in another way in `losses`, as the export already did. For example, Excel reads the text `1,234.50` as a number, and Sheetwrite gives a conversion error.
+
+- [#2263](https://github.com/chh-ay/sheetwrite/pull/2263) [`92773d2`](https://github.com/chh-ay/sheetwrite/commit/92773d278724a2f6e5b22f92517c41bfad53cab9) Thanks [@chh-ay](https://github.com/chh-ay)! - A name read through a sheet, such as `=Plan!Rate`, now follows its sheet as `=Plan!A1` does.
+  
+  - **A formula typed before its sheet exists** calculates as soon as a sheet is added or gets that name. `=Late!Rate` stayed `#REF!` before.
+  - **Renaming a sheet** also updates `=Plan!Rate` while `Rate` isn't defined yet, and keeps the name as you typed it.
+  - **Undoing an added or renamed sheet** gives back every formula as it was. A formula that was waiting for the sheet turned into `=#REF!` or got another sheet's name before.
+  - **`=INDIRECT("Late!B2")`** calculates when `Late` is added as the last sheet. It stayed `#REF!` before, until the next edit that recalculates it.
+  - **`IFERROR` works around a missing sheet:** `=IFERROR(Late!A1,0)` is `0`, no longer `#REF!`.
+  
+  `CellStore.formulasAwaitingSheet` in `@sheetwrite/wasm` lists the formulas that wait for a sheet of a given name.
+
+- [#2382](https://github.com/chh-ay/sheetwrite/pull/2382) [`c14ea03`](https://github.com/chh-ay/sheetwrite/commit/c14ea0319adaa16ede2568fd855eed8aaf81f3ab) Thanks [@chh-ay](https://github.com/chh-ay)! - `grid.refresh()` paints a custom renderer again when what it draws has changed but no cell has, as its description says. The grid kept its last picture until something else changed.
+
+- [#2253](https://github.com/chh-ay/sheetwrite/pull/2253) [`16679b4`](https://github.com/chh-ay/sheetwrite/commit/16679b4675f4a7828bef2bbe567717d05fc1efcc) Thanks [@chh-ay](https://github.com/chh-ay)! - On a sheet with a data source, an edit that is refused near the limit of unsaved cells leaves the sheet as it was. Before, rows that the edit had removed could stay blank, with the error "Transaction rollback failed". Moved rows and columns now count towards the limit, and a cut that inserts cells is no longer refused although it fits. If an edit can be neither finished nor taken back, its grid now reports `engine-failed` and stops, instead of going on with half an edit; other grids go on.
+
+- [#2230](https://github.com/chh-ay/sheetwrite/pull/2230) [`0358ba6`](https://github.com/chh-ay/sheetwrite/commit/0358ba65db51f2b4e588a0c76771de9380bd8ebc) Thanks [@chh-ay](https://github.com/chh-ay)! - **Rows from a server:** after someone inserted rows and then sorted or cut cells across them, the changed cells counted as unsaved forever, even once the server had confirmed the edit. They stayed in memory and used up the limit for unsaved cells. They now count as saved.
+
+- [#2303](https://github.com/chh-ay/sheetwrite/pull/2303) [`6611e20`](https://github.com/chh-ay/sheetwrite/commit/6611e20c912951da6021b08b6c11d0cbd11ca65e) Thanks [@chh-ay](https://github.com/chh-ay)! - `COUNTIF`, `COUNTIFS`, `SUMIF` and `SUMIFS` with a number as the criterion recalculate faster over short ranges. Which numbers count as equal at 15 digits is now worked out only when a cell comes that close. Numbers below 1E-294 equal themselves: `=COUNTIF(A1:A3,4E-308)` could show 0 although a cell held that number.
+
+- [#2298](https://github.com/chh-ay/sheetwrite/pull/2298) [`4b27b1b`](https://github.com/chh-ay/sheetwrite/commit/4b27b1b5932528141f2365d90a3f1ae16cb43185) Thanks [@chh-ay](https://github.com/chh-ay)! - Formulas beside spilled arrays always show the current value:
+  
+  - A formula that reads an array showing `#SPILL!` follows it when the array gets room or loses it. It could keep the old value after an edit, after undo and after opening the workbook.
+  - Arrays whose size depends on the cells of other arrays, also through `OFFSET` and `INDIRECT`, are right after one calculation. Some showed old values or `#VALUE!` until the next edit. An edit in 2,000 rows of such arrays takes milliseconds instead of tenths of a second.
+  - In a circular reference through the cells of an array, the array keeps its values and the formula that closes the loop shows 0, as in Excel. With iterative calculation on, such a loop iterates.
+
+- [#2278](https://github.com/chh-ay/sheetwrite/pull/2278) [`e850ab4`](https://github.com/chh-ay/sheetwrite/commit/e850ab42f217648ed01037b05ff9a6d0741687f9) Thanks [@chh-ay](https://github.com/chh-ay)! - **A workbook without a grid no longer waits forever for a formula's value.** When code in a browser or worker opened a `SheetwriteStore` and kept only a promise or an event of it, the store could be removed from memory while the formula's code was still loading, so its `change` event never came. The store now stays until the code has arrived. Grids were never affected.
+
+- [#2197](https://github.com/chh-ay/sheetwrite/pull/2197) [`5401232`](https://github.com/chh-ay/sheetwrite/commit/5401232d962a3fffacdea7b291c5b1053fa6cbee) Thanks [@chh-ay](https://github.com/chh-ay)! - On a touch screen, a tap anywhere on a row number or column letter selects that row or column. Taps on the first two rows and on column A reached the freeze bar instead, and a tap near a header's edge started a resize. The freeze bar still drags from its own line, and a swipe over the row numbers no longer moves it by accident.
+  
+  A double tap or double-click on a row number no longer opens that row's first cell for editing.
+  
+  On a right-to-left page, the status line no longer grows past the page's edge and makes it scroll sideways, and the active sheet tab's "···" button no longer covers the sheet's name.
+
+- [#2385](https://github.com/chh-ay/sheetwrite/pull/2385) [`b976200`](https://github.com/chh-ay/sheetwrite/commit/b976200e66a0f4174d440bd4916300e54edfbdae) Thanks [@chh-ay](https://github.com/chh-ay)! - `TEXT` shows month and day names in the language that a date code names, as Excel does: `=TEXT(45000,"[$-407]mmmm")` is `März`, no longer `March`. German, French and English are known.
+  
+  A code can name a language without a region, in `TEXT` and in the format of a cell: `[$-7]mmmm` shows German names. Before, a cell showed them in the language of its column.
+  
+  A column whose `numberLocale` is no language no longer makes numbers of other columns show in US English.
+  
+  A grid with numbers shows its first values a little sooner. It no longer prepares four languages before the first number.
+
+- [#2362](https://github.com/chh-ay/sheetwrite/pull/2362) [`5a041ae`](https://github.com/chh-ay/sheetwrite/commit/5a041aef13c3ff30b1fbaddef39816d30b860633) Thanks [@chh-ay](https://github.com/chh-ay)! - A cell with text shows the text part of its number format, as in Excel: `npm` in `@" x"` shows `npm x`, and in `0;-0;0;` it shows nothing. Before, the grid showed the text as typed.
+
+- [#2372](https://github.com/chh-ay/sheetwrite/pull/2372) [`14cc725`](https://github.com/chh-ay/sheetwrite/commit/14cc725ca55a966c192ce91587945300ed6a1dbb) Thanks [@chh-ay](https://github.com/chh-ay)! - A timeline's Time Level opens the same list as every other choice in the grid, instead of the browser's own. After a choice, the keyboard stays on it.
+  
+  In Safari, a click on any of the grid's lists gives it the keyboard, so arrow keys and typing work at once.
+
+- [#2140](https://github.com/chh-ay/sheetwrite/pull/2140) [`e08690a`](https://github.com/chh-ay/sheetwrite/commit/e08690a22923d31b7c2b4acbdd1bcb1cddb85cc0) Thanks [@chh-ay](https://github.com/chh-ay)! - The toolbar decides in one step which commands move into "More commands". It measured the row again after each one, so a narrow toolbar laid the page out up to 90 times whenever it was built or resized.
+  
+  `setConfig` keeps the toolbar when only settings change that it does not show: `contextMenu`, `tabs`, `paste`, `autoComplete` and `generateGetPivotData`. A component that writes such a setting inline no longer rebuilds the toolbar on every render.
+
+- [#2127](https://github.com/chh-ay/sheetwrite/pull/2127) [`3ca21e1`](https://github.com/chh-ay/sheetwrite/commit/3ca21e185049ce810f17165aa7ee321d23655953) Thanks [@chh-ay](https://github.com/chh-ay)! - Excel opens exported workbooks with these tables, which it refused before:
+  
+  - a table whose Total Row was changed, for example with another formula, or with other text in place of "Total";
+  - a table with a line break in a header or in the text of its Total Row.
+  
+  Workbooks with a text of more than 255 characters in a Total Row can now be imported.
+
+- [#2263](https://github.com/chh-ay/sheetwrite/pull/2263) [`92773d2`](https://github.com/chh-ay/sheetwrite/commit/92773d278724a2f6e5b22f92517c41bfad53cab9) Thanks [@chh-ay](https://github.com/chh-ay)! - Undo brings back a formula that names a sheet you hadn't added yet exactly as it was. When someone else renamed that sheet or inserted rows in it, `=Late!A1` came back as `=Final!A1` or `=Late!A2`.
+
+- [#2253](https://github.com/chh-ay/sheetwrite/pull/2253) [`16679b4`](https://github.com/chh-ay/sheetwrite/commit/16679b4675f4a7828bef2bbe567717d05fc1efcc) Thanks [@chh-ay](https://github.com/chh-ay)! - When undo has to wait for a cell that someone else filled, the message now names the first such cell from the top.
+
+- [#2228](https://github.com/chh-ay/sheetwrite/pull/2228) [`02aee12`](https://github.com/chh-ay/sheetwrite/commit/02aee1276a1993c35d23454cd6dead0e6b4359bd) Thanks [@chh-ay](https://github.com/chh-ay)! - Undo and redo follow someone else's row and column edits for settings too. You hid row 5, someone else deleted row 1, and your undo left the row hidden. Now undo finds hidden rows, row heights, row groups, frozen rows and columns, filters, conditional formats, data validation and range names where they are by then. Before, it left them out without saying so.
+
+- [#2164](https://github.com/chh-ay/sheetwrite/pull/2164) [`abab42b`](https://github.com/chh-ay/sheetwrite/commit/abab42b4558b9083e032dd581a3b63b16b71660a) Thanks [@chh-ay](https://github.com/chh-ay)! - Undo and redo no longer bring back a formula that reads the wrong cells after someone else inserts or deletes rows or columns. After you cleared `=B8*2` and someone else inserted a row above row 8, undo brought back `=B8*2`; it now brings back `=B9*2`, as the formula would read if you had never cleared it. This also covers pasted formulas, deleted sheets and deleted defined names, and a sheet that someone else renames.
+  
+  `@sheetwrite/wasm` has `formulaAfterEdit` in place of `shiftFormulaAxis`, `moveFormulaAxis` and `moveFormulaCells`. It takes the edit as one array of numbers and also follows references that name the edited sheet. `renameFormulaSheet` is new.
+
+- [#2230](https://github.com/chh-ay/sheetwrite/pull/2230) [`0358ba6`](https://github.com/chh-ay/sheetwrite/commit/0358ba65db51f2b4e588a0c76771de9380bd8ebc) Thanks [@chh-ay](https://github.com/chh-ay)! - Undo of a sort works when the sort freed the way for an array. A value stood in the way of `=SEQUENCE(3)`, and you sorted it away. Undo was then refused, because the array had filled its cells. The same goes for redo, when someone else's array lies across the sorted cells by then, and for a sort by someone else that cuts through an array in your copy.
+
+- [#2400](https://github.com/chh-ay/sheetwrite/pull/2400) [`d80761c`](https://github.com/chh-ay/sheetwrite/commit/d80761cb3308406486de74d40bdc1027286f6fcf) Thanks [@chh-ay](https://github.com/chh-ay)! - In a sheet with a `datasource` and dense storage (the default), an edit that your server hadn't saved yet was lost when somebody looked at another sheet and came back, or inserted or deleted a row. The grid asked for all rows again, and the server's old values replaced the edit. Now it asks only for rows that it doesn't have.
+  
+  So looking at another sheet or inserting a row no longer brings fresh rows from your server for those that are there. `refresh()` still asks again for rows that failed to load.
+
+- [#2328](https://github.com/chh-ay/sheetwrite/pull/2328) [`9a79c2a`](https://github.com/chh-ay/sheetwrite/commit/9a79c2a4fe4934df898165dfff1d1a2874b221b3) Thanks [@chh-ay](https://github.com/chh-ay)! - A page scrolls on when the pointer is over a chart, picture or slicer whose sheet cannot scroll any further. The object kept every turn of the wheel, so a page with a chart in it stopped there.
+  
+  A spreadsheet adds empty columns only for the width that its own columns leave free. A sheet whose columns fill the element exactly no longer scrolls sideways into empty columns, and one with many narrow columns is filled up to the edge.
+
+- [#2201](https://github.com/chh-ay/sheetwrite/pull/2201) [`27742d1`](https://github.com/chh-ay/sheetwrite/commit/27742d1a52dac9f612f937574237b57faf76fd80) Thanks [@chh-ay](https://github.com/chh-ay)! - `getDataWindow`, `getVisibleWindow` and `getClipboardWindow` read a column outside the sheet, such as `-1`, as empty on a paged sheet too. There it stopped the engine, and every later call on the workbook failed.
+
+- [#2263](https://github.com/chh-ay/sheetwrite/pull/2263) [`92773d2`](https://github.com/chh-ay/sheetwrite/commit/92773d278724a2f6e5b22f92517c41bfad53cab9) Thanks [@chh-ay](https://github.com/chh-ay)! - The engine reads the cells and formulas of an `.xlsx` file. Some files read differently, mostly as Excel reads them:
+  
+  - The cells of a shared formula all use the text of its first cell.
+  - Of two array formulas that need the same cells, the first one spills; the other cells keep the values saved in the file.
+  - A file with a table that has the name of a defined name is refused. Before, the table was dropped.
+  - Times and durations in a workbook with 1904 dates no longer move by four years.
+  
+  A refused file now names the part and the byte where reading stopped. The limits `maxXmlElements` and `maxXmlTextBytes` no longer count the cells of a worksheet; `maxCells` still does.
+
+- [#2278](https://github.com/chh-ay/sheetwrite/pull/2278) [`e850ab4`](https://github.com/chh-ay/sheetwrite/commit/e850ab42f217648ed01037b05ff9a6d0741687f9) Thanks [@chh-ay](https://github.com/chh-ay)! - Opening an `.xlsx` file that needs more memory than the engine has left is refused with a `resource-limit` error that says so. Open workbooks stay as they are, with their unsaved edits. Before, the open failed with an internal message, and later edits could fail too.
+
+- [#2278](https://github.com/chh-ay/sheetwrite/pull/2278) [`e850ab4`](https://github.com/chh-ay/sheetwrite/commit/e850ab42f217648ed01037b05ff9a6d0741687f9) Thanks [@chh-ay](https://github.com/chh-ay)! - A pivot table whose source is no longer in the file no longer keeps the whole `.xlsx` file from opening. On a worksheet the pivot is left out, its cells keep their values, and `onWarning` names it. On a dashboard it shows `#REF!`.
+  
+  Deleting the table that a pivot with measures reads works again: the pivot shows `#REF!`, and undo brings it back.
+  
+  When the engine refuses a workbook, the error gives the engine's reason. Before, some errors blamed the cell limit instead.
+- Updated dependencies: @sheetwrite/wasm@0.9.0
+
 ## 0.8.1
 
 ### Patch Changes

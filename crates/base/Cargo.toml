@@ -1,6 +1,6 @@
 [package]
 name = "sheetwrite-base"
-version = "0.8.1"
+version = "0.9.0"
 edition = "2021"
 license = "MIT"
 description = "Cell positions, cell errors and number conversions that every Sheetwrite crate shares."

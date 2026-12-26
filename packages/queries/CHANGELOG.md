@@ -1,5 +1,118 @@
 # @sheetwrite/queries
 
+## 0.9.0
+
+### Minor Changes
+
+- [#2113](https://github.com/chh-ay/sheetwrite/pull/2113) [`5767541`](https://github.com/chh-ay/sheetwrite/commit/57675417c60e8ba3df2531486d5ac18f3520897f) Thanks [@chh-ay](https://github.com/chh-ay)! - Power Query import no longer drops part of a query. A replacement value, culture, sort order, column list or any other argument that a saved query cannot hold now keeps the query as text and names the function in `unsupported`. Before, the query was imported without it and could give other rows than Excel.
+  
+  More queries import: two columns that swap names, a join after a rename, a group total named after a renamed column, a filter on a logical column (`each [Paid]`), and joins to queries with names such as `type` or `[#1](https://github.com/chh-ay/sheetwrite/issues/1) rates`.
+  
+  - `PowerQueryImport` has a new `losses` list. It names imported queries that refresh differently in Sheetwrite than in Excel, for example a whole-number column, which Excel rounds. XLSX import reports each as a `query-loss` warning. A custom Power Query codec may leave the list out.
+  - Query filters have a new predicate, `{ kind: "isTrue", column }`, written `Paid is true` in the query panel.
+  - CSV and JSON sources may start with a byte order mark, which Excel's "CSV UTF-8" format writes.
+  - Semi and anti joins export as `Table.NestedJoin`, so Excel returns only the columns of the kept side.
+  
+  Two results change to match Excel:
+  
+  - `onError: "null"` also turns errors that the column already had into null.
+  - Mixed values in keys, `min` and `max` order as dates, date/times, numbers, logicals, then texts.
+
+- [#2421](https://github.com/chh-ay/sheetwrite/pull/2421) [`7543c26`](https://github.com/chh-ay/sheetwrite/commit/7543c269b93e921efd0f572e22e69295932cc61c) Thanks [@chh-ay](https://github.com/chh-ay)! - Power Query import and export report more of what differs from Excel:
+  
+  - A query that joins a missing query, or that has a step which can't run, exports as an error with the reason. Before, the export left out the join, so Excel showed rows that the join would have removed.
+  - Import names a type conversion that Excel does in another way in `losses`, as the export already did. For example, Excel reads the text `1,234.50` as a number, and Sheetwrite gives a conversion error.
+
+- [#2390](https://github.com/chh-ay/sheetwrite/pull/2390) [`b5797f7`](https://github.com/chh-ay/sheetwrite/commit/b5797f79fda78362cfbb3d81a60f72218ca880e9) Thanks [@chh-ay](https://github.com/chh-ay)! - Queries run faster: over 10,000 and 100,000 rows, joins and groups take about a quarter less time, and filters 13% less. The WebAssembly file of `@sheetwrite/queries` is 12 KB larger, compressed.
+  
+  `@sheetwrite/queries` now takes the same queries that a workbook can save, also when you run them without a workbook. What was allowed only there is refused:
+  
+  | | Before | Now |
+  | --- | --- | --- |
+  | Conditions inside one another | 64 levels | 48 levels |
+  | Id or name of a column | any length | 1 to 255 characters |
+  | Text to compare with | any length | 32,767 characters, as many as a cell holds |
+  | Columns of a source | any number | 1 to 16,384 |
+  | Half an emoji in a name or a text, as after a `slice` in the middle of it | found nothing | refused |
+  | A count of rows that also names a column, written as Power Query | wrote a query that Excel can't run | refused, as when you run it |
+  
+  - **Power Query import:** a query whose web address holds a user name or a password, or is longer than 255 characters, stays text and is listed as unsupported. A workbook could not save it.
+  - A definition that is not valid fails with the diagnostic `definition`, also for a CSV delimiter, which had `csv-options`. A column id or name that is not allowed fails with `column-name`.
+
+### Patch Changes
+
+- [#2164](https://github.com/chh-ay/sheetwrite/pull/2164) [`abab42b`](https://github.com/chh-ay/sheetwrite/commit/abab42b4558b9083e032dd581a3b63b16b71660a) Thanks [@chh-ay](https://github.com/chh-ay)! - Growing a sheet at its end no longer changes formulas. `=SUM(A1:A100)` on a sheet of 30 rows became `=SUM(A1:A110)` when a paste, a pivot table, a query or `insertRows(30, 10)` added 10 rows below the last one; it now stays as written, also after undo and after restoring an older version.
+  
+  The operations `addRows`, `removeRows`, `addColumns` and `removeColumns` have a new option `atEnd: true` for this. Without it, references follow as before. With it:
+  
+  - An operation that isn't at the sheet's end is refused.
+  - Rows or columns that hold data aren't taken away. So undoing "add rows" is refused, with the address of the cell, while someone else's data is in the last rows. Before, that data was deleted.
+  
+  `@sheetwrite/wasm` has `resizeRows` and `resizeColumns`.
+
+- [#2346](https://github.com/chh-ay/sheetwrite/pull/2346) [`ce1cd90`](https://github.com/chh-ay/sheetwrite/commit/ce1cd90503750fb25da6d5de7c150e9dace95de5) Thanks [@chh-ay](https://github.com/chh-ay)! - The engines are built with Rust 1.101.0 (was 1.100.1). No API change, and formulas give the same results.
+
+- [#2327](https://github.com/chh-ay/sheetwrite/pull/2327) [`4ba0d1b`](https://github.com/chh-ay/sheetwrite/commit/4ba0d1b4253c206b24b32a27c439367fce8d6a25) Thanks [@chh-ay](https://github.com/chh-ay)! - A style has Excel's properties, names and units, and the cells of XLSX files keep all of it: theme colors with their tint, all 13 border styles, superscript, a font's family and character set, the reading order, and whether a cell is locked or hides its formula. Before, a file lost them when it was opened and saved.
+  
+  - **Off stays off.** In a bold column, the Bold button can turn bold off for a cell. The same goes for italic, underline, strikethrough and wrap, also after saving, in XLSX files and after undo.
+  - **A cell's format is whole, as in Excel.** A cell shows its own format, else its column's, else the workbook's `plainStyle`, and never a mix. So a later change of a column's format doesn't reach cells that have their own. `styleRange` and the ribbon start from what a cell shows, so making a cell bold keeps its column's fill.
+  - **A column of an XLSX file has the number format that the file gives it,** as in Excel. Before, it took the format that all its formatted cells had. With one cell in `0.00%`, typing 5 into an empty cell below it showed a percentage; now it shows 5.
+  - **Dates and amounts from XLSX files look as in Excel.** A file names Excel's built-in formats only by number, and 15 of them had another format here or none. The short date, for example, showed 12-24-26 and now shows 12/24/2026.
+  - **The cell editor shows text where the cell does.** In a tall row it was always in the middle, also over text at the top.
+  - **Wrong styles are refused** with a message that names the field, such as "style.bold doesn't exist. In a style, it is font.bold."
+  
+  **Breaking:** the type `CellStyle` is gone; use `Style`. Sizes are in points, not pixels.
+  
+  ```ts
+  // Before
+  grid.styleRange(range, {
+    bold: true,
+    fontFamily: "Georgia",
+    fontSize: 16,
+    color: "#1f3a5f",
+    backgroundColor: "#eef1f5",
+    align: "right",
+    verticalAlign: "middle",
+    wrap: true,
+    textRotation: 45,
+    numberFormat: "0.0%",
+    border: { all: { color: "#cccccc", width: 1 }, bottom: { color: "[#111111](https://github.com/chh-ay/sheetwrite/issues/111111)", width: 2 } },
+  });
+  
+  // After
+  const thin = { style: "thin", color: "#cccccc" } as const;
+  grid.styleRange(range, {
+    font: { bold: true, name: "Georgia", size: 12, color: "#1f3a5f" },
+    fill: { solid: "#eef1f5" },
+    alignment: {
+      horizontal: "right",
+      vertical: "center",
+      wrapText: true,
+      rotation: { degrees: 45 },
+    },
+    numberFormat: { code: "0.0%" },
+    borders: { left: thin, right: thin, top: thin, bottom: { style: "medium", color: "[#111111](https://github.com/chh-ay/sheetwrite/issues/111111)" } },
+  });
+  ```
+  
+  **Breaking:** text is at the bottom of its cell, as in Excel. It was in the middle. To have the old look, set it once:
+  
+  ```ts
+  const workbook: Workbook = { ...rest, plainStyle: { alignment: { vertical: "center" } } };
+  ```
+  
+  **Breaking:** 0.9.0 doesn't open workbooks, edits or version histories that 0.8 or older saved. Save each workbook as an XLSX file with 0.8 and open that file. Values, formulas, rules, charts, PivotTables and nearly all formats come along. These don't: the format of column headers (`headerStyle`) and number formats in conditional formats, which the import's warnings name, and colors that aren't written as `#rrggbb`, such as `red`, which 0.8 leaves out of the file without a warning. A border of width 3 gets width 2, and a date column without a number format now shows dates. Keep the old workbook until you have looked at the new one. `schemaVersion` in a snapshot is now `2`; one with `1` is refused with a message that says this.
+  
+  **Also breaking:**
+  
+  - `getCell(...).style` is `null` for a cell without a format of its own. It was `{}`.
+  - `getFocusCellStyle()`, the `styles` of `getVisibleWindow()` and custom cell renderers give a `PaintedStyle`: what the grid paints, with colors as `#rrggbb` and sizes in pixels.
+  - `grid.actions.setFontSize(size)` takes points. `setVerticalAlign("middle")` is `setVerticalAlign("center")`, and `setTextRotation(45)` is `setTextRotation({ degrees: 45 })`.
+  - Colors are `#rrggbb`; other CSS colors are refused.
+  - `sanitizeCellStyle` and `isCellFontFamily` are gone. The engine checks every style, and a font name can be any text of up to 31 characters.
+  - `CellAlign`, `CellVerticalAlign`, `CellTextRotation` and `CellUnderline` are now fields of `Alignment` and `FontStyle`. `CellBorders` is `Borders`, `CellBorder` is `Border`, `CellPatternStyle` is `PatternStyle`, and `CellGradientFill` is `Gradient`.
+- Updated dependencies: @sheetwrite/core@0.9.0
+
 ## 0.8.1
 
 ### Patch Changes
