@@ -959,7 +959,7 @@ function model_of_names(
  * tables as Excel's model does, because a worksheet table can have another name.
  */
 // Really wanted: the XLSX writer in Rust, which writes a pivot over the model from names alone.
-export function slop_pivots_over_kept_model(
+export function slopPivotsOverKeptModel(
   preserved: WorkbookWriteHook,
   kept: XlsxSourceDataModel,
   snapshot: WorkbookSnapshot,
@@ -973,7 +973,9 @@ export function slop_pivots_over_kept_model(
   const bytes =
     snapshot.workbook.xlsxSource && retainedPartBytes(snapshot.workbook.xlsxSource, part ?? "");
   const columns = bytes && readExcelColumns(bytes, context.limits.maxEntryUncompressedBytes);
-  if (columns === undefined) return preserved;
+  if (columns === undefined) {
+    return { ...preserved, modelPivot: () => "the tables in Excel's data model can't be read" };
+  }
   const { model: names, positions } = model_of_names(kept, columns, snapshot, content, stored);
   const { model: _model, ...pivots } = written_pivots(
     snapshot,

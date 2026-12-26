@@ -129,6 +129,7 @@ function hierarchies(
   return found;
 }
 
+/** Any other type, such as Binary, counts as text: a pivot can't sum either of them. */
 const COLUMN_TYPES: Readonly<Record<string, ModelColumnType>> = {
   BigInt: "wholeNumber",
   Integer: "wholeNumber",
@@ -158,11 +159,12 @@ export function readExcelColumns(
   for (const file of dimensions) {
     const xml = DECODER.decode(file);
     const table = /<Dimension>\s*<Name>([^<]*)<\/Name>/u.exec(xml)?.[1];
-    if (table === undefined) continue;
+    if (table === undefined) return undefined;
     const columns: ExcelColumn[] = [];
     for (const [, body = ""] of xml.matchAll(/<Attribute>([\s\S]*?)<\/Attribute>/gu)) {
       const name = /^\s*<Name>([^<]*)<\/Name>/u.exec(body)?.[1];
       const stored = /<DataType>([^<]*)<\/DataType>/u.exec(body)?.[1];
+      // The other elements of this name only refer to a column by its ID.
       if (name === undefined || stored === undefined) continue;
       if (/<Type(?: [^>]*)?>RowNumber<\/Type>/u.test(body)) continue;
       const type =

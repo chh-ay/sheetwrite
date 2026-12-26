@@ -82,14 +82,7 @@ async function write_hook(
     if (preserved && kept && data_model && has_model_pivot(validated)) {
       const queried =
         power_query?.withPowerQuery(preserved, validated, context, undefined) ?? preserved;
-      return data_model.slop_pivots_over_kept_model(
-        queried,
-        kept,
-        validated,
-        content,
-        context,
-        stored,
-      );
+      return data_model.slopPivotsOverKeptModel(queried, kept, validated, content, context, stored);
     }
 
     // A kept model that this save can't write back, such as one over its size limit, is written anew.
