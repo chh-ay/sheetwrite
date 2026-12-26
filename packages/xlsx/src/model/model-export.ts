@@ -764,7 +764,7 @@ export function prepareDataModel(
   const source = snapshot.workbook.xlsxSource;
   const part = source?.graphs.find((graph) => graph.dataModel)?.target;
   const excel = source && part !== undefined ? retainedPartBytes(source, part) : undefined;
-  if (part !== undefined && excel && !isOwnModel(excel)) {
+  if (part !== undefined && !(excel && isOwnModel(excel))) {
     excelModelLost(context, part, "the data model was changed");
   }
   const filled = new Set(

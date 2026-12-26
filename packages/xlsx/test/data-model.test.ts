@@ -1573,6 +1573,7 @@ it.each([
   expect(await lost_after([])).toEqual([]);
   expect(await lost_after([{ op: "setMeasure", measure }])).toEqual([replaced]);
   expect(await lost_after([], 1000)).toContain(replaced);
+  expect(await lost_after([{ op: "setMeasure", measure }], 1000)).toContain(replaced);
   expect(await lost_after([{ op: "removeTable", sheet: "data", tableId: "customers" }])).toEqual(
     expect.arrayContaining(["Excel's data model", "PivotTable By region over Excel's data model"]),
   );
