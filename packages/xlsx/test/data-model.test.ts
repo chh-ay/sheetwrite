@@ -1344,6 +1344,46 @@ it.each([
   expect(warnings.filter(({ lost }) => lost !== undefined)).toEqual([]);
 });
 
+it("writes no connection to Excel's data model when the model is over the limit and can't be written anew", async () => {
+  const written = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    authored({
+      relationships: [orders_to_customers],
+      calculatedColumns: [
+        { id: "double", table: "orders", name: "Double", formula: "=[Amount]*2" },
+      ],
+    }),
+    {},
+    { calculatedColumns: new Map([["double", [20, 10]]]) },
+  );
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const saved = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    await sheetwriteWorkbookBackend.fromXlsxWorkbook(written),
+    { onWarning: on_warning, resourceLimits: { maxPreservedBytes: 3000 } },
+  );
+
+  const parts = unzipSync(saved);
+  expect([parts[MODEL_PART], parts["xl/connections.xml"]]).toEqual([undefined, undefined]);
+  expect(warnings).not.toEqual([]);
+});
+
+it("writes a pivot over Excel's data model beside a connection to another source", async () => {
+  const written = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    authored({ relationships: [orders_to_customers] }, [by_region]),
+  );
+  const web =
+    '<connection id="77" name="Web" type="4" refreshedVersion="8"><webPr url="https://example.com"/></connection>';
+  const file = editParts(written, {
+    "xl/connections.xml": (xml) => xml.replace("</connections>", `${web}</connections>`),
+  });
+
+  const { saved, warnings } = await saved_after(file, () => {});
+
+  expect(packageProblems(saved)).toEqual([]);
+  expect(cache_of(saved)).toBe(cache_of(file));
+  expect(partText(saved, "xl/connections.xml")).toBe(partText(file, "xl/connections.xml"));
+  expect(warnings).toEqual([]);
+});
+
 it("keeps a pivot over Excel's data model that Sheetwrite can't show when a number changes", async () => {
   const written = await sheetwriteWorkbookBackend.toXlsxWorkbook(
     authored({ relationships: [orders_to_customers] }, [by_region]),

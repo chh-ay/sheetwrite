@@ -76,10 +76,7 @@ async function write_hook(
 
   return (validated, content) => {
     const fresh = keptDataModelFresh(validated);
-    const prepare = () => data_model?.prepareDataModel(validated, content, context, stored);
-    const anew = fresh ? undefined : prepare();
-    const source = fresh || anew ? validated : withoutModelConnections(validated, context);
-    const preserved = preparePreserved(source, context, source_tracked);
+    let preserved = fresh ? preparePreserved(validated, context, source_tracked) : undefined;
     // Excel's own model part, kept from the file, holds what Sheetwrite's model cannot.
     const kept = preserved?.keptDataModel;
     if (preserved && kept && data_model && has_model_pivot(validated)) {
@@ -96,7 +93,13 @@ async function write_hook(
     }
 
     // A kept model that this save can't write back, such as one over its size limit, is written anew.
-    const model = fresh && !kept ? prepare() : anew;
+    const model = kept
+      ? undefined
+      : data_model?.prepareDataModel(validated, content, context, stored);
+    const source = kept || model ? validated : withoutModelConnections(validated, context);
+    if (!fresh || source !== validated) {
+      preserved = preparePreserved(source, context, source_tracked);
+    }
     const queried = power_query
       ? power_query.withPowerQuery(preserved, source, context, model?.queryTables)
       : preserved;

@@ -734,7 +734,7 @@ export function prepareDataModel(
 ): DataModelPlan | undefined {
   const retained = retainedModelConnections(snapshot, context);
   const built =
-    retained === "other"
+    retained === "other" || retained?.hasOthers
       ? new ModelRefusal("the workbook has other data connections")
       : build_model(snapshot, content, retained?.tableNames ?? new Set(), stored);
   for (const table of snapshot.workbook.dataModel?.storedTables ?? []) {
