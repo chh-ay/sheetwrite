@@ -21,7 +21,7 @@ mod count_past_sheet_tests;
 mod criteria;
 pub(crate) mod custom;
 pub(crate) mod date;
-mod day_count;
+pub(crate) mod day_count;
 mod dependency;
 mod equal_numbers;
 #[cfg(test)]
