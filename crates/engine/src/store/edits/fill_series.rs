@@ -13,8 +13,8 @@ use sheetwrite_document::{
 
 use super::held_cells::cells_of;
 use crate::eval::day_count::{Date, MONTHS_PER_YEAR};
-use crate::eval::number_format::NumberForm;
 use crate::store::CellStore;
+use sheetwrite_base::format_code::NumberForm;
 
 const HOUR: f64 = 1.0 / 24.0;
 const WORKING_DAYS: f64 = 5.0;
