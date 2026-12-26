@@ -16,6 +16,7 @@ mod memory;
 mod moved;
 mod output;
 mod payload;
+mod pivot_cell;
 mod questions;
 mod refresh;
 mod settle;
@@ -26,6 +27,7 @@ pub(crate) mod tests;
 
 pub use dashboard::{DashboardChoice, PivotCells, ShownDashboardItem};
 pub use memory::{PivotMemory, SlicerItem};
+pub use pivot_cell::{PivotCell, PivotCellItem, PivotCellPart};
 pub use questions::PivotFields;
 pub use questions::PivotOutput;
 pub(super) use questions::STATUS_STRIDE;
@@ -110,7 +112,7 @@ struct PivotCalculation {
 // The registry's `Vec<Pivot>` keeps spare slots, so every byte here is retained several times over.
 // Native test builds carry test-only fields.
 #[cfg(target_arch = "wasm32")]
-assert_size!(Pivot, 848);
+assert_size!(Pivot, 856);
 
 impl Pivot {
     fn new(saved: SheetPivot, plan: Rc<PivotPlan>) -> Self {

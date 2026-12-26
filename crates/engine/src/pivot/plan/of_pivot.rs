@@ -3,6 +3,7 @@
 //! planned, or left out with a reason.
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use sheetwrite_document::{
     ComparedPivotItem, FiniteNumber, Pivot, PivotAggregation, PivotAxes, PivotAxis, PivotBaseItem,
@@ -15,7 +16,8 @@ use sheetwrite_document::{
 };
 
 use super::{
-    Aggregation, PivotDefinition, PivotValue, ValueSort, CALC_FIELD_BASE, GROUP_FIELD_BASE,
+    Aggregation, PivotDefinition, PivotValue, PlannedIds, ValueSort, CALC_FIELD_BASE,
+    GROUP_FIELD_BASE,
 };
 use crate::pivot::calc::CalculatedField;
 use crate::pivot::filters::{DateFilter, LabelFilter, PivotFilter};
@@ -135,11 +137,31 @@ impl<'p> Planner<'p> {
         }
     }
 
+    fn ids(&self) -> PlannedIds {
+        let ids_of = |fields: &[&PivotField]| fields.iter().map(|field| field.id.clone()).collect();
+        let report_filters = self.pivot.axes.report_filters.as_slice().iter();
+        let values = self.pivot.values.as_slice().iter();
+
+        PlannedIds {
+            report_filters: report_filters
+                .filter(|id| self.numbers.contains_key(id))
+                .cloned()
+                .collect(),
+            rows: ids_of(&self.rows),
+            columns: ids_of(&self.columns),
+            values: values
+                .filter(|value| self.slots.contains_key(&value.id))
+                .map(|value| value.id.clone())
+                .collect(),
+        }
+    }
+
     fn plan(self) -> Result<PivotDefinition, FormulaError> {
         let filters = self.filters()?;
         let value_sorts = self.value_sorts();
 
         Ok(PivotDefinition {
+            ids: Rc::new(self.ids()),
             rows: self.numbers_of(&self.rows),
             columns: self.numbers_of(&self.columns),
             values: self.values(),

@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use std::rc::Rc;
 
 use super::cache::{PivotCache, MAX_PIVOT_GROUPS};
 use super::exact_sum::ExactSum;
@@ -41,6 +42,7 @@ impl PivotSource for Source {
 
 fn definition() -> PivotDefinition {
     PivotDefinition {
+        ids: Rc::default(),
         rows: vec![0],
         columns: vec![1],
         values: vec![PivotValue {

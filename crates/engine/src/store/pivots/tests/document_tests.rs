@@ -1,12 +1,13 @@
 //! Pivots that the document has, beside the same ones that `setPivots` sends.
 
 use sheetwrite_document::{
-    Change, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType, SheetId,
+    from_json, Change, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType,
+    SheetCell, SheetId,
 };
 
 use super::*;
 use crate::pivot::PivotChartItem;
-use crate::store::pivots::PivotMemory;
+use crate::store::pivots::{PivotCellItem, PivotCellPart, PivotMemory};
 use crate::types::Value;
 
 /// The fixture with named sheets, before any pivot.
@@ -340,6 +341,82 @@ fn a_chart_has_gaps_where_a_pivot_shows_no_number() {
         let of_region_0: Vec<_> = drawn.series.iter().map(|one| one.numbers[0]).collect();
         assert_eq!(of_region_0, [empty, None, Some(5.0)], "{texts}");
     }
+}
+
+/// The regions 0 and 1 repeat from row to row, as do the quarters 0 to 2.
+#[test]
+fn a_cell_of_a_pivot_says_what_it_is_and_which_rows_are_behind_it() {
+    let (mut store, _, output) = named_fixture();
+    let described = |store: &CellStore, a1: &str| {
+        let at: SheetCell = from_json(&format!(r#"{{"sheetId":"output","cell":"{a1}"}}"#)).unwrap();
+        let Some(cell) = store.pivot_cell(&at) else {
+            return String::from("no pivot");
+        };
+        let items = |list: &[PivotCellItem]| {
+            let parts = list.iter().map(|one| match &one.item {
+                Value::Number(number) => format!(" {}={number}", one.field_id.as_str()),
+                other => panic!("{other:?}"),
+            });
+            parts.collect::<String>()
+        };
+        let part = match &cell.part {
+            PivotCellPart::ReportFilter(field) => format!("filter {}", field.as_str()),
+            PivotCellPart::RowCaption(None) => String::from("Row Labels"),
+            PivotCellPart::RowLabel(Some(field)) => format!("row label {}", field.as_str()),
+            PivotCellPart::ColumnLabel(Some(field)) => format!("column label {}", field.as_str()),
+            other => format!("{other:?}"),
+        };
+        let value = cell.value_id.map(|id| format!(" of {}", id.as_str()));
+        format!(
+            "{part}{}, rows{}, columns{}, behind {:?}",
+            value.unwrap_or_default(),
+            items(&cell.row_items),
+            items(&cell.column_items),
+            store.rows_behind(&at)
+        )
+    };
+
+    put(&mut store, "B2", "");
+    for (a1, wanted) in [
+        ("A2", "no pivot"),
+        ("B2", "ValueCaption of v, rows, columns, behind None"),
+        ("C2", "ColumnCaption(None), rows, columns, behind None"),
+        ("B3", "Row Labels, rows, columns, behind None"),
+        (
+            "D3",
+            "column label quarter, rows, columns quarter=1, behind None",
+        ),
+        ("F3", "ColumnLabel(None), rows, columns, behind None"),
+        (
+            "B4",
+            "row label region, rows region=0, columns, behind None",
+        ),
+        (
+            "D4",
+            "Value of v, rows region=0, columns quarter=1, behind Some([3, 9])",
+        ),
+        (
+            "F5",
+            "Value of v, rows region=1, columns, behind Some([0, 2, 4, 6, 8, 10])",
+        ),
+        ("B6", "RowLabel(None), rows, columns, behind None"),
+        ("G4", "no pivot"),
+    ] {
+        assert_eq!(described(&store, a1), wanted, "{a1}");
+    }
+
+    let filtered = r#"{"reportFilters":["quarter"],"rows":["region"],"columns":[]}"#;
+    put_json(&mut store, &pivot_with("B2", "", "", filtered));
+    assert_eq!(
+        described(&store, "C2"),
+        "filter quarter, rows, columns, behind None"
+    );
+    assert_eq!(described(&store, "B3"), "Blank, rows, columns, behind None");
+
+    store.set_number(output, 4, 1, 7.0, 0);
+    store.recompute(output);
+    assert_eq!(described(&store, "B2"), "Error, rows, columns, behind None");
+    assert_eq!(described(&store, "C2"), "no pivot");
 }
 
 #[test]

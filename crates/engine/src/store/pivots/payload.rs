@@ -199,6 +199,7 @@ impl Payload<'_> {
         let options = self.output_options(rows.len(), columns.len(), off_axes)?;
 
         let definition = PivotDefinition {
+            ids: Rc::default(),
             rows,
             columns,
             values,

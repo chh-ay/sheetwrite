@@ -46,6 +46,7 @@ pub(crate) use measure_cells::MeasureCell;
 pub(crate) use plan::Aggregation;
 pub(crate) use plan::PivotDefinition;
 pub(crate) use plan::PivotValue;
+pub(crate) use plan::PlannedIds;
 pub(crate) use plan::ValueSort;
 pub(crate) use plan::CALC_FIELD_BASE;
 pub(crate) use plan::GROUP_FIELD_BASE;

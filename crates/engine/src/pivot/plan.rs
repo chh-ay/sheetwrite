@@ -2,6 +2,10 @@
 
 mod of_pivot;
 
+use std::rc::Rc;
+
+use sheetwrite_document::{PivotFieldId, PivotValueId};
+
 use super::calc::CalculatedField;
 use super::filters::{DateFilter, LabelFilter, PivotFilter};
 use super::grouping::FieldGroup;
@@ -138,9 +142,22 @@ pub(crate) struct ValueSort {
     pub(crate) descending: bool,
 }
 
+/// What stands where in a plan, by the ids of the document. A plan counts only what it has, so its
+/// numbers aren't the places in the document.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PlannedIds {
+    pub(crate) report_filters: Vec<PivotFieldId>,
+    /// The outermost first.
+    pub(crate) rows: Vec<PivotFieldId>,
+    pub(crate) columns: Vec<PivotFieldId>,
+    pub(crate) values: Vec<PivotValueId>,
+}
+
 /// All the cache needs to group and aggregate. The source and anchor are the store's.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct PivotDefinition {
+    /// None of a pivot that `setPivots` sent. A cache shares them with its plan.
+    pub(crate) ids: Rc<PlannedIds>,
     pub(crate) rows: Vec<usize>,
     pub(crate) columns: Vec<usize>,
     pub(crate) values: Vec<PivotValue>,
@@ -203,6 +220,7 @@ impl PivotDefinition {
     pub(crate) fn same_but_row_filters(&self, other: &Self) -> bool {
         // The fields are named one by one, so a new field must say which side it is on.
         let Self {
+            ids,
             rows,
             columns,
             values,
@@ -220,7 +238,8 @@ impl PivotDefinition {
             value_sorts,
         } = self;
 
-        *rows == other.rows
+        *ids == other.ids
+            && *rows == other.rows
             && *columns == other.columns
             && *values == other.values
             && *value_filters == other.value_filters

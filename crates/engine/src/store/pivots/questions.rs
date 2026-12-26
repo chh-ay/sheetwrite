@@ -400,15 +400,8 @@ impl CellStore {
         items: &[(String, Value)],
     ) -> Result<Value, FormulaError> {
         let pivot = self
-            .pivots
-            .as_deref()
-            .and_then(|registry| registry.sheets.get(&sheet))
-            .and_then(|pivots| {
-                pivots.iter().find(|pivot| {
-                    pivot.error().is_none()
-                        && pivot.attempt.is_some_and(|attempt| attempt.contains(cell))
-                })
-            })
+            .pivot_showing(sheet, cell)
+            .filter(|pivot| pivot.error().is_none())
             .ok_or(FormulaError::Ref)?;
 
         let (Some((cache, layout)), Some(attempt)) = (self.answers_of(pivot), pivot.attempt) else {
