@@ -35,16 +35,10 @@ struct Unfinished {
     is_started: bool,
     /// Read after a placeholder, so perhaps not read at all.
     is_guess: bool,
-    /// A loop waits for it, and it reads nothing of the loop. So it lets no spill run
-    /// before it: that could be a spill of the loop.
-    goes_first: bool,
     /// How many results waited to be written when it started.
     pulled_before: usize,
     host_calls: Vec<HostCall>,
 }
-
-/// Formulas beside a loop that need their results before it can end.
-pub(super) struct NeededFirst(pub(super) Vec<FormulaId>);
 
 /// What one run of a formula gave.
 enum Run {
@@ -168,7 +162,6 @@ impl UnfinishedFormulas {
             id,
             is_started: false,
             is_guess,
-            goes_first: false,
             pulled_before: 0,
             host_calls: Vec::new(),
         });
@@ -229,23 +222,16 @@ impl FormulaResults {
         !self.visiting.contains(id) || self.unfinished.guess_after(id).is_some()
     }
 
-    /// Has `formulas` run before what is on the stack, and then `head`, the start of
-    /// the loop that they are beside. One that is on the stack already waited for the
-    /// loop on a guess, which is dropped.
-    pub(super) fn run_first(&mut self, head: Option<FormulaId>, formulas: Vec<FormulaId>) {
-        if let Some(id) = head {
-            self.unfinished.push(id, false);
-        }
+    /// Has `formulas` run before what is on the stack. One that is there already waits
+    /// on a guess, which is dropped.
+    pub(super) fn run_first(&mut self, formulas: Vec<FormulaId>) {
         for id in formulas {
             if self.visiting.contains(id) {
                 let guess = self.unfinished.guess_after(id);
                 let known = self.unfinished.refuted_guess;
                 self.unfinished.refuted_guess = known.into_iter().chain(guess).min();
-                continue;
-            }
-            self.unfinished.push(id, false);
-            if let Some(entry) = self.unfinished.stack.last_mut() {
-                entry.goes_first = true;
+            } else {
+                self.unfinished.push(id, false);
             }
         }
     }
@@ -485,7 +471,7 @@ impl CellStore {
             && results
                 .spill_pass
                 .as_deref()
-                .is_some_and(|spill_pass| spill_pass.loops.is_closed(id))
+                .is_some_and(|spill_pass| spill_pass.waits.is_fixed(id))
     }
 
     /// Where the loop starts on the stack that the running formula closes by
@@ -571,7 +557,6 @@ impl CellStore {
             id: reader,
             is_started: true,
             is_guess: false,
-            goes_first: false,
             pulled_before,
             host_calls: std::mem::take(&mut unfinished.host_calls),
         });
@@ -605,11 +590,6 @@ impl CellStore {
         results.unfinished.floor = enclosing_floor;
         results.unfinished.forget_host_calls();
         self.flush_pulled(results);
-    }
-
-    /// Finishes everything on the stack, for a caller that runs no formula itself.
-    pub(super) fn run_stack(&mut self, affected: &mut FormulaWork, results: &mut FormulaResults) {
-        self.run_waiting(0, results.pulled_count(), affected, results);
     }
 
     /// Finishes the formulas on the stack from `first_waiting` up.
@@ -670,10 +650,14 @@ impl CellStore {
         }
         if unfinished.is_run_complete() {
             unfinished.stack.pop();
+            if let Some(spill_pass) = results.spill_pass.as_deref_mut() {
+                let is_too_often = spill_pass.waits.count_run(affected.len());
+                debug_assert!(!is_too_often, "a formula ran again without a new wait");
+            }
             match run {
                 Run::Spill(anchor, array) => {
                     self.finish_spill(anchor, array, affected, results);
-                    self.send_readers_back(Some(id), affected, results);
+                    self.send_readers_back(affected, results);
                 }
                 Run::Value(value) => self.finish_formula(id, value, affected, results),
             }
@@ -684,10 +668,6 @@ impl CellStore {
     /// Puts the spills on the stack that `id` waits for or lets go first. Whether
     /// there are any, or one waits for `id`.
     fn let_spills_go_first(&self, id: FormulaId, results: &mut FormulaResults) -> bool {
-        let top = results.unfinished.stack.last();
-        if top.is_some_and(|entry| entry.goes_first) {
-            return false;
-        }
         let before = self.spills_before(id, results);
         let mut known = before.known.iter();
         if let Some(&spill) = known.find(|&&spill| results.visiting.contains(spill)) {
@@ -712,18 +692,13 @@ impl CellStore {
                 .filter(|entry| entry.is_started)
                 .map(|entry| entry.id)
                 .collect();
-            let first = &results.unfinished.stack[start];
-            let (is_guess, pulled_before) = (first.is_guess, first.pulled_before);
+            let pulled_before = results.unfinished.stack[start].pulled_before;
             self.drop_from(start, pulled_before, results);
             // The formula that closed the loop is dropped, so nobody lacks what it did.
             results.unfinished.missing.clear();
             results.unfinished.missing_filler = None;
             // Its sweeps can refute a guess further down.
-            if let Err(NeededFirst(beside)) = self.break_loop(&chain, affected, results) {
-                // It closes the loop again after them. If it was a guess, the formula
-                // below asks again when it does read it.
-                results.run_first((!is_guess).then_some(chain[0]), beside);
-            }
+            self.break_loop(&chain, affected, results);
         }
 
         let unfinished = &mut results.unfinished;
@@ -737,6 +712,19 @@ impl CellStore {
             }
             Some(_) => {}
             None => unfinished.queue_missing(),
+        }
+    }
+
+    /// Takes the lowest of `formulas` that has started off the stack, and all above it.
+    /// The formula below asks again for what it still lacks.
+    pub(super) fn drop_waiting(&self, formulas: &[FormulaId], results: &mut FormulaResults) {
+        let unfinished = &results.unfinished;
+        let is_one = |entry: &Unfinished| entry.is_started && formulas.contains(&entry.id);
+        let of_level = unfinished.stack.iter().skip(unfinished.floor);
+        if let Some(at) = of_level.clone().position(is_one) {
+            let position = unfinished.floor + at;
+            let pulled_before = unfinished.stack[position].pulled_before;
+            self.drop_from(position, pulled_before, results);
         }
     }
 

@@ -3,29 +3,13 @@
 //! What a spill fills is known only once it ran. So a formula that reads a cell
 //! a spill may fill lets that spill go first, unless the spill needs the
 //! formula. If a spill changes a cell after a formula may have read it, the
-//! formula runs again, and that run shows whether it does read the cell.
-//!
-//! **Why this ends.** Take a formula and a spill that sends it back. The first
-//! time, the formula runs again and is watched. If it reads none of the changed
-//! cells, a change of these cells never sends it back again. If it reads one, it
-//! runs only after that spill from then on. So a spill that sends it back once more
-//! was itself sent back since, and the first cause of that is another pair of a
-//! formula and a spill, for the first time. There are only so many pairs, and an
-//! area grows only within the sheet.
-//!
-//! When the spill waits for the formula in turn, they are in a loop. Its formulas
-//! start once from empty cells and forget their pairs with each other, each of them
-//! only once. When the loop closes again, its formulas keep what they show until a
-//! spill outside it changes what one of them read. If that spill waits for the loop
-//! in turn, they become one loop for the rest of the pass. So a loop opens again
-//! only for a spill that isn't in it, and such loops only grow; see `PassLoops`.
+//! formula runs again, and that run shows whether it does read the cell. If so, it
+//! waits for that spill from then on. [`super::waits`] says why this ends.
 
 use std::cmp::Reverse;
 
-use super::spill_pass::Wait;
 use crate::eval::dependency::visit_direct_readers;
 use crate::eval::rectangles::GrowingRectangles;
-use crate::eval::unfinished::NeededFirst;
 use crate::eval::*;
 use crate::formula_slots::FormulaBits;
 use crate::sorting::{key96, sort_by_key96};
@@ -76,15 +60,8 @@ impl CellStore {
         let mut first_time = in_order.into_iter().map(|(_, id)| id);
         loop {
             let again = results.spill_pass().queue.pop().map(|Reverse((_, id))| id);
-            let next = again.or_else(|| first_time.next());
-            if next.is_none() && results.spill_pass().changed.is_empty() {
+            let Some(id) = again.or_else(|| first_time.next()) else {
                 break;
-            }
-            let Some(id) = next else {
-                // The last spill opened a loop again, whose readers don't know yet.
-                self.send_readers_back(None, affected, results);
-                self.run_stack(affected, results);
-                continue;
             };
             if !results.has(id) {
                 self.run_spill(id, affected, results);
@@ -115,13 +92,10 @@ impl CellStore {
         id: FormulaId,
         results: &FormulaResults,
     ) -> Vec<(CellRange, FormulaId)> {
-        let spill_pass = results.spill_pass.as_deref();
-        let late = spill_pass.and_then(|known| known.late.get(id));
-        let changed = late
-            .into_iter()
-            .flatten()
-            .filter_map(|known| Some((known.area?, known.spill)));
-        changed.collect()
+        let spill_pass = results.spill_pass.as_deref().into_iter();
+        spill_pass
+            .flat_map(|known| known.waits.late_areas(id))
+            .collect()
     }
 
     /// Puts a calculated blank into the empty cells of `areas`, and returns them:
@@ -129,7 +103,8 @@ impl CellStore {
     /// cell. [`Self::unmark`] ends it.
     pub(super) fn mark_empty_cells(&mut self, areas: &[(CellRange, FormulaId)]) -> Vec<AbsCellKey> {
         let mut marked = Vec::new();
-        for cell in areas.iter().flat_map(|&(area, _)| cells_of(area)) {
+        let areas: Vec<_> = areas.iter().map(|&(area, _)| area).collect();
+        for cell in cells_in(&areas) {
             let cells = &mut self.sheets[cell.sheet].cells;
             let (row, column) = (cell.row as usize, cell.column as usize);
             if !cells.contains_cell(row, column) {
@@ -167,7 +142,7 @@ impl CellStore {
         }
         self.unmark(marked);
         let read = results.unfinished.end_watching();
-        results.spill_pass().note_read_spills(id, &read);
+        results.spill_pass().waits.note_reads(id, &read);
     }
 
     /// Adds what reads the formulas in `affected` from place `first` on, directly or
@@ -187,7 +162,7 @@ impl CellStore {
             let held = self
                 .held_cells(id)
                 .filter(|area| (area.row_start, area.col_start) != (area.row_end, area.col_end));
-            cells.extend(held.into_iter().flat_map(cells_of));
+            cells.append(&mut cells_in(held.as_slice()));
             if cells.is_empty() {
                 continue;
             }
@@ -277,7 +252,7 @@ impl CellStore {
         spills.retain(|&spill| !results.has(spill));
         for spill in spills {
             let fillable = self.fillable_cells(spill).into_iter();
-            let wanted = results.spill_pass().loops.wanted(spill);
+            let wanted = results.spill_pass().waits.wanted(spill);
             found.extend(fillable.chain(wanted).map(|area| (area, spill)));
         }
         found
@@ -327,7 +302,8 @@ impl CellStore {
         })
     }
 
-    /// The spills without a result that `id` lets go first.
+    /// The spills without a result that `id` lets go first, and the other formulas that
+    /// it waits for.
     pub(in crate::eval) fn spills_before(
         &self,
         id: FormulaId,
@@ -338,19 +314,17 @@ impl CellStore {
         let Some(spill_pass) = results.spill_pass.as_deref() else {
             return before;
         };
-        if spill_pass.is_done || spill_pass.loops.is_closed(id) {
+        if spill_pass.is_done || spill_pass.waits.is_fixed(id) {
             return before;
         }
-        for late in spill_pass.late.get(id).into_iter().flatten() {
-            if !is_open(late.spill, results) {
+        for (other, is_known) in spill_pass.waits.before(id) {
+            if !is_open(other, results) {
                 continue;
             }
-            if late.wait != Wait::No {
-                before.known.push(late.spill);
-                continue;
-            }
-            if !results.visiting.contains(late.spill) {
-                before.possible.push(late.spill);
+            if is_known {
+                before.known.push(other);
+            } else if !results.visiting.contains(other) {
+                before.possible.push(other);
             }
         }
 
@@ -368,39 +342,34 @@ impl CellStore {
         before
     }
 
-    /// Takes back every result of the pass that rests on a cell which `spill` just
+    /// Takes back every result of the pass that rests on a cell which the last spill
     /// changed, and adds the readers of these cells that aren't in the pass.
     #[inline(always)]
     pub(in crate::eval) fn send_readers_back(
         &mut self,
-        spill: Option<FormulaId>,
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) {
-        let spill_pass = results.spill_pass();
-        if !spill_pass.changed.is_empty() || !spill_pass.again.is_empty() {
-            self.follow_changes(spill, affected, results);
+        loop {
+            let spill_pass = results.spill_pass();
+            if spill_pass.changed.is_empty() && spill_pass.again.is_empty() {
+                return;
+            }
+            self.follow_changes(affected, results);
         }
     }
 
+    /// Follows the changes so far. A group that starts again makes new ones.
     #[inline(never)]
-    fn follow_changes(
-        &mut self,
-        spill: Option<FormulaId>,
-        affected: &mut FormulaWork,
-        results: &mut FormulaResults,
-    ) {
+    fn follow_changes(&mut self, affected: &mut FormulaWork, results: &mut FormulaResults) {
         let spill_pass = results.spill_pass();
         let again = std::mem::take(&mut spill_pass.again);
         let mut changed = std::mem::take(&mut spill_pass.changed);
-        for id in again {
-            if results.spill_pass().loops.is_closed(id) {
-                continue;
+        for (id, holder) in again {
+            if self.has_used(id, affected, results) {
+                results.spill_pass().waits.wait_for(id, holder);
+                self.send_back(id, holder, affected, results);
             }
-            if let Some(holder) = spill {
-                results.spill_pass().note_room(id, holder);
-            }
-            self.take_back(id, affected, results);
         }
 
         // By cell. The number of a formula depends on when it was typed.
@@ -418,107 +387,88 @@ impl CellStore {
             may_change.extend(others.filter_map(|id| Some((id, owner, area?))));
         }
 
-        let mut ran_with_old = Vec::new();
-        let mut taking_turns = None;
         for (id, owner, area) in may_change {
-            let is_settled = self.is_settled_without(id, owner, results.spill_pass());
-            let has_old = is_settled || self.has_used(id, affected, results);
-            if !has_old || !results.spill_pass().is_outdated_by(id, owner, area) {
-                continue;
-            }
-            if is_settled && !self.reopen_loop(id, owner, affected, results) {
-                continue;
-            }
-            if !is_settled {
-                ran_with_old.push((id, owner));
-                self.run_again(id, affected, results);
-            }
-            if taking_turns.is_none() && results.spill_pass().changed_again(id, owner) {
-                taking_turns = self.loop_from(id, owner, affected, results.spill_pass());
-            }
-        }
-
-        while let Some((read, owner)) = ran_with_old.pop() {
-            let cell = self.formula_slots.location(read);
-            let mut readers = self.readers_of(cell.as_slice(), results.spill_pass());
-            readers.retain(|&id| self.send_back(id, owner, affected, results));
-            ran_with_old.extend(readers.into_iter().map(|id| (id, owner)));
-        }
-
-        let opened_again = results.spill_pass().loops.take_opened_again();
-        if let Some((id, owner)) = opened_again.filter(|_| taking_turns.is_none()) {
-            taking_turns = self.loop_from(id, owner, affected, results.spill_pass());
-        }
-
-        // Each of them has a result before the next one runs, so no run meets this
-        // loop. One that still runs meets it itself.
-        let is_running = |id: &FormulaId| results.visiting.contains(*id);
-        if let Some(chain) = taking_turns.filter(|chain| !chain.iter().any(is_running)) {
-            let joined = self.join_turns(chain, affected, results);
-            if let Err(NeededFirst(beside)) = self.break_loop(&joined, affected, results) {
-                results.run_first(None, beside);
+            if self.has_used(id, affected, results)
+                && results.spill_pass().waits.is_outdated_by(id, owner, area)
+            {
+                self.send_back(id, owner, affected, results);
             }
         }
     }
 
-    /// Has `id` run again when it used a result that the spill `owner` changed, or opens
-    /// its settled loop. Whether it runs again on its own.
+    /// Has `id` run again, which rests on something that `cause` changed, and all that
+    /// rests on `id`.
     fn send_back(
         &mut self,
         id: FormulaId,
-        owner: FormulaId,
+        cause: FormulaId,
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
-    ) -> bool {
-        if self.is_settled_without(id, owner, results.spill_pass()) {
-            self.reopen_loop(id, owner, affected, results);
-            return false;
-        }
-        let has_used = self.has_used(id, affected, results);
-        if has_used {
-            self.run_again(id, affected, results);
-        }
-        has_used
+    ) {
+        self.send_all_back(vec![(id, cause)], affected, results);
     }
 
-    /// The formulas from `reader` to the spill `spill`, each reading the one before
-    /// it, if there is such a way in this pass.
-    #[cold]
-    #[inline(never)]
-    fn loop_from(
+    /// Those that use a result of `formulas`, each with the one that it uses.
+    pub(super) fn users_of(
         &self,
-        reader: FormulaId,
-        spill: FormulaId,
-        affected: &FormulaWork,
+        formulas: &[FormulaId],
         spill_pass: &mut SpillPass,
-    ) -> Option<Vec<FormulaId>> {
-        let mut found = vec![(reader, 0)];
-        let mut seen = FormulaBits::default();
-        seen.insert(reader);
-        let mut at = 0;
-        while let Some(&(id, _)) = found.get(at) {
-            if id == spill {
-                let before = |&place: &usize| (place != 0).then(|| found[place].1);
-                let back = std::iter::successors(Some(at), before);
-                let mut chain: Vec<_> = back.map(|place| found[place].0).collect();
-                chain.reverse();
-                return Some(chain);
+    ) -> Vec<(FormulaId, FormulaId)> {
+        let mut users = Vec::new();
+        for &id in formulas {
+            let cell = self.formula_slots.location(id);
+            let readers = self.readers_of(cell.as_slice(), spill_pass).into_iter();
+            let all = readers.chain(spill_pass.waits.waiting_for(id));
+            users.extend(all.map(|user| (user, id)));
+        }
+        users
+    }
+
+    /// Has each formula of `sent` run again that has a result, because of the spill or
+    /// group beside it, and all that rests on it. A group starts again as a whole when
+    /// the change came from outside. This is the only way back for a result.
+    pub(super) fn send_all_back(
+        &mut self,
+        mut sent: Vec<(FormulaId, FormulaId)>,
+        affected: &mut FormulaWork,
+        results: &mut FormulaResults,
+    ) {
+        while let Some((id, cause)) = sent.pop() {
+            if !self.has_used(id, affected, results) {
+                continue;
+            }
+            let own_group = self.group_with_known_loop(id, results);
+            let spill_pass = results.spill_pass();
+            let waits = &mut spill_pass.waits;
+            if own_group.is_some() && waits.swept == own_group {
+                continue;
+            }
+            if waits.are_together(id, cause) {
+                if !waits.is_fixed(id) {
+                    self.take_back(id, affected, results);
+                    sent.append(&mut self.users_of(&[id], results.spill_pass()));
+                }
+                continue;
             }
 
-            let filled: Vec<_> = self
-                .result_cells(id)
-                .into_iter()
-                .flat_map(cells_of)
-                .collect();
-
-            let mut readers = self.readers_of(&filled, spill_pass);
-            readers.extend(spill_pass.waiting_for(id));
-            readers.extend(spill_pass.loops.resting_on(id));
-            readers.retain(|&next| affected.contains(next) && seen.insert(next));
-            found.extend(readers.into_iter().map(|next| (next, at)));
-            at += 1;
+            let is_source = own_group.is_some() || spill_pass.spills.ids.contains(id);
+            let mut group = own_group;
+            if is_source && waits.has_groups() {
+                let circle = waits.note_sent(id, cause);
+                if !circle.is_empty() {
+                    group = Some(waits.join(&circle).0);
+                }
+            }
+            if let Some(group) = group {
+                let members = self.start_group_again(group, affected, results);
+                sent.append(&mut self.users_of(&members, results.spill_pass()));
+                continue;
+            }
+            self.take_back(id, affected, results);
+            let users = self.users_of(&[id], results.spill_pass()).into_iter();
+            // What only passes a value on isn't a cause.
+            sent.extend(users.map(|(user, _)| (user, if is_source { id } else { cause })));
         }
-        None
     }
 
     pub(super) fn readers_of(
@@ -536,15 +486,8 @@ impl CellStore {
 
     /// Whether the result of `id` may rest on what its cells held. One that has yet
     /// to run reads them as they are then.
-    fn has_used(
-        &self,
-        id: FormulaId,
-        affected: &FormulaWork,
-        results: &mut FormulaResults,
-    ) -> bool {
-        (results.has(id) || !affected.contains(id))
-            && !results.visiting.contains(id)
-            && !results.spill_pass().loops.is_closed(id)
+    fn has_used(&self, id: FormulaId, affected: &FormulaWork, results: &FormulaResults) -> bool {
+        (results.has(id) || !affected.contains(id)) && !results.visiting.contains(id)
     }
 
     /// Sorts formulas by their cells.
@@ -593,10 +536,14 @@ pub(in crate::eval) const fn spill_cells(sheet: SheetHandle, range: SpillRange) 
     )
 }
 
-/// The cells of `area`.
-pub(super) fn cells_of(area: CellRange) -> impl Iterator<Item = AbsCellKey> {
-    (area.row_start..=area.row_end).flat_map(move |row| {
-        (area.col_start..=area.col_end)
-            .map(move |column| AbsCellKey::from_local(area.sheet, (row, column)))
-    })
+/// The cells of `areas`, row by row.
+pub(super) fn cells_in(areas: &[CellRange]) -> Vec<AbsCellKey> {
+    let mut cells = Vec::new();
+    for area in areas {
+        for row in area.row_start..=area.row_end {
+            let columns = area.col_start..=area.col_end;
+            cells.extend(columns.map(|column| AbsCellKey::from_local(area.sheet, (row, column))));
+        }
+    }
+    cells
 }

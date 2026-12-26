@@ -29,7 +29,7 @@ impl OpenReads {
     /// reads.
     pub(super) fn from_roots(
         roots: &[FormulaId],
-        mut run: impl FnMut(FormulaId) -> FormulaWork,
+        run: &mut dyn FnMut(FormulaId) -> FormulaWork,
     ) -> Self {
         let mut met = FormulaWork::default();
         let mut places = FormulaMap::default();
@@ -82,15 +82,15 @@ impl OpenReads {
         apart
     }
 
-    /// What `members` read that isn't one of them.
+    /// What `members` read that isn't one of them, each with the member.
     pub(super) fn beside<'a>(
         &'a self,
         members: &'a FormulaWork,
-    ) -> impl Iterator<Item = FormulaId> + 'a {
+    ) -> impl Iterator<Item = (FormulaId, FormulaId)> + 'a {
         let own = self.formulas.iter().zip(&self.reads);
         own.filter(|&(&id, _)| members.contains(id))
-            .flat_map(|(_, reads)| reads.iter().map(|&at| self.formulas[at]))
-            .filter(|&id| !members.contains(id))
+            .flat_map(move |(&id, reads)| reads.iter().map(move |&at| (id, self.formulas[at])))
+            .filter(|&(_, read)| !members.contains(read))
     }
 }
 
@@ -111,7 +111,7 @@ impl CellStore {
         results.spill_pass().spills = self.spills_of(formulas);
         let roots: Vec<FormulaId> = formulas.ids().collect();
         let draws = self.random.replace_state(0);
-        let reads = OpenReads::from_roots(&roots, |id| {
+        let reads = OpenReads::from_roots(&roots, &mut |id| {
             let mut pass = EvalPass {
                 affected: formulas,
                 results: &mut results,

@@ -11,12 +11,12 @@ use super::*;
 use crate::convert::usize_from_u32;
 pub use spill_holders::SpillHolderChange;
 
-mod pass_loops;
 mod run_spill;
 mod spill_holders;
 mod spill_loops;
 mod spill_order;
 mod spill_pass;
+mod waits;
 
 pub(super) use run_spill::SpillResult;
 pub(super) use spill_order::spill_cells;

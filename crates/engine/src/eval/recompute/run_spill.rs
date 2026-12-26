@@ -290,7 +290,7 @@ impl CellStore {
             vacated_range.filter(|range| installed_range != Some(*range) && !range.is_anchor_only())
         {
             let colliding = spill.anchors_colliding_with(local, vacated);
-            self.run_spills_again(key.sheet, colliding, spill_pass);
+            self.run_spills_again(key, colliding, spill_pass);
         }
 
         // The install reported the cells whose value changed; the vacated cells
@@ -312,16 +312,20 @@ impl CellStore {
         }
     }
 
-    /// Has the spills of `anchors` run after this one.
+    /// Has the spills of `anchors` run after that of `key`, which took or left cells
+    /// that they want.
     pub(super) fn run_spills_again(
         &self,
-        sheet: SheetHandle,
+        key: AbsCellKey,
         anchors: Vec<CellKey>,
         spill_pass: &mut SpillPass,
     ) {
-        let formulas = &self.sheets[sheet].formulas;
+        let formulas = &self.sheets[key.sheet].formulas;
+        let Some(cause) = formulas.id(key.local()) else {
+            return;
+        };
         let ids = anchors.into_iter().filter_map(|at| formulas.id(at));
-        spill_pass.again.extend(ids);
+        spill_pass.again.extend(ids.map(|id| (id, cause)));
     }
 
     /// Has the readers of the spilled `cells`, and of `anchor` with its `A1#`, run
@@ -379,9 +383,9 @@ impl CellStore {
             return refused(FormulaError::Num);
         };
 
-        if spill_pass.loops.has_restarted(anchor.id) {
+        if spill_pass.waits.group_of(anchor.id).is_some() {
             spill_pass
-                .loops
+                .waits
                 .want(anchor.id, spill_cells(key.sheet, range));
         }
         // As in Excel, a spill over cells it reads is a circular reference, unless

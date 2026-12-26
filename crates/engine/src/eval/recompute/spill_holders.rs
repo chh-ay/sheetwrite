@@ -145,7 +145,7 @@ impl CellStore {
             // the next one written.
             let holder = AbsCellKey::from_local(key.sheet, anchor);
             self.clear_spill(holder, spill_pass);
-            self.run_spills_again(key.sheet, vec![anchor], spill_pass);
+            self.run_spills_again(key, vec![anchor], spill_pass);
         }
     }
 
@@ -159,7 +159,7 @@ impl CellStore {
         };
         let waiting = data.spill.anchors_colliding_with(anchor, range);
         let cleared = data.spill.clear(anchor, &mut data.cells);
-        self.run_spills_again(holder.sheet, waiting, spill_pass);
+        self.run_spills_again(holder, waiting, spill_pass);
         self.note_resize(holder, Some(range), spill_pass);
         self.note_spill_change(holder, cleared, spill_pass);
     }

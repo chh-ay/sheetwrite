@@ -5,9 +5,9 @@ use std::collections::BinaryHeap;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::pass_loops::PassLoops;
 use super::spill_holders::HeldBefore;
 use super::spill_order::PassSpills;
+use super::waits::Waits;
 use crate::eval::random::RandomSource;
 use crate::eval::rectangles::GrowingRectangles;
 use crate::eval::reference::{
@@ -36,11 +36,9 @@ pub(crate) struct SpillPass {
     /// The formulas that had a result in this pass.
     pub(super) ran: FormulaBits,
     /// What the running spill changed: cells, each with the formula that it
-    /// belongs to, and spills that have to run again.
+    /// belongs to, and spills whose room it took or left, each with the spill that did.
     pub(super) changed: Vec<(AbsCellKey, FormulaId)>,
-    pub(super) again: Vec<FormulaId>,
-    /// The spills that changed cells after a formula may have read them.
-    pub(super) late: FormulaMap<Vec<LateSpill>>,
+    pub(super) again: Vec<(FormulaId, FormulaId)>,
 
     pub(in crate::eval) chosen: ChosenReads,
     choosers: Choosers,
@@ -48,30 +46,7 @@ pub(crate) struct SpillPass {
     /// each time it runs in a pass, or a size drawn anew would never settle.
     seeds: FormulaMap<u64>,
 
-    pub(in crate::eval) loops: PassLoops,
-}
-
-/// Whether a formula waits for a spill that changed cells late.
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Wait {
-    /// It hasn't read one of them yet.
-    No,
-    /// It did read one, or the spill changed the room it has more than once. From
-    /// then on it runs only after the spill.
-    ForSpill,
-    /// The spill changed once more after that, so it may rest on the formula itself.
-    ForSpillThatChanged,
-}
-
-/// A spill that changed cells after a formula may have read them. The formula
-/// ran again, and that run showed whether it reads them.
-pub(super) struct LateSpill {
-    pub(super) spill: FormulaId,
-    /// `None` while it only changed the room that the formula has.
-    pub(super) area: Option<CellRange>,
-    /// Whether the spill took or left cells that the formula wants for its own.
-    pub(super) gave_room: bool,
-    pub(super) wait: Wait,
+    pub(in crate::eval) waits: Waits,
 }
 
 /// Finds the formulas that OFFSET or INDIRECT led to a cell. It is filled when
@@ -101,76 +76,6 @@ impl SpillPass {
 
     pub(super) fn has_run(&self, id: FormulaId) -> bool {
         self.ran.contains(id)
-    }
-
-    fn late_spill(&mut self, id: FormulaId, spill: FormulaId) -> &mut LateSpill {
-        let late = self.late.get_or_insert(id, Vec::new());
-        let known = late.iter().position(|known| known.spill == spill);
-        let at = known.unwrap_or(late.len());
-        if known.is_none() {
-            late.push(LateSpill {
-                spill,
-                area: None,
-                gave_room: false,
-                wait: Wait::No,
-            });
-        }
-        &mut late[at]
-    }
-
-    /// Records that `spill` took or left cells that the spill `id` wants. The size
-    /// of `spill` may stay as it is now, whatever `id` shows, so only the second
-    /// time has `id` wait for it.
-    pub(super) fn note_room(&mut self, id: FormulaId, spill: FormulaId) {
-        let known = self.late_spill(id, spill);
-        if known.gave_room && known.wait == Wait::No {
-            known.wait = Wait::ForSpill;
-        }
-        known.gave_room = true;
-    }
-
-    /// Whether the formula `id` has to run again, now that `spill` changed cells in
-    /// `area`. Not if a run after an earlier change there read none of them.
-    pub(super) fn is_outdated_by(
-        &mut self,
-        id: FormulaId,
-        spill: FormulaId,
-        area: CellRange,
-    ) -> bool {
-        let known = self.late_spill(id, spill);
-        let before = known.area;
-        known.area = Some(before.map_or(area, |all| crate::eval::range_union(all, area)));
-        if known.wait == Wait::No {
-            return known.area != before;
-        }
-        known.wait = Wait::ForSpillThatChanged;
-        true
-    }
-
-    /// Whether `spill` changed again after the formula `id` had waited for it.
-    pub(super) fn changed_again(&self, id: FormulaId, spill: FormulaId) -> bool {
-        let mut late = self.late.get(id).into_iter().flatten();
-        late.any(|known| known.spill == spill && known.wait == Wait::ForSpillThatChanged)
-    }
-
-    /// The formulas that wait for the spill `id`, because they read its cells or
-    /// want the room it has.
-    pub(super) fn waiting_for(&self, id: FormulaId) -> impl Iterator<Item = FormulaId> + '_ {
-        let waits = move |late: &LateSpill| late.spill == id && late.wait != Wait::No;
-        let waiting = self
-            .late
-            .iter()
-            .filter(move |(_, late)| late.iter().any(waits));
-        waiting.map(|&(reader, _)| reader)
-    }
-
-    /// Records which spills the last run of `id` read.
-    pub(in crate::eval) fn note_read_spills(&mut self, id: FormulaId, spills: &[FormulaId]) {
-        for known in self.late.get_or_insert(id, Vec::new()) {
-            if known.wait == Wait::No && spills.contains(&known.spill) {
-                known.wait = Wait::ForSpill;
-            }
-        }
     }
 
     /// The formulas that OFFSET or INDIRECT led to one of `cells`.
