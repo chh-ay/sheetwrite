@@ -258,6 +258,7 @@ pub use edits::edit::FillRule;
 pub use edits::edit::InsertShift;
 pub use edits::problems::steps_lost;
 pub use edits::restore::apply_restore;
+pub use edits::restore::AskedDifferences;
 pub use edits::restore::NotRestored;
 pub use edits::restore::OlderVersion;
 pub use edits::result::EditResult;

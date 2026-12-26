@@ -3,8 +3,8 @@
 use rustc_hash::FxHashMap;
 use sheetwrite_base::Axis;
 use sheetwrite_document::{
-    Change, ChangeRefusal, DocumentDifference, KeptLines, NotRestored, ObjectType, OlderVersion,
-    SheetId,
+    AskedDifferences as Asked, Change, ChangeRefusal, DocumentDifference, KeptLines, NotRestored,
+    ObjectType, OlderVersion, SheetId,
 };
 
 use super::open_workbook::OpenWorkbook;
@@ -51,8 +51,8 @@ impl OlderVersion<OpenWorkbook<'_>> for RestoredVersion<'_> {
         })
     }
 
-    fn other_differences(&self, workbook: &OpenWorkbook<'_>) -> Vec<NotRestored> {
-        workbook.read(|store| store.differences_beside_cells(self.store))
+    fn other_differences(&self, workbook: &OpenWorkbook<'_>, asked: Asked) -> Vec<NotRestored> {
+        workbook.read(|store| store.differences_beside_cells(self.store, asked))
     }
 
     fn cells_as_before(
@@ -67,8 +67,9 @@ impl OlderVersion<OpenWorkbook<'_>> for RestoredVersion<'_> {
 impl CellStore {
     /// Everything but the document and the cells of its tabs. Taken apart without `..`, so that
     /// a new field doesn't compile before it is compared, or left out with the reason why
-    /// nobody can see that it differs.
-    fn differences_beside_cells(&self, version: &Self) -> Vec<NotRestored> {
+    /// nobody can see that it differs. What is compared stands in one of two lists: what moves with
+    /// lines, and what no line can change.
+    fn differences_beside_cells(&self, version: &Self, asked: Asked) -> Vec<NotRestored> {
         let Self {
             sheets: _, // their cells are compared one by one, their hidden rows below
             tabs,
@@ -100,43 +101,39 @@ impl CellStore {
 
         let (sheet_names, version_names) = (tabs.names(), version.tabs.names());
         let others = &version.bindings;
-        let has_other_sheets =
-            !tabs.all_have_ids() || !version.tabs.all_have_ids() || !tabs.same_order(&version.tabs);
-        let has_other_names = names.in_words(sheet_names) != others.names.in_words(version_names);
+        let has_other_names = !names.defines_the_same(sheet_names, &others.names, version_names);
         let has_other_tables =
             tables.in_words(sheet_names) != others.tables.in_words(version_names);
         let has_other_pivots =
             !PivotRegistry::defines_the_same(pivots.as_deref(), version.pivots.as_deref());
+        let mut found = Vec::new();
+        let mut add = |is_different: bool, kind| found.extend(is_different.then_some(kind));
+        add(
+            has_other_names,
+            NotRestored::Object(ObjectType::DefinedName),
+        );
+        add(has_other_tables, NotRestored::Object(ObjectType::Table));
+        add(has_other_pivots, NotRestored::Object(ObjectType::Pivot));
+        add(self.hides_other_rows(version), NotRestored::HiddenRows);
+        if asked == Asked::WhatMovesWithLines {
+            return found;
+        }
+
+        let has_other_sheets =
+            !tabs.all_have_ids() || !version.tabs.all_have_ids() || !tabs.same_order(&version.tabs);
         let has_other_model =
             *relationships != version.relationships || *stored_tables != version.stored_tables;
-
-        let differences = [
-            (has_other_sheets, NotRestored::Tabs),
-            (
-                has_other_names,
-                NotRestored::Object(ObjectType::DefinedName),
-            ),
-            (has_other_tables, NotRestored::Object(ObjectType::Table)),
-            (has_other_pivots, NotRestored::Object(ObjectType::Pivot)),
-            (has_other_model, NotRestored::DataModel),
-            (self.hides_other_rows(version), NotRestored::HiddenRows),
-            (
-                styles.plain() != version.styles.plain(),
-                NotRestored::PlainStyle,
-            ),
-            (
-                circular.limits() != version.circular.limits(),
-                NotRestored::CalculationSettings,
-            ),
-            (
-                self.linked_cells() != version.linked_cells(),
-                NotRestored::LinkedValues,
-            ),
-        ];
-        let found = differences
-            .into_iter()
-            .filter(|(is_different, _)| *is_different);
-        found.map(|(_, kind)| kind).collect()
+        let has_other_limits = circular.limits() != version.circular.limits();
+        let has_other_links = self.linked_cells() != version.linked_cells();
+        add(has_other_sheets, NotRestored::Tabs);
+        add(has_other_model, NotRestored::DataModel);
+        add(
+            styles.plain() != version.styles.plain(),
+            NotRestored::PlainStyle,
+        );
+        add(has_other_limits, NotRestored::CalculationSettings);
+        add(has_other_links, NotRestored::LinkedValues);
+        found
     }
 
     /// A filter hides the rows that didn't fit when it was applied, so the same filter can

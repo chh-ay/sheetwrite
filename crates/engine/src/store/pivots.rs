@@ -286,14 +286,13 @@ impl PivotRegistry {
     /// As they are defined, whatever they show. A sheet that another store gives another number
     /// counts as another one.
     pub(crate) fn defines_the_same(now: Option<&Self>, other: Option<&Self>) -> bool {
-        let defined = |registry: Option<&Self>| -> Vec<(SheetHandle, SheetPivot)> {
-            let sheets = registry.into_iter().flat_map(|own| &own.sheets);
-            let pivots = sheets.flat_map(|(&sheet, all)| all.iter().map(move |own| (sheet, own)));
-            pivots
-                .map(|(sheet, own)| (sheet, own.saved.clone()))
-                .collect()
-        };
-        defined(now) == defined(other)
+        fn defined(registry: &PivotRegistry) -> impl Iterator<Item = (SheetHandle, &SheetPivot)> {
+            let sheets = registry.sheets.iter();
+            sheets.flat_map(|(&sheet, all)| all.iter().map(move |own| (sheet, &own.saved)))
+        }
+        let of_both = [now, other].map(|registry| registry.into_iter().flat_map(defined));
+        let [own, theirs] = of_both;
+        own.eq(theirs)
     }
 
     fn pivots_mut(&mut self) -> impl Iterator<Item = &mut Pivot> {

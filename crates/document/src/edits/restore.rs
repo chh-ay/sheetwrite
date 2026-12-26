@@ -41,6 +41,13 @@ pub enum NotRestored {
     LinkedValues,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AskedDifferences {
+    All,
+    /// After a step that moved lines, which can't change the rest.
+    WhatMovesWithLines,
+}
+
 /// An older version, beside the workbook `W` that is to be like it again.
 pub trait OlderVersion<W> {
     fn sheet_ids(&self) -> Vec<SheetId>;
@@ -60,7 +67,7 @@ pub trait OlderVersion<W> {
     fn document_difference(&self, workbook: &W) -> DocumentDifference;
 
     /// Of everything that the workbook holds beside its document and its cells.
-    fn other_differences(&self, workbook: &W) -> Vec<NotRestored>;
+    fn other_differences(&self, workbook: &W, asked: AskedDifferences) -> Vec<NotRestored>;
 
     /// # Errors
     ///
@@ -140,13 +147,15 @@ fn make_as_before<W: UndoableWorkbook>(
     }
     // Asked before the first step and after each one that moves lines. The undo wouldn't give
     // back what a step changed of it, also when a later one changes it back.
-    refuse(&version.other_differences(workbook), list)?;
+    let differences = version.other_differences(workbook, AskedDifferences::All);
+    refuse(&differences, list)?;
 
     for sheet_id in &sheets {
         for axis in [Axis::Row, Axis::Column] {
             for change in version.lines_as_before(workbook, sheet_id, axis)? {
                 make_allowed([change], workbook, permissions, list, &mut written)?;
-                refuse(&version.other_differences(workbook), list)?;
+                let moved = AskedDifferences::WhatMovesWithLines;
+                refuse(&version.other_differences(workbook, moved), list)?;
             }
         }
     }

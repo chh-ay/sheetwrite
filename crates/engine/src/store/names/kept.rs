@@ -1,5 +1,4 @@
 use super::{DefinedName, Links, NameTable, ScopedDefinition};
-use crate::sheet_handle::SheetHandle;
 
 /// Of each name, in the order of their ids, which stay for the store's life.
 pub(in crate::store) struct KeptNames(Vec<KeptName>);
@@ -7,6 +6,28 @@ pub(in crate::store) struct KeptNames(Vec<KeptName>);
 struct KeptName {
     definitions: Vec<ScopedDefinition>,
     links: Option<Box<Links>>,
+}
+
+/// A definition with the names of sheets in place of their numbers.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct NameInWords<'n> {
+    /// `None` for a name of the whole workbook.
+    scope: Option<&'n str>,
+    name: &'n str,
+    meaning: NameMeaning<'n>,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum NameMeaning<'n> {
+    Formula(&'n str),
+    /// The first row and column, then the last ones.
+    Range(&'n str, [u32; 4]),
+}
+
+fn sorted<'n>(names: impl Iterator<Item = NameInWords<'n>>) -> Vec<NameInWords<'n>> {
+    let mut list: Vec<_> = names.collect();
+    list.sort_unstable();
+    list
 }
 
 impl NameTable {
@@ -27,28 +48,45 @@ impl NameTable {
             .collect()
     }
 
-    /// Scope, name and meaning of each definition, with the names of sheets in place of their
-    /// numbers, which another store can give to other sheets.
-    pub(in crate::store) fn in_words(&self, sheet_names: &[String]) -> Vec<[String; 3]> {
-        let named =
-            |sheet: SheetHandle| sheet_names.get(sheet.index()).cloned().unwrap_or_default();
-        let definitions = self.definitions().map(|(scope, _, definition)| {
+    /// Whether both define the same names. `sheet_names` and `other_sheet_names` stand for the
+    /// numbers of sheets, which each store gives by itself.
+    pub(in crate::store) fn defines_the_same(
+        &self,
+        sheet_names: &[String],
+        other: &Self,
+        other_sheet_names: &[String],
+    ) -> bool {
+        let own = || self.in_words(sheet_names);
+        let theirs = || other.in_words(other_sheet_names);
+        // Two versions of one workbook nearly always have them in the same order.
+        own().eq(theirs()) || sorted(own()) == sorted(theirs())
+    }
+
+    fn in_words<'n>(&'n self, sheet_names: &'n [String]) -> impl Iterator<Item = NameInWords<'n>> {
+        self.definitions().map(|(scope, _, definition)| {
             let (name, meaning) = match definition {
-                DefinedName::Formula(formula) => (&formula.name, formula.source.clone()),
+                DefinedName::Formula(formula) => {
+                    (&formula.name, NameMeaning::Formula(&formula.source))
+                }
                 DefinedName::Range(range) => {
-                    let rows = (range.row_start, range.row_end);
-                    let columns = (range.col_start, range.col_end);
+                    let corners = [
+                        range.row_start,
+                        range.col_start,
+                        range.row_end,
+                        range.col_end,
+                    ];
                     (
                         &range.name,
-                        format!("{} {rows:?} {columns:?}", named(range.sheet)),
+                        NameMeaning::Range(&sheet_names[range.sheet], corners),
                     )
                 }
             };
-            [scope.map(named).unwrap_or_default(), name.clone(), meaning]
-        });
-        let mut words: Vec<_> = definitions.collect();
-        words.sort_unstable();
-        words
+            NameInWords {
+                scope: scope.map(|sheet| sheet_names[sheet].as_str()),
+                name,
+                meaning,
+            }
+        })
     }
 
     pub(in crate::store) fn kept(&self) -> KeptNames {
