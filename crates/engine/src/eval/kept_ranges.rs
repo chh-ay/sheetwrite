@@ -48,14 +48,14 @@ struct RareStores {
 }
 
 impl KeptRanges {
-    /// The stores for a reader of `range`, in a pass with the spills `spill_pass`.
+    /// The stores for a reader of `range`, in a pass with `spills`.
     #[inline]
     pub(crate) fn of(
         &mut self,
         range: CellRange,
-        spill_pass: Option<&mut SpillPass>,
+        spills: Option<&mut SpillPass>,
     ) -> &mut RangeStores {
-        if let Some(spill_pass) = spill_pass {
+        if let Some(spill_pass) = spills {
             self.drop_written(spill_pass);
             let noted = self.noted.get_or_insert_default();
             if noted.known.insert(range) {
@@ -81,14 +81,13 @@ impl KeptRanges {
 
     /// Drops what rests on results of formulas: one was taken back.
     pub(crate) fn drop_results(&mut self) {
-        let RangeStores { lookups, rare, .. } = &mut self.stores;
-        let Some(rare) = rare else {
+        let Some(rare) = &mut self.stores.rare else {
             return;
         };
         if !rare.settled.is_empty() {
             rare.settled.clear();
             rare.remembered.clear();
-            lookups.clear();
+            self.stores.lookups.clear();
         }
     }
 
@@ -120,8 +119,8 @@ impl RangeStores {
     /// The shared sum of `range` when it was the last range shared.
     #[inline]
     pub(super) fn last_sum(&self, range: CellRange) -> Option<FormulaResult<f64>> {
-        let last = self.sums.last.filter(|last| last.range == range);
-        last.map(|last| last.sum)
+        let known = self.sums.last.filter(|last| last.range == range);
+        known.map(|last| last.sum)
     }
 
     /// The shared sum of `range`, whose group is `group`. It becomes the last one.

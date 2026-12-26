@@ -405,8 +405,8 @@ impl CellStore {
         // something other than a spill keeps it out of them. Cells that OFFSET or
         // INDIRECT chose are none: it runs without its own.
         let data = &self.sheets[key.sheet];
-        let is_free = SpillState::is_blocked_by_spills_only(range, &data.cells, &data.formulas);
-        if is_free && spill_pass.waits.group_of(anchor.id).is_some() {
+        let others = SpillState::collision(range, &data.cells, &data.formulas);
+        if others.is_ok() && spill_pass.waits.group_of(anchor.id).is_some() {
             spill_pass
                 .waits
                 .want(anchor.id, spill_cells(key.sheet, range));
@@ -415,7 +415,7 @@ impl CellStore {
             || self.spill_meets_merge(key.sheet, range)
         {
             Some(FormulaError::Spill)
-        } else if is_free && self.reads_written(anchor.id, spill_cells(key.sheet, range)) {
+        } else if others.is_ok() && self.reads_written(anchor.id, spill_cells(key.sheet, range)) {
             Some(FormulaError::Circular)
         } else {
             None
@@ -426,9 +426,10 @@ impl CellStore {
             return refused(error);
         }
 
+        // It removes only other spills, so `others` still holds.
         self.make_room(key, range, spill_pass);
         let data = &mut self.sheets[key.sheet];
-        if let Err(error) = data.spill.admit(range, &mut data.cells, &data.formulas) {
+        if let Err(error) = data.spill.admit(range, &mut data.cells, others) {
             return refused(error);
         }
 

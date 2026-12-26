@@ -882,8 +882,8 @@ impl SpillState {
         self.mark_incomplete(range.anchor);
     }
 
-    /// Registers `range` as the attempt of its anchor and checks that every
-    /// destination is inside the sheet, unblocked, loaded and empty. The sheet can
+    /// Registers `range` as the attempt of its anchor. It is admitted when `others`,
+    /// what [`Self::collision`] says of it, and no other spill are in its way. The sheet can
     /// still store fewer cells than `range` has, so its caller lets it grow. An
     /// obstructed attempt stays registered so clearing the obstruction
     /// invalidates the anchor.
@@ -891,7 +891,7 @@ impl SpillState {
         &mut self,
         range: SpillRange,
         cells: &mut CellStorage,
-        formulas: &SheetFormulas,
+        others: Result<(), FormulaError>,
     ) -> Result<(), FormulaError> {
         self.register_attempt(range);
         let meets_spill = self.owns_any_of(range);
@@ -901,7 +901,6 @@ impl SpillState {
         let admitted = if meets_spill && cells.is_fully_loaded() {
             Err(FormulaError::Spill)
         } else {
-            let others = Self::collision(range, cells, formulas);
             others.and(if meets_spill {
                 Err(FormulaError::Spill)
             } else {
@@ -942,7 +941,7 @@ impl SpillState {
     /// What but the cells of other spills keeps one out of `range`.
     /// Out of line, so its callers share one copy.
     #[inline(never)]
-    fn collision(
+    pub(crate) fn collision(
         range: SpillRange,
         cells: &CellStorage,
         formulas: &SheetFormulas,
