@@ -574,7 +574,8 @@ impl CellStore {
     fn lifted_operand(
         &self,
         argument: &Ast,
-        (lifted_args, index): (LiftedArgs, usize),
+        lifted_args: LiftedArgs,
+        index: usize,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<LiftedOperand> {
@@ -652,7 +653,7 @@ impl CellStore {
             let operand = if matches!(argument, Ast::Missing) {
                 None
             } else if lifted_args.takes(index) {
-                Some(self.lifted_operand(argument, (lifted_args, index), at, pass)?)
+                Some(self.lifted_operand(argument, lifted_args, index, at, pass)?)
             } else if lifted_args.takes_reference(index) {
                 self.reference_operand(argument, at, pass)
             } else {
@@ -721,11 +722,8 @@ impl CellStore {
             shared_cells: shared.cells,
             spent: 0,
         };
-        let sources: Vec<_> = operands
-            .iter()
-            .flatten()
-            .map(LiftedOperand::source)
-            .collect();
+        let lifted = operands.iter().flatten();
+        let sources: Vec<_> = lifted.map(LiftedOperand::source).collect();
         // Each element is another random number.
         let repeats = if func == Func::RandBetween {
             Repeats::EachRow

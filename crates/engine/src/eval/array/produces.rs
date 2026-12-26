@@ -8,7 +8,7 @@ use crate::convert::usize_from_u32;
 use crate::eval::index::index_selects_whole_axis;
 use crate::eval::lift::reads_first_cell;
 use crate::eval::matrix::range_from_ast;
-use crate::eval::reference_list::{may_be_reference_list, reference_list_shape};
+use crate::eval::reference_list::{picked_from, reference_list_shape};
 use crate::eval::shape::Extent;
 
 pub(crate) use crate::eval::analysis::lambda::Shapes;
@@ -118,13 +118,6 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
             .first()
             .is_some_and(|reference| gives_list(*func, reference, _shapes)),
         Ast::Func(Func::Index, arguments, _) if index_selects_whole_axis(arguments) => true,
-        Ast::Func(Func::Index, arguments, _)
-            if arguments
-                .first()
-                .is_some_and(|source| may_be_reference_list(source, _shapes)) =>
-        {
-            true
-        }
         Ast::Func(func @ Func::XLookup, arguments, _) => {
             xlookup_returns_array(arguments, _shapes)
                 || crate::eval::lift::lifts(*func, arguments, _shapes)
@@ -142,7 +135,10 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
             .iter()
             .any(|argument| ast_produces_array(argument, _shapes)),
         // A function that takes one value, given an array there.
-        Ast::Func(func, arguments, _) => crate::eval::lift::lifts(*func, arguments, _shapes),
+        Ast::Func(func, arguments, _) => {
+            crate::eval::lift::lifts(*func, arguments, _shapes)
+                || picked_from(*func, arguments, _shapes).is_some()
+        }
         _ => false,
     }
 }

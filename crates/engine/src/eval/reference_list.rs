@@ -198,7 +198,11 @@ pub(super) fn lists_references(func: Func, arguments: &[Ast], shapes: Shapes<'_>
 }
 
 /// What INDEX picks from, when that may be a list of references.
-fn picked_from<'a>(func: Func, arguments: &'a [Ast], shapes: Shapes<'_>) -> Option<&'a Ast> {
+pub(super) fn picked_from<'a>(
+    func: Func,
+    arguments: &'a [Ast],
+    shapes: Shapes<'_>,
+) -> Option<&'a Ast> {
     let source = arguments.first().filter(|_| func == Func::Index)?;
     may_be_reference_list(source, shapes).then_some(source)
 }
