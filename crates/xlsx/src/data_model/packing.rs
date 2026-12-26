@@ -4,9 +4,7 @@ use std::borrow::Cow;
 use std::rc::Rc;
 
 use sheetwrite_base::compare_texts;
-use sheetwrite_base::number_conversion::{
-    div_floor, u32_from_usize, u64_from_usize, usize_from_u32,
-};
+use sheetwrite_base::number_conversion::{u32_from_usize, u64_from_usize, usize_from_u32};
 use sheetwrite_document::{PackedColumn, PackedValues, StoredColumnType};
 
 pub(super) const BLANK_ID: i32 = 2;
@@ -214,7 +212,7 @@ pub(super) fn row_numbers_file(row_count: usize) -> Vec<u8> {
 
 /// Excel cuts all columns of a table after the same rows. A table without rows has one segment.
 pub(super) fn segment_sizes(row_count: usize) -> Vec<usize> {
-    let whole = div_floor(row_count, SEGMENT_ROWS);
+    let whole = row_count.div_euclid(SEGMENT_ROWS);
     let rest = row_count - whole * SEGMENT_ROWS;
     let mut sizes = vec![SEGMENT_ROWS; whole];
     if rest > 0 || whole == 0 {
@@ -249,8 +247,8 @@ fn push_runs(file: &mut Vec<u8>, row_count: usize) {
 /// Each value less `first`, from the low bits of a word up. No value lies across two words, and
 /// Excel has one word more than it fills.
 fn push_packed(file: &mut Vec<u8>, values: &[i32], first: i32, bits: u32) {
-    let per_word = div_floor(64, usize_from_u32(bits));
-    let word_count = div_floor(values.len(), per_word) + 1;
+    let per_word = 64_usize.div_euclid(usize_from_u32(bits));
+    let word_count = values.len().div_euclid(per_word) + 1;
     push_i64(file, u64_from_usize(word_count).cast_signed());
 
     let end = file.len() + word_count * size_of::<u64>();
