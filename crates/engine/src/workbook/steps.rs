@@ -67,6 +67,13 @@ impl Steps {
         }
     }
 
+    pub(super) const fn has(&self, direction: Direction) -> bool {
+        match direction {
+            Direction::Undo => !self.undo.is_empty(),
+            Direction::Redo => !self.redo.is_empty(),
+        }
+    }
+
     pub(super) fn take(&mut self, direction: Direction) -> Option<UndoStep> {
         let step = self.list(direction).pop_back()?;
         if direction == Direction::Undo {

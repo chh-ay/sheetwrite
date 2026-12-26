@@ -104,13 +104,16 @@ fn undo_and_redo_go_back_and_forth_until_a_new_edit() {
     assert_eq!(workbook.undo(&options).status, EditStatus::Changed);
     assert_eq!(shown(&workbook), ["", "", "", ""]);
     assert_eq!(workbook.undo(&options).status, EditStatus::Unchanged);
+    assert_eq!((workbook.can_undo(), workbook.can_redo()), (false, true));
 
     workbook.redo(&options);
     workbook.redo(&options);
     assert_eq!(shown(&workbook), both);
+    assert_eq!((workbook.can_undo(), workbook.can_redo()), (true, false));
 
     workbook.undo(&options);
     write(&mut workbook, "Data!B1", "[[4]]");
+    assert!(!workbook.can_redo());
     assert_eq!(workbook.redo(&options).status, EditStatus::Unchanged);
     assert_eq!(shown(&workbook), ["1", "4", "", ""]);
 }
