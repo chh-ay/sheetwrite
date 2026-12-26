@@ -25,6 +25,8 @@ impl InCopy {
             ObjectType::ValidationRule => Self::StaysBehind("validation rules"),
             ObjectType::ConditionalFormat => Self::StaysBehind("conditional formats"),
             ObjectType::SparklineGroup => Self::StaysBehind("sparklines"),
+            // A copied table that covers another one removes it in Excel, and references to
+            // that one become `#REF!`. Its removal has to say so once tables are copied.
             ObjectType::Table => Self::StaysBehind("tables"),
             ObjectType::Picture => Self::StaysBehind("pictures"),
             ObjectType::Chart => Self::StaysBehind("charts"),
