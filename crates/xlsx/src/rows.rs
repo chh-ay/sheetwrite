@@ -5,11 +5,13 @@ use sheetwrite_document::{
 
 use crate::columns::OUTLINE_LEVEL_MAX;
 use crate::error::SheetFault;
+use crate::formats::{NewFormats, Styles};
 use crate::number::parse_number;
 use crate::problem::UNKNOWN_SETTING;
 use crate::spreadsheet::{has_flag, number_or_zero};
 use crate::xml::tag::StartTag;
 
+/// The document keeps the format, and the grid doesn't draw it yet.
 const FORMATTED_ROW: Loss<'static> = (
     ProblemCode::ContentNotRead,
     "A row has a format of its own. Its empty cells don't show it here.",
@@ -65,7 +67,11 @@ impl RowSettings {
         })
     }
 
-    fn for_document(&self, problems: &mut FileProblems) -> sheetwrite_document::RowSettings {
+    fn for_document(
+        &self,
+        styles: &Styles,
+        problems: &mut FileProblems,
+    ) -> sheetwrite_document::RowSettings {
         if self.style.is_some_and(|style| style != 0) {
             problems.report(FORMATTED_ROW, None);
         }
@@ -76,8 +82,10 @@ impl RowSettings {
             is_hidden: self.is_hidden,
             group_depth: depth.and_then(GroupDepth::new),
             has_collapsed_group: self.is_collapsed,
-            // Reported above.
-            format: None,
+            format: self
+                .style
+                .and_then(|own| styles.cell_format(own))
+                .map(Box::new),
         }
     }
 
@@ -123,17 +131,18 @@ impl RowSettings {
 )]
 pub(crate) fn runs_for_document(
     rows: &[RowSettings],
+    styles: &Styles,
     problems: &mut FileProblems,
 ) -> LineRuns<sheetwrite_document::RowSettings> {
     let runs = rows
         .iter()
-        .map(|run| (run.rows, run.for_document(problems)));
+        .map(|run| (run.rows, run.for_document(styles, problems)));
     LineRuns::new(runs).expect("the rows are in order")
 }
 
-/// For a sheet whose rows have no formats of their own.
 pub(crate) fn runs_of_document(
     rows: &LineRuns<sheetwrite_document::RowSettings>,
+    formats: &mut NewFormats,
 ) -> Vec<RowSettings> {
     let runs = rows.iter().map(|(lines, its)| {
         let sheetwrite_document::RowSettings {
@@ -143,7 +152,6 @@ pub(crate) fn runs_of_document(
             has_collapsed_group,
             format,
         } = its;
-        assert!(format.is_none(), "a row's format isn't written yet");
 
         RowSettings {
             rows: lines,
@@ -151,7 +159,7 @@ pub(crate) fn runs_of_document(
                 points: own.points.get(),
                 is_custom: own.source == HeightSource::Set,
             }),
-            style: None,
+            style: format.as_deref().map(|own| formats.place_of(own.clone())),
             is_hidden: *is_hidden,
             outline_level: group_depth.map_or(0, |depth| u32::from(depth.get())),
             is_collapsed: *has_collapsed_group,

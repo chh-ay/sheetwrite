@@ -37,8 +37,8 @@ pub struct NewSheet {
     /// Default ones write nothing, for a caller that has them among its pieces.
     pub settings: SheetSettings,
     pub tab_color: Option<Color>,
-    /// From the top down, in place of those in the settings: they can have formats. Excel takes all
-    /// hidden ones for rows that a person hid, not a filter.
+    /// From the top down, in place of those in the settings. Excel takes all hidden ones for rows
+    /// that a person hid, not a filter.
     pub rows: Vec<RowSettings>,
     pub pieces: SheetPieces,
 }
@@ -108,7 +108,7 @@ impl<W: Write> SheetWriter<W> {
         } = &mut workbook.sheets[index];
         let settings = std::mem::take(sheet_settings);
         let runs = if rows.is_empty() {
-            runs_of_document(&settings.rows)
+            runs_of_document(&settings.rows, &mut workbook.formats)
         } else {
             std::mem::take(rows)
         };
