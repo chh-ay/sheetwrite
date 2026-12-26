@@ -1,13 +1,13 @@
 mod moves;
 
 use std::borrow::Cow;
-use std::num::NonZeroU32;
 
 use sheetwrite_base::{Area, Axis, CellPos};
 
 use crate::address::A1Reference;
+use crate::block_area::{area_of_block, cells_of, offset_in, size_of};
 use crate::cell_block::builder::{BlockError, BlockParts, CellBlockBuilder, CellSource};
-use crate::cell_block::{BlockCell, BlockSize, CellBlock, CellOffset};
+use crate::cell_block::{BlockCell, BlockSize, CellBlock};
 use crate::change::NoRoom;
 use crate::edits::allowed_change::{
     AllowedChange, AskedCells, ClearableCells, JudgedCells, OpenCells, RestylableCells,
@@ -23,10 +23,10 @@ use crate::edits::problems::{
     not_possible_problem,
 };
 use crate::edits::result::NewPlace;
-use crate::edits::target::{cells_of, sheet_of, Refusal, Target};
+use crate::edits::target::{sheet_of, Refusal, Target};
 use crate::edits::validation::{failing_cells, ActiveRule, NewContent};
 use crate::edits::value_problems::value_problems;
-use crate::edits::workbook::{area_of_block, EditableWorkbook, EditedSheet, TypedCells};
+use crate::edits::workbook::{EditableWorkbook, EditedSheet, TypedCells};
 use crate::ids::SheetId;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
@@ -75,9 +75,19 @@ impl PlannedList {
         !self.is_refused && self.has_changes
     }
 
+    /// For what is made without being planned, as an undo is.
+    pub(super) const fn note_change(&mut self) {
+        self.has_changes = true;
+    }
+
     /// For the whole list, whatever its other edits are.
     pub(super) fn refuse(&mut self, problem: Problem) {
         self.problems.push(problem);
+        self.is_refused = true;
+    }
+
+    pub(super) fn refuse_all(&mut self, problems: Vec<Problem>) {
+        self.problems.extend(problems);
         self.is_refused = true;
     }
 }
@@ -546,7 +556,11 @@ impl Planner<'_> {
         }
 
         for piece in pieces {
-            let part = part_of(&block, target.area, piece.open().area())?;
+            let own = piece.open().area();
+            let places: Vec<_> = cells_of(own).map(|at| offset_in(target.area, at)).collect();
+            let part = block
+                .selected(size_of(own), &places, &mut str::to_owned)
+                .map_err(no_memory)?;
             self.keep_write(target, piece, part)?;
         }
 
@@ -795,25 +809,6 @@ fn without_unused_lines(area: Area, whole_sheet: Area) -> Area {
     used.fold(area, Area::with_lines)
 }
 
-fn size_of(area: Area) -> BlockSize {
-    let count = |axis: Axis| {
-        let lines = area.lines(axis);
-        NonZeroU32::MIN.saturating_add(lines.last() - lines.first())
-    };
-
-    BlockSize {
-        rows: count(Axis::Row),
-        columns: count(Axis::Column),
-    }
-}
-
-const fn offset_in(area: Area, at: CellPos) -> CellOffset {
-    CellOffset {
-        row: at.row.index() - area.first().row.index(),
-        column: at.col.index() - area.first().col.index(),
-    }
-}
-
 /// The cell that goes to `at` when the block goes to `area`.
 fn cell_of(block: &CellBlock, area: Area, at: CellPos) -> Option<BlockCell<'_>> {
     block.content()?.cell(offset_in(area, at))
@@ -832,20 +827,6 @@ fn set(
     block
         .set_content(offset_in(area, at), source)
         .map_err(no_memory)
-}
-
-/// The cells of `piece` from a block that goes to `area`.
-fn part_of(block: &CellBlock, area: Area, piece: Area) -> Result<CellBlock, Refusal> {
-    let mut part = new_block(piece)?;
-    for at in cells_of(piece) {
-        let input = cell_of(block, area, at).and_then(CellInput::from_block);
-        if let Some(cell) = input {
-            let source = cell.source(&mut part).map_err(no_memory)?;
-            set(&mut part, piece, at, source)?;
-        }
-    }
-
-    Ok(part.finish())
 }
 
 pub(super) fn not_possible(action: EditAction) -> Refusal {

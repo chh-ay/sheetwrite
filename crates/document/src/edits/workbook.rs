@@ -1,9 +1,10 @@
 use std::borrow::Cow;
 
-use sheetwrite_base::{Area, CellError, CellPos, Col, Lines, Row};
+use sheetwrite_base::{Area, CellError, CellPos, Lines};
 
+use crate::block_area::area_of_block;
 use crate::cell_block::{BlockSize, CellBlock};
-use crate::change::ChangeRefusal;
+use crate::change::{Change, ChangeRefusal};
 use crate::document::RowsToRemove;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::Permissions;
@@ -321,14 +322,21 @@ pub trait EditableWorkbook: EditedWorkbook {
         Self: Sized;
 }
 
-/// `None` when it goes past Excel's last row or column.
-pub(crate) fn area_of_block(first: CellPos, size: BlockSize) -> Option<Area> {
-    let last_row = first.row.index().checked_add(size.rows.get() - 1)?;
-    let last_column = first.col.index().checked_add(size.columns.get() - 1)?;
-    let last = CellPos {
-        row: Row::new(last_row)?,
-        col: Col::new(last_column)?,
-    };
+/// A workbook in which edits are taken back.
+pub trait UndoableWorkbook: EditableWorkbook {
+    fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet>;
 
-    Some(Area::new(first, last))
+    fn has_formula(&self, sheet_id: &SheetId, at: CellPos) -> bool;
+
+    /// Makes changes after those of earlier calls, asks, and takes them back. Nobody has
+    /// asked their locks.
+    ///
+    /// # Errors
+    ///
+    /// Why they can't be made.
+    fn on_trial<T>(
+        &mut self,
+        changes: &[Change],
+        ask: impl FnOnce(&Self) -> T,
+    ) -> Result<T, ChangeRefusal>;
 }

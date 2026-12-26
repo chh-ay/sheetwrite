@@ -1,18 +1,14 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use sheetwrite_base::{Area, Axis, CellPos, Col, LineMove, LineShift, Lines, Row};
+use sheetwrite_base::{Area, Axis, CellPos, Col, LineShift, Lines, Row};
 
-use super::kept_cells::KeptCells;
 use super::{
-    ActionId, AfterRefusal, Direction, NewStep, NextTry, OthersLines, Outcome, PartPlace, Refusal,
-    StepId, StepLimits, StepPart, TakenStep, UndoSteps,
+    ActionId, AfterRefusal, Direction, NewStep, NextTry, Outcome, Refusal, StepId, StepLimits,
+    StepPart, TakenStep, UndoSteps,
 };
-use crate::cell_block::builder::{BlockParts, CellBlockBuilder, CellSource, NewFormula};
-use crate::cell_block::{BlockSize, CellOffset};
 use crate::ids::SheetId;
 use crate::sheet_area::SheetArea;
-use crate::style_runs::StyleRuns;
 
 const APPLIED: Outcome = Outcome::Applied {
     done: None,
@@ -20,7 +16,7 @@ const APPLIED: Outcome = Outcome::Applied {
 };
 
 fn part(number: u32) -> StepPart {
-    StepPart::Elsewhere {
+    StepPart {
         action: ActionId(number),
         byte_length: 10,
     }
@@ -37,11 +33,7 @@ fn step(number: u32) -> NewStep {
 }
 
 fn numbers(parts: &[StepPart]) -> Vec<u32> {
-    let numbers = parts.iter().map(|one| match one {
-        StepPart::Elsewhere { action, .. } => action.0,
-        StepPart::Cells(_) => u32::MAX,
-    });
-    numbers.collect()
+    parts.iter().map(|one| one.action.0).collect()
 }
 
 /// `None` when there is nothing to take, or only a step that is given up.
@@ -309,31 +301,6 @@ fn a_taken_step_counts_as_undone_already() {
     assert_eq!(apply(&mut steps, Direction::Undo), Some(vec![10]));
 }
 
-fn rows_of(steps: &UndoSteps, id: StepId, direction: Direction) -> Vec<(u32, u32)> {
-    let parts = [direction, direction.reversed()]
-        .into_iter()
-        .flat_map(|list| {
-            let listed = steps.from_newest(list).filter(|step| step.id == id);
-            listed.flat_map(move |step| {
-                if list == direction {
-                    step.next
-                } else {
-                    step.back
-                }
-            })
-        });
-    let kept = parts.filter_map(|one| match one {
-        StepPart::Cells(cells) => Some(cells.pieces()),
-        StepPart::Elsewhere { .. } => None,
-    });
-    kept.flatten()
-        .map(|piece| {
-            let rows = piece.area.lines(Axis::Row);
-            (rows.first(), rows.last())
-        })
-        .collect()
-}
-
 fn rows(first: u32, last: u32) -> Area {
     let at = |row| CellPos {
         row: Row::new(row).unwrap(),
@@ -342,50 +309,15 @@ fn rows(first: u32, last: u32) -> Area {
     Area::new(at(first), at(last))
 }
 
-fn blank_cells(sheet: &SheetId, first: u32, last: u32) -> StepPart {
-    let size = BlockSize::new(last - first + 1, 1).unwrap();
-    let block = CellBlockBuilder::new(size, BlockParts::Content).unwrap();
-    let cells = KeptCells::of_range(sheet.clone(), rows(first, last), block.finish());
-    StepPart::Cells(cells.unwrap())
-}
-
-fn deleted_rows(sheet: &SheetId, first: u32, count: u32) -> OthersLines {
-    OthersLines {
-        sheet: sheet.clone(),
-        sheet_name: Rc::from("Data"),
-        edits: vec![LineShift::Remove(
-            Lines::new(Axis::Row, first, count).unwrap(),
-        )],
-    }
-}
-
 #[test]
-fn a_step_whose_cells_others_deleted_stays_and_does_nothing() {
-    let sheet = SheetId::new("data").unwrap();
-    let mut steps = with_steps(&[10]);
-    steps.push(
-        NewStep {
-            undo: vec![blank_cells(&sheet, 5, 6)],
-            ..step(20)
-        },
-        None,
-    );
+fn a_step_that_others_emptied_stays_and_does_nothing() {
+    let mut steps = with_steps(&[10, 20]);
     let id = steps.next(Direction::Undo).unwrap();
-    let place = PartPlace {
-        step: id,
-        direction: Direction::Undo,
-        index: 0,
-    };
 
-    steps.follow_lines(place, &deleted_rows(&sheet, 0, 3));
-    steps.remove_emptied(id, &[]);
-    assert_eq!(rows_of(&steps, id, Direction::Undo), [(2, 3)]);
-
-    steps.follow_lines(place, &deleted_rows(&sheet, 2, 4));
-    steps.remove_emptied(id, &[]);
+    steps.remove_emptied(id, &[ActionId(20)]);
 
     // Its redo goes too: without an undo it would do something else.
-    assert_eq!(dropped(&mut steps), [21]);
+    assert_eq!(dropped(&mut steps), [20, 21]);
     assert_eq!(apply(&mut steps, Direction::Undo), Some(Vec::new()));
     assert_eq!(apply(&mut steps, Direction::Undo), Some(vec![10]));
 }
@@ -402,7 +334,8 @@ fn cells_that_others_wrote_move_with_their_rows_until_the_way_back_is_new() {
 
     steps.others_wrote(id, [area.clone(), area]);
     steps.others_edited();
-    steps.move_others_cells(id, &deleted_rows(&sheet, 6, 2));
+    let deleted = LineShift::Remove(Lines::new(Axis::Row, 6, 2).unwrap());
+    steps.move_others_cells(id, &sheet, &[deleted]);
 
     let Some(TakenStep::Parts {
         others_cells,
@@ -433,40 +366,22 @@ fn cells_that_others_wrote_move_with_their_rows_until_the_way_back_is_new() {
 
 #[test]
 fn steps_that_move_to_another_engine_are_the_same_there() {
-    let (sheet, other) = (
-        SheetId::new("data").unwrap(),
-        SheetId::new("other").unwrap(),
-    );
     let mut steps = with_steps(&[10, 20]);
     steps.push(
         NewStep {
-            undo: vec![blank_cells(&sheet, 5, 9), part(30)],
+            undo: vec![part(32), part(30)],
             moves_cells: true,
             ..step(30)
         },
         None,
     );
     apply(&mut steps, Direction::Undo);
-    let styled = StyleRuns::new(rows(0, 3), [Some(1), Some(1), None, Some(2)]).unwrap();
-    let mut coloured = KeptCells::of_styles(sheet.clone(), styled);
-    for edit in [
-        LineShift::Insert(Lines::new(Axis::Row, 1, 2).unwrap()),
-        LineShift::Move(LineMove::new(Lines::new(Axis::Row, 0, 1).unwrap(), 4).unwrap()),
-    ] {
-        coloured.follow_lines(&sheet, &Rc::from("Data"), edit);
-    }
-    steps.push(
-        NewStep {
-            undo: vec![StepPart::Cells(coloured), formula_cells(&sheet, &other)],
-            ..step(40)
-        },
-        None,
-    );
+    steps.push(step(40), None);
     let newest = steps.next(Direction::Undo).unwrap();
     steps.others_wrote(
         newest,
         [SheetArea {
-            sheet_id: other,
+            sheet_id: SheetId::new("other").unwrap(),
             area: rows(1, 2),
         }],
     );
@@ -498,31 +413,6 @@ fn a_step_being_applied_can_be_finished_in_another_engine() {
 
         assert_eq!(format!("{:?}", moved.unwrap()), format!("{steps:?}"));
     }
-}
-
-/// A formula that has followed other people's edits.
-fn formula_cells(sheet: &SheetId, other: &SheetId) -> StepPart {
-    let mut block =
-        CellBlockBuilder::new(BlockSize::new(1, 1).unwrap(), BlockParts::Content).unwrap();
-    let text = block.add_text("=Other!A1").unwrap();
-    let formula = block.add_formula(NewFormula {
-        text,
-        held_spill: None,
-        saved: None,
-    });
-    let source = CellSource::Formula(formula.unwrap());
-    block
-        .set_content(CellOffset { row: 0, column: 0 }, source)
-        .unwrap();
-
-    let place = rows(3, 3).first();
-    let cells = KeptCells::of_single_cells(sheet.clone(), &[place], block.finish());
-    let mut kept = cells.unwrap();
-    let (old_name, new_name) = (Rc::from("Other"), Rc::from("Sales"));
-    let remove = LineShift::Remove(Lines::new(Axis::Row, 0, 1).unwrap());
-    kept.follow_lines(other, &old_name, remove);
-    kept.follow_new_name(&old_name, &new_name);
-    StepPart::Cells(kept)
 }
 
 /// The edits of each step, and how many of the steps are done now.

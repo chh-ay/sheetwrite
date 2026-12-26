@@ -4,7 +4,7 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, CellError, CellPos};
 use sheetwrite_document::{
     BlockError, BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset, CellSource,
-    NewFormula, ScatteredCells, TextId,
+    NewFormula, ScatteredCells, StyleRuns, TextId,
 };
 
 use super::held_cells::{cells_of, Place};
@@ -55,6 +55,18 @@ impl CellStore {
         });
 
         self.read_cells(sheet, size.ok_or(BlockError::TooLarge)?, parts, places)
+    }
+
+    pub(super) fn style_runs(&self, sheet: SheetHandle, area: Area) -> Option<StyleRuns> {
+        let storage = &self.sheets[sheet].cells;
+        let styles = cells_of(area).map(|at| {
+            let (row, column) = (usize_from_u32(at.0), usize_from_u32(at.1));
+            storage
+                .is_loaded(row, column)
+                .then(|| storage.style_at(storage.index(row, column)))
+        });
+
+        StyleRuns::new(area, styles)
     }
 
     pub(super) fn scattered_before(

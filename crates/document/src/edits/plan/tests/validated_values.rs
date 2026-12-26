@@ -174,7 +174,7 @@ fn the_style_of_the_alert_decides_what_happens_to_the_value() {
         &EditOptions::default(),
     );
     assert_eq!(result.status, EditStatus::Changed);
-    assert!(result.problems.as_slice().is_empty());
+    assert!(result.problems.is_empty());
 }
 
 #[test]
@@ -378,7 +378,7 @@ fn a_call_can_leave_out_validation_but_not_the_locks() {
 
     let result = apply(&mut model, &write("Data!A1:A2", "\"x\""), &options);
     assert_eq!(result.status, EditStatus::Changed);
-    assert!(result.problems.as_slice().is_empty());
+    assert!(result.problems.is_empty());
     let cleared = apply(&mut model, &clear("Data!A1"), &options);
     assert_eq!(cleared.status, EditStatus::Changed);
 

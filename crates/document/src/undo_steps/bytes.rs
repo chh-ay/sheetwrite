@@ -4,16 +4,13 @@
 use std::rc::Rc;
 
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
-use sheetwrite_base::{Area, Axis, CellPos, Col, LineMove, LineShift, Lines, Row};
+use sheetwrite_base::{Area, CellPos, Col, Row};
 
-use super::kept_cells::{FormulaFollow, KeptCells, KeptContent, KeptPiece, WrittenAs};
 use super::others_cells::{AreasOnSheet, OthersCells, SortedAreas};
 use super::{
     ActionId, Direction, NewStep, Phase, Step, StepId, StepLimits, StepPart, StepState, UndoSteps,
 };
-use crate::cell_block::{BlockSize, CellBlock, CellOffset};
 use crate::ids::SheetId;
-use crate::style_runs::{StyleRun, StyleRuns};
 
 #[derive(Default)]
 struct Output(Vec<u8>);
@@ -236,103 +233,14 @@ impl Moved for AreasOnSheet {
 
 impl Moved for StepPart {
     fn write(&self, out: &mut Output) {
-        match self {
-            Self::Cells(cells) => {
-                true.write(out);
-                cells.write(out);
-            }
-            Self::Elsewhere {
-                action,
-                byte_length,
-            } => {
-                false.write(out);
-                action.write(out);
-                u32_from_usize(*byte_length).write(out);
-            }
-        }
+        self.action.write(out);
+        u32_from_usize(self.byte_length).write(out);
     }
 
     fn read(input: &mut Input<'_>) -> Option<Self> {
-        if bool::read(input)? {
-            return KeptCells::read(input).map(Self::Cells);
-        }
-
-        Some(Self::Elsewhere {
+        Some(Self {
             action: Moved::read(input)?,
             byte_length: usize_from_u32(u32::read(input)?),
-        })
-    }
-}
-
-impl Moved for KeptCells {
-    fn write(&self, out: &mut Output) {
-        self.sheet.write(out);
-        match &self.content {
-            KeptContent::Block(block) => {
-                true.write(out);
-                out.bytes(&block.to_bytes());
-            }
-            KeptContent::Styles(styles) => {
-                false.write(out);
-                styles.area().write(out);
-                styles.runs().to_vec().write(out);
-            }
-        }
-        (self.written_as == WrittenAs::Range).write(out);
-        self.pieces.write(out);
-        self.follows.write(out);
-    }
-
-    fn read(input: &mut Input<'_>) -> Option<Self> {
-        Some(Self {
-            sheet: Moved::read(input)?,
-            content: if bool::read(input)? {
-                let block = CellBlock::from_bytes(input.bytes()?, BlockSize::CELLS_MAX);
-                KeptContent::Block(Rc::new(block.ok()?))
-            } else {
-                let area = Area::read(input)?;
-                KeptContent::Styles(Rc::new(StyleRuns::from_runs(area, Moved::read(input)?)?))
-            },
-            written_as: if bool::read(input)? {
-                WrittenAs::Range
-            } else {
-                WrittenAs::SingleCells
-            },
-            pieces: Moved::read(input)?,
-            follows: Moved::read(input)?,
-        })
-    }
-}
-
-impl Moved for StyleRun {
-    fn write(&self, out: &mut Output) {
-        // A sheet has fewer than 2^35 cells, so a run can need more than 32 bits.
-        out.bytes(&self.cell_count.to_le_bytes());
-        self.style.write(out);
-    }
-
-    fn read(input: &mut Input<'_>) -> Option<Self> {
-        Some(Self {
-            cell_count: u64::from_le_bytes(input.bytes()?.try_into().ok()?),
-            style: Moved::read(input)?,
-        })
-    }
-}
-
-impl Moved for KeptPiece {
-    fn write(&self, out: &mut Output) {
-        self.offset.row.write(out);
-        self.offset.column.write(out);
-        self.area.write(out);
-    }
-
-    fn read(input: &mut Input<'_>) -> Option<Self> {
-        Some(Self {
-            offset: CellOffset {
-                row: Moved::read(input)?,
-                column: Moved::read(input)?,
-            },
-            area: Moved::read(input)?,
         })
     }
 }
@@ -353,74 +261,5 @@ impl Moved for Area {
             })
         };
         Some(Self::new(corner()?, corner()?))
-    }
-}
-
-impl Moved for FormulaFollow {
-    fn write(&self, out: &mut Output) {
-        match self {
-            Self::Lines {
-                sheet,
-                sheet_name,
-                edits,
-            } => {
-                true.write(out);
-                sheet.write(out);
-                sheet_name.write(out);
-                edits.write(out);
-            }
-            Self::Renamed { from, to } => {
-                false.write(out);
-                from.write(out);
-                to.write(out);
-            }
-        }
-    }
-
-    fn read(input: &mut Input<'_>) -> Option<Self> {
-        Some(if bool::read(input)? {
-            Self::Lines {
-                sheet: Moved::read(input)?,
-                sheet_name: Moved::read(input)?,
-                edits: Moved::read(input)?,
-            }
-        } else {
-            Self::Renamed {
-                from: Moved::read(input)?,
-                to: Moved::read(input)?,
-            }
-        })
-    }
-}
-
-impl Moved for LineShift {
-    fn write(&self, out: &mut Output) {
-        let (kind, lines, landing) = match *self {
-            Self::Insert(lines) => (0_u32, lines, 0),
-            Self::Remove(lines) => (1, lines, 0),
-            Self::Move(moved) => (2, moved.from(), moved.landing().first()),
-        };
-        kind.write(out);
-        (lines.axis() == Axis::Row).write(out);
-        lines.first().write(out);
-        lines.count().write(out);
-        landing.write(out);
-    }
-
-    fn read(input: &mut Input<'_>) -> Option<Self> {
-        let kind = u32::read(input)?;
-        let axis = if bool::read(input)? {
-            Axis::Row
-        } else {
-            Axis::Column
-        };
-        let lines = Lines::new(axis, u32::read(input)?, u32::read(input)?)?;
-        let landing = u32::read(input)?;
-        match kind {
-            0 => Some(Self::Insert(lines)),
-            1 => Some(Self::Remove(lines)),
-            2 => LineMove::new(lines, landing).map(Self::Move),
-            _ => None,
-        }
     }
 }

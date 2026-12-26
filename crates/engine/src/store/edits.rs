@@ -3,7 +3,6 @@
 
 mod carried_along;
 mod cells_before;
-mod cells_to_send;
 pub(crate) mod changes_in_steps;
 mod held_cells;
 pub(crate) mod made_changes;
@@ -15,7 +14,6 @@ mod spill_marks;
 mod structural_changes;
 mod tried_values;
 mod typing;
-pub(crate) mod undo_record;
 
 #[cfg(test)]
 mod confirmed_changes;

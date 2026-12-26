@@ -68,7 +68,7 @@ fn a_note_is_added_changed_and_removed() {
         let (result, _) = apply(&mut store, &edits);
 
         assert_eq!(codes(&result), [], "{edits}");
-        let changed = result.effects.changed_objects.iter();
+        let changed = result.changed_objects.iter();
         let ids: Vec<_> = changed.map(|(key, _)| key.id.as_str()).collect();
         assert_eq!(ids, [announced_id], "{edits}");
         assert_eq!(store.sheet_objects(0, "note"), Some(expected), "{edits}");
@@ -338,7 +338,7 @@ fn an_edit_also_announces_the_marks_of_its_spills() {
     let (result, _) = apply(&mut store, &write("Data!B1", &formula("=SEQUENCE(3)")));
 
     let marks = store.sheet_objects(0, "spillHolder").unwrap();
-    let announced: Vec<_> = result.effects.changed_objects.iter().collect();
+    let announced: Vec<_> = result.changed_objects.iter().collect();
     assert!(!announced.is_empty(), "{marks}");
     for (key, _) in announced {
         assert!(marks.contains(key.id.as_str()), "{key:?} in {marks}");

@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sheetwrite_base::{Area, CellError, CellPos, Col, Lines, Row};
 
-use super::super::{cells_of, offset_in};
 use crate::areas::Areas;
+use crate::block_area::{area_of_block, cells_of, offset_in};
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
 use crate::change::{Change, ChangeRefusal, NoRoom};
 use crate::document::RowsToRemove;
@@ -16,9 +16,8 @@ use crate::edits::cell_input::CellInput;
 use crate::edits::edit::{edits_from_json, Edit};
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
-    area_of_block, CalculatedCells, EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit,
-    LockState, NoOrder, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells,
-    UndoList,
+    CalculatedCells, EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit, LockState,
+    NoOrder, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells, UndoList,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
@@ -329,7 +328,7 @@ impl Model {
         if self.has_memory {
             assert_eq!(checked.status, result.status);
             assert_eq!(checked.problems, result.problems);
-            assert_eq!(checked.effects, result.effects);
+            assert_eq!(checked.written_cells, result.written_cells);
         }
         result
     }

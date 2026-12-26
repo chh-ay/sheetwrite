@@ -11,7 +11,7 @@ use sheetwrite_document::{
 use super::carried_along::CarriedAlong;
 use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
-use super::structural_changes::{make_next, moves_cells};
+use super::structural_changes::make_next;
 use crate::eval::{RandomSource, SpillHolderChange};
 use crate::formula_slots::{ChangedFormulas, FormulaId};
 use crate::graph::{DirtyRect, DirtyState};
@@ -25,10 +25,6 @@ pub(crate) enum WholeEdit<'s> {
     /// When two spills want one cell, the one that held it before keeps it, and the edit
     /// gets the mark that tells the others, with a new id.
     New(&'s NewIds),
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "`Workbook::undo` will use it, the next step")
-    )]
     MadeBefore,
 }
 
@@ -127,18 +123,14 @@ impl ChangesInSteps<'_> {
         })
     }
 
-    /// Makes an undo or a redo as [`Self::make`] makes an edit. It may do what an edit
-    /// may not: a row that was moved into a table can leave it again.
+    /// Makes an undo or a redo that nobody has judged, to ask what it would do. It may do
+    /// what an edit may not: a row that was moved into a table can leave it again.
     ///
     /// # Errors
     ///
     /// Why nothing was changed.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "`Workbook::undo` will use it, the next step")
-    )]
-    pub(crate) fn make_undo(&mut self, undo: &Undo) -> Result<(), ChangeRefusal> {
-        self.all_or_none(|steps| steps.make_parts(undo.changes(), MadeBy::Undo))
+    pub(crate) fn try_undo(&mut self, changes: &[Change]) -> Result<(), ChangeRefusal> {
+        self.all_or_none(|steps| steps.make_parts(changes, MadeBy::Undo))
     }
 
     fn all_or_none(
@@ -170,7 +162,7 @@ impl ChangesInSteps<'_> {
     fn make_part(&mut self, part: &[Change], made_by: MadeBy) -> Result<UndoOfStep, ChangeRefusal> {
         let moved = part.first().filter(|change| change.is_structural());
         let carried = moved
-            .filter(|change| moves_cells(change))
+            .filter(|change| change.moves_cells())
             .map(|_| CarriedAlong::of(self.store));
 
         self.store.formula_slots.begin_saving(std::iter::empty());
@@ -204,7 +196,12 @@ impl ChangesInSteps<'_> {
         Ok(undo)
     }
 
-    fn take_back_to(&mut self, step_count: usize) {
+    pub(crate) const fn step_count(&self) -> usize {
+        self.undo_of_steps.len()
+    }
+
+    /// Leaves only the first `step_count` steps.
+    pub(crate) fn take_back_to(&mut self, step_count: usize) {
         for step in self.undo_of_steps.drain(step_count..).rev() {
             let ChangedFormulas {
                 before,

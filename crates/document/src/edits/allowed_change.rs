@@ -1,11 +1,18 @@
 //! What proves that the locks were asked about a change.
 
 mod moves;
+mod undo;
 
 pub(super) use moves::Judged;
+pub(super) use undo::count_of_first_part;
+pub(super) use undo::has_only_marks;
+pub(super) use undo::has_unknown_objects;
+pub(super) use undo::NotUndone;
+pub(super) use undo::UndoneCells;
 
 use sheetwrite_base::{Area, CellPos, Cut, Shift};
 
+use crate::block_area::area_of_block;
 use crate::cell_block::CellBlock;
 use crate::change::Change;
 use crate::document::without_cells::{without_cells, WithoutCells};
@@ -17,9 +24,7 @@ use crate::edits::closed_cells::{
 use crate::edits::open_cells::open_cells;
 use crate::edits::problems::RefusedCells;
 use crate::edits::target::Target;
-use crate::edits::workbook::{
-    area_of_block, CalculatedCells, EditedSheet, EditedWorkbook, ProtectedWorkbook,
-};
+use crate::edits::workbook::{CalculatedCells, EditedSheet, EditedWorkbook, ProtectedWorkbook};
 use crate::formula::FormulaReferences;
 use crate::ids::ObjectScope;
 use crate::moved_cells::MadeBy;
@@ -42,9 +47,7 @@ pub struct AllowedChange {
 }
 
 impl AllowedChange {
-    /// For what the server has confirmed. No lock stops it any more. Only the engine's
-    /// tests can call it, until the engine reads what a server sends.
-    #[cfg(feature = "confirmed-changes")]
+    /// For what the server has confirmed. No lock stops it any more.
     #[must_use]
     pub const fn confirmed(change: Change) -> Self {
         Self {

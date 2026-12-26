@@ -93,7 +93,6 @@ fn an_expected_revision_refuses_the_list_after_any_other_edit() {
     let mut edited = changed.clone();
     let result = edited.apply_json(&edit, &options);
     assert_eq!(result.status, EditStatus::Refused);
-    assert_eq!(result.was_applied, Some(false));
     assert_eq!(
         problems(&result),
         [(ProblemCode::WorkbookChanged, None, String::new())]

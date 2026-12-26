@@ -16,10 +16,10 @@ use crate::types::KIND_EMPTY;
 type Outcome = (EditStatus, Option<ProblemCode>, Vec<String>);
 
 fn outcome(result: &EditResult) -> Outcome {
-    let moved = result.effects.moved_cells.as_slice().iter();
+    let moved = result.moved_cells.iter();
     (
         result.status,
-        result.problems.as_slice().first().map(|one| one.code),
+        result.problems.first().map(|one| one.code),
         moved
             .map(|cells| format!("{} to {}", cells.source, cells.target))
             .collect(),

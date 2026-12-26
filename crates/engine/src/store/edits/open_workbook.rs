@@ -5,12 +5,12 @@ use std::cell::RefCell;
 
 use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
+    AllowedChange, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal, DocumentObject,
     EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit, Formula, FormulaReference,
     FormulaReferences, LockState, NewIds, NoOrder, NoTyping, ObjectId, ObjectKey, ObjectScope,
     ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer,
     RuleValue, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell,
-    TypedCells, UndoList,
+    TypedCells, UndoList, UndoableWorkbook,
 };
 
 use crate::calc::parse;
@@ -24,6 +24,7 @@ use crate::store::edits::room::rect_of;
 use crate::store::edits::typing::ReadTyping;
 use crate::store::pivots::STATUS_STRIDE;
 use crate::store::CellStore;
+use crate::types::AbsCellKey;
 
 /// The workbook while a list of edits is planned and made. Dropped before
 /// [`EditableWorkbook::finish`], it leaves everything as it was.
@@ -40,10 +41,6 @@ pub(crate) struct OpenWorkbook<'s> {
 /// What [`EditableWorkbook::finish`] leaves for the list of what the user can undo,
 /// which isn't part of the store.
 #[derive(Debug)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "`Workbook::undo` will read it, the next step")
-)]
 pub(crate) struct MadeEdit {
     pub changes: MadeChanges,
     pub undo_list: UndoList,
@@ -54,13 +51,14 @@ impl<'s> OpenWorkbook<'s> {
     /// was changed.
     pub(crate) fn new(
         store: &'s mut CellStore,
+        whole: WholeEdit<'s>,
         permissions: &'s Permissions,
         new_ids: &'s NewIds,
         read_typing: &'s ReadTyping<'s>,
         made: &'s mut Option<MadeEdit>,
     ) -> Self {
         Self {
-            steps: RefCell::new(store.changes_in_steps(WholeEdit::New(new_ids))),
+            steps: RefCell::new(store.changes_in_steps(whole)),
             permissions,
             new_ids,
             read_typing,
@@ -148,23 +146,11 @@ impl ProtectedWorkbook for OpenWorkbook<'_> {
 
 impl EditedWorkbook for OpenWorkbook<'_> {
     fn local_revision(&self) -> u32 {
-        self.read(|store| store.edit.commit_count)
+        self.read(CellStore::local_revision)
     }
 
     fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
-        self.read(|store| {
-            let handle = store.sheet_called(typed_name)?;
-            let cells = &store.sheets.get(handle.index())?.cells;
-
-            EditedSheet::new(
-                store.tabs.id(handle)?.clone(),
-                store.tabs.names()[handle].clone(),
-                BlockSize::new(
-                    u32_from_usize(cells.row_count()),
-                    u32_from_usize(cells.n_cols()),
-                )?,
-            )
-        })
+        self.read(|store| store.edited_sheet(store.sheet_called(typed_name)?))
     }
 
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject> {
@@ -372,6 +358,36 @@ impl EditableWorkbook for OpenWorkbook<'_> {
     }
 }
 
+impl UndoableWorkbook for OpenWorkbook<'_> {
+    fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet> {
+        self.read(|store| store.edited_sheet(store.tabs.with_id(sheet_id)?))
+    }
+
+    fn has_formula(&self, sheet_id: &SheetId, at: CellPos) -> bool {
+        self.read(|store| {
+            let sheet = store.tabs.with_id(sheet_id);
+            sheet.is_some_and(|handle| {
+                let key = AbsCellKey::new(handle, at.row.index(), at.col.index());
+                store.formula_id(key).is_some()
+            })
+        })
+    }
+
+    fn on_trial<T>(
+        &mut self,
+        changes: &[Change],
+        ask: impl FnOnce(&Self) -> T,
+    ) -> Result<T, ChangeRefusal> {
+        let steps = self.steps.get_mut();
+        let step_count = steps.step_count();
+        steps.try_undo(changes)?;
+
+        let answer = ask(self);
+        self.steps.get_mut().take_back_to(step_count);
+        Ok(answer)
+    }
+}
+
 const fn protected_range(object: &DocumentObject) -> Option<&ProtectedRange> {
     if let DocumentObject::ProtectedRange(range) = object {
         Some(range)
@@ -389,6 +405,24 @@ const fn table(object: &DocumentObject) -> Option<&Table> {
 }
 
 impl CellStore {
+    /// How many edits were made since the workbook was opened.
+    pub(crate) const fn local_revision(&self) -> u32 {
+        self.edit.commit_count
+    }
+
+    fn edited_sheet(&self, handle: SheetHandle) -> Option<EditedSheet> {
+        let cells = &self.sheets.get(handle.index())?.cells;
+
+        EditedSheet::new(
+            self.tabs.id(handle)?.clone(),
+            self.tabs.names()[handle].clone(),
+            BlockSize::new(
+                u32_from_usize(cells.row_count()),
+                u32_from_usize(cells.n_cols()),
+            )?,
+        )
+    }
+
     pub(super) fn objects_on(
         &self,
         sheet_id: &SheetId,

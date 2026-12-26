@@ -8,6 +8,7 @@ use sheetwrite_document::{
     SheetId, TriedCell, UndoList,
 };
 
+use super::changes_in_steps::WholeEdit;
 use super::open_workbook::{MadeEdit, OpenWorkbook};
 use crate::shown_numbers::NumberFormatter;
 use crate::store::pivot_tests::{fixture, PivotPayload, SUM};
@@ -78,6 +79,7 @@ fn open<T>(
     let mut made = None;
     let answer = then(OpenWorkbook::new(
         store,
+        WholeEdit::New(new_ids),
         &permissions,
         new_ids,
         &read_typing,
@@ -119,7 +121,7 @@ fn clear(target: &str) -> String {
 }
 
 fn codes(result: &EditResult) -> Vec<(ProblemCode, String)> {
-    let problems = result.problems.as_slice().iter();
+    let problems = result.problems.iter();
     problems
         .map(|problem| {
             let place = problem.location.as_ref().map(ToString::to_string);
@@ -233,11 +235,11 @@ fn an_edit_is_judged_after_the_ones_before_it() {
         codes(&refused),
         [(ProblemCode::Locked, "Data!A1".to_owned())]
     );
-    assert_eq!(refused.was_applied, Some(false));
+    assert_eq!(refused.status, EditStatus::Refused);
     assert!(nothing_made.is_none() && is_untouched(&store));
 
     let (applied, finished) = apply(&mut store, &list(&row, &status));
-    assert_eq!(applied.was_applied, Some(true));
+    assert_eq!(applied.status, EditStatus::Changed);
     assert_eq!(applied.local_revision, refused.local_revision + 1);
     assert_eq!(store.get_cell(0, 0, 0).num(), 7.0);
     let made = finished.unwrap();

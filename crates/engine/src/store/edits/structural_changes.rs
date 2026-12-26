@@ -18,18 +18,13 @@ use sheetwrite_document::{
 };
 
 use super::made_changes::no_memory;
-use super::undo_record::cell_at;
 use crate::cell_area::area_between;
+use crate::cell_area::cell_at;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::blocks::BLOCK_OK;
 use crate::store::lost_formulas::{CellBefore, MoveLosses};
 use crate::store::CellStore;
-
-/// Whether other cells are in the places of the sheet after the change.
-pub(super) const fn moves_cells(change: &Change) -> bool {
-    change.is_structural() && !matches!(change, Change::Document(_))
-}
 
 const fn is_cut(change: &Change) -> bool {
     matches!(

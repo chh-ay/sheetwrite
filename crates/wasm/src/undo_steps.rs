@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_document::{
-    ActionId, AfterRefusal, Direction, NewStep, NextTry, OthersCells, OthersLines, Outcome,
-    Refusal, SheetArea, SheetId, StepId, StepLimits, StepPart, TakenStep,
+    ActionId, AfterRefusal, Direction, NewStep, NextTry, OthersCells, Outcome, Refusal, SheetArea,
+    SheetId, StepId, StepLimits, StepPart, TakenStep,
 };
 use wasm_bindgen::prelude::*;
 
@@ -39,23 +39,15 @@ fn refusal(reason: &str, next_try: u8) -> Refusal {
 }
 
 fn parts_from(pairs: &[u32]) -> Vec<StepPart> {
-    let parts = pairs
-        .as_chunks()
-        .0
-        .iter()
-        .map(|&[action, bytes]| StepPart::Elsewhere {
-            action: ActionId(action),
-            byte_length: usize_from_u32(bytes),
-        });
+    let parts = pairs.as_chunks().0.iter().map(|&[action, bytes]| StepPart {
+        action: ActionId(action),
+        byte_length: usize_from_u32(bytes),
+    });
     parts.collect()
 }
 
 fn actions_of(parts: &[StepPart]) -> Vec<u32> {
-    let actions = parts.iter().filter_map(|part| match part {
-        StepPart::Elsewhere { action, .. } => Some(action.0),
-        StepPart::Cells(_) => None,
-    });
-    actions.collect()
+    parts.iter().map(|part| part.action.0).collect()
 }
 
 fn numbers_of(actions: Vec<ActionId>) -> Vec<u32> {
@@ -265,13 +257,8 @@ impl UndoSteps {
     pub fn move_others_cells(&mut self, step: u32, sheet_id: &str, numbers: &[u32]) {
         let line_edits = sheetwrite_engine::line_edits(numbers);
         if let (Some(sheet), Some(edits)) = (SheetId::new(sheet_id), line_edits) {
-            let lines = OthersLines {
-                sheet,
-                // No formula reads these cells.
-                sheet_name: Rc::from(""),
-                edits,
-            };
-            self.0.move_others_cells(StepId::from_number(step), &lines);
+            let id = StepId::from_number(step);
+            self.0.move_others_cells(id, &sheet, &edits);
         }
     }
 
