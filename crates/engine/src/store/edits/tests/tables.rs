@@ -4,7 +4,7 @@ use super::object_edits::{add_object, change_object, remove_object};
 use super::{apply, check, codes, put, store, write};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::tests::support::formula_text;
+use crate::tests::support::{formula_text, string};
 
 /// Data!A1:B3 with the header Units, whose own rule and the cell D1 read the table.
 fn store_with_table() -> CellStore {
@@ -127,6 +127,35 @@ fn a_resized_table_shows_the_names_of_its_columns_and_formulas_follow() {
         assert_eq!(state(&store), before, "undo to {target}");
         store.make_undo(&redo).unwrap();
         assert_eq!(state(&store), after, "redo to {target}");
+    }
+}
+
+#[test]
+fn a_cell_that_becomes_a_header_holds_the_text_that_it_showed() {
+    for (content, expected) in [
+        (write("Data!C1", "[[2024]]"), "2024"),
+        (write("Data!C1", r#"[[{"formula":"=1+1"}]]"#), "2"),
+        (write("Data!C1", "[[true]]"), "TRUE"),
+        (write("Data!C1", r##"[[{"error":"#DIV/0!"}]]"##), "#DIV/0!"),
+    ] {
+        let mut store = store_with_table();
+        assert_eq!(codes(&apply(&mut store, &content).0), []);
+
+        let (result, made) = apply(&mut store, &resize("Sales", "A1:C3"));
+
+        assert_eq!(codes(&result), [], "{content}");
+        let header = |store: &CellStore| {
+            let text = string(store, 0, 0, 2);
+            (text, store.formula_source(0, 0, 2))
+        };
+        assert_eq!(header(&store), (Some(expected.to_owned()), None));
+        let table = store.sheet_objects(0, "table").unwrap();
+        assert!(table.contains(&format!("\"name\":\"{expected}\"")));
+
+        store.make_undo(&made.unwrap().changes.undo).unwrap();
+        let again = check(&mut store, &content);
+        let same = (ProblemCode::NoChange, "Data!C1".to_owned());
+        assert_eq!(codes(&again), [same], "undo of {content}");
     }
 }
 
