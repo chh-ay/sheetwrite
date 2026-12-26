@@ -22,7 +22,7 @@ use crate::input::Input;
 use crate::number::{parse_flag, parse_index};
 use crate::problem::{known, APOSTROPHE, NAMED_STYLE};
 use crate::skipped::{skip, Rest};
-use crate::spreadsheet::{check_root, read_children};
+use crate::spreadsheet::{check_root, read_children, Child};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
@@ -107,7 +107,7 @@ impl Styles {
                     // Each cell format repeats what it takes from a named style. `Palette::read`
                     // reads the colours that formats use; the others are those picked last.
                     b"cellStyleXfs" | b"colors" => xml.leave_out()?,
-                    b"cellStyles" => read_children(xml, report_own_style)?,
+                    b"cellStyles" => read_children(xml, |style| pass_named_style(style))?,
                     // Excel lists none unless somebody made one. What it takes for a new table
                     // changes no cell.
                     b"tableStyles" => {
@@ -275,21 +275,27 @@ impl CellFormat {
         xml: &mut XmlReader<impl Input>,
         problems: &mut FileProblems,
     ) -> Result<()> {
-        read_children(xml, |tag| match tag.local_name() {
-            b"alignment" => self.alignment = parse_alignment(tag, problems),
-            b"protection" => self.protection = parse_protection(tag),
-            _ => tag.set_unread(),
+        read_children(xml, |tag| {
+            match tag.local_name() {
+                b"alignment" => self.alignment = parse_alignment(tag, problems),
+                b"protection" => self.protection = parse_protection(tag),
+                _ => return Child::Unknown,
+            }
+            Child::Read
         })
     }
 }
 
 /// Excel's own named styles are in every file. One of a person's own is lost even while no cell
-/// uses it.
-fn report_own_style(tag: StartTag<'_>) {
+/// uses it, and so is a change of Excel's own (`customBuiltin`).
+fn pass_named_style(tag: StartTag<'_>) -> Child {
     if tag.attribute(b"builtinId").is_none() {
-        tag.set_unread();
+        return Child::Unknown;
     }
-    tag.leave_out(&[b"name", b"xfId", b"iLevel", b"hidden", b"customBuiltin"]);
+
+    tag.leave_out(&[b"name", b"xfId", b"iLevel", b"hidden"]);
+    tag.leave_out_usual(b"customBuiltin", b"0");
+    Child::Read
 }
 
 /// Some programs list General as a format of the workbook's own.

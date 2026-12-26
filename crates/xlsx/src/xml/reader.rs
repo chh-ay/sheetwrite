@@ -188,10 +188,6 @@ impl<I: Input> XmlReader<I> {
     /// Goes to the end of the element whose start tag was given last and read. Elements inside it
     /// are collected as unread.
     pub(crate) fn finish_element(&mut self) -> Result<()> {
-        if self.asked.is_element_unread() {
-            return self.skip_unread();
-        }
-
         loop {
             match self.next_token()? {
                 Token::Start(_) => self.skip_unread()?,

@@ -18,7 +18,6 @@ pub(super) struct Asked {
     may_lack_some: Cell<bool>,
     /// A bit for each attribute, by its place. It counts only while `may_lack_some`.
     attributes: Cell<u128>,
-    is_element_unread: Cell<bool>,
 }
 
 impl Asked {
@@ -32,7 +31,6 @@ impl Asked {
     /// Whatever is left of the tag, nobody needs to know.
     pub(super) fn settle(&self) {
         self.may_lack_some.set(false);
-        self.is_element_unread.set(false);
     }
 
     pub(super) const fn may_lack_some(&self) -> bool {
@@ -41,10 +39,6 @@ impl Asked {
 
     pub(super) const fn has(&self, index: usize) -> bool {
         self.attributes.get() & (1 << index) != 0
-    }
-
-    pub(super) const fn is_element_unread(&self) -> bool {
-        self.is_element_unread.get()
     }
 
     fn add(&self, index: usize) {
@@ -139,11 +133,6 @@ impl<'a> StartTag<'a> {
         self.asked.add(index);
         let value = self.spans[index].value.clone();
         Some(RawText::new(&self.tag[value], TextKind::Attribute))
-    }
-
-    /// For an element that the caller doesn't know.
-    pub(crate) fn set_unread(self) {
-        self.asked.is_element_unread.set(true);
     }
 
     #[cold]

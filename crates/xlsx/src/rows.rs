@@ -144,6 +144,7 @@ pub(crate) fn runs_of_document(
             format,
         } = its;
         assert!(format.is_none(), "a row's format isn't written yet");
+
         RowSettings {
             rows: lines,
             height: height.as_ref().map(|own| RowHeight {

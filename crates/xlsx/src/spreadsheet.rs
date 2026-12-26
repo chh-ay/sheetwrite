@@ -51,18 +51,23 @@ pub(crate) fn has_flag(tag: StartTag<'_>, name: &[u8]) -> bool {
         .is_some_and(|flag| parse_flag(flag.bytes()))
 }
 
-/// Gives the start tag of each element in the open one, up to its end. `read` marks those that it
-/// doesn't know with [`StartTag::set_unread`].
+/// What a reader made of an element inside its own.
+pub(crate) enum Child {
+    Read,
+    Unknown,
+}
+
+/// Gives the start tag of each element in the open one, up to its end.
 pub(crate) fn read_children(
     xml: &mut XmlReader<impl Input>,
-    mut read: impl FnMut(StartTag<'_>),
+    mut read: impl FnMut(StartTag<'_>) -> Child,
 ) -> Result<()> {
     loop {
         match xml.next_token()? {
-            Token::Start(tag) => {
-                read(tag);
-                xml.finish_element()?;
-            }
+            Token::Start(tag) => match read(tag) {
+                Child::Read => xml.finish_element()?,
+                Child::Unknown => xml.skip_unread()?,
+            },
             Token::End | Token::Finish => return Ok(()),
             Token::Text(_) => {}
         }

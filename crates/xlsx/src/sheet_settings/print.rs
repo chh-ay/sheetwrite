@@ -14,7 +14,7 @@ use crate::file_words::FileWord;
 use crate::input::Input;
 use crate::number::{parse_index, parse_number};
 use crate::problem::UNKNOWN_SETTING;
-use crate::spreadsheet::{has_flag, read_children, read_text};
+use crate::spreadsheet::{has_flag, read_children, read_text, Child};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 use crate::xml::writer::{Element, OpenTag};
@@ -207,12 +207,17 @@ impl FoundSettings {
             Axis::Column => b"1048575",
         };
         read_children(xml, |tag| {
+            if tag.local_name() != b"brk" {
+                return Child::Unknown;
+            }
+
             tag.leave_out_usual(b"min", b"0");
             tag.leave_out_usual(b"max", last_across);
-            if tag.local_name() == b"brk" && has_flag(tag, b"man") {
-                let line = setting(tag, b"id", problems, parse_index);
+            let line = setting(tag, b"id", problems, parse_index);
+            if has_flag(tag, b"man") {
                 lines.extend(line.filter(|&after| 0 < after && after < axis.length()));
             }
+            Child::Read
         })?;
 
         lines.sort_unstable();

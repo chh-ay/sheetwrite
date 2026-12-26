@@ -55,6 +55,29 @@ fn details_that_nothing_reads_are_collected_where_they_are() {
     assert_eq!(of_sheet, ["row@glow", "c@shine 2"]);
 }
 
+/// Without attributes, only the element itself can tell.
+#[test]
+fn an_unknown_element_without_attributes_is_collected() {
+    let sheet = "<sheetPr><news/></sheetPr><sheetViews><sheetView><news/></sheetView></sheetViews>\
+         <sheetData/><rowBreaks><news/></rowBreaks>";
+
+    let [_, of_sheet] = unread_in(ONE_SHEET, "", "", sheet);
+    assert_eq!(
+        of_sheet,
+        ["sheetPr/news", "sheetView/news", "rowBreaks/news"]
+    );
+}
+
+/// Excel marks its own style when somebody changes it.
+#[test]
+fn a_changed_style_of_excels_own_is_collected() {
+    let styles = "<cellStyles><cellStyle name=\"Good\" xfId=\"1\" builtinId=\"26\" \
+         customBuiltin=\"1\"/></cellStyles>";
+
+    let [of_workbook, _] = unread_in(ONE_SHEET, "", styles, "<sheetData/>");
+    assert_eq!(of_workbook, ["cellStyle@customBuiltin"]);
+}
+
 /// Otherwise people would stop reading what is reported.
 #[test]
 fn what_excel_writes_into_every_file_is_not_collected() {
