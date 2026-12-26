@@ -1,3 +1,4 @@
+use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::Area;
 
 /// Neighbouring cells with one style.
@@ -48,6 +49,13 @@ impl StyleRuns {
         Self {
             area,
             runs: vec![run],
+        }
+    }
+
+    /// Gives each style `n` the number `numbers[n]`.
+    pub(crate) fn renumber(&mut self, numbers: &[u32]) {
+        for style in self.runs.iter_mut().filter_map(|run| run.style.as_mut()) {
+            *style = numbers[usize_from_u32(*style)];
         }
     }
 

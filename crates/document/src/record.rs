@@ -117,6 +117,22 @@ pub fn from_json<T: Record>(text: &str) -> Result<T, RecordError> {
 
 /// [`from_json`] in a browser, where the code for some objects can be missing.
 pub fn from_json_with<T: Record>(text: &str, code: OnDemandCode) -> Result<T, RecordError> {
+    read_json(text, code, T::read)
+}
+
+/// [`from_json`] for what a reader makes of the text.
+pub(crate) fn from_json_with_reader<T>(
+    text: &str,
+    read: impl FnOnce(&mut Input<'_, '_>) -> T,
+) -> Result<T, RecordError> {
+    read_json(text, OnDemandCode::Loaded, read)
+}
+
+fn read_json<T>(
+    text: &str,
+    code: OnDemandCode,
+    read: impl FnOnce(&mut Input<'_, '_>) -> T,
+) -> Result<T, RecordError> {
     let mut whole = JsonReader::new(text.as_bytes());
     if whole.skip().and_then(|()| whole.end()).is_err() {
         return Err(RecordError::NotJson);
@@ -126,7 +142,7 @@ pub fn from_json_with<T: Record>(text: &str, code: OnDemandCode) -> Result<T, Re
         first: Cell::new(None),
         code,
     };
-    let value = T::read(&mut Input {
+    let value = read(&mut Input {
         json: JsonReader::new(text.as_bytes()),
         path: Path {
             parent: None,
@@ -620,6 +636,12 @@ impl<'o> ObjectWriter<'o> {
     pub(crate) fn string(&mut self, name: &str, text: &str) {
         self.name(name);
         write_string(self.out, text);
+    }
+
+    /// `write` adds a whole value.
+    pub(crate) fn field_with<T>(&mut self, name: &str, write: impl FnOnce(&mut String) -> T) -> T {
+        self.name(name);
+        write(self.out)
     }
 
     fn name(&mut self, name: &str) {

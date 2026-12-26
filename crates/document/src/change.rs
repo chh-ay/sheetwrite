@@ -47,6 +47,10 @@ impl ScatteredCells {
         &self.block
     }
 
+    fn renumber_styles(&mut self, numbers: &[u32]) {
+        self.block.renumber_styles(numbers);
+    }
+
     #[must_use]
     pub fn into_parts(self) -> (Vec<CellPos>, CellBlock) {
         (self.places, *self.block)
@@ -183,6 +187,22 @@ impl Change {
             | Self::ClearCells(_)
             | Self::Styles { .. }
             | Self::Document(_) => Vec::new(),
+        }
+    }
+
+    /// Gives each style `n` the number `numbers[n]`.
+    pub(crate) fn renumber_styles(&mut self, numbers: &[u32]) {
+        match self {
+            Self::Cells { block, .. } => block.renumber_styles(numbers),
+            Self::ScatteredCells { cells, .. } | Self::FollowedFormulas { cells, .. } => {
+                cells.renumber_styles(numbers);
+            }
+            Self::Styles { styles, .. } => styles.renumber(numbers),
+            Self::Shift { .. }
+            | Self::CutToSheet { .. }
+            | Self::Permute(_)
+            | Self::ClearCells(_)
+            | Self::Document(_) => {}
         }
     }
 

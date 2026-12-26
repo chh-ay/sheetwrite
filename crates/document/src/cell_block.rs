@@ -205,7 +205,7 @@ impl Content {
 }
 
 /// Styles are numbers of the workbook the block was taken from, so it can be
-/// written only to that workbook, and nothing sends one to a peer yet.
+/// written only to that workbook. Others get it as a part of a written edit.
 #[derive(Clone, Debug)]
 pub struct CellBlock {
     size: BlockSize,
@@ -224,6 +224,15 @@ impl CellBlock {
     #[must_use]
     pub const fn size(&self) -> BlockSize {
         self.size
+    }
+
+    /// Gives each style `n` the number `numbers[n]`.
+    pub(crate) fn renumber_styles(&mut self, numbers: &[u32]) {
+        if let BlockData::Styles(styles) | BlockData::Both(_, styles) = &mut self.data {
+            for style in styles {
+                *style = numbers[usize_from_u32(*style)];
+            }
+        }
     }
 
     /// The memory that the cells take.

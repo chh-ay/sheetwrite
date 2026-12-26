@@ -11,7 +11,7 @@ mod copied_objects;
 pub(crate) mod copied_parts;
 pub(crate) mod edit;
 mod open_cells;
-mod plan;
+pub(crate) mod plan;
 mod problems;
 pub(crate) mod result;
 mod target;

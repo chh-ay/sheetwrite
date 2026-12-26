@@ -94,7 +94,7 @@ impl<'t> CellInput<'t> {
         })
     }
 
-    pub(super) fn source(&self, block: &mut CellBlockBuilder) -> Result<CellSource, BlockError> {
+    pub(crate) fn source(&self, block: &mut CellBlockBuilder) -> Result<CellSource, BlockError> {
         Ok(match self {
             Self::Blank => CellSource::Blank,
             Self::Number(number) => CellSource::Number(*number),
@@ -112,7 +112,7 @@ impl<'t> CellInput<'t> {
         })
     }
 
-    fn read(input: &mut Input<'t, '_>) -> Self {
+    pub(crate) fn read(input: &mut Input<'t, '_>) -> Self {
         let cell = match input.kind() {
             Some(JsonKind::Bool) => Self::Bool(bool::read(input)),
             Some(JsonKind::Number) => Self::Number(input.number()),

@@ -22,13 +22,29 @@ impl RowSort {
     #[must_use]
     pub fn new(area: &SheetArea, order: RowOrder) -> Option<Self> {
         let rows = area.area.lines(Axis::Row);
+        let columns = vec![area.area.lines(Axis::Column)];
+        Self::from_parts(area.sheet_id.clone(), rows, columns, order)
+    }
+
+    /// As [`Self::new`], for columns with others between them, from left to right.
+    pub(crate) fn from_parts(
+        sheet_id: SheetId,
+        rows: Lines,
+        columns: Vec<Lines>,
+        order: RowOrder,
+    ) -> Option<Self> {
         let is_for_them = order.as_slice().len() == usize_from_u32(rows.count());
         let moves_any = (0..).zip(order.as_slice()).any(|(row, &from)| row != from);
+        let are_columns = !columns.is_empty()
+            && columns.iter().all(|part| part.axis() == Axis::Column)
+            && columns
+                .windows(2)
+                .all(|pair| pair[0].last() < pair[1].first());
 
-        (is_for_them && moves_any).then(|| Self {
-            sheet_id: area.sheet_id.clone(),
+        (is_for_them && moves_any && are_columns && rows.axis() == Axis::Row).then_some(Self {
+            sheet_id,
             rows,
-            columns: vec![area.area.lines(Axis::Column)],
+            columns,
             order,
         })
     }
