@@ -7,7 +7,6 @@ use crate::store::CellStore;
 use crate::types::{CellKey, CellRange, FormulaError, FormulaResult, Value};
 
 use super::argument::ValueSource;
-use super::array::ast_produces_array;
 use super::cells::{Cells, EachValue};
 use super::place::{placed_cell, placed_range};
 use super::shape::Extent;
@@ -140,7 +139,7 @@ impl From<Cells> for EvalMatrix {
         // A path that skipped the shape check still cannot hand an oversized
         // array to a preview: the refusal is sticky, so the preview fails.
         let held_cells = cells.held_cells();
-        let _refused = preview_limits::array(held_cells);
+        _ = preview_limits::array(held_cells);
         MATRIX_CELLS_BUILT.set(MATRIX_CELLS_BUILT.get().wrapping_add(held_cells));
 
         let held_bytes = if cells.short_values().is_some() {
@@ -603,14 +602,9 @@ impl CellStore {
         }
 
         let Some(range) = range_from_ast(ast, self.name_scope(formula_sheet)) else {
-            let matrix = match self.eval_dynamic_array(ast, formula_sheet, pass, depth + 1) {
-                Some(result) => result?,
-                // An expression that may give an array can end in one value: `LET(r,A1:A3,SUM(r))`.
-                None if ast_produces_array(ast, pass.shapes(self.name_scope(formula_sheet))) => {
-                    self.eval_one_value(ast, formula_sheet, pass, depth)?
-                }
-                None => return Err(FormulaError::Value),
-            };
+            let matrix = self
+                .eval_dynamic_array(ast, formula_sheet, pass, depth + 1)
+                .unwrap_or(Err(FormulaError::Value))?;
             matrix.validate_copies(2)?;
             return Ok(matrix);
         };

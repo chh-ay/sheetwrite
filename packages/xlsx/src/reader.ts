@@ -529,6 +529,7 @@ async function assemble_loaded(
       snapshot,
       sheetParts: source_references.map((reference) => reference.relationship.target),
       metadata,
+      pivotsLeftOut: sheetwrite_metadata.pivotsLeftOut,
       cellsOf: (index) => {
         const place = source_sheets[index]?.place;
         return {

@@ -74,6 +74,11 @@ const FILTER_NUMBER: u32 = 1;
 const FILTER_TEXT: u32 = 2;
 const FILTER_BOOL: u32 = 3;
 
+/// Twins of `CHOICE_ALL`, `CHOICE_ONLY` and `CHOICE_ALL_BUT` in `packages/core/src/pivot.ts`.
+const CHOICE_ALL: u32 = 0;
+const CHOICE_ONLY: u32 = 1;
+const CHOICE_ALL_BUT: u32 = 2;
+
 const SORT_ROWS: u32 = 0;
 const SORT_COLUMNS: u32 = 1;
 
@@ -85,7 +90,7 @@ const OUTPUT_FIELD_HEADERS: u32 = 1 << 1;
 const OUTPUT_REPORT_FILTER_ROWS: u32 = 1 << 2;
 
 const VALUE_NUMBERS: usize = 3;
-const FILTER_NUMBERS: usize = 2;
+const FILTER_NUMBERS: usize = 3;
 const FILTER_VALUE_NUMBERS: usize = 2;
 const SORT_NUMBERS: usize = 3;
 const LABEL_FILTER_NUMBERS: usize = 6;
@@ -232,7 +237,7 @@ struct Pivot {
 // The registry's `Vec<Pivot>` keeps spare slots, so every byte here is retained several times over.
 // Native test builds carry test-only fields.
 #[cfg(target_arch = "wasm32")]
-assert_size!(Pivot, 1104);
+assert_size!(Pivot, 1092);
 
 impl Pivot {
     fn refilters_to(&self, next: &SheetPivot) -> bool {

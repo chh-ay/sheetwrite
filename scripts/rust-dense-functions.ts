@@ -22,7 +22,9 @@ function indent_of(line: string): number {
 function is_one_expression(body: readonly string[], body_indent: number): boolean {
   const outer = body.filter((line) => indent_of(line) === body_indent);
   const is_one = outer[0] === body[0] && (outer.length === 1 || outer[1] === body.at(-1));
-  return is_one && outer.length <= 2 && !body.slice(0, -1).some((line) => line.endsWith(";"));
+  if (!is_one || outer.length > 2) return false;
+  // The arms of a `match` are its steps; a closure's body has steps of its own.
+  return /^\s*match /.test(outer[0] ?? "") || !body.slice(0, -1).some((line) => line.endsWith(";"));
 }
 
 /** The functions in rustfmt's layout of `text` that are long and have no blank line. */

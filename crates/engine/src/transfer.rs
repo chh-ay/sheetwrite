@@ -25,6 +25,7 @@ impl<Bytes: AsRef<[u8]>> TransferSource for Bytes {
     }
 }
 
+#[derive(Default)]
 pub(crate) struct Writer(pub(crate) Vec<u8>);
 
 /// An integer whose backing bytes can be filled by the transfer reader.
@@ -49,8 +50,9 @@ unsafe impl TransferWord for u32 {}
 unsafe impl TransferWord for u64 {}
 
 impl Writer {
+    #[cfg(test)]
     pub(crate) fn new(tag: u32) -> Self {
-        let mut out = Self(Vec::new());
+        let mut out = Self::default();
         out.u32(tag);
         out
     }
@@ -138,8 +140,10 @@ impl Writer {
         self.usize(strings.len());
 
         for id in 0..strings.len() {
-            // Every id below the pool's length has text, so the default never shows.
-            self.text(strings.get(id as u32).unwrap_or_default());
+            let text = strings
+                .get(id as u32)
+                .expect("every id below the pool's length has a text");
+            self.text(text);
         }
 
         self.u32(strings.epoch);
@@ -317,7 +321,6 @@ impl<'a> Reader<'a> {
         self.array()
     }
 
-    #[expect(clippy::map_err_ignore, reason = "the host needs only the failure")]
     pub(crate) fn text(&mut self) -> TransferResult<String> {
         String::from_utf8(self.bytes()?).map_err(|_| "invalid transfer UTF-8".into())
     }

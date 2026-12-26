@@ -13,7 +13,7 @@ use crate::calc::{
     AreaEnd, AreaRef, Ast, CellRef, Func, NodeVisit, TableSpelling, Tok, WrittenNames, LAMBDA_CALL,
 };
 use crate::cell_area::{area_at, area_between};
-use crate::cell_move::{shifted_cells, BlockAt, CellMove, Fate};
+use crate::cell_move::{shifted_cells, CellMove, Fate};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameTable;
 use crate::types::FormulaError;
@@ -50,15 +50,11 @@ pub fn range_after_cell_move(range: &[u32], block: &[u32], shift: bool) -> Optio
     else {
         return None;
     };
-    let at = |sheet, row, column| BlockAt {
-        sheet: SheetHandle::from_raw(sheet),
-        row,
-        column,
-    };
     let edit = CellMove::new(
-        at(0, row, column),
-        at(to_sheet, to_row, to_col),
-        (rows, columns),
+        SheetHandle::from_raw(0),
+        area_at((row, column), (rows, columns))?,
+        SheetHandle::from_raw(to_sheet),
+        area_at((to_row, to_col), (1, 1))?.first(),
         shift,
     )?;
     let area = area_between((first_row, first_col), (last_row, last_col))?;
@@ -1022,8 +1018,6 @@ fn written_range_at(
         Some(Tok::LParen | Tok::Bang | Tok::Structured(_))
     ) {
         return None;
-    } else {
-        // A cell, column or row ends the range.
     }
     let end = AreaEnd::of(tok(end_index)?)?;
     let AreaRef {

@@ -19,7 +19,7 @@ fn each_content_is_written_as_it_was_read() {
     for content in [
         r#"{"pivotId":"p1"}"#,
         r#"{"chartId":"c1"}"#,
-        r#"{"slicer":{"column":{"tableId":"t1","columnId":"Region"},"keptValues":[],"itemsWithoutData":"shown"}}"#,
+        r#"{"slicer":{"column":{"tableId":"t1","columnId":"Region"},"keptValues":{"only":["East"]},"itemsWithoutData":"shown"}}"#,
         r#"{"measure":{"measureId":"m1","title":"Net","numberFormat":"0.0"}}"#,
     ] {
         let json = item_json("i1", [0, 0, 12, 64], content);

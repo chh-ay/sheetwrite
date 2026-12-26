@@ -3,7 +3,7 @@
 //! AGGREGATE, which Excel skips so that a subtotal is not counted twice.
 
 use crate::calc::{Ast, Func};
-use crate::convert::{excel_integer, u32_from_usize};
+use crate::convert::{excel_integer, u32_from_usize, u64_from_usize};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::{NameFacts, NameScope};
 use crate::store::CellStore;
@@ -192,7 +192,8 @@ impl SubtotalReader<'_> {
 
         let view = RangeView::clipped(self.store, range, depth)?;
         let (rows, columns) = view.shape();
-        let cells = u64::try_from(rows.saturating_mul(columns)).unwrap_or(u64::MAX);
+        // A whole sheet can pass `usize` in WASM. That is far above the limit.
+        let cells = u64_from_usize(rows.saturating_mul(columns));
         if self.cells.saturating_add(cells) > RANGE_CELL_LIMIT {
             return Err(FormulaError::Num);
         }
