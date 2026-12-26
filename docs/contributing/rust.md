@@ -212,6 +212,10 @@ What the lint set asks for, and how to satisfy it here.
   `FormulaError`, or write the code so the failure can't happen: `let ... else`
   with an early return, `get(..)` instead of indexing when the index isn't
   proven. Tests may unwrap.
+- **A mistake of our own says so.** `ChangeRefusal::Fault` where a function returns a
+  `Result` anyway and the edit is taken back; `expect` with a reason everywhere else.
+  Don't add a `Result` only to carry a `Fault`, and never return one after the first
+  write of a step.
 - **`unsafe` is denied.** A site that stays needs a measured reason: the safe
   version was slower on the formula gate or in instruction counts, on Linux
   and on the Mac. It carries a narrow `#[expect(unsafe_code, reason = "...")]`

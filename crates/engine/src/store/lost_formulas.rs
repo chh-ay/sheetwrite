@@ -1,7 +1,7 @@
 //! Undo of a structural edit is the edit back, then the formulas kept here. Formulas follow both
 //! edits by the same rules, so only the few that don't end where they started are kept.
 
-use super::names::NameScope;
+use super::names::{LostName, NameScope};
 use super::CellStore;
 use crate::calc::{Ast, LostReferences, StructuralEdit, WrittenNames};
 use crate::sheet_handle::SheetHandle;
@@ -99,7 +99,7 @@ impl<'a> LostSources<'a> {
 #[derive(Debug, Default)]
 pub struct MoveLosses {
     cells: Vec<u32>,
-    names: Vec<String>,
+    names: Vec<LostName>,
 }
 
 impl MoveLosses {
@@ -108,9 +108,18 @@ impl MoveLosses {
         self.cells.clone()
     }
 
+    /// Each with the handle of its sheet in front, or nothing for the workbook.
     #[must_use]
     pub fn names(&self) -> Vec<String> {
-        self.names.clone()
+        let names = self.names.iter().map(|(scope, name)| {
+            let sheet = scope.map_or_else(String::new, |sheet| sheet.raw().to_string());
+            format!("{sheet}\n{name}")
+        });
+        names.collect()
+    }
+
+    pub(crate) fn lost_names(&self) -> &[LostName] {
+        &self.names
     }
 }
 
@@ -147,10 +156,7 @@ impl CellStore {
             .names
             .definitions()
             .filter(|(_, _, definition)| changes(&definition.tree(), SheetHandle::NONE))
-            .map(|(scope, name, _)| {
-                let sheet = scope.map_or_else(String::new, |sheet| sheet.raw().to_string());
-                format!("{sheet}\n{name}")
-            })
+            .map(|(scope, name, _)| (scope, name.to_owned()))
             .collect();
 
         MoveLosses { cells, names }

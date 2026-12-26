@@ -1091,20 +1091,23 @@ impl PagedStorage {
         self.revisions[list].slots.try_reserve(written).is_ok()
     }
 
-    pub(super) fn prepare_dirty_rect(&mut self, rect: DirtyRect, revision: u64) -> bool {
+    pub(super) fn prepare_dirty_rects(&mut self, rects: &[DirtyRect], revision: u64) -> bool {
         if self.local {
             return true;
         }
 
-        let rows = rect.row_start as usize..=rect.row_end as usize;
-        let columns = rect.col_start as usize..=rect.col_end as usize;
-        let cells =
-            (rows.end() - rows.start() + 1).saturating_mul(columns.end() - columns.start() + 1);
-        let additional = columns
-            .flat_map(|column| rows.clone().map(move |row| (row, column)))
-            .filter(|&(row, column)| !self.is_dirty(row, column))
-            .count();
-        self.reserve_dirty(additional, cells, revision)
+        let cells = rects.iter().enumerate().flat_map(|(index, rect)| {
+            (rect.col_start..=rect.col_end)
+                .flat_map(|column| (rect.row_start..=rect.row_end).map(move |row| (row, column)))
+                .filter(move |&cell| !rects[..index].iter().any(|seen| seen.contains(cell)))
+        });
+        let (mut additional, mut written) = (0usize, 0usize);
+        for (row, column) in cells {
+            written += 1;
+            additional += usize::from(!self.is_dirty(row as usize, column as usize));
+        }
+
+        self.reserve_dirty(additional, written, revision)
     }
 
     pub(super) fn prepare_dirty_cells(&mut self, cells: &[(usize, usize)], revision: u64) -> bool {

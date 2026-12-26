@@ -1,5 +1,5 @@
 use sheetwrite_base::{Axis, LineMove, LineShift, Lines};
-use sheetwrite_document::{Change, SheetId};
+use sheetwrite_document::{BlockCells, CellChange, Change, SheetId};
 
 use super::tests::{shift_on, with_a_pivot};
 use crate::store::edits::changes_in_steps::WholeEdit;
@@ -56,11 +56,12 @@ fn full_workbook() -> CellStore {
 }
 
 fn on_rest(row: usize, column: usize, content: Content) -> Change {
-    Change::Cells {
+    let one = block(1, 1, &[content], None);
+    let write = CellChange::Block {
         sheet: SheetId::new("s3").unwrap(),
-        first: at(row, column),
-        block: Box::new(block(1, 1, &[content], None)),
-    }
+        cells: BlockCells::at(at(row, column), one).unwrap(),
+    };
+    write.into()
 }
 
 #[test]

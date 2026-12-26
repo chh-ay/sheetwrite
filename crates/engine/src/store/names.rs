@@ -12,6 +12,7 @@ use std::cell::{Cell, RefCell};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
+mod as_objects;
 mod binding;
 #[cfg(test)]
 mod binding_tests;
@@ -27,6 +28,8 @@ mod tables;
 mod users;
 mod uses;
 mod values;
+
+pub(crate) use as_objects::LostName;
 
 pub use defining::NameInput;
 pub use defining::NameRefusal;

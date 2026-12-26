@@ -2,7 +2,7 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::Area;
-use sheetwrite_document::{BlockParts, CellBlock, NoRoom, SheetId};
+use sheetwrite_document::{CellBlock, NoRoom, SheetId};
 
 use super::held_cells::Place;
 use crate::cell_area::area_between;
@@ -153,7 +153,7 @@ impl CellStore {
 pub(in crate::store) enum EditedCells<'p> {
     Area(Area),
     Places(&'p [(usize, usize)]),
-    /// All that are loaded. Those that hold nothing need no undo.
+    /// Only those that are loaded.
     Cleared(Area),
 }
 
@@ -173,13 +173,11 @@ pub(in crate::store) fn block_cells<'p>(
 }
 
 impl CellStore {
-    /// Makes room for an edit and records its undo. After it, none of the writes can
-    /// fail. `parts` are those that the edit writes.
+    /// Makes room for an edit. After it, none of the writes can fail.
     pub(in crate::store) fn prepare_edit(
         &mut self,
         sheet: SheetHandle,
         cells: EditedCells<'_>,
-        parts: BlockParts,
         mode: WriteMode,
     ) -> Result<(), NoRoom> {
         if let WriteMode::Edit {
@@ -192,7 +190,7 @@ impl CellStore {
             let storage = &mut self.sheets[sheet].cells;
             let has_room = match cells {
                 EditedCells::Places(places) => storage.prepare_dirty_cells(places, revision),
-                EditedCells::Area(area) => storage.prepare_dirty_rect(rect_of(area), revision),
+                EditedCells::Area(area) => storage.prepare_dirty_rects(&[rect_of(area)], revision),
                 EditedCells::Cleared(area) => {
                     let [r0, c0, r1, c1] = corners(area);
                     storage.prepare_dirty_writes(
@@ -211,11 +209,7 @@ impl CellStore {
             }
         }
 
-        if mode == WriteMode::Load {
-            Ok(())
-        } else {
-            self.record_before(sheet, cells, parts)
-        }
+        Ok(())
     }
 }
 

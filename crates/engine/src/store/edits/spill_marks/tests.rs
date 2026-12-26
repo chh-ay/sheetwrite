@@ -1,5 +1,7 @@
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
-use sheetwrite_document::{from_json, Change, ObjectChanges, PassedEdit, SheetId, Undo};
+use sheetwrite_document::{
+    from_json, Change, MoveChange, ObjectChanges, PassedEdit, SheetId, Undo,
+};
 
 use crate::eval::RandomSource;
 use crate::store::edits::made_changes::tests::{block, cells, Content};
@@ -98,10 +100,10 @@ fn the_spill_that_held_the_cells_keeps_them_for_everyone() {
 fn marks_that_two_people_make_at_the_same_time_stay_apart() {
     let (mut first, mut second) = (empty(1), empty(2));
     let rows = Lines::new(Axis::Row, 0, 4).unwrap();
-    let mut accepted = vec![Change::Shift {
+    let mut accepted = vec![Change::Move(MoveChange::Shift {
         sheet: SheetId::new("s1").unwrap(),
         shift: Shift::Lines(LineShift::Insert(rows)),
-    }];
+    })];
     first.make_confirmed(&accepted).unwrap();
 
     let mut waiting = Vec::new();
