@@ -232,10 +232,29 @@ fn closed_in(
     workbook: &impl UndoableWorkbook,
     given: &Permissions,
 ) -> Result<Vec<ClosedOfChange>, ChangeRefusal> {
-    let closed = changes
-        .iter()
-        .map(|change| closed_of(change, workbook, given));
+    let closed = changes.iter().map(|change| {
+        let written = change.written_cells();
+        let sheet_id = written.as_ref().map(|cells| cells.sheet_id);
+        if sheet_id.is_some_and(|id| comes_or_goes(id, changes, workbook)) {
+            return Ok(ClosedOfChange::default());
+        }
+        closed_of(change, workbook, given)
+    });
     closed.collect()
+}
+
+/// Whether the changes bring the sheet back or remove it. Its tab was judged, and that says
+/// yes or no to all that is on it.
+fn comes_or_goes(sheet_id: &SheetId, changes: &[Change], workbook: &impl UndoableWorkbook) -> bool {
+    let is_here = workbook.sheet_with_id(sheet_id).is_some();
+    let mut documents = changes.iter().filter_map(Change::document);
+    documents.any(|own| {
+        if is_here {
+            own.removes_sheet(sheet_id)
+        } else {
+            own.adds_sheet(sheet_id)
+        }
+    })
 }
 
 fn closed_of(

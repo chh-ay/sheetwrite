@@ -10,7 +10,7 @@ use crate::edits::allowed_change::{
 };
 use crate::edits::apply::{changed_since, OnRefusedCell, Permissions};
 use crate::edits::plan::PlannedList;
-use crate::edits::problems::{change_problem, changed_by_other, torn_by_other};
+use crate::edits::problems::{beside_others, change_problem, changed_by_other, torn_by_other};
 use crate::edits::result::{EditResult, NewPlace};
 use crate::edits::workbook::{EditedSheet, UndoList, UndoableWorkbook};
 use crate::ids::SheetId;
@@ -148,6 +148,11 @@ fn make_left_of(
     let warnings = problems_of(&others, workbook, changed_by_other).into_iter();
     list.problems.extend(warnings.map(Problem::as_warning));
 
+    for what in step.beside_others() {
+        let warning = beside_others(what, &changes, workbook);
+        list.problems.extend(warning.map(Problem::as_warning));
+    }
+
     let is_whole = changes.iter().any(Change::moves_cells);
     let is_skipping = !is_whole && options.on_refused_cell == OnRefusedCell::Skip;
     let mut all_left_out = Vec::new();
@@ -202,10 +207,12 @@ fn make_left_of(
         if !allowed.iter().all(|one| has_only_marks(one.change())) {
             list.note_change();
         }
-        let written = allowed.iter().flat_map(|one| one.change().touched_areas());
-        list.written_cells
-            .extend(written.map(|cells| reference(&cells, workbook)));
+        let changed = allowed.iter().map(AllowedChange::change);
+        let written: Vec<_> = changed.flat_map(Change::touched_areas).collect();
         workbook.make(allowed)?;
+        // Now a sheet that comes back has its name.
+        let references = written.iter().map(|cells| reference(cells, workbook));
+        list.written_cells.extend(references);
         all_left_out.extend(left_out);
     }
 

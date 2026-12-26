@@ -1,13 +1,14 @@
 //! What becomes of the tabs in a step when somebody else has changed tabs since.
 
-use super::{OthersChange, UndoStep};
+use super::{BesideOthers, OthersChange, UndoStep};
 use crate::cell_block::builder::BlockError;
 use crate::change::after_earlier_lines::AfterEarlier;
 use crate::change::{Change, Undo};
 use crate::document::DocumentChanges;
 use crate::formula::{FormulaSheetNames, NamedSheet};
 use crate::ids::SheetId;
-use crate::tabs::{TabChange, Tabs};
+use crate::sheet_name::SheetName;
+use crate::tabs::{Tab, TabChange, Tabs};
 
 /// A change of one tab with the change that takes it back, so that both names and both
 /// places are known.
@@ -55,6 +56,18 @@ impl MadeTabChange {
                 Some(NamedSheet::Renamed { earlier, name })
             }
             TabChange::Add { tab, .. } => Some(NamedSheet::Removed { earlier: &tab.name }),
+            TabChange::Remove { .. }
+            | TabChange::Move { .. }
+            | TabChange::Show { .. }
+            | TabChange::Paint { .. } => None,
+        }
+    }
+
+    /// A name that no sheet had before.
+    const fn new_name(&self) -> Option<&SheetName> {
+        match &self.made {
+            TabChange::Rename { name, .. } => Some(name),
+            TabChange::Add { tab, .. } => Some(&tab.name),
             TabChange::Remove { .. }
             | TabChange::Move { .. }
             | TabChange::Show { .. }
@@ -226,12 +239,16 @@ impl UndoStep {
         theirs: MadeTabChange,
         formulas: &dyn FormulaSheetNames,
     ) -> Option<Vec<OthersChange>> {
+        let own_rename = self.give_up_taken_name(&theirs, formulas).ok()?;
+
         let mut tabs_then = self.tabs.clone().unwrap_or_default();
         if let Some(tabs) = &mut self.tabs {
             let fitted = tabs.apply(theirs.made.clone());
             debug_assert!(fitted.is_ok(), "somebody else made it on these tabs");
         }
 
+        let changed_sheet = theirs.made.sheet_id().clone();
+        let mut has_left_out = false;
         let mut then = Some(theirs);
         let mut left = Vec::with_capacity(self.undo.changes().len());
         for change in self.undo.changes() {
@@ -249,6 +266,7 @@ impl UndoStep {
 
             if let Some(own) = change.document() {
                 let (rest, for_step_before) = other.left_of_document(own, &mut tabs_then, formulas);
+                has_left_out |= gone.is_none() && rest.tabs.len() < own.tabs.len();
                 left.extend((!rest.is_empty()).then(|| change.with_document(rest)));
                 then = for_step_before;
                 continue;
@@ -261,7 +279,112 @@ impl UndoStep {
         }
 
         self.undo = Undo::new(left);
-        Some(then.into_iter().map(OthersChange::Tab).collect())
+        self.note(has_left_out.then_some(BesideOthers::KeepsTab(changed_sheet)));
+
+        // The steps before know my sheet by the name that theirs has now, so mine goes first.
+        let for_steps_before = own_rename.into_iter().chain(then);
+        Some(for_steps_before.map(OthersChange::Tab).collect())
+    }
+
+    /// A sheet that this step brings back gets another name once somebody else has given
+    /// its name to theirs. Now, as a formula can't tell two sheets with one name apart
+    /// later. Returns the new name as a change for the steps before.
+    fn give_up_taken_name(
+        &mut self,
+        theirs: &MadeTabChange,
+        formulas: &dyn FormulaSheetNames,
+    ) -> Result<Option<MadeTabChange>, BlockError> {
+        let Some(taken) = theirs.new_name() else {
+            return Ok(None);
+        };
+        let documents = self.undo.changes().iter().filter_map(Change::document);
+        let returning: Vec<_> = documents
+            .flat_map(|own| &own.tabs)
+            .filter_map(TabChange::added_tab)
+            .cloned()
+            .collect();
+        let has_taken_name = |tab: &&Tab| tab.name.key() == taken.key();
+        let Some(tab) = returning.iter().find(has_taken_name) else {
+            return Ok(None);
+        };
+
+        let others = returning.iter().filter(|own| own.sheet_id != tab.sheet_id);
+        let now = self.tabs.iter().flat_map(Tabs::as_slice);
+        let all = Tabs::of_file(now.chain(others).chain(theirs.made.added_tab()).cloned());
+        let sheet_id = tab.sheet_id.clone();
+        let rename = MadeTabChange {
+            made: TabChange::Rename {
+                sheet_id: sheet_id.clone(),
+                name: all.free_name_like(&tab.name),
+            },
+            back: TabChange::Rename {
+                sheet_id: sheet_id.clone(),
+                name: tab.name.clone(),
+            },
+        };
+
+        let left_to_steps_before = self.rename_returning(rename, formulas)?;
+        self.note(Some(BesideOthers::GivesUpName {
+            sheet_id,
+            earlier: tab.name.clone(),
+        }));
+        Ok(left_to_steps_before)
+    }
+
+    /// Formulas name the sheet from the change on that brings it back, until the step gives
+    /// it an earlier name.
+    fn rename_returning(
+        &mut self,
+        rename: MadeTabChange,
+        formulas: &dyn FormulaSheetNames,
+    ) -> Result<Option<MadeTabChange>, BlockError> {
+        let sheet_id = rename.made.sheet_id().clone();
+        let mut is_back = false;
+        let mut then = Some(rename);
+        let mut left = Vec::with_capacity(self.undo.changes().len());
+        for change in self.undo.changes() {
+            let added = change
+                .document()
+                .and_then(|own| own.tabs.iter().position(|tab| adds(tab, &sheet_id)));
+            is_back |= added.is_some();
+            let Some(new_name) = then.as_ref().filter(|_| is_back) else {
+                left.push(change.clone());
+                continue;
+            };
+
+            let Some(own) = change.document() else {
+                left.extend(new_name.left_of_cells(change, formulas)?);
+                continue;
+            };
+            let mut rest = own.clone();
+            if let (Some(place), Some(name)) = (added, new_name.new_name()) {
+                put_name(&mut rest.tabs[place], name);
+            }
+            let is_named_by_step = rest.tabs.iter().any(
+                |tab| matches!(tab, TabChange::Rename { sheet_id: own_id, .. } if *own_id == sheet_id),
+            );
+            let sheet = new_name.named_sheet().filter(|_| !is_named_by_step);
+            if let Some(named) = sheet {
+                rest = rest.after_name(named, formulas);
+            }
+            then = then.filter(|_| !is_named_by_step);
+            left.push(change.with_document(rest));
+        }
+
+        self.undo = Undo::new(left);
+        Ok(then)
+    }
+}
+
+fn adds(change: &TabChange, sheet_id: &SheetId) -> bool {
+    change
+        .added_tab()
+        .is_some_and(|tab| tab.sheet_id == *sheet_id)
+}
+
+fn put_name(change: &mut TabChange, name: &SheetName) {
+    if let TabChange::Add { tab, .. } = change {
+        tab.name = name.clone();
     }
 }
 

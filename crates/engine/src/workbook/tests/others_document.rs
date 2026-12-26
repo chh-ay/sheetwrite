@@ -5,7 +5,7 @@ use sheetwrite_document::{
     TabChange, UndoOptions,
 };
 
-use super::{block, cells, codes, empty, make, write, write_as_other, Content};
+use super::{block, cells, codes, empty, make, protect, write, write_as_other, Content};
 use crate::workbook::Workbook;
 
 /// "Data" and "Plan", which has a 7 in its first cell.
@@ -237,6 +237,122 @@ fn steps_on_a_sheet_that_somebody_else_removed_go() {
 
     assert_eq!(names(&workbook), ["Data"]);
     assert_eq!(formula_in_a1(&workbook).unwrap(), "=#REF!");
+}
+
+/// Its locks come back with it. They let it be removed, so they let it come back whole.
+#[test]
+fn a_removed_sheet_comes_back_with_its_cells_and_locks() {
+    let mut workbook = with_plan();
+    write(&mut workbook, "Data!A1", r#"[[{"formula":"=Plan!A1"}]]"#);
+    let protection = r#"[{"type":"settings","sheetId":"s2","put":{"protection":{}}}]"#;
+    as_other(&mut workbook, from_json(protection).unwrap());
+    make(
+        &mut workbook,
+        r#"{"action":"removeSheet","sheetName":"Plan"}"#,
+    );
+    assert_eq!(formula_in_a1(&workbook).unwrap(), "=#REF!");
+
+    for _ in 0..2 {
+        let undone = workbook.undo(&UndoOptions::default());
+        assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+        assert_eq!(formula_in_a1(&workbook).unwrap(), "=Plan!A1");
+        assert_eq!(
+            workbook.store().get_cell(0, 0, 0).num().to_bits(),
+            7_f64.to_bits()
+        );
+        let named = undone
+            .written_cells
+            .iter()
+            .all(|cells| cells.to_string().contains('!'));
+        assert!(named, "{:?}", undone.written_cells);
+
+        let redone = workbook.redo(&UndoOptions::default());
+        assert_eq!(redone.status, EditStatus::Changed, "{redone:?}");
+        assert_eq!(names(&workbook), ["Data"]);
+    }
+}
+
+/// Their sheet is called Plan now. What comes back later still means mine, and their own
+/// formula means theirs.
+#[test]
+fn a_sheet_whose_name_is_taken_comes_back_with_a_free_one() {
+    let mut workbook = with_plan();
+    make(
+        &mut workbook,
+        r#"{"action":"addSheet","sheetName":"Theirs"}"#,
+    );
+    write(&mut workbook, "Theirs!A1", "[[8]]");
+    write(
+        &mut workbook,
+        "Data!A1",
+        r#"[[{"formula":"=Plan!A1+Theirs!A1"}]]"#,
+    );
+    write(&mut workbook, "Data!A1", "[[1]]");
+    write(&mut workbook, "Data!B1", r#"[[{"formula":"=Plan!A1"}]]"#);
+    make(
+        &mut workbook,
+        r#"{"action":"removeSheet","sheetName":"Plan"}"#,
+    );
+    let theirs = id_of(&workbook, "Theirs");
+    rename_as_other(&mut workbook, theirs, "PLAN");
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+    assert_eq!(codes(&undone), [ProblemCode::NameTaken]);
+    assert_eq!(names(&workbook), ["Data", "Plan (2)", "PLAN"]);
+    let b1 = workbook.store().formula_source(0, 0, 1).unwrap();
+    assert_eq!(b1, "='Plan (2)'!A1");
+
+    undo(&mut workbook);
+    assert_eq!(undo(&mut workbook), EditStatus::Changed);
+    assert_eq!(formula_in_a1(&workbook).unwrap(), "='Plan (2)'!A1+PLAN!A1");
+    assert_eq!(
+        workbook.store().get_cell(0, 0, 0).num().to_bits(),
+        15_f64.to_bits()
+    );
+}
+
+/// The undo can still do its other part, and says what it left.
+#[test]
+fn an_undo_says_which_settings_and_tabs_stay_as_somebody_else_set_them() {
+    let mut workbook = with_plan();
+    let both = r#"{"action":"setRowLayout","target":"Data!2:3","heightInPixels":40},
+        {"action":"updateSheetSettings","sheetName":"Plan","settings":{"name":"Mine","tabIndex":0}}"#;
+    make(&mut workbook, both);
+    let theirs = r#"{"height":{"points":60,"source":"set"}}"#;
+    set_row_as_other(&mut workbook, 1, theirs);
+    rename_as_other(&mut workbook, SheetId::new("s2").unwrap(), "Theirs");
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+    let messages: Vec<_> = undone.problems.iter().map(|one| &*one.message).collect();
+    assert_eq!(
+        messages,
+        [
+            "Somebody else has changed rows, columns or settings of Data since. Those stay as they are.",
+            "Somebody else has changed the tab of Theirs since. That stays as it is.",
+        ]
+    );
+    assert_eq!(names(&workbook), ["Data", "Theirs"]);
+}
+
+/// The format of a row changes the look of its cells, so its undo asks their locks too.
+#[test]
+fn an_undo_asks_the_locks_that_the_edit_asked() {
+    let mut workbook = empty();
+    let locale = r#"{"action":"setColumnLayout","target":"Data!B:B","numberLocale":"de-DE"}"#;
+    make(&mut workbook, locale);
+    let height = r#"{"action":"setRowLayout","target":"Data!2:2","heightInPixels":40}"#;
+    make(&mut workbook, height);
+    protect(&mut workbook, r#"{"id":"r1","areas":["B2"]}"#);
+
+    assert_eq!(undo(&mut workbook), EditStatus::Changed);
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Refused);
+    assert_eq!(codes(&undone), [ProblemCode::Protected]);
 }
 
 /// They put a sheet in front of all others, so mine goes back to one place further on.

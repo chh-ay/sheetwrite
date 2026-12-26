@@ -15,6 +15,7 @@ use crate::ids::{ObjectScope, SheetId};
 use crate::object::change::ObjectKey;
 use crate::record::FieldSet;
 use crate::sheet_area::SheetArea;
+use crate::sheet_name::SheetName;
 use crate::sheet_settings::SettingsChange;
 use crate::tabs::{TabChange, Tabs};
 use crate::undo_steps::others_cells::OthersCells;
@@ -36,6 +37,23 @@ pub struct UndoStep {
     others_sheets: Vec<SheetId>,
     /// Those after the edit, if it changed tabs: the undo doesn't say what it replaces.
     tabs: Option<Tabs>,
+    /// For the answer to the undo.
+    beside_others: Vec<BesideOthers>,
+}
+
+/// What an undo does otherwise because of somebody else's changes to tabs and settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum BesideOthers {
+    /// Some rows, columns or settings of the sheet stay as they set them.
+    KeepsSettings(SheetId),
+    /// The tab stays as they changed it, at least in part.
+    KeepsTab(SheetId),
+    KeepsWorkbook,
+    /// The sheet comes back, but they have given its name to another one.
+    GivesUpName {
+        sheet_id: SheetId,
+        earlier: SheetName,
+    },
 }
 
 /// Somebody else's change as a step sees it. Of cells and objects it's only where they are.
@@ -150,6 +168,7 @@ impl UndoStep {
             torn: OthersCells::default(),
             others_sheets: Vec::new(),
             tabs: has_tabs.then(|| tabs.clone()),
+            beside_others: Vec::new(),
         }
     }
 
@@ -207,7 +226,7 @@ impl UndoStep {
                     for_step_before.push(OthersChange::Fields(changed));
                 }
                 OthersChange::Settings { sheet, change } => {
-                    let before = self.undo.leave_out_settings(&sheet, change);
+                    let before = self.go_past_settings(&sheet, change);
                     for_step_before.extend(before.map(|own| OthersChange::Settings {
                         sheet: sheet.clone(),
                         change: own,
@@ -215,7 +234,8 @@ impl UndoStep {
                     self.note_sheet(&sheet);
                 }
                 OthersChange::Workbook(setting) => {
-                    self.undo.leave_out_of_workbook(&setting);
+                    let has_left_out = self.undo.leave_out_of_workbook(&setting);
+                    self.note(has_left_out.then_some(BesideOthers::KeepsWorkbook));
                     for_step_before.push(OthersChange::Workbook(setting));
                 }
                 OthersChange::Tab(tab) => {
@@ -246,6 +266,26 @@ impl UndoStep {
             | OthersChange::Workbook(_) => part,
         });
         parts.collect()
+    }
+
+    pub(crate) fn beside_others(&self) -> &[BesideOthers] {
+        &self.beside_others
+    }
+
+    fn note(&mut self, what: Option<BesideOthers>) {
+        let new = what.filter(|one| !self.beside_others.contains(one));
+        self.beside_others.extend(new);
+    }
+
+    /// Returns the change as it is for the step before.
+    fn go_past_settings(
+        &mut self,
+        sheet: &SheetId,
+        theirs: SettingsChange,
+    ) -> Option<SettingsChange> {
+        let (before, has_left_out) = self.undo.leave_out_settings(sheet, theirs);
+        self.note(has_left_out.then(|| BesideOthers::KeepsSettings(sheet.clone())));
+        before
     }
 
     fn note_sheet_of(&mut self, scope: &ObjectScope) {

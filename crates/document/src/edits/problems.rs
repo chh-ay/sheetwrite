@@ -4,19 +4,24 @@ use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
-use crate::change::{ChangeRefusal, NoRoom};
+use crate::change::{Change, ChangeRefusal, NoRoom};
 use crate::document::DocumentRefusal;
 use crate::edits::closed_cells::{ClosedBy, ClosedCells};
 use crate::edits::edit::EditAction;
 use crate::edits::target::Refusal;
-use crate::edits::workbook::{CalculatedCells, EditedSheet, LockState, NoOrder, NoTyping};
+use crate::edits::workbook::{
+    CalculatedCells, EditedSheet, LockState, NoOrder, NoTyping, UndoableWorkbook,
+};
 use crate::formula::FormulaReferences;
+use crate::ids::SheetId;
 use crate::object::refusal::ObjectRefusal;
 use crate::object_type::ObjectType;
 use crate::problem::{Places, Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
+use crate::sheet_name::SheetName;
 use crate::sheet_protection::SheetAction;
-use crate::tabs::{TabRefusal, Tabs};
+use crate::tabs::{TabChange, TabRefusal, Tabs};
+use crate::undo_step::BesideOthers;
 
 /// A rule with more refused places than this gives one problem that counts them.
 pub(super) const PLACES_LISTED_MAX: usize = 1_000;
@@ -243,6 +248,57 @@ fn changed_by_other_as(
     }
 
     Some(problem)
+}
+
+/// What an undo does otherwise because of somebody else's tabs and settings. `changes` are
+/// those of the undo. `None` when the sheet is gone.
+pub(super) fn beside_others(
+    what: &BesideOthers,
+    changes: &[Change],
+    workbook: &impl UndoableWorkbook,
+) -> Option<Problem> {
+    let name_of = |sheet_id: &SheetId| Some(workbook.sheet_with_id(sheet_id)?.name);
+
+    let message = match what {
+        BesideOthers::KeepsSettings(sheet_id) => format!(
+            "Somebody else has changed rows, columns or settings of {} since. Those stay as \
+             they are.",
+            name_of(sheet_id)?
+        ),
+        BesideOthers::KeepsTab(sheet_id) => format!(
+            "Somebody else has changed the tab of {} since. That stays as it is.",
+            name_of(sheet_id)?
+        ),
+        BesideOthers::KeepsWorkbook => {
+            "Somebody else has changed the protection of the workbook since. It stays as it is."
+                .to_owned()
+        }
+        BesideOthers::GivesUpName { sheet_id, earlier } => {
+            return new_name_problem(sheet_id, earlier, changes);
+        }
+    };
+
+    Some(Problem::new(ProblemCode::ChangedByOther, message))
+}
+
+/// For a sheet that comes back while another one has its name.
+fn new_name_problem(
+    sheet_id: &SheetId,
+    earlier: &SheetName,
+    changes: &[Change],
+) -> Option<Problem> {
+    let documents = changes.iter().filter_map(Change::document);
+    let mut added = documents
+        .flat_map(|own| &own.tabs)
+        .filter_map(TabChange::added_tab);
+    let tab = added.find(|tab| tab.sheet_id == *sheet_id)?;
+
+    let message = format!(
+        "{} comes back as {}. Another sheet has its name now.",
+        earlier.as_str(),
+        tab.name.as_str()
+    );
+    Some(Problem::new(ProblemCode::NameTaken, message))
 }
 
 /// Why the workbook can't make changes that a plan gave.

@@ -166,10 +166,7 @@ fn undone_parts(
         patches,
     } = changes;
 
-    let returns = |sheet_id: &SheetId| {
-        let adds_it = |change: &TabChange| matches!(change, TabChange::Add { tab, .. } if tab.sheet_id == *sheet_id);
-        tabs.iter().any(adds_it)
-    };
+    let returns = |sheet_id: &SheetId| changes.adds_sheet(sheet_id);
     let sheet = |sheet_id: &SheetId| {
         let found = workbook.sheet_with_id(sheet_id);
         found.ok_or_else(|| ChangeRefusal::NoSuchSheet(sheet_id.clone()))

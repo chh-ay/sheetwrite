@@ -4,6 +4,7 @@ use crate::ids::SheetId;
 use crate::record::{choice, record, whole_number, write_list_with, Input, Record};
 use crate::sheet_name::SheetName;
 use crate::style::Color;
+use crate::text_rules::is_within;
 
 choice! {
     SheetVisibility {
@@ -81,6 +82,14 @@ pub enum TabChange {
 }
 
 impl TabChange {
+    pub(crate) const fn added_tab(&self) -> Option<&Tab> {
+        if let Self::Add { tab, .. } = self {
+            Some(tab)
+        } else {
+            None
+        }
+    }
+
     pub(crate) const fn sheet_id(&self) -> &SheetId {
         match self {
             Self::Add { tab, .. } => &tab.sheet_id,
@@ -162,6 +171,30 @@ impl Tabs {
     pub fn sheet_id_of_name_key(&self, key: &str) -> Option<&SheetId> {
         let named = self.0.iter().find(|tab| tab.name.key() == key);
         named.map(|tab| &tab.sheet_id)
+    }
+
+    /// Excel's name for a copy: `Plan` gives `Plan (2)`, and a number in brackets counts up,
+    /// so `Plan(2)` gives `Plan(3)`. A name that would get too long loses characters before
+    /// the number.
+    #[must_use]
+    pub(crate) fn free_name_like(&self, name: &SheetName) -> SheetName {
+        let (start, space, mut number) = match numbered(name.as_str()) {
+            Some((start, number)) => (start, "", number.saturating_add(1)),
+            None => (name.as_str(), " ", 2),
+        };
+
+        loop {
+            let suffix = format!("{space}({number})");
+            let mut text = start.to_owned();
+            while !is_within(&text, SheetName::UNITS_MAX.saturating_sub(suffix.len())) {
+                text.pop();
+            }
+            let candidate = SheetName::kept(&(text + &suffix));
+            if self.sheet_id_of_name_key(candidate.key()).is_none() {
+                return candidate;
+            }
+            number = number.saturating_add(1);
+        }
     }
 
     /// The tabs of `Sheet1:Sheet3!A1`, hidden ones too. The two sheets may come
@@ -334,6 +367,14 @@ impl Record for Tabs {
     fn write(&self, out: &mut String) {
         write_list_with(out, self.0.iter(), Tab::write);
     }
+}
+
+/// `Plan (7)` as `Plan ` and 7.
+fn numbered(name: &str) -> Option<(&str, u32)> {
+    let (start, digits) = name.strip_suffix(')')?.rsplit_once('(')?;
+    let is_number = !digits.starts_with(['0', '+']);
+    let number = digits.parse().ok().filter(|_| is_number)?;
+    Some((start, number))
 }
 
 /// The sheet that `change` adds although the changes before it removed it: the

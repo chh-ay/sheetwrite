@@ -406,15 +406,19 @@ impl Undo {
     }
 
     /// Somebody else has changed these settings of the sheet since. Returns them as they are
-    /// for the steps before: on the lines from before this one.
+    /// for the steps before, on the lines from before this one, and whether something of
+    /// this step is left out.
     pub(crate) fn leave_out_settings(
         &mut self,
         sheet_id: &SheetId,
         theirs: SettingsChange,
-    ) -> Option<SettingsChange> {
+    ) -> (Option<SettingsChange>, bool) {
         let mut then = Some(theirs);
+        let mut has_left_out = false;
         for change in &mut self.changes {
-            let others = then?;
+            let Some(others) = then.take() else {
+                break;
+            };
             let lines = lines_of(change).filter(|(sheet, _)| *sheet == sheet_id);
             if let Some((_, edit)) = lines {
                 then = others.after_lines(edit).0;
@@ -422,19 +426,24 @@ impl Undo {
             }
 
             if let Some(own) = change.document_mut() {
-                own.leave_out_settings(sheet_id, &others);
+                has_left_out |= own.leave_out_settings(sheet_id, &others);
             }
             then = Some(others);
         }
 
         self.drop_empty_changes();
-        then
+        (then, has_left_out)
     }
 
-    pub(crate) fn leave_out_of_workbook(&mut self, theirs: &WorkbookChange) {
-        let documents = self.changes.iter_mut().filter_map(Change::document_mut);
-        documents.for_each(|own| own.leave_out_of_workbook(theirs));
+    /// Returns whether something of this step is left out.
+    pub(crate) fn leave_out_of_workbook(&mut self, theirs: &WorkbookChange) -> bool {
+        let mut has_left_out = false;
+        for own in self.changes.iter_mut().filter_map(Change::document_mut) {
+            has_left_out |= own.leave_out_of_workbook(theirs);
+        }
+
         self.drop_empty_changes();
+        has_left_out
     }
 
     fn keep_objects(
