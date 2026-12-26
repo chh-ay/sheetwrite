@@ -46,6 +46,8 @@ record! {
 }
 
 impl FollowsCells for Merge {
+    const PLACE_FIELDS: &'static [&'static str] = &["area"];
+
     fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
         WithoutMissingSheets::Same
     }

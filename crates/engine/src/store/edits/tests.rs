@@ -8,15 +8,17 @@ use sheetwrite_document::{
     SheetId, TriedCell, UndoList,
 };
 
-mod header_names;
-mod tables;
-
 use super::open_workbook::{MadeEdit, OpenWorkbook};
 use crate::shown_numbers::NumberFormatter;
 use crate::store::pivot_tests::{fixture, PivotPayload, SUM};
 use crate::store::CellStore;
 use crate::types::KIND_EMPTY;
 use crate::{translate_formula, KIND_BOOL, KIND_FORMULA};
+
+mod header_names;
+mod moves;
+mod object_edits;
+mod tables;
 
 const ROW_COUNT: u32 = 12;
 const COLUMN_COUNT: u32 = 8;
@@ -68,6 +70,7 @@ fn put(store: &mut CellStore, objects: &[(&str, &str)]) {
 /// Opens the store without permissions.
 fn open<T>(
     store: &mut CellStore,
+    new_ids: &NewIds,
     then: impl FnOnce(OpenWorkbook<'_>) -> T,
 ) -> (T, Option<MadeEdit>) {
     let permissions = Permissions::new(Vec::new()).unwrap();
@@ -78,7 +81,7 @@ fn open<T>(
     let answer = then(OpenWorkbook::new(
         store,
         &permissions,
-        &NewIds::new(1),
+        new_ids,
         &read_typing,
         &mut made,
     ));
@@ -87,7 +90,7 @@ fn open<T>(
 
 fn check(store: &mut CellStore, edits: &str) -> EditResult {
     let list = edits_from_json(edits).unwrap();
-    let (result, made) = open(store, |workbook| {
+    let (result, made) = open(store, &NewIds::new(1), |workbook| {
         check_edits(list, workbook, &EditOptions::default())
     });
     assert!(made.is_none());
@@ -95,8 +98,16 @@ fn check(store: &mut CellStore, edits: &str) -> EditResult {
 }
 
 pub(super) fn apply(store: &mut CellStore, edits: &str) -> (EditResult, Option<MadeEdit>) {
+    apply_with_ids(store, edits, &NewIds::new(1))
+}
+
+pub(super) fn apply_with_ids(
+    store: &mut CellStore,
+    edits: &str,
+    new_ids: &NewIds,
+) -> (EditResult, Option<MadeEdit>) {
     let list = edits_from_json(edits).unwrap();
-    open(store, |workbook| {
+    open(store, new_ids, |workbook| {
         apply_edits(list, workbook, &EditOptions::default())
     })
 }
@@ -242,14 +253,16 @@ fn an_edit_is_judged_after_the_ones_before_it() {
     assert_eq!(changed.local_revision, applied.local_revision + 2);
 }
 
-/// B has dollars, C is a text column, D2 has a link, and E is General in small letters.
+/// B has dollars, C is a text column, D2 has a link, E is General in small letters, and G
+/// reads German numbers.
 #[test]
 fn a_typed_text_and_a_format_start_from_what_the_cell_shows() {
     let mut store = store();
     let columns = r##"[
         {"firstIndex":1,"lastIndex":1,"settings":{"format":{"numberFormat":{"code":"$0.00"}}}},
         {"firstIndex":2,"lastIndex":2,"settings":{"format":{"numberFormat":{"code":"@"}}}},
-        {"firstIndex":4,"lastIndex":4,"settings":{"format":{"numberFormat":{"code":"general"}}}}
+        {"firstIndex":4,"lastIndex":4,"settings":{"format":{"numberFormat":{"code":"general"}}}},
+        {"firstIndex":6,"lastIndex":6,"settings":{"numberLocale":"de-DE"}}
     ]"##;
     let settings = SettingsChange::Columns(from_json(columns).unwrap());
     let of_sheet = DocumentChanges {
@@ -275,6 +288,16 @@ fn a_typed_text_and_a_format_start_from_what_the_cell_shows() {
     assert_eq!(store.get_cell(0, 1, 2).string().as_deref(), Some("5%"));
     assert!(style_of(&store, 3).contains("#0563c1"), "D is still a link");
     assert_eq!(style_of(&store, 4), r#"[{"numberFormat":{"code":"0%"}}]"#);
+
+    apply(
+        &mut store,
+        r#"[{"action":"enterText","target":"Data!F1:G1","text":"1,5"}]"#,
+    );
+    assert_eq!(store.get_cell(0, 0, 6).num(), 1.5);
+    assert!(
+        store.get_cell(0, 0, 5).num() != 1.5,
+        "F reads English numbers"
+    );
 
     let bold = r#"[{"action":"setCellStyle","target":"Data!B2","style":{"font":{"bold":true}}}]"#;
     apply(&mut store, bold);
@@ -335,7 +358,7 @@ fn a_lock_goes_with_its_row_when_a_row_is_inserted_above() {
             shift: Shift::Lines(LineShift::Insert(first_row)),
         };
 
-        let (result, _) = open(&mut store, |mut workbook| {
+        let (result, _) = open(&mut store, &NewIds::new(1), |mut workbook| {
             workbook
                 .make(vec![AllowedChange::confirmed(insert)])
                 .unwrap();
@@ -585,7 +608,7 @@ fn value_in_view(mut store: CellStore, rule: &Formula, tried: &[TriedCell<'_>]) 
         col: Col::new(1).unwrap(),
     };
 
-    let (found, _) = open(&mut store, |workbook| {
+    let (found, _) = open(&mut store, &NewIds::new(1), |workbook| {
         workbook.rule_values(&sheet_id, rule, first_cell, tried)
     });
     let held = store.get_cell(0, 3, 1);
@@ -615,7 +638,7 @@ fn a_list_follows_the_cell_and_compares_texts() {
             .collect();
         let sheet_id = SheetId::new("s1").unwrap();
         let list = Formula::new(source).unwrap();
-        let (found, _) = open(&mut store, |workbook| {
+        let (found, _) = open(&mut store, &NewIds::new(1), |workbook| {
             workbook.list_answers(&sheet_id, &list, CellPos::A1, &tried)
         });
         found
@@ -682,7 +705,7 @@ fn a_list_with_a_relative_column_differs_by_column() {
         },
         value: CellInput::Text(text.into()),
     });
-    let (found, _) = open(&mut store, |workbook| {
+    let (found, _) = open(&mut store, &NewIds::new(1), |workbook| {
         workbook.list_answers(&sheet_id, &source, CellPos::A1, &tried)
     });
 
@@ -740,7 +763,7 @@ fn nothing_is_written_into_a_pivot() {
 
 /// What isn't loaded and what is empty are two answers.
 #[test]
-fn a_cell_that_is_not_loaded_holds_nothing_we_know() {
+fn a_cell_that_is_not_loaded_is_not_taken_for_an_empty_one() {
     let (columns, rows) = size();
     let mut unloaded = CellStore::new();
     let sheet = unloaded
@@ -754,8 +777,7 @@ fn a_cell_that_is_not_loaded_holds_nothing_we_know() {
         area: Area::new(CellPos::A1, CellPos::A1),
     };
     for (mut store, is_known) in [(unloaded, false), (empty, true)] {
-        open(&mut store, |workbook| {
-            assert_eq!(workbook.is_blank(&cells), is_known);
+        open(&mut store, &NewIds::new(1), |workbook| {
             assert_eq!(workbook.cells_not_loaded(&cells).is_none(), is_known);
         });
     }
@@ -786,127 +808,4 @@ fn many_edits_need_room_together() {
     );
     let refused = check(&mut store, &five);
     assert_eq!(codes(&refused), [(ProblemCode::NoRoom, String::new())]);
-}
-
-const NOTE: &str = r#"{"id":"o1","cell":"B2","text":"Old"}"#;
-
-fn store_with_objects() -> CellStore {
-    let mut store = store();
-    put(
-        &mut store,
-        &[
-            (
-                "protectedRange",
-                r#"{"id":"r1","areas":["C1:C3"],"permission":"finance"}"#,
-            ),
-            ("note", NOTE),
-            (
-                "link",
-                r#"{"id":"o2","areas":["C2"],"target":{"web":"https://example.com/"}}"#,
-            ),
-        ],
-    );
-    store
-}
-
-fn add_object(object_type: &str, object: &str) -> String {
-    format!(
-        r#"[{{"action":"setObject","sheetName":"Data","type":"{object_type}","object":{object}}}]"#
-    )
-}
-
-fn change_object(object_type: &str, id: &str, object: &str) -> String {
-    format!(
-        r#"[{{"action":"setObject","sheetName":"Data","type":"{object_type}","id":"{id}","object":{object}}}]"#
-    )
-}
-
-fn remove_object(object_type: &str, id: &str) -> String {
-    format!(
-        r#"[{{"action":"removeObject","sheetName":"Data","type":"{object_type}","id":"{id}"}}]"#
-    )
-}
-
-#[test]
-fn a_note_is_added_changed_and_removed() {
-    let added = r#"{"id":"n0000000000000001-0000000001","cell":"C1","text":"New"}"#;
-
-    for (edits, announced_id, expected) in [
-        (
-            add_object("note", r#"{"cell":"C1","text":"New"}"#),
-            "n0000000000000001-0000000001",
-            format!("[{added},{NOTE}]"),
-        ),
-        (
-            change_object("note", "o1", r#"{"shown":true}"#),
-            "o1",
-            r#"[{"id":"o1","cell":"B2","text":"Old","shown":true}]"#.to_owned(),
-        ),
-        (remove_object("note", "o1"), "o1", "[]".to_owned()),
-    ] {
-        let mut store = store_with_objects();
-
-        let (result, _) = apply(&mut store, &edits);
-
-        assert_eq!(codes(&result), [], "{edits}");
-        let changed = result.effects.changed_objects.iter();
-        let ids: Vec<_> = changed.map(|(key, _)| key.id.as_str()).collect();
-        assert_eq!(ids, [announced_id], "{edits}");
-        assert_eq!(store.sheet_objects(0, "note"), Some(expected), "{edits}");
-    }
-}
-
-#[test]
-fn a_refused_edit_of_an_object_says_why_and_changes_nothing() {
-    for (edits, code) in [
-        (
-            change_object("note", "o1", r#"{"text":"Old"}"#),
-            ProblemCode::NoChange,
-        ),
-        (remove_object("note", "gone"), ProblemCode::ObjectNotFound),
-        (
-            add_object("note", r#"{"cell":"B2","text":"New"}"#),
-            ProblemCode::CellHasNote,
-        ),
-        (
-            add_object("note", r#"{"cell":"B2"}"#),
-            ProblemCode::InvalidEdit,
-        ),
-        (
-            change_object("note", "o1", r#"{"text":null}"#),
-            ProblemCode::InvalidEdit,
-        ),
-        (
-            add_object("note", r#"{"cell":"B99","text":"New"}"#),
-            ProblemCode::OutsideSheet,
-        ),
-        (
-            r#"[{"action":"setObject","type":"note","object":{"cell":"B3","text":"New"}}]"#
-                .to_owned(),
-            ProblemCode::InvalidEdit,
-        ),
-        (
-            change_object("link", "o2", r#"{"areas":["D4"]}"#),
-            ProblemCode::Protected,
-        ),
-        (
-            remove_object("protectedRange", "r1"),
-            ProblemCode::Protected,
-        ),
-    ] {
-        let mut store = store_with_objects();
-        let objects = |store: &CellStore| {
-            ["note", "link", "protectedRange"].map(|kind| store.sheet_objects(0, kind))
-        };
-        let before = objects(&store);
-
-        let checked = check(&mut store, &edits);
-        let (applied, _) = apply(&mut store, &edits);
-
-        for result in [checked, applied] {
-            let found: Vec<_> = codes(&result).into_iter().map(|(code, _)| code).collect();
-            assert_eq!(found, [code], "{edits}");
-        }
-        assert_eq!(objects(&store), before, "{edits}");
-    }
 }

@@ -28,7 +28,12 @@ import { storeFunctions } from "./functions/function-list.js";
 import { argumentLabel, signature } from "./functions/signature.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
 import { listStep } from "./list-step.js";
-import { fillsScreen, POPUP_VIEWPORT_MARGIN } from "./menu-surface.js";
+import {
+  fillsScreen,
+  POPUP_VIEWPORT_MARGIN,
+  popupPosition,
+  type PopupRoom,
+} from "./menu-surface.js";
 import { formulaNameKey, sheetNameKey } from "./name-key.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { checkStylePart } from "./style-parts.js";
@@ -366,20 +371,30 @@ const LIST_ROWS = 8;
 const PHONE_LIST_ROWS = 4;
 
 /**
- * The lowest visible point of `layer`'s surroundings: above a phone's
+ * The visible part of `layer`'s surroundings, in the window: above a phone's
  * keyboard, and inside every ancestor that clips it, as the grid does.
  */
-function visible_bottom(layer: HTMLElement): number {
+function visible_room(layer: HTMLElement): PopupRoom {
   const view = globalThis.visualViewport;
-  let bottom = view ? view.offsetTop + view.height : document.documentElement.clientHeight;
+  const { clientWidth, clientHeight } = document.documentElement;
+  let [left, top, right] = [0, 0, clientWidth];
+  let bottom = view ? view.offsetTop + view.height : clientHeight;
 
   for (let parent = layer.parentElement; parent !== null; parent = parent.parentElement) {
     if (parent === document.body) break;
-    if (getComputedStyle(parent).overflowY === "visible") continue;
-    bottom = Math.min(bottom, parent.getBoundingClientRect().bottom);
+    const { overflowX, overflowY } = getComputedStyle(parent);
+    const box = parent.getBoundingClientRect();
+    if (overflowY !== "visible") {
+      top = Math.max(top, box.top);
+      bottom = Math.min(bottom, box.bottom);
+    }
+    if (overflowX !== "visible") {
+      left = Math.max(left, box.left);
+      right = Math.min(right, box.right);
+    }
   }
 
-  return bottom;
+  return { left, top, right, bottom };
 }
 
 /** Formula help bound to one editor field at a time. */
@@ -656,25 +671,32 @@ export class FormulaHelp {
     // Under the whole formula bar, whose buttons take a phone's row half.
     const surface = field.closest<HTMLElement>(`[${EDIT_SURFACE_ATTRIBUTE}]`) ?? field;
     const box = boxIn(surface, layerParent(field));
-    layer.style.left = `${box.left}px`;
-    layer.style.top = `${box.top + box.height}px`;
     layer.style.minWidth = `min(${box.width}px, var(--sheetwrite-width-md))`;
+    // Measured at the start: near the right edge an absolute box shrinks.
+    layer.style.left = "0px";
     this.mirror?.sync();
-    this.fit_list();
+
+    // Or over it, near the grid's lower edge.
+    const anchor = surface.getBoundingClientRect();
+    const room = visible_room(layer);
+    this.fit_list(Math.max(room.bottom - anchor.bottom, anchor.top - room.top));
+    const size = layer.getBoundingClientRect();
+    const { left, top } = popupPosition(anchor, size, { side: "below", gap: 0 }, room);
+    layer.style.left = `${box.left + left - anchor.left}px`;
+    layer.style.top = `${box.top + top - anchor.top}px`;
   }
 
-  /** Make the list as tall as the whole rows that fit, so no row is cut. */
-  private fit_list(): void {
-    const { layer, list, list_frame: frame } = this;
+  /** Make the list as tall as the whole rows that fit into `space` with the rest of the help, so no row is cut. */
+  private fit_list(space: number): void {
+    const { layer, list } = this;
     const row = list?.firstElementChild;
-    if (layer === null || list === null || frame === null || !row) return;
+    if (layer === null || list === null || !row) return;
 
     const row_height = row.getBoundingClientRect().height;
     if (row_height === 0) return;
 
-    const inset = frame.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom;
-    const top = list.getBoundingClientRect().top;
-    const room = visible_bottom(layer) - top - inset - POPUP_VIEWPORT_MARGIN;
+    const others = layer.getBoundingClientRect().height - list.getBoundingClientRect().height;
+    const room = space - others - POPUP_VIEWPORT_MARGIN;
     const most = fillsScreen() ? PHONE_LIST_ROWS : LIST_ROWS;
     const rows = Math.max(1, Math.min(most, Math.floor(room / row_height)));
     list.style.maxHeight = `${rows * row_height}px`;
@@ -764,7 +786,9 @@ export class FormulaHelp {
   }
 
   private show_preview(line: string): void {
-    if (this.preview !== null && this.preview.textContent !== line) this.preview.textContent = line;
+    if (this.preview === null || this.preview.textContent === line) return;
+    this.preview.textContent = line;
+    this.reposition();
   }
 
   private clear(): void {

@@ -21,9 +21,7 @@ pub struct Workbook {
 
 impl Workbook {
     #[must_use]
-    pub fn new(store: CellStore) -> Self {
-        let new_ids = NewIds::new(store.random.next_seed());
-
+    pub fn new(store: CellStore, new_ids: NewIds) -> Self {
         Self {
             store,
             permissions: Permissions::default(),

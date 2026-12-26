@@ -33,12 +33,6 @@ impl Areas {
         self.0.first().map_or(CellPos::A1, |area| area.first())
     }
 
-    pub(crate) fn meet(&self, other: &Self) -> bool {
-        let mut own = self.0.iter();
-
-        own.any(|area| other.0.iter().any(|taken| taken.intersects(*area)))
-    }
-
     /// `None` when they overlap.
     pub(crate) fn joined_with(&self, other: &Self) -> Option<Self> {
         let pieces = self.0.iter().chain(&other.0);

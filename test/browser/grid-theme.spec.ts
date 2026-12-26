@@ -33,7 +33,7 @@ const PARTS: ReadonlyArray<[part: string, open: (page: Page) => Promise<void>]> 
   [".sheetwrite-toolbar", async () => {}],
   [".sheetwrite-editor", (page) => page.keyboard.press("F2")],
   [
-    ".sheetwrite-validation-combo",
+    ".sheetwrite-validation-list",
     async (page) => {
       await page.locator(".sheetwrite-viewport").click({ position: { x: 250, y: 70 } });
       // The next paint draws the arrow of a cell with a list.

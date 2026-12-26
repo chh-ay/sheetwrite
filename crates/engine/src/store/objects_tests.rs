@@ -92,7 +92,7 @@ fn a_refused_edit_says_why_and_changes_nothing() {
     let cut = Cut::new(Area::new(cell(5, 0), cell(5, 0)), cell(9, 0)).unwrap();
     assert!(!store.move_only_objects([sheet; 2], ObjectMove::Shift(Shift::Cut(cut))));
 
-    let refusal = r#"{"refused":{"code":"tears-merge","type":"merge","sheetId":"s1","id":"m1"}}"#;
+    let refusal = r#"{"refused":{"code":"splits-merge","type":"merge","sheetId":"s1","id":"m1"}}"#;
     assert_eq!(store.take_side_effects().as_deref(), Some(refusal));
     assert_eq!(notes(&store, sheet), format!("[{}]", note(2)));
 }

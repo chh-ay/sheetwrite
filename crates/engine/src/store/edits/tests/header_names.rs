@@ -1,6 +1,6 @@
 use sheetwrite_base::{Area, Cut};
 use sheetwrite_document::{
-    apply_edits, edits_from_json, A1Reference, Change, EditOptions, SheetId,
+    apply_edits, edits_from_json, A1Reference, Change, EditOptions, NewIds, SheetId,
 };
 
 use super::{apply, open, put, store};
@@ -117,7 +117,7 @@ fn an_edit_that_is_taken_back_leaves_every_name_and_result() {
         let mut store = sales();
         let before = whole_store(&store);
         let list = edits_from_json(&format!("[{edit},{}]", write("Data!Z99", "1"))).unwrap();
-        let (_, made) = open(&mut store, |workbook| {
+        let (_, made) = open(&mut store, &NewIds::new(1), |workbook| {
             apply_edits(list, workbook, &EditOptions::default())
         });
 

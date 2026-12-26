@@ -250,9 +250,10 @@ fn copy(workbook: &OpenWorkbook<'_>, sheets: &[ReadSheet], formats: NewFormats) 
     let new_sheets: Vec<_> = listed
         .zip(sheets)
         .map(|(sheet, read)| NewSheet {
+            name: sheet.name.clone(),
             visibility: sheet.visibility,
             rows: read.rows.clone(),
-            ..NewSheet::new(&sheet.name)
+            ..NewSheet::default()
         })
         .collect();
     let new_workbook = NewWorkbook {

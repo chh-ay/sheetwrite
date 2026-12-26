@@ -115,6 +115,8 @@ record! {
 }
 
 impl FollowsCells for Pivot {
+    const PLACE_FIELDS: &'static [&'static str] = &["startCell"];
+
     fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self> {
         let own_sheet_id = &self.start_cell.sheet_id;
         if tabs.tab(own_sheet_id).is_none() {

@@ -8,6 +8,7 @@ use crate::ids::ObjectId;
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{checked_list, choice, entries_from_json, Choice, Fields, Input, RecordError};
+use crate::sort_keys::SortKeys;
 use crate::style::{place_in_style, Style};
 
 choice! {
@@ -16,6 +17,7 @@ choice! {
         ClearCells = "clearCells",
         EnterText = "enterText",
         SetCellStyle = "setCellStyle",
+        MergeCells = "mergeCells",
         InsertCells = "insertCells",
         DeleteCells = "deleteCells",
         MoveCells = "moveCells",
@@ -34,17 +36,46 @@ choice! {
 choice! {
     ClearedPart {
         Content = "content",
+        /// Conditional formats too.
         Styles = "styles",
+        Notes = "notes",
+        Links = "links",
+        ValidationRules = "validationRules",
     }
 }
 
 checked_list! {
-    ClearedParts of ClearedPart, up to 2
+    ClearedParts of ClearedPart, up to 5
 }
 
 impl ClearedParts {
     pub(super) fn has(&self, part: ClearedPart) -> bool {
         self.0.contains(&part)
+    }
+}
+
+choice! {
+    /// Where the cells after inserted ones go.
+    InsertShift {
+        Down = "down",
+        Right = "right",
+    }
+}
+
+choice! {
+    /// Where the cells after deleted ones go.
+    DeleteShift {
+        Up = "up",
+        Left = "left",
+    }
+}
+
+choice! {
+    DestinationMode {
+        /// Overwrites the cells there, as Excel's Cut and Paste does.
+        Replace = "replace",
+        /// Makes room for whole rows or columns, as Excel's Insert Cut Cells does.
+        Insert = "insert",
     }
 }
 
@@ -86,11 +117,36 @@ pub enum Edit {
     },
     ClearCells {
         target: A1Reference,
-        /// Only the content without it, as Excel's Delete key does.
+        /// Only the content without it, as Excel's Delete key does. Links go with it.
         parts: Option<ClearedParts>,
+    },
+    /// Leaves the first content of the area, in its first cell.
+    MergeCells {
+        target: A1Reference,
     },
     SetObject(GivenObject),
     RemoveObject(NamedObject),
+    /// Whole rows and columns need no `shift`.
+    InsertCells {
+        target: A1Reference,
+        shift: Option<InsertShift>,
+    },
+    DeleteCells {
+        target: A1Reference,
+        shift: Option<DeleteShift>,
+    },
+    MoveCells {
+        source: A1Reference,
+        start_cell: A1Reference,
+        /// [`DestinationMode::Replace`] without it.
+        destination_mode: Option<DestinationMode>,
+    },
+    /// Moves the cells of each row together. Whole columns end where the sheet does.
+    SortRows {
+        target: A1Reference,
+        keys: SortKeys,
+        has_header_row: Option<bool>,
+    },
     /// Planning refuses it by its name.
     NotSupported(EditAction),
 }
@@ -108,6 +164,10 @@ enum UnknownAction {
 impl Edit {
     pub const COUNT_MAX: usize = 10_000;
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one short arm for each kind of edit, best read as one list"
+    )]
     fn read(input: &mut Input<'_, '_>) -> Result<Self, UnknownAction> {
         if input.kind() != Some(JsonKind::Object) {
             return Err(UnknownAction::NoEdit(name_of(input.kind())));
@@ -148,6 +208,12 @@ impl Edit {
                     style: fields.field("style"),
                 }
             }
+            EditAction::MergeCells => {
+                let fields = Fields::open(input, &["action", "target"]);
+                Self::MergeCells {
+                    target: fields.field("target"),
+                }
+            }
             EditAction::SetObject => {
                 let fields = Fields::open(input, &["action", "sheetName", "type", "id", "object"]);
                 Self::SetObject(GivenObject {
@@ -165,11 +231,39 @@ impl Edit {
                     id: fields.field("id"),
                 })
             }
-            EditAction::InsertCells
-            | EditAction::DeleteCells
-            | EditAction::MoveCells
-            | EditAction::SortRows
-            | EditAction::SetColumnLayout
+            EditAction::InsertCells => {
+                let fields = Fields::open(input, &["action", "target", "shift"]);
+                Self::InsertCells {
+                    target: fields.field("target"),
+                    shift: fields.field("shift"),
+                }
+            }
+            EditAction::DeleteCells => {
+                let fields = Fields::open(input, &["action", "target", "shift"]);
+                Self::DeleteCells {
+                    target: fields.field("target"),
+                    shift: fields.field("shift"),
+                }
+            }
+            EditAction::MoveCells => {
+                let known = ["action", "source", "startCell", "destinationMode"];
+                let fields = Fields::open(input, &known);
+                Self::MoveCells {
+                    source: fields.field("source"),
+                    start_cell: fields.field("startCell"),
+                    destination_mode: fields.field("destinationMode"),
+                }
+            }
+            EditAction::SortRows => {
+                let known = ["action", "target", "keys", "hasHeaderRow"];
+                let fields = Fields::open(input, &known);
+                Self::SortRows {
+                    target: fields.field("target"),
+                    keys: fields.field("keys"),
+                    has_header_row: fields.field("hasHeaderRow"),
+                }
+            }
+            EditAction::SetColumnLayout
             | EditAction::SetRowLayout
             | EditAction::AddSheet
             | EditAction::UpdateSheetSettings

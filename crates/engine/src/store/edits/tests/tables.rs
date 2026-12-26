@@ -1,4 +1,5 @@
-use super::{add_object, apply, change_object, check, codes, put, remove_object, store, write};
+use super::object_edits::{add_object, change_object, remove_object};
+use super::{apply, check, codes, put, store, write};
 use crate::store::CellStore;
 
 /// Data!A1:B3 with the header Units, whose own rule and the cell D1 read the table.

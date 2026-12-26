@@ -3,13 +3,14 @@
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
-use sheetwrite_base::{Area, Axis, CellPos};
+use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal,
     DocumentObject, EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit,
-    Formula, FormulaReference, FormulaReferences, LockState, NewIds, NoTyping, ObjectChanges,
-    ObjectId, ObjectKey, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer, RuleValue,
-    SheetArea, SheetId, Style, StyleRuns, TriedCell, TypedCells, UndoList, ValidationRule,
+    Formula, FormulaReference, FormulaReferences, LockState, NewIds, NoOrder, NoTyping,
+    ObjectChanges, ObjectId, ObjectKey, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook,
+    RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys,
+    Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -71,6 +72,15 @@ impl ProtectedWorkbook for FileEdits<'_> {
         Vec::new()
     }
 
+    /// `edit` refuses a protected sheet as a whole.
+    fn sheet_protection(&self, _sheet_id: &SheetId) -> Option<SheetProtection> {
+        None
+    }
+
+    fn locked_by_format(&self, area: &SheetArea) -> Vec<Area> {
+        vec![area.area]
+    }
+
     fn permissions(&self) -> &Permissions {
         &NO_OPTIONS.permissions
     }
@@ -106,11 +116,11 @@ impl EditedWorkbook for FileEdits<'_> {
 
     fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
         let index = self.0.sheet_indexes().index_of_name(typed_name)?;
-        Some(EditedSheet {
-            sheet_id: SheetId::new(&format!("{ID_START}{index}"))?,
-            name: self.0.sheets.get(index)?.name.clone(),
-            size: BlockSize::new(Axis::Row.length(), Axis::Column.length())?,
-        })
+        EditedSheet::new(
+            SheetId::new(&format!("{ID_START}{index}"))?,
+            self.0.sheets.get(index)?.name.clone(),
+            BlockSize::new(Axis::Row.length(), Axis::Column.length())?,
+        )
     }
 
     /// The reader doesn't give them yet.
@@ -125,8 +135,26 @@ impl EditedWorkbook for FileEdits<'_> {
 
     /// The reader doesn't give them yet either, and `edit` says so. Without them, nothing asks for
     /// the values below.
-    fn validation_rules(&self, _sheet_id: &SheetId, _areas: &[Area]) -> Vec<ValidationRule> {
+    fn objects_on(
+        &self,
+        _sheet_id: &SheetId,
+        _object_type: ObjectType,
+        _areas: &[Area],
+    ) -> Vec<DocumentObject> {
         Vec::new()
+    }
+
+    /// Asked only for a sort, and nobody can sort here.
+    fn tables(&self, _sheet_id: &SheetId, _areas: &[Area]) -> Vec<Table> {
+        Vec::new()
+    }
+
+    /// There are no tables here that could keep a row.
+    fn rows_to_remove(&self, _sheet_id: &SheetId, rows: Lines) -> RowsToRemove {
+        RowsToRemove {
+            removed: vec![rows],
+            cleared: Vec::new(),
+        }
     }
 
     fn rule_values(
@@ -170,6 +198,17 @@ impl EditedWorkbook for FileEdits<'_> {
         Some(CalculatedCells::Spill { area: fixed.area })
     }
 
+    fn spills(&self, cells: &SheetArea) -> Vec<Area> {
+        let sheet = self.0.sheet_with_id(&cells.sheet_id).into_iter();
+        let filled = sheet.flat_map(|own| own.filled_areas.iter().map(|one| one.area));
+        filled.filter(|area| area.intersects(cells.area)).collect()
+    }
+
+    /// The reader keeps none, and nothing moves cells of a file yet.
+    fn pivots(&self, _sheet_id: &SheetId) -> Vec<Area> {
+        Vec::new()
+    }
+
     fn cells_not_loaded(&self, _area: &SheetArea) -> Option<Area> {
         None
     }
@@ -187,10 +226,18 @@ impl EditedWorkbook for FileEdits<'_> {
         })
     }
 
-    fn is_blank(&self, area: &SheetArea) -> bool {
-        self.0
-            .sheet_with_id(&area.sheet_id)
-            .is_none_or(|sheet| sheet.cells_in(area.area).next().is_none())
+    fn first_content(&self, area: &SheetArea) -> Option<CellPos> {
+        let sheet = self.0.sheet_with_id(&area.sheet_id)?;
+        let places = sheet.cells_in(area.area).map(|(at, _)| at);
+        places.min_by_key(|at| (at.row, at.col))
+    }
+
+    fn sorted_rows(&self, _rows: &SheetArea, _keys: &SortKeys) -> Result<RowOrder, NoOrder> {
+        Err(NoOrder::NotHere)
+    }
+
+    fn has_nothing(&self, area: &SheetArea) -> bool {
+        self.first_content(area).is_none()
     }
 
     fn formula_at<'t>(

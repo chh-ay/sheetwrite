@@ -11,6 +11,7 @@ pub(crate) mod made_changes;
 pub(crate) mod open_workbook;
 pub(super) mod room;
 pub(crate) mod rule_formulas;
+mod sort_order;
 mod spill_marks;
 mod structural_changes;
 mod tried_values;

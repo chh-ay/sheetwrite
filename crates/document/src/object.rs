@@ -98,6 +98,14 @@ macro_rules! resident_objects {
                 }
             }
 
+            /// Whether one of these fields says on which cells the object is.
+            pub(crate) fn have_its_place(&self, fields: FieldSet) -> bool {
+                match self {
+                    $(Self::$variant(object) => object.have_its_place(fields),)*
+                    Self::OnDemand(object) => object.have_its_place(fields),
+                }
+            }
+
             pub(crate) fn after_move(
                 &self,
                 scope: &ObjectScope,

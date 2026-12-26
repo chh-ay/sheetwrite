@@ -312,7 +312,7 @@ import {
   visibleSheetNeighbor,
 } from "./ranges.js";
 import { endOfSets, type SetRun, setRunAt } from "./set-runs.js";
-import { type MovedRestores, NO_RESTORES, SheetObjects } from "./sheet-objects.js";
+import { type MovedRestores, NO_RESTORES, SheetObjects } from "./sheet-objects.slop.js";
 import { SheetRegistry } from "./sheet-registry.js";
 import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
@@ -566,7 +566,7 @@ const REFUSED_ENGINE = "The engine refused this operation.";
 
 /** By the code of `crates/document/src/object/refusal.rs`; any other object is a merge. */
 const REFUSED_BY_TABLE: Readonly<Record<string, string>> = {
-  "tears-table": REFUSED_IN_TABLE,
+  "splits-table": REFUSED_IN_TABLE,
   "overlaps-table": REFUSED_IN_TABLE,
   "overlaps-merge": REFUSED_MERGE_IN_TABLE,
   "removes-table-header": REFUSED_HEADER,

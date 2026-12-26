@@ -61,8 +61,9 @@ pub struct Sheet {
     part: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Visibility {
+    #[default]
     Visible,
     Hidden,
     /// Hidden from Excel's Unhide dialog too.

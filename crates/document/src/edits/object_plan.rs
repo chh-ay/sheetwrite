@@ -3,9 +3,9 @@
 use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
-use crate::edits::allowed_change::{AllowedChange, EditedObject};
+use crate::edits::allowed_change::{AllowedChange, AskedCells, EditedObject, OpenCells};
 use crate::edits::edit::{unreadable, GivenObject, NamedObject};
-use crate::edits::plan::{area_of_sheet, Planner};
+use crate::edits::plan::Planner;
 use crate::edits::target::{sheet_called, Refusal};
 use crate::edits::workbook::EditedSheet;
 use crate::ids::{ObjectId, ObjectScope};
@@ -18,13 +18,29 @@ use crate::problem::{Problem, ProblemCode, ProblemObject};
 use crate::record::RecordError;
 
 /// Where an object belongs. It has no sheet if it belongs to the workbook.
-struct ObjectPlace {
+pub(super) struct ObjectPlace {
     sheet: Option<EditedSheet>,
     scope: ObjectScope,
 }
 
+impl ObjectPlace {
+    pub(super) fn on_sheet(sheet: EditedSheet) -> Self {
+        let scope = ObjectScope::Sheet(sheet.sheet_id.clone());
+        Self {
+            sheet: Some(sheet),
+            scope,
+        }
+    }
+}
+
 impl Planner<'_> {
     pub(super) fn set_object(&mut self, given: GivenObject) -> Result<(), Refusal> {
+        if given.object_type == ObjectType::Merge {
+            let message = "A merge also changes what its cells hold.";
+            let problem = Problem::new(ProblemCode::InvalidEdit, message);
+            return Err(Box::new(problem.with_hint("Use mergeCells.")));
+        }
+
         let place = self.place_of_object(given.sheet_name.as_deref(), given.object_type)?;
         let Some(id) = given.id else {
             let id = self.workbook.new_object_id();
@@ -33,8 +49,7 @@ impl Planner<'_> {
 
             check_action(None, Some(&object))?;
             check_cells(place.sheet.as_ref(), &object)?;
-            self.keep_object(&place, EditedObject::New(object));
-            return Ok(());
+            return self.put_object(&place, &id, EditedObject::New(object));
         };
 
         let before = self.object(&place, given.object_type, id)?;
@@ -49,7 +64,25 @@ impl Planner<'_> {
 
         check_action(Some(&before), Some(patch.whole()))?;
         check_cells(place.sheet.as_ref(), patch.whole())?;
-        self.keep_object(&place, EditedObject::Changed { before, patch });
+        let id = before.id().clone();
+        self.put_object(&place, &id, EditedObject::Changed { before, patch })
+    }
+
+    /// A cell has at most one validation rule, so the others lose the cells, as when it is
+    /// set in Excel's dialog.
+    fn put_object(
+        &mut self,
+        place: &ObjectPlace,
+        id: &ObjectId,
+        object: EditedObject,
+    ) -> Result<(), Refusal> {
+        let is_rule = object.object_type() == ObjectType::ValidationRule;
+        let open = self.keep_object(place, object);
+        if is_rule {
+            let cells: Vec<_> = open.iter().map(AskedCells::Content).collect();
+            self.take_cells(&cells, ObjectType::ValidationRule, |other| other.id() == id)?;
+        }
+
         Ok(())
     }
 
@@ -62,11 +95,22 @@ impl Planner<'_> {
         Ok(())
     }
 
-    fn keep_object(&mut self, place: &ObjectPlace, object: EditedObject) {
+    /// Returns the cells of the object whose locks were asked, none when they refuse it.
+    pub(super) fn keep_object(
+        &mut self,
+        place: &ObjectPlace,
+        object: EditedObject,
+    ) -> Vec<OpenCells> {
         let given = &self.options.permissions;
         match AllowedChange::object(place.sheet.as_ref(), object, self.workbook, given) {
-            Ok(allowed) => self.list.changes.push(allowed),
-            Err(problems) => self.refuse(problems),
+            Ok(allowed) => {
+                self.list.changes.push(allowed.change);
+                allowed.open
+            }
+            Err(problems) => {
+                self.refuse(problems);
+                Vec::new()
+            }
         }
     }
 
@@ -78,15 +122,19 @@ impl Planner<'_> {
         let sheet = sheet_name
             .map(|name| sheet_called(self.workbook, name))
             .transpose()?;
-        let scope = sheet.as_ref().map_or(ObjectScope::Workbook, |own| {
-            ObjectScope::Sheet(own.sheet_id.clone())
-        });
+        let place = sheet.map_or(
+            ObjectPlace {
+                sheet: None,
+                scope: ObjectScope::Workbook,
+            },
+            ObjectPlace::on_sheet,
+        );
 
-        if object_type.can_be_on(&scope) {
-            return Ok(ObjectPlace { sheet, scope });
+        if object_type.can_be_on(&place.scope) {
+            return Ok(place);
         }
 
-        let (message, hint) = if sheet.is_some() {
+        let (message, hint) = if place.sheet.is_some() {
             (
                 "The object belongs to the workbook, not to a sheet.",
                 "Leave out sheetName.",
@@ -185,10 +233,9 @@ fn check_cells(sheet: Option<&EditedSheet>, object: &DocumentObject) -> Result<(
         return Ok(());
     };
 
-    let cells = area_of_sheet(own.size);
     let mut outside: Option<Area> = None;
     for_each_area(object, &mut |area| {
-        if !cells.is_some_and(|all| all.contains(area.first())) {
+        if !own.cells.contains(area.first()) {
             outside.get_or_insert(area);
         }
     });

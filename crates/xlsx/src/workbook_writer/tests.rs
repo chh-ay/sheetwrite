@@ -31,7 +31,10 @@ pub(crate) fn shown(format: &Style, usual: &Style) -> Style {
 }
 
 pub(crate) fn plain_sheet() -> NewSheet {
-    NewSheet::new("Data")
+    NewSheet {
+        name: "Data".to_owned(),
+        ..NewSheet::default()
+    }
 }
 
 fn at(address: &str) -> CellPos {
@@ -255,8 +258,9 @@ fn a_workbook_reads_back_with_its_sheets_names_and_links() {
         ("Deep", Visibility::VeryHidden),
     ];
     let new_sheets = sheets.map(|(name, visibility)| NewSheet {
+        name: name.to_owned(),
         visibility,
-        ..NewSheet::new(name)
+        ..NewSheet::default()
     });
     let workbook = NewWorkbook {
         sheets: new_sheets.to_vec(),
