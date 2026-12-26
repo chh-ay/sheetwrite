@@ -258,7 +258,7 @@ pub enum ChangeRefusal {
     /// The document refuses it, for example a move that would tear a merge apart.
     Document(DocumentRefusal),
     /// This workbook can't make this kind of change. It goes once the engine makes changes of
-    /// tabs, and the command line edits with the engine.
+    /// tabs, the command line edits with the engine, and an undo knows every kind of object.
     NotMadeHere,
     /// A mistake of our own, and what it is about, such as "the styles of a copy".
     Fault(&'static str),
@@ -268,9 +268,9 @@ impl From<BlockError> for ChangeRefusal {
     fn from(error: BlockError) -> Self {
         match error {
             BlockError::TooLarge => Self::NoRoom(NoRoom::Memory),
-            BlockError::OutsideBlock | BlockError::PartNotHeld | BlockError::InvalidContent => {
-                Self::Fault("a block of cells")
-            }
+            BlockError::OutsideBlock => Self::Fault("a cell outside its block"),
+            BlockError::PartNotHeld => Self::Fault("a part that a block doesn't hold"),
+            BlockError::InvalidContent => Self::Fault("the content of a block"),
         }
     }
 }
