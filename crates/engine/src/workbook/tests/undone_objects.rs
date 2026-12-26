@@ -77,6 +77,22 @@ fn edits_of_objects_are_undone_and_redone() {
             edit_of("removeObject", "protectedRange", r#""id":"o""#),
         ),
         (
+            "name",
+            r#"{"id":"o","name":"Whole","target":{"cells":{"sheetId":"s1","area":"B:B"}}}"#,
+            r#"{"action":"deleteCells","target":"Data!B:C"}"#.to_owned(),
+        ),
+        (
+            "name",
+            r#"{"id":"o","name":"Far","target":{"cells":{"sheetId":"s1","area":"A5:D86"}}}"#,
+            r#"{"action":"deleteCells","target":"Data!C:E"}"#.to_owned(),
+        ),
+        (
+            "name",
+            r#"{"id":"o","name":"Far","target":{"cells":{"sheetId":"s1","area":"A10:D91"}}}"#,
+            r#"{"action":"moveCells","source":"Data!10:11","startCell":"Data!A4","destinationMode":"insert"}"#
+                .to_owned(),
+        ),
+        (
             "protectedRange",
             r#"{"id":"o","areas":["B2"]}"#,
             edit_of("setObject", "protectedRange", r#""object":{"areas":["C3"]}"#),

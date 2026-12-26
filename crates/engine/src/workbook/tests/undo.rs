@@ -91,7 +91,7 @@ fn two_sheets() -> Workbook {
         let sheet = store.add_sheet(6, 12);
         store.set_sheet_name(sheet, id, name);
     }
-    let mut workbook = Workbook::new(store);
+    let mut workbook = Workbook::new(store, NewIds::new(1));
     write(&mut workbook, "Data!A1:B3", "[[1,2],[3,4],[5,6]]");
     write(&mut workbook, "Data!D5:E7", "[[1,2],[3,4],[5,6]]");
     workbook
