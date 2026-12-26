@@ -97,6 +97,26 @@ fn blank_cells_of_a_protected_range_are_as_closed_as_others() {
     }
 }
 
+/// Read as a blank cell, it would open the row.
+#[test]
+fn a_lock_that_reads_a_page_that_is_not_loaded_closes_its_cells() {
+    for lock in [
+        r#"=Status!$A1=\"Done\""#,
+        "=Status!$A1",
+        "=NOT(ISBLANK(Status!$A1))",
+    ] {
+        let mut store = store();
+        let status = store.new_paged_sheet(1, 40, 0, 1 << 20, 0).unwrap();
+        store.set_sheet_name(status, "s2", "Status");
+        let range = format!(r#"{{"id":"r1","areas":["A1:B2"],"lockedWhen":"{lock}"}}"#);
+        put(&mut store, &[("protectedRange", &range)]);
+
+        let result = apply(&mut store, &write("Data!A1", "1")).0;
+        assert_eq!(result.status, EditStatus::Refused, "{lock}");
+        assert_eq!(codes(&result)[0].0, ProblemCode::NotLoaded, "{lock}");
+    }
+}
+
 /// Row 1 is locked, and the sort would put its cells into row 2, which is open.
 #[test]
 fn no_sort_takes_a_row_from_a_lock_that_reads_more_than_the_row() {
