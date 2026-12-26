@@ -9,6 +9,7 @@ import {
 import { formulaContainsExternalReference } from "@sheetwrite/core/external-links";
 
 import { sheetPrintName } from "./format.js";
+import { slop_is_mark } from "./marks.slop.js";
 import type { WorkbookSheetReference } from "./reader-types.js";
 import { readerFailure, parseRange } from "./reader-values.js";
 import { assertResource, emitWarning, type XlsxCodecContext } from "./resources.js";
@@ -69,7 +70,11 @@ export function parseNativeDefinedNames(
     // Excel names each query table's range after its queryTable, hidden; the writer names every
     // query table it writes again, so keeping the name would write it twice. A data model
     // connection's name belongs to the model, which reads it.
-    if (xmlBoolean(xmlAttribute(definition, "hidden")) && HIDDEN_RANGE_NAME.test(decoded)) {
+    // Sheetwrite's own marks belong to its hidden sheet.
+    if (
+      xmlBoolean(xmlAttribute(definition, "hidden")) &&
+      (slop_is_mark(decoded) || HIDDEN_RANGE_NAME.test(decoded))
+    ) {
       continue;
     }
     const local_sheet_id = xmlAttribute(definition, "localSheetId");

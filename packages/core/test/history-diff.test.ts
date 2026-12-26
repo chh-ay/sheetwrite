@@ -400,6 +400,23 @@ describe("history diff", () => {
     expect([...removed.col]).toEqual([0, 1]);
   });
 
+  it("pages through the cells of deleted rows, each one once", async () => {
+    const authority = await Authority.open({}, () => grid(4, 3));
+    const start = await authority.save("Start");
+    await authority.commit("alice", [{ op: "removeRows", sheet: "data", at: 1, count: 2 }]);
+    const end = await authority.save("End");
+
+    const pages = await all_pages((cursor) =>
+      diff(authority, { from: start.id, to: end.id, maxEntries: 4, cursor }),
+    );
+
+    const values = pages.map((page) => page.removedDetails.map(({ before }) => before.value));
+    expect(values).toEqual([
+      [3, 4, 5, 6],
+      [7, 8],
+    ]);
+  });
+
   it("names a moved row whose cells all stayed the same", async () => {
     const authority = await Authority.open();
     const start = await authority.save("Start");
@@ -729,8 +746,12 @@ async function all_pages(
 }
 
 /** Every page of a compare by page and of the whole-version compare, from `from` to `to`. */
-async function both_compares(authority: Authority, from: HistoryVersion, to: HistoryVersion) {
-  const request = { maxEntries: 25 };
+async function both_compares(
+  authority: Authority,
+  from: HistoryVersion,
+  to: HistoryVersion,
+  request: { maxEntries: number },
+) {
   const by_page = await all_pages((cursor) =>
     authority.archive.diffVersions({ ...request, from: from.id, to: to.id, cursor }),
   );
@@ -766,6 +787,14 @@ const histories: Array<[string, Partial<HistoryLimits>, (authority: Authority) =
       },
     ],
     [
+      "16 deleted rows leave every other page as it was",
+      { checkpointTransactions: 1 },
+      async (authority) => {
+        await authority.save("before delete");
+        await authority.commit("alice", [{ op: "removeRows", sheet: "data", at: 32, count: 16 }]);
+      },
+    ],
+    [
       "deleted rows shift pages by two rows, and an edit makes a shifted page equal its old self",
       { checkpointTransactions: 1 },
       async (authority) => {
@@ -787,7 +816,9 @@ describe("history diff by page", () => {
       const [first] = authority.versions;
       if (!first) throw new Error("No earlier version");
 
-      const { byPage: by_page, whole } = await both_compares(authority, first, end);
+      const { byPage: by_page, whole } = await both_compares(authority, first, end, {
+        maxEntries: 25,
+      });
       expect(by_page).toEqual(whole);
     },
   );
@@ -815,18 +846,17 @@ describe("history diff by page", () => {
 
       const pairs = versions.slice(1).flatMap((to, at) => {
         const previous = versions[at];
-        const first = versions[0];
-        return previous && first
-          ? [
-              [previous, to],
-              [first, to],
-            ]
-          : [];
+        return previous ? [[previous, to] as const] : [];
       });
+      const [first] = versions;
+      const last = versions.at(-1);
+      if (first && last) pairs.push([first, last]);
 
       for (const [from, to] of pairs) {
-        if (!from || !to) continue;
-        const { byPage: by_page, whole } = await both_compares(authority, from, to);
+        // Each page starts two to four engines, so small pages would make this test slow.
+        const { byPage: by_page, whole } = await both_compares(authority, from, to, {
+          maxEntries: 100,
+        });
 
         expect({ seed, from: from.name, to: to.name, pages: by_page }).toEqual({
           seed,

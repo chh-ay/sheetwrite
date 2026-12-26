@@ -33,6 +33,7 @@ import {
   ruleFormulaSpelling,
   workbookFormulaSources,
 } from "./formula.js";
+import { slop_saved_data_at_its_cells } from "./marks.slop.js";
 import { OpcPackage, relationshipTypeMatches } from "./opc.js";
 import { readPivotSlicers } from "./pivot-slicers.js";
 import { type PivotReadResult, readPivots } from "./pivot.js";
@@ -464,7 +465,13 @@ async function assemble_loaded(
     sourceSheets: source_sheets,
     metadata: sheetwrite_metadata,
   } = await readSourceSheets(loaded, context);
-  const { snapshot: metadata } = sheetwrite_metadata;
+  const { snapshot: metadata, isPlaced: is_placed } = slop_saved_data_at_its_cells(
+    sheetwrite_metadata.snapshot,
+    sheetwrite_metadata.marks,
+    workbook_root,
+    references.map(({ name }) => name),
+    context,
+  );
 
   const {
     sheets,
@@ -472,7 +479,13 @@ async function assemble_loaded(
     sheetIds: sheet_ids,
     resolvedMetadata: resolved_metadata,
     formatsFromType: formats_from_type,
-  } = buildWorkbookSheets(source_sheets, sheetwrite_metadata, loaded.styles, context);
+  } = buildWorkbookSheets(
+    source_sheets,
+    { ...sheetwrite_metadata, snapshot: metadata },
+    is_placed,
+    loaded.styles,
+    context,
+  );
   const active_sheet = workbookActiveSheet(workbook_root, references, source_references, sheets);
   const native_named_ranges = parseNativeDefinedNames(
     workbook_root,

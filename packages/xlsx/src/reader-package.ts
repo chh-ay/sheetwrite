@@ -256,6 +256,7 @@ export async function readSourceSheets(loaded: LoadedWorkbookPackage, context: X
     formatsFromType: new Set(),
     pivotsLeftOut: new Set(),
     savedByOthers: true,
+    marks: {},
   };
   let metadata_index = -1;
   for (const [index, sheet] of parsed_sheets.entries()) {
