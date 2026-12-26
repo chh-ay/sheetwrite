@@ -88,7 +88,7 @@ fn typed_values_and_fractions_count_as_in_excel() {
 #[test]
 fn an_array_expression_may_end_in_one_value_or_fail() {
     assert_results_on(
-        &[&["1"], &["2"], &["3"]],
+        &[&["1", "=NA()"], &["2"], &["3"]],
         &[
             ("=TYPE(A1:A3)", "64"),
             ("=TYPE({5})", "64"),
@@ -100,6 +100,12 @@ fn an_array_expression_may_end_in_one_value_or_fail() {
             ("=TYPE(FILTER(A1:A3,A1:A3>99))", "16"),
             ("=ROWS(VSTACK(IF(TRUE,NA(),A1:A3),1))", "#N/A"),
             ("=EXPAND(IF(TRUE,NA(),A1:A3),2,2,0)", "#N/A"),
+            ("=COLUMNS(IF(TRUE,B1,A1:A3)&{1,2})", "2"),
+            ("=COLUMNS(IF(TRUE,IF(TRUE,B1,A1:A3),A1:A3)&{1,2})", "2"),
+            ("=SUM(IFERROR(IF(TRUE,B1,A1:A3)*{1,2},5))", "10"),
+            ("=COLUMNS(IF(TRUE,NA(),A1:A3)&{1,2})", "2"),
+            ("=COLUMNS(FILTER(A1:A3,A1:A3>99)&{1,2})", "2"),
+            ("=ROWS(VSTACK(IF(TRUE,B1,A1:A3),1))", "2"),
             ("=LAMBDA(x,IFERROR(x,0))(FILTER(A1:A3,A1:A3>99))", "0"),
             ("=LAMBDA(x,5)(FILTER(A1:A3,A1:A3>99))", "5"),
             ("=LAMBDA(x,TYPE(x))(FILTER(A1:A3,A1:A3>99))", "16"),
