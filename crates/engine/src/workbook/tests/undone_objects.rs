@@ -1,0 +1,155 @@
+use sheetwrite_document::{EditStatus, ProblemCode, UndoOptions};
+
+use super::{codes, empty, make, protect, skipping, write};
+use crate::workbook::Workbook;
+
+const NOTE: &str = r#"{"id":"o","cell":"B2","text":"Old"}"#;
+const LINK: &str = r#"{"id":"o","areas":["B2"],"target":{"web":"https://example.com/"}}"#;
+const RULE: &str =
+    r#"{"id":"o","areas":["B2:B6"],"condition":{"formula":"=$A2>1"},"alert":{"style":"stop"}}"#;
+
+fn with(object_type: &str, object: &str) -> Workbook {
+    let mut workbook = empty();
+    let put = format!(r#"[{{"type":"{object_type}","sheetId":"s1","put":{object}}}]"#);
+    let answer = workbook.store.change_objects(&put);
+    assert!(!answer.contains("\"code\""), "{answer}");
+    workbook
+}
+
+fn objects(workbook: &Workbook, object_type: &str) -> String {
+    workbook.store.sheet_objects(0, object_type).unwrap()
+}
+
+fn edit_of(action: &str, object_type: &str, rest: &str) -> String {
+    format!(r#"{{"action":"{action}","sheetName":"Data","type":"{object_type}",{rest}}}"#)
+}
+
+#[test]
+fn edits_of_objects_are_undone_and_redone() {
+    let changed_rule = r#""id":"o","object":{"condition":{"formula":"=$A2>5"}}"#;
+    for (object_type, object, edit) in [
+        (
+            "note",
+            NOTE,
+            edit_of(
+                "setObject",
+                "note",
+                r#""object":{"cell":"C3","text":"New"}"#,
+            ),
+        ),
+        (
+            "note",
+            NOTE,
+            edit_of("setObject", "note", r#""id":"o","object":{"text":"New"}"#),
+        ),
+        ("note", NOTE, edit_of("removeObject", "note", r#""id":"o""#)),
+        ("link", LINK, edit_of("removeObject", "link", r#""id":"o""#)),
+        (
+            "link",
+            LINK,
+            r#"{"action":"clearCells","target":"Data!B2"}"#.to_owned(),
+        ),
+        (
+            "validationRule",
+            RULE,
+            edit_of("setObject", "validationRule", changed_rule),
+        ),
+        (
+            "validationRule",
+            RULE,
+            r#"{"action":"clearCells","target":"Data!B2","parts":["validationRules"]}"#.to_owned(),
+        ),
+        (
+            "merge",
+            r#"{"id":"o","area":"B2:C3"}"#,
+            edit_of("removeObject", "merge", r#""id":"o""#),
+        ),
+    ] {
+        let mut workbook = with(object_type, object);
+        let before = objects(&workbook, object_type);
+        make(&mut workbook, &edit);
+        let after = objects(&workbook, object_type);
+        assert_ne!(after, before, "{edit}");
+
+        for _ in 0..2 {
+            let undone = workbook.undo(&UndoOptions::default());
+            assert_eq!(undone.status, EditStatus::Changed, "{edit}: {undone:?}");
+            assert!(!undone.changed_objects.is_empty(), "{edit}");
+            assert_eq!(objects(&workbook, object_type), before, "{edit}");
+
+            let redone = workbook.redo(&UndoOptions::default());
+            assert_eq!(redone.status, EditStatus::Changed, "{edit}: {redone:?}");
+            assert_eq!(objects(&workbook, object_type), after, "{edit}");
+        }
+    }
+}
+
+/// Somebody closes a cell after the edit.
+#[test]
+fn an_undo_asks_the_locks_of_the_cells_that_it_gives_to_an_object() {
+    let clear = r#"{"action":"clearCells","target":"Data!B4","parts":["validationRules"]}"#;
+    let remove = edit_of("removeObject", "validationRule", r#""id":"o""#);
+    let change = edit_of(
+        "setObject",
+        "validationRule",
+        r#""id":"o","object":{"condition":{"formula":"=$A2>5"}}"#,
+    );
+
+    for (edit, closed, status) in [
+        (clear, "B4", EditStatus::Refused),
+        // The rule had this cell all the time.
+        (clear, "B5", EditStatus::Changed),
+        (remove.as_str(), "B5", EditStatus::Refused),
+        (change.as_str(), "B5", EditStatus::Refused),
+    ] {
+        let mut workbook = with("validationRule", RULE);
+        make(&mut workbook, edit);
+        let after = objects(&workbook, "validationRule");
+        protect(
+            &mut workbook,
+            &format!(r#"{{"id":"r","areas":["{closed}"]}}"#),
+        );
+
+        let undone = workbook.undo(&skipping());
+
+        assert_eq!(undone.status, status, "{edit} with {closed}: {undone:?}");
+        if status == EditStatus::Refused {
+            assert_eq!(codes(&undone), [ProblemCode::Protected], "{edit}");
+            assert_eq!(objects(&workbook, "validationRule"), after, "{edit}");
+        }
+    }
+}
+
+/// The object isn't part of the move that stands behind it in the step.
+#[test]
+fn an_object_beside_a_move_is_asked_for_itself() {
+    let edits = format!(
+        r#"{},{{"action":"insertCells","target":"Data!1:1"}}"#,
+        edit_of("removeObject", "link", r#""id":"o""#)
+    );
+    let mut workbook = with("link", LINK);
+    make(&mut workbook, &edits);
+    protect(&mut workbook, r#"{"id":"r","areas":["B3"]}"#);
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(codes(&undone), [ProblemCode::Protected]);
+    assert_eq!(objects(&workbook, "link"), "[]");
+}
+
+#[test]
+fn objects_that_only_followed_a_move_ask_nothing() {
+    let mut workbook = with("note", NOTE);
+    let before = objects(&workbook, "note");
+    write(&mut workbook, "Data!A1", "1");
+    make(
+        &mut workbook,
+        r#"{"action":"deleteCells","target":"Data!2:2"}"#,
+    );
+    assert_eq!(objects(&workbook, "note"), "[]");
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+    assert_eq!(objects(&workbook, "note"), before);
+}

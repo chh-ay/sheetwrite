@@ -6,7 +6,7 @@ use sheetwrite_document::{
     ObjectType, SpillHolder,
 };
 
-use super::undo_record::cell_at;
+use crate::cell_area::cell_at;
 use crate::eval::SpillHolderChange;
 use crate::store::CellStore;
 

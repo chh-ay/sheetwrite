@@ -258,9 +258,8 @@ impl CellStore {
             // Of one edit.
             keeps_spill_holders: _,
             spill_holder_changes: _,
-            bindings: _,    // `write_linked_names` below; the rest is among the objects
-            undo_record: _, // only open inside an edit
-            unsaved_before: _, // likewise
+            bindings: _, // `write_linked_names` below; the rest is among the objects
+            unsaved_before: _, // only open inside an edit
             // Rebuilt when needed.
             formula_results: _,
             text_users: _,

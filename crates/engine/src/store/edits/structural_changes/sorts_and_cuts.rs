@@ -1,15 +1,15 @@
 //! Rows in a new order, and cells that are cut and pasted.
 
-use sheetwrite_base::{Area, Axis, CellPos, Cut};
+use sheetwrite_base::{Area, Axis, Cut};
 use sheetwrite_document::{
     BlockParts, Change, ChangeRefusal, MadeBy, ObjectChanges, RowSort, SheetId,
 };
 
+use crate::cell_area::cell_at;
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::blocks::BLOCK_OK;
 use crate::store::edits::made_changes::no_memory;
-use crate::store::edits::undo_record::cell_at;
 use crate::store::CellStore;
 
 impl CellStore {
@@ -18,12 +18,7 @@ impl CellStore {
         sort: &RowSort,
         made_by: MadeBy,
     ) -> Result<Vec<Change>, ChangeRefusal> {
-        let any = Area::new(CellPos::A1, CellPos::A1).with_lines(sort.rows());
-        let areas: Vec<_> = sort
-            .columns()
-            .iter()
-            .map(|&columns| any.with_lines(columns))
-            .collect();
+        let areas = sort.areas();
         let mut undo = vec![Change::Permute(sort.reversed())];
         for &area in &areas {
             let sheet = self.sheet_with(sort.sheet_id(), area)?;
@@ -91,7 +86,7 @@ impl CellStore {
         let cells = self
             .scattered_before(sheet, places.collect(), BlockParts::Content)
             .map_err(no_memory)?;
-        Ok(Some(Change::ScatteredCells {
+        Ok(Some(Change::FollowedFormulas {
             sheet: sort.sheet_id().clone(),
             cells,
         }))

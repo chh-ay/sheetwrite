@@ -99,7 +99,9 @@ impl CellStore {
             | Change::ScatteredCells { .. }
             | Change::ClearCells(_)
             | Change::Styles { .. }
-            | Change::Document(_) => return Ok(Vec::new()),
+            | Change::Document(_)
+            | Change::FollowedFormulas { .. }
+            | Change::FollowedObjects(_) => return Ok(Vec::new()),
         };
 
         let mut contents = Vec::new();
@@ -198,7 +200,9 @@ impl CellStore {
                 | Change::CutToSheet { .. }
                 | Change::Permute(_)
                 | Change::Styles { .. }
-                | Change::Document(_) => continue,
+                | Change::Document(_)
+                | Change::FollowedFormulas { .. }
+                | Change::FollowedObjects(_) => continue,
             };
             if typed.is_empty() {
                 continue;

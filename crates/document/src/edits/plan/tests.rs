@@ -37,7 +37,7 @@ fn places_of(problem: &Problem) -> Vec<A1Reference> {
 type Reported = (ProblemCode, Option<u32>, String);
 
 fn problems(result: &EditResult) -> Vec<Reported> {
-    let list = result.problems.as_slice().iter();
+    let list = result.problems.iter();
     list.map(|problem| {
         let location = problem.location.as_ref().map(ToString::to_string);
         (
@@ -50,7 +50,7 @@ fn problems(result: &EditResult) -> Vec<Reported> {
 }
 
 fn written(result: &EditResult) -> Vec<String> {
-    let cells = result.effects.written_cells.as_slice().iter();
+    let cells = result.written_cells.iter();
     cells.map(ToString::to_string).collect()
 }
 
@@ -67,10 +67,6 @@ fn writes_rows_one_value_and_a_formula_that_follows_its_cells() {
     );
 
     assert_eq!(result.status, EditStatus::Changed);
-    assert_eq!(
-        (result.was_applied, result.is_saved),
-        (Some(true), Some(false))
-    );
     assert_eq!(result.local_revision, 8);
     assert_eq!(
         written(&result),
@@ -100,7 +96,6 @@ fn assert_refused(model: &Model, edit: &str, code: ProblemCode, location: &str) 
         let result = edited.apply_json(&format!("[{good},{edit}]"), &options);
 
         assert_eq!(result.status, EditStatus::Refused, "{edit}");
-        assert_eq!(result.was_applied, Some(false), "{edit}");
         assert_eq!(
             problems(&result),
             [(code, Some(1), location.to_owned())],
@@ -217,7 +212,6 @@ fn refuses_edits_that_there_is_no_room_for() {
         let result = edited.apply_json(&edits, &EditOptions::default());
 
         assert_eq!(result.status, EditStatus::Refused);
-        assert_eq!(result.was_applied, Some(false));
         assert!(written(&result).is_empty());
         assert_eq!(
             problems(&result),
@@ -269,7 +263,7 @@ fn a_protected_range_refuses_the_list_and_says_why() {
     assert_eq!(problems(&result), reported);
     assert_eq!(refused, model);
 
-    let problem = &result.problems.as_slice()[0];
+    let problem = &result.problems[0];
     let places: Vec<_> = places_of(problem).iter().map(ToString::to_string).collect();
     assert_eq!(places, ["Data!B2:C2", "Data!B4"]);
     assert_eq!(problem.count, Some(2));
@@ -300,7 +294,7 @@ fn a_protected_range_is_left_out_or_opened_by_its_permission() {
         problems(&partly),
         [(ProblemCode::Protected, Some(0), "Data!B2:C2".to_owned())]
     );
-    let mut left_out = partly.problems.as_slice().iter();
+    let mut left_out = partly.problems.iter();
     assert!(left_out.all(|problem| problem.severity == ProblemSeverity::Warning));
     assert_eq!(skipped.cells.len(), 9);
 
@@ -319,7 +313,7 @@ fn a_range_without_a_permission_is_closed_to_everyone() {
     let result = model.apply_json(edit, &with_permission("finance"));
     assert_eq!(result.status, EditStatus::Refused);
     assert_eq!(
-        result.problems.as_slice()[0].hint,
+        result.problems[0].hint,
         "Write outside Data!A1. The range has no permission, so nobody can change it."
     );
 }
@@ -335,7 +329,6 @@ fn an_edit_that_changes_nothing_says_so() {
         &EditOptions::default(),
     );
     assert_eq!(result.status, EditStatus::Unchanged);
-    assert_eq!(result.was_applied, Some(false));
     assert_eq!(
         problems(&result),
         [

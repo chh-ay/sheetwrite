@@ -1,9 +1,10 @@
 //! Where others wrote, on the sheets that a step applies to next.
 
-use sheetwrite_base::{Area, CellPos};
+use sheetwrite_base::{Area, CellPos, LineShift};
 
-use super::OthersLines;
+use crate::change::on_sheet;
 use crate::ids::SheetId;
+use crate::sheet_area::SheetArea;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OthersCells(pub(super) Vec<AreasOnSheet>);
@@ -37,7 +38,16 @@ impl OthersCells {
         own.flat_map(|(_, areas)| areas.iter())
     }
 
-    pub(super) fn add(&mut self, sheet: SheetId, area: Area) {
+    /// Sheet by sheet.
+    pub(crate) fn areas(&self) -> Vec<SheetArea> {
+        let on_sheets = self.sheets().flat_map(|sheet| {
+            let areas = self.on_sheet(sheet);
+            areas.map(|area| on_sheet(sheet, area))
+        });
+        on_sheets.collect()
+    }
+
+    pub(crate) fn add(&mut self, sheet: SheetId, area: Area) {
         if let Some((_, areas)) = self.0.iter_mut().find(|(own, _)| *own == sheet) {
             areas.insert(area);
             return;
@@ -46,12 +56,12 @@ impl OthersCells {
         self.0.push((sheet, SortedAreas(vec![vec![area]])));
     }
 
-    pub(super) fn follow_lines(&mut self, lines: &OthersLines) {
-        let Some((_, areas)) = self.0.iter_mut().find(|(own, _)| *own == lines.sheet) else {
+    pub(crate) fn follow_lines(&mut self, sheet: &SheetId, edits: &[LineShift]) {
+        let Some((_, areas)) = self.0.iter_mut().find(|(own, _)| own == sheet) else {
             return;
         };
 
-        for edit in &lines.edits {
+        for edit in edits {
             let before = std::mem::take(areas);
             for (_, after) in before.iter().flat_map(|area| edit.split(area)) {
                 areas.insert(after);

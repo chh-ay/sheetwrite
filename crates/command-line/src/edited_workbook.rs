@@ -5,12 +5,13 @@ use std::sync::LazyLock;
 
 use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal,
-    DocumentObject, EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit,
-    Formula, FormulaReference, FormulaReferences, LockState, NewIds, NoOrder, NoTyping,
-    ObjectChanges, ObjectId, ObjectKey, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook,
-    RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys,
-    Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
+    AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, CellInput, Change,
+    ChangeRefusal, CopiedCells, CopiedStyles, DocumentObject, EditOptions, EditableWorkbook,
+    EditedSheet, EditedWorkbook, FillRule, FinishedEdit, Formula, FormulaReference,
+    FormulaReferences, LockState, NewIds, NoOrder, NoTyping, ObjectChanges, ObjectId, ObjectKey,
+    ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer,
+    RuleValue, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell,
+    TypedCells, UndoList,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -240,6 +241,38 @@ impl EditedWorkbook for FileEdits<'_> {
         self.first_content(area).is_none()
     }
 
+    fn has_object(&self, _cells: &SheetArea, _object_type: ObjectType) -> bool {
+        false
+    }
+
+    fn add_styles(&self, _styles: &[Style]) -> Option<Vec<u32>> {
+        None
+    }
+
+    fn copied_cells(&self, _cells: &SheetArea, _is_values: bool) -> Option<CopiedCells> {
+        None
+    }
+
+    fn series_after(
+        &self,
+        _source: Area,
+        _copied: &CopiedCells,
+        _target: Area,
+        _rule: &FillRule,
+    ) -> Option<Vec<Option<CellInput<'static>>>> {
+        None
+    }
+
+    fn styles_after_paste(
+        &self,
+        _sheet_id: &SheetId,
+        _pasted: &StyleRuns,
+        _parts: CopiedStyles,
+        _keeps_locks: bool,
+    ) -> Option<StyleRuns> {
+        None
+    }
+
     fn formula_at<'t>(
         &self,
         _sheet_id: &SheetId,
@@ -285,8 +318,10 @@ impl EditableWorkbook for FileEdits<'_> {
                 | Change::CutToSheet { .. }
                 | Change::Permute { .. }
                 | Change::ScatteredCells { .. }
+                | Change::FollowedFormulas { .. }
                 | Change::Styles { .. }
-                | Change::Document(_) => return Err(ChangeRefusal::NotMadeHere),
+                | Change::Document(_)
+                | Change::FollowedObjects(_) => return Err(ChangeRefusal::NotMadeHere),
             };
             if let Some(sheet) = self.0.sheet_with_id_mut(&sheet_id) {
                 sheet.change(cells);

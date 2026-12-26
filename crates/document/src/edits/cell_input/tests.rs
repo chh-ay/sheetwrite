@@ -8,7 +8,7 @@ fn values(json: &str) -> Option<CellInputs> {
     let Edit::WriteCells { values, .. } = edits_from_json(&text).ok()?.pop()? else {
         return None;
     };
-    Some(values)
+    values
 }
 
 fn one(json: &str) -> Option<CellInput<'static>> {

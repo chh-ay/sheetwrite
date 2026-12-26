@@ -10,10 +10,6 @@ publish = false
 [lib]
 name = "sheetwrite_document"
 
-[features]
-# `AllowedChange::confirmed`, which asks no lock. Only the engine's tests turn it on.
-confirmed-changes = []
-
 [dependencies]
 # Positions, cell kinds, cell errors and conversions, in every module.
 sheetwrite-base = { path = "../base" }

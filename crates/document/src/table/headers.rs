@@ -6,11 +6,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sheetwrite_base::{name_key, NameKey};
 
-use super::series::next_in_series;
 use super::{Table, TableColumn, TableColumns};
 use crate::column_id::ColumnId;
 use crate::record::checked_text;
 use crate::text_rules::is_within;
+use crate::text_series::next_in_series;
 
 /// Excel cuts a longer text off.
 const HEADER_UNITS_MAX: usize = 255;

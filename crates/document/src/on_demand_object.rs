@@ -7,6 +7,7 @@
 
 use std::fmt;
 
+use crate::anchor::Anchor;
 use crate::areas::Areas;
 use crate::formula::FormulaChange;
 use crate::ids::{ObjectId, ObjectScope};
@@ -43,6 +44,7 @@ trait OnDemand {
     ) -> AfterMove<BoxedOnDemandObject>;
     fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<BoxedOnDemandObject>;
     fn rule_areas(&self) -> Option<&Areas>;
+    fn anchor(&self) -> Option<&Anchor>;
     fn with_formulas(
         &self,
         areas: Option<Areas>,
@@ -185,6 +187,12 @@ macro_rules! on_demand_objects {
                 }
             }
 
+            fn anchor(&self) -> Option<&Anchor> {
+                match self {
+                    $(Self::$variant(object) => object.anchor()),*
+                }
+            }
+
             fn with_formulas(
                 &self,
                 areas: Option<Areas>,
@@ -308,6 +316,10 @@ impl BoxedOnDemandObject {
 
     pub(crate) fn rule_areas(&self) -> Option<&Areas> {
         self.0.rule_areas()
+    }
+
+    pub(crate) fn anchor(&self) -> Option<&Anchor> {
+        self.0.anchor()
     }
 
     pub(crate) fn with_formulas(
