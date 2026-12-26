@@ -61,12 +61,15 @@ impl Invocation {
 const PARAMETER_LIMIT: usize = 253;
 const CALL_DEPTH_LIMIT: usize = 64;
 /// Evaluation levels through all nested helpers and calls: 226 calls of a one-parameter recursion.
-/// Excel goes 5,460 calls deep; here the host's stack is the limit, and the bodies that use the
-/// most stack per level need 53% of Node's and Chromium's at this many levels.
+/// Excel goes 5,460 calls deep; here the host's stack is the limit. Of 54 bodies that nest one
+/// function eight times, SUMPRODUCT needs the most at this many levels, 88% of Node's.
 const LAMBDA_LEVEL_LIMIT: usize = 2048;
 /// What a helper or call counts for itself: its own frames take about as much stack as four
 /// expression levels.
 const ENTRY_LEVELS: usize = 4;
+/// What an array inside a call counts beyond its own level: its frames take more stack than those
+/// of one value.
+const ARRAY_LEVELS: usize = 1;
 /// Calls nested inside one another are bounded by [`LAMBDA_LEVEL_LIMIT`] and the stack, not by the
 /// levels of one expression.
 const BODY_DEPTH: usize = 1;
@@ -295,6 +298,20 @@ impl CallFrame {
         if self.nesting == 0 {
             self.work.set(0);
             self.work_at_too_deep.set(0);
+        }
+    }
+
+    /// Counts an array that is being calculated inside a call. [`Self::exit_array`] takes it back;
+    /// the calls in progress are the same then.
+    pub(in crate::eval) const fn enter_array(&mut self) {
+        if self.nesting > 0 {
+            self.levels += ARRAY_LEVELS;
+        }
+    }
+
+    pub(in crate::eval) const fn exit_array(&mut self) {
+        if self.nesting > 0 {
+            self.levels -= ARRAY_LEVELS;
         }
     }
 
