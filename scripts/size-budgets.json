@@ -1,9 +1,9 @@
 {
-  "reason": "The sizes CI measured on develop at 4cbe5f0f3, plus the headroom of 8,192 B until 0.9.0. It was 4,096 B: more of the engine moves to Rust, and an engine that stops after a mistake of ours will say why, which alone needs about 4,000 B.",
+  "reason": "The sizes CI measured on develop at 4cbe5f0f3, plus the headroom of 8,192 B until 0.9.0. It was 4,096 B: more of the engine moves to Rust, and an engine that stops after a mistake of ours will say why, which alone needs about 4,000 B. The engine's first file has 14,290 B more since #2353: the one search for loops through spills, and what makes them end.",
   "engine": {
-    "firstLoadBrotliBytes": 686571,
+    "firstLoadBrotliBytes": 700861,
     "modules": {
-      "primary": 667758,
+      "primary": 682048,
       "stats": 34566,
       "finance": 29688,
       "engineering": 23840,

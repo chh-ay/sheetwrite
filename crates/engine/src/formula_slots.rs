@@ -1041,8 +1041,7 @@ impl FormulaResults {
         }
     }
 
-    /// A result waiting to be written. The list is short, so a linear search
-    /// finds it.
+    /// The result of `id` that waits to be written.
     #[inline]
     pub(crate) fn pulled(&self, id: FormulaId) -> Option<&EvalResult> {
         if !self.pulled_bits.contains(id) {

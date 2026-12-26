@@ -185,6 +185,7 @@ pub(super) fn is_in_open_loop(key: AbsCellKey) -> bool {
             .is_some_and(|edges| edges.pending.contains(&key))
     })
 }
+
 /// Sets the formula that is swept once more, and returns the one before.
 fn replace_swept(key: Option<AbsCellKey>) -> Option<AbsCellKey> {
     BACK_EDGES.with(|slot| {
