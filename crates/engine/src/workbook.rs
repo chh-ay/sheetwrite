@@ -162,8 +162,7 @@ impl Workbook {
 
         let mut made = None;
         let answer = then(OpenWorkbook::new(
-            &mut self.store,
-            whole(&self.new_ids),
+            self.store.changes_in_steps(whole(&self.new_ids)),
             &self.permissions,
             &self.new_ids,
             &read_typing,

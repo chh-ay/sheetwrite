@@ -164,6 +164,7 @@ impl EditedObject {
                     .and_then(|before| closed_range_problem(before, workbook, given));
                 closed.into_iter().collect()
             }
+
             (LocksOfObject::Unknown, _) => vec![Problem::new(
                 ProblemCode::EditNotSupported,
                 "Objects of this type can't be edited here yet.",

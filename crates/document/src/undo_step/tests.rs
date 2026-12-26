@@ -48,9 +48,9 @@ fn an_undo_gives_up_only_the_fields_that_somebody_else_changed() {
         })
     };
     let mine = patch(r#"{"text":"Old","shown":true}"#);
-    let left_of = |theirs: &str| {
+    let left_of = |fields: &str| {
         let mut step = UndoStep::new(Undo::new(vec![change(mine.clone())]), 1);
-        let theirs = OthersChange::of(&change(patch(theirs)));
+        let theirs = OthersChange::of(&change(patch(fields)));
         step.go_past(theirs, &A1Text).unwrap();
         step
     };

@@ -19,7 +19,7 @@ use crate::cell_area::area_between;
 use crate::convert::u32_from_usize;
 use crate::formula_rewrite::translate_formula;
 use crate::sheet_handle::SheetHandle;
-use crate::store::edits::changes_in_steps::{ChangesInSteps, WholeEdit};
+use crate::store::edits::changes_in_steps::ChangesInSteps;
 use crate::store::edits::made_changes::MadeChanges;
 use crate::store::edits::room::rect_of;
 use crate::store::edits::typing::ReadTyping;
@@ -50,15 +50,14 @@ impl<'s> OpenWorkbook<'s> {
     /// `made` is written when the edit is finished, and stays as it is when nothing
     /// was changed.
     pub(crate) fn new(
-        store: &'s mut CellStore,
-        whole: WholeEdit<'s>,
+        steps: ChangesInSteps<'s>,
         permissions: &'s Permissions,
         new_ids: &'s NewIds,
         read_typing: &'s ReadTyping<'s>,
         made: &'s mut Option<MadeEdit>,
     ) -> Self {
         Self {
-            steps: RefCell::new(store.changes_in_steps(whole)),
+            steps: RefCell::new(steps),
             permissions,
             new_ids,
             read_typing,
