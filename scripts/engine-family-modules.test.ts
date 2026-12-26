@@ -7,6 +7,7 @@ import {
   assertOwnData,
   familyData,
   familyModule,
+  shortenSplitNames,
   withoutRestoreChecks,
 } from "./engine-family-modules.js";
 
@@ -51,6 +52,41 @@ function assembled(text: string): Uint8Array {
     rmSync(directory, { recursive: true, force: true });
   }
 }
+
+describe("shortenSplitNames", () => {
+  /** An engine whose only function gives `value`, and a family that calls it. */
+  const build = (value: number) => {
+    const { primary, families } = shortenSplitNames(
+      assembled(
+        `(module (table (export "%table") 1 funcref) (func (export "%f") (result i32) (i32.const ${value})))`,
+      ),
+      new Map([
+        [
+          "math",
+          assembled(
+            `(module (import "primary" "%table" (table 1 funcref)) (import "primary" "%f" (func $f (result i32))) (func (export "call") (result i32) (call $f)))`,
+          ),
+        ],
+      ]),
+      "%",
+      "primary",
+    );
+    return { primary, family: families.get("math")! };
+  };
+  const call = (primary: Uint8Array, family: Uint8Array) => {
+    const engine = new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(primary)));
+    const joined = new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(family)), {
+      primary: engine.exports,
+    });
+    return (joined.exports.call as () => number)();
+  };
+
+  it("lets a family join only the engine of its own build, also where another one would fit", () => {
+    const [one, two] = [build(1), build(2)];
+    expect(call(one.primary, one.family)).toBe(1);
+    expect(() => call(two.primary, one.family)).toThrow(WebAssembly.LinkError);
+  });
+});
 
 describe("familyData", () => {
   const TABLE = 1_024;
