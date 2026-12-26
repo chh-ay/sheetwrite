@@ -17,12 +17,9 @@ use crate::cells::{
 };
 use crate::clock::ChosenClock;
 use crate::eval::date::SharedTime;
-use crate::eval::{IterationLimits, RandomSource, SpillHolderChange};
+use crate::eval::{RandomSource, SpillHolderChange};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, SavedFormula};
 use crate::graph::{DirtyRect, FormulaGraph};
-use crate::memory::{
-    StoreMemoryStats, SHEET_INDEXES_METADATA, STRING_INDEX, STRING_POOL_SPANS, STRING_POOL_UTF8,
-};
 use crate::sheet::{formula_error_at, SheetData};
 use crate::sheet_handle::SheetHandle;
 use crate::sorting::sort_by_key96;
@@ -263,10 +260,6 @@ impl CellStore {
             },
             stats.dirty_bytes as f64,
         ]
-    }
-
-    pub fn memory_stats(&self) -> Vec<f64> {
-        self.store_memory_stats().encode()
     }
 
     pub fn formula_matrix_resource_stats(&self) -> Vec<f64> {
@@ -1219,66 +1212,6 @@ impl CellStore {
             WriteMode::RangeEdit { .. } => {}
         }
         true
-    }
-
-    fn store_memory_stats(&self) -> StoreMemoryStats {
-        let mut stats = StoreMemoryStats::default();
-        for sheet in &self.sheets {
-            sheet.add_memory_stats(&mut stats);
-        }
-
-        let (utf8, spans) = self.strings.memory_stats();
-        stats.owner_mut(STRING_POOL_UTF8).add(utf8);
-        stats.owner_mut(STRING_POOL_SPANS).add(spans);
-
-        stats
-            .owner_mut(STRING_INDEX)
-            .add(self.strings.index_memory_stats());
-        self.formula_slots.add_memory_stats(&mut stats);
-        if let Some(changes) = &self.recalculation {
-            let (used, retained) = changes.bytes();
-            stats
-                .owner_mut(crate::memory::FORMULAS)
-                .add_payload(used, retained);
-        }
-        if let Some(results) = &self.formula_results {
-            let bytes = size_of::<FormulaResults>();
-            stats
-                .owner_mut(crate::memory::FORMULAS)
-                .add_payload(bytes, bytes);
-            results.add_memory_stats(&mut stats);
-        }
-        if let Some(patterns) = self.regex_patterns.take() {
-            patterns.add_memory_stats(stats.owner_mut(crate::memory::FORMULAS));
-            self.regex_patterns.set(Some(patterns));
-        }
-
-        self.graph.add_memory_stats(&mut stats);
-        self.conditional_rules.add_memory_stats(&mut stats);
-        if let Some(pivots) = &self.pivots {
-            let bytes = pivots.retained_bytes();
-            stats
-                .owner_mut(SHEET_INDEXES_METADATA)
-                .add_payload(bytes, bytes);
-        }
-        let bytes: usize = self
-            .stored_table_list()
-            .iter()
-            .map(stored_tables::StoredTable::retained_bytes)
-            .sum();
-        stats
-            .owner_mut(SHEET_INDEXES_METADATA)
-            .add_payload(bytes, bytes);
-
-        let metadata = stats.owner_mut(SHEET_INDEXES_METADATA);
-        metadata.add_payload(size_of::<Self>(), size_of::<Self>());
-        if self.circular.is_iterating() {
-            metadata.add_payload(size_of::<IterationLimits>(), size_of::<IterationLimits>());
-        }
-        metadata.add_vec::<SheetData>(self.sheets.len(), self.sheets.capacity());
-        self.tabs.add_memory_stats(metadata);
-        self.add_defined_name_memory(metadata);
-        stats
     }
 
     #[cfg(test)]

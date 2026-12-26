@@ -15,7 +15,6 @@ use crate::calc::SHEET_ROWS;
 use crate::cells::CellStorage;
 use crate::convert::usize_from_u32;
 use crate::graph::{DirtyRect, SheetFormulas};
-use crate::memory::{StoreMemoryStats, SPILL_OWNERS, SPILL_RANGES};
 use crate::transfer::Writer;
 use crate::transfer::{Reader, TransferResult};
 use crate::types::{CellKey, FormulaError, KIND_EMPTY};
@@ -1064,23 +1063,6 @@ impl SpillState {
             owners.drop_vacant_runs();
         } else {
             // No spill owns a cell run: nothing to release.
-        }
-    }
-
-    pub(crate) fn add_memory_stats(&self, stats: &mut StoreMemoryStats) {
-        let ranges = stats.owner_mut(SPILL_RANGES);
-        ranges.add_hash_table::<CellKey, SpillRange>(self.ranges.len(), self.ranges.capacity());
-        ranges.add_hash_table::<CellKey, SpillRange>(
-            self.incomplete.len(),
-            self.incomplete.capacity(),
-        );
-        if let Some(runs) = self.owners.as_deref() {
-            let owners = stats.owner_mut(SPILL_OWNERS);
-            owners.add_vec::<OwnerRuns>(1, 1);
-            owners.add_vec::<ColumnRuns>(runs.columns.len(), runs.columns.capacity());
-            for spill_column in &runs.columns {
-                owners.add_vec::<OwnedRun>(spill_column.runs.len(), spill_column.runs.capacity());
-            }
         }
     }
 

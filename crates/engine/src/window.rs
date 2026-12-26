@@ -15,7 +15,6 @@ use crate::calc::{relative_reach, translate_relative_refs, Ast, Func, SHEET_COLS
 use crate::cells::{
     payload_num, payload_str_id, values_changed, values_revision, DenseColumn, StyledCell,
 };
-use crate::memory::{MemoryOwnerStats, StoreMemoryStats, SHEET_INDEXES_METADATA};
 use crate::query::find::TextNeedle;
 use crate::sheet::{formula_error_kind, formula_error_with_entry, SheetData};
 use crate::store::CellStore;
@@ -401,18 +400,6 @@ impl ConditionalRules {
             .flatten()
             .any(|rule| reads_formula(&rule.pred))
     }
-
-    pub(crate) fn add_memory_stats(&self, stats: &mut StoreMemoryStats) {
-        let metadata = stats.owner_mut(SHEET_INDEXES_METADATA);
-        metadata
-            .add_hash_table::<usize, Vec<CondRule>>(self.by_sheet.len(), self.by_sheet.capacity());
-        for rules in self.by_sheet.values() {
-            metadata.add_vec::<CondRule>(rules.len(), rules.capacity());
-            for rule in rules {
-                add_pred_memory(metadata, &rule.pred);
-            }
-        }
-    }
 }
 
 /// Whether `pred` reads a formula.
@@ -430,30 +417,6 @@ fn reads_formula(pred: &CondPred) -> bool {
         | CondPred::Top { .. }
         | CondPred::Average { .. }
         | CondPred::Duplicate { .. } => false,
-    }
-}
-
-/// Counts what `pred` holds beyond the rule itself.
-fn add_pred_memory(metadata: &mut MemoryOwnerStats, pred: &CondPred) {
-    match pred {
-        CondPred::EqStr(text) | CondPred::Contains { needle: text, .. } => {
-            metadata.add_payload(text.len(), text.capacity());
-        }
-        CondPred::Scale(points) => metadata.add_vec::<Threshold>(points.len(), points.capacity()),
-        CondPred::Areas(rule) => {
-            let rule_bytes = size_of::<AreaRule>();
-            metadata.add_payload(rule_bytes, rule_bytes);
-            metadata.add_vec::<[u32; 4]>(rule.areas.len(), rule.areas.len());
-            add_pred_memory(metadata, &rule.pred);
-        }
-        CondPred::GtNum(_)
-        | CondPred::LtNum(_)
-        | CondPred::EqNum(_)
-        | CondPred::EqEmpty
-        | CondPred::Formula(_)
-        | CondPred::Top { .. }
-        | CondPred::Average { .. }
-        | CondPred::Duplicate { .. } => {}
     }
 }
 

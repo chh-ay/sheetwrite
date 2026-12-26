@@ -6,9 +6,9 @@ use crate::cells::{
     checked_dense_cell_count, encode_num, payload_is_str, DEFAULT_MAX_PAGED_DIRTY_CELLS,
     MAX_DENSE_CELLS,
 };
-use crate::memory::{StoreMemoryStats, SPILL_OWNERS};
 use crate::sheet_handle::SheetHandle;
 
+pub(crate) mod live_bytes;
 pub(crate) mod support;
 use support::*;
 
