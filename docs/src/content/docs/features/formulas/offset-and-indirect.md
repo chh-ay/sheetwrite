@@ -71,6 +71,18 @@ grid.applyTransaction({
 
 Both functions return references, so they can feed reference-taking functions such as `ROW`, `AREAS`, `SUM` and `FORMULATEXT`; multi-cell formula results spill. A dependency cycle that appears only while they calculate shows 0, as in Excel, unless [iterative calculation](/docs/features/formulas/iterative-calculation/) is on. Existing range and spill limits apply, and reading beyond the loaded sheet returns `#REF!`.
 
+### Several places at once
+
+An array as an offset or as the text gives a list of references, one for each element, as in Excel. `TAKE`, `DROP` and `TRIMRANGE` with an array of counts do the same. What a function makes of the list depends on what it takes:
+
+| With 4, 6, 4 and 8 in `A1:A4` | Result | Why |
+| --- | --- | --- |
+| `=SUBTOTAL(9,OFFSET(A1,{0;1;2},0))` | 4, 6, 4 | A function that takes a reference, such as `SUBTOTAL`, `COUNTIF`, `ROW` or `N`, runs once for each |
+| `=SUM(OFFSET(A1,{0;1},0,2,1))` | 10 | `SUM` and other functions that add up read the first cell of each: `A1` and `A2` |
+| `=OFFSET(A1,{0;1},0)` | `#VALUE!`, `#VALUE!` | A cell, a calculation and most other functions can't use a reference inside an array |
+
+To add up all cells of each reference, use `=SUM(SUBTOTAL(9,OFFSET(A1,{0;1},0,2,1)))`.
+
 Fill, copy and structural edits rewrite ordinary reference arguments to `OFFSET`. They do not rewrite text inside `INDIRECT`: `"A1"` remains `"A1"` after a row insertion.
 
 

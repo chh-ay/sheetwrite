@@ -154,6 +154,27 @@ fn an_entry_can_be_picked_out_of_a_list() {
     );
 }
 
+/// Each reference of a list is a read, whichever formula was entered first.
+#[test]
+fn a_list_sees_the_cells_that_a_spill_fills_later() {
+    let spill = (0, 0, "=SEQUENCE(D1)");
+    let total = (0, 2, "=SUM(SUBTOTAL(9,OFFSET(A1,{0;1},0,2,1)))");
+    for formulas in [[spill, total], [total, spill]] {
+        let (mut store, report) = data_workbook(4, 4);
+        store.set_number(report, 0, 3, 2.0, 0);
+        for (row, column, formula) in formulas {
+            store.set_formula(report, row, column, formula, 0);
+        }
+        store.commit_sources();
+
+        for (count, expected) in [(2.0, "5"), (1.0, "1"), (3.0, "8")] {
+            store.set_number(report, 0, 3, count, 0);
+            store.commit_sources();
+            assert_eq!(shown(&store, report, 0, 2), expected, "{count} rows");
+        }
+    }
+}
+
 /// Excel takes a list as long as a column.
 #[test]
 fn a_list_can_be_as_long_as_a_column() {
