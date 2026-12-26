@@ -7,8 +7,7 @@
 //! inclusive row runs, so the cost follows the number of hidden ranges, not
 //! the number of rows. A sheet without hidden rows holds one null pointer.
 
-use crate::transfer::Writer;
-use crate::transfer::{Reader, TransferResult};
+use crate::transfer::{Reader, TransferResult, Writer};
 
 /// Inclusive data rows `start..=end`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
