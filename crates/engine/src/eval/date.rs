@@ -274,17 +274,19 @@ impl CodeMarks {
 
     fn count_units(&mut self, code: &[u8]) {
         let mut largest = 0;
-        for DatePart { unit, letters } in DateParts::of(code) {
+        let (mut has_minutes, mut has_seconds) = (false, false);
+        for DatePart { unit, .. } in DateParts::of(code) {
             let Some(seconds) = unit.seconds() else {
                 continue;
             };
 
             if matches!(unit, DateUnit::Elapsed(_)) {
-                self.is_refused |= seconds < SECONDS_PER_HOUR
-                    && DateParts::of(&code[..letters.start - 1])
-                        .any(|before| before.unit.seconds() == Some(seconds));
+                self.is_refused |=
+                    (seconds == SECONDS_PER_MINUTE && has_minutes) || (seconds == 1 && has_seconds);
                 self.counted = Some(largest);
             }
+            has_minutes |= seconds == SECONDS_PER_MINUTE;
+            has_seconds |= seconds == 1;
             // Before the bracket, `m` and `mm` don't count.
             if self.counted.is_some() || unit != DateUnit::Minute {
                 largest = largest.max(seconds);

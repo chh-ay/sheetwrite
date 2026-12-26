@@ -1,16 +1,21 @@
 //! Which section of a format code shows a number.
 
-use sheetwrite_base::format_code::{code_bytes, sections, starts_with_general, MAX_SECTIONS};
+use sheetwrite_base::format_code::{
+    brackets, sections, starts_with_general, Piece, Pieces, MAX_SECTIONS,
+};
 
-use super::has_text_placeholder;
+use super::{color_number, has_text_placeholder};
 
 /// How a code shows one number.
 pub(super) enum Choice<'a> {
     /// A section and the value it shows.
     Section(&'a str, f64),
-    /// As General would: the Text format, `@` alone, a number that misses the
-    /// condition of the only section, and a section of a condition alone.
+    /// As General would: the Text format, `@` alone, and a number that misses the
+    /// condition of the only section.
     General,
+    /// As General would, in the color of this section, which is only a condition and colors.
+    /// Excel 16.0.20625 shows 7 with `[>5][Red]` as 7, and with `-[>5]` as `-`.
+    GeneralIn(&'a str),
     /// `#VALUE!`: no section takes the number.
     Nothing,
 }
@@ -36,19 +41,29 @@ pub(super) fn section_for(number: f64, code: &str) -> Choice<'_> {
         None
     };
 
-    let is_condition_alone = |part: &str| {
-        part.find(']') == part.len().checked_sub(1) && section_condition(part).is_some()
-    };
-    if matches!(conditional, Some(Choice::Section(part, _)) if is_condition_alone(part)) {
-        return Choice::General;
+    match conditional {
+        Some(Choice::Section(part, _)) if is_condition_alone(part) => Choice::GeneralIn(part),
+        Some(choice) => choice,
+        None => match (parts.len(), number) {
+            (1, _) => Choice::Section(parts[0], number),
+            (_, value) if value < 0.0 => Choice::Section(parts[1], number.abs()),
+            (2.., value) if value == 0.0 && parts.len() >= 3 => Choice::Section(parts[2], number),
+            _ => Choice::Section(parts[0], number),
+        },
     }
+}
 
-    conditional.unwrap_or_else(|| match (parts.len(), number) {
-        (1, _) => Choice::Section(parts[0], number),
-        (_, value) if value < 0.0 => Choice::Section(parts[1], number.abs()),
-        (2.., value) if value == 0.0 && parts.len() >= 3 => Choice::Section(parts[2], number),
-        _ => Choice::Section(parts[0], number),
-    })
+/// Whether the section has nothing but its condition and colors. A language, as in `[$-409][>5]`,
+/// is more: Excel shows an empty text then.
+fn is_condition_alone(part: &str) -> bool {
+    section_condition(part).is_some()
+        && Pieces::of(part.as_bytes()).all(|(_, piece)| {
+            let Piece::Bracket(range) = piece else {
+                return false;
+            };
+            let inside = &part[range];
+            Condition::parse(inside).is_some() || color_number(inside).is_some()
+        })
 }
 
 /// What a code with a condition, such as `[>=100]`, chooses for `number`;
@@ -98,12 +113,15 @@ fn conditional_section<'a>(parts: &[&'a str], number: f64, skips_text: bool) -> 
     }
 
     let Some(part) = second_part else {
-        // A code of digits falls back to General, and a code of General itself does not.
-        return Some(if skips_text || is_only_general {
-            Choice::Nothing
-        } else {
-            Choice::General
-        });
+        // A code of digits falls back to General. A code of General itself does not, and neither does
+        // a condition alone.
+        return Some(
+            if skips_text || is_only_general || is_condition_alone(first_part) {
+                Choice::Nothing
+            } else {
+                Choice::General
+            },
+        );
     };
     let shows_magnitude =
         third_part.is_some() || first.is_some_and(Condition::parts_at_zero_or_below);
@@ -116,7 +134,9 @@ fn conditional_section<'a>(parts: &[&'a str], number: f64, skips_text: bool) -> 
 }
 
 fn shows_general(part: &str) -> bool {
-    code_bytes(part.as_bytes()).any(|(at, _)| part.get(at..).is_some_and(starts_with_general))
+    Pieces::of(part.as_bytes()).any(|(start, piece)| {
+        matches!(piece, Piece::Character(b'G' | b'g')) && starts_with_general(&part[start..])
+    })
 }
 
 /// A comparison in a section's brackets, such as `[<=100]`.
@@ -194,14 +214,5 @@ impl Condition {
 /// The first condition among the brackets of `section`; colors and other
 /// brackets are skipped.
 fn section_condition(section: &str) -> Option<Condition> {
-    let mut rest = section;
-    loop {
-        let (open, _) = code_bytes(rest.as_bytes()).find(|&(_, byte)| byte == b'[')?;
-        let inside = &rest[open + 1..];
-        let close = inside.find(']')?;
-        if let Some(condition) = Condition::parse(&inside[..close]) {
-            return Some(condition);
-        }
-        rest = &inside[close + 1..];
-    }
+    brackets(section).find_map(Condition::parse)
 }
