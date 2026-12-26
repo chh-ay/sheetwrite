@@ -192,6 +192,9 @@ impl CellStore {
     /// Everything that follows the document, given what undoes the change.
     pub(super) fn document_changed(&mut self, undo: &DocumentChanges) {
         self.objects_changed(&undo.objects);
+        if !undo.workbook.is_empty() {
+            self.read_calculation_settings();
+        }
 
         let mut sheets: Vec<_> = undo
             .settings
@@ -408,6 +411,7 @@ impl CellStore {
     /// For a file that is opened, once its sheets are there.
     pub(crate) fn load_workbook_settings(&mut self, settings: WorkbookSettings) {
         self.objects.document.set_workbook_settings(settings);
+        self.read_calculation_settings();
     }
 
     /// Changes objects and settings together, or none of them. Returns what undoes it.

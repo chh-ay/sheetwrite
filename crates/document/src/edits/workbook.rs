@@ -27,6 +27,7 @@ use crate::style::{Font, Style};
 use crate::style_runs::StyleRuns;
 use crate::table::Table;
 use crate::tabs::Tabs;
+use crate::workbook_settings::CalculationSettings;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditedSheet {
@@ -211,6 +212,8 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     fn new_sheet_id(&self) -> SheetId;
 
     fn frozen_panes(&self, sheet_id: &SheetId) -> FrozenPanes;
+
+    fn calculation(&self) -> CalculationSettings;
 
     /// Of the workbook's plain style. Widths of columns count in its digits.
     fn plain_font(&self) -> Font;

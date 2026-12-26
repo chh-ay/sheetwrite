@@ -12,7 +12,7 @@ mod written_metadata;
 use std::fmt;
 use std::io::Write;
 
-use sheetwrite_document::WorkbookSettings;
+use sheetwrite_document::{CalculationSettings, WorkbookSettings};
 
 use self::check::check_workbook;
 use self::linked_workbooks::write_linked_workbook;
@@ -276,7 +276,10 @@ fn workbook_xml<W: Write>(
     if workbook.date_system == DateSystem::From1904 {
         root.child("workbookPr").attribute("date1904", true);
     }
-    let WorkbookSettings { protection } = &workbook.settings;
+    let WorkbookSettings {
+        protection,
+        calculation,
+    } = &workbook.settings;
     if let Some(own) = protection {
         write_workbook_protection(&mut root, own);
     }
@@ -320,10 +323,15 @@ fn workbook_xml<W: Write>(
         names.piece(&pieces.names);
     }
 
-    if workbook.recalculates_on_open || !pieces.calculation.is_empty() {
+    // What a new workbook has in Excel is left out, as Excel does.
+    let own = Some(calculation).filter(|own| **own != CalculationSettings::default());
+    if workbook.recalculates_on_open || own.is_some() || !pieces.calculation.is_empty() {
         let on_open = workbook.recalculates_on_open.then_some(true);
         root.child("calcPr")
             .optional_attribute("fullCalcOnLoad", on_open)
+            .optional_attribute("iterate", own.map(|its| its.iterates))
+            .optional_attribute("iterateCount", own.map(|its| its.iterations_max.get()))
+            .optional_attribute("iterateDelta", own.map(|its| its.change_max.get()))
             .attribute_piece(&pieces.calculation);
     }
     root.piece(&pieces.after_calculation);

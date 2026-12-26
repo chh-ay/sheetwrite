@@ -7,6 +7,9 @@ use crate::eval::IterationLimits;
 use crate::formula_slots::{FormulaBits, FormulaId};
 use crate::transfer::{Reader, TransferResult, Writer};
 use crate::types::AbsCellKey;
+use sheetwrite_document::{
+    CalculationSettings, DocumentChanges, IterationCount, LargestChange, MadeBy, WorkbookChange,
+};
 
 #[derive(Default)]
 pub(crate) struct Circular {
@@ -242,12 +245,38 @@ impl CellStore {
         max_iterations: u32,
         max_change: f64,
     ) -> bool {
-        let Some(limits) = IterationLimits::new(max_iterations, max_change) else {
+        let (Some(iterations_max), Some(change_max)) = (
+            IterationCount::new(max_iterations),
+            LargestChange::new(max_change),
+        ) else {
             return false;
         };
+        let settings = CalculationSettings {
+            iterates: enabled,
+            iterations_max,
+            change_max,
+        };
+        let changes = DocumentChanges {
+            workbook: vec![WorkbookChange::Calculation(settings)],
+            ..DocumentChanges::default()
+        };
 
-        if !self.circular.set_limits(enabled.then_some(limits)) {
-            return true;
+        let changed = self.change_document(changes, MadeBy::Peer);
+        if changed.is_ok_and(|undo| !undo.workbook.is_empty()) {
+            self.keeping_circular_values(Self::recompute_all_sheets);
+        }
+        true
+    }
+
+    /// The document has them. The next calculation runs with them.
+    pub(super) fn read_calculation_settings(&mut self) {
+        let settings = self.document().workbook_settings().calculation;
+        let limits = IterationLimits::new(settings.iterations_max.get(), settings.change_max.get());
+        if !self
+            .circular
+            .set_limits(limits.filter(|_| settings.iterates))
+        {
+            return;
         }
 
         // Which formulas sit on a circular reference is known only to a
@@ -255,8 +284,6 @@ impl CellStore {
         for sheet in &mut self.sheets {
             sheet.formulas.mark_all_dirty();
         }
-        self.keeping_circular_values(Self::recompute_all_sheets);
-        true
     }
 
     pub fn circular_references(&mut self) -> Vec<u32> {

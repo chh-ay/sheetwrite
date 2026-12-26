@@ -13,6 +13,7 @@ use crate::problem::Problem;
 use crate::sheet_protection::SheetAction;
 use crate::sheet_settings::SettingsChange;
 use crate::tabs::{Tab, TabChange};
+use crate::workbook_settings::{CalculationSettings, WorkbookChange};
 
 impl AllowedChange {
     /// Locked cells are closed for their content and their format. Heights, widths, hidden
@@ -94,6 +95,14 @@ impl AllowedChange {
             tabs: changes,
             ..DocumentChanges::default()
         })))
+    }
+
+    /// As in Excel, no protection closes it.
+    pub(in crate::edits) fn calculation(settings: CalculationSettings) -> Self {
+        Self::of_this_person(Change::Document(DocumentChanges {
+            workbook: vec![WorkbookChange::Calculation(settings)],
+            ..DocumentChanges::default()
+        }))
     }
 
     /// Nothing on it can be closed yet.

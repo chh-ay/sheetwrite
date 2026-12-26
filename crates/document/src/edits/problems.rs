@@ -270,7 +270,7 @@ pub(super) fn beside_others(
             name_of(sheet_id)?
         ),
         BesideOthers::KeepsWorkbook => {
-            "Somebody else has changed the protection of the workbook since. It stays as it is."
+            "Somebody else has changed settings of the workbook since. Those stay as they are."
                 .to_owned()
         }
         BesideOthers::GivesUpName { sheet_id, earlier } => {

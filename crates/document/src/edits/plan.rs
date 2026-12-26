@@ -179,6 +179,10 @@ impl Planner<'_> {
                 name,
                 settings,
             } => self.update_sheet(&sheet_name, name.as_deref(), settings),
+            Edit::UpdateWorkbookSettings(settings) => {
+                self.update_workbook(settings);
+                Ok(())
+            }
             Edit::CopyCells {
                 source,
                 target,
@@ -211,7 +215,6 @@ impl Planner<'_> {
                 keys,
                 has_header_row,
             } => self.sort_rows(&target, &keys, has_header_row == Some(true)),
-            Edit::NotSupported(action) => Err(not_possible(action)),
         }
     }
 

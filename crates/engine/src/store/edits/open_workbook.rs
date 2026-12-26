@@ -5,13 +5,13 @@ use std::cell::RefCell;
 
 use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, BlockSize, CalculatedCells, CellBlock, CellInput, Change, ChangeRefusal,
-    CopiedCells, CopiedStyles, DocumentObject, EditableWorkbook, EditedSheet, EditedWorkbook,
-    FillRule, FinishedEdit, Font, Formula, FormulaReference, FormulaReferences, FrozenPanes,
-    LockState, NewIds, NoOrder, NoTyping, ObjectId, ObjectKey, ObjectScope, ObjectType,
-    Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue,
-    SettingsChange, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, Tabs,
-    TriedCell, TypedCells, UndoList, UndoableWorkbook,
+    AllowedChange, BlockSize, CalculatedCells, CalculationSettings, CellBlock, CellInput, Change,
+    ChangeRefusal, CopiedCells, CopiedStyles, DocumentObject, EditableWorkbook, EditedSheet,
+    EditedWorkbook, FillRule, FinishedEdit, Font, Formula, FormulaReference, FormulaReferences,
+    FrozenPanes, LockState, NewIds, NoOrder, NoTyping, ObjectId, ObjectKey, ObjectScope,
+    ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer,
+    RuleValue, SettingsChange, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns,
+    Table, Tabs, TriedCell, TypedCells, UndoList, UndoableWorkbook,
 };
 
 use crate::calc::parse;
@@ -175,6 +175,10 @@ impl EditedWorkbook for OpenWorkbook<'_> {
             let settings = store.objects.document().settings(sheet_id);
             settings.map(|own| own.frozen).unwrap_or_default()
         })
+    }
+
+    fn calculation(&self) -> CalculationSettings {
+        self.read(|store| store.document().workbook_settings().calculation)
     }
 
     fn plain_font(&self) -> Font {

@@ -161,6 +161,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
     pub fn settings(&self) -> WorkbookSettings {
         WorkbookSettings {
             protection: self.protection.clone(),
+            ..WorkbookSettings::default()
         }
     }
 

@@ -34,6 +34,7 @@ use crate::style::{Font, Style};
 use crate::style_runs::StyleRuns;
 use crate::table::Table;
 use crate::tabs::Tabs;
+use crate::workbook_settings::CalculationSettings;
 
 /// The model while a list of edits is made.
 pub(in crate::edits::plan::tests) struct ModelInSteps<'m> {
@@ -104,6 +105,10 @@ impl EditedWorkbook for ModelInSteps<'_> {
 
     fn frozen_panes(&self, _sheet_id: &SheetId) -> FrozenPanes {
         FrozenPanes::default()
+    }
+
+    fn calculation(&self) -> CalculationSettings {
+        self.model.calculation()
     }
 
     fn plain_font(&self) -> Font {

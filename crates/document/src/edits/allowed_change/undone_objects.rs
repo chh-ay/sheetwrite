@@ -158,7 +158,8 @@ fn undone_parts(
     workbook: &impl UndoableWorkbook,
 ) -> Result<Vec<UndonePart>, ChangeRefusal> {
     let DocumentChanges {
-        // Whoever may open the workbook can protect it and take that back.
+        // Whoever may open the workbook can protect it and take that back, and no protection
+        // closes the settings of the calculation.
         workbook: _,
         tabs,
         settings,

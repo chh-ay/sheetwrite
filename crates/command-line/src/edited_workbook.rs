@@ -5,14 +5,14 @@ use std::sync::LazyLock;
 
 use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, CellInput, Change,
-    ChangeRefusal, CopiedCells, CopiedStyles, DocumentObject, EditOptions, EditableWorkbook,
-    EditedSheet, EditedWorkbook, FillRule, FinishedEdit, Font, Formula, FormulaReference,
-    FormulaReferences, FrozenPanes, LockState, NewIds, NoOrder, NoTyping, ObjectChanges, ObjectId,
-    ObjectKey, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove,
-    RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId, SheetKind, SheetName,
-    SheetProtection, SheetVisibility, SortKeys, Style, StyleRuns, Tab, Table, Tabs, TriedCell,
-    TypedCells, UndoList,
+    AllowedChange, BlockCell, BlockSize, CalculatedCells, CalculationSettings, CellBlock,
+    CellInput, Change, ChangeRefusal, CopiedCells, CopiedStyles, DocumentObject, EditOptions,
+    EditableWorkbook, EditedSheet, EditedWorkbook, FillRule, FinishedEdit, Font, Formula,
+    FormulaReference, FormulaReferences, FrozenPanes, LockState, NewIds, NoOrder, NoTyping,
+    ObjectChanges, ObjectId, ObjectKey, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook,
+    RowOrder, RowsToRemove, RuleAnswer, RuleValue, SettingsChange, SheetArea, SheetId, SheetKind,
+    SheetName, SheetProtection, SheetVisibility, SortKeys, Style, StyleRuns, Tab, Table, Tabs,
+    TriedCell, TypedCells, UndoList,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -155,6 +155,10 @@ impl EditedWorkbook for FileEdits<'_> {
     /// A file takes in no settings yet, see [`FileEdits`].
     fn frozen_panes(&self, _sheet_id: &SheetId) -> FrozenPanes {
         FrozenPanes::default()
+    }
+
+    fn calculation(&self) -> CalculationSettings {
+        CalculationSettings::default()
     }
 
     fn plain_font(&self) -> Font {

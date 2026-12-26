@@ -43,6 +43,7 @@ use crate::style_runs::StyleRuns;
 use crate::table::Table;
 use crate::tabs::{SheetKind, SheetVisibility, Tab, Tabs};
 use crate::validation_rule::ValidationRule;
+use crate::workbook_settings::CalculationSettings;
 use in_steps::ModelInSteps;
 
 /// A lock that names a range and still depends on the row it is in.
@@ -473,6 +474,10 @@ impl EditedWorkbook for Model {
 
     fn frozen_panes(&self, _sheet_id: &SheetId) -> FrozenPanes {
         FrozenPanes::default()
+    }
+
+    fn calculation(&self) -> CalculationSettings {
+        CalculationSettings::default()
     }
 
     fn plain_font(&self) -> Font {

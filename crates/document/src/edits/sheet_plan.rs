@@ -1,7 +1,8 @@
-//! Edits that add, remove, rename, move, show and hide sheets.
+//! Edits that add, remove, rename, move, show and hide sheets, and those of the workbook's
+//! own settings.
 
 use crate::edits::allowed_change::AllowedChange;
-use crate::edits::edit::{NewSheet, SheetSettingsUpdate, TabColor};
+use crate::edits::edit::{NewSheet, SheetSettingsUpdate, TabColor, WorkbookSettingsUpdate};
 use crate::edits::plan::Planner;
 use crate::edits::problems::tab_problem;
 use crate::edits::target::{sheet_called, Refusal};
@@ -98,6 +99,18 @@ impl Planner<'_> {
             self.report(Problem::new(ProblemCode::NoChange, message));
         }
         Ok(())
+    }
+
+    pub(super) fn update_workbook(&mut self, settings: WorkbookSettingsUpdate) {
+        let now = self.workbook.calculation();
+        let after = settings.applied_to(now);
+        if after == now {
+            let message = "The workbook already has these settings.";
+            self.report(Problem::new(ProblemCode::NoChange, message));
+            return;
+        }
+
+        self.list.changes.push(AllowedChange::calculation(after));
     }
 }
 

@@ -272,6 +272,34 @@ fn a_removed_sheet_comes_back_with_its_cells_and_locks() {
     }
 }
 
+/// A1 counts its own passes.
+#[test]
+fn a_workbook_iterates_until_an_undo_and_again_after_a_redo() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1", r#"[[{"formula":"=A1+1"}]]"#);
+    let count = |own: &Workbook| own.store().get_cell(0, 0, 0).num().to_bits();
+    assert_eq!(count(&workbook), 0_f64.to_bits());
+
+    let three = r#"{"action":"updateWorkbookSettings",
+        "settings":{"iterativeCalculation":true,"maxIterations":3,"maxChange":0}}"#;
+    make(&mut workbook, three);
+    assert_eq!(count(&workbook), 3_f64.to_bits());
+
+    undo(&mut workbook);
+    assert_eq!(count(&workbook), 0_f64.to_bits());
+    redo(&mut workbook);
+    assert_eq!(count(&workbook), 3_f64.to_bits());
+
+    let theirs = r#"[{"type":"workbookSettings","put":{"calculation":
+        {"iterates":true,"maxIterations":5,"maxChange":0}}}]"#;
+    as_other(&mut workbook, from_json(theirs).unwrap());
+    // Nothing is left of my step, so the undo takes back the formula.
+    assert_eq!(undo(&mut workbook), EditStatus::Changed);
+    assert_eq!(formula_in_a1(&workbook), None);
+    let settings = workbook.store().document().workbook_settings();
+    assert_eq!(settings.calculation.iterations_max.get(), 5);
+}
+
 /// Their sheet is called Plan now. What comes back later still means mine, and their own
 /// formula means theirs.
 #[test]

@@ -187,6 +187,7 @@ fn with_plain_formats(settings: &SheetSettings) -> SheetSettings {
         };
         (lines, shown_settings)
     });
+
     let columns = settings.columns.iter().map(|(lines, its)| {
         let shown_settings = ColumnSettings {
             format: spelled_out(&its.format),
@@ -194,6 +195,7 @@ fn with_plain_formats(settings: &SheetSettings) -> SheetSettings {
         };
         (lines, shown_settings)
     });
+
     SheetSettings {
         rows: LineRuns::new(rows).unwrap(),
         columns: LineRuns::new(columns).unwrap(),

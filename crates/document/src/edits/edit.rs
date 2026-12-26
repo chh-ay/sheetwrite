@@ -17,6 +17,7 @@ use crate::record::{
 use crate::sort_keys::{CustomList, SortKeys};
 use crate::style::{place_in_style, Color, Style};
 use crate::tabs::{SheetKind, SheetVisibility, TabIndex};
+use crate::workbook_settings::{CalculationSettings, IterationCount, LargestChange};
 
 choice! {
     EditAction {
@@ -203,6 +204,7 @@ pub enum Edit {
         name: Option<String>,
         settings: SheetSettingsUpdate,
     },
+    UpdateWorkbookSettings(WorkbookSettingsUpdate),
     SetObject(GivenObject),
     RemoveObject(NamedObject),
     /// Whole rows and columns need no `shift`.
@@ -226,8 +228,6 @@ pub enum Edit {
         keys: SortKeys,
         has_header_row: Option<bool>,
     },
-    /// Planning refuses it by its name.
-    NotSupported(EditAction),
 }
 
 whole_number! {
@@ -307,6 +307,36 @@ impl SheetSettingsUpdate {
                 .then(|| fields.read(color, TabColor::read)),
             frozen_rows: given(fields, rows),
             frozen_columns: given(fields, columns),
+        }
+    }
+}
+
+/// `None` leaves a setting as it is.
+#[derive(Clone, Copy, Debug)]
+pub struct WorkbookSettingsUpdate {
+    pub iterates: Option<bool>,
+    pub iterations_max: Option<IterationCount>,
+    pub change_max: Option<LargestChange>,
+}
+
+impl WorkbookSettingsUpdate {
+    fn read(input: &mut Input<'_, '_>) -> Self {
+        let names = ["iterativeCalculation", "maxIterations", "maxChange"];
+        let fields = Fields::open(input, &names);
+        let [iterates, iterations_max, change_max] = names;
+        Self {
+            iterates: given(&fields, iterates),
+            iterations_max: given(&fields, iterations_max),
+            change_max: given(&fields, change_max),
+        }
+    }
+
+    /// These settings with the new values.
+    pub(super) fn applied_to(self, now: CalculationSettings) -> CalculationSettings {
+        CalculationSettings {
+            iterates: self.iterates.unwrap_or(now.iterates),
+            iterations_max: self.iterations_max.unwrap_or(now.iterations_max),
+            change_max: self.change_max.unwrap_or(now.change_max),
         }
     }
 }
@@ -551,7 +581,11 @@ impl Edit {
                     has_header_row: fields.field("hasHeaderRow"),
                 }
             }
-            EditAction::UpdateWorkbookSettings => Self::NotSupported(action),
+            EditAction::UpdateWorkbookSettings => {
+                let fields = Fields::open(input, &["action", "settings"]);
+                let settings = fields.read("settings", WorkbookSettingsUpdate::read);
+                Self::UpdateWorkbookSettings(settings)
+            }
         })
     }
 }

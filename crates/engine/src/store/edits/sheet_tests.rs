@@ -215,6 +215,7 @@ fn a_refused_list_leaves_everything_as_it_was() {
         r#"{"action":"addSheet","sheetName":"Later"}"#,
         r#"{"action":"removeSheet","sheetName":"Sum"},{"action":"addSheet","sheetName":"Sum"}"#,
         r#"{"action":"updateSheetSettings","sheetName":"Data","settings":{"name":"Later"}}"#,
+        r#"{"action":"updateWorkbookSettings","settings":{"iterativeCalculation":true}}"#,
     ] {
         let list = format!(
             r#"[{edits},{{"action":"writeCells","target":"Gone!A1","values":1}},
