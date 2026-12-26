@@ -52,13 +52,15 @@ impl Undo {
         self.byte_length
     }
 
-    /// Somebody else has changed this object since.
-    pub(crate) fn leave_out(&mut self, key: &ObjectKey) {
+    /// Somebody else has changed this object since. Returns whether the undo changes it, too.
+    pub(crate) fn leave_out(&mut self, key: &ObjectKey) -> bool {
+        let mut is_in_it = false;
         for own in &mut self.parts {
-            own.part.leave_out(key);
+            is_in_it |= own.part.leave_out(key);
         }
         self.parts.retain(|own| !own.part.is_empty());
         self.count_bytes();
+        is_in_it
     }
 
     fn count_bytes(&mut self) {

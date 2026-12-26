@@ -3,6 +3,7 @@ pub(crate) mod bytes;
 mod selected;
 mod texts;
 
+use self::builder::BlockParts;
 use std::num::NonZeroU32;
 
 use sheetwrite_base::number_conversion::{fits, u32_from_usize, usize_from_u32};
@@ -218,6 +219,29 @@ enum BlockData {
 }
 
 impl CellBlock {
+    pub(crate) const fn parts(&self) -> BlockParts {
+        match &self.data {
+            BlockData::Content(_) => BlockParts::Content,
+            BlockData::Styles(_) => BlockParts::Styles,
+            BlockData::Both(..) => BlockParts::ContentAndStyles,
+        }
+    }
+
+    /// The content and the styles as blocks of their own. One of them if it holds only one.
+    pub(crate) fn split(&self) -> Vec<Self> {
+        let block = |data| Self {
+            size: self.size,
+            data,
+        };
+        match &self.data {
+            BlockData::Content(_) | BlockData::Styles(_) => vec![self.clone()],
+            BlockData::Both(content, styles) => vec![
+                block(BlockData::Content(content.clone())),
+                block(BlockData::Styles(styles.clone())),
+            ],
+        }
+    }
+
     #[must_use]
     pub const fn size(&self) -> BlockSize {
         self.size

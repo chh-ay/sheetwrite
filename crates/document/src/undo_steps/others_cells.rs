@@ -2,7 +2,6 @@
 
 use sheetwrite_base::{Area, CellPos, LineShift};
 
-use crate::change::on_sheet;
 use crate::ids::SheetId;
 use crate::sheet_area::SheetArea;
 
@@ -47,7 +46,10 @@ impl OthersCells {
     pub(crate) fn areas(&self) -> Vec<SheetArea> {
         let on_sheets = self.sheets().flat_map(|sheet| {
             let areas = self.on_sheet(sheet);
-            areas.map(|area| on_sheet(sheet, area))
+            areas.map(|area| SheetArea {
+                sheet_id: sheet.clone(),
+                area,
+            })
         });
         on_sheets.collect()
     }

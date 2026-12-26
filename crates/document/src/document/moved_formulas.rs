@@ -20,6 +20,18 @@ pub(crate) struct Pieces {
     pub(super) on_target_sheet: Vec<DocumentObject>,
 }
 
+impl Pieces {
+    pub(crate) const fn only_one_on_own_sheet(&self) -> Option<&DocumentObject> {
+        match (
+            self.on_own_sheet.as_slice(),
+            self.on_target_sheet.as_slice(),
+        ) {
+            ([only], []) => Some(only),
+            _ => None,
+        }
+    }
+}
+
 /// `None` when the edit leaves the object as it is. `references` are those of its
 /// formulas, if it has any.
 pub(crate) fn pieces_after_move(

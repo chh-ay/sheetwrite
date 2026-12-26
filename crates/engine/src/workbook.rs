@@ -4,8 +4,8 @@ mod steps;
 
 use sheetwrite_document::{
     apply_edits, apply_undo, check_edits, steps_lost, AllowedChange, Change, ChangeRefusal,
-    Direction, Edit, EditOptions, EditResult, OthersChange, Permissions, Problem, StepAfter,
-    UndoList, UndoOptions, UndoStep,
+    Direction, Edit, EditOptions, EditResult, EditStatus, OthersChange, Permissions, Problem,
+    StepAfter, UndoList, UndoOptions, UndoStep,
 };
 
 use crate::shown_numbers::NumberFormatter;
@@ -121,7 +121,9 @@ impl Workbook {
             StepAfter::Made { left_out } if left_out.is_empty() => Vec::new(),
             StepAfter::Made { left_out } => vec![OthersChange::cells(left_out)],
         };
-        if let Some(MadeEdit { changes, .. }) = made {
+        // What wrote only what was there already is nothing to do again.
+        let changed = made.filter(|_| result.status != EditStatus::Unchanged);
+        if let Some(MadeEdit { changes, .. }) = changed {
             let back = match direction {
                 Direction::Undo => Direction::Redo,
                 Direction::Redo => Direction::Undo,

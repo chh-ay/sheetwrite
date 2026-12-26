@@ -112,7 +112,11 @@ fn a_fill_is_undone_around_what_somebody_else_wrote() {
     };
     let undone = workbook.undo(&UndoOptions::default());
     assert_eq!(codes(&undone), [ProblemCode::ChangedByOther]);
-    assert_eq!(cells(&workbook), with_theirs(before));
+    // Only the value is theirs, so the format from before the fill comes back.
+    let old_format = before[3 * COLUMNS].split_once('[').unwrap().1.to_owned();
+    let mut expected = before;
+    expected[3 * COLUMNS] = format!("{}[{old_format}", theirs.split_once('[').unwrap().0);
+    assert_eq!(cells(&workbook), expected);
 
     workbook.redo(&UndoOptions::default());
     assert_eq!(cells(&workbook), with_theirs(after));

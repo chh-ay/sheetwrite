@@ -7,6 +7,7 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, Cut, LineShift, Lines, Shift};
 
 use crate::area_index::AreaIndex;
+use crate::cell_block::builder::BlockParts;
 use crate::change::row_sort::RowSort;
 use crate::change::{on_sheet, MoveChange};
 use crate::ids::SheetId;
@@ -22,7 +23,13 @@ const AREAS_JOINED_MAX: usize = 1_000;
 pub(super) const SORTED_PIECES_MAX: usize = 1_000;
 
 #[derive(Clone, Debug, Default)]
-pub(super) struct Marks(Vec<Rc<OthersCells>>);
+pub(super) struct Marks(Vec<Mark>);
+
+#[derive(Clone, Debug)]
+struct Mark {
+    cells: Rc<OthersCells>,
+    written: BlockParts,
+}
 
 /// What steps have made of the marks that they share. The next step with the same marks takes
 /// it, too.
@@ -41,14 +48,22 @@ struct MovedMarks {
 }
 
 impl Marks {
-    pub(super) fn add(&mut self, new: &Rc<OthersCells>, shared: &mut SharedMarks) {
-        if let Some(last) = self.0.last_mut() {
-            if last.area_count() + new.area_count() <= AREAS_JOINED_MAX {
-                *last = shared.join(last, new);
+    pub(super) fn add(
+        &mut self,
+        new: &Rc<OthersCells>,
+        written: BlockParts,
+        shared: &mut SharedMarks,
+    ) {
+        if let Some(last) = self.0.last_mut().filter(|last| last.written == written) {
+            if last.cells.area_count() + new.area_count() <= AREAS_JOINED_MAX {
+                last.cells = shared.join(&last.cells, new);
                 return;
             }
         }
-        self.0.push(Rc::clone(new));
+        self.0.push(Mark {
+            cells: Rc::clone(new),
+            written,
+        });
     }
 
     pub(super) fn follow_lines(
@@ -57,17 +72,24 @@ impl Marks {
         edit: LineShift,
         shared: &mut SharedMarks,
     ) {
-        for own in &mut self.0 {
-            if own.sheets().any(|on| on == sheet) {
-                *own = shared.follow_lines(own, sheet, edit);
+        for Mark { cells, .. } in &mut self.0 {
+            if cells.sheets().any(|on| on == sheet) {
+                *cells = shared.follow_lines(cells, sheet, edit);
             }
         }
-        self.0.retain(|own| !own.is_empty());
+        self.0.retain(|own| !own.cells.is_empty());
     }
 
     pub(super) fn all(&self) -> MarkedCells {
-        let marks: Vec<_> = self.0.iter().map(Rc::as_ref).collect();
-        MarkedCells::of(&marks)
+        let with = |has: fn(BlockParts) -> bool| {
+            let marks = self.0.iter().filter(|own| has(own.written));
+            let cells: Vec<_> = marks.map(|own| own.cells.as_ref()).collect();
+            MarkedAreas::of(&cells)
+        };
+        MarkedCells {
+            content: with(BlockParts::has_content),
+            styles: with(BlockParts::has_styles),
+        }
     }
 }
 
@@ -119,9 +141,25 @@ impl SharedMarks {
 
 /// The marks of one state of the workbook, to look cells up in.
 #[derive(Debug, Default)]
-pub(super) struct MarkedCells(Vec<(SheetId, AreaIndex)>);
+pub(super) struct MarkedCells {
+    pub(super) content: MarkedAreas,
+    pub(super) styles: MarkedAreas,
+}
 
 impl MarkedCells {
+    /// The marks after a move.
+    pub(super) fn after(&self, moved: &MoveChange) -> Self {
+        Self {
+            content: self.content.after(moved),
+            styles: self.styles.after(moved),
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub(super) struct MarkedAreas(Vec<(SheetId, AreaIndex)>);
+
+impl MarkedAreas {
     fn of(marks: &[&OthersCells]) -> Self {
         let mut sheets: Vec<&SheetId> = Vec::new();
         for sheet in marks.iter().flat_map(|own| own.sheets()) {
@@ -145,8 +183,7 @@ impl MarkedCells {
         met.filter_map(|area| area.intersection(cells.area))
     }
 
-    /// The marks after a move.
-    pub(super) fn after(&self, moved: &MoveChange) -> Self {
+    fn after(&self, moved: &MoveChange) -> Self {
         Self::of(&[&cells_after(moved, self.areas())])
     }
 
@@ -163,23 +200,6 @@ pub(super) fn cells_after(
     moved: &MoveChange,
     marks: impl IntoIterator<Item = SheetArea>,
 ) -> OthersCells {
-    places_after(moved, marks, Shift::cells_after)
-}
-
-/// Where the areas of objects are after the move. They grow over lines and cells that the move
-/// inserts inside them.
-pub(super) fn objects_after(
-    moved: &MoveChange,
-    areas: impl IntoIterator<Item = SheetArea>,
-) -> OthersCells {
-    places_after(moved, areas, Shift::pieces)
-}
-
-fn places_after(
-    moved: &MoveChange,
-    marks: impl IntoIterator<Item = SheetArea>,
-    after_shift: fn(Shift, Area) -> Vec<Area>,
-) -> OthersCells {
     let mut after = OthersCells::default();
     match moved {
         MoveChange::Shift {
@@ -191,7 +211,7 @@ fn places_after(
                     after.add(sheet_id, area);
                     continue;
                 }
-                for place in after_shift(*shift, area) {
+                for place in shift.cells_after(area) {
                     after.add(sheet_id.clone(), place);
                 }
             }
