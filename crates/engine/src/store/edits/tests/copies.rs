@@ -150,8 +150,10 @@ fn whole_lines_are_copied_whole_whatever_the_sheets_store() {
     }
 
     // A shorter sheet can't lose the rest without a word.
-    let refused = apply(&mut store, &across("Long!C:C", "Data!C:C")).0;
-    assert_eq!(codes(&refused)[0].0, ProblemCode::OutsideSheet);
+    for (long, short) in [("Long!C:C", "Data!C:C"), ("Wide!1:1", "Data!1:1")] {
+        let refused = apply(&mut store, &across(long, short)).0;
+        assert_eq!(codes(&refused)[0].0, ProblemCode::OutsideSheet, "{long}");
+    }
 }
 
 #[test]
