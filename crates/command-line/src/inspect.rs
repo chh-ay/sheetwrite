@@ -109,7 +109,7 @@ impl NotRead {
     fn of(content: &Problem) -> Self {
         Self {
             message: content.message.clone(),
-            count: content.count.unwrap_or(1),
+            count: content.count,
             can_change_results: content.code.affected_formulas() != AffectedFormulas::None,
         }
     }

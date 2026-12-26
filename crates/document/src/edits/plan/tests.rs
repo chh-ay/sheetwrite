@@ -272,7 +272,7 @@ fn a_protected_range_refuses_the_list_and_says_why() {
     let problem = &result.problems.as_slice()[0];
     let places: Vec<_> = places_of(problem).iter().map(ToString::to_string).collect();
     assert_eq!(places, ["Data!B2:C2", "Data!B4"]);
-    assert_eq!(problem.count, Some(2));
+    assert_eq!(problem.count, 2);
     assert_eq!(problem.severity, ProblemSeverity::Error);
     assert_eq!(
         problem.message,

@@ -352,8 +352,8 @@ record! {
         edit_index: Option<u32> = "editIndex",
         /// The cells it is about. With a count, the first place.
         location: Option<A1Reference> = "location",
-        /// How many places, when there are several.
-        count: Option<u32> = "count",
+        /// How many places have it.
+        count: u32 = "count",
         /// The first of them, for protected cells.
         places: Option<Places> = "places",
         object: Option<ProblemObject> = "object",
@@ -375,7 +375,7 @@ impl Problem {
             severity: code.severity(),
             edit_index: None,
             location: None,
-            count: None,
+            count: 1,
             places: None,
             object: None,
             is_lossy: false,
@@ -427,13 +427,9 @@ impl Problem {
         }
     }
 
-    /// One place needs no count.
     #[must_use]
     pub fn in_places(self, count: u32) -> Self {
-        Self {
-            count: (count > 1).then_some(count),
-            ..self
-        }
+        Self { count, ..self }
     }
 }
 

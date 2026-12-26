@@ -35,6 +35,7 @@ import {
 } from "./external-links.js";
 import { META_MARKER, META_STEM, metadataSheetHead, sheetPrintName } from "./format.js";
 import { exportWorkbookFormulas, formulaSpelling } from "./formula.js";
+import { slop_marks_of } from "./marks.slop.js";
 import type { ModelPivotParts } from "./model/model-pivot.js";
 import {
   type ContentTypeOverride,
@@ -48,6 +49,7 @@ import { PictureParts } from "./picture-write.js";
 import { prepareSlicers, slicerFields } from "./pivot-slicers.js";
 import { preparePivots } from "./pivot.js";
 import type { QueryConnection } from "./query-connection.js";
+import { textDigest } from "./query-digest.js";
 import { QUERY_TABLE_CONTENT, type QueryTableBinding } from "./query-table.js";
 import { warnProblems } from "./reader-cells.js";
 import {
@@ -260,15 +262,23 @@ function preflight_snapshot(snapshot: WorkbookSnapshot, context: XlsxCodecContex
   }
 }
 
-/** The rows of the hidden sheet that keeps what Excel's own parts can't. */
+/**
+ * The rows of the hidden sheet that keeps what Excel's own parts can't, and the hidden names that
+ * move its places along with the cells.
+ */
 function metadata_texts(
   snapshot: WorkbookSnapshot,
+  ordered: readonly SheetSnapshot[],
   native_pivots: ReadonlySet<string>,
   kept_outputs: KeptOutputs,
-): string[] {
-  const json = JSON.stringify(
-    canonicalValue(metadata_snapshot(snapshot, native_pivots, kept_outputs)),
+): { rows: string[]; names: string[] } {
+  const saved = metadata_snapshot(snapshot, native_pivots, kept_outputs);
+  const { names, marks } = slop_marks_of(
+    ordered,
+    native_pivots,
+    textDigest(JSON.stringify(canonicalValue(saved))),
   );
+  const json = JSON.stringify(canonicalValue(names.length > 0 ? { ...saved, marks } : saved));
   const chunks = [META_MARKER];
   let chunk_parts: string[] = [];
   let chunk_bytes = 0;
@@ -294,7 +304,13 @@ function metadata_texts(
     chunk_bytes += bytes;
   }
   if (chunk_parts.length > 0) chunks.push(chunk_parts.join(""));
-  return chunks;
+  return {
+    rows: chunks,
+    names: names.map(
+      ({ name, text }) =>
+        `<definedName name="${name}" hidden="1">${escapeXml(encodeXstring(text))}</definedName>`,
+    ),
+  };
 }
 
 function workbook_views(
@@ -676,8 +692,9 @@ function* write_workbook(
     yield;
   }
 
-  const metadata = metadata_texts(
+  const { rows: metadata, names: mark_names } = metadata_texts(
     snapshot,
+    ordered,
     pivots?.nativeIds ?? new Set(),
     pivots?.keptOutputs ?? new Map(),
   );
@@ -708,6 +725,7 @@ function* write_workbook(
     ...(slicers?.definedNames ?? []),
     ...query_table_names,
     ...(hook?.definedNames ?? []),
+    ...mark_names,
   ]);
   const workbook_extra = hook?.workbookXml?.(extra_ids);
   const external_references = [...(workbook_extra?.externalReferences ?? [])];
