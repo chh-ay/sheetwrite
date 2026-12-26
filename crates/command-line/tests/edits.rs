@@ -727,6 +727,13 @@ fn a_new_result_is_doubtful_where_the_old_one_already_differed() {
                 )
             ),
             (
+                &json!("saved-result-differs"),
+                &json!(
+                    "This program gets 2 where the file has 99. The cell doesn't depend on the \
+                     edits, so it stays as it was."
+                )
+            ),
+            (
                 &json!("circular-reference"),
                 &json!("The formula is part of a circular reference and keeps its old result.")
             ),
