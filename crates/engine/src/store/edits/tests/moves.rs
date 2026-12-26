@@ -340,6 +340,7 @@ fn on_a_sheet_of_full_size_only_blank_rows_fall_off_the_end() {
     };
 }
 
+#[expect(clippy::too_many_lines, reason = "one table of refused edits")]
 #[test]
 fn moves_that_cannot_be_made_say_why_and_change_nothing() {
     for (edit, code) in [
