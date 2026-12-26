@@ -1,7 +1,7 @@
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::JsonKind;
 
-use crate::cell_block::{BlockSize, CellBlock, CellOffset};
+use crate::cell_block::{BlockSize, BlockStyles, CellBlock, CellOffset};
 use crate::edits::cell_input::{name_of, size_of_rows, CellInputs};
 use crate::record::{Fields, Input, Record};
 use crate::style::{Style, CELL_FORMATS_MAX};
@@ -41,23 +41,22 @@ impl CellStyles {
         }
     }
 
-    pub(super) fn of_block(fields: &Fields<'_, '_>, mut block: CellBlock) -> Self {
+    /// `block` holds a place in `styles` for each cell.
+    pub(super) fn of_block(fields: &Fields<'_, '_>, block: CellBlock) -> Self {
         if fields.has("cellStyles") {
             fields.read("cellStyles", |input| {
                 input.explain(|| "is there twice: the block has styles, too".to_owned());
             });
         }
 
+        let last_place = block.styles().and_then(BlockStyles::largest);
         let styles = fields.read("styles", |input| {
-            let styles: Vec<Option<Style>> = input.list(CELL_FORMATS_MAX);
-            let places: Vec<u32> = (0..).take(styles.len()).collect();
-            if block.renumber_styles(&places).is_err() {
-                input.explain(|| {
-                    let count = styles.len();
-                    format!("has {count} entries, and the block names a place after them")
-                });
+            let list: Vec<Option<Style>> = input.list(CELL_FORMATS_MAX);
+            let count = list.len();
+            if last_place.is_some_and(|last| usize_from_u32(last) >= count) {
+                input.explain(|| format!("has {count} entries, and the block names a later one"));
             }
-            styles
+            list
         });
         Self {
             styles,

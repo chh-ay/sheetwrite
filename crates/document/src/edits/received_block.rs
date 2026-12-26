@@ -37,11 +37,9 @@ impl ReceivedBlock {
         self.0.size()
     }
 
-    /// The content, and the styles as places in the list of the edit. `None` for a block
-    /// without content.
-    pub(crate) fn into_parts(self) -> Option<(CellBlock, Option<CellBlock>)> {
-        let Self(block) = self;
-        block.content().is_some().then(|| block.split_off_styles())
+    /// The styles are places in the list of the edit.
+    pub(crate) fn into_content_and_styles(self) -> (Option<CellBlock>, Option<CellBlock>) {
+        self.0.into_content_and_styles()
     }
 
     /// The block for a workbook that has the number `styles[n]` for the style `n` of the

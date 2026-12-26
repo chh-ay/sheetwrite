@@ -251,25 +251,21 @@ impl CellBlock {
         self.size
     }
 
-    /// Gives each style `n` the number `numbers[n]`.
-    /// Leaves only the content. `None` for a block that holds just one of the two.
-    pub(crate) fn split_off_styles(self) -> (Self, Option<Self>) {
-        let Self { size, data } = self;
-        match data {
+    /// As two blocks. A half that it doesn't hold is `None`.
+    pub(crate) fn into_content_and_styles(self) -> (Option<Self>, Option<Self>) {
+        let size = self.size;
+        let block = |data| Some(Self { size, data });
+        match self.data {
+            BlockData::Content(content) => (block(BlockData::Content(content)), None),
+            BlockData::Styles(styles) => (None, block(BlockData::Styles(styles))),
             BlockData::Both(content, styles) => (
-                Self {
-                    size,
-                    data: BlockData::Content(content),
-                },
-                Some(Self {
-                    size,
-                    data: BlockData::Styles(styles),
-                }),
+                block(BlockData::Content(content)),
+                block(BlockData::Styles(styles)),
             ),
-            BlockData::Content(_) | BlockData::Styles(_) => (Self { size, data }, None),
         }
     }
 
+    /// Gives each style `n` the number `numbers[n]`.
     pub(crate) fn renumber_styles(&mut self, numbers: &[u32]) -> Result<(), UnknownStyle> {
         let size = self.size;
         if let BlockData::Styles(styles) | BlockData::Both(_, styles) = &mut self.data {
@@ -434,6 +430,10 @@ impl<'a> BlockStyles<'a> {
     #[must_use]
     pub fn style(self, at: CellOffset) -> Option<u32> {
         self.styles.get(position_in(self.size, at)?).copied()
+    }
+
+    pub(crate) fn largest(self) -> Option<u32> {
+        self.styles.iter().copied().max()
     }
 
     /// The styles of each column, from the top down.

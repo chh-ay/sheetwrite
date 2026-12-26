@@ -267,6 +267,7 @@ import {
 } from "./move-cells.js";
 import { listOf, shownObject } from "./object-lists.js";
 import { hostValue, readPageCells } from "./page-cells.js";
+import { slopRememberSort } from "./patches-to-edits.slop.js";
 import {
   MERGED_CELLS_SORT_MESSAGE,
   type SortRangePlan,
@@ -274,7 +275,6 @@ import {
   tableSortState,
   tableWithBody,
 } from "./permute-rows.js";
-import { slopRememberSort } from "./patches-to-edits.slop.js";
 import { computesPivots, readAxisLines, splitCellPath } from "./pivot-queries.js";
 import { type PivotStatusRecord, type PivotStyleLayout, pivotStatusAt } from "./pivot-status.js";
 import { RangeStyles } from "./range-styles.js";

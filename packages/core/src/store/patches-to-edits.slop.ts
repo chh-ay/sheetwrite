@@ -62,7 +62,7 @@ export type SlopSubject =
   | "the data model"
   | "the size of a sheet";
 
-export interface SlopEdits {
+interface SlopEdits {
   readonly edits: SlopEdit[];
   /** What no edit says yet. It goes from this type with the switch. */
   readonly waitsFor?: SlopSubject;

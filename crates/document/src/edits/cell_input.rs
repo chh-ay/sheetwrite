@@ -7,7 +7,7 @@ use crate::cell_block::builder::{
     BlockError, BlockParts, CellBlockBuilder, CellSource, NewFormula,
 };
 use crate::cell_block::{BlockCell, BlockSize, CellBlock, CellOffset};
-use crate::edits::received_block::ReceivedBlocks;
+use crate::edits::received_block::{ReceivedBlock, ReceivedBlocks};
 use crate::formula::Formula;
 use crate::record::{Fields, Input, Record};
 use crate::scalar_value::CellText;
@@ -200,21 +200,19 @@ impl CellInputs {
             return (Self::One(cell.into_owned()), None);
         };
 
-        let parts = if fields.has("formula") || fields.has("error") {
+        let named = if fields.has("formula") || fields.has("error") {
             Err("needs one of formula, error and block".to_owned())
         } else {
-            blocks.take(place).and_then(|own| {
-                own.into_parts()
-                    .ok_or_else(|| "names a block without content".to_owned())
-            })
+            blocks.take(place)
         };
-        match parts {
-            Ok((content, styles)) => (Self::Block(content), styles),
-            Err(reason) => {
-                input.explain(|| reason);
-                (Self::Nothing, None)
-            }
-        }
+        let parts = named.map(ReceivedBlock::into_content_and_styles);
+        let reason = match parts {
+            Ok((Some(content), styles)) => return (Self::Block(content), styles),
+            Ok((None, _)) => "names a block without content".to_owned(),
+            Err(reason) => reason,
+        };
+        input.explain(|| reason);
+        (Self::Nothing, None)
     }
 }
 

@@ -27,6 +27,7 @@ impl CellStore {
     /// is an object, and the answer is an `EditResult`, both as JSON. An edit names cells of
     /// `blocks`, which `packCellBlock` makes, by their place there. A list that can't be
     /// read is refused, too, with its problems.
+    #[wasm_bindgen(js_name = edit)]
     pub fn edit(&mut self, edits: &str, options: &str, blocks: Vec<Uint8Array>) -> String {
         let workbook = self.0.for_change();
         let read = read_call(edits, options, &blocks);
@@ -35,6 +36,7 @@ impl CellStore {
     }
 
     /// Says what `edit` would do, and changes nothing.
+    #[wasm_bindgen(js_name = check)]
     pub fn check(&mut self, edits: &str, options: &str, blocks: Vec<Uint8Array>) -> String {
         let workbook = self.0.for_change();
         let read = read_call(edits, options, &blocks);
@@ -44,6 +46,7 @@ impl CellStore {
 
     /// Takes back the person's last edit, as `Workbook::undo` does. `options` and the answer
     /// are JSON.
+    #[wasm_bindgen(js_name = undo)]
     pub fn undo(&mut self, options: &str) -> String {
         let workbook = self.0.for_change();
         let undone = options_from_json(options).map(|chosen| workbook.undo(&chosen));
@@ -51,6 +54,7 @@ impl CellStore {
     }
 
     /// Makes again what `undo` took back last.
+    #[wasm_bindgen(js_name = redo)]
     pub fn redo(&mut self, options: &str) -> String {
         let workbook = self.0.for_change();
         let made_again = options_from_json(options).map(|chosen| workbook.redo(&chosen));
