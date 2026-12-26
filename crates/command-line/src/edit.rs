@@ -3,10 +3,10 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 
 use serde::Serialize;
-use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::CellPos;
 use sheetwrite_document::{
     apply_edits, edits_from_json, BlockCell, Edit, EditOptions, EditStatus, Problem, ProblemCode,
+    ProblemSeverity,
 };
 
 use crate::arguments::EditArguments;
@@ -17,6 +17,8 @@ use crate::recalculate::ChangedResults;
 use crate::report::{counted, write_json_line, ExitStatus, Failure, Outcome, ProblemList, Report};
 use crate::saved_workbook::SaveTarget;
 use crate::workbook_file::{FileSheet, WorkbookFile};
+
+const PROBLEMS_LISTED_MAX: usize = 1_000;
 
 /// What a list of edits does to the workbook.
 #[derive(Debug, Serialize)]
@@ -49,11 +51,7 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     let mut workbook = WorkbookFile::open(source)?;
 
     let result = apply_edits(edits, FileEdits(&mut workbook), &EditOptions::default());
-    let omitted_count = result.effects.omitted_counts.problems.unwrap_or(0);
-    let mut list = ProblemList {
-        problems: result.problems.as_slice().to_vec(),
-        omitted_problem_count: usize_from_u32(omitted_count),
-    };
+    let mut list = listed(result.problems);
     if result.status == EditStatus::Refused {
         return Err(Failure::new(ExitStatus::Refused, list));
     }
@@ -117,6 +115,20 @@ fn read_edits(path: &Path) -> Result<Vec<Edit>, Failure> {
         Failure::new(ExitStatus::FileFailed, vec![problem])
     })?;
     edits_from_json(&list).map_err(|problems| Failure::new(ExitStatus::WrongArguments, problems))
+}
+
+/// When there are too many to read, errors stay before the others.
+fn listed(mut problems: Vec<Problem>) -> ProblemList {
+    let omitted_problem_count = problems.len().saturating_sub(PROBLEMS_LISTED_MAX);
+    if omitted_problem_count > 0 {
+        problems.sort_by_key(|problem| problem.severity != ProblemSeverity::Error);
+        problems.truncate(PROBLEMS_LISTED_MAX);
+    }
+
+    ProblemList {
+        problems,
+        omitted_problem_count,
+    }
 }
 
 /// A table keeps the names of its columns outside the cells too. Excel repairs a workbook in which

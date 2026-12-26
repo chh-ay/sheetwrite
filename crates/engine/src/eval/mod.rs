@@ -128,16 +128,15 @@ pub(crate) use let_expansion::expand_let_reachable_ast;
 use let_expansion::{expand_let_ast, valid_let_name};
 pub(crate) use let_slots::{resolve_let_names, CallId, KeptBinding, LetFrame};
 pub(crate) use lift::ValueArgs;
-pub(crate) use lookup::lookup_result_extent;
-pub(crate) use lookup::KnownList;
-pub(crate) use lookup::ListPart;
-pub(crate) use lookup::LookupRangeState;
-pub(crate) use lookup::LookupStates;
-pub(crate) use lookup::RememberedLists;
-pub(crate) use lookup::SearchState;
-pub(crate) use matrix::range_from_ast as static_range;
+pub(crate) use lookup::{
+    lookup_result_extent, KnownList, ListPart, LookupRangeState, LookupStates, RememberedLists,
+    SearchState,
+};
 use matrix::{argument_range, range_from_ast, EvalMatrix};
-pub(crate) use matrix::{intersection_range, matrix_resource_stats, reset_matrix_resource_stats};
+pub(crate) use matrix::{
+    intersection_range, matrix_resource_stats, range_from_ast as static_range,
+    reset_matrix_resource_stats,
+};
 pub(crate) use random::RandomSource;
 use range_fold::MixedFold;
 pub(crate) use range_operator::read_envelopes;
@@ -147,20 +146,16 @@ use read_size::ReadSize;
 pub use recompute::SpillHolderChange;
 pub(crate) use recompute::Waves;
 use reference::{RewriteAt, RewriteScope};
-pub(crate) use settled_columns::SettledStore;
-pub(crate) use settled_columns::INDEX_ENTRY_BYTES;
+pub(crate) use settled_columns::{SettledStore, INDEX_ENTRY_BYTES};
 use shape::Extent;
 use statistic_args::StatisticCall;
 pub(crate) use statistic_args::{OrderedRange, OrderedRanges};
 pub(crate) use subtotal::ast_calls_subtotal;
 pub(crate) use unfinished::UnfinishedFormulas;
-pub(crate) use value::boolean_text;
-pub(crate) use value::calculated_slot;
-pub(crate) use value::fold_case_into;
-pub(crate) use value::number_from_text;
-pub(crate) use value::text_entry;
-pub(crate) use value::text_from_value;
 use value::{bool_from_value, cached_formula_value, compare_operands};
+pub(crate) use value::{
+    boolean_text, calculated_slot, fold_case_into, number_from_text, text_entry, text_from_value,
+};
 pub(crate) use wildcard::Wildcard;
 
 #[cfg(test)]

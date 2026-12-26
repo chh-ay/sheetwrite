@@ -23,12 +23,11 @@ use super::cells::{
 };
 use super::clipped_range::ClippedRange;
 use super::matrix::{EvalMatrix, SPILL_MAX_BYTES};
-use super::not_loaded;
 use super::paired_sums::{PairTotals, PairedSums};
 use super::preview_limits::{self, RangeRead};
 use super::range_blocks::{Blocks, RangeBlocks, SingleCells};
 use super::shape::Extent;
-use super::{string_from_pool_ref, EvalAt, EvalPass, LiteralSources};
+use super::{not_loaded, string_from_pool_ref, EvalAt, EvalPass, LiteralSources};
 
 /// The kinds a literal column may hold: every literal kind but a typed error.
 /// A column with an error takes the cell cursor, which returns the error, so

@@ -1,14 +1,12 @@
 use super::look::Look;
 use super::PatternRefused;
+use class::Ranges;
 
 mod class;
 mod node;
 
-use class::Ranges;
-
 pub(super) use class::Class;
-pub(super) use node::Node;
-pub(super) use node::NodeKind;
+pub(super) use node::{Node, NodeKind};
 
 /// Excel refuses `a{65536}`.
 const REPEATS_MAX: u32 = 65_535;

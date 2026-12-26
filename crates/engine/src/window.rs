@@ -23,12 +23,11 @@ use crate::types::{
     cell_key, FormulaError, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
     KIND_NUMBER, KIND_STRING, NO_STRING,
 };
-
-mod conditional;
-
 use conditional::{
     cond_matches_for_window, visit_rule_values, CondWindow, RangeStats, Shown, WindowRows,
 };
+
+mod conditional;
 
 /// Global style id of a cell with no style of its own.
 const NO_STYLE_ID: u32 = 0;

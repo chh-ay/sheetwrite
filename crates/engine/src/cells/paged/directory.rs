@@ -2,8 +2,7 @@
 //! paged storage's three directories uses.
 
 use super::NONE;
-use crate::transfer::Writer;
-use crate::transfer::{Reader, TransferResult};
+use crate::transfer::{Reader, TransferResult, Writer};
 
 /// log2 of the block ids in one directory leaf.
 const LEAF_SHIFT: u32 = 6;

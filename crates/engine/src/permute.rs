@@ -133,19 +133,9 @@ impl CellStore {
             return BLOCK_INVALID;
         }
 
-        let PermutedBlock {
-            start_row,
-            start_col,
-            columns,
-            ..
-        } = block;
         let cut = self.spills_cut_by(block);
         let revision = self.edit.next_cell_revision();
-        if !self.sheets[handle].cells.can_dirty_rect(
-            (start_row, start_col),
-            (block.rows, columns),
-            revision,
-        ) {
+        if !self.reserve_block(block, revision) {
             return BLOCK_RESOURCE_LIMIT;
         }
 
@@ -159,10 +149,30 @@ impl CellStore {
                 data.formulas.mark_dirty_rect(rect);
             }
 
-            store
-                .permute_block_rows(block, order, revision, true)
-                .then_some(())
+            store.permute_block_rows(block, order, revision, true);
+
+            Some(())
         }))
+    }
+
+    /// For the cells of a block that moves within itself. `false` without memory, or
+    /// when the sheet can't hold so many unsaved cells.
+    fn reserve_block(&mut self, block: PermutedBlock, dirty_revision: Option<u64>) -> bool {
+        let PermutedBlock {
+            sheet,
+            start_row,
+            start_col,
+            rows,
+            columns,
+        } = block;
+        let written = DirtyRect::of_block(start_row, start_col, rows, columns);
+        let (Some(revision), Some(rect)) = (dirty_revision, written) else {
+            return true;
+        };
+
+        self.sheets[sheet]
+            .cells
+            .prepare_dirty_rects(&[rect], revision)
     }
 
     pub fn move_rows(
@@ -201,13 +211,22 @@ impl CellStore {
         else {
             return MoveLosses::default();
         };
-        let shift = LineShift::Move(moved);
-        self.losses_there_and_back(&|_, _, _| false, &|ast, formula_sheet| {
-            let edit = AxisEdit {
-                shift,
-                formula_sheet,
-                edited_sheet: SheetHandle::from_raw(sheet),
-            };
+        self.shift_losses(SheetHandle::from_raw(sheet), LineShift::Move(moved))
+    }
+
+    /// Without the formulas in lines that the shift itself removes.
+    pub(crate) fn shift_losses(&self, edited_sheet: SheetHandle, shift: LineShift) -> MoveLosses {
+        let edit_on = |formula_sheet| AxisEdit {
+            shift,
+            formula_sheet,
+            edited_sheet,
+        };
+        let is_removed = |sheet, row, column| {
+            sheet == edited_sheet && edit_on(sheet).moved_cell((row, column)).is_none()
+        };
+
+        self.losses_there_and_back(&is_removed, &|ast, formula_sheet| {
+            let edit = edit_on(formula_sheet);
             rewrite_axis(ast, edit);
             rewrite_axis(ast, edit.reversed());
         })
@@ -363,7 +382,7 @@ impl CellStore {
         order: &[u32],
         revision: Option<u64>,
         adjust: bool,
-    ) -> bool {
+    ) {
         let first_row = u32_from_usize(block.start_row);
         let mut moved = MovedColumn::with_capacity(block.rows);
         for column in block.start_col..block.start_col + block.columns {
@@ -384,11 +403,8 @@ impl CellStore {
                 start: (block.start_row, column),
                 revision,
             };
-            if !self.write_moved_column(at, &mut moved) {
-                return false;
-            }
+            self.write_moved_column(at, &mut moved);
         }
-        true
     }
 
     /// Every moved column is read before any is written: one can be the target of another.
@@ -398,7 +414,7 @@ impl CellStore {
         start: usize,
         order: &[u32],
         revision: Option<u64>,
-    ) -> bool {
+    ) {
         let rows = self.sheets[sheet].cells.row_count();
         let first_column = u32_from_usize(start);
         let mut columns = Vec::with_capacity(order.len());
@@ -416,18 +432,19 @@ impl CellStore {
             columns.push(column);
         }
 
-        columns.iter_mut().enumerate().all(|(offset, column)| {
+        for (offset, column) in columns.iter_mut().enumerate() {
             let at = RangeWriteAt {
                 sheet,
                 start: (0, start + offset),
                 revision,
             };
-            self.write_moved_column(at, column)
-        })
+            self.write_moved_column(at, column);
+        }
     }
 
     /// One writer serves row, column and cell moves, so the block writer is compiled once for them.
-    pub(crate) fn write_moved_column(&mut self, at: RangeWriteAt, moved: &mut MovedColumn) -> bool {
+    /// The caller has reserved room for the cells.
+    pub(crate) fn write_moved_column(&mut self, at: RangeWriteAt, moved: &mut MovedColumn) {
         let RangeWriteAt {
             sheet,
             start: (start_row, column),
@@ -452,11 +469,11 @@ impl CellStore {
                 revision,
             };
             let run_slots = &slots[read];
-            if !self.replace_range_sources(run_at, (run_slots.len(), 1), run_sources, |row, _| {
-                run_slots[row]
-            }) {
-                return false;
-            }
+            let is_written =
+                self.replace_range_sources(run_at, (run_slots.len(), 1), run_sources, |row, _| {
+                    run_slots[row]
+                });
+            assert!(is_written, "room for the block is reserved");
             self.unload_range(
                 sheet.raw(),
                 start_row + run.start,
@@ -471,12 +488,13 @@ impl CellStore {
             start: (start_row + read_from, column),
             revision,
         };
-        self.replace_range_sources(
+        let is_written = self.replace_range_sources(
             rest_at,
             (rest.len(), 1),
             std::mem::take(sources),
             |row, _| rest[row],
-        )
+        );
+        assert!(is_written, "room for the block is reserved");
     }
 
     /// Read the cell at `source` that moves to `target`: its storage goes to
@@ -572,15 +590,24 @@ impl CellStore {
 
         let start = from.min(to);
         let span = from.max(to) + count - start;
-        let (rect_start, rect_size) = match axis {
-            Axis::Row => ((start, 0), (span, column_count)),
-            Axis::Column => ((0, start), (rows, span)),
+        let block = match axis {
+            Axis::Row => PermutedBlock {
+                sheet,
+                start_row: start,
+                start_col: 0,
+                rows: span,
+                columns: column_count,
+            },
+            Axis::Column => PermutedBlock {
+                sheet,
+                start_row: 0,
+                start_col: start,
+                rows,
+                columns: span,
+            },
         };
         let revision = self.edit.next_cell_revision();
-        if !self.sheets[sheet]
-            .cells
-            .can_dirty_rect(rect_start, rect_size, revision)
-        {
+        if !self.reserve_block(block, revision) {
             return BLOCK_RESOURCE_LIMIT;
         }
 
@@ -589,23 +616,15 @@ impl CellStore {
             self.move_with_objects([sheet; 2], cells, made_by, |store, moved_tables| {
                 moved_tables.extend(store.move_references(sheet, moved));
                 let order = moved_order(start, span, LineShift::Move(moved));
-                let is_empty = rect_size.0 == 0 || rect_size.1 == 0;
-                let written = is_empty
-                    || if axis == Axis::Column {
-                        store.permute_columns(sheet, start, &order, revision)
-                    } else {
-                        let rows = PermutedBlock {
-                            sheet,
-                            start_row: start,
-                            start_col: 0,
-                            rows: span,
-                            columns: column_count,
-                        };
-                        store.permute_block_rows(rows, &order, revision, false)
-                    };
+                if block.rows > 0 && block.columns > 0 {
+                    match axis {
+                        Axis::Row => store.permute_block_rows(block, &order, revision, false),
+                        Axis::Column => store.permute_columns(sheet, start, &order, revision),
+                    }
+                }
                 store.graph.invalidate();
 
-                written.then_some(())
+                Some(())
             }),
         )
     }

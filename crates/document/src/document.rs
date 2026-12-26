@@ -107,6 +107,13 @@ impl MovedObjects {
 /// The tabs change before the objects, as in [`DocumentChanges`].
 pub type TabAndObjectChanges = (Vec<TabChange>, ObjectChanges);
 
+impl DocumentChanges {
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.tabs.is_empty() && self.settings.is_empty() && self.objects.is_empty()
+    }
+}
+
 impl From<ObjectChanges> for DocumentChanges {
     fn from(objects: ObjectChanges) -> Self {
         Self {
@@ -162,6 +169,14 @@ impl Document {
     pub fn settings(&self, sheet_id: &SheetId) -> Option<&SheetSettings> {
         let place = self.place_of_settings(sheet_id).ok()?;
         self.settings.get(place).map(|(_, settings)| settings)
+    }
+
+    /// Whether a protected range or a protected sheet can keep anybody from a cell.
+    #[must_use]
+    pub fn closes_cells(&self) -> bool {
+        let mut settings = self.settings.iter();
+        self.objects.has(ObjectType::ProtectedRange)
+            || settings.any(|(_, on_sheet)| on_sheet.protection.is_some())
     }
 
     #[must_use]

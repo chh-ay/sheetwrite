@@ -14,16 +14,10 @@ mod sheet_log;
 mod test_blocks;
 mod writers;
 
-pub use compare::CompareFault;
-pub use compare::Difference;
-pub use compare::Presence;
-pub use compare::Window;
-pub use line_origins::LineChange;
-pub use line_origins::LineChangeKind;
+pub use compare::{CompareFault, Difference, Presence, Window};
+pub use line_origins::{LineChange, LineChangeKind};
 pub use log_mismatch::LogMismatch;
-pub use sheet_log::LogStart;
-pub use sheet_log::SheetLog;
-pub use sheet_log::SheetSize;
+pub use sheet_log::{LogStart, SheetLog, SheetSize};
 pub use writers::Writer;
 
 use compare::{added, difference, removed};
