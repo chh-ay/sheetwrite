@@ -87,6 +87,8 @@ pub struct SheetReader<'a, I> {
     shared: Shared<'a>,
     phase: Phase,
     next_row: u32,
+    /// The format of the current row, or 0.
+    row_style: u32,
     tiles: Tiles,
     filled: FilledColumns,
     value: String,
@@ -163,6 +165,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
             shared,
             phase: Phase::BeforeCells,
             next_row: 0,
+            row_style: 0,
             tiles: Tiles::default(),
             filled: FilledColumns::default(),
             value: String::new(),
@@ -207,7 +210,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
     /// this.
     pub fn take_settings(&mut self) -> SheetSettings {
         SheetSettings {
-            rows: rows::runs_for_document(&self.rows, &mut self.problems),
+            rows: rows::runs_for_document(&self.rows, self.shared.styles, &mut self.problems),
             columns: self.columns.take_runs(self.shared.styles),
             ..std::mem::take(&mut self.settings.settings)
         }
@@ -279,6 +282,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
                     Ok((row, settings))
                 });
                 let (row, settings) = parsed.map_err(|fault| self.xml.locate(fault))?;
+                self.row_style = settings.style.unwrap_or(0);
                 settings.add_to(&mut self.rows);
 
                 self.read_row(row, formulas)
@@ -366,8 +370,9 @@ impl<'a, I: Input> SheetReader<'a, I> {
             return self.tiles.set(cell.at, cell.style, Value::Blank, None);
         }
 
-        // Without it, the column's format would show here.
-        if is_filled || self.columns.style_of(cell.at.col.index()) != 0 {
+        // Without it, the format of the row or the column would show here.
+        let column_style = self.columns.style_of(cell.at.col.index());
+        if is_filled || self.row_style != 0 || column_style != 0 {
             return self.tiles.set_plain_blank(cell.at);
         }
         Ok(())
