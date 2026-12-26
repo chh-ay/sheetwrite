@@ -908,6 +908,11 @@ export interface XlsxSourceModelTable {
   readonly connection: string;
   /** Whether only Excel's model holds its rows: no worksheet table of the workbook has them. */
   readonly modelOnly?: boolean;
+  /**
+   * ID of the worksheet table with the same rows, which can have another name. A pivot over the
+   * model is written with the model's name.
+   */
+  readonly worksheetTable?: string;
 }
 
 /** One active relationship of a kept Excel data model, by model table and column names. */

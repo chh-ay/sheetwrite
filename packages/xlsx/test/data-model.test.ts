@@ -1246,6 +1246,61 @@ it("keeps Excel's data model when a table that it loads gets another name, and n
   );
 });
 
+it("writes a pivot over Excel's data model without touching the model, with the model's own names", async () => {
+  const file = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    authored({ relationships: [orders_to_customers] }, [by_region]),
+  );
+  const cache_of = (bytes: Uint8Array) => {
+    const name = Object.keys(unzipSync(bytes)).find((part) =>
+      /pivotCacheDefinition\d+\.xml$/u.test(part),
+    );
+    return partText(bytes, name ?? "");
+  };
+  expect(cache_of(file)).toContain("[Customers].[Region]");
+
+  const { saved, warnings } = await saved_after(file, (snapshot) => {
+    const data = sheetAt(snapshot, 0);
+    const customers = data.tables?.find((one) => one.name === "Customers");
+    if (customers) customers.name = "Buyers";
+    const [column] = data.columns;
+    if (column) column.width = 240;
+  });
+  expect(packageProblems(saved)).toEqual([]);
+  expect(unzipSync(saved)[MODEL_PART]).toEqual(unzipSync(file)[MODEL_PART]);
+  // Excel's model still calls the table Customers.
+  expect(cache_of(saved)).toBe(cache_of(file));
+  expect(warnings).toEqual([]);
+
+  // A pivot over a column that isn't in Excel's model needs a model written anew.
+  const { saved: renamed } = await saved_after(file, (snapshot) => {
+    const customers = sheetAt(snapshot, 0).tables?.find((one) => one.name === "Customers");
+    const region = customers?.columns.find((column) => column.name === "Region");
+    if (region) region.name = "Area";
+  });
+  expect(unzipSync(renamed)[MODEL_PART]).not.toEqual(unzipSync(file)[MODEL_PART]);
+  expect(cache_of(renamed)).toContain("[Customers].[Area]");
+});
+
+it("keeps a pivot over Excel's data model that Sheetwrite can't show when a number changes", async () => {
+  const written = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    authored({ relationships: [orders_to_customers] }, [by_region]),
+  );
+  const name = "xl/pivotTables/pivotTable1.xml";
+  const file = editParts(withoutSidecar(written), {
+    [name]: (xml) => xml.replace("<pivotTableDefinition ", '<pivotTableDefinition tag="x" '),
+  });
+
+  const { saved, warnings } = await saved_after(file, (snapshot) => {
+    const cells = sheetAt(snapshot, 0).cells.flatMap((block) => block.cells);
+    const cell = cells.find(
+      ({ value }) => value.kind === "literal" && typeof value.value === "number",
+    );
+    if (cell) cell.value = { kind: "literal", value: 4711 };
+  });
+  expect(partText(saved, name)).toBe(partText(file, name));
+  expect(warnings.filter((warning) => warning.lost !== undefined)).toEqual([]);
+});
+
 it("writes back Excel's model of the tables queries load while the workbook is as opened, and reports a table only the model held once a change drops it", async () => {
   // A table a query loads only into the model ("Only Create Connection" and "Add to Data
   // Model") has no worksheet table, so Sheetwrite's model cannot hold it: Excel's own model

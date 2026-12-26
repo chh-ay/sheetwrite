@@ -112,12 +112,14 @@ export async function keepExcelModel(
     const field = (key: string) => decodeXstring(xmlAttribute(element, key) ?? "");
     const name = field("name");
     if (name === "") return [];
+    const worksheet_table = tables.worksheet.get(name);
     return [
       {
         id: field("id") || name,
         name,
         connection: field("connection"),
         ...(model_only.has(name) ? { modelOnly: true } : {}),
+        ...(worksheet_table === undefined ? {} : { worksheetTable: worksheet_table.id }),
       },
     ];
   });

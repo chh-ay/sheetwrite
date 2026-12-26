@@ -34,6 +34,7 @@ import type {
   TableRelationship,
   WorkbookSnapshot,
   WorkbookTable,
+  XlsxSourceDataModel,
   XlsxWorkbookExportContext,
 } from "@sheetwrite/core";
 import { numberFormatDateKind, shownNumberFormat } from "@sheetwrite/core/codec";
@@ -820,6 +821,74 @@ function formula_targets(
 }
 
 /**
+ * The pivots over the model `loaded`, which name the model connection `connection_id`, the
+ * formulas that name those pivots, and the model with the measures that only the pivots need.
+ */
+function written_pivots(
+  snapshot: WorkbookSnapshot,
+  content: XlsxWorkbookExportContext,
+  loaded: Model,
+  positions: ReadonlyMap<string, number>,
+  connection_id: number,
+): Required<Pick<WorkbookWriteHook, "modelPivot" | "modelFormula">> & { readonly model: Model } {
+  const pivot_plan = planModelPivots(snapshot, loaded, positions);
+  const model: Model = { ...loaded, implicitMeasures: pivot_plan.implicitMeasures };
+  const outputs = new Map(
+    (content.pivotOutputs ?? []).flatMap((entry) => entry.items.map((item) => [item.id, item])),
+  );
+  const pivots = new Map<string, ModelPivotParts | string>();
+  for (const [id, pivot] of pivot_plan.pivots) {
+    pivots.set(
+      id,
+      typeof pivot === "string"
+        ? pivot
+        : modelPivotParts(model, pivot, connection_id, row_labels(pivot.pivot, outputs.get(id))),
+    );
+  }
+  const targets = formula_targets(snapshot, content, model, pivot_plan);
+  return {
+    model,
+    modelPivot: (pivot) => pivots.get(pivot.id),
+    modelFormula: (formula, sheet) => modelNamesFormula(formula, sheet, targets),
+  };
+}
+
+/**
+ * `preserved`, which keeps Excel's data model `kept`, plus the pivots over it. They name the
+ * tables as Excel's model does, because a worksheet table can have another name.
+ */
+// Really wanted: the XLSX writer in Rust, which writes a pivot over the model from names alone.
+export function slop_pivots_over_kept_model(
+  preserved: WorkbookWriteHook,
+  kept: XlsxSourceDataModel,
+  snapshot: WorkbookSnapshot,
+  content: XlsxWorkbookExportContext,
+  context: XlsxCodecContext,
+  stored: StoredWrites = new Map(),
+): WorkbookWriteHook {
+  const retained = retainedModelConnections(snapshot, context);
+  if (retained === undefined || retained === "other") return preserved;
+  const built = build_model(snapshot, content, retained.tableNames, stored);
+  if (built instanceof ModelRefusal) return preserved;
+
+  const names = new Map(
+    kept.tables.flatMap(({ worksheetTable: id, name }) => (id === undefined ? [] : [[id, name]])),
+  );
+  const tables = built.model.tables.map((table, index) => {
+    const id = built.sources[index]?.table.id;
+    return { ...table, name: names.get(id ?? "") ?? table.name };
+  });
+  const { model: _model, ...pivots } = written_pivots(
+    snapshot,
+    content,
+    { ...built.model, tables },
+    built.positions,
+    retained.modelConnectionId,
+  );
+  return { ...preserved, ...pivots };
+}
+
+/**
  * `preserved` plus the parts of the model `plan` describes. The saved
  * queries that `preserved` lists load the model tables they fill; the
  * connections of all of them are written here. A kept query table whose
@@ -849,22 +918,14 @@ export function withDataModel(
     };
   });
   const loaded: Model = { ...built.model, tables };
-  const pivot_plan = planModelPivots(snapshot, loaded, built.positions);
-  const model: Model = { ...loaded, implicitMeasures: pivot_plan.implicitMeasures };
   const connection_id = retained?.modelConnectionId ?? MODEL_CONNECTION_ID;
-  const outputs = new Map(
-    (content.pivotOutputs ?? []).flatMap((entry) => entry.items.map((item) => [item.id, item])),
+  const { model, ...pivots } = written_pivots(
+    snapshot,
+    content,
+    loaded,
+    built.positions,
+    connection_id,
   );
-  const pivots = new Map<string, ModelPivotParts | string>();
-  for (const [id, pivot] of pivot_plan.pivots) {
-    pivots.set(
-      id,
-      typeof pivot === "string"
-        ? pivot
-        : modelPivotParts(model, pivot, connection_id, row_labels(pivot.pivot, outputs.get(id))),
-    );
-  }
-  const targets = formula_targets(snapshot, content, model, pivot_plan);
   // Replacing a kept connections part keeps its relationship and content type; a retained one
   // the save drops (its queries changed) needs both again.
   const own = (preserved?.workbookRelationships ?? []).some((relationship) =>
@@ -906,8 +967,7 @@ export function withDataModel(
       { extension: "data", contentType: MODEL_CONTENT },
     ],
     definedNames: [...(preserved?.definedNames ?? []), ...defined_names],
-    modelPivot: (pivot) => pivots.get(pivot.id),
-    modelFormula: (formula, sheet) => modelNamesFormula(formula, sheet, targets),
+    ...pivots,
     workbookExtensions: [...(preserved?.workbookExtensions ?? []), extension_xml(model)],
     queryTable(table) {
       const written = connections.bindings.get(table.id);
@@ -916,7 +976,7 @@ export function withDataModel(
       if (!kept_binding || connections.keptIds.has(kept_binding.connectionId)) return kept_binding;
       queryWarning(
         context,
-        `Table ${table.name} was written as values because the connection that fills it was not written`,
+        `The table ${table.name} is saved with its values, but Excel can't refresh it from its query any more, because the data model was changed and written anew.`,
       );
       return undefined;
     },

@@ -67,7 +67,7 @@ The payload is base64-encoded so it can be saved as JSON: about four thirds of i
 | --- | --- |
 | VBA project (`.xlsm`), customXml items, XML maps, data connections, theme, core and custom document properties | Always: they do not read cells. Macro workbooks retain the macro content type. |
 | Pictures that Sheetwrite cannot show, other drawings without charts, single-cell XML tables | Their sheet still exists and no row or column on it was inserted, removed, moved, resized, hidden or merged. |
-| Charts that the chart model cannot hold, and pivot tables that Sheetwrite cannot represent, with their caches | No cell on any sheet changed, no sheet was renamed or removed, and no defined name changed. |
+| Charts that the chart model cannot hold, and pivot tables that Sheetwrite cannot represent, with their caches | No cell on any sheet changed, no sheet was renamed or removed, and no defined name changed. For a pivot table over Excel's data model or another connection: no row or column on its own sheet was inserted, removed, moved, resized, hidden or merged. |
 | Excel slicers and timelines, with their caches | What they filter is still kept, and so is their sheet's drawing. See [Excel slicers and timelines](#excel-slicers-and-timelines). |
 | Excel's data model | Nobody changed the data model itself. See [Excel data model](#excel-data-model). |
 | Query tables | Their table still has the columns the query fills, and the data connections are kept. See [Query tables](#query-tables). |
@@ -113,7 +113,7 @@ Excel keeps its data model in a binary part (`powerPivotData`, [MS-XLDM](https:/
 
 The binary part stays byte for byte as Excel wrote it until somebody changes the data model itself: a relationship, a measure, a calculated column, a hierarchy, a date table, a saved query, or a pivot over the model. Changed cells, notes and column widths are no reason to write it anew. Excel does the same: its model keeps the old rows until the next **Refresh All**. A worksheet table that the model loads can be renamed; if it is removed, the model no longer fits.
 
-After a change to the model, or when a Sheetwrite pivot reads it, export writes Sheetwrite's model instead, with its relationships and DAX measures. It writes each table that Power Query loads only into the model back with the rows Excel stored, and reports each other table only Excel's model held as `model-loss`. Its connections part is written again too, when all its connections belong to the model, and a PivotTable over the model that Sheetwrite wrote reopens as the Sheetwrite pivot it came from. See [XLSX files](/docs/features/analysis/data-model/#xlsx-files) for what export writes and when it keeps the model in Sheetwrite metadata only.
+Pivots over the model are written against Excel's own part, with the names that its tables have there. After a change to the model, export writes Sheetwrite's model instead, with its relationships and DAX measures. It writes each table that Power Query loads only into the model back with the rows Excel stored, and reports each other table only Excel's model held as `model-loss`. Its connections part is written again too, when all its connections belong to the model, and a PivotTable over the model that Sheetwrite wrote reopens as the Sheetwrite pivot it came from. See [XLSX files](/docs/features/analysis/data-model/#xlsx-files) for what export writes and when it keeps the model in Sheetwrite metadata only.
 
 ## Edits, undo and snapshots
 

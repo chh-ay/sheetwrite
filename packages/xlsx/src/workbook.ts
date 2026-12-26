@@ -34,6 +34,10 @@ function has_data_model(snapshot: WorkbookSnapshot): boolean {
   const model = snapshot.workbook.dataModel;
   if ((model?.relationships.length ?? 0) > 0 || (model?.measures?.length ?? 0) > 0) return true;
   if ((model?.storedTables?.length ?? 0) > 0) return true;
+  return has_model_pivot(snapshot);
+}
+
+function has_model_pivot(snapshot: WorkbookSnapshot): boolean {
   return snapshot.sheets.some((sheet) => sheet.pivots?.some((pivot) => "model" in pivot.source));
 }
 
@@ -57,7 +61,9 @@ async function write_hook(
     : undefined;
   const data_model = has_data_model(snapshot) ? await import("./model/model-export.js") : undefined;
   const stored =
-    data_model && snapshot.workbook.dataModel?.storedTables?.length && !keptDataModelFresh(snapshot)
+    data_model &&
+    snapshot.workbook.dataModel?.storedTables?.length &&
+    (has_model_pivot(snapshot) || !keptDataModelFresh(snapshot))
       ? await import("./model/stored-table-write.js").then(({ readStoredWrites: read }) =>
           read(snapshot, context),
         )
@@ -66,7 +72,21 @@ async function write_hook(
   return (validated, content) => {
     const preserved = preparePreserved(validated, context, source_tracked);
     // Excel's own model part, kept from the file, holds what Sheetwrite's model cannot.
-    const model = preserved?.keptDataModel
+    const kept = preserved?.keptDataModel;
+    if (preserved && kept && data_model && has_model_pivot(validated)) {
+      const queried =
+        power_query?.withPowerQuery(preserved, validated, context, undefined) ?? preserved;
+      return data_model.slop_pivots_over_kept_model(
+        queried,
+        kept,
+        validated,
+        content,
+        context,
+        stored,
+      );
+    }
+
+    const model = kept
       ? undefined
       : data_model?.prepareDataModel(validated, content, context, stored);
     const queried = power_query

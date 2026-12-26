@@ -46,17 +46,24 @@ export function queriesDigest(queries: readonly SavedQuery[] | undefined): strin
 }
 
 /**
- * Fingerprint of `workbook.dataModel`, `workbook.queries` and the pivots
- * over the data model; a kept Excel data model part is valid only while it
- * matches, as a new model pivot needs the model Sheetwrite writes.
+ * Digest of what a kept Excel data model part must match: the data model, the
+ * saved queries, and the pivots over the model with the columns they name.
  */
 export function modelDigest(snapshot: WorkbookSnapshot): string {
   const pivots = snapshot.sheets.flatMap((sheet) =>
     (sheet.pivots ?? []).filter((pivot) => "model" in pivot.source),
   );
+  const columns = snapshot.sheets.flatMap((sheet) =>
+    (sheet.tables ?? []).map((table) => [table.id, table.columns.map((column) => column.name)]),
+  );
   return textDigest(
     JSON.stringify(
-      canonical([snapshot.workbook.dataModel ?? null, snapshot.workbook.queries ?? [], pivots]),
+      canonical([
+        snapshot.workbook.dataModel ?? null,
+        snapshot.workbook.queries ?? [],
+        pivots,
+        ...(pivots.length > 0 ? [columns] : []),
+      ]),
     ),
   );
 }

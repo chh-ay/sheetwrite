@@ -4,6 +4,7 @@ import type {
   SnapshotCell,
   WorkbookSnapshot,
   WorkbookTable,
+  XlsxSourceDataModel,
   XlsxWorkbookExportContext,
 } from "@sheetwrite/core";
 import {
@@ -113,8 +114,8 @@ export interface WorkbookWriteHook {
   readonly definedNames?: readonly string[];
   /** Whole `<ext>` elements the hook adds to the workbook `<extLst>`, after the slicer lists. */
   readonly workbookExtensions?: readonly string[];
-  /** Whether the hook writes back Excel's data model as the file had it, so no model is built. */
-  readonly keptDataModel?: boolean;
+  /** Excel's data model when the hook writes it back as the file had it, so no model is built. */
+  readonly keptDataModel?: XlsxSourceDataModel;
   /**
    * The native parts of a pivot over the data model, when the hook writes the
    * model: undefined for other pivots, a reason when the pivot stays in metadata.

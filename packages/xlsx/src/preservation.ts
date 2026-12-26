@@ -215,7 +215,6 @@ function kept_model_fresh(model: XlsxSourceDataModel, snapshot: WorkbookSnapshot
   const tables = worksheet_tables(snapshot);
   return (
     model.digest === modelDigest(snapshot) &&
-    !snapshot.sheets.some((sheet) => sheet.pivots?.some((pivot) => "model" in pivot.source)) &&
     model.names.every(({ worksheetTable: table }) => table === undefined || tables.has(table))
   );
 }
@@ -252,14 +251,26 @@ function model_loss(
   for (const table of model_only) {
     emitWarning(context, {
       code: "model-loss",
-      message: `Excel data model table ${table.name} was not written: the data model, its queries or a table it loads changed, so the export writes Sheetwrite's data model, which holds worksheet tables only`,
+      message: `The table ${table.name} isn't in the saved file. Only Excel's data model had it, and after a change to the data model it can't be written again.`,
       lost: `Data Model table from Excel: ${table.name}`,
       part: graph.target,
     });
   }
-  // With stored tables, the model writer writes the part again, or reports what it loses.
-  if (model_only.length === 0 && stored.size === 0) {
-    drop_warning(context, graph.target, "the data model, its queries or a table it loads changed");
+  // The model writer writes the part again, or reports what it loses.
+  const data_model = snapshot.workbook.dataModel;
+  const writes_model =
+    stored.size > 0 ||
+    (data_model?.relationships.length ?? 0) > 0 ||
+    (data_model?.measures?.length ?? 0) > 0 ||
+    snapshot.sheets.some((sheet) => sheet.pivots?.some((pivot) => "model" in pivot.source));
+  if (model_only.length === 0 && !writes_model) {
+    emitWarning(context, {
+      code: "model-loss",
+      message:
+        "The saved file has no data model for Excel any more, because the data model was changed and has no relationship and no measure left.",
+      lost: "Excel's data model",
+      part: graph.target,
+    });
   }
 }
 
@@ -301,6 +312,7 @@ function model_extension(model: XlsxSourceDataModel): string {
 
 /** A kept PivotTable part: a pivot Sheetwrite cannot represent, such as one over Excel's data model. */
 const PIVOT_TABLE_PART = /^xl\/pivotTables\/pivotTable\d+\.xml$/u;
+const PIVOT_CACHE_PART = /\/pivotCacheDefinition\d+\.xml$/u;
 
 /**
  * Report a kept graph the export drops. Dropping a kept PivotTable loses a
@@ -308,13 +320,20 @@ const PIVOT_TABLE_PART = /^xl\/pivotTables\/pivotTable\d+\.xml$/u;
  * before the file is written; its last values stay as cells.
  */
 function drop_warning(context: XlsxCodecContext, part: string, reason: string): void {
+  if (PIVOT_TABLE_PART.test(part)) {
+    emitWarning(context, {
+      code: "unsupported-feature",
+      message: `A PivotTable from Excel became plain cells: they keep its last values and no longer change. The reason: ${reason}.`,
+      part,
+      lost: "PivotTable from Excel (its last values stay as cells)",
+    });
+    return;
+  }
+
   emitWarning(context, {
     code: "unsupported-feature",
     message: `Preserved XLSX part graph ${part} was dropped: ${reason}`,
     part,
-    ...(PIVOT_TABLE_PART.test(part)
-      ? { lost: "PivotTable from Excel (its last values stay as cells)" }
-      : {}),
   });
 }
 
@@ -494,7 +513,7 @@ export async function capturePreserved(
     }
     const kind = relationship_kind(root.relationship.type);
     const reads_cells =
-      kind.startsWith("pivot") ||
+      (kind.startsWith("pivot") && !(await has_outside_source(packageFile, parts, context))) ||
       parts.some((part) => CHART_CONTENT.test(packageFile.contentType(part) ?? ""));
     const owner =
       root.sheetId === undefined
@@ -579,6 +598,21 @@ export async function capturePreserved(
   if (kept.length === 0) return;
   snapshot.workbook.xlsxSource = { parts: [...retained.values()], graphs: kept };
   snapshot.workbook.xlsxSource = admitPreserved(snapshot, context, true);
+}
+
+/** Whether the pivots of `parts` take their values from a connection, such as Excel's data model. */
+async function has_outside_source(
+  package_file: OpcPackage,
+  parts: readonly string[],
+  context: XlsxCodecContext,
+): Promise<boolean> {
+  const caches = parts.filter((part) => PIVOT_CACHE_PART.test(part));
+  for (const cache of caches) {
+    const root = parseXml(await package_file.readBytes(cache), cache, context);
+    const source = xmlChild(root, "cacheSource");
+    if (!source || xmlAttribute(source, "type") !== "external") return false;
+  }
+  return caches.length > 0;
 }
 
 /** The table and columns that the imported query table `part` fills, or undefined. */
@@ -993,7 +1027,7 @@ export function preparePreserved(
   const kept_model = workbook_graphs.find((graph) => graph.dataModel !== undefined)?.dataModel;
   return {
     ...(kept_model
-      ? { keptDataModel: true, workbookExtensions: [model_extension(kept_model)] }
+      ? { keptDataModel: kept_model, workbookExtensions: [model_extension(kept_model)] }
       : {}),
     // The kept connections name the model's worksheet tables by these names, model or not.
     ...(model_names.length > 0

@@ -2907,7 +2907,16 @@ const MAX_UNSUPPORTED_QUERIES = 256;
 const DEPENDENCY_FIELDS = fieldRules({ sheetId: "id", name: "id" });
 /** The lists of a kept Excel data model, and the fields of their entries. */
 const KEPT_MODEL_LISTS = [
-  ["tables", fieldRules({ id: "id", name: "id", connection: "id", modelOnly: "boolean?" })],
+  [
+    "tables",
+    fieldRules({
+      id: "id",
+      name: "id",
+      connection: "id",
+      modelOnly: "boolean?",
+      worksheetTable: "string?",
+    }),
+  ],
   [
     "relationships",
     fieldRules({ fromTable: "id", fromColumn: "id", toTable: "id", toColumn: "id" }),

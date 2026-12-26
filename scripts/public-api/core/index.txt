@@ -5878,6 +5878,7 @@ interface XlsxSourceModelTable
     readonly name: string;
     readonly connection: string;
     readonly modelOnly?: boolean;
+    readonly worksheetTable?: string;
   }
 
 interface XlsxSourcePart
