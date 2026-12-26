@@ -467,12 +467,12 @@ fn a_formula_in_a_row_that_comes_back_never_reads_another_cell() {
     assert_eq!(places_named(&undone), [("Data!B2".to_owned(), 1)]);
 }
 
-/// C5 reads the cell that I delete. Where it is after their push can't be told.
+/// C5 also reads A3. Where that cell is after their push can't be told.
 #[test]
 fn a_formula_that_stays_broken_after_an_undo_is_named() {
     let mut workbook = empty();
-    write(&mut workbook, "Data!A2", "[[7]]");
-    write(&mut workbook, "Data!C5", r#"[[{"formula":"=A2"}]]"#);
+    write(&mut workbook, "Data!A2", "[[7],[8]]");
+    write(&mut workbook, "Data!C5", r#"[[{"formula":"=A2+A3"}]]"#);
     make(
         &mut workbook,
         r#"{"action":"deleteCells","target":"Data!2:2"}"#,
@@ -481,8 +481,27 @@ fn a_formula_that_stays_broken_after_an_undo_is_named() {
 
     let undone = workbook.undo(&UndoOptions::default());
 
-    assert_eq!(formula(&workbook, 4, 2), "=#REF!", "{undone:?}");
+    assert_eq!(formula(&workbook, 4, 2), "=#REF!+A1", "{undone:?}");
     assert_eq!(places_named(&undone), [("Data!C5".to_owned(), 1)]);
+}
+
+/// My cells come back below all of the rule's, but a move lists its areas in another order.
+#[test]
+fn a_rule_of_two_areas_beside_my_cells_does_not_hold_the_undo() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!C7", "[[1,2]]");
+    make(
+        &mut workbook,
+        r#"{"action":"deleteCells","target":"Data!C7:D7","shift":"up"}"#,
+    );
+    let rule = r#"{"id":"o9","areas":["B4:B6","B2:C3"],"priority":1,
+        "condition":{"formula":"=TRUE"}}"#;
+    put_as_other(&mut workbook, "conditionalFormat", rule);
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+    assert_eq!(undone.problems, []);
 }
 
 /// Each of them would fit by itself, but my row would bring the merge into the table.

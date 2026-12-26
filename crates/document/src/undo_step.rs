@@ -719,7 +719,7 @@ pub fn objects_that_hold(
             Ok(None) => true,
             Ok(Some(pieces)) => pieces
                 .only_one_on_own_sheet()
-                .is_some_and(|after| is_whole_lines || joined_areas(after) == joined_areas(object)),
+                .is_some_and(|after| is_whole_lines || have_same_cells(after, object)),
             Err(_) => false,
         };
         if !stays || now.iter().any(is_wiped) {
@@ -907,11 +907,19 @@ fn places_after_all(
     places
 }
 
-/// The same cells can be written as other areas, and a move joins neighbours.
-fn joined_areas(object: &DocumentObject) -> Option<Areas> {
-    let mut areas = Vec::new();
-    for_each_area(object, &mut |area| areas.push(area));
-    Areas::of_pieces(areas)
+/// A move can cut the same cells into other areas, and list them in another order.
+fn have_same_cells(left: &DocumentObject, right: &DocumentObject) -> bool {
+    let [left, right] = [left, right].map(|object| {
+        let mut areas = Vec::new();
+        for_each_area(object, &mut |area| areas.push(area));
+        areas
+    });
+    let covers = |all: &[Area], some: &[Area]| {
+        let mut each = some.iter();
+        each.all(|area| area.without_all(all).is_empty())
+    };
+
+    left == right || (covers(&left, &right) && covers(&right, &left))
 }
 
 #[must_use]
