@@ -39,7 +39,7 @@ impl WatchedStore {
 
     /// The only way to change the workbook, so its readers always hear of it.
     #[inline]
-    fn for_change(&mut self) -> &mut Workbook {
+    pub(crate) fn for_change(&mut self) -> &mut Workbook {
         if !self.readers.is_empty() {
             self.tell_readers();
         }

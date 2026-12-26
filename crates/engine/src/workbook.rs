@@ -153,6 +153,12 @@ impl Workbook {
         (answer, made)
     }
 
+    /// Counts the changes made here. An edit can name the one it was planned for.
+    #[must_use]
+    pub const fn local_revision(&self) -> u32 {
+        self.store.local_revision()
+    }
+
     #[must_use]
     pub const fn store(&self) -> &CellStore {
         &self.store

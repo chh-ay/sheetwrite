@@ -1,5 +1,9 @@
 //! The workbook as a whole: making it, saving its state, and the memory it uses.
 
+use sheetwrite_document::{
+    edits_from_json, options_from_json, Edit, EditOptions, EditResult, Problem,
+};
+use sheetwrite_engine::Workbook;
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
@@ -16,6 +20,37 @@ impl CellStore {
             clock,
             random_seed(),
         )))
+    }
+
+    /// Makes all the edits of a JSON list, or none of them when one is refused. `options`
+    /// is an object, and the answer is an `EditResult`, both as JSON. A list that can't be
+    /// read is refused, too, with its problems.
+    pub fn edit(&mut self, edits: &str, options: &str) -> String {
+        let workbook = self.0.for_change();
+        let made = read_call(edits, options).map(|(list, chosen)| workbook.edit(list, &chosen));
+        answer(made, workbook)
+    }
+
+    /// Says what `edit` would do, and changes nothing.
+    pub fn check(&mut self, edits: &str, options: &str) -> String {
+        let workbook = self.0.for_change();
+        let checked = read_call(edits, options).map(|(list, chosen)| workbook.check(list, &chosen));
+        answer(checked, workbook)
+    }
+
+    /// Takes back the person's last edit, as `Workbook::undo` does. `options` and the answer
+    /// are JSON.
+    pub fn undo(&mut self, options: &str) -> String {
+        let workbook = self.0.for_change();
+        let undone = options_from_json(options).map(|chosen| workbook.undo(&chosen));
+        answer(undone, workbook)
+    }
+
+    /// Makes again what `undo` took back last.
+    pub fn redo(&mut self, options: &str) -> String {
+        let workbook = self.0.for_change();
+        let made_again = options_from_json(options).map(|chosen| workbook.redo(&chosen));
+        answer(made_again, workbook)
     }
 
     /// Import into a fresh instance; failure never mutates the source store.
@@ -58,4 +93,13 @@ impl CellStore {
     pub fn export_memory_state(&self) -> Result<Vec<u8>, JsError> {
         self.0.memory_state().map_err(javascript_error)
     }
+}
+
+fn read_call(edits: &str, options: &str) -> Result<(Vec<Edit>, EditOptions), Vec<Problem>> {
+    Ok((edits_from_json(edits)?, options_from_json(options)?))
+}
+
+fn answer(done: Result<EditResult, Vec<Problem>>, workbook: &Workbook) -> String {
+    done.unwrap_or_else(|problems| EditResult::refused(problems, workbook.local_revision()))
+        .to_json()
 }

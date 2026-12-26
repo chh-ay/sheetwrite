@@ -585,6 +585,11 @@ impl<'o> ObjectWriter<'o> {
         write_string(self.out, text);
     }
 
+    pub(crate) fn list<T: Record>(&mut self, name: &str, entries: &[T]) {
+        self.name(name);
+        write_list(self.out, entries);
+    }
+
     fn name(&mut self, name: &str) {
         if !self.is_empty {
             self.out.push(',');

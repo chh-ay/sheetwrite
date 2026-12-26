@@ -231,6 +231,7 @@ pub use edits::apply_undo::UndoOptions;
 pub use edits::cell_input::CellInput;
 pub use edits::cell_input::CellInputs;
 pub use edits::edit::edits_from_json;
+pub use edits::edit::options_from_json;
 pub use edits::edit::ClearedPart;
 pub use edits::edit::ClearedParts;
 pub use edits::edit::DeleteShift;

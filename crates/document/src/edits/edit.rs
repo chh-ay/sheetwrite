@@ -4,7 +4,9 @@ use sheetwrite_base::JsonKind;
 use crate::address::A1Reference;
 use crate::edits::cell_input::{name_of, CellInputs};
 use crate::problem::{Problem, ProblemCode, Problems};
-use crate::record::{checked_list, choice, entries_from_json, Choice, Fields, Input, RecordError};
+use crate::record::{
+    checked_list, choice, entries_from_json, from_json, Choice, Fields, Input, Record, RecordError,
+};
 use crate::sort_keys::SortKeys;
 use crate::style::{place_in_style, Style};
 
@@ -252,6 +254,15 @@ pub fn edits_from_json(text: &str) -> Result<Vec<Edit>, Problems> {
     }
 }
 
+/// Reads the options of a call: [`crate::EditOptions`] or [`crate::UndoOptions`].
+///
+/// # Errors
+///
+/// What is wrong with them.
+pub fn options_from_json<T: Record>(text: &str) -> Result<T, Problems> {
+    from_json(text).map_err(|error| vec![unreadable("options", &error)])
+}
+
 fn unknown_edit(place: &str, unknown: &UnknownAction) -> Problem {
     let message = match unknown {
         UnknownAction::NoEdit(given) => format!("{place} is {given}, not an edit."),
@@ -274,9 +285,14 @@ fn unreadable(place: &str, error: &RecordError) -> Problem {
         RecordError::NotJson => invalid("The text is not JSON.".to_owned()),
         RecordError::NotLoaded => invalid(format!("{place} needs code that isn't loaded yet.")),
         RecordError::MissingField(field) => invalid(format!("{} is missing.", at(field))),
-        RecordError::InvalidField(field) if field.is_empty() => invalid(format!(
-            "{place} is not a list, such as [{{\"action\": …}}]."
-        )),
+        RecordError::InvalidField(field) if field.is_empty() => {
+            let form = if place == "options" {
+                "an object, such as {\"onRefusedCell\": \"skip\"}"
+            } else {
+                "a list, such as [{\"action\": …}]"
+            };
+            invalid(format!("{place} is not {form}."))
+        }
         RecordError::InvalidField(field) => invalid(format!(
             "{} has a value that isn't allowed there, or is there twice.",
             at(field)

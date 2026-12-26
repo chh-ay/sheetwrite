@@ -1,7 +1,7 @@
 use crate::address::A1Reference;
 use crate::edits::plan::PlannedList;
 use crate::problem::Problem;
-use crate::record::choice;
+use crate::record::{choice, record, ObjectWriter};
 
 choice! {
     EditStatus {
@@ -12,11 +12,12 @@ choice! {
     }
 }
 
-/// Cells and the place that they have now.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NewPlace {
-    pub source: A1Reference,
-    pub target: A1Reference,
+record! {
+    /// Cells and the place that they have now.
+    NewPlace {
+        source: A1Reference = "source",
+        target: A1Reference = "target",
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,6 +37,31 @@ impl EditResult {
     #[must_use]
     pub fn unchanged(local_revision: u32) -> Self {
         Self::new(PlannedList::default(), local_revision)
+    }
+
+    /// For a call that can't be read.
+    #[must_use]
+    pub const fn refused(problems: Vec<Problem>, local_revision: u32) -> Self {
+        Self {
+            status: EditStatus::Refused,
+            local_revision,
+            written_cells: Vec::new(),
+            moved_cells: Vec::new(),
+            problems,
+        }
+    }
+
+    #[must_use]
+    pub fn to_json(&self) -> String {
+        let mut out = String::new();
+        let mut object = ObjectWriter::open(&mut out);
+        object.field("status", &self.status);
+        object.field("localRevision", &self.local_revision);
+        object.list("writtenCells", &self.written_cells);
+        object.list("movedCells", &self.moved_cells);
+        object.list("problems", &self.problems);
+        object.close();
+        out
     }
 
     pub(super) fn new(list: PlannedList, local_revision: u32) -> Self {
