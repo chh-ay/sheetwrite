@@ -10,7 +10,7 @@ import { runInherited } from "./script-io.js";
  *
  * The crates share one lint set (docs/contributing/rust.md). Lints that still
  * have violations stay at "warn" while they are fixed; this check keeps their
- * counts from rising and makes each fix lower the baseline in the same change.
+ * counts from rising.
  *
  *   bun scripts/rust-lint.ts            check against the baseline
  *   bun scripts/rust-lint.ts --update   write the current counts as the baseline,
@@ -266,7 +266,7 @@ const TEST_FILE_LINES_CAP = 1_000;
 
 /**
  * The files that broke a shape rule when it was adopted, each with a count
- * that may only go down: `--update` lowers a ceiling or drops an entry once
+ * that `--update` only lowers: it lowers a ceiling or drops an entry once
  * its file complies, and never adds one.
  */
 interface ShapeExceptions {

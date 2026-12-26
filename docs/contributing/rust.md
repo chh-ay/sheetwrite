@@ -1,17 +1,62 @@
 # Rust code
 
-These rules cover the Rust crates: what they all share (`crates/base`), what a
-workbook contains (`crates/document`), the CSV and TSV reader and writer
-(`crates/delimited`), the engine (`crates/engine`), comparing two versions
-(`crates/history`), the query steps (`crates/queries`), Excel files
-(`crates/xlsx`) and the `sheetwrite` program (`crates/command-line`). Three more
-crates make the WebAssembly modules that a page or a Node process loads, one
-each for the engine, the comparison and the queries: `crates/wasm`,
-`crates/wasm-history` and `crates/wasm-queries`. Only these three know
-JavaScript; all others build and test as plain Rust libraries. The modules run
-on one thread. The engine is the reason people pick
+These rules cover everything in `crates/`. The engine is the reason people pick
 Sheetwrite, so speed, code size and predictable failure come before
 convenience. The decision behind them is on #325.
+
+## How this code stays coherent
+
+One idea has one form in all crates: one name, one owner, one way to be
+refused. With two forms, a repair reaches only one of them, and every reader has
+to know both.
+
+**Look before you write.** Before you write a helper, a type, an error, a
+limit, a cache or a reader, search for the one that exists. Use it. If it
+doesn't fit, change it for everybody who uses it. Never put a second one beside
+it. These are the ones you will need most:
+
+| You need | Take | Where |
+| --- | --- | --- |
+| a place in a sheet | `CellPos`, `Area`; with its sheet, `SheetArea` | `base/src/area.rs`, `document/src/sheet_area.rs` |
+| a number in another type | a function that names its rule, such as `u32_from_usize` | `base/src/number_conversion.rs` |
+| to refuse a change | `ChangeRefusal` inside, `Problem` for the user | `document/src/change.rs`, `document/src/problem.rs` |
+| a limit | a public constant on the type it limits, such as `Areas::COUNT_MAX` | `document/src/areas.rs` |
+| to remember a result | a cache whose reader compares `values_revision`, so that no writer has to clear it, as `RANGE_STATS` does | `engine/src/window.rs` |
+| to write XML | `OpenTag` | `xlsx/src/xml/writer.rs` |
+| to test formulas | a table of cases for `assert_formulas` | `engine/src/tests/support.rs` |
+
+**Where new code goes.** Take the first crate that knows enough for it:
+
+| Crate | Is for | Doesn't belong in it |
+| --- | --- | --- |
+| `base` | cells, places, errors, numbers and names, as all crates mean them | anything that knows a workbook |
+| `delimited` | CSV and TSV as a stream of fields | cells and types of values |
+| `document` | what a workbook contains, its edits and their undo | reading or calculating formulas |
+| `xlsx` | Excel files: ZIP, XML and what they hold | the engine |
+| `queries` | running the steps of a query | cells and formulas |
+| `history` | comparing two versions | undo |
+| `engine` | storing cells, calculating, and the workbook that joins it all | the bytes of a file format |
+| `wasm`, `wasm-queries`, `wasm-history` | the exports to JavaScript: they convert and call | decisions, limits, rules |
+| `command-line` | the `sheetwrite` program | its own idea of what a formula means |
+
+Only the three `wasm` crates know JavaScript. All others build and test as plain
+Rust libraries: don't shape a type or a limit in them after what a page sends or
+stores. Inside a crate, a subject has one place: `x.rs` says what it is for, and
+its parts are in `x/`.
+
+**What a pull request deletes.** New code replaces the old way: move all its
+callers, then delete it with its tests and comments, in the same pull request.
+If the product code grows, the description says in one sentence why it must.
+
+**When a check is wrong.** Write what you would write without the check. If a
+check then demands code that nobody would write, the check is at fault. Neither
+obey it nor trick it: change the check in the same pull request, and say why in
+one sentence.
+
+```rust
+std::str::from_utf8(bytes).ok().ok_or(JsonError) // hides a dropped error from a lint
+std::str::from_utf8(bytes).map_err(|_| JsonError) // says that it is dropped
+```
 
 ## Checks
 
@@ -29,27 +74,19 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   use.
 - **Every build is linted.** Clippy runs on the native build with tests and
   on the shipped WASM library.
-- **Counts can only go down.** Lints that still have violations are set to
-  `warn` while they are fixed. `scripts/rust-lint-baseline.json` holds their
-  count per crate. The check fails when a count rises above it, so a new
-  warning fails CI like an error. A pull request never raises a count: a
-  change that adds a warning fixes it, or carries an item-level `expect` with
-  a measured reason. A count below the baseline only warns. Pull requests
-  don't edit the baseline, so two of them never conflict in it. Each one lists
-  the counts it lowers, before and after, in its description. Right after each
-  batch of merges, one pull request runs `bun scripts/rust-lint.ts --update`
-  to record the lower counts, so slack from fixed warnings never outlives one
-  batch. The shape ceilings in `scripts/rust-shape-exceptions.json` work the
-  same way: they only go down, and the same batch update lowers them.
+- **Lint counts only go down.** Lints that still have violations are set to
+  `warn`, and `scripts/rust-lint-baseline.json` holds their count per crate. The
+  check fails when a count rises, so a new warning fails CI like an error: fix
+  it, or give the item an `expect` with a measured reason. Pull requests don't
+  edit the baseline, so two of them never conflict in it; each lists the counts
+  it lowers in its description. After each batch of merges, one pull request
+  runs `bun scripts/rust-lint.ts --update` to record the lower counts.
 - **Deny once clean.** When a lint reaches zero in all crates, set it to
   `deny` in the workspace table. The lint groups and every lint without warnings
   are denied already.
 - **Builds have no warnings.** CI builds the packages and runs the Rust tests
   with `RUSTFLAGS="-D warnings"`, so any compiler warning fails the pull
-  request. A rustc lint that still has violations is therefore "allow" in the
-  `[lints]` tables, and `scripts/rust-lint.ts` turns it back into a warning
-  for its Clippy runs (`COUNTED_RUSTC_LINTS`), so the baseline counts it like
-  a Clippy lint until it reaches zero and is denied.
+  request.
 - **Crates and modules keep their layers.** `scripts/check-crate-dependencies.ts`
   lists the crates each crate may depend on, and which crates may use a
   JavaScript binding such as `wasm-bindgen`. A new crate adds its row. Inside a
@@ -71,23 +108,19 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   a fix for a yanked series, run
   `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update -p <crate> --precise <version>`
   and say why in the pull request.
-- **File and module shape.** The same check reads every `.rs` file in the
-  three crates. A source file aims for 800 lines without its `#[cfg(test)]`
+- **File and module shape.** The same check reads every `.rs` file in
+  `crates/`. A source file aims for 800 lines without its `#[cfg(test)]`
   code (the check lists the files over it) and may not pass 1,500. Tests live
   in a sibling `tests.rs` or `<module>_tests.rs`, and a test file may not pass
   1,000 lines. A module with two or more `x_*.rs` parts beside `x.rs` moves
-  into an `x/` folder. The files that broke these rules when they were adopted
-  are listed in
-  `scripts/rust-shape-exceptions.json`. Its entries only shrink: `--update`
-  lowers a ceiling or drops an entry, never adds or raises one, and a pull
-  request never raises one by hand. A file may sit below its ceiling for a
-  while, so that a move made ahead of an open change leaves room for it; the
-  check lists such entries, and `--update` lowers them. Before adding code to
-  a file over its cap, move an area out of it into its own module, in its own
-  pull request.
+  into an `x/` folder. The files that break these rules are listed in
+  `scripts/rust-shape-exceptions.json`, each with a ceiling that `--update`
+  lowers. Before adding code to a file over its cap, move a part of it into its
+  own module, in a commit of its own. A pull request may raise a ceiling by
+  hand, with one sentence that says why the simpler shape needs it.
 - **Exports.** Group what a module hands out in one `pub use` with braces, and
   hand out only what a caller outside needs. Imports have one `use` for each
-  module too, all in one block at the top of the file.
+  module too.
 
 The engine's exports are in `crates/wasm`, one file per topic. An export has a
 JavaScript name, its docs and the conversions, and calls `sheetwrite_engine`
@@ -145,14 +178,12 @@ one command. Check reuse by building the engine in a second checkout: the
 build summary (`mbx[cache]: N hits, …`) should report hits for every
 dependency.
 
-**Never build the engine incrementally.** Outside CI, mbx by default compiles
-a workspace crate it has seen change with its own incremental state, and it
-does that for the engine. An incremental release build of the engine is a
-different program from the one CI publishes: on the same source it had
-17 more functions and ran lookups and iterative finance up to 2.5 times
-slower, so benchmark results from it are wrong. `learned_incremental = false`
-turns that off for every build. The engine builds (`build-rust` in
-`scripts/workspace-tooling.ts` and the package builds through
+**Never build the engine incrementally.** Outside CI, mbx by default does that
+for a workspace crate it has seen change. An incremental release build is a
+different program from the one CI publishes: it ran lookups and iterative
+finance up to 2.5 times slower, so benchmark results from it are wrong.
+`learned_incremental = false` turns that off for every build. The engine builds
+(`build-rust` in `scripts/workspace-tooling.ts` and the package builds through
 `scripts/wasm-pack.ts`) also turn incremental compilation off in Cargo and in
 mbx for themselves, and fail when mbx reports an incremental compilation
 anyway (`scripts/engine-release-build.ts`). A plain `cargo build --release` in
@@ -208,20 +239,27 @@ docs build of a release, save new entries; pull requests only restore them.
 
 What the lint set asks for, and how to satisfy it here.
 
-- **Never write code only to please a lint.** Write what you would write without
-  it. If a lint then complains, either the code is wrong or the lint is; change
-  the one that is wrong.
 - **What can go wrong is handled; what can't says why.** Whatever depends on a
   file, on typed text, on a formula's arguments, on a size that a user can
   choose or on the app's data returns a `Result`, a `FormulaError` or an
   `Option`. A panic there would stop the whole engine. What only our own code
   decides is a plain index, or `expect` with the reason: "the header row was
-  read above", not "header missing". Never turn it into a quiet
-  `unwrap_or_default()`: that hides our mistake behind a wrong result. `unwrap`
-  and `panic!` are for tests.
-- **An edit says our own mistake as `ChangeRefusal::Fault`** where the function returns
-  a `Result` anyway and the edit is taken back. Never return one after the first write
-  of a step; use `expect` there.
+  read above", not "header missing". Our own mistake stops with a message. Never
+  turn it into a quiet `unwrap_or_default()`, and never let `?` turn it into
+  `None`: both hide it behind a wrong result. `unwrap` and `panic!` are for
+  tests.
+
+  ```rust
+  /// `id` is of a text cell of this load.
+  pub(crate) fn text_of(&self, id: u32) -> &str {
+      self.strings
+          .get(id)
+          .expect("`text` gave the id, and a load drops no text")
+  }
+  ```
+
+  An edit that returns a `Result` anyway and has written nothing yet returns
+  `ChangeRefusal::Fault` instead. After the first write, it stops.
 - **An error whose cause says nothing is `map_err(|_| OurError)`.** Where one of
   our errors always comes from the same foreign one, write `From` and use `?`. A
   result that nobody needs is `_ = call();`. To release a variable early, write
@@ -267,20 +305,30 @@ What the lint set asks for, and how to satisfy it here.
   goes into a key of several values as a `NumberKey`, never as its `u64`: rows
   of small whole numbers then share few hashes. Keys that are
   dense indices (rows, pool ids, formula slots) go in a `Vec` or a bitset
-  instead, like `PoolIdStamps` in `query.rs`.
+  instead, like `PoolIdStamps` in `query/distinct.rs`.
 - **No `Mutex` or `RwLock`.** WASM has one thread; use `Cell` or `RefCell`.
-- **No `print!`, `println!`, `eprint!`, `eprintln!` or `dbg!`.** The engine
-  reports through return values that the TypeScript side turns into errors.
-- **Handle the empty case where it shows.** Prefer `if let`, `let ... else` or
-  `?`. Use `unwrap_or` and `unwrap_or_default` only when the fallback is the
-  right value for that case, and say why in a comment when it is not obvious.
+- **No `print!`, `println!`, `eprint!`, `eprintln!` or `dbg!`.** A library
+  reports through what it returns.
+- **Handle the empty case where it shows.** Where a value may really be missing,
+  prefer `if let`, `let ... else` or `?`. Use `unwrap_or` and
+  `unwrap_or_default` only when the fallback is the right value for that case,
+  and say why in a comment when it is not obvious.
   `clippy::or_fun_call` catches fallbacks that are computed eagerly.
-- **List enum arms.** A `_ =>` arm on one of our enums hides the new variant
-  that should have been handled. Name the variants, even when several share a
-  body: `Value::Number(_) | Value::Bool(_) | Value::Blank => ...`. The
+- **Let the compiler ask.** A `_ =>` arm on one of our enums hides the new
+  variant that should have been handled. Name the variants, even when several
+  share a body: `Value::Number(_) | Value::Bool(_) | Value::Blank => ...`. The
   exception is a match that picks a few of the hundreds of `Func` or DAX
   `Function` variants and passes the rest on: it takes `_` with
   `#[expect(clippy::wildcard_enum_match_arm, reason = "...")]`.
+
+  Take a struct apart without `..` wherever every field matters: in copying,
+  comparing, storing and undoing. A new field then doesn't compile until
+  somebody decides what happens to it. A field that doesn't count is named, too:
+  `filters: _`. From `Style::with`:
+
+  ```rust
+  let Self { number_format, font, fill, borders, alignment, protection } = change;
+  ```
 - **No shadowing that reuses a value.** `let range = range.clamp(..)` hides the
   unclamped value from the next reader; give the new value its own name.
 - **Document what is shared, when the name can't.** An item visible outside
@@ -288,16 +336,14 @@ What the lint set asks for, and how to satisfy it here.
   unless its name says both: a variant `Lt` or a field `name` needs none.
   `missing_docs` is off for that reason. See [Comments](#comments).
 - **Short functions, few arguments.** At most 75 lines, and seven arguments as
-  a last resort; an export to JavaScript in the `wasm` crates may take more. Two values of one type side by side are easily swapped: a
-  position is a `CellPos`, a rectangle an `Area`. Never pack them into an array
+  a last resort; an export to JavaScript in the `wasm` crates may take more.
+  Two values of one type side by side are easily swapped, and it still compiles:
+  a position is a `CellPos`, a rectangle an `Area`. Never pack them into an array
   or a tuple to have fewer. Group arguments that travel together into a
   struct (`EvalPass` is one). For a hot function, splitting can change what
   LLVM and wasm-opt inline and grow the binary; if a split costs speed or
   size, keep the function whole with
   `#[expect(clippy::too_many_lines, reason = "...")]` and the measurement.
-- **Small values by value, large ones by reference.** Clippy warns when a
-  `Copy` type over 32 bytes is passed by value, a type over 128 bytes is
-  moved, or a stack frame or array grows past its limit.
 
 ## Performance conventions
 
@@ -331,18 +377,29 @@ whenever the file is touched, so that a saving stays saved.
   it.
 - **Small results.** A `Result` or enum is as large as its largest variant.
   Box a rare large error or variant so the common case stays small.
-- **Bound recursion with a counter.** Tree walks take a `depth` argument and
-  return an error past the limit, as the evaluator does with
-  `FORMULA_RECURSION_LIMIT`.
-- **Reuse buffers.** Keep scratch `Vec`s in the pass or the store and
-  `clear()` them, instead of allocating one per cell or per row.
+- **How deep it goes is not up to the user's data.** Inside one formula,
+  recursion takes a `depth` argument and returns an error past the limit, as the
+  evaluator does with `FORMULA_RECURSION_LIMIT`. A walk over cells, or over
+  formulas or names that read each other, keeps its own stack, because a
+  workbook can chain any number of them. `store/names/order.rs` does:
+
+  ```rust
+  steps.push(Step::Enter(root));
+  while let Some(step) = steps.pop() {
+  ```
+- **Look for the square.** A search from each position, a list for each pair or
+  a question to the whole sheet for each cell is fast in a test and stops a
+  large workbook. Count the work at n, 2n and 4n: it should double, not
+  quadruple. A square is fine where a limit keeps it small: `Areas` compares
+  each pair of areas and allows 1,024 of them.
+- **Every loop and cache has a bound.** A loop over data from outside has one,
+  and a cache has one in entries and in bytes.
+- **Reuse buffers.** Keep scratch `Vec`s in the pass and `clear()` them, instead
+  of allocating one per cell or per row.
 - **No owning fields in hot nodes.** A `String`, `Vec` or `Rc` inside a tree
   node is an allocation and a pointer to chase on every visit. Prefer ids
-  into a pool or a slice of the parent's storage. Changing the layout of a
-  hot type is a design change: measure, prototype and post a note on #325
-  first.
-- **Kind and wrapper, rare large variants boxed.** When one variant is much
-  larger than the others, box it so it doesn't widen every value.
+  into a pool or a slice of the parent's storage. Before you change the layout
+  of a hot type, measure, and show it in the pull request.
 - **Pin the size of hot types.** Put an `assert_size!` next to the definition
   of every hot type (`Value`, `Ast`, `FormulaError`, `FormulaId`, the LET slot
   type, the per-cell records of paged storage). The macro, in `lib.rs`, fails
@@ -361,11 +418,6 @@ whenever the file is touched, so that a saving stays saved.
 - **`u32` index types with a niche.** Give each kind of id (formulas, sheets,
   pool strings) its own `u32` type that leaves one value unused, so
   `Option<Id>` stays four bytes and ids of different kinds cannot be mixed up.
-- **Inline-capacity lists from measurements.** Choose the inline size of a
-  small list from measured lengths and write them in a comment (for example
-  "p90: 2 arguments").
-- **`dyn` only on cold paths.** Hot code takes generics or `impl Fn`; trait
-  objects are for callbacks that run rarely, where code size matters more.
 - **Build searchers once.** Compile a pattern (regular expression, wildcard
   matcher) once per range or per formula, not once per cell.
 - **Index loops aren't slower.** The engine without its 2,621 bounds checks
@@ -381,25 +433,51 @@ whenever the file is touched, so that a saving stays saved.
 No tool sees these; review holds every change to them. They add to the lint
 policy and the performance conventions above, which still apply.
 
+- **A rule that callers must remember belongs in the type.** Keep the fields
+  private and give one function that reads or writes them. `pub(crate)` isn't
+  private: it opens a field to the whole crate. `running` in `EditState` is
+  private, so only its own functions say what runs on the store.
+- **A check returns a proof.** The function that writes takes a type that only
+  the check can make. An edit that forgets to ask the locks then doesn't
+  compile. The one other way to an `AllowedChange` is named after its reason:
+  `confirmed`, for what the server has accepted.
+
+  ```rust
+  fn make(&mut self, changes: Vec<Change>) // the caller must remember to ask first
+  fn make(&mut self, changes: Vec<AllowedChange>) // the caller has asked
+  ```
+
+  One proof answers one question: cells whose format may change
+  (`RestylableCells`) are not cells whose content may change (`OpenCells`).
+- **One question, one function.** Whether something may happen and what happens
+  then come from the same function, and nobody answers that question a second
+  time. `check_changes` and the edit itself both ask `checked`, so the two can't
+  drift apart.
+- **Check and reserve first, then write.** After the first write nothing may
+  fail, or everything written so far is taken back. Before it, save what an undo
+  needs, with everything that changes along. In `changes_in_steps.rs`,
+  shortened:
+
+  ```rust
+  let checked = self.store.checked(&side_by_side, UnsavedLimit::OfWholeEdit)?;
+  self.store.grow_for(&checked)?;
+  let before = self.store.changes_back(&checked)?;
+  self.store.write_checked(&checked, self.revision)?; // reserves, then writes
+  ```
 - **Modes are one enum.** Behaviour with modes or phases is one `enum` whose
-  variants carry only the data valid in them, and one `step` function that
-  moves between them. Booleans and `Option`s whose combinations encode the
-  mode let impossible combinations exist and hide which ones matter.
-- **Branch in the parent, compute in the leaves.** When a function splits,
-  the `if` and `match` decisions stay in the parent, which owns the state;
-  the helpers do straight-line work and return what should change. The
-  reader then sees every decision in one place.
-- **Hot loops in free functions.** A hot loop lives in a function that takes
-  slices and primitives rather than `&self`. The compiler then needn't prove
-  that fields stay unchanged across iterations, and the reader sees every
-  input in the signature.
-- **The simplest return type that fits.** Prefer `()` to `bool`, `bool` to an
-  integer, an integer to `Option`, and `Option` to `Result`. Each step adds
-  a case that every caller must handle.
-- **Arguments that cannot be swapped.** A function takes at most one argument
-  of each type that could be mixed up: a row and a column, both `u32`, travel
-  as a named struct. An optional input is a named field, not a positional
-  `Option`. Callbacks go last.
+  variants carry only the data valid in them, changed in one place:
+  `Fraction::step` in `format_code/accepted.rs`, or the functions of `EditState`
+  for `Running`. Booleans and `Option`s whose combinations encode the mode let
+  impossible combinations exist and hide which ones matter.
+- **A return type says why.** `bool` and `Option` are for a question with one
+  plain answer: `can_undo`, or the text of a cell that may have none. If a
+  caller could ask "why not?", return an enum or a `Result` that names the
+  reason. Otherwise the caller guesses, and shows the user a guess.
+
+  ```rust
+  fn grow_sheets(&mut self, room: &NeededRoom<'_>) -> bool // too far away, or no memory?
+  fn grow_sheets(&mut self, room: &NeededRoom<'_>) -> Result<(), NoRoom> // says which
+  ```
 - **A sheet is a `SheetHandle`.** Inside the engine a sheet travels as a
   `SheetHandle`, never as a bare integer, and the per-sheet vectors index by
   it; a tab position is a `usize`. An export takes the handle as the `u32`
@@ -407,33 +485,28 @@ policy and the performance conventions above, which still apply.
   `let handle = SheetHandle::from_raw(sheet);`. Results, packed keys and
   transfer bytes write `handle.raw()`. A handle from the host may name no
   live sheet: ask `is_live` before indexing with it.
-- **Options are spelled out.** Build a configuration struct with every field
-  named at the call site. `..Default::default()` hides the fields whose
-  default could change behaviour without anyone noticing.
+- **Options are spelled out** where a new field could change behaviour without
+  anyone noticing: name every field instead of `..Default::default()`. The short
+  form is right where "not set" is the meaning, as in a change of a style.
 - **Names.**
-  - Words, not abbreviations.
   - The most significant word first, qualifiers and units last
     (`row_count_max`, `width_px`), so related names sort and align together.
   - An index (from 0), a count (from 1) and a size (a count times a unit)
     are different words, converted only by those rules.
-  - A helper is named after its caller: `parse` calls `parse_digits`.
-  - A name means one thing across the crate.
-- **A limit on everything.** Every loop over external data has a bound,
-  every recursion a depth counter (as in "Bound recursion" above), and every
-  cache a bound in entries and in bytes.
-- **Assertions document the code and run.**
-  - `debug_assert!` with a message for arguments, return values and
-    invariants: both what must hold and what must not.
-  - One condition per assertion, so a failure names the one that broke.
-  - An implication is `if a { debug_assert!(b, "...") }`.
-  - A relation between constants is `const _: () = assert!(...)`, checked at
-    compile time.
-- **Comments give the reason.** [Comments](#comments) has the rule. Every
-  `expect` gives its reason. A test's name says what it checks; a doc comment
-  on a test says only what the name can't, such as where its expected values
-  come from.
-- **Every dependency names its user.** Each entry in a `Cargo.toml`
-  dependency table has a comment naming the module that uses it.
+  - A name means one thing in all crates.
+- **`assert!` where a wrong value would be written or shown.** Stopping is
+  better than saving a wrong workbook. `debug_assert!` isn't in the release
+  build, so it guards nothing there. Use it only in a hot loop, and say what the
+  `assert!` cost. Older ones change when somebody works on their function. One
+  condition per assertion, so a failure names the one that broke; an implication
+  is `if a { assert!(b, "...") }`. From `made_changes.rs`:
+
+  ```rust
+  let is_written = cells.write_style(row, column, style, revision);
+  assert!(is_written, "room for the style is reserved");
+  ```
+- **A dependency says what it is for,** in a comment above its entry in
+  `Cargo.toml`, so that somebody can tell when it is no longer needed.
 
 ## Comments
 
