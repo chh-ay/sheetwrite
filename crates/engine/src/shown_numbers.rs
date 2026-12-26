@@ -9,7 +9,7 @@ use sheetwrite_document::CellInput;
 
 use crate::clock::ChosenClock;
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::eval::number_format::{format_text, section_color};
+use crate::eval::number_format::{format_text, section_color, NumberForm};
 use crate::eval::number_locale::{NumberLocale, NumberLocales};
 use crate::eval::text_entry::{percent_fraction, Conventions, Entry, EntryFormat, TypedInput};
 use crate::files::csv::{convert, convert_typed, ColumnType, Convert, FieldValue};
@@ -170,6 +170,18 @@ impl NumberFormatter {
 
         self.locales = locales;
         true
+    }
+
+    /// What the format `code` makes of a number: a decimal (0), a percentage (1), a date (2) or
+    /// only a time (3).
+    #[must_use]
+    pub fn number_form(&self, code: &str) -> u32 {
+        match NumberForm::of_code(code) {
+            NumberForm::Decimal => 0,
+            NumberForm::Percent => 1,
+            NumberForm::Date => 2,
+            NumberForm::Time => 3,
+        }
     }
 
     /// What a cell shows for a text in the format `code`: its text section.

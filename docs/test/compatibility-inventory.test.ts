@@ -11,7 +11,6 @@ import {
   SHEETWRITE_PRODUCER,
 } from "../src/showcases/compatibility.ts";
 
-const PROTOCOL = 3;
 const [record] = COMPATIBILITY_INVENTORY;
 const binary = COMPATIBILITY_FIXTURES.find(({ sha256 }) => sha256 !== undefined);
 const own = COMPATIBILITY_FIXTURES.find(({ producer }) => producer === SHEETWRITE_PRODUCER);
@@ -27,12 +26,7 @@ const replaced = (original: CompatibilityRecord, change: Partial<CompatibilityRe
 it.each([
   [
     "a record without evidence",
-    () =>
-      collectCompatibilityIssues(
-        replaced(record, { evidence: [] }),
-        COMPATIBILITY_FIXTURES,
-        PROTOCOL,
-      ),
+    () => collectCompatibilityIssues(replaced(record, { evidence: [] }), COMPATIBILITY_FIXTURES),
     `compatibility record has no executable evidence: ${record.id}`,
   ],
   [
@@ -41,7 +35,6 @@ it.each([
       collectCompatibilityIssues(
         replaced(record, { fixtureIds: ["missing-fixture"] }),
         COMPATIBILITY_FIXTURES,
-        PROTOCOL,
       ),
     `unknown compatibility fixture: ${record.id}=missing-fixture`,
   ],
@@ -51,7 +44,6 @@ it.each([
       collectCompatibilityIssues(
         replaced(record, { evidence: ["../outside.test.ts"] }),
         COMPATIBILITY_FIXTURES,
-        PROTOCOL,
       ),
     `invalid compatibility evidence path: ${record.id}=../outside.test.ts`,
   ],
@@ -63,7 +55,6 @@ it.each([
         COMPATIBILITY_FIXTURES.map((entry) =>
           entry === binary ? { ...entry, sha256: "not-a-digest" } : entry,
         ),
-        PROTOCOL,
       ),
     `compatibility fixture has invalid sha256: ${binary.id}`,
   ],
@@ -73,7 +64,6 @@ it.each([
       collectCompatibilityIssues(
         replaced(unsupported, { status: "supported" }),
         COMPATIBILITY_FIXTURES,
-        PROTOCOL,
       ),
     `inconsistent compatibility status/result mode: ${unsupported.id}=supported/unsupported`,
   ],
@@ -83,16 +73,10 @@ it.each([
       collectCompatibilityIssues(
         COMPATIBILITY_INVENTORY,
         COMPATIBILITY_FIXTURES.map((entry) =>
-          entry === own ? { ...entry, producerVersion: "v0.3 protocol 3" } : entry,
+          entry === own ? { ...entry, producerVersion: "0.3.0" } : entry,
         ),
-        PROTOCOL,
       ),
     `Sheetwrite compatibility fixture names a fixed version: ${own.id}`,
-  ],
-  [
-    "a record verified under an older store protocol",
-    () => collectCompatibilityIssues(COMPATIBILITY_INVENTORY, COMPATIBILITY_FIXTURES, PROTOCOL + 1),
-    `stale compatibility protocol version: ${record.id}`,
   ],
   [
     "a warning code the XLSX codec no longer emits",

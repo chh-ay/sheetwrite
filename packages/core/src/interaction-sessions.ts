@@ -45,7 +45,7 @@ import {
 import { isMac, type Keymap } from "./keymap.js";
 import { type LazyModule, lazyModule } from "./lazy-module.js";
 import { contextMenuModule, customEditorModule, validationEditorModule } from "./lazy-ui.js";
-import { isPercentCode } from "./number-format-kind.js";
+import { numberFormatForm } from "./number-texts.js";
 import { listButtonRect } from "./overlay-painter.js";
 import type { PickList } from "./pick-list.js";
 import type { PivotExpandButton, PivotFieldButton } from "./pivot-buttons.js";
@@ -1165,7 +1165,7 @@ export class InteractionSessions {
       // F2 and double-click put the caret at the end, as in Excel.
       selectAll: focus && select_all,
       entering: initial !== undefined,
-      percent: isPercentCode(number_format),
+      percent: numberFormatForm(number_format) === "percent",
       rect: this.on_screen(
         this.text_box(
           edit_cell.row,

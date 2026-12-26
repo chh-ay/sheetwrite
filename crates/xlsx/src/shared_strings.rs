@@ -2,16 +2,17 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 
 use crate::error::Result;
 use crate::input::Input;
-use crate::problem::{Problem, ProblemKind, Problems};
+use crate::problem::{PHONETIC_TEXT, RICH_TEXT};
 use crate::spreadsheet::{check_root, Rich};
 use crate::xml::reader::{Token, XmlReader};
+use sheetwrite_document::{FileProblems, Problem};
 
 #[derive(Debug, Default)]
 pub(crate) struct SharedStrings {
     text: String,
     /// Where each text ends; it starts where the one before ends.
     ends: Vec<usize>,
-    problems: Problems,
+    problems: FileProblems,
 }
 
 impl SharedStrings {
@@ -36,11 +37,11 @@ impl SharedStrings {
         self.ends.push(self.text.len());
 
         if rich.has_runs {
-            self.problems.report(ProblemKind::RichText, None);
+            self.problems.report(RICH_TEXT, None);
         }
 
         if rich.has_phonetic {
-            self.problems.report(ProblemKind::PhoneticText, None);
+            self.problems.report(PHONETIC_TEXT, None);
         }
     }
 

@@ -20,7 +20,6 @@ use crate::calc::{Ast, ChainStep, Func, LambdaDefinition};
 use crate::convert::u32_from_usize;
 use crate::eval::CallId;
 use crate::families::Module;
-use crate::memory::MemoryOwnerStats;
 use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
 use crate::types::{
@@ -116,6 +115,13 @@ impl Slot {
             source,
         }
     }
+
+    const fn is_array(&self) -> bool {
+        match self {
+            Self::OneCell(..) | Self::Array { .. } => true,
+            Self::Value(..) | Self::Missing | Self::Closure { .. } => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -162,7 +168,7 @@ impl CallFrame {
         self.slot_from(self.top(), depth, index)
     }
 
-    fn push(&mut self, link: u32, caller_let_base: usize, slots: &mut Vec<Slot>) {
+    fn push(&mut self, link: u32, caller_let_base: usize) {
         let base = self.slots.len() as u32;
         self.last_id = self.last_id.next();
         self.calls.push(CallRecord {
@@ -171,7 +177,40 @@ impl CallFrame {
             link,
             caller_let_base,
         });
-        self.slots.append(slots);
+    }
+
+    /// Gives the last call, whose arguments were cleared, those of the next element. It counts as a
+    /// new call, so nothing that `LET` kept for the element before is found again.
+    fn next_arguments(&mut self, arguments: impl IntoIterator<Item = Slot>) {
+        self.last_id = self.last_id.next();
+        if let Some(call) = self.calls.last_mut() {
+            call.id = self.last_id;
+        }
+        self.slots.extend(arguments);
+    }
+
+    /// Fills the last call up to the `parameters` of its LAMBDA.
+    fn add_left_out(&mut self, parameters: usize) {
+        if let Some(call) = self.calls.last() {
+            let end = call.base as usize + parameters;
+            self.slots.resize_with(end, || Slot::Missing);
+        }
+    }
+
+    /// Which arguments of the last call are arrays, one bit each after a leading 1. `None` with a
+    /// LAMBDA among them, which has a shape of its own, or with too many.
+    fn argument_kinds(&self) -> Option<u32> {
+        let base = self.calls.last()?.base as usize;
+        self.slots[base..].iter().try_fold(1_u32, |kinds, slot| {
+            let is_known = !matches!(slot, Slot::Closure { .. }) && kinds.leading_zeros() > 0;
+            is_known.then(|| kinds << 1 | u32::from(slot.is_array()))
+        })
+    }
+
+    fn clear_arguments(&mut self) {
+        if let Some(call) = self.calls.last() {
+            self.slots.truncate(call.base as usize);
+        }
     }
 
     fn pop(&mut self) -> usize {
@@ -267,11 +306,6 @@ impl CallFrame {
             Ok(())
         }
     }
-
-    pub(crate) const fn add_memory_stats(&self, stats: &mut MemoryOwnerStats) {
-        stats.add_vec::<CallRecord>(self.calls.len(), self.calls.capacity());
-        stats.add_vec::<Slot>(self.slots.len(), self.slots.capacity());
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -331,22 +365,26 @@ impl<'a> Shapes<'a> {
         } else {
             self.call
         };
-        Some(match frame.slot_from(from, depth, index)? {
-            Slot::Value(..) | Slot::Missing => Kind::Scalar,
-            Slot::OneCell(..) | Slot::Array { .. } => Kind::Array,
-            Slot::Closure {
-                definition, link, ..
-            } => Kind::Closure(
-                definition,
-                Shapes {
-                    frame: Some(frame),
-                    call: *link,
-                    scope: None,
-                    nesting: self.nesting,
-                    names: self.names,
-                },
-            ),
-        })
+        let slot = frame.slot_from(from, depth, index)?;
+        let Slot::Closure {
+            definition, link, ..
+        } = slot
+        else {
+            return Some(if slot.is_array() {
+                Kind::Array
+            } else {
+                Kind::Scalar
+            });
+        };
+
+        let created = Shapes {
+            frame: Some(frame),
+            call: *link,
+            scope: None,
+            nesting: self.nesting,
+            names: self.names,
+        };
+        Some(Kind::Closure(definition, created))
     }
 
     /// A parameter nothing binds is taken as an array, so its formula still decides its shape when
@@ -589,6 +627,85 @@ struct Callee {
     let_base: usize,
 }
 
+/// A LAMBDA in progress: every call of one begins with [`Context::open`] and ends with this. A
+/// helper keeps it open for all its elements.
+struct OpenCall<'h, 'a, 'p> {
+    context: &'h mut Context<'a, 'p>,
+    callee: Callee,
+    /// Which arguments were arrays when the body's shape was asked last, and whether it is one. The
+    /// shape depends on nothing else.
+    known_shape: Option<(u32, bool)>,
+}
+
+impl OpenCall<'_, '_, '_> {
+    fn take(&mut self, arguments: impl IntoIterator<Item = Slot>) -> Result<(), FormulaError> {
+        // A result preview counts calls, not the nodes each call evaluates.
+        super::super::preview_limits::work(1)?;
+        let frame = self.context.pass.results.call_frame_mut();
+        frame.charge()?;
+        frame.next_arguments(arguments);
+        frame.add_left_out(self.callee.definition.parameters.len());
+        Ok(())
+    }
+
+    /// Tells whether the body gives an array for these arguments. The caller evaluates the body and
+    /// then clears them, so that a helper can use an argument's memory again.
+    fn begin(&mut self, arguments: impl IntoIterator<Item = Slot>) -> Result<bool, FormulaError> {
+        self.take(arguments)?;
+        let kinds = self.context.pass.results.call_frame_mut().argument_kinds();
+        let is_array = match self.known_shape {
+            Some((known, is_array)) if kinds == Some(known) => is_array,
+            _ => ast_produces_array(&self.callee.definition.body, self.context.shapes()),
+        };
+        self.known_shape = kinds.map(|asked| (asked, is_array));
+        Ok(is_array)
+    }
+
+    fn clear_arguments(&mut self) {
+        self.context.pass.results.call_frame_mut().clear_arguments();
+    }
+
+    /// An error is the element's value; `Err` ends the whole helper.
+    fn value(&mut self, arguments: impl IntoIterator<Item = Slot>) -> Result<Value, FormulaError> {
+        let is_array = self.begin(arguments)?;
+        let body = &self.callee.definition.body;
+        let value = if is_array {
+            match self.context.body_matrix(body) {
+                Ok(matrix) if matrix.cell_count() == 1 => Ok(matrix.into_first()),
+                Ok(_) => Err(CalcReason::NestedArray.error()),
+                Err(error) => Ok(Value::Error(error)),
+            }
+        } else {
+            Ok(self.context.body_scalar(body))
+        };
+        self.clear_arguments();
+        value
+    }
+
+    /// REDUCE keeps an array. A step's error is what the next step gets, which can recover.
+    fn accumulated(&mut self, arguments: [Slot; 2]) -> Result<Slot, FormulaError> {
+        let is_array = self.begin(arguments)?;
+        let body = &self.callee.definition.body;
+        let result = if is_array {
+            match self.context.body_matrix(body) {
+                Ok(matrix) => Slot::array(matrix, None),
+                Err(error) => Slot::element(Value::Error(error), None),
+            }
+        } else {
+            Slot::element(self.context.body_scalar(body), None)
+        };
+        self.clear_arguments();
+        Ok(result)
+    }
+}
+
+impl Drop for OpenCall<'_, '_, '_> {
+    fn drop(&mut self) {
+        let caller_let_base = self.context.pass.results.call_frame_mut().pop();
+        self.context.move_let_base(caller_let_base);
+    }
+}
+
 struct HelperSource {
     matrix: EvalMatrix,
     range: Source,
@@ -605,9 +722,12 @@ impl HelperSource {
         Slot::element(self.matrix.value_at(index), source)
     }
 
-    fn element_at(&self, row: usize, column: usize) -> Option<Slot> {
-        let is_inside = row < self.matrix.rows && column < self.matrix.columns;
-        is_inside.then(|| self.element(row * self.matrix.columns + column))
+    const fn holds(&self, row: usize, column: usize) -> bool {
+        row < self.matrix.rows && column < self.matrix.columns
+    }
+
+    fn element_at(&self, row: usize, column: usize) -> Slot {
+        self.element(row * self.matrix.columns + column)
     }
 }
 
@@ -817,35 +937,24 @@ impl<'a, 'p> Context<'a, 'p> {
         })
     }
 
-    /// The caller evaluates the body and then calls [`Context::leave_call`]. `slots` is left empty,
-    /// so a helper reuses it for its next element.
-    fn enter_call(&mut self, callee: &Callee, slots: &mut Vec<Slot>) -> Result<(), FormulaError> {
-        // A result preview counts calls, not the nodes each call evaluates.
-        if let Err(error) = super::super::preview_limits::work(1) {
-            slots.clear();
-            return Err(error);
+    /// Opens a call that takes `supplied` arguments, once or for each element of a helper.
+    fn open(
+        &mut self,
+        callee: Callee,
+        supplied: usize,
+    ) -> Result<OpenCall<'_, 'a, 'p>, FormulaError> {
+        if !callee.definition.accepts(supplied) {
+            return Err(FormulaError::Value);
         }
+        let caller_let_base = self.pass.results.let_base();
         let frame = self.pass.results.call_frame_mut();
-        if let Err(error) = frame.charge() {
-            slots.clear();
-            return Err(error);
-        }
-        self.push_call(callee.link, slots);
+        frame.push(callee.link, caller_let_base);
         self.move_let_base(callee.let_base);
-        Ok(())
-    }
-
-    fn leave_call(&mut self) {
-        let caller_let_base = self.pass.results.call_frame_mut().pop();
-        self.move_let_base(caller_let_base);
-    }
-
-    fn push_call(&mut self, link: u32, slots: &mut Vec<Slot>) {
-        let let_base = self.pass.results.let_base();
-        self.pass
-            .results
-            .call_frame_mut()
-            .push(link, let_base, slots);
+        Ok(OpenCall {
+            context: self,
+            callee,
+            known_shape: None,
+        })
     }
 
     fn move_let_base(&mut self, base: usize) {
@@ -854,59 +963,31 @@ impl<'a, 'p> Context<'a, 'p> {
         }
     }
 
-    /// Binds the arguments in the caller's call, then enters the new one.
-    fn enter_arguments(&mut self, arguments: &[Ast]) -> Result<Callee, FormulaError> {
+    /// Binds the arguments in the caller's call, then opens the new one with them.
+    fn open_with(&mut self, arguments: &[Ast]) -> Result<OpenCall<'_, 'a, 'p>, FormulaError> {
         let (function, supplied) = arguments.split_first().ok_or(FormulaError::Value)?;
         let callee = self.callee(function)?;
         if !callee.definition.accepts(supplied.len()) {
             return Err(FormulaError::Value);
         }
-        let mut slots = supplied
+        let slots = supplied
             .iter()
             .map(|argument| self.bind(argument))
             .collect::<Result<Vec<_>, _>>()?;
-        add_left_out(&mut slots, &callee.definition);
-        self.enter_call(&callee, &mut slots)?;
-        Ok(callee)
+
+        let mut call = self.open(callee, slots.len())?;
+        call.take(slots)?;
+        Ok(call)
     }
 
     fn call_value(&mut self, arguments: &[Ast]) -> Result<Value, FormulaError> {
-        let callee = self.enter_arguments(arguments)?;
-        let value = self.body_scalar(&callee.definition.body);
-        self.leave_call();
-        Ok(value)
+        let call = self.open_with(arguments)?;
+        Ok(call.context.body_scalar(&call.callee.definition.body))
     }
 
     fn call_matrix(&mut self, arguments: &[Ast]) -> Result<EvalMatrix, FormulaError> {
-        let callee = self.enter_arguments(arguments)?;
-        let matrix = self.body_matrix(&callee.definition.body);
-        self.leave_call();
-        matrix
-    }
-
-    fn invoke(&mut self, callee: &Callee, slots: &mut Vec<Slot>) -> Result<Value, FormulaError> {
-        if !callee.definition.accepts(slots.len()) {
-            slots.clear();
-            return Err(FormulaError::Value);
-        }
-        add_left_out(slots, &callee.definition);
-        self.enter_call(callee, slots)?;
-        let value = self.single_value(&callee.definition.body);
-        self.leave_call();
-        value
-    }
-
-    /// An error is the element's value; `Err` ends the whole helper.
-    fn single_value(&mut self, body: &Ast) -> Result<Value, FormulaError> {
-        if !ast_produces_array(body, self.shapes()) {
-            return Ok(self.body_scalar(body));
-        }
-
-        match self.body_matrix(body) {
-            Ok(matrix) if matrix.cell_count() == 1 => Ok(matrix.into_first()),
-            Ok(_) => Err(CalcReason::NestedArray.error()),
-            Err(error) => Ok(Value::Error(error)),
-        }
+        let call = self.open_with(arguments)?;
+        call.context.body_matrix(&call.callee.definition.body)
     }
 }
 
@@ -931,12 +1012,10 @@ pub(in crate::eval) fn call_argument(
         pass,
         depth: at.depth,
     };
-    let result = match context.enter_arguments(arguments) {
-        Ok(callee) => {
+    let result = match context.open_with(arguments) {
+        Ok(call) => {
             let body_at = EvalAt::new(at.sheet, BODY_DEPTH);
-            let evaluated = eval_body(&callee.definition.body, body_at, context.pass);
-            context.leave_call();
-            evaluated
+            eval_body(&call.callee.definition.body, body_at, call.context.pass)
         }
         Err(error) => Argument::error(error),
     };
@@ -1095,13 +1174,13 @@ fn make_array(
     let columns = context.dimension(&arguments[1])?;
     let cells = EvalMatrix::validate_shape(rows, columns, 1, 0)?;
     let callee = context.callee(&arguments[2])?;
+    let mut call = context.open(callee, 2)?;
     let mut values = Vec::with_capacity(cells);
-    let mut slots = Vec::with_capacity(2);
     for row in 1..=rows {
         for column in 1..=columns {
-            slots.push(Slot::Value(Value::number(row as f64), None));
-            slots.push(Slot::Value(Value::number(column as f64), None));
-            values.push(context.invoke(&callee, &mut slots)?);
+            let position = [row, column];
+            values
+                .push(call.value(position.map(|at| Slot::Value(Value::number(at as f64), None)))?);
         }
     }
     Ok(EvalMatrix::new(rows, columns, values))
@@ -1170,23 +1249,15 @@ fn map(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, F
     }
 
     let callee = context.callee(function)?;
+    let mut call = context.open(callee, arrays.len())?;
     let mut values = Vec::with_capacity(cells);
-    let mut slots = Vec::with_capacity(arrays.len());
     for row in 0..rows {
         for column in 0..columns {
-            slots.extend(
-                arrays
-                    .iter()
-                    .map_while(|array| array.element_at(row, column)),
-            );
-
-            if slots.len() < arrays.len() {
-                slots.clear();
-                values.push(Value::Error(FormulaError::Na));
-                continue;
-            }
-
-            values.push(context.invoke(&callee, &mut slots)?);
+            values.push(if arrays.iter().all(|array| array.holds(row, column)) {
+                call.value(arrays.iter().map(|array| array.element_at(row, column)))?
+            } else {
+                Value::Error(FormulaError::Na)
+            });
         }
     }
 
@@ -1224,7 +1295,6 @@ fn by_line(
     let count = if by_row { array.rows } else { array.columns };
     let callee = context.callee(&arguments[1])?;
     let mut values = Vec::with_capacity(count);
-    let mut slots = Vec::with_capacity(1);
     let columns: Vec<usize> = (0..array.columns).collect();
     let line_at = |index: usize| {
         let cells = if by_row {
@@ -1242,27 +1312,24 @@ fn by_line(
         };
         array.value(row, column)
     };
-    let mut line = line_at(0);
-    for index in 0..count {
-        slots.push(Slot::Array {
-            matrix: Rc::clone(&line),
-            source: range.map(|cells| line_of(cells, index, by_row)),
-        });
-        values.push(context.invoke(&callee, &mut slots)?);
 
-        let next = index + 1;
-        if next == count {
-            break;
-        }
-        // A line that the call didn't keep takes the next values.
+    let mut line = line_at(0);
+    let mut call = context.open(callee, 1)?;
+    for index in 0..count {
+        // A line that the last call didn't keep takes the next values.
         match Rc::get_mut(&mut line).and_then(EvalMatrix::short_values_mut) {
+            _ if index == 0 => {}
             Some(held) => {
                 for (offset, value) in held.iter_mut().enumerate() {
-                    *value = value_at(next, offset);
+                    *value = value_at(index, offset);
                 }
             }
-            None => line = line_at(next),
+            None => line = line_at(index),
         }
+        values.push(call.value([Slot::Array {
+            matrix: Rc::clone(&line),
+            source: range.map(|cells| line_of(cells, index, by_row)),
+        }])?);
     }
     Ok(EvalMatrix::new(
         if by_row { count } else { 1 },
@@ -1286,29 +1353,18 @@ impl Context<'_, '_> {
     }
 }
 
-fn add_left_out(slots: &mut Vec<Slot>, definition: &LambdaDefinition) {
-    while slots.len() < definition.parameters.len() {
-        slots.push(Slot::Missing);
-    }
-}
-
 /// GROUPBY and PIVOTBY call a LAMBDA aggregation through this.
 pub(in crate::eval) fn call_with_slots(
     mut context: Context<'_, '_>,
     function: &Ast,
-    mut slots: Vec<Slot>,
+    slots: Vec<Slot>,
 ) -> Result<Value, FormulaError> {
     let depth = context.depth;
     context.pass.results.call_frame_mut().enter(depth)?;
     let result = context.callee(function).and_then(|callee| {
-        if !callee.definition.accepts(slots.len()) {
-            return Err(FormulaError::Value);
-        }
-        add_left_out(&mut slots, &callee.definition);
-        context.enter_call(&callee, &mut slots)?;
-        let value = context.aggregation_value(&callee.definition.body);
-        context.leave_call();
-        value
+        let mut call = context.open(callee, slots.len())?;
+        call.take(slots)?;
+        call.context.aggregation_value(&call.callee.definition.body)
     });
     context.pass.results.call_frame_mut().exit(depth);
     result
@@ -1319,18 +1375,21 @@ pub(in crate::eval) fn call_with_slots(
 pub(in crate::eval) fn evaluate_with_slots(
     mut context: Context<'_, '_>,
     expression: &Ast,
-    mut slots: Vec<Slot>,
+    slots: Vec<Slot>,
 ) -> Result<Value, FormulaError> {
-    context.push_call(NO_CALL, &mut slots);
+    bind_slots(context.pass.results, slots);
     let result = context.aggregation_value(expression);
-    context.pass.results.call_frame_mut().pop();
+    unbind_slots(context.pass.results);
     result
 }
 
-/// Binds the parameters for the measures of a pivot cell. [`unbind_slots`] ends it.
+/// Binds the parameters of an expression that isn't a LAMBDA: a built-in aggregation, or the
+/// measures of a pivot cell. [`unbind_slots`] ends it.
 pub(crate) fn bind_slots(results: &mut FormulaResults, mut slots: Vec<Slot>) {
     let let_base = results.let_base();
-    results.call_frame_mut().push(NO_CALL, let_base, &mut slots);
+    let frame = results.call_frame_mut();
+    frame.push(NO_CALL, let_base);
+    frame.slots.append(&mut slots);
 }
 
 pub(crate) fn unbind_slots(results: &mut FormulaResults) {
@@ -1488,6 +1547,24 @@ mod tests {
             ("=LAMBDA(self,n,IF(n=0,1,n*self(self,n-1)))(LAMBDA(self,n,IF(n=0,1,n*self(self,n-1))),6)", 720.0),
             // `%` after the call applies to its result.
             ("=LAMBDA(x,x*200)(3)%", 6.0),
+            // The first MAP ends at its third element, and the second starts afresh.
+            (
+                "=IFERROR(SUM(MAP(A1:C2,LAMBDA(a,IF(a=3,A1:A2,a)))),100)+SUM(MAP(A1:C2,LAMBDA(a,a*2)))",
+                142.0,
+            ),
+            // The accumulator starts as one value and becomes an array.
+            ("=ROWS(REDUCE(0,A1:C2,LAMBDA(a,b,VSTACK(a,b))))", 7.0),
+            ("=REDUCE(0,A1:A4,LAMBDA(a,b,a+b))", 5.0),
+            // The LET binds an array or an empty cell and ends in one value.
+            ("=SUM(MAP(A1:A2,LAMBDA(a,LET(r,A1:C2,SUM(r)+a))))", 47.0),
+            ("=SUM(MAP(A1:A4,LAMBDA(a,LET(unused,a,7))))", 28.0),
+            ("=ROWS(VSTACK(LET(r,A1:C2,SUM(r)),1))", 2.0),
+            // Recorded: an argument that is only an error makes the whole VSTACK that error.
+            ("=IFNA(ROWS(VSTACK(LET(r,A1:C2,NA()),1)),9)", 9.0),
+            (
+                "=REDUCE(0,A1:C1,LAMBDA(s,a,LET(r,A1:C2,IF(a=2,NA(),IFERROR(s,0)+SUM(r)))))",
+                21.0,
+            ),
         ];
         for (formula, expected) in cases {
             assert_eq!(number(formula), expected, "{formula}");

@@ -61,6 +61,34 @@ impl CellStore {
         alike_cells(&looks, asked)
     }
 
+    /// Without a format, a cell is locked. Joined column by column, because `Areas` compares
+    /// each piece with all others, and here every second row can be one.
+    pub(in crate::store) fn locked_by_format(&mut self, cells: &SheetArea) -> Vec<Area> {
+        let mut locked: Vec<Area> = Vec::new();
+        let mut in_last_column = Vec::new();
+        let columns = cells.area.lines(Axis::Column);
+        for column in (columns.first()..=columns.last()).filter_map(Col::new) {
+            let looks = self.looks(cells, column).into_iter();
+            let shown = looks.filter(|alike| self.is_locked_by(alike.look.shown));
+            let in_column = joined_rows(shown.map(|alike| alike.area));
+
+            if rows_of(&in_column) == rows_of(&in_last_column) {
+                let start = locked.len() - in_column.len();
+                widen(&mut locked[start..], &in_column);
+            } else {
+                locked.extend(&in_column);
+            }
+            in_last_column = in_column;
+        }
+
+        locked
+    }
+
+    fn is_locked_by(&self, shown: StyleId) -> bool {
+        let style = self.styles.get(shown);
+        style.is_none_or(|own| own.protection.locked != Some(false))
+    }
+
     fn linked_areas(&self, sheet_id: &SheetId, asked: Area) -> Vec<Area> {
         let scope = ObjectScope::Sheet(sheet_id.clone());
         let objects = self.objects.document().objects();
@@ -81,7 +109,7 @@ impl CellStore {
     }
 }
 
-/// `LINK_STYLE` in `style-list.ts` is the same for the grid.
+/// The blue and the underline of Excel's Hyperlink style.
 fn link_style() -> Style {
     let blue = Rgb {
         red: 0x05,
@@ -125,4 +153,31 @@ fn alike_cells(looks: &[Look], asked: Area) -> Vec<AlikeCells> {
             })
         })
         .collect()
+}
+
+/// Each area by the part at its right side.
+fn widen(areas: &mut [Area], parts: &[Area]) {
+    for (whole, part) in areas.iter_mut().zip(parts) {
+        *whole = Area::new(whole.first(), part.last());
+    }
+}
+
+fn rows_of(areas: &[Area]) -> Vec<Lines> {
+    let rows = areas.iter().map(|area| area.lines(Axis::Row));
+    rows.collect()
+}
+
+/// Of one column, from the top. Those without a row between them become one.
+fn joined_rows(areas: impl Iterator<Item = Area>) -> Vec<Area> {
+    let mut joined: Vec<Area> = Vec::new();
+    for area in areas {
+        match joined.last_mut() {
+            Some(above) if above.last().row.index() + 1 == area.first().row.index() => {
+                *above = Area::new(above.first(), area.last());
+            }
+            _ => joined.push(area),
+        }
+    }
+
+    joined
 }

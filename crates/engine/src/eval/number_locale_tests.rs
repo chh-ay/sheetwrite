@@ -2,7 +2,7 @@
 //! `test/fixtures/number-locale-cases.json`.
 
 use super::number_format::format_number;
-use super::number_locale::{ExcelLocale, Names, NumberLocale, NumberLocales, EXCEL_LOCALES};
+use super::number_locale::{ExcelLocale, Names, NumberLocales, EXCEL_LOCALES};
 
 const FIXTURE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -208,29 +208,6 @@ fn cells_show_the_shared_locale_cases() {
         failures.len(),
         failures.join("\n")
     );
-}
-
-/// Excel 16.0 adds its sign to `7` typed into these, and F2 shows it.
-#[test]
-fn the_formula_bar_shows_percent_for_a_sign_in_any_section() {
-    for code in [
-        "0%",
-        "0%;;",
-        "0;-0%",
-        "General;0%",
-        "0.0%;[Red]-0.0%",
-        "0%_)",
-    ] {
-        let shown = NumberLocale::us().formula_bar_text(0.07, code);
-        assert_eq!(shown.as_deref(), Some("7%"), "{code}");
-    }
-    for code in ["0\" %\"", "0\\%", "0.00"] {
-        assert_eq!(
-            NumberLocale::us().formula_bar_text(0.07, code),
-            None,
-            "{code}"
-        );
-    }
 }
 
 #[test]

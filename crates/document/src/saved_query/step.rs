@@ -54,6 +54,19 @@ choice! {
     }
 }
 
+impl QueryJoinKind {
+    /// Whether the result has the left columns.
+    #[must_use]
+    pub const fn keeps_left(self) -> bool {
+        !matches!(self, Self::RightSemi | Self::RightAnti)
+    }
+
+    #[must_use]
+    pub const fn keeps_right(self) -> bool {
+        !matches!(self, Self::LeftSemi | Self::LeftAnti)
+    }
+}
+
 record! {
     QueryJoinKey {
         left_column_id: ColumnId = "leftColumnId",
