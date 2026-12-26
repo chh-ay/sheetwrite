@@ -23,6 +23,9 @@ pub struct VisibleCells<'v> {
 }
 
 impl<'v> VisibleCells<'v> {
+    fn has_some_of(self, shown: SpillRange) -> bool {
+        self.rows_in(shown).next().is_some() && self.columns_in(shown).next().is_some()
+    }
     /// Those in `shown`, each with its place among all.
     fn rows_in(self, shown: SpillRange) -> impl Iterator<Item = (usize, Row)> + 'v {
         let rows = self.rows.iter().copied().enumerate();
@@ -108,17 +111,18 @@ impl CellStore {
         };
 
         for (of_document, pivot, shown) in self.shown_pivots_on(sheet_id) {
-            let mut seen = cells.cells_in(shown).peekable();
-            if seen.peek().is_none() {
+            if !cells.has_some_of(shown) {
                 continue;
             }
-            let formats = self.own_formats(of_document, pivot);
-            let Some(((cache, layout), own)) = self.answers_of(pivot).zip(formats) else {
+            let Some(own) = self.own_formats(of_document, pivot) else {
+                continue;
+            };
+            let Some((cache, layout)) = self.answers_of(pivot) else {
                 continue;
             };
             let count = cells.rows.len() * cells.columns.len();
             found.places.resize(count, None);
-            for (place, cell) in seen {
+            for (place, cell) in cells.cells_in(shown) {
                 let format = own.of_cell(&path_of(cache, layout, shown, cell));
                 let known = format.map(|own_format| place_of(&mut found.formats, own_format));
                 found.places[place] = known.or(found.places[place]);
@@ -130,7 +134,7 @@ impl CellStore {
     /// Those that have some of the cells.
     pub fn pivots_in_view(&self, sheet_id: &SheetId, cells: VisibleCells<'_>) -> Vec<PivotInView> {
         let pivots = self.shown_pivots_on(sheet_id);
-        let seen = pivots.filter(|&(_, _, shown)| cells.cells_in(shown).next().is_some());
+        let seen = pivots.filter(|&(_, _, shown)| cells.has_some_of(shown));
         seen.filter_map(|(of_document, pivot, shown)| {
             let (cache, layout) = self.answers_of(pivot)?;
             Some(pivot_in_view(of_document, (cache, layout), shown, cells))
