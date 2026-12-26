@@ -245,6 +245,7 @@ pub use edits::copied_parts::CopiedPart;
 pub use edits::copied_parts::CopiedParts;
 pub use edits::copied_parts::CopiedStyles;
 pub use edits::edit::edits_from_json;
+pub use edits::edit::options_from_json;
 pub use edits::edit::ClearedPart;
 pub use edits::edit::ClearedParts;
 pub use edits::edit::DeleteShift;
