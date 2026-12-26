@@ -5821,6 +5821,9 @@ interface XlsxSourceDataModel
     readonly tables: readonly XlsxSourceModelTable[];
     readonly relationships: readonly XlsxSourceModelRelationship[];
     readonly names: readonly XlsxSourceDefinedName[];
+    readonly pivots: readonly {
+      readonly id: string
+    }[];
   }
 
 interface XlsxSourceDefinedName
