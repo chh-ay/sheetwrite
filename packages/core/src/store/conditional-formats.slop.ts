@@ -137,15 +137,15 @@ function slop_areas(rule: ConditionalFormatRule): string[] {
 }
 
 /**
- * Replaces the conditional formats of a sheet in the engine. Returns how many bytes it sent, or
- * undefined while the code for conditional formats is loading: the engine has asked for it.
+ * Replaces the conditional formats of a sheet in the engine. Returns whether it has them now:
+ * it doesn't while their code is loading, which this has asked for.
  */
 export function slop_send_conditional_formats(
   store: CellStore,
   handle: number,
   sheetId: SheetId,
   rules: readonly ConditionalFormatRule[],
-): number | undefined {
+): boolean {
   const type = "conditionalFormat";
   const puts = rules.map((rule, position) => ({
     type,
@@ -164,7 +164,7 @@ export function slop_send_conditional_formats(
   const removals = there
     .filter(({ id }) => !kept.has(id))
     .map(({ id }) => ({ type, sheetId, remove: id }));
-  if (puts.length === 0 && removals.length === 0) return 0;
+  if (puts.length === 0 && removals.length === 0) return true;
 
   const changes = JSON.stringify([...puts, ...removals]);
   const answer = JSON.parse(store.changeObjects(changes, true)) as {
@@ -175,11 +175,11 @@ export function slop_send_conditional_formats(
     for (const { when } of rules)
       if (when.kind === "formula") getEngine().requestCodeOf(when.source);
     requestEngineFamilies();
-    return undefined;
+    return false;
   }
   if (answer.refused) {
     throw new Error(`The engine refused the conditional formats: ${answer.refused.code}`);
   }
 
-  return changes.length;
+  return true;
 }

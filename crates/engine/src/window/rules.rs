@@ -15,7 +15,6 @@ use super::FormulaRule;
 use crate::calc::{Ast, CmpOp};
 use crate::cells::{values_changed, values_revision};
 use crate::formula_slots::FormulaResults;
-use crate::memory::{MemoryOwnerStats, StoreMemoryStats, SHEET_INDEXES_METADATA};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::Value;
@@ -98,18 +97,6 @@ impl ConditionalRules {
     pub(crate) fn remove_sheet(&self, sheet: SheetHandle) {
         self.0.borrow_mut().remove(&sheet);
     }
-
-    pub(crate) fn add_memory_stats(&self, stats: &mut StoreMemoryStats) {
-        let metadata = stats.owner_mut(SHEET_INDEXES_METADATA);
-        let by_sheet = self.0.borrow();
-        metadata.add_hash_table::<usize, SheetRules>(by_sheet.len(), by_sheet.capacity());
-        for own in by_sheet.values() {
-            metadata.add_vec::<FormatRule>(own.rules.len(), own.rules.len());
-            for rule in &*own.rules {
-                rule.add_memory(metadata);
-            }
-        }
-    }
 }
 
 impl CellStore {
@@ -149,13 +136,6 @@ impl CellStore {
 }
 
 impl FormatRule {
-    const fn add_memory(&self, metadata: &mut MemoryOwnerStats) {
-        metadata.add_vec::<Area>(self.areas.len(), self.areas.capacity());
-        if let Test::Scale(points) = &self.test {
-            metadata.add_vec::<ScalePoint>(points.len(), points.capacity());
-        }
-    }
-
     pub(super) fn covers(&self, cell: CellPos) -> bool {
         self.areas.iter().any(|area| area.contains(cell))
     }

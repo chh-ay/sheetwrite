@@ -201,7 +201,9 @@ export function caseFormulas(steps: readonly Step[]): string[] {
     if (step.op === "text") return step.formulas;
     if (step.op === "preview" || step.op === "fill") return [step.formula];
     if (step.op === "rules")
-      return step.rules.map(({ text }) => text).filter((text) => text.startsWith("="));
+      return step.rules.flatMap(({ condition }) =>
+        "formula" in condition ? [condition.formula] : [],
+      );
     if (step.op === "name") return "formula" in step.target ? [step.target.formula] : [];
     if (step.op !== "write") return [];
     return step.cells

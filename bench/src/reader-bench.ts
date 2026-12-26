@@ -885,7 +885,7 @@ function build_reader_cases(store: Engine): ReaderCase[] {
       sink.numbers(store.persistedCellData(main_sheet)),
     ),
     cells_reader("rangeStyleIds whole sheet", (_, sink) =>
-      sink.integers(store.rangeStyleIds(main_sheet, 0, 0, last_row, MAIN_COLUMNS - 1)),
+      sink.integers(store.rangeStyleIds(main_sheet, 0, 0, ROWS - 1, MAIN_COLUMNS - 1)),
     ),
   ];
 

@@ -112,7 +112,7 @@ pub(super) fn comparison(op: CmpOp, left: &Value, right: &Value) -> Value {
 }
 
 #[inline]
-pub(crate) fn ordering_passes(op: CmpOp, ordering: Ordering) -> bool {
+pub(crate) const fn ordering_passes(op: CmpOp, ordering: Ordering) -> bool {
     match op {
         CmpOp::Eq => ordering.is_eq(),
         CmpOp::Ne => ordering.is_ne(),

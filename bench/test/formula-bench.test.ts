@@ -26,7 +26,7 @@ import { expectRejections, must } from "./gate-fixtures.js";
 
 const COMMIT = "0".repeat(40);
 const SOURCE_HASH = "a".repeat(64);
-const RETAINED_BYTES = 1024;
+const PEAK_BYTES = 1024;
 
 type Fixture = CompleteFormulaBenchmarkResult;
 
@@ -34,8 +34,7 @@ function formula_fixture(mode: "full" | "smoke" = "smoke"): Fixture {
   const sample_count = mode === "smoke" ? 2 : 5;
   const samples = Array.from({ length: sample_count }, () => 1);
   const allocation = {
-    retainedBytes: RETAINED_BYTES,
-    peakTransientBytes: 0,
+    peakTransientBytes: PEAK_BYTES,
     transientAllocations: 0,
   };
   const files = Object.fromEntries(FORMULA_SOURCE_FILES.map((path) => [path, SOURCE_HASH]));
@@ -81,7 +80,6 @@ function formula_fixture(mode: "full" | "smoke" = "smoke"): Fixture {
         stat: summarize(samples),
         allocationSamples: samples.map(() => ({ ...allocation })),
         allocationStat: {
-          retainedBytes: summarize(samples.map(() => allocation.retainedBytes)),
           peakTransientBytes: summarize(samples.map(() => allocation.peakTransientBytes)),
           transientAllocations: summarize(samples.map(() => allocation.transientAllocations)),
         },
@@ -91,7 +89,7 @@ function formula_fixture(mode: "full" | "smoke" = "smoke"): Fixture {
     blockedWorkloads: [],
     memory: expectedFormulaMemoryKeys(mode).map((key) => ({
       formulas: Number(key.slice("memory=formulas=".length)),
-      wasmDeltaBytes: RETAINED_BYTES,
+      wasmDeltaBytes: PEAK_BYTES,
     })),
     gates: {
       passed: true,
@@ -163,7 +161,7 @@ describe("formula benchmark schema", () => {
       [
         (result) => {
           const stat = first_workload(result).allocationStat;
-          stat.retainedBytes = { ...stat.retainedBytes, stddev: 0.1 };
+          stat.peakTransientBytes = { ...stat.peakTransientBytes, stddev: 0.1 };
         },
         "does not match raw samples",
       ],
@@ -214,12 +212,12 @@ describe("formula regression gate", () => {
       [
         (result) => {
           const workload = first_workload(result);
-          for (const sample of workload.allocationSamples) sample.retainedBytes++;
-          workload.allocationStat.retainedBytes = summarize(
-            workload.allocationSamples.map((sample) => sample.retainedBytes),
+          for (const sample of workload.allocationSamples) sample.peakTransientBytes++;
+          workload.allocationStat.peakTransientBytes = summarize(
+            workload.allocationSamples.map((sample) => sample.peakTransientBytes),
           );
         },
-        ".allocation.retainedBytes.median regression",
+        ".allocation.peakTransientBytes.median regression",
       ],
       [(result) => must(result.memory[0], "memory").wasmDeltaBytes++, "wasmDeltaBytes regression"],
     ]);

@@ -6,6 +6,7 @@ import {
   waitForEngineHolders,
   isEngineTrap,
   loadEngineFamilies,
+  memoryBytes,
   prepareEngineInstance,
   replaceEngineInstance,
   stopEngine,
@@ -32,6 +33,25 @@ export interface EngineMemoryReleaseReport {
 }
 
 let pending_release: Promise<EngineMemoryReleaseReport> | undefined;
+
+/**
+ * The memory that the engine has reserved, in bytes; 0 while no engine is loaded.
+ * All grids of a page share it.
+ *
+ * It isn't the size of a workbook: the engine keeps what it has once needed, so the
+ * number never falls by itself, only after {@link releaseEngineMemory}. The engine of
+ * saved queries has a memory of its own, which isn't counted.
+ *
+ * @example
+ * ```ts
+ * import { engineMemoryBytes } from "@sheetwrite/core";
+ *
+ * console.info(`${Math.round(engineMemoryBytes() / 1024 / 1024)} MB`);
+ * ```
+ */
+export function engineMemoryBytes(): number {
+  return isEngineLoaded() ? memoryBytes(getEngine()) : 0;
+}
 
 /**
  * Move all live stores into a fresh WASM instance. Call explicitly while idle;
@@ -95,7 +115,7 @@ async function release(): Promise<EngineMemoryReleaseReport> {
   }
 
   const previous = getEngine();
-  const before = previous.getMemory().buffer.byteLength;
+  const before = memoryBytes(previous);
   const prepared: PreparedEngineMemoryRelease[] = [];
   const prepared_others: PreparedMove[] = [];
   const engines = liveStoreEngines(owner);
@@ -136,7 +156,7 @@ async function release(): Promise<EngineMemoryReleaseReport> {
     throw new Error(message.text, { cause });
   }
 
-  const after = replacement.getMemory().buffer.byteLength;
+  const after = memoryBytes(replacement);
 
   if (after > before) {
     abort();

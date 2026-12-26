@@ -18,10 +18,10 @@ import {
   pivotNeedsRowDepths,
 } from "../pivot-labels.js";
 import type { CellErrorCode, CellScalar, ConditionalFormatRule } from "../types/cell.js";
-import type { Range, SheetId } from "../types/coordinates.js";
+import type { SheetId } from "../types/coordinates.js";
 import type { PaintedStyle } from "../types/painted-style.js";
 import type { PivotDefinition } from "../types/pivot.js";
-import type { ResourceOwnerBytes, VisibleWindowView } from "../types/store.js";
+import type { VisibleWindowView } from "../types/store.js";
 import type { Style } from "../types/style.js";
 import { utf8ByteLength } from "../utf8.js";
 import { slop_send_conditional_formats } from "./conditional-formats.slop.js";
@@ -223,10 +223,7 @@ export interface PersistedCellView {
 /** Exact internal diagnostics attached to each decoded visible-window read. */
 interface VisibleWindowResourceMetrics {
   readonly ffiCalls: number;
-  readonly ffiBoundaryCalls: number;
-  readonly ffiInputBytes: number;
   readonly ffiOutputBytes: number;
-  readonly ffiLargestTransferBytes: number;
   /** Fresh JS-owned packed-buffer allocation plus an optional local-string array. */
   readonly ffiOutputAllocationEvents: number;
 }
@@ -245,7 +242,6 @@ export class StoreWindowReader {
   private string_pool_epoch: number | undefined;
   private visible_string_pool_epoch: number | undefined;
   private readonly cond_rules_synced = new Map<SheetId, string>();
-  private conditional_rule_input_bytes = 0;
   /**
    * A rule a dialog previews before it commits it: first in its sheet's
    * list, so the new rule's top priority, and in the signature with the
@@ -462,8 +458,6 @@ export class StoreWindowReader {
     const cols_u32 = this.cols_u32_for(cols);
     const data_rows = order?.subarray(rows.start, Math.min(rows.end, order.length));
     let ffi_calls = 1;
-    let ffi_input_bytes = cols_u32.byteLength;
-    let ffi_largest_transfer_bytes = cols_u32.byteLength;
 
     if (is_paged) {
       this.wasm.pinReadWindow(
@@ -474,9 +468,6 @@ export class StoreWindowReader {
         cols_u32,
       );
       ffi_calls += 2;
-      ffi_input_bytes += cols_u32.byteLength;
-      ffi_input_bytes += data_rows?.byteLength ?? 0;
-      ffi_largest_transfer_bytes = Math.max(ffi_largest_transfer_bytes, data_rows?.byteLength ?? 0);
     }
 
     const conditional_sync = apply_conditional_rules
@@ -485,22 +476,13 @@ export class StoreWindowReader {
     const has_cond_rules = (conditional_sync & CONDITIONAL_HAS_RULES) !== 0;
     const has_scales = (conditional_sync & CONDITIONAL_HAS_SCALES) !== 0;
 
-    if ((conditional_sync & CONDITIONAL_RULES_UPDATED) !== 0) {
-      ffi_calls += 1;
-      ffi_input_bytes += this.conditional_rule_input_bytes;
-      ffi_largest_transfer_bytes = Math.max(
-        ffi_largest_transfer_bytes,
-        this.conditional_rule_input_bytes,
-      );
-    }
+    if ((conditional_sync & CONDITIONAL_RULES_UPDATED) !== 0) ffi_calls += 1;
 
     let view: WindowView;
     let expected_rows: number;
 
     if (data_rows) {
       expected_rows = data_rows.length;
-      ffi_input_bytes += data_rows.byteLength;
-      ffi_largest_transfer_bytes = Math.max(ffi_largest_transfer_bytes, data_rows.byteLength);
       view = this.wasm.getWindowRows(handle, data_rows, cols_u32);
     } else {
       expected_rows = Math.max(0, rows.end - rows.start);
@@ -581,17 +563,11 @@ export class StoreWindowReader {
     }
 
     const string_output_allocation_events = decoded.localStringCount === 0 ? 0 : 1;
-    let ffi_boundary_calls = ffi_calls + 3 + string_output_allocation_events;
     let local_string_bytes = 0;
     for (const value of strings) local_string_bytes += utf8ByteLength(value);
 
     let ffi_output_bytes = packed.byteLength + local_string_bytes + conditional_values.byteLength;
     const ffi_output_allocation_events = 1 + string_output_allocation_events;
-    ffi_largest_transfer_bytes = Math.max(
-      ffi_largest_transfer_bytes,
-      packed.byteLength,
-      local_string_bytes,
-    );
 
     let string_pool_update_ids: Uint32Array | undefined;
     let string_pool_update_values: string[] | undefined;
@@ -610,17 +586,10 @@ export class StoreWindowReader {
       string_pool_update_ids = Uint32Array.from(missing_id_set);
       string_pool_update_values = this.wasm.poolStrings(string_pool_update_ids);
       ffi_calls += 1;
-      ffi_boundary_calls += 1;
-      ffi_input_bytes += string_pool_update_ids.byteLength;
       let pool_string_bytes = 0;
       for (const value of string_pool_update_values) pool_string_bytes += utf8ByteLength(value);
 
       ffi_output_bytes += pool_string_bytes;
-      ffi_largest_transfer_bytes = Math.max(
-        ffi_largest_transfer_bytes,
-        string_pool_update_ids.byteLength,
-        pool_string_bytes,
-      );
 
       for (let i = 0; i < string_pool_update_values.length; i++) {
         this.string_cache.set(
@@ -693,10 +662,7 @@ export class StoreWindowReader {
       stringPoolUpdateIds: string_pool_update_ids,
       stringPoolUpdateValues: string_pool_update_values,
       localStrings: strings,
-      ffiInputBytes: ffi_input_bytes,
       ffiOutputBytes: ffi_output_bytes,
-      ffiLargestTransferBytes: ffi_largest_transfer_bytes,
-      ffiBoundaryCalls: ffi_boundary_calls,
       ffiOutputAllocationEvents: ffi_output_allocation_events,
       ffiCalls: ffi_calls,
     };
@@ -834,37 +800,6 @@ export class StoreWindowReader {
     return { values, styleIds: style_ids, styles };
   }
 
-  resourceOwners(): ResourceOwnerBytes[] {
-    let cached_string_bytes = 0;
-    for (const value of this.string_cache.values()) cached_string_bytes += value.length * 2;
-    let conditional_signature_bytes = 0;
-    for (const value of this.cond_rules_synced.values())
-      conditional_signature_bytes += value.length * 2;
-    return [
-      {
-        owner: "js.window.values-scratch",
-        logicalBytes: 0,
-        allocatedBytes: 0,
-        entries: this.values_scratch.length,
-        measurement: "entry-count-only",
-      },
-      {
-        owner: "js.window.string-cache",
-        logicalBytes: cached_string_bytes,
-        allocatedBytes: cached_string_bytes,
-        entries: this.string_cache.size,
-        measurement: "utf16-upper-bound",
-      },
-      {
-        owner: "js.window.conditional-signatures",
-        logicalBytes: conditional_signature_bytes,
-        allocatedBytes: conditional_signature_bytes,
-        entries: this.cond_rules_synced.size,
-        measurement: "utf16-upper-bound",
-      },
-    ];
-  }
-
   clear(): void {
     this.values_scratch = [];
     this.string_cache.clear();
@@ -934,16 +869,13 @@ export class StoreWindowReader {
       (rules.length > 0 ? CONDITIONAL_HAS_RULES : 0) |
       (painter && has_scales ? CONDITIONAL_HAS_SCALES : 0);
 
-    this.conditional_rule_input_bytes = 0;
     const signature = conditional_rules_signature(rules);
     if (this.cond_rules_synced.get(sheet) === signature) return present;
 
-    const sent = slop_send_conditional_formats(this.wasm, handle, sheet, rules);
     // Until their code is there, the engine has none of them.
-    if (sent === undefined) return 0;
+    if (!slop_send_conditional_formats(this.wasm, handle, sheet, rules)) return 0;
 
     this.cond_rules_synced.set(sheet, signature);
-    this.conditional_rule_input_bytes = sent;
 
     return present | CONDITIONAL_RULES_UPDATED;
   }

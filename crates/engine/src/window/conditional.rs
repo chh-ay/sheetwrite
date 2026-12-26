@@ -7,7 +7,7 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::{compare_texts, equal_texts, Axis, CellPos, Col, Row};
 use sheetwrite_document::{AverageCondition, RangeEnd, TextCondition, TopCondition};
 
-use super::rules::{FormatRule, PointValue, ScalePoint, Test};
+use super::rules::{FormatRule, PointValue, ScalePoint, SharedStats, Test};
 use super::*;
 use crate::calc::CmpOp;
 use crate::convert::usize_from_u32;
@@ -94,18 +94,16 @@ pub(super) fn cond_matches_for_window<F: Fn(usize) -> u32>(
         return CondWindow::default();
     }
 
-    let shown_rows = 0..n_rows;
+    let shown_rows = (0..n_rows).filter_map(|ri| Some((ri, Row::new((rows.at)(ri))?)));
+    let shown_columns = (0..)
+        .zip(columns)
+        .filter_map(|(ci, &column)| Some((ci, Col::new(column)?)));
     let window = ShownWindow {
         store,
         sheet: sheet_index,
         cells,
-        rows: shown_rows
-            .filter_map(|ri| Some((ri, Row::new((rows.at)(ri))?)))
-            .collect(),
-        columns: (0..)
-            .zip(columns)
-            .filter_map(|(ci, &column)| Some((ci, Col::new(column)?)))
-            .collect(),
+        rows: at_most(n_rows, shown_rows),
+        columns: at_most(columns.len(), shown_columns),
     };
     let words = active.len().div_ceil(MASK_BITS);
     let cell_count = n_rows * columns.len();
@@ -121,11 +119,24 @@ pub(super) fn cond_matches_for_window<F: Fn(usize) -> u32>(
         if rule.stops_others && marks.stopped.is_empty() {
             marks.stopped = vec![false; cell_count];
         }
+
         let stats = rule.range_stats(store, sheet_index, &mut results);
-        window.mark(local, rule, stats.as_deref(), &mut results, &mut marks);
         if let Some(RangeStats::Thresholds(thresholds)) = stats.as_deref() {
             values.extend_from_slice(thresholds);
         }
+        let own_columns = rule.bounds.lines(Axis::Column);
+        let covered = window.columns.iter().copied();
+        let columns = at_most(
+            window.columns.len(),
+            covered.filter(|(_, column)| own_columns.contains(column.index())),
+        );
+        let reaching_rule = ReachingRule {
+            local,
+            rule,
+            stats,
+            columns,
+        };
+        window.mark(&reaching_rule, &mut results, &mut marks);
     }
 
     CondWindow {
@@ -133,6 +144,24 @@ pub(super) fn cond_matches_for_window<F: Fn(usize) -> u32>(
         masks: marks.masks,
         values,
     }
+}
+
+/// A list that is allocated once, though a filter hides how long it gets.
+fn at_most<T>(count: usize, items: impl Iterator<Item = T>) -> Vec<T> {
+    let mut list = Vec::with_capacity(count);
+    list.extend(items);
+    list
+}
+
+/// A rule that reaches the window.
+struct ReachingRule<'a> {
+    /// Its place among them.
+    local: usize,
+    rule: &'a FormatRule,
+    /// What it read from its range.
+    stats: Option<SharedStats>,
+    /// Those that it covers, each with its place in the window.
+    columns: Vec<(usize, Col)>,
 }
 
 /// Where the rules hold.
@@ -145,6 +174,20 @@ struct Marks {
     stopped: Vec<bool>,
 }
 
+impl Marks {
+    fn is_stopped(&self, slot: usize) -> bool {
+        self.stopped.get(slot) == Some(&true)
+    }
+
+    fn set(&mut self, slot: usize, reaching: &ReachingRule<'_>) {
+        let word = reaching.local.div_euclid(MASK_BITS);
+        self.masks[slot * self.words + word] |= 1 << (reaching.local % MASK_BITS);
+        if reaching.rule.stops_others {
+            self.stopped[slot] = true;
+        }
+    }
+}
+
 struct ShownWindow<'a> {
     store: &'a CellStore,
     sheet: SheetHandle,
@@ -155,57 +198,56 @@ struct ShownWindow<'a> {
 }
 
 impl ShownWindow<'_> {
-    /// Rule by rule, so that the inner loop has nothing left to do but the test. It runs for
-    /// every cell and rule of the window.
-    fn mark(
+    /// Rule by rule, so that the inner loop has little left to do but the test.
+    fn mark(&self, reaching: &ReachingRule<'_>, results: &mut FormulaResults, marks: &mut Marks) {
+        let own_rows = reaching.rule.bounds.lines(Axis::Row);
+        for &(row_index, row) in &self.rows {
+            if own_rows.contains(row.index()) {
+                self.mark_row((row_index, row), reaching, results, marks);
+            }
+        }
+    }
+
+    /// It runs for every cell and rule of the window.
+    #[inline]
+    fn mark_row(
         &self,
-        local: usize,
-        rule: &FormatRule,
-        stats: Option<&RangeStats>,
+        (row_index, row): (usize, Row),
+        reaching: &ReachingRule<'_>,
         results: &mut FormulaResults,
         marks: &mut Marks,
     ) {
-        let (word, bit) = (local.div_euclid(MASK_BITS), 1 << (local % MASK_BITS));
-        let [own_rows, own_columns] = [Axis::Row, Axis::Column].map(|axis| rule.bounds.lines(axis));
-        let columns: Vec<_> = self
-            .columns
-            .iter()
-            .filter(|(_, col)| own_columns.contains(col.index()))
-            .collect();
+        let ReachingRule {
+            rule,
+            stats,
+            columns,
+            ..
+        } = reaching;
         let has_gaps = rule.areas.len() > 1;
+        let mut known_in_row = None;
 
-        for &(ri, row) in &self.rows {
-            if !own_rows.contains(row.index()) {
+        for &(column_index, column) in columns {
+            let target = CellPos { row, col: column };
+            let slot = row_index * marks.column_count + column_index;
+            if marks.is_stopped(slot) || (has_gaps && !rule.covers(target)) {
                 continue;
             }
 
-            let mut known_in_row = None;
-            for &&(ci, col) in &columns {
-                let target = CellPos { row, col };
-                let slot = ri * marks.column_count + ci;
-                let is_stopped = marks.stopped.get(slot) == Some(&true);
-                if is_stopped || (has_gaps && !rule.covers(target)) {
-                    continue;
-                }
-
-                let shown = ShownCell {
-                    store: self.store,
-                    sheet: self.sheet,
-                    cells: self.cells,
-                    slot,
-                    kind: self.cells.kind(slot),
-                    target,
-                };
-                let holds = known_in_row.unwrap_or_else(|| shown.passes(rule, stats, results));
-                if rule.is_same_across_row {
-                    known_in_row = Some(holds);
-                }
-                if holds {
-                    marks.masks[slot * marks.words + word] |= bit;
-                    if rule.stops_others {
-                        marks.stopped[slot] = true;
-                    }
-                }
+            let shown = ShownCell {
+                store: self.store,
+                sheet: self.sheet,
+                cells: self.cells,
+                slot,
+                kind: self.cells.kind(slot),
+                target,
+            };
+            let holds =
+                known_in_row.unwrap_or_else(|| shown.passes(rule, stats.as_deref(), results));
+            if rule.is_same_across_row {
+                known_in_row = Some(holds);
+            }
+            if holds {
+                marks.set(slot, reaching);
             }
         }
     }
@@ -237,9 +279,7 @@ impl ShownCell<'_> {
         };
 
         match &rule.test {
-            Test::CellValue(constants) => {
-                constants.pass(|op, value| self.compares(op, value))
-            }
+            Test::CellValue(constants) => constants.pass(|op, value| self.compares(op, value)),
             Test::Contains(condition) => self.text().is_some_and(|text| contains(text, condition)),
             Test::Top(_) | Test::Average(_) => {
                 is_number

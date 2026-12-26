@@ -126,13 +126,16 @@ class Shrinker {
       if (rules.length > 1 && (await this.replace(index, { ...step, rules: fewer }))) {
         rules = fewer;
         changed = true;
-      } else if (rule?.text.startsWith("=")) {
-        const text = await this.shorten(rule.text, (shorter) =>
-          this.replace(index, { ...step, rules: rules.with(at, { ...rule, text: shorter }) }),
+      } else if (rule && "formula" in rule.condition) {
+        const written = rule.condition.formula;
+        const with_formula = (formula: string) =>
+          rules.with(at, { ...rule, condition: { formula } });
+        const formula = await this.shorten(written, (shorter) =>
+          this.replace(index, { ...step, rules: with_formula(shorter) }),
         );
 
-        if (text === rule.text) continue;
-        rules = rules.with(at, { ...rule, text });
+        if (formula === written) continue;
+        rules = with_formula(formula);
         changed = true;
       }
     }

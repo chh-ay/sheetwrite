@@ -29,7 +29,6 @@ use conditional::{cond_matches_for_window, CondWindow, Shown, WindowRows};
 /// Global style id of a cell with no style of its own.
 const NO_STYLE_ID: u32 = 0;
 
-
 /// Matches of one window are reported as one bit per rule, in words of this
 /// many bits.
 const MASK_BITS: usize = 32;

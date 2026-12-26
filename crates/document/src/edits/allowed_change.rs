@@ -143,6 +143,7 @@ pub(super) struct AllowedObject {
 }
 
 /// What an edit of an object asks.
+#[derive(Clone, Copy)]
 enum LocksOfObject {
     /// One closed cell refuses it, before or after the edit. On a protected sheet, the
     /// action has to be allowed, too.
@@ -166,6 +167,21 @@ enum AskedLocks {
     Format,
     /// Those of protected ranges, but not the cells that a protected sheet locks.
     Ranges,
+}
+
+impl AskedLocks {
+    fn refused(
+        self,
+        cells: &Target<'_>,
+        workbook: &dyn ProtectedWorkbook,
+        given: &Permissions,
+    ) -> Vec<RefusedCells> {
+        match self {
+            Self::Content => refused_content(cells, workbook, given),
+            Self::Format => refused_formats(cells, workbook, given, false),
+            Self::Ranges => refused_by_ranges(cells, workbook, given),
+        }
+    }
 }
 
 /// For a protected sheet as recorded in Excel, where a rule can always be removed and a note
@@ -218,8 +234,8 @@ impl AllowedChange {
         given: &Permissions,
     ) -> Result<AllowedObject, Vec<Problem>> {
         let on_sheet = |own, action| refused_on_sheet(own, action, workbook);
-        let mut open = Vec::new();
-        let problems = match (locks_of(&object), sheet) {
+        let locks = locks_of(&object);
+        let problems = match (locks, sheet) {
             (LocksOfObject::None, _)
             | (LocksOfObject::ItsCells { .. } | LocksOfObject::Sheet(_), None) => Vec::new(),
             (LocksOfObject::Sheet(action), Some(own)) => {
@@ -230,23 +246,12 @@ impl AllowedChange {
                     return Err(vec![problem]);
                 }
 
-                let areas = object.areas().into_iter();
-                let targets = areas.map(|area| Target { sheet: own, area });
-                targets
-                    .flat_map(|cells| {
-                        let refused = match asked {
-                            AskedLocks::Content => refused_content(&cells, workbook, given),
-                            AskedLocks::Format => refused_formats(&cells, workbook, given, false),
-                            AskedLocks::Ranges => refused_by_ranges(&cells, workbook, given),
-                        };
-                        let (closed, problems) = areas_and_problems(refused);
-                        if matches!(asked, AskedLocks::Content) {
-                            let cells = cells.sheet_area(cells.area);
-                            open.extend(JudgedCells { cells, closed }.open());
-                        }
-                        problems
-                    })
-                    .collect()
+                let places = object.areas().into_iter();
+                let refused = places.flat_map(|area| {
+                    let cells = Target { sheet: own, area };
+                    asked.refused(&cells, workbook, given)
+                });
+                refused.map(|cells| cells.problem).collect()
             }
             (LocksOfObject::ItsPermission, _) => {
                 let closed = object
@@ -262,6 +267,22 @@ impl AllowedChange {
         if !problems.is_empty() {
             return Err(problems);
         }
+
+        // One closed cell would have refused the object, so all of them are open.
+        let open = match (locks, sheet) {
+            (
+                LocksOfObject::ItsCells {
+                    asked: AskedLocks::Content,
+                    ..
+                },
+                Some(own),
+            ) => {
+                let cells = |area| Target { sheet: own, area }.sheet_area(area);
+                let areas = object.areas().into_iter();
+                areas.map(|area| OpenCells(cells(area))).collect()
+            }
+            _ => Vec::new(),
+        };
 
         let scope = sheet.map_or(ObjectScope::Workbook, |own| {
             ObjectScope::Sheet(own.sheet_id.clone())

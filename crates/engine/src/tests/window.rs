@@ -205,28 +205,26 @@ fn conditional_formula_rules_shift_relative_refs_stop_and_follow_dependency_edit
 fn conditional_formula_rules_as_long_as_excel_allows_hold_in_any_script() {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(1, 1);
-    let mut rule_matches = |formula: String| {
-        store.set_conditional_rules(
-            sheet,
-            &[6],
-            &[0, 0, 0, 0],
-            &[0.0],
-            vec![formula],
-            &[0],
-            &[],
-            Vec::new(),
-            &[],
-        );
-        decode_window(store.get_window(sheet, 0, 1, &[0])).cond_matches
-    };
     let padded = |units: usize| {
         let formula = "=LEN(A1&\"\u{8a9e}\")=1".to_owned();
         let spaces = " ".repeat(units - formula.encode_utf16().count());
         formula + &spaces
     };
 
-    assert_eq!(rule_matches(padded(8_192)), vec![1]);
-    assert_eq!(rule_matches(padded(8_193)), vec![0]);
+    let format = |formula: String| {
+        let in_json = formula.replace('"', "\\\"");
+        format!(r#""condition":{{"formula":"{in_json}"}}"#)
+    };
+
+    put_formats(&mut store, sheet, &[("A1", &format(padded(8_192)))]);
+    let window = decode_window(store.get_window(sheet, 0, 1, &[0]));
+    assert_eq!(window.cond_matches, vec![1]);
+
+    let too_long = format!(
+        r#"[{{"type":"conditionalFormat","sheetId":"s1","put":{{"id":"c001","areas":["A1"],"priority":1,"style":{{}},{}}}}}]"#,
+        format(padded(8_193))
+    );
+    assert!(store.change_objects(&too_long).contains("\"code\""));
 }
 
 #[test]
@@ -286,34 +284,66 @@ fn conditional_formula_rules_give_ref_errors_past_the_last_row() {
     assert_eq!(window.cond_matches, vec![0, 1]);
 }
 
+/// `session-cell-value-rules`: in which cells Excel shows the format.
+#[test]
+fn conditions_hold_where_excel_shows_their_format() {
+    for (condition, expected) in [
+        (r#"{"cellValue":{"greater":4}}"#, "1011101101"),
+        (r#"{"cellValue":{"less":10}}"#, "1100010000"),
+        (r#"{"cellValue":{"equal":"=\"NORTH\""}}"#, "0011000000"),
+        (r#"{"cellValue":{"notEqual":"=\"NORTH\""}}"#, "1100111101"),
+        (r#"{"cellValue":{"notEqual":5}}"#, "0111111101"),
+        (r#"{"cellValue":{"equal":0}}"#, "0000010000"),
+        (r#"{"cellValue":{"equal":"=\"\""}}"#, "0000011000"),
+        (
+            r#"{"cellValue":{"between":{"min":9,"max":0}}}"#,
+            "1100010000",
+        ),
+        (
+            r#"{"cellValue":{"notBetween":{"min":0,"max":9}}}"#,
+            "0011101101",
+        ),
+        (r#"{"cellValue":{"greater":"=\"M\""}}"#, "0011000100"),
+        (r#"{"cellValue":{"equal":"=TRUE"}}"#, "0000000100"),
+        (r#"{"text":{"test":"contains","text":"ORT"}}"#, "0011000000"),
+        (r#"{"text":{"test":"contains","text":"IV"}}"#, "0000000000"),
+        (
+            r#"{"text":{"test":"notContains","text":"IV"}}"#,
+            "1111111111",
+        ),
+    ] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(1, 10);
+        store.set_number(sheet, 0, 0, 5.0, 0);
+        store.set_number(sheet, 1, 0, 4.0, 0);
+        store.set_string(sheet, 2, 0, "North", 0);
+        store.set_string(sheet, 3, 0, "north", 0);
+        store.set_string(sheet, 4, 0, "5", 0);
+        store.set_formula(sheet, 6, 0, "=\"\"", 0);
+        store.set_bool(sheet, 7, 0, true, 0);
+        store.set_formula(sheet, 8, 0, "=1/0", 0);
+        store.set_string(sheet, 9, 0, "  ", 0);
+        store.recompute(sheet);
+
+        assert_eq!(marks(&mut store, sheet, condition), expected, "{condition}");
+    }
+}
+
+fn marks(store: &mut CellStore, sheet: u32, condition: &str) -> String {
+    put_formats(
+        store,
+        sheet,
+        &[("A1:A10", &format!(r#""condition":{condition}"#))],
+    );
+    let window = decode_window(store.get_window(sheet, 0, 10, &[0]));
+    window.cond_matches.iter().map(u64::to_string).collect()
+}
+
 /// Each condition that is tested as the formula that Excel defines it by, on a number, a text,
 /// a blank cell, spaces, an error and a date.
 #[test]
 fn conditions_hold_where_their_formula_does_in_excel() {
     for (condition, expected) in [
-        (r#"{"cellValue":{"greater":4}}"#, [1, 1, 0, 1, 0, 1]),
-        (r#"{"cellValue":{"notEqual":5}}"#, [0, 1, 1, 1, 0, 1]),
-        (
-            r#"{"cellValue":{"between":{"min":9,"max":0}}}"#,
-            [1, 0, 1, 0, 0, 0],
-        ),
-        (
-            r#"{"cellValue":{"notBetween":{"min":0,"max":9}}}"#,
-            [0, 1, 0, 1, 0, 1],
-        ),
-        (
-            r#"{"cellValue":{"equal":"=\"NORTH\""}}"#,
-            [0, 1, 0, 0, 0, 0],
-        ),
-        // The error is `#DIV/0!`.
-        (
-            r#"{"text":{"test":"contains","text":"IV"}}"#,
-            [0, 0, 0, 0, 0, 0],
-        ),
-        (
-            r#"{"text":{"test":"notContains","text":"ort"}}"#,
-            [1, 0, 1, 1, 1, 1],
-        ),
         (
             r#"{"text":{"test":"beginsWith","text":"no"}}"#,
             [0, 1, 0, 0, 0, 0],
