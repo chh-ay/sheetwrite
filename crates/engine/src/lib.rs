@@ -106,9 +106,15 @@ pub use eval::custom::{CustomArgument, CustomCallOrigin, CustomFunction, CustomI
 pub use eval::needed_code::request_code_of;
 pub use eval::SpillHolderChange;
 pub use families::{on_family_request, set_resident_families, take_pending_families};
-pub use formula_rewrite::{formula_after_edit, line_edits, range_after_cell_move, remove_formula_sheet, rename_formula_sheet, rename_structured_reference, translate_formula};
-pub use formula_tokens::{FormulaSyntaxError, check_formula_syntax, formula_tokens, local_names};
-pub use formula_xlsx::{SeveralValues, convert_xlsx_formulas, export_xlsx_formulas, formula_for_file, typed_formula, xlsx_array_formulas};
+pub use formula_rewrite::{
+    formula_after_edit, line_edits, range_after_cell_move, remove_formula_sheet,
+    rename_formula_sheet, rename_structured_reference, translate_formula,
+};
+pub use formula_tokens::{check_formula_syntax, formula_tokens, local_names, FormulaSyntaxError};
+pub use formula_xlsx::{
+    convert_xlsx_formulas, export_xlsx_formulas, formula_for_file, typed_formula,
+    xlsx_array_formulas, SeveralValues,
+};
 pub use query::distinct::DistinctColumn;
 pub use query::find::FindSession;
 pub use query::sort_keys::text_ranks;

@@ -5,20 +5,31 @@ use std::sync::Arc;
 
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
-use crate::calc::{Ast, ParseFeatures, ParsedFormula, StructuredRef, WrittenNames, ast_contains_sheet_span, bind_sheet_refs, has_unresolved_local_cells, parse, parse_bound_with_features, place_span, sheet_name_key, workbook_name_key};
+use crate::calc::{
+    ast_contains_sheet_span, bind_sheet_refs, has_unresolved_local_cells, parse,
+    parse_bound_with_features, place_span, sheet_name_key, workbook_name_key, Ast, ParseFeatures,
+    ParsedFormula, StructuredRef, WrittenNames,
+};
 use crate::cell_area::area_between;
 use crate::cell_move::CellMove;
-use crate::cells::{DEFAULT_MAX_PAGED_DIRTY_CELLS, DEFAULT_PAGE_CHUNK_ROWS, DirtyRowWrite, PagedShape, SourceCell, encode_num, encode_str_id, payload_num, payload_str_id};
+use crate::cells::{
+    encode_num, encode_str_id, payload_num, payload_str_id, DirtyRowWrite, PagedShape, SourceCell,
+    DEFAULT_MAX_PAGED_DIRTY_CELLS, DEFAULT_PAGE_CHUNK_ROWS,
+};
 use crate::clock::ChosenClock;
 use crate::eval::date::SharedTime;
 use crate::eval::{RandomSource, SpillHolderChange};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, SavedFormula};
 use crate::graph::{DirtyRect, FormulaGraph};
-use crate::sheet::{SheetData, formula_error_at};
+use crate::sheet::{formula_error_at, SheetData};
 use crate::sheet_handle::SheetHandle;
 use crate::sorting::sort_by_key96;
 use crate::tables::Table;
-use crate::types::{AbsCellKey, CellKey, FormulaEntry, FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, NO_STRING, StringCollection, StringStorage, cell_key, string_from_pool};
+use crate::types::{
+    cell_key, string_from_pool, AbsCellKey, CellKey, FormulaEntry, FormulaError, StringCollection,
+    StringStorage, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
+    NO_STRING,
+};
 use crate::window::ConditionalRules;
 use circular::Circular;
 use edit_state::{EditState, WriteMode};
