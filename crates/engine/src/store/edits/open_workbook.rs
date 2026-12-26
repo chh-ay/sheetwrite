@@ -103,6 +103,16 @@ impl ProtectedWorkbook for OpenWorkbook<'_> {
         })
     }
 
+    fn locks_sheets(&self) -> bool {
+        self.read(|store| {
+            let settings = store.document().workbook_settings();
+            settings
+                .protection
+                .as_ref()
+                .is_some_and(|own| own.locks_sheets)
+        })
+    }
+
     fn sheet_protection(&self, sheet_id: &SheetId) -> Option<SheetProtection> {
         self.read(|store| {
             let settings = store.objects.document().settings(sheet_id)?;

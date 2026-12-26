@@ -75,6 +75,7 @@ mod tabs;
 mod text_rules;
 mod undo_steps;
 mod validation_rule;
+mod workbook_settings;
 
 pub use address::A1Reference;
 pub use address::AddressError;
@@ -644,3 +645,5 @@ pub use validation_rule::ValidationAlert;
 pub use validation_rule::ValidationCondition;
 pub use validation_rule::ValidationPrompt;
 pub use validation_rule::ValidationRule;
+pub use workbook_settings::WorkbookChange;
+pub use workbook_settings::WorkbookSettings;

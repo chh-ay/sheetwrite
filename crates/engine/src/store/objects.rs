@@ -534,6 +534,14 @@ impl WorkbookObjects {
         })
     }
 
+    /// Returns `false` for a text that holds none.
+    pub(crate) fn read_workbook_settings(&mut self, settings: &str) -> bool {
+        from_json(settings).is_ok_and(|own| {
+            self.document.set_workbook_settings(own);
+            true
+        })
+    }
+
     /// Reads the document's tabs and what [`Self::as_transfer`] wrote. Returns `false`
     /// for other texts.
     pub(crate) fn read_transfer(&mut self, tabs: &str, objects: &str) -> bool {

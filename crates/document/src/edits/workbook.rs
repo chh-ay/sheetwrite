@@ -147,6 +147,9 @@ pub trait ProtectedWorkbook {
     /// Those with a cell in one of the areas.
     fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange>;
 
+    /// Whether the structure of the workbook is protected.
+    fn locks_sheets(&self) -> bool;
+
     /// `None` for a sheet that isn't protected as a whole.
     fn sheet_protection(&self, sheet_id: &SheetId) -> Option<SheetProtection>;
 

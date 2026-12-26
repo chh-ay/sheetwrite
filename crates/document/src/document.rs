@@ -35,6 +35,7 @@ use crate::objects::Objects;
 use crate::rules;
 use crate::sheet_settings::{SettingsChange, SheetSettings};
 use crate::tabs::{SheetKind, TabChange, TabRefusal, Tabs};
+use crate::workbook_settings::{WorkbookChange, WorkbookSettings};
 #[cfg(test)]
 use crate::{
     sheet_name::SheetName,
@@ -49,6 +50,7 @@ type FormulaRewrite<'c> = dyn Fn(&str) -> String + 'c;
 pub struct Document {
     tabs: Tabs,
 
+    workbook: WorkbookSettings,
     /// In the order of the ids, without the sheets that have the default ones.
     settings: Vec<(SheetId, SheetSettings)>,
     objects: Objects,
@@ -59,6 +61,7 @@ pub struct Document {
 /// sheets, then the objects.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DocumentChanges {
+    pub workbook: Vec<WorkbookChange>,
     pub tabs: Vec<TabChange>,
     pub settings: Vec<(SheetId, SettingsChange)>,
     pub objects: ObjectChanges,
@@ -122,7 +125,8 @@ pub type TabAndObjectChanges = (Vec<TabChange>, ObjectChanges);
 impl DocumentChanges {
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self.tabs.is_empty()
+        self.workbook.is_empty()
+            && self.tabs.is_empty()
             && self.settings.is_empty()
             && self.objects.is_empty()
             && self.patches.is_empty()
@@ -140,6 +144,7 @@ impl DocumentChanges {
         });
 
         Self {
+            workbook: self.workbook,
             tabs: self.tabs,
             settings: settings.collect(),
             objects: self.objects.after_shift(sheet_id, shift),
@@ -203,6 +208,16 @@ impl Document {
     #[must_use]
     pub const fn tabs(&self) -> &Tabs {
         &self.tabs
+    }
+
+    #[must_use]
+    pub const fn workbook_settings(&self) -> &WorkbookSettings {
+        &self.workbook
+    }
+
+    /// Not a change: another instance of the document had them.
+    pub fn set_workbook_settings(&mut self, settings: WorkbookSettings) {
+        self.workbook = settings;
     }
 
     /// `None` for a sheet with the default settings.
@@ -313,7 +328,13 @@ impl Document {
         // The undo removes an added sheet, and its settings with it.
         settings_undo.retain(|(sheet_id, _)| !removes(&tabs, sheet_id));
         let patches = self.patches_back(&mut objects, patched.keys);
+        let of_workbook = changes.workbook.into_iter();
+        let mut workbook_undo: Vec<_> = of_workbook
+            .filter_map(|change| self.workbook.change(change))
+            .collect();
+        workbook_undo.reverse();
         Ok(DocumentChanges {
+            workbook: workbook_undo,
             tabs,
             settings: settings_undo,
             objects,
@@ -590,10 +611,9 @@ impl Document {
             previous_objects: objects.previous,
             shifted_objects: objects.shifted,
             not_restored_by_moving_back: DocumentChanges {
-                tabs: Vec::new(),
                 settings: self.move_settings(moved),
                 objects: objects.not_restored_by_moving_back,
-                patches: Vec::new(),
+                ..DocumentChanges::default()
             },
         })
     }

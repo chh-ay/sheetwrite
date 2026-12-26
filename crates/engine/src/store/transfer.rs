@@ -193,6 +193,9 @@ impl CellStore {
                 return Err("invalid transferred settings".into());
             }
         }
+        if !store.objects.read_workbook_settings(&input.text()?) {
+            return Err("invalid transferred settings".into());
+        }
         store.read_all_tables();
         store.read_defined_names(&mut input)?;
 
@@ -335,6 +338,7 @@ impl CellStore {
             out.text(sheet_id);
             out.text(&own);
         }
+        out.text(&to_json(objects.document().workbook_settings()));
         self.write_defined_names(&mut out);
 
         graph.write_transfer(&mut out);

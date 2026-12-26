@@ -247,6 +247,12 @@ pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
     }
 }
 
+pub(super) fn locked_sheets_problem() -> Problem {
+    let message = "The workbook is protected, so its sheets can't be added, copied, removed, \
+                   renamed, moved, hidden, shown or colored.";
+    Problem::new(ProblemCode::ProtectedWorkbook, message)
+}
+
 /// Why the tabs can't change like this.
 pub(super) fn tab_problem(refusal: TabRefusal) -> Refusal {
     Box::new(match refusal {

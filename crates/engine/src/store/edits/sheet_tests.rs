@@ -1,6 +1,8 @@
 //! Edits that add, remove, rename and place sheets, on a real store.
 
-use sheetwrite_document::{to_json, EditStatus, ProblemCode, SheetKind, SheetVisibility, Undo};
+use sheetwrite_document::{
+    from_json, to_json, Change, EditStatus, ProblemCode, SheetKind, SheetVisibility, Undo,
+};
 
 use super::tests::{apply, codes, put, store};
 use super::whole_store::whole_store;
@@ -38,6 +40,13 @@ fn changed(store: &mut CellStore, edits: &str) -> Undo {
     let (result, made) = apply(store, edits);
     assert_eq!(result.status, EditStatus::Changed, "{:?}", codes(&result));
     made.unwrap().changes.undo
+}
+
+/// Returns why the edit isn't made.
+fn refused(store: &mut CellStore, edit: &str) -> ProblemCode {
+    let (result, made) = apply(store, &format!("[{edit}]"));
+    assert!(made.is_none(), "{edit}");
+    codes(&result).remove(0).0
 }
 
 fn numbers(store: &CellStore) -> Vec<f64> {
@@ -223,12 +232,6 @@ fn a_refused_list_leaves_everything_as_it_was() {
 #[test]
 fn excels_rules_and_the_locks_decide_about_sheets() {
     let mut store = two_sheets();
-    let refused = |store: &mut CellStore, edit: &str| {
-        let (result, made) = apply(store, &format!("[{edit}]"));
-        assert!(made.is_none(), "{edit}");
-        codes(&result).remove(0).0
-    };
-
     for (edit, code) in [
         (
             r#"{"action":"addSheet","sheetName":"DATA"}"#,
@@ -392,6 +395,45 @@ fn a_tab_gets_a_color_and_loses_it_with_undo() {
     changed(&mut store, &paint(green));
     changed(&mut store, &paint("null"));
     assert_eq!(color(&store), None);
+}
+
+/// Recorded in Excel, for each of these.
+#[test]
+fn a_protected_workbook_keeps_its_tabs_as_they_are() {
+    let protect = |json: &str| {
+        let list = format!(r#"[{{"type":"workbookSettings","put":{{"protection":{json}}}}}]"#);
+        [Change::Document(from_json(&list).unwrap())]
+    };
+    let mut first = two_sheets();
+    first
+        .make_confirmed(&protect(r#"{"locksSheets":true}"#))
+        .unwrap();
+    let mut store =
+        CellStore::read_memory_state(test_clock(), &first.export_memory_state()).unwrap();
+
+    let update = |settings: &str| {
+        format!(r#"{{"action":"updateSheetSettings","sheetName":"Data","settings":{settings}}}"#)
+    };
+    let edits = [
+        r#"{"action":"addSheet","sheetName":"New"}"#.to_owned(),
+        r#"{"action":"removeSheet","sheetName":"Data"}"#.to_owned(),
+        update(r#"{"name":"Other"}"#),
+        update(r#"{"tabIndex":1}"#),
+        update(r#"{"visibility":"hidden"}"#),
+        update(r##"{"tabColor":"#00b050"}"##),
+    ];
+    for edit in &edits {
+        let code = refused(&mut store, edit);
+        assert_eq!(code, ProblemCode::ProtectedWorkbook, "{edit}");
+    }
+
+    // What is on a sheet isn't about the tabs.
+    changed(
+        &mut store,
+        &format!("[{}]", update(r#"{"frozenRowCount":2}"#)),
+    );
+    store.make_confirmed(&protect("null")).unwrap();
+    changed(&mut store, &format!("[{}]", edits[1]));
 }
 
 /// The engine moves to a new instance to give memory back.

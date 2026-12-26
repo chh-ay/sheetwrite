@@ -45,9 +45,10 @@ impl Planner<'_> {
         let freezes = frozen != FrozenPanes::default();
         let own_settings = freezes.then_some(SettingsChange::Frozen(frozen));
         let changes = own_settings.into_iter().collect();
-        self.list
-            .changes
-            .push(AllowedChange::new_sheet(place, tab, changes));
+        match AllowedChange::new_sheet(place, tab, changes, self.workbook) {
+            Ok(allowed) => self.list.changes.push(allowed),
+            Err(problems) => self.refuse(problems),
+        }
         Ok(())
     }
 

@@ -5,6 +5,7 @@ use crate::change::Change;
 use crate::document::DocumentChanges;
 use crate::edits::apply::Permissions;
 use crate::edits::closed_cells::{refused_by_ranges, refused_formats, refused_on_sheet};
+use crate::edits::problems::locked_sheets_problem;
 use crate::edits::target::Target;
 use crate::edits::workbook::{EditedSheet, ProtectedWorkbook};
 use crate::line_settings::{ColumnPatch, RowPatch};
@@ -54,15 +55,23 @@ impl AllowedChange {
     ///
     /// # Errors
     ///
-    /// The reasons, when the sheet is removed and a protected range closes one of its cells.
+    /// The reasons, when the workbook's structure is protected, or when the sheet is
+    /// removed and a protected range closes one of its cells.
     pub(in crate::edits) fn tabs(
         sheet: &EditedSheet,
         changes: Vec<TabChange>,
         workbook: &dyn ProtectedWorkbook,
         given: &Permissions,
     ) -> Result<Self, Vec<Problem>> {
+        if workbook.locks_sheets() {
+            return Err(vec![locked_sheets_problem()]);
+        }
+
         let removes_cells = changes.iter().any(|change| match change {
-            TabChange::Remove { .. } => true,
+            TabChange::Remove { sheet_id } => {
+                assert_eq!(sheet_id, &sheet.sheet_id, "the locks of another sheet");
+                true
+            }
             // They change no cell. A sheet that is added has none yet.
             TabChange::Add { .. }
             | TabChange::Rename { .. }
@@ -88,21 +97,30 @@ impl AllowedChange {
     }
 
     /// Nothing on it can be closed yet.
+    ///
+    /// # Errors
+    ///
+    /// The reason, when the workbook's structure is protected.
     pub(in crate::edits) fn new_sheet(
         place: usize,
         tab: Tab,
         settings: Vec<SettingsChange>,
-    ) -> Self {
+        workbook: &dyn ProtectedWorkbook,
+    ) -> Result<Self, Vec<Problem>> {
+        if workbook.locks_sheets() {
+            return Err(vec![locked_sheets_problem()]);
+        }
+
         let sheet_id = tab.sheet_id.clone();
         let own_settings = settings
             .into_iter()
             .map(|change| (sheet_id.clone(), change));
 
-        Self::of_this_person(Change::Document(DocumentChanges {
+        Ok(Self::of_this_person(Change::Document(DocumentChanges {
             tabs: vec![TabChange::Add { place, tab }],
             settings: own_settings.collect(),
             ..DocumentChanges::default()
-        }))
+        })))
     }
 }
 
@@ -126,7 +144,8 @@ fn actions_of(change: &SettingsChange) -> Vec<SheetAction> {
             of_lines(formats.then_some(SheetAction::FormatColumns), groups)
         }
 
-        // The width needs the permission for columns. For the height that isn't recorded.
+        // No edit sets them yet. One that does has to split this: Excel wants only the
+        // permission for columns when the width changes. The height isn't recorded.
         SettingsChange::LineDefaults(_) => {
             vec![SheetAction::FormatRows, SheetAction::FormatColumns]
         }

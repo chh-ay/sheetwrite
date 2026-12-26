@@ -49,6 +49,7 @@ pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
         format!("tabs {:?} in the order {:?}", tabs.names(), tabs.order()),
         format!("objects {}", objects.as_transfer()),
         format!("settings {:?}", objects.settings_as_transfer()),
+        format!("workbook {:?}", objects.document().workbook_settings()),
         format!("merges to look at {:?}", objects.moved_merges),
         format!("spill holders {keeps_spill_holders} {spill_holder_changes:?}"),
         format!("open undo record {}", undo_record.is_some()),

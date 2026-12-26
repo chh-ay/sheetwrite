@@ -65,6 +65,7 @@ pub(in crate::edits) struct Model {
     pub(in crate::edits) undo: Vec<Cells>,
     pub(in crate::edits) revision: u32,
     pub(in crate::edits) protected: Vec<ProtectedRange>,
+    pub(in crate::edits) locks_sheets: bool,
     pub(in crate::edits) sheet_protection: Option<SheetProtection>,
     /// Cells of a protected sheet that their format leaves open.
     pub(in crate::edits) unlocked: Option<Area>,
@@ -91,6 +92,7 @@ impl Default for Model {
             undo: Vec::new(),
             revision: 7,
             protected: Vec::new(),
+            locks_sheets: false,
             sheet_protection: None,
             unlocked: None,
             rules: Vec::new(),
@@ -369,6 +371,10 @@ impl ProtectedWorkbook for Model {
         let mut ranges = self.protected.clone();
         ranges.retain(|range| is_here && is_on(&range.areas, areas));
         ranges
+    }
+
+    fn locks_sheets(&self) -> bool {
+        self.locks_sheets
     }
 
     fn sheet_protection(&self, sheet_id: &SheetId) -> Option<SheetProtection> {
@@ -690,6 +696,10 @@ pub(super) struct ModelInSteps<'m> {
 impl ProtectedWorkbook for ModelInSteps<'_> {
     fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange> {
         self.model.protected_ranges(sheet_id, areas)
+    }
+
+    fn locks_sheets(&self) -> bool {
+        self.model.locks_sheets()
     }
 
     fn sheet_protection(&self, sheet_id: &SheetId) -> Option<SheetProtection> {

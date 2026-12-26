@@ -44,6 +44,8 @@ choice! {
         Locked = "locked",
         /// The sheet is protected as a whole and doesn't allow this.
         ProtectedSheet = "protected-sheet",
+        /// The structure of the workbook is protected, so its tabs stay as they are.
+        ProtectedWorkbook = "protected-workbook",
         PivotOutput = "pivot-output",
         SplitsSpill = "splits-spill",
         SplitsMerge = "splits-merge",
@@ -190,6 +192,7 @@ impl ProblemCode {
             | Self::Protected
             | Self::Locked
             | Self::ProtectedSheet
+            | Self::ProtectedWorkbook
             | Self::PivotOutput
             | Self::SplitsSpill
             | Self::SplitsMerge
@@ -336,6 +339,7 @@ impl ProblemCode {
             Self::OutsideSheet => "Choose cells inside the sheet.",
             Self::Protected | Self::Locked => "Write to other cells.",
             Self::ProtectedSheet => "Take the protection off the sheet first.",
+            Self::ProtectedWorkbook => "Take the protection off the workbook first.",
             Self::PivotOutput => "Change the pivot table, or write beside it.",
             Self::SplitsSpill => "Clear the cell that holds the formula.",
             Self::SplitsMerge => "Take all merged cells, or unmerge them first.",

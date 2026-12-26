@@ -389,6 +389,7 @@ impl EarlierLines<'_> {
         let (patches, has_lost_patches) = self.patches(&changes.patches);
         is_shortened |= has_lost_patches;
         let after = DocumentChanges {
+            workbook: changes.workbook.clone(),
             tabs: changes.tabs.clone(),
             settings,
             objects,

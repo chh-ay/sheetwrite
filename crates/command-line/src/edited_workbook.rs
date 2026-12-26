@@ -74,6 +74,11 @@ impl ProtectedWorkbook for FileEdits<'_> {
         Vec::new()
     }
 
+    /// Nothing asks it: [`FileEdits::make`] refuses every change of a sheet.
+    fn locks_sheets(&self) -> bool {
+        false
+    }
+
     /// `edit` refuses a protected sheet as a whole.
     fn sheet_protection(&self, _sheet_id: &SheetId) -> Option<SheetProtection> {
         None
