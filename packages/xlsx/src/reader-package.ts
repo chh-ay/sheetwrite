@@ -254,6 +254,7 @@ export async function readSourceSheets(loaded: LoadedWorkbookPackage, context: X
   let metadata: SheetwriteMetadata = {
     snapshot: null,
     formatsFromType: new Set(),
+    pivotsLeftOut: new Set(),
     savedByOthers: true,
     marks: {},
   };

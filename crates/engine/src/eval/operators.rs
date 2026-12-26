@@ -264,9 +264,22 @@ impl CellStore {
             _ => {}
         }
 
+        Ok(self.operand_beside_array(ast, sheet, pass, depth))
+    }
+
+    /// An array that fails is one error, which spreads over the elements of the
+    /// others: `COLUMNS(FILTER(A1,FALSE)&{1,2})` is 2.
+    pub(super) fn operand_beside_array(
+        &self,
+        ast: &Ast,
+        sheet: SheetHandle,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Operand {
         match self.eval_dynamic_array(ast, sheet, pass, depth + 1) {
-            Some(matrix) => matrix.map(Operand::from),
-            None => Ok(Operand::Scalar(self.eval_ast(ast, sheet, pass, depth + 1))),
+            Some(Ok(matrix)) => matrix.into(),
+            Some(Err(error)) => Operand::Scalar(Value::Error(error)),
+            None => Operand::Scalar(self.eval_ast(ast, sheet, pass, depth + 1)),
         }
     }
 
@@ -284,8 +297,11 @@ impl CellStore {
             self.size_bound(ast, sheet).refuse_too_large()?;
         }
 
-        self.operator_result(ast, sheet, pass, depth)
-            .map(EvalMatrix::from)
+        let result = self.operator_result(ast, sheet, pass, depth)?;
+        if let Operand::Scalar(Value::Error(error)) = result {
+            return Err(error);
+        }
+        Ok(EvalMatrix::from(result))
     }
 
     #[expect(
