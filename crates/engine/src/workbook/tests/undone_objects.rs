@@ -87,6 +87,11 @@ fn edits_of_objects_are_undone_and_redone() {
         ),
         (
             "name",
+            r#"{"id":"o","name":"Total","target":{"cells":{"sheetId":"s1","area":"A1:A3"}}}"#,
+            r#"{"action":"deleteCells","target":"Data!1:1"}"#.to_owned(),
+        ),
+        (
+            "name",
             r#"{"id":"o","name":"Far","target":{"cells":{"sheetId":"s1","area":"A5:D86"}}}"#,
             r#"{"action":"deleteCells","target":"Data!C:E"}"#.to_owned(),
         ),
@@ -119,6 +124,25 @@ fn edits_of_objects_are_undone_and_redone() {
             assert_eq!(redone.status, EditStatus::Changed, "{edit}: {redone:?}");
             assert_eq!(objects(&workbook, object_type), after, "{edit}");
         }
+    }
+}
+
+/// The name is the same before and after the edit, but not between its two parts.
+#[test]
+fn a_name_that_an_edit_changes_and_changes_back_stays_right() {
+    let name = r#"{"id":"o","name":"Total","target":{"cells":{"sheetId":"s1","area":"A1:A3"}}}"#;
+    let edits = r#"{"action":"deleteCells","target":"Data!1:1"},
+        {"action":"setObject","sheetName":"Data","type":"name","id":"o","object":{"target":{"cells":{"sheetId":"s1","area":"A1:A3"}}}}"#;
+    let mut workbook = with("name", name);
+    let before = objects(&workbook, "name");
+    make(&mut workbook, edits);
+    assert_eq!(objects(&workbook, "name"), before);
+
+    for _ in 0..2 {
+        workbook.undo(&UndoOptions::default());
+        assert_eq!(objects(&workbook, "name"), before, "undone");
+        workbook.redo(&UndoOptions::default());
+        assert_eq!(objects(&workbook, "name"), before, "redone");
     }
 }
 
