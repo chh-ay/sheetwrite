@@ -3,12 +3,12 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use sheetwrite_base::{Area, CellError, CellPos, Col, Lines, Row};
+use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Lines, Row};
 
 use crate::areas::Areas;
-use crate::block_area::{area_of_block, cells_of, offset_in};
+use crate::block_area::{cells_of, offset_in};
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
-use crate::change::{Change, ChangeRefusal, NoRoom};
+use crate::change::{CellChange, Change, ChangeRefusal, NoRoom};
 use crate::document::RowsToRemove;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::{apply_edits, check_edits, EditOptions, OnRefusedCell, Permissions};
@@ -18,7 +18,8 @@ use crate::edits::edit::{edits_from_json, Edit, FillRule};
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
     CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook, LockState,
-    NoOrder, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells, UndoList,
+    NoCells, NoOrder, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, SeriesCells, TriedCell,
+    TypedCells, UndoList,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
@@ -73,6 +74,8 @@ pub(in crate::edits) struct Model {
     pub(in crate::edits) knows_same_rows: bool,
     /// Only so many cells get an answer about their lock or their new value.
     pub(in crate::edits) answer_count_max: usize,
+    /// Why it neither copies, sorts, reads typed texts nor takes new styles.
+    pub(in crate::edits) refusal: ChangeRefusal,
 }
 
 impl Default for Model {
@@ -96,6 +99,7 @@ impl Default for Model {
             permissions: Permissions::new(Vec::new()).unwrap(),
             knows_same_rows: true,
             answer_count_max: usize::MAX,
+            refusal: ChangeRefusal::NotMadeHere,
         }
     }
 }
@@ -236,35 +240,35 @@ impl Model {
     /// What the change gives the cells that it touches.
     fn contents(&self, change: &Change) -> Vec<Content> {
         match change {
-            Change::Cells {
+            Change::Cells(CellChange::Block {
                 sheet,
-                first,
-                block,
-            } => {
+                cells: placed,
+            }) => {
+                let block = placed.block();
                 let area = SheetArea {
                     sheet_id: sheet.clone(),
-                    area: area_of_block(*first, block.size()).unwrap(),
+                    area: placed.area(),
                 };
 
                 block_cells(&area, block)
             }
-            Change::ClearCells(area) => {
+            Change::Cells(CellChange::ClearCells(area)) => {
                 let filled = self.cells.keys().chain(&self.not_loaded);
                 let cleared = filled.filter(|place| is_in(area, place));
 
                 cleared.map(|place| (place.clone(), None)).collect()
             }
-            Change::Styles { .. } => Vec::new(),
-            Change::Shift { .. }
-            | Change::CutToSheet { .. }
-            | Change::Permute { .. }
-            | Change::ScatteredCells { .. }
+            Change::Cells(CellChange::Styles { .. }) => Vec::new(),
+            Change::Move(_)
+            | Change::Cells(
+                CellChange::ScatteredCells { .. } | CellChange::FollowedFormulas { .. },
+            )
             | Change::Document(_) => panic!("the plan of cell edits gave {change:?}"),
         }
     }
 
     fn make(&mut self, change: &Change) {
-        if let Change::Styles { sheet, styles } = change {
+        if let Change::Cells(CellChange::Styles { sheet, styles }) = change {
             let of_cells = cells_of(styles.area()).zip(styles.styles());
             let changed = of_cells.filter_map(|(at, style)| Some((place(sheet, at), style?)));
             self.styles.extend(changed);
@@ -410,6 +414,14 @@ impl ProtectedWorkbook for Model {
                 .all(|one| one.columns.into_iter().all(is_fixed))
     }
 
+    fn first_blank_line(&self, axis: Axis) -> u32 {
+        match axis {
+            Axis::Row => self.size.rows,
+            Axis::Column => self.size.columns,
+        }
+        .get()
+    }
+
     fn lock_states(
         &self,
         sheet_id: &SheetId,
@@ -429,14 +441,17 @@ impl EditedWorkbook for Model {
         self.revision
     }
 
-    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
+    fn sheet(&self, typed_name: &str) -> Result<EditedSheet, NoCells> {
         let (id, name) = match typed_name.to_lowercase().as_str() {
             "data" => ("s1", "Data"),
             "other" => ("s2", "Other"),
-            _ => return None,
+            _ => return Err(NoCells::NoSuchSheet),
         };
 
-        EditedSheet::new(SheetId::new(id).unwrap(), name.to_owned(), self.size)
+        let sheet = EditedSheet::new(SheetId::new(id).unwrap(), name.to_owned(), self.size);
+        sheet
+            .map(EditedSheet::of_fixed_size)
+            .ok_or(NoCells::EmptySheet)
     }
 
     fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule> {
@@ -551,11 +566,8 @@ impl EditedWorkbook for Model {
 
     /// Numbers, percents and formulas. Only a percent brings a format.
     fn typed_cells(&self, cells: &SheetArea, text: &str) -> Result<Vec<TypedCells>, NoTyping> {
-        #[expect(
-            clippy::map_err_ignore,
-            reason = "the model reads only numbers, and why a text is none changes no answer"
-        )]
-        let number = |digits: &str| digits.parse::<f64>().map_err(|_| NoTyping::NotHere);
+        let refused = |_| NoTyping::Refused(self.refusal.clone());
+        let number = |digits: &str| digits.parse::<f64>().map_err(refused);
         let (input, style) = if text.starts_with('=') {
             (CellInput::Formula(Cow::Owned(text.to_owned())), None)
         } else if let Some(percent) = text.strip_suffix('%') {
@@ -568,8 +580,12 @@ impl EditedWorkbook for Model {
         Ok(vec![TypedCells { area, input, style }])
     }
 
-    fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns> {
-        Some(StyleRuns::uniform(cells.area, change.map_or(0, |_| 7)))
+    fn styles_after(
+        &self,
+        cells: &SheetArea,
+        change: Option<&Style>,
+    ) -> Result<StyleRuns, ChangeRefusal> {
+        Ok(StyleRuns::uniform(cells.area, change.map_or(0, |_| 7)))
     }
 
     fn holds(&self, area: &SheetArea, block: &CellBlock) -> bool {
@@ -593,16 +609,20 @@ impl EditedWorkbook for Model {
         false
     }
 
-    fn add_styles(&self, _styles: &[Style]) -> Option<Vec<u32>> {
-        None
+    fn add_styles(&self, _styles: &[Style]) -> Result<Vec<u32>, ChangeRefusal> {
+        Err(self.refusal.clone())
     }
 
     fn sorted_rows(&self, _rows: &SheetArea, _keys: &SortKeys) -> Result<RowOrder, NoOrder> {
-        Err(NoOrder::NotHere)
+        Err(NoOrder::Refused(self.refusal.clone()))
     }
 
-    fn copied_cells(&self, _cells: &SheetArea, _is_values: bool) -> Option<CopiedCells> {
-        None
+    fn copied_cells(
+        &self,
+        _cells: &SheetArea,
+        _is_values: bool,
+    ) -> Result<CopiedCells, ChangeRefusal> {
+        Err(self.refusal.clone())
     }
 
     fn series_after(
@@ -611,8 +631,8 @@ impl EditedWorkbook for Model {
         _copied: &CopiedCells,
         _target: Area,
         _rule: &FillRule,
-    ) -> Option<Vec<Option<CellInput<'static>>>> {
-        None
+    ) -> Result<SeriesCells, ChangeRefusal> {
+        Err(self.refusal.clone())
     }
 
     fn styles_after_paste(
@@ -621,8 +641,8 @@ impl EditedWorkbook for Model {
         _pasted: &StyleRuns,
         _parts: CopiedStyles,
         _keeps_locks: bool,
-    ) -> Option<StyleRuns> {
-        None
+    ) -> Result<StyleRuns, ChangeRefusal> {
+        Err(self.refusal.clone())
     }
 
     /// `=@` stands for a formula with references: it says how far it moved.
@@ -695,6 +715,10 @@ impl ProtectedWorkbook for ModelInSteps<'_> {
         self.model.is_same_across_row(formula)
     }
 
+    fn first_blank_line(&self, axis: Axis) -> u32 {
+        self.model.first_blank_line(axis)
+    }
+
     fn lock_states(
         &self,
         sheet_id: &SheetId,
@@ -711,7 +735,7 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.local_revision()
     }
 
-    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
+    fn sheet(&self, typed_name: &str) -> Result<EditedSheet, NoCells> {
         self.model.sheet(typed_name)
     }
 
@@ -772,7 +796,11 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.typed_cells(cells, text)
     }
 
-    fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns> {
+    fn styles_after(
+        &self,
+        cells: &SheetArea,
+        change: Option<&Style>,
+    ) -> Result<StyleRuns, ChangeRefusal> {
         self.model.styles_after(cells, change)
     }
 
@@ -792,7 +820,7 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.has_object(cells, object_type)
     }
 
-    fn add_styles(&self, styles: &[Style]) -> Option<Vec<u32>> {
+    fn add_styles(&self, styles: &[Style]) -> Result<Vec<u32>, ChangeRefusal> {
         self.model.add_styles(styles)
     }
 
@@ -800,7 +828,11 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.sorted_rows(rows, keys)
     }
 
-    fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells> {
+    fn copied_cells(
+        &self,
+        cells: &SheetArea,
+        is_values: bool,
+    ) -> Result<CopiedCells, ChangeRefusal> {
         self.model.copied_cells(cells, is_values)
     }
 
@@ -810,7 +842,7 @@ impl EditedWorkbook for ModelInSteps<'_> {
         copied: &CopiedCells,
         target: Area,
         rule: &FillRule,
-    ) -> Option<Vec<Option<CellInput<'static>>>> {
+    ) -> Result<SeriesCells, ChangeRefusal> {
         self.model.series_after(source, copied, target, rule)
     }
 
@@ -820,7 +852,7 @@ impl EditedWorkbook for ModelInSteps<'_> {
         pasted: &StyleRuns,
         parts: CopiedStyles,
         keeps_locks: bool,
-    ) -> Option<StyleRuns> {
+    ) -> Result<StyleRuns, ChangeRefusal> {
         self.model
             .styles_after_paste(sheet_id, pasted, parts, keeps_locks)
     }

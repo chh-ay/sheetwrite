@@ -67,7 +67,7 @@ impl FileProblems {
         if let Some(&(_, index)) = rests.find(|(code, _)| *code == loss.0) {
             self.count_again(index);
             let problem = &mut self.found[index];
-            problem.message = the_rest(problem.count.unwrap_or(1));
+            problem.message = the_rest(problem.count);
         } else {
             self.rests.push((loss.0, self.found.len()));
             self.add((loss.0, &the_rest(1)), location);
@@ -85,7 +85,7 @@ impl FileProblems {
 
     fn count_again(&mut self, index: usize) {
         let count = &mut self.found[index].count;
-        *count = Some(count.unwrap_or(1).saturating_add(1));
+        *count = count.saturating_add(1);
     }
 
     fn add(&mut self, (code, message): Loss<'_>, location: Option<A1Reference>) {

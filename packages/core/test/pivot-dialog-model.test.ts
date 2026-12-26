@@ -100,7 +100,7 @@ describe("Change Data Source", () => {
     const before = pivot({
       rows: [0],
       columns: [1],
-      filters: [{ field: 1, values: ["Pens"] }],
+      filters: [{ field: 1, only: ["Pens"] }],
       sort: [{ axis: "rows", field: 0, descending: true }],
     });
     const source = { table: "t-orders" };
@@ -124,12 +124,13 @@ describe("Clear Filters", () => {
   it("drops the row and column fields' filters and shows every item of a Filters-area field", () => {
     const filtered = pivot({
       filters: [
-        { field: 0, values: ["East"] },
-        { field: 3, values: [1] },
+        { field: 0, only: ["East"] },
+        { field: 3, only: [1] },
+        { field: 4, allBut: [2] },
       ],
     });
-    const next = withoutFilters(filtered, () => [1, 2, 3]);
-    expect(next.filters).toEqual([{ field: 3, values: [1, 2, 3] }]);
+    // The last one keeps Excel's "Include new items in manual filter".
+    expect(withoutFilters(filtered).filters).toEqual([{ field: 3 }, { field: 4, allBut: [] }]);
   });
 });
 

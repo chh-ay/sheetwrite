@@ -1,10 +1,7 @@
 /** Tells each store when an engine family arrives, so its waiting formulas recalculate. */
-import {
-  onEngineFamilies,
-  onEngineFamiliesAwaited,
-  onEngineFamilyFailure,
-  requestEngineFamilies,
-} from "../engine.js";
+import { FAMILY_BITS } from "@sheetwrite/wasm";
+
+import { onEngineFamilies, onEngineFamiliesAwaited, onEngineFamilyFailure } from "../engine.js";
 
 /** Told the bits of the engine families that arrive. */
 export type FamilyWatcher = (mask: number) => void;
@@ -46,6 +43,8 @@ export function watchEngineFamilies(watcher: FamilyWatcher): void {
     }
   });
   onEngineFamilies((mask) => {
+    // Every editable grid loads it, and no formula waits for it.
+    if (mask === 1 << FAMILY_BITS.memory) return;
     for (const reference of FAMILY_WATCHERS) {
       const live = reference.deref();
       if (live === undefined) {
@@ -63,10 +62,6 @@ export function watchEngineFamilies(watcher: FamilyWatcher): void {
         });
       }
     }
-
-    // A recalculated formula may need another family: `IF` calls the function
-    // of the branch it takes only once its condition has a value.
-    requestEngineFamilies();
   });
 }
 

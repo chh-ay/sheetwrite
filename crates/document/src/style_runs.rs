@@ -1,7 +1,7 @@
-use rustc_hash::FxHashMap;
-use sheetwrite_base::{Area, Axis};
+use std::ops::Range;
 
-use crate::block_area::cells_of;
+use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u64};
+use sheetwrite_base::{Area, Axis, Lines};
 
 /// Neighbouring cells with one style.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +54,100 @@ impl StyleRuns {
         }
     }
 
+    /// The styles of parts of the area, each where it is now. `None` unless each part keeps
+    /// its size and is in the area.
+    pub(crate) fn of_parts(&self, parts: &[(Area, Area)]) -> Option<Vec<Self>> {
+        let mut end = 0;
+        let ends = self.runs.iter().map(|run| {
+            end += run.cell_count;
+            end
+        });
+        let ends_of_runs: Vec<u64> = ends.collect();
+
+        let of_part = |&(before, after): &(Area, Area)| {
+            if !self.area.covers(before) {
+                return None;
+            }
+            let mut runs = Vec::new();
+            for cells in self.columns_of(before) {
+                self.add_runs(&ends_of_runs, cells, &mut runs);
+            }
+            Self::from_runs(after, runs)
+        };
+        parts.iter().map(of_part).collect()
+    }
+
+    /// The cells of each column of the part, as the runs count them.
+    fn columns_of(&self, part: Area) -> impl Iterator<Item = Range<u64>> {
+        let row_count = u64::from(self.area.lines(Axis::Row).count());
+        let first = self.area.first();
+        let above = u64::from(part.first().row.index() - first.row.index());
+        let count = u64::from(part.lines(Axis::Row).count());
+
+        let columns = part.first().col.index()..=part.last().col.index();
+        columns.map(move |column| {
+            let start = u64::from(column - first.col.index()) * row_count + above;
+            start..start + count
+        })
+    }
+
+    fn add_runs(&self, ends: &[u64], cells: Range<u64>, runs: &mut Vec<StyleRun>) {
+        let first = ends.partition_point(|&end| end <= cells.start);
+        let mut at = cells.start;
+        for (run, &end) in self.runs.iter().zip(ends).skip(first) {
+            if at == cells.end {
+                break;
+            }
+            let until = cells.end.min(end);
+            match runs.last_mut() {
+                Some(own) if own.style == run.style => own.cell_count += until - at,
+                _ => runs.push(StyleRun {
+                    cell_count: until - at,
+                    style: run.style,
+                }),
+            }
+            at = until;
+        }
+    }
+
+    /// The cells that get a style. One area when all of them do.
+    pub(crate) fn styled_areas(&self) -> Vec<Area> {
+        if self.runs.iter().all(|run| run.style.is_some()) {
+            return vec![self.area];
+        }
+
+        let mut areas = Vec::new();
+        let mut start = 0;
+        for run in &self.runs {
+            let end = start + run.cell_count;
+            if run.style.is_some() {
+                areas.extend(self.areas_of(start..end));
+            }
+            start = end;
+        }
+        areas
+    }
+
+    /// One area for each column.
+    fn areas_of(&self, cells: Range<u64>) -> impl Iterator<Item = Area> + '_ {
+        let [rows, columns] = [Axis::Row, Axis::Column].map(|axis| self.area.lines(axis));
+        let row_count = u64::from(rows.count());
+        let touched = cells.start.div_euclid(row_count)..cells.end.div_ceil(row_count);
+        touched.map(move |index| {
+            let top = index * row_count;
+            let [first, end] = [cells.start.max(top), cells.end.min(top + row_count)]
+                .map(|at| u32_from_usize(usize_from_u64(at - top)));
+            let own_rows = Lines::new(Axis::Row, rows.first() + first, end - first);
+            let column = columns.first() + u32_from_usize(usize_from_u64(index));
+            let own_column = Lines::new(Axis::Column, column, 1);
+            let part = own_rows
+                .zip(own_column)
+                .map(|(rows, column)| self.area.with_lines(rows).with_lines(column));
+            // Locks are asked about these cells, so rather too many than too few.
+            part.unwrap_or(self.area)
+        })
+    }
+
     pub(crate) fn changes_nothing(&self) -> bool {
         self.runs.iter().all(|run| run.style.is_none())
     }
@@ -73,47 +167,6 @@ impl StyleRuns {
         self.runs
             .iter()
             .flat_map(|run| (0..run.cell_count).map(|_| run.style))
-    }
-
-    /// The cells that get a style. Neighbouring columns are one area where they get it in
-    /// the same rows.
-    pub(crate) fn written_areas(&self) -> Vec<Area> {
-        if self.runs.iter().all(|run| run.style.is_some()) {
-            return vec![self.area];
-        }
-
-        let mut down_columns: Vec<Area> = Vec::new();
-        for (cell, style) in cells_of(self.area).zip(self.styles()) {
-            if style.is_none() {
-                continue;
-            }
-            let above = down_columns.last_mut().filter(|area| {
-                let end = area.last();
-                end.col == cell.col && end.row.index() + 1 == cell.row.index()
-            });
-            match above {
-                Some(area) => *area = Area::new(area.first(), cell),
-                None => down_columns.push(Area::new(cell, cell)),
-            }
-        }
-
-        let mut areas: Vec<Area> = Vec::new();
-        let mut last_with_rows = FxHashMap::default();
-        for part in down_columns {
-            let rows = (part.first().row.index(), part.last().row.index());
-            let alike = last_with_rows.get(&rows).and_then(|&at| areas.get_mut(at));
-            let on_the_left = alike.filter(|area: &&mut Area| {
-                area.lines(Axis::Column).last() + 1 == part.lines(Axis::Column).first()
-            });
-            if let Some(area) = on_the_left {
-                *area = Area::new(area.first(), part.last());
-            } else {
-                last_with_rows.insert(rows, areas.len());
-                areas.push(part);
-            }
-        }
-
-        areas
     }
 }
 

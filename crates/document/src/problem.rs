@@ -52,6 +52,8 @@ choice! {
         SplitsTable = "splits-table",
         NotLoaded = "not-loaded",
         NoRoom = "no-room",
+        /// A mistake of Sheetwrite's own. Everything is as it was before the edits.
+        InternalFault = "internal-fault",
         NoChange = "no-change",
         NotChecked = "not-checked",
         FileExists = "file-exists",
@@ -171,6 +173,7 @@ impl ProblemCode {
             | Self::SplitsTable
             | Self::NotLoaded
             | Self::NoRoom
+            | Self::InternalFault
             | Self::FileExists
             | Self::FileChanged
             | Self::WorkbookChanged
@@ -289,6 +292,7 @@ impl ProblemCode {
             Self::SplitsTable => "Take the whole table, or whole rows of it below its header.",
             Self::NotLoaded => "Load the cells, then make the edit again.",
             Self::NoRoom => "Save the changes, or edit fewer cells.",
+            Self::InternalFault => "Report this message, with the edit that led to it.",
             Self::NoChange | Self::Apostrophe => "Nothing needs to be done.",
             Self::NotChecked => "Look at the cells in Excel.",
             Self::FileExists => "Choose another name for the new file.",
@@ -359,8 +363,8 @@ record! {
         edit_index: Option<u32> = "editIndex",
         /// The cells it is about. With a count, the first place.
         location: Option<A1Reference> = "location",
-        /// How many places, when there are several.
-        count: Option<u32> = "count",
+        /// How many places have it.
+        count: u32 = "count",
         /// The first of them, for protected cells.
         places: Option<Places> = "places",
         object: Option<ProblemObject> = "object",
@@ -382,7 +386,7 @@ impl Problem {
             severity: code.severity(),
             edit_index: None,
             location: None,
-            count: None,
+            count: 1,
             places: None,
             object: None,
             is_lossy: false,
@@ -434,13 +438,9 @@ impl Problem {
         }
     }
 
-    /// One place needs no count.
     #[must_use]
     pub fn in_places(self, count: u32) -> Self {
-        Self {
-            count: (count > 1).then_some(count),
-            ..self
-        }
+        Self { count, ..self }
     }
 }
 

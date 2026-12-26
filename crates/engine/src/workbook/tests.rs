@@ -1,14 +1,16 @@
 mod copies;
+mod undo;
 
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
-    edits_from_json, Change, DocumentChanges, EditOptions, EditResult, EditStatus, OnRefusedCell,
-    OthersChange, ProblemCode, SettingsChange, SheetId, UndoOptions,
+    edits_from_json, CellChange, Change, DocumentChanges, EditOptions, EditResult, EditStatus,
+    MoveChange, OnRefusedCell, OthersChange, ProblemCode, ScatteredCells, SettingsChange, SheetId,
+    UndoOptions,
 };
 
 use super::steps::Finished;
 use super::Workbook;
-use crate::store::edits::made_changes::tests::{block, cells, Content};
+use crate::store::edits::made_changes::tests::{at, block, cells, Content};
 use crate::store::pivot_tests::{fixture, make_fixture_pivot};
 use crate::store::CellStore;
 
@@ -173,10 +175,10 @@ fn an_undo_that_opens_a_row_writes_to_it() {
     assert_eq!(shown(&workbook), ["1", "Open", "", ""]);
 }
 
-/// Taken together, the undo would open the row. But the cell that opens it is closed for
-/// another reason and stays as it is.
+/// The person's own "Done" closed the row, so it doesn't stop the undo. Only the cell that
+/// somebody has closed since stays.
 #[test]
-fn an_undo_does_not_write_to_a_row_that_only_its_left_out_cell_would_open() {
+fn an_undo_writes_to_a_row_that_its_own_edit_closed() {
     let mut workbook = empty();
     protect(&mut workbook, ROWS_THAT_ARE_DONE);
     write(&mut workbook, "Data!A1:B1", r#"[[1,"Open"]]"#);
@@ -185,8 +187,8 @@ fn an_undo_does_not_write_to_a_row_that_only_its_left_out_cell_would_open() {
 
     let result = workbook.undo(&skipping());
 
-    assert_eq!(result.status, EditStatus::Unchanged, "{result:?}");
-    assert_eq!(shown(&workbook), ["5", "Done", "", ""]);
+    assert_eq!(result.status, EditStatus::Changed, "{result:?}");
+    assert_eq!(shown(&workbook), ["1", "Done", "", ""]);
 }
 
 #[test]
@@ -206,6 +208,56 @@ fn nobody_can_take_back_what_somebody_else_wrote() {
     assert_eq!(shown(&workbook), ["9", "8", "", ""]);
 }
 
+/// `text` in A1.
+fn formula_in_a1(text: &'static str) -> (SheetId, ScatteredCells) {
+    let formula = block(1, 1, &[Content::Formula(text)], None);
+    let cells = ScatteredCells::new(vec![at(0, 0)], formula).unwrap();
+    (SheetId::new("s1").unwrap(), cells)
+}
+
+#[test]
+fn a_formula_that_somebody_else_wrote_over_mine_stays() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A1", r#"{"formula":"=1+1"}"#);
+    write(&mut workbook, "Data!A1", r#"{"formula":"=2+2"}"#);
+    let (sheet, cells) = formula_in_a1("=3+3");
+    let theirs = Change::Cells(CellChange::ScatteredCells { sheet, cells });
+    workbook.make_confirmed(vec![theirs]).unwrap();
+
+    let undone = workbook.undo(&UndoOptions::default());
+    assert_eq!(codes(&undone), [ProblemCode::ChangedByOther]);
+    assert_eq!(shown(&workbook), ["6", "", "", ""]);
+}
+
+/// Somebody else removes row 5 and takes that back.
+fn remove_row_5_and_undo(workbook: &mut Workbook, a1: &'static str) {
+    let row_5 = Lines::new(Axis::Row, 4, 1).unwrap();
+    let [remove, insert] = [LineShift::Remove(row_5), LineShift::Insert(row_5)].map(|edit| {
+        let sheet = SheetId::new("s1").unwrap();
+        let shift = Shift::Lines(edit);
+        Change::Move(MoveChange::Shift { sheet, shift })
+    });
+    let b5 = cells((4, 1), block(1, 1, &[Content::Number(7.0)], None));
+    let (sheet, cells) = formula_in_a1(a1);
+    let followed = Change::Cells(CellChange::FollowedFormulas { sheet, cells });
+    workbook.make_confirmed(vec![remove]).unwrap();
+    workbook.make_confirmed(vec![insert, b5, followed]).unwrap();
+}
+
+#[test]
+fn a_formula_that_only_followed_their_rows_is_still_mine() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!B5", "7");
+    write(&mut workbook, "Data!A1", "3");
+    write(&mut workbook, "Data!A1", r#"{"formula":"=B5"}"#);
+    remove_row_5_and_undo(&mut workbook, "=B5");
+    assert_eq!(shown(&workbook), ["7", "", "", ""]);
+
+    let undone = workbook.undo(&UndoOptions::default());
+    assert_eq!(codes(&undone), []);
+    assert_eq!(shown(&workbook), ["3", "", "", ""]);
+}
+
 #[test]
 fn undo_finds_my_cells_in_their_new_rows() {
     let mut workbook = empty();
@@ -213,10 +265,10 @@ fn undo_finds_my_cells_in_their_new_rows() {
     write(&mut workbook, "Data!A1:B1", "[[3,4]]");
     write_as_other(&mut workbook, (0, 1), Content::Number(9.0));
     let above = LineShift::Insert(Lines::new(Axis::Row, 0, 1).unwrap());
-    let insert = Change::Shift {
+    let insert = Change::Move(MoveChange::Shift {
         sheet: SheetId::new("s1").unwrap(),
         shift: Shift::Lines(above),
-    };
+    });
     workbook.make_confirmed(vec![insert]).unwrap();
     assert_eq!(shown(&workbook), ["", "", "3", "9"]);
 
@@ -319,10 +371,10 @@ fn a_sort_that_lost_a_row_stays_and_so_does_what_it_moved() {
     make(&mut workbook, SORT_DOWN);
     assert_eq!(shown(&workbook), ["9", "", "5", ""]);
     let first_row = LineShift::Remove(Lines::new(Axis::Row, 0, 1).unwrap());
-    let remove = Change::Shift {
+    let remove = Change::Move(MoveChange::Shift {
         sheet: SheetId::new("s1").unwrap(),
         shift: Shift::Lines(first_row),
-    };
+    });
     workbook.make_confirmed(vec![remove]).unwrap();
 
     let sorted = workbook.undo(&UndoOptions::default());
@@ -341,7 +393,7 @@ fn steps_that_cannot_be_fitted_go() {
 
     let theirs = Finished::WithoutStep(vec![OthersChange::TabsOrSettings]);
     let formulas = workbook.store.object_formulas();
-    workbook.steps.take_in(theirs, &formulas);
+    assert!(workbook.steps.take_in(theirs, &formulas).is_some());
 
     let undone = workbook.undo(&UndoOptions::default());
     assert_eq!(undone.status, EditStatus::Unchanged);
@@ -430,10 +482,10 @@ fn pushed_cells_come_back_in_the_rows_that_somebody_else_moved() {
     );
     assert_eq!(shown(&workbook), ["2", "", "", ""]);
     let above = LineShift::Insert(Lines::new(Axis::Row, 0, 1).unwrap());
-    let insert = Change::Shift {
+    let insert = Change::Move(MoveChange::Shift {
         sheet: SheetId::new("s1").unwrap(),
         shift: Shift::Lines(above),
-    };
+    });
     workbook.make_confirmed(vec![insert]).unwrap();
 
     workbook.undo(&UndoOptions::default());
@@ -464,10 +516,10 @@ fn all_numbers(workbook: &Workbook) -> Vec<f64> {
 /// refused with its reason, the sheet has to be as if I had never pushed anything.
 fn check_pushed_cells(action: &str, shift: &str, theirs: LineShift) {
     let their_edit = || {
-        vec![Change::Shift {
+        vec![Change::Move(MoveChange::Shift {
             sheet: SheetId::new("s1").unwrap(),
             shift: Shift::Lines(theirs),
-        }]
+        })]
     };
     let mut expected = filled_4_by_4();
     expected.make_confirmed(their_edit()).unwrap();

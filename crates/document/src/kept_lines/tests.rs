@@ -57,7 +57,7 @@ fn one_moved_row_leaves_the_others_alone() {
 
     let lines = after(&rows_back(&kept, 5, 5), 5);
 
-    assert_eq!(lines, [Some(1), Some(2), Some(3), Some(4), None]);
+    assert_eq!(lines, [Some(1), Some(2), Some(3), Some(4)]);
 }
 
 fn line_count(runs: &[Run]) -> u32 {
@@ -121,12 +121,21 @@ fn a_sorted_sheet_is_chosen_from_quickly() {
     assert!(follow_each_other(&chosen));
 
     let lines = after(&rows_back(&sorted, row_count, row_count), row_count);
-    assert_eq!(lines.len(), usize_from_u32(row_count));
+    check_kept_lines(&chosen, &lines);
+}
+
+fn check_kept_lines(chosen: &[Run], lines: &[Option<u32>]) {
+    for run in chosen {
+        for offset in 0..run.count {
+            let place = usize_from_u32(run.earlier_first + offset);
+            assert_eq!(lines.get(place), Some(&Some(run.first + offset)), "{run:?}");
+        }
+    }
 }
 
 /// Runs that lie outside, overlap or go backwards, too.
 #[test]
-fn any_hint_gives_the_sheet_its_earlier_size() {
+fn with_any_hint_the_chosen_lines_stand_where_they_were() {
     let numbers = [0, 1, 3, u32::MAX];
     let mut runs = Vec::new();
     for first in numbers {
@@ -142,11 +151,9 @@ fn any_hint_gives_the_sheet_its_earlier_size() {
                 let edits = rows_back(&[one, next], later_count, earlier_count);
 
                 let lines = after(&edits, later_count);
-                assert_eq!(
-                    lines.len(),
-                    usize_from_u32(earlier_count),
-                    "{one:?}, {next:?}"
-                );
+                let chosen = in_both_orders(&[one, next], later_count, earlier_count);
+                check_kept_lines(&chosen, &lines);
+                assert!(!chosen.is_empty() || edits.is_empty(), "{one:?}, {next:?}");
             }
         }
     }

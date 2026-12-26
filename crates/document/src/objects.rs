@@ -125,8 +125,7 @@ impl Objects {
             .map_or(0, |list| list.objects.len())
     }
 
-    #[must_use]
-    pub fn has(&self, object_type: ObjectType) -> bool {
+    pub(crate) fn has(&self, object_type: ObjectType) -> bool {
         self.lists
             .iter()
             .any(|list| list.object_type == object_type)

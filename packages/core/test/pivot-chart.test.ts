@@ -292,7 +292,7 @@ describe("a chart over a worksheet pivot", () => {
     await loaded_view(grid);
 
     const kept = ORDERS.filter(([region]) => region !== "North");
-    const filtered = sales_pivot({ filters: [{ field: REGION, values: ["East", "West"] }] });
+    const filtered = sales_pivot({ filters: [{ field: REGION, only: ["East", "West"] }] });
     expect(grid.setPivot(filtered, "report").status).toBe("applied");
     expect(points(view(grid))).toEqual([[leaf_labels(kept), leaf_sums(kept, leaf_labels(kept))]]);
 
@@ -350,7 +350,7 @@ describe("a chart over a worksheet pivot", () => {
     ]);
 
     // Hidden, then shown again: the format waits for its item.
-    const without = { filters: [{ field: QUARTER, values: ["Q1"] }] };
+    const without = { filters: [{ field: QUARTER, only: ["Q1"] }] };
     grid.setPivot(sales_pivot({ ...by_quarter, ...without }), "report");
     expect(drawn()).toEqual([{ name: "Q1", ...automatic }]);
     grid.setPivot(sales_pivot(by_quarter), "report");
@@ -374,7 +374,7 @@ describe("a chart over a worksheet pivot", () => {
     ]);
 
     const kept = ORDERS.filter(([region]) => region !== "North");
-    const filtered = sales_pivot({ filters: [{ field: REGION, values: ["East", "West"] }] });
+    const filtered = sales_pivot({ filters: [{ field: REGION, only: ["East", "West"] }] });
     expect(grid.setPivot(filtered, "report").status).toBe("applied");
     const kept_points = [[leaf_labels(kept), leaf_sums(kept, leaf_labels(kept))]];
     expect(points(view(grid, "charts"))).toEqual(kept_points);

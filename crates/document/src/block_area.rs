@@ -49,6 +49,20 @@ pub(crate) fn cells_of(area: Area) -> impl Iterator<Item = CellPos> {
     })
 }
 
+/// The cells that are pushed or pulled up, without those that leave the sheet.
+pub(crate) fn cells_that_shift(whole_sheet: Area, part: PartShift) -> Option<Area> {
+    let axis = part.shift().axis();
+    let last = whole_sheet.lines(axis).last();
+    let lines = match part.shift() {
+        LineShift::Insert(lines) => {
+            Lines::between(axis, lines.first(), last.checked_sub(lines.count())?)
+        }
+        LineShift::Remove(lines) => Lines::between(axis, lines.last() + 1, last),
+        LineShift::Move(moved) => Some(moved.from()),
+    }?;
+    Some(whole_sheet.with_lines(lines).with_lines(part.across()))
+}
+
 /// The cells that go or are pushed, up to the end of the sheet.
 pub(crate) fn cells_not_left_alone(whole_sheet: Area, part: PartShift) -> Option<Area> {
     let axis = part.shift().axis();

@@ -3,8 +3,9 @@
 mod steps;
 
 use sheetwrite_document::{
-    apply_edits, apply_undo, check_edits, AllowedChange, Change, ChangeRefusal, Direction, Edit,
-    EditOptions, EditResult, OthersChange, Permissions, StepAfter, UndoList, UndoOptions, UndoStep,
+    apply_edits, apply_undo, check_edits, steps_lost, AllowedChange, Change, ChangeRefusal,
+    Direction, Edit, EditOptions, EditResult, OthersChange, Permissions, Problem, StepAfter,
+    UndoList, UndoOptions, UndoStep,
 };
 
 use crate::shown_numbers::NumberFormatter;
@@ -37,12 +38,12 @@ impl Workbook {
 
     /// Makes all the edits, or none of them when one is refused.
     pub fn edit(&mut self, edits: Vec<Edit>, options: &EditOptions) -> EditResult {
-        let completed = options.completes.map(|first| self.steps.place_of(first));
-        if completed == Some(StepPlace::Undone) {
+        if self.completes_undone(options) {
             return EditResult::unchanged(self.store.local_revision());
         }
+        let completed = options.completes.map(|first| self.steps.place_of(first));
 
-        let (result, made) = self.open(WholeEdit::New, |workbook| {
+        let (mut result, made) = self.open(WholeEdit::New, |workbook| {
             apply_edits(edits, workbook, options)
         });
         if let Some(MadeEdit { changes, undo_list }) = made {
@@ -53,24 +54,35 @@ impl Workbook {
                 (UndoList::Added, Some(StepPlace::Undone | StepPlace::Elsewhere))
                 | (UndoList::LeftOut, _) => Finished::WithoutStep(step.what_stays()),
             };
-            self.steps.take_in(finished, &self.store.object_formulas());
+            let lost = self.steps.take_in(finished, &self.store.object_formulas());
+            result.problems.extend(lost.map(steps_lost));
         }
 
         result
     }
 
+    fn completes_undone(&self, options: &EditOptions) -> bool {
+        options
+            .completes
+            .is_some_and(|first| self.steps.place_of(first) == StepPlace::Undone)
+    }
+
     /// Says what [`Self::edit`] would do. It takes `&mut self` because a lock can need a
     /// result that isn't calculated yet.
     pub fn check(&mut self, edits: Vec<Edit>, options: &EditOptions) -> EditResult {
+        if self.completes_undone(options) {
+            return EditResult::unchanged(self.store.local_revision());
+        }
+
         self.open(WholeEdit::New, |workbook| {
             check_edits(edits, workbook, options)
         })
         .0
     }
 
-    /// Takes back the person's last edit. Cells that are locked before and after it stay as
-    /// they are. A step that can't be made any more goes, so that the ones before it can be
-    /// reached.
+    /// Takes back the person's last edit, whatever was closed already when it was made. Cells
+    /// that somebody has closed since stay as they are. A step that can't be made any more
+    /// goes, so that the ones before it can be reached.
     pub fn undo(&mut self, options: &UndoOptions) -> EditResult {
         self.take_step(Direction::Undo, options)
     }
@@ -97,7 +109,7 @@ impl Workbook {
             return EditResult::unchanged(self.store.local_revision());
         };
 
-        let ((result, after), made) = self.open(WholeEdit::MadeBefore, |workbook| {
+        let ((mut result, after), made) = self.open(WholeEdit::MadeBefore, |workbook| {
             apply_undo(&step, workbook, options)
         });
         let stays = match after {
@@ -106,7 +118,8 @@ impl Workbook {
                 return result;
             }
             StepAfter::Dropped => step.what_stays(),
-            StepAfter::Made { left_out } => left_out.into_iter().map(OthersChange::Cells).collect(),
+            StepAfter::Made { left_out } if left_out.is_empty() => Vec::new(),
+            StepAfter::Made { left_out } => vec![OthersChange::cells(left_out)],
         };
         if let Some(MadeEdit { changes, .. }) = made {
             let back = match direction {
@@ -116,14 +129,16 @@ impl Workbook {
             let step_back = UndoStep::new(changes.undo, step.revision());
             self.steps.put(back, step_back);
         }
-        self.steps
-            .go_past_rest(direction, stays, &self.store.object_formulas());
+        let formulas = self.store.object_formulas();
+        let lost = self.steps.go_past_rest(direction, stays, &formulas);
+        result.problems.extend(lost.map(steps_lost));
 
         result
     }
 
     /// Makes what the server has confirmed, all of it or nothing. No lock stops it, and it
-    /// isn't the person's to undo: the steps go past it.
+    /// isn't the person's to undo: the steps go past it. Returns what the person has to hear
+    /// when some of them couldn't.
     ///
     /// # Errors
     ///
@@ -132,16 +147,19 @@ impl Workbook {
         not(test),
         expect(dead_code, reason = "the sync with the server is the first caller")
     )]
-    pub(crate) fn make_confirmed(&mut self, changes: Vec<Change>) -> Result<(), ChangeRefusal> {
+    pub(crate) fn make_confirmed(
+        &mut self,
+        changes: Vec<Change>,
+    ) -> Result<Option<Problem>, ChangeRefusal> {
         let theirs: Vec<_> = changes.iter().flat_map(OthersChange::of).collect();
 
         let mut steps = self.store.changes_in_steps(WholeEdit::MadeBefore);
         steps.make(changes.into_iter().map(AllowedChange::confirmed).collect())?;
         steps.finish()?;
 
-        self.steps
-            .take_in(Finished::WithoutStep(theirs), &self.store.object_formulas());
-        Ok(())
+        let finished = Finished::WithoutStep(theirs);
+        let lost = self.steps.take_in(finished, &self.store.object_formulas());
+        Ok(lost.map(steps_lost))
     }
 
     fn open<T>(

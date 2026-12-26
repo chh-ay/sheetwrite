@@ -15,6 +15,7 @@ import type {
 import type { CellRect } from "./cell-reference.js";
 import { type OpcRelationship } from "./opc.js";
 import type { ParsedAutoFilter, ParsedFilterColumn } from "./reader-autofilter.js";
+import type { SheetRoom } from "./sheet-room.js";
 
 /** One `<dataValidation>` range as a rule without its ID and sheet. */
 export type ParsedValidation = Omit<DataValidationRule, "id" | "range"> & {
@@ -44,6 +45,8 @@ export interface ParsedSheet {
   readonly valuesIn: (area: CellRect) => SnapshotCell[];
   readonly rowCount: number;
   readonly columnCount: number;
+  /** The part of the size that has content: a sheet can't do without it. */
+  readonly content: SheetRoom;
   readonly conditionalFormats: ConditionalFormatRule[];
   /** The worksheet `sortState`, kept unapplied for export. */
   readonly sortState?: WorkbookTableXmlElement;
@@ -81,6 +84,8 @@ export interface ParsedSheet {
   readonly hasValidationCollection: boolean;
   readonly hasComments: boolean;
   readonly hasHyperlinks: boolean;
+  /** The part begins as Sheetwrite's own hidden sheet does. */
+  readonly beginsAsMetadata: boolean;
 }
 
 export interface WorkbookSheetReference {

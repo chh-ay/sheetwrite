@@ -7,9 +7,10 @@
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos, Cut, LineMove, LineShift, Lines, PartShift, Shift};
 
+use super::left_cells::CellsLeft;
 use super::left_cells::LeftCells;
 use super::row_sort::RowSort;
-use super::Change;
+use super::{Change, MoveChange};
 use crate::cell_block::builder::BlockError;
 use crate::document::moved_formulas::pieces_after_move;
 use crate::document::DocumentChanges;
@@ -66,30 +67,34 @@ impl Change {
     /// When there is no room for the cells that are left.
     pub fn after(&self, earlier: EarlierLines<'_>) -> Result<AfterEarlier, BlockError> {
         match self {
-            Self::Cells { .. }
-            | Self::ScatteredCells { .. }
-            | Self::ClearCells(_)
-            | Self::Styles { .. } => earlier.left_of(self),
-            Self::Shift {
+            Self::Cells(cells) => Ok(earlier.left_of(cells)?.into()),
+            Self::Move(MoveChange::Shift {
                 sheet,
                 shift: Shift::Lines(shift),
-            } => Ok(earlier.lines(sheet, *shift)),
-            Self::Shift {
+            }) => Ok(earlier.lines(sheet, *shift)),
+            Self::Move(MoveChange::Shift {
                 sheet,
                 shift: Shift::Cut(cut),
-            } => Ok(earlier.cut(sheet, sheet, *cut)),
-            Self::CutToSheet {
+            }) => Ok(earlier.cut(sheet, sheet, *cut)),
+            Self::Move(MoveChange::CutToSheet {
                 source,
                 target,
                 cut,
-            } => Ok(earlier.cut(source, target, *cut)),
-            Self::Permute(sort) => Ok(earlier.sort(sort)),
-            Self::Shift {
+            }) => Ok(earlier.cut(source, target, *cut)),
+            Self::Move(MoveChange::Permute(sort)) => Ok(earlier.sort(sort)),
+            Self::Move(MoveChange::Shift {
                 sheet,
                 shift: Shift::Part(part),
-            } => Ok(earlier.push(sheet, *part)),
+            }) => Ok(earlier.push(sheet, *part)),
             Self::Document(changes) => Ok(earlier.document(changes)),
         }
+    }
+}
+
+impl From<CellsLeft> for AfterEarlier {
+    fn from(left: CellsLeft) -> Self {
+        let changes = left.changes.into_iter().map(Change::from).collect();
+        Self::of(changes, left.is_shortened)
     }
 }
 
@@ -214,10 +219,10 @@ impl EarlierLines<'_> {
             let after = is_before.then(|| self.lines(sheet, shift));
             match after {
                 Some(AfterEarlier::Left { changes, .. }) => match changes.as_slice() {
-                    [Change::Shift {
+                    [Change::Move(MoveChange::Shift {
                         shift: Shift::Lines(left),
                         ..
-                    }] => PartShift::new(*left, across),
+                    })] => PartShift::new(*left, across),
                     _ => None,
                 },
                 Some(AfterEarlier::NoLongerFits) | None => None,
@@ -276,7 +281,7 @@ impl EarlierLines<'_> {
         let cuts = pairs.into_iter().map(|[source_lines, target_lines]| {
             let first = cut.target().with_lines(target_lines).first();
             let part = Cut::new(cut.source().with_lines(source_lines), first)?;
-            Some(Change::cut_between(source, target, part))
+            Some(MoveChange::cut_between(source, target, part).into())
         });
         cuts.collect::<Option<Vec<_>>>()
             .map_or(AfterEarlier::NoLongerFits, |changes| {
@@ -289,7 +294,7 @@ impl EarlierLines<'_> {
     /// between, and a removed one isn't missed.
     fn sort(&self, sort: &RowSort) -> AfterEarlier {
         if !self.is_on(sort.sheet_id()) {
-            return AfterEarlier::whole(Some(Change::Permute(sort.clone())));
+            return AfterEarlier::whole(Some(Change::Move(MoveChange::Permute(sort.clone()))));
         }
 
         let after = if self.edit.axis() == Axis::Column {
@@ -311,7 +316,7 @@ impl EarlierLines<'_> {
             order_of_places(&places, sort.order())
                 .map(|(rows_after, order)| sort.with_rows(rows_after, order))
         };
-        AfterEarlier::whole(after.map(Change::Permute))
+        AfterEarlier::whole(after.map(|sort| MoveChange::Permute(sort).into()))
     }
 
     /// Tabs have no place among lines.
@@ -328,11 +333,9 @@ impl EarlierLines<'_> {
             settings: changes.settings.clone(),
             objects,
         };
-        let is_empty =
-            after.tabs.is_empty() && after.settings.is_empty() && after.objects.is_empty();
 
         AfterEarlier::of(
-            (!is_empty)
+            (!after.is_empty())
                 .then_some(Change::Document(after))
                 .into_iter()
                 .collect(),
@@ -392,10 +395,10 @@ fn joined(runs: Vec<Run>) -> Vec<Lines> {
 }
 
 fn on_sheet(sheet: &SheetId, shift: Shift) -> Change {
-    Change::Shift {
+    Change::Move(MoveChange::Shift {
         sheet: sheet.clone(),
         shift,
-    }
+    })
 }
 
 /// The line, as numbered before the move, that the moved lines are put before.

@@ -1,5 +1,5 @@
 use sheetwrite_base::Axis;
-use sheetwrite_document::{Change, ChangeRefusal, KeptLines, OthersChange, SheetId, Undo};
+use sheetwrite_document::{CellChange, Change, ChangeRefusal, KeptLines, SheetId, Undo};
 
 use crate::convert::usize_from_u32;
 use crate::store::edits::tests::apply;
@@ -103,7 +103,7 @@ fn only_the_cells_that_differ_are_written() {
 
     let changes = difference(&mut now, &version).unwrap();
 
-    let [Change::ScatteredCells { cells, .. }] = changes.as_slice() else {
+    let [Change::Cells(CellChange::ScatteredCells { cells, .. })] = changes.as_slice() else {
         panic!("one change of content, not {changes:?}");
     };
     let places: Vec<_> = cells
@@ -128,16 +128,14 @@ fn of_two_restyled_corners_only_the_corners_get_a_style() {
 
     let changes = difference(&mut now, &version).unwrap();
 
-    let written = changes.iter().flat_map(OthersChange::of);
-    let areas: Vec<_> = written
-        .map(|change| {
-            let OthersChange::Cells(cells) = change else {
-                panic!("only cells change, not {change:?}");
-            };
-            [cells.area.first(), cells.area.last()].map(|at| (at.row.index(), at.col.index()))
-        })
+    let [Change::Cells(CellChange::Styles { styles, .. })] = changes.as_slice() else {
+        panic!("one change of styles, not {changes:?}");
+    };
+    let of_each_cell = styles.styles().enumerate();
+    let restyled: Vec<_> = of_each_cell
+        .filter_map(|(index, style)| style.map(|_| index))
         .collect();
-    assert_eq!(areas, [[(0, 0); 2], [(11, 4); 2]]);
+    assert_eq!(restyled, [0, ROW_COUNT * COLUMN_COUNT - 1]);
     now.make_confirmed(&changes).unwrap();
     assert_eq!(cells(&now), cells(&version));
 }
@@ -217,7 +215,7 @@ fn inserted_and_deleted_lines_go_back_with_any_hint() {
 /// Their contents, by the changes that write them.
 fn written_places(changes: &[Change]) -> Vec<(u32, u32)> {
     let written = changes.iter().flat_map(|change| {
-        let Change::ScatteredCells { cells, .. } = change else {
+        let Change::Cells(CellChange::ScatteredCells { cells, .. }) = change else {
             panic!("only content differs, not {change:?}");
         };
         cells.places().to_vec()
@@ -258,6 +256,34 @@ fn cells_that_a_pivot_fills_are_never_written() {
         let name = format!("{typed_then:?} {pivot_then} to {typed_now:?} {pivot_now}");
         assert_eq!(written_places(&changes), expected, "{name}");
     }
+}
+
+/// How many rows are stored is the engine's own affair: a sheet has them all.
+#[test]
+fn sheets_that_store_different_sizes_are_the_same_sheet() {
+    let far = r#"[{"action":"writeCells","target":"Data!G40","values":[["far away"]]}]"#;
+    let near = workbook(&BEFORE);
+    let mut emptied = workbook(&BEFORE);
+    apply(&mut emptied, far);
+    apply(
+        &mut emptied,
+        r#"[{"action":"clearCells","target":"Data!G40"}]"#,
+    );
+    let mut now = workbook(&BEFORE);
+
+    assert_eq!(difference(&mut now, &emptied).unwrap().len(), 0);
+    assert_eq!(difference(&mut emptied, &near).unwrap().len(), 0);
+
+    let version = workbook(&[BEFORE[0], far]);
+    let mut now = workbook(&[BEFORE[0]]);
+    let there = difference(&mut now, &version).unwrap();
+    assert_eq!(written_places(&there), [(39, 6)]);
+    let undo = now.make_confirmed(&there).unwrap().undo;
+    assert_eq!(now.get_cell(0, 39, 6).string().as_deref(), Some("far away"));
+    let back = difference(&mut now, &near).unwrap();
+    assert!(written_places(&back[..1]).contains(&(39, 6)));
+    now.make_undo(&undo).unwrap();
+    assert_eq!(now.get_cell(0, 39, 6).string(), None);
 }
 
 #[test]

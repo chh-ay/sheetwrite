@@ -10,10 +10,6 @@ mod array;
 mod array_products;
 mod branches;
 mod calc_reason;
-#[expect(
-    dead_code,
-    reason = "calculated arrays move to it in the next change, and the ranges that functions read after them"
-)]
 mod cells;
 mod clipped_range;
 #[cfg(test)]
@@ -120,9 +116,7 @@ pub(crate) use array::{
 use clipped_range::ClippedRange;
 pub(crate) use criteria::{sum_range_extent, Criterion};
 pub(crate) use date::excel_date_parts;
-pub(crate) use dependency::{
-    always_calculated_formulas, build_dep_index, direct_readers, DepIndex,
-};
+pub(crate) use dependency::{all_readers, always_calculated_formulas, build_dep_index, DepIndex};
 use dependency::{collect_affected_formulas, order_formulas, OrderInputs};
 use functions::{
     apply_func_inline, counts_empty_value, empty_is_left_out, refuses_logical_value,
@@ -1051,11 +1045,6 @@ impl CellStore {
     /// finishes itself, such as `IF` and `SUM` over one range.
     #[inline(never)]
     #[expect(
-        clippy::too_many_arguments,
-        reason = "forwards the arguments of `eval_func_family` unchanged"
-    )]
-    #[expect(
-        clippy::cognitive_complexity,
         clippy::too_many_lines,
         reason = "the argument loop `eval_func_family` held, moved out of line whole; helpers per argument kind would add a call per argument"
     )]
@@ -1125,8 +1114,12 @@ impl CellStore {
                         Ok(shape) => shape,
                         Err(error) => break 'collect Err(error),
                     }
-                } else if produces_array_with(argument, || pass.shapes(self.name_scope(sheet))) {
-                    match self.eval_dynamic_array(argument, sheet, pass, depth + 1) {
+                } else {
+                    let array =
+                        produces_array_with(argument, || pass.shapes(self.name_scope(sheet)))
+                            .then(|| self.eval_dynamic_array(argument, sheet, pass, depth + 1))
+                            .flatten();
+                    match array {
                         Some(Ok(matrix)) => {
                             if let Err(error) = matrix.validate_copies(2) {
                                 break 'collect Err(error);
@@ -1165,6 +1158,10 @@ impl CellStore {
                                 && treats_cell_as_reference(func)
                             {
                                 values.push_cell(value)
+                            } else if matches!(value, Value::Blank)
+                                && counts_empty_value(func, argument)
+                            {
+                                values.push_scalar(Value::number(0.0))
                             } else {
                                 values.push_scalar(value)
                             };
@@ -1174,26 +1171,6 @@ impl CellStore {
                             Extent::CELL
                         }
                     }
-                } else {
-                    let value = self.eval_ast(argument, sheet, pass, depth + 1);
-                    if let (Value::Error(error), false) = (&value, keeps_errors) {
-                        break 'collect Err(*error);
-                    }
-                    refuses_argument |= matches!(value, Value::Bool(_))
-                        && refuses_logical_value(func, values.arg_count());
-                    let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
-                        && treats_cell_as_reference(func)
-                    {
-                        values.push_cell(value)
-                    } else if matches!(value, Value::Blank) && counts_empty_value(func, argument) {
-                        values.push_scalar(Value::number(0.0))
-                    } else {
-                        values.push_scalar(value)
-                    };
-                    if let Err(error) = pushed {
-                        break 'collect Err(error);
-                    }
-                    Extent::CELL
                 };
                 let left_out = if matches!(argument, Ast::Missing) {
                     match empty_is_left_out(func, values.arg_count()) {

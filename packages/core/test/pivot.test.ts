@@ -59,7 +59,7 @@ const range_pivot = (overrides: Partial<PivotDefinition> = {}): PivotDefinition 
   rows: [0],
   columns: [1],
   values: [{ field: 2, aggregation: "SUM", name: "Total" }],
-  filters: [{ field: 0, values: ["East", 3, true, null] }],
+  filters: [{ field: 0, only: ["East", 3, true, null] }],
   sort: [{ axis: "rows", field: 0, descending: true }],
   rowTotals: false,
   layout: "tabular",
@@ -244,13 +244,30 @@ describe("pivot definitions in snapshots", () => {
       (input: WorkbookSnapshot) => {
         input.sheets[0]!.pivots = [
           range_pivot({
-            filters: [{ field: 0, values: Array.from({ length: 10_001 }, (_, index) => index) }],
+            filters: [{ field: 0, only: Array.from({ length: 10_001 }, (_, index) => index) }],
           }),
         ];
       },
-      "sheets[0].pivots[0].filters[0].values",
+      "sheets[0].pivots[0].filters[0].only",
       "resource-limit",
     ],
+    ...(
+      [
+        ["the older list of values", { field: 0, values: ["East"] }, ""],
+        ["both lists at once", { field: 0, only: ["East"], allBut: ["West"] }, ""],
+        ["no kept item", { field: 0, only: [] }, ""],
+      ] as const
+    ).map(
+      ([name, filter, at]) =>
+        [
+          `a filter with ${name}`,
+          (input: WorkbookSnapshot) => {
+            input.sheets[0]!.pivots = [range_pivot({ filters: [filter as never] })];
+          },
+          `sheets[0].pivots[0].filters[0]${at}`,
+          "invalid-value",
+        ] as const,
+    ),
   ])("rejects %s", (_name, mutate, path, code) => {
     const input = snapshot();
     mutate(input);
@@ -387,7 +404,7 @@ describe("pivot structural rewrites", () => {
         rows: [2],
         columns: [0],
         values: [{ field: 1, aggregation: "SUM", name: "Total" }],
-        filters: [{ field: 2, values: ["East", 3, true, null] }],
+        filters: [{ field: 2, only: ["East", 3, true, null] }],
         sort: [{ axis: "rows", field: 2, descending: true }],
       },
     ],

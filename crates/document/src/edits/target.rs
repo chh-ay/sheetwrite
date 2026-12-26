@@ -1,7 +1,7 @@
 use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
-use crate::edits::workbook::{EditedSheet, EditedWorkbook};
+use crate::edits::workbook::{EditedSheet, EditedWorkbook, NoCells};
 use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
 
@@ -18,9 +18,19 @@ pub(super) fn sheet_of(
             .at(address.clone())
     })?;
 
-    workbook.sheet(name).ok_or_else(|| {
-        let message = format!("There is no sheet called {name}.");
-        Box::new(Problem::new(ProblemCode::SheetNotFound, message).at(address.clone()))
+    workbook.sheet(name).map_err(|reason| {
+        let problem = match reason {
+            NoCells::NoSuchSheet => {
+                let message = format!("There is no sheet called {name}.");
+                Problem::new(ProblemCode::SheetNotFound, message)
+            }
+            NoCells::EmptySheet => {
+                let message = format!("The sheet {name} has no cells to edit.");
+                Problem::new(ProblemCode::OutsideSheet, message)
+                    .with_hint("Add rows to its data source first.")
+            }
+        };
+        Box::new(problem.at(address.clone()))
     })
 }
 

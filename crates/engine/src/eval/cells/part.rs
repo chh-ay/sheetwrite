@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use crate::convert::{div_floor, u32_from_usize, usize_from_u32};
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::Value;
 
 use super::super::shape::Extent;
@@ -97,7 +97,7 @@ impl ValueList {
     }
 
     /// The list as a column.
-    pub(in crate::eval) fn into_column(self) -> Cells<'static> {
+    pub(in crate::eval) fn into_column(self) -> Cells {
         let size = Extent {
             rows: self.length,
             columns: 1,
@@ -106,7 +106,7 @@ impl ValueList {
     }
 
     /// The list as a row.
-    pub(in crate::eval) fn into_row(mut self) -> Cells<'static> {
+    pub(in crate::eval) fn into_row(mut self) -> Cells {
         if let Some(last) = self.values.last().cloned() {
             self.values.resize(self.length, last);
         }
@@ -127,13 +127,12 @@ impl RowGroup {
     }
 }
 
-impl Cells<'_> {
+impl Cells {
     /// Whether the array holds a row once for many. Most don't, and then
     /// [`Self::row_groups`] is only a list of all rows.
     pub(in crate::eval) fn repeats_rows(&self) -> bool {
         match &self.body {
             Body::Short(_) => false,
-            Body::Stored { rows, .. } => *rows < self.size.rows,
             Body::Long(long) => {
                 !long.tails.is_empty()
                     || long
@@ -172,10 +171,10 @@ impl Cells<'_> {
     /// `arrays` one below the other, in a result of `size`; `pad` fills the
     /// columns that some of them lack, and the rows after the last one.
     pub(in crate::eval) fn stacked<'c>(
-        arrays: impl IntoIterator<Item = &'c Cells<'c>>,
+        arrays: impl IntoIterator<Item = &'c Self>,
         size: Extent,
         pad: &Value,
-    ) -> Cells<'static> {
+    ) -> Self {
         let mut result = CellsBuilder::new(size);
         let mut rows = 0;
         for cells in arrays {
@@ -191,7 +190,7 @@ impl Cells<'_> {
             rows += cells.size.rows;
         }
         result.push_tail(TailRow::Same(vec![pad.clone()]), size.rows - rows);
-        result.finish().shortened()
+        result.finish()
     }
 
     /// [`Self::run_from`], and rows of `pad` up to row `end` past the last one.
@@ -209,11 +208,7 @@ impl Cells<'_> {
 
     /// `arrays` side by side, in a result of `size`; `pad` fills the rows that
     /// some of them lack.
-    pub(in crate::eval) fn side_by_side(
-        arrays: &[&Self],
-        size: Extent,
-        pad: &Value,
-    ) -> Cells<'static> {
+    pub(in crate::eval) fn side_by_side(arrays: &[&Self], size: Extent, pad: &Value) -> Self {
         let mut result = CellsBuilder::new(size);
         let mut row = 0;
         while row < size.rows {
@@ -235,7 +230,7 @@ impl Cells<'_> {
             push_columns_of(&mut result, &columns, count);
             row += count;
         }
-        result.finish().shortened()
+        result.finish()
     }
 
     fn each_run<'c>(&'c self, rows: Range<usize>, mut read: impl FnMut(Run<'c>)) {
@@ -249,7 +244,7 @@ impl Cells<'_> {
     }
 
     /// A copy of `rows` with these `columns`, in their order.
-    pub(in crate::eval) fn part(&self, rows: Range<usize>, columns: &[usize]) -> Cells<'static> {
+    pub(in crate::eval) fn part(&self, rows: Range<usize>, columns: &[usize]) -> Self {
         let size = Extent {
             rows: rows.len(),
             columns: columns.len(),
@@ -259,7 +254,7 @@ impl Cells<'_> {
             for row in rows {
                 picked.extend(columns.iter().map(|&column| self.value(row, column)));
             }
-            return Cells::from_rows(size, picked);
+            return Self::from_rows(size, picked);
         }
 
         let mut copy = CellsBuilder::new(size);
@@ -275,7 +270,7 @@ impl Cells<'_> {
 
     /// The `rows` of this array, in that order. The last of them fills the
     /// result up to `size`.
-    pub(in crate::eval) fn picked(&self, rows: &[u32], size: Extent) -> Cells<'static> {
+    pub(in crate::eval) fn picked(&self, rows: &[u32], size: Extent) -> Self {
         let row_values = |row: u32| {
             let from = usize_from_u32(row);
             (0..size.columns).map(move |column| self.value(from, column))
@@ -330,13 +325,19 @@ impl Cells<'_> {
 
     /// An array whose first rows are `values`, row by row, and whose last one
     /// fills it up to `size`.
-    pub(in crate::eval) fn with_repeated_end(size: Extent, values: Vec<Value>) -> Cells<'static> {
-        let written = div_floor(values.len(), size.columns);
+    pub(in crate::eval) fn with_repeated_end(size: Extent, mut values: Vec<Value>) -> Self {
+        let written = values.len() / size.columns;
         if written == size.rows {
-            return Cells::from_rows(size, values);
+            return Self::from_rows(size, values);
         }
 
         let last = values[values.len() - size.columns..].to_vec();
+        if size.cells() <= SHORT_CELLS {
+            let missing = size.cells() - values.len();
+            values.extend(last.into_iter().cycle().take(missing));
+            return Self::from_rows(size, values);
+        }
+
         let mut cells = CellsBuilder::new(size);
         cells.push_rows(written, size.columns, &mut values.into_iter());
         cells.push_tail(TailRow::Same(last), size.rows - written);

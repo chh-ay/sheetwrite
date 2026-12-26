@@ -115,7 +115,11 @@ impl CellStore {
             .cells
             .loaded_source_at(row, column)
             .is_some_and(|(kind, _)| kind == KIND_FORMULA || kind == KIND_EMPTY);
-        let result = data.cells.calculated_cell_at(data.cells.index(row, column));
+        let result = data
+            .cells
+            .contains_cell(row, column)
+            .then(|| data.cells.index(row, column))
+            .and_then(|index| data.cells.calculated_cell_at(index));
         let Some((kind, payload)) = result.filter(|_| is_calculated) else {
             let own = self.source_before(data, place, before)?;
             let is_formula = matches!(own, CellSource::Formula(_));
@@ -191,10 +195,14 @@ impl CellStore {
 
         for (offset, place) in places {
             if parts != BlockParts::Content {
-                let index = data
-                    .cells
-                    .index(usize_from_u32(place.0), usize_from_u32(place.1));
-                before.block.set_style(offset, data.cells.style_at(index))?;
+                let (row, column) = (usize_from_u32(place.0), usize_from_u32(place.1));
+                // Past the stored end every cell is blank.
+                let style = if data.cells.contains_cell(row, column) {
+                    data.cells.style_at(data.cells.index(row, column))
+                } else {
+                    0
+                };
+                before.block.set_style(offset, style)?;
             }
             if parts != BlockParts::Styles {
                 let source = self.source_before(data, place, &mut before)?;

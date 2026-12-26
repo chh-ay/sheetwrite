@@ -100,11 +100,6 @@ pub(crate) enum ObjectMove<'a> {
 }
 
 impl CellStore {
-    pub(crate) fn has_spill_holders(&self) -> bool {
-        let objects = self.objects.document.objects();
-        objects.has(ObjectType::SpillHolder)
-    }
-
     /// The formulas with a [`sheetwrite_document::SpillHolder`], and the cells that
     /// have one but no formula any more, each once.
     pub(crate) fn spill_holders(&self) -> (FormulaBits, Vec<AbsCellKey>) {
@@ -209,10 +204,6 @@ impl CellStore {
     }
 
     /// Adds the notes of a sheet that is opened, see [`Document::open_notes`].
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn open_notes(
         &mut self,
         sheet: u32,

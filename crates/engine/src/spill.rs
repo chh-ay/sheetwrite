@@ -19,19 +19,10 @@ use crate::transfer::Writer;
 use crate::transfer::{Reader, TransferResult};
 use crate::types::{CellKey, FormulaError, KIND_EMPTY};
 
-/// Two full columns: one spill can fill a column while the store's other
-/// spills still hold as much again.
-pub(crate) const MAX_SPILL_OWNER_CELLS: usize = 2 * usize_from_u32(SHEET_ROWS);
-const MAX_SPILL_OWNER_BYTES: usize = 128 * 1024 * 1024;
-// Bytes charged per owned cell: its share of the ownership metadata and its
-// calculated value.
-const SPILL_OWNER_ENTRY_BYTES: usize = 64;
-// The cell limit keeps the bytes under their budget, so only cells are
-// counted at run time.
-const _: () = assert!(
-    MAX_SPILL_OWNER_CELLS * SPILL_OWNER_ENTRY_BYTES <= MAX_SPILL_OWNER_BYTES,
-    "the spill cell limit keeps owned cells within their byte budget"
-);
+/// Eight full columns, for all spilled cells of the workbook together.
+///
+/// Really wanted: one memory limit for all cells of a workbook, instead of a number for these.
+pub(crate) const MAX_SPILL_OWNER_CELLS: usize = 8 * usize_from_u32(SHEET_ROWS);
 
 /// What [`SpillState::vacate`] removed: the range a spill held and the value
 /// each cell it owned held. The recalculation pass keeps one and reuses its
@@ -132,8 +123,6 @@ impl VacatedSpill {
                 push_owned(row, range.anchor.1);
             } else if kept_cols_end < range.col_end {
                 push_owned(row, kept_cols_end + 1);
-            } else {
-                // The installed range covers the whole row.
             }
         }
         cleared
@@ -857,7 +846,8 @@ impl SpillState {
     }
 
     /// Registers `range` as the attempt of its anchor and checks that every
-    /// destination is inside the sheet, unblocked, loaded and empty. An
+    /// destination is inside the sheet, unblocked, loaded and empty. The sheet can
+    /// still store fewer cells than `range` has, so its caller lets it grow. An
     /// obstructed attempt stays registered so clearing the obstruction
     /// invalidates the anchor.
     pub(crate) fn admit(
@@ -911,13 +901,14 @@ impl SpillState {
         formulas: &SheetFormulas,
         sees_spills: bool,
     ) -> Result<(), FormulaError> {
-        if range.row_end as usize >= cells.row_count() || range.col_end as usize >= cells.n_cols() {
+        if !cells.is_inside(range.row_end as usize, range.col_end as usize) {
             return Err(FormulaError::Spill);
         }
 
         let targets = (range.anchor.0..=range.row_end)
+            .take_while(|&row| (row as usize) < cells.row_count())
             .flat_map(|row| (range.anchor.1..=range.col_end).map(move |column| (row, column)))
-            .filter(|&cell| cell != range.anchor);
+            .filter(|&cell| cell != range.anchor && (cell.1 as usize) < cells.n_cols());
         for (row, column) in targets {
             if !cells.is_loaded(row as usize, column as usize) {
                 return Err(FormulaError::Loading);
@@ -1059,8 +1050,6 @@ impl SpillState {
             self.owners = None;
         } else if let Some(owners) = self.owners.as_deref_mut() {
             owners.drop_vacant_runs();
-        } else {
-            // No spill owns a cell run: nothing to release.
         }
     }
 

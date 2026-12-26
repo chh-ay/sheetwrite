@@ -55,7 +55,7 @@ export function engineFailedError(cause?: unknown): SheetwriteError {
     "engine",
     errorMessage(
       "engine-stopped",
-      "Sheetwrite: the engine stopped after an internal failure. Call initSheetwrite() again and recreate the grid from a saved document.",
+      "Sheetwrite: the engine stopped after an internal failure. An editable grid restarts by itself; without one, call initSheetwrite() again and load a saved document.",
     ),
     cause === undefined ? undefined : { cause },
   );
@@ -187,14 +187,45 @@ export function hasCause(error: unknown, test: (cause: Error) => boolean): boole
   return false;
 }
 
+let running_host_functions = 0;
+
+/** Called when a host function begins and ends; it runs inside a call of the engine. */
+export function noteHostFunction(running: boolean): void {
+  running_host_functions += running ? 1 : -1;
+}
+
+/** How wasm-bindgen refuses an object that an unfinished call still uses. */
+const OBJECT_IN_USE = /^(?:recursive use of an object|attempted to take ownership of Rust value)/;
+
 /**
  * A WASM trap (`unreachable` after a Rust panic, out-of-bounds access) stops
  * the call with its Rust state half-written: borrow flags stay set and
  * partial writes stay in linear memory. No later call into that instance can
  * be trusted, so a trap is never retried.
+ *
+ * Code that cleans up after the trap calls the engine again, and that error can
+ * replace the first one. So the engine is asked too, and an object that is still
+ * in use counts, unless a host function is what uses it.
  */
 export function isEngineTrap(error: unknown): boolean {
-  return hasCause(error, (cause) => cause instanceof WebAssembly.RuntimeError);
+  if (isEngineFault(error)) return true;
+
+  return hasCause(
+    error,
+    (cause) =>
+      cause instanceof WebAssembly.RuntimeError ||
+      (running_host_functions === 0 && OBJECT_IN_USE.test(cause.message)),
+  );
+}
+
+/** The browser's stack ran out inside the engine. Firefox has an error type of its own for it. */
+function ran_out_of_stack({ message, stack }: Error): boolean {
+  return /call stack|too much recursion/i.test(message) && stack?.includes("wasm") === true;
+}
+
+/** Whether a trap has another reason than a lack of memory: a mistake of ours, or too deep a formula. */
+export function isEngineFault(error: unknown): boolean {
+  return engine_instance?.firstPanic() !== undefined || hasCause(error, ran_out_of_stack);
 }
 
 /**
@@ -204,15 +235,42 @@ export function isEngineTrap(error: unknown): boolean {
  * A trap from an instance that already stopped changes nothing.
  */
 export function stopEngine(cause: unknown, owner: number): SheetwriteError {
-  const failure = engineFailedError(cause);
-  if (owner !== generation || !engine_instance) return failure;
+  if (owner !== generation || !engine_instance) return engineFailedError(cause);
 
+  const panic = engine_instance.firstPanic();
+  const failure = engineFailedError(panic === undefined ? cause : new Error(panic, { cause }));
   stopped_module = engine_instance.getModule();
   engine_instance = undefined;
   generation += 1;
 
   tell_failure(failure, null);
   return failure;
+}
+
+/** The first trap that no caller has handled yet. */
+let noted_trap: unknown;
+
+/** For a caller that handles a trap without stopping the engine. */
+export function forgetTrap(): void {
+  noted_trap = undefined;
+}
+
+/**
+ * Most callers stop the engine themselves, with a better error to throw. This finds the traps of
+ * all others, such as a read before an edit: it stops the engine once the running code has returned.
+ */
+function watch_for_traps(instance: defaultEngine.EngineInstance): void {
+  instance.onFailedCall((error) => {
+    if (instance !== engine_instance || noted_trap !== undefined || !isEngineTrap(error)) return;
+
+    noted_trap = error;
+    queueMicrotask(() => {
+      if (noted_trap !== undefined && instance === engine_instance) {
+        stopEngine(noted_trap, generation);
+      }
+      noted_trap = undefined;
+    });
+  });
 }
 
 /** What to throw for a failed engine call: a trap stops the engine, every other error stays as it is. */
@@ -290,8 +348,10 @@ export async function loadEngine(source?: EngineSource, preload?: Preload): Prom
   initialization = (async () => {
     try {
       const instance = await createEngine(restart ?? source);
+      watch_for_traps(instance);
       engine_instance = instance;
       stopped_module = undefined;
+      families.onAsked(requestEngineFamilies);
     } finally {
       initialization = undefined;
     }
@@ -330,11 +390,10 @@ export function isEngineFamilyLoaded(name: EngineFamily): boolean {
 }
 
 /**
- * Starts loading the families that engine calls asked for since the last
- * request: one engine call, made after each commit and painted frame. The
- * formulas that need them show `#GETTING_DATA` until they arrive and
- * recalculate. The loader tries a failed one again by itself a few times;
- * after that only a request with `retry` does, for a change by the user.
+ * Starts loading the families that engine calls asked for; the engine has this called whatever made
+ * it calculate. The formulas that need them show `#GETTING_DATA` until they arrive and recalculate.
+ * The loader tries a failed one again by itself a few times; after that only a request with `retry`
+ * does, for a change by the user.
  */
 export function requestEngineFamilies(options?: { retry: boolean }): void {
   if (!engine_instance) return;
@@ -414,6 +473,7 @@ export function prepareEngineInstance(): Promise<defaultEngine.EngineInstance> {
 
 /** Called only after every live store has successfully prepared its replacement. */
 export function replaceEngineInstance(instance: defaultEngine.EngineInstance): void {
+  watch_for_traps(instance);
   engine_instance = instance;
 }
 

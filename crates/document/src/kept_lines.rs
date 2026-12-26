@@ -18,10 +18,11 @@ pub struct KeptLines {
 }
 
 impl KeptLines {
-    /// The edits after which a sheet with `later_count` lines has `earlier_count` of them,
-    /// and the kept ones stand where they were. Of lines in another order, those stay that
-    /// follow each other in both versions and are the most together. `None` for more lines
-    /// than a sheet can have.
+    /// The edits after which the kept lines stand where they were. Of lines in another
+    /// order, those stay that follow each other in both versions and are the most together.
+    /// The lines behind the last kept one stay, too: a sheet has them all in both versions.
+    /// Only lines among the first `later_count` and `earlier_count` can be kept, which are
+    /// those that the versions store. `None` for more lines than a sheet can have.
     #[must_use]
     pub fn way_back(
         kept: &[Self],
@@ -32,16 +33,8 @@ impl KeptLines {
         let mut removed = Vec::new();
         let mut added = Vec::new();
         let (mut later, mut earlier) = (0, 0);
-        let end = Run {
-            first: later_count,
-            earlier_first: earlier_count,
-            count: 0,
-        };
 
-        for run in in_both_orders(kept, later_count, earlier_count)
-            .into_iter()
-            .chain([end])
-        {
+        for run in in_both_orders(kept, later_count, earlier_count) {
             let (new, gone) = (run.first - later, run.earlier_first - earlier);
 
             // Where both versions have other lines, these stay, and their cells are written.

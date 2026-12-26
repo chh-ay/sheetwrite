@@ -161,9 +161,9 @@ export function cellsShownOtherwise(
   }
 
   for (const { r0, c0, r1, c1 } of areas) {
-    for (let row = r0; row <= Math.min(r1, sheet.rowCount - 1); row++) {
+    for (let row = r0; row <= r1; row++) {
       const held = new Map(rows.get(row)?.map((cell) => [cell.col, cell]));
-      for (let col = c0; col <= Math.min(c1, sheet.columns.length - 1); col++) {
+      for (let col = c0; col <= c1; col++) {
         const cell = held.get(col);
         if (cell?.source.value.kind === "formula") continue;
         const format =
