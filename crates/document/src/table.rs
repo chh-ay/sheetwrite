@@ -191,7 +191,8 @@ impl Table {
     }
 
     /// Each column with its data cells; `None` for a table without data rows.
-    pub(crate) fn columns_with_cells(&self) -> Option<impl Iterator<Item = (&TableColumn, Area)>> {
+    #[must_use]
+    pub fn columns_with_cells(&self) -> Option<impl Iterator<Item = (&TableColumn, Area)>> {
         let data = self.area.with_lines(self.cells().data_rows()?);
         let lines = data.lines(Axis::Column);
         let places = lines.first()..=lines.last();
@@ -251,17 +252,44 @@ impl Table {
             }
         };
         let touched_ids: Vec<_> = touched.into_iter().map(|column| column.id).collect();
+        let after = TableColumns::new(columns).unwrap_or_else(|| self.columns.clone());
 
+        self.with_columns(after, &touched_ids)
+    }
+
+    /// The table when other columns come, such as from a query's new result. It keeps its rows and
+    /// its first column. A column whose name comes again stays the same one, so formulas go on
+    /// reading it. `None` without names, or when they need more columns than a sheet has.
+    #[must_use]
+    pub fn with_columns_named(&self, names: &[&str]) -> Option<Self> {
+        let first = self.area.lines(Axis::Column).first();
+        let places = Lines::new(Axis::Column, first, u32::try_from(names.len()).ok()?)?;
+        let columns = self.columns.renewed(names)?;
+        let old = self.columns.as_slice().iter().map(|column| &column.id);
+        let stays = |id: &ColumnId| columns.as_slice().iter().any(|column| column.id == *id);
+        let gone: Vec<_> = old.filter(|id| !stays(id)).cloned().collect();
+
+        let area = self.area.with_lines(places);
+        Some(
+            Self {
+                area,
+                ..self.clone()
+            }
+            .with_columns(columns, &gone),
+        )
+    }
+
+    fn with_columns(self, columns: TableColumns, without_rules: &[ColumnId]) -> Self {
         Self {
-            columns: TableColumns::new(columns).unwrap_or_else(|| self.columns.clone()),
+            columns,
             filter: self
                 .filter
                 .as_ref()
-                .map(|filter| filter.without_conditions_on(&touched_ids)),
+                .map(|filter| filter.without_conditions_on(without_rules)),
             sort_keys: self
                 .sort_keys
                 .as_ref()
-                .and_then(|keys| keys.without_columns(&touched_ids)),
+                .and_then(|keys| keys.without_columns(without_rules)),
             ..self
         }
     }

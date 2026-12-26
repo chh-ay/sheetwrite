@@ -11,6 +11,7 @@ use crate::table::{HeaderText, Table, TableColumn, TableColumns, TableName};
 use crate::ColumnId;
 
 mod merges;
+mod renewed_columns;
 
 /// A name, a table, the edits, and what Excel makes of the table: nothing when it
 /// goes, and `None` when Excel refuses. A table is written as `s1 B3:D8 totals

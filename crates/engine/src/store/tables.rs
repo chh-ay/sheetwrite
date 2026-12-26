@@ -121,26 +121,13 @@ impl CellStore {
         column_names: Vec<String>,
         made_by: MadeBy,
     ) -> bool {
-        let handle = SheetHandle::from_raw(sheet);
-        let tables = &self.bindings.tables;
-        let known_on = tables.with_id(id).map(|(_, table)| table.sheet);
-        if (known_on.is_none() && tables.len() >= MAX_TABLES)
-            || known_on.is_some_and(|sheet| sheet != handle)
-            || !self.is_live(handle)
-            || row_start > row_end
-            || col_start > col_end
-            || row_end >= self.sheets[handle].cells.row_count()
-            || col_end >= self.sheets[handle].cells.n_cols()
-            || !matches!(parse(name), Ok(Ast::Name(_)))
-            // The document doesn't have the defined names yet.
-            || self.bindings.names.defines(&workbook_name_key(name))
-        {
+        if row_start > row_end || col_start > col_end {
             return false;
         }
 
         let corners = [row_start, col_start, row_end, col_end].map(crate::convert::u32_from_usize);
         let [first_row, first_column, last_row, last_column] = corners;
-        let checked = (|| {
+        let table = (|| {
             Some(TableInDocument {
                 id: ObjectId::new(id)?,
                 name: TableName::new(name)?,
@@ -153,17 +140,47 @@ impl CellStore {
                 sort_keys: None,
             })
         })();
-        let Some((table, scope)) = checked.zip(self.scope_of_sheet(handle)) else {
+        table.is_some_and(|valid| self.put_table(SheetHandle::from_raw(sheet), valid, made_by))
+    }
+
+    /// Whether the table is on the sheet now, new or in place of the one with its id.
+    pub(crate) fn put_table(
+        &mut self,
+        sheet: SheetHandle,
+        table: TableInDocument,
+        made_by: MadeBy,
+    ) -> bool {
+        let tables = &self.bindings.tables;
+        let known_on = tables.with_id(table.id.as_str()).map(|(_, own)| own.sheet);
+        let has_room = known_on.is_some() || tables.len() < MAX_TABLES;
+        let stays_on_its_sheet = known_on.is_none_or(|own| own == sheet);
+        if !has_room
+            || !stays_on_its_sheet
+            || !self.is_live(sheet)
+            || !matches!(parse(table.name.as_str()), Ok(Ast::Name(_)))
+        {
+            return false;
+        }
+
+        let cells = &self.sheets[sheet].cells;
+        let last = table.area.last();
+        let is_on_sheet = crate::convert::usize_from_u32(last.row.index()) < cells.row_count()
+            && crate::convert::usize_from_u32(last.col.index()) < cells.n_cols();
+        let Some(scope) = self.scope_of_sheet(sheet).filter(|_| is_on_sheet) else {
             return false;
         };
 
+        let key = ObjectKey {
+            scope: scope.clone(),
+            object_type: ObjectType::Table,
+            id: table.id.clone(),
+        };
         let put = ObjectChange::Put {
             scope,
             object: DocumentObject::Table(Box::new(table)),
         };
-        let new_key = (!self.has_table(id)).then(|| self.table_key(handle, id));
         let is_set = self.change_tables(vec![put], made_by);
-        if let Some(key) = new_key.flatten().filter(|_| is_set) {
+        if is_set && known_on.is_none() {
             self.check_headers_of(key);
         }
 

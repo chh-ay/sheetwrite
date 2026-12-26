@@ -1,6 +1,10 @@
+use sheetwrite_document::{from_json, MadeBy, Table};
+
 use super::object_edits::{add_object, change_object, remove_object};
 use super::{apply, check, codes, put, store, write};
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
+use crate::tests::support::formula_text;
 
 /// Data!A1:B3 with the header Units, whose own rule and the cell D1 read the table.
 fn store_with_table() -> CellStore {
@@ -23,6 +27,24 @@ fn store_with_table() -> CellStore {
     let formula = write("Data!D1", r#"[[{"formula":"=SUM(Sales[Units])"}]]"#);
     assert_eq!(codes(&apply(&mut store, &formula).0), []);
     store
+}
+
+/// A refreshed query brings its columns anew.
+#[test]
+fn a_formula_goes_on_reading_a_column_whose_name_comes_again() {
+    let mut store = store_with_table();
+    for (names, expected) in [
+        (&["Guest", "Units"][..], "=SUM(Sales[Units])"),
+        (&["Units"], "=SUM(Sales[Units])"),
+        (&["Guest"], "=SUM(#REF!)"),
+    ] {
+        let listed = store.sheet_objects(0, "table").unwrap();
+        let only = listed.trim_start_matches('[').trim_end_matches(']');
+        let table: Table = from_json(only).unwrap();
+        let renewed = table.with_columns_named(names).unwrap();
+        assert!(store.put_table(SheetHandle::from_raw(0), renewed, MadeBy::ThisPerson));
+        assert_eq!(formula_text(&store, 0, 0, 3), expected);
+    }
 }
 
 #[test]

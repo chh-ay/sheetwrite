@@ -2,7 +2,7 @@
 //! two are the same, so Excel changes a text that is there already. Recorded in
 //! Excel 16.0 (build 20625).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sheetwrite_base::{name_key, NameKey};
 
@@ -48,6 +48,15 @@ impl TakenNames {
     /// long loses characters at its end.
     fn different_from(&self, name: &str) -> HeaderText {
         self.numbered(cut(name, HEADER_UNITS_MAX - NUMBER_DIGITS_MAX), 2)
+    }
+
+    /// For a text that can't be a name as it is.
+    fn instead_of(&self, text: &str) -> HeaderText {
+        if text.is_empty() {
+            self.plain()
+        } else {
+            self.different_from(text)
+        }
     }
 
     /// `Column1`, or the next number that is free.
@@ -108,6 +117,47 @@ pub(super) fn insert_columns(columns: &mut Vec<TableColumn>, at: usize, count: u
     columns.splice(at..at, inserted);
 }
 
+impl TableColumns {
+    /// Of two equal names, the second gets a number, and the same one each time.
+    pub(super) fn renewed(&self, names: &[&str]) -> Option<Self> {
+        let texts: Vec<_> = names
+            .iter()
+            .map(|name| cut(name, HEADER_UNITS_MAX))
+            .collect();
+        let old = self.as_slice();
+        let own = old
+            .iter()
+            .map(|column| (name_key(column.name.as_str()), column));
+        let old_by_name: BTreeMap<_, _> = own.collect();
+
+        let mut taken = TakenNames(texts.iter().map(|text| name_key(text)).collect());
+        let mut used = TakenNames(BTreeSet::new());
+        let mut next_id = old.len();
+        let renewed = texts.into_iter().map(|text| {
+            let unused = used.free(text).unwrap_or_else(|| {
+                let other = taken.instead_of(text);
+                taken.take(other)
+            });
+            let name = used.take(unused);
+
+            match old_by_name.get(&name_key(name.as_str())) {
+                Some(&column) => TableColumn {
+                    name,
+                    ..column.clone()
+                },
+                None => TableColumn {
+                    id: free_id(old, &mut next_id),
+                    name,
+                    formula: None,
+                    hidden_total: None,
+                },
+            }
+        });
+
+        Self::new(renewed.collect())
+    }
+}
+
 /// Every peer makes the same one.
 fn free_id(columns: &[TableColumn], last_number: &mut usize) -> ColumnId {
     loop {
@@ -135,13 +185,7 @@ fn name_columns(columns: &mut [TableColumn], typed: &[(usize, &str)]) {
         };
 
         let text = cut(whole, HEADER_UNITS_MAX);
-        let name = if text.is_empty() {
-            taken.plain()
-        } else {
-            taken
-                .free(text)
-                .unwrap_or_else(|| taken.different_from(text))
-        };
+        let name = taken.free(text).unwrap_or_else(|| taken.instead_of(text));
         column.name = taken.take(name);
     }
 }
