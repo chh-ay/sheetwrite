@@ -643,13 +643,11 @@ impl CellStore {
             return value;
         }
         if self.may_choose_reference(name.expression, sheet) {
-            return match self.eval_let_argument(name, EvalAt::new(sheet, depth), pass) {
-                Argument::Value(value) => value,
-                Argument::Array(array) => array.into_first(),
-                cells @ Argument::Reference(_) => {
-                    self.eval_ast(&cells.into_node(), sheet, pass, depth)
-                }
-            };
+            let at = EvalAt::new(sheet, depth);
+            let argument = self.eval_let_argument(name, at, pass);
+            return self
+                .argument_matrix(argument, at, pass)
+                .map_or_else(Value::Error, EvalMatrix::into_first);
         }
 
         let value = self.eval_ast(name.expression, sheet, pass, depth);
@@ -746,13 +744,13 @@ impl CellStore {
             return Some(array);
         }
         if self.may_choose_reference(name.expression, sheet) {
-            return match self.eval_let_argument(name, EvalAt::new(sheet, depth), pass) {
-                Argument::Value(value) => Some(shared_value(value)),
-                Argument::Array(array) => Some(Ok(Rc::new(array))),
-                cells @ Argument::Reference(_) => self
-                    .eval_array::<EvalMatrix>(&cells.into_node(), sheet, pass, depth)
-                    .map(|array| array.map(Rc::new)),
-            };
+            let at = EvalAt::new(sheet, depth);
+            return Some(match self.eval_let_argument(name, at, pass) {
+                Argument::Value(value) => shared_value(value),
+                several @ (Argument::Array(_) | Argument::Reference(_)) => {
+                    self.argument_matrix(several, at, pass).map(Rc::new)
+                }
+            });
         }
 
         let array = self

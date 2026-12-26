@@ -155,6 +155,14 @@ fn a_let_name_for_a_chosen_cell_is_the_cell() {
             ("=LET(x,IF(TRUE,Z1,1),y,x,COUNTA(y))", "0"),
             ("=LET(x,CHOOSE(1,Z1,1),COUNTA(x))", "0"),
             ("=LET(x,IF(TRUE,Z1,1),AVERAGEA(x))", "#DIV/0!"),
+            // The chosen cell takes part in an array like the choice written out.
+            ("=LET(x,IF(TRUE,A2,A1:A3),SUM(x+0))", "2"),
+            ("=LET(x,IF(TRUE,A2,A1:A3),SUMPRODUCT(x))", "2"),
+            ("=LET(x,IF(TRUE,A2,A1:A3),INDEX(x,1))", "2"),
+            ("=LET(x,IF(TRUE,Z1,A1:A3),ROWS(VSTACK(x,1)))", "2"),
+            (r#"=LET(x,IF(TRUE,A2,A1:A3),TEXTJOIN(",",FALSE,x))"#, "2"),
+            ("=LET(x,OFFSET(A1,1,0),ROWS(VSTACK(x,1)))", "2"),
+            ("=LET(x,CHOOSE(2,A1,A2:A3),SUM(N(x)))", "2"),
             // `IFERROR` gives the value, not the cell.
             ("=LET(x,IFERROR(Z1,1),COUNTA(x))", "1"),
         ],
