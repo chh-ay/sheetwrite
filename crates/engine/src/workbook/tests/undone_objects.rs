@@ -251,16 +251,16 @@ fn objects_that_only_followed_a_move_ask_nothing() {
 }
 
 /// A kind of object with two edits of mine and one of somebody else, who changes another field.
-struct Kind {
-    object_type: &'static str,
+pub(super) struct Kind {
+    pub(super) object_type: &'static str,
     object: &'static str,
-    mine: String,
-    mine_again: String,
+    pub(super) mine: String,
+    pub(super) mine_again: String,
     /// `None` for a kind with a single field.
     theirs: Option<String>,
 }
 
-fn kinds() -> Vec<Kind> {
+pub(super) fn kinds() -> Vec<Kind> {
     let field = |object_type: &str, object: &str| {
         edit_of(
             "setObject",
@@ -341,15 +341,15 @@ fn kinds() -> Vec<Kind> {
 }
 
 impl Kind {
-    fn workbook(&self) -> Workbook {
+    pub(super) fn workbook(&self) -> Workbook {
         with(self.object_type, self.object)
     }
 
-    fn objects(&self, workbook: &Workbook) -> String {
+    pub(super) fn objects(&self, workbook: &Workbook) -> String {
         objects(workbook, self.object_type)
     }
 
-    fn remove(&self) -> String {
+    pub(super) fn remove(&self) -> String {
         edit_of("removeObject", self.object_type, r#""id":"o""#)
     }
 
