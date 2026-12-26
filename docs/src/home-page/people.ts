@@ -9,7 +9,7 @@
  */
 import type { CellAddress, VersionedOperation } from "@sheetwrite/core";
 
-import { ShowcaseCollaborationServer } from "../showcases/collaboration-protocol.js";
+import { PageServer } from "../showcases/shared-sheet.js";
 import {
   colorsOf,
   cellAt,
@@ -69,6 +69,9 @@ class Courier {
   private readonly for_her: LogEntry[] = [];
   private readonly head: HTMLElement;
 
+  /** A sheet was still being loaded when it should have been uncovered. */
+  private is_late = false;
+
   constructor(private readonly options: CourierOptions) {
     this.head = part(options.section, "[data-head]");
   }
@@ -77,11 +80,20 @@ class Courier {
     return this.under_way === 0;
   }
 
-  /** Both sheets show what they hold. */
+  /** Both sheets show what they hold; one that is loaded again does so once it is open. */
   uncover(): void {
     const { covers, persons } = this.options;
-    covers.mine.uncover(persons.mine.grid);
-    covers.hers.uncover(persons.hers.grid);
+    this.is_late = false;
+    for (const key of ["mine", "hers"] as const) {
+      const { grid } = persons[key];
+      if (grid === undefined) this.is_late = true;
+      else covers[key].uncover(grid);
+    }
+  }
+
+  /** The state of a sheet has changed. */
+  look(): void {
+    if (this.is_late && this.isIdle) this.uncover();
   }
 
   async carry(operation: VersionedOperation): Promise<void> {
@@ -163,6 +175,7 @@ class Courier {
     });
     const { grid } = persons[to];
     covers[to].land(kept.row, kept.col, kept.content);
+    if (grid === undefined) return;
     covers[to].draw(grid);
     const place = { row: top + kept.row, col: kept.col };
     grid.highlightCells([
@@ -216,14 +229,16 @@ function keep_ana_busy(section: HTMLElement, sheet: HTMLElement, ana: Person, to
     section.addEventListener(event, touch, { passive: true });
   }
   const work = setInterval(() => {
+    const { grid } = ana;
     if (!is_seen || document.hidden || performance.now() - last_touch > ANA_AWAKE_MS) return;
+    if (grid === undefined) return;
     // Every second line, and after three turns the lines between them.
     const line = ((turn * 2) % LINES.length) + (Math.floor(turn / 3) % 2);
     const address = cellAt(SHEET, top + 1 + line, HERS_COLUMN);
     const step = ANA_STEPS[turn % ANA_STEPS.length] ?? 0;
-    const next = Math.max(0, Number(ana.grid.store.getCell(address).resolved) + step);
+    const next = Math.max(0, Number(grid.store.getCell(address).resolved) + step);
     turn += 1;
-    ana.grid.applyTransaction({ patches: [entry(SHEET, address.row, address.col, next)] });
+    grid.applyTransaction({ patches: [entry(SHEET, address.row, address.col, next)] });
   }, ANA_EVERY_MS);
   // A click, not a pointer that goes down: a finger that scrolls past doesn't use the sheet.
   for (const event of ["click", "keydown"]) {
@@ -240,8 +255,8 @@ function state_in_words(
   is_online: boolean,
   is_idle: boolean,
 ): string {
-  const of_hers = hers.sync.state.pendingCount;
-  const for_her = hers.link.state().queuedBroadcasts;
+  const of_hers = hers.sheet.unsentCount;
+  const for_her = hers.sheet.unseenCount;
   if (!is_online) {
     return of_hers + for_her === 0
       ? "Ana has no connection."
@@ -249,8 +264,8 @@ function state_in_words(
   }
   const is_equal =
     is_idle &&
-    mine.sync.state.serverVersion === hers.sync.state.serverVersion &&
-    mine.sync.state.pendingCount + of_hers === 0;
+    mine.sheet.version === hers.sheet.version &&
+    mine.sheet.unsentCount + of_hers === 0;
   return is_equal ? "Both have it." : "On its way.";
 }
 
@@ -266,7 +281,7 @@ export const startPeople: StartScene = async (section) => {
   const top = pageRowOf(hosts.mine);
   const column_width = (): number => pageColumns(section.clientWidth).column;
   const first = await firstDocument(hosts.mine, top, column_width());
-  const server = new ShowcaseCollaborationServer(first);
+  const server = new PageServer(first);
 
   const places = new ScenePlaces(section, hosts);
   const flights = createFlights(section, part(section, ".flights"));
@@ -284,7 +299,6 @@ export const startPeople: StartScene = async (section) => {
       key,
       host: hosts[key],
       server,
-      first,
       top,
       start,
       columnWidth: column_width,
@@ -293,7 +307,6 @@ export const startPeople: StartScene = async (section) => {
         headerHeight: 0,
         rowHeaderWidth: 0,
       }),
-      isConnected: () => key === "mine" || is_online,
       onState: () => tell(),
       onOwnEdit(edit, shown) {
         // One's own number shows at once.
@@ -307,6 +320,7 @@ export const startPeople: StartScene = async (section) => {
     });
   const tell = (): void => {
     if (courier === undefined) return;
+    courier.look();
     waits.textContent = state_in_words(persons, is_online, courier.isIdle);
   };
   const persons = {
@@ -332,15 +346,8 @@ export const startPeople: StartScene = async (section) => {
   plug.addEventListener("click", () => {
     const { hers } = persons;
     is_online = !is_online;
-    if (is_online) {
-      void carrier.catchUp();
-      hers.link.setConnected(true);
-      hers.sync.setOnline(true);
-      void hers.send();
-    } else {
-      hers.sync.setOnline(false);
-      hers.link.setConnected(false);
-    }
+    if (is_online) void carrier.catchUp();
+    hers.sheet.setConnected(is_online);
     plug.textContent = is_online ? "Pull Ana’s plug" : "Put it back in";
     plug.setAttribute("aria-pressed", String(!is_online));
     section.toggleAttribute("data-offline", !is_online);
@@ -356,7 +363,8 @@ export const startPeople: StartScene = async (section) => {
   for (const key of ["mine", "hers"] as const) {
     new ResizeObserver(() => {
       persons[key].fitColumns();
-      covers[key].draw(persons[key].grid);
+      const { grid } = persons[key];
+      if (grid !== undefined) covers[key].draw(grid);
     }).observe(hosts[key]);
   }
   tell();

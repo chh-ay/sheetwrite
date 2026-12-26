@@ -60,14 +60,8 @@ const SHOWCASE_PAGES = [
  * only in its page's island (src/showcases/stack/StackApp.tsx).
  */
 export const REACT_WORKBENCH_FILES = [
-  "showcases/stack/react/Revenue.tsx",
-  "showcases/stack/bakery/Bakery.tsx",
-  "showcases/stack/bakery/Cake.tsx",
-  "showcases/stack/bakery/Steps.tsx",
-  "showcases/stack/flats/Flats.tsx",
-  "showcases/stack/flats/Town.tsx",
-  "showcases/stack/weather/Weather.tsx",
-  "showcases/stack/weather/Years.tsx",
+  // Every .tsx in an app's folder; the page around the apps, in stack/ itself, is Solid.
+  "showcases/stack/*/*.tsx",
   // The React fixture of /test/framework-lifecycle/react/ (test builds only).
   "test-fixtures/framework-lifecycle/ReactFixture.tsx",
 ].map((file) => `${DOCS_SOURCE}${file}`);

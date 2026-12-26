@@ -4,16 +4,15 @@ import {
   type CellValue,
   createGrid,
   type DocumentOp,
-  type WorkbookSnapshot,
 } from "@sheetwrite/core";
+
+import type { SharedDocument } from "../showcases/shared-sheet.js";
 
 import { entry, MIDDLE, pageGridTheme, QUIET } from "./page-sheet.js";
 
 export type PersonKey = "mine" | "hers";
 
 export const SHEET = "stall";
-export const DOCUMENT = "stall";
-export const FIRST_VERSION = 1;
 /** What each line plans to sell, and how much of it each of the two brings. */
 export const LINES: readonly (readonly [name: string, mine: number, hers: number])[] = [
   ["Bread", 40, 20],
@@ -35,7 +34,7 @@ export async function firstDocument(
   host: HTMLElement,
   top: number,
   width: number,
-): Promise<WorkbookSnapshot> {
+): Promise<SharedDocument> {
   // The plan stands in the page's own rows, so B in the formula is the B above it.
   const total = top + LINES.length + 1;
   const plan: (string | number)[][] = [
@@ -85,7 +84,7 @@ export async function firstDocument(
       style: { alignment: { horizontal: "right" } },
     },
   ]);
-  const first = { ...maker.exportSnapshot(), documentId: DOCUMENT, version: FIRST_VERSION };
+  const first = { ...maker.exportSnapshot(), documentId: "stall", version: 1 };
   maker.destroy();
   return first;
 }
