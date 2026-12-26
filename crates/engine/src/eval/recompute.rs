@@ -19,8 +19,7 @@ mod spill_pass;
 mod waits;
 
 pub(super) use run_spill::SpillResult;
-pub(super) use spill_order::spill_cells;
-pub(super) use spill_order::PendingAnchor;
+pub(super) use spill_order::{spill_cells, PendingAnchor};
 pub(crate) use spill_pass::SpillPass;
 
 /// What the cell of a circular formula holds during a pass, and after it.
@@ -182,6 +181,9 @@ impl CellStore {
         let mut seeds: Vec<SheetHandle> = SheetHandle::enumerate(self.sheets.iter())
             .filter_map(|(sheet, data)| data.formulas.has_dirty().then_some(sheet))
             .collect();
+        if seeds.is_empty() && !self.has_waiting_pivots() {
+            return;
+        }
 
         if !seeds.is_empty() {
             seeds.extend(

@@ -5,13 +5,11 @@ use std::cell::Cell;
 
 use super::super::transfer::{all_source_kinds, source_kind, INVALID_SOURCE_KIND};
 use super::{
-    CalculatedBlock, Directory, DirtyBlock, DirtySlot, PageRecord, PageState, RevisionSlots,
-    SingleBlock, BITS_PER_WORD, FREE_ENTRY,
+    CalculatedBlock, CleanPage, Directory, DirtyBlock, DirtySlot, PageRecord, PageState,
+    PagedStorage, RevisionSlots, SingleBlock, BITS_PER_WORD, FREE_ENTRY,
 };
-use super::{CleanPage, PagedStorage};
 use crate::slab_id::SlabId;
-use crate::transfer::Writer;
-use crate::transfer::{Reader, TransferResult};
+use crate::transfer::{Reader, TransferResult, Writer};
 
 /// The transfer error of a dirty row offset past a page.
 const INVALID_DIRTY_ROW: &str = "invalid transferred dirty row";

@@ -17,12 +17,11 @@ use crate::types::{
 };
 
 use super::argument::{ArgumentList, ValueSource};
-use super::near_zero;
 use super::read_size::ReadSize;
 use super::shape::Extent;
 use super::statistics::ArrayValues;
 use super::value::{aggregate_number, bool_from_value, number_from_value, text_from_value};
-use super::{date, financial, math, statistics, text, EvalPass};
+use super::{date, financial, math, near_zero, statistics, text, EvalPass};
 
 const _: () = assert!(
     KIND_EMPTY == 0 && KIND_NUMBER == 1,

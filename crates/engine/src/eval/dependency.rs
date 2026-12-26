@@ -13,10 +13,8 @@ use crate::types::{AbsCellKey, CellRange, FormulaEntry, ReadSet};
 
 mod dirty_walk;
 
-pub(crate) use dirty_walk::all_readers;
-pub(crate) use dirty_walk::always_calculated_formulas;
 pub(super) use dirty_walk::collect_affected_formulas;
-pub(crate) use dirty_walk::visit_direct_readers;
+pub(crate) use dirty_walk::{all_readers, always_calculated_formulas, visit_direct_readers};
 
 /// Queued formula changes always patch the index below this count. Above it, a
 /// batch changing more than `1 / PATCH_FORMULA_DIVISOR` of the workbook's
