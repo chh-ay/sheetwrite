@@ -5,18 +5,16 @@ mod undo;
 
 pub(super) use moves::Judged;
 pub(super) use undo::changes_table;
-pub(super) use undo::count_of_first_part;
 pub(super) use undo::has_unknown_objects;
-pub(super) use undo::NotUndone;
-pub(super) use undo::UndoneCells;
+pub use undo::UndoQuestions;
+pub(super) use undo::Undone;
 
 use sheetwrite_base::Area;
 
 use crate::block_area::area_of_block;
 use crate::cell_block::CellBlock;
 use crate::change::Change;
-use crate::edits::apply::Permissions;
-use crate::edits::closed_cells::{refused_content, refused_formats};
+use crate::edits::closed_cells::{refused_content, refused_formats, Asked};
 use crate::edits::open_cells::open_cells;
 use crate::edits::problems::RefusedCells;
 use crate::edits::target::Target;
@@ -77,9 +75,9 @@ impl JudgedCells {
     pub(super) fn ask(
         target: &Target<'_>,
         workbook: &dyn ProtectedWorkbook,
-        given: &Permissions,
+        asked: &Asked<'_>,
     ) -> WithReasons<Self> {
-        let (closed, problems) = areas_and_problems(refused_content(target, workbook, given));
+        let (closed, problems) = areas_and_problems(refused_content(target, workbook, asked));
         let cells = target.sheet_area(target.area);
         (Self { cells, closed }, problems)
     }
@@ -124,10 +122,10 @@ impl RestylableCells {
     pub(super) fn ask(
         target: &Target<'_>,
         workbook: &dyn ProtectedWorkbook,
-        given: &Permissions,
+        asked: &Asked<'_>,
         is_clear: bool,
     ) -> WithReasons<Vec<Self>> {
-        let refused = refused_formats(target, workbook, given, is_clear);
+        let refused = refused_formats(target, workbook, asked, is_clear);
         let (closed, problems) = areas_and_problems(refused);
         let open = open_cells(target.area, &closed).into_iter();
         let cells = open.map(|area| Self(target.sheet_area(area)));
@@ -219,7 +217,7 @@ type WithReasons<T> = (T, Vec<Problem>);
 fn areas_and_problems(refused: Vec<RefusedCells>) -> WithReasons<Vec<Area>> {
     let mut closed = Vec::new();
     let mut problems = Vec::new();
-    for RefusedCells { problem, areas } in refused {
+    for RefusedCells { problem, areas, .. } in refused {
         closed.extend(areas);
         problems.push(problem);
     }

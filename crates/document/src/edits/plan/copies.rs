@@ -13,7 +13,7 @@ use crate::block_area::{area_of_block, cells_of, offset_in, size_of};
 use crate::cell_block::{BlockSize, CellBlock, CellOffset};
 use crate::edits::allowed_change::{RestylableCells, WritableCells};
 use crate::edits::cell_input::CellInput;
-use crate::edits::closed_cells::refused_on_sheet;
+use crate::edits::closed_cells::{refused_on_sheet, Asked};
 use crate::edits::copied_objects::InCopy;
 use crate::edits::copied_parts::{CopiedContent, CopiedParts, CopiedStyles};
 use crate::edits::edit::{EditAction, FillKind, FillRule};
@@ -330,10 +330,13 @@ impl Planner<'_> {
 
     /// As in Excel, a protected sheet can leave out the formats and still take the content.
     fn may_format(&mut self, target: &Target<'_>) -> bool {
-        let refused = refused_on_sheet(target.sheet, SheetAction::FormatCells, self.workbook);
+        let asked = &Asked::for_edit(&self.options.permissions);
+        let action = SheetAction::FormatCells;
+        let refused = refused_on_sheet(target.sheet, action, self.workbook, asked);
         let may_format = refused.is_none();
-        if let Some(problem) = refused {
-            self.report(problem.at(target.reference(target.area)).as_warning());
+        if let Some(cells) = refused {
+            let problem = cells.problem.at(target.reference(target.area));
+            self.report(problem.as_warning());
         }
 
         may_format
@@ -451,8 +454,8 @@ impl Planner<'_> {
     }
 
     fn restylable(&mut self, target: &Target<'_>) -> Vec<RestylableCells> {
-        let given = &self.options.permissions;
-        let (cells, problems) = RestylableCells::ask(target, self.workbook, given, false);
+        let asked = &Asked::for_edit(&self.options.permissions);
+        let (cells, problems) = RestylableCells::ask(target, self.workbook, asked, false);
         self.refuse(problems);
         cells
     }

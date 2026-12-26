@@ -5,12 +5,13 @@ use std::cell::RefCell;
 
 use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, BlockSize, CalculatedCells, CellBlock, CellInput, Change, ChangeRefusal,
-    CopiedCells, CopiedStyles, DocumentObject, EditableWorkbook, EditedSheet, EditedWorkbook,
-    FillRule, Formula, FormulaReference, FormulaReferences, LockState, NoOrder, NoTyping,
-    ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook,
-    RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys,
-    Style, StyleRuns, Table, TriedCell, TypedCells, UndoList, UndoableWorkbook, ValidationRule,
+    AllowedChange, AlreadyClosed, BlockSize, CalculatedCells, CellBlock, CellInput, Change,
+    ChangeRefusal, CopiedCells, CopiedStyles, DocumentObject, EditableWorkbook, EditedSheet,
+    EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState, NoOrder,
+    NoTyping, ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange,
+    ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId,
+    SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
+    UndoQuestions, UndoableWorkbook, ValidationRule,
 };
 
 use crate::calc::parse;
@@ -41,6 +42,8 @@ pub(crate) struct OpenWorkbook<'s> {
 #[derive(Debug)]
 pub(crate) struct MadeEdit {
     pub changes: MadeChanges,
+    /// What would stop its undo already.
+    pub already_closed: AlreadyClosed,
     pub undo_list: UndoList,
 }
 
@@ -70,6 +73,26 @@ impl<'s> OpenWorkbook<'s> {
     /// so what waits is calculated first.
     fn read_results<T>(&self, question: impl FnOnce(&mut CellStore) -> T) -> T {
         question(self.steps.borrow_mut().calculated_store())
+    }
+
+    /// Nearly every workbook closes nothing, and then this costs nothing.
+    fn already_closed(&self, undo_list: UndoList) -> AlreadyClosed {
+        if undo_list == UndoList::LeftOut {
+            return AlreadyClosed::default();
+        }
+
+        let questions = {
+            let steps = self.steps.borrow();
+            let store = steps.store();
+            let closes_cells = store.objects.document().closes_cells() || store.pivots.is_some();
+            // An array can fill cells only once they are sorted.
+            let is_sorted_spill = store.can_have_spills()
+                && steps
+                    .way_back()
+                    .any(|change| matches!(change, Change::Permute(_)));
+            (closes_cells || is_sorted_spill).then(|| UndoQuestions::of(steps.way_back()))
+        };
+        questions.map_or_else(AlreadyClosed::default, |all| all.already_closed(self))
     }
 }
 
@@ -368,8 +391,15 @@ impl EditableWorkbook for OpenWorkbook<'_> {
 
     fn finish(self, undo_list: UndoList) -> Result<u32, ChangeRefusal> {
         let revision_before = self.local_revision();
+        // Before the edit is finished: opening the workbook again would forget what was
+        // calculated for it.
+        let already_closed = self.already_closed(undo_list);
         let changes = self.steps.into_inner().finish()?;
-        *self.made = Some(MadeEdit { changes, undo_list });
+        *self.made = Some(MadeEdit {
+            changes,
+            already_closed,
+            undo_list,
+        });
         Ok(revision_before.wrapping_add(1))
     }
 
@@ -381,20 +411,6 @@ impl EditableWorkbook for OpenWorkbook<'_> {
 impl UndoableWorkbook for OpenWorkbook<'_> {
     fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet> {
         self.read(|store| store.edited_sheet(store.tabs.with_id(sheet_id)?))
-    }
-
-    fn on_trial<T>(
-        &mut self,
-        changes: &[Change],
-        ask: impl FnOnce(&Self) -> T,
-    ) -> Result<T, ChangeRefusal> {
-        let steps = self.steps.get_mut();
-        let step_count = steps.step_count();
-        steps.try_undo(changes)?;
-
-        let answer = ask(self);
-        self.steps.get_mut().take_back_to(step_count);
-        Ok(answer)
     }
 }
 

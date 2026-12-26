@@ -5,16 +5,15 @@ use sheetwrite_base::{Area, Cut, LineShift, Shift};
 use crate::address::A1Reference;
 use crate::block_area::cells_not_left_alone;
 use crate::change::{on_sheet, Change, ChangeRefusal, NoRoom};
-use crate::edits::allowed_change::{
-    changes_table, count_of_first_part, has_unknown_objects, AllowedChange, NotUndone, UndoneCells,
-};
+use crate::edits::allowed_change::{changes_table, has_unknown_objects, AllowedChange, Undone};
 use crate::edits::apply::{changed_since, OnRefusedCell, Permissions};
+use crate::edits::closed_cells::Asked;
 use crate::edits::plan::PlannedList;
 use crate::edits::problems::{change_problem, changed_by_other, torn_by_other};
 use crate::edits::result::{EditResult, NewPlace};
 use crate::edits::workbook::{EditedSheet, UndoList, UndoableWorkbook};
 use crate::ids::SheetId;
-use crate::problem::Problem;
+use crate::problem::{Problem, ProblemCode};
 use crate::record::record;
 use crate::sheet_area::SheetArea;
 use crate::undo_step::{LeftOfStep, UndoStep};
@@ -139,55 +138,49 @@ fn make_left_of(
 
     let is_whole = changes.iter().any(Change::moves_cells);
     let is_skipping = !is_whole && options.on_refused_cell == OnRefusedCell::Skip;
-    let mut all_left_out = Vec::new();
-    let mut rest = changes.as_slice();
-    while !rest.is_empty() {
-        let (part, behind) = rest.split_at(count_of_first_part(rest));
-        rest = behind;
-
-        if let Some(moved) = part.first().filter(|change| change.moves_cells()) {
-            let allowed = match AllowedChange::undo_move(part, workbook, &options.permissions) {
-                Ok(allowed) => allowed,
-                Err(NotUndone::Refused(refusal)) => return Err(refusal.into()),
-                Err(NotUndone::Closed(problems)) => {
-                    list.refuse_all(problems);
-                    return Err(NotMade::Closed(StepAfter::Dropped));
-                }
-            };
-            list_moves(moved, workbook, list);
-            workbook.make(allowed)?;
-            continue;
-        }
-
-        let UndoneCells {
-            allowed,
-            left_out,
-            problems,
-        } = AllowedChange::undo_cells(part, workbook, &options.permissions)?;
-        if is_skipping || left_out.is_empty() {
-            list.problems
-                .extend(problems.into_iter().map(Problem::as_warning));
+    let asked = Asked::for_undo(&options.permissions, step.already_closed());
+    let Undone {
+        allowed,
+        left_out,
+        problems,
+    } = AllowedChange::undo(&changes, workbook, &asked)?;
+    if !problems.is_empty() && !is_skipping {
+        let is_unknown = |problem: &Problem| problem.code == ProblemCode::NotLoaded;
+        let can_work_later = !allowed.is_empty() || problems.iter().any(is_unknown);
+        list.refuse_all(problems);
+        return Err(NotMade::Closed(if can_work_later {
+            StepAfter::Kept
         } else {
-            list.refuse_all(problems);
-            let has_open_cells = !is_whole && !allowed.is_empty();
-            return Err(NotMade::Closed(if has_open_cells {
-                StepAfter::Kept
-            } else {
-                StepAfter::Dropped
-            }));
+            StepAfter::Dropped
+        }));
+    }
+    let warnings = problems.into_iter().map(Problem::as_warning);
+    list.problems.extend(warnings);
+
+    let mut rest = allowed.into_iter().peekable();
+    while let Some(first) = rest.next() {
+        // A move and what belongs to it are made together.
+        let mut part = vec![first];
+        while let Some(next) = rest.next_if(|next| !next.change().moves_cells()) {
+            part.push(next);
         }
 
-        if allowed.iter().any(|one| changes_table(one.change())) {
-            list.add_moves([]);
+        for change in part.iter().map(AllowedChange::change) {
+            if change.moves_cells() {
+                list_moves(change, workbook, list);
+            } else if changes_table(change) {
+                list.add_moves([]);
+            }
         }
-        let written = allowed.iter().flat_map(|one| one.change().touched_areas());
-        list.written_cells
-            .extend(written.map(|cells| reference(&cells, workbook)));
-        workbook.make(allowed)?;
-        all_left_out.extend(left_out);
+        let written = part.iter().map(AllowedChange::change);
+        let written = written.filter(|change| !change.moves_cells());
+        let written = written.flat_map(Change::touched_areas);
+        let references = written.map(|cells| reference(&cells, workbook));
+        list.written_cells.extend(references);
+        workbook.make(part)?;
     }
 
-    Ok(all_left_out)
+    Ok(left_out)
 }
 
 /// Nobody has judged the step yet: its cells aren't loaded, or edits have to be saved

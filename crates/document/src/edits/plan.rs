@@ -17,6 +17,7 @@ use crate::edits::allowed_change::{
 use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
 use crate::edits::cell_styles::CellStyles;
+use crate::edits::closed_cells::Asked;
 use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::{ClearedPart, ClearedParts, Edit, EditAction};
 use crate::edits::plan::moves::LinesEdit;
@@ -416,9 +417,9 @@ impl Planner<'_> {
     /// Returns whether every cell has the style already.
     fn restyle(&mut self, target: &Target<'_>, change: Option<&Style>) -> Result<bool, Refusal> {
         self.check_size(target)?;
-        let given = &self.options.permissions;
+        let asked = &Asked::for_edit(&self.options.permissions);
         let is_clear = change.is_none();
-        let (pieces, problems) = RestylableCells::ask(target, self.workbook, given, is_clear);
+        let (pieces, problems) = RestylableCells::ask(target, self.workbook, asked, is_clear);
         self.refuse(problems);
         let mut is_all_there =
             matches!(pieces.as_slice(), [whole] if whole.cells().area == target.area);
@@ -663,8 +664,8 @@ impl Planner<'_> {
 
     /// Reports the cells that protected ranges close.
     fn ask_locks(&mut self, target: &Target<'_>) -> JudgedCells {
-        let given = &self.options.permissions;
-        let (judged, problems) = JudgedCells::ask(target, self.workbook, given);
+        let asked = &Asked::for_edit(&self.options.permissions);
+        let (judged, problems) = JudgedCells::ask(target, self.workbook, asked);
         self.refuse(problems);
         judged
     }

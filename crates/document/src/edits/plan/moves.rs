@@ -7,6 +7,7 @@ use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, PartShift, Sh
 use super::{invalid, not_possible, Planner};
 use crate::address::A1Reference;
 use crate::edits::allowed_change::{AllowedChange, Judged};
+use crate::edits::closed_cells::Asked;
 use crate::edits::edit::{DeleteShift, DestinationMode, EditAction, InsertShift};
 use crate::edits::problems::no_order_problem;
 use crate::edits::result::NewPlace;
@@ -174,8 +175,8 @@ impl Planner<'_> {
         }
 
         // Up to the end of the sheet, blank cells would take the place of blank ones.
-        let given = &self.options.permissions;
-        match AllowedChange::shift(target.sheet, shift, self.workbook, given) {
+        let asked = &Asked::for_edit(&self.options.permissions);
+        match AllowedChange::shift(target.sheet, shift, self.workbook, asked) {
             Ok(_) => self.report_unchanged(&target.reference(target.area), true),
             Err(problems) => self.refuse(problems),
         }
@@ -276,8 +277,8 @@ impl Planner<'_> {
         for cells in [&source, &target] {
             self.check_loaded(cells, &cells.sheet_area(cells.area))?;
         }
-        let given = &self.options.permissions;
-        let judged = AllowedChange::cut_to_sheet(from.sheet, to.sheet, cut, self.workbook, given);
+        let asked = &Asked::for_edit(&self.options.permissions);
+        let judged = AllowedChange::cut_to_sheet(from.sheet, to.sheet, cut, self.workbook, asked);
         let moved = NewPlace {
             source: source.reference(source.area),
             target: target.reference(target.area),
@@ -352,8 +353,8 @@ impl Planner<'_> {
             Box::new(no_order_problem(reason, place))
         })?;
 
-        let given = &self.options.permissions;
-        match AllowedChange::sort(&target, order, keys, self.workbook, given) {
+        let asked = &Asked::for_edit(&self.options.permissions);
+        match AllowedChange::sort(&target, order, keys, self.workbook, asked) {
             Ok(changes) if changes.is_empty() => self.report_unchanged(address, true),
             Ok(changes) => {
                 self.list.changes.extend(changes);
@@ -370,8 +371,8 @@ impl Planner<'_> {
         shift: Shift,
         places: impl IntoIterator<Item = (Area, Area)>,
     ) {
-        let given = &self.options.permissions;
-        let judged = AllowedChange::shift(sheet, shift, self.workbook, given);
+        let asked = &Asked::for_edit(&self.options.permissions);
+        let judged = AllowedChange::shift(sheet, shift, self.workbook, asked);
         let place = |area| A1Reference::new(Some(&sheet.name), area);
         let moved = places
             .into_iter()

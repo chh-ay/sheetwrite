@@ -45,8 +45,13 @@ impl Workbook {
         let (result, made) = self.open(WholeEdit::New, |workbook| {
             apply_edits(edits, workbook, options)
         });
-        if let Some(MadeEdit { changes, undo_list }) = made {
-            let step = UndoStep::new(changes.undo, result.local_revision);
+        if let Some(MadeEdit {
+            changes,
+            already_closed,
+            undo_list,
+        }) = made
+        {
+            let step = UndoStep::new(changes.undo, result.local_revision, already_closed);
             let finished = match (undo_list, completed) {
                 (UndoList::Added, None) => Finished::NewStep(step),
                 (UndoList::Added, Some(StepPlace::Newest)) => Finished::RestOfNewest(step),
@@ -68,9 +73,9 @@ impl Workbook {
         .0
     }
 
-    /// Takes back the person's last edit. Cells that are locked before and after it stay as
-    /// they are. A step that can't be made any more goes, so that the ones before it can be
-    /// reached.
+    /// Takes back the person's last edit, whatever was closed already when it was made. Cells
+    /// that somebody has closed since stay as they are. A step that can't be made any more
+    /// goes, so that the ones before it can be reached.
     pub fn undo(&mut self, options: &UndoOptions) -> EditResult {
         self.take_step(Direction::Undo, options)
     }
@@ -108,12 +113,17 @@ impl Workbook {
             StepAfter::Dropped => step.what_stays(),
             StepAfter::Made { left_out } => left_out.into_iter().map(OthersChange::Cells).collect(),
         };
-        if let Some(MadeEdit { changes, .. }) = made {
+        if let Some(MadeEdit {
+            changes,
+            already_closed,
+            ..
+        }) = made
+        {
             let back = match direction {
                 Direction::Undo => Direction::Redo,
                 Direction::Redo => Direction::Undo,
             };
-            let step_back = UndoStep::new(changes.undo, step.revision());
+            let step_back = UndoStep::new(changes.undo, step.revision(), already_closed);
             self.steps.put(back, step_back);
         }
         self.steps

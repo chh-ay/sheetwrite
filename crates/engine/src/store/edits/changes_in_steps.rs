@@ -128,6 +128,7 @@ impl ChangesInSteps<'_> {
     /// # Errors
     ///
     /// Why nothing was changed.
+    #[cfg(test)]
     pub(crate) fn try_undo(&mut self, changes: &[Change]) -> Result<(), ChangeRefusal> {
         self.all_or_none(|steps| steps.make_parts(changes, MadeBy::Undo))
     }
@@ -195,12 +196,14 @@ impl ChangesInSteps<'_> {
         Ok(undo)
     }
 
-    pub(crate) const fn step_count(&self) -> usize {
-        self.undo_of_steps.len()
+    /// What takes all steps so far back, in this order.
+    pub(crate) fn way_back(&self) -> impl Iterator<Item = &Change> {
+        let steps = self.undo_of_steps.iter().rev();
+        steps.flat_map(|step| &step.changes)
     }
 
     /// Leaves only the first `step_count` steps.
-    pub(crate) fn take_back_to(&mut self, step_count: usize) {
+    fn take_back_to(&mut self, step_count: usize) {
         for step in self.undo_of_steps.drain(step_count..).rev() {
             let ChangedFormulas {
                 before,

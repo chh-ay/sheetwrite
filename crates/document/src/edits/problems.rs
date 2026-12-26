@@ -15,6 +15,7 @@ use crate::object_type::ObjectType;
 use crate::problem::{Places, Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
 use crate::sheet_protection::SheetAction;
+use crate::undo_step::already_closed::Closer;
 
 /// A rule with more refused places than this gives one problem that counts them.
 pub(super) const PLACES_LISTED_MAX: usize = 1_000;
@@ -25,6 +26,7 @@ pub(super) struct RefusedCells {
     /// Names the first of the areas and counts them.
     pub(super) problem: Problem,
     pub(super) areas: Vec<Area>,
+    pub(super) closer: Closer,
 }
 
 pub(super) fn not_possible_problem(action: EditAction) -> Problem {
@@ -64,11 +66,12 @@ pub(super) fn refused_by_reason(
             None => refused.push(RefusedCells {
                 problem: closed_problem(range, sheet, place, formulas),
                 areas: vec![place.area],
+                closer: Closer::Range(range.id.clone()),
             }),
         }
     }
 
-    for RefusedCells { problem, areas } in &mut refused {
+    for RefusedCells { problem, areas, .. } in &mut refused {
         count_places(problem, sheet, areas);
     }
 
@@ -97,7 +100,11 @@ pub(super) fn locked_by_format_problem(
         .at(reference);
 
     count_places(&mut problem, sheet, &areas);
-    Some(RefusedCells { problem, areas })
+    Some(RefusedCells {
+        problem,
+        areas,
+        closer: Closer::ProtectedSheet,
+    })
 }
 
 pub(super) fn sheet_problem(sheet: &EditedSheet, action: SheetAction) -> Problem {

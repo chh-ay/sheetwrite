@@ -1,4 +1,5 @@
 mod copies;
+mod findings;
 
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{

@@ -164,6 +164,14 @@ impl Document {
         self.settings.get(place).map(|(_, settings)| settings)
     }
 
+    /// Whether a protected range or a protected sheet can keep anybody from a cell.
+    #[must_use]
+    pub fn closes_cells(&self) -> bool {
+        let mut settings = self.settings.iter();
+        self.objects.has(ObjectType::ProtectedRange)
+            || settings.any(|(_, on_sheet)| on_sheet.protection.is_some())
+    }
+
     #[must_use]
     pub const fn objects(&self) -> &Objects {
         &self.objects

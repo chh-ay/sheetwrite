@@ -4,7 +4,7 @@ use sheetwrite_base::{Area, CellError, CellPos, Lines};
 
 use crate::block_area::area_of_block;
 use crate::cell_block::{BlockSize, CellBlock};
-use crate::change::{Change, ChangeRefusal};
+use crate::change::ChangeRefusal;
 use crate::document::RowsToRemove;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::Permissions;
@@ -350,16 +350,4 @@ pub trait EditableWorkbook: EditedWorkbook {
 /// A workbook in which edits are taken back.
 pub trait UndoableWorkbook: EditableWorkbook {
     fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet>;
-
-    /// Makes changes after those of earlier calls, asks, and takes them back. Nobody has
-    /// asked their locks.
-    ///
-    /// # Errors
-    ///
-    /// Why they can't be made.
-    fn on_trial<T>(
-        &mut self,
-        changes: &[Change],
-        ask: impl FnOnce(&Self) -> T,
-    ) -> Result<T, ChangeRefusal>;
 }
