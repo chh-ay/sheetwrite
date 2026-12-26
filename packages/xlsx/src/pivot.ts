@@ -2490,10 +2490,10 @@ function pivot_table_xml(
         `<item${name !== undefined ? ` n="${escapeXml(encodeXstring(name))}"` : ""} x="${index}"${hidden ? ' h="1"' : ""}${folded ? ' sd="0"' : ""}/>`,
       );
     }
-    if (choice.readsAsAll) {
+    if (choice.loss) {
       emitWarning(context, {
         code: "unsupported-feature",
-        message: `Pivot table ${pivot.name} keeps chosen items of ${layout.names[field] ?? "a field"}, and its source has no others now; Excel opens that filter with every item`,
+        message: `Pivot table ${pivot.name} keeps chosen items of ${layout.names[field] ?? "a field"}, and ${choice.loss}`,
       });
     }
     if (with_default) xml.append('<item t="default"/>');

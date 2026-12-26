@@ -231,7 +231,7 @@ describe("XLSX pivot tables", () => {
   // As Excel 16.0.20625 writes them. The items are East, North and West.
   const without_north = '<item x="0"/><item x="1" h="1"/><item x="2"/>';
   const every_item = '<item x="0"/><item x="1"/><item x="2"/>';
-  it.each<[string, PivotFilter, string, string, string]>([
+  it.each<[string, PivotFilter, string, string, string, string[]?]>([
     ["(All)", { field: 0 }, "", every_item, '<pageField fld="0" hier="-1"/>'],
     [
       "one item",
@@ -260,6 +260,8 @@ describe("XLSX pivot tables", () => {
       ' multipleItemSelectionAllowed="1" includeNewItemsInFilter="1"',
       '<item x="0" h="1"/><item x="1" h="1"/><item x="2" h="1"/>',
       '<pageField fld="0" hier="-1"/>',
+      // Excel opens the file, but ticks the first item and shows its values.
+      [expect.stringContaining("Excel can show another item instead")],
     ],
     [
       "every item, new ones included",
@@ -268,7 +270,7 @@ describe("XLSX pivot tables", () => {
       every_item,
       '<pageField fld="0" hier="-1"/>',
     ],
-  ])("writes and reads a filter at %s", async (_name, filter, settings, items, page) => {
+  ])("writes and reads a filter at %s", async (_name, filter, settings, items, page, lost = []) => {
     for (const on_rows of [false, true]) {
       // On a row field, (All) is no filter, and a single item is hidden items as any other choice.
       if (on_rows && !("allBut" in filter) && filter.only?.length !== 2) continue;
@@ -285,7 +287,8 @@ describe("XLSX pivot tables", () => {
       expect(xml).toContain(`<pivotField axis="${axis}"${own_settings} showAll="0"${sort}>`);
       expect(xml).toContain(`<items count="4">${items}<item t="default"/></items>`);
       if (!on_rows) expect(xml).toContain(page);
-      expect(warnings.filter((warning) => warning.message.includes("Pivot"))).toEqual([]);
+      const messages = warnings.map((warning) => warning.message);
+      expect(messages.filter((message) => message.includes("Pivot"))).toEqual(lost);
 
       const read = await fromXlsxWorkbook(withoutSidecar(bytes));
       expect(sheetNamed(read, "Report").pivots?.[0]?.filters).toEqual([filter]);

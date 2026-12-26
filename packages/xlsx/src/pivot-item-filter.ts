@@ -30,13 +30,20 @@ export function writtenItemChoice(
   const names_item = is_page && filter?.only?.length === 1 && items.some(is_chosen);
   const hides_items = !names_item && (filter?.only ?? filter?.allBut ?? []).length > 0;
   const is_hidden = (item: CellScalar) => hides_items && !is_chosen(item);
+  let loss: string | undefined;
+  if (filter?.only && !names_item && !items.some(is_hidden)) {
+    loss = "its source has no others now; Excel opens that filter with every item";
+  } else if (items.length > 0 && items.every(is_hidden)) {
+    // Verified for a report filter in Excel 16.0.20625: it ticks the first item.
+    loss = "its source has none of them now; Excel can show another item instead";
+  }
   return {
     attributes: `${is_page && hides_items ? ' multipleItemSelectionAllowed="1"' : ""}${filter?.allBut ? ' includeNewItemsInFilter="1"' : ""}`,
     isHidden: is_hidden,
     /** Whether the page field names this item. */
     isPageItem: (item: CellScalar) => names_item && is_chosen(item),
-    /** Whether the file can only say "(All)", though items are chosen: no other item is left to hide. */
-    readsAsAll: filter?.only !== undefined && !names_item && !items.some(is_hidden),
+    /** What Excel shows instead, when it can't show this choice. */
+    loss,
   };
 }
 
