@@ -5,9 +5,13 @@
 //! of the length of the starting block, a number for the kind of text, the starting block, and the
 //! text as UTF-16 with a 0 at its end, encrypted with Triple DES in CBC mode.
 
-use sheetwrite_base::number_conversion::{u16_from_usize, usize_from_u32};
+use std::borrow::Cow;
 
-use des::cipher::{Array, BlockCipherEncrypt, KeyInit};
+use sheetwrite_base::number_conversion::{u16_from_usize, u32_from_usize, usize_from_u32};
+
+use super::text_from_utf16;
+
+use des::cipher::{Array, BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use des::TdesEde3;
 
 const BLOCK_BYTES: usize = 8;
@@ -30,15 +34,83 @@ pub(super) const KEY_FILE: [u8; 144] = [
 /// Where the key lies in [`KEY_FILE`], its last byte first.
 const KEY_START: usize = 60;
 const KEY_BYTES: usize = 24;
+/// How a key begins that lies there in the clear: its kind, and Triple DES.
+const KEY_HEAD: [u8; 8] = [1, 2, 0, 0, 3, 0x66, 0, 0];
+
+const START: &str = "[EncryptedDataStart]";
+const END: &str = "[EncryptedDataEnd]";
+const QUERY: &str = "Provider=Microsoft.Mashup.OleDb.1;Data Source=$Workbook$;Location=";
 
 /// The connection of the query `name`, in the form that Excel gives a connection text.
 pub(super) fn sealed_connection(name: &str, starting_block: u64) -> String {
-    let text = format!(
-        "Provider=Microsoft.Mashup.OleDb.1;Data Source=$Workbook$;Location={name};\
-         Extended Properties="
-    );
+    let location = if name.contains([';', '"']) {
+        Cow::Owned(format!("\"{}\"", name.replace('"', "\"\"")))
+    } else {
+        Cow::Borrowed(name)
+    };
+    let text = format!("{QUERY}{location};Extended Properties=");
     let sealed = seal(&text, CONNECTION, starting_block);
-    format!("[EncryptedDataStart]{sealed}[EncryptedDataEnd]")
+    format!("{START}{sealed}{END}")
+}
+
+/// The query of a connection that Excel sealed with the key in `key_file`. `None` for a connection
+/// to something else, and for one that this key doesn't open.
+pub(super) fn sealed_query(connection: &str, key_file: &[u8]) -> Option<String> {
+    let sealed = connection.strip_prefix(START)?.strip_suffix(END)?;
+    let text = open(sealed, key_file)?;
+    let location = text.strip_prefix(QUERY)?;
+    let Some(quoted) = location.strip_prefix('"') else {
+        return Some(location.split(';').next()?.to_owned());
+    };
+
+    let mut name = String::new();
+    let mut rest = quoted;
+    loop {
+        let (piece, after) = rest.split_once('"')?;
+        name.push_str(piece);
+        let Some(more) = after.strip_prefix('"') else {
+            return Some(name);
+        };
+        name.push('"');
+        rest = more;
+    }
+}
+
+fn cipher_with(mut key: [u8; KEY_BYTES]) -> TdesEde3 {
+    key.reverse();
+    TdesEde3::new(&Array(key))
+}
+
+fn key_in(file: &[u8]) -> Option<[u8; KEY_BYTES]> {
+    let head = file.get(KEY_START - 12..)?;
+    let key = file.get(KEY_START..)?.first_chunk()?;
+    head.starts_with(&KEY_HEAD).then_some(*key)
+}
+
+fn open(sealed: &str, key_file: &[u8]) -> Option<String> {
+    let cipher = cipher_with(key_in(key_file)?);
+    let bytes = from_base64(sealed)?;
+    let (blocks, []) = bytes.as_chunks::<BLOCK_BYTES>() else {
+        return None;
+    };
+    let [_, starting_block, blocks @ ..] = blocks else {
+        return None;
+    };
+
+    let mut plain = Vec::with_capacity(bytes.len());
+    let mut last = u64::from_be_bytes(*starting_block);
+    for block in blocks {
+        let mut mixed = Array(*block);
+        cipher.decrypt_block(&mut mixed);
+        plain.extend((u64::from_be_bytes(mixed.0) ^ last).to_be_bytes());
+        last = u64::from_be_bytes(*block);
+    }
+
+    let padding = usize::from(*plain.last()?);
+    let text = plain.len().checked_sub(padding + size_of::<u16>())?;
+    plain[text..]
+        .starts_with(&[0, 0])
+        .then(|| text_from_utf16(plain[..text].as_chunks().0.iter().copied()))
 }
 
 pub(super) fn sealed_empty_password(starting_block: u64) -> String {
@@ -63,8 +135,7 @@ fn seal(text: &str, kind: u32, starting_block: u64) -> String {
 
     let mut key = [0; KEY_BYTES];
     key.copy_from_slice(&KEY_FILE[KEY_START..KEY_START + KEY_BYTES]);
-    key.reverse();
-    let cipher = TdesEde3::new(&Array(key));
+    let cipher = cipher_with(key);
     let mut last = starting_block;
     for block in plain.as_chunks::<BLOCK_BYTES>().0 {
         let mut mixed = Array((u64::from_be_bytes(*block) ^ last).to_be_bytes());
@@ -75,9 +146,26 @@ fn seal(text: &str, kind: u32, starting_block: u64) -> String {
     in_lines(&sealed)
 }
 
+const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn from_base64(text: &str) -> Option<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(text.len());
+    let (mut bits, mut bit_count) = (0_u32, 0);
+    let letters = text.bytes().filter(|byte| !byte.is_ascii_whitespace());
+    for letter in letters.take_while(|letter| *letter != b'=') {
+        let digit = DIGITS.iter().position(|digit| *digit == letter)?;
+        bits = bits << 6 | u32_from_usize(digit);
+        bit_count += 6;
+        if bit_count >= 8 {
+            bit_count -= 8;
+            bytes.push((bits >> bit_count).to_le_bytes()[0]);
+        }
+    }
+    Some(bytes)
+}
+
 /// Base64 in lines as Excel breaks them.
 fn in_lines(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut text = String::new();
     for three in bytes.chunks(3) {
         let byte = |index: usize| u32::from(three.get(index).copied().unwrap_or(0));

@@ -26,7 +26,7 @@ pub struct NewTable {
 }
 
 /// The query that loads a table.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableQuery {
     pub name: String,
     /// The name of its connection in the workbook.

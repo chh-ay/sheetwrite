@@ -10,6 +10,7 @@ use crate::data_model::definitions::{
     TableDefinition,
 };
 use crate::data_model::hierarchy_members::Members;
+use crate::data_model::known_tables::TableSource;
 use crate::data_model::new_model::{ColumnPlace, NewTable, PivotMeasure, Summary};
 use crate::data_model::packing::NewColumn;
 use crate::{Limits, ModelReader};
@@ -99,8 +100,8 @@ fn a_written_model_reads_back_as_it_was() {
     ];
     let head = |name: &str, column: &PackedColumn| (name.to_owned(), column.column_type());
     let query = TableQuery {
-        name: "Regions".to_owned(),
-        connection: "Query - Regions".to_owned(),
+        name: r#"Regions; "all""#.to_owned(),
+        connection: r#"Query - Regions; "all""#.to_owned(),
         data_source: "0a000000-0000-4000-8000-000000000001".to_owned(),
     };
     let tables = [
@@ -118,7 +119,7 @@ fn a_written_model_reads_back_as_it_was() {
                 .zip(&regions)
                 .map(|(name, column)| head(name, column))
                 .collect(),
-            query: Some(query),
+            query: Some(query.clone()),
         },
     ];
     let model = NewModel {
@@ -144,6 +145,10 @@ fn a_written_model_reads_back_as_it_was() {
     assert_eq!(read, known);
     assert!(left_out.is_empty(), "{left_out:?}");
     assert!(reader.is_from_sheetwrite());
+
+    let known_tables = reader.known_tables().unwrap();
+    let sources: Vec<_> = known_tables.iter().map(|table| &table.source).collect();
+    assert_eq!(sources, [&TableSource::Sheet, &TableSource::Query(query)]);
 
     for (table, columns) in tables.iter().zip(stored) {
         let name = &known.tables[usize::from(table.query.is_some())].name;

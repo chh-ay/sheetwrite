@@ -52,6 +52,7 @@ pub use data_model::definitions::LeftOut;
 pub use data_model::definitions::LeftOuts;
 pub use data_model::definitions::RelationshipDefinition;
 pub use data_model::definitions::TableDefinition;
+pub use data_model::known_tables::{KnownTable, TableSource};
 pub use data_model::model_writer::BuiltModel;
 pub use data_model::new_model::{
     ColumnPlace, NewModel, NewTable, PivotMeasure, RowsOf, Summary, TableQuery,

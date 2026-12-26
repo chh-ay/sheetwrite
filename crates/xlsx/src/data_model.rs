@@ -6,6 +6,7 @@ mod backup_writer;
 pub(crate) mod definitions;
 mod dictionary;
 mod hierarchy_members;
+pub(crate) mod known_tables;
 mod lz77;
 pub(crate) mod model_writer;
 pub(crate) mod new_model;
