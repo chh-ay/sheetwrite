@@ -291,6 +291,36 @@ fn a_timeline_knows_the_first_and_last_day_of_its_field() {
     );
 }
 
+/// Recorded in Excel 16.0.20625: an error is a gap whatever the pivot shows for it, and an empty
+/// cell only counts as the number that the pivot shows there.
+#[test]
+fn a_chart_has_gaps_where_a_pivot_shows_no_number() {
+    let axes = r#"{"reportFilters":[],"rows":["region"],"columns":["quarter"]}"#;
+    let cases = [
+        ("", None),
+        (r#","emptyText":"none","errorText":"0""#, None),
+        (r#","emptyText":"0","errorText":"err""#, Some(0.0)),
+    ];
+    for (texts, empty) in cases {
+        let (mut store, source, _) = named_fixture();
+        // Region 0 has no row in quarter 0, and a text alone in quarter 1.
+        for row in [6, 12] {
+            store.set_number(source, row, REGION, 1.0, 0);
+        }
+        for row in [4, 10] {
+            store.set_string(source, row, SALES, "x", 0);
+        }
+        store.recompute(source);
+        let json = pivot_with("A1", "", "", axes).replace(r#""sum""#, r#""average""#);
+        let json = format!("{}{texts}}}", &json[..json.len() - 1]);
+        put_json(&mut store, &json);
+
+        let drawn = store.pivot_chart_data("pivot", |_| true).unwrap();
+        let of_region_0: Vec<_> = drawn.series.iter().map(|one| one.numbers[0]).collect();
+        assert_eq!(of_region_0, [empty, None, Some(5.0)], "{texts}");
+    }
+}
+
 #[test]
 fn a_removed_pivot_of_the_document_comes_back_with_its_output() {
     let (mut store, _, output) = named_fixture();

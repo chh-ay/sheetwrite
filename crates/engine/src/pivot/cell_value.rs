@@ -240,24 +240,35 @@ impl PivotCache {
     }
 
     /// No Σ Values level names a lone value field.
-    fn single_value_slot(&self) -> Option<usize> {
+    pub(super) fn single_value_slot(&self) -> Option<usize> {
         (self.outputs.len() == 1).then_some(0)
+    }
+
+    /// Without the texts that the pivot shows for an empty cell or an error. Blank for a measure,
+    /// whose values the cache doesn't have.
+    pub(super) fn calculated_value(
+        &self,
+        layout: &PivotLayout,
+        groups: GroupPair,
+        slot: usize,
+    ) -> Value {
+        let output = self.outputs.get(slot);
+        if output.is_none_or(|value| value.measure.is_some()) {
+            return Value::Blank;
+        }
+        layout
+            .shown_cell(slot, groups)
+            .unwrap_or_else(|| self.slot_value(slot, groups))
     }
 
     /// An empty cell and an error show the captions of the pivot table options.
     fn value_cell(&self, layout: &PivotLayout, groups: GroupPair, slot: usize) -> Value {
-        if self
-            .outputs
-            .get(slot)
-            .is_none_or(|value| value.measure.is_some())
-        {
+        let output = self.outputs.get(slot);
+        if output.is_none_or(|value| value.measure.is_some()) {
             return Value::Blank;
         }
         let options = &self.definition.options;
-        match layout
-            .shown_cell(slot, groups)
-            .unwrap_or_else(|| self.slot_value(slot, groups))
-        {
+        match self.calculated_value(layout, groups, slot) {
             Value::Blank => options
                 .empty_text
                 .as_deref()

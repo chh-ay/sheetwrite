@@ -51,18 +51,31 @@ impl PivotCache {
         let is_cut = rows.len() > POINTS_MAX || columns.len() > SERIES_MAX;
         let points = &rows[..rows.len().min(POINTS_MAX)];
 
-        let number_at = |row: usize, column: usize| {
-            let offset = (layout.header_rows + row) * layout.columns + layout.label_cols + column;
-            match self.cell(layout, offset) {
+        // For Excel's pivot chart an error is a gap, whatever text the pivot shows for it. An empty
+        // cell is one too, unless the pivot shows a number there.
+        let empty_text = self.definition().options.empty_text.as_deref();
+        let empty_number = empty_text.and_then(|text| text.trim().parse::<f64>().ok());
+        let number_at = |(row, row_line): (usize, Line), (column, column_line): (usize, Line)| {
+            let slots = row_line.slot().or_else(|| column_line.slot());
+            let slot = slots.or_else(|| self.single_value_slot())?;
+            let groups = GroupPair {
+                row: row_line.group,
+                column: column_line.group,
+            };
+            match self.calculated_value(layout, groups, slot) {
                 Value::Number(number) => Some(number),
-                Value::Blank => measure(offset),
+                Value::Blank => {
+                    let offset =
+                        (layout.header_rows + row) * layout.columns + layout.label_cols + column;
+                    measure(offset).or(empty_number)
+                }
                 Value::Text(_) | Value::Bool(_) | Value::Error(_) => None,
             }
         };
-        let series = columns.iter().take(SERIES_MAX).map(|&(column, line)| {
-            let numbers = points.iter().map(|&(row, _)| number_at(row, column));
+        let series = columns.iter().take(SERIES_MAX).map(|&drawn| {
+            let numbers = points.iter().map(|&point| number_at(point, drawn));
             PivotSeries {
-                named_by: self.chart_item(layout, false, line),
+                named_by: self.chart_item(layout, false, drawn.1),
                 numbers: numbers.collect(),
             }
         });
