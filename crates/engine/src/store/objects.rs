@@ -100,22 +100,22 @@ pub(crate) enum ObjectMove<'a> {
 }
 
 impl CellStore {
+    pub(crate) fn has_spill_holders(&self) -> bool {
+        let objects = self.objects.document.objects();
+        objects.has(ObjectType::SpillHolder)
+    }
+
     /// The formulas with a [`sheetwrite_document::SpillHolder`], and the cells that
     /// have one but no formula any more, each once.
     pub(crate) fn spill_holders(&self) -> (FormulaBits, Vec<AbsCellKey>) {
         let mut marked = FormulaBits::default();
         let mut without_formula = Vec::new();
-        let holders = self.objects.document.objects();
-        // Every own edit asks, and few workbooks have a mark.
-        if !holders.has(ObjectType::SpillHolder) {
-            return (marked, without_formula);
-        }
-
         for (sheet, data) in SheetHandle::enumerate(self.sheets.iter()) {
             let Some(id) = self.tabs.id(sheet) else {
                 continue;
             };
             let scope = ObjectScope::Sheet(id.clone());
+            let holders = self.objects.document.objects();
             let cells = holders
                 .iter(&scope, ObjectType::SpillHolder)
                 .filter_map(spill_holder_cell);
