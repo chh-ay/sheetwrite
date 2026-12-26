@@ -20,17 +20,18 @@ impl CellStore {
         let area = cells.area;
         let content = self.copied_content(sheet, area, is_values).ok()?;
 
+        let rows = area.lines(Axis::Row);
+        let of_rows = self.styles_of_rows(&cells.sheet_id, rows);
         let mut shown = Vec::new();
         for column in columns_of(area) {
-            for alike in self.looks(cells, column) {
+            for alike in self.looks(cells, column, &of_rows) {
                 let number = Some(alike.look.shown.number());
                 shown.extend(cells_of(alike.area).map(|_| number));
             }
         }
         let styles = StyleRuns::new(area, shown)?;
-        let rows = area.lines(Axis::Row);
         let mut row_styles = vec![None; usize_from_u32(rows.count())];
-        for (formatted, style) in self.styles_of_rows(&cells.sheet_id, rows) {
+        for (formatted, style) in of_rows {
             let start = usize_from_u32(formatted.first() - rows.first());
             let end = start + usize_from_u32(formatted.count());
             row_styles[start..end].fill(Some(style.number()));
@@ -58,9 +59,10 @@ impl CellStore {
             sheet_id: sheet_id.clone(),
             area: pasted.area(),
         };
+        let of_rows = self.styles_of_rows(sheet_id, cells.area.lines(Axis::Row));
         let mut shown_styles = Vec::new();
         for column in columns_of(cells.area) {
-            for alike in self.looks(&cells, column) {
+            for alike in self.looks(&cells, column, &of_rows) {
                 shown_styles.extend(cells_of(alike.area).map(|_| alike.look.shown));
             }
         }

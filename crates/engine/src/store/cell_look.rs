@@ -23,7 +23,13 @@ pub(in crate::store) struct AlikeCells {
 }
 
 impl CellStore {
-    pub(in crate::store) fn looks(&mut self, cells: &SheetArea, column: Col) -> Vec<AlikeCells> {
+    /// `of_rows` is what [`Self::styles_of_rows`] gave for the rows of `cells`.
+    pub(in crate::store) fn looks(
+        &mut self,
+        cells: &SheetArea,
+        column: Col,
+        of_rows: &[(Lines, StyleId)],
+    ) -> Vec<AlikeCells> {
         let Some(sheet) = self.tabs.with_id(&cells.sheet_id) else {
             return Vec::new();
         };
@@ -48,15 +54,22 @@ impl CellStore {
 
         let asked = Area::new(first, last);
         let rows = asked.lines(Axis::Row);
-        for (formatted, style) in self.styles_of_rows(&cells.sheet_id, rows) {
+        for &(formatted, style) in of_rows {
             for look in without_own(&mut looks, rows, formatted) {
                 look.shown = style;
             }
         }
+
+        // Cells below each other mostly show one style.
+        let mut last = None;
         for area in self.linked_areas(&cells.sheet_id, asked) {
-            let link = link_style();
             for look in without_own(&mut looks, rows, area.lines(Axis::Row)) {
-                look.shown = self.styles.changed(look.shown, &link);
+                let of_link = match last {
+                    Some((shown, linked)) if shown == look.shown => linked,
+                    _ => self.styles.changed(look.shown, &link_style()),
+                };
+                last = Some((look.shown, of_link));
+                look.shown = of_link;
             }
         }
         alike_cells(&looks, asked)
@@ -95,9 +108,10 @@ impl CellStore {
     pub(in crate::store) fn locked_by_format(&mut self, cells: &SheetArea) -> Vec<Area> {
         let mut locked: Vec<Area> = Vec::new();
         let mut in_last_column = Vec::new();
+        let of_rows = self.styles_of_rows(&cells.sheet_id, cells.area.lines(Axis::Row));
         let columns = cells.area.lines(Axis::Column);
         for column in (columns.first()..=columns.last()).filter_map(Col::new) {
-            let looks = self.looks(cells, column).into_iter();
+            let looks = self.looks(cells, column, &of_rows).into_iter();
             let shown = looks.filter(|alike| self.is_locked_by(alike.look.shown));
             let in_column = joined_rows(shown.map(|alike| alike.area));
 
