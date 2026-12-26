@@ -227,7 +227,7 @@ pub(super) fn is_eta_lambda(tokens: &[Spanned<'_>], index: usize, bare: &str) ->
 
 /// The XLSX prefix of a call of the function `bare`: `_xlfn._xlws.` for a
 /// worksheet-only future function, `_xlfn.` for another future function.
-pub(super) fn future_prefix(bare: &str) -> &'static str {
+pub(crate) fn future_prefix(bare: &str) -> &'static str {
     if ["FILTER", "SORT", "PY"]
         .iter()
         .any(|function| function.eq_ignore_ascii_case(bare))

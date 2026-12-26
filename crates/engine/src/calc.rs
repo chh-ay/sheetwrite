@@ -73,6 +73,12 @@ pub(crate) const SHEET_COLS: u32 = Axis::Column.length();
 mod address;
 mod ast;
 mod binding;
+#[cfg(test)]
+#[expect(
+    dead_code,
+    reason = "the lists that these fields replace are in `eval` and are compared next"
+)]
+mod function_rows;
 mod functions;
 mod lexer;
 mod parser;

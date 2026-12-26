@@ -13,7 +13,7 @@ use super::*;
 /// No index: no repeating argument.
 const NO_INDEX: u8 = u8::MAX;
 /// `max` of a function whose arguments repeat without a limit of their own.
-const UNBOUNDED: u8 = u8::MAX;
+pub(super) const UNBOUNDED: u8 = u8::MAX;
 /// The functions whose result can be a reference, so Excel takes a call of
 /// one where an argument must be a reference, with the reference operators'
 /// own calls. Verified in Excel 16.0.20625 for every argument the signature
@@ -104,9 +104,9 @@ const LEFT_OUT_WHEN_EMPTY: &[ArgumentsOf] = &[
 /// The arguments one built-in function takes, as Excel checks them at entry.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Signature {
-    min: u8,
+    pub(super) min: u8,
     /// Most arguments, or [`UNBOUNDED`].
-    max: u8,
+    pub(super) max: u8,
     /// For arguments that come in complete pairs: the count of the other
     /// arguments, which the argument count minus it must leave even.
     pairs_offset: Option<u8>,
@@ -165,7 +165,7 @@ pub(crate) const fn profile_of(name: &str) -> u8 {
 }
 
 impl Signature {
-    fn refuses_value(self, index: usize) -> bool {
+    pub(super) fn refuses_value(self, index: usize) -> bool {
         let repeat_from = usize::from(self.repeat_from);
         if self.repeat_from == NO_INDEX || index < repeat_from {
             return index < 32 && self.fixed_references & (1 << index) != 0;
@@ -202,6 +202,11 @@ pub(super) fn cannot_be_reference(ast: &Ast) -> bool {
         Ast::Func(func, _, _) => REFERENCE_RESULTS.binary_search(&func_name(*func)).is_err(),
         _ => false,
     }
+}
+
+#[cfg(test)]
+pub(super) fn signature_of(func: Func) -> Signature {
+    PROFILES[usize::from(func_profile(func))]
 }
 
 /// Whether `func` refuses an empty argument where it takes a list of values.
