@@ -1,72 +1,27 @@
 import { pageMeta } from "@docs/lib/seo.js";
-import { SALES_ROWS } from "@docs/showcases/scenarios/spreadsheet.js";
-import SpreadsheetSetupSnippet from "@docs/showcases/snippets/spreadsheet-setup.mdx";
-import SpreadsheetSetupSnippetSource from "@docs/showcases/snippets/spreadsheet-setup.mdx?source";
 import { createFileRoute } from "@tanstack/solid-router";
 import { NoHydration } from "solid-js/web";
 
-import { Island } from "../islands/Island.js";
-import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
-import { ShowcasePage } from "../showcases/layout/ShowcasePage.js";
-import { SpreadsheetStage } from "../showcases/spreadsheet/SpreadsheetStage.js";
-
-import stylesheet from "../styles/showcases/spreadsheet.css?url";
-import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
-import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
-import workbookStylesheet from "@docs/styles/showcase-workbook.css?url";
+import LeagueCode from "../showcases/stack/league/code.mdx";
+import { stackLinks, StackPage } from "../showcases/stack/StackPage.js";
 
 export const Route = createFileRoute("/showcases/spreadsheet")({
   head: () => ({
     meta: pageMeta(
       "Spreadsheet app — Sheetwrite showcases",
-      "A full spreadsheet app in the browser: an Excel-style ribbon, name box, formula bar and sheet tabs over a sales workbook with cross-sheet formulas.",
+      "A full spreadsheet app in the browser, with an Excel-style ribbon, formula bar and sheet tabs. In its football league, a typed score sorts the table and moves the chart.",
       "/showcases/spreadsheet/",
     ),
-    links: [
-      { rel: "stylesheet", href: targetsStylesheet },
-      { rel: "stylesheet", href: layoutStylesheet },
-      { rel: "stylesheet", href: stylesheet },
-      { rel: "stylesheet", href: workbookStylesheet },
-    ],
+    links: stackLinks,
   }),
-  component: SpreadsheetShowcase,
-});
-
-function SpreadsheetShowcase() {
-  return (
+  component: () => (
     <NoHydration>
-      <ShowcasePage
-        explain={
-          <ShowcaseSection
-            id="spreadsheet-commands"
-            title="Your own toolbar calls the same commands"
-          >
-            <p>
-              Every ribbon command calls <code>grid.actions</code>, so your own toolbar can call the
-              same methods. The <a href="/showcases/queries/">queries showcase</a> shows saved
-              queries, like the one behind the Targets sheet, in more depth.
-            </p>
-          </ShowcaseSection>
-        }
-        code={{
-          title: "How it is built",
-          Snippet: SpreadsheetSetupSnippet,
-          source: SpreadsheetSetupSnippetSource,
-        }}
-        guide={{
-          href: "/docs/tutorials/spreadsheet-app-with-ribbon/",
-          label: "Build it step by step",
-        }}
-        id="spreadsheet"
-        stage={
-          <Island
-            component={SpreadsheetStage}
-            name="showcase-spreadsheet"
-            props={{ salesLastRow: SALES_ROWS + 1 }}
-          />
-        }
-        task="Add the ribbon, name box, formula bar and sheet tabs your users know from Excel, or show just the grid. On this sales workbook, name a range, chart two columns and format the dates."
-      ></ShowcasePage>
+      <StackPage
+        Code={LeagueCode}
+        app="league"
+        text="A football league. Type the missing score, and the table sorts itself."
+        title="The spreadsheet app"
+      />
     </NoHydration>
-  );
-}
+  ),
+});
