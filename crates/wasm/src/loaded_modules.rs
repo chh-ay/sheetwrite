@@ -4,11 +4,19 @@ use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
 
+#[wasm_bindgen]
+extern "C" {
+    /// A function of `scripts/wasm-factory.ts`, beside the glue.
+    #[wasm_bindgen(js_name = familyAsked)]
+    fn family_asked();
+}
+
 /// Sets which families are resident. The loader of a split engine passes the
 /// families it instantiated with the primary, before the first other call.
 /// Only the package's loader calls it, so its type is not published.
 #[wasm_bindgen(js_name = setResidentFamilies, skip_typescript)]
 pub fn set_resident_families(mask: u32) {
+    sheetwrite_engine::on_family_request(|| family_asked());
     sheetwrite_engine::set_resident_families(mask)
 }
 

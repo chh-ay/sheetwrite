@@ -163,6 +163,8 @@ export declare const families: {
   isResident(name: EngineFamily): boolean;
   /** Calls `listener` with the bits of the families that arrive. */
   onResident(listener: (mask: number) => void): () => void;
+  /** Calls `listener` after an engine call that needs a family which isn't there; {@link loadPending} loads it. */
+  onAsked(listener: () => void): () => void;
   /** Calls `listener` once per outage of {@link loadPending}, when its own tries are used up. */
   onFailure(listener: (names: EngineFamily[], error: unknown) => void): () => void;
   /**

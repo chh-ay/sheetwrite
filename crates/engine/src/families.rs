@@ -3,8 +3,8 @@
 //!
 //! A family's code runs only while its module is resident. The engine asks
 //! before every call into a family: a family that is not resident records
-//! itself in the pending mask, which the loader reads after engine calls to
-//! fetch it, and the formula shows `#GETTING_DATA` until the loader marks the
+//! itself in the pending mask and tells the loader, which fetches it after the
+//! engine call. The formula shows `#GETTING_DATA` until the loader marks the
 //! family resident and recalculates the formulas that show it.
 //!
 //! An instance that was not split (tests, the native build) has every family
@@ -53,11 +53,15 @@ impl Module {
     }
 }
 
+/// Tells the loader that an engine call needs a family that isn't there.
+type TellLoader = fn();
+
 thread_local! {
     /// The families whose module is instantiated in this engine instance.
     static RESIDENT: Cell<u32> = const { Cell::new(u32::MAX) };
     /// The families an engine call needed while they were not resident.
     static PENDING: Cell<u32> = const { Cell::new(0) };
+    static ON_REQUEST: Cell<Option<TellLoader>> = const { Cell::new(None) };
 }
 
 /// Whether `module`'s code can run. A family that cannot is recorded as
@@ -82,8 +86,20 @@ pub(crate) fn is_loaded(module: Module) -> bool {
 #[cold]
 #[inline(never)]
 pub(crate) fn request(module: Module) {
-    PENDING.with(|pending| pending.set(pending.get() | module.bit()));
+    let pending = PENDING.with(|pending| pending.replace(pending.get() | module.bit()));
+    if pending == 0 {
+        if let Some(tell_loader) = ON_REQUEST.with(Cell::get) {
+            tell_loader();
+        }
+    }
+
     not_loaded::wait();
+}
+
+/// Calls `tell_loader` when a family is missing and none was before, whatever made the engine
+/// calculate. It runs inside that engine call, so it must neither call the engine nor fail.
+pub fn on_family_request(tell_loader: TellLoader) {
+    ON_REQUEST.with(|hook| hook.set(Some(tell_loader)));
 }
 
 pub fn set_resident_families(mask: u32) {

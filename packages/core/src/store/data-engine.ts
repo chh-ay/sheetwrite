@@ -92,7 +92,6 @@ import {
   isEngineFamilyLoaded,
   isEngineLoaded as isLoaded,
   isEngineTrap,
-  requestEngineFamilies,
   requestEngineFamily,
 } from "../engine.js";
 import { errorMessage } from "../error-text.js";
@@ -750,12 +749,7 @@ export class StoreDataEngine {
           : null,
       );
       this.view = new StoreViewState(this.wasm, this.sheets);
-      this.window_reader = new StoreWindowReader(
-        this.wasm,
-        this.sheets,
-        this.styles,
-        requestEngineFamilies,
-      );
+      this.window_reader = new StoreWindowReader(this.wasm, this.sheets, this.styles);
       this.snapshot_codec = new StoreSnapshotCodec(workbook, this.window_reader);
 
       for (const sheet of workbook.sheets) {

@@ -72,6 +72,8 @@ export function createFamilyLoader(source) {
   const failure_listeners = new Set();
   /** @type {Set<(is_awaiting: boolean) => void>} */
   const awaiting_listeners = new Set();
+  /** @type {Set<() => void>} */
+  const asked_listeners = new Set();
   /** Families that cells or a feature wait for; a `load` of its own reports to its caller alone. @type {Set<string>} */
   const awaited = new Set();
   /** The awaited families whose last load failed, with its error. @type {Map<string, unknown>} */
@@ -177,6 +179,7 @@ export function createFamilyLoader(source) {
     for (const instance of live) instance.exports.setResidentFamilies(resident_mask());
     announce(mask_of(arrived));
     // The formulas that recalculated may already wait for another family.
+    tell_asked();
     if (awaited.size === 0) tell_awaiting(false);
   }
 
@@ -293,6 +296,18 @@ export function createFamilyLoader(source) {
     for (const listener of [...listeners]) if (listeners.has(listener)) listener(mask);
   }
 
+  /**
+   * The engine's hook: a call needs a family that isn't there. The call still runs, and an engine
+   * that lives briefly may be gone after it, so the listeners hear of it once it has ended.
+   */
+  function note_asked() {
+    queueMicrotask(tell_asked);
+  }
+
+  function tell_asked() {
+    for (const listener of [...asked_listeners]) listener();
+  }
+
   /** The families any live instance asked for while they were not resident. */
   function take_pending() {
     let mask = 0;
@@ -345,6 +360,12 @@ export function createFamilyLoader(source) {
     return () => awaiting_listeners.delete(listener);
   }
 
+  /** Calls `listener` after an engine call that needs a family which isn't there. @param {() => void} listener */
+  function on_asked(listener) {
+    asked_listeners.add(listener);
+    return () => asked_listeners.delete(listener);
+  }
+
   /** Whether an outage was reported and lasts. */
   function has_failed() {
     return reported.size > 0;
@@ -357,6 +378,8 @@ export function createFamilyLoader(source) {
 
   return {
     attach,
+    noteAsked: note_asked,
+    onAsked: on_asked,
     load,
     preloadSync: preload_sync,
     loadPending: load_pending,

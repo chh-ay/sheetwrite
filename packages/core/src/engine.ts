@@ -290,6 +290,7 @@ export async function loadEngine(source?: EngineSource, preload?: Preload): Prom
   initialization = (async () => {
     try {
       const instance = await createEngine(restart ?? source);
+      families.onAsked(requestEngineFamilies);
       engine_instance = instance;
       stopped_module = undefined;
     } finally {
@@ -330,11 +331,10 @@ export function isEngineFamilyLoaded(name: EngineFamily): boolean {
 }
 
 /**
- * Starts loading the families that engine calls asked for since the last
- * request: one engine call, made after each commit and painted frame. The
- * formulas that need them show `#GETTING_DATA` until they arrive and
- * recalculate. The loader tries a failed one again by itself a few times;
- * after that only a request with `retry` does, for a change by the user.
+ * Starts loading the families that engine calls asked for; the engine has this called whatever made
+ * it calculate. The formulas that need them show `#GETTING_DATA` until they arrive and recalculate.
+ * The loader tries a failed one again by itself a few times; after that only a request with `retry`
+ * does, for a change by the user.
  */
 export function requestEngineFamilies(options?: { retry: boolean }): void {
   if (!engine_instance) return;

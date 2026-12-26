@@ -8,7 +8,6 @@ import {
   getEngine,
   holdEngine,
   loadEngineFamilies,
-  requestEngineFamilies,
 } from "../engine.js";
 import { unknownLimit } from "../limit-names.js";
 import { numberLocale } from "../number-locales.js";
@@ -410,8 +409,6 @@ export async function openCsv(source: CsvSource, options: CsvOpenOptions = {}): 
     }
 
     storeEngine(workbook)!.loadCsv(SHEET_ID, sheet);
-    // Formulas of the file may call functions of engine modules not loaded yet.
-    requestEngineFamilies();
     return { workbook, readReport: report, problems };
   });
 }

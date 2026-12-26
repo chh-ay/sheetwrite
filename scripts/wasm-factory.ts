@@ -129,13 +129,21 @@ export function engineUrl() {
 }
 
 // Engine families. The primary imports a placeholder for each function of a family module;
-// the family's instance replaces them in the shared table. The family loader sets the hook,
-// which runs for every engine instance once its exports are ready.
+// the family's instance replaces them in the shared table. The family loader sets the hooks:
+// one runs for every engine instance once its exports are ready, the other when an engine call
+// needs a family that isn't there.
 const FAMILY_PLACEHOLDERS = ${JSON.stringify(placeholders)};
 let familyHook;
+let familyAskedHook;
 
-export function setFamilyHook(hook) {
+export function setFamilyHooks(hook, askedHook) {
     familyHook = hook;
+    familyAskedHook = askedHook;
+}
+
+// The engine calls it.
+function familyAsked() {
+    familyAskedHook?.();
 }
 
 function withFamilyPlaceholders(imports) {

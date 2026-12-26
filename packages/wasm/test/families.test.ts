@@ -60,6 +60,24 @@ it("loads a family a formula asks for and recalculates the formula", async () =>
   });
 });
 
+it("tells that cells wait until the formulas that recalculated ask for nothing more", async () => {
+  const loader = createFamilyLoader({ compile: async () => FITTING });
+  loader.attach(ENGINE);
+  const told: boolean[] = [];
+  loader.onAwaiting((is_awaiting) => told.push(is_awaiting));
+  const needed = ["dates", "finance"];
+  loader.onAsked(() => {
+    void loader.loadPending({ names: needed.splice(0, 1) });
+  });
+  // The formulas recalculate, and one of them needs the next family.
+  loader.onResident(() => loader.noteAsked());
+
+  loader.noteAsked();
+  await Bun.sleep(0);
+  expect(loader.isResident("finance")).toBe(true);
+  expect(told).toEqual([true, false]);
+});
+
 describe("a family that does not load", () => {
   beforeEach(() => {
     jest.useFakeTimers();
