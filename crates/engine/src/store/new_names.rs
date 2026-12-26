@@ -2,6 +2,7 @@
 //! its cells when it is gone. Those of cells are bound to the table, and follow it by
 //! themselves.
 
+use sheetwrite_base::same_name;
 use std::collections::BTreeMap;
 
 use sheetwrite_document::{
@@ -9,7 +10,7 @@ use sheetwrite_document::{
     ObjectType, Table,
 };
 
-use crate::calc::{same_name, WrittenTableRef};
+use crate::calc::{WrittenTableRef};
 use crate::formula_rewrite::{rename_tables, tables_to_cells};
 use crate::sheet_handle::SheetHandle;
 use crate::tables::TableSlots;

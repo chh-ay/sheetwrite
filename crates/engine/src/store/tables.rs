@@ -7,7 +7,7 @@ mod saved_headers;
 
 pub(in crate::store) use header_text::header_text;
 
-use sheetwrite_base::{Axis, LineShift};
+use sheetwrite_base::{Axis, LineShift, same_name};
 use sheetwrite_document::{
     ColumnId, DocumentObject, DocumentRefusal, HeaderText, MadeBy, ObjectChange, ObjectChanges,
     ObjectId, ObjectKey, ObjectScope, ObjectType, Table as TableInDocument,
@@ -17,7 +17,6 @@ use sheetwrite_document::{
 use super::lost_formulas::CellBefore;
 use super::names::Bindings;
 use super::*;
-use crate::calc::same_name;
 use crate::convert::usize_from_u32;
 use crate::spill::SpillRange;
 use crate::tables::TableEdit;

@@ -7,7 +7,7 @@
 //! dynamic arrays. The conversion works on the lexer's tokens, so it lives
 //! beside the lexer, not in the workbook transport.
 
-use sheetwrite_base::{same_name, sheet_name_key};
+use sheetwrite_base::{is_in_name, same_local_name, sheet_name_key};
 
 use crate::calc::{parse, parse_a1, Tok};
 use crate::eval::{gives_several, Shapes};
@@ -719,14 +719,14 @@ fn optional_parameter<'a>(token: &'a Spanned<'_>) -> Option<&'a str> {
     };
     let name = text.strip_prefix('[')?.strip_suffix(']')?.trim();
     name.chars()
-        .all(|character| character.is_alphanumeric() || character == '_')
+        .all(|character| character == '_' || is_in_name(character))
         .then_some(name)
 }
 
 /// Whether token `index` is the LET or LAMBDA name `name`.
 fn is_local(bindings: &[Binding<'_>], index: usize, name: &str) -> bool {
     bindings.iter().any(|binding| {
-        same_name(binding.name, name) && (binding.declaration == index || binding.covers(index))
+        same_local_name(binding.name, name) && (binding.declaration == index || binding.covers(index))
     })
 }
 

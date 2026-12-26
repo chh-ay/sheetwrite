@@ -3,12 +3,13 @@
 //! once, here, and an edit of a table finds the formulas that use it through
 //! the store's users index instead of walking every formula.
 
+use sheetwrite_base::same_name;
 use std::cell::Cell;
 
 use rustc_hash::FxHashMap;
 
 use crate::calc::{
-    same_name, RowSpan, StructuredRef, TableColumns, TableRefForm, TableRows, WrittenTableRef,
+    RowSpan, StructuredRef, TableColumns, TableRefForm, TableRows, WrittenTableRef,
 };
 use crate::convert::{u16_from_u32, u16_from_usize};
 use crate::sheet_handle::SheetHandle;

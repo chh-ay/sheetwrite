@@ -2,6 +2,7 @@
 //! holds: `[@Price]` in table `Sales` is `Sales[[#This Row],[Price]]` there,
 //! and `Sales` alone is `Sales[]`.
 
+use sheetwrite_base::same_name;
 use std::rc::Rc;
 
 use rustc_hash::FxHashSet;
@@ -9,7 +10,7 @@ use rustc_hash::FxHashSet;
 use super::trim_refs::Respelled;
 use super::{bindings, identifier, is_local, is_qualified, replaced};
 use crate::calc::{
-    read_brackets, same_name, workbook_name_key, write_table_ref, NameKey, TableBrackets,
+    read_brackets, workbook_name_key, write_table_ref, NameKey, TableBrackets,
     TableColumns, TableRows, TableSpelling, Tok,
 };
 use crate::formula_tokens::Spanned;

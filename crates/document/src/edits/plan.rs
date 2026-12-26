@@ -120,9 +120,27 @@ pub(super) struct Planner<'w> {
 impl Planner<'_> {
     pub(super) fn plan(&mut self, edit_index: u32, edit: Edit) {
         self.list.edit_index = edit_index;
-        if let Err(refusal) = self.add(edit) {
+        let is_skipping = self.options.on_refused_cell == OnRefusedCell::Skip;
+        let planned = if is_skipping && edit.is_one_whole() {
+            let options = EditOptions {
+                on_refused_cell: OnRefusedCell::RejectBatch,
+                ..self.options.clone()
+            };
+            self.with_options(&options).add(edit)
+        } else {
+            self.add(edit)
+        };
+        if let Err(refusal) = planned {
             self.report(*refusal);
             self.list.is_refused = true;
+        }
+    }
+
+    fn with_options<'p>(&'p mut self, options: &'p EditOptions) -> Planner<'p> {
+        Planner {
+            workbook: &mut *self.workbook,
+            options,
+            list: &mut *self.list,
         }
     }
 
@@ -225,18 +243,12 @@ impl Planner<'_> {
                 has_header_row,
             } => self.sort_rows(&target, &keys, has_header_row == Some(true)),
             Edit::SetQueryResult(result) => {
-                // Part of a result would be wrong. And as when it pastes, Excel asks no rule.
+                // As when it pastes, Excel asks no rule.
                 let options = EditOptions {
-                    on_refused_cell: OnRefusedCell::RejectBatch,
                     ignores_validation: true,
                     ..self.options.clone()
                 };
-                let mut strict = Planner {
-                    workbook: &mut *self.workbook,
-                    options: &options,
-                    list: &mut *self.list,
-                };
-                strict.set_query_result(&result)
+                self.with_options(&options).set_query_result(&result)
             }
             Edit::NotSupported(action) => Err(not_possible(action)),
         }
@@ -251,6 +263,7 @@ impl Planner<'_> {
         let mut is_all_there = true;
         if clears(ClearedPart::Styles) {
             is_all_there &= self.add_style(address, None)?;
+            is_all_there &= !self.clear_conditional_formats(address)?;
         }
         let clears_content = parts.is_none() || clears(ClearedPart::Content);
         if clears_content {
@@ -345,9 +358,7 @@ impl Planner<'_> {
             if let Some(inside) = sheet.whole.intersection(*area) {
                 let open = self.open_cells(&sheet, inside, NewContent::Cleared);
                 is_all_there &= is_whole(&open, inside);
-                // Behind the stored cells there is nothing to clear.
-                let stored = open.into_iter();
-                pieces.extend(stored.filter_map(|cells| cells.inside(sheet.stored)));
+                pieces.extend(open);
             }
         }
 
@@ -355,7 +366,12 @@ impl Planner<'_> {
         let open: Vec<_> = pieces.iter().map(AskedCells::Content).collect();
         is_all_there &= !self.take_cells(&open, ObjectType::Link, |_| false)?;
 
-        let clearable = ClearableCells::ask(pieces, self.workbook)
+        // Behind the stored cells there is no content.
+        let stored = pieces.into_iter();
+        let filled = stored
+            .filter_map(|cells| cells.inside(sheet.stored))
+            .collect();
+        let clearable = ClearableCells::ask(filled, self.workbook)
             .map_err(|cells| Box::new(fixed_problem(cells, &sheet)))?;
         for cells in clearable {
             is_all_there &= self.clear(&sheet, cells)?;
@@ -380,16 +396,39 @@ impl Planner<'_> {
     ) -> Result<bool, Refusal> {
         let sheet = sheet_of(self.workbook, address)?;
         let mut pieces = Vec::new();
-        for &area in address.areas() {
-            let target = Target {
-                sheet: &sheet,
-                area: without_unused_lines(area, sheet.stored),
-            };
-            pieces.extend(self.ask_locks(&target).open());
+        // Objects can be on cells that the sheet doesn't store.
+        for area in address.areas() {
+            if let Some(inside) = sheet.whole.intersection(*area) {
+                let target = Target {
+                    sheet: &sheet,
+                    area: inside,
+                };
+                pieces.extend(self.ask_locks(&target).open());
+            }
         }
 
         let open: Vec<_> = pieces.iter().map(AskedCells::Content).collect();
         self.take_cells(&open, object_type, |_| false)
+    }
+
+    /// Returns whether one was on these cells. What closes them is reported with their styles.
+    fn clear_conditional_formats(&mut self, address: &A1Reference) -> Result<bool, Refusal> {
+        let sheet = sheet_of(self.workbook, address)?;
+        let asked = &Asked::for_edit(&self.options.permissions);
+        let mut pieces = Vec::new();
+        for area in address.areas() {
+            if let Some(inside) = sheet.whole.intersection(*area) {
+                let target = Target {
+                    sheet: &sheet,
+                    area: inside,
+                };
+                let (open, _) = RestylableCells::ask(&target, self.workbook, asked, true);
+                pieces.extend(open);
+            }
+        }
+
+        let open: Vec<_> = pieces.iter().map(AskedCells::Format).collect();
+        self.take_cells(&open, ObjectType::ConditionalFormat, |_| false)
     }
 
     pub(super) fn report_unchanged(&mut self, address: &A1Reference, is_all_there: bool) {
@@ -533,11 +572,6 @@ impl Planner<'_> {
         self.refuse(problems);
         let mut is_all_there =
             matches!(pieces.as_slice(), [whole] if whole.cells().area == target.area);
-        if is_clear {
-            let open: Vec<_> = pieces.iter().map(AskedCells::Format).collect();
-            is_all_there &= !self.take_cells(&open, ObjectType::ConditionalFormat, |_| false)?;
-        }
-
         for open in pieces {
             self.check_loaded(target, open.cells())?;
             let styles = self
@@ -957,6 +991,23 @@ fn set(
     block
         .set_content(offset_in(area, at), source)
         .map_err(no_block)
+}
+
+pub(super) fn check_no_cell_twice(address: &A1Reference) -> Result<(), Refusal> {
+    let areas = address.areas();
+    let overlaps_earlier = |(index, area): (usize, &Area)| {
+        let mut earlier = areas[..index].iter();
+        earlier.any(|other| other.intersects(*area))
+    };
+    if areas.iter().enumerate().any(overlaps_earlier) {
+        return Err(invalid(
+            format!("The areas of {address} overlap."),
+            "Name each cell once.",
+            address,
+        ));
+    }
+
+    Ok(())
 }
 
 pub(super) fn invalid(message: String, hint: &str, place: &A1Reference) -> Refusal {

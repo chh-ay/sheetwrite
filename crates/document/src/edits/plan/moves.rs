@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 
 use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, PartShift, Shift};
 
-use super::{fault, invalid, without_unused_lines, Planner};
+use super::{check_no_cell_twice, fault, invalid, without_unused_lines, Planner};
 use crate::address::A1Reference;
 use crate::block_area::cells_that_shift;
 use crate::edits::allowed_change::{AllowedChange, Judged};
@@ -67,16 +67,9 @@ impl Planner<'_> {
         address: &A1Reference,
         edit: LinesEdit,
     ) -> Result<(), Refusal> {
+        check_no_cell_twice(address)?;
         let mut shifts = Vec::with_capacity(address.areas().len());
-        for (index, &area) in address.areas().iter().enumerate() {
-            let earlier = address.areas().iter().take(index);
-            if earlier.copied().any(|other| other.intersects(area)) {
-                return Err(invalid(
-                    format!("The areas of {address} overlap."),
-                    "Name each cell once.",
-                    address,
-                ));
-            }
+        for &area in address.areas() {
             shifts.push((area, shift_for(area, edit, address)?));
         }
 

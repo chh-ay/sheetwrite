@@ -150,7 +150,7 @@ fn make_left_of(
     let warnings = problems_of(&others, workbook, changed_by_other).into_iter();
     list.problems.extend(warnings.map(Problem::as_warning));
 
-    let is_whole = parts.iter().any(|own| own.part.moves_cells());
+    let is_whole = parts.iter().any(|own| is_one_whole(&own.part, workbook));
     let is_skipping = !is_whole && options.on_refused_cell == OnRefusedCell::Skip;
     let mut left_out = Vec::new();
     let mut stopped = Vec::new();
@@ -202,6 +202,34 @@ fn make_left_of(
 
 /// What the part writes and moves, as an edit reports it. What only comes back beside a move
 /// isn't named.
+/// Whether a part of it alone would be wrong: cells in other places, or the values of a merge
+/// that stays. A table counts only when it comes, goes or gets another area.
+fn is_one_whole(part: &EditPart, workbook: &impl UndoableWorkbook) -> bool {
+    let area_of = |object: &DocumentObject| match object {
+        DocumentObject::Table(table) => Some(table.area),
+        _ => None,
+    };
+    let changes_shape = |key: &ObjectKey, after: Option<&DocumentObject>| match key.object_type {
+        ObjectType::Merge => true,
+        ObjectType::Table => {
+            let held = workbook.object(key);
+            held.as_ref().and_then(area_of) != after.and_then(area_of)
+        }
+        _ => false,
+    };
+
+    part.moves_cells()
+        || part.in_place().any(|change| match change {
+            InPlaceChange::Cells(_) => false,
+            InPlaceChange::Objects(changes) => {
+                let mut objects = changes.objects.iter();
+                let mut patches = changes.patches.iter();
+                objects.any(|(key, after)| changes_shape(key, after))
+                    || patches.any(|patch| changes_shape(&patch.key(), Some(patch.whole())))
+            }
+        })
+}
+
 fn list_made(
     allowed: &AllowedUndo,
     workbook: &impl UndoableWorkbook,

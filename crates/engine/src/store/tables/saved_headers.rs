@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use sheetwrite_base::{Area, CellPos};
+use sheetwrite_base::{Area, CellPos, same_name};
 use sheetwrite_document::{
     A1Reference, BlockCell, BlockParts, CellBlock, CellOffset, DocumentObject, HeaderText, MadeBy,
     ObjectChange, ObjectChanges, ObjectKey, ObjectType, Problem, ProblemCode, ProblemObject,
@@ -12,7 +12,6 @@ use sheetwrite_document::{
 };
 
 use super::header_text::header_text;
-use crate::calc::same_name;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;

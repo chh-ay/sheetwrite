@@ -247,6 +247,34 @@ enum UnknownAction {
 impl Edit {
     pub const COUNT_MAX: usize = 10_000;
 
+    /// Whether a part of it alone would be wrong, such as the cleared cells of a merge that
+    /// isn't made. Then a refused cell refuses the list, also when others are skipped.
+    pub(super) const fn is_one_whole(&self) -> bool {
+        match self {
+            Self::MergeCells { .. }
+            | Self::SetQueryResult(_)
+            | Self::TableToCells { .. }
+            | Self::CreateTable { .. }
+            | Self::ResizeTable { .. }
+            | Self::SetTableRows { .. } => true,
+            // These ask every lock before they change anything.
+            Self::InsertCells { .. }
+            | Self::DeleteCells { .. }
+            | Self::MoveCells { .. }
+            | Self::SortRows { .. }
+            | Self::SetObject(_)
+            | Self::RemoveObject(_)
+            | Self::NotSupported(_)
+            // Each cell stands for itself.
+            | Self::WriteCells { .. }
+            | Self::EnterText { .. }
+            | Self::SetCellStyle { .. }
+            | Self::CopyCells { .. }
+            | Self::FillCells { .. }
+            | Self::ClearCells { .. } => false,
+        }
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "one short arm for each kind of edit, best read as one list"

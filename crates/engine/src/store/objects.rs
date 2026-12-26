@@ -343,7 +343,7 @@ impl CellStore {
                 undo.objects,
                 MadeBy::Undo,
             );
-            debug_assert!(taken_back.is_ok(), "the document was like this before");
+            assert!(taken_back.is_ok(), "the document was like this before");
             return Err(refusal);
         }
 
@@ -379,7 +379,7 @@ impl CellStore {
         let mut undo = self.objects.document.change_made_by(changes, made_by)?;
         if let Err(refusal) = self.write_object_formulas(&mut undo, without) {
             let taken_back = self.objects.document.change_made_by(undo, MadeBy::Undo);
-            debug_assert!(taken_back.is_ok(), "the document was like this before");
+            assert!(taken_back.is_ok(), "the document was like this before");
             return Err(refusal);
         }
 
@@ -452,7 +452,7 @@ impl WorkbookObjects {
 
     /// A load can't be undone, so [`CellStore::take_side_effects`] gives no undo.
     pub(in crate::store) fn note_load(&mut self, previous: ObjectChanges, problems: Vec<Problem>) {
-        debug_assert!(
+        assert!(
             match &self.side_effect {
                 SideEffect::Untouched | SideEffect::Refused(_) => true,
                 SideEffect::Changed(changed) => changed.is_empty(),

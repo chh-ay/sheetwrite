@@ -1125,15 +1125,6 @@ pub(crate) fn workbook_name_key(value: &str) -> NameKey {
     external_name_key(value).unwrap_or_else(|| name_key(value))
 }
 
-/// Whether two table or column names are the same name, as
-/// `workbook_name_key` compares them.
-pub(crate) fn same_name(left: &str, right: &str) -> bool {
-    if !left.contains('!') && !right.contains('!') {
-        return sheetwrite_base::same_name(left, right);
-    }
-    workbook_name_key(left) == workbook_name_key(right)
-}
-
 /// Whether a sheet reference names a sheet of another workbook:
 /// `[Budget.xlsx]Annual` or `C:\Reports\[Budget.xlsx]Annual`. Excel sheet
 /// names cannot hold `[` or `]`, so a bracket marks the workbook.

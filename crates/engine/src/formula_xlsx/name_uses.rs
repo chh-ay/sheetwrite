@@ -2,11 +2,13 @@
 //! one cell of a range, whether the name stands for cells, a calculation or an array such as
 //! `{1,2}` (verified in Excel 16.0.20625).
 
+use sheetwrite_base::same_local_name;
+
 use super::{
     bindings, identifier, is_qualified, text_gives_several, Binding, Edit, Given, TokenSpan,
     TokenView,
 };
-use crate::calc::{parse, parse_a1, same_name, Ast, Tok};
+use crate::calc::{parse, parse_a1, Ast, Tok};
 use crate::eval::Shapes;
 use crate::store::names::{NameValues, NamesOnSheet};
 
@@ -133,7 +135,7 @@ impl NameSearch<'_> {
         if !is_qualified(tokens, index) {
             let covering = self.own_names.iter().enumerate();
             let innermost = covering
-                .filter(|(_, own)| own.covers(index) && same_name(own.name, name))
+                .filter(|(_, own)| own.covers(index) && same_local_name(own.name, name))
                 .max_by_key(|(_, own)| own.start);
             if let Some((own, _)) = innermost {
                 // Excel shows `LAMBDA(v,@v*2)` whatever the LAMBDA is called with.

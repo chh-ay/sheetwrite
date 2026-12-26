@@ -6,7 +6,7 @@ use crate::address::A1Reference;
 use crate::edits::allowed_change::{AskedCells, EditedObject, WritableCells};
 use crate::edits::edit::EditAction;
 use crate::edits::object_plan::ObjectPlace;
-use crate::edits::plan::{allowed, no_answer, without_unused_lines, Planner};
+use crate::edits::plan::{allowed, check_no_cell_twice, no_answer, without_unused_lines, Planner};
 use crate::edits::target::{sheet_of, Refusal, Target};
 use crate::edits::workbook::EditedSheet;
 use crate::ids::SheetId;
@@ -19,6 +19,7 @@ use crate::problem::{Problem, ProblemCode};
 impl Planner<'_> {
     pub(super) fn merge_cells(&mut self, address: &A1Reference) -> Result<(), Refusal> {
         let sheet = sheet_of(self.workbook, address)?;
+        check_no_cell_twice(address)?;
 
         for &named in address.areas() {
             if !sheet.whole.covers(named) {
@@ -46,20 +47,27 @@ impl Planner<'_> {
     /// A merge that sticks out of the area makes it larger, and can then meet others.
     fn merges_grown_from(&self, sheet_id: &SheetId, named: Area) -> GrownArea {
         let mut area = named;
-        loop {
-            let found = self
+        let mut inside: Vec<Merge> = Vec::new();
+        // Only the added cells are asked: many merges in a staircase make it larger one by one.
+        let mut asked: Option<Area> = None;
+        let mut added = vec![named];
+        while !added.is_empty() {
+            let known = inside.len();
+            let on_added = self
                 .workbook
-                .objects_on(sheet_id, ObjectType::Merge, &[area]);
-            let inside: Vec<_> = found.into_iter().filter_map(merge).collect();
-            let grown = inside
+                .objects_on(sheet_id, ObjectType::Merge, &added);
+            let is_new = |own: &Merge| asked.is_none_or(|all| !own.area.area().intersects(all));
+            inside.extend(on_added.into_iter().filter_map(merge).filter(is_new));
+
+            let grown = inside[known..]
                 .iter()
                 .fold(area, |all, own| all.joined_with(own.area.area()));
-
-            if grown == area {
-                return GrownArea { area, inside };
-            }
+            added = grown.without(area);
+            asked = Some(area);
             area = grown;
         }
+
+        GrownArea { area, inside }
     }
 
     fn merge(
