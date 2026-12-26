@@ -3,6 +3,7 @@
 use sheetwrite_base::{Area, Cut, Shift};
 
 use super::moves::{refused_cut, refused_pivots, refused_shift, refused_sort};
+use crate::area_index::AreaIndex;
 use crate::change::edit_part::{EditPart, InPlaceChange, MovePart};
 use crate::change::{on_sheet, CellChange, ChangeRefusal, MoveChange};
 use crate::document::DocumentChanges;
@@ -355,10 +356,11 @@ fn without(
     changes: Vec<InPlaceChange>,
     stops: &[Stop],
 ) -> Result<Vec<InPlaceChange>, ChangeRefusal> {
+    let closed_areas = ClosedAreas::of(stops);
     let mut left = Vec::with_capacity(changes.len());
     for change in changes {
         let closed = match &change {
-            InPlaceChange::Cells(cells) => closed_of(cells, stops),
+            InPlaceChange::Cells(cells) => closed_areas.under(cells),
             InPlaceChange::Objects(_) => Vec::new(),
         };
         match &change {
@@ -372,17 +374,39 @@ fn without(
     Ok(left)
 }
 
-/// The stopped areas that this change writes into.
-fn closed_of(cells: &CellChange, stops: &[Stop]) -> Vec<Area> {
-    let writes = asked_writes(cells);
-    let own_areas = cells.written_areas();
-    stops
-        .iter()
-        .filter(|stop| Some(stop.writes) == writes && stop.sheet_id == *cells.sheet_id())
-        .flat_map(|stop| stop.cells.areas.iter().copied())
-        .filter(|closed| {
-            let mut own = own_areas.iter();
-            own.any(|area| area.intersection(*closed).is_some())
-        })
-        .collect()
+/// The stopped areas of each sheet. An undo can have thousands of changes and as many of these.
+struct ClosedAreas<'s>(Vec<(Writes, &'s SheetId, AreaIndex)>);
+
+impl<'s> ClosedAreas<'s> {
+    fn of(stops: &'s [Stop]) -> Self {
+        let mut on_sheets: Vec<(Writes, &SheetId, Vec<Area>)> = Vec::new();
+        for stop in stops {
+            let same = on_sheets.iter_mut().find(|(writes, sheet_id, _)| {
+                *writes == stop.writes && **sheet_id == stop.sheet_id
+            });
+            match same {
+                Some((_, _, areas)) => areas.extend(&stop.cells.areas),
+                None => on_sheets.push((stop.writes, &stop.sheet_id, stop.cells.areas.clone())),
+            }
+        }
+        let indexed = on_sheets.into_iter();
+        Self(
+            indexed
+                .map(|(writes, sheet_id, areas)| (writes, sheet_id, areas.into_iter().collect()))
+                .collect(),
+        )
+    }
+
+    /// The ones that this change writes into.
+    fn under(&self, cells: &CellChange) -> Vec<Area> {
+        let writes = asked_writes(cells);
+        let own_areas = cells.written_areas();
+        let on_sheet = self
+            .0
+            .iter()
+            .filter(|(own, sheet_id, _)| Some(*own) == writes && *sheet_id == cells.sheet_id());
+        on_sheet
+            .flat_map(|(_, _, closed)| own_areas.iter().flat_map(|&area| closed.meeting(area)))
+            .collect()
+    }
 }
