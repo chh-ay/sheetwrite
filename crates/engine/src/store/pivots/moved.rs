@@ -1,3 +1,6 @@
+use std::rc::Rc;
+
+use super::built_from::PivotPlan;
 use super::output::shift_anchor;
 use super::shown::note_pivot;
 use super::{Pivot, SourceRef};
@@ -16,13 +19,13 @@ struct PivotShift {
 
 impl PivotShift {
     fn apply(self, owner: SheetHandle, pivot: &mut Pivot) {
-        let definition = &mut pivot.saved;
-        let source_moved = self.move_source(&mut definition.source);
+        let saved = &mut pivot.saved;
+        let source_moved = self.move_source(&mut saved.plan);
 
         if owner == self.sheet {
             let coordinate = match self.shift.axis() {
-                Axis::Row => &mut definition.anchor.0,
-                Axis::Column => &mut definition.anchor.1,
+                Axis::Row => &mut saved.anchor.0,
+                Axis::Column => &mut saved.anchor.1,
             };
             *coordinate = shift_anchor(*coordinate, self.shift, self.extent_after);
             pivot.layout = None;
@@ -36,26 +39,33 @@ impl PivotShift {
     }
 
     /// Returns whether the source is on the edited sheet.
-    fn move_source(self, source: &mut SourceRef) -> bool {
+    fn move_source(self, plan: &mut Rc<PivotPlan>) -> bool {
         let SourceRef::Range {
             sheet,
-            rows,
-            columns,
-        } = source
+            mut rows,
+            mut columns,
+        } = plan.source
         else {
             return false;
         };
-        if *sheet != self.sheet {
+        if sheet != self.sheet {
             return false;
         }
 
         let (first, last) = match self.shift.axis() {
-            Axis::Row => rows,
-            Axis::Column => columns,
+            Axis::Row => (&mut rows.0, &mut rows.1),
+            Axis::Column => (&mut columns.0, &mut columns.1),
         };
-        if !carry_bounds(self.shift, first, last) {
-            *source = SourceRef::Invalid;
-        }
+        let is_left = carry_bounds(self.shift, first, last);
+        Rc::make_mut(plan).source = if is_left {
+            SourceRef::Range {
+                sheet,
+                rows,
+                columns,
+            }
+        } else {
+            SourceRef::Invalid
+        };
 
         true
     }

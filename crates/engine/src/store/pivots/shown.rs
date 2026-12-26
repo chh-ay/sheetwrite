@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use super::built_from::BuiltFrom;
+use super::built_from::{BuiltFrom, PivotPlan};
 use super::source::SourceRect;
-use super::{Pivot, PivotRegistry, SourceRef};
+use super::{Pivot, PivotRegistry};
 use crate::pivot::PivotLayout;
 use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
@@ -49,7 +49,7 @@ pub(super) fn note_pivot(
 
 pub(crate) struct PivotPlace {
     anchor: CellKey,
-    source: SourceRef,
+    plan: Rc<PivotPlan>,
 }
 
 #[cfg(test)]
@@ -68,12 +68,9 @@ impl Pivot {
             attempt,
             pending,
         } = self;
-        let super::SheetPivot {
-            id,
-            source: saved_source,
-            anchor,
-            definition: _, // no edit changes it: it comes from the sheet's owner
-        } = saved;
+        let super::SheetPivot { id, anchor, plan } = saved;
+        // No edit changes the definition: it comes from the sheet's owner.
+        let saved_source = &plan.source;
 
         let lines = layout
             .as_ref()
@@ -92,7 +89,7 @@ impl PivotRegistry {
         pivots
             .map(|pivot| PivotPlace {
                 anchor: pivot.saved.anchor,
-                source: pivot.saved.source.clone(),
+                plan: Rc::clone(&pivot.saved.plan),
             })
             .collect()
     }
@@ -100,9 +97,9 @@ impl PivotRegistry {
     pub(crate) fn restore_places(&mut self, places: Vec<PivotPlace>) {
         for (pivot, before) in self.pivots_mut().zip(places) {
             let saved = &mut pivot.saved;
-            if saved.anchor != before.anchor || saved.source != before.source {
+            if saved.anchor != before.anchor || !Rc::ptr_eq(&saved.plan, &before.plan) {
                 saved.anchor = before.anchor;
-                saved.source = before.source;
+                saved.plan = before.plan;
                 pivot.pending.rebuild = true;
                 pivot.pending.readmit = true;
             }

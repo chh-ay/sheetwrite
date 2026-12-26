@@ -245,7 +245,8 @@ impl CellStore {
         let intact = pivot.layout.as_ref().filter(|layout| {
             shown
                 && !pivot
-                    .saved
+                    .built_from
+                    .plan
                     .definition
                     .values
                     .iter()
@@ -260,7 +261,8 @@ impl CellStore {
             }
         }
 
-        let laid_out = match pivot_layout(self.model_rows(), cache, &pivot.saved.source) {
+        let source = &pivot.built_from.plan.source;
+        let laid_out = match pivot_layout(self.model_rows(), cache, source) {
             Ok(laid_out) => laid_out,
             Err(error) => return self.show_pivot_error(owner, pivot, error, None),
         };

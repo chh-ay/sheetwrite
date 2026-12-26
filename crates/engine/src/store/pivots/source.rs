@@ -173,7 +173,7 @@ impl CellStore {
             .pivots
             .as_deref()
             .and_then(|registry| registry.sheets.get(&sheet)?.get(index))
-            .and_then(|pivot| match &pivot.saved.source {
+            .and_then(|pivot| match &pivot.built_from.plan.source {
                 SourceRef::Model { fields, .. } => fields.get(field),
                 SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => None,
             });
@@ -192,11 +192,10 @@ pub(super) struct PivotSourceArea<'a> {
 impl<'a> OpenSource<'a> {
     pub(super) fn open(
         built_from: &'a BuiltFrom,
-        source: &'a SourceRef,
         rows: ModelRows<'a>,
     ) -> Result<Self, FormulaError> {
         let PivotSourceArea { rect, names } = built_from.area()?;
-        let model = match source {
+        let model = match &built_from.plan.source {
             SourceRef::Model { table, fields } => Some(ModelSource::build(rows, table, fields)?),
             SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => None,
         };

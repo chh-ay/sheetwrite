@@ -165,7 +165,7 @@ impl CellStore {
             .and_then(|registry| registry.sheets.get(&sheet)?.get(index))
             .and_then(|pivot| {
                 let rows = self.model_rows();
-                OpenSource::open(&pivot.built_from, &pivot.saved.source, rows).ok()
+                OpenSource::open(&pivot.built_from, rows).ok()
             })
             .map(|source| source_fields(&source));
         fields.map_or_else(
@@ -212,7 +212,7 @@ impl CellStore {
 
         // Measure slots are blank in the cache; their values are computed
         // here, as `update_pivot` computes them for placed output.
-        let measures = match &pivot.saved.source {
+        let measures = match &pivot.built_from.plan.source {
             SourceRef::Model { table, fields } => {
                 pivot_measure_cells(self.model_rows(), cache, layout, table, fields)
             }

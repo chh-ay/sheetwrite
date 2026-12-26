@@ -32,14 +32,14 @@ use rustc_hash::FxHashMap;
 use sheetwrite_document::ModelColumn;
 
 use self::answers::AnswersOnDemand;
-use self::built_from::BuiltFrom;
+use self::built_from::{BuiltFrom, PivotPlan};
 use self::changed_rows::Pending;
 use self::payload::decode_definitions;
 use self::settle::Footprint;
 use self::shown::PivotsBeforeEdit;
 use self::source::SourceRect;
 use crate::families::AwaitedModules;
-use crate::pivot::{PivotCache, PivotDefinition, PivotLayout};
+use crate::pivot::{PivotCache, PivotLayout};
 use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
 use crate::store::CellStore;
@@ -64,9 +64,8 @@ pub(super) enum SourceRef {
 #[derive(Clone, Debug, PartialEq)]
 struct SheetPivot {
     id: String,
-    source: SourceRef,
     anchor: CellKey,
-    definition: PivotDefinition,
+    plan: Rc<PivotPlan>,
 }
 
 pub(super) struct Pivot {
@@ -92,20 +91,14 @@ pub(super) struct Pivot {
 // The registry's `Vec<Pivot>` keeps spare slots, so every byte here is retained several times over.
 // Native test builds carry test-only fields.
 #[cfg(target_arch = "wasm32")]
-assert_size!(Pivot, 1124);
+assert_size!(Pivot, 816);
 
 impl Pivot {
-    fn refilters_to(&self, next: &SheetPivot) -> bool {
-        self.saved.source == next.source
-            && self.saved.anchor == next.anchor
-            && self.cache.is_some()
-            && self.saved.definition.same_but_row_filters(&next.definition)
-    }
-
     fn new(saved: SheetPivot) -> Self {
+        let built_from = Rc::new(BuiltFrom::nothing(Rc::clone(&saved.plan)));
         Self {
             saved,
-            built_from: Rc::new(BuiltFrom::nothing()),
+            built_from,
             awaited: AwaitedModules::default(),
             cache: None,
             answers: None,
@@ -190,11 +183,8 @@ impl CellStore {
                 .and_then(Option::take);
             match kept {
                 Some(pivot) if pivot.saved == definition => next.push(pivot),
-                // This is a slicer click: the cache moves only the rows the new filters add or
-                // drop.
-                Some(mut pivot) if pivot.refilters_to(&definition) => {
+                Some(mut pivot) if pivot.saved.anchor == definition.anchor => {
                     pivot.saved = definition;
-                    pivot.pending.refilter = true;
                     self.sheets[handle]
                         .formulas
                         .mark_cell_dirty(pivot.saved.anchor);

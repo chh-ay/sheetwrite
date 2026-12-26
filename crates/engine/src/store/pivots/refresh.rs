@@ -1,5 +1,7 @@
 //! Brings the cache of one pivot in step with its source.
 
+use std::rc::Rc;
+
 use super::answers::built_cache;
 use super::changed_rows::Pending;
 use super::source::{OpenSource, SourceRect};
@@ -17,19 +19,21 @@ pub(super) fn refresh_cache(
 ) -> Result<Changes, FormulaError> {
     let kept = pivot.cache.take();
     pivot.answers = None;
-    for value in &pivot.saved.definition.values {
+    let built_from = Rc::clone(&pivot.built_from);
+    let definition = &built_from.plan.definition;
+    for value in &definition.values {
         let missing = value.measure.as_ref();
         if missing.is_some_and(|id| rows.measure(id).is_none()) {
             return Err(FormulaError::Ref);
         }
     }
-    let mut source = match OpenSource::open(&pivot.built_from, &pivot.saved.source, rows) {
+    let mut source = match OpenSource::open(&built_from, rows) {
         Ok(source) => source,
         Err(error) => {
             pivot.source = None;
             // A failed model still reads its tables, so fixing a key or
             // a missing table must wake it.
-            pivot.related = matches!(pivot.saved.source, SourceRef::Model { .. })
+            pivot.related = matches!(built_from.plan.source, SourceRef::Model { .. })
                 .then(|| table_rects(rows).collect());
             return Err(error);
         }
@@ -39,8 +43,8 @@ pub(super) fn refresh_cache(
         .model
         .as_mut()
         .map(|model| std::mem::take(&mut model.dependencies));
-    let reads_measures =
-        (pivot.saved.definition.values.iter()).any(|value| value.measure.is_some());
+    let mut values = definition.values.iter();
+    let reads_measures = values.any(|value| value.measure.is_some());
     if let Some(related) = pivot.related.as_mut().filter(|_| reads_measures) {
         add_every_table(rows, related);
     }
@@ -54,7 +58,7 @@ pub(super) fn refresh_cache(
     let must_build = pivot.pending.rebuild || reads_calculated || pivot.source != Some(rect);
     let base_rows = usize_from_u32(rect.rows);
     pivot.source = Some(rect);
-    let (pending, definition) = (&mut pivot.pending, &pivot.saved.definition);
+    let pending = &mut pivot.pending;
     let updated = kept
         .filter(|_| !must_build)
         .ok_or(MustRebuild)

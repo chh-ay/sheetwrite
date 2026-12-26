@@ -11,23 +11,41 @@ use super::shown::note_pivot;
 use super::source::{PivotSourceArea, SourceRect};
 use super::{Pivot, SourceRef};
 use crate::eval::date::host_clock_year;
+use crate::pivot::PivotDefinition;
 use crate::store::model_rows::KeysSeen;
 use crate::store::CellStore;
 use crate::tables::TableColumn;
 use crate::types::FormulaError;
 
+/// What a pivot reads, and what it shows of that.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct PivotPlan {
+    pub(super) source: SourceRef,
+    pub(super) definition: PivotDefinition,
+}
+
+impl PivotPlan {
+    /// Whether the cache only has to add or drop the rows that other row filters keep, as after a
+    /// click on a slicer.
+    fn refilters_to(&self, next: &Self) -> bool {
+        self.source == next.source && self.definition.same_but_row_filters(&next.definition)
+    }
+}
+
 /// Everything besides cells that a build reads. A build gets this and the rows, never the store,
 /// so who reads something new names it here.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct BuiltFrom {
+    pub(super) plan: Rc<PivotPlan>,
     place: Result<SourcePlace, FormulaError>,
     /// All pivots of one calculation share it.
     model: Option<Rc<ModelInputs>>,
 }
 
 impl BuiltFrom {
-    pub(super) const fn nothing() -> Self {
+    pub(super) const fn nothing(plan: Rc<PivotPlan>) -> Self {
         Self {
+            plan,
             place: Err(FormulaError::Ref),
             model: None,
         }
@@ -39,7 +57,7 @@ impl BuiltFrom {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct SourcePlace {
     rect: SourceRect,
     /// Of a table.
@@ -104,10 +122,11 @@ impl CellStore {
         has_same_dates
     }
 
-    fn is_current(&self, pivot: &Pivot, model: &OnceCell<Rc<ModelInputs>>) -> bool {
+    /// Leaves out the plan.
+    fn reads_the_same(&self, pivot: &Pivot, model: &OnceCell<Rc<ModelInputs>>) -> bool {
         let built_from = &pivot.built_from;
         !pivot.awaited.has_a_loaded_one()
-            && built_from.area() == self.resolve_pivot_source(&pivot.saved.source)
+            && built_from.area() == self.resolve_pivot_source(&pivot.saved.plan.source)
             && built_from.model.as_ref().is_none_or(|built| {
                 self.is_same_model(built, model.get_or_init(|| self.model_inputs()))
             })
@@ -126,14 +145,29 @@ impl CellStore {
             own.map(move |(index, pivot)| ((owner, index), pivot))
         });
         for (key, pivot) in places {
-            if !pivot.pending.rebuild && self.is_current(pivot, &model) {
+            let plan = &pivot.saved.plan;
+            let built_plan = &pivot.built_from.plan;
+            let is_same_plan = Rc::ptr_eq(plan, built_plan) || plan == built_plan;
+            let can_stay = !pivot.pending.rebuild
+                && (is_same_plan || (pivot.cache.is_some() && built_plan.refilters_to(plan)))
+                && self.reads_the_same(pivot, &model);
+            if can_stay && is_same_plan {
                 continue;
             }
 
             let was_waiting = !pivot.pending.is_empty();
             note_pivot(registry.before_edit.as_mut(), key, pivot, was_waiting);
-            let area = self.resolve_pivot_source(&pivot.saved.source);
-            let reads_model = matches!(pivot.saved.source, SourceRef::Model { .. });
+            if can_stay {
+                pivot.pending.refilter = true;
+                pivot.built_from = Rc::new(BuiltFrom {
+                    plan: Rc::clone(&pivot.saved.plan),
+                    ..(*pivot.built_from).clone()
+                });
+                continue;
+            }
+
+            let area = self.resolve_pivot_source(&pivot.saved.plan.source);
+            let reads_model = matches!(pivot.saved.plan.source, SourceRef::Model { .. });
             let read_model = || {
                 let now = model.get_or_init(|| self.model_inputs());
                 self.date_columns(now);
@@ -141,6 +175,7 @@ impl CellStore {
             };
             pivot.pending.rebuild = true;
             pivot.built_from = Rc::new(BuiltFrom {
+                plan: Rc::clone(&pivot.saved.plan),
                 place: area.map(|found| SourcePlace {
                     rect: found.rect,
                     columns: found.names.map(Box::from),

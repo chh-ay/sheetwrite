@@ -42,15 +42,15 @@ impl CellStore {
     }
 
     fn built_answers(&self, pivot: &Pivot) -> Option<BuiltAnswers> {
-        let saved = &pivot.saved;
+        let plan = &pivot.built_from.plan;
         let rows = self.model_rows();
-        let mut source = OpenSource::open(&pivot.built_from, &saved.source, rows).ok()?;
+        let mut source = OpenSource::open(&pivot.built_from, rows).ok()?;
         if let Some(model) = source.model.as_mut() {
-            model.list_items(&saved.definition);
+            model.list_items(&plan.definition);
         }
 
-        let cache = built_cache(&saved.definition, &source, rows).ok()?;
-        let laid_out = pivot_layout(rows, &cache, &saved.source).ok()?;
+        let cache = built_cache(&plan.definition, &source, rows).ok()?;
+        let laid_out = pivot_layout(rows, &cache, &plan.source).ok()?;
         Some(BuiltAnswers {
             cache,
             layout: laid_out.layout,

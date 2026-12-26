@@ -1,11 +1,14 @@
 //! Each reader answers `None` for a malformed payload.
 
+use std::rc::Rc;
+
 use rustc_hash::FxHashSet;
 use sheetwrite_document::{
     CellText, ColumnId, FiniteNumber, ModelColumn, ObjectId, PivotLabel, PivotLabelFilter,
     PivotLabelRange,
 };
 
+use super::built_from::PivotPlan;
 use super::{SheetPivot, SourceRef};
 use crate::pivot::calc::CalculatedField;
 use crate::pivot::grouping::{DatePart, FieldGroup, GroupBounds, GroupRule, ItemGroup};
@@ -206,11 +209,10 @@ impl Payload<'_> {
             calculated,
             value_sorts,
         };
-        derived_fields_exist(&definition).then_some(SheetPivot {
+        derived_fields_exist(&definition).then(|| SheetPivot {
             id,
-            source,
             anchor,
-            definition,
+            plan: Rc::new(PivotPlan { source, definition }),
         })
     }
 }
