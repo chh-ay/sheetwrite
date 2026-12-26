@@ -274,7 +274,8 @@ pub(super) fn tab_problem(refusal: TabRefusal) -> Refusal {
     })
 }
 
-fn object_problem(refusal: &ObjectRefusal) -> Problem {
+/// Why the objects of the workbook don't allow a change.
+pub(super) fn object_problem(refusal: &ObjectRefusal) -> Problem {
     let object = refusal.object().map(|key| ProblemObject {
         object_type: key.object_type,
         id: key.id.clone(),
@@ -292,9 +293,7 @@ pub(super) fn no_order_problem(reason: NoOrder, place: A1Reference) -> Problem {
     match reason {
         NoOrder::MergedCells => {
             let message = "To sort these rows, all merged cells need to have the same size.";
-            Problem::new(ProblemCode::TearsMerge, message)
-                .with_hint("Unmerge them first.")
-                .at(place)
+            Problem::new(ProblemCode::SplitsMerge, message).at(place)
         }
         NoOrder::NotHere => not_possible_problem(EditAction::SortRows),
     }

@@ -10,11 +10,13 @@ use crate::cell_block::builder::{BlockError, BlockParts, CellBlockBuilder, CellS
 use crate::cell_block::{BlockCell, BlockSize, CellBlock, CellOffset};
 use crate::change::NoRoom;
 use crate::edits::allowed_change::{
-    AllowedChange, ClearableCells, JudgedCells, OpenCells, RestylableCells, WritableCells,
+    AllowedChange, AskedCells, ClearableCells, JudgedCells, OpenCells, RestylableCells,
+    WritableCells,
 };
 use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
 use crate::edits::edit::{ClearedPart, ClearedParts, Edit, EditAction};
+use crate::edits::object_plan::ObjectPlace;
 use crate::edits::plan::moves::LinesEdit;
 use crate::edits::problems::{
     change_problem, fixed_problem, no_room_problem, no_typing_problem, not_loaded_problem,
@@ -189,8 +191,19 @@ impl Planner<'_> {
         if clears(ClearedPart::Styles) {
             is_all_there &= self.add_style(address, None)?;
         }
-        if parts.is_none() || clears(ClearedPart::Content) {
+        let clears_content = parts.is_none() || clears(ClearedPart::Content);
+        if clears_content {
             is_all_there &= self.add_clear(address)?;
+        }
+        // The content takes them along.
+        if clears(ClearedPart::Links) && !clears_content {
+            is_all_there &= !self.clear_objects(address, ObjectType::Link)?;
+        }
+        if clears(ClearedPart::Notes) {
+            is_all_there &= !self.clear_notes(address)?;
+        }
+        if clears(ClearedPart::ValidationRules) {
+            is_all_there &= !self.clear_objects(address, ObjectType::ValidationRule)?;
         }
 
         self.report_unchanged(address, is_all_there);
@@ -244,6 +257,10 @@ impl Planner<'_> {
             }
         }
 
+        // As in Excel: a link goes with the content, and its look stays.
+        let open: Vec<_> = pieces.iter().map(AskedCells::Content).collect();
+        is_all_there &= !self.take_cells(&open, ObjectType::Link, |_| false)?;
+
         let clearable = ClearableCells::ask(pieces, self.workbook)
             .map_err(|cells| Box::new(fixed_problem(cells, &sheet)))?;
         for cells in clearable {
@@ -251,6 +268,34 @@ impl Planner<'_> {
         }
 
         Ok(is_all_there)
+    }
+
+    /// Returns whether there was one.
+    fn clear_notes(&mut self, address: &A1Reference) -> Result<bool, Refusal> {
+        let sheet = sheet_of(self.workbook, address)?;
+        let place = ObjectPlace::on_sheet(sheet.clone());
+
+        Ok(self.remove_notes(&sheet, &place, address.areas()))
+    }
+
+    /// Returns whether one was on these cells.
+    fn clear_objects(
+        &mut self,
+        address: &A1Reference,
+        object_type: ObjectType,
+    ) -> Result<bool, Refusal> {
+        let sheet = sheet_of(self.workbook, address)?;
+        let mut pieces = Vec::new();
+        for &area in address.areas() {
+            let target = Target {
+                sheet: &sheet,
+                area: without_unused_lines(area, sheet.cells),
+            };
+            pieces.extend(self.ask_locks(&target).open());
+        }
+
+        let open: Vec<_> = pieces.iter().map(AskedCells::Content).collect();
+        self.take_cells(&open, object_type, |_| false)
     }
 
     pub(super) fn report_unchanged(&mut self, address: &A1Reference, is_all_there: bool) {
@@ -329,7 +374,7 @@ impl Planner<'_> {
         };
 
         let reference = target.reference(styles.area());
-        let restyled = allowed(writable.restyle_as_typed(styles), &reference)?;
+        let restyled = allowed(writable.restyle_along(styles), &reference)?;
         self.list.changes.push(restyled);
         if is_text_there {
             self.list.written_cells.push(reference);
@@ -387,6 +432,10 @@ impl Planner<'_> {
         self.refuse(problems);
         let mut is_all_there =
             matches!(pieces.as_slice(), [whole] if whole.cells().area == target.area);
+        if is_clear {
+            let open: Vec<_> = pieces.iter().map(AskedCells::Format).collect();
+            is_all_there &= !self.take_cells(&open, ObjectType::ConditionalFormat, |_| false)?;
+        }
 
         for open in pieces {
             self.check_loaded(target, open.cells())?;

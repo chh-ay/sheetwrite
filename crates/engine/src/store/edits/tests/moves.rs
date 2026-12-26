@@ -213,7 +213,7 @@ fn rows_are_sorted_with_all_their_cells_and_hidden_rows_stay() {
     let (records, whole) = (sort("Data!A1:C4", ""), sort("Data!A1:C5", ""));
     assert_eq!(apply(&mut merged, &records).0.status, EditStatus::Changed);
     assert_eq!(rows(&merged), "3 4 1 2 5");
-    let refused = [(ProblemCode::TearsMerge, "Data!A1:C5".to_owned())];
+    let refused = [(ProblemCode::SplitsMerge, "Data!A1:C5".to_owned())];
     assert_eq!(codes(&apply(&mut merged, &whole).0), refused);
 }
 
@@ -369,7 +369,7 @@ fn moves_that_cannot_be_made_say_why_and_change_nothing() {
         ),
         (
             r#"{"action":"insertCells","target":"Data!C5","shift":"right"}"#,
-            ProblemCode::TearsMerge,
+            ProblemCode::SplitsMerge,
         ),
         (
             r#"{"action":"deleteCells","target":"Data!2:3,3:4"}"#,
@@ -389,7 +389,7 @@ fn moves_that_cannot_be_made_say_why_and_change_nothing() {
         ),
         (
             r#"{"action":"moveCells","source":"Data!C5:D5","startCell":"Data!A9"}"#,
-            ProblemCode::TearsMerge,
+            ProblemCode::SplitsMerge,
         ),
     ] {
         let mut store = numbered();

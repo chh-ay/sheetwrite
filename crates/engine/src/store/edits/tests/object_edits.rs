@@ -2,7 +2,7 @@
 
 use sheetwrite_document::{EditStatus, ProblemCode};
 
-use super::{apply, check, codes, put, store, write};
+use super::{apply, check, clear, codes, put, store, write};
 use crate::store::CellStore;
 
 const NOTE: &str = r#"{"id":"o1","cell":"B2","text":"Old"}"#;
@@ -146,6 +146,8 @@ struct RecordedMerge {
 const LINK: &str = r#"{"id":"l","areas":["C3"],"target":{"web":"https://example.com/"}}"#;
 const LINK_IN_CORNER: &str =
     r#"[{"id":"l","areas":["B2"],"target":{"web":"https://example.com/"}}]"#;
+const NOTE_LEFT: &str = r#"[{"id":"o1","cell":"B2","text":"Old"}]"#;
+const LINK_ON_ALL: &str = r#"{"id":"l","areas":["B2:D4"],"target":{"web":"https://example.com/"}}"#;
 const NOTE_IN_C3: &str = r#"{"id":"o","cell":"C3","text":"Mine"}"#;
 
 /// Recorded in Excel 16.0 build 20625.
@@ -198,6 +200,30 @@ const RECORDED_MERGES: &[RecordedMerge] = &[
             ("Data!B2:C3", "[[1,null],[null,null]]"),
             ("Data!E9", r#"{"formula":"=C3*10"}"#),
         ],
+        left_objects: [("link", "[]"), ("note", "[]")],
+    },
+    RecordedMerge {
+        cells: &[("Data!C3", "5")],
+        objects: &[("note", NOTE)],
+        target: "Data!B2:D4",
+        merged: "B2:D4",
+        left: &[("Data!B2:C3", "[[null,null],[null,null]]")],
+        left_objects: [("link", "[]"), ("note", NOTE_LEFT)],
+    },
+    RecordedMerge {
+        cells: &[("Data!C3", "5")],
+        objects: &[("note", NOTE_IN_C3)],
+        target: "Data!B2:D4",
+        merged: "B2:D4",
+        left: &[("Data!B2:C3", "[[5,null],[null,null]]")],
+        left_objects: [("link", "[]"), ("note", "[]")],
+    },
+    RecordedMerge {
+        cells: &[("Data!B2", r#""stays""#)],
+        objects: &[("link", LINK_ON_ALL)],
+        target: "Data!B2:D4",
+        merged: "B2:D4",
+        left: &[("Data!B2", r#""stays""#)],
         left_objects: [("link", "[]"), ("note", "[]")],
     },
 ];
@@ -315,4 +341,122 @@ fn an_edit_also_announces_the_marks_of_its_spills() {
     for (key, _) in announced {
         assert!(marks.contains(key.id.as_str()), "{key:?} in {marks}");
     }
+}
+
+/// On B2:B10, or on B4 alone.
+const OBJECTS_ON_B4: [(&str, &str); 4] = [
+    (
+        "validationRule",
+        r#"{"id":"v","areas":["B2:B10"],"condition":{"formula":"=$A2>1"},"alert":{"style":"stop"}}"#,
+    ),
+    (
+        "conditionalFormat",
+        r#"{"id":"c","areas":["B2:B10"],"priority":1,"condition":{"formula":"=$A2>1"},"style":{}}"#,
+    ),
+    ("note", r#"{"id":"o","cell":"B4","text":"Old"}"#),
+    (
+        "link",
+        r#"{"id":"l","areas":["B4"],"target":{"web":"https://example.com/"}}"#,
+    ),
+];
+
+fn clear_parts(target: &str, parts: &str) -> String {
+    format!(r#"[{{"action":"clearCells","target":"{target}","parts":[{parts}]}}]"#)
+}
+
+/// Recorded in Excel 16.0 build 20625. What each object is on afterwards, `""` when it is gone.
+#[test]
+fn clearing_takes_from_objects_what_excel_takes() {
+    const WHOLE: &str = r#""areas":["B2:B10"]"#;
+    const WITHOUT_B4: &str = r#""areas":["B2:B3","B5:B10"]"#;
+    const NOTE_THERE: &str = r#""cell":"B4""#;
+    const LINK_THERE: &str = r#""areas":["B4"]"#;
+
+    let all = r#""content","styles","notes","links","validationRules""#;
+    for (edits, expected) in [
+        (clear("Data!B4"), [WHOLE, WHOLE, NOTE_THERE, ""]),
+        (
+            clear_parts("Data!B4", r#""styles""#),
+            [WHOLE, WITHOUT_B4, NOTE_THERE, LINK_THERE],
+        ),
+        (
+            clear_parts("Data!B4", r#""notes""#),
+            [WHOLE, WHOLE, "", LINK_THERE],
+        ),
+        (
+            clear_parts("Data!B4", r#""links""#),
+            [WHOLE, WHOLE, NOTE_THERE, ""],
+        ),
+        (
+            clear_parts("Data!B4", all),
+            [WITHOUT_B4, WITHOUT_B4, "", ""],
+        ),
+        (merge("Data!B3:B4"), [WITHOUT_B4, WITHOUT_B4, "", ""]),
+    ] {
+        let mut store = store();
+        put(&mut store, &OBJECTS_ON_B4);
+
+        let (result, _) = apply(&mut store, &edits);
+
+        assert_eq!(codes(&result), [], "{edits}");
+        for ((object_type, _), place) in OBJECTS_ON_B4.iter().zip(expected) {
+            let left = store.sheet_objects(0, object_type).unwrap();
+            assert!(left.contains(place), "{edits}: {left}");
+            assert_eq!(left == "[]", place.is_empty(), "{edits}: {left}");
+        }
+
+        let (again, _) = apply(&mut store, &edits);
+        assert_eq!(again.status, EditStatus::Unchanged, "{edits}");
+    }
+}
+
+/// Recorded in Excel 16.0 build 20625. The formula is written for the first cell that is left.
+#[test]
+fn a_second_validation_rule_takes_its_cells_from_the_first() {
+    for (areas, left, formula) in [
+        (r#"["B4:B5"]"#, r#"["B2:B3","B6:B10"]"#, "=$A2>1"),
+        (r#"["B2:B5"]"#, r#"["B6:B10"]"#, "=$A6>1"),
+    ] {
+        let mut store = store();
+        put(&mut store, &OBJECTS_ON_B4);
+        let second = format!(
+            r#"{{"areas":{areas},"condition":{{"formula":"=TRUE"}},"alert":{{"style":"stop"}}}}"#
+        );
+
+        let (result, _) = apply(&mut store, &add_object("validationRule", &second));
+
+        assert_eq!(codes(&result), []);
+        let rules = store.sheet_objects(0, "validationRule").unwrap();
+        let first = format!(r#"{{"id":"v","areas":{left},"condition":{{"formula":"{formula}"}}"#);
+        assert!(rules.contains(&first), "{rules}");
+        assert_eq!(rules.matches("areas").count(), 2, "{rules}");
+
+        let formats = store.sheet_objects(0, "conditionalFormat").unwrap();
+        assert!(formats.contains(r#""areas":["B2:B10"]"#), "{formats}");
+    }
+}
+
+/// B9 stays as it is, so its lock has nothing to say.
+#[test]
+fn a_locked_cell_of_the_first_rule_doesnt_stop_a_second_one_beside_it() {
+    let mut store = store();
+    put(&mut store, &OBJECTS_ON_B4);
+    put(
+        &mut store,
+        &[(
+            "protectedRange",
+            r#"{"id":"r","areas":["B9"],"permission":"finance"}"#,
+        )],
+    );
+    let rule = |areas: &str| {
+        let object = format!(
+            r#"{{"areas":["{areas}"],"condition":{{"formula":"=TRUE"}},"alert":{{"style":"stop"}}}}"#
+        );
+        add_object("validationRule", &object)
+    };
+
+    let (beside, _) = apply(&mut store, &rule("B4:B5"));
+    assert_eq!(codes(&beside), []);
+    let (onto, _) = apply(&mut store, &rule("B8:B9"));
+    assert_eq!(onto.status, EditStatus::Refused);
 }

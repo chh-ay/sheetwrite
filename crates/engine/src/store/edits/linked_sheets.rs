@@ -30,10 +30,10 @@ struct SheetsToFollow {
     /// With their new names.
     renamed: Vec<(SheetHandle, NamedSheet)>,
     added: Vec<(NamedSheet, SheetData)>,
-    /// The key of each workbook that has another name now, with that name.
-    new_books: FxHashMap<String, String>,
     /// Formulas with their new texts.
     respelled: Vec<(AbsCellKey, String)>,
+    /// The key of each workbook that has another name now, with that name.
+    new_books: FxHashMap<String, String>,
     /// Of the linked workbooks, as formulas use them: before, and now with their formulas.
     old_names: Vec<String>,
     new_names: Vec<(String, String)>,

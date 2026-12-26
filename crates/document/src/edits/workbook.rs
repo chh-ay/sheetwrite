@@ -286,8 +286,8 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// in the cell. Cells that aren't loaded count as blank.
     fn first_content(&self, area: &SheetArea) -> Option<CellPos>;
 
-    /// Without [`Self::first_content`], and without a note, a link or a merge that has all its
-    /// cells there.
+    /// Neither content of a cell, nor a note, a link or a merge that has all its cells
+    /// there.
     fn has_nothing(&self, area: &SheetArea) -> bool;
 
     /// The rows in the order of the keys, without a header.

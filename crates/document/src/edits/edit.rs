@@ -44,36 +44,22 @@ choice! {
 choice! {
     ClearedPart {
         Content = "content",
+        /// Conditional formats too.
         Styles = "styles",
+        Notes = "notes",
+        Links = "links",
+        ValidationRules = "validationRules",
     }
 }
 
 checked_list! {
-    ClearedParts of ClearedPart, up to 2
+    ClearedParts of ClearedPart, up to 5
 }
 
 impl ClearedParts {
     pub(super) fn has(&self, part: ClearedPart) -> bool {
         self.0.contains(&part)
     }
-}
-
-/// An object that is new or changes. Without a sheet, it belongs to the workbook.
-#[derive(Clone, Debug)]
-pub struct GivenObject {
-    pub(super) sheet_name: Option<String>,
-    pub(super) object_type: ObjectType,
-    /// `None` makes a new object.
-    pub(super) id: Option<ObjectId>,
-    /// A JSON object: all fields of a new object, or only those that change.
-    pub(super) fields: Box<str>,
-}
-
-#[derive(Clone, Debug)]
-pub struct NamedObject {
-    pub(super) sheet_name: Option<String>,
-    pub(super) object_type: ObjectType,
-    pub(super) id: ObjectId,
 }
 
 choice! {
@@ -101,6 +87,24 @@ choice! {
     }
 }
 
+/// An object that is new or changes. Without a sheet, it belongs to the workbook.
+#[derive(Clone, Debug)]
+pub struct GivenObject {
+    pub(super) sheet_name: Option<String>,
+    pub(super) object_type: ObjectType,
+    /// `None` makes a new object.
+    pub(super) id: Option<ObjectId>,
+    /// A JSON object: all fields of a new object, or only those that change.
+    pub(super) fields: Box<str>,
+}
+
+#[derive(Clone, Debug)]
+pub struct NamedObject {
+    pub(super) sheet_name: Option<String>,
+    pub(super) object_type: ObjectType,
+    pub(super) id: ObjectId,
+}
+
 #[derive(Clone, Debug)]
 pub enum Edit {
     /// A target of one cell is the first cell of a block.
@@ -121,7 +125,7 @@ pub enum Edit {
     },
     ClearCells {
         target: A1Reference,
-        /// Only the content without it, as Excel's Delete key does.
+        /// Only the content without it, as Excel's Delete key does. Links go with it.
         parts: Option<ClearedParts>,
     },
     /// The target is whole rows.

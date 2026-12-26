@@ -123,7 +123,7 @@ impl Planner<'_> {
         let allowed = AllowedChange::linked_values(&after, changes);
 
         let whole = DocumentObject::from(OnDemandObject::LinkedWorkbook(Box::new(after)));
-        let between = ObjectPatch::between(place.scope().clone(), &before, whole.into());
+        let between = ObjectPatch::between(ObjectScope::Workbook, &before, whole.into());
         if let Some(patch) = between.filter(|changed| !changed.is_empty()) {
             self.keep_object(&place, EditedObject::Changed { before, patch });
         }

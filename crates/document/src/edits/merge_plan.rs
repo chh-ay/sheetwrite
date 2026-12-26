@@ -3,19 +3,17 @@
 use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
-use crate::areas::Areas;
-use crate::edits::allowed_change::{EditedObject, RestylableCells, WritableCells};
+use crate::edits::allowed_change::{AskedCells, EditedObject, WritableCells};
 use crate::edits::edit::EditAction;
 use crate::edits::object_plan::ObjectPlace;
 use crate::edits::plan::{allowed, not_possible, Planner};
 use crate::edits::target::{sheet_of, Refusal, Target};
 use crate::edits::workbook::EditedSheet;
 use crate::ids::SheetId;
-use crate::link::Link;
 use crate::merge::{Merge, MergeArea};
-use crate::object::patch::ObjectPatch;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
+use crate::objects::for_each_area;
 use crate::problem::{Problem, ProblemCode};
 
 impl Planner<'_> {
@@ -80,14 +78,6 @@ impl Planner<'_> {
             return Ok(());
         }
 
-        // The covered cells lose their formats.
-        let given = &self.options.permissions;
-        let (formats, problems) = RestylableCells::ask(&target, self.workbook, given, false);
-        self.refuse(problems);
-        let Some(formatted) = formats.iter().find(|cells| cells.cells().area == area) else {
-            return Ok(());
-        };
-
         let place = ObjectPlace::on_sheet(sheet.clone());
         for cells in self.writable(&target, open)? {
             self.check_loaded(&target, cells.open().cells())?;
@@ -97,7 +87,7 @@ impl Planner<'_> {
                     EditedObject::Removed(DocumentObject::Merge(old.clone())),
                 );
             }
-            self.leave_one_cell(&target, &place, merged, (&cells, formatted))?;
+            self.leave_one_cell(&target, &place, merged, &cells)?;
         }
 
         let id = self.workbook.new_object_id();
@@ -113,26 +103,61 @@ impl Planner<'_> {
         target: &Target<'_>,
         place: &ObjectPlace,
         merged: MergeArea,
-        (cells, formatted): (&WritableCells, &RestylableCells),
+        cells: &WritableCells,
     ) -> Result<(), Refusal> {
         let corner = merged.first();
+        let sheet_id = &target.sheet.sheet_id;
+        let at_corner = Area::new(corner, corner);
+        // Recorded in Excel: a note in the corner counts as content, so nothing moves there.
+        let corner_notes = self
+            .workbook
+            .objects_on(sheet_id, ObjectType::Note, &[at_corner]);
         let first_content = self.workbook.first_content(cells.open().cells());
-        let kept = first_content.unwrap_or(corner);
+        let kept = if corner_notes.is_empty() {
+            first_content.unwrap_or(corner)
+        } else {
+            corner
+        };
         let reference = target.reference(merged.area());
         let covered = merged
             .area()
             .without_all(&[corner, kept].map(|at| Area::new(at, at)));
 
-        self.remove_notes_and_links(target, place, &covered)?;
+        let parts = covered
+            .iter()
+            .map(|&area| allowed(cells.part(area), &reference))
+            .collect::<Result<Vec<_>, _>>()?;
+
+        // A note never moves along.
+        self.remove_notes(target.sheet, place, &merged.area().without(at_corner));
+        let open: Vec<_> = parts
+            .iter()
+            .map(|part| AskedCells::Content(part.open()))
+            .collect();
+        for object_type in [ObjectType::ValidationRule, ObjectType::ConditionalFormat] {
+            self.take_cells(&open, object_type, |_| false)?;
+        }
+        // One that is on other cells of the merge too leaves the corner as well.
+        self.take_cells(
+            &[AskedCells::Content(cells.open())],
+            ObjectType::Link,
+            |link| {
+                let mut is_covered = false;
+                for_each_area(link, &mut |own| {
+                    is_covered |= covered.iter().any(|area| area.intersects(own));
+                });
+                !is_covered
+            },
+        )?;
+
         let mut is_written = false;
-        for &area in &covered {
-            let part = allowed(cells.part(area), &reference)?;
+        for part in parts {
             let styles = self
                 .workbook
                 .styles_after(part.open().cells(), None)
                 .ok_or_else(|| not_possible(EditAction::MergeCells))?;
             if !styles.changes_nothing() {
-                let plain = allowed(formatted.restyle(styles), &reference)?;
+                let plain = allowed(part.restyle_along(styles), &reference)?;
                 self.list.changes.push(plain);
                 is_written = true;
             }
@@ -153,46 +178,22 @@ impl Planner<'_> {
         Ok(())
     }
 
-    fn remove_notes_and_links(
+    /// Returns whether there was one.
+    pub(super) fn remove_notes(
         &mut self,
-        target: &Target<'_>,
+        sheet: &EditedSheet,
         place: &ObjectPlace,
-        covered: &[Area],
-    ) -> Result<(), Refusal> {
-        let sheet_id = &target.sheet.sheet_id;
-        for note in self
+        cells: &[Area],
+    ) -> bool {
+        let notes = self
             .workbook
-            .objects_on(sheet_id, ObjectType::Note, covered)
-        {
+            .objects_on(&sheet.sheet_id, ObjectType::Note, cells);
+        let has_notes = !notes.is_empty();
+        for note in notes {
             self.keep_object(place, EditedObject::Removed(note));
         }
 
-        let links = self
-            .workbook
-            .objects_on(sheet_id, ObjectType::Link, covered);
-        for link in links.into_iter().filter_map(link) {
-            let own = link.areas.as_slice().iter();
-            let left: Vec<_> = own.flat_map(|area| area.without_all(covered)).collect();
-            let before = DocumentObject::Link(link.clone());
-            if left.is_empty() {
-                self.keep_object(place, EditedObject::Removed(before));
-                continue;
-            }
-
-            let areas = Areas::new(left).ok_or_else(|| {
-                let message = "A link would be on too many separate areas.";
-                Box::new(
-                    Problem::new(ProblemCode::NoRoom, message).at(target.reference(target.area)),
-                )
-            })?;
-            let after = DocumentObject::Link(link.with_areas(areas));
-            if let Some(patch) = ObjectPatch::between(place.scope().clone(), &before, after.into())
-            {
-                self.keep_object(place, EditedObject::Changed { before, patch });
-            }
-        }
-
-        Ok(())
+        has_notes
     }
 }
 
@@ -204,14 +205,6 @@ struct GrownArea {
 
 fn merge(object: DocumentObject) -> Option<Merge> {
     if let DocumentObject::Merge(own) = object {
-        Some(own)
-    } else {
-        None
-    }
-}
-
-fn link(object: DocumentObject) -> Option<Link> {
-    if let DocumentObject::Link(own) = object {
         Some(own)
     } else {
         None

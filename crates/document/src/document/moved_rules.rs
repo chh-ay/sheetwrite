@@ -3,6 +3,7 @@
 use sheetwrite_base::{Area, CellPos};
 
 use super::moved_formulas::rule_written_for;
+use super::without_cells::{without_cells, WithoutCells};
 use super::Document;
 use crate::areas::Areas;
 use crate::formula::FormulaReferences;
@@ -54,11 +55,13 @@ impl Document {
         formulas: &dyn FormulaReferences,
     ) -> Result<(), ObjectRefusal> {
         let rule = self.object_after(changes, &key);
-        let after = rule.map_or(Ok(None), |before| {
-            without_cells(before, taken, &key, formulas)
+        let after = rule.map_or(Ok(WithoutCells::Same), |before| {
+            without_cells(before, taken.as_slice(), &key, formulas)
         })?;
-        if let Some(rest) = after {
-            changes.insert(key, rest.on_own_cells.map(SharedObject::from));
+        match after {
+            WithoutCells::Same => {}
+            WithoutCells::Smaller(rest) => changes.insert(key, Some(SharedObject::from(rest))),
+            WithoutCells::Gone => changes.insert(key, None),
         }
 
         Ok(())
@@ -169,41 +172,6 @@ impl Document {
 
         keys
     }
-}
-
-struct WithoutCells {
-    /// `None` when all its cells were taken.
-    on_own_cells: Option<DocumentObject>,
-}
-
-/// `None` when the rule has none of the cells.
-fn without_cells(
-    rule: &DocumentObject,
-    taken: &Areas,
-    key: &ObjectKey,
-    formulas: &dyn FormulaReferences,
-) -> Result<Option<WithoutCells>, ObjectRefusal> {
-    let Some(areas) = rule.rule_areas().filter(|own| own.meet(taken)) else {
-        return Ok(None);
-    };
-
-    let mut cells = taken.as_slice().iter();
-    let left = cells.try_fold(areas.clone(), |rest, taken_area| {
-        rest.replaced(|area| area.without(*taken_area))
-    });
-
-    let on_own_cells = match left {
-        None => None,
-        Some(rest) if rest.are_too_many() => {
-            return Err(ObjectRefusal::TooManyAreas(key.clone()));
-        }
-        Some(rest) => {
-            let written = rule_written_for(rule, rest, formulas);
-            Some(written.ok_or_else(|| ObjectRefusal::FormulaTooLong(key.clone()))?)
-        }
-    };
-
-    Ok(Some(WithoutCells { on_own_cells }))
 }
 
 /// The same text for two rules that differ only in id and cells: both are

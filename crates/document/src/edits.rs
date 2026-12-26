@@ -15,6 +15,7 @@ mod problems;
 pub(crate) mod result;
 mod settings_plan;
 mod sheet_plan;
+mod taken_cells;
 mod target;
 mod validation;
 mod value_problems;

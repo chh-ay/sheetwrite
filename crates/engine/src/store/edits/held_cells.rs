@@ -92,8 +92,7 @@ impl CellStore {
             .filter_map(DocumentObject::only_place);
         let mut linked = on_cells(ObjectType::Link).into_iter().filter_map(link);
 
-        self.sheet_data(area).is_some()
-            && self.first_cell_not_loaded(area).is_none()
+        self.first_cell_not_loaded(area).is_none()
             && self.first_content(area).is_none()
             && on_cells(ObjectType::SparklineGroup).is_empty()
             && !placed.any(is_there)

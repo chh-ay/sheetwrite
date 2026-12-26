@@ -8,10 +8,10 @@ use sheetwrite_document::{
     book_key, AllowedChange, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, DocumentObject,
     EditableWorkbook, EditedSheet, EditedWorkbook, FinishedEdit, Formula, FormulaReference,
     FormulaReferences, FrozenPanes, LinkReaders, LinkedWorkbook, LockState, NameInLink, NewIds,
-    NoOrder, NoTyping, ObjectId, ObjectKey, ObjectScope, ObjectType, OnDemandObject, Permissions,
-    ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue,
-    SettingsChange, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, Tabs,
-    TriedCell, TypedCells, UndoList, ValidationRule,
+    NoOrder, NoTyping, ObjectId, ObjectKey, ObjectScope, ObjectType, Permissions, ProtectedRange,
+    ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SettingsChange, SheetArea,
+    SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, Tabs, TriedCell, TypedCells,
+    UndoList,
 };
 
 use crate::calc::{is_external_sheet, parse};
@@ -451,14 +451,6 @@ const fn protected_range(object: &DocumentObject) -> Option<&ProtectedRange> {
 const fn table(object: &DocumentObject) -> Option<&Table> {
     if let DocumentObject::Table(table) = object {
         Some(table)
-    } else {
-        None
-    }
-}
-
-fn validation_rule(object: &DocumentObject) -> Option<&ValidationRule> {
-    if let OnDemandObject::ValidationRule(rule) = object.on_demand()? {
-        Some(rule)
     } else {
         None
     }
