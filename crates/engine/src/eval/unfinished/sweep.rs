@@ -88,17 +88,11 @@ impl UnfinishedFormulas {
 
         let mut joining = self.take_started_from(place + 1);
         joining.extend(self.open_loop.drain());
-        let earlier = std::mem::take(&mut self.joining);
-        let others = earlier
-            .iter()
-            .filter(|&&id| self.sweep_of(id) != Some(place));
-        joining.extend(others);
-        joining.retain(|&joined| self.sweep_of(joined) != Some(place));
-        self.joining = earlier;
-        self.joining.retain(|id| !joining.contains(id));
-        for &joined in &joining {
-            *self.swept.get_or_insert(joined, None) = Some(place);
-        }
+        // A member that runs above its sweep is in it already.
+        joining.retain(|&joined| {
+            let mark = self.swept.get_or_insert(joined, None);
+            mark.replace(place) != Some(place)
+        });
         if let Some(sweep) = &mut self.stack[place].sweep {
             match &mut sweep.through_spill {
                 Some(loop_) => loop_.joined.extend(joining),
@@ -113,11 +107,10 @@ impl UnfinishedFormulas {
     fn open_loop_from(&mut self, place: usize) {
         let formulas = self.take_started_from(place);
         self.open_loop.extend(formulas);
-        self.open_loop.extend(self.joining.drain(..));
     }
 
-    /// The formulas that have started from `place` on, and the members of the sweeps
-    /// there. These sweeps are over.
+    /// The formulas that have started from `place` on, and those in the sweeps there.
+    /// These sweeps are over.
     fn take_started_from(&mut self, place: usize) -> Vec<FormulaId> {
         let mut found = Vec::new();
         for entry in &mut self.stack[place..] {
@@ -125,13 +118,27 @@ impl UnfinishedFormulas {
                 Some(sweep) if !sweep.is_over => {
                     sweep.is_over = true;
                     found.extend(sweep.members.iter().copied());
+                    found.extend(sweep.joined());
                 }
                 Some(_) => {}
                 None if entry.is_started => found.push(entry.id),
                 None => {}
             }
         }
-        self.leave(&found);
+
+        let is_below = |mark: Option<usize>| mark.is_some_and(|sweep| sweep < place);
+        let joining = std::mem::take(&mut self.joining);
+        for id in joining {
+            if is_below(self.sweep_of(id)) {
+                self.joining.push(id);
+            } else {
+                found.push(id);
+            }
+        }
+        for &id in &found {
+            let mark = self.swept.get_or_insert(id, None);
+            *mark = mark.filter(|&sweep| sweep < place);
+        }
         found
     }
 
