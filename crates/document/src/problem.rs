@@ -84,6 +84,8 @@ choice! {
         PivotsReadDifferentSources = "pivots-read-different-sources",
         OverlapsDashboardItem = "overlaps-dashboard-item",
         ImageNotFound = "image-not-found",
+        ContentNotFound = "content-not-found",
+        KeptPartIsDamaged = "kept-part-is-damaged",
         /// Text with formatting of its own inside the cell; only the text is kept.
         RichText = "rich-text",
         /// A reading aid over the text, as Japanese workbooks have.
@@ -217,7 +219,9 @@ impl ProblemCode {
             | Self::PivotHasProblem
             | Self::PivotsReadDifferentSources
             | Self::OverlapsDashboardItem
-            | Self::ImageNotFound => ProblemSeverity::Error,
+            | Self::ImageNotFound
+            | Self::ContentNotFound
+            | Self::KeptPartIsDamaged => ProblemSeverity::Error,
             Self::CircularReference
             | Self::SavedResultDiffers
             | Self::NotChecked
@@ -362,6 +366,8 @@ impl ProblemCode {
             Self::PivotsReadDifferentSources => "Choose pivot tables with one source.",
             Self::OverlapsDashboardItem => "Choose a free place.",
             Self::ImageNotFound => "Add the image first.",
+            Self::ContentNotFound => "Add the bytes first.",
+            Self::KeptPartIsDamaged => "Open the original file again.",
             Self::RichText | Self::PhoneticText => "Keep the original file if you need it.",
             Self::DateText => "Type the date again.",
             Self::UnknownErrorValue => "Check the cell in Excel.",

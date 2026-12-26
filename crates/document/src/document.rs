@@ -14,10 +14,11 @@ use std::collections::BTreeSet;
 use moved_formulas::with_new_formulas;
 use on_demand_move::follow_family;
 
+use crate::contents::{ContentId, ContentRefusal, Contents, SharedBytes};
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::ObjectScope;
 use crate::ids::SheetId;
-use crate::images::{Image, ImageId, ImageRefusal, Images};
+use crate::images::{ImageRefusal, Images, NewImage};
 use crate::moved_cells::{
     AfterMove, LineEdit, MadeBy, MoveRefusal, MovedCells, WithoutMissingSheets,
 };
@@ -50,6 +51,7 @@ pub struct Document {
     settings: Vec<(SheetId, SheetSettings)>,
     objects: Objects,
     images: Images,
+    contents: Contents,
 }
 
 /// Changes that belong together: the tabs change first, then the settings of
@@ -181,23 +183,39 @@ impl Document {
         &self.images
     }
 
-    /// Not a change: there is nothing to undo, and nobody sees the image before
-    /// a picture shows it.
-    pub fn add_image(&mut self, id: ImageId, image: Image) -> Result<(), ImageRefusal> {
-        self.images.add(id, image)
+    #[must_use]
+    pub const fn contents(&self) -> &Contents {
+        &self.contents
     }
 
-    /// For saving. `is_named_by_undo` says which images an undo or a redo can
+    /// Not a change: there is nothing to undo, and nobody sees the image before
+    /// a picture shows it.
+    pub fn add_image(&mut self, id: ContentId, image: NewImage) -> Result<(), ImageRefusal> {
+        self.images.add(&mut self.contents, id, image)
+    }
+
+    /// Not a change, as with an image: a kept part names the bytes later.
+    pub fn add_content(&mut self, bytes: SharedBytes) -> Result<ContentId, ContentRefusal> {
+        self.contents.add(bytes)
+    }
+
+    /// For saving. `is_named_by_undo` says which bytes an undo or a redo can
     /// bring back.
-    pub fn drop_unused_images(&mut self, is_named_by_undo: impl Fn(ImageId) -> bool) {
-        let shown: Vec<ImageId> = self
-            .objects
-            .all()
-            .filter_map(|(_, object)| object.image_id())
+    pub fn drop_unused_contents(&mut self, is_named_by_undo: impl Fn(ContentId) -> bool) {
+        let objects = self.objects.all();
+        let mut named: BTreeSet<_> = objects
+            .flat_map(|(_, object)| object.content_ids())
             .collect();
 
         self.images
-            .keep_only(|id| shown.contains(&id) || is_named_by_undo(id));
+            .keep_only(|id| named.contains(&id) || is_named_by_undo(id));
+        named.extend(
+            self.images
+                .iter()
+                .filter_map(|(_, image)| image.png_for_excel),
+        );
+        self.contents
+            .keep_only(|id| named.contains(&id) || is_named_by_undo(id));
     }
 
     /// Makes all the changes, or none of them if the workbook would break a
@@ -411,7 +429,7 @@ impl Document {
     ) -> Result<ObjectChanges, ObjectRefusal> {
         let applied = self.objects.apply(changes);
         let replaced = self.without_those_giving_way(applied, made_by);
-        let outcome = rules::check(&self.objects, &self.images, &replaced);
+        let outcome = rules::check(&self.objects, &self.images, &self.contents, &replaced);
         let previous = moved.joined_with(replaced);
         if let Err(refusal) = outcome {
             self.objects.apply(previous);

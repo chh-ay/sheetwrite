@@ -205,7 +205,8 @@ fn locks_of(object: &EditedObject) -> LocksOfObject {
         | ObjectType::Hierarchy
         | ObjectType::StoredTable
         | ObjectType::SavedQuery
-        | ObjectType::Pivot => LocksOfObject::Unknown,
+        | ObjectType::Pivot
+        | ObjectType::KeptPart => LocksOfObject::Unknown,
     }
 }
 

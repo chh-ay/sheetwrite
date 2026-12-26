@@ -8,9 +8,9 @@
 use std::fmt;
 
 use crate::areas::Areas;
+use crate::contents::ContentId;
 use crate::formula::FormulaChange;
 use crate::ids::{ObjectId, ObjectScope};
-use crate::images::ImageId;
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, OwnFormulas, WithoutMissingSheets};
 use crate::object_type::{object_kinds, ObjectType};
 use crate::record::{
@@ -24,7 +24,8 @@ trait OnDemand {
     fn object_type(&self) -> ObjectType;
     fn id(&self) -> &ObjectId;
     fn set_id(&mut self, id: ObjectId);
-    fn image_id(&self) -> Option<ImageId>;
+    fn image_id(&self) -> Option<ContentId>;
+    fn content_ids(&self) -> Vec<ContentId>;
     fn boxed_clone(&self) -> BoxedOnDemandObject;
     fn equals(&self, other: &OnDemandObject) -> bool;
     fn read_onto(&self, text: &str) -> Result<ReadFields<BoxedOnDemandObject>, RecordError>;
@@ -86,12 +87,16 @@ macro_rules! on_demand_objects {
                 }
             }
 
-            fn image_id(&self) -> Option<ImageId> {
+            fn image_id(&self) -> Option<ContentId> {
                 if let Self::Picture(picture) = self {
                     Some(picture.image_id)
                 } else {
                     None
                 }
+            }
+
+            fn content_ids(&self) -> Vec<ContentId> {
+                content_ids(self)
             }
 
             fn boxed_clone(&self) -> BoxedOnDemandObject {
@@ -240,6 +245,30 @@ macro_rules! on_demand_objects {
 
 object_kinds!(on_demand_objects);
 
+/// The bytes that a saved file needs. A type that names some says so here, or they are lost.
+fn content_ids(object: &OnDemandObject) -> Vec<ContentId> {
+    match object {
+        OnDemandObject::Picture(picture) => vec![picture.image_id],
+        OnDemandObject::KeptPart(part) => part.piece.content_ids().collect(),
+        OnDemandObject::ValidationRule(_)
+        | OnDemandObject::ConditionalFormat(_)
+        | OnDemandObject::NamedView(_)
+        | OnDemandObject::SparklineGroup(_)
+        | OnDemandObject::Chart(_)
+        | OnDemandObject::Slicer(_)
+        | OnDemandObject::Timeline(_)
+        | OnDemandObject::DashboardItem(_)
+        | OnDemandObject::Relationship(_)
+        | OnDemandObject::Measure(_)
+        | OnDemandObject::CalculatedColumn(_)
+        | OnDemandObject::DateTable(_)
+        | OnDemandObject::Hierarchy(_)
+        | OnDemandObject::StoredTable(_)
+        | OnDemandObject::SavedQuery(_)
+        | OnDemandObject::Pivot(_) => Vec::new(),
+    }
+}
+
 pub struct BoxedOnDemandObject(Box<dyn OnDemand>);
 
 impl fmt::Debug for BoxedOnDemandObject {
@@ -270,8 +299,12 @@ impl BoxedOnDemandObject {
         self.0.set_id(id);
     }
 
-    pub(crate) fn image_id(&self) -> Option<ImageId> {
+    pub(crate) fn image_id(&self) -> Option<ContentId> {
         self.0.image_id()
+    }
+
+    pub(crate) fn content_ids(&self) -> Vec<ContentId> {
+        self.0.content_ids()
     }
 
     pub(crate) fn read_onto(&self, text: &str) -> Result<ReadFields<Self>, RecordError> {

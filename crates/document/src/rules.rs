@@ -4,6 +4,7 @@
 mod dashboard_items;
 mod data_model;
 mod giving_way;
+mod kept_parts;
 mod named_views;
 mod names;
 mod overlap;
@@ -15,6 +16,7 @@ mod sparklines;
 mod tables;
 mod workbook_names;
 
+use crate::contents::Contents;
 use crate::ids::ObjectScope;
 use crate::images::Images;
 use crate::object::change::{ObjectChanges, ObjectKey};
@@ -39,6 +41,7 @@ enum Rule {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum OnDemandRule {
     Pictures,
+    KeptParts,
     NamedViews,
     Sparklines,
     DataModel,
@@ -57,6 +60,7 @@ const fn rules_about(object_type: ObjectType) -> &'static [Rule] {
         ObjectType::DefinedName => &[Rule::WorkbookNames],
         ObjectType::NamedView => &[Rule::OnDemand(OnDemandRule::NamedViews)],
         ObjectType::Picture => &[Rule::OnDemand(OnDemandRule::Pictures)],
+        ObjectType::KeptPart => &[Rule::OnDemand(OnDemandRule::KeptParts)],
         ObjectType::SparklineGroup => &[Rule::OnDemand(OnDemandRule::Sparklines)],
         ObjectType::Slicer | ObjectType::Timeline => &[Rule::OnDemand(OnDemandRule::Slicers)],
         ObjectType::DashboardItem => &[Rule::OnDemand(OnDemandRule::DashboardItems)],
@@ -85,6 +89,7 @@ const fn rules_about(object_type: ObjectType) -> &'static [Rule] {
 pub(crate) fn check(
     objects: &Objects,
     images: &Images,
+    contents: &Contents,
     previous: &ObjectChanges,
 ) -> Result<(), ObjectRefusal> {
     let mut checked = Vec::new();
@@ -95,7 +100,7 @@ pub(crate) fn check(
             }
 
             checked.push(rule);
-            check_one(rule, objects, images, previous)?;
+            check_one(rule, objects, images, contents, previous)?;
         }
     }
 
@@ -106,6 +111,7 @@ fn check_one(
     rule: Rule,
     objects: &Objects,
     images: &Images,
+    contents: &Contents,
     previous: &ObjectChanges,
 ) -> Result<(), ObjectRefusal> {
     match rule {
@@ -115,7 +121,9 @@ fn check_one(
             .map_or(Ok(()), |merge| Err(ObjectRefusal::OverlapsMerge(merge))),
         Rule::WorkbookNames => workbook_names::check(objects, previous),
         Rule::Tables => check_tables(objects, previous),
-        Rule::OnDemand(on_demand) => check_on_demand_family(on_demand, objects, images, previous),
+        Rule::OnDemand(on_demand) => {
+            check_on_demand_family(on_demand, objects, images, contents, previous)
+        }
     }
 }
 
@@ -136,10 +144,12 @@ fn check_on_demand_family(
     rule: OnDemandRule,
     objects: &Objects,
     images: &Images,
+    contents: &Contents,
     previous: &ObjectChanges,
 ) -> Result<(), ObjectRefusal> {
     match rule {
         OnDemandRule::Pictures => pictures::check(objects, images, previous),
+        OnDemandRule::KeptParts => kept_parts::check(objects, contents, previous),
         OnDemandRule::NamedViews => named_views::check(objects, previous),
         OnDemandRule::Sparklines => sparklines::check(objects, previous),
         OnDemandRule::DataModel => data_model::check(objects, previous),
