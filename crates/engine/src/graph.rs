@@ -110,9 +110,14 @@ impl DirtyRect {
         }
     }
 
-    fn area(self) -> u128 {
+    pub(crate) fn area(self) -> u128 {
         (u128::from(self.row_end - self.row_start) + 1)
             * (u128::from(self.col_end - self.col_start) + 1)
+    }
+
+    pub(crate) fn cells(self) -> impl Iterator<Item = CellKey> {
+        (self.row_start..=self.row_end)
+            .flat_map(move |row| (self.col_start..=self.col_end).map(move |column| (row, column)))
     }
 }
 

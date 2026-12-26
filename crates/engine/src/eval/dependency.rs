@@ -21,6 +21,8 @@ mod spill_edges;
 
 pub(super) use circular::circular_components;
 pub(super) use dirty_walk::collect_affected_formulas;
+#[cfg(test)]
+pub(crate) use dirty_walk::CELLS_LOOKED_UP;
 pub(crate) use dirty_walk::{all_readers, always_calculated_formulas, visit_direct_readers};
 pub(super) use order::{order_formulas, OrderInputs};
 pub(super) use spill_edges::{ChosenReads, Counts, SpillEdges};
