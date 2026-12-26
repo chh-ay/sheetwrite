@@ -13,6 +13,8 @@ use crate::store::CellStore;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::store) struct Look {
     pub own: StyleId,
+    /// That of the row or column.
+    pub of_line: StyleId,
     pub shown: StyleId,
 }
 
@@ -42,20 +44,19 @@ impl CellStore {
             .map(|row| {
                 let place = (usize_from_u32(row), usize_from_u32(column.index()));
                 let cell = self.get_cell(sheet.raw(), place.0, place.1);
-                let own = StyleId::from_number(cell.style());
-                let shown = if own == StyleId::NOT_LISTED {
-                    of_column
-                } else {
-                    own
-                };
-                Look { own, shown }
+                Look {
+                    own: StyleId::from_number(cell.style()),
+                    of_line: of_column,
+                    shown: of_column,
+                }
             })
             .collect();
 
         let asked = Area::new(first, last);
         let rows = asked.lines(Axis::Row);
         for &(formatted, style) in of_rows {
-            for look in without_own(&mut looks, rows, formatted) {
+            for look in looks_in(&mut looks, rows, formatted) {
+                look.of_line = style;
                 look.shown = style;
             }
         }
@@ -63,13 +64,18 @@ impl CellStore {
         // Cells below each other mostly show one style.
         let mut last = None;
         for area in self.linked_areas(&cells.sheet_id, asked) {
-            for look in without_own(&mut looks, rows, area.lines(Axis::Row)) {
+            for look in looks_in(&mut looks, rows, area.lines(Axis::Row)) {
                 let of_link = match last {
                     Some((shown, linked)) if shown == look.shown => linked,
                     _ => self.styles.changed(look.shown, &link_style()),
                 };
                 last = Some((look.shown, of_link));
                 look.shown = of_link;
+            }
+        }
+        for look in &mut looks {
+            if look.own != StyleId::NOT_LISTED {
+                look.shown = look.own;
             }
         }
         alike_cells(&looks, asked)
@@ -172,14 +178,11 @@ fn link_style() -> Style {
     }
 }
 
-/// The cells in `wanted` that have no format of their own. `looks` has one for each of `rows`.
-fn without_own(looks: &mut [Look], rows: Lines, wanted: Lines) -> impl Iterator<Item = &mut Look> {
+/// Those of the cells in `wanted`. `looks` has one for each of `rows`.
+fn looks_in(looks: &mut [Look], rows: Lines, wanted: Lines) -> impl Iterator<Item = &mut Look> {
     let start = usize_from_u32(wanted.first() - rows.first());
-    let within = looks
-        .iter_mut()
-        .skip(start)
-        .take(usize_from_u32(wanted.count()));
-    within.filter(|look| look.own == StyleId::NOT_LISTED)
+    let within = looks.iter_mut().skip(start);
+    within.take(usize_from_u32(wanted.count()))
 }
 
 /// `looks` has one for each row of `asked`, which is one column.

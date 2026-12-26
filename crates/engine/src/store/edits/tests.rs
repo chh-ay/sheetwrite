@@ -5,7 +5,7 @@ use sheetwrite_document::{
     apply_edits, check_edits, edits_from_json, from_json, AllowedChange, CellInput, Change,
     DocumentChanges, EditOptions, EditResult, EditStatus, EditableWorkbook, EditedWorkbook,
     Formula, NewIds, Permissions, ProblemCode, RuleAnswer, RuleValue, SettingsChange, SheetArea,
-    SheetId, TriedCell, UndoList,
+    SheetId, StyleId, TriedCell, UndoList,
 };
 
 use super::changes_in_steps::WholeEdit;
@@ -358,6 +358,21 @@ fn a_cell_without_a_format_shows_that_of_its_row_before_that_of_its_column() {
         "{linked}"
     );
     assert!(has(&style_of(wide, 0, 9), "0.00"), "Data has no column J");
+
+    // As in Excel, a cleared cell is plain and doesn't get the format of its row or column back.
+    let clear = r#"[{"action":"clearCells","target":"Data!A2:C3","parts":["styles"]}]"#;
+    for (edits, status) in [
+        (clear, EditStatus::Changed),
+        (clear, EditStatus::Unchanged),
+        (&clear.replace("A2:C3", "E2"), EditStatus::Changed),
+    ] {
+        assert_eq!(apply(&mut store, edits).0.status, status, "{edits}");
+    }
+    let own_of = |row, column| StyleId::from_number(store.get_cell(0, row, column).style());
+    assert_eq!(own_of(1, 2), StyleId::PLAIN, "in the row");
+    assert_eq!(own_of(1, 4), StyleId::PLAIN, "it had no format of its own");
+    assert_eq!(own_of(2, 1), StyleId::PLAIN, "in the column");
+    assert_eq!(own_of(2, 0), StyleId::NOT_LISTED, "nothing would come back");
 }
 
 /// B is German, whose signs the engine knows, and C is Italian.

@@ -88,11 +88,15 @@ impl CellStore {
         let mut after = Vec::new();
         for column in columns_of(cells.area) {
             for AlikeCells { area, look } in self.looks(cells, column, &of_rows) {
-                let entry = known.entry(look.shown);
-                let style = *entry.or_insert_with(|| match change {
-                    Some(laid_over) => self.styles.changed(look.shown, laid_over),
-                    None => StyleId::NOT_LISTED,
-                });
+                let style = match change {
+                    Some(laid_over) => {
+                        let entry = known.entry(look.shown);
+                        *entry.or_insert_with(|| self.styles.changed(look.shown, laid_over))
+                    }
+                    None if look.of_line == StyleId::PLAIN => StyleId::NOT_LISTED,
+                    // The format of the row or column would come back.
+                    None => StyleId::PLAIN,
+                };
                 let changed = (style != look.own).then_some(style.number());
                 after.extend(repeat_n(
                     changed,
