@@ -1,3 +1,4 @@
+mod challenge_column;
 mod copies;
 mod undo;
 
