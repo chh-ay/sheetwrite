@@ -41,18 +41,18 @@ import { numberFormatDateKind, shownNumberFormat } from "@sheetwrite/core/codec"
 
 import { elementXml } from "../chart-xml.js";
 import { RELATIONSHIPS_NS } from "../format.js";
-import { retainedPartBytes } from "../preservation.js";
+import { excelModelLost, retainedPartBytes } from "../preservation.js";
 import {
   type QueryConnection,
   queryConnectionDescription,
   queryConnectionName,
   queryConnectionXml,
 } from "../query-connection.js";
-import { queryWarning } from "../query-digest.js";
 import type { QueryTableBinding } from "../query-table.js";
 import { emitWarning, type XlsxCodecContext } from "../resources.js";
 import type { WorkbookWriteHook } from "../writer.js";
 import { escapeXml, type XmlElement, xmlAttribute } from "../xml.js";
+import { isOwnModel } from "./backup-read.js";
 import { DAX_FUNCTIONS } from "./dax-functions.js";
 import { DAX_NAME, daxTable, withDaxTables } from "./dax-pieces.js";
 import {
@@ -761,6 +761,12 @@ export function prepareDataModel(
     });
     return undefined;
   }
+  const source = snapshot.workbook.xlsxSource;
+  const part = source?.graphs.find((graph) => graph.dataModel)?.target;
+  const excel = source && part !== undefined ? retainedPartBytes(source, part) : undefined;
+  if (part !== undefined && excel && !isOwnModel(excel)) {
+    excelModelLost(context, part, "the data model was changed");
+  }
   const filled = new Set(
     (snapshot.workbook.queries ?? []).flatMap((query) =>
       query.output ? [query.output.table] : [],
@@ -1073,10 +1079,11 @@ export function withDataModel(
       if (written) return written;
       const kept_binding = preserved?.queryTable?.(table);
       if (!kept_binding || connections.keptIds.has(kept_binding.connectionId)) return kept_binding;
-      queryWarning(
-        context,
-        `The table ${table.name} is saved with its values, but Excel can't refresh it from its query any more, because the data model was changed and written anew.`,
-      );
+      emitWarning(context, {
+        code: "query-loss",
+        message: `The table ${table.name} is saved with its values, but Excel can't refresh it from its query any more, because the data model was changed and written anew.`,
+        lost: `The query of the table ${table.name}`,
+      });
       return undefined;
     },
     ...(workbook_xml

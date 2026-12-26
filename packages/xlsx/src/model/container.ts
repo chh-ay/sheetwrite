@@ -18,6 +18,8 @@
  * was read from the parts Excel 16.0.20625 writes.
  */
 
+import { MODEL_SERVER_ROOT } from "./backup-read.js";
+
 /** A file of the backup. */
 export interface ModelBackupFile {
   /**
@@ -65,11 +67,6 @@ const CRC_SIZE = 4;
 /** 2.1.1.2. */
 const STREAM_STORAGE_SIGNATURE = "STREAM_STORAGE_SIGNATURE_)!@#$%^&*(";
 const BYTE_ORDER_MARK = "\uFEFF";
-/**
- * The server root that file paths in the log start with (2.1.2.3.1). It is a
- * folder on the machine that wrote the backup, so a fixed one is written.
- */
-const MODEL_SERVER_ROOT = "\\\\?\\C:\\Sheetwrite\\VertiPaq";
 /**
  * `LastWriteTime` and the directory timestamps: 2026-01-01T00:00:00Z in
  * 100-nanosecond ticks since 1601, fixed so an export is reproducible.

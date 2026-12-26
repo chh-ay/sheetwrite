@@ -29,6 +29,12 @@ const NIBBLE_LENGTH_MAX = 15;
 const BYTE_LENGTH_MAX = 255;
 const LONG_LENGTH_BIAS = 22;
 
+/**
+ * The server root that file paths in the log start with (2.1.2.3.1). It is a
+ * folder on the machine that wrote the backup, so a fixed one is written.
+ */
+export const MODEL_SERVER_ROOT = "\\\\?\\C:\\Sheetwrite\\VertiPaq";
+
 class UnreadableBackup extends Error {}
 
 function check(condition: boolean): asserts condition {
@@ -167,6 +173,41 @@ export function readBackupFile(
   return readBackupFiles(part, wanted, maxBytes)?.[0];
 }
 
+/** Where the files of the backup in `part` are, and its log, which names them. */
+function open_backup(part: Uint8Array) {
+  check(part.length >= HEADER_SIZE);
+  const header = UTF16.decode(part.subarray(0, HEADER_SIZE));
+  const directory_offset = whole_number(element_text(header, "m_cbOffsetHeader"));
+  const directory_size = whole_number(element_text(header, "DataSize"));
+  check(directory_offset + directory_size <= part.length);
+  const directory = UTF16.decode(
+    part.subarray(directory_offset, directory_offset + directory_size),
+  );
+  const stored = new Map<string, { offset: number; size: number }>();
+  for (const [entry] of directory.matchAll(/<BackupFile>.*?<\/BackupFile>/gsu)) {
+    const offset = whole_number(element_text(entry, "m_cbOffsetHeader"));
+    const size = whole_number(element_text(entry, "Size"));
+    check(size >= CRC_SIZE && offset + size <= part.length);
+    stored.set(element_text(entry, "Path") ?? "", { offset, size });
+  }
+  const log = stored.get("LOG");
+  check(log !== undefined);
+  return {
+    stored,
+    log: UTF16.decode(part.subarray(log.offset, log.offset + log.size - CRC_SIZE)),
+  };
+}
+
+/** Whether Sheetwrite wrote the data model in `part`, and Excel hasn't changed it since. */
+export function isOwnModel(part: Uint8Array): boolean {
+  try {
+    return element_text(open_backup(part).log, "ServerRoot") === MODEL_SERVER_ROOT;
+  } catch (error) {
+    if (error instanceof UnreadableBackup || error instanceof RangeError) return false;
+    throw error;
+  }
+}
+
 /**
  * The contents of every file of the backup in `part` whose path, with `\`
  * separators, `wanted` accepts, in the backup log's order; undefined when
@@ -178,27 +219,10 @@ export function readBackupFiles(
   maxBytes: number,
 ): Uint8Array[] | undefined {
   try {
-    check(part.length >= HEADER_SIZE);
-    const header = UTF16.decode(part.subarray(0, HEADER_SIZE));
-    const directory_offset = whole_number(element_text(header, "m_cbOffsetHeader"));
-    const directory_size = whole_number(element_text(header, "DataSize"));
-    check(directory_offset + directory_size <= part.length);
-    const directory = UTF16.decode(
-      part.subarray(directory_offset, directory_offset + directory_size),
-    );
-    const stored = new Map<string, { offset: number; size: number }>();
-    for (const [entry] of directory.matchAll(/<BackupFile>.*?<\/BackupFile>/gsu)) {
-      const offset = whole_number(element_text(entry, "m_cbOffsetHeader"));
-      const size = whole_number(element_text(entry, "Size"));
-      check(size >= CRC_SIZE && offset + size <= part.length);
-      stored.set(element_text(entry, "Path") ?? "", { offset, size });
-    }
-    const log = stored.get("LOG");
-    check(log !== undefined);
-    const log_text = UTF16.decode(part.subarray(log.offset, log.offset + log.size - CRC_SIZE));
+    const { stored, log } = open_backup(part);
     const contents: Uint8Array[] = [];
     let total = 0;
-    for (const [entry] of log_text.matchAll(/<BackupFile>.*?<\/BackupFile>/gsu)) {
+    for (const [entry] of log.matchAll(/<BackupFile>.*?<\/BackupFile>/gsu)) {
       const path = unescape_text(element_text(entry, "Path") ?? "");
       if (!wanted(path)) continue;
       const file = stored.get(element_text(entry, "StoragePath") ?? "");

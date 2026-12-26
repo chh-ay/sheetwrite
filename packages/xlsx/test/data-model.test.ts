@@ -3,6 +3,7 @@ import { beforeAll, expect, it } from "bun:test";
 import {
   type Style,
   type DecodedStoredColumn,
+  type DocumentOp,
   fromXlsxWorkbook,
   initSheetwrite,
   SheetwriteStore,
@@ -17,7 +18,7 @@ import {
   type WorkbookTable,
 } from "@sheetwrite/core";
 import { shownFormat } from "@sheetwrite/core/codec";
-import { unzipSync } from "fflate";
+import { unzipSync, zipSync } from "fflate";
 
 import { sheetwriteWorkbookBackend, xlsxAddon } from "../src/index.js";
 import { readBackupFile } from "../src/model/backup-read.js";
@@ -1252,6 +1253,17 @@ it.each(["Buyers", "Größe", "Doanh_thu_Hà_Nội", "顧客"])(
   },
 );
 
+/** `file` as if Excel had written its data model: Excel names a folder of its own in it. */
+function by_excel(file: Uint8Array): Uint8Array {
+  const parts = unzipSync(file);
+  const model = parts[MODEL_PART] ?? new Uint8Array();
+  const utf16 = (text: string) => new Uint8Array(Buffer.from(text, "utf16le"));
+  const at = Buffer.from(model).indexOf(utf16("C:\\Sheetwrite\\VertiPaq"));
+  if (at < 0) throw new Error("the model names no folder");
+  model.set(utf16("C:\\Users"), at);
+  return zipSync(parts);
+}
+
 /** The pivot cache definition in the file. */
 function cache_of(bytes: Uint8Array): string {
   const name = Object.keys(unzipSync(bytes)).find((part) =>
@@ -1529,6 +1541,41 @@ it("tells a change of the data model from a change of other tables, beside a piv
     "a column of another table": true,
     "a column that the pivot shows": false,
   });
+});
+
+it.each([
+  ["saved at once", false],
+  ["saved after its document was stored and opened again", true],
+] as const)("asks before Excel's data model is replaced or lost, %s", async (_when, stored) => {
+  const file = by_excel(
+    await sheetwriteWorkbookBackend.toXlsxWorkbook(
+      authored({ relationships: [orders_to_customers] }, [by_region]),
+    ),
+  );
+  const lost_after = async (patches: DocumentOp[], limit?: number) => {
+    let store = SheetwriteStore.fromSnapshot(
+      await fromXlsxWorkbook(file, limit ? { resourceLimits: { maxPreservedBytes: limit } } : {}),
+    );
+    if (patches.length > 0) expect(store.applyTransaction({ patches }).status).toBe("applied");
+    if (stored) {
+      const document: WorkbookSnapshot = JSON.parse(JSON.stringify(store.exportSnapshot()));
+      store.dispose();
+      store = SheetwriteStore.fromSnapshot(document);
+    }
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    await toXlsxWorkbook(store, { onWarning: on_warning });
+    store.dispose();
+    return warnings.flatMap(({ lost }) => lost ?? []);
+  };
+
+  const replaced = "What only Excel can put in its data model";
+  const measure = { id: "rows", name: "Rows", table: "orders", formula: "=COUNTROWS(Orders)" };
+  expect(await lost_after([])).toEqual([]);
+  expect(await lost_after([{ op: "setMeasure", measure }])).toEqual([replaced]);
+  expect(await lost_after([], 1000)).toContain(replaced);
+  expect(await lost_after([{ op: "removeTable", sheet: "data", tableId: "customers" }])).toEqual(
+    expect.arrayContaining(["Excel's data model", "PivotTable By region over Excel's data model"]),
+  );
 });
 
 it("keeps a pivot over Excel's data model that Sheetwrite can't show when a number changes", async () => {

@@ -294,6 +294,17 @@ function model_extension(model: XlsxSourceDataModel): string {
 /** A kept PivotTable part: a pivot Sheetwrite cannot represent, such as one over Excel's data model. */
 const PIVOT_TABLE_PART = /^xl\/pivotTables\/pivotTable\d+\.xml$/u;
 const PIVOT_CACHE_PART = /\/pivotCacheDefinition\d+\.xml$/u;
+const MODEL_PART = /^xl\/model\/[^/]+\.data$/u;
+
+/** Report that the data model in `part` isn't in the saved file as Excel wrote it. */
+export function excelModelLost(context: XlsxCodecContext, part: string, reason: string): void {
+  emitWarning(context, {
+    code: "model-loss",
+    message: `Excel's data model isn't in the saved file as it was, because ${reason}. What only Excel can put in it is lost, such as key performance indicators and perspectives.`,
+    lost: "What only Excel can put in its data model",
+    part,
+  });
+}
 
 /**
  * Report a kept graph the export drops. Dropping a kept PivotTable loses a
@@ -301,6 +312,11 @@ const PIVOT_CACHE_PART = /\/pivotCacheDefinition\d+\.xml$/u;
  * before the file is written; its last values stay as cells.
  */
 function drop_warning(context: XlsxCodecContext, part: string, reason: string): void {
+  if (MODEL_PART.test(part)) {
+    excelModelLost(context, part, reason);
+    return;
+  }
+
   if (PIVOT_TABLE_PART.test(part)) {
     emitWarning(context, {
       code: "unsupported-feature",
@@ -828,9 +844,8 @@ interface PreservedSelection {
  * Other snapshots are compared with the import fingerprints, O(cells).
  * `loading` is true when a store loads the snapshot rather than a save
  * writing it. Cell values aren't compared then, because the store that saved
- * the document had dropped every stale graph. A changed Excel data model part
- * that holds the rows of tables only Excel's model has stays then too, as the
- * store reads those rows from it.
+ * the document had dropped every stale graph. Excel's data model stays then even
+ * if it was changed, so that a later save knows what it can't write again.
  */
 function select_preserved(
   snapshot: WorkbookSnapshot,
@@ -869,11 +884,7 @@ function select_preserved(
       continue;
     }
     // Excel's data model changed since import, so the export writes Sheetwrite's.
-    if (
-      graph.dataModel !== undefined &&
-      !kept_model_fresh(graph.dataModel, snapshot) &&
-      !(loading && graph.dataModel.tables.some((table) => table.modelOnly))
-    ) {
+    if (graph.dataModel !== undefined && !loading && !kept_model_fresh(graph.dataModel, snapshot)) {
       model_loss(context, graph, snapshot);
       continue;
     }
@@ -1001,14 +1012,16 @@ export function withoutModelConnections(
   context: XlsxCodecContext,
 ): WorkbookSnapshot {
   const source = snapshot.workbook.xlsxSource;
-  const model = source?.graphs.find((entry) => entry.dataModel);
-  if (model) {
+  const model =
+    source?.graphs.find((entry) => entry.dataModel)?.target ??
+    source?.dropped?.find((part) => MODEL_PART.test(part));
+  if (model !== undefined) {
     emitWarning(context, {
       code: "model-loss",
       message:
         "The saved file has no data model for Excel any more. In Excel, nothing that uses it can be refreshed.",
       lost: "Excel's data model",
-      part: model.target,
+      part: model,
     });
     for (const { name, source: read } of snapshot.sheets.flatMap((sheet) => sheet.pivots ?? [])) {
       if (!("model" in read)) continue;
