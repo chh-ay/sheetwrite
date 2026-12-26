@@ -6,8 +6,8 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos, Col, Row};
 
 use super::{
-    allowed, cell_of, check_inside, invalid, new_block, no_memory, not_possible, offset_in, set,
-    size_of, without_unused_lines, Planner,
+    allowed, cell_of, check_inside, formula_problem, invalid, new_block, no_memory, not_possible,
+    offset_in, set, size_of, without_unused_lines, Planner,
 };
 use crate::address::A1Reference;
 use crate::cell_block::builder::{BlockParts, CellBlockBuilder};
@@ -215,15 +215,7 @@ impl Planner<'_> {
 
         let sheet = sheet_of(self.workbook, address)?;
         let copied = self.copied(EditAction::CopyCells, source, taken)?;
-        let size = if is_transposed {
-            BlockSize {
-                rows: copied.size.columns,
-                columns: copied.size.rows,
-            }
-        } else {
-            copied.size
-        };
-        let pasted_to = pasted_area(address, size)?;
+        let pasted_to = pasted_area(address, turned(copied.size, is_transposed))?;
         let target = Target {
             sheet: &sheet,
             area: without_unused_lines(pasted_to, copied.with_room(sheet.cells)),
@@ -235,6 +227,9 @@ impl Planner<'_> {
         if is_on_source {
             let message = format!("{address} would overlap {source}, which is transposed.");
             return Err(invalid(message, "Paste it beside the source.", address));
+        }
+        if taken.content == Some(CopiedContent::Values) {
+            self.check_merges(source, &target, is_transposed)?;
         }
         let pasted = Pasted {
             action: EditAction::CopyCells,
@@ -256,6 +251,41 @@ impl Planner<'_> {
             self.report_left_out(source, ObjectType::ALL)?;
         }
         Ok(())
+    }
+
+    /// Excel puts values into merged cells only when their source is merged in the same size.
+    fn check_merges(
+        &self,
+        source: &A1Reference,
+        target: &Target<'_>,
+        is_transposed: bool,
+    ) -> Result<(), Refusal> {
+        let met = self.workbook.merges(&target.sheet_area(target.area));
+        let Some(first) = met.first() else {
+            return Ok(());
+        };
+
+        let from = sheet_of(self.workbook, source)?;
+        let mut copied = Vec::new();
+        for &area in source.areas() {
+            let own = Target { sheet: &from, area };
+            copied.extend(self.workbook.merges(&own.sheet_area(area)));
+        }
+
+        let size = size_of(*first);
+        let has_one_size = met.iter().all(|&merge| size_of(merge) == size)
+            && copied
+                .iter()
+                .all(|&merge| turned(size_of(merge), is_transposed) == size);
+        if has_one_size && !copied.is_empty() {
+            return Ok(());
+        }
+
+        let place = target.reference(*first);
+        let message = format!("{place} is merged, and the copied cells aren't in the same size.");
+        Err(Box::new(
+            Problem::new(ProblemCode::SplitsMerge, message).at(place),
+        ))
     }
 
     /// Names the kinds of objects on the source that a copy doesn't take along yet.
@@ -586,8 +616,11 @@ impl Planner<'_> {
             return Ok(input);
         };
 
-        let moved = self.formula(target, text, from, at, pasted.follows)?;
-        let moved = moved.into_owned();
+        let moved = self
+            .workbook
+            .formula_at(text, from, at, pasted.follows)
+            .map_err(|message| formula_problem(message, target, at))?
+            .into_owned();
         self.count_formula_bytes(target, moved.len())?;
         Ok(CellInput::Formula(moved.into()))
     }
@@ -683,6 +716,17 @@ impl Planner<'_> {
         let restyled = allowed(cells.restyle(after), &target.reference(area))?;
         self.list.changes.push(restyled);
         Ok(false)
+    }
+}
+
+const fn turned(size: BlockSize, is_transposed: bool) -> BlockSize {
+    if is_transposed {
+        BlockSize {
+            rows: size.columns,
+            columns: size.rows,
+        }
+    } else {
+        size
     }
 }
 

@@ -82,8 +82,10 @@ impl Planner<'_> {
             met_by_numbers.push((at, met));
         }
 
-        let results = self.workbook.calculated(operation, &operands);
-        let results = results.ok_or_else(|| not_possible(EditAction::CopyCells))?;
+        let results = self
+            .workbook
+            .calculated(operation, &operands)
+            .ok_or_else(|| not_possible(EditAction::CopyCells))?;
         for ((at, met), result) in met_by_numbers.into_iter().zip(results) {
             let Some(input) = result else { continue };
             changed.push(match (&met, &input) {

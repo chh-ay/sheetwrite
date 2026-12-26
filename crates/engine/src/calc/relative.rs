@@ -1,5 +1,7 @@
 //! Moving relative references when a formula is copied or filled.
 
+use sheetwrite_base::{CellPos, Col, Row};
+
 use super::*;
 
 /// Move the relative parts of the A1 references in `ast` by `row_delta` rows
@@ -24,9 +26,9 @@ pub(crate) fn translate_relative_refs(ast: &mut Ast, row_delta: i64, col_delta: 
 }
 
 /// Turn a reference as a transposed copy does: what lies two columns right of the formula
-/// at `from` (row, column) lies two rows below the one at `to`. As in Excel, a reference
+/// at `from` lies two rows below the one at `to`. As in Excel, a reference
 /// with a `$` stays as it is, and whole lines end where the sheet does.
-pub(crate) fn turn_reference(reference: &mut Ast, from: (u32, u32), to: (u32, u32)) {
+pub(crate) fn turn_reference(reference: &mut Ast, from: CellPos, to: CellPos) {
     let turn = Turn { from, to };
     let is_inside =
         if let Ast::Cell(row, column, flags) | Ast::AbsCell(_, row, column, flags) = reference {
@@ -293,12 +295,11 @@ impl Translation {
     }
 }
 
-/// How [`turn_reference`] turns references, with the row and column of the formula before
-/// and after.
+/// How [`turn_reference`] turns references, with the cell of the formula before and after.
 #[derive(Clone, Copy)]
 struct Turn {
-    from: (u32, u32),
-    to: (u32, u32),
+    from: CellPos,
+    to: CellPos,
 }
 
 impl Turn {
@@ -306,8 +307,8 @@ impl Turn {
     fn place(self, row: u32, column: u32) -> (i64, i64) {
         let distance = |place: u32, from: u32| i64::from(place) - i64::from(from);
         (
-            i64::from(self.to.0) + distance(column, self.from.1),
-            i64::from(self.to.1) + distance(row, self.from.0),
+            i64::from(self.to.row.index()) + distance(column, self.from.col.index()),
+            i64::from(self.to.col.index()) + distance(row, self.from.row.index()),
         )
     }
 
@@ -317,11 +318,13 @@ impl Turn {
             return true;
         }
 
-        let turned = in_sheet(self.place(*row, *column));
-        if let Some(place) = turned {
-            (*row, *column) = place;
-        }
-        turned.is_some()
+        let (turned_row, turned_column) = self.place(*row, *column);
+        let Some(turned) = in_sheet(turned_row, turned_column) else {
+            return false;
+        };
+
+        (*row, *column) = (turned.row.index(), turned.col.index());
+        true
     }
 
     /// As [`Translation::move_range`].
@@ -350,12 +353,16 @@ impl Turn {
         if is_rows {
             last_row = last_row.min(i64::from(SHEET_ROWS - 1));
         }
-        let first = in_sheet(self.place(*r0, *c0));
-        let (Some(start), Some(end)) = (first, in_sheet((last_row, last_column))) else {
+        let (first_row, first_column) = self.place(*r0, *c0);
+        let (Some(first), Some(last)) = (
+            in_sheet(first_row, first_column),
+            in_sheet(last_row, last_column),
+        ) else {
             return false;
         };
 
-        (*r0, *c0, *r1, *c1) = (start.0, start.1, end.0, end.1);
+        (*r0, *c0) = (first.row.index(), first.col.index());
+        (*r1, *c1) = (last.row.index(), last.col.index());
         if is_columns || is_rows {
             flags.start = RefFlags::new(is_rows, is_columns);
             flags.end = flags.start;
@@ -364,9 +371,11 @@ impl Turn {
     }
 }
 
-fn in_sheet((row, column): (i64, i64)) -> Option<(u32, u32)> {
-    let within = |place: i64, count: u32| u32::try_from(place).ok().filter(|&line| line < count);
-    Some((within(row, SHEET_ROWS)?, within(column, SHEET_COLS)?))
+fn in_sheet(row: i64, column: i64) -> Option<CellPos> {
+    Some(CellPos {
+        row: Row::new(u32::try_from(row).ok()?)?,
+        col: Col::new(u32::try_from(column).ok()?)?,
+    })
 }
 
 /// Move the relative references in `ast` by `translation`. Returns false

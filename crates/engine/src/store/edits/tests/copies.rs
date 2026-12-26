@@ -2,10 +2,11 @@
 
 use sheetwrite_base::{Area, Axis};
 use sheetwrite_document::{
-    from_json, Change, DocumentChanges, EditStatus, ProblemCode, SettingsChange, SheetId,
+    apply_edits, edits_from_json, from_json, Change, DocumentChanges, EditOptions, EditStatus,
+    OnRefusedCell, ProblemCode, SettingsChange, SheetId,
 };
 
-use super::{apply, check, codes, put, store};
+use super::{apply, check, codes, open, put, store};
 use crate::formula_rewrite::turned_formula;
 use crate::store::edits::whole_store::whole_store;
 use crate::store::CellStore;
@@ -93,15 +94,24 @@ fn a_copy_repeats_where_the_target_has_room_for_whole_ones() {
     assert_eq!(codes(&refused)[0].0, ProblemCode::InvalidEdit);
 }
 
-/// "Long" stores more rows than "Data".
+/// "Long" stores more rows than "Data", and "Wide" more columns.
 #[test]
-fn a_whole_column_is_copied_whole_whatever_the_sheets_store() {
+fn whole_lines_are_copied_whole_whatever_the_sheets_store() {
     let across = |source: &str, target: &str| {
         format!(r#"[{{"action":"copyCells","source":"{source}","target":"{target}"}}]"#)
     };
     let mut store = store();
     let long = store.add_sheet(8, 36);
     store.set_sheet_name(long, "s2", "Long");
+    let wide = store.add_sheet(20, 12);
+    store.set_sheet_name(wide, "s3", "Wide");
+    let dollars = r#"[{"firstIndex":0,"lastIndex":0,"settings":{"format":{"numberFormat":{"code":"$0.00"}}}}]"#;
+    let columns = SettingsChange::Columns(from_json(dollars).unwrap());
+    let of_sheet = DocumentChanges {
+        settings: vec![(SheetId::new("s1").unwrap(), columns)],
+        ..DocumentChanges::default()
+    };
+    store.make_confirmed(&[Change::Document(of_sheet)]).unwrap();
     apply(
         &mut store,
         &format!("[{},{}]", write("A1", "1"), write("A12", "2")),
@@ -123,7 +133,20 @@ fn a_whole_column_is_copied_whole_whatever_the_sheets_store() {
                 f64::to_bits(expected),
                 "{target} {row}"
             );
+            // Also below the last row that "Data" stores.
+            let style = store.styles_as_json(&[cell.style()]);
+            assert!(style.contains("$0.00"), "{target} {row}: {style}");
         }
+    }
+
+    let nines = r#"[{"action":"writeCells","target":"Wide!1:1","values":9}]"#;
+    assert_eq!(codes(&apply(&mut store, nines).0), []);
+    let row = across("Data!1:1", "Wide!1:1");
+    assert_eq!(codes(&apply(&mut store, &row).0), []);
+    for column in 0..20 {
+        let expected = if column == 0 { 1.0 } else { 0.0 };
+        let value = store.get_cell(wide, 0, column).num();
+        assert_eq!(value.to_bits(), f64::to_bits(expected), "Wide {column}");
     }
 
     // A shorter sheet can't lose the rest without a word.
@@ -234,15 +257,20 @@ fn an_operation_calculates_with_the_cell_it_meets() {
 fn a_transposed_copy_turns_its_cells_and_references() {
     // Copied from D1:E3 to H10, as Excel turns them.
     for (formula, from, to, expected) in [
-        ("=A1", (0, 3), (9, 7), "=H7"),
-        ("=$A1", (0, 4), (10, 7), "=$A1"),
-        ("=A$1", (1, 3), (9, 8), "=A$1"),
-        ("=SUM(A1:B3)", (1, 4), (10, 8), "=SUM(H7:J8)"),
-        ("=Sheet2!A1", (2, 3), (9, 9), "=Sheet2!H7"),
-        ("=A:A", (2, 4), (10, 9), "=$H7:$XFD7"),
-        ("=A1", (0, 3), (0, 0), "=#REF!"),
+        ("=A1", "D1", "H10", "=H7"),
+        ("=$A1", "E1", "H11", "=$A1"),
+        ("=A$1", "D2", "I10", "=A$1"),
+        ("=SUM(A1:B3)", "E2", "I11", "=SUM(H7:J8)"),
+        ("=Sheet2!A1", "D3", "J10", "=Sheet2!H7"),
+        ("=A:A", "E3", "J11", "=$H7:$XFD7"),
+        ("=A1", "D1", "A1", "=#REF!"),
     ] {
-        assert_eq!(turned_formula(formula, from, to), expected, "{formula}");
+        let cell = |address: &str| {
+            let area: Area = from_json(&format!("\"{address}\"")).unwrap();
+            area.first()
+        };
+        let turned = turned_formula(formula, cell(from), cell(to));
+        assert_eq!(turned, expected, "{formula}");
     }
 
     let block = write("A1:C2", "[[1,2,3],[4,5,6]]");
@@ -359,8 +387,8 @@ fn with_formats(protection: Option<&str>) -> CellStore {
 #[test]
 fn a_protected_sheet_can_leave_out_the_formats_and_never_takes_the_lock() {
     let bold = r#"[{"numberFormat":{"code":"0.00"},"font":{"bold":true}"#;
-    let open = r#","protection":{"locked":false}}]"#;
-    let bold_and_open = format!("{bold}{open}");
+    let unlocked = r#","protection":{"locked":false}}]"#;
+    let bold_and_open = format!("{bold}{unlocked}");
     let bold_and_locked = format!("{bold}}}]");
     let only_open = r#"[{"protection":{"locked":false}}]"#;
     let no_formats = Some("{}");
@@ -424,6 +452,17 @@ fn a_protected_sheet_can_leave_out_the_formats_and_never_takes_the_lock() {
     let result = apply(&mut store, &copy("A1", "B2:C2", "")).0;
     assert_eq!(result.status, EditStatus::Refused);
     assert_eq!(store.get_cell(0, 1, 1).num().to_bits(), 0.0f64.to_bits());
+
+    let options = EditOptions {
+        on_refused_cell: OnRefusedCell::Skip,
+        ..EditOptions::default()
+    };
+    let list = edits_from_json(&copy("A1", "B2:C2", "")).unwrap();
+    let (result, _) = open(&mut store, |workbook| apply_edits(list, workbook, &options));
+    assert_eq!(result.status, EditStatus::Changed);
+    assert_eq!(store.get_cell(0, 1, 1).num().to_bits(), 1.5f64.to_bits());
+    let locked = store.get_cell(0, 1, 2).style();
+    assert_eq!(store.styles_as_json(&[locked]), "[{}]");
 }
 
 #[test]
@@ -495,6 +534,42 @@ fn cells_from_outside_get_their_styles_by_name() {
         style_at(&store, 1, 0),
         r#"[{"numberFormat":{"code":"0.00"}}]"#
     );
+}
+
+#[test]
+fn values_alone_go_into_merged_cells_only_from_merged_ones() {
+    let content = r#","parts":["values"]"#;
+    let across = r#","parts":["values"],"transpose":true"#;
+    for (merged, source, target, more, is_refused) in [
+        ("D1:D2", "A1:A2", "D1", content, true),
+        ("D2:D3", "A1:A2", "D1:D4", content, true),
+        ("D1:E1", "A1:A2", "D1", across, true),
+        ("D1:D2", "A1", "D1", content, true),
+        ("D1:D3", "A1:A2", "D1", content, true),
+        ("D1:D2", "A1:A2", "D1", r#","parts":["content"]"#, false),
+        ("D1:D2", "A1:A2", "D1", r#","parts":["styles"]"#, false),
+        ("D3:D4", "A1:A2", "D1", content, false),
+    ] {
+        let case = format!("{source} to {target}{more}, {merged} merged");
+        let mut store = store();
+        let merge = format!(r#"{{"id":"m1","area":"{merged}"}}"#);
+        put(&mut store, &[("merge", &merge)]);
+        apply(&mut store, &format!("[{}]", write("A1:A2", "[[1],[2]]")));
+
+        let result = apply(&mut store, &copy(source, target, more)).0;
+        assert_eq!(result.status == EditStatus::Refused, is_refused, "{case}");
+        if is_refused {
+            assert_eq!(codes(&result)[0].0, ProblemCode::SplitsMerge, "{case}");
+        }
+
+        if source == "A1:A2" {
+            put(&mut store, &[("merge", r#"{"id":"m2","area":"A1:A2"}"#)]);
+            let from_merged = apply(&mut store, &copy(source, target, more)).0;
+            let is_other_size = merged == "D1:D3";
+            let refused = from_merged.status == EditStatus::Refused;
+            assert_eq!(refused, is_other_size, "merged {case}");
+        }
+    }
 }
 
 #[test]

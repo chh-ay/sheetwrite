@@ -252,6 +252,9 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// The areas of more than one cell that one formula fills, if they meet the cells.
     fn spills(&self, cells: &SheetArea) -> Vec<Area>;
 
+    /// Those with a cell in the area.
+    fn merges(&self, cells: &SheetArea) -> Vec<Area>;
+
     /// The first cells of the area that aren't loaded from the data source.
     fn cells_not_loaded(&self, area: &SheetArea) -> Option<Area>;
 
@@ -332,7 +335,6 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// What is wrong with a formula that can't be read, as a sentence.
     fn formula_at<'t>(
         &self,
-        sheet_id: &SheetId,
         text: &'t str,
         written_at: CellPos,
         at: CellPos,

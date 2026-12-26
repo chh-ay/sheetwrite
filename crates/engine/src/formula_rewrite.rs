@@ -18,7 +18,7 @@ use crate::cell_move::{shifted_cells, BlockAt, CellMove, Fate};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameTable;
 use crate::types::FormulaError;
-use sheetwrite_base::{Axis, Carried, Cut, LineMove, LineShift, Lines, Shift};
+use sheetwrite_base::{Axis, Carried, CellPos, Cut, LineMove, LineShift, Lines, Shift};
 
 #[must_use]
 pub fn translate_formula(source: &str, row_delta: i32, col_delta: i32) -> String {
@@ -28,8 +28,8 @@ pub fn translate_formula(source: &str, row_delta: i32, col_delta: i32) -> String
     })
 }
 
-/// The formula at `from` (row, column) as a transposed copy of it says it at `to`.
-pub(crate) fn turned_formula(source: &str, from: (u32, u32), to: (u32, u32)) -> String {
+/// The formula at `from` as a transposed copy of it says it at `to`.
+pub(crate) fn turned_formula(source: &str, from: CellPos, to: CellPos) -> String {
     rewrite_references(source, &mut |reference, _| {
         turn_reference(reference, from, to);
         WrittenSheet::AsBefore

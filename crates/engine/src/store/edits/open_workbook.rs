@@ -266,6 +266,10 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         })
     }
 
+    fn merges(&self, cells: &SheetArea) -> Vec<Area> {
+        self.read(|store| store.merges_in(cells))
+    }
+
     fn pivots(&self, sheet_id: &SheetId) -> Vec<Area> {
         if self.read(|store| store.pivots.is_none()) {
             return Vec::new();
@@ -362,19 +366,13 @@ impl EditedWorkbook for OpenWorkbook<'_> {
 
     fn formula_at<'t>(
         &self,
-        _sheet_id: &SheetId,
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
         follows: Follows,
     ) -> Result<Cow<'t, str>, String> {
         if follows == Follows::Turned {
-            let place = |cell: CellPos| (cell.row.index(), cell.col.index());
-            return Ok(Cow::Owned(turned_formula(
-                text,
-                place(written_at),
-                place(at),
-            )));
+            return Ok(Cow::Owned(turned_formula(text, written_at, at)));
         }
 
         if written_at == at {

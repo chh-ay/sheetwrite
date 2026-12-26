@@ -43,6 +43,14 @@ const CELLS_MAX: u64 = 20_000_000;
 /// The tests reach a small limit without filling memory.
 const FORMULA_BYTES_MAX: usize = if cfg!(test) { 1024 } else { 256 * 1024 * 1024 };
 
+fn formula_problem(message: String, target: &Target<'_>, at: CellPos) -> Refusal {
+    Box::new(
+        Problem::new(ProblemCode::FormulaSyntax, message)
+            .with_hint("Correct the formula, or write it as {\"text\": …}.")
+            .at(target.reference(Area::new(at, at))),
+    )
+}
+
 /// What the edits of a list come to, as far as they are planned.
 #[derive(Default)]
 pub(super) struct PlannedList {
@@ -491,7 +499,7 @@ impl Planner<'_> {
         for at in cells_of(piece) {
             let own_text = match value {
                 CellInput::Formula(text) => {
-                    let moved = self.formula(target, text, written_at, at, Follows::Along)?;
+                    let moved = self.formula(target, text, written_at, at)?;
                     (moved != *text).then(|| moved.into_owned())
                 }
                 CellInput::Blank
@@ -575,18 +583,10 @@ impl Planner<'_> {
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
-        follows: Follows,
     ) -> Result<Cow<'t, str>, Refusal> {
-        let sheet_id = &target.sheet.sheet_id;
         self.workbook
-            .formula_at(sheet_id, text, written_at, at, follows)
-            .map_err(|message| {
-                Box::new(
-                    Problem::new(ProblemCode::FormulaSyntax, message)
-                        .with_hint("Correct the formula, or write it as {\"text\": …}.")
-                        .at(target.reference(Area::new(at, at))),
-                )
-            })
+            .formula_at(text, written_at, at, Follows::Along)
+            .map_err(|message| formula_problem(message, target, at))
     }
 
     /// Those of the block in one piece of the target.
@@ -598,7 +598,7 @@ impl Planner<'_> {
     ) -> Result<(), Refusal> {
         for at in cells_of(piece) {
             if let Some(BlockCell::Formula(formula)) = cell_of(block, target.area, at) {
-                self.formula(target, formula.text(), at, at, Follows::Along)?;
+                self.formula(target, formula.text(), at, at)?;
             }
         }
 

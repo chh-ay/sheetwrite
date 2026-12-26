@@ -602,6 +602,10 @@ impl EditedWorkbook for Model {
         Err(NoOrder::NotHere)
     }
 
+    fn merges(&self, _cells: &SheetArea) -> Vec<Area> {
+        Vec::new()
+    }
+
     fn copied_cells(&self, _cells: &SheetArea, _is_values: bool) -> Option<CopiedCells> {
         None
     }
@@ -641,7 +645,6 @@ impl EditedWorkbook for Model {
     /// `=@` stands for a formula with references: it says how far it moved.
     fn formula_at<'t>(
         &self,
-        _sheet_id: &SheetId,
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
@@ -814,6 +817,10 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.sorted_rows(rows, keys)
     }
 
+    fn merges(&self, cells: &SheetArea) -> Vec<Area> {
+        self.model.merges(cells)
+    }
+
     fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells> {
         self.model.copied_cells(cells, is_values)
     }
@@ -853,14 +860,12 @@ impl EditedWorkbook for ModelInSteps<'_> {
 
     fn formula_at<'t>(
         &self,
-        sheet_id: &SheetId,
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
         follows: Follows,
     ) -> Result<Cow<'t, str>, String> {
-        self.model
-            .formula_at(sheet_id, text, written_at, at, follows)
+        self.model.formula_at(text, written_at, at, follows)
     }
 
     fn check_changes(&self, changes: Vec<AllowedChange>) -> Result<(), ChangeRefusal> {

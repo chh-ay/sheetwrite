@@ -195,6 +195,11 @@ impl EditedWorkbook for FileEdits<'_> {
         Vec::new()
     }
 
+    /// Only a copy asks, and cells of a file can't be copied.
+    fn merges(&self, _cells: &SheetArea) -> Vec<Area> {
+        Vec::new()
+    }
+
     fn cells_not_loaded(&self, _area: &SheetArea) -> Option<Area> {
         None
     }
@@ -272,7 +277,6 @@ impl EditedWorkbook for FileEdits<'_> {
 
     fn formula_at<'t>(
         &self,
-        _sheet_id: &SheetId,
         text: &'t str,
         written_at: CellPos,
         at: CellPos,
