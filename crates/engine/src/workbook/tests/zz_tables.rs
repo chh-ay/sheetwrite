@@ -355,7 +355,16 @@ fn zz_table_stories() {
         };
         for one in list {
             let mut lines = one.lines();
-            let head: String = lines.next().unwrap().chars().take(60).collect();
+            let start: String = lines.next().unwrap().chars().take(60).collect();
+            // Known kinds must not hide the others: what was done, and what it was about.
+            let now = one.lines().find(|line| line.starts_with(" now ")).unwrap_or("");
+            let actions: Vec<_> = now.split("\"action\":\"").skip(1).filter_map(|rest| rest.split('"').next()).collect();
+            let about = if start == "PANIC" {
+                one.lines().find_map(|line| line.split(": ").nth(1)).unwrap_or("").chars().filter(|own| !own.is_ascii_digit()).take(40).collect()
+            } else {
+                String::new()
+            };
+            let head = format!("{start} | {} | {about}", actions.join("+"));
             let entry = kinds.entry(head).or_insert_with(|| (0, String::new()));
             entry.0 += 1;
             if entry.1.is_empty() || one.len() < entry.1.len() { entry.1 = one; }
