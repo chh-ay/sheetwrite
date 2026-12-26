@@ -47,7 +47,14 @@ import {
 const RESERVED_FILLS: readonly Style["fill"][] = [undefined, { pattern: { style: "gray125" } }];
 
 /** The last built-in number format that has a code in English (US). */
-const LAST_BUILT_IN_FORMAT = 49;
+const LAST_BUILT_IN_FORMAT = 58;
+/** From here on, a file's number formats are its own. */
+const FIRST_OWN_FORMAT = 164;
+
+/** Whether the code of a built-in number format depends on the language of Excel. */
+function has_local_code(id: number): boolean {
+  return (id >= 27 && id <= 36) || (id >= 50 && id <= 58);
+}
 
 /** The code of each built-in number format by its number, as the engine knows them. */
 function built_in_formats(): Map<number, string> {
@@ -194,8 +201,10 @@ function is_key<Key extends string>(record: Readonly<Record<Key, true>>, key: st
 export interface ParsedCellStyle {
   /** The whole format except for its number format. */
   readonly style: ColumnCellStyle;
+  /** The code of its number format, as English (US) Excel shows it. */
   readonly numberFormat?: string;
-  readonly date: boolean;
+  /** Excel's number for it, if a file must keep that because the code says less. */
+  readonly builtInFormat?: number;
 }
 
 /** `fields` without the ones that have no value, or nothing when none has one. */
@@ -410,13 +419,6 @@ function imported_border(
 
   const color = imported_color(xmlChild(element, "color"), theme, context, warnings, part);
   return color ? { style, color } : { style };
-}
-
-function date_number_format(format: string | undefined): boolean {
-  if (!format) return false;
-  const has_elapsed_time = /\[(?:h+|m+|s+)\]/i.test(format);
-  const stripped = format.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, "").toLowerCase();
-  return has_elapsed_time || /[ymdhis]/.test(stripped);
 }
 
 /** XLSX spells Center Across Selection `centerContinuous`; the other names are the same. */
@@ -958,7 +960,7 @@ export class ParsedStyles {
     themePart = "xl/theme/theme1.xml",
   ) {
     if (!root) {
-      this.#styles = [{ date: false, style: {} }];
+      this.#styles = [{ style: {} }];
       this.#differentials = [];
       this.digitWidth = defaultFontMetrics(FALLBACK_DEFAULT_FONT).digitWidth;
       return;
@@ -973,6 +975,7 @@ export class ParsedStyles {
       "numFmt",
     );
     assertResource(context, "maxStyles", number_formats.length);
+    const own_formats = new Set<number>();
     for (const format of number_formats) {
       const id = integer_attribute(format, "numFmtId", -1);
       const code = xmlAttribute(format, "formatCode");
@@ -980,6 +983,7 @@ export class ParsedStyles {
         readerFailure("a custom number format has no valid numFmtId or formatCode");
       }
       formats.set(id, code);
+      own_formats.add(id);
     }
     const fonts = xmlChildren(
       xmlChild(root, "fonts") ?? { attributes: {}, children: [], name: "", text: "" },
@@ -1034,6 +1038,7 @@ export class ParsedStyles {
       Math.max(fonts.length, fills.length, borders.length, xfs.length),
     );
     const color_warnings = new Set<string>();
+    const unknown_formats = new Set<number>();
     for (const [index, expected] of ["none", "gray125"].entries()) {
       const fill = fills[index];
       const pattern = fill ? xmlChild(fill, "patternFill") : undefined;
@@ -1090,17 +1095,29 @@ export class ParsedStyles {
           protection: without_default_protection(imported_protection(xmlChild(xf, "protection"))),
         }) ?? {};
       const number_format = formats.get(num_fmt_id);
+      if (number_format === undefined && !unknown_formats.has(num_fmt_id)) {
+        unknown_formats.add(num_fmt_id);
+        emitWarning(context, {
+          code: "unsupported-feature",
+          message: `The file doesn't say what its number format ${num_fmt_id} is. The cells show plain numbers.`,
+          part,
+        });
+      }
+      const keeps_number =
+        num_fmt_id < FIRST_OWN_FORMAT &&
+        !own_formats.has(num_fmt_id) &&
+        (number_format === undefined || has_local_code(num_fmt_id));
       return {
         style,
         ...(number_format && number_format !== "General" ? { numberFormat: number_format } : {}),
-        date: date_number_format(number_format),
+        ...(keeps_number ? { builtInFormat: num_fmt_id } : {}),
       };
     });
     this.#differentials = differentials.map((dxf) =>
       parsed_differential_style(dxf, theme, context, color_warnings, part),
     );
     if (this.#styles.length === 0) {
-      this.#styles.push({ date: false, style: {} });
+      this.#styles.push({ style: {} });
     }
   }
 
@@ -1112,7 +1129,9 @@ export class ParsedStyles {
 
   /** The whole format at `index`, with its number format. */
   formatAt(index: number): Style {
-    const { style, numberFormat: code } = this.at(index);
+    const { style, numberFormat: code, builtInFormat: number } = this.at(index);
+    if (number !== undefined) return { ...style, numberFormat: { builtIn: number } };
+
     return code === undefined ? style : { ...style, numberFormat: { code } };
   }
 
