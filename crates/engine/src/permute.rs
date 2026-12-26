@@ -137,20 +137,9 @@ impl CellStore {
             return BLOCK_INVALID;
         }
 
-        let PermutedBlock {
-            start_row,
-            start_col,
-            columns,
-            ..
-        } = block;
         let cut = self.spills_cut_by(block);
         let revision = self.edit.next_cell_revision();
-        if !self.reserve_block(
-            handle,
-            (start_row, start_col),
-            (block.rows, columns),
-            revision,
-        ) {
+        if !self.reserve_block(block, revision) {
             return BLOCK_RESOURCE_LIMIT;
         }
 
@@ -172,15 +161,16 @@ impl CellStore {
 
     /// For the cells of a block that moves within itself. `false` without memory, or
     /// when the sheet can't hold so many unsaved cells.
-    fn reserve_block(
-        &mut self,
-        sheet: SheetHandle,
-        (row, column): (usize, usize),
-        (rows, columns): (usize, usize),
-        dirty_revision: Option<u64>,
-    ) -> bool {
-        let block = DirtyRect::of_block(row, column, rows, columns);
-        let (Some(revision), Some(rect)) = (dirty_revision, block) else {
+    fn reserve_block(&mut self, block: PermutedBlock, dirty_revision: Option<u64>) -> bool {
+        let PermutedBlock {
+            sheet,
+            start_row,
+            start_col,
+            rows,
+            columns,
+        } = block;
+        let written = DirtyRect::of_block(start_row, start_col, rows, columns);
+        let (Some(revision), Some(rect)) = (dirty_revision, written) else {
             return true;
         };
 
@@ -611,13 +601,25 @@ impl CellStore {
 
         let start = from.min(to);
         let span = from.max(to) + count - start;
-        let (rect_start, rect_size) = if columns {
-            ((0, start), (rows, span))
+        let block = if columns {
+            PermutedBlock {
+                sheet,
+                start_row: 0,
+                start_col: start,
+                rows,
+                columns: span,
+            }
         } else {
-            ((start, 0), (span, column_count))
+            PermutedBlock {
+                sheet,
+                start_row: start,
+                start_col: 0,
+                rows: span,
+                columns: column_count,
+            }
         };
         let revision = self.edit.next_cell_revision();
-        if !self.reserve_block(sheet, rect_start, rect_size, revision) {
+        if !self.reserve_block(block, revision) {
             return BLOCK_RESOURCE_LIMIT;
         }
 
@@ -626,20 +628,11 @@ impl CellStore {
             self.move_with_objects([sheet; 2], cells, made_by, |store, moved_tables| {
                 moved_tables.extend(store.move_references(sheet, moved));
                 let order = moved_order(start, span, LineShift::Move(moved));
-                let has_cells = rect_size.0 > 0 && rect_size.1 > 0;
-                if has_cells && columns {
-                    store.permute_columns(sheet, start, &order, revision);
-                } else if has_cells {
-                    let block = PermutedBlock {
-                        sheet,
-                        start_row: start,
-                        start_col: 0,
-                        rows: span,
-                        columns: column_count,
-                    };
-                    store.permute_block_rows(block, &order, revision, false);
-                } else {
-                    // A sheet without columns, or without rows, has nothing to write.
+                let has_cells = block.rows > 0 && block.columns > 0;
+                match (has_cells, columns) {
+                    (true, true) => store.permute_columns(sheet, start, &order, revision),
+                    (true, false) => store.permute_block_rows(block, &order, revision, false),
+                    (false, _) => {}
                 }
                 store.graph.invalidate();
 

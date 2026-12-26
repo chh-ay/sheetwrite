@@ -127,13 +127,12 @@ impl CellStore {
 
     /// Writes what the cells held before. It needs no check.
     pub(super) fn write_cells_back(&mut self, change: &CellChange) {
-        let checked = self.cell_write(change);
-        debug_assert!(checked.is_ok(), "the change was made on this sheet");
-        if let Ok(write) = checked {
-            // A move rewrites formulas on other sheets, whose results nobody noted.
-            self.note_results_in(&write);
-            self.write_cells(&write);
-        }
+        let Ok(write) = self.cell_write(change) else {
+            unreachable!("the change was made on this sheet")
+        };
+        // A move rewrites formulas on other sheets, whose results nobody noted.
+        self.note_results_in(&write);
+        self.write_cells(&write);
     }
 
     /// A write drops the result of a formula in its cells.

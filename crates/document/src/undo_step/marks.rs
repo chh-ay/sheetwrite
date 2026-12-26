@@ -172,12 +172,12 @@ pub(super) fn places_after(
         MoveChange::Shift {
             sheet,
             shift: Shift::Cut(cut),
-        } => follow_cut([sheet; 2], *cut, marks, &mut after),
+        } => follow_cut(*cut, sheet, sheet, marks, &mut after),
         MoveChange::CutToSheet {
             source,
             target,
             cut,
-        } => follow_cut([source, target], *cut, marks, &mut after),
+        } => follow_cut(*cut, source, target, marks, &mut after),
         MoveChange::Permute(sort) => follow_sort(sort, marks, &mut after),
     }
     after
@@ -201,8 +201,9 @@ fn follow_shift(
 }
 
 fn follow_cut(
-    [source, target]: [&SheetId; 2],
     cut: Cut,
+    source: &SheetId,
+    target: &SheetId,
     marks: impl IntoIterator<Item = SheetArea>,
     after: &mut OthersCells,
 ) {

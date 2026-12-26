@@ -93,12 +93,13 @@ impl<'s> OpenWorkbook<'s> {
         // The questions read the workbook, so the part can't stay in it meanwhile.
         let part = std::mem::replace(&mut newest.part, EditPart::InPlace(Vec::new()));
         let already_closed = AlreadyClosed::right_after(&part, self);
-        if let Some(newest) = self.steps.get_mut().newest_undo() {
-            *newest = UndoPart {
-                part,
-                already_closed,
-            };
-        }
+        let Some(newest) = self.steps.get_mut().newest_undo() else {
+            unreachable!("questions don't change the steps")
+        };
+        *newest = UndoPart {
+            part,
+            already_closed,
+        };
     }
 }
 
