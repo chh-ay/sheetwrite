@@ -21,25 +21,25 @@ impl CellStore {
         sort: &RowSort,
         made_by: MadeBy,
     ) -> Result<MovePart, ChangeRefusal> {
-        let areas = sort.areas();
+        let mut parts = Vec::new();
         let mut back = back_by(MoveChange::Permute(sort.reversed()));
-        for &area in &areas {
+        for area in sort.areas() {
             let sheet = self.sheet_with(sort.sheet_id(), area)?;
             let lost = self.formulas_lost_by_sort(sheet, sort, area)?;
             back.after.extend(lost.map(InPlaceChange::from));
+            parts.push((sheet, area));
         }
 
         let rows = sort.order().as_slice();
         // The last one first, as an undo needs them.
         let mut objects = Vec::new();
-        for (index, &area) in areas.iter().enumerate() {
-            let sheet = self.sheet_with(sort.sheet_id(), area)?;
+        for (index, &(sheet, area)) in parts.iter().enumerate() {
             // Whoever plans a sort refuses one that takes a spill apart. Here it is
             // decided already, perhaps by someone who saw no spill.
             let status = self.reorder_rows(sheet, area, rows, made_by);
             if status != BLOCK_OK {
-                let refusal = self.why_not_moved();
-                self.take_back_sorted(sort, &areas[..index], &objects);
+                let refusal = self.why_not_moved(status);
+                self.take_back_sorted(sort, &parts[..index], &objects);
                 return Err(refusal);
             }
             objects.splice(0..0, self.objects_back());
@@ -51,12 +51,14 @@ impl CellStore {
 
     /// The parts that were sorted before another one couldn't be. Whoever makes the sort
     /// has the formulas as they were.
-    fn take_back_sorted(&mut self, sort: &RowSort, sorted: &[Area], objects: &[InPlaceChange]) {
+    fn take_back_sorted(
+        &mut self,
+        sort: &RowSort,
+        sorted: &[(SheetHandle, Area)],
+        objects: &[InPlaceChange],
+    ) {
         let back = sort.order().reversed();
-        for &area in sorted {
-            let Ok(sheet) = self.sheet_with(sort.sheet_id(), area) else {
-                unreachable!("its rows were just sorted")
-            };
+        for &(sheet, area) in sorted {
             let status = self.reorder_rows(sheet, area, back.as_slice(), MadeBy::Undo);
             assert_eq!(status, BLOCK_OK, "a sort that was made goes back");
             _ = self.objects_back();
@@ -164,7 +166,7 @@ impl CellStore {
         mut back: MovePart,
     ) -> Result<MovePart, ChangeRefusal> {
         if status != BLOCK_OK {
-            return Err(self.why_not_moved());
+            return Err(self.why_not_moved(status));
         }
 
         // First, so that the move back can be made together with them.
