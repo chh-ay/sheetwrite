@@ -123,34 +123,34 @@ fn says_what_is_wrong_with_styles_and_parts() {
 
     assert_messages(&[
         (
-            styled(r#""styles":{"head":{}},"cellStyles":[["haed"]]"#),
+            styled(r#""styles":[{},null],"cellStyles":[[2]]"#),
             ProblemCode::InvalidEdit,
-            "edits[1].cellStyles[0][0] is \"haed\", and styles has no such name.",
+            "edits[1].cellStyles[0][0] is 2, and styles has 2 entries, counted from 0.",
         ),
         (
-            styled(r#""values":[[1,2]],"styles":{"head":{}},"cellStyles":[["head"]]"#),
+            styled(r#""styles":[{}],"cellStyles":[["head"]]"#),
+            ProblemCode::InvalidEdit,
+            "edits[1].cellStyles[0][0] is a text, and takes a place in styles, such as 0, or null.",
+        ),
+        (
+            styled(r#""values":[[1,2]],"styles":[{}],"cellStyles":[[0]]"#),
             ProblemCode::InvalidEdit,
             "edits[1].cellStyles needs as many rows and cells as values.",
         ),
         (
-            styled(r#""values":5,"styles":{"head":{}},"cellStyles":[["head"]]"#),
+            styled(r#""values":5,"styles":[{}],"cellStyles":[[0]]"#),
             ProblemCode::InvalidEdit,
             "edits[1].cellStyles needs as many rows and cells as values.",
         ),
         (
-            styled(r#""values":[[1]],"cellStyles":[["head"]]"#),
+            styled(r#""values":[[1]],"cellStyles":[[0]]"#),
             ProblemCode::InvalidEdit,
             "edits[1].styles is missing.",
         ),
         (
-            styled(r#""styles":{"a":{},"a":{}},"cellStyles":[["a"]]"#),
-            ProblemCode::InvalidEdit,
-            "edits[1].styles.a is there twice.",
-        ),
-        (
-            styled(r#""styles":{"head":{"bold":true}},"cellStyles":[["head"]]"#),
+            styled(r#""styles":[{"bold":true}],"cellStyles":[[0]]"#),
             ProblemCode::UnknownField,
-            "edits[1].styles.head.bold doesn't exist.",
+            "edits[1].styles[0].bold doesn't exist.",
         ),
         (
             copied(r#"["content","values"]"#),

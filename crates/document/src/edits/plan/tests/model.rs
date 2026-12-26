@@ -594,7 +594,7 @@ impl EditedWorkbook for Model {
         false
     }
 
-    fn add_styles(&self, _styles: &[Style]) -> Option<Vec<u32>> {
+    fn add_styles(&self, _styles: &[Option<Style>]) -> Option<Vec<u32>> {
         None
     }
 
@@ -639,6 +639,10 @@ impl EditedWorkbook for Model {
         _parts: CopiedStyles,
         _keeps_locks: bool,
     ) -> Option<StyleRuns> {
+        None
+    }
+
+    fn styles_when_emptied(&self, _cells: &SheetArea) -> Option<StyleRuns> {
         None
     }
 
@@ -809,7 +813,7 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.has_object(cells, object_type)
     }
 
-    fn add_styles(&self, styles: &[Style]) -> Option<Vec<u32>> {
+    fn add_styles(&self, styles: &[Option<Style>]) -> Option<Vec<u32>> {
         self.model.add_styles(styles)
     }
 
@@ -856,6 +860,10 @@ impl EditedWorkbook for ModelInSteps<'_> {
     ) -> Option<StyleRuns> {
         self.model
             .styles_after_paste(sheet_id, pasted, parts, keeps_locks)
+    }
+
+    fn styles_when_emptied(&self, cells: &SheetArea) -> Option<StyleRuns> {
+        self.model.styles_when_emptied(cells)
     }
 
     fn formula_at<'t>(

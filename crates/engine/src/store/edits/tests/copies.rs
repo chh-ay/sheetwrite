@@ -495,14 +495,14 @@ fn a_copy_without_borders_keeps_those_of_the_target() {
 }
 
 #[test]
-fn cells_from_outside_get_their_styles_by_name() {
+fn cells_from_outside_get_their_styles_from_a_list() {
     let mut store = store();
     let bold = r#"[{"action":"setCellStyle","target":"Data!A2","style":{"font":{"bold":true}}}]"#;
     apply(&mut store, bold);
     let (bold, style_count) = (store.get_cell(0, 1, 0).style(), store.styles.count());
     let edit = r#"[{"action":"writeCells","target":"Data!A1","values":[["Total",120],[null,95]],
-        "styles":{"head":{"font":{"italic":true}},"sum":{"numberFormat":{"code":"0.00"}}},
-        "cellStyles":[["head","sum"],[null,"sum"]]}]"#;
+        "styles":[{"font":{"italic":true}},{"numberFormat":{"code":"0.00"}}],
+        "cellStyles":[[0,1],[null,1]]}]"#;
 
     // Nobody sees a number that a check would leave behind, but the list would grow.
     assert_eq!(codes(&check(&mut store, edit)), []);
@@ -528,12 +528,62 @@ fn cells_from_outside_get_their_styles_by_name() {
     assert_eq!(store.get_cell(0, 1, 0).style(), bold);
 
     let only_styles = r#"[{"action":"writeCells","target":"Data!A2",
-        "styles":{"sum":{"numberFormat":{"code":"0.00"}}},"cellStyles":[["sum"]]}]"#;
+        "styles":[{"numberFormat":{"code":"0.00"}}],"cellStyles":[[0]]}]"#;
     assert_eq!(codes(&apply(&mut store, only_styles).0), []);
     assert_eq!(
         style_at(&store, 1, 0),
         r#"[{"numberFormat":{"code":"0.00"}}]"#
     );
+}
+
+#[test]
+fn a_style_of_null_shows_the_format_of_the_column_again() {
+    let dollars = r#"[{"firstIndex":0,"lastIndex":1,"settings":{"format":{"numberFormat":{"code":"$0.00"}}}}]"#;
+    let only_open = r#"[{"numberFormat":{"code":"$0.00"},"protection":{"locked":false}}]"#;
+
+    // A1 is bold, and B2 is open.
+    for (protection, address, row, column, expected) in [
+        (None, "A1", 0, 0, None),
+        (None, "B2", 1, 1, None),
+        (Some(r#"{"allowsFormattingCells":true}"#), "A1", 0, 0, None),
+        // As with every paste, a protected sheet leaves the cell as open as it is.
+        (
+            Some(r#"{"allowsFormattingCells":true}"#),
+            "B2",
+            1,
+            1,
+            Some(only_open),
+        ),
+    ] {
+        let case = format!("{address} {protection:?}");
+        let mut store = with_formats(protection);
+        let columns = DocumentChanges {
+            settings: vec![(
+                SheetId::new("s1").unwrap(),
+                SettingsChange::Columns(from_json(dollars).unwrap()),
+            )],
+            ..DocumentChanges::default()
+        };
+        store.make_confirmed(&[Change::Document(columns)]).unwrap();
+        let own = store.get_cell(0, row, column).style();
+        assert_ne!(own, 0, "{case}");
+
+        let edit = format!(
+            r#"[{{"action":"writeCells","target":"Data!{address}","styles":[null],"cellStyles":[[0]]}}]"#
+        );
+        let (result, made) = apply(&mut store, &edit);
+        assert_eq!(codes(&result), [], "{case}");
+        let after = store.get_cell(0, row, column).style();
+        match expected {
+            None => assert_eq!(after, 0, "{case}"),
+            Some(style) => assert_eq!(store.styles_as_json(&[after]), style, "{case}"),
+        }
+
+        let again = apply(&mut store, &edit).0;
+        assert_eq!(again.status, EditStatus::Unchanged, "{case}");
+        store.make_undo(&made.unwrap().changes.undo).unwrap();
+        assert_eq!(store.get_cell(0, row, column).style(), own, "undo {case}");
+    }
 }
 
 #[test]

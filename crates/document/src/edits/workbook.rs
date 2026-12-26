@@ -274,8 +274,11 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// [`Objects::go_with`]: crate::objects::Objects::go_with
     fn has_object(&self, cells: &SheetArea, object_type: ObjectType) -> bool;
 
-    /// The numbers of the styles in this workbook. `None` where cells can't get styles.
-    fn add_styles(&self, styles: &[Style]) -> Option<Vec<u32>>;
+    /// The numbers of the styles in this workbook, with [`StyleId::NOT_LISTED`] for
+    /// `None`. No numbers where cells can't get styles.
+    ///
+    /// [`StyleId::NOT_LISTED`]: crate::style::StyleId::NOT_LISTED
+    fn add_styles(&self, styles: &[Option<Style>]) -> Option<Vec<u32>>;
 
     /// The rows in the order of the keys, without a header.
     ///
@@ -327,6 +330,10 @@ pub trait EditedWorkbook: ProtectedWorkbook {
         parts: CopiedStyles,
         keeps_locks: bool,
     ) -> Option<StyleRuns>;
+
+    /// What the cells need to keep their locks when a cut empties them. `None` where cells
+    /// can't get styles.
+    fn styles_when_emptied(&self, cells: &SheetArea) -> Option<StyleRuns>;
 
     /// The formula in cell `at` that says what `text` says in `written_at`.
     ///

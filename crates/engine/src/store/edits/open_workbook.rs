@@ -10,7 +10,7 @@ use sheetwrite_document::{
     FillRule, Follows, Formula, FormulaReference, FormulaReferences, LockState, NoOrder, NoTyping,
     ObjectScope, ObjectType, OnDemandObject, Operands, Permissions, ProtectedRange,
     ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId,
-    SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
+    SheetProtection, SortKeys, Style, StyleId, StyleRuns, Table, TriedCell, TypedCells, UndoList,
     ValidationRule,
 };
 
@@ -305,10 +305,13 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         })
     }
 
-    fn add_styles(&self, styles: &[Style]) -> Option<Vec<u32>> {
+    fn add_styles(&self, styles: &[Option<Style>]) -> Option<Vec<u32>> {
         let mut steps = self.steps.borrow_mut();
         let table = &mut steps.calculated_store().styles;
-        let numbers = styles.iter().map(|style| table.add(style.clone()).number());
+        let numbers = styles.iter().map(|style| {
+            let own = style.clone().map(|format| table.add(format));
+            own.unwrap_or(StyleId::NOT_LISTED).number()
+        });
         Some(numbers.collect())
     }
 
@@ -362,6 +365,10 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         keeps_locks: bool,
     ) -> Option<StyleRuns> {
         self.read_results(|store| store.styles_after_paste(sheet_id, pasted, parts, keeps_locks))
+    }
+
+    fn styles_when_emptied(&self, cells: &SheetArea) -> Option<StyleRuns> {
+        self.read_results(|store| store.styles_when_emptied(cells))
     }
 
     fn formula_at<'t>(

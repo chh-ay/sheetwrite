@@ -14,7 +14,7 @@ use crate::edits::closed_cells::{
     refused_on_sheet, ClosedBy,
 };
 use crate::edits::problems::{fixed_problem, not_loaded_problem, refused_by_reason};
-use crate::edits::target::Target;
+use crate::edits::target::{cells_of, Target};
 use crate::edits::workbook::{CalculatedCells, EditedSheet, EditedWorkbook, ProtectedWorkbook};
 use crate::formula::EndFromCell;
 use crate::ids::ObjectScope;
@@ -23,9 +23,11 @@ use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
+use crate::sheet_area::SheetArea;
 use crate::sheet_protection::SheetAction;
 use crate::sort_keys::SortKeys;
 use crate::sorted_rows::RowOrder;
+use crate::style_runs::StyleRuns;
 
 /// `Err` says why the cells have to stay where they are.
 pub(in crate::edits) type Judged<T> = Result<T, Vec<Problem>>;
@@ -59,17 +61,20 @@ impl AllowedChange {
         Ok(shifts.map(change).collect())
     }
 
-    /// Also for a cut inside of one sheet.
+    /// Also for a cut inside of one sheet. The second change keeps the locks of the cells
+    /// that it empties.
     pub(in crate::edits) fn cut_to_sheet(
         source: &EditedSheet,
         target: &EditedSheet,
         cut: Cut,
         workbook: &dyn EditedWorkbook,
         given: &Permissions,
-    ) -> Judged<Self> {
+    ) -> Judged<Vec<Self>> {
         none_or(cut_problems(source, target, cut, workbook, given))?;
-        let change = Change::cut_between(&source.sheet_id, &target.sheet_id, cut);
-        Ok(Self::of_this_person(change))
+        let moved = Change::cut_between(&source.sheet_id, &target.sheet_id, cut);
+        let locks = kept_locks(source, target, cut, workbook);
+        let changes = std::iter::once(moved).chain(locks);
+        Ok(changes.map(Self::of_this_person).collect())
     }
 
     /// The target is the rows without a header. When they are all rows of a table, it
@@ -90,6 +95,35 @@ impl AllowedChange {
         let changes = moved.into_iter().chain(remembered);
         Ok(changes.map(Self::of_this_person).collect())
     }
+}
+
+/// As in Excel, a cell stays open on a protected sheet when a cut empties it. Elsewhere it
+/// becomes plain. The numbers of the styles are fixed, so somebody else who protects the
+/// sheet meanwhile gets the same cells.
+fn kept_locks(
+    source: &EditedSheet,
+    target: &EditedSheet,
+    cut: Cut,
+    workbook: &dyn EditedWorkbook,
+) -> Option<Change> {
+    workbook.sheet_protection(&source.sheet_id)?;
+    let area = cut.source();
+    let is_same_sheet = source.sheet_id == target.sheet_id;
+    let is_emptied = |at| !(is_same_sheet && cut.target().contains(at));
+
+    let kept = workbook.styles_when_emptied(&SheetArea {
+        sheet_id: source.sheet_id.clone(),
+        area,
+    })?;
+    let of_emptied = cells_of(area)
+        .zip(kept.styles())
+        .map(|(at, style)| style.filter(|_| is_emptied(at)));
+    let styles = StyleRuns::new(area, of_emptied)?;
+
+    (!styles.changes_nothing()).then(|| Change::Styles {
+        sheet: source.sheet_id.clone(),
+        styles,
+    })
 }
 
 fn keys_in_table(

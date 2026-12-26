@@ -229,7 +229,7 @@ impl EditedWorkbook for FileEdits<'_> {
         false
     }
 
-    fn add_styles(&self, _styles: &[Style]) -> Option<Vec<u32>> {
+    fn add_styles(&self, _styles: &[Option<Style>]) -> Option<Vec<u32>> {
         None
     }
 
@@ -272,6 +272,10 @@ impl EditedWorkbook for FileEdits<'_> {
         _parts: CopiedStyles,
         _keeps_locks: bool,
     ) -> Option<StyleRuns> {
+        None
+    }
+
+    fn styles_when_emptied(&self, _cells: &SheetArea) -> Option<StyleRuns> {
         None
     }
 
