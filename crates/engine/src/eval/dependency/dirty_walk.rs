@@ -28,7 +28,7 @@ pub(in crate::eval) fn collect_affected_formulas(
         for &seed in seeds {
             walk.seed_sheet(seed);
         }
-        walk.follow_readers();
+        walk.follow_readers(FilledCells::Ignored);
         walk.affected
     })
 }
@@ -72,7 +72,7 @@ pub(crate) fn always_calculated_formulas(
         for &seed in &seeds {
             walk.select_cell(seed);
         }
-        walk.follow_readers();
+        walk.follow_readers(FilledCells::Ignored);
         walk.affected
     })
 }
@@ -98,28 +98,17 @@ pub(crate) fn all_readers(
         for cell in cells {
             walk.readers(cell);
         }
-
-        let mut cursor = 0;
-        while let Some(id) = walk.affected.id_at(cursor) {
-            cursor += 1;
-            let Some(formula) = slots.location(id) else {
-                continue;
-            };
-            walk.readers(formula);
-
-            let sheet = sheets.get(formula.sheet.index());
-            let Some(spill) = sheet.and_then(|data| data.spill.installed(formula.local())) else {
-                continue;
-            };
-            let columns = spill.anchor.1..=spill.col_end;
-            let filled = (spill.anchor.0..=spill.row_end)
-                .flat_map(|row| columns.clone().map(move |column| (row, column)));
-            for cell in filled {
-                walk.readers(AbsCellKey::from_local(formula.sheet, cell));
-            }
-        }
+        walk.follow_readers(FilledCells::Followed);
         walk.affected
     })
+}
+
+/// Whether a walk goes on from the cells that a formula's spill fills.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FilledCells {
+    Followed,
+    /// Only from the formula's own cell.
+    Ignored,
 }
 
 struct DirtyWalk<'a> {
@@ -136,13 +125,31 @@ struct DirtyWalk<'a> {
 impl DirtyWalk<'_> {
     /// Selects every formula that reads a selected one, directly or through
     /// other formulas; the selected ids are the worklist.
-    fn follow_readers(&mut self) {
+    fn follow_readers(&mut self, filled: FilledCells) {
         let mut cursor = 0;
         while let Some(id) = self.affected.id_at(cursor) {
             cursor += 1;
-            if let Some(key) = self.slots.location(id) {
-                self.readers(key);
+            let Some(formula) = self.slots.location(id) else {
+                continue;
+            };
+            self.readers(formula);
+            if filled == FilledCells::Followed {
+                self.readers_of_filled_cells(formula);
             }
+        }
+    }
+
+    fn readers_of_filled_cells(&mut self, formula: AbsCellKey) {
+        let sheet = self.sheets.get(formula.sheet.index());
+        let Some(spill) = sheet.and_then(|data| data.spill.installed(formula.local())) else {
+            return;
+        };
+
+        let columns = spill.anchor.1..=spill.col_end;
+        let cells = (spill.anchor.0..=spill.row_end)
+            .flat_map(|row| columns.clone().map(move |column| (row, column)));
+        for cell in cells {
+            self.readers(AbsCellKey::from_local(formula.sheet, cell));
         }
     }
 

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 use std::path::Path;
 
@@ -188,18 +189,24 @@ fn written_cells<'a>(
 ) -> impl Iterator<Item = WrittenCell> + 'a {
     let sheets = workbook.sheets.iter().enumerate();
     sheets.flat_map(move |(sheet_index, sheet)| {
-        let is_filled_again = move |at| {
-            let mut spills = calculation.spills.iter();
-            spills.any(|spill| spill.sheet_index == sheet_index && spill.area.contains(at))
-        };
-        let left = sheet.cells_left_by_formulas();
-        let emptied = left
-            .filter(move |(at, _)| !is_filled_again(*at))
-            .map(|(at, _)| (at, BlockCell::Blank));
+        let mut left: BTreeMap<_, _> = sheet.cells_left_by_formulas().collect();
+        if !left.is_empty() {
+            let spills = calculation.spills.iter();
+            for spill in spills.filter(|spill| spill.sheet_index == sheet_index) {
+                for (at, _) in &spill.results {
+                    left.remove(at);
+                }
+            }
+        }
 
-        let cells = sheet.changed_cells().chain(emptied);
-        cells.filter_map(move |(at, cell)| {
-            let before = CellContent::input_of(sheet.shown_in_file(at));
+        let changed = sheet
+            .changed_cells()
+            .map(|(at, cell)| (at, sheet.shown_in_file(at), cell));
+        let emptied = left
+            .into_iter()
+            .map(|(at, value)| (at, value, BlockCell::Blank));
+        changed.chain(emptied).filter_map(|(at, value, cell)| {
+            let before = CellContent::input_of(value);
             let after = CellContent::input_of(cell);
             (before != after).then(|| WrittenCell {
                 cell: sheet.location_of(at).to_string(),
