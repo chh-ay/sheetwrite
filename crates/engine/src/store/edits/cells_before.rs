@@ -33,6 +33,16 @@ pub(super) fn parts_of(block: &CellBlock) -> BlockParts {
     }
 }
 
+/// Behind the stored cells all are blank and plain.
+fn style_before(data: &SheetData, place: Place) -> u32 {
+    let (row, column) = (usize_from_u32(place.0), usize_from_u32(place.1));
+    if data.cells.contains_cell(row, column) {
+        data.cells.style_at(data.cells.index(row, column))
+    } else {
+        0
+    }
+}
+
 impl CellStore {
     pub(in crate::store) fn block_before(
         &self,
@@ -195,10 +205,7 @@ impl CellStore {
 
         for (offset, place) in places {
             if parts != BlockParts::Content {
-                let index = data
-                    .cells
-                    .index(usize_from_u32(place.0), usize_from_u32(place.1));
-                before.block.set_style(offset, data.cells.style_at(index))?;
+                before.block.set_style(offset, style_before(data, place))?;
             }
             if parts != BlockParts::Styles {
                 let source = self.source_before(data, place, &mut before)?;

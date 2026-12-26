@@ -1,8 +1,10 @@
+mod difference;
 pub(crate) mod moved_formulas;
 mod moved_rules;
 mod on_demand_move;
 mod tables;
 
+pub use difference::DocumentDifference;
 pub use tables::RenamedColumn;
 pub use tables::RowsToRemove;
 pub use tables::TypedHeaders;

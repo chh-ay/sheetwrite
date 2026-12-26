@@ -13,6 +13,7 @@ name = "sheetwrite_engine"
 sheetwrite-base = { path = "../base" }
 # Reads and writes the bytes of CSV and TSV files for `files/csv`.
 sheetwrite-delimited = { path = "../delimited" }
+sheetwrite-history = { path = "../history" }
 # The workbook's document, and the cell blocks and formats that `sheetwrite-xlsx` reads.
 sheetwrite-document = { path = "../document" }
 # Reads Excel workbooks for `files/xlsx`.

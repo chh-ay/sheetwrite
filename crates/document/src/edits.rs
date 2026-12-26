@@ -13,6 +13,7 @@ pub(crate) mod edit;
 mod open_cells;
 mod plan;
 pub(crate) mod problems;
+pub(crate) mod restore;
 pub(crate) mod result;
 mod target;
 mod validation;

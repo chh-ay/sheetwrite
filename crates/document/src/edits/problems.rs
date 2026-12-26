@@ -8,6 +8,7 @@ use crate::change::{ChangeRefusal, NoRoom};
 use crate::document::DocumentRefusal;
 use crate::edits::closed_cells::{ClosedBy, ClosedCells};
 use crate::edits::edit::EditAction;
+use crate::edits::restore::NotRestored;
 use crate::edits::workbook::{CalculatedCells, EditedSheet, LockState, NoOrder, NoTyping};
 use crate::formula::FormulaReferences;
 use crate::object::refusal::ObjectRefusal;
@@ -238,6 +239,38 @@ pub(super) fn nothing_left_to_undo() -> Problem {
          what it changed."
             .to_owned(),
     )
+}
+
+/// Named, so that nobody takes what a restore leaves for the older version.
+pub(super) fn not_restored_problem(kind: NotRestored) -> Problem {
+    let what = match kind {
+        NotRestored::Tabs => "other sheets, or sheets with other names or in another order",
+        NotRestored::SheetSettings => "other settings of rows, columns or sheets",
+        NotRestored::PlainStyle => "another look of cells without a format",
+        NotRestored::CalculationSettings => "other settings for circular formulas",
+        NotRestored::DataModel => "another data model",
+        NotRestored::Object(object_type) => {
+            let message = format!(
+                "The older version has other objects of the type {}, and those can't be brought \
+                 back yet. Nothing was changed.",
+                object_type.word()
+            );
+            return Problem::new(ProblemCode::EditNotSupported, message);
+        }
+    };
+    let message = format!(
+        "The older version has {what}, which can't be brought back yet. Nothing was changed."
+    );
+    Problem::new(ProblemCode::EditNotSupported, message)
+}
+
+pub(super) fn closed_sheet_problem(sheet: &EditedSheet) -> Problem {
+    let message = format!(
+        "The older version has other objects on the sheet {}, and a part of that sheet is \
+         protected.",
+        sheet.name
+    );
+    Problem::new(ProblemCode::ProtectedSheet, message)
 }
 
 /// Cells that an undo can't move back.

@@ -177,3 +177,6 @@ fn cells_in(area: Area) -> u64 {
 
     rows * columns
 }
+
+#[cfg(test)]
+mod tests;
