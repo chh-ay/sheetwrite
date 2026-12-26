@@ -7,6 +7,7 @@
 
 mod by_id;
 mod choice;
+mod list_order;
 mod numbers;
 mod patch;
 mod positions;
@@ -17,6 +18,8 @@ pub(crate) use by_id::merged;
 pub(crate) use by_id::sorted_by;
 pub(crate) use choice::choice;
 pub(crate) use choice::Choice;
+pub(crate) use list_order::orders_with_one_at;
+pub use list_order::ListOrder;
 pub(crate) use numbers::decimal_number;
 pub(crate) use numbers::whole_number;
 pub(crate) use numbers::write_number;

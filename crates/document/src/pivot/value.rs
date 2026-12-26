@@ -3,8 +3,7 @@ use super::PivotCaption;
 use crate::chosen::Chosen;
 use crate::column_id::is_a_name;
 use crate::ids::ObjectId;
-use crate::list_order::ListOrder;
-use crate::record::{by_id, checked_text, choice, one_of, record};
+use crate::record::{by_id, checked_text, choice, one_of, record, ListOrder};
 use crate::scalar_value::ScalarValue;
 use crate::style::FormatCode;
 

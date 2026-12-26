@@ -9,7 +9,7 @@ use crate::sorted_positions::sorted_positions;
 /// is a list whose order means nothing. It is kept sorted by key.
 ///
 /// With `by key_field: Key, in order_field, up to …` the order counts. Each entry says with a
-/// [`crate::list_order::ListOrder`] where it stands, so that somebody can move one entry while
+/// [`crate::record::ListOrder`] where it stands, so that somebody can move one entry while
 /// somebody else changes another.
 ///
 /// No two entries have the same key. `Patch` names whole entries: `{"put":{…}}` for a new or
@@ -85,7 +85,7 @@ macro_rules! by_id {
                 };
 
                 let numbers: Vec<_> = others.iter().map(|other| other.$order).collect();
-                let mut orders = $crate::list_order::orders_with_one_at(&numbers, position);
+                let mut orders = $crate::record::orders_with_one_at(&numbers, position);
                 let own = $entry { $order: orders.remove(position), ..entry };
                 let moved = others.into_iter().zip(orders).filter_map(|(other, order)| {
                     let has_moved = other.$order != order;

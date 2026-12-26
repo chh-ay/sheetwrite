@@ -1,9 +1,8 @@
 //! With the filters of a table, by column, and the values of a pivot, whose order counts.
 
 use crate::column_id::ColumnId;
-use crate::list_order::ListOrder;
 use crate::pivot::{PivotValue, PivotValueId, PivotValues, PivotValuesPatch};
-use crate::record::{from_json, to_json};
+use crate::record::{from_json, to_json, ListOrder};
 use crate::table::{
     TableFilterColumn, TableFilterColumnChange, TableFilterColumns, TableFilterPatch,
 };
