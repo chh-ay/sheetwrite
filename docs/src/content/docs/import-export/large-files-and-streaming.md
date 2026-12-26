@@ -82,7 +82,7 @@ Every XLSX table/workbook path shares `XlsxWorkbookOptions`:
 | `maxCells` | Cells with content or a format; default `25_000_000`, as many as a workbook's edits may fill. |
 | `resourceLimits` | Override specific input, archive, XML, dimension, preservation and output budgets. |
 | `signal` | Checked before the work and once per ZIP entry, worksheet and chunk of XML elements or cells, never once per cell. |
-| `onWarning` | Report what the file loses, as structured warnings; one conversion reports at most 64 warnings. |
+| `onWarning` | Report what the file loses, as structured warnings; one conversion reports at most 64, and beyond them only those with `lost`, which `Grid.confirmXlsxExport` asks about. |
 | `powerQuery` | Reader and writer for saved Power Query queries, such as `loadPowerQueryCodec()` from `@sheetwrite/queries`. Without it, query parts are kept unchanged without being read. |
 
 Defaults are exported as `DEFAULT_XLSX_RESOURCE_LIMITS`:

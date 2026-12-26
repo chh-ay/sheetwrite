@@ -40,8 +40,14 @@ function unescape_text(value: string): string {
     .replaceAll("&amp;", "&");
 }
 
-/** The measures of one command text: those that Excel made for a pivot (`implicit`), or the others. */
-function command_measures(text: string, implicit: boolean): ExcelMeasure[] {
+interface ScriptMeasure {
+  readonly measure: ExcelMeasure;
+  /** Whether Excel made it for a pivot's summary. */
+  readonly forPivot: boolean;
+}
+
+/** The measures that the `CREATE MEASURE` statements of one command text define. */
+function command_measures(text: string): ScriptMeasure[] {
   const starts = [...text.matchAll(CREATE_MEASURE)].map((match) => ({
     index: match.index,
     end: match.index + match[0].length,
@@ -49,32 +55,35 @@ function command_measures(text: string, implicit: boolean): ExcelMeasure[] {
   return starts.flatMap((start, position) => {
     const statement = text.slice(start.end, starts[position + 1]?.index ?? text.length);
     const head = MEASURE_HEAD.exec(statement);
-    if (head === null || (head[1] !== undefined) !== implicit) return [];
+    if (head === null) return [];
     const table = head[2]?.replaceAll("''", "'") ?? head[3] ?? "";
     const name = (head[4] ?? "").replaceAll("]]", "]");
     // The statement ends at its last `;`; a `;` inside a string stays in the DAX.
     const body = statement.slice(head[0].length);
     const end = body.lastIndexOf(";");
     const expression = (end < 0 ? body : body.slice(0, end)).trim();
-    return expression === "" ? [] : [{ table, name, expression }];
+    return expression === ""
+      ? []
+      : [{ measure: { table, name, expression }, forPivot: head[1] !== undefined }];
   });
 }
 
-/**
- * The measures of the data model in `part`, Excel's `item.data`, or undefined
- * when its MDX script cannot be read. `maxBytes` bounds the script's size;
- * `implicit` gives the measures that Excel made for pivots instead.
- */
-export function readExcelMeasures(
-  part: Uint8Array,
-  maxBytes: number,
-  implicit = false,
-): ExcelMeasure[] | undefined {
+function script_measures(part: Uint8Array, maxBytes: number): ScriptMeasure[] | undefined {
   const script = readBackupFile(part, (path) => MDX_SCRIPT.test(path), maxBytes);
   if (script === undefined) return undefined;
   const xml = new TextDecoder("utf-8").decode(script);
   return [...xml.matchAll(/<Text>([^<]*)<\/Text>/gu)].flatMap((match) =>
-    command_measures(unescape_text(match[1] ?? ""), implicit),
+    command_measures(unescape_text(match[1] ?? "")),
+  );
+}
+
+/**
+ * The measures of the data model in `part`, Excel's `item.data`, or undefined
+ * when its MDX script cannot be read. `maxBytes` bounds the script's size.
+ */
+export function readExcelMeasures(part: Uint8Array, maxBytes: number): ExcelMeasure[] | undefined {
+  return script_measures(part, maxBytes)?.flatMap(({ measure, forPivot: for_pivot }) =>
+    for_pivot ? [] : [measure],
   );
 }
 
@@ -90,11 +99,17 @@ const SUMMARY = /^(\w+)\('((?:[^']|'')+)'\[((?:[^\]]|\]\])+)\]\)$/u;
 
 /** The summaries that Excel's data model in `part` has for its pivots. */
 export function readExcelSummaries(part: Uint8Array, maxBytes: number): ExcelSummary[] {
-  return (readExcelMeasures(part, maxBytes, true) ?? []).flatMap(({ name, expression }) => {
-    const [, summary, table, column] = SUMMARY.exec(expression) ?? [];
+  return (script_measures(part, maxBytes) ?? []).flatMap(({ measure, forPivot: for_pivot }) => {
+    if (!for_pivot) return [];
+    const [, summary, table, column] = SUMMARY.exec(measure.expression) ?? [];
     if (summary === undefined || table === undefined || column === undefined) return [];
     return [
-      { name, summary, table: table.replaceAll("''", "'"), column: column.replaceAll("]]", "]") },
+      {
+        name: measure.name,
+        summary,
+        table: table.replaceAll("''", "'"),
+        column: column.replaceAll("]]", "]"),
+      },
     ];
   });
 }

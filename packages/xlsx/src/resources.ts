@@ -25,7 +25,7 @@ export interface XlsxCodecContext {
   readonly operation: "import" | "export";
   readonly limits: Readonly<XlsxResourceLimits>;
   readonly options: XlsxWorkbookOptions | undefined;
-  /** Warnings given to `onWarning` so far; see `MAX_WARNINGS`. */
+  /** Warnings given to `onWarning` so far; see `emitWarning`. */
   warningCount: number;
   /** On export, `ExportFormulas.formulas`. */
   formulas?: FormulaSpellings;

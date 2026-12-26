@@ -137,8 +137,8 @@ export interface XlsxWorkbookOptions {
   /** Positive overrides for every XLSX resource dimension except `maxCells`. */
   resourceLimits?: Partial<Omit<XlsxResourceLimits, "maxCells">>;
   /**
-   * Called for each fidelity warning as it happens, at most 64 times per call;
-   * the conversion goes on after each one.
+   * Called for each fidelity warning as it happens; the conversion goes on after each one. After
+   * 64 warnings in one call, only those with `lost` still arrive.
    */
   onWarning?: (warning: XlsxWorkbookWarning) => void;
   /**

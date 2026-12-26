@@ -159,7 +159,9 @@ class PivotResolver {
       const measure = field && this.implicit_measure(field, value.aggregation);
       const column = field && this.model.tables[field.table]?.columns[field.column];
       if (measure === undefined || !column) {
-        return `a value summarizes a column by ${value.aggregation}`;
+        return this.model.implicitMeasures && column
+          ? `Excel's data model has no ${value.aggregation} of ${column.name}`
+          : `a value summarizes a column by ${value.aggregation}`;
       }
       // Sheetwrite and Excel caption a summary alike: Sum of Amount. Sheetwrite's
       // GETPIVOTDATA also takes the column's name.
