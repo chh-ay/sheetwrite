@@ -172,15 +172,17 @@ impl FoundSettings {
                     defaults.sums_up_above = is_turned_off(tag, b"summaryBelow");
                     defaults.sums_up_at_the_left = is_turned_off(tag, b"summaryRight");
                 }
-                b"pageSetUpPr" => {
-                    if has_flag(tag, b"fitToPage") {
-                        self.fit_on_one_page();
-                    }
-                }
+                b"pageSetUpPr" => self.read_fit(tag),
                 _ => return Child::Unknown,
             }
             Child::Read
         })
+    }
+
+    fn read_fit(&mut self, tag: StartTag<'_>) {
+        if has_flag(tag, b"fitToPage") {
+            self.fit_on_one_page();
+        }
     }
 
     /// Excel ignores a height that isn't marked as set, and fits those rows to the usual font.

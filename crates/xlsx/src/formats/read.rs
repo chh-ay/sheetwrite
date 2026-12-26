@@ -107,7 +107,7 @@ impl Styles {
                     // Each cell format repeats what it takes from a named style. `Palette::read`
                     // reads the colours that formats use; the others are those picked last.
                     b"cellStyleXfs" | b"colors" => xml.leave_out()?,
-                    b"cellStyles" => read_children(xml, |style| pass_named_style(style))?,
+                    b"cellStyles" => read_children(xml, pass_named_style)?,
                     // Excel lists none unless somebody made one. What it takes for a new table
                     // changes no cell.
                     b"tableStyles" => {

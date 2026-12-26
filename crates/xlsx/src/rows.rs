@@ -36,13 +36,18 @@ pub struct RowHeight {
     pub is_custom: bool,
 }
 
-impl RowSettings {
-    /// Also gives the row, which follows the one before if the tag doesn't say.
+/// What the start tag of a row says.
+pub(crate) struct RowTag {
+    pub(crate) row: Row,
+    pub(crate) settings: RowSettings,
+}
+
+impl RowTag {
     pub(crate) fn parse(
         tag: StartTag<'_>,
         next_row: u32,
         cell_format_count: u32,
-    ) -> Result<(Row, Self), SheetFault> {
+    ) -> Result<Self, SheetFault> {
         let mut written_row = None;
         let mut points = None;
         let mut has_set_height = false;
@@ -87,7 +92,7 @@ impl RowSettings {
             is_custom: has_set_height,
         });
 
-        let settings = Self {
+        let settings = RowSettings {
             rows: Lines::between(Axis::Row, row.index(), row.index()).ok_or(SheetFault::Address)?,
             height,
             style,
@@ -95,9 +100,11 @@ impl RowSettings {
             outline_level,
             is_collapsed,
         };
-        Ok((row, settings))
+        Ok(Self { row, settings })
     }
+}
 
+impl RowSettings {
     fn for_document(
         &self,
         styles: &Styles,

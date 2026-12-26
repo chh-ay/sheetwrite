@@ -37,7 +37,7 @@ use crate::problem::{
     DATA_TABLE, DATE_TEXT, OVERLAPPING_ARRAY, PHONETIC_TEXT, RICH_TEXT, UNKNOWN_ERROR,
 };
 use crate::rich_errors::RichErrors;
-use crate::rows::{self, RowSettings};
+use crate::rows::{self, RowSettings, RowTag};
 use crate::shared_strings::SharedStrings;
 use crate::sheet_settings::{FoundSettings, SettingsContent};
 use crate::skipped;
@@ -284,8 +284,8 @@ impl<'a, I: Input> SheetReader<'a, I> {
         match self.xml.next_token()? {
             Token::Start(tag) if tag.local_name() == b"row" => {
                 let format_count = self.shared.styles.cell_format_count();
-                let parsed = RowSettings::parse(tag, self.next_row, format_count);
-                let (row, settings) = parsed.map_err(|fault| self.xml.locate(fault))?;
+                let parsed = RowTag::parse(tag, self.next_row, format_count);
+                let RowTag { row, settings } = parsed.map_err(|fault| self.xml.locate(fault))?;
                 self.row_style = settings.style.unwrap_or(0);
                 settings.add_to(&mut self.rows);
 
