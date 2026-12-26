@@ -180,6 +180,7 @@ fn with_plain_formats(settings: &SheetSettings) -> SheetSettings {
         let own = format.as_deref();
         own.map(|style| Box::new(shown(style, &Style::default())))
     };
+
     let rows = settings.rows.iter().map(|(lines, its)| {
         let shown_settings = RowSettings {
             format: spelled_out(&its.format),
