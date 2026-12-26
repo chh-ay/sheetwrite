@@ -127,10 +127,6 @@ impl CellStore {
     ///
     /// @enginePublic Core's store sends a stored table's text columns with this.
     #[wasm_bindgen(js_name = setStoredTextColumn)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
-    )]
     pub fn set_stored_text_column(
         &mut self,
         table: &str,
@@ -150,10 +146,6 @@ impl CellStore {
     ///
     /// @enginePublic Core's store sends a stored table's number columns with this.
     #[wasm_bindgen(js_name = setStoredNumberColumn)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
-    )]
     pub fn set_stored_number_column(
         &mut self,
         table: &str,
@@ -173,10 +165,6 @@ impl CellStore {
     ///
     /// @enginePublic Core's store sends a stored table's value-encoded columns with this.
     #[wasm_bindgen(js_name = setStoredArithmeticColumn)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
-    )]
     pub fn set_stored_arithmetic_column(
         &mut self,
         table: &str,

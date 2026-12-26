@@ -688,7 +688,7 @@ impl CellStore {
             .written_out()
             .into_iter()
             .map(|number| {
-                let whole = position_from(&number).ok().ok_or(FormulaError::Ref)?;
+                let whole = position_from(&number).map_err(|_| FormulaError::Ref)?;
                 lookup.value(self, whole)
             })
             .collect::<Result<Vec<_>, _>>()?;

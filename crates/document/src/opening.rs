@@ -23,10 +23,6 @@ impl Document {
     /// column of each, `texts` is a JSON list, and `shown` holds the positions of
     /// those that are always shown, in order. Returns `false`, adding none, when
     /// one can't be there.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn open_notes(
         &mut self,
         sheet_id: &SheetId,

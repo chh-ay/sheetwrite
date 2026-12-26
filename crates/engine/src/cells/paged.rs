@@ -1484,8 +1484,6 @@ impl PagedStorage {
             for (column, row) in pins {
                 self.collect_pin(column, row >> self.page_shift, &mut next);
             }
-        } else {
-            // An empty window pins no page.
         }
 
         let access = self.next_access();
