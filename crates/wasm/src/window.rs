@@ -34,10 +34,6 @@ impl CellStore {
     /// `MAX_CONDITIONAL_FORMULA_BYTES`, or one with a syntax error, reads as
     /// `#REF!`, so its rule is never true.
     #[wasm_bindgen(js_name = setConditionalRules)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the rules as flat typed arrays, without building an object per rule"
-    )]
     pub fn set_conditional_rules(
         &mut self,
         sheet: u32,

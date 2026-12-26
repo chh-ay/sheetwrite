@@ -89,7 +89,7 @@ pub(super) fn refused_by_reason(
 
 fn count_places(problem: &mut Problem, sheet: &EditedSheet, areas: &[Area]) {
     if areas.len() > 1 {
-        problem.count = Some(u32_from_usize(areas.len()));
+        problem.count = u32_from_usize(areas.len());
         problem.places = Some(Places::on_sheet(&sheet.name, areas));
     }
 }
@@ -259,7 +259,7 @@ fn changed_by_other_as(
     let reference = A1Reference::new(Some(&sheet.name), first);
     let mut problem = Problem::new(ProblemCode::ChangedByOther, message(&reference)).at(reference);
     if areas.len() > 1 {
-        problem.count = Some(u32_from_usize(areas.len()));
+        problem.count = u32_from_usize(areas.len());
         problem.places = Some(Places::on_sheet(&sheet.name, areas));
     }
 

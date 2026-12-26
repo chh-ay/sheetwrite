@@ -86,7 +86,6 @@ impl CellStore {
     /// Clear a rectangle while independently controlling contents and style.
     #[wasm_bindgen(js_name = clearRange)]
     #[expect(
-        clippy::too_many_arguments,
         clippy::fn_params_excessive_bools,
         reason = "wasm-bindgen export: JS passes flat scalars, typed arrays and booleans"
     )]
@@ -120,10 +119,6 @@ impl CellStore {
 
     /// Remap styles over a rectangle using parallel old/new id tables.
     #[wasm_bindgen(js_name = remapRangeStyles)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
-    )]
     pub fn remap_range_styles(
         &mut self,
         sheet: u32,
@@ -217,10 +212,6 @@ impl CellStore {
     /// n-th string entry owns `text_offsets[n]..text_offsets[n + 1]`. A block
     /// without strings passes an empty buffer and `&[0]`.
     #[wasm_bindgen(js_name = setSparseBlock)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
-    )]
     pub fn set_sparse_block(
         &mut self,
         sheet: u32,
@@ -266,10 +257,6 @@ impl CellStore {
     /// status is `0` success, `1` invalid shape/bounds, `2` invalid or duplicate
     /// source metadata, and `3` paged dirty-capacity rejection.
     #[wasm_bindgen(js_name = setBlockPacked)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
-    )]
     pub fn set_block_packed(
         &mut self,
         sheet: u32,
@@ -310,10 +297,6 @@ impl CellStore {
     /// Text packing, source metadata and every status code behave exactly as in
     /// [`Self::set_block_packed`].
     #[wasm_bindgen(js_name = setColumnBlockPacked)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
-    )]
     pub fn set_column_block_packed(
         &mut self,
         sheet: u32,

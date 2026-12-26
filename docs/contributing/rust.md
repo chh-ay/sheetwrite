@@ -57,7 +57,8 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   replaced alone, so a cycle may only shrink. `scripts/rust-module-cycles.json`
   lists today's cycles and who uses whom in them. The check names the lines
   that pull another module in, or that add a use between two modules already
-  there. Pass what a lower module needs into it instead of naming the higher one.
+  there. Pass what a lower module needs into it instead of naming the higher one,
+  and move what both need down; never copy it.
   After a batch of merges, `--update` records the cycles that became smaller.
 - **Spelling and dependencies.** The same check runs `typos` over the crate
   sources (`.typos.toml` lists the Excel function names it would flag) and
@@ -75,11 +76,8 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   code (the check lists the files over it) and may not pass 1,500. Tests live
   in a sibling `tests.rs` or `<module>_tests.rs`, and a test file may not pass
   1,000 lines. A module with two or more `x_*.rs` parts beside `x.rs` moves
-  into an `x/` folder, and each `pub use` re-exports one item, so `mod` and
-  `pub use` lists read one sorted item per line. A function of 25 or more lines
-  has a blank line between its steps, unless its body is a single expression.
-  The files that broke these
-  rules when they were adopted are listed in
+  into an `x/` folder. The files that broke these rules when they were adopted
+  are listed in
   `scripts/rust-shape-exceptions.json`. Its entries only shrink: `--update`
   lowers a ceiling or drops an entry, never adds or raises one, and a pull
   request never raises one by hand. A file may sit below its ceiling for a
@@ -87,6 +85,8 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   check lists such entries, and `--update` lowers them. Before adding code to
   a file over its cap, move an area out of it into its own module, in its own
   pull request.
+- **Exports.** Group what a module hands out in one `pub use` with braces, and
+  hand out only what a caller outside needs.
 
 The engine's exports are in `crates/wasm`, one file per topic. An export has a
 JavaScript name, its docs and the conversions, and calls `sheetwrite_engine`
@@ -270,8 +270,8 @@ What the lint set asks for, and how to satisfy it here.
 - **No `Mutex` or `RwLock`.** WASM has one thread; use `Cell` or `RefCell`.
 - **No `print!`, `println!`, `eprint!`, `eprintln!` or `dbg!`.** The engine
   reports through return values that the TypeScript side turns into errors.
-- **Handle the empty case where it shows.** Prefer `if let`, `let ... else`,
-  `?` or `unwrap_or_default`. Use `unwrap_or` only when the fallback is the
+- **Handle the empty case where it shows.** Prefer `if let`, `let ... else` or
+  `?`. Use `unwrap_or` and `unwrap_or_default` only when the fallback is the
   right value for that case, and say why in a comment when it is not obvious.
   `clippy::or_fun_call` catches fallbacks that are computed eagerly.
 - **List enum arms.** A `_ =>` arm on one of our enums hides the new variant
@@ -287,7 +287,7 @@ What the lint set asks for, and how to satisfy it here.
   unless its name says both: a variant `Lt` or a field `name` needs none.
   `missing_docs` is off for that reason. See [Comments](#comments).
 - **Short functions, few arguments.** At most 75 lines, and seven arguments as
-  a last resort. Two values of one type side by side are easily swapped: a
+  a last resort; an export to JavaScript in the `wasm` crates may take more. Two values of one type side by side are easily swapped: a
   position is a `CellPos`, a rectangle an `Area`. Never pack them into an array
   or a tuple to have fewer. Group arguments that travel together into a
   struct (`EvalPass` is one). For a hot function, splitting can change what
@@ -305,13 +305,11 @@ function may exceed 75,000 bytes (JavaScriptCore stops optimizing functions near
 100,000). Each engine module and the first load have a Brotli budget in
 `scripts/size-budgets.json`: the size CI measured on develop when the budgets
 were last set, plus a fixed headroom of 8,192 bytes. Pull requests share the
-headroom. A pull request leaves the budgets alone and states its Brotli change
-per module in its description. After each merge batch that used headroom, one
-pull request sets every budget to develop's measured size plus the headroom
-again, in a change of its own, and records the reason in the file's `reason`
-field, so the headroom comes back before the next batch. A change that does not
-fit even in a fresh headroom says why in its description and raises the
-headroom in that reset.
+headroom, and each states its Brotli change per module in its description. A pull
+request that breaks a budget raises that one by its own need, and says in the
+description and in the file's `reason` what the bytes buy. The simpler shape is
+worth a few kilobytes. A budget with more than the headroom of room goes down
+whenever the file is touched, so that a saving stays saved.
 
 - **Inline check, cold body.** Keep the common case a short test and move the
   rest to a separate function marked `#[cold]` and `#[inline(never)]`.
@@ -418,8 +416,6 @@ policy and the performance conventions above, which still apply.
   - An index (from 0), a count (from 1) and a size (a count times a unit)
     are different words, converted only by those rules.
   - A helper is named after its caller: `parse` calls `parse_digits`.
-  - Related names have equal length where the language allows (`source` and
-    `target`), so paired lines align.
   - A name means one thing across the crate.
 - **A limit on everything.** Every loop over external data has a bound,
   every recursion a depth counter (as in "Bound recursion" above), and every
@@ -431,8 +427,6 @@ policy and the performance conventions above, which still apply.
   - An implication is `if a { debug_assert!(b, "...") }`.
   - A relation between constants is `const _: () = assert!(...)`, checked at
     compile time.
-  - Release code never panics: these checks are debug-only or compile-time,
-    and errors stay `Result` or `FormulaError`.
 - **Comments give the reason.** [Comments](#comments) has the rule. Every
   `expect` gives its reason. A test's name says what it checks; a doc comment
   on a test says only what the name can't, such as where its expected values

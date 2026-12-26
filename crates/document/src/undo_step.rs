@@ -345,7 +345,7 @@ impl UndoOfEdit {
         after_move: fn(&MoveChange, Vec<SheetArea>) -> OthersCells,
     ) -> OthersCells {
         self.moves()
-            .fold(places, |places, own| after_move(&own.moved, places.areas()))
+            .fold(places, |so_far, own| after_move(&own.moved, so_far.areas()))
     }
 
     fn left(&self) -> Result<LeftOfStep, BlockError> {
