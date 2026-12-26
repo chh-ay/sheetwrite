@@ -198,7 +198,11 @@ function open_backup(part: Uint8Array) {
   };
 }
 
-/** Whether Sheetwrite wrote the data model in `part`, and Excel hasn't changed it since. */
+/**
+ * Whether Sheetwrite wrote the data model in `part`, and Excel hasn't changed it since. Excel
+ * 16.0.20625 names a folder of its own in every model that it has loaded, also when nothing in it
+ * was changed; a model that it hasn't loaded keeps its bytes.
+ */
 export function isOwnModel(part: Uint8Array): boolean {
   try {
     return element_text(open_backup(part).log, "ServerRoot") === MODEL_SERVER_ROOT;
