@@ -133,6 +133,14 @@ impl Area {
         Lines { axis, first, last }
     }
 
+    pub fn rows(self) -> impl Iterator<Item = Row> {
+        (self.first.row.0..=self.last.row.0).map(Row)
+    }
+
+    pub fn columns(self) -> impl Iterator<Item = Col> {
+        (self.first.col.0..=self.last.col.0).map(Col)
+    }
+
     #[must_use]
     pub fn intersection(self, other: Self) -> Option<Self> {
         let rows = self.lines(Axis::Row).intersection(other.lines(Axis::Row))?;

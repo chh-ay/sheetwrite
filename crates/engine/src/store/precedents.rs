@@ -3,7 +3,7 @@
 use sheetwrite_base::{Area, CellPos, Col, Row};
 
 use super::CellStore;
-use crate::eval::direct_readers;
+use crate::eval::{all_readers, direct_readers};
 use crate::sheet_handle::SheetHandle;
 use crate::types::{AbsCellKey, CellRange};
 
@@ -48,6 +48,21 @@ impl CellStore {
 
         readers
             .into_iter()
+            .filter_map(|reader| Some((reader.sheet.raw(), position(reader.row, reader.column)?)))
+            .collect()
+    }
+
+    /// The formulas that read one of the cells, also through other formulas and the cells that
+    /// arrays fill, in no order. What INDIRECT or OFFSET finds is not followed.
+    pub fn all_dependents(&mut self, cells: &[(u32, CellPos)]) -> Vec<(u32, CellPos)> {
+        let index = self.graph.ensure_index(&self.sheets, &self.formula_slots);
+        let keys = cells.iter().map(|&(sheet, cell)| {
+            AbsCellKey::from_local(SheetHandle::from_raw(sheet), local(cell))
+        });
+        let readers = all_readers(&self.sheets, &self.formula_slots, index, keys);
+
+        readers
+            .keys(&self.formula_slots)
             .filter_map(|reader| Some((reader.sheet.raw(), position(reader.row, reader.column)?)))
             .collect()
     }

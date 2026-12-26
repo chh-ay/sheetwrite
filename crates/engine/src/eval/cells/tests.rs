@@ -1,8 +1,6 @@
 use super::*;
-use crate::cells::{encode_num, CellStorage, SourceCell};
-use crate::sheet_handle::SheetHandle;
-use crate::store::CellStore;
-use crate::types::{FormulaError, KIND_NUMBER};
+use crate::convert::usize_from_u32;
+use crate::types::FormulaError;
 
 /// The same numbers in every run of the tests.
 struct Random(u64);
@@ -24,7 +22,7 @@ fn as_number(count: usize) -> f64 {
 type Written = Vec<Vec<Value>>;
 
 /// What `cells` shows, read run by run.
-fn rows_of(cells: &Cells<'_>) -> Written {
+fn rows_of(cells: &Cells) -> Written {
     let mut rows = Vec::new();
     for run in cells.runs() {
         assert_eq!(run.first, rows.len(), "runs follow each other");
@@ -37,7 +35,7 @@ fn rows_of(cells: &Cells<'_>) -> Written {
 }
 
 /// An array of random parts, and the same rows written out.
-fn random_array(random: &mut Random, size: Extent) -> (Cells<'static>, Written) {
+fn random_array(random: &mut Random, size: Extent) -> (Cells, Written) {
     let mut builder = CellsBuilder::new(size);
     let mut written: Written = Vec::new();
     while written.len() < size.rows {
@@ -110,115 +108,6 @@ fn an_array_shows_what_was_added_however_it_is_read() {
     }
 }
 
-#[test]
-fn a_range_shows_its_sheet_and_empty_cells_after_it() {
-    const STORED_ROWS: usize = 2 * BLOCK_ROWS + 10;
-    let mut sheet = CellStorage::try_new(2, STORED_ROWS).expect("a small sheet");
-    for row in (0..STORED_ROWS).step_by(3) {
-        let number = SourceCell::new(KIND_NUMBER, encode_num(as_number(row)), 0);
-        sheet.write_cell(row, 1, number, None);
-    }
-    let texts = StringStorage::new();
-
-    // From the middle of a page to the last cell, to rows past it, and past it.
-    for (row_start, row_end) in [(1000, 1005), (1000, 5999), (0, 3), (4000, 4001)] {
-        let range = CellRange::new(SheetHandle::from_index(0), row_start, 0, row_end, 3);
-        let cells = Cells::of_range(range, &sheet, &texts).expect("a sheet held whole");
-        assert_eq!(cells.range(), Some(range));
-        for run in cells.runs() {
-            // Two columns in the sheet, and the empty ones after them.
-            if let Rows::Each(columns) = run.rows {
-                assert_eq!(columns.distinct_count(), 3);
-            }
-        }
-
-        for (index, shown) in rows_of(&cells).iter().enumerate() {
-            let row = usize_from_u32(row_start) + index;
-            let number = if row < STORED_ROWS && row.is_multiple_of(3) {
-                Value::Number(as_number(row))
-            } else {
-                Value::Blank
-            };
-            assert_eq!(
-                shown,
-                &[Value::Blank, number, Value::Blank, Value::Blank],
-                "row {row}"
-            );
-        }
-    }
-}
-
-/// Typed numbers in A, a formula for each in B, and a spill of them in C. Every
-/// column gives plain numbers, and the last one also past the range's end.
-#[test]
-fn a_range_of_formulas_shows_their_results() {
-    const ROWS: usize = 5;
-    let mut store = CellStore::new();
-    let sheet = store.add_sheet(4, ROWS);
-    for row in 0..ROWS {
-        store.set_number(sheet, row, 0, as_number(row), 0);
-        store.set_formula(sheet, row, 1, &format!("=A{}+0", row + 1), 0);
-        store.set_string(sheet, row, 3, "beside the range", 0);
-    }
-    store.set_formula(sheet, 0, 2, "=SEQUENCE(5,1,0)", 0);
-    store.recompute(sheet);
-    let handle = SheetHandle::from_index(0);
-    let texts = &store.strings;
-    let numbers: Vec<_> = (0..ROWS)
-        .map(|row| (KIND_NUMBER, encode_num(as_number(row))))
-        .collect();
-
-    for last_column in 0..3 {
-        let range = CellRange::new(handle, 0, 0, 4, last_column);
-        let cells =
-            Cells::of_range(range, &store.sheets[handle].cells, texts).expect("a sheet held whole");
-        let run = cells.runs().next().expect("rows");
-        for column in 0..4 {
-            assert_eq!(
-                stored_column(run, column),
-                numbers,
-                "column {column} of a range to {last_column}"
-            );
-        }
-    }
-}
-
-/// The kinds and payloads that `column` of these rows of a sheet gives.
-fn stored_column(run: Run<'_>, column: usize) -> Vec<(u8, u64)> {
-    let Rows::Each(columns) = run.rows else {
-        panic!("rows of the sheet");
-    };
-    let ColumnRows::Each(values) = columns.column(column) else {
-        panic!("a stored column");
-    };
-    (0..run.count).map(|row| values.cell(row)).collect()
-}
-
-#[test]
-fn arrays_that_are_cut_elsewhere_give_their_rows_side_by_side() {
-    let mut random = Random(12);
-    for _ in 0..200 {
-        let size = Extent {
-            rows: 1 + random.below(5 * BLOCK_ROWS),
-            columns: 2,
-        };
-        let (left, left_rows) = random_array(&mut random, size);
-        let (right, right_rows) = random_array(&mut random, size);
-
-        let mut next = 0;
-        for run in shared_runs([&left, &right]) {
-            assert_eq!(run.first, next);
-            for row in [0, run.count - 1] {
-                let shown = run.rows.map(|rows| rows.value(row, 1));
-                assert_eq!(shown[0], left_rows[next + row][1]);
-                assert_eq!(shown[1], right_rows[next + row][1]);
-            }
-            next += run.count;
-        }
-        assert_eq!(next, size.rows);
-    }
-}
-
 /// Excel's rule: one row repeats down, one column across, and `#N/A` stands
 /// outside a smaller array.
 fn stretched(rows: &Written, row: usize, column: usize) -> Value {
@@ -233,15 +122,26 @@ fn stretched(rows: &Written, row: usize, column: usize) -> Value {
 #[test]
 fn a_calculation_for_each_element_stretches_its_operands() {
     let mut random = Random(13);
-    for _ in 0..300 {
-        let size = Extent {
-            rows: 1 + random.below(4 * BLOCK_ROWS),
-            columns: 1 + random.below(4),
+    for _ in 0..600 {
+        // Short results have a loop of their own, so half of them are around its limit.
+        let columns = 1 + random.below(4);
+        #[expect(clippy::integer_division, reason = "whole rows that fit")]
+        let short_rows = SHORT_CELLS / columns;
+        let rows = match random.below(4) {
+            0 => short_rows,
+            1 => short_rows + 1,
+            _ => 1 + random.below(4 * BLOCK_ROWS),
         };
+        let size = Extent { rows, columns };
         let operand = |random: &mut Random| {
-            let rows = [1, size.rows, 1 + random.below(size.rows)][random.below(3)];
-            let columns = [1, size.columns, 1 + random.below(size.columns)][random.below(3)];
-            random_array(random, Extent { rows, columns })
+            let own_rows = [1, rows, 1 + random.below(rows)][random.below(3)];
+            let own_columns = [1, columns, 1 + random.below(columns)][random.below(3)];
+            let own_size = Extent {
+                rows: own_rows,
+                columns: own_columns,
+            };
+            let (cells, written) = random_array(random, own_size);
+            (cells, written)
         };
         let (left, left_rows) = operand(&mut random);
         let (right, right_rows) = operand(&mut random);
@@ -310,12 +210,11 @@ fn a_whole_column_is_as_many_runs_as_its_data() {
     builder.push_tail(TailRow::Empty, rows - 8);
     let column = builder.finish();
 
-    let row_numbers = Cells::counting(1.0, rows);
-
-    let counts: Vec<_> = shared_runs([&column, &row_numbers])
-        .map(|run| run.count)
-        .collect();
+    let counts: Vec<_> = column.runs().map(|run| run.count).collect();
     assert_eq!(counts, [8, rows - 8]);
+
+    let row_numbers = Cells::counting(1.0, rows);
+    assert_eq!(row_numbers.runs().count(), 1);
     assert_eq!(
         row_numbers.value(rows - 1, 0),
         Value::Number(as_number(rows))

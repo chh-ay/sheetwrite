@@ -93,17 +93,18 @@ export { DEFAULT_HISTORY_LIMITS, HistoryError } from "./version-history/codec.js
 export type { HistoryErrorCode } from "./version-history/codec.js";
 export {
   HISTORY_DIFF_NONE,
+  type HistoryDiffCell,
+  type HistoryDiffCells,
+  type HistoryDiffCursor,
+  type HistoryDiffDetail,
   HistoryDiffFlag,
+  type HistoryDiffLines,
+  type HistoryDiffPage,
+  type HistoryDiffRemovedCells,
+  type HistoryDiffRemovedDetail,
+  type HistoryDiffRequest,
+  type HistoryDiffSheet,
   MAX_HISTORY_DIFF_ENTRIES,
-} from "./version-history/diff.js";
-export type {
-  HistoryDiffCell,
-  HistoryDiffCells,
-  HistoryDiffCursor,
-  HistoryDiffDetail,
-  HistoryDiffPage,
-  HistoryDiffRequest,
-  HistoryDiffSheet,
 } from "./version-history/diff.js";
 export type { HistoryRestoreOptions, HistoryRestoreScope } from "./version-history/restore.js";
 export { historyAddon } from "./version-history/history-ui.js";
@@ -1148,13 +1149,13 @@ export class HistoryArchive {
 
         const log = await interval_log(later, earlier.revision, read, this.limits);
         const commits = commits_after(log.transactions, earlier.revision, read, this.limits);
-        const tracked = { logComplete: log.complete, request };
+        const tracked = { logComplete: log.complete, request, commits };
 
         const by_page = await this.page_inputs(earlier, read_earlier, later, read);
         if (!by_page) {
           return this.with_rebuilt_version(earlier, read_earlier, signal, false, (before) =>
             this.with_rebuilt_version(later, read, signal, false, (after) =>
-              diffStores({ ...tracked, before: before.store, after: after.store, commits }),
+              diffStores({ ...tracked, before: before.store, after: after.store }),
             ),
           );
         }
@@ -1162,7 +1163,7 @@ export class HistoryArchive {
         const state = await trackLog(
           manifestShapes(by_page.earlier),
           manifestShapes(by_page.later),
-          commits,
+          tracked,
           request,
         );
         try {
@@ -1316,8 +1317,8 @@ export class HistoryArchive {
     }
 
     await this.with_rebuilt_version(version, read, signal, false, ({ store }) => {
-      for (const { detail, sheet, row, col } of cells) {
-        detail[side] = cellIn(store, sheet, row, col);
+      for (const { sheet, row, col, replace } of cells) {
+        replace(cellIn(store, sheet, row, col));
       }
     });
   }

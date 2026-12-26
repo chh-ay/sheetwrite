@@ -8,9 +8,7 @@ use sheetwrite_document::{A1Reference, Problem, ProblemCode, ProblemSeverity};
 use crate::arguments::CalculationArguments;
 use crate::calculation::{CalculatedFormula, Calculation, ResultKind};
 use crate::cell_content::CellContent;
-use crate::report::{
-    counted, write_json_line, write_problems, ExitStatus, Failure, Outcome, ProblemList, Report,
-};
+use crate::report::{counted, write_json_line, ExitStatus, Failure, Outcome, ProblemList, Report};
 use crate::workbook_file::{last_filled_by, FilledCell, WorkbookFile};
 
 /// Cells of a circle that a message names.
@@ -23,7 +21,7 @@ struct ValidationReport {
     formula_count: usize,
     /// Whether the results were compared with a calculation. The problems say why not.
     is_calculated: bool,
-    omitted_count: usize,
+    #[serde(flatten)]
     problems: ProblemList,
 }
 
@@ -38,7 +36,7 @@ pub(crate) fn run(asked: &CalculationArguments) -> Result<Outcome, Failure> {
     let is_fine = problems
         .iter()
         .all(|problem| problem.severity == ProblemSeverity::Info);
-    let omitted_count = problems.len().saturating_sub(asked.limit);
+    let omitted_problem_count = problems.len().saturating_sub(asked.limit);
     problems.truncate(asked.limit);
 
     let formula_count = workbook.formula_count();
@@ -46,8 +44,10 @@ pub(crate) fn run(asked: &CalculationArguments) -> Result<Outcome, Failure> {
         file: workbook.name,
         formula_count,
         is_calculated,
-        omitted_count,
-        problems: ProblemList(problems),
+        problems: ProblemList {
+            problems,
+            omitted_problem_count,
+        },
     };
 
     Ok(Outcome {
@@ -58,6 +58,7 @@ pub(crate) fn run(asked: &CalculationArguments) -> Result<Outcome, Failure> {
         },
         report: Box::new(report),
         missing_zone,
+        saved_to: None,
     })
 }
 
@@ -116,21 +117,11 @@ fn different_result(formula: &CalculatedFormula<'_>) -> Problem {
     let message = format!(
         "{} gives {}, but the file has {}.",
         formula.text,
-        shown(&formula.calculated),
-        shown(saved)
+        formula.calculated.in_words(),
+        saved.in_words()
     );
 
     Problem::new(ProblemCode::SavedResultDiffers, message).at(formula.location())
-}
-
-fn shown(content: &CellContent) -> String {
-    match content {
-        CellContent::Blank => "nothing".to_owned(),
-        CellContent::Text(text) | CellContent::Formula(text) => format!("\"{text}\""),
-        CellContent::Number(_) | CellContent::Logical(_) | CellContent::Error(_) => {
-            content.to_string()
-        }
-    }
 }
 
 /// The errors in the file. One problem stands for equal errors directly below each other, unless
@@ -190,12 +181,8 @@ fn stands_alone(cell: &FilledCell<'_>) -> bool {
 
 impl Report for ValidationReport {
     fn write_text(&self, output: &mut dyn Write) -> io::Result<()> {
-        write_problems(&self.problems.0, output)?;
-        if self.omitted_count > 0 {
-            writeln!(output, "and {} more (--limit)", self.omitted_count)?;
-        }
-
-        if self.problems.0.is_empty() {
+        self.problems.write_text(output)?;
+        if self.problems.problems.is_empty() {
             let formulas = counted(self.formula_count, "formula");
             writeln!(output, "No problems in {formulas}.")?;
         }
