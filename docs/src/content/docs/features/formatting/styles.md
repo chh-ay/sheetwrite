@@ -524,7 +524,7 @@ const centered: Workbook = {
 };
 ```
 
-A workbook saved by version 0.8 or earlier opens with this style, so it looks as it did. In a snapshot that you write by hand, set `plainStyle`, to `{}` for Excel's defaults: a snapshot without it counts as an old one.
+The style is saved with the workbook. A snapshot without `plainStyle` has Excel's defaults.
 
 ### Colors
 
