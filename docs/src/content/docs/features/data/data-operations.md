@@ -413,8 +413,13 @@ async function saveWithQueries(grid: Grid) {
 - A `query-loss` warning also names an imported query that refreshes differently
   from Excel. With `number-type`, a column has a whole-number, currency or
   percentage type in the query: Excel rounds its values or reads `50%` as 0.5, and
-  Sheetwrite reads them as plain numbers. With `attributes`, the query has a
-  description, which a saved query does not keep.
+  Sheetwrite reads them as plain numbers. With `conversion-culture`, the query
+  converts a column to another type: Excel reads more forms than Sheetwrite, such
+  as the text `1,234.50` as a number, where Sheetwrite gives a conversion error.
+  With `attributes`, the query has a description, which a saved query does not keep.
+- A query that joins a missing query, or that has a step which can't run, is
+  written as an M error with the reason, so Excel shows no rows that the query
+  would have removed.
 - Files that Sheetwrite wrote also keep the exact definitions in the hidden
   workbook metadata, so identities and host sources come back unchanged.
 - Without a codec, export writes output tables as values. A DataMashup kept

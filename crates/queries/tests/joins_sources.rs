@@ -203,10 +203,14 @@ fn a_column_spelled_with_another_e_acute_is_reported_as_missing() {
     .unwrap();
 
     let file = format!("{letter_and_accent}\nx\n");
-    let issue = parse_source(file.as_bytes(), &source, &Limits::default()).unwrap_err();
+    let records = format!(r#"[{{"{letter_and_accent}":"x"}}]"#);
+    let json = json_source(&[("cafe", one_character, "text")]);
+    for (text, declared) in [(file, source), (records, json)] {
+        let issue = parse_source(text.as_bytes(), &declared, &Limits::default()).unwrap_err();
 
-    assert_eq!(
-        (issue.code.as_str(), issue.column.as_deref()),
-        ("column", Some("cafe"))
-    );
+        assert_eq!(
+            (issue.code.as_str(), issue.column.as_deref()),
+            ("column", Some("cafe"))
+        );
+    }
 }

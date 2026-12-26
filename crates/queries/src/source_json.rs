@@ -16,6 +16,8 @@ impl From<JsonError> for Diagnostic {
 
 struct Target<'a> {
     columns: Vec<Column>,
+    /// For each column, whether any record had it so far.
+    is_found: Vec<bool>,
     rows: usize,
     limits: &'a Limits,
     budget: OutputBudget,
@@ -26,9 +28,10 @@ pub(crate) fn parse(
     source: &JsonSource,
     limits: &Limits,
 ) -> Result<Batch, Diagnostic> {
-    let columns = source.columns.as_slice().iter().cloned();
+    let columns = source.columns.as_slice();
     let mut target = Target {
-        columns: columns.map(Column::new).collect(),
+        columns: columns.iter().cloned().map(Column::new).collect(),
+        is_found: vec![false; columns.len()],
         rows: 0,
         limits,
         budget: OutputBudget::new(limits),
@@ -39,6 +42,12 @@ pub(crate) fn parse(
     let mut reader = JsonReader::new(bytes);
     follow_path(&mut reader, &mut target, source.path.as_slice())?;
     reader.end()?;
+
+    // A record may lack a member. When all of them do, the source calls the column differently.
+    let missing = columns.iter().zip(&target.is_found).find(|entry| !entry.1);
+    if let (Some((column, _)), true) = (missing, target.rows > 0) {
+        return Err(Diagnostic::column(column.id.as_str()));
+    }
 
     Batch::new(target.columns, target.rows, limits)
 }
@@ -105,6 +114,7 @@ fn record(reader: &mut JsonReader<'_>, target: &mut Target<'_>) -> Result<(), Di
         }
 
         scalar(reader, target, index)?;
+        *at_mut(&mut target.is_found, index)? = true;
     }
 
     // Missing members are null, so every column grows by exactly one row.
