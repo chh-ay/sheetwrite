@@ -1,4 +1,5 @@
 mod moves;
+pub(crate) mod query_result;
 
 use std::borrow::Cow;
 use std::num::NonZeroU32;
@@ -166,6 +167,7 @@ impl Planner<'_> {
                 keys,
                 has_header_row,
             } => self.sort_rows(&target, &keys, has_header_row == Some(true)),
+            Edit::SetQueryResult(result) => self.set_query_result(&result),
             Edit::NotSupported(action) => Err(not_possible(action)),
         }
     }

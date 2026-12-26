@@ -3,6 +3,7 @@ use sheetwrite_base::JsonKind;
 
 use crate::address::A1Reference;
 use crate::edits::cell_input::{name_of, CellInputs};
+use crate::edits::plan::query_result::GivenQueryResult;
 use crate::edits::result::Problems;
 use crate::ids::ObjectId;
 use crate::object_type::ObjectType;
@@ -26,6 +27,7 @@ choice! {
         SetRowLayout = "setRowLayout",
         SetObject = "setObject",
         RemoveObject = "removeObject",
+        SetQueryResult = "setQueryResult",
         AddSheet = "addSheet",
         UpdateSheetSettings = "updateSheetSettings",
         RemoveSheet = "removeSheet",
@@ -126,6 +128,8 @@ pub enum Edit {
     },
     SetObject(GivenObject),
     RemoveObject(NamedObject),
+    /// Writes what a refresh has brought into the query's table.
+    SetQueryResult(Box<GivenQueryResult>),
     /// Whole rows and columns need no `shift`.
     InsertCells {
         target: A1Reference,
@@ -230,6 +234,11 @@ impl Edit {
                     object_type: fields.field("type"),
                     id: fields.field("id"),
                 })
+            }
+            EditAction::SetQueryResult => {
+                let known = ["action", "id", "definitions", "columnNames", "rows"];
+                let fields = Fields::open(input, &known);
+                Self::SetQueryResult(Box::new(GivenQueryResult::read(&fields)))
             }
             EditAction::InsertCells => {
                 let fields = Fields::open(input, &["action", "target", "shift"]);

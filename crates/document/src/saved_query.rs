@@ -44,10 +44,13 @@ pub use step::QueryTypeChange;
 pub use step::QueryUnpivot;
 pub use step::SavedQueryStep;
 
-use crate::column_id::is_a_name;
+use sheetwrite_base::number_conversion::usize_from_u32;
+use sheetwrite_base::Axis;
+
+use crate::column_id::{is_a_name, ColumnId, ColumnName};
 use crate::ids::{ObjectId, ObjectScope};
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
-use crate::record::{checked_text, record};
+use crate::record::{checked_list, checked_text, record};
 use crate::sheet_cell::SheetCell;
 use crate::tabs::Tabs;
 
@@ -61,12 +64,26 @@ checked_text! {
 }
 
 record! {
+    QueryOutputColumn {
+        /// In the result. The header of the table's column can be another one.
+        name: ColumnName = "name",
+        column_id: ColumnId = "columnId",
+    }
+}
+
+checked_list! {
+    QueryOutputColumns of QueryOutputColumn, up to usize_from_u32(Axis::Column.length())
+}
+
+record! {
     /// The first refresh creates the table. From then on, the table's own place
     /// counts, and the name and start cell only if it is removed.
     QueryOutput {
         table_id: ObjectId = "tableId",
         table_name: QueryTableName = "tableName",
         start_cell: SheetCell = "startCell",
+        /// Those of the table that the last refresh wrote. The others are a person's own.
+        columns: Option<QueryOutputColumns> = "columns",
     }
 }
 

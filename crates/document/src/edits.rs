@@ -9,7 +9,7 @@ pub(crate) mod edit;
 mod merge_plan;
 mod object_plan;
 mod open_cells;
-mod plan;
+pub(crate) mod plan;
 mod problems;
 pub(crate) mod result;
 mod taken_cells;

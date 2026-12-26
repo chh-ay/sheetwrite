@@ -186,7 +186,12 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// By the name as someone typed it, in capital or small letters.
     fn sheet(&self, typed_name: &str) -> Option<EditedSheet>;
 
+    fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet>;
+
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject>;
+
+    /// On whichever sheet it is.
+    fn table_with_id(&self, table_id: &ObjectId) -> Option<(EditedSheet, Table)>;
 
     /// Another one each time.
     fn new_object_id(&self) -> ObjectId;

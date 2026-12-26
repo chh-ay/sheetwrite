@@ -3,9 +3,9 @@ use super::other_than_changed;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
+use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::objects::Objects;
-use crate::on_demand_object::OnDemandObject;
 use crate::repeats::first_repeat;
 use crate::saved_query::SavedQuery;
 
@@ -21,13 +21,7 @@ pub(super) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), O
     // A cycle can go through all of them, and there are at most `COUNT_MAX`.
     let queries: Vec<&SavedQuery> = objects
         .iter(&ObjectScope::Workbook, ObjectType::SavedQuery)
-        .filter_map(|object| {
-            if let Some(OnDemandObject::SavedQuery(query)) = object.on_demand() {
-                Some(query.as_ref())
-            } else {
-                None
-            }
-        })
+        .filter_map(DocumentObject::saved_query)
         .collect();
     check_outputs(&queries, previous)?;
     check_joins(&queries)

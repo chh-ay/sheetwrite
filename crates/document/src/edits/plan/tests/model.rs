@@ -442,7 +442,17 @@ impl EditedWorkbook for Model {
         EditedSheet::new(SheetId::new(id).unwrap(), name.to_owned(), self.size)
     }
 
+    fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet> {
+        let both = ["Data", "Other"].into_iter();
+        both.filter_map(|name| self.sheet(name))
+            .find(|sheet| sheet.sheet_id == *sheet_id)
+    }
+
     fn object(&self, _key: &ObjectKey) -> Option<DocumentObject> {
+        None
+    }
+
+    fn table_with_id(&self, _table_id: &ObjectId) -> Option<(EditedSheet, Table)> {
         None
     }
 
@@ -706,8 +716,16 @@ impl EditedWorkbook for ModelInSteps<'_> {
         self.model.sheet(typed_name)
     }
 
+    fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet> {
+        self.model.sheet_with_id(sheet_id)
+    }
+
     fn object(&self, key: &ObjectKey) -> Option<DocumentObject> {
         self.model.object(key)
+    }
+
+    fn table_with_id(&self, table_id: &ObjectId) -> Option<(EditedSheet, Table)> {
+        self.model.table_with_id(table_id)
     }
 
     fn new_object_id(&self) -> ObjectId {

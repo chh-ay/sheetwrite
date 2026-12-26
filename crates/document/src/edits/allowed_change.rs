@@ -236,7 +236,7 @@ fn locks_of(object: &EditedObject) -> LocksOfObject {
         ObjectType::Note if matches!(object, EditedObject::New(_)) => {
             LocksOfObject::Sheet(SheetAction::EditObjects)
         }
-        ObjectType::Note | ObjectType::DefinedName => LocksOfObject::None,
+        ObjectType::Note | ObjectType::DefinedName | ObjectType::SavedQuery => LocksOfObject::None,
         ObjectType::SpillHolder
         | ObjectType::NamedView
         | ObjectType::Picture
@@ -251,7 +251,6 @@ fn locks_of(object: &EditedObject) -> LocksOfObject {
         | ObjectType::DateTable
         | ObjectType::Hierarchy
         | ObjectType::StoredTable
-        | ObjectType::SavedQuery
         | ObjectType::Pivot => LocksOfObject::Unknown,
     }
 }

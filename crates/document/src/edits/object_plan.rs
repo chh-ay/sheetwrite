@@ -114,7 +114,7 @@ impl Planner<'_> {
         }
     }
 
-    fn place_of_object(
+    pub(super) fn place_of_object(
         &self,
         sheet_name: Option<&str>,
         object_type: ObjectType,
@@ -147,7 +147,7 @@ impl Planner<'_> {
         ))
     }
 
-    fn object(
+    pub(super) fn object(
         &self,
         place: &ObjectPlace,
         object_type: ObjectType,
@@ -172,7 +172,7 @@ impl Planner<'_> {
     }
 
     /// `field` leads from the edit to what was read.
-    fn unreadable_object(&self, field: &str, error: &RecordError) -> Refusal {
+    pub(super) fn unreadable_object(&self, field: &str, error: &RecordError) -> Refusal {
         Box::new(unreadable(
             &format!("edits[{}]{field}", self.list.edit_index()),
             error,

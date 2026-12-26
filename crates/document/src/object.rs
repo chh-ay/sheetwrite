@@ -16,6 +16,7 @@ use crate::record::{
     read_onto, read_with, to_json, ChangedByField, ChangedFields, Fields, ObjectWriter,
     OnDemandCode, ReadFields, Record, RecordError,
 };
+use crate::saved_query::SavedQuery;
 use crate::tabs::Tabs;
 
 macro_rules! resident_objects {
@@ -240,6 +241,14 @@ impl DocumentObject {
     pub fn on_demand(&self) -> Option<&OnDemandObject> {
         if let Self::OnDemand(object) = self {
             Some(object.object())
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn saved_query(&self) -> Option<&SavedQuery> {
+        if let Some(OnDemandObject::SavedQuery(query)) = self.on_demand() {
+            Some(query)
         } else {
             None
         }

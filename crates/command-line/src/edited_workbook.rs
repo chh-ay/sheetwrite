@@ -123,8 +123,18 @@ impl EditedWorkbook for FileEdits<'_> {
         )
     }
 
+    /// Asked only for a query's result, and [`Self::object`] gives no query.
+    fn sheet_with_id(&self, _sheet_id: &SheetId) -> Option<EditedSheet> {
+        None
+    }
+
     /// The reader doesn't give them yet.
     fn object(&self, _key: &ObjectKey) -> Option<DocumentObject> {
+        None
+    }
+
+    /// As [`Self::sheet_with_id`].
+    fn table_with_id(&self, _table_id: &ObjectId) -> Option<(EditedSheet, Table)> {
         None
     }
 

@@ -80,6 +80,20 @@ impl<'s> OpenWorkbook<'s> {
     }
 }
 
+fn edited_sheet(store: &CellStore, sheet: SheetHandle) -> Option<EditedSheet> {
+    let cells = &store.sheets.get(sheet.index())?.cells;
+    let size = BlockSize::new(
+        u32_from_usize(cells.row_count()),
+        u32_from_usize(cells.n_cols()),
+    )?;
+
+    EditedSheet::new(
+        store.tabs.id(sheet)?.clone(),
+        store.tabs.names()[sheet].clone(),
+        size,
+    )
+}
+
 const fn place(at: CellPos) -> (u32, u32) {
     (at.row.index(), at.col.index())
 }
@@ -153,18 +167,26 @@ impl EditedWorkbook for OpenWorkbook<'_> {
     }
 
     fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
-        self.read(|store| {
-            let handle = store.sheet_called(typed_name)?;
-            let cells = &store.sheets.get(handle.index())?.cells;
+        self.read(|store| edited_sheet(store, store.sheet_called(typed_name)?))
+    }
 
-            EditedSheet::new(
-                store.tabs.id(handle)?.clone(),
-                store.tabs.names()[handle].clone(),
-                BlockSize::new(
-                    u32_from_usize(cells.row_count()),
-                    u32_from_usize(cells.n_cols()),
-                )?,
-            )
+    fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet> {
+        self.read(|store| edited_sheet(store, store.tabs.with_id(sheet_id)?))
+    }
+
+    fn table_with_id(&self, table_id: &ObjectId) -> Option<(EditedSheet, Table)> {
+        self.read(|store| {
+            let sheets = SheetHandle::all(&store.sheets).filter(|&sheet| store.is_live(sheet));
+            let mut found = sheets.filter_map(|sheet| {
+                let key = ObjectKey {
+                    scope: ObjectScope::Sheet(store.tabs.id(sheet)?.clone()),
+                    object_type: ObjectType::Table,
+                    id: table_id.clone(),
+                };
+                let own = table(store.document().objects().object(&key)?)?;
+                Some((edited_sheet(store, sheet)?, own.clone()))
+            });
+            found.next()
         })
     }
 

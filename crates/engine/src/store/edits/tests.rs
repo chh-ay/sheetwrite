@@ -18,6 +18,7 @@ use crate::{translate_formula, KIND_BOOL, KIND_FORMULA};
 mod header_names;
 mod moves;
 mod object_edits;
+mod query_results;
 mod tables;
 
 const ROW_COUNT: u32 = 12;
