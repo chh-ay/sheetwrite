@@ -283,14 +283,8 @@ impl<'a, I: Input> SheetReader<'a, I> {
     fn read_next_row(&mut self, formulas: &mut impl FormulaText) -> Result<()> {
         match self.xml.next_token()? {
             Token::Start(tag) if tag.local_name() == b"row" => {
-                let parsed = parse_row(tag, self.next_row).and_then(|row| {
-                    let settings =
-                        RowSettings::parse(tag, row, self.shared.styles.cell_format_count())?;
-                    // A format counts only with `customFormat`, and a mark for the height only with
-                    // the height. Thick borders only made Excel choose the height.
-                    tag.leave_out(&[b"s", b"customHeight", b"thickTop", b"thickBot"]);
-                    Ok((row, settings))
-                });
+                let format_count = self.shared.styles.cell_format_count();
+                let parsed = RowSettings::parse(tag, self.next_row, format_count);
                 let (row, settings) = parsed.map_err(|fault| self.xml.locate(fault))?;
                 self.row_style = settings.style.unwrap_or(0);
                 settings.add_to(&mut self.rows);
@@ -630,23 +624,6 @@ impl FormulaTag {
 
         Ok(Self { kind, area })
     }
-}
-
-/// The row a `<row>` starts; without `r` it follows the one before. Rows must ascend, as every
-/// program writes them: otherwise a small file could make the reader start block after block.
-fn parse_row(tag: StartTag<'_>, next_row: u32) -> Result<Row, SheetFault> {
-    let index = match tag.attribute(b"r") {
-        Some(value) => parse_index(value.bytes())
-            .and_then(|number| number.checked_sub(1))
-            .ok_or(SheetFault::Address)?,
-        None => next_row,
-    };
-
-    if index < next_row {
-        return Err(SheetFault::RowOrder);
-    }
-
-    Row::new(index).ok_or(SheetFault::Address)
 }
 
 /// Appends a `<v>` as it is written. Numbers have no escapes, and most cells are numbers.

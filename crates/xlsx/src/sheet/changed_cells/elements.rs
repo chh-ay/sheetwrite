@@ -5,7 +5,8 @@ use sheetwrite_base::{Area, CellPos, Row};
 use crate::address::parse_area;
 use crate::error::SheetFault;
 use crate::number::{parse_flag, parse_index};
-use crate::sheet::{parse_row, CellTag, FormulaKind, FormulaTag};
+use crate::rows::row_at;
+use crate::sheet::{CellTag, FormulaKind, FormulaTag};
 use crate::xml::tag::{Attribute, StartTag};
 use crate::xml::text::push_escaped;
 
@@ -132,7 +133,7 @@ impl ColumnStyle {
 impl RowStart {
     pub(super) fn of(tag: StartTag<'_>, next_row: u32) -> Option<Self> {
         (tag.local_name() == b"row").then(|| Self {
-            row: parse_row(tag, next_row),
+            row: row_at(tag.attribute(b"r").map(|written| written.bytes()), next_row),
             shape: TagShape::of(tag),
             style: row_style(tag),
         })

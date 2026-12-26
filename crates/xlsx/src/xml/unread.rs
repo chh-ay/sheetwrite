@@ -91,7 +91,7 @@ impl Unread {
     }
 }
 
-fn is_helper(name: &[u8]) -> bool {
+pub(super) fn is_helper(name: &[u8]) -> bool {
     // Every row of a file from Excel has these two.
     if matches!(name, b"spans" | b"x14ac:dyDescent") {
         return true;

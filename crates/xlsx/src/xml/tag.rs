@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use super::is_space;
 use super::text::{check_references, RawText, TextKind};
+use super::unread::is_helper;
 use crate::error::XmlFault;
 
 /// Excel writes at most a few dozen. [`Asked`] has a bit for each.
@@ -135,8 +136,12 @@ impl<'a> StartTag<'a> {
         Some(RawText::new(&self.tag[value], TextKind::Attribute))
     }
 
-    #[cold]
+    /// Not for the names that say nothing, which stand in every row and cell of some programs.
     pub(crate) fn set_attribute_unread(self, name: &[u8]) {
+        if is_helper(name) {
+            return;
+        }
+
         if let Some(index) = self.place_of(|written| written == name) {
             self.asked.remove(index);
         }
