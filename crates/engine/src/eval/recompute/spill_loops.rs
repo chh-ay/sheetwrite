@@ -239,6 +239,7 @@ impl CellStore {
                 || results.has(id)
                 || results.spill_pass().has_run(id)
                 || results.spill_pass().waits.group_of(id).is_some();
+
             if has_had_one {
                 open.extend(self.open_readers(id, results));
             } else if self.held_cells(id).is_some() {
@@ -378,7 +379,8 @@ impl CellStore {
         }
         let mut open = self.open_loop(formulas, results);
         let is_alone = open.has_array && open.spills.len() == open.formulas.len();
-        if let Some(limits) = self.circular.limits().filter(|_| !is_alone) {
+        let is_swept = !is_alone && !results.spill_pass().waits.has_given_up;
+        if let Some(limits) = self.circular.limits().filter(|_| is_swept) {
             if !self.iterate_spill_loop(&mut open, limits, affected, results) {
                 return;
             }
@@ -390,7 +392,8 @@ impl CellStore {
             self.show_loop(&open, results);
         }
 
-        let waits = &results.spill_pass().waits;
+        let waits = &mut results.spill_pass().waits;
+        waits.note_ended_loop();
         let areas = open.spills.iter().filter_map(|&id| waits.wanted(id));
         let wanted = Some(areas.collect());
         let formulas = open.formulas;
@@ -579,7 +582,11 @@ impl CellStore {
             let members: Vec<_> = self.formula_ids(&swept).collect();
             *open = self.open_loop(self.swept_as_one(&members, results), results);
         };
-        results.spill_pass().waits.swept = enclosing;
+        let waits = &mut results.spill_pass().waits;
+        waits.swept = enclosing;
+        if !is_settled {
+            waits.count_void_sweep();
+        }
 
         for &id in &open.formulas {
             self.note_result_change(id, results.spill_pass());

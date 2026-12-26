@@ -313,18 +313,28 @@ impl CellStore {
     }
 
     /// Has the spills of `anchors` run after that of `key`, which took or left cells
-    /// that they want.
+    /// that they want. One that a filled cell keeps out gets none of them either way.
     pub(super) fn run_spills_again(
         &self,
         key: AbsCellKey,
         anchors: Vec<CellKey>,
         spill_pass: &mut SpillPass,
     ) {
-        let formulas = &self.sheets[key.sheet].formulas;
+        let SheetData {
+            formulas,
+            cells,
+            spill,
+            ..
+        } = &self.sheets[key.sheet];
         let Some(cause) = formulas.id(key.local()) else {
             return;
         };
-        let ids = anchors.into_iter().filter_map(|at| formulas.id(at));
+        let can_get_them = |at: &CellKey| {
+            let wanted = spill.attempt(*at);
+            wanted.is_none_or(|range| SpillState::is_blocked_by_spills_only(range, cells, formulas))
+        };
+        let waiting = anchors.into_iter().filter(can_get_them);
+        let ids = waiting.filter_map(|at| formulas.id(at));
         spill_pass.again.extend(ids.map(|id| (id, cause)));
     }
 
@@ -383,16 +393,16 @@ impl CellStore {
             return refused(FormulaError::Num);
         };
 
-        if spill_pass.waits.group_of(anchor.id).is_some() {
-            spill_pass
-                .waits
-                .want(anchor.id, spill_cells(key.sheet, range));
-        }
         // As in Excel, a spill over cells it reads is a circular reference, unless
         // something other than a spill keeps it out of them. Cells that OFFSET or
         // INDIRECT chose are none: it runs without its own.
         let data = &self.sheets[key.sheet];
         let is_free = SpillState::is_blocked_by_spills_only(range, &data.cells, &data.formulas);
+        if is_free && spill_pass.waits.group_of(anchor.id).is_some() {
+            spill_pass
+                .waits
+                .want(anchor.id, spill_cells(key.sheet, range));
+        }
         let obstacle = if self.spill_meets_table(key.sheet, range)
             || self.spill_meets_merge(key.sheet, range)
         {

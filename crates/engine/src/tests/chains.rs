@@ -312,7 +312,7 @@ fn a_loop_that_a_blocked_spill_would_close_shows_what_excel_shows() {
 
 /// Several spills of each sheet want the same cells, so while the loops iterate, what
 /// they show also depends on who had the cells first.
-const CONTESTED_LOOPS: [&[TypedCell]; 4] = [
+const CONTESTED_LOOPS: [&[TypedCell]; 6] = [
     &[
         (1, 0, "=SORT(D4:E5)"),
         (0, 1, "=A3:A4+1"),
@@ -338,6 +338,28 @@ const CONTESTED_LOOPS: [&[TypedCell]; 4] = [
         (2, 3, "=SORT(A2:B3)"),
         (3, 2, "=INDIRECT(\"A\"&COUNT(E1:E3)+1)"),
         (3, 0, "=TRANSPOSE(C3:C5)"),
+    ],
+    // Each formula that waits for the others would try E8 again, and each try fails.
+    &[
+        (5, 3, "=SUM(A5#)"),
+        (4, 4, "=IF(C2>1,D1:D3,F7)"),
+        (5, 4, "=COUNTIF(E1:E4,\">1\")"),
+        (5, 2, "=SORT(D5:F6)"),
+        (7, 4, "=VSTACK(E8#,D1)"),
+        (2, 0, "=SEQUENCE(COUNTA(C5:E7),COUNTA(C5:E8))"),
+        (2, 5, "=TAKE(C5:C7,2)"),
+        (0, 3, "=INDEX(A3:A6,MAX(1,MIN(4,SUM(F4:F7))))"),
+        (6, 5, "=3"),
+        (2, 4, "=C5+1"),
+        (4, 0, "=SORT(D4:F7)"),
+    ],
+    &[
+        (3, 4, "=D2#"),
+        (4, 4, "=F4#"),
+        (3, 1, "=INDIRECT(\"D\"&IFERROR(E2,2)&\":C\"&COUNT(E1:E5)+1)"),
+        (3, 5, "=IF(E4>1,D1:D5,C2)"),
+        (2, 3, "=TRANSPOSE(E1:E5)"),
+        (1, 4, "=C3:C7+1"),
     ],
 ];
 
@@ -532,6 +554,13 @@ fn loops_through_spills_end_and_show_the_same_however_they_are_typed() {
         let [at_once, one_by_one, last_first] =
             [(formulas, formulas.len()), (formulas, 1), (&backwards, 1)]
                 .map(|(typed, count)| loops_shown(typed, count, iterates));
+        // A document is opened at once, and may list its cells in any order.
+        let mut in_rows = backwards.clone();
+        in_rows.sort_by_key(|&(row, column, _)| (row, column));
+        for listed in [&backwards, &in_rows] {
+            let opened = loops_shown(listed, listed.len(), iterates);
+            assert_eq!(at_once, opened, "{iterates}, listed {listed:?}");
+        }
         if !iterates || !CONTESTED_LOOPS.contains(&formulas) {
             assert_eq!(at_once, one_by_one, "{iterates}, {formulas:?}");
         }

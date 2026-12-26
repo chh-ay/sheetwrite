@@ -29,9 +29,10 @@
 //! 5. A wait in the group becomes known. Nothing forgets it.
 //!
 //! Between two of these steps, the known waits form no circle, so each formula of the pass
-//! runs at most once more. [`Waits::count_run`] checks that number. If a mistake here
-//! made it wrong, the pass would still end: nothing runs again from then on, and what
-//! rests on an old value shows a loop.
+//! gets a result at most once more. Until one does, each can be tried on a guess once.
+//! [`Waits::count_run`] checks that number. If a mistake here made it wrong, the pass
+//! would still end: from then on nothing runs again, no loop is swept, and what rests on
+//! an old value shows a loop.
 
 use crate::eval::range_union;
 use crate::formula_slots::{FormulaBits, FormulaId, FormulaMap};
@@ -315,7 +316,16 @@ impl Waits {
     /// Has the formula `id` keep its result.
     pub(super) fn fix(&mut self, id: FormulaId) {
         self.fixed.insert(id);
+    }
+
+    /// Records that a loop has ended with the values that it shows.
+    pub(super) fn note_ended_loop(&mut self) {
         self.runs = 0;
+    }
+
+    /// Records that a sweep was void, so its loop is found again.
+    pub(super) fn count_void_sweep(&mut self) {
+        self.runs += 1;
     }
 
     pub(super) fn unfix(&mut self, id: FormulaId) {

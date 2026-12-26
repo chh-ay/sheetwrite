@@ -580,6 +580,13 @@ impl CellStore {
             let keys: Vec<_> = cells.iter().map(|&cell| (cell, 0)).collect();
             visit_direct_readers(index, &keys, &mut |id, _| readers.push(id));
         }
+
+        // The index lists them in the order in which they were typed, and the same
+        // sheet has to show the same, however it came about.
+        if readers.len() > 1 {
+            sort_by_key96(&mut readers, |&id| self.key_of(id));
+            readers.dedup();
+        }
         readers
     }
 

@@ -69,6 +69,9 @@ pub(crate) struct UnfinishedFormulas {
     /// a formula that waits for it. It stays set until [`CellStore::advance_top`]
     /// of the level that holds the guess has dropped it.
     refuted_guess: Option<usize>,
+    /// The formulas whose guess was wrong since the last one got a result. Each reader
+    /// would try them again, and each of them its own guesses.
+    failed_guesses: FormulaWork,
     /// Where the loop starts on the stack that the running formula closes through
     /// the cells of a spill.
     spill_loop: Option<usize>,
@@ -158,6 +161,9 @@ impl UnfinishedFormulas {
     }
 
     fn push(&mut self, id: FormulaId, is_guess: bool) {
+        if is_guess && self.failed_guesses.contains(id) {
+            return;
+        }
         self.stack.push(Unfinished {
             id,
             is_started: false,
@@ -659,6 +665,7 @@ impl CellStore {
             top.host_calls = std::mem::take(&mut unfinished.host_calls);
         }
         if unfinished.is_run_complete() {
+            unfinished.failed_guesses.clear();
             unfinished.stack.pop();
             if let Some(spill_pass) = results.spill_pass.as_deref_mut() {
                 let is_too_often = spill_pass.waits.count_run(affected.len());
@@ -717,7 +724,10 @@ impl CellStore {
             // does read it.
             Some(guess) if guess >= unfinished.floor => {
                 unfinished.refuted_guess = None;
-                let pulled_before = unfinished.stack[guess].pulled_before;
+                let Unfinished {
+                    id, pulled_before, ..
+                } = unfinished.stack[guess];
+                unfinished.failed_guesses.insert(id);
                 self.drop_from(guess, pulled_before, results);
             }
             Some(_) => {}
