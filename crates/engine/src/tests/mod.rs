@@ -47,4 +47,5 @@ mod structural_edit;
 mod tables;
 mod transfer;
 mod window;
+mod format_probes;
 mod written_size;

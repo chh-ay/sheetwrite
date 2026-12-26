@@ -1,4 +1,5 @@
 mod copies;
+mod query_probes;
 mod undo;
 mod undone_objects;
 
