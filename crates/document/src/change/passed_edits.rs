@@ -187,7 +187,7 @@ pub(crate) const fn moves_cells_out_of_lines(change: &Change) -> bool {
     )
 }
 
-const fn lines_of(change: &Change) -> Option<(&SheetId, LineShift)> {
+pub(super) const fn lines_of(change: &Change) -> Option<(&SheetId, LineShift)> {
     if let Change::Shift {
         sheet,
         shift: Shift::Lines(edit),

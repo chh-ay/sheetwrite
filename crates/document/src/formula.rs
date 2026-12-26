@@ -5,6 +5,7 @@ use sheetwrite_base::{Area, Axis, CellPos, Lines};
 
 use crate::ids::SheetId;
 use crate::record::checked_text;
+use crate::sheet_name::SheetName;
 use crate::text_rules::is_within;
 
 #[cfg(test)]
@@ -38,6 +39,36 @@ pub trait FormulaReferences {
         formula: &str,
         replace: &mut dyn FnMut(FormulaReference) -> Option<FormulaReference>,
     ) -> String;
+}
+
+/// For a formula that was written before others renamed or removed a sheet, such as one that
+/// an undo brings back. It has the earlier name, which no sheet has any more.
+pub trait FormulaSheetNames: FormulaReferences {
+    fn with_renamed_sheet(&self, formula: &str, earlier: &SheetName, name: &SheetName) -> String;
+
+    /// The references to the sheet become `#REF!`.
+    fn without_sheet(&self, formula: &str, name: &SheetName) -> String;
+}
+
+/// What became of the name of a sheet. Formulas that were written before still have it.
+#[derive(Clone, Copy)]
+pub(crate) enum NamedSheet<'n> {
+    Renamed {
+        earlier: &'n SheetName,
+        name: &'n SheetName,
+    },
+    Removed {
+        earlier: &'n SheetName,
+    },
+}
+
+impl NamedSheet<'_> {
+    pub(crate) fn in_formula(self, text: &str, formulas: &dyn FormulaSheetNames) -> String {
+        match self {
+            Self::Renamed { earlier, name } => formulas.with_renamed_sheet(text, earlier, name),
+            Self::Removed { earlier } => formulas.without_sheet(text, earlier),
+        }
+    }
 }
 
 /// A cell, or the cells from a first to a last one, as a formula names them.

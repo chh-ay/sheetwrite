@@ -56,6 +56,14 @@ impl CellStore {
         to_json(&settings.map(|own| own.frozen).unwrap_or_default())
     }
 
+    /// All sheets in the order of their tabs, hidden ones too, as a list of
+    /// `{"sheetId", "name", "visibility", "kind", "color"}`.
+    #[wasm_bindgen(js_name = tabs)]
+    #[must_use]
+    pub fn tabs(&self) -> String {
+        to_json(self.0.document_tabs())
+    }
+
     /// What the last edit that moved cells did, as `changeObjects` answers, with
     /// `afterMovingBack`; `undefined` when it touched no object.
     #[wasm_bindgen(js_name = takeMovedObjects)]

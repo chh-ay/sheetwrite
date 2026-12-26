@@ -50,7 +50,11 @@ impl Workbook {
             |workbook| apply_edits(edits, workbook, options),
         );
         if let Some(MadeEdit { changes, undo_list }) = made {
-            let step = UndoStep::new(changes.undo, result.local_revision);
+            let step = UndoStep::new(
+                changes.undo,
+                result.local_revision,
+                self.store.document_tabs(),
+            );
             let finished = match (undo_list, completed) {
                 (UndoList::Added, None) => Finished::NewStep(step),
                 (UndoList::Added, Some(StepPlace::Newest)) => Finished::RestOfNewest(step),
@@ -119,7 +123,8 @@ impl Workbook {
                 Direction::Undo => Direction::Redo,
                 Direction::Redo => Direction::Undo,
             };
-            let step_back = UndoStep::new(changes.undo, step.revision());
+            let step_back =
+                UndoStep::new(changes.undo, step.revision(), self.store.document_tabs());
             self.steps.put(back, step_back);
         }
         self.steps
@@ -139,7 +144,7 @@ impl Workbook {
         expect(dead_code, reason = "the sync with the server is the first caller")
     )]
     pub(crate) fn make_confirmed(&mut self, changes: Vec<Change>) -> Result<(), ChangeRefusal> {
-        let theirs: Vec<_> = changes.iter().flat_map(OthersChange::of).collect();
+        let theirs = OthersChange::of_all(&changes, self.store.document_tabs());
 
         let mut steps = self.store.changes_in_steps(WholeEdit::MadeBefore);
         steps.make(changes.into_iter().map(AllowedChange::confirmed).collect())?;

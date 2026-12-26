@@ -1,6 +1,6 @@
 use sheetwrite_base::Axis;
 
-use crate::line_runs::{GroupedLine, LineSettings, LineValue};
+use crate::line_runs::{GroupedLine, LinePatch, LineSettings, LineValue};
 use crate::record::{choice, decimal_number, record, whole_number};
 use crate::record::{Fields, Input, ObjectWriter, Record};
 use crate::style::{Style, POINTS_PER_PIXEL};
@@ -114,6 +114,14 @@ macro_rules! line_settings {
                 Self {
                     group_depth: above.group_depth.filter(|_| is_same),
                     ..Self::default()
+                }
+            }
+        }
+
+        impl LinePatch for $patch {
+            fn without_fields_of(&self, other: &Self) -> Self {
+                Self {
+                    $($field: self.$field.clone().filter(|_| other.$field.is_none())),*
                 }
             }
         }

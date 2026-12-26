@@ -1,12 +1,14 @@
 pub(crate) mod after_earlier_lines;
 mod left_cells;
 mod line_order;
+mod named_sheet;
 pub(crate) mod passed_edits;
 pub(crate) mod row_sort;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, CellPos, Cut, Shift};
 
+use self::passed_edits::lines_of;
 use self::row_sort::RowSort;
 use crate::block_area::{area_of_block, cells_not_left_alone, cells_of_lines};
 use crate::cell_block::CellBlock;
@@ -17,7 +19,9 @@ use crate::object::patch::ObjectPatch;
 use crate::object::shared::SharedObject;
 use crate::record::FieldSet;
 use crate::sheet_area::SheetArea;
+use crate::sheet_settings::SettingsChange;
 use crate::style_runs::StyleRuns;
+use crate::workbook_settings::WorkbookChange;
 
 /// Cells anywhere on a sheet: row `i` of a block with one column goes to place
 /// `i`. An undo puts back formulas all over a sheet with it.
@@ -254,6 +258,51 @@ impl Change {
         }
     }
 
+    pub(crate) const fn document(&self) -> Option<&DocumentChanges> {
+        if let Self::Document(own) | Self::FollowedObjects(own) = self {
+            Some(own)
+        } else {
+            None
+        }
+    }
+
+    const fn document_mut(&mut self) -> Option<&mut DocumentChanges> {
+        if let Self::Document(own) | Self::FollowedObjects(own) = self {
+            Some(own)
+        } else {
+            None
+        }
+    }
+
+    /// The same kind of change to the document, with other content.
+    pub(crate) const fn with_document(&self, changes: DocumentChanges) -> Self {
+        if matches!(self, Self::FollowedObjects(_)) {
+            Self::FollowedObjects(changes)
+        } else {
+            Self::Document(changes)
+        }
+    }
+
+    /// Whether it changes cells of the sheet. Of a cut, see [`Self::cuts_between`].
+    pub(crate) fn is_on(&self, sheet_id: &SheetId) -> bool {
+        match self {
+            Self::Shift { sheet, .. }
+            | Self::Cells { sheet, .. }
+            | Self::ScatteredCells { sheet, .. }
+            | Self::FollowedFormulas { sheet, .. }
+            | Self::Styles { sheet, .. } => sheet == sheet_id,
+            Self::Permute(sort) => sort.sheet_id() == sheet_id,
+            Self::ClearCells(cells) => cells.sheet_id == *sheet_id,
+            Self::CutToSheet { .. } | Self::Document(_) | Self::FollowedObjects(_) => false,
+        }
+    }
+
+    /// Whether it moves cells from this sheet to another one, or the other way.
+    pub(crate) fn cuts_between(&self, sheet_id: &SheetId) -> bool {
+        matches!(self, Self::CutToSheet { source, target, .. }
+            if source == sheet_id || target == sheet_id)
+    }
+
     /// Also for a cut inside of one sheet.
     #[must_use]
     pub fn cut_between(source: &SheetId, target: &SheetId, cut: Cut) -> Self {
@@ -356,6 +405,38 @@ impl Undo {
         );
     }
 
+    /// Somebody else has changed these settings of the sheet since. Returns them as they are
+    /// for the steps before: on the lines from before this one.
+    pub(crate) fn leave_out_settings(
+        &mut self,
+        sheet_id: &SheetId,
+        theirs: SettingsChange,
+    ) -> Option<SettingsChange> {
+        let mut then = Some(theirs);
+        for change in &mut self.changes {
+            let others = then?;
+            let lines = lines_of(change).filter(|(sheet, _)| *sheet == sheet_id);
+            if let Some((_, edit)) = lines {
+                then = others.after_lines(edit).0;
+                continue;
+            }
+
+            if let Some(own) = change.document_mut() {
+                own.leave_out_settings(sheet_id, &others);
+            }
+            then = Some(others);
+        }
+
+        self.drop_empty_changes();
+        then
+    }
+
+    pub(crate) fn leave_out_of_workbook(&mut self, theirs: &WorkbookChange) {
+        let documents = self.changes.iter_mut().filter_map(Change::document_mut);
+        documents.for_each(|own| own.leave_out_of_workbook(theirs));
+        self.drop_empty_changes();
+    }
+
     fn keep_objects(
         &mut self,
         keeps: impl Fn(&ObjectKey, Option<&SharedObject>) -> bool,
@@ -368,6 +449,11 @@ impl Undo {
                 own.patches = patches.filter_map(&rest_of).collect();
             }
         }
+
+        self.drop_empty_changes();
+    }
+
+    fn drop_empty_changes(&mut self) {
         self.changes.retain(|change| {
             let (Change::Document(own) | Change::FollowedObjects(own)) = change else {
                 return true;
