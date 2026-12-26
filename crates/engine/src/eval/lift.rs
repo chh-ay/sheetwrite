@@ -561,10 +561,6 @@ impl CellStore {
             Repeats::Once
         };
         let size = Extent { rows, columns };
-        let gives_one_value = operands
-            .iter()
-            .flatten()
-            .all(|operand| matches!(operand, Operand::Scalar(_)));
         let mut element = element_args(&shared.arguments, &operands);
         let result = calculate_elements(&sources, size, repeats, &mut |elements| {
             let values = (0..sources.len()).map(|index| elements.value(index));
@@ -590,12 +586,8 @@ impl CellStore {
             Ok(value)
         })?;
 
-        let array = EvalMatrix::from(result);
-        Ok(if gives_one_value {
-            EvalMatrix::one_value(array.into_first())
-        } else {
-            array
-        })
+        let of_single_values = operands.iter().flatten().all(Operand::is_one_value);
+        Ok(EvalMatrix::from(result).as_one_value(of_single_values))
     }
 
     /// The call for one element, its cost added to `steps`.

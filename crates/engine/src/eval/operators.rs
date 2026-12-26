@@ -146,6 +146,10 @@ impl From<EvalMatrix> for Operand {
 }
 
 impl Operand {
+    pub(super) const fn is_one_value(&self) -> bool {
+        matches!(self, Self::Scalar(_))
+    }
+
     /// `op` applied to every element.
     fn with_unary(mut self, op: UnaryOp) -> FormulaResult<Self> {
         if let Self::Scalar(value) = &self {
