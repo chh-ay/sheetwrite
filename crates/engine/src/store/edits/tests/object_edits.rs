@@ -463,7 +463,8 @@ fn a_locked_cell_of_the_first_rule_doesnt_stop_a_second_one_beside_it() {
     assert_eq!(onto.status, EditStatus::Refused);
 }
 
-/// `session-protected-things`: whether Excel makes the edit on a locked cell and on an open one.
+/// `session-protected-things`, `session-undo-of-objects` for notes and
+/// `session-remove-by-hand`: whether Excel makes the edit on a locked cell and on an open one.
 #[expect(clippy::too_many_lines, reason = "one table of recorded edits")]
 #[test]
 fn a_protected_sheet_allows_the_edits_of_objects_that_excel_allows() {
@@ -508,7 +509,15 @@ fn a_protected_sheet_allows_the_edits_of_objects_that_excel_allows() {
         ),
         (None, on_both("link", link), "", [false; 2]),
         (None, on_both("link", link), LINKS, [false, true]),
-        (Some(("link", link)), removed("link"), "", [false, true]),
+        (Some(("link", link)), removed("link"), "", [false; 2]),
+        (Some(("link", link)), removed("link"), LINKS, [false, true]),
+        // The Delete key: the link goes with the content.
+        (
+            Some(("link", link)),
+            ["Data!D8", "Data!B4"].map(clear_all_content),
+            "",
+            [false, true],
+        ),
         (
             None,
             on_both("validationRule", rule),
@@ -518,8 +527,8 @@ fn a_protected_sheet_allows_the_edits_of_objects_that_excel_allows() {
         (
             Some(("validationRule", rule)),
             removed("validationRule"),
-            "",
-            [true; 2],
+            CELL_FORMATS,
+            [false; 2],
         ),
         (None, on_both("conditionalFormat", format), "", [false; 2]),
         (
@@ -545,10 +554,17 @@ fn a_protected_sheet_allows_the_edits_of_objects_that_excel_allows() {
         (
             Some(("note", note)),
             ["locked", "open"].map(|id| change_object("note", id, r#"{"text":"Other"}"#)),
-            "",
+            CELL_FORMATS,
+            [false; 2],
+        ),
+        (
+            Some(("note", note)),
+            ["locked", "open"].map(|id| change_object("note", id, r#"{"text":"Other"}"#)),
+            OBJECTS,
             [true; 2],
         ),
-        (Some(("note", note)), removed("note"), "", [true; 2]),
+        (Some(("note", note)), removed("note"), "", [false; 2]),
+        (Some(("note", note)), removed("note"), OBJECTS, [true; 2]),
     ] {
         let mut store = store();
         let open_cells = r#"[{"action":"setCellStyle","target":"Data!B4:B5","style":{"protection":{"locked":false}}}]"#;
@@ -567,6 +583,10 @@ fn a_protected_sheet_allows_the_edits_of_objects_that_excel_allows() {
 
         assert_eq!(made, expected, "{edits:?} with {allowed:?}");
     }
+}
+
+fn clear_all_content(target: &str) -> String {
+    format!(r#"[{{"action":"clearCells","target":"{target}"}}]"#)
 }
 
 /// `allowed` is a field of the protection, or nothing.

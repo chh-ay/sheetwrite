@@ -264,7 +264,8 @@ impl Model {
             | Change::Permute { .. }
             | Change::ScatteredCells { .. }
             | Change::FollowedFormulas { .. }
-            | Change::Document(_) => panic!("the plan of cell edits gave {change:?}"),
+            | Change::Document(_)
+            | Change::FollowedObjects(_) => panic!("the plan of cell edits gave {change:?}"),
         }
     }
 

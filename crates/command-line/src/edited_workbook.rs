@@ -320,7 +320,8 @@ impl EditableWorkbook for FileEdits<'_> {
                 | Change::ScatteredCells { .. }
                 | Change::FollowedFormulas { .. }
                 | Change::Styles { .. }
-                | Change::Document(_) => return Err(ChangeRefusal::NotMadeHere),
+                | Change::Document(_)
+                | Change::FollowedObjects(_) => return Err(ChangeRefusal::NotMadeHere),
             };
             if let Some(sheet) = self.0.sheet_with_id_mut(&sheet_id) {
                 sheet.change(cells);

@@ -269,7 +269,8 @@ fn is_written_at(change: &Change, row: u32) -> bool {
         | Change::FollowedFormulas { .. }
         | Change::ClearCells(_)
         | Change::Styles { .. }
-        | Change::Document(_) => false,
+        | Change::Document(_)
+        | Change::FollowedObjects(_) => false,
     }
 }
 

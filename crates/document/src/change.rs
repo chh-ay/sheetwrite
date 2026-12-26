@@ -13,6 +13,7 @@ use crate::cell_block::CellBlock;
 use crate::document::{DocumentChanges, DocumentRefusal};
 use crate::ids::SheetId;
 use crate::object::change::ObjectKey;
+use crate::object::patch::ObjectPatch;
 use crate::object::shared::SharedObject;
 use crate::record::FieldSet;
 use crate::sheet_area::SheetArea;
@@ -92,6 +93,9 @@ pub enum Change {
     },
     /// Tabs, settings of sheets and objects, which change together.
     Document(DocumentChanges),
+    /// Objects that a move changed and that the move back doesn't restore. They belong to
+    /// the move, so they ask no lock of their own.
+    FollowedObjects(DocumentChanges),
 }
 
 /// The cells that a change writes, all on one sheet.
@@ -116,9 +120,11 @@ impl Change {
             }
             Self::ClearCells(cells) => (&cells.sheet_id, vec![cells.area]),
             Self::Styles { sheet, styles } => (sheet, vec![styles.area()]),
-            Self::Shift { .. } | Self::CutToSheet { .. } | Self::Permute(_) | Self::Document(_) => {
-                return None
-            }
+            Self::Shift { .. }
+            | Self::CutToSheet { .. }
+            | Self::Permute(_)
+            | Self::Document(_)
+            | Self::FollowedObjects(_) => return None,
         };
         Some(WrittenCells { sheet_id, areas })
     }
@@ -184,7 +190,8 @@ impl Change {
             | Self::FollowedFormulas { .. }
             | Self::ClearCells(_)
             | Self::Styles { .. }
-            | Self::Document(_) => Vec::new(),
+            | Self::Document(_)
+            | Self::FollowedObjects(_) => Vec::new(),
         }
     }
 
@@ -200,7 +207,8 @@ impl Change {
             | Self::CutToSheet { .. }
             | Self::Permute(_)
             | Self::ClearCells(_)
-            | Self::Document(_) => 0,
+            | Self::Document(_)
+            | Self::FollowedObjects(_) => 0,
         };
         size_of::<Self>() + held
     }
@@ -210,9 +218,11 @@ impl Change {
     #[must_use]
     pub const fn is_structural(&self) -> bool {
         match self {
-            Self::Shift { .. } | Self::CutToSheet { .. } | Self::Permute(_) | Self::Document(_) => {
-                true
-            }
+            Self::Shift { .. }
+            | Self::CutToSheet { .. }
+            | Self::Permute(_)
+            | Self::Document(_)
+            | Self::FollowedObjects(_) => true,
             Self::Cells { .. }
             | Self::ScatteredCells { .. }
             | Self::FollowedFormulas { .. }
@@ -302,42 +312,44 @@ impl Undo {
 
     /// Somebody else has added, replaced or removed this object since.
     pub(crate) fn leave_out(&mut self, key: &ObjectKey) {
-        self.change_documents(|changes| {
-            changes.objects.remove(key);
-            changes.patches.retain(|patch| patch.key() != *key);
-        });
+        self.keep_objects(
+            |own, _| own != key,
+            |patch| (patch.key() != *key).then_some(patch),
+        );
     }
 
     /// Somebody else has changed these fields of the object since. An object that this would
     /// remove stays, with what they changed.
     pub(crate) fn leave_out_fields(&mut self, key: &ObjectKey, fields: FieldSet) {
-        self.change_documents(|changes| {
-            let is_removed =
-                |own: &ObjectKey, object: Option<&SharedObject>| own == key && object.is_none();
-            changes
-                .objects
-                .retain(|own, object| !is_removed(own, object));
-            changes.patches = std::mem::take(&mut changes.patches)
-                .into_iter()
-                .filter_map(|patch| {
-                    if patch.key() == *key {
-                        patch.without_fields(fields)
-                    } else {
-                        Some(patch)
-                    }
-                })
-                .collect();
-        });
+        self.keep_objects(
+            |own, object| own != key || object.is_some(),
+            |patch| {
+                if patch.key() == *key {
+                    patch.without_fields(fields)
+                } else {
+                    Some(patch)
+                }
+            },
+        );
     }
 
-    fn change_documents(&mut self, change_one: impl Fn(&mut DocumentChanges)) {
+    fn keep_objects(
+        &mut self,
+        keeps: impl Fn(&ObjectKey, Option<&SharedObject>) -> bool,
+        rest_of: impl Fn(ObjectPatch) -> Option<ObjectPatch>,
+    ) {
         for change in &mut self.changes {
-            if let Change::Document(changes) = change {
-                change_one(changes);
+            if let Change::Document(own) | Change::FollowedObjects(own) = change {
+                own.objects.retain(&keeps);
+                let patches = std::mem::take(&mut own.patches).into_iter();
+                own.patches = patches.filter_map(&rest_of).collect();
             }
         }
         self.changes.retain(|change| {
-            !matches!(change, Change::Document(changes) if *changes == DocumentChanges::default())
+            let (Change::Document(own) | Change::FollowedObjects(own)) = change else {
+                return true;
+            };
+            *own != DocumentChanges::default()
         });
     }
 

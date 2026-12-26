@@ -108,7 +108,7 @@ pub(super) fn refused_formats(
     refused
 }
 
-pub(super) fn refused_by_ranges(
+fn refused_by_ranges(
     target: &Target<'_>,
     workbook: &dyn ProtectedWorkbook,
     given: &Permissions,

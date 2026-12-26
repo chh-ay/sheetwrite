@@ -254,7 +254,7 @@ impl ChangesInSteps<'_> {
         let changes = self.undo_of_steps.iter().flat_map(|step| &step.changes);
         let mut keys = BTreeSet::new();
         for change in changes {
-            if let Change::Document(undo) = change {
+            if let Change::Document(undo) | Change::FollowedObjects(undo) = change {
                 keys.extend(undo.objects.iter().map(|(key, _)| key.clone()));
                 keys.extend(undo.patches.iter().map(ObjectPatch::key));
             }

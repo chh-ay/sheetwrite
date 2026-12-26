@@ -62,7 +62,8 @@ pub(super) trait LeftCells {
             Change::Shift { .. }
             | Change::CutToSheet { .. }
             | Change::Permute(_)
-            | Change::Document(_) => Ok(AfterEarlier::whole(Some(change.clone()))),
+            | Change::Document(_)
+            | Change::FollowedObjects(_) => Ok(AfterEarlier::whole(Some(change.clone()))),
         }
     }
 

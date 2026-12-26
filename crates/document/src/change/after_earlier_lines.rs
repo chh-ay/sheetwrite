@@ -91,7 +91,8 @@ impl Change {
                 sheet,
                 shift: Shift::Part(part),
             } => Ok(earlier.push(sheet, *part)),
-            Self::Document(changes) => Ok(earlier.document(changes)),
+            Self::Document(changes) => Ok(earlier.document(changes, Self::Document)),
+            Self::FollowedObjects(changes) => Ok(earlier.document(changes, Self::FollowedObjects)),
         }
     }
 }
@@ -318,7 +319,12 @@ impl EarlierLines<'_> {
     }
 
     /// Tabs have no place among lines.
-    fn document(&self, changes: &DocumentChanges) -> AfterEarlier {
+    /// `kind` says which kind of change it stays.
+    fn document(
+        &self,
+        changes: &DocumentChanges,
+        kind: fn(DocumentChanges) -> Change,
+    ) -> AfterEarlier {
         // Heights and hidden rows would go to other lines. The engine doesn't take
         // settings in an edit yet.
         if changes.settings.iter().any(|(sheet, _)| self.is_on(sheet)) {
@@ -337,10 +343,7 @@ impl EarlierLines<'_> {
         let is_empty = after == DocumentChanges::default();
 
         AfterEarlier::of(
-            (!is_empty)
-                .then_some(Change::Document(after))
-                .into_iter()
-                .collect(),
+            (!is_empty).then(|| kind(after)).into_iter().collect(),
             is_shortened,
         )
     }

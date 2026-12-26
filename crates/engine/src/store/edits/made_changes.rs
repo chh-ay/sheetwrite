@@ -213,7 +213,8 @@ impl CellStore {
             Change::Shift { .. }
             | Change::CutToSheet { .. }
             | Change::Permute(_)
-            | Change::Document(_) => return Err(ChangeRefusal::NotMadeHere),
+            | Change::Document(_)
+            | Change::FollowedObjects(_) => return Err(ChangeRefusal::NotMadeHere),
         };
 
         let sheet = self

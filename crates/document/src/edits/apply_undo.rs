@@ -6,7 +6,7 @@ use crate::address::A1Reference;
 use crate::block_area::cells_not_left_alone;
 use crate::change::{on_sheet, Change, ChangeRefusal, NoRoom};
 use crate::edits::allowed_change::{
-    count_of_first_part, has_only_marks, has_unknown_objects, AllowedChange, NotUndone, UndoneCells,
+    count_of_first_part, has_only_marks, AllowedChange, NotUndone, UndoneCells,
 };
 use crate::edits::apply::{changed_since, OnRefusedCell, Permissions};
 use crate::edits::plan::PlannedList;
@@ -131,9 +131,6 @@ fn make_left_of(
             return Err(NotMade::Closed(StepAfter::Dropped));
         }
     };
-    if has_unknown_objects(&changes) {
-        return Err(ChangeRefusal::NotMadeHere.into());
-    }
     let warnings = problems_of(&others, workbook, changed_by_other).into_iter();
     list.problems.extend(warnings.map(Problem::as_warning));
 
@@ -158,6 +155,16 @@ fn make_left_of(
             list.note_change();
             workbook.make(allowed)?;
             continue;
+        }
+
+        let judged = AllowedChange::judge_undone_objects(part, workbook, &options.permissions);
+        match judged {
+            Ok(()) => {}
+            Err(NotUndone::Refused(refusal)) => return Err(refusal.into()),
+            Err(NotUndone::Closed(problems)) => {
+                list.refuse_all(problems);
+                return Err(NotMade::Closed(StepAfter::Dropped));
+            }
         }
 
         let UndoneCells {
@@ -264,7 +271,8 @@ fn list_moves(moved: &Change, workbook: &impl UndoableWorkbook, list: &mut Plann
         | Change::FollowedFormulas { .. }
         | Change::ClearCells(_)
         | Change::Styles { .. }
-        | Change::Document(_) => {}
+        | Change::Document(_)
+        | Change::FollowedObjects(_) => {}
     }
 }
 

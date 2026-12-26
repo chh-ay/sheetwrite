@@ -16,7 +16,6 @@ use crate::edits::target::Target;
 use crate::edits::workbook::{CalculatedCells, EditedSheet, EditedWorkbook, UndoableWorkbook};
 use crate::ids::SheetId;
 use crate::moved_cells::MadeBy;
-use crate::object::change::ObjectKey;
 use crate::object_type::ObjectType;
 use crate::problem::Problem;
 use crate::sheet_area::SheetArea;
@@ -185,7 +184,8 @@ fn move_problems(
         | Change::FollowedFormulas { .. }
         | Change::ClearCells(_)
         | Change::Styles { .. }
-        | Change::Document(_) => Vec::new(),
+        | Change::Document(_)
+        | Change::FollowedObjects(_) => Vec::new(),
     })
 }
 
@@ -303,7 +303,7 @@ fn filled_by_pivots(target: &Target<'_>, workbook: &dyn EditedWorkbook) -> Vec<R
 
 /// The marks of spills only repeat what the sheet shows, so nothing is undone with them alone.
 pub(in crate::edits) fn has_only_marks(change: &Change) -> bool {
-    let Change::Document(own) = change else {
+    let (Change::Document(own) | Change::FollowedObjects(own)) = change else {
         return false;
     };
     let DocumentChanges {
@@ -319,24 +319,6 @@ pub(in crate::edits) fn has_only_marks(change: &Change) -> bool {
         && settings.is_empty()
         && objects.all(|kind| kind == ObjectType::SpillHolder)
         && patched.all(|kind| kind == ObjectType::SpillHolder)
-}
-
-/// Objects that nothing says yet what an undo has to ask for. Beside a move they belong to
-/// it. Alone, a step has the marks of spills, which say what the sheet shows already, and
-/// the keys that a table remembers of a sort.
-pub(in crate::edits) fn has_unknown_objects(changes: &[Change]) -> bool {
-    !changes.iter().any(Change::moves_cells)
-        && changes.iter().any(|change| {
-            let Change::Document(own) = change else {
-                return false;
-            };
-            let is_known = |key: &ObjectKey| {
-                matches!(key.object_type, ObjectType::SpillHolder | ObjectType::Table)
-            };
-            !own.tabs.is_empty()
-                || !own.settings.is_empty()
-                || !own.objects.iter().all(|(key, _)| is_known(key))
-        })
 }
 
 /// For each change, the cells that both lists close.
@@ -402,7 +384,7 @@ pub(in crate::edits) fn count_of_first_part(changes: &[Change]) -> usize {
 /// room. A sort takes nothing away.
 fn comes_with(moved: &Change, next: &Change) -> bool {
     match next {
-        Change::Document(_) => true,
+        Change::FollowedObjects(_) => true,
         Change::Cells { .. } | Change::ClearCells(_) | Change::Styles { .. } => {
             if matches!(moved, Change::Permute(_)) {
                 return false;
@@ -418,6 +400,7 @@ fn comes_with(moved: &Change, next: &Change) -> bool {
         }
         Change::ScatteredCells { .. }
         | Change::FollowedFormulas { .. }
+        | Change::Document(_)
         | Change::Shift { .. }
         | Change::CutToSheet { .. }
         | Change::Permute(_) => false,

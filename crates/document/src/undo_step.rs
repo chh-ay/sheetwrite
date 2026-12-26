@@ -77,7 +77,7 @@ impl OthersChange {
                 edit: *edit,
             }];
         }
-        if let Change::Document(changes) = change {
+        if let Change::Document(changes) | Change::FollowedObjects(changes) = change {
             let DocumentChanges {
                 tabs,
                 settings,
