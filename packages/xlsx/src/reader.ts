@@ -568,17 +568,9 @@ async function assemble_loaded(
     context,
     { ...read_options, hasCells: !goes_to_store },
   );
-  // A model with tables that queries or other sources load is kept as Excel wrote it, unless
-  // model pivots need the model Sheetwrite writes. Tables only Excel's model holds keep it
-  // all the same: the rows of the stored tables are read from it, and written back from it.
-  if (
-    model_tables?.loaded.length &&
-    read_options.preserveOpaqueParts !== false &&
-    (model_tables.modelOnly.length > 0 ||
-      !snapshot.sheets.some((sheet) => sheet.pivots?.some((pivot) => "model" in pivot.source)))
-  ) {
+  if (model_tables && read_options.preserveOpaqueParts !== false) {
     const { keepExcelModel: keep_excel_model } = await import("./model/model-keep.js");
-    await keep_excel_model(loaded, snapshot, model_tables, context);
+    await keep_excel_model(loaded, snapshot, model_tables, read_pivots.tables, context);
   }
 
   return goes_to_store ? { snapshot, cells } : { snapshot };

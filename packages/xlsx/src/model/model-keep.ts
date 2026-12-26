@@ -1,15 +1,15 @@
 import type {
   WorkbookSnapshot,
   XlsxSourceDefinedName,
-  XlsxSourceDependency,
   XlsxSourceModelTable,
   XlsxSourcePart,
 } from "@sheetwrite/core";
 
 import { dataModelElement, type ExcelModelTables, listedRelationships } from "../data-model.js";
 import { relationshipTypeMatches } from "../opc.js";
-import { admitPreserved, sheetDigest } from "../preservation.js";
-import { modelDigest } from "../query-digest.js";
+import type { PivotReadResult } from "../pivot.js";
+import { admitPreserved } from "../preservation.js";
+import { modelDigest, modelNeeds } from "../query-digest.js";
 import type { LoadedWorkbookPackage } from "../reader-package.js";
 import type { XlsxCodecContext } from "../resources.js";
 import {
@@ -88,14 +88,14 @@ export async function modelFilledTables(
  * Keep the workbook's Excel data model part, which Sheetwrite's data model
  * cannot express, with what the workbook part says of the model: its
  * tables, those of `tables.modelOnly` marked, its active relationships, and
- * the hidden `_xlcn.` names of the worksheet tables it loads. The sheets of
- * the model's worksheet tables are the ones it depends on. Runs after the
+ * the hidden `_xlcn.` names of the worksheet tables it loads. Runs after the
  * queries are imported, as the digest covers them.
  */
 export async function keepExcelModel(
   loaded: LoadedWorkbookPackage,
   snapshot: WorkbookSnapshot,
   tables: ExcelModelTables,
+  pivotTables: PivotReadResult["tables"],
   context: XlsxCodecContext,
 ): Promise<void> {
   const { packageFile: package_file, workbookRoot: workbook_root } = loaded;
@@ -114,36 +114,36 @@ export async function keepExcelModel(
     const field = (key: string) => decodeXstring(xmlAttribute(element, key) ?? "");
     const name = field("name");
     if (name === "") return [];
+    const worksheet_table = tables.worksheet.get(name);
     return [
       {
         id: field("id") || name,
         name,
         connection: field("connection"),
         ...(model_only.has(name) ? { modelOnly: true } : {}),
+        ...(worksheet_table === undefined
+          ? {}
+          : { worksheetTable: worksheet_table.id, worksheetTableName: worksheet_table.name }),
       },
     ];
   });
+  const table_ids = new Map(
+    [...tables.worksheet.values()].map((table) => [`${table.name}[]`, table.id]),
+  );
   const names = xmlChildren(
     xmlChild(workbook_root, "definedNames") ?? workbook_root,
     "definedName",
   ).flatMap((definition): XlsxSourceDefinedName[] => {
     const name = decodeXstring(xmlAttribute(definition, "name") ?? "");
     const formula = decodeXstring(definition.text).trim();
-    return name.startsWith("_xlcn.") && formula !== "" ? [{ name, formula }] : [];
+    if (!name.startsWith("_xlcn.") || formula === "") return [];
+    const table = table_ids.get(formula);
+    return [{ name, formula, ...(table === undefined ? {} : { worksheetTable: table }) }];
   });
   const relationships = listedRelationships(model && xmlChild(model, "modelRelationships")).filter(
     (entry) => Object.values(entry).every((name) => name !== ""),
   );
 
-  const table_ids = new Set([...tables.worksheet.values()].map((table) => table.id));
-  const sheets = snapshot.sheets
-    .filter((sheet) => sheet.tables?.some((table) => table_ids.has(table.id)))
-    .map((sheet): XlsxSourceDependency => ({
-      sheetId: sheet.id,
-      name: sheet.name,
-      scope: "values",
-      digest: sheetDigest(sheet),
-    }));
   const entry = await package_file.archive.stored(target);
   const part: XlsxSourcePart = Object.freeze({
     name: target,
@@ -163,11 +163,14 @@ export async function keepExcelModel(
         type: relationship.type,
         target,
         dataModel: {
-          digest: modelDigest(snapshot),
-          sheets,
+          digest: modelDigest(snapshot, kept_tables),
           tables: kept_tables,
           relationships,
           names,
+          needs: modelNeeds(snapshot),
+          pivots: [...pivotTables.values()].flatMap(({ pivot }) =>
+            "model" in pivot.source ? [{ id: pivot.id }] : [],
+          ),
         },
         parts: [target],
         dependencies: [],

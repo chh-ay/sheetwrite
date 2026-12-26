@@ -15,7 +15,7 @@
 import type { PivotDefinition } from "@sheetwrite/core";
 
 import { escapeXml, encodeXstring } from "../xml.js";
-import type { Model, ModelColumnType } from "./item-data.js";
+import type { ModelColumnType, ModelNames } from "./item-data.js";
 
 const MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const RELATIONSHIPS_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -91,7 +91,7 @@ function by_name(left: string, right: string): number {
 }
 
 /** Every hierarchy of the model, in Excel's order. */
-function hierarchies(model: Model): Hierarchy[] {
+function hierarchies(model: ModelNames): Hierarchy[] {
   const list: Hierarchy[] = [];
   const tables = model.tables.map((table, index) => ({ table, index }));
   for (const { table } of [...tables].sort((left, right) =>
@@ -154,7 +154,11 @@ interface CacheField {
   readonly source?: number;
 }
 
-function cache_fields(model: Model, pivot: ModelPivot, list: readonly Hierarchy[]): CacheField[] {
+function cache_fields(
+  model: ModelNames,
+  pivot: ModelPivot,
+  list: readonly Hierarchy[],
+): CacheField[] {
   const fields: CacheField[] = [];
   const column_hierarchy = (source: number): number => {
     const field = pivot.fields[source];
@@ -183,7 +187,7 @@ function cache_fields(model: Model, pivot: ModelPivot, list: readonly Hierarchy[
 
 /** Each dimension reachable from each table, by name: the cache's measure group maps. */
 function maps_xml(
-  model: Model,
+  model: ModelNames,
   dimensions: readonly string[],
   groups: readonly string[],
 ): string[] {
@@ -253,7 +257,7 @@ export interface ModelPivotParts {
  * shows #REF! over a table without them.
  */
 export function modelPivotParts(
-  model: Model,
+  model: ModelNames,
   pivot: ModelPivot,
   connectionId: number,
   rowLabels?: readonly string[],

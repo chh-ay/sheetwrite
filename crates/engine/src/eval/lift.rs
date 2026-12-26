@@ -556,8 +556,8 @@ impl CellStore {
         };
         let sources: Vec<Source<'_>> = operands.iter().flatten().map(Operand::source).collect();
         // Each element is another random number.
-        let repeats = if func == Func::RandBetween {
-            Repeats::EachRow
+        let repeats = if func.draws_random() {
+            Repeats::EachElement
         } else {
             Repeats::Once
         };
