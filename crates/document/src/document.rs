@@ -1,3 +1,4 @@
+mod difference;
 pub(crate) mod moved_formulas;
 mod moved_rules;
 mod on_demand_move;

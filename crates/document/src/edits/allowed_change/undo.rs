@@ -224,34 +224,7 @@ fn check_objects(changes: &DocumentChanges) -> Result<(), ChangeRefusal> {
     }
 
     let mut kinds = changes.objects.iter().map(|(key, _)| key.object_type);
-    let is_known = kinds.all(|kind| match kind {
-        // The marks of spills say what the sheet shows already, and a table remembers the keys
-        // of a sort that moved no row.
-        ObjectType::SpillHolder | ObjectType::Table => true,
-        ObjectType::Note
-        | ObjectType::Link
-        | ObjectType::Merge
-        | ObjectType::ProtectedRange
-        | ObjectType::ValidationRule
-        | ObjectType::ConditionalFormat
-        | ObjectType::DefinedName
-        | ObjectType::NamedView
-        | ObjectType::Picture
-        | ObjectType::SparklineGroup
-        | ObjectType::Chart
-        | ObjectType::Slicer
-        | ObjectType::Timeline
-        | ObjectType::DashboardItem
-        | ObjectType::Relationship
-        | ObjectType::Measure
-        | ObjectType::CalculatedColumn
-        | ObjectType::DateTable
-        | ObjectType::Hierarchy
-        | ObjectType::StoredTable
-        | ObjectType::SavedQuery
-        | ObjectType::Pivot => false,
-    });
-    if is_known {
+    if kinds.all(AllowedUndo::brings_back_kind) {
         Ok(())
     } else {
         Err(ChangeRefusal::NotMadeHere)

@@ -2,6 +2,8 @@
 
 mod steps;
 
+use rustc_hash::FxHashMap;
+use sheetwrite_base::Axis;
 use sheetwrite_document::{
     apply_edits, apply_undo, check_edits, steps_lost, AllowedChange, Change, ChangeRefusal,
     Direction, Edit, EditOptions, EditResult, OthersChange, Permissions, Problem, StepAfter,
@@ -11,8 +13,13 @@ use sheetwrite_document::{
 use crate::shown_numbers::NumberFormatter;
 use crate::store::edits::changes_in_steps::WholeEdit;
 use crate::store::edits::open_workbook::{MadeEdit, OpenWorkbook};
+use crate::store::edits::restored_version::RestoredVersion;
 use crate::store::CellStore;
 use steps::{Finished, StepPlace, Steps};
+
+/// Of a sheet, the rows or columns that both versions have. Only a hint: without it, or with a
+/// wrong one, a restore writes more cells and gives the same.
+pub type KeptLinesOfSheets = FxHashMap<(SheetId, Axis), Vec<KeptLines>>;
 
 /// Whoever wants to change it says what they want, never which cells to write: locks,
 /// validation rules and spills then hold for every edit.
@@ -90,6 +97,31 @@ impl Workbook {
     /// Makes again what [`Self::undo`] took back last.
     pub fn redo(&mut self, options: &UndoOptions) -> EditResult {
         self.take_step(Direction::Redo, options)
+    }
+
+    /// Makes the workbook what `version` is, as one edit that can be undone. When something
+    /// differs that can't be brought back yet, or that a lock closes, nothing is changed.
+    pub fn restore(
+        &mut self,
+        version: &Self,
+        kept: &KeptLinesOfSheets,
+        options: &UndoOptions,
+    ) -> EditResult {
+        let older = RestoredVersion {
+            store: &version.store,
+            kept,
+        };
+        // Its spills have their marks from the older version already.
+        let (mut result, made) = self.open(WholeEdit::MadeBefore, |workbook| {
+            apply_restore(&older, workbook, options)
+        });
+        if let Some(MadeEdit { changes, .. }) = made {
+            let finished = Finished::NewStep(UndoStep::new(changes.undo, result.local_revision));
+            let lost = self.steps.take_in(finished, &self.store.object_formulas());
+            result.problems.extend(lost.map(steps_lost));
+        }
+
+        result
     }
 
     /// Whether there is a step to take back. A lock can still refuse it.

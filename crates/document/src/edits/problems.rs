@@ -6,6 +6,7 @@ use sheetwrite_base::Area;
 use crate::address::A1Reference;
 use crate::change::{ChangeRefusal, NoRoom};
 use crate::document::DocumentRefusal;
+use crate::edits::apply_restore::NotRestored;
 use crate::edits::closed_cells::{ClosedBy, ClosedCells};
 use crate::edits::edit::EditAction;
 use crate::edits::workbook::{CalculatedCells, EditedSheet, LockState, NoOrder, NoTyping};

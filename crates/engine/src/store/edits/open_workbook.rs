@@ -63,13 +63,13 @@ impl<'s> OpenWorkbook<'s> {
         }
     }
 
-    fn read<T>(&self, question: impl FnOnce(&CellStore) -> T) -> T {
+    pub(super) fn read<T>(&self, question: impl FnOnce(&CellStore) -> T) -> T {
         question(self.steps.borrow().store())
     }
 
     /// A lock or a rule must not take a formula without a result for a blank cell,
     /// so what waits is calculated first.
-    fn read_results<T>(&self, question: impl FnOnce(&mut CellStore) -> T) -> T {
+    pub(super) fn read_results<T>(&self, question: impl FnOnce(&mut CellStore) -> T) -> T {
         question(self.steps.borrow_mut().calculated_store())
     }
 

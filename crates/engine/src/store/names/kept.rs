@@ -1,4 +1,5 @@
-use super::{Links, NameTable, ScopedDefinition};
+use super::{DefinedName, Links, NameTable, ScopedDefinition};
+use crate::sheet_handle::SheetHandle;
 
 /// Of each name, in the order of their ids, which stay for the store's life.
 pub(in crate::store) struct KeptNames(Vec<KeptName>);
