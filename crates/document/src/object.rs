@@ -3,6 +3,7 @@ pub(crate) mod refusal;
 pub(crate) mod shared;
 pub(crate) mod shifted;
 
+use crate::anchor::Anchor;
 use crate::areas::Areas;
 use crate::contents::ContentId;
 use crate::defined_name::{DefinedName, NameTarget};
@@ -202,6 +203,15 @@ impl DocumentObject {
             object.content_ids()
         } else {
             Vec::new()
+        }
+    }
+
+    /// Where a drawing is; `None` for every other type.
+    pub(crate) fn anchor(&self) -> Option<&Anchor> {
+        if let Self::OnDemand(object) = self {
+            object.anchor()
+        } else {
+            None
         }
     }
 
