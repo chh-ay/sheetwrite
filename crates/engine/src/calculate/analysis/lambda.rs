@@ -18,19 +18,13 @@ use super::super::value::number_from_value;
 use super::super::{calc_reason::CalcReason, EvalAt, EvalPass};
 use crate::calculate::CallId;
 use crate::convert::u32_from_usize;
-use crate::formula::Ast;
-use crate::formula::ChainStep;
-use crate::formula::Func;
-use crate::formula::LambdaDefinition;
+use crate::formula::{Ast, ChainStep, Func, LambdaDefinition};
 use crate::host::families::Module;
 use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
-use crate::value::types::CellRange;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
-use crate::value::types::FORMULA_RECURSION_LIMIT;
+use crate::value::types::{
+    CellRange, EvalResult, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT,
+};
 use accumulate::{reduce, reduce_produces_array, scan};
 use resolve::valid_parameters;
 

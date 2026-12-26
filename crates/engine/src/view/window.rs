@@ -7,39 +7,23 @@ use sheetwrite_document::record::is_within;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::calculate::formula_slots::FormulaResults;
-use crate::calculate::formula_slots::FormulaStore;
+use crate::calculate::formula_slots::{FormulaResults, FormulaStore};
 use crate::calculate::statistics::percentile;
 use crate::calculate::ConditionalPlace;
 use crate::convert::u32_from_usize;
 use crate::sheet::sheet_handle::SheetHandle;
 
 use crate::find_and_sort::find::TextNeedle;
-use crate::formula::relative_reach;
-use crate::formula::translate_relative_refs;
-use crate::formula::Ast;
-use crate::formula::Func;
-use crate::formula::SHEET_COLS;
-use crate::formula::SHEET_ROWS;
-use crate::sheet::cells::payload_num;
-use crate::sheet::cells::payload_str_id;
-use crate::sheet::cells::values_changed;
-use crate::sheet::cells::values_revision;
-use crate::sheet::cells::DenseColumn;
-use crate::sheet::cells::StyledCell;
+use crate::formula::{relative_reach, translate_relative_refs, Ast, Func, SHEET_COLS, SHEET_ROWS};
+use crate::sheet::cells::{
+    payload_num, payload_str_id, values_changed, values_revision, DenseColumn, StyledCell,
+};
 use crate::sheet::{formula_error_kind, formula_error_with_entry, SheetData};
 use crate::store::CellStore;
-use crate::value::types::cell_key;
-use crate::value::types::FormulaError;
-use crate::value::types::StringStorage;
-use crate::value::types::Value;
-use crate::value::types::KIND_BOOL;
-use crate::value::types::KIND_EMPTY;
-use crate::value::types::KIND_ERROR;
-use crate::value::types::KIND_FORMULA;
-use crate::value::types::KIND_NUMBER;
-use crate::value::types::KIND_STRING;
-use crate::value::types::NO_STRING;
+use crate::value::types::{
+    cell_key, FormulaError, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
+    KIND_NUMBER, KIND_STRING, NO_STRING,
+};
 use conditional::{
     cond_matches_for_window, visit_rule_values, CondWindow, RangeStats, Shown, WindowRows,
 };

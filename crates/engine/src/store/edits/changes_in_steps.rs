@@ -3,28 +3,18 @@
 
 use std::iter::from_fn;
 
-use sheetwrite_document::document::DocumentChanges;
-use sheetwrite_document::document::SheetId;
-use sheetwrite_document::edit::AllowedChange;
-use sheetwrite_document::edit::Change;
-use sheetwrite_document::edit::ChangeRefusal;
-use sheetwrite_document::edit::EditPart;
-use sheetwrite_document::edit::InPlaceChange;
-use sheetwrite_document::edit::MadeBy;
-use sheetwrite_document::edit::MovePart;
-use sheetwrite_document::edit::Undo;
-use sheetwrite_document::edit::UndoPart;
+use sheetwrite_document::document::{DocumentChanges, SheetId};
+use sheetwrite_document::edit::{
+    AllowedChange, Change, ChangeRefusal, EditPart, InPlaceChange, MadeBy, MovePart, Undo, UndoPart,
+};
 use sheetwrite_document::style::StyleTable;
 
 use super::carried_along::CarriedAlong;
 use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
-use crate::calculate::formula_slots::ChangedFormulas;
-use crate::calculate::formula_slots::FormulaId;
-use crate::calculate::graph::DirtyRect;
-use crate::calculate::graph::DirtyState;
-use crate::calculate::RandomSource;
-use crate::calculate::SpillHolderChange;
+use crate::calculate::formula_slots::{ChangedFormulas, FormulaId};
+use crate::calculate::graph::{DirtyRect, DirtyState};
+use crate::calculate::{RandomSource, SpillHolderChange};
 use crate::sheet::cells::StorageSize;
 use crate::store::CellStore;
 use crate::value::types::AbsCellKey;

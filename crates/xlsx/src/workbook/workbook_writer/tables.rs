@@ -2,8 +2,7 @@
 //! cells. Excel refuses the whole workbook where the two differ, so both are taken from the cells.
 
 use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{Area, Row};
 
 use crate::error::{Error, Result, SheetFault};
 use crate::problem::subjects::TABLES;

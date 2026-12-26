@@ -1,11 +1,8 @@
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{Area, CellPos, Col, Row};
 use sheetwrite_base::value::CellError;
 
 use super::{write_cell, write_value, WrittenCell, WrittenFormula, WrittenValue};
-use crate::workbook::tests::read_sheet;
+pub(crate) use crate::workbook::tests::read_sheet;
 
 const FIRST_COLUMN: u32 = 0;
 

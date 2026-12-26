@@ -1,10 +1,7 @@
 use std::ops::Range;
 
-use sheetwrite_base::number::number_conversion::u32_from_usize;
-use sheetwrite_base::number::number_conversion::usize_from_u64;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
+use sheetwrite_base::number::number_conversion::{u32_from_usize, usize_from_u64};
+use sheetwrite_base::place::{Area, Axis, Lines};
 
 /// Neighbouring cells with one style.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

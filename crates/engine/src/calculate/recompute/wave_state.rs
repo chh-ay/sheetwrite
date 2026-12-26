@@ -6,18 +6,12 @@ use super::spill_holders::HeldBefore;
 use super::spill_loops::{Phase, Swing};
 use super::waves::WaveSpills;
 use crate::calculate::dependency::ChosenReads;
-use crate::calculate::formula_slots::FormulaBits;
-use crate::calculate::formula_slots::FormulaId;
-use crate::calculate::formula_slots::FormulaMap;
-use crate::calculate::formula_slots::FormulaWork;
+use crate::calculate::formula_slots::{FormulaBits, FormulaId, FormulaMap, FormulaWork};
 use crate::calculate::random::RandomSource;
-use crate::calculate::reference::finish_runtime_reads;
-use crate::calculate::reference::start_runtime_reads;
-use crate::calculate::reference::RuntimeReads;
+use crate::calculate::reference::{finish_runtime_reads, start_runtime_reads, RuntimeReads};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::sheet::spill::VacatedSpill;
-use crate::value::types::AbsCellKey;
-use crate::value::types::FormulaEntry;
+use crate::value::types::{AbsCellKey, FormulaEntry};
 
 #[derive(Default)]
 pub(crate) struct Waves {

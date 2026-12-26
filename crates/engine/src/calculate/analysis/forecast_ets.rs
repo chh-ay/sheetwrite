@@ -23,10 +23,7 @@ use super::super::functions::{require_arity, FuncAccumulator, FuncValue};
 use super::super::lift::ValueArgs;
 use super::arguments::number_arg;
 use crate::convert::{excel_integer, f64_from_usize};
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
+use crate::value::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
     #[expect(non_camel_case_types, reason = "variants spell the Excel names, with `_` for `.`")]

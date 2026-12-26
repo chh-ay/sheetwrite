@@ -1,12 +1,8 @@
 use crate::address::areas::Areas;
 use crate::address::sheet_area::SheetArea;
 use crate::cells::scalar_value::CellText;
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
-use crate::edit::moved_cells::AfterMove;
-use crate::edit::moved_cells::FollowsCells;
-use crate::edit::moved_cells::MovedCells;
-use crate::edit::moved_cells::WithoutMissingSheets;
+use crate::document::ids::{ObjectId, ObjectScope};
+use crate::edit::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::short_text::ShortText;
 use crate::record::text_length::is_within;
 use crate::record::{record, write_string, Fields, Input, ObjectWriter, Record};

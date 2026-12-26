@@ -1,11 +1,10 @@
 use super::icon_set::IconSet;
 use super::threshold::Threshold;
-use crate::cells::formula::Formula;
-use crate::cells::formula::FormulaChange;
+use crate::cells::formula::{Formula, FormulaChange};
 use crate::record::{
-    checked_list, choice, decimal_number, one_of, record, whole_number, Input, Record,
+    checked_list, choice, decimal_number, one_of, record, whole_number, Fields, Input,
+    ObjectWriter, Record,
 };
-use crate::record::{Fields, ObjectWriter};
 use crate::rule::comparison::RuleComparison;
 use crate::style::Color;
 

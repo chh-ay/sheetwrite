@@ -12,22 +12,15 @@ pub(crate) mod spill;
 use crate::calculate::formula_slots::FormulaStore;
 use crate::calculate::graph::SheetFormulas;
 use crate::convert::usize_from_u32;
-use crate::sheet::cells::CellStorage;
-use crate::sheet::cells::PagedShape;
-use crate::sheet::cells::SourceCell;
+use crate::sheet::cells::{CellStorage, PagedShape, SourceCell};
 use crate::sheet::row_visibility::RowVisibility;
 use crate::sheet::spill::SpillState;
 use crate::transfer::{Reader, TransferResult, Writer};
-use crate::value::types::CellKey;
-use crate::value::types::FormulaEntry;
-use crate::value::types::FormulaError;
-use crate::value::types::KIND_EMPTY;
-use crate::value::types::KIND_ERROR;
-use crate::value::types::KIND_FORMULA;
-use crate::value::types::KIND_NUMBER;
-use crate::value::types::KIND_STRING;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
+use crate::value::types::{
+    CellKey, FormulaEntry, FormulaError, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER,
+    KIND_STRING,
+};
+use sheetwrite_base::place::{Axis, Lines};
 
 pub(crate) struct SheetData {
     pub(crate) cells: CellStorage,

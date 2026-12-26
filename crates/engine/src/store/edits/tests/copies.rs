@@ -1,11 +1,8 @@
 //! Pasted copies, on a real store. The results are Excel's.
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_document::document::DocumentChanges;
-use sheetwrite_document::document::SheetId;
-use sheetwrite_document::edit::Change;
-use sheetwrite_document::edit::EditStatus;
+use sheetwrite_base::place::{Area, Axis};
+use sheetwrite_document::document::{DocumentChanges, SheetId};
+use sheetwrite_document::edit::{Change, EditStatus};
 use sheetwrite_document::problem::ProblemCode;
 use sheetwrite_document::record::from_json;
 use sheetwrite_document::sheet::SettingsChange;

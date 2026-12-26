@@ -4,11 +4,8 @@ use std::ops::Range;
 use crate::convert::{div_floor_nonnegative, excel_integer, f64_from_i64, rem_floor_nonnegative};
 use crate::formula::Func;
 use crate::host::clock::local_milliseconds;
-use crate::host::families::is_resident;
-use crate::host::families::Module;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::host::families::{is_resident, Module};
+use crate::value::types::{EvalResult, FormulaError, Value};
 
 use super::almost_whole::{almost_whole, position_arg};
 use super::day_count::{days_360_worksheet, Basis, Date};
@@ -16,20 +13,12 @@ use super::functions::{
     bool_arg, integer_arg, number_arg, require_arity, text_arg, FuncAccumulator,
 };
 use super::value::{number_from_text, number_from_value, read_date_time};
-use crate::number_text::number_format::significant;
-use crate::number_text::number_format::whole_text;
-use crate::number_text::number_locale::NumberLocale;
-use crate::number_text::number_locale::Shown;
-use sheetwrite_base::calendar::civil_from_days;
-use sheetwrite_base::calendar::days_from_civil;
-use sheetwrite_base::calendar::days_in_month;
-use sheetwrite_base::calendar::YearMonthDay;
-use sheetwrite_base::format_code::meridiem_len;
-use sheetwrite_base::format_code::DatePart;
-use sheetwrite_base::format_code::DateParts;
-use sheetwrite_base::format_code::DateUnit;
-use sheetwrite_base::format_code::SECONDS_PER_HOUR;
-use sheetwrite_base::format_code::SECONDS_PER_MINUTE;
+use crate::number_text::number_format::{significant, whole_text};
+use crate::number_text::number_locale::{NumberLocale, Shown};
+use sheetwrite_base::calendar::{civil_from_days, days_from_civil, days_in_month, YearMonthDay};
+use sheetwrite_base::format_code::{
+    meridiem_len, DatePart, DateParts, DateUnit, SECONDS_PER_HOUR, SECONDS_PER_MINUTE,
+};
 
 const UNIX_EPOCH_SERIAL: i64 = 25_569;
 const SECONDS_PER_DAY: i64 = 86_400;
@@ -40,7 +29,7 @@ const MAX_DATE_TIME_PART: i64 = 32_767;
 const MILLISECONDS_PER_DAY: f64 = (SECONDS_PER_DAY * 1_000) as f64;
 
 /// What the user's wall clock shows, as a serial.
-pub(super) fn host_clock_serial() -> f64 {
+pub(crate) fn host_clock_serial() -> f64 {
     // Whole milliseconds, so only the division rounds.
     (local_milliseconds() + UNIX_EPOCH_SERIAL as f64 * MILLISECONDS_PER_DAY) / MILLISECONDS_PER_DAY
 }
@@ -142,7 +131,7 @@ pub(crate) fn excel_date_parts(serial: f64) -> Option<YearMonthDay> {
 }
 
 /// Returns `None` when the date does not exist (February 30) or lies outside Excel's years.
-pub(super) fn exact_date(year: i64, month: i64, day: i64) -> Option<f64> {
+pub(crate) fn exact_date(year: i64, month: i64, day: i64) -> Option<f64> {
     if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
         return None;
     }
@@ -366,7 +355,7 @@ fn lowercase<'b>(
 /// Returns `Ok(None)` when the section has no date or time code. A negative serial, or one that
 /// rounds past 31 December 9999, is `#VALUE!`, whose cell Excel fills with `#`. `is_negative` tells
 /// that the number itself has a sign; elapsed times such as `[h]` take it.
-pub(super) fn format_date_serial(
+pub(crate) fn format_date_serial(
     serial: f64,
     is_negative: bool,
     section: &str,

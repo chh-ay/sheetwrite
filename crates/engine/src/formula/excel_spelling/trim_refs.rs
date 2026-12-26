@@ -5,8 +5,7 @@
 //! (verified in Excel 16.0.20625). Typing such a call is refused, so only
 //! the operators make one.
 
-use crate::formula::Tok;
-use crate::formula::TrimEdges;
+use crate::formula::{Tok, TrimEdges};
 use crate::formula_help::Spanned;
 
 const FUTURE_PREFIX: &str = "_xlfn.";

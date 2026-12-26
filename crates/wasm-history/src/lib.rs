@@ -5,18 +5,10 @@
 use std::fmt::Write;
 use std::mem;
 
-use sheetwrite_base::number::number_conversion::u32_from_usize;
-use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::place::Row;
-use sheetwrite_base::shift::LineMove;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_document::cells::BlockSize;
-use sheetwrite_document::cells::CellBlock;
+use sheetwrite_base::number::number_conversion::{u32_from_usize, usize_from_u32};
+use sheetwrite_base::place::{Area, Axis, CellPos, Col, Lines, Row};
+use sheetwrite_base::shift::{LineMove, LineShift};
+use sheetwrite_document::cells::{BlockSize, CellBlock};
 use sheetwrite_history::{
     Change, Difference, LineChange, LineChangeKind, LogStart, Part, Presence, RemovedCell, Sheet,
     SheetLog, SheetSize, Window, Writer,

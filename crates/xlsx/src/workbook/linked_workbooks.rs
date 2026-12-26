@@ -8,15 +8,9 @@ use crate::package::relationships::{Relationship, Target};
 use crate::problem::subjects::LINKED_WORKBOOKS;
 use crate::problem::{PROGRAM_LINK, UNKNOWN_ERROR};
 use crate::sheet::address::parse_cell;
-use crate::xml::number::parse_flag;
-use crate::xml::number::parse_index;
-use crate::xml::number::parse_number;
+use crate::xml::number::{parse_flag, parse_index, parse_number};
 use crate::xml::reader::{Token, XmlReader};
-use crate::xml::spreadsheet::check_root;
-use crate::xml::spreadsheet::has_flag;
-use crate::xml::spreadsheet::parse_error;
-use crate::xml::spreadsheet::read_text;
-use crate::xml::spreadsheet::relationship_id;
+use crate::xml::spreadsheet::{check_root, has_flag, parse_error, read_text, relationship_id};
 use crate::xml::tag::StartTag;
 use sheetwrite_document::problem::FileProblems;
 

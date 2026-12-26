@@ -7,49 +7,20 @@ use super::object_formulas::ObjectFormulas;
 use super::tables::tables_among;
 use super::*;
 use crate::calculate::formula_slots::FormulaBits;
-use crate::formula::formula_rewrite::remove_formula_sheet;
-use crate::formula::formula_rewrite::rename_formula_sheet;
-use crate::formula::formula_rewrite::shift_from;
-use crate::host::families::is_loaded;
-use crate::host::families::request;
-use crate::host::families::Module;
+use crate::formula::formula_rewrite::{remove_formula_sheet, rename_formula_sheet, shift_from};
+use crate::host::families::{is_loaded, request, Module};
 use crate::store::tables::table_slots::TableEdit;
 use sheetwrite_base::place::CellPos;
-use sheetwrite_base::shift::Cut;
-use sheetwrite_base::shift::LineMove;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::PartShift;
-use sheetwrite_base::shift::Shift;
-use sheetwrite_document::document::change_answer;
-use sheetwrite_document::document::document_as_changes;
-use sheetwrite_document::document::move_answer;
-use sheetwrite_document::document::objects_answer;
-use sheetwrite_document::document::refusal_answer;
-use sheetwrite_document::document::shifted_areas;
-use sheetwrite_document::document::ChangeError;
-use sheetwrite_document::document::Document;
-use sheetwrite_document::document::DocumentChanges;
-use sheetwrite_document::document::DocumentObject;
-use sheetwrite_document::document::DocumentRefusal;
-use sheetwrite_document::document::MovedObjects;
-use sheetwrite_document::document::ObjectChanges;
-use sheetwrite_document::document::ObjectKey;
-use sheetwrite_document::document::ObjectRefusal;
-use sheetwrite_document::document::ObjectScope;
-use sheetwrite_document::document::ObjectType;
-use sheetwrite_document::document::SheetId;
-use sheetwrite_document::edit::MadeBy;
-use sheetwrite_document::edit::MovedCells;
-use sheetwrite_document::record::from_json_with;
-use sheetwrite_document::record::to_json;
-use sheetwrite_document::record::OnDemandCode;
-use sheetwrite_document::record::RecordError;
-use sheetwrite_document::sheet::SheetName;
-use sheetwrite_document::sheet::SheetVisibility;
-use sheetwrite_document::sheet::Tab;
-use sheetwrite_document::sheet::TabChange;
-use sheetwrite_document::table::RowOrder;
-use sheetwrite_document::table::SortedRows;
+use sheetwrite_base::shift::{Cut, LineMove, LineShift, PartShift, Shift};
+use sheetwrite_document::document::{
+    change_answer, document_as_changes, move_answer, objects_answer, refusal_answer, shifted_areas,
+    ChangeError, Document, DocumentChanges, DocumentObject, DocumentRefusal, MovedObjects,
+    ObjectChanges, ObjectKey, ObjectRefusal, ObjectScope, ObjectType, SheetId,
+};
+use sheetwrite_document::edit::{MadeBy, MovedCells};
+use sheetwrite_document::record::{from_json_with, to_json, OnDemandCode, RecordError};
+use sheetwrite_document::sheet::{SheetName, SheetVisibility, Tab, TabChange};
+use sheetwrite_document::table::{RowOrder, SortedRows};
 
 /// The host sends the names of sheets and the frozen rows and columns, until the
 /// document holds the tabs and settings that people see.

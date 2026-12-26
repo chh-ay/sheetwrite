@@ -3,8 +3,7 @@
 #[cfg(test)]
 mod tests;
 
-use crate::value::sorting::key96;
-use crate::value::sorting::sort_by_key96;
+use crate::value::sorting::{key96, sort_by_key96};
 
 use super::{CleanPage, Directory, PagedStorage, BITS_PER_WORD, FREE_SLOT};
 use crate::sheet::slab_id::SlabId;

@@ -1,8 +1,7 @@
 use sheetwrite_base::value::CellError;
 
 use super::{CellInput, CellInputs};
-use crate::edit::edits::edit::edits_from_json;
-use crate::edit::edits::edit::Edit;
+use crate::edit::edits::edit::{edits_from_json, Edit};
 
 fn values(json: &str) -> Option<CellInputs> {
     let text = format!(r#"[{{"action":"writeCells","target":"Data!A1","values":{json}}}]"#);

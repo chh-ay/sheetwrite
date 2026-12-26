@@ -1,10 +1,5 @@
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::Cut;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Area, Axis, CellPos, Col, Lines};
+use sheetwrite_base::shift::{Cut, Shift};
 
 use super::tests::{area, cell, changes, id, link, note, on_sheet, pivot, put_on, Random};
 use super::{Document, DocumentChanges, DocumentRefusal};
@@ -13,50 +8,28 @@ use crate::address::sheet_area::SheetArea;
 use crate::cells::formula::a1_text::A1Text;
 use crate::cells::link::LinkTarget;
 use crate::cells::sheet_cell::SheetCell;
-use crate::document::ids::ObjectScope;
-use crate::document::ids::SheetId;
-use crate::document::object::change::ObjectChange;
-use crate::document::object::change::ObjectChanges;
+use crate::document::ids::{ObjectScope, SheetId};
+use crate::document::object::change::{ObjectChange, ObjectChanges};
 use crate::document::object::refusal::ObjectRefusal;
 use crate::document::object::DocumentObject;
 use crate::document::on_demand_object::OnDemandObject;
 use crate::edit::moved_cells::MovedCells;
 use crate::pivot::PivotSource;
 use crate::record::short_text::ShortText;
-use crate::sheet::frozen_panes::FrozenColumnCount;
-use crate::sheet::frozen_panes::FrozenPanes;
-use crate::sheet::frozen_panes::FrozenRowCount;
-use crate::sheet::named_view::NamedView;
-use crate::sheet::named_view::SheetCondition;
-use crate::sheet::named_view::SheetConditions;
-use crate::sheet::named_view::SheetViewFilter;
-use crate::sheet::named_view::ViewFilter;
-use crate::sheet::named_view::ViewFilters;
-use crate::sheet::page_setup::PageBreaks;
-use crate::sheet::page_setup::PageSetup;
-use crate::sheet::page_setup::TitleColumns;
-use crate::sheet::page_setup::TitleRows;
+use crate::sheet::frozen_panes::{FrozenColumnCount, FrozenPanes, FrozenRowCount};
+use crate::sheet::named_view::{
+    NamedView, SheetCondition, SheetConditions, SheetViewFilter, ViewFilter, ViewFilters,
+};
+use crate::sheet::page_setup::{PageBreaks, PageSetup, TitleColumns, TitleRows};
 use crate::sheet::sheet_settings::SettingsChange;
-use crate::sheet::tabs::SheetVisibility;
-use crate::sheet::tabs::TabChange;
-use crate::sheet::tabs::TabRefusal;
+use crate::sheet::tabs::{SheetVisibility, TabChange, TabRefusal};
 use crate::style::line_runs::LineRuns;
-use crate::style::line_settings::ColumnPatch;
-use crate::style::line_settings::GroupDepth;
-use crate::style::line_settings::HeightInPoints;
-use crate::style::line_settings::HeightSource;
-use crate::style::line_settings::RowHeight;
-use crate::style::line_settings::RowPatch;
-use crate::style::line_settings::WidthInDigits;
-use crate::table::filter_condition::DynamicFilter;
-use crate::table::filter_condition::FilterCondition;
-use crate::table::sheet_filter::FilterColumn;
-use crate::table::sheet_filter::FilterColumns;
-use crate::table::sheet_filter::SheetFilter;
-use crate::table::sort_keys::SortBy;
-use crate::table::sort_keys::SortKey;
-use crate::table::sort_keys::SortKeys;
-use crate::table::sort_keys::ValueOrder;
+use crate::style::line_settings::{
+    ColumnPatch, GroupDepth, HeightInPoints, HeightSource, RowHeight, RowPatch, WidthInDigits,
+};
+use crate::table::filter_condition::{DynamicFilter, FilterCondition};
+use crate::table::sheet_filter::{FilterColumn, FilterColumns, SheetFilter};
+use crate::table::sort_keys::{SortBy, SortKey, SortKeys, ValueOrder};
 
 fn sheet(id: &str) -> SheetId {
     SheetId::new(id).unwrap()

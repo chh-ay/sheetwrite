@@ -3,16 +3,14 @@
 
 use rustc_hash::FxHashSet;
 use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::{Area, Axis};
 use sheetwrite_document::sheet::SheetName;
 
 use super::NewWorkbook;
 use crate::error::{Error, Result, SheetFault};
 use crate::formats::NewFormats;
 use crate::names::DefinedName;
-use crate::sheet::rows::RowSettings;
-use crate::sheet::rows::OUTLINE_LEVEL_MAX;
+use crate::sheet::rows::{RowSettings, OUTLINE_LEVEL_MAX};
 use crate::tables::{Table, TakenNames};
 use crate::workbook::linked_workbooks::LinkedWorkbook;
 use crate::workbook::Visibility;

@@ -8,23 +8,12 @@ use std::cmp::Ordering;
 use std::ops::Range;
 
 use crate::convert::u32_from_usize;
-use crate::sheet::cells::payload_num;
-use crate::sheet::cells::CellStorage;
-use crate::sheet::cells::RawCells;
+use crate::sheet::cells::{payload_num, CellStorage, RawCells};
 use crate::sheet::sheet_handle::SheetHandle;
-use crate::value::types::string_from_pool_ref;
-use crate::value::types::CellRange;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::StringStorage;
-use crate::value::types::Value;
-use crate::value::types::FORMULA_RECURSION_LIMIT;
-use crate::value::types::KIND_BOOL;
-use crate::value::types::KIND_ERROR;
-use crate::value::types::KIND_NUMBER;
-use crate::value::types::KIND_STRING;
-use crate::value::types::LITERAL_KIND_BITS;
+use crate::value::types::{
+    string_from_pool_ref, CellRange, EvalResult, FormulaError, FormulaResult, StringStorage, Value,
+    FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_ERROR, KIND_NUMBER, KIND_STRING, LITERAL_KIND_BITS,
+};
 
 use super::almost_whole::position_from;
 use super::analysis::{lookup_pattern_end_family, lookup_pattern_family, LookupPattern};
@@ -37,8 +26,7 @@ use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES};
 use super::settled_columns::SettledRange;
 use super::value::{case_hash, differ_only_in_case, number_from_value};
 use super::{bool_from_value, EvalAt, EvalPass};
-use crate::formula::Ast;
-use crate::formula::Func;
+use crate::formula::{Ast, Func};
 use crate::store::CellStore;
 use search::{find_match, find_stored_number, Fallback, Occurrence, PagedList, Search};
 use sheetwrite_base::text::compare_texts;

@@ -1,6 +1,5 @@
 use super::transfer::sheet_handle;
-use crate::formula::is_external_sheet;
-use crate::formula::sheet_name_key;
+use crate::formula::{is_external_sheet, sheet_name_key};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::transfer::{Reader, TransferResult, Writer};
 use rustc_hash::FxHashMap;

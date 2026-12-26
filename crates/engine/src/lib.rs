@@ -80,47 +80,30 @@ use sheetwrite_base::number::number_conversion as convert;
 // The old calls hand these out. Each goes with its call, once that is an edit or a question of
 // `Workbook`.
 pub use calculate::SpillHolderChange;
-pub use data_model::dax::check_dax_syntax;
-pub use data_model::dax::rename_dax_reference;
+pub use data_model::dax::{check_dax_syntax, rename_dax_reference};
 pub use find_and_sort::distinct::DistinctColumn;
 pub use find_and_sort::find::FindSession;
 pub use find_and_sort::sort_keys::text_ranks;
-pub use formula::excel_spelling::convert_xlsx_formulas;
-pub use formula::excel_spelling::export_xlsx_formulas;
-pub use formula::excel_spelling::formula_for_file;
-pub use formula::excel_spelling::typed_formula;
-pub use formula::excel_spelling::xlsx_array_formulas;
-pub use formula::excel_spelling::SeveralValues;
-pub use formula::formula_rewrite::formula_after_edit;
-pub use formula::formula_rewrite::line_edits;
-pub use formula::formula_rewrite::range_after_cell_move;
-pub use formula::formula_rewrite::remove_formula_sheet;
-pub use formula::formula_rewrite::rename_formula_sheet;
-pub use formula::formula_rewrite::rename_structured_reference;
-pub use formula::formula_rewrite::translate_formula;
+pub use formula::excel_spelling::{
+    convert_xlsx_formulas, export_xlsx_formulas, formula_for_file, typed_formula,
+    xlsx_array_formulas, SeveralValues,
+};
+pub use formula::formula_rewrite::{
+    formula_after_edit, line_edits, range_after_cell_move, remove_formula_sheet,
+    rename_formula_sheet, rename_structured_reference, translate_formula,
+};
 pub use sheet::sheet_handle::SheetHandle;
 pub use sheetwrite_document::edit::MadeBy;
-pub use store::lost_formulas::LostFormulas;
-pub use store::lost_formulas::MoveLosses;
-pub use store::names::NameInput;
-pub use store::names::NameRefusal;
-pub use store::names::NameTarget;
-pub use store::names::RefusedName;
+pub use store::lost_formulas::{LostFormulas, MoveLosses};
+pub use store::names::{NameInput, NameRefusal, NameTarget, RefusedName};
 pub use store::objects::object_changes_after_edit;
-pub use store::pivots::PivotFields;
-pub use store::pivots::PivotOutput;
+pub use store::pivots::{PivotFields, PivotOutput};
 pub use store::planned_unsaved_cells::PlannedRoom;
-pub use store::range_transfer::RangeSnapshot;
-pub use store::range_transfer::SourceSnapshot;
-pub use store::CellOut;
-pub use store::CellSnapshot;
-pub use store::CellStore;
+pub use store::range_transfer::{RangeSnapshot, SourceSnapshot};
+pub use store::{CellOut, CellSnapshot, CellStore};
 pub use transfer::TransferSource;
-pub use value::types::AbsCellKey;
-pub use value::types::CellKey;
-pub use value::types::Value;
-pub use view::shown_numbers::NumberFormat;
-pub use view::shown_numbers::NumberFormatter;
+pub use value::types::{AbsCellKey, CellKey, Value};
+pub use view::shown_numbers::{NumberFormat, NumberFormatter};
 pub use view::window::WindowView;
 
 #[must_use]

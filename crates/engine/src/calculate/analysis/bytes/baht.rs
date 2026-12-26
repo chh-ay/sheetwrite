@@ -1,8 +1,7 @@
 //! `BAHTTEXT`: a number as Thai words, in baht and satang.
 
 use crate::number_text::float_text::fixed_text;
-use crate::value::types::EvalResult;
-use crate::value::types::Value;
+use crate::value::types::{EvalResult, Value};
 
 use super::super::super::functions::{require_arity, FuncAccumulator};
 use super::super::arguments::number_arg;

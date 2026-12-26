@@ -1,7 +1,6 @@
 use super::ModelColumn;
 use crate::document::ids::ObjectId;
-use crate::edit::moved_cells::FollowsCells;
-use crate::edit::moved_cells::WithoutMissingSheets;
+use crate::edit::moved_cells::{FollowsCells, WithoutMissingSheets};
 use crate::record::record;
 use crate::sheet::tabs::Tabs;
 

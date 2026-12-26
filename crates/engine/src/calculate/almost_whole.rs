@@ -7,8 +7,7 @@ use super::functions::{number_arg_inline, FuncAccumulator};
 use super::lookup::integer_arg;
 use super::value::number_from_value;
 use crate::convert::{excel_integer, f64_from_i64};
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{FormulaError, Value};
 
 /// How far below a whole number Excel still takes a number as that one.
 const SHORT_OF_WHOLE: f64 = 1.0 / 4_194_304.0;

@@ -2,10 +2,8 @@
 //! references are written again: the formula keeps its operators, spacing
 //! and parentheses, and gets no new ones.
 
-use crate::formula::formula_rewrite::write_references_as;
-use crate::formula::formula_rewrite::Spelling;
-use crate::formula::parse;
-use crate::formula::WrittenNames;
+use crate::formula::formula_rewrite::{write_references_as, Spelling};
+use crate::formula::{parse, WrittenNames};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::tests::support::{number, set_header_table, string, tree_address};

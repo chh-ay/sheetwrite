@@ -186,14 +186,11 @@ mod text;
 mod units;
 mod web;
 
-use crate::formula::profile_of;
-use crate::formula::Ast;
+use crate::formula::{profile_of, Ast};
 use crate::host::families::Module;
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{EvalResult, FormulaError, Value};
 
 use super::functions::FuncAccumulator;
 use super::lift::ValueArgs;

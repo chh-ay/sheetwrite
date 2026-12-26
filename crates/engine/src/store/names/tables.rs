@@ -1,7 +1,5 @@
 use super::*;
-use crate::formula::rename_table_refs;
-use crate::formula::same_name;
-use crate::formula::WrittenTableRef;
+use crate::formula::{rename_table_refs, same_name, WrittenTableRef};
 use crate::store::tables::table_slots::Table;
 
 /// Points each name `old` at the table `name`; returns whether there was one.

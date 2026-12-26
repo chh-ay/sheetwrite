@@ -5,9 +5,7 @@
 use std::cell::Cell;
 
 use super::*;
-use crate::number_text::number_locale::formula_bar_shows;
-use crate::number_text::number_locale::NumberLocale;
-use crate::number_text::number_locale::NumberLocales;
+use crate::number_text::number_locale::{formula_bar_shows, NumberLocale, NumberLocales};
 
 thread_local! {
     /// The count of tables passed so far numbers each table.

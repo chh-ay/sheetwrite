@@ -2,13 +2,9 @@
 
 use sheetwrite_base::place::Area;
 use sheetwrite_document::cells::SpillHolder;
-use sheetwrite_document::document::DocumentObject;
-use sheetwrite_document::document::ObjectChange;
-use sheetwrite_document::document::ObjectChanges;
-use sheetwrite_document::document::ObjectId;
-use sheetwrite_document::document::ObjectKey;
-use sheetwrite_document::document::ObjectScope;
-use sheetwrite_document::document::ObjectType;
+use sheetwrite_document::document::{
+    DocumentObject, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType,
+};
 use sheetwrite_document::edit::ChangeRefusal;
 
 use crate::calculate::SpillHolderChange;

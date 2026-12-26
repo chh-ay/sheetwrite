@@ -1,26 +1,18 @@
 use std::borrow::Cow;
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::PartShift;
+use sheetwrite_base::place::{Area, Axis, CellPos, Lines};
+use sheetwrite_base::shift::{LineShift, PartShift};
 use sheetwrite_base::value::CellError;
 
 use crate::address::sheet_area::SheetArea;
 use crate::cells::block_area::area_of_block;
-use crate::cells::cell_block::BlockSize;
-use crate::cells::cell_block::CellBlock;
-use crate::cells::formula::Formula;
-use crate::cells::formula::FormulaReferences;
-use crate::document::ids::ObjectId;
-use crate::document::ids::SheetId;
+use crate::cells::cell_block::{BlockSize, CellBlock};
+use crate::cells::formula::{Formula, FormulaReferences};
+use crate::document::ids::{ObjectId, SheetId};
 use crate::document::object_type::ObjectType;
 use crate::document::RowsToRemove;
 use crate::edit::change::ChangeRefusal;
-use crate::edit::edits::allowed_change::AllowedChange;
-use crate::edit::edits::allowed_change::AllowedUndo;
+use crate::edit::edits::allowed_change::{AllowedChange, AllowedUndo};
 use crate::edit::edits::apply::Permissions;
 use crate::edit::edits::cell_input::CellInput;
 use crate::edit::edits::copied_parts::CopiedStyles;

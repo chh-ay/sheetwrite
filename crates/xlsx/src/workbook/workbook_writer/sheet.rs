@@ -5,9 +5,7 @@ use std::{fmt, vec};
 use rustc_hash::FxHashSet;
 use sheetwrite_base::number::number_conversion::usize_from_u32;
 use sheetwrite_base::place::a1_notation::write_area;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{Area, CellPos, Row};
 use sheetwrite_document::cells::CellText;
 use sheetwrite_document::record::is_within;
 
@@ -20,8 +18,7 @@ use crate::error::{Error, Result, SheetFault};
 use crate::formats::NewFormats;
 use crate::package::relationships::Target;
 use crate::package::NewPart;
-use crate::problem::subjects::TABLES;
-use crate::problem::subjects::WORKSHEETS;
+use crate::problem::subjects::{TABLES, WORKSHEETS};
 use crate::sheet::rows::RowSettings;
 use crate::sheet::{
     fills_from, write_cell, write_end_tag, write_row_tag, WrittenCell, WrittenFormula, WrittenValue,

@@ -1,13 +1,10 @@
 use sheetwrite_document::problem::FileProblems;
-use sheetwrite_document::style::Alignment;
-use sheetwrite_document::style::Indent;
-use sheetwrite_document::style::RelativeIndent;
+use sheetwrite_document::style::{Alignment, Indent, RelativeIndent};
 
 use crate::formats::rotation_from_number;
 use crate::problem::known;
 use crate::xml::file_words::FileWord;
-use crate::xml::number::parse_flag;
-use crate::xml::number::parse_index;
+use crate::xml::number::{parse_flag, parse_index};
 use crate::xml::tag::StartTag;
 
 pub(super) fn parse_alignment(tag: StartTag<'_>, problems: &mut FileProblems) -> Alignment {

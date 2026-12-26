@@ -6,16 +6,10 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use crate::formula::value_args;
-use crate::formula::ArrayLiteral;
-use crate::formula::Ast;
-use crate::formula::Func;
-use crate::formula::Shape;
+use crate::formula::{value_args, ArrayLiteral, Ast, Func, Shape};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
+use crate::value::types::{FormulaError, FormulaResult, Value};
 
 use super::analysis::lambda::{call_produces_array, parameter_reference};
 use super::argument::{Argument, Reference};

@@ -1,35 +1,20 @@
 mod formulas;
 mod tables;
 
-pub(crate) use formulas::ReadByLock;
-pub(crate) use formulas::SameFormulas;
-pub(crate) use tables::ColumnEdit;
-pub(crate) use tables::TableAfter;
-pub(crate) use tables::TableCells;
+pub(crate) use formulas::{ReadByLock, SameFormulas};
+pub(crate) use tables::{ColumnEdit, TableAfter, TableCells};
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::place::Row;
-use sheetwrite_base::shift::Carried;
-use sheetwrite_base::shift::Cut;
-use sheetwrite_base::shift::CutAway;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::PartShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Area, Axis, CellPos, Col, Lines, Row};
+use sheetwrite_base::shift::{Carried, Cut, CutAway, LineShift, PartShift, Shift};
 
 use crate::address::areas::Areas;
 use crate::address::sheet_area::SheetArea;
 use crate::cells::formula::FormulaChange;
 use crate::cells::sheet_cell::SheetCell;
-use crate::document::ids::ObjectScope;
-use crate::document::ids::SheetId;
+use crate::document::ids::{ObjectScope, SheetId};
 use crate::drawing::anchor::Anchor;
 use crate::sheet::tabs::Tabs;
-use crate::table::sorted_rows::RowPlaces;
-use crate::table::sorted_rows::SortedRows;
+use crate::table::sorted_rows::{RowPlaces, SortedRows};
 
 /// What moving cells makes of an object. An object that is on no cells and
 /// points to none stays as it is.

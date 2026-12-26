@@ -1,39 +1,25 @@
 //! Takes back what a person did, or does it again, where the locks allow it.
 
 use sheetwrite_base::place::Area;
-use sheetwrite_base::shift::Cut;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::shift::{Cut, LineShift, Shift};
 
 use crate::address::sheet_area::SheetArea;
 use crate::address::A1Reference;
 use crate::cells::block_area::cells_that_shift;
 use crate::document::ids::SheetId;
-use crate::edit::change::edit_part::EditPart;
-use crate::edit::change::edit_part::InPlaceChange;
-use crate::edit::change::on_sheet;
-use crate::edit::change::CellChange;
-use crate::edit::change::ChangeRefusal;
-use crate::edit::change::MoveChange;
-use crate::edit::change::NoRoom;
+use crate::edit::change::edit_part::{EditPart, InPlaceChange};
+use crate::edit::change::{on_sheet, CellChange, ChangeRefusal, MoveChange, NoRoom};
 use crate::edit::edits::allowed_change::AllowedUndo;
-use crate::edit::edits::apply::changed_since;
-use crate::edit::edits::apply::OnRefusedCell;
-use crate::edit::edits::apply::Permissions;
+use crate::edit::edits::apply::{changed_since, OnRefusedCell, Permissions};
 use crate::edit::edits::closed_cells::Asked;
 use crate::edit::edits::plan::PlannedList;
-use crate::edit::edits::problems::change_problem;
-use crate::edit::edits::problems::changed_by_other;
-use crate::edit::edits::problems::nothing_left_to_undo;
-use crate::edit::edits::problems::torn_by_other;
-use crate::edit::edits::result::EditResult;
-use crate::edit::edits::result::NewPlace;
-use crate::edit::edits::workbook::EditedSheet;
-use crate::edit::edits::workbook::UndoList;
-use crate::edit::edits::workbook::UndoableWorkbook;
+use crate::edit::edits::problems::{
+    change_problem, changed_by_other, nothing_left_to_undo, torn_by_other,
+};
+use crate::edit::edits::result::{EditResult, NewPlace};
+use crate::edit::edits::workbook::{EditedSheet, UndoList, UndoableWorkbook};
 use crate::edit::undo_step::undo::UndoPart;
-use crate::edit::undo_step::LeftOfStep;
-use crate::edit::undo_step::UndoStep;
+use crate::edit::undo_step::{LeftOfStep, UndoStep};
 use crate::edit::undo_steps::others_cells::OthersCells;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::record;

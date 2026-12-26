@@ -1,10 +1,8 @@
 use std::fmt::Write;
 use std::ops::Range;
 
-use sheetwrite_base::place::a1_notation::write_area;
-use sheetwrite_base::place::a1_notation::write_column_letters;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::a1_notation::{write_area, write_column_letters};
+use sheetwrite_base::place::{Area, CellPos};
 use sheetwrite_base::value::CellError;
 
 use crate::sheet::rows::RowSettings;

@@ -2,29 +2,20 @@ mod changed;
 pub(crate) mod date_system;
 pub(crate) mod linked_workbooks;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 pub(crate) mod workbook_writer;
 
 pub use date_system::DateSystem;
-pub use linked_workbooks::LinkedCell;
-pub use linked_workbooks::LinkedName;
-pub use linked_workbooks::LinkedSheet;
-pub use linked_workbooks::LinkedValue;
-pub use linked_workbooks::LinkedWorkbook;
-pub use workbook_writer::ExtraPart;
-pub use workbook_writer::NewRelationship;
-pub use workbook_writer::NewSheet;
-pub use workbook_writer::NewWorkbook;
-pub use workbook_writer::SheetPieces;
-pub use workbook_writer::SheetWriter;
-pub use workbook_writer::WorkbookPieces;
-pub use workbook_writer::WorkbookWriter;
+pub use linked_workbooks::{LinkedCell, LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook};
+pub use workbook_writer::{
+    ExtraPart, NewRelationship, NewSheet, NewWorkbook, SheetPieces, SheetWriter, WorkbookPieces,
+    WorkbookWriter,
+};
 
 use std::io::{Read, Seek};
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_document::problem::FileProblems;
-use sheetwrite_document::problem::Problem;
+use sheetwrite_document::problem::{FileProblems, Problem};
 use sheetwrite_document::style::Style;
 
 pub use self::changed::SheetChanges;
@@ -32,26 +23,18 @@ use crate::error::input::Input;
 use crate::error::limits::Limits;
 use crate::error::{Error, PackageFault, Result, SheetFault};
 use crate::formats::{Palette, Styles};
-use crate::names::DefinedName;
-use crate::names::DefinedNames;
+use crate::names::{DefinedName, DefinedNames};
 use crate::package::relationships::{Relationship, Target};
 use crate::package::zip::reader::PartReader;
 use crate::package::PackageReader;
 use crate::problem::skipped;
-use crate::problem::subjects::FORMATS;
-use crate::problem::subjects::LINKED_WORKBOOKS;
-use crate::problem::subjects::SHARED_STRINGS;
-use crate::problem::subjects::TABLES;
-use crate::problem::subjects::WORKSHEETS;
-use crate::sheet::rich_errors::RichErrors;
-use crate::sheet::rich_errors::RichValueKinds;
-use crate::sheet::rich_errors::RichValues;
+use crate::problem::subjects::{FORMATS, LINKED_WORKBOOKS, SHARED_STRINGS, TABLES, WORKSHEETS};
+use crate::sheet::rich_errors::{RichErrors, RichValueKinds, RichValues};
 use crate::sheet::shared_strings::SharedStrings;
 use crate::sheet::{Shared, SheetReader};
 use crate::tables::{Table, TakenNames};
 use crate::xml::reader::{Token, XmlReader};
-use crate::xml::spreadsheet::check_root;
-use crate::xml::spreadsheet::relationship_id;
+use crate::xml::spreadsheet::{check_root, relationship_id};
 use crate::xml::tag::StartTag;
 
 /// The second is that of files saved as "Strict Open XML", the third that of newer parts.

@@ -1,17 +1,12 @@
 use sheetwrite_document::problem::FileProblems;
-use sheetwrite_document::style::Font;
-use sheetwrite_document::style::FontName;
-use sheetwrite_document::style::FontSize;
-use sheetwrite_document::style::Underline;
+use sheetwrite_document::style::{Font, FontName, FontSize, Underline};
 
 use super::color::Palette;
 use crate::error::input::Input;
 use crate::error::Result;
 use crate::problem::known;
 use crate::xml::file_words::FileWord;
-use crate::xml::number::parse_flag;
-use crate::xml::number::parse_index;
-use crate::xml::number::parse_number;
+use crate::xml::number::{parse_flag, parse_index, parse_number};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 

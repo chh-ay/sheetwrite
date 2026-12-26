@@ -8,8 +8,7 @@ use super::filter::{blank_row_visible, CellFilter, Context, Filter, KeySet, RowS
 use super::model::{ColumnId, TableIndex, BLANK_ROW};
 use super::scalar::truth;
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{FormulaError, Value};
 
 impl<C: CellFilter> Evaluator<'_, '_, C> {
     /// This is [`Evaluator::table`] without its limit.

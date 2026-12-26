@@ -4,14 +4,11 @@ use sheetwrite_document::cells::Formula;
 use sheetwrite_document::edit::LockState;
 
 use crate::calculate::formula_slots::FormulaResults;
-use crate::formula::Ast;
-use crate::formula::Func;
+use crate::formula::{Ast, Func};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::value::types::Value;
-use crate::view::window::same_across_row;
-use crate::view::window::CoveredCell;
-use crate::view::window::FormulaRule;
+use crate::view::window::{same_across_row, CoveredCell, FormulaRule};
 
 /// References mean the same on every sheet; one without a sheet's name comes back
 /// without one.

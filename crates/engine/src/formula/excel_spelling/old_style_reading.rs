@@ -5,11 +5,7 @@
 use super::name_uses::NameUses;
 use super::{add_edit, text_gives_several, Edit, TokenSpan, TokenView};
 use crate::calculate::Shapes;
-use crate::formula::lookup_func;
-use crate::formula::value_args;
-use crate::formula::Func;
-use crate::formula::Tok;
-use crate::formula::PARSE_RECURSION_LIMIT;
+use crate::formula::{lookup_func, value_args, Func, Tok, PARSE_RECURSION_LIMIT};
 
 /// Where an operand stands for Excel's legacy evaluation, which reads a
 /// formula without dynamic-array metadata: the value, reference and array

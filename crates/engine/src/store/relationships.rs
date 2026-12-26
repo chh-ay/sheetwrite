@@ -7,10 +7,8 @@ use crate::convert::u32_from_usize;
 use crate::data_model::{KeyCell, KeyIndex, KeyProblem, KEY_ERROR, NO_MATCH};
 use crate::sheet::cells::payload_str_id;
 use crate::sheet::sheet_handle::SheetHandle;
-use crate::store::tables::table_slots::Table;
-use crate::store::tables::table_slots::TableColumn;
-use crate::value::types::string_from_pool_ref;
-use crate::value::types::KIND_STRING;
+use crate::store::tables::table_slots::{Table, TableColumn};
+use crate::value::types::{string_from_pool_ref, KIND_STRING};
 
 const RELATIONSHIP_STRIDE: usize = 5;
 

@@ -4,9 +4,7 @@ use sheetwrite_base::value::CellError;
 
 use crate::convert::u32_from_usize;
 use crate::sheet::cells::encode_num;
-use crate::value::types::KIND_BOOL;
-use crate::value::types::KIND_ERROR;
-use crate::value::types::KIND_NUMBER;
+use crate::value::types::{KIND_BOOL, KIND_ERROR, KIND_NUMBER};
 
 pub(super) const fn number(value: f64) -> (u8, u64) {
     (KIND_NUMBER, encode_num(value))

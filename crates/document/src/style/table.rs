@@ -1,8 +1,7 @@
 //! The styles of a workbook. Each has one number, which cells, rows and columns hold.
 
 use rustc_hash::FxHashMap;
-use sheetwrite_base::number::number_conversion::u32_from_usize;
-use sheetwrite_base::number::number_conversion::usize_from_u32;
+use sheetwrite_base::number::number_conversion::{u32_from_usize, usize_from_u32};
 
 use super::Style;
 use crate::record::to_json;

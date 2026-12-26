@@ -1,9 +1,7 @@
 use crate::document::json_answers::ChangeError;
-use crate::document::Document;
-use crate::document::ObjectChanges;
+use crate::document::{Document, ObjectChanges};
 use crate::edit::moved_cells::MadeBy;
-use crate::record::OnDemandCode;
-use crate::record::{from_json, to_json, RecordError};
+use crate::record::{from_json, to_json, OnDemandCode, RecordError};
 
 const NOTE: &str = r#"{"type":"note","sheetId":"s1","put":{"id":"n","cell":"A1","text":"a"}}"#;
 const MEASURE: &str =

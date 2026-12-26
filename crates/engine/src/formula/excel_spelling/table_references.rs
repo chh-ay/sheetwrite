@@ -8,15 +8,10 @@ use rustc_hash::FxHashSet;
 
 use super::trim_refs::Respelled;
 use super::{bindings, identifier, is_local, is_qualified, replaced};
-use crate::formula::read_brackets;
-use crate::formula::same_name;
-use crate::formula::workbook_name_key;
-use crate::formula::write_table_ref;
-use crate::formula::TableBrackets;
-use crate::formula::TableColumns;
-use crate::formula::TableRows;
-use crate::formula::TableSpelling;
-use crate::formula::Tok;
+use crate::formula::{
+    read_brackets, same_name, workbook_name_key, write_table_ref, TableBrackets, TableColumns,
+    TableRows, TableSpelling, Tok,
+};
 use crate::formula_help::Spanned;
 
 /// The workbook's tables, as a conversion needs them.

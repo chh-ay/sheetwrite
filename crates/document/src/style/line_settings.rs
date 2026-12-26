@@ -1,9 +1,9 @@
 use sheetwrite_base::place::Axis;
 
-use crate::record::{choice, decimal_number, record, whole_number};
-use crate::record::{Fields, Input, ObjectWriter, Record};
-use crate::style::line_runs::LineSettings;
-use crate::style::line_runs::LineValue;
+use crate::record::{
+    choice, decimal_number, record, whole_number, Fields, Input, ObjectWriter, Record,
+};
+use crate::style::line_runs::{LineSettings, LineValue};
 use crate::style::Style;
 
 decimal_number! {

@@ -5,25 +5,16 @@ use std::cell::RefCell;
 use std::mem::MaybeUninit;
 
 use crate::convert::excel_integer;
-use crate::formula::is_left_out_when_empty;
-use crate::formula::is_required_argument;
-use crate::formula::needs_list_values;
-use crate::formula::value_args;
-use crate::formula::Ast;
-use crate::formula::Func;
-use crate::host::families::is_resident;
-use crate::host::families::Module;
+use crate::formula::{
+    is_left_out_when_empty, is_required_argument, needs_list_values, value_args, Ast, Func,
+};
+use crate::host::families::{is_resident, Module};
 use crate::sheet::cells::payload_num;
 use crate::store::CellStore;
-use crate::value::types::CellRange;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
-use crate::value::types::KIND_EMPTY;
-use crate::value::types::KIND_NUMBER;
-use crate::value::types::MAX_FUNCTION_ARGS;
-use crate::value::types::RANGE_CELL_LIMIT;
+use crate::value::types::{
+    CellRange, EvalResult, FormulaError, FormulaResult, Value, KIND_EMPTY, KIND_NUMBER,
+    MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT,
+};
 
 use super::argument::{ArgumentList, ValueSource};
 use super::read_size::ReadSize;

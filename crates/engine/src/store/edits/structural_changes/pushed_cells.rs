@@ -1,19 +1,11 @@
 //! Cells that are pushed aside or pulled up, as Excel's Insert and Delete with Shift
 //! cells do.
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::PartShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Area, Axis, CellPos, Lines};
+use sheetwrite_base::shift::{LineShift, PartShift, Shift};
 use sheetwrite_document::address::SheetArea;
 use sheetwrite_document::document::SheetId;
-use sheetwrite_document::edit::ChangeRefusal;
-use sheetwrite_document::edit::MadeBy;
-use sheetwrite_document::edit::MoveChange;
-use sheetwrite_document::edit::MovePart;
+use sheetwrite_document::edit::{ChangeRefusal, MadeBy, MoveChange, MovePart};
 
 use super::back_by;
 use crate::convert::{u32_from_usize, usize_from_u32};

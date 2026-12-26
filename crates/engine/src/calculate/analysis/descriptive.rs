@@ -3,11 +3,7 @@ use super::super::functions::{
 };
 use super::super::lift::ValueArgs;
 use super::super::paired_sums::{check_lone_value, divisor, PairedCell, PairedSums};
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
-use crate::value::types::RANGE_CELL_LIMIT;
+use crate::value::types::{EvalResult, FormulaError, FormulaResult, Value, RANGE_CELL_LIMIT};
 
 family_functions! {
     #[expect(

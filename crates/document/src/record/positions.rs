@@ -2,13 +2,8 @@
 //! spelling that [`write_area`] gives them. An address with its sheet reads as
 //! people write it.
 
-use sheetwrite_base::place::a1_notation::read_written_area;
-use sheetwrite_base::place::a1_notation::write_area;
-use sheetwrite_base::place::a1_notation::write_column_letters;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::a1_notation::{read_written_area, write_area, write_column_letters};
+use sheetwrite_base::place::{Area, CellPos, Col, Row};
 
 use super::{write_string, Input, Record};
 use crate::address::A1Reference;

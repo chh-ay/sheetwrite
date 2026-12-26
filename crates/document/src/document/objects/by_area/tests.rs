@@ -1,17 +1,9 @@
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::place::Row;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Area, Axis, CellPos, Col, Lines, Row};
+use sheetwrite_base::shift::{LineShift, Shift};
 
 use super::{IdsByArea, PlacedArea};
 use crate::cells::formula::a1_text::A1Text;
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
-use crate::document::ids::SheetId;
+use crate::document::ids::{ObjectId, ObjectScope, SheetId};
 use crate::document::object::change::ObjectChanges;
 use crate::document::object::DocumentObject;
 use crate::document::object_type::ObjectType;

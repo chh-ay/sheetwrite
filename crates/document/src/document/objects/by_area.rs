@@ -7,9 +7,7 @@
 
 use std::cmp::Ordering;
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
+use sheetwrite_base::place::{Area, Axis, Lines};
 
 use super::sorted_blocks::SortedBlocks;
 use crate::address::areas::Areas;

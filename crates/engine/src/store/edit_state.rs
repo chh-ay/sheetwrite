@@ -1,5 +1,4 @@
-use crate::sheet::cells::NEEDS_NO_ROOM;
-use crate::sheet::cells::TAKEN_BACK;
+use crate::sheet::cells::{NEEDS_NO_ROOM, TAKEN_BACK};
 use crate::transfer::{Reader, TransferResult, Writer};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

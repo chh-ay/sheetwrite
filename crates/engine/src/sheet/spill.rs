@@ -10,16 +10,12 @@ mod before_edit;
 use before_edit::SpillsBeforeEdit;
 use rustc_hash::FxHashMap;
 
-use crate::calculate::graph::DirtyRect;
-use crate::calculate::graph::SheetFormulas;
+use crate::calculate::graph::{DirtyRect, SheetFormulas};
 use crate::convert::usize_from_u32;
-use crate::formula::SHEET_COLS;
-use crate::formula::SHEET_ROWS;
+use crate::formula::{SHEET_COLS, SHEET_ROWS};
 use crate::sheet::cells::CellStorage;
 use crate::transfer::{Reader, TransferResult, Writer};
-use crate::value::types::CellKey;
-use crate::value::types::FormulaError;
-use crate::value::types::KIND_EMPTY;
+use crate::value::types::{CellKey, FormulaError, KIND_EMPTY};
 
 /// Eight full columns, for all spilled cells of the workbook together.
 ///

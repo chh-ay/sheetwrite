@@ -3,22 +3,14 @@
 
 use std::collections::BTreeSet;
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{Area, CellPos, Col, Row};
 
-use crate::cells::merge::Merge;
-use crate::cells::merge::MergeArea;
-use crate::cells::note::Note;
-use crate::cells::note::NoteText;
+use crate::cells::merge::{Merge, MergeArea};
+use crate::cells::note::{Note, NoteText};
 use crate::cells::spill_holder::SpillHolder;
 use crate::document::checks::merges_on;
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
-use crate::document::ids::SheetId;
-use crate::document::object::change::ObjectChanges;
-use crate::document::object::change::ObjectKey;
+use crate::document::ids::{ObjectId, ObjectScope, SheetId};
+use crate::document::object::change::{ObjectChanges, ObjectKey};
 use crate::document::object::shared::SharedObject;
 use crate::document::object::DocumentObject;
 use crate::document::objects::Objects;

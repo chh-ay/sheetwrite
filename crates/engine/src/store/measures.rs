@@ -13,24 +13,14 @@ use rustc_hash::{FxHashMap, FxHasher};
 
 use super::relationships::{ColumnRef, Relationship};
 use super::CellStore;
-use crate::calculate::analysis::grouping::key_part;
-use crate::calculate::analysis::grouping::KeyPart;
+use crate::calculate::analysis::grouping::{key_part, KeyPart};
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::data_model::dax::bind::MeasureSource;
-use crate::data_model::dax::bind::Program;
+use crate::data_model::dax::bind::{MeasureSource, Program};
 use crate::data_model::dax::eval::Evaluator;
-use crate::data_model::dax::filter::CellFilter;
-use crate::data_model::dax::filter::CellIdentity;
-use crate::data_model::dax::filter::RowSet;
-use crate::data_model::dax::filter::ValueKey;
-use crate::data_model::dax::model::Activation;
-use crate::data_model::dax::model::ColumnId;
-use crate::data_model::dax::model::Model;
-use crate::data_model::dax::model::Route;
-use crate::data_model::dax::model::TableIndex;
+use crate::data_model::dax::filter::{CellFilter, CellIdentity, RowSet, ValueKey};
+use crate::data_model::dax::model::{Activation, ColumnId, Model, Route, TableIndex};
 use crate::pivot::{AncestorRows, MeasureCell, PivotCache, PivotLayout};
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{FormulaError, Value};
 
 #[derive(Clone, Copy, Debug)]
 enum LevelPlace {

@@ -1,13 +1,8 @@
 //! Where an object that floats over the cells is: a chart, a picture or a
 //! slicer. The rules for moved cells are the ones measured in Excel.
 
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::place::Row;
-use sheetwrite_base::shift::Cut;
-use sheetwrite_base::shift::LineShift;
+use sheetwrite_base::place::{Axis, CellPos, Col, Lines, Row};
+use sheetwrite_base::shift::{Cut, LineShift};
 
 use sheetwrite_base::number::number_conversion::fits;
 

@@ -1,27 +1,19 @@
 //! What the planner tells people about values that a validation rule doesn't take.
 
 use sheetwrite_base::number::number_conversion::u32_from_usize;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::{Area, CellPos};
 
-use crate::cells::formula::Formula;
-use crate::cells::formula::FormulaReferences;
+use crate::cells::formula::{Formula, FormulaReferences};
 use crate::cells::scalar_value::ScalarValue;
 use crate::document::object_type::ObjectType;
 use crate::edit::edits::cell_input::CellInput;
 use crate::edit::edits::problems::PLACES_LISTED_MAX;
 use crate::edit::edits::target::Target;
-use crate::edit::edits::validation::number_text;
-use crate::edit::edits::validation::ActiveRule;
-use crate::edit::edits::validation::CheckedCells;
-use crate::edit::edits::validation::NewContent;
+use crate::edit::edits::validation::{number_text, ActiveRule, CheckedCells, NewContent};
 use crate::edit::edits::workbook::RuleAnswer;
 use crate::problem::{Problem, ProblemCode, ProblemObject, ProblemSeverity};
-use crate::rule::comparison::RuleComparison;
-use crate::rule::comparison::RuleOperand;
-use crate::rule::validation_rule::AlertStyle;
-use crate::rule::validation_rule::ListItems;
-use crate::rule::validation_rule::ValidationCondition;
+use crate::rule::comparison::{RuleComparison, RuleOperand};
+use crate::rule::validation_rule::{AlertStyle, ListItems, ValidationCondition};
 
 const LIST_VALUES_SHOWN_MAX: usize = 5;
 const TEXT_CHARS_SHOWN_MAX: usize = 40;

@@ -808,8 +808,7 @@ impl<'a> Parser<'a, '_> {
     }
 
     const fn note_analysis_call(&mut self, id: u16) {
-        use crate::calculate::analysis::GETPIVOTDATA_ID;
-        use crate::calculate::analysis::LAMBDA_ID;
+        use crate::calculate::analysis::{GETPIVOTDATA_ID, LAMBDA_ID};
 
         match id {
             LAMBDA_ID => self.features.lambdas = true,

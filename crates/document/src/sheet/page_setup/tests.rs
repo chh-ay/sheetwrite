@@ -1,12 +1,5 @@
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::place::Row;
-use sheetwrite_base::shift::LineMove;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Area, Axis, CellPos, Col, Lines, Row};
+use sheetwrite_base::shift::{LineMove, LineShift, Shift};
 
 use super::{PageBreaks, PageSetup, TitleRows};
 use crate::address::areas::Areas;

@@ -9,9 +9,7 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 
-use crate::calculate::analysis::grouping::key_part;
-use crate::calculate::analysis::grouping::same_group_value;
-use crate::calculate::analysis::grouping::KeyPart;
+use crate::calculate::analysis::grouping::{key_part, same_group_value, KeyPart};
 use crate::calculate::excel_date_parts;
 use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
 use crate::number_text::float_text::NumberText;

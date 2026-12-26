@@ -8,24 +8,18 @@ use super::export::{used_size, Content, Export, ExportOptions};
 use super::field::{ColumnType, Convert};
 use super::import::{Import, ImportOptions, LoadedFile, QuotedFields};
 use super::number_text::push_number;
-use crate::calculate::text_entry::Conventions;
-use crate::calculate::text_entry::EntryFormat;
+use crate::calculate::text_entry::{Conventions, EntryFormat};
 use crate::convert::u32_from_usize;
 use crate::find_and_sort::find::formats::FormatTable;
 use crate::number_text::number_locale::NumberLocale;
-use crate::sheet::cells::payload_num;
-use crate::sheet::cells::payload_str_id;
-use crate::sheet::cells::MAX_DENSE_CELLS;
+use crate::sheet::cells::{payload_num, payload_str_id, MAX_DENSE_CELLS};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::bulk_load::LoadRefusal;
 use crate::store::CellStore;
 use crate::tests::support::test_clock;
-use crate::value::types::FormulaError;
-use crate::value::types::KIND_BOOL;
-use crate::value::types::KIND_EMPTY;
-use crate::value::types::KIND_ERROR;
-use crate::value::types::KIND_NUMBER;
-use crate::value::types::KIND_STRING;
+use crate::value::types::{
+    FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER, KIND_STRING,
+};
 use sheetwrite_base::format_code::NumberForm;
 
 #[derive(Clone, Debug, PartialEq)]

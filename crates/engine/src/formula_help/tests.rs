@@ -1,10 +1,7 @@
 //! Formula help's tokens and syntax errors (`formula_tokens.rs`).
 
 use crate::formula::parse;
-use crate::formula_help::check_formula_syntax;
-use crate::formula_help::formula_tokens;
-use crate::formula_help::local_names;
-use crate::formula_help::TokenKind;
+use crate::formula_help::{check_formula_syntax, formula_tokens, local_names, TokenKind};
 
 /// One decoded token: kind, UTF-16 `from` and `to`, and whitespace before it.
 type Token = (TokenKind, u32, u32, bool);

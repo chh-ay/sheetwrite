@@ -1,8 +1,5 @@
 use sheetwrite_document::problem::FileProblems;
-use sheetwrite_document::style::Border;
-use sheetwrite_document::style::Borders;
-use sheetwrite_document::style::Color;
-use sheetwrite_document::style::DiagonalBorder;
+use sheetwrite_document::style::{Border, Borders, Color, DiagonalBorder};
 
 use super::color::Palette;
 use super::flag;

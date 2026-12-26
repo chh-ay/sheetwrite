@@ -1,15 +1,11 @@
 //! Formulas are text here. What the objects need to know of one, its references,
 //! comes from the engine through [`FormulaReferences`].
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Lines;
+use sheetwrite_base::place::{Area, Axis, CellPos, Lines};
 
 use crate::document::ids::SheetId;
 use crate::record::checked_text;
-use crate::record::text_length::is_within;
-use crate::record::text_length::FORMULA_UNITS_MAX;
+use crate::record::text_length::{is_within, FORMULA_UNITS_MAX};
 
 #[cfg(test)]
 pub(crate) mod a1_text;

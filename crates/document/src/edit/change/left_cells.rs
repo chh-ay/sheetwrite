@@ -1,18 +1,14 @@
 //! What is left of a change to cells when some of its cells can't be written any more.
 
 use sheetwrite_base::number::number_conversion::u32_from_usize;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::{Area, Axis};
 
 use super::{BlockCells, CellChange, ScatteredCells};
 use crate::address::area_index::AreaIndex;
 use crate::address::sheet_area::SheetArea;
-use crate::cells::block_area::cells_of;
-use crate::cells::block_area::offset_in;
-use crate::cells::block_area::size_of;
+use crate::cells::block_area::{cells_of, offset_in, size_of};
 use crate::cells::cell_block::builder::BlockError;
-use crate::cells::cell_block::BlockSize;
-use crate::cells::cell_block::CellOffset;
+use crate::cells::cell_block::{BlockSize, CellOffset};
 use crate::document::ids::SheetId;
 use crate::style::style_runs::StyleRuns;
 

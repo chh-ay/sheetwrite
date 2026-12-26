@@ -3,8 +3,7 @@
 use std::cmp::Ordering;
 
 use super::super::super::value::{aggregate_number, compare_sorted, differ_only_in_case};
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{FormulaError, Value};
 use sheetwrite_base::number::NumberKey;
 
 pub(crate) const TOTAL_LABEL: &str = "Total";

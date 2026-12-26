@@ -4,14 +4,10 @@
 //! are not volatile: a formula depends on every cell either can cover (`ReadSet`).
 
 use crate::convert::u32_from_usize;
-use crate::formula::Ast;
-use crate::formula::TrimEdges;
+use crate::formula::{Ast, TrimEdges};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::value::types::CellRange;
-use crate::value::types::FormulaError;
-use crate::value::types::ReadSet;
-use crate::value::types::KIND_EMPTY;
+use crate::value::types::{CellRange, FormulaError, ReadSet, KIND_EMPTY};
 
 use super::argument::{Argument, Reference};
 use super::matrix::{optional_ast, range_from_ast};

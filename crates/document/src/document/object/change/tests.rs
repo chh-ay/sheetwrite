@@ -1,7 +1,5 @@
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Axis, Lines};
+use sheetwrite_base::shift::{LineShift, Shift};
 
 use super::ObjectChanges;
 use crate::document::ids::SheetId;

@@ -2,9 +2,7 @@ use rustc_hash::FxHashSet;
 
 use crate::error::input::Input;
 use crate::error::{PackageFault, Result, XmlFault};
-use crate::package::part_name::check_part_name;
-use crate::package::part_name::encode_part_name;
-use crate::package::part_name::resolve_part_name;
+use crate::package::part_name::{check_part_name, encode_part_name, resolve_part_name};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 use crate::xml::writer::OpenTag;

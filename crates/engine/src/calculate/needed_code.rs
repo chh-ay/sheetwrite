@@ -1,11 +1,7 @@
 use super::array::node_shape;
 use super::functions::module_of;
-use crate::formula::parse;
-use crate::formula::Ast;
-use crate::formula::Func;
-use crate::formula::Shape;
-use crate::host::families::is_resident;
-use crate::host::families::Module;
+use crate::formula::{parse, Ast, Func, Shape};
+use crate::host::families::{is_resident, Module};
 
 /// Asks for the code of every function in `formula` without calculating it: a
 /// rule that first gets its code when it checks an entry lets that entry pass.

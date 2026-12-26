@@ -2,16 +2,10 @@
 //! and of the criteria range holds field names.
 
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::formula::Ast;
-use crate::formula::RangeFlags;
-use crate::formula::RefFlags;
-use crate::formula::SheetRef;
+use crate::formula::{Ast, RangeFlags, RefFlags, SheetRef};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::value::types::cell_key;
-use crate::value::types::CellRange;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{cell_key, CellRange, FormulaError, Value};
 
 use super::super::almost_whole::almost_whole;
 use super::super::criteria::{typed_operand, Criterion};

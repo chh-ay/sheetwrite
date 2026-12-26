@@ -5,11 +5,8 @@ mod texts;
 
 use std::num::NonZeroU32;
 
-use sheetwrite_base::number::number_conversion::fits;
-use sheetwrite_base::number::number_conversion::u32_from_usize;
-use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::value::CellError;
-use sheetwrite_base::value::CellKind;
+use sheetwrite_base::number::number_conversion::{fits, u32_from_usize, usize_from_u32};
+use sheetwrite_base::value::{CellError, CellKind};
 
 use texts::Texts;
 

@@ -7,19 +7,13 @@ pub(crate) mod table_slots;
 use sheetwrite_base::place::Axis;
 use sheetwrite_base::shift::LineShift;
 use sheetwrite_document::address::ColumnId;
-use sheetwrite_document::document::DocumentObject;
-use sheetwrite_document::document::ObjectChange;
-use sheetwrite_document::document::ObjectChanges;
-use sheetwrite_document::document::ObjectId;
-use sheetwrite_document::document::ObjectKey;
-use sheetwrite_document::document::ObjectScope;
-use sheetwrite_document::document::ObjectType;
+use sheetwrite_document::document::{
+    DocumentObject, ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType,
+};
 use sheetwrite_document::edit::MadeBy;
-use sheetwrite_document::table::HeaderText;
-use sheetwrite_document::table::Table as TableInDocument;
-use sheetwrite_document::table::TableColumn as ColumnInDocument;
-use sheetwrite_document::table::TableColumns;
-use sheetwrite_document::table::TableName;
+use sheetwrite_document::table::{
+    HeaderText, Table as TableInDocument, TableColumn as ColumnInDocument, TableColumns, TableName,
+};
 
 use super::lost_formulas::CellBefore;
 use super::names::Bindings;

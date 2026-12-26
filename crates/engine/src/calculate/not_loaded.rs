@@ -7,9 +7,7 @@ use std::cell::Cell;
 
 use crate::calculate::formula_slots::FormulaStore;
 use crate::sheet::{formula_error_with_entry, SheetData};
-use crate::value::types::CellKey;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
+use crate::value::types::{CellKey, FormulaError, FormulaResult};
 
 thread_local! {
     /// How often a calculation met something that is not loaded. A formula compares it before and

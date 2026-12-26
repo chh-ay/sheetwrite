@@ -7,8 +7,7 @@ mod baht;
 
 use super::super::functions::{apply_func, require_arity, text_arg, FuncAccumulator};
 use crate::formula::Func;
-use crate::value::types::EvalResult;
-use crate::value::types::Value;
+use crate::value::types::{EvalResult, Value};
 
 family_functions! {
     #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]

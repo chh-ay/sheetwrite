@@ -59,10 +59,8 @@ use sheetwrite_base::place::Axis;
 
 use crate::number_text::float_text::NumberText;
 use crate::sheet::sheet_handle::SheetHandle;
-use crate::store::tables::table_slots::TableSlots;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
-use crate::value::types::FORMULA_RECURSION_LIMIT;
+pub(crate) use crate::store::tables::table_slots::TableSlots;
+use crate::value::types::{FormulaError, Value, FORMULA_RECURSION_LIMIT};
 use std::{borrow::Cow, cmp::Ordering, rc::Rc};
 
 /// Bounds syntax recursion below the evaluator limit because each parenthesized
@@ -93,10 +91,9 @@ mod template;
 mod tests;
 mod write;
 
-pub(crate) use sheetwrite_base::place::a1_notation::excel_quotes_sheet_name;
-pub(crate) use sheetwrite_base::place::a1_notation::sheet_name_needs_quotes;
-pub(crate) use sheetwrite_base::place::a1_notation::write_column_letters;
-pub(crate) use sheetwrite_base::place::a1_notation::write_sheet_name;
+pub(crate) use sheetwrite_base::place::a1_notation::{
+    excel_quotes_sheet_name, sheet_name_needs_quotes, write_column_letters, write_sheet_name,
+};
 
 pub(crate) use address::*;
 pub(crate) use ast::*;

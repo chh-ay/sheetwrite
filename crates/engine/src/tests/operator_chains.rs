@@ -2,8 +2,7 @@
 //! formula. Nesting one tree level for each operator overflowed the stack.
 
 use super::*;
-use crate::formula::parse;
-use crate::formula::serialize;
+use crate::formula::{parse, serialize};
 
 /// The column the formulas stand in, right of the numbers they read.
 const FORMULA_COLUMN: usize = 1;

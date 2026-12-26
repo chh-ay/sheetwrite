@@ -1,6 +1,4 @@
-use sheetwrite_base::format_code::DateParts;
-use sheetwrite_base::format_code::DateUnit;
-use sheetwrite_base::format_code::NumberForm;
+use sheetwrite_base::format_code::{DateParts, DateUnit, NumberForm};
 
 use crate::record::text_length::is_within;
 use crate::record::{whole_number, write_string, Fields, Input, ObjectWriter, Record};

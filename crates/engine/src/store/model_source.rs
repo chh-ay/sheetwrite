@@ -14,15 +14,12 @@ use super::relationships::{
 };
 use super::CellStore;
 use crate::convert::usize_from_u32;
-use crate::data_model::dax::model::repeated;
-use crate::data_model::dax::model::Model;
+use crate::data_model::dax::model::{repeated, Model};
 use crate::data_model::{BLANK_KEY, KEY_ERROR, NO_MATCH};
-use crate::host::families::is_resident;
-use crate::host::families::Module;
+use crate::host::families::{is_resident, Module};
 use crate::pivot::PivotDefinition;
 use crate::store::tables::table_slots::Table;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{FormulaError, Value};
 
 /// A hop holds, for each row of the table of route `parent`, the matched row of this route's table
 /// or a marker. It is built in one pass over the parent's keys, so reads index a flat array in row

@@ -1,38 +1,23 @@
 use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::place::Row;
-use sheetwrite_base::shift::Cut;
-use sheetwrite_base::shift::LineMove;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::PartShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Area, Axis, CellPos, Lines, Row};
+use sheetwrite_base::shift::{Cut, LineMove, LineShift, PartShift, Shift};
 
 use crate::address::A1Reference;
 use crate::cells::block_area::cells_of;
 use crate::cells::formula::a1_text::A1Text;
-use crate::document::ids::ObjectScope;
-use crate::document::ids::SheetId;
-use crate::document::object::change::ObjectChange;
-use crate::document::object::change::ObjectChanges;
+use crate::document::ids::{ObjectScope, SheetId};
+use crate::document::object::change::{ObjectChange, ObjectChanges};
 use crate::document::object::refusal::ObjectRefusal;
 use crate::document::object::DocumentObject;
 use crate::document::tests::Random;
-use crate::document::Document;
-use crate::document::DocumentRefusal;
+use crate::document::{Document, DocumentRefusal};
 use crate::edit::edits::allowed_change::AllowedChange;
 use crate::edit::edits::apply::Permissions;
 use crate::edit::edits::closed_cells::Asked;
-use crate::edit::edits::plan::tests::model::area;
-use crate::edit::edits::plan::tests::model::position;
-use crate::edit::edits::plan::tests::model::Model;
-use crate::edit::edits::plan::tests::model::COLUMN_COUNT;
-use crate::edit::edits::plan::tests::model::READS_BY_ROW;
-use crate::edit::edits::plan::tests::model::ROW_COUNT;
-use crate::edit::edits::target::sheet_of;
-use crate::edit::edits::target::Target;
+use crate::edit::edits::plan::tests::model::{
+    area, position, Model, COLUMN_COUNT, READS_BY_ROW, ROW_COUNT,
+};
+use crate::edit::edits::target::{sheet_of, Target};
 use crate::edit::moved_cells::MovedCells;
 use crate::problem::Problem;
 use crate::record::from_json;

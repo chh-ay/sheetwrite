@@ -1,7 +1,8 @@
 use super::color::Color;
 use crate::record::finite_number::FiniteNumber;
-use crate::record::{choice, decimal_number, record};
-use crate::record::{write_list, Fields, Input, ObjectWriter, Record};
+use crate::record::{
+    choice, decimal_number, record, write_list, Fields, Input, ObjectWriter, Record,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fill {

@@ -3,8 +3,7 @@
 use sheetwrite_base::place::Area;
 use sheetwrite_base::shift::LineShift;
 
-use crate::document::ids::ObjectId;
-use crate::document::ids::SheetId;
+use crate::document::ids::{ObjectId, SheetId};
 use crate::edit::undo_steps::others_cells::OthersCells;
 use crate::sheet::sheet_protection::SheetAction;
 

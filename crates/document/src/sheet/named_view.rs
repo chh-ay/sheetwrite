@@ -1,25 +1,16 @@
 use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Axis, Col};
+use sheetwrite_base::shift::{LineShift, Shift};
 
 use crate::address::column_id::ColumnId;
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
-use crate::edit::moved_cells::AfterMove;
-use crate::edit::moved_cells::FollowsCells;
-use crate::edit::moved_cells::MovedCells;
-use crate::edit::moved_cells::WithoutMissingSheets;
+use crate::document::ids::{ObjectId, ObjectScope};
+use crate::edit::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::short_text::ShortText;
 use crate::record::sorted_positions::are_different;
 use crate::record::{checked_list, one_of, record};
 use crate::sheet::tabs::Tabs;
 use crate::table::filter_condition::FilterCondition;
-use crate::table::sort_keys::column_after_shift;
-use crate::table::sort_keys::insert_by_column;
-use crate::table::sort_keys::SortKeys;
-use crate::table::sort_keys::TableSortKeys;
+use crate::table::sort_keys::{column_after_shift, insert_by_column, SortKeys, TableSortKeys};
 
 const FILTERS_MAX: usize = 1_024;
 

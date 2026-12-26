@@ -1,8 +1,7 @@
 //! Finds the rectangles of cells that meet a range, without a look at each.
 
 use crate::sheet::sheet_handle::SheetHandle;
-use crate::value::sorting::key96;
-use crate::value::sorting::sort_by_key96;
+use crate::value::sorting::{key96, sort_by_key96};
 use crate::value::types::CellRange;
 
 /// Rectangles with a value each, by sheet and first row, and a tree over their

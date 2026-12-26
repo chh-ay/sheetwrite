@@ -10,10 +10,8 @@ use super::bind::{DatesFunction, Expr, ExprId, Period};
 use super::eval::{Evaluator, TableValue};
 use super::filter::{CellFilter, Context, RowSet};
 use super::model::ColumnId;
-use crate::calculate::date::date_parts;
-use crate::calculate::date::date_serial;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::calculate::date::{date_parts, date_serial};
+use crate::value::types::{FormulaError, Value};
 use sheetwrite_base::calendar::YearMonthDay;
 
 #[cfg(test)]

@@ -2,22 +2,13 @@
 
 use std::rc::Rc;
 
-use sheetwrite_base::number::number_conversion::u32_from_usize;
-use sheetwrite_base::number::number_conversion::usize_from_u32;
+use sheetwrite_base::number::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_document::address::SheetArea;
 use sheetwrite_document::document::SheetId;
-use sheetwrite_document::edit::ActionId;
-use sheetwrite_document::edit::AfterRefusal;
-use sheetwrite_document::edit::Direction;
-use sheetwrite_document::edit::NewStep;
-use sheetwrite_document::edit::NextTry;
-use sheetwrite_document::edit::OthersCells;
-use sheetwrite_document::edit::Outcome;
-use sheetwrite_document::edit::Refusal;
-use sheetwrite_document::edit::StepId;
-use sheetwrite_document::edit::StepLimits;
-use sheetwrite_document::edit::StepPart;
-use sheetwrite_document::edit::TakenStep;
+use sheetwrite_document::edit::{
+    ActionId, AfterRefusal, Direction, NewStep, NextTry, OthersCells, Outcome, Refusal, StepId,
+    StepLimits, StepPart, TakenStep,
+};
 use wasm_bindgen::prelude::*;
 
 use crate::formula_text::{areas_of, corners_of};

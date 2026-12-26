@@ -1,8 +1,7 @@
 use std::hash::{BuildHasher, BuildHasherDefault};
 
 use rustc_hash::{FxHashMap, FxHasher};
-use sheetwrite_base::number::number_conversion::u32_from_usize;
-use sheetwrite_base::number::number_conversion::usize_from_u32;
+use sheetwrite_base::number::number_conversion::{u32_from_usize, usize_from_u32};
 
 /// Texts in the order in which they came, each kept once.
 #[derive(Debug, Clone, Default)]

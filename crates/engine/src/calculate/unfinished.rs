@@ -9,13 +9,9 @@
 use super::custom::CustomArgument;
 use super::recompute::{PendingAnchor, SpillResult};
 use super::{iteration, EvalPass};
-use crate::calculate::formula_slots::FormulaId;
-use crate::calculate::formula_slots::FormulaResults;
-use crate::calculate::formula_slots::FormulaWork;
+use crate::calculate::formula_slots::{FormulaId, FormulaResults, FormulaWork};
 use crate::store::CellStore;
-use crate::value::types::AbsCellKey;
-use crate::value::types::EvalResult;
-use crate::value::types::Value;
+use crate::value::types::{AbsCellKey, EvalResult, Value};
 
 const PLACEHOLDER: EvalResult = Value::Number(0.0);
 

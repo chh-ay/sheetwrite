@@ -6,8 +6,7 @@
 use super::formats::{formats_of, FindFormats, FormattedText};
 use super::*;
 use crate::convert::u32_from_usize;
-use crate::sheet::cells::values_revision;
-use crate::sheet::cells::CellStorage;
+use crate::sheet::cells::{values_revision, CellStorage};
 
 /// A sheet whose number texts would pass this many bytes keeps none: a search writes each number's
 /// text as it compares it.

@@ -8,8 +8,7 @@
 //! the way back.
 
 use super::{FormulaBits, FormulaId, FormulaStore};
-use crate::value::types::AbsCellKey;
-use crate::value::types::FormulaEntry;
+use crate::value::types::{AbsCellKey, FormulaEntry};
 
 /// A formula and its cell before the step.
 pub(crate) type SavedFormula = (AbsCellKey, FormulaEntry);

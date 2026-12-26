@@ -2,26 +2,18 @@
 
 use std::iter::repeat;
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
+use sheetwrite_base::place::{Area, Axis, Lines};
 
 use crate::cells::block_area::cells_of;
-use crate::cells::formula::EndFromCell;
-use crate::cells::formula::Formula;
-use crate::cells::formula::ReferenceFromCell;
+use crate::cells::formula::{EndFromCell, Formula, ReferenceFromCell};
 use crate::document::ids::SheetId;
 use crate::edit::edits::apply::Permissions;
-use crate::edit::edits::problems::locked_by_format_problem;
-use crate::edit::edits::problems::refused_by_reason;
-use crate::edit::edits::problems::sheet_problem;
-use crate::edit::edits::problems::RefusedCells;
+use crate::edit::edits::problems::{
+    locked_by_format_problem, refused_by_reason, sheet_problem, RefusedCells,
+};
 use crate::edit::edits::target::Target;
-use crate::edit::edits::workbook::EditedSheet;
-use crate::edit::edits::workbook::LockState;
-use crate::edit::edits::workbook::ProtectedWorkbook;
-use crate::edit::undo_step::already_closed::AlreadyClosed;
-use crate::edit::undo_step::already_closed::Closer;
+use crate::edit::edits::workbook::{EditedSheet, LockState, ProtectedWorkbook};
+use crate::edit::undo_step::already_closed::{AlreadyClosed, Closer};
 use crate::problem::ProblemCode;
 use crate::sheet::protected_range::ProtectedRange;
 use crate::sheet::sheet_protection::SheetAction;

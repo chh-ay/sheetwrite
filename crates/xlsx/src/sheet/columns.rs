@@ -1,13 +1,11 @@
 use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
+use sheetwrite_base::place::{Axis, Lines};
 
 use crate::error::input::Input;
 use crate::error::{Result, SheetFault};
 use crate::xml::number::parse_number;
 use crate::xml::reader::{Token, XmlReader};
-use crate::xml::spreadsheet::has_flag;
-use crate::xml::spreadsheet::number_or_zero;
+use crate::xml::spreadsheet::{has_flag, number_or_zero};
 use crate::xml::tag::StartTag;
 
 /// Every column could have settings of its own.

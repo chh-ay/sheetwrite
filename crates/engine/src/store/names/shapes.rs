@@ -7,17 +7,11 @@
 
 use super::order::FormulaPosition;
 use super::{Definition, NameFacts, NameScope, SheetFacts};
-use crate::calculate::ast_calls_subtotal;
-use crate::calculate::ast_produces_array;
-use crate::calculate::Shapes;
-use crate::formula::Ast;
-use crate::formula::Func;
-use crate::formula::NameId;
-use crate::formula::NameUse;
+use crate::calculate::{ast_calls_subtotal, ast_produces_array, Shapes};
+use crate::formula::{Ast, Func, NameId, NameUse};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::value::types::ast_with_names_contains_spill_ref;
-use crate::value::types::ast_with_names_is_volatile;
+use crate::value::types::{ast_with_names_contains_spill_ref, ast_with_names_is_volatile};
 
 /// Reads the names for the formula being bound: its sheet, and the cell `current_formula_origin`
 /// gives.

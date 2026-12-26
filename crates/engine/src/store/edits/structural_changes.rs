@@ -9,31 +9,18 @@ mod sorts_and_cuts;
 
 use std::collections::BTreeMap;
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::LineMove;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Area, Axis, CellPos, Lines};
+use sheetwrite_base::shift::{LineMove, LineShift, Shift};
 use sheetwrite_document::cells::BlockParts;
-use sheetwrite_document::document::DocumentChanges;
-use sheetwrite_document::document::ObjectChanges;
-use sheetwrite_document::document::SheetId;
-use sheetwrite_document::edit::CellChange;
-use sheetwrite_document::edit::ChangeRefusal;
-use sheetwrite_document::edit::EditPart;
-use sheetwrite_document::edit::InPlaceChange;
-use sheetwrite_document::edit::MadeBy;
-use sheetwrite_document::edit::MoveChange;
-use sheetwrite_document::edit::MovePart;
-use sheetwrite_document::edit::NoRoom;
+use sheetwrite_document::document::{DocumentChanges, ObjectChanges, SheetId};
+use sheetwrite_document::edit::{
+    CellChange, ChangeRefusal, EditPart, InPlaceChange, MadeBy, MoveChange, MovePart, NoRoom,
+};
 
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::blocks::BLOCK_OK;
-use crate::store::edits::cell_area::area_between;
-use crate::store::edits::cell_area::cell_at;
+use crate::store::edits::cell_area::{area_between, cell_at};
 use crate::store::lost_formulas::MoveLosses;
 use crate::store::CellStore;
 

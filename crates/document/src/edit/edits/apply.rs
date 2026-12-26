@@ -1,11 +1,8 @@
 use crate::edit::edits::edit::Edit;
-use crate::edit::edits::plan::PlannedList;
-use crate::edit::edits::plan::Planner;
+use crate::edit::edits::plan::{PlannedList, Planner};
 use crate::edit::edits::problems::change_problem;
 use crate::edit::edits::result::EditResult;
-use crate::edit::edits::workbook::EditableWorkbook;
-use crate::edit::edits::workbook::EditedWorkbook;
-use crate::edit::edits::workbook::UndoList;
+use crate::edit::edits::workbook::{EditableWorkbook, EditedWorkbook, UndoList};
 use crate::problem::{Problem, ProblemCode};
 use crate::record::short_text::KeptText;
 use crate::record::{checked_list, choice, record};

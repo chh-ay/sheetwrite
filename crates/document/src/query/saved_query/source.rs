@@ -1,7 +1,5 @@
 use super::locator::PublicLocator;
-use crate::address::column_id::is_a_name;
-use crate::address::column_id::ColumnId;
-use crate::address::column_id::ColumnName;
+use crate::address::column_id::{is_a_name, ColumnId, ColumnName};
 use crate::record::{
     checked_list, checked_text, choice, one_of, record, write_list, write_string, Input, Record,
 };

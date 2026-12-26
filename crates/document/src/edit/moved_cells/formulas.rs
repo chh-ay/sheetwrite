@@ -2,21 +2,14 @@
 //! formulas. Excel moves the formula of each cell on its own, so one rule can
 //! become several.
 
-use super::MadeBy;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::Shift;
+use super::{EffectOnSheet, MadeBy, MoveRefusal, MovedCells};
+use sheetwrite_base::place::{Area, Axis, CellPos, Lines};
+use sheetwrite_base::shift::{LineShift, Shift};
 
-use super::{EffectOnSheet, MoveRefusal, MovedCells};
 use crate::address::areas::Areas;
 use crate::address::sheet_area::SheetArea;
-use crate::cells::formula::EndFromCell;
-use crate::cells::formula::ReferenceFromCell;
-use crate::document::ids::ObjectScope;
-use crate::document::ids::SheetId;
+use crate::cells::formula::{EndFromCell, ReferenceFromCell};
+use crate::document::ids::{ObjectScope, SheetId};
 
 /// An edit cuts a rule into a few pieces, but one more for each reference that
 /// it touches, and writes every reference again in each. A rule with 1,000 of

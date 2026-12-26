@@ -1,6 +1,5 @@
 use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::{Area, CellPos};
 
 /// For each column, the row before which array formulas fill it. One number is enough: an area
 /// starts in the row being read, and the rows only go down.

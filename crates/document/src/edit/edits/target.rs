@@ -2,9 +2,7 @@ use sheetwrite_base::place::Area;
 
 use crate::address::sheet_area::SheetArea;
 use crate::address::A1Reference;
-use crate::edit::edits::workbook::EditedSheet;
-use crate::edit::edits::workbook::EditedWorkbook;
-use crate::edit::edits::workbook::NoCells;
+use crate::edit::edits::workbook::{EditedSheet, EditedWorkbook, NoCells};
 use crate::problem::{Problem, ProblemCode};
 
 /// Why the whole list is refused.

@@ -1,9 +1,5 @@
 use crate::number::number_conversion::usize_from_u32;
-use crate::place::Area;
-use crate::place::Axis;
-use crate::place::CellPos;
-use crate::place::Col;
-use crate::place::Row;
+use crate::place::{Area, Axis, CellPos, Col, Row};
 
 const LETTERS: &[u8; 26] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 

@@ -13,20 +13,15 @@ use crate::chart::Chart;
 use crate::data_model::{
     CalculatedColumn, DateTable, Hierarchy, Measure, Relationship, StoredTable,
 };
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
+use crate::document::ids::{ObjectId, ObjectScope};
 use crate::document::object_type::ObjectType;
 use crate::drawing::anchor::Anchor;
 use crate::drawing::dashboard_item::DashboardItem;
 use crate::drawing::images::ImageId;
 use crate::drawing::picture::Picture;
 use crate::drawing::sparkline::SparklineGroup;
-use crate::edit::moved_cells::AfterMove;
-use crate::edit::moved_cells::FollowsCells;
-use crate::edit::moved_cells::MovedCells;
-use crate::edit::moved_cells::WithoutMissingSheets;
-use crate::pivot::slicer::Slicer;
-use crate::pivot::slicer::Timeline;
+use crate::edit::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
+use crate::pivot::slicer::{Slicer, Timeline};
 use crate::pivot::Pivot;
 use crate::query::saved_query::SavedQuery;
 use crate::record::{Fields, ObjectWriter, Record};

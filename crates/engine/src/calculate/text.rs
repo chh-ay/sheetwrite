@@ -3,11 +3,8 @@ use sheetwrite_document::record::is_within;
 
 use crate::convert::excel_integer;
 use crate::formula::Func;
-use crate::host::families::is_resident;
-use crate::host::families::Module;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::host::families::{is_resident, Module};
+use crate::value::types::{EvalResult, FormulaError, Value};
 
 use super::almost_whole::{almost_whole, position_arg};
 use super::functions::{

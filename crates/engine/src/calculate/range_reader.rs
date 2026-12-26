@@ -13,10 +13,7 @@ use super::{not_loaded, EvalAt, EvalPass, LiteralSources};
 
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::value::types::CellRange;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
-use crate::value::types::KIND_EMPTY;
+use crate::value::types::{CellRange, FormulaError, Value, KIND_EMPTY};
 
 #[cfg(test)]
 thread_local! {
@@ -256,17 +253,14 @@ impl CellStore {
 
 #[cfg(test)]
 mod tests {
-    use crate::calculate::formula_slots::FormulaResults;
-    use crate::calculate::formula_slots::FormulaWork;
+    use crate::calculate::formula_slots::{FormulaResults, FormulaWork};
 
     use super::RangeReader;
     use crate::calculate::functions::FuncAccumulator;
     use crate::calculate::EvalPass;
     use crate::sheet::sheet_handle::SheetHandle;
     use crate::store::CellStore;
-    use crate::value::types::CellRange;
-    use crate::value::types::FormulaError;
-    use crate::value::types::Value;
+    use crate::value::types::{CellRange, FormulaError, Value};
 
     /// The list-building path's row-major values, used as the reference.
     fn listed_values(store: &CellStore, range: CellRange) -> Result<Vec<Value>, FormulaError> {

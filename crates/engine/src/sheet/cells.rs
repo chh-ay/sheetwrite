@@ -2,19 +2,12 @@
 
 use crate::calculate::graph::DirtyRect;
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::formula::SHEET_COLS;
-use crate::formula::SHEET_ROWS;
-use crate::sheet::derived::decode_cell;
-use crate::sheet::derived::encode_cell;
-use crate::value::types::CellKey;
-use crate::value::types::FormulaError;
-use crate::value::types::KIND_BOOL;
-use crate::value::types::KIND_EMPTY;
-use crate::value::types::KIND_ERROR;
-use crate::value::types::KIND_FORMULA;
-use crate::value::types::KIND_NUMBER;
-use crate::value::types::KIND_STRING;
-use crate::value::types::NO_STRING;
+use crate::formula::{SHEET_COLS, SHEET_ROWS};
+use crate::sheet::derived::{decode_cell, encode_cell};
+use crate::value::types::{
+    CellKey, FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER,
+    KIND_STRING, NO_STRING,
+};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use dense_or_pages::local_chunk_rows;
@@ -704,9 +697,7 @@ impl CellStorage {
     }
 
     pub(crate) fn formula_value_kind(&self, index: usize) -> crate::value::types::FormulaValueKind {
-        use crate::value::types::FormulaValueKind;
-        use crate::value::types::KIND_BOOL;
-        use crate::value::types::KIND_STRING;
+        use crate::value::types::{FormulaValueKind, KIND_BOOL, KIND_STRING};
 
         match self.calculated_cell_at(index).map(|cell| cell.0) {
             Some(KIND_STRING) => FormulaValueKind::Text,

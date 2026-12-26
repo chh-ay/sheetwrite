@@ -2,17 +2,10 @@
 //! value, not on how it is written: `INDEX(A1:B4,0,1)`, `IF(TRUE,A1:A4)` and a
 //! LAMBDA parameter bound to a range are, `+A1:A4` and `IFERROR(A1:A4,0)` aren't.
 
-use crate::formula::value_args;
-use crate::formula::Ast;
-use crate::formula::Func;
-use crate::formula::LAMBDA_CALL;
+use crate::formula::{value_args, Ast, Func, LAMBDA_CALL};
 use crate::store::names::NameScope;
 use crate::store::CellStore;
-use crate::value::types::CellRange;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
-use crate::value::types::FORMULA_RECURSION_LIMIT;
+use crate::value::types::{CellRange, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
 
 use super::areas::intersected_cell;
 use super::array::ast_produces_array;

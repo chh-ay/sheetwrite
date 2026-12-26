@@ -1,12 +1,7 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{Area, Axis, CellPos, Col, Lines, Row};
 use sheetwrite_base::shift::LineShift;
 
 use super::{

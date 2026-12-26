@@ -1,11 +1,8 @@
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{Axis, Lines, Row};
 
 use crate::error::SheetFault;
 use crate::xml::number::parse_number;
-use crate::xml::spreadsheet::has_flag;
-use crate::xml::spreadsheet::number_or_zero;
+use crate::xml::spreadsheet::{has_flag, number_or_zero};
 use crate::xml::tag::StartTag;
 
 pub(crate) const OUTLINE_LEVEL_MAX: u32 = 7;

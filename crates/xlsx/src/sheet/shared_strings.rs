@@ -4,10 +4,8 @@ use crate::error::input::Input;
 use crate::error::Result;
 use crate::problem::{PHONETIC_TEXT, RICH_TEXT};
 use crate::xml::reader::{Token, XmlReader};
-use crate::xml::spreadsheet::check_root;
-use crate::xml::spreadsheet::Rich;
-use sheetwrite_document::problem::FileProblems;
-use sheetwrite_document::problem::Problem;
+use crate::xml::spreadsheet::{check_root, Rich};
+use sheetwrite_document::problem::{FileProblems, Problem};
 
 #[derive(Debug, Default)]
 pub(crate) struct SharedStrings {

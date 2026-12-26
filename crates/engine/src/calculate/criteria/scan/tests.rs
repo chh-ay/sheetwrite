@@ -1,12 +1,9 @@
-use crate::calculate::cells::ColumnRows;
-use crate::calculate::cells::ColumnValues;
+use crate::calculate::cells::{ColumnRows, ColumnValues};
 use crate::calculate::criteria::Criterion;
-use crate::calculate::range_reader::CellResult;
-use crate::calculate::range_reader::LITERAL_COLUMNS_OFF;
+use crate::calculate::range_reader::{CellResult, LITERAL_COLUMNS_OFF};
 use crate::store::CellStore;
 use crate::tests::support::shown;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{FormulaError, Value};
 
 const ROWS: usize = 24;
 

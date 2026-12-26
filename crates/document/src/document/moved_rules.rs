@@ -1,16 +1,13 @@
 //! What the rules of a sheet do to each other when cells move.
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::{Area, CellPos};
 
 use super::moved_formulas::rule_written_for;
 use super::Document;
 use crate::address::areas::Areas;
 use crate::cells::formula::FormulaReferences;
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
-use crate::document::object::change::ObjectChanges;
-use crate::document::object::change::ObjectKey;
+use crate::document::ids::{ObjectId, ObjectScope};
+use crate::document::object::change::{ObjectChanges, ObjectKey};
 use crate::document::object::refusal::ObjectRefusal;
 use crate::document::object::shared::SharedObject;
 use crate::document::object::DocumentObject;

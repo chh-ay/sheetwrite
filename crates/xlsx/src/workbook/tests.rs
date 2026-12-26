@@ -1,33 +1,16 @@
 use std::fmt::Write;
 use std::io::Cursor;
 
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Lines;
-use sheetwrite_document::cells::BlockCell;
-use sheetwrite_document::cells::CellOffset;
-use sheetwrite_document::problem::AffectedFormulas;
-use sheetwrite_document::problem::Problem;
-use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_base::place::{Axis, CellPos, Lines};
+use sheetwrite_document::cells::{BlockCell, CellOffset};
+use sheetwrite_document::problem::{AffectedFormulas, Problem, ProblemCode};
 
-use crate::error::Error;
-use crate::error::ErrorKind;
-use crate::error::Limits;
-use crate::error::PackageFault;
-use crate::error::Result;
-use crate::error::SheetFault;
-use crate::sheet::ColumnSettings;
-use crate::sheet::ColumnWidth;
-use crate::sheet::FileFormula;
-use crate::sheet::FormulaKind;
-use crate::sheet::FormulaText;
-use crate::sheet::RowHeight;
-use crate::sheet::RowSettings;
-use crate::workbook::DateSystem;
-use crate::workbook::Visibility;
-use crate::workbook::WorkbookReader;
-use crate::PackageWriter;
-use crate::Target;
+use crate::error::{Error, ErrorKind, Limits, PackageFault, Result, SheetFault};
+use crate::sheet::{
+    ColumnSettings, ColumnWidth, FileFormula, FormulaKind, FormulaText, RowHeight, RowSettings,
+};
+use crate::workbook::{DateSystem, Visibility, WorkbookReader};
+use crate::{PackageWriter, Target};
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";

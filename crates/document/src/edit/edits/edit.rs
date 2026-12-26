@@ -2,15 +2,13 @@ use sheetwrite_base::json::JsonKind;
 use sheetwrite_base::number::number_conversion::u32_from_usize;
 
 use crate::address::A1Reference;
-use crate::edit::edits::cell_input::name_of;
-use crate::edit::edits::cell_input::CellInputs;
+use crate::edit::edits::cell_input::{name_of, CellInputs};
 use crate::edit::edits::cell_styles::CellStyles;
 use crate::edit::edits::copied_parts::CopiedParts;
 use crate::problem::{Problem, ProblemCode, Problems};
 use crate::record::{checked_list, choice, entries_from_json, Choice, Fields, Input, RecordError};
 use crate::style::{place_in_style, Style};
-use crate::table::sort_keys::CustomList;
-use crate::table::sort_keys::SortKeys;
+use crate::table::sort_keys::{CustomList, SortKeys};
 
 choice! {
     EditAction {

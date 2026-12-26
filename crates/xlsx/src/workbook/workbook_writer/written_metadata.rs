@@ -4,8 +4,7 @@
 use sheetwrite_base::value::CellError;
 
 use crate::sheet::{ErrorReason, SpillObstacle, WrittenCell, WrittenValue};
-use crate::xml::spreadsheet::MAIN_NAMESPACE;
-use crate::xml::spreadsheet::OFFICE_RELATIONSHIPS;
+use crate::xml::spreadsheet::{MAIN_NAMESPACE, OFFICE_RELATIONSHIPS};
 use crate::xml::writer::{DistinctElements, OpenTag};
 use crate::xml::XML_DECLARATION;
 

@@ -1,9 +1,5 @@
-use crate::place::area::Area;
-use crate::place::area::CellPos;
-use crate::place::area::Col;
-use crate::place::area::Row;
-use crate::place::lines::Axis;
-use crate::place::lines::Lines;
+use crate::place::area::{Area, CellPos, Col, Row};
+use crate::place::lines::{Axis, Lines};
 use crate::shift::{Carried, Cut, CutAway, LineMove, LineShift, PartShift, Shift};
 
 const SIZE: u32 = 6;

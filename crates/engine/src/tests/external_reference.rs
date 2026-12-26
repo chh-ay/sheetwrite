@@ -4,9 +4,7 @@
 //! a reference is `#REF!`, and its formula text stays as written.
 
 use super::support::{shift_cols, shift_rows};
-use crate::formula::parse;
-use crate::formula::serialize;
-use crate::formula::translate_relative_refs;
+use crate::formula::{parse, serialize, translate_relative_refs};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 

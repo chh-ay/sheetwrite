@@ -8,10 +8,7 @@ use super::arguments::number_arg;
 use super::discrete;
 use super::distributions::{self, beta_probability, degrees_arg, normal_cdf, student_tail};
 use crate::formula::Func;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
+use crate::value::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
     #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]

@@ -2,16 +2,10 @@
 //! that would break it up, so do we. Where a peer's document has the edit already,
 //! the table goes on with the rows that stay together.
 
-use super::MadeBy;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::LineMove;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::PartShift;
-use sheetwrite_base::shift::Shift;
+use super::{EffectOnSheet, MadeBy, MoveRefusal, MovedCells};
+use sheetwrite_base::place::{Area, Axis, Lines};
+use sheetwrite_base::shift::{LineMove, LineShift, PartShift, Shift};
 
-use super::{EffectOnSheet, MoveRefusal, MovedCells};
 use crate::document::ids::ObjectScope;
 
 /// The cells of a table.

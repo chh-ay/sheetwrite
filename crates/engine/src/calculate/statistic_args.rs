@@ -6,17 +6,13 @@
 
 use std::rc::Rc;
 
-use crate::formula::Ast;
-use crate::formula::Func;
+use crate::formula::{Ast, Func};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::value::types::CellRange;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
-use crate::value::types::FORMULA_RECURSION_LIMIT;
-use crate::value::types::MAX_FUNCTION_ARGS;
-use crate::value::types::RANGE_CELL_LIMIT;
+use crate::value::types::{
+    CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT, MAX_FUNCTION_ARGS,
+    RANGE_CELL_LIMIT,
+};
 
 use super::areas::has_areas;
 use super::argument::{ArgumentList, ArgumentSlot, ValueSource};

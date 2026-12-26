@@ -1,20 +1,10 @@
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::place::Row;
-use sheetwrite_base::shift::Cut;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Area, Axis, CellPos, Col, Lines, Row};
+use sheetwrite_base::shift::{Cut, LineShift, Shift};
 
 use super::{PublicLocator, QueryCondition, QueryConditions, QuerySource, QuerySteps, SavedQuery};
 use crate::address::column_id::ColumnId;
-use crate::document::ids::ObjectScope;
-use crate::document::ids::SheetId;
-use crate::edit::moved_cells::AfterMove;
-use crate::edit::moved_cells::FollowsCells;
-use crate::edit::moved_cells::MovedCells;
+use crate::document::ids::{ObjectScope, SheetId};
+use crate::edit::moved_cells::{AfterMove, FollowsCells, MovedCells};
 use crate::query::saved_query::QueryStep;
 use crate::record::{from_json, to_json, RecordError};
 

@@ -13,15 +13,10 @@ use self::relationships::{
 use crate::error::input::Input;
 use crate::error::limits::Limits;
 use crate::error::{Error, PackageFault, Result, XmlFault, ZipFault};
-use crate::package::part_name::check_part_name;
-use crate::package::part_name::encode_part_name;
-use crate::package::zip::reader::Archive;
-use crate::package::zip::reader::PartReader;
-use crate::package::zip::rewriter::rewrite;
-use crate::package::zip::rewriter::PartChange;
-use crate::package::zip::writer::ArchiveWriter;
-use crate::package::zip::writer::DeflatedBytes;
-use crate::package::zip::writer::EntryWriter;
+use crate::package::part_name::{check_part_name, encode_part_name};
+use crate::package::zip::reader::{Archive, PartReader};
+use crate::package::zip::rewriter::{rewrite, PartChange};
+use crate::package::zip::writer::{ArchiveWriter, DeflatedBytes, EntryWriter};
 use crate::xml::reader::XmlReader;
 use crate::xml::writer::OpenTag;
 

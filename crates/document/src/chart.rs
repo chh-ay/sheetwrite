@@ -6,55 +6,25 @@ mod format;
 mod labels;
 mod series;
 
-pub use axis::AxisBounds;
-pub use axis::AxisLabelPosition;
-pub use axis::CategoryAxisType;
-pub use axis::ChartAxes;
-pub use axis::ChartAxis;
-pub use axis::MajorUnit;
-pub use format::ChartLine;
-pub use format::ChartPaint;
-pub use format::ChartPalette;
-pub use format::ChartShape;
-pub use format::ChartText;
-pub use format::LineCap;
-pub use format::LineCompound;
-pub use format::LineDash;
-pub use format::LineJoin;
-pub use format::Marker;
-pub use format::MarkerSize;
-pub use format::MarkerSymbol;
-pub use labels::ChartLegend;
-pub use labels::DataLabelPosition;
-pub use labels::DataLabels;
-pub use labels::DataTable;
-pub use labels::DeletedEntries;
-pub use labels::LegendPosition;
-pub use series::ChartSeries;
-pub use series::OwnPlot;
-pub use series::PivotChartData;
-pub use series::PivotSeries;
-pub use series::PivotSeriesItems;
-pub use series::PivotSeriesList;
-pub use series::PlotType;
-pub use series::SeriesFormat;
-pub use series::SeriesList;
-pub use series::SeriesName;
-pub use series::SeriesSource;
-pub use series::SeriesValue;
-pub use series::SeriesValues;
-pub use series::ValueFieldPosition;
-pub use series::ValueFields;
+pub use axis::{AxisBounds, AxisLabelPosition, CategoryAxisType, ChartAxes, ChartAxis, MajorUnit};
+pub use format::{
+    ChartLine, ChartPaint, ChartPalette, ChartShape, ChartText, LineCap, LineCompound, LineDash,
+    LineJoin, Marker, MarkerSize, MarkerSymbol,
+};
+pub use labels::{
+    ChartLegend, DataLabelPosition, DataLabels, DataTable, DeletedEntries, LegendPosition,
+};
+pub use series::{
+    ChartSeries, OwnPlot, PivotChartData, PivotSeries, PivotSeriesItems, PivotSeriesList, PlotType,
+    SeriesFormat, SeriesList, SeriesName, SeriesSource, SeriesValue, SeriesValues,
+    ValueFieldPosition, ValueFields,
+};
 
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
+use crate::document::ids::{ObjectId, ObjectScope};
 use crate::drawing::anchor::Anchor;
 use crate::drawing::layer::Layer;
 use crate::drawing::picture::AltText;
-use crate::edit::moved_cells::AfterMove;
-use crate::edit::moved_cells::FollowsCells;
-use crate::edit::moved_cells::MovedCells;
-use crate::edit::moved_cells::WithoutMissingSheets;
+use crate::edit::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::short_text::ShortText;
 use crate::record::{choice, one_of, record, whole_number};
 use crate::sheet::tabs::Tabs;

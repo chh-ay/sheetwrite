@@ -5,15 +5,10 @@ use sheetwrite_base::number::number_conversion::usize_from_u32;
 use sheetwrite_base::place::Axis;
 use sheetwrite_base::value::CellError;
 
-use crate::cells::cell_block::builder::BlockError;
-use crate::cells::cell_block::builder::BlockParts;
-use crate::cells::cell_block::builder::CellBlockBuilder;
-use crate::cells::cell_block::builder::CellSource;
-use crate::cells::cell_block::builder::NewFormula;
-use crate::cells::cell_block::BlockCell;
-use crate::cells::cell_block::BlockSize;
-use crate::cells::cell_block::CellBlock;
-use crate::cells::cell_block::CellOffset;
+use crate::cells::cell_block::builder::{
+    BlockError, BlockParts, CellBlockBuilder, CellSource, NewFormula,
+};
+use crate::cells::cell_block::{BlockCell, BlockSize, CellBlock, CellOffset};
 use crate::cells::formula::Formula;
 use crate::cells::scalar_value::CellText;
 use crate::record::text_length::is_within;

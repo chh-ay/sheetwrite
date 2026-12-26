@@ -14,8 +14,7 @@ use super::lexer::Operator;
 use super::model::{Activation, ColumnId, Model, TableIndex, BLANK_ROW};
 use super::scalar::compare;
 use crate::convert::usize_from_u32;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{FormulaError, Value};
 
 #[derive(Clone, Debug)]
 enum Listing {

@@ -3,8 +3,7 @@ use std::io::{self, Write};
 use serde::ser::{Error, SerializeStruct};
 use serde::{Serialize, Serializer};
 use serde_json::value::RawValue;
-use sheetwrite_document::problem::Problem;
-use sheetwrite_document::problem::ProblemSeverity;
+use sheetwrite_document::problem::{Problem, ProblemSeverity};
 use sheetwrite_document::record::to_json;
 
 use crate::moment::MissingZone;

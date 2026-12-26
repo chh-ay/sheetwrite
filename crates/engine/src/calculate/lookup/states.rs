@@ -1,8 +1,7 @@
 //! What one pass knows about the lists its lookups search.
 
 use super::{ListPart, SearchState, StorageRange};
-use crate::value::types::CellRange;
-use crate::value::types::FormulaResult;
+use crate::value::types::{CellRange, FormulaResult};
 
 /// The search of a list in one pass that builds an index over it: sorting the
 /// hashes of a list costs a few plain searches. Running ranges, such as

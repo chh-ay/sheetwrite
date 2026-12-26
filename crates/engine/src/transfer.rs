@@ -2,8 +2,7 @@
 //!
 //! A transfer is packed bytes; parsed ASTs and capacity slack never enter it.
 use crate::sheet::slab_id::SlabId;
-use crate::value::types::FormulaError;
-use crate::value::types::StringStorage;
+use crate::value::types::{FormulaError, StringStorage};
 
 pub(crate) type TransferResult<T> = Result<T, String>;
 

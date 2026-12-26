@@ -4,10 +4,7 @@ mod xpath;
 
 use crate::formula::Ast;
 use crate::store::CellStore;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
+use crate::value::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::super::lift::ValueArgs;
 use super::super::matrix::EvalMatrix;

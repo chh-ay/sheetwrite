@@ -12,17 +12,11 @@ use std::rc::Rc;
 use super::argument::{Argument, Reference};
 use super::functions::module_of;
 use crate::convert::{u32_from_usize, usize_from_u32, usize_from_u64};
-use crate::formula::Ast;
-use crate::formula::Func;
-use crate::formula::LAMBDA_CALL;
-use crate::formula::SHEET_ROWS;
-use crate::host::families::is_resident;
-use crate::host::families::Module;
+use crate::formula::{Ast, Func, LAMBDA_CALL, SHEET_ROWS};
+use crate::host::families::{is_resident, Module};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
+use crate::value::types::{FormulaError, FormulaResult, Value};
 
 use super::almost_whole::position_from;
 use super::calc_reason::CalcReason;
@@ -1209,8 +1203,7 @@ impl ArrayResult for ValueRows {
 
 #[cfg(test)]
 mod tests {
-    use crate::calculate::matrix_resource_stats;
-    use crate::calculate::reset_matrix_resource_stats;
+    use crate::calculate::{matrix_resource_stats, reset_matrix_resource_stats};
     use crate::store::CellStore;
     use crate::value::types::KIND_EMPTY;
 

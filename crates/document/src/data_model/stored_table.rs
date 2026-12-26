@@ -1,9 +1,6 @@
-use crate::address::column_id::is_a_name;
-use crate::address::column_id::ColumnId;
-use crate::address::column_id::ColumnName;
+use crate::address::column_id::{is_a_name, ColumnId, ColumnName};
 use crate::document::ids::ObjectId;
-use crate::edit::moved_cells::FollowsCells;
-use crate::edit::moved_cells::WithoutMissingSheets;
+use crate::edit::moved_cells::{FollowsCells, WithoutMissingSheets};
 use crate::record::repeats::first_repeat;
 use crate::record::{checked_list, checked_text, choice, record, whole_number};
 use crate::sheet::tabs::Tabs;

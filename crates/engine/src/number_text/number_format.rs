@@ -3,10 +3,7 @@
 //! `1.01`. Every rule here therefore works on those 15 decimal digits, never on a scaled binary
 //! value, so ROUND, TEXT and `&` agree with what a cell shows.
 
-use sheetwrite_base::format_code::code_bytes;
-use sheetwrite_base::format_code::parse_section;
-use sheetwrite_base::format_code::sections;
-use sheetwrite_base::format_code::MAX_SECTIONS;
+use sheetwrite_base::format_code::{code_bytes, parse_section, sections, MAX_SECTIONS};
 
 use super::number_locale::Shown;
 use crate::convert::{i32_from_usize, usize_from_u32};
@@ -214,7 +211,7 @@ pub(crate) fn significant(number: f64) -> f64 {
 }
 
 /// The range of doubles with the same 15 significant digits.
-pub(super) fn significant_bounds(magnitude: f64) -> (f64, f64) {
+pub(crate) fn significant_bounds(magnitude: f64) -> (f64, f64) {
     if magnitude == 0.0 {
         return (0.0, 0.0);
     }
@@ -315,7 +312,7 @@ const fn with_sign(magnitude: f64, number: f64) -> f64 {
 }
 
 /// General writes scientific notation outside [`PLAIN_EXPONENTS`].
-pub(super) fn general_text(number: f64) -> String {
+pub(crate) fn general_text(number: f64) -> String {
     if let Some(integer) = small_integer_text(number) {
         return integer;
     }
@@ -341,7 +338,7 @@ pub(super) fn general_text(number: f64) -> String {
 /// written out when that takes at most [`MAX_PLAIN_CHARS`] characters, sign
 /// aside, as 0.00000000015 and 99999999999999900000 are, and in scientific
 /// notation otherwise, as 1E+20 and 1.23456789012345E-05 are.
-pub(super) fn coerced_text(number: f64) -> String {
+pub(crate) fn coerced_text(number: f64) -> String {
     if let Some(integer) = small_integer_text(number) {
         return integer;
     }
@@ -399,7 +396,7 @@ fn push_exponent_digits(exponent: i32, width: usize, text: &mut String) {
 /// Writes the number in US English, as TEXT does; `None` when the code cannot be read. A percent
 /// code that takes the number past the largest double is `#VALUE!`, as Microsoft 365 Excel shows
 /// for TEXT.
-pub(super) fn format_number(number: f64, code: &str) -> Result<Option<String>, FormulaError> {
+pub(crate) fn format_number(number: f64, code: &str) -> Result<Option<String>, FormulaError> {
     format_number_shown(number, code, Shown::default())
 }
 
@@ -551,7 +548,7 @@ fn exact_small_text(decimal: &Decimal, places: usize) -> Option<String> {
 /// A number as `General` shows it where `places` characters fit, the minus sign not counted; `None`
 /// when no form fits, where Excel shows `####`. Excel counts characters and does not measure the
 /// text: a decimal point takes a digit's place.
-pub(super) fn general_in_places(number: f64, places: usize) -> Option<String> {
+pub(crate) fn general_in_places(number: f64, places: usize) -> Option<String> {
     /// The shortest scientific number, `1E+06`. In less room Excel rounds
     /// every number below 1 to a whole one.
     const SCIENTIFIC_PLACES: usize = 5;
@@ -615,7 +612,7 @@ fn general_scientific(decimal: &Decimal, width: usize) -> Option<String> {
 }
 
 /// The digits of a whole number, 15 of them and then zeros.
-pub(super) fn whole_text(number: f64) -> String {
+pub(crate) fn whole_text(number: f64) -> String {
     Decimal::of(number).integer_digits()
 }
 

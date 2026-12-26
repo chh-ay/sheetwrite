@@ -11,38 +11,18 @@ pub(crate) mod sheet_cell;
 pub(crate) mod spill_holder;
 pub(crate) mod text_series;
 
-pub use cell_block::builder::BlockError;
-pub use cell_block::builder::BlockParts;
-pub use cell_block::builder::CellBlockBuilder;
-pub use cell_block::builder::CellSource;
-pub use cell_block::builder::FormulaId;
-pub use cell_block::builder::NewFormula;
-pub use cell_block::builder::TextId;
+pub use cell_block::builder::{
+    BlockError, BlockParts, CellBlockBuilder, CellSource, FormulaId, NewFormula, TextId,
+};
 pub use cell_block::bytes::ReadError;
-pub use cell_block::BlockCell;
-pub use cell_block::BlockContent;
-pub use cell_block::BlockFormula;
-pub use cell_block::BlockSize;
-pub use cell_block::BlockStyles;
-pub use cell_block::CellBlock;
-pub use cell_block::CellOffset;
-pub use formula::Formula;
-pub use formula::FormulaReference;
-pub use formula::FormulaReferences;
-pub use formula::ReferenceEnd;
-pub use formula::ReferenceLines;
-pub use link::Link;
-pub use link::LinkLabel;
-pub use link::LinkTarget;
-pub use link::WebAddress;
-pub use merge::Merge;
-pub use merge::MergeArea;
-pub use note::Note;
-pub use note::NoteText;
-pub use scalar_value::CellText;
-pub use scalar_value::ScalarValue;
+pub use cell_block::{
+    BlockCell, BlockContent, BlockFormula, BlockSize, BlockStyles, CellBlock, CellOffset,
+};
+pub use formula::{Formula, FormulaReference, FormulaReferences, ReferenceEnd, ReferenceLines};
+pub use link::{Link, LinkLabel, LinkTarget, WebAddress};
+pub use merge::{Merge, MergeArea};
+pub use note::{Note, NoteText};
+pub use scalar_value::{CellText, ScalarValue};
 pub use sheet_cell::SheetCell;
 pub use spill_holder::SpillHolder;
-pub use text_series::in_letters_of;
-pub use text_series::CountedText;
-pub use text_series::WORD_LISTS;
+pub use text_series::{in_letters_of, CountedText, WORD_LISTS};

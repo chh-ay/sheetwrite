@@ -1,7 +1,6 @@
 //! Copies and fills that are undone and done again, with their formats.
 
-use sheetwrite_document::edit::EditStatus;
-use sheetwrite_document::edit::UndoOptions;
+use sheetwrite_document::edit::{EditStatus, UndoOptions};
 use sheetwrite_document::problem::ProblemCode;
 
 use super::{codes, make, protect, skipping, write, write_as_other};

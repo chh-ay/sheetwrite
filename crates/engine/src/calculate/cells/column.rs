@@ -4,19 +4,11 @@
 use std::rc::Rc;
 
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::sheet::cells::dense_resolved;
-use crate::sheet::cells::encode_num;
-use crate::sheet::cells::encode_str_id;
-use crate::sheet::cells::payload_str_id;
-use crate::sheet::cells::RawCells;
-use crate::value::types::string_from_pool_ref;
-use crate::value::types::StringStorage;
-use crate::value::types::Value;
-use crate::value::types::KIND_BOOL;
-use crate::value::types::KIND_EMPTY;
-use crate::value::types::KIND_ERROR;
-use crate::value::types::KIND_NUMBER;
-use crate::value::types::KIND_STRING;
+use crate::sheet::cells::{dense_resolved, encode_num, encode_str_id, payload_str_id, RawCells};
+use crate::value::types::{
+    string_from_pool_ref, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER,
+    KIND_STRING,
+};
 
 use super::super::cell_value_of;
 use super::text_length;

@@ -1,7 +1,4 @@
-use crate::place::a1_notation::read_written_area;
-use crate::place::a1_notation::sheet_name_needs_quotes;
-use crate::place::a1_notation::write_area;
-use crate::place::a1_notation::AreaEnd;
+use crate::place::a1_notation::{read_written_area, sheet_name_needs_quotes, write_area, AreaEnd};
 use crate::place::Area;
 
 fn area(text: &str) -> Option<Area> {

@@ -1,20 +1,10 @@
-use crate::calculate::formula_slots::FormulaResults;
-use crate::calculate::formula_slots::FormulaWork;
+use crate::calculate::formula_slots::{FormulaResults, FormulaWork};
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::formula::ArrayLiteral;
-use crate::formula::Ast;
-use crate::formula::Func;
-use crate::formula::NameUse;
-use crate::formula::SHEET_COLS;
-use crate::formula::SHEET_ROWS;
+use crate::formula::{ArrayLiteral, Ast, Func, NameUse, SHEET_COLS, SHEET_ROWS};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
-use crate::value::types::CellKey;
-use crate::value::types::CellRange;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
+use crate::value::types::{CellKey, CellRange, FormulaError, FormulaResult, Value};
 
 use super::argument::ValueSource;
 use super::cells::{Cells, EachValue};

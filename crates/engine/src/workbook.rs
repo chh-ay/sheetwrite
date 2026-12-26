@@ -2,23 +2,11 @@
 
 mod steps;
 
-use sheetwrite_document::edit::apply_edits;
-use sheetwrite_document::edit::apply_undo;
-use sheetwrite_document::edit::check_edits;
-use sheetwrite_document::edit::steps_lost;
-use sheetwrite_document::edit::AllowedChange;
-use sheetwrite_document::edit::Change;
-use sheetwrite_document::edit::ChangeRefusal;
-use sheetwrite_document::edit::Direction;
-use sheetwrite_document::edit::Edit;
-use sheetwrite_document::edit::EditOptions;
-use sheetwrite_document::edit::EditResult;
-use sheetwrite_document::edit::OthersChange;
-use sheetwrite_document::edit::Permissions;
-use sheetwrite_document::edit::StepAfter;
-use sheetwrite_document::edit::UndoList;
-use sheetwrite_document::edit::UndoOptions;
-use sheetwrite_document::edit::UndoStep;
+use sheetwrite_document::edit::{
+    apply_edits, apply_undo, check_edits, steps_lost, AllowedChange, Change, ChangeRefusal,
+    Direction, Edit, EditOptions, EditResult, OthersChange, Permissions, StepAfter, UndoList,
+    UndoOptions, UndoStep,
+};
 use sheetwrite_document::problem::Problem;
 
 use crate::store::edits::changes_in_steps::WholeEdit;

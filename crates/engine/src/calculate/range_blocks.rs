@@ -8,16 +8,12 @@
 use std::cell::OnceCell;
 use std::ops::Range;
 
-use crate::sheet::cells::CellStorage;
-use crate::sheet::cells::RawCells;
+use crate::sheet::cells::{CellStorage, RawCells};
 use crate::store::CellStore;
-use crate::value::types::CellRange;
-use crate::value::types::FormulaError;
-use crate::value::types::StringStorage;
-use crate::value::types::Value;
-use crate::value::types::FORMULA_RECURSION_LIMIT;
-use crate::value::types::KIND_NUMBER;
-use crate::value::types::LITERAL_KIND_BITS;
+use crate::value::types::{
+    CellRange, FormulaError, StringStorage, Value, FORMULA_RECURSION_LIMIT, KIND_NUMBER,
+    LITERAL_KIND_BITS,
+};
 
 use super::cells::{ColumnRows, ValueSlice};
 use super::clipped_range::ClippedRange;

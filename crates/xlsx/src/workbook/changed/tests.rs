@@ -1,25 +1,14 @@
 use std::io::Cursor;
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::{Area, CellPos};
 use sheetwrite_base::value::CellError;
 
-use crate::error::ChangeFault;
-use crate::error::ErrorKind;
-use crate::error::Limits;
-use crate::error::Result;
-use crate::sheet::address::parse_area;
-use crate::sheet::address::parse_cell;
-use crate::sheet::CellChange;
-use crate::sheet::NewContent;
-use crate::sheet::WrittenValue;
-use crate::workbook::tests::write_styled_workbook;
-use crate::workbook::tests::ONE_SHEET;
-use crate::workbook::SheetChanges;
-use crate::workbook::WorkbookReader;
-use crate::PackageReader;
-use crate::PackageWriter;
-use crate::Target;
+use crate::error::{ChangeFault, ErrorKind, Limits, Result};
+use crate::sheet::address::{parse_area, parse_cell};
+use crate::sheet::{CellChange, NewContent, WrittenValue};
+use crate::workbook::tests::{write_styled_workbook, ONE_SHEET};
+use crate::workbook::{SheetChanges, WorkbookReader};
+use crate::{PackageReader, PackageWriter, Target};
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const STYLES: &str = "<cellXfs><xf/><xf/><xf/><xf/></cellXfs>";

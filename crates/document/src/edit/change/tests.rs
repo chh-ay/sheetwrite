@@ -1,10 +1,7 @@
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{CellPos, Col, Row};
 
 use super::ScatteredCells;
-use crate::cells::cell_block::builder::BlockParts;
-use crate::cells::cell_block::builder::CellBlockBuilder;
+use crate::cells::cell_block::builder::{BlockParts, CellBlockBuilder};
 use crate::cells::cell_block::BlockSize;
 use crate::table::sorted_rows::RowOrder;
 

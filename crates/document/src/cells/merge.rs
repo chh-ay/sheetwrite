@@ -1,13 +1,9 @@
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::{Area, CellPos};
 
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
-use crate::edit::moved_cells::AfterMove;
-use crate::edit::moved_cells::FollowsCells;
-use crate::edit::moved_cells::MoveRefusal;
-use crate::edit::moved_cells::MovedCells;
-use crate::edit::moved_cells::WithoutMissingSheets;
+use crate::document::ids::{ObjectId, ObjectScope};
+use crate::edit::moved_cells::{
+    AfterMove, FollowsCells, MoveRefusal, MovedCells, WithoutMissingSheets,
+};
 use crate::record::{record, Input, Record};
 use crate::sheet::tabs::Tabs;
 

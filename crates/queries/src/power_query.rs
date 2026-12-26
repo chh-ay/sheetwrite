@@ -14,11 +14,9 @@ mod syntax;
 pub use import::{import_section, SectionImport, Unsupported};
 pub use section_text::{emit_section, Section};
 
-use sheetwrite_document::query::QueryColumn;
-use sheetwrite_document::query::QueryColumnType;
-use sheetwrite_document::query::QueryColumns;
-use sheetwrite_document::query::QueryJoinKind;
-use sheetwrite_document::query::QuerySource;
+use sheetwrite_document::query::{
+    QueryColumn, QueryColumnType, QueryColumns, QueryJoinKind, QuerySource,
+};
 
 use crate::column::{Batch, Column};
 use crate::limits::{Diagnostic, Limits};

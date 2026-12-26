@@ -3,58 +3,24 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Lines;
+use sheetwrite_base::place::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::address::SheetArea;
-use sheetwrite_document::cells::BlockSize;
-use sheetwrite_document::cells::CellBlock;
-use sheetwrite_document::cells::Formula;
-use sheetwrite_document::cells::FormulaReference;
-use sheetwrite_document::cells::FormulaReferences;
-use sheetwrite_document::document::DocumentObject;
-use sheetwrite_document::document::ObjectScope;
-use sheetwrite_document::document::ObjectType;
-use sheetwrite_document::document::OnDemandObject;
-use sheetwrite_document::document::RowsToRemove;
-use sheetwrite_document::document::SheetId;
-use sheetwrite_document::edit::AllowedChange;
-use sheetwrite_document::edit::AllowedUndo;
-use sheetwrite_document::edit::AlreadyClosed;
-use sheetwrite_document::edit::CalculatedCells;
-use sheetwrite_document::edit::ChangeRefusal;
-use sheetwrite_document::edit::CopiedCells;
-use sheetwrite_document::edit::CopiedStyles;
-use sheetwrite_document::edit::EditPart;
-use sheetwrite_document::edit::EditableWorkbook;
-use sheetwrite_document::edit::EditedSheet;
-use sheetwrite_document::edit::EditedWorkbook;
-use sheetwrite_document::edit::FillRule;
-use sheetwrite_document::edit::LockState;
-use sheetwrite_document::edit::MadeBy;
-use sheetwrite_document::edit::MoveChange;
-use sheetwrite_document::edit::NoCells;
-use sheetwrite_document::edit::NoOrder;
-use sheetwrite_document::edit::NoTyping;
-use sheetwrite_document::edit::Permissions;
-use sheetwrite_document::edit::ProtectedWorkbook;
-use sheetwrite_document::edit::RuleAnswer;
-use sheetwrite_document::edit::RuleValue;
-use sheetwrite_document::edit::SeriesCells;
-use sheetwrite_document::edit::TriedCell;
-use sheetwrite_document::edit::TypedCells;
-use sheetwrite_document::edit::UndoList;
-use sheetwrite_document::edit::UndoPart;
-use sheetwrite_document::edit::UndoableWorkbook;
+use sheetwrite_document::cells::{
+    BlockSize, CellBlock, Formula, FormulaReference, FormulaReferences,
+};
+use sheetwrite_document::document::{
+    DocumentObject, ObjectScope, ObjectType, OnDemandObject, RowsToRemove, SheetId,
+};
+use sheetwrite_document::edit::{
+    AllowedChange, AllowedUndo, AlreadyClosed, CalculatedCells, ChangeRefusal, CopiedCells,
+    CopiedStyles, EditPart, EditableWorkbook, EditedSheet, EditedWorkbook, FillRule, LockState,
+    MadeBy, MoveChange, NoCells, NoOrder, NoTyping, Permissions, ProtectedWorkbook, RuleAnswer,
+    RuleValue, SeriesCells, TriedCell, TypedCells, UndoList, UndoPart, UndoableWorkbook,
+};
 use sheetwrite_document::rule::ValidationRule;
-use sheetwrite_document::sheet::ProtectedRange;
-use sheetwrite_document::sheet::SheetProtection;
-use sheetwrite_document::style::Style;
-use sheetwrite_document::style::StyleRuns;
-use sheetwrite_document::table::RowOrder;
-use sheetwrite_document::table::SortKeys;
-use sheetwrite_document::table::Table;
+use sheetwrite_document::sheet::{ProtectedRange, SheetProtection};
+use sheetwrite_document::style::{Style, StyleRuns};
+use sheetwrite_document::table::{RowOrder, SortKeys, Table};
 
 use crate::calculate::graph::DirtyRect;
 use crate::convert::u32_from_usize;

@@ -1,42 +1,27 @@
 //! Makes changes to cells, and gives back what undoes them.
 
 use rustc_hash::FxHashMap;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::{Area, CellPos};
 use sheetwrite_document::address::SheetArea;
-use sheetwrite_document::cells::BlockCell;
-use sheetwrite_document::cells::BlockError;
-use sheetwrite_document::cells::BlockParts;
-use sheetwrite_document::cells::CellBlock;
-use sheetwrite_document::cells::CellOffset;
+use sheetwrite_document::cells::{BlockCell, BlockError, BlockParts, CellBlock, CellOffset};
 use sheetwrite_document::document::SheetId;
-use sheetwrite_document::edit::BlockCells;
-use sheetwrite_document::edit::CellChange;
-use sheetwrite_document::edit::Change;
-use sheetwrite_document::edit::ChangeRefusal;
-use sheetwrite_document::edit::NoRoom;
-use sheetwrite_document::edit::ScatteredCells;
-use sheetwrite_document::edit::Undo;
+use sheetwrite_document::edit::{
+    BlockCells, CellChange, Change, ChangeRefusal, NoRoom, ScatteredCells, Undo,
+};
 use sheetwrite_document::style::StyleRuns;
 
 use super::cells_before::parts_of;
 use super::held_cells::{cells_of, Place};
 use super::room::{NeededRoom, UnsavedLimit};
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::sheet::cells::encode_num;
-use crate::sheet::cells::encode_str_id;
-use crate::sheet::cells::StyledCell;
+use crate::sheet::cells::{encode_num, encode_str_id, StyledCell};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::edit_state::WriteMode;
 use crate::store::edits::cell_area::area_between;
 use crate::store::{CellSourceWrite, CellStore, RangeWriteAt};
-use crate::value::types::FormulaEntry;
-use crate::value::types::KIND_BOOL;
-use crate::value::types::KIND_EMPTY;
-use crate::value::types::KIND_ERROR;
-use crate::value::types::KIND_FORMULA;
-use crate::value::types::KIND_NUMBER;
-use crate::value::types::KIND_STRING;
+use crate::value::types::{
+    FormulaEntry, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
+};
 
 /// The undo is made the same way as the changes, and gives the redo.
 #[derive(Debug)]

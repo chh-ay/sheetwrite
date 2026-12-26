@@ -7,8 +7,7 @@
 //! AVERAGE, AVERAGEA, SUBTOTAL and AGGREGATE add. Other operators and functions
 //! such as SUMIF and SUMPRODUCT keep what is left (Excel 16.0.20625).
 
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{FormulaError, Value};
 
 const LOST_EXPONENTS: u64 = 50;
 

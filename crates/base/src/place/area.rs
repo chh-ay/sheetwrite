@@ -1,5 +1,4 @@
-use crate::place::lines::Axis;
-use crate::place::lines::Lines;
+use crate::place::lines::{Axis, Lines};
 
 /// A row of Excel's sheet, counted from 0. A sheet can have fewer rows.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]

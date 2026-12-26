@@ -2,12 +2,8 @@
 
 use sheetwrite_document::address::SheetArea;
 use sheetwrite_document::document::SheetId;
-use sheetwrite_document::edit::ChangeRefusal;
-use sheetwrite_document::edit::CopiedCells;
-use sheetwrite_document::edit::CopiedStyles;
-use sheetwrite_document::style::Style;
-use sheetwrite_document::style::StyleId;
-use sheetwrite_document::style::StyleRuns;
+use sheetwrite_document::edit::{ChangeRefusal, CopiedCells, CopiedStyles};
+use sheetwrite_document::style::{Style, StyleId, StyleRuns};
 
 use super::held_cells::cells_of;
 use super::typing::columns_of;

@@ -1,24 +1,9 @@
-use sheetwrite_document::problem::FileProblems;
-use sheetwrite_document::problem::Loss;
-use sheetwrite_document::problem::ProblemCode;
-use sheetwrite_document::style::Alignment;
-use sheetwrite_document::style::Border;
-use sheetwrite_document::style::Borders;
-use sheetwrite_document::style::BuiltInFormat;
-use sheetwrite_document::style::CellProtection;
-use sheetwrite_document::style::Color;
-use sheetwrite_document::style::Fill;
-use sheetwrite_document::style::Font;
-use sheetwrite_document::style::FontName;
-use sheetwrite_document::style::FontSize;
-use sheetwrite_document::style::Gradient;
-use sheetwrite_document::style::GradientShape;
-use sheetwrite_document::style::NumberFormat;
-use sheetwrite_document::style::Pattern;
-use sheetwrite_document::style::PatternFill;
-use sheetwrite_document::style::Rgb;
-use sheetwrite_document::style::Style;
-use sheetwrite_document::style::CELL_FORMATS_MAX;
+use sheetwrite_document::problem::{FileProblems, Loss, ProblemCode};
+use sheetwrite_document::style::{
+    Alignment, Border, Borders, BuiltInFormat, CellProtection, Color, Fill, Font, FontName,
+    FontSize, Gradient, GradientShape, NumberFormat, Pattern, PatternFill, Rgb, Style,
+    CELL_FORMATS_MAX,
+};
 
 use super::{number_of_rotation, Use};
 use crate::xml::distinct_texts::DistinctTexts;

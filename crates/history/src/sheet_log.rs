@@ -1,5 +1,4 @@
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::{Area, Axis};
 use sheetwrite_base::shift::LineShift;
 
 use crate::line_origins::LineReplay;

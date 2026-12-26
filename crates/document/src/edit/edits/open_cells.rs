@@ -1,6 +1,4 @@
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
+use sheetwrite_base::place::{Area, Axis, Lines};
 
 /// The cells of the area outside all the closed places. Goes down the rows once,
 /// because there can be a place for every second row. A part goes on for as long

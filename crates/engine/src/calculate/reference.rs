@@ -25,22 +25,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::convert::usize_from_u32;
-use crate::formula::parse_a1;
-use crate::formula::write_column_letters;
-use crate::formula::Ast;
-use crate::formula::CellRef;
-use crate::formula::Func;
-use crate::formula::NameUse;
-use crate::formula::RangeFlags;
-use crate::formula::RefFlags;
-use crate::formula::SheetRef;
+use crate::formula::{
+    parse_a1, write_column_letters, Ast, CellRef, Func, NameUse, RangeFlags, RefFlags, SheetRef,
+};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
-use crate::value::types::CellRange;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{CellRange, EvalResult, FormulaError, Value};
 
 use super::almost_whole::position_from;
 use super::argument::{Argument, Reference};

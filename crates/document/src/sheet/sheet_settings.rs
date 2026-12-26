@@ -1,7 +1,5 @@
 use sheetwrite_base::place::Axis;
-use sheetwrite_base::shift::Cut;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::shift::{Cut, LineShift, Shift};
 
 use crate::record::record;
 use crate::sheet::frozen_panes::FrozenPanes;
@@ -9,12 +7,9 @@ use crate::sheet::page_setup::PageSetup;
 use crate::sheet::sheet_protection::SheetProtection;
 use crate::sheet::sheet_view::SheetView;
 use crate::style::line_runs::LineRuns;
-use crate::style::line_settings::ColumnPatch;
-use crate::style::line_settings::ColumnSettings;
-use crate::style::line_settings::HeightInPoints;
-use crate::style::line_settings::RowPatch;
-use crate::style::line_settings::RowSettings;
-use crate::style::line_settings::WidthInDigits;
+use crate::style::line_settings::{
+    ColumnPatch, ColumnSettings, HeightInPoints, RowPatch, RowSettings, WidthInDigits,
+};
 use crate::table::sheet_filter::SheetFilter;
 
 record! {

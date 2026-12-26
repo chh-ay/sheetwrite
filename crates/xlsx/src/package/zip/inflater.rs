@@ -9,8 +9,7 @@ use miniz_oxide::inflate::TINFLStatus;
 
 use super::read_exact;
 use crate::error::{Result, ZipFault};
-use sheetwrite_base::number::number_conversion::u64_from_usize;
-use sheetwrite_base::number::number_conversion::usize_from_u64;
+use sheetwrite_base::number::number_conversion::{u64_from_usize, usize_from_u64};
 
 const COMPRESSED_BYTES: usize = 64 * 1024;
 const HISTORY_BYTES: usize = 32 * 1024;

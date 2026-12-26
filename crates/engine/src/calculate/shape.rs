@@ -1,6 +1,5 @@
 use super::matrix::{EvalMatrix, SPILL_MAX_ROWS};
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
+use crate::value::types::{FormulaError, FormulaResult};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::calculate) struct Extent {

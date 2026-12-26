@@ -1,12 +1,9 @@
 use sheetwrite_base::place::Area;
 use sheetwrite_base::value::CellError;
-use sheetwrite_document::cells::BlockCell;
-use sheetwrite_document::cells::BlockFormula;
+use sheetwrite_document::cells::{BlockCell, BlockFormula};
 use sheetwrite_document::problem::Problem;
 use sheetwrite_xlsx::error::Input;
-use sheetwrite_xlsx::sheet::PlacedBlock;
-use sheetwrite_xlsx::sheet::RowSettings;
-use sheetwrite_xlsx::sheet::SheetReader;
+use sheetwrite_xlsx::sheet::{PlacedBlock, RowSettings, SheetReader};
 use sheetwrite_xlsx::tables::Table;
 
 use super::date_shift::DateShift;
@@ -16,18 +13,11 @@ use super::linked_workbooks::LinkedWorkbooks;
 use super::sheet_size::{SheetSize, PLACES_MAX};
 use super::{cell_values, FoundCell, FoundValue, ImportError};
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::sheet::cells::payload_num;
-use crate::sheet::cells::payload_str_id;
-use crate::sheet::cells::StyledCell;
+use crate::sheet::cells::{payload_num, payload_str_id, StyledCell};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{LoadRefusal, PlacedCells, SavedResult, SheetLoad};
 use crate::store::CellStore;
-use crate::value::types::CellKey;
-use crate::value::types::FormulaError;
-use crate::value::types::KIND_BOOL;
-use crate::value::types::KIND_EMPTY;
-use crate::value::types::KIND_ERROR;
-use crate::value::types::KIND_STRING;
+use crate::value::types::{CellKey, FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_STRING};
 
 pub(super) struct LoadedSheet {
     name: String,

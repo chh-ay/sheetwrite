@@ -3,61 +3,32 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{Area, Axis, CellPos, Col, Lines, Row};
 use sheetwrite_base::value::CellError;
 
 use crate::address::areas::Areas;
 use crate::address::sheet_area::SheetArea;
-use crate::cells::block_area::cells_of;
-use crate::cells::block_area::offset_in;
-use crate::cells::cell_block::BlockCell;
-use crate::cells::cell_block::BlockSize;
-use crate::cells::cell_block::CellBlock;
+use crate::cells::block_area::{cells_of, offset_in};
+use crate::cells::cell_block::{BlockCell, BlockSize, CellBlock};
 use crate::cells::formula::a1_text::A1Text;
-use crate::cells::formula::EndFromCell;
-use crate::cells::formula::Formula;
-use crate::cells::formula::FormulaReferences;
-use crate::document::ids::ObjectId;
-use crate::document::ids::SheetId;
+use crate::cells::formula::{EndFromCell, Formula, FormulaReferences};
+use crate::document::ids::{ObjectId, SheetId};
 use crate::document::object_type::ObjectType;
 use crate::document::RowsToRemove;
-use crate::edit::change::CellChange;
-use crate::edit::change::Change;
-use crate::edit::change::ChangeRefusal;
-use crate::edit::change::NoRoom;
+use crate::edit::change::{CellChange, Change, ChangeRefusal, NoRoom};
 use crate::edit::edits::allowed_change::AllowedChange;
-use crate::edit::edits::apply::apply_edits;
-use crate::edit::edits::apply::check_edits;
-use crate::edit::edits::apply::EditOptions;
-use crate::edit::edits::apply::OnRefusedCell;
-use crate::edit::edits::apply::Permissions;
+use crate::edit::edits::apply::{
+    apply_edits, check_edits, EditOptions, OnRefusedCell, Permissions,
+};
 use crate::edit::edits::cell_input::CellInput;
 use crate::edit::edits::copied_parts::CopiedStyles;
-use crate::edit::edits::edit::edits_from_json;
-use crate::edit::edits::edit::Edit;
-use crate::edit::edits::edit::FillRule;
+use crate::edit::edits::edit::{edits_from_json, Edit, FillRule};
 use crate::edit::edits::result::EditResult;
-use crate::edit::edits::workbook::CalculatedCells;
-use crate::edit::edits::workbook::CopiedCells;
-use crate::edit::edits::workbook::EditableWorkbook;
-use crate::edit::edits::workbook::EditedSheet;
-use crate::edit::edits::workbook::EditedWorkbook;
-use crate::edit::edits::workbook::LockState;
-use crate::edit::edits::workbook::NoCells;
-use crate::edit::edits::workbook::NoOrder;
-use crate::edit::edits::workbook::NoTyping;
-use crate::edit::edits::workbook::ProtectedWorkbook;
-use crate::edit::edits::workbook::RuleAnswer;
-use crate::edit::edits::workbook::RuleValue;
-use crate::edit::edits::workbook::SeriesCells;
-use crate::edit::edits::workbook::TriedCell;
-use crate::edit::edits::workbook::TypedCells;
-use crate::edit::edits::workbook::UndoList;
+use crate::edit::edits::workbook::{
+    CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook, LockState,
+    NoCells, NoOrder, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, SeriesCells, TriedCell,
+    TypedCells, UndoList,
+};
 use crate::record::from_json;
 use crate::rule::validation_rule::ValidationRule;
 use crate::sheet::protected_range::ProtectedRange;

@@ -3,8 +3,7 @@
 
 use super::transfer::sheet_handle;
 use super::CellStore;
-use crate::calculate::formula_slots::FormulaBits;
-use crate::calculate::formula_slots::FormulaId;
+use crate::calculate::formula_slots::{FormulaBits, FormulaId};
 use crate::calculate::IterationLimits;
 use crate::transfer::{Reader, TransferResult, Writer};
 use crate::value::types::AbsCellKey;

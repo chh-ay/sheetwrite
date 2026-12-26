@@ -1,10 +1,7 @@
 //! Trigonometric, hyperbolic and angle functions. Angles are in radians.
 
 use crate::formula::Func;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
+use crate::value::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::super::functions::{ensure, number_arg, require_arity, FuncAccumulator};
 

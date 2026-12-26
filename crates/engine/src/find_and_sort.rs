@@ -8,41 +8,21 @@ use std::ops::Range;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::calculate::boolean_text;
-use crate::calculate::excel_date_parts;
 use crate::calculate::formula_slots::FormulaStore;
-use crate::calculate::Criterion;
-use crate::calculate::Wildcard;
+use crate::calculate::{boolean_text, excel_date_parts, Criterion, Wildcard};
 use crate::convert::usize_from_u32;
 use crate::number_text::float_text::NumberText;
-use crate::sheet::cells::dense_resolved;
-use crate::sheet::cells::payload_is_str;
-use crate::sheet::cells::payload_num;
-use crate::sheet::cells::payload_str_id;
-use crate::sheet::cells::source_kind;
-use crate::sheet::cells::CellRun;
-use crate::sheet::cells::RawCells;
+use crate::sheet::cells::{
+    dense_resolved, payload_is_str, payload_num, payload_str_id, source_kind, CellRun, RawCells,
+};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::sheet::{formula_error_at, SheetData};
 use crate::store::CellStore;
-use crate::value::sorting::key_index;
-use crate::value::sorting::sort_indices_by;
-use crate::value::sorting::sort_u128;
-use crate::value::sorting::sort_u64;
-use crate::value::types::cell_key;
-use crate::value::types::string_from_pool_ref;
-use crate::value::types::CellKey;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaValueKind;
-use crate::value::types::StringStorage;
-use crate::value::types::Value;
-use crate::value::types::KIND_BOOL;
-use crate::value::types::KIND_EMPTY;
-use crate::value::types::KIND_ERROR;
-use crate::value::types::KIND_FORMULA;
-use crate::value::types::KIND_NUMBER;
-use crate::value::types::KIND_STRING;
-use crate::value::types::NO_STRING;
+use crate::value::sorting::{key_index, sort_indices_by, sort_u128, sort_u64};
+use crate::value::types::{
+    cell_key, string_from_pool_ref, CellKey, FormulaError, FormulaValueKind, StringStorage, Value,
+    KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, NO_STRING,
+};
 use cell_reads::{
     boolean_cell_value, cell_error, resolve_formula_cell, resolved_kind, resolved_text,
     FormulaShows, CLASS_BOOL, CLASS_EMPTY, CLASS_NUMBER, CLASS_TEXT,

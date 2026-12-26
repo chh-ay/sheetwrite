@@ -4,9 +4,7 @@
 use std::cell::Cell;
 
 use crate::convert::flush_subnormal;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
+use crate::value::types::{FormulaError, FormulaResult, Value};
 
 use super::super::matrix::{EvalMatrix, SPILL_MAX_CELLS, SPILL_MAX_COLS};
 use super::super::shape::Extent;

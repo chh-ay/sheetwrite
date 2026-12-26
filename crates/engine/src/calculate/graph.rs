@@ -4,17 +4,13 @@
 //! [`FormulaGraph`] owns the workbook dependency index and keeps it in step
 //! with entry replacements, dropping it for rewrites it cannot patch.
 
-use crate::calculate::build_dep_index;
-use crate::calculate::formula_slots::FormulaId;
-use crate::calculate::formula_slots::FormulaStore;
+use crate::calculate::formula_slots::{FormulaId, FormulaStore};
 use crate::calculate::place::FormulaOriginGuard;
-use crate::calculate::DepIndex;
+use crate::calculate::{build_dep_index, DepIndex};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::sheet::SheetData;
 use crate::transfer::{Reader, TransferResult, Writer};
-use crate::value::types::AbsCellKey;
-use crate::value::types::CellKey;
-use crate::value::types::FormulaEntry;
+use crate::value::types::{AbsCellKey, CellKey, FormulaEntry};
 use sheetwrite_base::place::Area;
 
 /// A dirty list inflated by one giant paste is dropped instead of cleared, so

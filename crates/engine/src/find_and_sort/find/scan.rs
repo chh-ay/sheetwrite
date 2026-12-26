@@ -6,8 +6,7 @@ use super::formats::{formats_of, FindFormats, FormattedText};
 use super::number_texts::{char_mask, texts_of, NumberTexts, TextWalk};
 use super::*;
 use crate::convert::{u32_from_usize, u32_halves};
-use crate::sheet::cells::values_revision;
-use crate::sheet::cells::CellStorage;
+use crate::sheet::cells::{values_revision, CellStorage};
 
 const BITS_PER_WORD: usize = usize_from_u32(u64::BITS);
 

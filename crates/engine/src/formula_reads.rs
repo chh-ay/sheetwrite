@@ -12,9 +12,7 @@ use crate::calculate::formula_slots::FormulaStore;
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::sheet::SheetData;
 use crate::store::CellStore;
-use crate::value::types::cell_key;
-use crate::value::types::CellKey;
-use crate::value::types::CellRange;
+use crate::value::types::{cell_key, CellKey, CellRange};
 
 impl CellStore {
     pub fn formula_read_bands(

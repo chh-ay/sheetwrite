@@ -8,25 +8,15 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use crate::convert::u32_from_usize;
-use crate::sheet::cells::payload_num;
-use crate::sheet::cells::payload_str_id;
-use crate::sheet::cells::RawCells;
+use crate::sheet::cells::{payload_num, payload_str_id, RawCells};
 use crate::sheet::row_visibility::HiddenRowCursor;
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::sheet::SheetData;
 use crate::store::CellStore;
-use crate::value::types::CellRange;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::StringStorage;
-use crate::value::types::Value;
-use crate::value::types::KIND_BOOL;
-use crate::value::types::KIND_EMPTY;
-use crate::value::types::KIND_ERROR;
-use crate::value::types::KIND_FORMULA;
-use crate::value::types::KIND_NUMBER;
-use crate::value::types::KIND_STRING;
-use crate::value::types::LITERAL_KIND_BITS;
+use crate::value::types::{
+    CellRange, FormulaError, FormulaResult, StringStorage, Value, KIND_BOOL, KIND_EMPTY,
+    KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, LITERAL_KIND_BITS,
+};
 
 use super::cells::{
     text_length, Cells, CellsBuilder, ColumnValues, RowGroup, TailRow, BLOCK_ROWS, SHORT_CELLS,

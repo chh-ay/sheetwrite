@@ -6,16 +6,12 @@ pub(crate) mod passed_edits;
 pub(crate) mod row_sort;
 
 use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::shift::Cut;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Area, CellPos};
+use sheetwrite_base::shift::{Cut, Shift};
 
 use self::row_sort::RowSort;
 use crate::address::sheet_area::SheetArea;
-use crate::cells::block_area::area_of_block;
-use crate::cells::block_area::cells_not_left_alone;
-use crate::cells::block_area::cells_of_lines;
+use crate::cells::block_area::{area_of_block, cells_not_left_alone, cells_of_lines};
 use crate::cells::cell_block::builder::BlockError;
 use crate::cells::cell_block::CellBlock;
 use crate::document::ids::SheetId;

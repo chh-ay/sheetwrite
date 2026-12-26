@@ -8,13 +8,10 @@ pub mod power_query;
 use std::mem;
 
 use columns::{ColumnBuilder, QueryColumn};
-use sheetwrite_base::number::number_conversion::u32_from_usize;
-use sheetwrite_base::number::number_conversion::usize_from_u32;
+use sheetwrite_base::number::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_document::document::ObjectId;
-use sheetwrite_document::query::QuerySource;
-use sheetwrite_document::query::QuerySteps;
-use sheetwrite_document::record::from_json;
-use sheetwrite_document::record::RecordError;
+use sheetwrite_document::query::{QuerySource, QuerySteps};
+use sheetwrite_document::record::{from_json, RecordError};
 use sheetwrite_queries::{Batch, Column, Diagnostic, Limits};
 use wasm_bindgen::prelude::*;
 

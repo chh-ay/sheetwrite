@@ -18,58 +18,30 @@ use std::sync::Arc;
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
 use crate::calculate::date::SharedTime;
-use crate::calculate::formula_slots::FormulaId;
-use crate::calculate::formula_slots::FormulaResults;
-use crate::calculate::formula_slots::FormulaStore;
-use crate::calculate::formula_slots::SavedFormula;
-use crate::calculate::graph::DirtyRect;
-use crate::calculate::graph::FormulaGraph;
-use crate::calculate::RandomSource;
-use crate::calculate::SpillHolderChange;
-use crate::formula::ast_contains_sheet_span;
-use crate::formula::bind_sheet_refs;
-use crate::formula::has_unresolved_local_cells;
-use crate::formula::parse;
-use crate::formula::parse_bound_with_features;
-use crate::formula::place_span;
-use crate::formula::sheet_name_key;
-use crate::formula::workbook_name_key;
-use crate::formula::Ast;
-use crate::formula::ParseFeatures;
-use crate::formula::ParsedFormula;
-use crate::formula::StructuredRef;
-use crate::formula::WrittenNames;
+use crate::calculate::formula_slots::{FormulaId, FormulaResults, FormulaStore, SavedFormula};
+use crate::calculate::graph::{DirtyRect, FormulaGraph};
+use crate::calculate::{RandomSource, SpillHolderChange};
+use crate::formula::{
+    ast_contains_sheet_span, bind_sheet_refs, has_unresolved_local_cells, parse,
+    parse_bound_with_features, place_span, sheet_name_key, workbook_name_key, Ast, ParseFeatures,
+    ParsedFormula, StructuredRef, WrittenNames,
+};
 use crate::host::clock::ChosenClock;
-use crate::sheet::cells::encode_num;
-use crate::sheet::cells::encode_str_id;
-use crate::sheet::cells::payload_num;
-use crate::sheet::cells::payload_str_id;
-use crate::sheet::cells::DirtyRowWrite;
-use crate::sheet::cells::PagedShape;
-use crate::sheet::cells::SourceCell;
-use crate::sheet::cells::DEFAULT_MAX_PAGED_DIRTY_CELLS;
-use crate::sheet::cells::DEFAULT_PAGE_CHUNK_ROWS;
+use crate::sheet::cells::{
+    encode_num, encode_str_id, payload_num, payload_str_id, DirtyRowWrite, PagedShape, SourceCell,
+    DEFAULT_MAX_PAGED_DIRTY_CELLS, DEFAULT_PAGE_CHUNK_ROWS,
+};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::sheet::{formula_error_at, SheetData};
 use crate::store::edits::cell_area::area_between;
 use crate::store::edits::cell_move::CellMove;
 use crate::store::tables::table_slots::Table;
 use crate::value::sorting::sort_by_key96;
-use crate::value::types::cell_key;
-use crate::value::types::string_from_pool;
-use crate::value::types::AbsCellKey;
-use crate::value::types::CellKey;
-use crate::value::types::FormulaEntry;
-use crate::value::types::FormulaError;
-use crate::value::types::StringCollection;
-use crate::value::types::StringStorage;
-use crate::value::types::KIND_BOOL;
-use crate::value::types::KIND_EMPTY;
-use crate::value::types::KIND_ERROR;
-use crate::value::types::KIND_FORMULA;
-use crate::value::types::KIND_NUMBER;
-use crate::value::types::KIND_STRING;
-use crate::value::types::NO_STRING;
+use crate::value::types::{
+    cell_key, string_from_pool, AbsCellKey, CellKey, FormulaEntry, FormulaError, StringCollection,
+    StringStorage, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
+    NO_STRING,
+};
 use crate::view::window::ConditionalRules;
 use circular::Circular;
 use edit_state::{EditState, WriteMode};
@@ -143,7 +115,7 @@ mod stored_table_tests;
 pub(crate) mod stored_tables;
 mod structural;
 mod styles;
-mod tables;
+pub(crate) mod tables;
 mod tabs;
 mod transfer;
 #[cfg(test)]

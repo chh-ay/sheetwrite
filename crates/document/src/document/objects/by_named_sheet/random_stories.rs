@@ -8,8 +8,7 @@
 use crate::document::json_answers::document_as_changes;
 use crate::document::recorded_edits::{edit, objects};
 use crate::document::tests::Random;
-use crate::document::ChangeError;
-use crate::document::Document;
+use crate::document::{ChangeError, Document};
 
 const SHEETS: [&str; 3] = ["s1", "Other", "Third"];
 const STEPS: usize = 25;

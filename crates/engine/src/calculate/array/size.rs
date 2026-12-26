@@ -6,18 +6,12 @@
 use crate::calculate::clipped_range::ClippedRange;
 use crate::calculate::expand_let_ast;
 use crate::calculate::lift::lifts;
-use crate::calculate::matrix::optional_ast;
-use crate::calculate::matrix::range_from_ast;
-use crate::calculate::shape::Extent;
-use crate::calculate::shape::SizeBound;
-use crate::formula::Ast;
-use crate::formula::Func;
-use crate::formula::OperatorChain;
-use crate::formula::Shape;
+use crate::calculate::matrix::{optional_ast, range_from_ast};
+use crate::calculate::shape::{Extent, SizeBound};
+use crate::formula::{Ast, Func, OperatorChain, Shape};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::value::types::CellRange;
-use crate::value::types::FormulaResult;
+use crate::value::types::{CellRange, FormulaResult};
 
 use super::produces::{ast_produces_array, first_area, node_shape, static_integer, Shapes};
 use super::Cut;

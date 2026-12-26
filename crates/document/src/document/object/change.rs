@@ -4,15 +4,11 @@ use sheetwrite_base::number::number_conversion::usize_from_u32;
 use sheetwrite_base::place::Axis;
 use sheetwrite_base::shift::Shift;
 
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
-use crate::document::ids::SheetId;
+use crate::document::ids::{ObjectId, ObjectScope, SheetId};
 use crate::document::object::shared::SharedObject;
 use crate::document::object::DocumentObject;
 use crate::document::object_type::ObjectType;
-use crate::edit::moved_cells::AfterMove;
-use crate::edit::moved_cells::MadeBy;
-use crate::edit::moved_cells::MovedCells;
+use crate::edit::moved_cells::{AfterMove, MadeBy, MovedCells};
 use crate::record::sorted_positions::sorted_positions;
 use crate::record::{Fields, Input, ObjectWriter, Record};
 

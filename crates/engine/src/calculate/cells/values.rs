@@ -1,13 +1,9 @@
 use std::ops::Range;
 
-use crate::sheet::cells::encode_str_id;
-use crate::sheet::cells::RawCells;
-use crate::value::types::FormulaResult;
-use crate::value::types::StringStorage;
-use crate::value::types::Value;
-use crate::value::types::KIND_ERROR;
-use crate::value::types::KIND_NUMBER;
-use crate::value::types::KIND_STRING;
+use crate::sheet::cells::{encode_str_id, RawCells};
+use crate::value::types::{
+    FormulaResult, StringStorage, Value, KIND_ERROR, KIND_NUMBER, KIND_STRING,
+};
 
 use super::super::spilled_slot;
 use super::{Cells, ColumnRows, Rows, RowsOfColumn};

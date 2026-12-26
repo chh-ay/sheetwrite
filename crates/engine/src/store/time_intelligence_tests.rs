@@ -8,8 +8,7 @@ use super::dax_measure_tests::{install_table, settled};
 use super::pivot_tests::{ModelSource, PivotPayload};
 use super::CellStore;
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{FormulaError, Value};
 
 /// The serial of 2025-01-01, the dates table's first day.
 const FIRST_DAY: f64 = 45_658.0;

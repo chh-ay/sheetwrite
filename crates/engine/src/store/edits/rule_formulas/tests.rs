@@ -1,11 +1,6 @@
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{Area, CellPos, Col, Row};
 use sheetwrite_base::value::CellError;
-use sheetwrite_document::cells::Formula;
-use sheetwrite_document::cells::FormulaReference;
-use sheetwrite_document::cells::FormulaReferences;
+use sheetwrite_document::cells::{Formula, FormulaReference, FormulaReferences};
 use sheetwrite_document::document::SheetId;
 use sheetwrite_document::edit::LockState;
 

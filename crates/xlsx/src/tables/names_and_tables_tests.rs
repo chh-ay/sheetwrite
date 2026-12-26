@@ -1,30 +1,17 @@
 use std::io::Cursor;
 
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{CellPos, Col, Row};
 use sheetwrite_base::value::CellError;
 
-use crate::error::ErrorKind;
-use crate::error::Limits;
-use crate::error::Result;
-use crate::error::SheetFault;
+use crate::error::{ErrorKind, Limits, Result, SheetFault};
 use crate::names::DefinedName;
 use crate::sheet::address::parse_area;
-use crate::tables::ColumnFormula;
-use crate::tables::ColumnTotal;
-use crate::tables::Table;
-use crate::tables::TableColumn;
-use crate::tables::TotalFunction;
-use crate::workbook::tests::kept_differently;
-use crate::workbook::LinkedCell;
-use crate::workbook::LinkedName;
-use crate::workbook::LinkedSheet;
-use crate::workbook::LinkedValue;
-use crate::workbook::LinkedWorkbook;
-use crate::workbook::WorkbookReader;
-use crate::PackageWriter;
-use crate::Target;
+use crate::tables::{ColumnFormula, ColumnTotal, Table, TableColumn, TotalFunction};
+pub(crate) use crate::workbook::tests::kept_differently;
+use crate::workbook::{
+    LinkedCell, LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook, WorkbookReader,
+};
+use crate::{PackageWriter, Target};
 use sheetwrite_document::problem::ProblemCode;
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";

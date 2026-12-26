@@ -5,8 +5,7 @@ use std::collections::BTreeSet;
 use super::model::{clear, skipping, write, Model};
 use super::{places_of, problems, with_permission, written};
 use crate::edit::edits::apply::EditOptions;
-use crate::edit::edits::result::EditResult;
-use crate::edit::edits::result::EditStatus;
+use crate::edit::edits::result::{EditResult, EditStatus};
 use crate::problem::{ProblemCode, ProblemSeverity};
 
 const ROWS: &str = r#"{"id":"rows","areas":["A1:A5"],"label":"Orders","permission":"office","lockedWhen":"=$F1=1"}"#;

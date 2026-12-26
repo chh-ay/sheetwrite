@@ -12,15 +12,10 @@ use super::super::shape::{Extent, SizeBound};
 use super::super::value::{bool_from_value, number_from_value};
 use super::super::{EvalAt, EvalPass};
 use crate::convert::usize_from_u32;
-use crate::formula::Ast;
-use crate::formula::SheetRef;
-use crate::formula::SheetSpanRef;
+use crate::formula::{Ast, SheetRef, SheetSpanRef};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
-use crate::value::types::MAX_FUNCTION_ARGS;
+use crate::value::types::{FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
 
 family_functions! {
     #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]

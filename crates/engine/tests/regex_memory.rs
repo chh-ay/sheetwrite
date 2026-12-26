@@ -6,8 +6,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
-use sheetwrite_engine::host::ChosenClock;
-use sheetwrite_engine::host::Clock;
+use sheetwrite_engine::host::{ChosenClock, Clock};
 use sheetwrite_engine::CellStore;
 
 static STOPPED_CLOCK: Clock = Clock::new(|| 0.0);

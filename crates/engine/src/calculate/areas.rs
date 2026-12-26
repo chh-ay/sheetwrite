@@ -4,18 +4,11 @@
 //! position gives `#VALUE!`, as a union does in Excel.
 
 use crate::convert::{f64_from_usize, usize_from_u32};
-use crate::formula::Ast;
-use crate::formula::Func;
-use crate::formula::NameUse;
-use crate::formula::SheetSpanRef;
+use crate::formula::{Ast, Func, NameUse, SheetSpanRef};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::names::{NameFacts, NameScope};
 use crate::store::CellStore;
-use crate::value::types::CellRange;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
-use crate::value::types::FORMULA_RECURSION_LIMIT;
+use crate::value::types::{CellRange, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
 
 use super::argument::{Argument, Reference};
 use super::functions::FuncAccumulator;

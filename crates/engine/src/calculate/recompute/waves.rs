@@ -22,17 +22,14 @@
 //! so there are only so many, and between two of them the waves are limited.
 
 use super::spill_loops::Phase;
-use crate::calculate::dependency::circular_components;
-use crate::calculate::dependency::visit_direct_readers;
-use crate::calculate::dependency::ChosenReads;
-use crate::calculate::dependency::Counts;
-use crate::calculate::dependency::SpillEdges;
+use crate::calculate::dependency::{
+    circular_components, visit_direct_readers, ChosenReads, Counts, SpillEdges,
+};
 use crate::calculate::formula_slots::FormulaBits;
 use crate::calculate::rectangles::Rectangles;
 use crate::calculate::reference::RuntimeReads;
 use crate::calculate::*;
-use crate::value::sorting::key96;
-use crate::value::sorting::sort_by_key96;
+use crate::value::sorting::{key96, sort_by_key96};
 
 /// Takes a formula that reads a cell and the number beside that cell, and
 /// returns the cells whose readers to visit next.

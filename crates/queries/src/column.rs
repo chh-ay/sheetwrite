@@ -3,11 +3,9 @@
 use std::cmp::Ordering;
 use std::fmt::Write;
 
-use sheetwrite_base::text::is_same_name;
-use sheetwrite_base::text::name_key;
+use sheetwrite_base::text::{is_same_name, name_key};
 use sheetwrite_document::address::ColumnId;
-use sheetwrite_document::query::QueryColumn;
-use sheetwrite_document::query::QueryColumnType;
+use sheetwrite_document::query::{QueryColumn, QueryColumnType};
 
 use crate::budget::OutputBudget;
 use crate::buffers::{at, flat_index, row_index, Bits, Texts};

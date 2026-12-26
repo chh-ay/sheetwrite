@@ -1,16 +1,13 @@
 //! Reports what a file holds that nothing here reads. Anything unknown counts as able to change
 //! results, so a new kind of content can't make a recalculation wrong unnoticed.
 
-use sheetwrite_document::problem::FileProblems;
-use sheetwrite_document::problem::Loss;
-use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_document::problem::{FileProblems, Loss, ProblemCode};
 
 use crate::error::input::Input;
 use crate::error::Result;
 use crate::package::CONTENT_TYPES_ENTRY;
 use crate::problem::subjects;
-use crate::problem::subjects::Handling;
-use crate::problem::subjects::Subject;
+use crate::problem::subjects::{Handling, Subject};
 use crate::workbook::date_system::DateSystem;
 use crate::xml::number::parse_flag;
 use crate::xml::reader::{Token, XmlReader};

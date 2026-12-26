@@ -1,8 +1,7 @@
 //! An edit that waits goes past changes that were accepted before it, and they go past
 //! it, so that they fit the edit that waits after it.
 
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::shift::{LineShift, Shift};
 
 use super::after_earlier_lines::{AfterEarlier, EarlierLines};
 use super::line_order::{InsertedBy, LineOrder};

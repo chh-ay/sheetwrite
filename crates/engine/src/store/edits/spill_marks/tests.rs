@@ -1,13 +1,7 @@
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::Shift;
-use sheetwrite_document::document::ObjectChanges;
-use sheetwrite_document::document::SheetId;
-use sheetwrite_document::edit::Change;
-use sheetwrite_document::edit::MoveChange;
-use sheetwrite_document::edit::PassedEdit;
-use sheetwrite_document::edit::Undo;
+use sheetwrite_base::place::{Axis, Lines};
+use sheetwrite_base::shift::{LineShift, Shift};
+use sheetwrite_document::document::{ObjectChanges, SheetId};
+use sheetwrite_document::edit::{Change, MoveChange, PassedEdit, Undo};
 use sheetwrite_document::record::from_json;
 
 use crate::calculate::RandomSource;

@@ -1,11 +1,6 @@
 use super::{DefinedName, Definition};
 use crate::convert::u32_from_usize;
-use crate::formula::parse;
-use crate::formula::parse_name;
-use crate::formula::workbook_name_key;
-use crate::formula::Ast;
-use crate::formula::NameId;
-use crate::formula::NamedRangeRef;
+use crate::formula::{parse, parse_name, workbook_name_key, Ast, NameId, NamedRangeRef};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::sheet::SheetData;
 use crate::store::CellStore;

@@ -10,16 +10,10 @@ use super::place::current_formula_origin;
 use super::reference::is_single_cell;
 use super::{address_text, not_loaded, EvalAt, EvalPass};
 use crate::convert::{f64_from_usize, usize_from_u32};
-use crate::formula::Ast;
-use crate::formula::Func;
+use crate::formula::{Ast, Func};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::value::types::cell_key;
-use crate::value::types::AbsCellKey;
-use crate::value::types::CellRange;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{cell_key, AbsCellKey, CellRange, EvalResult, FormulaError, Value};
 
 const ABSOLUTE_ADDRESS: i32 = 1;
 

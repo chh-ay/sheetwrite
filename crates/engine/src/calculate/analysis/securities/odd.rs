@@ -7,9 +7,7 @@ use super::{
     basis_arg, date_arg, ensure, first_yield, frequency_arg, growth, number_arg, require_arity,
     solve, FuncAccumulator, FACE_VALUE,
 };
-use crate::calculate::day_count::days_360_us;
-use crate::calculate::day_count::Basis;
-use crate::calculate::day_count::Date;
+use crate::calculate::day_count::{days_360_us, Basis, Date};
 use crate::value::types::FormulaResult;
 
 struct FirstPeriodBond {

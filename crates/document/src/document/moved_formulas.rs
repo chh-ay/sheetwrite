@@ -3,17 +3,11 @@
 use sheetwrite_base::place::CellPos;
 
 use crate::address::areas::Areas;
-use crate::cells::formula::Formula;
-use crate::cells::formula::FormulaReferences;
-use crate::cells::formula::ReferenceFromCell;
+use crate::cells::formula::{Formula, FormulaReferences, ReferenceFromCell};
 use crate::document::ids::ObjectScope;
 use crate::document::object::DocumentObject;
 use crate::document::objects::ObjectReferences;
-use crate::edit::moved_cells::AfterMove;
-use crate::edit::moved_cells::MoveRefusal;
-use crate::edit::moved_cells::MovedCells;
-use crate::edit::moved_cells::ReadByLock;
-use crate::edit::moved_cells::SameFormulas;
+use crate::edit::moved_cells::{AfterMove, MoveRefusal, MovedCells, ReadByLock, SameFormulas};
 use crate::sheet::protected_range::ProtectedRange;
 
 /// The new text of a formula.

@@ -1,15 +1,12 @@
 //! The document crate calls these. It knows sheets by id.
 
 use super::*;
-use crate::formula::formula_rewrite::rewrite_references;
-use crate::formula::formula_rewrite::OnSheet;
-use crate::formula::formula_rewrite::WrittenSheet;
+use crate::formula::formula_rewrite::{rewrite_references, OnSheet, WrittenSheet};
 use crate::formula::RefFlags;
 use sheetwrite_base::place::Axis;
-use sheetwrite_document::cells::FormulaReference;
-use sheetwrite_document::cells::FormulaReferences;
-use sheetwrite_document::cells::ReferenceEnd;
-use sheetwrite_document::cells::ReferenceLines;
+use sheetwrite_document::cells::{
+    FormulaReference, FormulaReferences, ReferenceEnd, ReferenceLines,
+};
 use sheetwrite_document::document::SheetId;
 
 pub(crate) struct ObjectFormulas<'a> {

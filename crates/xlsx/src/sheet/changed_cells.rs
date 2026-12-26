@@ -7,9 +7,7 @@ use std::iter::Peekable;
 use std::slice::Iter;
 
 use rustc_hash::FxHashMap;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{Area, CellPos, Row};
 use sheetwrite_base::value::CellError;
 
 use self::elements::{
@@ -25,8 +23,7 @@ use super::{FormulaKind, FormulaTag};
 use crate::error::{ChangeFault, Result, SheetFault};
 use crate::problem::subjects::WORKSHEETS;
 use crate::xml::reader::{Token, XmlReader};
-use crate::xml::spreadsheet::check_root;
-use crate::xml::spreadsheet::read_text;
+use crate::xml::spreadsheet::{check_root, read_text};
 use crate::xml::tag::StartTag;
 use sheetwrite_base::number::number_conversion::usize_from_u64;
 

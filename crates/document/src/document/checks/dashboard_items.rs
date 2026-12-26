@@ -1,6 +1,5 @@
 use super::other_than_changed;
-use crate::document::object::change::ObjectChanges;
-use crate::document::object::change::ObjectKey;
+use crate::document::object::change::{ObjectChanges, ObjectKey};
 use crate::document::object::refusal::ObjectRefusal;
 use crate::document::object::DocumentObject;
 use crate::document::object_type::ObjectType;

@@ -87,48 +87,23 @@ use std::cell::Cell;
 use std::cmp::Ordering;
 use std::fmt::Write;
 
-use crate::calculate::formula_slots::FormulaId;
-use crate::calculate::formula_slots::FormulaResults;
-use crate::calculate::formula_slots::FormulaStore;
-use crate::calculate::formula_slots::FormulaWork;
+use crate::calculate::formula_slots::{FormulaId, FormulaResults, FormulaStore, FormulaWork};
 use crate::calculate::graph::DirtySeeds;
-use crate::formula::excel_quotes_sheet_name;
-use crate::formula::write_column_letters;
-use crate::formula::write_sheet_name;
-use crate::formula::Ast;
-use crate::formula::Func;
-use crate::formula::NameUse;
-use crate::formula::RefFlags;
-use crate::formula::LAMBDA_CALL;
-use crate::formula::SHEET_COLS;
-use crate::formula::SHEET_ROWS;
-use crate::sheet::cells::encode_num;
-use crate::sheet::cells::encode_str_id;
-use crate::sheet::cells::payload_num;
-use crate::sheet::cells::payload_str_id;
-use crate::sheet::cells::DenseSourceRun;
+use crate::formula::{
+    excel_quotes_sheet_name, write_column_letters, write_sheet_name, Ast, Func, NameUse, RefFlags,
+    LAMBDA_CALL, SHEET_COLS, SHEET_ROWS,
+};
+use crate::sheet::cells::{encode_num, encode_str_id, payload_num, payload_str_id, DenseSourceRun};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::sheet::spill::SpillRange;
 use crate::sheet::{formula_error_with_entry, SheetData};
 use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
-use crate::value::types::cell_key;
-use crate::value::types::string_from_pool_ref;
-use crate::value::types::AbsCellKey;
-use crate::value::types::CellRange;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::StringStorage;
-use crate::value::types::Value;
-use crate::value::types::FORMULA_RECURSION_LIMIT;
-use crate::value::types::KIND_BOOL;
-use crate::value::types::KIND_EMPTY;
-use crate::value::types::KIND_ERROR;
-use crate::value::types::KIND_FORMULA;
-use crate::value::types::KIND_NUMBER;
-use crate::value::types::KIND_STRING;
-use crate::value::types::RANGE_CELL_LIMIT;
+use crate::value::types::{
+    cell_key, string_from_pool_ref, AbsCellKey, CellRange, EvalResult, FormulaError, FormulaResult,
+    StringStorage, Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
+    KIND_NUMBER, KIND_STRING, RANGE_CELL_LIMIT,
+};
 
 use areas::has_areas;
 use argument::{ArgumentList as _, ArgumentSlot};
@@ -176,12 +151,10 @@ use statistic_args::StatisticCall;
 pub(crate) use statistic_args::{OrderedRange, OrderedRanges};
 pub(crate) use subtotal::ast_calls_subtotal;
 pub(crate) use unfinished::UnfinishedFormulas;
-pub(crate) use value::boolean_text;
-pub(crate) use value::calculated_slot;
-pub(crate) use value::fold_case_into;
-pub(crate) use value::number_from_text;
-pub(crate) use value::text_from_value;
 use value::{bool_from_value, cached_formula_value, compare_operands};
+pub(crate) use value::{
+    boolean_text, calculated_slot, fold_case_into, number_from_text, text_from_value,
+};
 pub(crate) use wildcard::Wildcard;
 
 #[cfg(test)]

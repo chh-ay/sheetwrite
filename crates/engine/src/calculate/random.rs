@@ -4,13 +4,9 @@ use std::ops::RangeInclusive;
 use super::functions::refuses_logical_value;
 use super::value::number_from_value;
 use super::{EvalAt, EvalPass};
-use crate::formula::Ast;
-use crate::formula::Func;
+use crate::formula::{Ast, Func};
 use crate::store::CellStore;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
+use crate::value::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 /// `SplitMix64` increment and output mixers (Steele, Lea and Flood, 2014).
 const GOLDEN_GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;

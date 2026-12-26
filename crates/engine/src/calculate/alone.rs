@@ -6,17 +6,13 @@ use super::array::ast_produces_array;
 use super::matrix::EvalMatrix;
 use super::place::FormulaOriginGuard;
 use super::{cell_value, not_loaded, EvalPass};
-use crate::calculate::formula_slots::FormulaId;
-use crate::calculate::formula_slots::FormulaResults;
-use crate::calculate::formula_slots::FormulaWork;
+use crate::calculate::formula_slots::{FormulaId, FormulaResults, FormulaWork};
 use crate::convert::usize_from_u32;
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::sheet::spill::SpillRange;
 use crate::store::CellStore;
 use crate::tests::support::shown;
-use crate::value::types::AbsCellKey;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{AbsCellKey, FormulaError, Value};
 
 /// Functions that give another result each time they run.
 const CHANGING: [&str; 9] = [

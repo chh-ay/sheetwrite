@@ -3,8 +3,7 @@
 //! one. We refuse both, because a formula could mean either.
 
 use super::names::check_names;
-use crate::document::object::change::ObjectChanges;
-use crate::document::object::change::ObjectKey;
+use crate::document::object::change::{ObjectChanges, ObjectKey};
 use crate::document::object::refusal::ObjectRefusal;
 use crate::document::object_type::ObjectType;
 use crate::document::objects::Objects;

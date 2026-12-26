@@ -3,10 +3,7 @@
 //! every spill decision start from.
 
 use crate::convert::usize_from_u32;
-use crate::formula::Ast;
-use crate::formula::Func;
-use crate::formula::Shape;
-use crate::formula::LAMBDA_CALL;
+use crate::formula::{Ast, Func, Shape, LAMBDA_CALL};
 
 use crate::calculate::index::index_selects_whole_axis;
 use crate::calculate::lift::reads_first_cell;

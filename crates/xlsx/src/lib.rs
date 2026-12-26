@@ -26,16 +26,10 @@ mod xml;
 #[cfg(test)]
 mod tests;
 
-pub use package::relationships::Relationship;
-pub use package::relationships::Target;
+pub use package::relationships::{Relationship, Target};
 pub use package::zip::reader::PartReader;
 pub use package::zip::writer::DeflatedBytes;
-pub use package::NewPart;
-pub use package::PackageReader;
-pub use package::PackageWriter;
-pub use xml::reader::Token;
-pub use xml::reader::XmlReader;
-pub use xml::tag::Attribute;
-pub use xml::tag::Attributes;
-pub use xml::tag::StartTag;
+pub use package::{NewPart, PackageReader, PackageWriter};
+pub use xml::reader::{Token, XmlReader};
+pub use xml::tag::{Attribute, Attributes, StartTag};
 pub use xml::text::RawText;

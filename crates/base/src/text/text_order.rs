@@ -14,8 +14,7 @@ mod table;
 use std::cmp::Ordering;
 use std::str::Chars;
 
-use crate::number::number_conversion::u32_from_usize;
-use crate::number::number_conversion::usize_from_u32;
+use crate::number::number_conversion::{u32_from_usize, usize_from_u32};
 use ascii::{ASCII_LAST_RANKS, ASCII_WEIGHTS, LAST_ASCII_WEIGHT};
 use table::{
     lead_of, weight_by_code, Entry, Kind, Table, LEAD_HANGUL, LEAD_IDEOGRAPH,

@@ -1,7 +1,5 @@
 use crate::files::xlsx::export_tests::plain_options;
-use sheetwrite_xlsx::workbook::NewSheet;
-use sheetwrite_xlsx::workbook::NewWorkbook;
-use sheetwrite_xlsx::workbook::SheetWriter;
+use sheetwrite_xlsx::workbook::{NewSheet, NewWorkbook, SheetWriter};
 
 use super::{State, WorkbookCells};
 use crate::files::xlsx::export::{HostSpelling, SheetExport};

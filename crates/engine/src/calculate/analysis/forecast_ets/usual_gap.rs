@@ -4,8 +4,7 @@
 
 use super::super::sorted_positions;
 use crate::convert::{excel_integer, f64_from_usize};
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
+use crate::value::types::{FormulaError, FormulaResult};
 
 /// A bin's width as a share of the shortest gap.
 const BIN_SHARE: f64 = 0.04;

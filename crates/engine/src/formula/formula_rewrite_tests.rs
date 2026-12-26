@@ -3,9 +3,9 @@
 //! public `shiftA1Refs` and `remapFormulaA1Refs`, which call these
 //! rewrites; the cases here are the ones it does not reach.
 
-use crate::formula::formula_rewrite::formula_after_edit;
-use crate::formula::formula_rewrite::rename_formula_sheet;
-use crate::formula::formula_rewrite::translate_formula;
+use crate::formula::formula_rewrite::{
+    formula_after_edit, rename_formula_sheet, translate_formula,
+};
 
 #[test]
 fn copies_move_relative_parts_and_leave_the_rest_as_written() {

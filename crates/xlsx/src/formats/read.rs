@@ -7,22 +7,12 @@ mod font;
 use std::collections::BTreeSet;
 
 use rustc_hash::FxHashMap;
-use sheetwrite_base::number::number_conversion::u32_from_usize;
-use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_document::problem::FileProblems;
-use sheetwrite_document::problem::Problem;
-use sheetwrite_document::problem::ProblemCode;
-use sheetwrite_document::style::Alignment;
-use sheetwrite_document::style::Borders;
-use sheetwrite_document::style::BuiltInFormat;
-use sheetwrite_document::style::CellProtection;
-use sheetwrite_document::style::Fill;
-use sheetwrite_document::style::Font;
-use sheetwrite_document::style::FormatCode;
-use sheetwrite_document::style::NumberFormat;
-use sheetwrite_document::style::Pattern;
-use sheetwrite_document::style::PatternFill;
-use sheetwrite_document::style::Style;
+use sheetwrite_base::number::number_conversion::{u32_from_usize, usize_from_u32};
+use sheetwrite_document::problem::{FileProblems, Problem, ProblemCode};
+use sheetwrite_document::style::{
+    Alignment, Borders, BuiltInFormat, CellProtection, Fill, Font, FormatCode, NumberFormat,
+    Pattern, PatternFill, Style,
+};
 
 use self::alignment::parse_alignment;
 use self::border::read_borders;
@@ -33,8 +23,7 @@ use super::{Use, GRAY_FILL_PLACE, NO_FILL_PLACE};
 use crate::error::input::Input;
 use crate::error::{Result, SheetFault};
 use crate::problem::{known, APOSTROPHE, NAMED_STYLE};
-use crate::xml::number::parse_flag;
-use crate::xml::number::parse_index;
+use crate::xml::number::{parse_flag, parse_index};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::spreadsheet::check_root;
 use crate::xml::tag::StartTag;

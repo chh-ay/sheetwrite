@@ -16,10 +16,7 @@ use crate::sheet::SheetData;
 use crate::store::relationships::{ColumnRef, Relationship};
 use crate::store::stored_tables::StoredColumn;
 use crate::store::CellStore;
-use crate::value::types::FormulaError;
-use crate::value::types::StringStorage;
-use crate::value::types::Value;
-use crate::value::types::KIND_NUMBER;
+use crate::value::types::{FormulaError, StringStorage, Value, KIND_NUMBER};
 
 pub(crate) type TableIndex = u32;
 

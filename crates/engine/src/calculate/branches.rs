@@ -6,12 +6,10 @@
 
 use std::cmp::Ordering;
 
-use crate::formula::Ast;
-use crate::formula::Func;
+use crate::formula::{Ast, Func};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{FormulaError, Value};
 
 use super::cells::{calculate_elements, Repeats, Source};
 

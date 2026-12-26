@@ -1,6 +1,5 @@
 use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
+use sheetwrite_base::place::{Axis, Lines};
 use sheetwrite_base::shift::LineShift;
 
 use crate::record::{write_list, Fields, Input, ObjectWriter, Record};

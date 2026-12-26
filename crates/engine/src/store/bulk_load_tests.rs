@@ -1,12 +1,9 @@
 use super::bulk_load::{RowBlock, SheetLoad};
 use super::CellStore;
 use crate::convert::f64_from_usize;
-use crate::sheet::cells::encode_num;
-use crate::sheet::cells::StyledCell;
-use crate::sheet::cells::MAX_DENSE_CELLS;
+use crate::sheet::cells::{encode_num, StyledCell, MAX_DENSE_CELLS};
 use crate::sheet::sheet_handle::SheetHandle;
-use crate::value::types::KIND_NUMBER;
-use crate::value::types::KIND_STRING;
+use crate::value::types::{KIND_NUMBER, KIND_STRING};
 
 fn number(value: f64) -> StyledCell {
     StyledCell {

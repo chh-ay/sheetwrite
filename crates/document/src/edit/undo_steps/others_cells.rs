@@ -1,7 +1,6 @@
 //! Where others wrote, on the sheets that a step applies to next.
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::{Area, CellPos};
 use sheetwrite_base::shift::LineShift;
 
 use crate::address::sheet_area::SheetArea;

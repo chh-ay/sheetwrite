@@ -1,6 +1,5 @@
 use super::CellStore;
-use crate::calculate::graph::DirtyRect;
-use crate::calculate::graph::DirtySeeds;
+use crate::calculate::graph::{DirtyRect, DirtySeeds};
 use crate::convert::{fits, u32_from_usize, usize_from_u32};
 use crate::sheet::cells::CellStorage;
 use crate::sheet::sheet_handle::SheetHandle;

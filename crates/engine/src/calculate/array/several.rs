@@ -6,12 +6,8 @@
 //! in Excel 16.0.20625.
 
 use super::produces::{ast_produces_array, call_shape, Shapes};
-use crate::calculate::analysis::LAMBDA_ID;
-use crate::calculate::analysis::REDUCE_ID;
-use crate::formula::Ast;
-use crate::formula::Func;
-use crate::formula::Shape;
-use crate::formula::TableColumns;
+use crate::calculate::analysis::{LAMBDA_ID, REDUCE_ID};
+use crate::formula::{Ast, Func, Shape, TableColumns};
 
 /// Whether `ast` can give several values. Every kind of node is listed, so a new one has to be
 /// decided here.

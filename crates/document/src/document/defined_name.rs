@@ -2,14 +2,9 @@ use sheetwrite_base::place::Axis;
 
 use crate::address::areas::Areas;
 use crate::address::sheet_area::SheetArea;
-use crate::cells::formula::Formula;
-use crate::cells::formula::FormulaChange;
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
-use crate::edit::moved_cells::AfterMove;
-use crate::edit::moved_cells::FollowsCells;
-use crate::edit::moved_cells::MovedCells;
-use crate::edit::moved_cells::WithoutMissingSheets;
+use crate::cells::formula::{Formula, FormulaChange};
+use crate::document::ids::{ObjectId, ObjectScope};
+use crate::edit::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::text_length::is_within;
 use crate::record::{checked_text, one_of, record};
 use crate::sheet::tabs::Tabs;

@@ -9,10 +9,7 @@ use crate::package::relationships::Target;
 use crate::package::{NewPart, PackageWriter};
 use crate::problem::subjects::LINKED_WORKBOOKS;
 use crate::sheet::{write_value, WrittenValue};
-use crate::workbook::linked_workbooks::LinkedCell;
-use crate::workbook::linked_workbooks::LinkedSheet;
-use crate::workbook::linked_workbooks::LinkedValue;
-use crate::workbook::linked_workbooks::LinkedWorkbook;
+use crate::workbook::linked_workbooks::{LinkedCell, LinkedSheet, LinkedValue, LinkedWorkbook};
 use crate::xml::spreadsheet::spreadsheet_part;
 use crate::xml::writer::Element;
 

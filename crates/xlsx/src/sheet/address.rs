@@ -1,7 +1,4 @@
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{Area, CellPos, Col, Row};
 
 const COLUMN_LETTERS_MAX: usize = 3;
 const ROW_DIGITS_MAX: usize = 7;

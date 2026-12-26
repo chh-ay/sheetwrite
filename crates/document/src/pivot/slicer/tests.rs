@@ -1,24 +1,16 @@
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{Area, CellPos, Col, Row};
 use sheetwrite_base::shift::Cut;
 
 use crate::cells::formula::a1_text::A1Text;
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
-use crate::document::ids::SheetId;
-use crate::document::object::change::ObjectChange;
-use crate::document::object::change::ObjectChanges;
-use crate::document::object::change::ObjectKey;
+use crate::document::ids::{ObjectId, ObjectScope, SheetId};
+use crate::document::object::change::{ObjectChange, ObjectChanges, ObjectKey};
 use crate::document::object::refusal::ObjectRefusal;
 use crate::document::object::DocumentObject;
 use crate::document::object_type::ObjectType;
 use crate::document::on_demand_object::OnDemandObject;
 use crate::document::Document;
 use crate::edit::moved_cells::MovedCells;
-use crate::pivot::slicer::Slicer;
-use crate::pivot::slicer::Timeline;
+use crate::pivot::slicer::{Slicer, Timeline};
 use crate::record::{from_json, to_json};
 
 const ANCHOR: &str =

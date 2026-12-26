@@ -16,26 +16,15 @@ use super::value::aggregate_number;
 use super::{literal_cell_value, produces_array_with, EvalAt, EvalPass, Shapes};
 
 use crate::convert::usize_from_u32;
-use crate::formula::Ast;
-use crate::formula::Func;
-use crate::sheet::cells::payload_num;
-use crate::sheet::cells::CellStorage;
-use crate::sheet::cells::RawCells;
+use crate::formula::{Ast, Func};
+use crate::sheet::cells::{payload_num, CellStorage, RawCells};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
-use crate::value::types::CellRange;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
-use crate::value::types::FORMULA_RECURSION_LIMIT;
-use crate::value::types::KIND_BOOL;
-use crate::value::types::KIND_EMPTY;
-use crate::value::types::KIND_ERROR;
-use crate::value::types::KIND_NUMBER;
-use crate::value::types::KIND_STRING;
-use crate::value::types::MAX_FUNCTION_ARGS;
+use crate::value::types::{
+    CellRange, EvalResult, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT, KIND_BOOL,
+    KIND_EMPTY, KIND_ERROR, KIND_NUMBER, KIND_STRING, MAX_FUNCTION_ARGS,
+};
 
 impl CellStore {
     /// Folds one argument that isn't written as a range: a reference or a value

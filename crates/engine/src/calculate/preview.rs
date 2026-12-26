@@ -7,22 +7,14 @@
 use sheetwrite_document::cells::Formula;
 use sheetwrite_document::record::is_within;
 
-use crate::calculate::formula_slots::FormulaResults;
-use crate::calculate::formula_slots::FormulaWork;
+use crate::calculate::formula_slots::{FormulaResults, FormulaWork};
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::formula::Ast;
-use crate::formula::NameUse;
-use crate::sheet::cells::encode_num;
-use crate::sheet::cells::encode_str_id;
+use crate::formula::{Ast, NameUse};
+use crate::sheet::cells::{encode_num, encode_str_id};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::names::shapes;
 use crate::store::CellStore;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
-use crate::value::types::KIND_BOOL;
-use crate::value::types::KIND_EMPTY;
-use crate::value::types::KIND_NUMBER;
-use crate::value::types::KIND_STRING;
+use crate::value::types::{FormulaError, Value, KIND_BOOL, KIND_EMPTY, KIND_NUMBER, KIND_STRING};
 
 use super::place::FormulaOriginGuard;
 use super::preview_limits::PreviewScope;

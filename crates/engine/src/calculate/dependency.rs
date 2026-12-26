@@ -3,26 +3,17 @@
 use std::cell::RefCell;
 use std::cmp::Ordering;
 
-use crate::calculate::formula_slots::FormulaBits;
-use crate::calculate::formula_slots::FormulaId;
-use crate::calculate::formula_slots::FormulaResults;
-use crate::calculate::formula_slots::FormulaStore;
-use crate::calculate::formula_slots::FormulaWork;
+use crate::calculate::formula_slots::{
+    FormulaBits, FormulaId, FormulaResults, FormulaStore, FormulaWork,
+};
 use crate::sheet::sheet_handle::SheetHandle;
 
-use crate::calculate::graph::offset_or_search;
-use crate::calculate::graph::DirtyRect;
-use crate::calculate::graph::DirtySeeds;
-use crate::calculate::graph::FORMULA_INDEX_PAGE_ROWS;
+use crate::calculate::graph::{offset_or_search, DirtyRect, DirtySeeds, FORMULA_INDEX_PAGE_ROWS};
 use crate::sheet::SheetData;
-use crate::value::sorting::key96;
-use crate::value::sorting::sort_by_key96;
-use crate::value::sorting::sort_cell_formulas_column_major;
-use crate::value::sorting::sort_cells_row_major;
-use crate::value::types::AbsCellKey;
-use crate::value::types::CellRange;
-use crate::value::types::FormulaEntry;
-use crate::value::types::ReadSet;
+use crate::value::sorting::{
+    key96, sort_by_key96, sort_cell_formulas_column_major, sort_cells_row_major,
+};
+use crate::value::types::{AbsCellKey, CellRange, FormulaEntry, ReadSet};
 use node_states::NodeStates;
 
 mod circular;

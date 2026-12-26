@@ -2,19 +2,12 @@ use std::collections::VecDeque;
 
 use rustc_hash::FxHashMap;
 use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
+use sheetwrite_base::place::{Axis, CellPos, Col};
 use sheetwrite_base::value::CellError;
-use sheetwrite_document::cells::BlockError;
-use sheetwrite_document::cells::BlockParts;
-use sheetwrite_document::cells::BlockSize;
-use sheetwrite_document::cells::CellBlock;
-use sheetwrite_document::cells::CellBlockBuilder;
-use sheetwrite_document::cells::CellOffset;
-use sheetwrite_document::cells::CellSource;
-use sheetwrite_document::cells::NewFormula;
-use sheetwrite_document::cells::TextId;
+use sheetwrite_document::cells::{
+    BlockError, BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset, CellSource,
+    NewFormula, TextId,
+};
 
 use crate::error::Result;
 

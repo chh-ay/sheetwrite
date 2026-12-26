@@ -1,7 +1,6 @@
 use std::cmp::Ordering::{self, Equal, Less};
 
-use crate::text::compare_texts;
-use crate::text::push_text_key;
+use crate::text::{compare_texts, push_text_key};
 
 type Pair = (&'static str, &'static str, Ordering);
 

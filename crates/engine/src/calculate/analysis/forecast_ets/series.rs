@@ -8,9 +8,7 @@ use crate::calculate::date::date_parts;
 use crate::calculate::functions::FuncValue;
 use crate::convert::{excel_integer, f64_from_usize};
 use crate::value::sorting::sort_f64;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
+use crate::value::types::{FormulaError, FormulaResult, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Completion {

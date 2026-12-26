@@ -1,20 +1,10 @@
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Row;
-use sheetwrite_base::shift::Cut;
-use sheetwrite_base::shift::LineMove;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::PartShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Area, Axis, CellPos, Col, Row};
+use sheetwrite_base::shift::{Cut, LineMove, LineShift, PartShift, Shift};
 
 use super::{Anchor, AnchorAtCell, AnchorAtPosition, Corner, Size, Span};
-use crate::document::ids::ObjectScope;
-use crate::document::ids::SheetId;
+use crate::document::ids::{ObjectScope, SheetId};
 use crate::drawing::emu::Emu;
-use crate::edit::moved_cells::AfterMove;
-use crate::edit::moved_cells::MovedCells;
+use crate::edit::moved_cells::{AfterMove, MovedCells};
 use crate::record::{from_json, to_json};
 
 fn cell(name: &str) -> CellPos {

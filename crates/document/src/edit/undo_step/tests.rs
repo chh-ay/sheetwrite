@@ -1,15 +1,11 @@
 use super::{OthersChange, PassingChanges, UndoStep};
 use crate::cells::formula::a1_text::A1Text;
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
-use crate::document::ids::SheetId;
-use crate::document::object::change::ObjectChanges;
-use crate::document::object::change::ObjectKey;
+use crate::document::ids::{ObjectId, ObjectScope, SheetId};
+use crate::document::object::change::{ObjectChanges, ObjectKey};
 use crate::document::object_type::ObjectType;
 use crate::document::DocumentChanges;
 use crate::edit::change::edit_part::EditPart;
-use crate::edit::undo_step::undo::Undo;
-use crate::edit::undo_step::undo::UndoPart;
+use crate::edit::undo_step::undo::{Undo, UndoPart};
 
 #[test]
 fn an_undo_leaves_alone_a_note_that_somebody_else_changed() {

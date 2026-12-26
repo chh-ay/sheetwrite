@@ -26,10 +26,7 @@ use std::io::{Read, Seek};
 
 pub use crate::store::bulk_load::LoadRefusal;
 use sheetwrite_base::place::Area;
-use sheetwrite_document::problem::FileProblems;
-use sheetwrite_document::problem::Loss;
-use sheetwrite_document::problem::Problem;
-use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_document::problem::{FileProblems, Loss, Problem, ProblemCode};
 pub use sheetwrite_xlsx::error::Limits;
 use sheetwrite_xlsx::names::DefinedName;
 use sheetwrite_xlsx::sheet::RowSettings;

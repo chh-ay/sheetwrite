@@ -1,11 +1,7 @@
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::LineMove;
-use sheetwrite_base::shift::LineShift;
+use sheetwrite_base::place::{Axis, Lines};
+use sheetwrite_base::shift::{LineMove, LineShift};
 use sheetwrite_document::document::SheetId;
-use sheetwrite_document::edit::BlockCells;
-use sheetwrite_document::edit::CellChange;
-use sheetwrite_document::edit::Change;
+use sheetwrite_document::edit::{BlockCells, CellChange, Change};
 
 use super::tests::{shift_on, with_a_pivot};
 use crate::store::edits::changes_in_steps::WholeEdit;

@@ -4,9 +4,7 @@ use serde::Serialize;
 use sheetwrite_base::number::number_conversion::u32_from_usize;
 use sheetwrite_base::place::Area;
 use sheetwrite_document::address::A1Reference;
-use sheetwrite_document::problem::Problem;
-use sheetwrite_document::problem::ProblemCode;
-use sheetwrite_document::problem::ProblemSeverity;
+use sheetwrite_document::problem::{Problem, ProblemCode, ProblemSeverity};
 
 use crate::arguments::CalculationArguments;
 use crate::calculation::{CalculatedFormula, Calculation, ResultKind};

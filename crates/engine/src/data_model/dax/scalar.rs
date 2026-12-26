@@ -6,10 +6,8 @@
 use std::cmp::Ordering;
 
 use super::lexer::Operator;
-use crate::calculate::number_from_text;
-use crate::calculate::text_from_value;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::calculate::{number_from_text, text_from_value};
+use crate::value::types::{FormulaError, Value};
 
 /// Returns `None` for BLANK.
 fn number(value: &Value) -> Result<Option<f64>, FormulaError> {

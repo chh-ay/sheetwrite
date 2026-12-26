@@ -3,11 +3,9 @@
 
 use std::cell::Cell;
 
-use crate::formula::RangeFlags;
-use crate::formula::RefFlags;
+use crate::formula::{RangeFlags, RefFlags};
 use crate::sheet::sheet_handle::SheetHandle;
-use crate::value::types::CellKey;
-use crate::value::types::CellRange;
+use crate::value::types::{CellKey, CellRange};
 
 /// One thread-local holds both parts, so a positional name's read finds the cell and sets the shift
 /// with one lookup: on some targets each lookup is a call.

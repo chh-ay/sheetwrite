@@ -2,11 +2,10 @@
 //! owner. `support` holds the fixtures they share.
 
 use super::*;
-use crate::sheet::cells::checked_dense_cell_count;
-use crate::sheet::cells::encode_num;
-use crate::sheet::cells::payload_is_str;
-use crate::sheet::cells::DEFAULT_MAX_PAGED_DIRTY_CELLS;
-use crate::sheet::cells::MAX_DENSE_CELLS;
+use crate::sheet::cells::{
+    checked_dense_cell_count, encode_num, payload_is_str, DEFAULT_MAX_PAGED_DIRTY_CELLS,
+    MAX_DENSE_CELLS,
+};
 use crate::sheet::sheet_handle::SheetHandle;
 use support::*;
 

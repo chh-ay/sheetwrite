@@ -5,18 +5,10 @@
 //! it to another place: a sort, a cut or a write that came before leaves it as it is.
 
 use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::Cut;
-use sheetwrite_base::shift::LineMove;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::PartShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Area, Axis, CellPos, Lines};
+use sheetwrite_base::shift::{Cut, LineMove, LineShift, PartShift, Shift};
 
-use super::left_cells::CellsLeft;
-use super::left_cells::LeftCells;
+use super::left_cells::{CellsLeft, LeftCells};
 use super::row_sort::RowSort;
 use super::{Change, MoveChange};
 use crate::address::sheet_area::SheetArea;
@@ -28,8 +20,7 @@ use crate::document::object::change::ObjectChanges;
 use crate::document::object::shared::SharedObject;
 use crate::document::objects::references_of;
 use crate::document::DocumentChanges;
-use crate::edit::moved_cells::MadeBy;
-use crate::edit::moved_cells::MovedCells;
+use crate::edit::moved_cells::{MadeBy, MovedCells};
 use crate::table::sorted_rows::RowOrder;
 
 /// The lines of a sheet that were edited first.

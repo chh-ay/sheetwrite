@@ -2,10 +2,7 @@
 //! their spills show.
 
 use super::waves::{choosers_of, push_cells, spill_cells, WaveSpills};
-use crate::calculate::dependency::circular_components;
-use crate::calculate::dependency::ChosenReads;
-use crate::calculate::dependency::Counts;
-use crate::calculate::dependency::SpillEdges;
+use crate::calculate::dependency::{circular_components, ChosenReads, Counts, SpillEdges};
 use crate::calculate::formula_slots::FormulaBits;
 use crate::calculate::rectangles::Rectangles;
 use crate::calculate::reference::RuntimeReads;

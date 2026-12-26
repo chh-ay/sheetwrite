@@ -1,9 +1,5 @@
 use sheetwrite_base::value::CellKind;
-use sheetwrite_document::cells::BlockContent;
-use sheetwrite_document::cells::BlockFormula;
-use sheetwrite_document::cells::BlockParts;
-use sheetwrite_document::cells::BlockSize;
-use sheetwrite_document::cells::CellBlock;
+use sheetwrite_document::cells::{BlockContent, BlockFormula, BlockParts, BlockSize, CellBlock};
 
 use super::*;
 use crate::convert::usize_from_u32;

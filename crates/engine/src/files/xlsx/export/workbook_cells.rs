@@ -4,8 +4,7 @@
 use std::collections::{BTreeSet, TryReserveError, VecDeque};
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_xlsx::error::Error;
-use sheetwrite_xlsx::error::SheetFault;
+use sheetwrite_xlsx::error::{Error, SheetFault};
 
 use super::taken_cells::{TakenCell, TakenCells};
 use super::{ColumnStyle, RowSource};

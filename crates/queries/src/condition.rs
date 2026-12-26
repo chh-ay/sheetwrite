@@ -5,10 +5,7 @@ use std::cmp::Ordering;
 
 use sheetwrite_document::address::ColumnId;
 use sheetwrite_document::cells::ScalarValue;
-use sheetwrite_document::query::QueryColumnType;
-use sheetwrite_document::query::QueryCondition;
-use sheetwrite_document::query::QueryConditions;
-use sheetwrite_document::query::QueryOperator;
+use sheetwrite_document::query::{QueryColumnType, QueryCondition, QueryConditions, QueryOperator};
 
 use crate::buffers::at;
 use crate::column::{compare, Rows, Value};

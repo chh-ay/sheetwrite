@@ -1,31 +1,21 @@
 //! What locks and pivots say about taking a part of an edit back.
 
 use sheetwrite_base::place::Area;
-use sheetwrite_base::shift::Cut;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::shift::{Cut, Shift};
 
 use super::moves::{refused_cut, refused_pivots, refused_shift, refused_sort};
 use crate::address::sheet_area::SheetArea;
 use crate::document::ids::SheetId;
 use crate::document::object_type::ObjectType;
 use crate::document::DocumentChanges;
-use crate::edit::change::edit_part::EditPart;
-use crate::edit::change::edit_part::InPlaceChange;
-use crate::edit::change::edit_part::MovePart;
-use crate::edit::change::on_sheet;
-use crate::edit::change::CellChange;
-use crate::edit::change::ChangeRefusal;
-use crate::edit::change::MoveChange;
+use crate::edit::change::edit_part::{EditPart, InPlaceChange, MovePart};
+use crate::edit::change::{on_sheet, CellChange, ChangeRefusal, MoveChange};
 use crate::edit::edits::apply::Permissions;
-use crate::edit::edits::closed_cells::refused_content;
-use crate::edit::edits::closed_cells::refused_formats;
-use crate::edit::edits::closed_cells::Asked;
+use crate::edit::edits::closed_cells::{refused_content, refused_formats, Asked};
 use crate::edit::edits::problems::RefusedCells;
 use crate::edit::edits::target::Target;
-use crate::edit::edits::workbook::EditedSheet;
-use crate::edit::edits::workbook::UndoableWorkbook;
-use crate::edit::undo_step::already_closed::AlreadyClosed;
-use crate::edit::undo_step::already_closed::Closer;
+use crate::edit::edits::workbook::{EditedSheet, UndoableWorkbook};
+use crate::edit::undo_step::already_closed::{AlreadyClosed, Closer};
 use crate::problem::{Problem, ProblemCode};
 
 /// A part of an undo that nothing has closed since its edit. Whoever makes an undo takes

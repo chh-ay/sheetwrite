@@ -13,15 +13,12 @@ use super::model::{Activation, ColumnId, ColumnRead, Model, TableIndex};
 use super::parser::{BinaryOperator, UnaryOperator};
 use super::scalar::{arithmetic, compare, concatenate, extreme_pair, logic, same_key, truth};
 use super::too_deep;
-use crate::calculate::analysis::lambda::bind_slots;
-use crate::calculate::analysis::lambda::unbind_slots;
-use crate::calculate::analysis::lambda::Slot;
+use crate::calculate::analysis::lambda::{bind_slots, unbind_slots, Slot};
 use crate::calculate::formula_slots::FormulaResults;
 use crate::calculate::ConditionalPlace;
 use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::sheet::sheet_handle::SheetHandle;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{FormulaError, Value};
 
 #[derive(Debug)]
 pub(crate) enum TableValue {

@@ -26,14 +26,10 @@ use rustc_hash::{FxHashMap, FxHasher};
 use sheetwrite_document::cells::ScalarValue;
 use sheetwrite_document::pivot::PivotItemChoice;
 
-use crate::calculate::analysis::grouping::compare_group_values;
-use crate::calculate::analysis::grouping::key_part;
-use crate::calculate::analysis::grouping::range_number;
-use crate::calculate::analysis::grouping::same_group_value;
-use crate::calculate::analysis::grouping::KeyPart;
-use crate::calculate::analysis::grouping::TOTAL_LABEL;
-use crate::calculate::fold_case_into;
-use crate::calculate::Wildcard;
+use crate::calculate::analysis::grouping::{
+    compare_group_values, key_part, range_number, same_group_value, KeyPart, TOTAL_LABEL,
+};
+use crate::calculate::{fold_case_into, Wildcard};
 use crate::convert::usize_from_u32;
 use crate::number_text::float_text::NumberText;
 use crate::pivot::calc::{CalcFormula, CalculatedField};
@@ -41,8 +37,7 @@ use crate::pivot::grouping::{automatic_date_parts, FieldGroup, GroupedSource};
 use crate::pivot::show_as::{compare_by_value, ShowAs, ShowAsAxis, ShowAsGrid};
 use crate::store::pivot_output::MAX_PIVOT_OUTPUT_CELLS;
 use crate::value::sorting::sort_indices_by;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{FormulaError, Value};
 use exact_sum::ExactSum;
 use layout::Siblings;
 
@@ -2578,8 +2573,7 @@ impl PivotCache {
 mod tests {
     use super::*;
     use sheetwrite_document::cells::CellText;
-    use sheetwrite_document::pivot::OneOrMorePivotItems;
-    use sheetwrite_document::pivot::PivotItems;
+    use sheetwrite_document::pivot::{OneOrMorePivotItems, PivotItems};
     use sheetwrite_document::record::FiniteNumber;
     use std::cell::Cell;
 

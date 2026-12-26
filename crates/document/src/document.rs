@@ -3,39 +3,27 @@ mod moved_rules;
 mod on_demand_move;
 mod tables;
 
-pub use tables::RenamedColumn;
-pub use tables::RowsToRemove;
-pub use tables::TypedHeaders;
+pub use tables::{RenamedColumn, RowsToRemove, TypedHeaders};
 
 use moved_formulas::with_new_formulas;
 use on_demand_move::follow_family;
 
-use crate::cells::formula::Formula;
-use crate::cells::formula::FormulaReferences;
+use crate::cells::formula::{Formula, FormulaReferences};
 use crate::document::object::shared::SharedObject;
 use crate::document::object::shifted::Shifted;
-use crate::drawing::images::Image;
-use crate::drawing::images::ImageId;
-use crate::drawing::images::ImageRefusal;
-use crate::drawing::images::Images;
-use crate::edit::moved_cells::AfterMove;
-use crate::edit::moved_cells::LineEdit;
-use crate::edit::moved_cells::MadeBy;
-use crate::edit::moved_cells::MoveRefusal;
-use crate::edit::moved_cells::MovedCells;
-use crate::edit::moved_cells::WithoutMissingSheets;
+use crate::drawing::images::{Image, ImageId, ImageRefusal, Images};
+use crate::edit::moved_cells::{
+    AfterMove, LineEdit, MadeBy, MoveRefusal, MovedCells, WithoutMissingSheets,
+};
+use crate::sheet::sheet_settings::{SettingsChange, SheetSettings};
+use crate::sheet::tabs::{TabChange, TabRefusal, Tabs};
 
 #[cfg(test)]
 use crate::sheet::sheet_name::SheetName;
-use crate::sheet::sheet_settings::SettingsChange;
-use crate::sheet::sheet_settings::SheetSettings;
 #[cfg(test)]
 use crate::sheet::tabs::SheetVisibility;
 #[cfg(test)]
 use crate::sheet::tabs::Tab;
-use crate::sheet::tabs::TabChange;
-use crate::sheet::tabs::TabRefusal;
-use crate::sheet::tabs::Tabs;
 
 /// The new text of a formula.
 type FormulaRewrite<'c> = dyn Fn(&str) -> String + 'c;
@@ -887,27 +875,16 @@ mod settings_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 
-pub use defined_name::DefinedName;
-pub use defined_name::NameTarget;
-pub use defined_name::NameText;
-pub use ids::ObjectId;
-pub use ids::ObjectScope;
-pub use ids::SheetId;
-pub use json_answers::change_answer;
-pub use json_answers::document_as_changes;
-pub use json_answers::move_answer;
-pub use json_answers::objects_answer;
-pub use json_answers::problems_answer;
-pub use json_answers::refusal_answer;
-pub use json_answers::shifted_areas;
-pub use json_answers::ChangeError;
-pub use object::change::ObjectChange;
-pub use object::change::ObjectChanges;
-pub use object::change::ObjectKey;
+pub use defined_name::{DefinedName, NameTarget, NameText};
+pub use ids::{ObjectId, ObjectScope, SheetId};
+pub use json_answers::{
+    change_answer, document_as_changes, move_answer, objects_answer, problems_answer,
+    refusal_answer, shifted_areas, ChangeError,
+};
+pub use object::change::{ObjectChange, ObjectChanges, ObjectKey};
 pub use object::refusal::ObjectRefusal;
 pub use object::DocumentObject;
 pub use object_type::ObjectType;
 pub use objects::Objects;
-pub use on_demand_object::BoxedOnDemandObject;
-pub use on_demand_object::OnDemandObject;
+pub use on_demand_object::{BoxedOnDemandObject, OnDemandObject};
 pub use opening::positions_of_merges_on_tables;

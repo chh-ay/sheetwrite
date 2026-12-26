@@ -1,5 +1,4 @@
-use crate::number::excel_decimal;
-use crate::number::ExcelDecimal;
+use crate::number::{excel_decimal, ExcelDecimal};
 
 #[test]
 fn refuses_what_is_no_number_to_excel() {

@@ -2,9 +2,7 @@
 //! covariances and the straight-line fit share. The order of the additions
 //! decides the last digits of a result, so all of them take the sums from here.
 
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
+use crate::value::types::{FormulaError, FormulaResult, Value};
 
 #[expect(
     variant_size_differences,

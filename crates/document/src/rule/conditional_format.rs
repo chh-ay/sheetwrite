@@ -2,33 +2,18 @@ mod condition;
 mod icon_set;
 mod threshold;
 
-pub use condition::AverageCondition;
-pub use condition::BarAxis;
-pub use condition::BarLengths;
-pub use condition::BarPercent;
-pub use condition::CellState;
-pub use condition::ColorPoint;
-pub use condition::ColorScale;
-pub use condition::DataBar;
-pub use condition::DeviationCount;
-pub use condition::FormatCondition;
-pub use condition::RankCount;
-pub use condition::RelativePeriod;
-pub use condition::TextCondition;
-pub use condition::TextTest;
-pub use condition::TopCondition;
-pub use icon_set::Icon;
-pub use icon_set::IconBand;
-pub use icon_set::IconSet;
-pub use icon_set::IconSetName;
-pub use threshold::RangeEnd;
-pub use threshold::Threshold;
+pub use condition::{
+    AverageCondition, BarAxis, BarLengths, BarPercent, CellState, ColorPoint, ColorScale, DataBar,
+    DeviationCount, FormatCondition, RankCount, RelativePeriod, TextCondition, TextTest,
+    TopCondition,
+};
+pub use icon_set::{Icon, IconBand, IconSet, IconSetName};
+pub use threshold::{RangeEnd, Threshold};
 
 use crate::address::areas::Areas;
 use crate::cells::formula::FormulaChange;
 use crate::document::ids::ObjectId;
-use crate::edit::moved_cells::FollowsCells;
-use crate::edit::moved_cells::WithoutMissingSheets;
+use crate::edit::moved_cells::{FollowsCells, WithoutMissingSheets};
 use crate::record::{record, whole_number};
 use crate::sheet::tabs::Tabs;
 use crate::style::Style;

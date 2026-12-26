@@ -7,15 +7,10 @@ use super::super::value::{aggregate_number, bool_from_value};
 use super::super::{statistics, EvalAt, EvalPass};
 use super::arguments::number_arg;
 use super::{descriptive, strict_number};
-use crate::formula::Ast;
-use crate::formula::Func;
+use crate::formula::{Ast, Func};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
-use crate::value::types::MAX_FUNCTION_ARGS;
+use crate::value::types::{EvalResult, FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
 use std::cmp::Ordering;
 
 family_functions! {

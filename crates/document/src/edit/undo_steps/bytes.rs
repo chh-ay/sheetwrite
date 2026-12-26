@@ -3,12 +3,8 @@
 
 use std::rc::Rc;
 
-use sheetwrite_base::number::number_conversion::u32_from_usize;
-use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::number::number_conversion::{u32_from_usize, usize_from_u32};
+use sheetwrite_base::place::{Area, CellPos, Col, Row};
 
 use super::others_cells::{AreasOnSheet, OthersCells, SortedAreas};
 use super::{

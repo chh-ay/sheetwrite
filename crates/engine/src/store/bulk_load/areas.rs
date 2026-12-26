@@ -4,11 +4,8 @@ use sheetwrite_base::place::Area;
 
 use super::{Cells, PlacedCells, SheetLoad};
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::sheet::cells::CellStorage;
-use crate::sheet::cells::SourceCell;
-use crate::sheet::cells::StyledCell;
-use crate::value::types::CellKey;
-use crate::value::types::KIND_EMPTY;
+use crate::sheet::cells::{CellStorage, SourceCell, StyledCell};
+use crate::value::types::{CellKey, KIND_EMPTY};
 
 type Place = (usize, usize);
 

@@ -3,9 +3,7 @@
 
 use crate::formula::Ast;
 use crate::store::CellStore;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{EvalResult, FormulaError, Value};
 
 use super::super::{EvalAt, EvalPass, ValueArgs};
 

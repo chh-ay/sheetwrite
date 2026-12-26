@@ -1,10 +1,8 @@
 use crate::address::areas::Areas;
-use crate::cells::formula::Formula;
-use crate::cells::formula::FormulaChange;
+use crate::cells::formula::{Formula, FormulaChange};
 use crate::cells::scalar_value::ScalarValue;
 use crate::document::ids::ObjectId;
-use crate::edit::moved_cells::FollowsCells;
-use crate::edit::moved_cells::WithoutMissingSheets;
+use crate::edit::moved_cells::{FollowsCells, WithoutMissingSheets};
 use crate::record::text_length::is_within;
 use crate::record::{checked_list, checked_text, choice, one_of, record};
 use crate::rule::comparison::RuleComparison;

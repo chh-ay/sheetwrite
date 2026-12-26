@@ -5,63 +5,29 @@ pub(crate) mod sort_keys;
 pub(crate) mod sorted_rows;
 pub(crate) mod table_filter;
 
-pub use filter_condition::Comparison;
-pub use filter_condition::ComparisonJoin;
-pub use filter_condition::ComparisonOperator;
-pub use filter_condition::Comparisons;
-pub use filter_condition::DatePeriod;
-pub use filter_condition::DatePeriods;
-pub use filter_condition::Day;
-pub use filter_condition::DynamicFilter;
-pub use filter_condition::FilterColor;
-pub use filter_condition::FilterCondition;
-pub use filter_condition::Hour;
-pub use filter_condition::ListedValues;
-pub use filter_condition::Month;
-pub use filter_condition::Operand;
-pub use filter_condition::OperandText;
-pub use filter_condition::SecondComparison;
-pub use filter_condition::ShownText;
-pub use filter_condition::ShownTexts;
-pub use filter_condition::Sixtieth;
-pub use filter_condition::TopCount;
-pub use filter_condition::TopValues;
-pub use filter_condition::Year;
-pub use sheet_filter::FilterColumn;
-pub use sheet_filter::FilterColumns;
-pub use sheet_filter::SheetFilter;
-pub use sort_keys::CustomList;
-pub use sort_keys::ListEntry;
-pub use sort_keys::SortBy;
-pub use sort_keys::SortKey;
-pub use sort_keys::SortKeys;
-pub use sort_keys::TableSortKey;
-pub use sort_keys::TableSortKeys;
-pub use sort_keys::ValueOrder;
-pub use sorted_rows::RowOrder;
-pub use sorted_rows::SortedRows;
+pub use filter_condition::{
+    Comparison, ComparisonJoin, ComparisonOperator, Comparisons, DatePeriod, DatePeriods, Day,
+    DynamicFilter, FilterColor, FilterCondition, Hour, ListedValues, Month, Operand, OperandText,
+    SecondComparison, ShownText, ShownTexts, Sixtieth, TopCount, TopValues, Year,
+};
+pub use sheet_filter::{FilterColumn, FilterColumns, SheetFilter};
+pub use sort_keys::{
+    CustomList, ListEntry, SortBy, SortKey, SortKeys, TableSortKey, TableSortKeys, ValueOrder,
+};
+pub use sorted_rows::{RowOrder, SortedRows};
 
-pub use crate::table::table_filter::TableFilter;
-pub use crate::table::table_filter::TableFilterColumn;
-pub use crate::table::table_filter::TableFilterColumns;
+pub use crate::table::table_filter::{TableFilter, TableFilterColumn, TableFilterColumns};
 pub use headers::HeaderText;
 
 use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::{Area, Axis, CellPos};
 use sheetwrite_base::text::name_key;
 
 use crate::address::column_id::ColumnId;
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
-use crate::edit::moved_cells::AfterMove;
-use crate::edit::moved_cells::ColumnEdit;
-use crate::edit::moved_cells::FollowsCells;
-use crate::edit::moved_cells::MovedCells;
-use crate::edit::moved_cells::TableAfter;
-use crate::edit::moved_cells::TableCells;
-use crate::edit::moved_cells::WithoutMissingSheets;
+use crate::document::ids::{ObjectId, ObjectScope};
+use crate::edit::moved_cells::{
+    AfterMove, ColumnEdit, FollowsCells, MovedCells, TableAfter, TableCells, WithoutMissingSheets,
+};
 use crate::record::short_text::ShortText;
 use crate::record::sorted_positions::are_different;
 use crate::record::text_length::is_within;

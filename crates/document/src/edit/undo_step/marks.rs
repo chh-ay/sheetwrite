@@ -4,19 +4,14 @@
 use std::rc::Rc;
 
 use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::Cut;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Area, Axis, Lines};
+use sheetwrite_base::shift::{Cut, LineShift, Shift};
 
 use crate::address::area_index::AreaIndex;
 use crate::address::sheet_area::SheetArea;
 use crate::document::ids::SheetId;
-use crate::edit::change::on_sheet;
 use crate::edit::change::row_sort::RowSort;
-use crate::edit::change::MoveChange;
+use crate::edit::change::{on_sheet, MoveChange};
 use crate::edit::undo_steps::others_cells::OthersCells;
 
 /// Marks with fewer areas than this are joined with the ones that come next, so that a step

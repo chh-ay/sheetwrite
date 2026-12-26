@@ -6,8 +6,7 @@ use super::filter::{RowSet, ScanRows, ValueKey};
 use super::model::ColumnCells;
 use super::scalar::order;
 use crate::convert::f64_from_usize;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{FormulaError, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum FoldKind {

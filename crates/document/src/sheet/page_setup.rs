@@ -1,16 +1,12 @@
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::Carried;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Area, Axis, Lines};
+use sheetwrite_base::shift::{Carried, LineShift, Shift};
 
 use crate::address::areas::Areas;
 use crate::record::text_length::is_within;
 use crate::record::{
-    checked_list, checked_text, choice, decimal_number, one_of, record, whole_number,
+    checked_list, checked_text, choice, decimal_number, one_of, record, whole_number, Fields,
+    Input, ObjectWriter, Record,
 };
-use crate::record::{Fields, Input, ObjectWriter, Record};
 
 record! {
     /// How a sheet prints. What is left out is up to the printer or the app.

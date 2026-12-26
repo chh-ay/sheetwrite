@@ -1,8 +1,5 @@
 use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Lines;
+use sheetwrite_base::place::{Area, Axis, CellPos, Lines};
 
 use crate::address::sheet_area::SheetArea;
 use crate::document::ids::SheetId;

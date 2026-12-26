@@ -8,15 +8,11 @@ use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_
 use super::super::value::{bool_from_value, compare_sorted, number_from_value, text_from_value};
 use super::super::{near_zero, EvalAt, EvalPass, Shapes};
 use super::lambda::Slot;
-use crate::formula::lookup_func;
-use crate::formula::Ast;
-use crate::formula::Func;
+use crate::formula::{lookup_func, Ast, Func};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{EvalResult, FormulaError, Value};
 use grouping::{compare_group_values, key_part, range_number, KeyPart, TOTAL_LABEL};
 
 /// This module is not a family, so the function registry does not list it.

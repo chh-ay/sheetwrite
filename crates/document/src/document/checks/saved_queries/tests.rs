@@ -1,9 +1,5 @@
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
-use crate::document::ids::SheetId;
-use crate::document::object::change::ObjectChange;
-use crate::document::object::change::ObjectChanges;
-use crate::document::object::change::ObjectKey;
+use crate::document::ids::{ObjectId, ObjectScope, SheetId};
+use crate::document::object::change::{ObjectChange, ObjectChanges, ObjectKey};
 use crate::document::object::refusal::ObjectRefusal;
 use crate::document::object_type::ObjectType;
 use crate::document::on_demand_object::OnDemandObject;

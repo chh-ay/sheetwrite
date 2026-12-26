@@ -4,14 +4,10 @@
 use std::ops::{Range, RangeInclusive};
 
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::formula::Ast;
-use crate::formula::Func;
+use crate::formula::{Ast, Func};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::value::types::CellRange;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
+use crate::value::types::{CellRange, FormulaError, FormulaResult, Value};
 
 use super::super::argument::{Argument, Reference, ReferenceCall};
 use super::super::matrix::{optional_ast, EvalMatrix};

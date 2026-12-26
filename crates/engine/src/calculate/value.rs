@@ -5,29 +5,19 @@ use std::hash::Hasher;
 use rustc_hash::FxHasher;
 use sheetwrite_base::text::compare_texts;
 
-use crate::sheet::cells::encode_num;
-use crate::sheet::cells::encode_str_id;
-use crate::sheet::cells::payload_num;
-use crate::sheet::cells::payload_str_id;
+use crate::sheet::cells::{encode_num, encode_str_id, payload_num, payload_str_id};
 use crate::sheet::SheetData;
-use crate::value::types::string_from_pool_ref;
-use crate::value::types::FormulaError;
-use crate::value::types::StringStorage;
-use crate::value::types::Value;
-use crate::value::types::KIND_BOOL;
-use crate::value::types::KIND_EMPTY;
-use crate::value::types::KIND_ERROR;
-use crate::value::types::KIND_NUMBER;
-use crate::value::types::KIND_STRING;
+use crate::value::types::{
+    string_from_pool_ref, FormulaError, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR,
+    KIND_NUMBER, KIND_STRING,
+};
 
 use super::info::error_number;
-use crate::number_text::number_format::coerced_text;
-use crate::number_text::number_format::format_number;
-use crate::number_text::number_format::format_text;
-use crate::number_text::number_format::general_text;
-use crate::number_text::number_format::significant;
+use crate::number_text::number_format::{
+    coerced_text, format_number, format_text, general_text, significant,
+};
 pub(super) use crate::number_text::text_value::read_date_time;
-pub(super) use crate::number_text::text_value::read_number;
+pub(crate) use crate::number_text::text_value::read_number;
 use sheetwrite_base::format_code::is_malformed;
 
 /// Text joins the pool.

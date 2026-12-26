@@ -5,11 +5,7 @@ use sheetwrite_base::value::CellError;
 
 use super::copies::{read_sheets, value_at, Value};
 use super::{at, cell, open, part, plain_sheet, write_sheet};
-use crate::sheet::ErrorReason;
-use crate::sheet::SpillObstacle;
-use crate::sheet::WrittenCell;
-use crate::sheet::WrittenFormula;
-use crate::sheet::WrittenValue;
+use crate::sheet::{ErrorReason, SpillObstacle, WrittenCell, WrittenFormula, WrittenValue};
 use crate::workbook::tests::kept_differently;
 
 const SPILL: WrittenValue<'_> = WrittenValue::Error(CellError::Spill);

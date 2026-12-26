@@ -1,18 +1,14 @@
 use crate::convert::excel_integer;
 use crate::formula::Func;
 use crate::sheet::row_visibility::SkippedRows;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
+use crate::value::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::almost_whole::almost_whole_places;
 use super::functions::{integer_arg, number_arg, require_arity, FuncAccumulator};
 use super::near_zero;
 use super::value::{aggregate_number, whole_number_operand};
 use crate::number_text::number_format;
-use crate::number_text::number_format::round_decimal;
-use crate::number_text::number_format::Rounding;
+use crate::number_text::number_format::{round_decimal, Rounding};
 
 pub(super) mod numerals;
 pub(super) mod trigonometry;

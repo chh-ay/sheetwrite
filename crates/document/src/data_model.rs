@@ -9,19 +9,14 @@ mod stored_table;
 
 pub use calculated_column::CalculatedColumn;
 pub use date_table::DateTable;
-pub use hierarchy::Hierarchy;
-pub use hierarchy::HierarchyLevels;
+pub use hierarchy::{Hierarchy, HierarchyLevels};
 pub use measure::Measure;
 pub use relationship::Relationship;
-pub use stored_table::ExcelTableId;
-pub use stored_table::StoredColumn;
-pub use stored_table::StoredColumnType;
-pub use stored_table::StoredColumns;
-pub use stored_table::StoredRowCount;
-pub use stored_table::StoredTable;
+pub use stored_table::{
+    ExcelTableId, StoredColumn, StoredColumnType, StoredColumns, StoredRowCount, StoredTable,
+};
 
-use crate::address::column_id::is_a_name;
-use crate::address::column_id::ColumnId;
+use crate::address::column_id::{is_a_name, ColumnId};
 use crate::cells::formula::Formula;
 use crate::document::ids::ObjectId;
 use crate::record::text_length::is_within;

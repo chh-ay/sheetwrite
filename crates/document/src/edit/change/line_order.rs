@@ -2,10 +2,8 @@
 //! can be compared. Each edit cuts them into a few stretches more, however long the
 //! sheet is.
 
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::LineMove;
-use sheetwrite_base::shift::LineShift;
+use sheetwrite_base::place::{Axis, Lines};
+use sheetwrite_base::shift::{LineMove, LineShift};
 
 /// Lines with one number after the other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

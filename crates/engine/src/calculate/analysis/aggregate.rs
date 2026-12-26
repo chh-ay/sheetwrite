@@ -1,15 +1,11 @@
 //! AGGREGATE applies a built-in aggregate after it removes error values,
 //! hidden rows, and nested SUBTOTAL or AGGREGATE results, as its options say.
 
-use crate::formula::Ast;
-use crate::formula::Func;
+use crate::formula::{Ast, Func};
 use crate::sheet::row_visibility::SkippedRows;
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::value::types::CellRange;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{CellRange, EvalResult, FormulaError, Value};
 
 use super::super::almost_whole::almost_whole;
 use super::super::argument::{Argument, Reference};

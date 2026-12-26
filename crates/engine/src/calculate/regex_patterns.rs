@@ -6,11 +6,9 @@
 use std::cell::{Cell, OnceCell};
 use std::rc::{Rc, Weak};
 
-use crate::formula::Ast;
-use crate::formula::Func;
+use crate::formula::{Ast, Func};
 use crate::regular_expression::{compile, CompileError, Program, TooManySteps};
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
+use crate::value::types::{FormulaError, FormulaResult};
 
 /// The index sweeps dead entries once it holds this many, and then whenever it doubles, so sweeping
 /// costs O(1) per installed pattern.

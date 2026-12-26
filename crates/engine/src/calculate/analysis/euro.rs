@@ -6,16 +6,12 @@ use crate::convert::excel_integer;
 use crate::formula::Ast;
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{EvalResult, FormulaError, Value};
 
 use super::super::array::ast_produces_array;
 use super::super::matrix::{optional_ast, range_from_ast};
 use super::super::{EvalAt, EvalPass, ValueArgs};
-use crate::number_text::number_format::round_decimal;
-use crate::number_text::number_format::significant;
-use crate::number_text::number_format::Rounding;
+use crate::number_text::number_format::{round_decimal, significant, Rounding};
 
 family_functions! {
     #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]

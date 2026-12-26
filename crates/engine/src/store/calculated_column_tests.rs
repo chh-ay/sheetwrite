@@ -10,8 +10,7 @@
 use super::dax_measure_tests::{
     assert_excel_values, install_pivot, measure, settled, ExcelMeasure, Fixture,
 };
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{FormulaError, Value};
 
 /// The calculated columns: `[table, name, formula]`.
 const COLUMNS: [[&str; 3]; 6] = [

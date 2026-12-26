@@ -9,15 +9,11 @@ use std::ptr;
 use std::rc::Rc;
 
 use crate::convert::usize_from_u32;
-use crate::formula::Ast;
-use crate::formula::Func;
+use crate::formula::{Ast, Func};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
+use crate::value::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::array::ArrayResult;
 use super::matrix::{range_from_ast, EvalMatrix};
@@ -601,9 +597,7 @@ pub(super) struct LetUse<'a> {
 #[cfg(test)]
 mod tests {
     use super::{let_resolvable, RESOLVE_LET_NAMES};
-    use crate::formula::parse;
-    use crate::formula::Ast;
-    use crate::formula::Func;
+    use crate::formula::{parse, Ast, Func};
     use crate::sheet::sheet_handle::SheetHandle;
     use crate::store::CellStore;
 

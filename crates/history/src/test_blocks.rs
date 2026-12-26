@@ -1,12 +1,8 @@
 //! Blocks as the engine captures them, for the tests of the comparison.
 
-use sheetwrite_document::cells::BlockParts;
-use sheetwrite_document::cells::BlockSize;
-use sheetwrite_document::cells::CellBlock;
-use sheetwrite_document::cells::CellBlockBuilder;
-use sheetwrite_document::cells::CellOffset;
-use sheetwrite_document::cells::CellSource;
-use sheetwrite_document::cells::NewFormula;
+use sheetwrite_document::cells::{
+    BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset, CellSource, NewFormula,
+};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Input {

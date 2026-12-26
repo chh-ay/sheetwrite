@@ -2,14 +2,10 @@ use crate::formula::Ast;
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::sheet::SheetData;
 use crate::store::CellStore;
-use crate::value::types::CellRange;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
-use crate::value::types::FORMULA_RECURSION_LIMIT;
-use crate::value::types::KIND_EMPTY;
-use crate::value::types::KIND_NUMBER;
+use crate::value::types::{
+    CellRange, EvalResult, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT, KIND_EMPTY,
+    KIND_NUMBER,
+};
 
 use super::super::almost_whole::almost_whole;
 use super::super::functions::{require_arity, FuncAccumulator, FuncValue};

@@ -8,8 +8,7 @@
 
 use std::fmt::Display;
 
-use sheetwrite_document::problem::Loss;
-use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_document::problem::{Loss, ProblemCode};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Handling {

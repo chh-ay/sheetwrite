@@ -1,14 +1,12 @@
-use crate::document::ids::ObjectScope;
-use crate::document::ids::SheetId;
-use crate::document::object::change::ObjectChanges;
-use crate::document::object::change::ObjectKey;
+use crate::document::ids::{ObjectScope, SheetId};
+use crate::document::object::change::{ObjectChanges, ObjectKey};
 use crate::document::object_type::ObjectType;
 use crate::document::{Document, DocumentRefusal, MovedObjects};
 use crate::edit::moved_cells::MadeBy;
 use crate::problem::Problem;
-use crate::record::OnDemandCode;
 use crate::record::{
-    from_json_with, to_json, write_list, write_string, Choice, ObjectWriter, Record, RecordError,
+    from_json_with, to_json, write_list, write_string, Choice, ObjectWriter, OnDemandCode, Record,
+    RecordError,
 };
 use crate::sheet::tabs::TabRefusal;
 

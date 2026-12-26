@@ -15,14 +15,9 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use sheetwrite_base::place::Axis;
-use sheetwrite_document::address::ColumnId;
-use sheetwrite_document::address::ColumnName;
+use sheetwrite_document::address::{ColumnId, ColumnName};
 use sheetwrite_document::document::ObjectId;
-use sheetwrite_document::query::QueryColumn;
-use sheetwrite_document::query::QueryColumns;
-use sheetwrite_document::query::QueryName;
-use sheetwrite_document::query::QuerySteps;
-use sheetwrite_document::query::SavedQuery;
+use sheetwrite_document::query::{QueryColumn, QueryColumns, QueryName, QuerySteps, SavedQuery};
 
 use super::{dependency_order, source_loss, table_without_rows, Loss};
 

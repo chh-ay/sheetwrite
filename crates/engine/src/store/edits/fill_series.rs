@@ -4,29 +4,16 @@
 //! `1, x` is followed by `2, x`, and `1, 2, x, 5` by `3, 4, x, 6`.
 
 use rustc_hash::FxHashMap;
-use sheetwrite_base::number::number_conversion::f64_from_i64;
-use sheetwrite_base::number::number_conversion::u32_from_usize;
-use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_document::cells::in_letters_of;
-use sheetwrite_document::cells::BlockCell;
-use sheetwrite_document::cells::CellOffset;
-use sheetwrite_document::cells::CountedText;
-use sheetwrite_document::cells::WORD_LISTS;
-use sheetwrite_document::edit::CellInput;
-use sheetwrite_document::edit::ChangeRefusal;
-use sheetwrite_document::edit::CopiedCells;
-use sheetwrite_document::edit::FillKind;
-use sheetwrite_document::edit::FillLists;
-use sheetwrite_document::edit::FillRule;
-use sheetwrite_document::edit::SeriesCells;
-use sheetwrite_document::style::NumberFormat;
-use sheetwrite_document::style::StyleId;
+use sheetwrite_base::number::number_conversion::{f64_from_i64, u32_from_usize, usize_from_u32};
+use sheetwrite_base::place::{Area, Axis};
+use sheetwrite_document::cells::{in_letters_of, BlockCell, CellOffset, CountedText, WORD_LISTS};
+use sheetwrite_document::edit::{
+    CellInput, ChangeRefusal, CopiedCells, FillKind, FillLists, FillRule, SeriesCells,
+};
+use sheetwrite_document::style::{NumberFormat, StyleId};
 
 use super::held_cells::cells_of;
-use crate::calculate::day_count::Date;
-use crate::calculate::day_count::MONTHS_PER_YEAR;
+use crate::calculate::day_count::{Date, MONTHS_PER_YEAR};
 use crate::store::CellStore;
 use sheetwrite_base::format_code::NumberForm;
 

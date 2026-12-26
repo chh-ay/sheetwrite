@@ -448,5 +448,4 @@ pub(crate) mod file_problems;
 #[cfg(test)]
 mod tests;
 
-pub use file_problems::FileProblems;
-pub use file_problems::Loss;
+pub use file_problems::{FileProblems, Loss};

@@ -4,12 +4,10 @@ use super::analysis;
 use super::clipped_range::ClippedRange;
 use super::matrix::argument_range;
 use super::shape::Extent;
-use crate::formula::Ast;
-use crate::formula::Func;
+use crate::formula::{Ast, Func};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::value::types::CellRange;
-use crate::value::types::FormulaResult;
+use crate::value::types::{CellRange, FormulaResult};
 
 /// What a function does with the cells at the same place in two ranges.
 #[derive(Clone, Copy, PartialEq, Eq)]

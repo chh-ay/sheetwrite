@@ -7,8 +7,7 @@ pub use limits::Limits;
 use std::fmt;
 
 use sheetwrite_document::cells::BlockError;
-use sheetwrite_document::problem::Problem;
-use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_document::problem::{Problem, ProblemCode};
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 

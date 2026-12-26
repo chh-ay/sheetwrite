@@ -7,9 +7,7 @@ use crate::calculate::analysis::lookup_pattern_matches_family;
 use crate::convert::usize_from_u32;
 use crate::host::families;
 use crate::host::families::Module;
-use crate::value::sorting::key_index;
-use crate::value::sorting::number_key;
-use crate::value::sorting::sort_u64;
+use crate::value::sorting::{key_index, number_key, sort_u64};
 use rustc_hash::FxHasher;
 use sheetwrite_base::text::push_text_key;
 

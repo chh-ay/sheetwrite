@@ -7,75 +7,37 @@ mod layout;
 mod problem;
 mod value;
 
-pub use field::ColumnOffset;
-pub use field::OneOrMorePivotItems;
-pub use field::PivotCalculation;
-pub use field::PivotField;
-pub use field::PivotFieldId;
-pub use field::PivotFieldSource;
-pub use field::PivotFields;
-pub use field::PivotFormula;
-pub use field::PivotItemChoice;
-pub use field::PivotItemName;
-pub use field::PivotItemNames;
-pub use field::PivotItems;
-pub use filter::PivotDateSpan;
-pub use filter::PivotLabel;
-pub use filter::PivotLabelFilter;
-pub use filter::PivotLabelRange;
-pub use filter::PivotNumberRange;
-pub use filter::PivotRank;
-pub use filter::PivotRankAmount;
-pub use filter::PivotRankUnit;
-pub use filter::PivotValueCondition;
-pub use filter::PivotValueFilter;
-pub use filter::WholeDate;
-pub use group::GroupedDayCount;
-pub use group::PivotDateGroups;
-pub use group::PivotDatePart;
-pub use group::PivotGroup;
-pub use group::PivotGroupWidth;
-pub use group::PivotGrouping;
-pub use group::PivotNamedGroup;
-pub use group::PivotNamedGroups;
-pub use group::PivotNumberGroups;
-pub use layout::PivotAxisPosition;
-pub use layout::PivotFieldLayout;
-pub use layout::PivotFieldSubtotals;
-pub use layout::PivotForm;
-pub use layout::PivotIndent;
-pub use layout::PivotLayout;
-pub use layout::PivotOwnText;
-pub use layout::PivotSort;
-pub use layout::PivotStyle;
-pub use layout::PivotSubtotals;
-pub use layout::PivotValueSort;
+pub use field::{
+    ColumnOffset, OneOrMorePivotItems, PivotCalculation, PivotField, PivotFieldId,
+    PivotFieldSource, PivotFields, PivotFormula, PivotItemChoice, PivotItemName, PivotItemNames,
+    PivotItems,
+};
+pub use filter::{
+    PivotDateSpan, PivotLabel, PivotLabelFilter, PivotLabelRange, PivotNumberRange, PivotRank,
+    PivotRankAmount, PivotRankUnit, PivotValueCondition, PivotValueFilter, WholeDate,
+};
+pub use group::{
+    GroupedDayCount, PivotDateGroups, PivotDatePart, PivotGroup, PivotGroupWidth, PivotGrouping,
+    PivotNamedGroup, PivotNamedGroups, PivotNumberGroups,
+};
+pub use layout::{
+    PivotAxisPosition, PivotFieldLayout, PivotFieldSubtotals, PivotForm, PivotIndent, PivotLayout,
+    PivotOwnText, PivotSort, PivotStyle, PivotSubtotals, PivotValueSort,
+};
 pub use problem::PivotProblem;
-pub use value::ComparedPivotItem;
-pub use value::PivotAggregation;
-pub use value::PivotBaseItem;
-pub use value::PivotComparison;
-pub use value::PivotFieldSummary;
-pub use value::PivotShownAs;
-pub use value::PivotValue;
-pub use value::PivotValueIndex;
-pub use value::PivotValueSource;
-pub use value::PivotValues;
+pub use value::{
+    ComparedPivotItem, PivotAggregation, PivotBaseItem, PivotComparison, PivotFieldSummary,
+    PivotShownAs, PivotValue, PivotValueIndex, PivotValueSource, PivotValues,
+};
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
+use sheetwrite_base::place::{Area, CellPos, Col};
 
 use crate::address::column_id::is_a_name;
 use crate::address::sheet_area::SheetArea;
 use crate::cells::sheet_cell::SheetCell;
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
+use crate::document::ids::{ObjectId, ObjectScope};
 use crate::edit::chosen::Chosen;
-use crate::edit::moved_cells::AfterMove;
-use crate::edit::moved_cells::FollowsCells;
-use crate::edit::moved_cells::MovedCells;
-use crate::edit::moved_cells::WithoutMissingSheets;
+use crate::edit::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::{checked_list, checked_text, one_of, record};
 use crate::sheet::tabs::Tabs;
 
@@ -238,10 +200,7 @@ pub(crate) mod slicer;
 #[cfg(test)]
 mod tests;
 
-pub use slicer::ItemsWithoutData;
-pub use slicer::Slicer;
-pub use slicer::SlicerColumnCount;
-pub use slicer::SlicerConnection;
-pub use slicer::SlicerConnections;
-pub use slicer::Timeline;
-pub use slicer::TimelineLevel;
+pub use slicer::{
+    ItemsWithoutData, Slicer, SlicerColumnCount, SlicerConnection, SlicerConnections, Timeline,
+    TimelineLevel,
+};

@@ -1,8 +1,6 @@
 use super::{convert, convert_typed, is_identifier, ColumnType, Convert, FieldValue};
-use crate::calculate::text_entry::tests::german;
-use crate::calculate::text_entry::tests::us;
-use crate::calculate::text_entry::Entry;
-use crate::calculate::text_entry::EntryFormat;
+use crate::calculate::text_entry::tests::{german, us};
+use crate::calculate::text_entry::{Entry, EntryFormat};
 use crate::value::types::FormulaError;
 
 fn number(value: f64, format: EntryFormat) -> FieldValue {

@@ -1,8 +1,5 @@
 use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{Area, Axis, CellPos, Row};
 
 /// Entry `i` is the old position of the row that ends at position `i`.
 #[derive(Clone, Debug, PartialEq, Eq)]

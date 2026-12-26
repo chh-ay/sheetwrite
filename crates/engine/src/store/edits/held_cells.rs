@@ -1,29 +1,18 @@
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::{Area, CellPos};
 use sheetwrite_base::value::CellError;
 use sheetwrite_document::address::SheetArea;
-use sheetwrite_document::cells::BlockCell;
-use sheetwrite_document::cells::CellBlock;
-use sheetwrite_document::cells::CellOffset;
-use sheetwrite_document::cells::Link;
-use sheetwrite_document::document::DocumentObject;
-use sheetwrite_document::document::ObjectType;
-use sheetwrite_document::document::SheetId;
+use sheetwrite_document::cells::{BlockCell, CellBlock, CellOffset, Link};
+use sheetwrite_document::document::{DocumentObject, ObjectType, SheetId};
 
 use super::room::corners;
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::sheet::cells::payload_num;
-use crate::sheet::cells::payload_str_id;
+use crate::sheet::cells::{payload_num, payload_str_id};
 use crate::sheet::SheetData;
 use crate::store::edits::cell_area::area_between;
 use crate::store::CellStore;
-use crate::value::types::string_from_pool_ref;
-use crate::value::types::KIND_BOOL;
-use crate::value::types::KIND_EMPTY;
-use crate::value::types::KIND_ERROR;
-use crate::value::types::KIND_FORMULA;
-use crate::value::types::KIND_NUMBER;
-use crate::value::types::KIND_STRING;
+use crate::value::types::{
+    string_from_pool_ref, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
+};
 
 pub(super) type Place = (u32, u32);
 

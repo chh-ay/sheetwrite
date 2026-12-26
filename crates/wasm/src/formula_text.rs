@@ -1,9 +1,6 @@
 //! Formulas as text: checking, colouring, rewriting and converting them for Excel files.
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{Area, CellPos, Col, Row};
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;

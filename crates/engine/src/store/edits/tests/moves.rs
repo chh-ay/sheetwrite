@@ -1,16 +1,9 @@
 //! Cells that get other places, on a real store.
 
 use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_document::document::DocumentChanges;
-use sheetwrite_document::document::DocumentObject;
-use sheetwrite_document::document::ObjectType;
-use sheetwrite_document::document::SheetId;
-use sheetwrite_document::edit::Change;
-use sheetwrite_document::edit::EditResult;
-use sheetwrite_document::edit::EditStatus;
+use sheetwrite_base::place::{Area, Axis, CellPos};
+use sheetwrite_document::document::{DocumentChanges, DocumentObject, ObjectType, SheetId};
+use sheetwrite_document::edit::{Change, EditResult, EditStatus};
 use sheetwrite_document::problem::ProblemCode;
 use sheetwrite_document::record::from_json;
 use sheetwrite_document::sheet::SettingsChange;

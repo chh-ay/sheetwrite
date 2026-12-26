@@ -1,7 +1,6 @@
 //! What a copy of cells does with the objects on them, as recorded in Excel.
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::{Area, Axis};
 
 use crate::document::ids::ObjectScope;
 use crate::document::object::DocumentObject;

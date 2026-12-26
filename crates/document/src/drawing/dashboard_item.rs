@@ -2,8 +2,7 @@
 
 use crate::data_model::ModelColumn;
 use crate::document::ids::ObjectId;
-use crate::edit::moved_cells::FollowsCells;
-use crate::edit::moved_cells::WithoutMissingSheets;
+use crate::edit::moved_cells::{FollowsCells, WithoutMissingSheets};
 use crate::pivot::slicer::ItemsWithoutData;
 use crate::pivot::PivotItemChoice;
 use crate::record::short_text::ShortText;

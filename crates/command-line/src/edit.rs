@@ -5,14 +5,8 @@ use std::path::Path;
 use serde::Serialize;
 use sheetwrite_base::place::CellPos;
 use sheetwrite_document::cells::BlockCell;
-use sheetwrite_document::edit::apply_edits;
-use sheetwrite_document::edit::edits_from_json;
-use sheetwrite_document::edit::Edit;
-use sheetwrite_document::edit::EditOptions;
-use sheetwrite_document::edit::EditStatus;
-use sheetwrite_document::problem::Problem;
-use sheetwrite_document::problem::ProblemCode;
-use sheetwrite_document::problem::ProblemSeverity;
+use sheetwrite_document::edit::{apply_edits, edits_from_json, Edit, EditOptions, EditStatus};
+use sheetwrite_document::problem::{Problem, ProblemCode, ProblemSeverity};
 
 use crate::arguments::EditArguments;
 use crate::calculation::{Calculation, Spill};

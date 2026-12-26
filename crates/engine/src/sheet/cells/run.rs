@@ -5,8 +5,7 @@ use std::ops::Range;
 
 use super::paged::{all_bits, bit, DirtyView};
 use super::{dense_resolved, dense_source, CellStorage, RawCells, StyledCell, CALCULATED};
-use crate::sheet::derived::decode_cell;
-use crate::sheet::derived::ABSENT_TAG;
+use crate::sheet::derived::{decode_cell, ABSENT_TAG};
 use crate::value::types::KIND_EMPTY;
 
 /// A borrowed column segment bounded by its source page or column, and for

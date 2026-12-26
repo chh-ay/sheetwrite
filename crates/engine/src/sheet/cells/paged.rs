@@ -17,17 +17,11 @@
 use super::{DirtyRowWrite, SourceCell, MAX_PAGE_CHUNK_ROWS};
 use crate::calculate::graph::DirtyRect;
 use crate::convert::u32_from_usize;
-use crate::sheet::derived::decode_cell;
-use crate::sheet::derived::encode_cell;
-use crate::sheet::derived::ABSENT_TAG;
-use crate::sheet::slab_id::allocate;
-use crate::sheet::slab_id::sort_dedup;
-use crate::sheet::slab_id::SlabId;
-use crate::value::types::CellKey;
-use crate::value::types::KIND_EMPTY;
+use crate::sheet::derived::{decode_cell, encode_cell, ABSENT_TAG};
+use crate::sheet::slab_id::{allocate, sort_dedup, SlabId};
+use crate::value::types::{CellKey, KIND_EMPTY};
 use directory::Directory;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{Col, Row};
 use std::cell::Cell;
 
 mod columns;
@@ -1893,10 +1887,7 @@ mod tests {
     };
     use crate::tests::support::xorshift as next_random;
     use crate::transfer::{Reader, Writer};
-    use crate::value::types::KIND_EMPTY;
-    use crate::value::types::KIND_FORMULA;
-    use crate::value::types::KIND_NUMBER;
-    use crate::value::types::KIND_STRING;
+    use crate::value::types::{KIND_EMPTY, KIND_FORMULA, KIND_NUMBER, KIND_STRING};
 
     const ROWS: usize = 4;
     const TRANSFER_TAG: u32 = 1;

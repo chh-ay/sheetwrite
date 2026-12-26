@@ -12,10 +12,7 @@ use crate::convert::{flush_subnormal, u32_from_usize};
 use crate::formula::Ast;
 use crate::sheet::cells::RawCells;
 use crate::store::CellStore;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
-use crate::value::types::KIND_NUMBER;
+use crate::value::types::{EvalResult, FormulaError, Value, KIND_NUMBER};
 
 impl CellStore {
     /// `SUMPRODUCT` of `arguments` when each is a range or an array, or `None`

@@ -9,11 +9,7 @@ pub(crate) use formulas::{LoadedFormula, SavedResult};
 pub(crate) use placed_cells::PlacedCells;
 
 use crate::convert::u32_from_usize;
-use crate::sheet::cells::encode_str_id;
-use crate::sheet::cells::CellStorage;
-use crate::sheet::cells::DirtyRowWrite;
-use crate::sheet::cells::StyledCell;
-use crate::sheet::cells::MAX_DENSE_CELLS;
+use crate::sheet::cells::{encode_str_id, CellStorage, DirtyRowWrite, StyledCell, MAX_DENSE_CELLS};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::value::types::StringStorage;
 

@@ -4,26 +4,19 @@
 
 use std::iter::repeat;
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::{Area, CellPos};
 
 use crate::cells::block_area::cells_of;
 use crate::cells::formula::Formula;
 use crate::cells::scalar_value::ScalarValue;
 use crate::document::ids::SheetId;
 use crate::edit::edits::cell_input::CellInput;
-use crate::edit::edits::workbook::EditedWorkbook;
-use crate::edit::edits::workbook::RuleAnswer;
-use crate::edit::edits::workbook::RuleValue;
-use crate::edit::edits::workbook::TriedCell;
+use crate::edit::edits::workbook::{EditedWorkbook, RuleAnswer, RuleValue, TriedCell};
 use crate::record::write_number;
-use crate::rule::comparison::RuleComparison;
-use crate::rule::comparison::RuleOperand;
-use crate::rule::validation_rule::CheckboxCondition;
-use crate::rule::validation_rule::ComparedCondition;
-use crate::rule::validation_rule::ListItems;
-use crate::rule::validation_rule::ValidationCondition;
-use crate::rule::validation_rule::ValidationRule;
+use crate::rule::comparison::{RuleComparison, RuleOperand};
+use crate::rule::validation_rule::{
+    CheckboxCondition, ComparedCondition, ListItems, ValidationCondition, ValidationRule,
+};
 
 /// So many cells are asked about at once. A rule can cover a whole sheet, and
 /// then all its cells together would need too much memory.

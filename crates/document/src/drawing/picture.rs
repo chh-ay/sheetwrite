@@ -1,12 +1,8 @@
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
+use crate::document::ids::{ObjectId, ObjectScope};
 use crate::drawing::anchor::Anchor;
 use crate::drawing::images::ImageId;
 use crate::drawing::layer::Layer;
-use crate::edit::moved_cells::AfterMove;
-use crate::edit::moved_cells::FollowsCells;
-use crate::edit::moved_cells::MovedCells;
-use crate::edit::moved_cells::WithoutMissingSheets;
+use crate::edit::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::short_text::ShortText;
 use crate::record::text_length::is_within;
 use crate::record::{checked_text, record};

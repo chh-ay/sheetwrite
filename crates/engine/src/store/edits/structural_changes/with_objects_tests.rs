@@ -1,22 +1,11 @@
 //! Moves of cells together with the tables, merges and notes on them.
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::Cut;
-use sheetwrite_base::shift::LineMove;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::Shift;
-use sheetwrite_document::document::ObjectChange;
-use sheetwrite_document::document::ObjectChanges;
-use sheetwrite_document::document::ObjectId;
-use sheetwrite_document::document::ObjectKey;
-use sheetwrite_document::document::ObjectScope;
-use sheetwrite_document::document::ObjectType;
-use sheetwrite_document::document::SheetId;
-use sheetwrite_document::edit::Change;
-use sheetwrite_document::edit::MadeBy;
-use sheetwrite_document::edit::MoveChange;
+use sheetwrite_base::place::{Area, Axis, Lines};
+use sheetwrite_base::shift::{Cut, LineMove, LineShift, Shift};
+use sheetwrite_document::document::{
+    ObjectChange, ObjectChanges, ObjectId, ObjectKey, ObjectScope, ObjectType, SheetId,
+};
+use sheetwrite_document::edit::{Change, MadeBy, MoveChange};
 use sheetwrite_document::record::from_json;
 
 use super::tests::{everything, shift_on};

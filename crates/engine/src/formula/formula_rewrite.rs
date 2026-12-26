@@ -7,43 +7,18 @@
 //! in the store (whole columns and rows, the `XFD1048576` sheet edge, `#REF!`
 //! for a reference that leaves the sheet).
 
-use crate::formula::area;
-use crate::formula::lex_token;
-use crate::formula::parse_a1;
-use crate::formula::read_brackets;
-use crate::formula::same_name;
-use crate::formula::sheet_name_key;
-use crate::formula::sheet_name_needs_quotes;
-use crate::formula::translate_relative_refs;
-use crate::formula::write_ast;
-use crate::formula::write_ast_with_names;
-use crate::formula::write_sheet_name;
-use crate::formula::write_table_ref;
-use crate::formula::AreaEnd;
-use crate::formula::AreaRef;
-use crate::formula::Ast;
-use crate::formula::CellRef;
-use crate::formula::Func;
-use crate::formula::NodeVisit;
-use crate::formula::TableSpelling;
-use crate::formula::Tok;
-use crate::formula::WrittenNames;
-use crate::formula::LAMBDA_CALL;
+use crate::formula::{
+    area, lex_token, parse_a1, read_brackets, same_name, sheet_name_key, sheet_name_needs_quotes,
+    translate_relative_refs, write_ast, write_ast_with_names, write_sheet_name, write_table_ref,
+    AreaEnd, AreaRef, Ast, CellRef, Func, NodeVisit, TableSpelling, Tok, WrittenNames, LAMBDA_CALL,
+};
 use crate::sheet::sheet_handle::SheetHandle;
-use crate::store::edits::cell_area::area_at;
-use crate::store::edits::cell_area::area_between;
-use crate::store::edits::cell_move::shifted_cells;
-use crate::store::edits::cell_move::CellMove;
-use crate::store::edits::cell_move::Fate;
+use crate::store::edits::cell_area::{area_at, area_between};
+use crate::store::edits::cell_move::{shifted_cells, CellMove, Fate};
 use crate::store::names::NameTable;
 use crate::value::types::FormulaError;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::Carried;
-use sheetwrite_base::shift::Cut;
-use sheetwrite_base::shift::LineMove;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Axis, Lines};
+use sheetwrite_base::shift::{Carried, Cut, LineMove, LineShift, Shift};
 
 #[must_use]
 pub fn translate_formula(source: &str, row_delta: i32, col_delta: i32) -> String {

@@ -8,8 +8,7 @@ use rustc_hash::FxHasher;
 use sheetwrite_base::number::NumberKey;
 use sheetwrite_base::text::push_text_key;
 
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{FormulaError, Value};
 
 use super::super::value::compare_values;
 

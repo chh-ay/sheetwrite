@@ -10,23 +10,15 @@ mod numbers;
 mod positions;
 mod shapes;
 
-pub(crate) use choice::choice;
-pub(crate) use choice::Choice;
-pub(crate) use numbers::decimal_number;
-pub(crate) use numbers::whole_number;
-pub(crate) use numbers::write_number;
-pub(crate) use numbers::write_whole_number;
-pub(crate) use shapes::checked_list;
-pub(crate) use shapes::checked_text;
-pub(crate) use shapes::one_of;
+pub(crate) use choice::{choice, Choice};
+pub(crate) use numbers::{decimal_number, whole_number, write_number, write_whole_number};
+pub(crate) use shapes::{checked_list, checked_text, one_of};
 
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::fmt;
 
-use sheetwrite_base::json::JsonError;
-use sheetwrite_base::json::JsonKind;
-use sheetwrite_base::json::JsonReader;
+use sheetwrite_base::json::{JsonError, JsonKind, JsonReader};
 
 use crate::address::AddressError;
 
@@ -764,6 +756,5 @@ mod tests;
 pub(crate) mod text_length;
 
 pub use finite_number::FiniteNumber;
-pub use short_text::KeptText;
-pub use short_text::ShortText;
+pub use short_text::{KeptText, ShortText};
 pub use text_length::is_within;

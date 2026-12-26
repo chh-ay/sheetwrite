@@ -2,10 +2,8 @@ use std::cell::Cell;
 
 use super::{FormulaCell, NameEntry};
 use crate::calculate::place::read_shifted;
-use crate::formula::translate_name_refs;
-use crate::formula::Ast;
-use crate::value::types::CellRange;
-use crate::value::types::FormulaError;
+use crate::formula::{translate_name_refs, Ast};
+use crate::value::types::{CellRange, FormulaError};
 
 pub(super) enum NameView<'a> {
     /// No definition for the formula's sheet: `#NAME?`.

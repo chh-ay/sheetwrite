@@ -1,10 +1,8 @@
 use rustc_hash::FxHashMap;
 use sheetwrite_base::number::number_conversion::usize_from_u32;
 
-use crate::cells::cell_block::BlockSize;
-use crate::cells::cell_block::CellOffset;
-use crate::edit::edits::cell_input::size_of_rows;
-use crate::edit::edits::cell_input::CellInputs;
+use crate::cells::cell_block::{BlockSize, CellOffset};
+use crate::edit::edits::cell_input::{size_of_rows, CellInputs};
 use crate::record::{Fields, Input, Record};
 use crate::style::{Style, CELL_FORMATS_MAX};
 

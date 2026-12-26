@@ -1,17 +1,10 @@
 use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::shift::Carried;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::PartShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Area, Axis, Col};
+use sheetwrite_base::shift::{Carried, LineShift, PartShift, Shift};
 
 use crate::record::{checked_list, record, Fields, Input, ObjectWriter, Record};
 use crate::table::filter_condition::FilterCondition;
-use crate::table::sort_keys::column_after_shift;
-use crate::table::sort_keys::insert_by_column;
-use crate::table::sort_keys::SortKeys;
+use crate::table::sort_keys::{column_after_shift, insert_by_column, SortKeys};
 
 /// Buttons on the first row of an area, and the rows below it that they hide or
 /// order.

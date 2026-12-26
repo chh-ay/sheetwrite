@@ -7,59 +7,31 @@ mod workbook_cells;
 use std::io::Write;
 
 use rustc_hash::FxHashMap;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{Area, CellPos, Col, Row};
 use sheetwrite_base::value::CellError;
-use sheetwrite_document::problem::FileProblems;
-use sheetwrite_document::problem::Loss;
-use sheetwrite_document::problem::ProblemCode;
-use sheetwrite_xlsx::sheet::ErrorReason;
-use sheetwrite_xlsx::sheet::SpillObstacle;
-use sheetwrite_xlsx::sheet::WrittenFormula;
+use sheetwrite_document::problem::{FileProblems, Loss, ProblemCode};
+use sheetwrite_xlsx::sheet::{ErrorReason, SpillObstacle, WrittenFormula};
 
 pub use self::workbook_cells::WorkbookCells;
-pub use sheetwrite_xlsx::error::Error;
-pub use sheetwrite_xlsx::error::ErrorKind;
-pub use sheetwrite_xlsx::error::Excess;
-pub use sheetwrite_xlsx::error::Limits;
+pub use sheetwrite_xlsx::error::{Error, ErrorKind, Excess, Limits};
 pub use sheetwrite_xlsx::formats::NewFormats;
-pub use sheetwrite_xlsx::sheet::RowHeight;
-pub use sheetwrite_xlsx::sheet::RowSettings;
-pub use sheetwrite_xlsx::sheet::WrittenCell;
-pub use sheetwrite_xlsx::sheet::WrittenValue;
-pub use sheetwrite_xlsx::workbook::ExtraPart;
-pub use sheetwrite_xlsx::workbook::NewRelationship;
-pub use sheetwrite_xlsx::workbook::NewSheet;
-pub use sheetwrite_xlsx::workbook::NewWorkbook;
-pub use sheetwrite_xlsx::workbook::SheetPieces;
-pub use sheetwrite_xlsx::workbook::SheetWriter;
-pub use sheetwrite_xlsx::workbook::Visibility;
-pub use sheetwrite_xlsx::workbook::WorkbookPieces;
-pub use sheetwrite_xlsx::workbook::WorkbookWriter;
-pub use sheetwrite_xlsx::DeflatedBytes;
-pub use sheetwrite_xlsx::Relationship;
-pub use sheetwrite_xlsx::Target;
+pub use sheetwrite_xlsx::sheet::{RowHeight, RowSettings, WrittenCell, WrittenValue};
+pub use sheetwrite_xlsx::workbook::{
+    ExtraPart, NewRelationship, NewSheet, NewWorkbook, SheetPieces, SheetWriter, Visibility,
+    WorkbookPieces, WorkbookWriter,
+};
+pub use sheetwrite_xlsx::{DeflatedBytes, Relationship, Target};
 
 use self::taken_cells::{Blocked, Content, Spilling, TakenCell, TakenCells};
 use self::workbook_cells::WorkbookFacts;
 use super::more_formulas;
-use crate::formula::excel_spelling::reads_live_data;
-use crate::formula::excel_spelling::FormulaPlace;
+use crate::formula::excel_spelling::{reads_live_data, FormulaPlace};
 use crate::formula_help::check_formula_syntax;
-use crate::sheet::cells::payload_num;
-use crate::sheet::cells::payload_str_id;
-use crate::sheet::cells::StyledCell;
+use crate::sheet::cells::{payload_num, payload_str_id, StyledCell};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::sheet::spill::SpillRange;
 use crate::store::CellStore;
-use crate::value::types::CellKey;
-use crate::value::types::FormulaError;
-use crate::value::types::KIND_BOOL;
-use crate::value::types::KIND_ERROR;
-use crate::value::types::KIND_NUMBER;
-use crate::value::types::KIND_STRING;
+use crate::value::types::{CellKey, FormulaError, KIND_BOOL, KIND_ERROR, KIND_NUMBER, KIND_STRING};
 
 /// A column and one of the store's styles in it.
 pub type ColumnStyle = (u32, u32);

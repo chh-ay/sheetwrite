@@ -5,12 +5,9 @@ use sheetwrite_document::style::Style;
 
 use crate::package::relationships::{Relationship, Target};
 use crate::sheet::WrittenValue;
-use crate::workbook::ExtraPart;
-use crate::workbook::NewRelationship;
-use crate::workbook::NewSheet;
-use crate::workbook::NewWorkbook;
-use crate::workbook::SheetPieces;
-use crate::workbook::WorkbookPieces;
+use crate::workbook::{
+    ExtraPart, NewRelationship, NewSheet, NewWorkbook, SheetPieces, WorkbookPieces,
+};
 use crate::DeflatedBytes;
 
 const DRAWING: &str = "xl/drawings/drawing1.xml";

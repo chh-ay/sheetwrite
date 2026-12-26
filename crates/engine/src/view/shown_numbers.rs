@@ -7,18 +7,12 @@ use std::borrow::Cow;
 use sheetwrite_base::value::CellError;
 use sheetwrite_document::edit::CellInput;
 
-use crate::calculate::text_entry::percent_fraction;
-use crate::calculate::text_entry::Conventions;
-use crate::calculate::text_entry::Entry;
-use crate::calculate::text_entry::EntryFormat;
-use crate::calculate::text_entry::TypedInput;
+use crate::calculate::text_entry::{percent_fraction, Conventions, Entry, EntryFormat, TypedInput};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::files::csv::{convert, convert_typed, ColumnType, Convert, FieldValue};
 use crate::host::clock::ChosenClock;
-use crate::number_text::number_format::format_text;
-use crate::number_text::number_format::section_color;
-use crate::number_text::number_locale::NumberLocale;
-use crate::number_text::number_locale::NumberLocales;
+use crate::number_text::number_format::{format_text, section_color};
+use crate::number_text::number_locale::{NumberLocale, NumberLocales};
 use sheetwrite_base::format_code::NumberForm;
 
 /// What a typed text is, as `read_entries` numbers it.

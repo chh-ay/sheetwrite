@@ -1,7 +1,4 @@
-use crate::place::area::Area;
-use crate::place::area::CellPos;
-use crate::place::area::Col;
-use crate::place::area::Row;
+use crate::place::area::{Area, CellPos, Col, Row};
 
 fn cell(row: u32, column: u32) -> CellPos {
     CellPos {

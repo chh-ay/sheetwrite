@@ -1,14 +1,12 @@
 //! Same-build instance migration; never exposed as the document persistence format.
 
 use super::*;
-use sheetwrite_document::record::from_json;
-use sheetwrite_document::record::to_json;
+use sheetwrite_document::record::{from_json, to_json};
 use sheetwrite_document::style::style_problem;
 
 use crate::formula::NamedRangeRef;
 use crate::transfer::{Reader, TransferResult, TransferSource, Writer};
-use crate::value::types::CellRange;
-use crate::value::types::ReadSet;
+use crate::value::types::{CellRange, ReadSet};
 
 const STORE_TAG: u32 = 0x3352_4d53;
 

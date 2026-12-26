@@ -9,8 +9,7 @@ use std::borrow::Cow;
 use rustc_hash::FxHashMap;
 
 use super::number_format::{cell_number_text, general_in_places, significant};
-use crate::calculate::text_entry::Conventions;
-use crate::calculate::text_entry::DateOrder;
+use crate::calculate::text_entry::{Conventions, DateOrder};
 use sheetwrite_base::format_code::NumberForm;
 
 const MONTHS: usize = 12;
@@ -32,7 +31,7 @@ pub(crate) enum Names<const COUNT: usize> {
 }
 
 impl<const COUNT: usize> Names<COUNT> {
-    pub(super) fn get(&self, index: usize) -> &str {
+    pub(crate) fn get(&self, index: usize) -> &str {
         match self {
             Self::Known(names) => names[index],
             Self::Passed(names) => &names[index],
@@ -318,7 +317,7 @@ const SYSTEM_LONG_TIME: u32 = 0xF400;
 
 /// The locale that a cell or TEXT shows its value in.
 #[derive(Clone, Copy)]
-pub(super) struct Shown<'a>(&'a NumberLocale);
+pub(crate) struct Shown<'a>(&'a NumberLocale);
 
 impl Default for Shown<'_> {
     fn default() -> Self {
@@ -327,7 +326,7 @@ impl Default for Shown<'_> {
 }
 
 impl<'a> Shown<'a> {
-    pub(super) fn decimal(self) -> &'a str {
+    pub(crate) fn decimal(self) -> &'a str {
         &self.0.decimal
     }
 
@@ -335,7 +334,7 @@ impl<'a> Shown<'a> {
         &self.0.group
     }
 
-    pub(super) fn date_separator(self) -> &'a str {
+    pub(crate) fn date_separator(self) -> &'a str {
         &self.0.date_separator
     }
 
@@ -351,7 +350,7 @@ impl<'a> Shown<'a> {
 
     /// Returns the locale that the `[$-407]` tag names when Excel's words for it are known, else the
     /// cell's. The separators stay the cell's (Excel 16.0).
-    pub(super) fn names_for(self, section: &str) -> &'a NumberLocale {
+    pub(crate) fn names_for(self, section: &str) -> &'a NumberLocale {
         /// Higher digits pick a calendar.
         const LCID_MASK: u32 = 0xFFFF;
         /// `[$-7]` names German without a region (Excel 16.0).

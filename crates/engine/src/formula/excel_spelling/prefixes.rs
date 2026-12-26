@@ -2,9 +2,7 @@
 //! `_xlws.` before a future function, `_xlpm.` before a LET or LAMBDA name,
 //! and `_xleta.` before a function passed by its name.
 
-use crate::formula::lookup_func;
-use crate::formula::parse_a1;
-use crate::formula::Tok;
+use crate::formula::{lookup_func, parse_a1, Tok};
 use crate::formula_help::Spanned;
 
 // MS-XLSX §2.2.3 and §2.2.2 extend ISO/IEC 29500-1 §18.17.2.4:

@@ -1,34 +1,18 @@
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::place::Row;
-use sheetwrite_base::shift::Cut;
-use sheetwrite_base::shift::LineMove;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::PartShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Area, Axis, CellPos, Col, Lines, Row};
+use sheetwrite_base::shift::{Cut, LineMove, LineShift, PartShift, Shift};
 
 use super::{Document, DocumentChanges, DocumentRefusal};
 use crate::address::areas::Areas;
 use crate::address::sheet_area::SheetArea;
 use crate::cells::formula::a1_text::A1Text;
-use crate::cells::link::Link;
-use crate::cells::link::LinkTarget;
-use crate::cells::merge::Merge;
-use crate::cells::merge::MergeArea;
-use crate::cells::note::Note;
-use crate::cells::note::NoteText;
+use crate::cells::link::{Link, LinkTarget};
+use crate::cells::merge::{Merge, MergeArea};
+use crate::cells::note::{Note, NoteText};
 use crate::cells::sheet_cell::SheetCell;
 use crate::document::checks;
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
-use crate::document::ids::SheetId;
+use crate::document::ids::{ObjectId, ObjectScope, SheetId};
 use crate::document::json_answers::move_answer;
-use crate::document::object::change::ObjectChange;
-use crate::document::object::change::ObjectChanges;
-use crate::document::object::change::ObjectKey;
+use crate::document::object::change::{ObjectChange, ObjectChanges, ObjectKey};
 use crate::document::object::refusal::ObjectRefusal;
 use crate::document::object::DocumentObject;
 use crate::document::object_type::ObjectType;
@@ -37,8 +21,7 @@ use crate::edit::moved_cells::MovedCells;
 use crate::record::short_text::KeptText;
 use crate::record::{from_json, to_json};
 use crate::sheet::protected_range::ProtectedRange;
-use crate::table::sorted_rows::RowOrder;
-use crate::table::sorted_rows::SortedRows;
+use crate::table::sorted_rows::{RowOrder, SortedRows};
 
 impl Document {
     /// For tests that change objects only. `None` when the change was made.

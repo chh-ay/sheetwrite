@@ -12,8 +12,7 @@
 //! it keeps them, and the edit then brings the mark that makes this so for all.
 
 use super::*;
-use crate::calculate::formula_slots::FormulaBits;
-use crate::calculate::formula_slots::FormulaMap;
+use crate::calculate::formula_slots::{FormulaBits, FormulaMap};
 use crate::value::types::CellKey;
 
 /// What decided, before the pass changed it, which spill holds a cell.

@@ -8,15 +8,8 @@ mod odd;
 use super::super::functions::{ensure, require_arity, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::arguments::{bool_arg, number_arg};
-use crate::calculate::day_count::actual_days;
-use crate::calculate::day_count::days_360_us;
-use crate::calculate::day_count::Basis;
-use crate::calculate::day_count::Date;
-use crate::calculate::day_count::MONTHS_PER_YEAR;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
+use crate::calculate::day_count::{actual_days, days_360_us, Basis, Date, MONTHS_PER_YEAR};
+use crate::value::types::{EvalResult, FormulaError, FormulaResult, Value};
 use coupons::{period_months, Coupons};
 
 family_functions! {

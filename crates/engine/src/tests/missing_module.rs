@@ -4,9 +4,7 @@
 
 use super::*;
 use crate::host::families::Module;
-use crate::host::request_code_of;
-use crate::host::set_resident_families;
-use crate::host::take_pending_families;
+use crate::host::{request_code_of, set_resident_families, take_pending_families};
 
 const WAITING: &str = "#GETTING_DATA";
 

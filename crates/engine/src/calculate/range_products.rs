@@ -13,18 +13,13 @@ use super::value::aggregate_number;
 use super::EvalPass;
 
 use crate::formula::Ast;
-use crate::sheet::cells::payload_num;
-use crate::sheet::cells::payload_str_id;
+use crate::sheet::cells::{payload_num, payload_str_id};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::value::types::string_from_pool_ref;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::StringStorage;
-use crate::value::types::Value;
-use crate::value::types::KIND_EMPTY;
-use crate::value::types::KIND_NUMBER;
-use crate::value::types::KIND_STRING;
+use crate::value::types::{
+    string_from_pool_ref, EvalResult, FormulaError, StringStorage, Value, KIND_EMPTY, KIND_NUMBER,
+    KIND_STRING,
+};
 
 #[cfg(test)]
 thread_local! {
@@ -255,8 +250,7 @@ fn number_columns_total(ranges: &[LiteralColumns<'_>], rows: usize) -> Option<f6
 mod tests {
     use super::KERNEL_RESULTS;
 
-    use crate::calculate::range_reader::CellResult;
-    use crate::calculate::range_reader::LITERAL_COLUMNS_OFF;
+    use crate::calculate::range_reader::{CellResult, LITERAL_COLUMNS_OFF};
     use crate::store::CellStore;
 
     const ROWS: usize = 40;

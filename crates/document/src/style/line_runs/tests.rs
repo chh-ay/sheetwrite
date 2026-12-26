@@ -1,19 +1,13 @@
 use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::LineMove;
-use sheetwrite_base::shift::LineShift;
+use sheetwrite_base::place::{Axis, Lines};
+use sheetwrite_base::shift::{LineMove, LineShift};
 
 use super::{LineRuns, LineSettings, LineValue};
 use crate::record::{from_json, to_json};
-use crate::style::line_settings::ColumnSettings;
-use crate::style::line_settings::GroupDepth;
-use crate::style::line_settings::HeightInPoints;
-use crate::style::line_settings::HeightSource;
-use crate::style::line_settings::RowHeight;
-use crate::style::line_settings::RowPatch;
-use crate::style::line_settings::RowSettings;
-use crate::style::line_settings::WidthInDigits;
+use crate::style::line_settings::{
+    ColumnSettings, GroupDepth, HeightInPoints, HeightSource, RowHeight, RowPatch, RowSettings,
+    WidthInDigits,
+};
 
 const LAST_COLUMN: u32 = Axis::Column.length() - 1;
 

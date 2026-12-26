@@ -1,9 +1,6 @@
 //! Which section of a format code shows a number.
 
-use sheetwrite_base::format_code::code_bytes;
-use sheetwrite_base::format_code::sections;
-use sheetwrite_base::format_code::starts_with_general;
-use sheetwrite_base::format_code::MAX_SECTIONS;
+use sheetwrite_base::format_code::{code_bytes, sections, starts_with_general, MAX_SECTIONS};
 
 use super::has_text_placeholder;
 

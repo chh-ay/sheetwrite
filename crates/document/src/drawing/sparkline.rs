@@ -1,20 +1,12 @@
 use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{Area, Axis, CellPos, Col, Lines, Row};
 
 use crate::address::cell_reference::CellReference;
 use crate::address::sheet_area::SheetArea;
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
-use crate::edit::moved_cells::AfterMove;
-use crate::edit::moved_cells::FollowsCells;
-use crate::edit::moved_cells::MoveRefusal;
-use crate::edit::moved_cells::MovedCells;
-use crate::edit::moved_cells::WithoutMissingSheets;
+use crate::document::ids::{ObjectId, ObjectScope};
+use crate::edit::moved_cells::{
+    AfterMove, FollowsCells, MoveRefusal, MovedCells, WithoutMissingSheets,
+};
 use crate::record::finite_number::FiniteNumber;
 use crate::record::sorted_positions::sorted_positions;
 use crate::record::{choice, record, write_list, Fields, Input, ObjectWriter, Record};

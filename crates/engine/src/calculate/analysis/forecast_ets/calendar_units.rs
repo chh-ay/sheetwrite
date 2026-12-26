@@ -2,11 +2,9 @@
 //! decides from the lengths of the gaps alone, whatever month the timeline
 //! starts in, and takes days for gaps no calendar would repeat.
 
-use crate::calculate::date::date_parts;
-use crate::calculate::date::date_serial;
+use crate::calculate::date::{date_parts, date_serial};
 use crate::convert::{excel_integer, f64_from_i64};
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
+use crate::value::types::{FormulaError, FormulaResult};
 
 const MONTHS_PER_YEAR: i64 = 12;
 const YEAR_DAYS: f64 = 365.25;

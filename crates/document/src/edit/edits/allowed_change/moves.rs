@@ -2,43 +2,30 @@
 //! places. They are made as a whole or not at all: no cell can be skipped.
 
 use sheetwrite_base::place::a1_notation::write_column_letters;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::Cut;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::PartShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Area, Axis, Lines};
+use sheetwrite_base::shift::{Cut, LineShift, PartShift, Shift};
 
 use super::AllowedChange;
 use crate::address::A1Reference;
 use crate::cells::block_area::cells_not_left_alone;
 use crate::cells::formula::EndFromCell;
 use crate::document::ids::ObjectScope;
-use crate::document::object::change::ObjectChange;
-use crate::document::object::change::ObjectChanges;
+use crate::document::object::change::{ObjectChange, ObjectChanges};
 use crate::document::object::DocumentObject;
 use crate::document::object_type::ObjectType;
 use crate::edit::change::row_sort::RowSort;
-use crate::edit::change::Change;
-use crate::edit::change::MoveChange;
-use crate::edit::edits::closed_cells::closed_cells;
-use crate::edit::edits::closed_cells::closed_ranges;
-use crate::edit::edits::closed_cells::lock_references;
-use crate::edit::edits::closed_cells::locked_on_sheet;
-use crate::edit::edits::closed_cells::refused_content;
-use crate::edit::edits::closed_cells::refused_on_sheet;
-use crate::edit::edits::closed_cells::Asked;
-use crate::edit::edits::closed_cells::ClosedBy;
-use crate::edit::edits::problems::fixed_problem;
-use crate::edit::edits::problems::not_loaded_problem;
-use crate::edit::edits::problems::refused_by_reason;
-use crate::edit::edits::problems::RefusedCells;
+use crate::edit::change::{Change, MoveChange};
+use crate::edit::edits::closed_cells::{
+    closed_cells, closed_ranges, lock_references, locked_on_sheet, refused_content,
+    refused_on_sheet, Asked, ClosedBy,
+};
+use crate::edit::edits::problems::{
+    fixed_problem, not_loaded_problem, refused_by_reason, RefusedCells,
+};
 use crate::edit::edits::target::Target;
-use crate::edit::edits::workbook::CalculatedCells;
-use crate::edit::edits::workbook::EditedSheet;
-use crate::edit::edits::workbook::EditedWorkbook;
-use crate::edit::edits::workbook::ProtectedWorkbook;
+use crate::edit::edits::workbook::{
+    CalculatedCells, EditedSheet, EditedWorkbook, ProtectedWorkbook,
+};
 use crate::edit::undo_step::already_closed::Closer;
 use crate::problem::{Problem, ProblemCode, ProblemObject};
 use crate::sheet::protected_range::ProtectedRange;

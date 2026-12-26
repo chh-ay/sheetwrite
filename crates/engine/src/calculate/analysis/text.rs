@@ -15,15 +15,10 @@ use super::super::value::{bool_from_value, number_from_value, text_from_value};
 use super::super::{EvalAt, EvalPass, Shapes};
 use crate::convert::{excel_integer, f64_from_i64};
 use crate::formula::Ast;
-use crate::number_text::number_format::format_number;
-use crate::number_text::number_format::general_text;
-use crate::number_text::number_format::round_decimal;
-use crate::number_text::number_format::Rounding;
+use crate::number_text::number_format::{format_number, general_text, round_decimal, Rounding};
 use crate::regular_expression::{Detail, Match, Program, Search};
 use crate::store::CellStore;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{EvalResult, FormulaError, Value};
 
 family_functions! {
     #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]

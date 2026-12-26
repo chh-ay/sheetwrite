@@ -4,9 +4,7 @@ use std::fmt::Write;
 
 use crate::calculate::excel_date_parts;
 use crate::convert::{excel_integer, usize_from_u32};
-use crate::number_text::float_text::shortest_digits;
-use crate::number_text::float_text::Digits;
-use crate::number_text::float_text::NumberText;
+use crate::number_text::float_text::{shortest_digits, Digits, NumberText};
 use sheetwrite_base::format_code::NumberForm;
 
 /// Falls back to a decimal for a date outside 1900 to 9999 or a negative time.

@@ -8,17 +8,9 @@ use sheetwrite_base::value::CellError;
 use super::{cell, column, formula, hidden, plain_sheet, write, write_sheet, write_with_tables};
 use crate::names::DefinedName;
 use crate::sheet::address::parse_area;
-use crate::sheet::RowHeight;
-use crate::sheet::RowSettings;
-use crate::sheet::WrittenCell;
-use crate::sheet::WrittenFormula;
-use crate::sheet::WrittenValue;
+use crate::sheet::{RowHeight, RowSettings, WrittenCell, WrittenFormula, WrittenValue};
 use crate::tables::Table;
-use crate::workbook::LinkedName;
-use crate::workbook::LinkedWorkbook;
-use crate::workbook::NewSheet;
-use crate::workbook::NewWorkbook;
-use crate::workbook::Visibility;
+use crate::workbook::{LinkedName, LinkedWorkbook, NewSheet, NewWorkbook, Visibility};
 
 /// An output that must stay empty.
 struct Untouched;

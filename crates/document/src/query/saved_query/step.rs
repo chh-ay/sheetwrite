@@ -1,7 +1,6 @@
 use super::condition::QueryCondition;
 use super::source::{QueryColumnType, COLUMN_COUNT_MAX};
-use crate::address::column_id::ColumnId;
-use crate::address::column_id::ColumnName;
+use crate::address::column_id::{ColumnId, ColumnName};
 use crate::document::ids::ObjectId;
 use crate::edit::chosen::Chosen;
 use crate::record::{checked_list, choice, one_of, record};

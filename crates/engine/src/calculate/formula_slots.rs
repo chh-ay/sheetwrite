@@ -8,18 +8,11 @@ use rustc_hash::FxHashMap;
 use saved_formulas::SavedFormulas;
 pub(crate) use saved_formulas::{ChangedFormulas, SavedFormula};
 
-use crate::formula::for_each_table_ref;
-use crate::formula::unresolved_sheet_names;
-use crate::formula::Ast;
-use crate::formula::TableRows;
+use crate::formula::{for_each_table_ref, unresolved_sheet_names, Ast, TableRows};
 use crate::sheet::sheet_handle::SheetHandle;
-use crate::value::types::AbsCellKey;
-use crate::value::types::CellKey;
-use crate::value::types::CellRange;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaEntry;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
+use crate::value::types::{
+    AbsCellKey, CellKey, CellRange, EvalResult, FormulaEntry, FormulaError, FormulaResult,
+};
 
 const NO_FREE_SLOT: u32 = u32::MAX;
 const BITS_PER_WORD: usize = u64::BITS as usize;

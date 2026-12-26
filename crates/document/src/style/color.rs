@@ -1,8 +1,9 @@
 use sheetwrite_base::json::JsonKind;
 use sheetwrite_base::number::number_conversion::excel_integer;
 
-use crate::record::{choice, whole_number, write_number, write_string};
-use crate::record::{Fields, Input, ObjectWriter, Record};
+use crate::record::{
+    choice, whole_number, write_number, write_string, Fields, Input, ObjectWriter, Record,
+};
 
 /// A colour as the file has it. Turned into red, green and blue, it would stop
 /// following the theme.

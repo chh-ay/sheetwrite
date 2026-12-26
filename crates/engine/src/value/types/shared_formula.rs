@@ -1,9 +1,7 @@
 //! The members of a shared formula, made from the master's entry.
 
 use super::{rewritten_reads, FormulaEntry};
-use crate::formula::has_crossed_range;
-use crate::formula::translate_relative_refs;
-use crate::formula::Ast;
+use crate::formula::{has_crossed_range, translate_relative_refs, Ast};
 use crate::store::names::NameScope;
 
 impl FormulaEntry {

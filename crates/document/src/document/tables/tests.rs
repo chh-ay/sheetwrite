@@ -1,24 +1,16 @@
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::LineMove;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Axis, CellPos, Lines};
+use sheetwrite_base::shift::{LineMove, LineShift, Shift};
 
 use super::super::recorded_edits::{area, cell, edit, empty_document, objects, sheet};
 use super::super::{Document, DocumentRefusal};
 use crate::address::ColumnId;
 use crate::cells::formula::a1_text::A1Text;
-use crate::cells::merge::Merge;
-use crate::cells::merge::MergeArea;
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
-use crate::document::object::change::ObjectChange;
-use crate::document::object::change::ObjectChanges;
+use crate::cells::merge::{Merge, MergeArea};
+use crate::document::ids::{ObjectId, ObjectScope};
+use crate::document::object::change::{ObjectChange, ObjectChanges};
 use crate::document::object::refusal::ObjectRefusal;
 use crate::document::object::DocumentObject;
-use crate::edit::moved_cells::MadeBy;
-use crate::edit::moved_cells::MovedCells;
+use crate::edit::moved_cells::{MadeBy, MovedCells};
 use crate::table::sort_keys::TableSortKeys;
 use crate::table::{HeaderText, Table, TableColumn, TableColumns, TableName};
 

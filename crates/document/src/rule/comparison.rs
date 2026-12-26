@@ -1,7 +1,6 @@
 use sheetwrite_base::json::JsonKind;
 
-use crate::cells::formula::Formula;
-use crate::cells::formula::FormulaChange;
+use crate::cells::formula::{Formula, FormulaChange};
 use crate::record::finite_number::FiniteNumber;
 use crate::record::{one_of, record, Input, Record};
 

@@ -1,23 +1,13 @@
 mod copies;
 mod undo;
 
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::Shift;
-use sheetwrite_document::document::DocumentChanges;
-use sheetwrite_document::document::SheetId;
-use sheetwrite_document::edit::edits_from_json;
-use sheetwrite_document::edit::CellChange;
-use sheetwrite_document::edit::Change;
-use sheetwrite_document::edit::EditOptions;
-use sheetwrite_document::edit::EditResult;
-use sheetwrite_document::edit::EditStatus;
-use sheetwrite_document::edit::MoveChange;
-use sheetwrite_document::edit::OnRefusedCell;
-use sheetwrite_document::edit::OthersChange;
-use sheetwrite_document::edit::ScatteredCells;
-use sheetwrite_document::edit::UndoOptions;
+use sheetwrite_base::place::{Axis, Lines};
+use sheetwrite_base::shift::{LineShift, Shift};
+use sheetwrite_document::document::{DocumentChanges, SheetId};
+use sheetwrite_document::edit::{
+    edits_from_json, CellChange, Change, EditOptions, EditResult, EditStatus, MoveChange,
+    OnRefusedCell, OthersChange, ScatteredCells, UndoOptions,
+};
 use sheetwrite_document::problem::ProblemCode;
 use sheetwrite_document::sheet::SettingsChange;
 

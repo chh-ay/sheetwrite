@@ -1,18 +1,11 @@
 //! What an edit needs to know of the tables on a sheet before it is made.
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Lines;
+use sheetwrite_base::place::{Area, Axis, CellPos, Col, Lines};
 
 use super::Document;
 use crate::address::column_id::ColumnId;
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
-use crate::document::ids::SheetId;
-use crate::document::object::change::ObjectChange;
-use crate::document::object::change::ObjectChanges;
+use crate::document::ids::{ObjectId, ObjectScope, SheetId};
+use crate::document::object::change::{ObjectChange, ObjectChanges};
 use crate::document::object::DocumentObject;
 use crate::document::object_type::ObjectType;
 use crate::table::{HeaderText, Table};

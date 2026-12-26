@@ -1,21 +1,15 @@
 use std::borrow::Cow;
 
 use rustc_hash::FxHashSet;
-use sheetwrite_document::problem::FileProblems;
-use sheetwrite_document::problem::ProblemCode;
-use sheetwrite_xlsx::workbook::LinkedName;
-use sheetwrite_xlsx::workbook::LinkedSheet;
-use sheetwrite_xlsx::workbook::LinkedValue;
-use sheetwrite_xlsx::workbook::LinkedWorkbook;
+use sheetwrite_document::problem::{FileProblems, ProblemCode};
+use sheetwrite_xlsx::workbook::{LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook};
 
 use super::names::{fixed_range, insert_as, report_name, FixedRange};
 use super::sheet_size::SheetSize;
 use super::{cell_values, ImportError};
 use crate::convert::usize_from_u32;
 use crate::formula::excel_spelling::renamed_workbooks;
-use crate::formula::is_external_sheet;
-use crate::formula::parse;
-use crate::formula::NameId;
+use crate::formula::{is_external_sheet, parse, NameId};
 use crate::sheet::cells::MAX_DENSE_CELLS;
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{LoadedFormula, SavedResult};

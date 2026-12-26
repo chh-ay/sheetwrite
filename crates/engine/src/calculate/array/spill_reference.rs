@@ -1,9 +1,7 @@
 //! Spill references: the range `A1#` reads.
 
 use crate::convert::usize_from_u32;
-use crate::formula::Ast;
-use crate::formula::RangeFlags;
-use crate::formula::SheetRef;
+use crate::formula::{Ast, RangeFlags, SheetRef};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::value::types::cell_key;

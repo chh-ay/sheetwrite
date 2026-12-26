@@ -14,10 +14,7 @@ use crate::sheet::sheet_handle::SheetHandle;
 use crate::sheet::spill::SpillRange;
 use crate::sheet::SheetData;
 use crate::store::CellStore;
-use crate::value::types::CellKey;
-use crate::value::types::FormulaError;
-use crate::value::types::KIND_EMPTY;
-use crate::value::types::KIND_FORMULA;
+use crate::value::types::{CellKey, FormulaError, KIND_EMPTY, KIND_FORMULA};
 
 /// What a taken cell shows besides its style.
 #[derive(Clone, Copy)]

@@ -1,14 +1,9 @@
 //! RANDARRAY draws from the store's generator like RAND, so it recalculates whenever RAND does.
 
 use crate::convert::excel_integer;
-use crate::formula::Ast;
-use crate::formula::SHEET_COLS;
-use crate::formula::SHEET_ROWS;
+use crate::formula::{Ast, SHEET_COLS, SHEET_ROWS};
 use crate::store::CellStore;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
+use crate::value::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::super::almost_whole::almost_whole;
 use super::super::calc_reason::CalcReason;

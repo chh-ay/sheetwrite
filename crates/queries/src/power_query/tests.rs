@@ -3,8 +3,7 @@
 use std::collections::BTreeSet;
 
 use sheetwrite_document::query::SavedQuery;
-use sheetwrite_document::record::from_json;
-use sheetwrite_document::record::to_json;
+use sheetwrite_document::record::{from_json, to_json};
 
 use super::{emit_section, import_section, Loss, SectionImport, CONVERSION_LOSS};
 

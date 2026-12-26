@@ -7,42 +7,20 @@ mod refusals;
 
 use std::io::Cursor;
 
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Lines;
+use sheetwrite_base::place::{Axis, CellPos, Lines};
 use sheetwrite_base::value::CellError;
-use sheetwrite_document::style::Font;
-use sheetwrite_document::style::FontName;
-use sheetwrite_document::style::FontSize;
-use sheetwrite_document::style::Style;
+use sheetwrite_document::style::{Font, FontName, FontSize, Style};
 
-use crate::error::ErrorKind;
-use crate::error::Limits;
-use crate::error::Result;
-use crate::error::SheetFault;
+use crate::error::{ErrorKind, Limits, Result, SheetFault};
 use crate::names::DefinedName;
-use crate::sheet::address::parse_area;
-use crate::sheet::address::parse_cell;
-use crate::sheet::RowSettings;
-use crate::sheet::WrittenCell;
-use crate::sheet::WrittenFormula;
-use crate::sheet::WrittenValue;
-use crate::tables::ColumnFormula;
-use crate::tables::ColumnTotal;
-use crate::tables::Table;
-use crate::tables::TableColumn;
-use crate::tables::TotalFunction;
+use crate::sheet::address::{parse_area, parse_cell};
+use crate::sheet::{RowSettings, WrittenCell, WrittenFormula, WrittenValue};
+use crate::tables::{ColumnFormula, ColumnTotal, Table, TableColumn, TotalFunction};
 use crate::workbook::tests::kept_differently;
-use crate::workbook::DateSystem;
-use crate::workbook::LinkedCell;
-use crate::workbook::LinkedName;
-use crate::workbook::LinkedSheet;
-use crate::workbook::LinkedValue;
-use crate::workbook::LinkedWorkbook;
-use crate::workbook::NewSheet;
-use crate::workbook::NewWorkbook;
-use crate::workbook::Visibility;
-use crate::workbook::WorkbookReader;
+use crate::workbook::{
+    DateSystem, LinkedCell, LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook, NewSheet,
+    NewWorkbook, Visibility, WorkbookReader,
+};
 use crate::PackageReader;
 
 /// What a cell shows with this format in a workbook with this usual one.

@@ -2,43 +2,25 @@
 
 use std::num::NonZeroU32;
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{Area, Axis, CellPos, Col, Row};
 
 use super::{
     allowed, cell_of, check_inside, fault, invalid, new_block, no_answer, no_block, set,
     without_unused_lines, Planner,
 };
 use crate::address::A1Reference;
-use crate::cells::block_area::area_of_block;
-use crate::cells::block_area::cells_of;
-use crate::cells::block_area::offset_in;
-use crate::cells::block_area::size_of;
-use crate::cells::cell_block::BlockSize;
-use crate::cells::cell_block::CellBlock;
-use crate::cells::cell_block::CellOffset;
+use crate::cells::block_area::{area_of_block, cells_of, offset_in, size_of};
+use crate::cells::cell_block::{BlockSize, CellBlock, CellOffset};
 use crate::document::object_type::ObjectType;
-use crate::edit::edits::allowed_change::RestylableCells;
-use crate::edit::edits::allowed_change::WritableCells;
+use crate::edit::edits::allowed_change::{RestylableCells, WritableCells};
 use crate::edit::edits::cell_input::CellInput;
-use crate::edit::edits::closed_cells::refused_on_sheet;
-use crate::edit::edits::closed_cells::Asked;
+use crate::edit::edits::closed_cells::{refused_on_sheet, Asked};
 use crate::edit::edits::copied_objects::InCopy;
-use crate::edit::edits::copied_parts::CopiedContent;
-use crate::edit::edits::copied_parts::CopiedParts;
-use crate::edit::edits::copied_parts::CopiedStyles;
-use crate::edit::edits::edit::EditAction;
-use crate::edit::edits::edit::FillKind;
-use crate::edit::edits::edit::FillRule;
+use crate::edit::edits::copied_parts::{CopiedContent, CopiedParts, CopiedStyles};
+use crate::edit::edits::edit::{EditAction, FillKind, FillRule};
 use crate::edit::edits::problems::not_loaded_problem;
-use crate::edit::edits::target::sheet_of;
-use crate::edit::edits::target::Refusal;
-use crate::edit::edits::target::Target;
-use crate::edit::edits::workbook::CopiedCells;
-use crate::edit::edits::workbook::SeriesCells;
+use crate::edit::edits::target::{sheet_of, Refusal, Target};
+use crate::edit::edits::workbook::{CopiedCells, SeriesCells};
 use crate::problem::{Problem, ProblemCode};
 use crate::record::Choice;
 use crate::sheet::sheet_protection::SheetAction;

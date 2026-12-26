@@ -3,12 +3,9 @@
 use std::collections::VecDeque;
 
 use sheetwrite_document::cells::FormulaReferences;
-use sheetwrite_document::edit::ChangeRefusal;
-use sheetwrite_document::edit::Direction;
-use sheetwrite_document::edit::OthersChange;
-use sheetwrite_document::edit::PassingChanges;
-use sheetwrite_document::edit::StepLimits;
-use sheetwrite_document::edit::UndoStep;
+use sheetwrite_document::edit::{
+    ChangeRefusal, Direction, OthersChange, PassingChanges, StepLimits, UndoStep,
+};
 
 /// The newest step is the last one of each list.
 #[derive(Debug, Default)]

@@ -5,9 +5,7 @@ use crate::buffers::{at, at_mut};
 use crate::column::{Batch, Column, Value};
 use crate::execute::push_converted;
 use crate::limits::{Diagnostic, Limits};
-use sheetwrite_base::json::JsonError;
-use sheetwrite_base::json::JsonKind;
-use sheetwrite_base::json::JsonReader;
+use sheetwrite_base::json::{JsonError, JsonKind, JsonReader};
 use sheetwrite_document::query::JsonSource;
 
 impl From<JsonError> for Diagnostic {

@@ -9,8 +9,7 @@ use crate::error::input::Input;
 use crate::error::Result;
 use crate::xml::number::parse_index;
 use crate::xml::reader::{Token, XmlReader};
-use crate::xml::spreadsheet::check_root;
-use crate::xml::spreadsheet::read_text;
+use crate::xml::spreadsheet::{check_root, read_text};
 use crate::xml::tag::StartTag;
 
 const RICH_VALUE: &[u8] = b"XLRICHVALUE";

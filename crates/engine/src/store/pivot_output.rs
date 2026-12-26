@@ -5,19 +5,12 @@ use std::borrow::Borrow;
 
 use super::CellStore;
 use crate::calculate::calculated_slot;
-use crate::calculate::graph::DirtyRect;
-use crate::calculate::graph::DirtySeeds;
+use crate::calculate::graph::{DirtyRect, DirtySeeds};
 use crate::convert::u32_from_usize;
 use crate::sheet::sheet_handle::SheetHandle;
-use crate::sheet::spill::SpillRange;
-use crate::sheet::spill::VacatedSpill;
+use crate::sheet::spill::{SpillRange, VacatedSpill};
 use crate::sheet::SheetData;
-use crate::value::types::CellKey;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::StringStorage;
-use crate::value::types::Value;
-use crate::value::types::KIND_EMPTY;
+use crate::value::types::{CellKey, FormulaError, FormulaResult, StringStorage, Value, KIND_EMPTY};
 use sheetwrite_base::shift::LineShift;
 
 /// A larger output is `#NUM!`.

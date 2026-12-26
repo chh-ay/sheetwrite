@@ -5,8 +5,7 @@ use crate::convert::f64_from_usize;
 use crate::sheet::cells::SourceCell;
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::value::types::KIND_NUMBER;
-use crate::value::types::KIND_STRING;
+use crate::value::types::{KIND_NUMBER, KIND_STRING};
 
 const ROWS: usize = 9_000;
 const COLS: usize = 3;

@@ -1,9 +1,6 @@
 use std::collections::BTreeSet;
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{Area, CellPos, Col, Row};
 
 use super::{corners, OthersCells, CHUNK_MAX};
 use crate::document::ids::SheetId;

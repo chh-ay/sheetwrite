@@ -1,11 +1,6 @@
 //! Areas from the numbers that JavaScript passes.
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{Area, Axis, CellPos, Col, Lines, Row};
 
 /// The area between two corners, each a row and a column; `None` past Excel's
 /// sheet.

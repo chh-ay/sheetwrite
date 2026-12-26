@@ -6,12 +6,8 @@ mod sorted_blocks;
 use sheetwrite_base::place::Area;
 
 use crate::cells::formula::FormulaReferences;
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
-use crate::document::ids::SheetId;
-use crate::document::object::change::ChangedObject;
-use crate::document::object::change::ObjectChanges;
-use crate::document::object::change::ObjectKey;
+use crate::document::ids::{ObjectId, ObjectScope, SheetId};
+use crate::document::object::change::{ChangedObject, ObjectChanges, ObjectKey};
 use crate::document::object::shared::SharedObject;
 use crate::document::object::shifted::Shifted;
 use crate::document::object::DocumentObject;
@@ -22,10 +18,8 @@ use by_name::IdsByName;
 use by_named_sheet::{can_name_sheets, is_found_by_sheet, ObjectsByNamedSheet};
 
 pub(crate) use by_area::for_each_area;
-pub(crate) use by_name::own_name;
-pub(crate) use by_name::own_name_key;
-pub(crate) use by_named_sheet::references_of;
-pub(crate) use by_named_sheet::ObjectReferences;
+pub(crate) use by_name::{own_name, own_name_key};
+pub(crate) use by_named_sheet::{references_of, ObjectReferences};
 
 /// The objects of a workbook in the order of their keys, so that every peer has
 /// them in the same order.

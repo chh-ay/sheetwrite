@@ -7,10 +7,7 @@ use super::{
     TokenView,
 };
 use crate::calculate::Shapes;
-use crate::formula::parse;
-use crate::formula::parse_a1;
-use crate::formula::Ast;
-use crate::formula::Tok;
+use crate::formula::{parse, parse_a1, Ast, Tok};
 use crate::store::names::{NameValues, NamesOnSheet};
 
 /// The names that aren't the formula's own.

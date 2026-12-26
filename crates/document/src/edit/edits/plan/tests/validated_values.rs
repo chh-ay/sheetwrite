@@ -6,8 +6,7 @@ use super::model::{clear, skipping, write, Model};
 use super::{problems, written};
 use crate::cells::cell_block::BlockSize;
 use crate::edit::edits::apply::EditOptions;
-use crate::edit::edits::result::EditResult;
-use crate::edit::edits::result::EditStatus;
+use crate::edit::edits::result::{EditResult, EditStatus};
 use crate::problem::{ProblemCode, ProblemSeverity};
 
 /// A rule for A1:A3 of the first sheet. It refuses values unless it says otherwise.

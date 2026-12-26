@@ -1,27 +1,21 @@
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_xlsx::sheet::FileFormula;
-use sheetwrite_xlsx::sheet::FormulaKind;
-use sheetwrite_xlsx::sheet::FormulaText;
+use sheetwrite_base::place::{Area, CellPos};
+use sheetwrite_xlsx::sheet::{FileFormula, FormulaKind, FormulaText};
 
 use super::called_functions::called_functions;
 use super::linked_workbooks::LinkedWorkbooks;
 use super::outside_data::reads_outside_data;
 use crate::calculate::analysis;
 use crate::convert::usize_from_u32;
-use crate::formula::excel_spelling::formula_from_file;
-use crate::formula::excel_spelling::old_formula_from_file;
-use crate::formula::excel_spelling::with_intersections;
-use crate::formula::excel_spelling::with_rows_of_columns;
+use crate::formula::excel_spelling::{
+    formula_from_file, old_formula_from_file, with_intersections, with_rows_of_columns,
+};
 use crate::formula::formula_rewrite::translate_formula;
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{LoadedFormula, SavedResult};
 use crate::store::names::NamesOnSheet;
 use crate::store::CellStore;
-use crate::value::types::AbsCellKey;
-use crate::value::types::CellKey;
-use crate::value::types::FormulaEntry;
+use crate::value::types::{AbsCellKey, CellKey, FormulaEntry};
 
 /// The formulas of a sheet in the order of the file. They wait here until every sheet, name and
 /// table of the workbook is in the store.

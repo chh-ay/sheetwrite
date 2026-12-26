@@ -1,31 +1,17 @@
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::place::Row;
-use sheetwrite_base::shift::Cut;
-use sheetwrite_base::shift::LineMove;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Area, Axis, CellPos, Col, Lines, Row};
+use sheetwrite_base::shift::{Cut, LineMove, LineShift, Shift};
 
 use super::{Sparkline, SparklineGroup, Sparklines};
-use crate::address::cell_reference::CellReference;
-use crate::address::cell_reference::ReferencedAreas;
+use crate::address::cell_reference::{CellReference, ReferencedAreas};
 use crate::address::sheet_area::SheetArea;
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
-use crate::document::ids::SheetId;
+use crate::document::ids::{ObjectId, ObjectScope, SheetId};
 use crate::document::object::change::ObjectChange;
 use crate::document::object::refusal::ObjectRefusal;
 use crate::document::on_demand_object::OnDemandObject;
 use crate::document::Document;
-use crate::edit::moved_cells::AfterMove;
-use crate::edit::moved_cells::FollowsCells;
-use crate::edit::moved_cells::MovedCells;
+use crate::edit::moved_cells::{AfterMove, FollowsCells, MovedCells};
 use crate::record::{from_json, to_json};
-use crate::table::sorted_rows::RowOrder;
-use crate::table::sorted_rows::SortedRows;
+use crate::table::sorted_rows::{RowOrder, SortedRows};
 
 /// Row numbers as Excel shows them.
 fn cell(row: u32, column: u32) -> CellPos {

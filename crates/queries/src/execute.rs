@@ -1,13 +1,8 @@
 use sheetwrite_document::document::ObjectId;
-use sheetwrite_document::query::QueryColumn;
-use sheetwrite_document::query::QueryColumnIds;
-use sheetwrite_document::query::QueryColumnType;
-use sheetwrite_document::query::QueryCondition;
-use sheetwrite_document::query::QueryRename;
-use sheetwrite_document::query::QueryRenames;
-use sheetwrite_document::query::QueryStep;
-use sheetwrite_document::query::QuerySteps;
-use sheetwrite_document::query::QueryTypeChange;
+use sheetwrite_document::query::{
+    QueryColumn, QueryColumnIds, QueryColumnType, QueryCondition, QueryRename, QueryRenames,
+    QueryStep, QuerySteps, QueryTypeChange,
+};
 
 use crate::budget::OutputBudget;
 use crate::buffers::{at, at_mut, row_index};

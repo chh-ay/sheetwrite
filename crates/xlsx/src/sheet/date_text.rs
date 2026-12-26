@@ -1,8 +1,7 @@
 //! Dates as text. Excel writes them in files saved as "Strict Open XML".
 
 use crate::workbook::date_system::DateSystem;
-use crate::xml::number::parse_index;
-use crate::xml::number::parse_number;
+use crate::xml::number::{parse_index, parse_number};
 
 const SECONDS_PER_DAY: f64 = 86_400.0;
 

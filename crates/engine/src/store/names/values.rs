@@ -4,11 +4,8 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::text::sheet_name_key;
 
 use super::{DefinedName, NameEntry, NameFacts};
-use crate::calculate::gives_several;
-use crate::calculate::written_extent;
-use crate::calculate::Shapes;
-use crate::formula::workbook_name_key;
-use crate::formula::Ast;
+use crate::calculate::{gives_several, written_extent, Shapes};
+use crate::formula::{workbook_name_key, Ast};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 

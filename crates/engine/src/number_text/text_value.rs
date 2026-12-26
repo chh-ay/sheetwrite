@@ -12,9 +12,7 @@ use sheetwrite_base::number::ExcelDecimal;
 use crate::convert::{fits, flush_subnormal};
 
 use super::text_entry::{Entry, EntryFormat};
-use crate::calculate::date::exact_date;
-use crate::calculate::date::excel_date_parts;
-use crate::calculate::date::host_clock_serial;
+use crate::calculate::date::{exact_date, excel_date_parts, host_clock_serial};
 
 /// Text that reads as this magnitude or more is text: `9.99999999999999E307`
 /// is a number and `1E308` is not.
@@ -29,7 +27,7 @@ const ZERO_EXPONENT_LIMIT: i32 = 309;
 
 /// The number `text` reads as, or `None` when Excel keeps it as text.
 #[inline]
-pub(super) fn read_number(text: &str) -> Option<f64> {
+pub(crate) fn read_number(text: &str) -> Option<f64> {
     let trimmed = text.trim_matches(' ');
     if let Some(number) = decimal(trimmed) {
         return Some(number);
@@ -49,7 +47,7 @@ pub enum DateOrder {
 /// The serial `text` reads as when it is a date, a time, or both, the
 /// forms DATEVALUE and TIMEVALUE take: a number, a currency amount or a
 /// fraction is `None` (Excel 16.0: `DATEVALUE("45000")` is `#VALUE!`).
-pub(super) fn read_date_time(text: &str) -> Option<f64> {
+pub(crate) fn read_date_time(text: &str) -> Option<f64> {
     let folded = folded_digits(text.trim_matches(' '));
     date_and_time(&folded, DateOrder::MonthDayYear).map(|entry| entry.number)
 }

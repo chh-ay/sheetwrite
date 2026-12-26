@@ -3,41 +3,18 @@
 
 mod shared_formula;
 
-use crate::calculate::expand_let_reachable_ast;
-use crate::calculate::intersection_range;
-use crate::calculate::place::read_shifted;
-use crate::calculate::place::reference_shift;
-use crate::calculate::place::shifted_cell;
-use crate::calculate::place::shifted_range;
-use crate::calculate::read_envelopes;
+use crate::calculate::place::{read_shifted, reference_shift, shifted_cell, shifted_range};
+use crate::calculate::{expand_let_reachable_ast, intersection_range, read_envelopes};
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::formula::follow_edit;
-use crate::formula::follow_edit_back;
-use crate::formula::formula_rewrite::write_references;
-use crate::formula::formula_rewrite::write_references_as;
-use crate::formula::formula_rewrite::Spelling;
-use crate::formula::has_unresolved_local_sheets;
-use crate::formula::invalidate_sheet_refs;
-use crate::formula::refresh_sheet_spans;
-use crate::formula::refresh_table_refs;
-use crate::formula::relink_sheet_refs;
-use crate::formula::rename_sheet_refs;
-use crate::formula::resolve_structured_refs;
-use crate::formula::Ast;
-use crate::formula::Func;
-use crate::formula::LostReferences;
-use crate::formula::NameUse;
-use crate::formula::ParseFeatures;
-use crate::formula::RangeFlags;
-use crate::formula::RefFlags;
-use crate::formula::SheetSpanRef;
-use crate::formula::StructuralEdit;
-use crate::formula::TableRefresh;
-use crate::formula::WrittenNames;
-use crate::formula::WrittenTableRef;
+use crate::formula::formula_rewrite::{write_references, write_references_as, Spelling};
+use crate::formula::{
+    follow_edit, follow_edit_back, has_unresolved_local_sheets, invalidate_sheet_refs,
+    refresh_sheet_spans, refresh_table_refs, relink_sheet_refs, rename_sheet_refs,
+    resolve_structured_refs, Ast, Func, LostReferences, NameUse, ParseFeatures, RangeFlags,
+    RefFlags, SheetSpanRef, StructuralEdit, TableRefresh, WrittenNames, WrittenTableRef,
+};
 use crate::sheet::sheet_handle::SheetHandle;
-use crate::store::edits::cell_move::move_cell_refs;
-use crate::store::edits::cell_move::CellMove;
+use crate::store::edits::cell_move::{move_cell_refs, CellMove};
 use crate::store::names::{shapes, InPlace, NameFacts, NameScope};
 use rustc_hash::FxBuildHasher;
 use std::borrow::Cow;
@@ -45,15 +22,10 @@ use std::hash::{BuildHasher, Hasher};
 use std::rc::Rc;
 
 // Open branches still use these paths and the old name of `CellError`.
-pub(crate) use sheetwrite_base::value::is_source_kind;
-pub(crate) use sheetwrite_base::value::CellError as FormulaError;
-pub(crate) use sheetwrite_base::value::KIND_BOOL;
-pub(crate) use sheetwrite_base::value::KIND_EMPTY;
-pub(crate) use sheetwrite_base::value::KIND_ERROR;
-pub(crate) use sheetwrite_base::value::KIND_FORMULA;
-pub(crate) use sheetwrite_base::value::KIND_NUMBER;
-pub(crate) use sheetwrite_base::value::KIND_STRING;
-pub(crate) use sheetwrite_base::value::LITERAL_KIND_BITS;
+pub(crate) use sheetwrite_base::value::{
+    is_source_kind, CellError as FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
+    KIND_NUMBER, KIND_STRING, LITERAL_KIND_BITS,
+};
 
 pub(crate) const NO_STRING: u32 = u32::MAX;
 /// Bounds dependency/evaluation recursion; deeper formulas resolve to `#NUM!`.

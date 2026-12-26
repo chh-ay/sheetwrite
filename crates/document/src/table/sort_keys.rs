@@ -1,6 +1,4 @@
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Col;
+use sheetwrite_base::place::{Area, Axis, Col};
 use sheetwrite_base::shift::LineShift;
 
 use crate::address::column_id::ColumnId;

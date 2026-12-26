@@ -2,33 +2,21 @@
 
 use std::cmp::Reverse;
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::Cut;
-use sheetwrite_base::shift::LineMove;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::PartShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Area, Axis, Lines};
+use sheetwrite_base::shift::{Cut, LineMove, LineShift, PartShift, Shift};
 
 use super::{fault, invalid, without_unused_lines, Planner};
 use crate::address::A1Reference;
 use crate::cells::block_area::cells_that_shift;
-use crate::edit::edits::allowed_change::AllowedChange;
-use crate::edit::edits::allowed_change::Judged;
+use crate::edit::edits::allowed_change::{AllowedChange, Judged};
 use crate::edit::edits::closed_cells::Asked;
-use crate::edit::edits::edit::DeleteShift;
-use crate::edit::edits::edit::DestinationMode;
-use crate::edit::edits::edit::InsertShift;
+use crate::edit::edits::edit::{DeleteShift, DestinationMode, InsertShift};
 use crate::edit::edits::problems::no_order_problem;
 use crate::edit::edits::result::NewPlace;
-use crate::edit::edits::target::sheet_of;
-use crate::edit::edits::target::Refusal;
-use crate::edit::edits::target::Target;
+use crate::edit::edits::target::{sheet_of, Refusal, Target};
 use crate::edit::edits::workbook::EditedSheet;
 use crate::problem::{Problem, ProblemCode};
-use crate::table::sort_keys::SortBy;
-use crate::table::sort_keys::SortKeys;
+use crate::table::sort_keys::{SortBy, SortKeys};
 
 /// Lines or single cells that come or go.
 #[derive(Clone, Copy)]

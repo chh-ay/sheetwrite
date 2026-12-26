@@ -256,7 +256,7 @@ fn typed_error_constants_are_errors_to_every_reader() {
             &[],
             Vec::new()
         ),
-        crate::store::BLOCK_OK,
+        store::BLOCK_OK,
     );
     assert_eq!(shown(&store, sheet, 5, 0), "#N/A");
     assert_eq!(shown(&store, sheet, 6, 0), "");

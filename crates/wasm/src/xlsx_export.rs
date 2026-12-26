@@ -6,45 +6,18 @@ use std::rc::Rc;
 
 use js_sys::{Function, Reflect};
 use sheetwrite_base::number::number_conversion::excel_integer;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{Axis, CellPos, Col, Lines, Row};
 use sheetwrite_base::value::CellError;
 use sheetwrite_document::document::problems_answer;
 use sheetwrite_document::problem::FileProblems;
 use sheetwrite_document::record::from_json;
-use sheetwrite_document::style::NumberFormat;
-use sheetwrite_document::style::Style;
-use sheetwrite_engine::files::xlsx::export::written_value;
-use sheetwrite_engine::files::xlsx::export::DeflatedBytes;
-use sheetwrite_engine::files::xlsx::export::Error;
-use sheetwrite_engine::files::xlsx::export::ErrorKind;
-use sheetwrite_engine::files::xlsx::export::Excess;
-use sheetwrite_engine::files::xlsx::export::ExtraPart;
-use sheetwrite_engine::files::xlsx::export::HostSpelling;
-use sheetwrite_engine::files::xlsx::export::Limits;
-use sheetwrite_engine::files::xlsx::export::NewFormats;
-use sheetwrite_engine::files::xlsx::export::NewRelationship;
-use sheetwrite_engine::files::xlsx::export::NewSheet;
-use sheetwrite_engine::files::xlsx::export::NewWorkbook;
-use sheetwrite_engine::files::xlsx::export::Relationship;
-use sheetwrite_engine::files::xlsx::export::ReplacedCell;
-use sheetwrite_engine::files::xlsx::export::ReplacedValue;
-use sheetwrite_engine::files::xlsx::export::RowHeight;
-use sheetwrite_engine::files::xlsx::export::RowSettings;
-use sheetwrite_engine::files::xlsx::export::SheetExport;
-use sheetwrite_engine::files::xlsx::export::SheetOptions;
-use sheetwrite_engine::files::xlsx::export::SheetPieces;
-use sheetwrite_engine::files::xlsx::export::SheetWriter;
-use sheetwrite_engine::files::xlsx::export::Target;
-use sheetwrite_engine::files::xlsx::export::Visibility;
-use sheetwrite_engine::files::xlsx::export::WorkbookCells;
-use sheetwrite_engine::files::xlsx::export::WorkbookPieces;
-use sheetwrite_engine::files::xlsx::export::WorkbookWriter;
-use sheetwrite_engine::files::xlsx::export::WrittenCell;
-use sheetwrite_engine::files::xlsx::export::WrittenValue;
+use sheetwrite_document::style::{NumberFormat, Style};
+use sheetwrite_engine::files::xlsx::export::{
+    written_value, DeflatedBytes, Error, ErrorKind, Excess, ExtraPart, HostSpelling, Limits,
+    NewFormats, NewRelationship, NewSheet, NewWorkbook, Relationship, ReplacedCell, ReplacedValue,
+    RowHeight, RowSettings, SheetExport, SheetOptions, SheetPieces, SheetWriter, Target,
+    Visibility, WorkbookCells, WorkbookPieces, WorkbookWriter, WrittenCell, WrittenValue,
+};
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::{CellStore, Reader};

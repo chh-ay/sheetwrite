@@ -12,31 +12,17 @@
 
 use crate::calculate::graph::DirtyRect;
 use crate::convert::usize_from_u32;
-use crate::formula::sheet_name_needs_quotes;
-use crate::formula::Ast;
-use crate::formula::RangeFlags;
-use crate::formula::SheetRef;
+use crate::formula::{sheet_name_needs_quotes, Ast, RangeFlags, SheetRef};
 use crate::sheet::cells::StyledCell;
 use crate::sheet::sheet_handle::SheetHandle;
-use crate::store::edits::cell_area::area_at;
-use crate::store::edits::cell_area::area_between;
+use crate::store::edits::cell_area::{area_at, area_between};
 use crate::store::edits::permute::MovedColumn;
 use crate::store::lost_formulas::{CellFilter, MoveLosses};
 use crate::store::objects::{status_of_move, ObjectMove};
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
-use crate::value::types::CellKey;
-use crate::value::types::FormulaEntry;
-use crate::value::types::KIND_FORMULA;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::Carried;
-use sheetwrite_base::shift::Cut;
-use sheetwrite_base::shift::CutAway;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::PartShift;
-use sheetwrite_base::shift::Shift;
+use crate::value::types::{CellKey, FormulaEntry, KIND_FORMULA};
+use sheetwrite_base::place::{Area, Axis, CellPos, Lines};
+use sheetwrite_base::shift::{Carried, Cut, CutAway, LineShift, PartShift, Shift};
 use sheetwrite_document::document::ObjectChanges;
 use sheetwrite_document::edit::MadeBy;
 

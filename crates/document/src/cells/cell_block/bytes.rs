@@ -1,8 +1,7 @@
 //! The layout: tag, version, size, then each part the block holds. A list with
 //! one entry per cell is written in runs, so blank stretches cost 4 bytes.
 
-use sheetwrite_base::number::number_conversion::u32_from_usize;
-use sheetwrite_base::number::number_conversion::usize_from_u32;
+use sheetwrite_base::number::number_conversion::{u32_from_usize, usize_from_u32};
 
 use super::texts::Texts;
 use super::{BlockData, BlockKind, BlockSize, CellBlock, Content, FormulaCell, Stored};

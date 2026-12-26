@@ -11,11 +11,7 @@
 mod tests;
 
 use crate::convert::u32_from_usize;
-use crate::formula::first_parse_error;
-use crate::formula::lex_token;
-use crate::formula::names_used_only_locally;
-use crate::formula::parse;
-use crate::formula::Tok;
+use crate::formula::{first_parse_error, lex_token, names_used_only_locally, parse, Tok};
 
 /// The `u32` fields per token; [`formula_tokens`] lists them.
 const TOKEN_FIELDS: usize = 4;

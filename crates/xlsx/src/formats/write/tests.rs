@@ -1,59 +1,21 @@
 use sheetwrite_base::number::number_conversion::usize_from_u32;
 use sheetwrite_document::problem::ProblemCode;
 use sheetwrite_document::record::FiniteNumber;
-use sheetwrite_document::style::Alignment;
-use sheetwrite_document::style::Border;
-use sheetwrite_document::style::Borders;
-use sheetwrite_document::style::BuiltInFormat;
-use sheetwrite_document::style::CellProtection;
-use sheetwrite_document::style::Color;
-use sheetwrite_document::style::DiagonalBorder;
-use sheetwrite_document::style::Fill;
-use sheetwrite_document::style::Font;
-use sheetwrite_document::style::FontFamily;
-use sheetwrite_document::style::FontName;
-use sheetwrite_document::style::FontSize;
-use sheetwrite_document::style::FormatCode;
-use sheetwrite_document::style::Fraction;
-use sheetwrite_document::style::Gradient;
-use sheetwrite_document::style::GradientShape;
-use sheetwrite_document::style::GradientStop;
-use sheetwrite_document::style::GradientStops;
-use sheetwrite_document::style::HorizontalAlignment;
-use sheetwrite_document::style::Indent;
-use sheetwrite_document::style::InnerRectangle;
-use sheetwrite_document::style::LineStyle;
-use sheetwrite_document::style::NumberFormat;
-use sheetwrite_document::style::PaletteIndex;
-use sheetwrite_document::style::Pattern;
-use sheetwrite_document::style::PatternFill;
-use sheetwrite_document::style::ReadingOrder;
-use sheetwrite_document::style::RelativeIndent;
-use sheetwrite_document::style::Rgb;
-use sheetwrite_document::style::RotationDegrees;
-use sheetwrite_document::style::Style;
-use sheetwrite_document::style::TextPosition;
-use sheetwrite_document::style::TextRotation;
-use sheetwrite_document::style::ThemeColor;
-use sheetwrite_document::style::ThemeFont;
-use sheetwrite_document::style::Tint;
-use sheetwrite_document::style::Underline;
-use sheetwrite_document::style::VerticalAlignment;
+use sheetwrite_document::style::{
+    Alignment, Border, Borders, BuiltInFormat, CellProtection, Color, DiagonalBorder, Fill, Font,
+    FontFamily, FontName, FontSize, FormatCode, Fraction, Gradient, GradientShape, GradientStop,
+    GradientStops, HorizontalAlignment, Indent, InnerRectangle, LineStyle, NumberFormat,
+    PaletteIndex, Pattern, PatternFill, ReadingOrder, RelativeIndent, Rgb, RotationDegrees, Style,
+    TextPosition, TextRotation, ThemeColor, ThemeFont, Tint, Underline, VerticalAlignment,
+};
 
-use crate::error::ErrorKind;
-use crate::error::Result;
-use crate::error::SheetFault;
+use crate::error::{ErrorKind, Result, SheetFault};
 use crate::formats::NewFormats;
-use crate::sheet::WrittenCell;
-use crate::sheet::WrittenValue;
-use crate::workbook::tests::kept_differently;
-use crate::workbook::workbook_writer::tests::cell;
-use crate::workbook::workbook_writer::tests::inside;
-use crate::workbook::workbook_writer::tests::open;
-use crate::workbook::workbook_writer::tests::part;
-use crate::workbook::workbook_writer::tests::plain_sheet;
-use crate::workbook::workbook_writer::tests::shown;
-use crate::workbook::workbook_writer::tests::write;
+use crate::sheet::{WrittenCell, WrittenValue};
+pub(crate) use crate::workbook::tests::kept_differently;
+use crate::workbook::workbook_writer::tests::{
+    cell, inside, open, part, plain_sheet, shown, write,
+};
 use crate::workbook::NewWorkbook;
 
 const RED: Color = Color::Rgb {

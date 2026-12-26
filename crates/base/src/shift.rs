@@ -1,10 +1,8 @@
 #[cfg(test)]
 mod tests;
 
-use crate::place::area::Area;
-use crate::place::area::CellPos;
-use crate::place::lines::Axis;
-use crate::place::lines::Lines;
+use crate::place::area::{Area, CellPos};
+use crate::place::lines::{Axis, Lines};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LineMove {

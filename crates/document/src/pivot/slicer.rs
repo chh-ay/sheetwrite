@@ -1,14 +1,10 @@
 //! Floating objects that filter pivots. They keep no selection: what the
 //! fields of their pivots keep is the selection.
 
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
+use crate::document::ids::{ObjectId, ObjectScope};
 use crate::drawing::anchor::Anchor;
 use crate::drawing::emu::Emu;
-use crate::edit::moved_cells::AfterMove;
-use crate::edit::moved_cells::FollowsCells;
-use crate::edit::moved_cells::MovedCells;
-use crate::edit::moved_cells::WithoutMissingSheets;
+use crate::edit::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::pivot::PivotFieldId;
 use crate::record::repeats::first_repeat;
 use crate::record::short_text::ShortText;

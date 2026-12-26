@@ -8,9 +8,5 @@ pub(crate) mod area;
 mod area_tests;
 pub(crate) mod lines;
 
-pub use area::Area;
-pub use area::CellPos;
-pub use area::Col;
-pub use area::Row;
-pub use lines::Axis;
-pub use lines::Lines;
+pub use area::{Area, CellPos, Col, Row};
+pub use lines::{Axis, Lines};

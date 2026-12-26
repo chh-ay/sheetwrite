@@ -2,10 +2,8 @@
 
 use super::names::check_names;
 use crate::data_model::Relationship;
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
-use crate::document::object::change::ObjectChanges;
-use crate::document::object::change::ObjectKey;
+use crate::document::ids::{ObjectId, ObjectScope};
+use crate::document::object::change::{ObjectChanges, ObjectKey};
 use crate::document::object::refusal::ObjectRefusal;
 use crate::document::object::DocumentObject;
 use crate::document::object_type::ObjectType;

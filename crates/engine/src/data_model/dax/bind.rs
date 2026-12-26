@@ -7,9 +7,7 @@ use super::model::{ColumnId, Model, TableIndex};
 use super::parser::{parse, parse_inside, BinaryOperator, Node, NodeId, Syntax, UnaryOperator};
 use super::{too_deep, DaxError};
 use crate::convert::{u16_from_usize, u32_from_usize, usize_from_u32};
-use crate::formula::lookup_func;
-use crate::formula::Ast;
-use crate::formula::Func;
+use crate::formula::{lookup_func, Ast, Func};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct ExprId(u32);

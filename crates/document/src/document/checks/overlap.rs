@@ -1,8 +1,6 @@
-use crate::document::object::change::ObjectChanges;
-use crate::document::object::change::ObjectKey;
+use crate::document::object::change::{ObjectChanges, ObjectKey};
 use crate::document::object_type::ObjectType;
-use crate::document::objects::for_each_area;
-use crate::document::objects::Objects;
+use crate::document::objects::{for_each_area, Objects};
 
 /// The object that is on some cells of a changed one of the same type.
 pub(super) fn object_in_the_way(

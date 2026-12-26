@@ -7,8 +7,7 @@ pub(crate) mod undo;
 use std::rc::Rc;
 
 use sheetwrite_base::place::Area;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::shift::{LineShift, Shift};
 
 use self::marks::{cells_after, objects_after, MarkedCells, Marks, SharedMarks};
 use self::undo::{Undo, UndoPart};
@@ -16,23 +15,14 @@ use crate::address::sheet_area::SheetArea;
 use crate::cells::block_area::cells_of_lines;
 use crate::cells::cell_block::builder::BlockError;
 use crate::cells::formula::FormulaReferences;
-use crate::document::ids::ObjectScope;
-use crate::document::ids::SheetId;
+use crate::document::ids::{ObjectScope, SheetId};
 use crate::document::object::change::ObjectKey;
 use crate::document::object::DocumentObject;
 use crate::document::objects::for_each_area;
 use crate::document::DocumentChanges;
-use crate::edit::change::edit_part::EditPart;
-use crate::edit::change::edit_part::InPlaceChange;
-use crate::edit::change::edit_part::MovePart;
-use crate::edit::change::on_sheet;
-use crate::edit::change::passed_edits::lines_of;
-use crate::edit::change::passed_edits::moves_cells_out_of_lines;
-use crate::edit::change::passed_edits::Passing;
-use crate::edit::change::CellChange;
-use crate::edit::change::Change;
-use crate::edit::change::ChangeRefusal;
-use crate::edit::change::MoveChange;
+use crate::edit::change::edit_part::{EditPart, InPlaceChange, MovePart};
+use crate::edit::change::passed_edits::{lines_of, moves_cells_out_of_lines, Passing};
+use crate::edit::change::{on_sheet, CellChange, Change, ChangeRefusal, MoveChange};
 use crate::edit::undo_steps::others_cells::OthersCells;
 
 /// Nobody can take back what somebody else wrote, so a step knows those cells.

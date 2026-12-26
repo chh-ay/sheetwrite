@@ -2,11 +2,9 @@
 
 use std::io::Cursor;
 
-use sheetwrite_document::problem::FileProblems;
-use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_document::problem::{FileProblems, ProblemCode};
 use sheetwrite_xlsx::error::Limits;
-use sheetwrite_xlsx::workbook::NewSheet;
-use sheetwrite_xlsx::workbook::NewWorkbook;
+use sheetwrite_xlsx::workbook::{NewSheet, NewWorkbook};
 use sheetwrite_xlsx::PackageReader;
 
 use super::export::{

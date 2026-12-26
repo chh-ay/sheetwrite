@@ -1,18 +1,10 @@
 //! A change aims at rows and columns. So making it and then editing lines gives the same
 //! workbook as editing the lines first and then making what is left of it.
 
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::Cut;
-use sheetwrite_base::shift::LineMove;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Axis, Lines};
+use sheetwrite_base::shift::{Cut, LineMove, LineShift, Shift};
 use sheetwrite_document::document::SheetId;
-use sheetwrite_document::edit::CellChange;
-use sheetwrite_document::edit::Change;
-use sheetwrite_document::edit::MoveChange;
-use sheetwrite_document::edit::PassedEdit;
-use sheetwrite_document::edit::RowSort;
+use sheetwrite_document::edit::{CellChange, Change, MoveChange, PassedEdit, RowSort};
 use sheetwrite_document::table::RowOrder;
 
 use super::tests::{everything, shift_on};

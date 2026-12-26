@@ -1,6 +1,4 @@
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::{Area, Axis, CellPos};
 
 use crate::record::{write_list, Input, Record};
 

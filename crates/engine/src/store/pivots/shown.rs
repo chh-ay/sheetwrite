@@ -6,8 +6,7 @@ use super::{Pivot, PivotRegistry, SourceRef};
 use crate::pivot::PivotLayout;
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::sheet::spill::SpillRange;
-use crate::value::types::CellKey;
-use crate::value::types::FormulaError;
+use crate::value::types::{CellKey, FormulaError};
 
 type PivotKey = (SheetHandle, usize);
 

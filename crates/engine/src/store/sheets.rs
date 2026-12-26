@@ -3,13 +3,9 @@
 
 use super::*;
 use crate::convert::usize_from_u32;
-use crate::formula::SHEET_COLS;
-use crate::formula::SHEET_ROWS;
+use crate::formula::{SHEET_COLS, SHEET_ROWS};
 use crate::sheet::cells::CellStorage;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Row;
+use sheetwrite_base::place::{Axis, CellPos, Col, Row};
 use sheetwrite_document::document::SheetId;
 
 impl CellStore {

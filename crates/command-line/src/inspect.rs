@@ -2,13 +2,9 @@ use std::io::{self, Write};
 
 use serde::Serialize;
 use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::{Area, Axis, CellPos};
 use sheetwrite_document::address::A1Reference;
-use sheetwrite_document::problem::AffectedFormulas;
-use sheetwrite_document::problem::Problem;
-use sheetwrite_document::problem::ProblemCode;
+use sheetwrite_document::problem::{AffectedFormulas, Problem, ProblemCode};
 use sheetwrite_xlsx::workbook::Visibility;
 
 use crate::arguments::InspectArguments;

@@ -22,12 +22,7 @@ use crate::convert::usize_from_u32;
 use crate::sheet::formula_error_with_entry;
 use crate::store::CellStore;
 use crate::value::sorting::sort_cells_row_major;
-use crate::value::types::AbsCellKey;
-use crate::value::types::CellRange;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaEntry;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::types::{AbsCellKey, CellRange, EvalResult, FormulaEntry, FormulaError, Value};
 
 use super::dependency::{circular_components, ChosenReads, Counts, SpillEdges};
 use super::recompute::spill_cells;
@@ -35,9 +30,7 @@ use super::rectangles::Rectangles;
 use super::reference::RuntimeReads;
 use super::value::cached_formula_value;
 use super::{EvalAt, EvalPass};
-use crate::calculate::formula_slots::FormulaId;
-use crate::calculate::formula_slots::FormulaResults;
-use crate::calculate::formula_slots::FormulaWork;
+use crate::calculate::formula_slots::{FormulaId, FormulaResults, FormulaWork};
 
 /// Excel accepts 1 to 32,767 iterations.
 const MAX_ITERATIONS: u32 = 32_767;

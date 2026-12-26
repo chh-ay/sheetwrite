@@ -1,6 +1,4 @@
-use crate::host::clock::ChosenClock;
-use crate::host::clock::Clock;
-use crate::host::clock::ClockConflict;
+use crate::host::clock::{ChosenClock, Clock, ClockConflict};
 use crate::store::CellStore;
 use crate::tests::support::{test_clock, TEST_CLOCK};
 

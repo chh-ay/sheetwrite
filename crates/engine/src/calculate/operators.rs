@@ -2,18 +2,10 @@
 
 use std::cmp::Ordering;
 
-use crate::formula::Ast;
-use crate::formula::BinaryOperator;
-use crate::formula::ChainStep;
-use crate::formula::CmpOp;
-use crate::formula::Op;
-use crate::formula::OperatorChain;
+use crate::formula::{Ast, BinaryOperator, ChainStep, CmpOp, Op, OperatorChain};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
-use crate::value::types::FORMULA_RECURSION_LIMIT;
+use crate::value::types::{FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
 
 use super::array::ast_produces_array;
 use super::cells::{

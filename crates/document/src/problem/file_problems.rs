@@ -1,5 +1,4 @@
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::{Area, CellPos};
 
 use crate::address::A1Reference;
 use crate::problem::{Problem, ProblemCode};

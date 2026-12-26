@@ -3,10 +3,8 @@ use std::cmp::Ordering;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula::Ast;
 use crate::store::CellStore;
-use crate::value::sorting::positions_by_number;
-use crate::value::sorting::sort_indices_by;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
+use crate::value::sorting::{positions_by_number, sort_indices_by};
+use crate::value::types::{FormulaError, Value};
 
 use super::super::almost_whole::position_from;
 use super::super::matrix::optional_ast;

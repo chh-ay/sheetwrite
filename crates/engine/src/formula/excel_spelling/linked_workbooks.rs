@@ -5,8 +5,7 @@ use sheetwrite_base::place::a1_notation::excel_quotes_sheet_name;
 
 use super::{replaced, Edit};
 use crate::formula::Tok;
-use crate::formula_help::lex_tolerant;
-use crate::formula_help::Spanned;
+use crate::formula_help::{lex_tolerant, Spanned};
 
 /// `source` with the workbook of each reference as `renamed` gives it, or `None` when nothing
 /// changes.

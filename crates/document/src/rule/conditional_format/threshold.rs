@@ -1,5 +1,4 @@
-use crate::cells::formula::Formula;
-use crate::cells::formula::FormulaChange;
+use crate::cells::formula::{Formula, FormulaChange};
 use crate::record::{choice, one_of};
 use crate::rule::comparison::RuleOperand;
 

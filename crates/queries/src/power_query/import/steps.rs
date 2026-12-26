@@ -2,33 +2,16 @@
 //! rows, so an imported query is one that can run. The columns of a step never depend on the
 //! rows.
 
-use sheetwrite_document::address::ColumnId;
-use sheetwrite_document::address::ColumnName;
-use sheetwrite_document::cells::CellText;
-use sheetwrite_document::cells::ScalarValue;
+use sheetwrite_document::address::{ColumnId, ColumnName};
+use sheetwrite_document::cells::{CellText, ScalarValue};
 use sheetwrite_document::document::ObjectId;
 use sheetwrite_document::edit::Chosen;
-use sheetwrite_document::query::NewQueryColumn;
-use sheetwrite_document::query::QueryAggregate;
-use sheetwrite_document::query::QueryAggregates;
-use sheetwrite_document::query::QueryColumnIds;
-use sheetwrite_document::query::QueryColumnType;
-use sheetwrite_document::query::QueryComparison;
-use sheetwrite_document::query::QueryCondition;
-use sheetwrite_document::query::QueryConditions;
-use sheetwrite_document::query::QueryGrouping;
-use sheetwrite_document::query::QueryJoin;
-use sheetwrite_document::query::QueryJoinKey;
-use sheetwrite_document::query::QueryJoinKeys;
-use sheetwrite_document::query::QueryJoinKind;
-use sheetwrite_document::query::QueryOperator;
-use sheetwrite_document::query::QueryRename;
-use sheetwrite_document::query::QueryRenames;
-use sheetwrite_document::query::QueryStep;
-use sheetwrite_document::query::QuerySummary;
-use sheetwrite_document::query::QueryTextSearch;
-use sheetwrite_document::query::QueryTypeChange;
-use sheetwrite_document::query::QueryUnpivot;
+use sheetwrite_document::query::{
+    NewQueryColumn, QueryAggregate, QueryAggregates, QueryColumnIds, QueryColumnType,
+    QueryComparison, QueryCondition, QueryConditions, QueryGrouping, QueryJoin, QueryJoinKey,
+    QueryJoinKeys, QueryJoinKind, QueryOperator, QueryRename, QueryRenames, QueryStep,
+    QuerySummary, QueryTextSearch, QueryTypeChange, QueryUnpivot,
+};
 use sheetwrite_document::record::FiniteNumber;
 
 use sheetwrite_base::number::number_conversion::usize_from_u32;

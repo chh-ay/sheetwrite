@@ -1,10 +1,6 @@
-use crate::formula::Ast;
-use crate::formula::Func;
-use crate::formula::LAMBDA_CALL;
+use crate::formula::{Ast, Func, LAMBDA_CALL};
 use crate::store::CellStore;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
+use crate::value::types::{FormulaError, FormulaResult, Value};
 
 use super::lift::literal;
 use super::matrix::range_from_ast;

@@ -18,8 +18,7 @@ mod scalar;
 mod tables;
 mod time;
 
-use crate::host::families::is_resident;
-use crate::host::families::Module;
+use crate::host::families::{is_resident, Module};
 use crate::value::types::FormulaError;
 
 /// Why a DAX formula cannot be evaluated. [`DaxError::formula_error`] gives the error value its

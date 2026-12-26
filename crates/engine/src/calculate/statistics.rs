@@ -1,10 +1,6 @@
 use crate::convert::{excel_integer, f64_from_usize};
 use crate::formula::Func;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
-use crate::value::types::MAX_FUNCTION_ARGS;
-use crate::value::types::RANGE_CELL_LIMIT;
+use crate::value::types::{EvalResult, FormulaError, Value, MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT};
 
 use super::criteria::Criterion;
 use super::functions::{require_arity, FuncAccumulator};

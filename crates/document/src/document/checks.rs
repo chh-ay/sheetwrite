@@ -15,16 +15,14 @@ mod tables;
 mod workbook_names;
 
 use crate::document::ids::ObjectScope;
-use crate::document::object::change::ObjectChanges;
-use crate::document::object::change::ObjectKey;
+use crate::document::object::change::{ObjectChanges, ObjectKey};
 use crate::document::object::refusal::ObjectRefusal;
 use crate::document::object::DocumentObject;
 use crate::document::object_type::ObjectType;
 use crate::document::objects::Objects;
 use crate::drawing::images::Images;
 use overlap::object_in_the_way;
-pub(crate) use tables::merges_on;
-pub(crate) use tables::merges_on_tables;
+pub(crate) use tables::{merges_on, merges_on_tables};
 
 /// `previous` holds the changed objects as they were before.
 pub(crate) fn check(

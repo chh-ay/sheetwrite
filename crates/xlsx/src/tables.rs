@@ -4,8 +4,7 @@ mod names_and_tables_tests;
 
 use rustc_hash::FxHashSet;
 use sheetwrite_base::number::number_conversion::u32_from_usize;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
+use sheetwrite_base::place::{Area, Axis};
 
 use crate::error::input::Input;
 use crate::error::{PackageFault, Result, SheetFault, XmlFault};
@@ -15,11 +14,9 @@ use crate::problem::UNKNOWN_TOTAL;
 use crate::sheet::address::parse_area;
 use crate::tables::active_filter::has_condition;
 use crate::xml::escaped_text::decode_escapes;
-use crate::xml::number::parse_flag;
-use crate::xml::number::parse_index;
+use crate::xml::number::{parse_flag, parse_index};
 use crate::xml::reader::{Token, XmlReader};
-use crate::xml::spreadsheet::is_root;
-use crate::xml::spreadsheet::read_text;
+use crate::xml::spreadsheet::{is_root, read_text};
 use crate::xml::tag::StartTag;
 use sheetwrite_document::problem::FileProblems;
 

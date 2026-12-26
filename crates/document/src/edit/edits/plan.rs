@@ -3,64 +3,37 @@ mod moves;
 
 use std::borrow::Cow;
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
+use sheetwrite_base::place::{Area, Axis, CellPos};
 
 use self::copies::NewStyles;
 use crate::address::sheet_area::SheetArea;
 use crate::address::A1Reference;
-use crate::cells::block_area::area_of_block;
-use crate::cells::block_area::cells_of;
-use crate::cells::block_area::offset_in;
-use crate::cells::block_area::size_of;
-use crate::cells::cell_block::builder::BlockError;
-use crate::cells::cell_block::builder::BlockParts;
-use crate::cells::cell_block::builder::CellBlockBuilder;
-use crate::cells::cell_block::builder::CellSource;
-use crate::cells::cell_block::BlockCell;
-use crate::cells::cell_block::BlockSize;
-use crate::cells::cell_block::CellBlock;
+use crate::cells::block_area::{area_of_block, cells_of, offset_in, size_of};
+use crate::cells::cell_block::builder::{BlockError, BlockParts, CellBlockBuilder, CellSource};
+use crate::cells::cell_block::{BlockCell, BlockSize, CellBlock};
 use crate::document::ids::SheetId;
 use crate::edit::change::ChangeRefusal;
-use crate::edit::edits::allowed_change::AllowedChange;
-use crate::edit::edits::allowed_change::ClearableCells;
-use crate::edit::edits::allowed_change::JudgedCells;
-use crate::edit::edits::allowed_change::OpenCells;
-use crate::edit::edits::allowed_change::RestylableCells;
-use crate::edit::edits::allowed_change::WritableCells;
-use crate::edit::edits::apply::EditOptions;
-use crate::edit::edits::apply::OnRefusedCell;
-use crate::edit::edits::cell_input::CellInput;
-use crate::edit::edits::cell_input::CellInputs;
+use crate::edit::edits::allowed_change::{
+    AllowedChange, ClearableCells, JudgedCells, OpenCells, RestylableCells, WritableCells,
+};
+use crate::edit::edits::apply::{EditOptions, OnRefusedCell};
+use crate::edit::edits::cell_input::{CellInput, CellInputs};
 use crate::edit::edits::cell_styles::CellStyles;
 use crate::edit::edits::closed_cells::Asked;
 use crate::edit::edits::copied_parts::CopiedStyles;
-use crate::edit::edits::edit::ClearedPart;
-use crate::edit::edits::edit::ClearedParts;
-use crate::edit::edits::edit::Edit;
-use crate::edit::edits::edit::EditAction;
+use crate::edit::edits::edit::{ClearedPart, ClearedParts, Edit, EditAction};
 use crate::edit::edits::plan::moves::LinesEdit;
-use crate::edit::edits::problems::change_problem;
-use crate::edit::edits::problems::fixed_problem;
-use crate::edit::edits::problems::no_answer_problem;
-use crate::edit::edits::problems::no_typing_problem;
-use crate::edit::edits::problems::not_loaded_problem;
-use crate::edit::edits::problems::not_possible_problem;
+use crate::edit::edits::problems::{
+    change_problem, fixed_problem, no_answer_problem, no_typing_problem, not_loaded_problem,
+    not_possible_problem,
+};
 use crate::edit::edits::result::NewPlace;
-use crate::edit::edits::target::sheet_of;
-use crate::edit::edits::target::Refusal;
-use crate::edit::edits::target::Target;
-use crate::edit::edits::validation::failing_cells;
-use crate::edit::edits::validation::ActiveRule;
-use crate::edit::edits::validation::NewContent;
+use crate::edit::edits::target::{sheet_of, Refusal, Target};
+use crate::edit::edits::validation::{failing_cells, ActiveRule, NewContent};
 use crate::edit::edits::value_problems::value_problems;
-use crate::edit::edits::workbook::EditableWorkbook;
-use crate::edit::edits::workbook::EditedSheet;
-use crate::edit::edits::workbook::TypedCells;
+use crate::edit::edits::workbook::{EditableWorkbook, EditedSheet, TypedCells};
 use crate::problem::{Problem, ProblemCode};
-use crate::rule::validation_rule::AlertStyle;
-use crate::rule::validation_rule::ValidationRule;
+use crate::rule::validation_rule::{AlertStyle, ValidationRule};
 use crate::style::style_runs::StyleRuns;
 use crate::style::Style;
 

@@ -1,40 +1,22 @@
 use std::collections::BTreeSet;
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::place::Row;
-use sheetwrite_base::shift::Cut;
-use sheetwrite_base::shift::LineMove;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::PartShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Area, Axis, CellPos, Col, Lines, Row};
+use sheetwrite_base::shift::{Cut, LineMove, LineShift, PartShift, Shift};
 
-use super::MadeBy;
-use super::{AfterMove, MoveRefusal, MovedCells};
+use super::{AfterMove, MadeBy, MoveRefusal, MovedCells};
 use crate::address::areas::Areas;
 use crate::address::sheet_area::SheetArea;
-use crate::cells::link::Link;
-use crate::cells::link::LinkTarget;
-use crate::cells::merge::Merge;
-use crate::cells::merge::MergeArea;
-use crate::cells::note::Note;
-use crate::cells::note::NoteText;
-use crate::document::ids::ObjectId;
-use crate::document::ids::ObjectScope;
-use crate::document::ids::SheetId;
+use crate::cells::link::{Link, LinkTarget};
+use crate::cells::merge::{Merge, MergeArea};
+use crate::cells::note::{Note, NoteText};
+use crate::document::ids::{ObjectId, ObjectScope, SheetId};
 use crate::document::object::DocumentObject;
 use crate::document::on_demand_object::OnDemandObject;
-use crate::edit::moved_cells::ColumnEdit;
-use crate::edit::moved_cells::FollowsCells;
-use crate::edit::moved_cells::TableAfter;
-use crate::edit::moved_cells::TableCells;
+use crate::edit::moved_cells::{ColumnEdit, FollowsCells, TableAfter, TableCells};
 use crate::record::short_text::KeptText;
 use crate::sheet::protected_range::ProtectedRange;
-use crate::table::sorted_rows::RowOrder;
-use crate::table::sorted_rows::SortedRows;
+use crate::table::sorted_rows::{RowOrder, SortedRows};
+use Edit::{FromOther, Here, ToOther};
 
 fn cell(name: &str) -> CellPos {
     let (letter, digits) = name.split_at(1);
@@ -222,8 +204,6 @@ enum Edit {
     ToOther(Cut),
     FromOther(Cut),
 }
-
-use Edit::{FromOther, Here, ToOther};
 
 /// Recorded in Excel 16.0 (build 20625), but for the one that says so.
 #[test]

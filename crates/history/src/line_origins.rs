@@ -1,5 +1,4 @@
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
+use sheetwrite_base::place::{Axis, Lines};
 use sheetwrite_base::shift::LineShift;
 use sheetwrite_document::edit::KeptLines;
 

@@ -3,8 +3,7 @@ use std::io::Cursor;
 use std::path::PathBuf;
 
 use serde_json::Value;
-use sheetwrite_xlsx::error::Input;
-use sheetwrite_xlsx::error::Limits;
+use sheetwrite_xlsx::error::{Input, Limits};
 use sheetwrite_xlsx::PackageReader;
 
 fn scratch(file_name: &str) -> String {

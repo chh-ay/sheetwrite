@@ -1,24 +1,18 @@
 use std::cell::Cell;
 
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::place::{Axis, Lines};
+use sheetwrite_base::shift::{LineShift, Shift};
 
 use crate::cells::formula::a1_text::A1Text;
-use crate::cells::formula::FormulaReference;
-use crate::cells::formula::FormulaReferences;
+use crate::cells::formula::{FormulaReference, FormulaReferences};
 use crate::document::ids::SheetId;
 use crate::document::json_answers::document_as_changes;
 use crate::document::object::change::ObjectChanges;
 use crate::document::recorded_edits::{edit, objects};
-use crate::document::Document;
-use crate::document::DocumentChanges;
+use crate::document::{Document, DocumentChanges};
 use crate::edit::moved_cells::MovedCells;
 use crate::sheet::tabs::TabChange;
-use crate::sheet::SheetName;
-use crate::sheet::SheetVisibility;
-use crate::sheet::Tab;
+use crate::sheet::{SheetName, SheetVisibility, Tab};
 
 #[derive(Default)]
 struct CountedReads {

@@ -1,8 +1,6 @@
 use std::borrow::Cow;
 
-use crate::json::JsonError;
-use crate::json::JsonKind;
-use crate::json::JsonReader;
+use crate::json::{JsonError, JsonKind, JsonReader};
 
 fn read_string(input: &str) -> Result<Cow<'_, str>, JsonError> {
     let mut reader = JsonReader::new(input.as_bytes());

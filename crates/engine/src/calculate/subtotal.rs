@@ -3,18 +3,14 @@
 //! AGGREGATE, which Excel skips so that a subtotal is not counted twice.
 
 use crate::convert::{excel_integer, u32_from_usize, u64_from_usize};
-use crate::formula::Ast;
-use crate::formula::Func;
+use crate::formula::{Ast, Func};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::names::{NameFacts, NameScope};
 use crate::store::CellStore;
-use crate::value::types::CellRange;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
-use crate::value::types::FORMULA_RECURSION_LIMIT;
-use crate::value::types::MAX_FUNCTION_ARGS;
-use crate::value::types::RANGE_CELL_LIMIT;
+use crate::value::types::{
+    CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT, MAX_FUNCTION_ARGS,
+    RANGE_CELL_LIMIT,
+};
 
 use super::almost_whole::almost_whole;
 use super::math::{SubtotalCode, SubtotalFold};
@@ -22,8 +18,7 @@ use super::range_view::{CellSink, RangeView};
 use super::value::number_from_value;
 use super::{EvalAt, EvalPass};
 use crate::calculate::formula_slots::FormulaStore;
-use crate::sheet::row_visibility::HiddenRowCursor;
-use crate::sheet::row_visibility::SkippedRows;
+use crate::sheet::row_visibility::{HiddenRowCursor, SkippedRows};
 use crate::sheet::SheetData;
 
 /// Looks through the defined names that the formula reads too.

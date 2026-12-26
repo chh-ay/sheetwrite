@@ -2,17 +2,10 @@
 
 use std::num::NonZeroU32;
 
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::Axis;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Lines;
-use sheetwrite_base::place::Row;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::PartShift;
+use sheetwrite_base::place::{Area, Axis, CellPos, Col, Lines, Row};
+use sheetwrite_base::shift::{LineShift, PartShift};
 
-use crate::cells::cell_block::BlockSize;
-use crate::cells::cell_block::CellOffset;
+use crate::cells::cell_block::{BlockSize, CellOffset};
 
 /// `None` when it goes past Excel's last row or column.
 pub(crate) fn area_of_block(first: CellPos, size: BlockSize) -> Option<Area> {

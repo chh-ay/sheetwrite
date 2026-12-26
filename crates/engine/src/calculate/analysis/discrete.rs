@@ -3,10 +3,7 @@ use super::arguments::{bool_arg, number_arg};
 use super::distributions::{
     beta_probability, binomial_inverse, log_gamma, negative_binomial_mass, Hypergeometric,
 };
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
+use crate::value::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
     #[expect(non_camel_case_types, reason = "variants spell the Excel names, with `_` for `.`")]

@@ -1,10 +1,8 @@
 use crate::store::pivot_tests::{fixture, install, SUM};
 use crate::store::CellStore;
-use sheetwrite_base::shift::LineShift;
-use sheetwrite_base::shift::Shift;
+use sheetwrite_base::shift::{LineShift, Shift};
 use sheetwrite_document::document::SheetId;
-use sheetwrite_document::edit::Change;
-use sheetwrite_document::edit::MoveChange;
+use sheetwrite_document::edit::{Change, MoveChange};
 
 /// A pivot on the second sheet that reads the first one.
 pub(super) fn with_a_pivot() -> CellStore {

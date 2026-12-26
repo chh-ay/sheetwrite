@@ -1,10 +1,7 @@
 //! Each reader answers `None` for a malformed payload.
 
-use sheetwrite_document::cells::CellText;
-use sheetwrite_document::cells::ScalarValue;
-use sheetwrite_document::pivot::OneOrMorePivotItems;
-use sheetwrite_document::pivot::PivotItemChoice;
-use sheetwrite_document::pivot::PivotItems;
+use sheetwrite_document::cells::{CellText, ScalarValue};
+use sheetwrite_document::pivot::{OneOrMorePivotItems, PivotItemChoice, PivotItems};
 use sheetwrite_document::record::FiniteNumber;
 
 use super::*;

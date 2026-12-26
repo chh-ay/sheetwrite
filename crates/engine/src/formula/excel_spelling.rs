@@ -7,13 +7,9 @@
 //! dynamic arrays. The conversion works on the lexer's tokens, so it lives
 //! beside the lexer, not in the workbook transport.
 
-use crate::calculate::gives_several;
-use crate::calculate::Shapes;
-use crate::formula::parse;
-use crate::formula::parse_a1;
-use crate::formula::Tok;
-use crate::formula_help::lex_tolerant;
-use crate::formula_help::Spanned;
+use crate::calculate::{gives_several, Shapes};
+use crate::formula::{parse, parse_a1, Tok};
+use crate::formula_help::{lex_tolerant, Spanned};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::names::{Bindings, NameScope, NamesByValues, NamesOnSheet};
 use name_uses::{NameUses, OtherNames};
@@ -1305,8 +1301,7 @@ mod tests {
         changed_formula_from_xlsx, changed_formula_to_xlsx, export_formula_batch, is_dynamic_array,
         without_workbook, Conversion, FormulaTables,
     };
-    use crate::formula::read_brackets;
-    use crate::formula::TableSpelling;
+    use crate::formula::{read_brackets, TableSpelling};
 
     fn formula_from_xlsx(source: &str) -> String {
         changed_formula_from_xlsx(source, &FormulaTables::default())

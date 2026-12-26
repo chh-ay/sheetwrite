@@ -4,15 +4,10 @@
 use super::matrix::EvalMatrix;
 use super::place::current_formula_origin;
 use super::{ast_produces_array, range_from_ast, CellStore, EvalAt, EvalPass};
-use crate::formula::parse;
-use crate::formula::Ast;
-use crate::formula::NameUse;
+use crate::formula::{parse, Ast, NameUse};
 use crate::sheet::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
-use crate::value::types::CellKey;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
-use crate::value::types::FORMULA_RECURSION_LIMIT;
+use crate::value::types::{CellKey, FormulaError, Value, FORMULA_RECURSION_LIMIT};
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
@@ -349,8 +344,7 @@ fn calls_custom(ast: &Ast, names: NameScope<'_>, depth: usize, functions: &[Stri
 mod tests {
     use super::{CustomArgument, CustomCallOrigin, CustomFunction, SheetHandle};
     use crate::calculate::matrix_resource_stats;
-    use crate::value::types::FormulaError;
-    use crate::value::types::Value;
+    use crate::value::types::{FormulaError, Value};
     use crate::CellStore;
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;

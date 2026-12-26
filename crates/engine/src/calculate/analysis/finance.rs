@@ -5,10 +5,7 @@ use super::super::math::excel_power_of;
 use super::super::value::aggregate_number;
 use super::arguments::{integer_arg, number_arg};
 use super::whole_steps;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::FormulaResult;
-use crate::value::types::Value;
+use crate::value::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
     #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]

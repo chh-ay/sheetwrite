@@ -3,23 +3,12 @@ use std::path::{Path, PathBuf};
 
 use sheetwrite_base::place::CellPos;
 
-use crate::error::Error;
-use crate::error::ErrorKind;
-use crate::error::Excess;
-use crate::error::Input;
-use crate::error::Limits;
-use crate::error::PackageFault;
-use crate::error::Result;
-use crate::error::XmlFault;
-use crate::error::ZipFault;
-use crate::sheet::FileFormula;
-use crate::sheet::FormulaText;
+use crate::error::{
+    Error, ErrorKind, Excess, Input, Limits, PackageFault, Result, XmlFault, ZipFault,
+};
+use crate::sheet::{FileFormula, FormulaText};
 use crate::workbook::WorkbookReader;
-use crate::PackageReader;
-use crate::PackageWriter;
-use crate::Target;
-use crate::Token;
-use crate::XmlReader;
+use crate::{PackageReader, PackageWriter, Target, Token, XmlReader};
 use sheetwrite_document::problem::Problem;
 
 const HYPERLINK: &str =

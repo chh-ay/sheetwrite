@@ -5,15 +5,9 @@ use std::cell::Cell;
 use std::ops::Range;
 
 use crate::convert::f64_from_usize;
-use crate::sheet::cells::payload_num;
-use crate::sheet::cells::RawCells;
+use crate::sheet::cells::{payload_num, RawCells};
 use crate::store::CellStore;
-use crate::value::types::CellRange;
-use crate::value::types::EvalResult;
-use crate::value::types::FormulaError;
-use crate::value::types::Value;
-use crate::value::types::KIND_ERROR;
-use crate::value::types::KIND_NUMBER;
+use crate::value::types::{CellRange, EvalResult, FormulaError, Value, KIND_ERROR, KIND_NUMBER};
 
 use super::super::cells::{ColumnRows, ColumnValues, Few};
 use super::super::matrix::EvalMatrix;

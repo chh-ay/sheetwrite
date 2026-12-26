@@ -3,32 +3,19 @@ use std::io::Cursor;
 use std::path::Path;
 
 use sheetwrite_base::number::number_conversion::usize_from_u32;
-use sheetwrite_base::place::Area;
-use sheetwrite_base::place::CellPos;
-use sheetwrite_base::place::Col;
-use sheetwrite_base::place::Row;
-use sheetwrite_document::cells::BlockCell;
-use sheetwrite_document::cells::CellOffset;
-use sheetwrite_document::style::FormatCode;
-use sheetwrite_document::style::NumberFormat;
-use sheetwrite_document::style::Style;
+use sheetwrite_base::place::{Area, CellPos, Col, Row};
+use sheetwrite_document::cells::{BlockCell, CellOffset};
+use sheetwrite_document::style::{FormatCode, NumberFormat, Style};
 
 use super::shown;
-use crate::error::Limits;
-use crate::error::Result;
+use crate::error::{Limits, Result};
 use crate::formats::NewFormats;
-use crate::sheet::FileFormula;
-use crate::sheet::FormulaKind;
-use crate::sheet::FormulaText;
-use crate::sheet::PlacedBlock;
-use crate::sheet::RowSettings;
-use crate::sheet::WrittenCell;
-use crate::sheet::WrittenFormula;
-use crate::sheet::WrittenValue;
+use crate::sheet::{
+    FileFormula, FormulaKind, FormulaText, PlacedBlock, RowSettings, WrittenCell, WrittenFormula,
+    WrittenValue,
+};
 use crate::tables::Table;
-use crate::workbook::NewSheet;
-use crate::workbook::NewWorkbook;
-use crate::workbook::WorkbookReader;
+use crate::workbook::{NewSheet, NewWorkbook, WorkbookReader};
 
 /// Keeps the kind of a formula in front of its text.
 struct KindAndText;

@@ -1,18 +1,12 @@
 use sheetwrite_base::number::number_conversion::usize_from_u32;
 use sheetwrite_document::problem::FileProblems;
-use sheetwrite_document::style::Color;
-use sheetwrite_document::style::PaletteIndex;
-use sheetwrite_document::style::Rgb;
-use sheetwrite_document::style::ThemeColor;
-use sheetwrite_document::style::Tint;
+use sheetwrite_document::style::{Color, PaletteIndex, Rgb, ThemeColor, Tint};
 
 use crate::error::input::Input;
 use crate::error::Result;
 use crate::problem::known;
 use crate::xml::file_words::FileWord;
-use crate::xml::number::parse_flag;
-use crate::xml::number::parse_index;
-use crate::xml::number::parse_number;
+use crate::xml::number::{parse_flag, parse_index, parse_number};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::spreadsheet::check_root;
 use crate::xml::tag::StartTag;
