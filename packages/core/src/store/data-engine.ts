@@ -274,6 +274,7 @@ import {
   tableSortState,
   tableWithBody,
 } from "./permute-rows.js";
+import { slopRememberSort } from "./patches-to-edits.slop.js";
 import { computesPivots, readAxisLines, splitCellPath } from "./pivot-queries.js";
 import { type PivotStatusRecord, type PivotStyleLayout, pivotStatusAt } from "./pivot-status.js";
 import { RangeStyles } from "./range-styles.js";
@@ -2892,6 +2893,7 @@ export class StoreDataEngine {
       encoding: ROW_ORDER_ENCODING,
       order: encodeRowOrder(order),
     };
+    slopRememberSort(permute, { range: bounds, keys, hasHeader });
     const table = tableWithBody(sheet.tables ?? [], sorted_range);
     const operations: DocumentOp[] = table
       ? [
