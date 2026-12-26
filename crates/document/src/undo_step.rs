@@ -376,8 +376,8 @@ impl UndoOfEdit {
             self.has_gone = has_gone;
             let cells: OthersCells = moved.moved_areas().into_iter().collect();
             self.leave_out_formulas_that_read(&cells, formulas)?;
-            let cells = self.after_undo(cells);
-            return Ok(vec![OthersChange::Untraced(cells.into())]);
+            let earlier = self.after_undo(cells);
+            return Ok(vec![OthersChange::Untraced(earlier.into())]);
         }
 
         let earlier = passing
@@ -576,13 +576,13 @@ pub fn covered_cells(
             .as_ref()
             .and_then(|own| own.only_one_on_own_sheet())
             .unwrap_or(now);
-        let areas = match object {
-            DocumentObject::Merge(merge) => {
-                let area = merge.area.area();
-                area.without(Area::new(area.first(), area.first()))
-            }
-            DocumentObject::Table(table) => table.header_area().into_iter().collect(),
-            _ => continue,
+        let areas = if let DocumentObject::Merge(merge) = object {
+            let area = merge.area.area();
+            area.without(Area::new(area.first(), area.first()))
+        } else if let DocumentObject::Table(table) = object {
+            table.header_area().into_iter().collect()
+        } else {
+            continue;
         };
         covered.extend(areas.into_iter().map(|area| on_sheet(sheet, area)));
     }
@@ -751,7 +751,7 @@ fn cells_taken_along(cells: &CellChange, moved: &MoveChange) -> Vec<SheetArea> {
     landed.map(|area| on_sheet(target, area)).collect()
 }
 
-/// The changes without formulas that read these cells. The ones that a person wrote are named.
+/// The changes without formulas that read these cells. Each of them is named.
 fn without_readers(
     changes: &[InPlaceChange],
     read: &MarkedAreas,
@@ -773,10 +773,9 @@ fn without_readers(
 
         let rest = cells.without(&readers)?;
         left.extend(rest.changes.into_iter().map(InPlaceChange::from));
-        if !matches!(cells, CellChange::FollowedFormulas { .. }) {
-            for area in readers {
-                named.add(cells.sheet_id().clone(), area);
-            }
+        // Also a formula that nobody wrote since: it stays as the edit left it, such as `#REF!`.
+        for area in readers {
+            named.add(cells.sheet_id().clone(), area);
         }
     }
     Ok(left)

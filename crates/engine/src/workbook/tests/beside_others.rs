@@ -438,6 +438,16 @@ fn a_link_beside_my_cut_does_not_hold_its_undo() {
     assert_eq!(number(&workbook, 0, 0, 0), 5.0);
 }
 
+fn push_a1_away_as_other(workbook: &mut Workbook) {
+    let first = |axis| Lines::new(axis, 0, 1).unwrap();
+    let pushed = PartShift::new(LineShift::Remove(first(Axis::Row)), first(Axis::Column));
+    let theirs = Change::Move(MoveChange::Shift {
+        sheet: SheetId::new("s1").unwrap(),
+        shift: Shift::Part(pushed.unwrap()),
+    });
+    workbook.make_confirmed(vec![theirs]).unwrap();
+}
+
 /// B2 is in the row that comes back, and its formula reads a cell that somebody pushes up. Where
 /// that cell is without my row can't be told.
 #[test]
@@ -449,18 +459,30 @@ fn a_formula_in_a_row_that_comes_back_never_reads_another_cell() {
         &mut workbook,
         r#"{"action":"deleteCells","target":"Data!2:2"}"#,
     );
-    let first = |axis| Lines::new(axis, 0, 1).unwrap();
-    let pushed = PartShift::new(LineShift::Remove(first(Axis::Row)), first(Axis::Column));
-    let theirs = Change::Move(MoveChange::Shift {
-        sheet: SheetId::new("s1").unwrap(),
-        shift: Shift::Part(pushed.unwrap()),
-    });
-    workbook.make_confirmed(vec![theirs]).unwrap();
+    push_a1_away_as_other(&mut workbook);
 
     let undone = workbook.undo(&UndoOptions::default());
 
     assert_eq!(formula(&workbook, 1, 1), "", "{undone:?}");
     assert_eq!(places_named(&undone), [("Data!B2".to_owned(), 1)]);
+}
+
+/// C5 reads the cell that I delete. Where it is after their push can't be told.
+#[test]
+fn a_formula_that_stays_broken_after_an_undo_is_named() {
+    let mut workbook = empty();
+    write(&mut workbook, "Data!A2", "[[7]]");
+    write(&mut workbook, "Data!C5", r#"[[{"formula":"=A2"}]]"#);
+    make(
+        &mut workbook,
+        r#"{"action":"deleteCells","target":"Data!2:2"}"#,
+    );
+    push_a1_away_as_other(&mut workbook);
+
+    let undone = workbook.undo(&UndoOptions::default());
+
+    assert_eq!(formula(&workbook, 4, 2), "=#REF!", "{undone:?}");
+    assert_eq!(places_named(&undone), [("Data!C5".to_owned(), 1)]);
 }
 
 /// Each of them would fit by itself, but my row would bring the merge into the table.
