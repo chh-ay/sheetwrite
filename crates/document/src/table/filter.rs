@@ -36,6 +36,10 @@ record! {
 }
 
 impl TableFilter {
+    pub(crate) fn hides_rows(&self) -> bool {
+        let mut columns = self.columns.as_slice().iter();
+        columns.any(|column| column.condition.is_some())
+    }
     /// The buttons stay, also the hidden ones.
     pub(super) fn without_conditions_on(&self, column_ids: &[ColumnId]) -> Self {
         let columns = self.columns.with_each(|column| {

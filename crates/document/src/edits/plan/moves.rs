@@ -25,7 +25,7 @@ pub(in crate::edits) struct LinesEdit {
 }
 
 impl LinesEdit {
-    pub(super) fn insert(to: Option<InsertShift>) -> Self {
+    pub(in crate::edits) fn insert(to: Option<InsertShift>) -> Self {
         Self {
             action: EditAction::InsertCells,
             along: to.map(|direction| match direction {
@@ -36,7 +36,7 @@ impl LinesEdit {
         }
     }
 
-    pub(super) fn delete(to: Option<DeleteShift>) -> Self {
+    pub(in crate::edits) fn delete(to: Option<DeleteShift>) -> Self {
         Self {
             action: EditAction::DeleteCells,
             along: to.map(|direction| match direction {

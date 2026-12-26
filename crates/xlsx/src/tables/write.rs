@@ -155,7 +155,7 @@ fn total_of(
 
     Ok(Some(match cell.formula {
         Some(WrittenFormula::Normal(text) | WrittenFormula::SharedFirst { text, .. }) => {
-            match listed_function(text, table_name, column_name) {
+            match TotalsFunction::of_formula(text, table_name, column_name) {
                 Some(function) => Total::Function(function),
                 None => formula(text, false),
             }
@@ -178,49 +178,6 @@ fn total_of(
             | WrittenValue::ResultText(_) => Total::Function(TotalsFunction::Sum),
         },
     }))
-}
-
-/// The function of Excel's list for totals rows that writes this formula.
-fn listed_function(formula: &str, table_name: &str, column_name: &str) -> Option<TotalsFunction> {
-    let call = formula.strip_prefix("SUBTOTAL(")?.strip_suffix(')')?;
-    let (number, reference) = call.split_once(',')?;
-    let column = reference.strip_prefix(table_name)?;
-    let is_own_column = column == format!("[{}]", column_in_reference(column_name));
-
-    let mut functions = TotalsFunction::ALL.iter().copied();
-    functions.find(|function| is_own_column && subtotal_number(*function) == number)
-}
-
-/// How `SUBTOTAL` knows a function of a totals row.
-const fn subtotal_number(function: TotalsFunction) -> &'static str {
-    match function {
-        TotalsFunction::Average => "101",
-        TotalsFunction::CountNumbers => "102",
-        TotalsFunction::Count => "103",
-        TotalsFunction::Greatest => "104",
-        TotalsFunction::Least => "105",
-        TotalsFunction::Deviation => "107",
-        TotalsFunction::Sum => "109",
-        TotalsFunction::Variance => "110",
-    }
-}
-
-/// A file puts `'` before these characters of a column name in a reference, and brackets of its
-/// own around a name with a space at either end.
-fn column_in_reference(name: &str) -> String {
-    let mut escaped = String::with_capacity(name.len());
-    for character in name.chars() {
-        if matches!(character, '[' | ']' | '#' | '\'') {
-            escaped.push('\'');
-        }
-        escaped.push(character);
-    }
-
-    if name.starts_with(' ') || name.ends_with(' ') {
-        format!("[{escaped}]")
-    } else {
-        escaped
-    }
 }
 
 fn write_column(

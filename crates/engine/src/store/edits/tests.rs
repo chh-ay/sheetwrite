@@ -22,6 +22,7 @@ mod header_names;
 mod moves;
 mod object_edits;
 mod query_results;
+mod table_rows;
 mod tables;
 
 const ROW_COUNT: u32 = 12;

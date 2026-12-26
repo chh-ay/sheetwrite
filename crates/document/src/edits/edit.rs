@@ -32,6 +32,7 @@ choice! {
         RemoveObject = "removeObject",
         SetQueryResult = "setQueryResult",
         ResizeTable = "resizeTable",
+        SetTableRows = "setTableRows",
         AddSheet = "addSheet",
         UpdateSheetSettings = "updateSheetSettings",
         RemoveSheet = "removeSheet",
@@ -188,6 +189,12 @@ pub enum Edit {
         /// With the header and the totals row.
         target: A1Reference,
     },
+    /// Shows or hides the header and the totals row. What isn't named stays.
+    SetTableRows {
+        name: String,
+        header: Option<bool>,
+        totals: Option<bool>,
+    },
     /// Whole rows and columns need no `shift`.
     InsertCells {
         target: A1Reference,
@@ -332,6 +339,14 @@ impl Edit {
                 Self::ResizeTable {
                     name: fields.field("name"),
                     target: fields.field("target"),
+                }
+            }
+            EditAction::SetTableRows => {
+                let fields = Fields::open(input, &["action", "name", "header", "totals"]);
+                Self::SetTableRows {
+                    name: fields.field("name"),
+                    header: fields.field("header"),
+                    totals: fields.field("totals"),
                 }
             }
             EditAction::InsertCells => {
