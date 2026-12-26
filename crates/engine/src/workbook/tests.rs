@@ -393,7 +393,7 @@ fn steps_that_cannot_be_fitted_go() {
 
     let theirs = Finished::WithoutStep(vec![OthersChange::TabsOrSettings]);
     let formulas = workbook.store.object_formulas();
-    workbook.steps.take_in(theirs, &formulas);
+    assert!(workbook.steps.take_in(theirs, &formulas).is_some());
 
     let undone = workbook.undo(&UndoOptions::default());
     assert_eq!(undone.status, EditStatus::Unchanged);

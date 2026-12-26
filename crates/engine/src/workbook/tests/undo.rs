@@ -79,29 +79,38 @@ fn a_joined_edit_leaves_somebody_elses_value() {
     assert!((0..4).any(holds_it), "{:?}", shown(&workbook));
 }
 
+/// Taking the edit back would remove the cells A1:B1 or paste over them.
 #[test]
-fn an_inserted_row_with_somebody_elses_object_stays() {
-    for (object_type, json) in [
-        ("note", r#"{"id":"n9","cell":"B1","text":"theirs"}"#),
-        ("merge", r#"{"id":"m9","area":"A1:B1"}"#),
-        (
-            "link",
-            r#"{"id":"l9","areas":["B1"],"target":{"web":"https://example.com"}}"#,
-        ),
+fn an_undo_does_not_remove_somebody_elses_object() {
+    for edit in [
+        INSERT_ROW_1,
+        r#"{"action":"insertCells","target":"Data!A1:B1","shift":"down"}"#,
+        r#"{"action":"moveCells","source":"Data!A1:B1","startCell":"Data!D1"}"#,
     ] {
-        let mut workbook = empty();
-        make(&mut workbook, INSERT_ROW_1);
-        put_as_other(&mut workbook, object_type, json);
-        let before = workbook.store().sheet_objects(0, object_type);
+        for (object_type, json) in [
+            ("note", r#"{"id":"n9","cell":"B1","text":"theirs"}"#),
+            ("merge", r#"{"id":"m9","area":"A1:B1"}"#),
+            (
+                "link",
+                r#"{"id":"l9","areas":["B1"],"target":{"web":"https://example.com"}}"#,
+            ),
+        ] {
+            let mut workbook = empty();
+            write(&mut workbook, "Data!A1:B1", "[[1,2]]");
+            make(&mut workbook, edit);
+            put_as_other(&mut workbook, object_type, json);
+            let before = workbook.store().sheet_objects(0, object_type);
 
-        let undone = workbook.undo(&UndoOptions::default());
+            let undone = workbook.undo(&UndoOptions::default());
 
-        assert_eq!(
-            codes(&undone),
-            [ProblemCode::ChangedByOther],
-            "{object_type}"
-        );
-        assert_eq!(workbook.store().sheet_objects(0, object_type), before);
+            assert_eq!(
+                codes(&undone),
+                [ProblemCode::ChangedByOther],
+                "{edit} {object_type}"
+            );
+            let after = workbook.store().sheet_objects(0, object_type);
+            assert_eq!(after, before, "{edit}");
+        }
     }
 }
 
@@ -129,16 +138,19 @@ fn what_the_server_confirmed_is_saved() {
 #[test]
 fn an_undo_waits_for_the_cell_that_its_lock_reads() {
     let mut workbook = paged();
-    write(&mut workbook, "Data!A1", "[[1]]");
+    write(&mut workbook, "Data!A1:A2", "[[1],[2]]");
     protect(
         &mut workbook,
-        r#"{"id":"r1","areas":["A1:B6"],"lockedWhen":"=$D1=\"Done\""}"#,
+        r#"{"id":"r1","areas":["A1:B1"],"lockedWhen":"=$D1=\"Done\""}"#,
     );
 
-    let waiting = workbook.undo(&UndoOptions::default());
-
-    assert_eq!(codes(&waiting), [ProblemCode::NotLoaded]);
-    assert!(workbook.can_undo());
+    // A2 isn't protected, but it waits with A1.
+    for options in [UndoOptions::default(), skipping()] {
+        let waiting = workbook.undo(&options);
+        assert_eq!(codes(&waiting), [ProblemCode::NotLoaded]);
+        assert!(workbook.can_undo());
+        assert_eq!(shown(&workbook), ["1", "", "2", ""]);
+    }
     workbook.store.begin_page_load();
     workbook.store.set_string(0, 0, 3, "Open", 0);
     workbook.store.commit_sources();
@@ -439,24 +451,31 @@ fn each_place_is_named_once() {
     assert_eq!(places.len(), count, "{undone:?}");
 }
 
-/// Nobody changed anything, so nothing may stop the undo of a cut on a protected sheet.
+/// Nobody changed anything since, so nothing may stop the undo. Clearing the format locks the
+/// cells, and the sheet doesn't allow formats.
 #[test]
-fn a_cut_on_a_protected_sheet_can_be_undone() {
-    let mut workbook = empty();
-    write(&mut workbook, "Data!B1:B3", "[[1],[2],[3]]");
-    make(
-        &mut workbook,
-        r#"{"action":"setCellStyle","target":"Data!B1:B3","style":{"protection":{"locked":false}}}"#,
-    );
-    protect_sheet(&mut workbook);
-    make(
-        &mut workbook,
+fn an_edit_that_a_protected_sheet_allowed_can_be_undone() {
+    for edit in [
         r#"{"action":"moveCells","source":"Data!B2","startCell":"Data!B3"}"#,
-    );
+        r#"{"action":"clearCells","target":"Data!B1:B2","parts":["styles"]}"#,
+    ] {
+        let mut workbook = empty();
+        write(&mut workbook, "Data!B1:B3", "[[1],[2],[3]]");
+        make(
+            &mut workbook,
+            r#"{"action":"setCellStyle","target":"Data!B1:B3","style":{"protection":{"locked":false}}}"#,
+        );
+        protect_sheet(&mut workbook);
+        make(&mut workbook, edit);
 
-    let undone = workbook.undo(&UndoOptions::default());
+        let undone = workbook.undo(&UndoOptions::default());
+        assert_eq!(undone.status, EditStatus::Changed, "{edit}: {undone:?}");
+        assert!(undone.problems.is_empty(), "{edit}: {undone:?}");
 
-    assert_eq!(undone.status, EditStatus::Changed, "{undone:?}");
+        let redone = workbook.redo(&UndoOptions::default());
+        assert_eq!(redone.status, EditStatus::Changed, "{edit}: {redone:?}");
+        assert!(redone.problems.is_empty(), "{edit}: {redone:?}");
+    }
 }
 
 #[test]

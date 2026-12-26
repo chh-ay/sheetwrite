@@ -222,10 +222,11 @@ pub(super) fn fixed_problem(cells: CalculatedCells, sheet: &EditedSheet) -> Prob
     }
 }
 
-/// Cells that an undo leaves as somebody else wrote them.
+/// Cells that an undo leaves as they are: somebody else wrote them since, or an undo of a newer
+/// edit had to leave them out.
 pub(super) fn changed_by_other(sheet: &EditedSheet, areas: &[Area]) -> Option<Problem> {
     changed_by_other_as(sheet, areas, |reference| {
-        format!("{reference} stays as it is. Somebody else has changed it since, or it couldn't be undone.")
+        format!("{reference} stays as it is, because a newer change is in it or beside it.")
     })
 }
 
@@ -265,6 +266,14 @@ fn changed_by_other_as(
     Some(problem)
 }
 
+/// Steps that can't follow a change are gone. They would write to the wrong cells.
+#[must_use]
+pub fn steps_lost(reason: ChangeRefusal) -> Problem {
+    let message = "Some earlier edits can't be undone or redone any more, because they can't \
+                   follow this change.";
+    Problem::new(change_problem(reason).code, message).as_warning()
+}
+
 /// Why the workbook can't make changes that a plan gave.
 pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
     match refusal {
@@ -278,9 +287,10 @@ pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
             )
         }
         ChangeRefusal::NoSuchSheet(_)
-        | ChangeRefusal::Document(DocumentRefusal::NoSuchSheet(_)) => {
-            Problem::new(ProblemCode::SheetNotFound, "The sheet of an edit is gone.")
-        }
+        | ChangeRefusal::Document(DocumentRefusal::NoSuchSheet(_)) => Problem::new(
+            ProblemCode::SheetNotFound,
+            "The sheet of an edit is gone or has no rows.",
+        ),
         ChangeRefusal::OutsideSheet(cells) => {
             let place = A1Reference::new(None, cells.area);
 

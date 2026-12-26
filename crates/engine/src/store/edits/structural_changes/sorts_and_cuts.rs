@@ -55,10 +55,10 @@ impl CellStore {
         let back = sort.order().reversed();
         for &area in sorted {
             let Ok(sheet) = self.sheet_with(sort.sheet_id(), area) else {
-                continue;
+                unreachable!("its rows were just sorted")
             };
             let status = self.reorder_rows(sheet, area, back.as_slice(), MadeBy::Undo);
-            debug_assert_eq!(status, BLOCK_OK, "the way back of a sort that was made");
+            assert_eq!(status, BLOCK_OK, "a sort that was made goes back");
             let _restored_below = self.objects_back();
         }
         self.write_in_place_back(objects);

@@ -81,7 +81,7 @@ impl<'s> OpenWorkbook<'s> {
         let closes_cells = document.closes_cells() || steps.store().pivots.is_some();
         let can_have_spills = steps.store().can_have_spills();
         let Some(newest) = steps.newest_undo() else {
-            return;
+            unreachable!("a part was just made")
         };
         // An array can fill cells only once they are sorted.
         let is_sorted_spill = can_have_spills

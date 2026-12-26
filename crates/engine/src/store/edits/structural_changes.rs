@@ -116,8 +116,11 @@ impl CellStore {
             EditPart::Move(part) => {
                 self.write_in_place_back(&part.before);
                 let made = self.make_move_of(part, MadeBy::Undo);
-                debug_assert!(made.is_ok(), "the move back of one that was made");
-                self.write_in_place_back(made.map_or(&part.after, |own| own.left));
+                let left = match made {
+                    Ok(own) => own.left,
+                    Err(refusal) => unreachable!("a move that was made goes back: {refusal:?}"),
+                };
+                self.write_in_place_back(left);
             }
         }
     }
@@ -128,7 +131,7 @@ impl CellStore {
                 InPlaceChange::Cells(cells) => self.write_cells_back(cells),
                 InPlaceChange::Objects(objects) => {
                     let made = self.make_document_change(objects, MadeBy::Undo);
-                    debug_assert!(made.is_ok(), "objects that were there before: {made:?}");
+                    assert!(made.is_ok(), "objects that were there come back: {made:?}");
                 }
             }
         }

@@ -491,7 +491,7 @@ impl CellStore {
                 self.replace_range_sources(run_at, (run_slots.len(), 1), run_sources, |row, _| {
                     run_slots[row]
                 });
-            debug_assert!(is_written, "room for the block is reserved");
+            assert!(is_written, "room for the block is reserved");
             self.unload_range(
                 sheet.raw(),
                 start_row + run.start,
@@ -512,7 +512,7 @@ impl CellStore {
             std::mem::take(sources),
             |row, _| rest[row],
         );
-        debug_assert!(is_written, "room for the block is reserved");
+        assert!(is_written, "room for the block is reserved");
     }
 
     /// Read the cell at the first address that moves to the second: its

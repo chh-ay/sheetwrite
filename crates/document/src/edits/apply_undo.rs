@@ -120,6 +120,9 @@ type LeftOut = Vec<SheetArea>;
 
 /// Returns `None` when nothing was left to make.
 ///
+/// It waits as a whole until everything that a lock reads is loaded, also when closed cells are
+/// left out: the cells that wait would have no step any more.
+///
 /// Each part is asked when the ones before it are made: their cells can hold what a lock of
 /// the next part reads.
 fn make_left_of(
@@ -174,7 +177,9 @@ fn make_left_of(
         }
     }
 
-    if stopped.is_empty() || is_skipping {
+    let is_unknown = |problem: &Problem| problem.code == ProblemCode::NotLoaded;
+    let is_unjudged = stopped.iter().any(is_unknown);
+    if stopped.is_empty() || (is_skipping && !is_unjudged) {
         let warnings = stopped.into_iter().map(Problem::as_warning);
         list.problems.extend(warnings);
         let references = written.areas().into_iter();
@@ -184,8 +189,7 @@ fn make_left_of(
         return Ok(has_made_any.then_some(left_out));
     }
 
-    let is_unknown = |problem: &Problem| problem.code == ProblemCode::NotLoaded;
-    let can_work_later = (has_made_any && !is_whole) || stopped.iter().any(is_unknown);
+    let can_work_later = (has_made_any && !is_whole) || is_unjudged;
     list.forget_changes();
     list.refuse_all(stopped);
     Err(NotMade::Closed(if can_work_later {
@@ -242,7 +246,8 @@ const fn can_work_later(refusal: &ChangeRefusal) -> bool {
     }
 }
 
-/// One problem for each sheet, so that a table that somebody filled is one of them.
+/// One problem for each sheet, so that a table that somebody filled is one of them. Never empty
+/// for cells: a sheet can be gone.
 fn problems_of(
     cells: &[SheetArea],
     workbook: &impl UndoableWorkbook,
@@ -250,7 +255,9 @@ fn problems_of(
 ) -> Vec<Problem> {
     let by_sheet = cells.chunk_by(|one, next| one.sheet_id == next.sheet_id);
     let problems = by_sheet.filter_map(|on_sheet| {
-        let sheet = workbook.sheet_with_id(&on_sheet.first()?.sheet_id)?;
+        let Some(sheet) = workbook.sheet_with_id(&on_sheet.first()?.sheet_id) else {
+            return Some(nothing_left_to_undo());
+        };
         let areas: Vec<_> = on_sheet.iter().map(|cells| cells.area).collect();
         problem(&sheet, &areas)
     });

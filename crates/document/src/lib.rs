@@ -255,6 +255,7 @@ pub use edits::edit::FillKind;
 pub use edits::edit::FillLists;
 pub use edits::edit::FillRule;
 pub use edits::edit::InsertShift;
+pub use edits::problems::steps_lost;
 pub use edits::result::EditResult;
 pub use edits::result::EditStatus;
 pub use edits::result::NewPlace;

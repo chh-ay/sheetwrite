@@ -3,8 +3,9 @@
 mod steps;
 
 use sheetwrite_document::{
-    apply_edits, apply_undo, check_edits, AllowedChange, Change, ChangeRefusal, Direction, Edit,
-    EditOptions, EditResult, OthersChange, Permissions, StepAfter, UndoList, UndoOptions, UndoStep,
+    apply_edits, apply_undo, check_edits, steps_lost, AllowedChange, Change, ChangeRefusal,
+    Direction, Edit, EditOptions, EditResult, OthersChange, Permissions, Problem, StepAfter,
+    UndoList, UndoOptions, UndoStep,
 };
 
 use crate::shown_numbers::NumberFormatter;
@@ -42,7 +43,7 @@ impl Workbook {
         }
         let completed = options.completes.map(|first| self.steps.place_of(first));
 
-        let (result, made) = self.open(WholeEdit::New, |workbook| {
+        let (mut result, made) = self.open(WholeEdit::New, |workbook| {
             apply_edits(edits, workbook, options)
         });
         if let Some(MadeEdit { changes, undo_list }) = made {
@@ -53,7 +54,8 @@ impl Workbook {
                 (UndoList::Added, Some(StepPlace::Undone | StepPlace::Elsewhere))
                 | (UndoList::LeftOut, _) => Finished::WithoutStep(step.what_stays()),
             };
-            self.steps.take_in(finished, &self.store.object_formulas());
+            let lost = self.steps.take_in(finished, &self.store.object_formulas());
+            result.problems.extend(lost.map(steps_lost));
         }
 
         result
@@ -107,7 +109,7 @@ impl Workbook {
             return EditResult::unchanged(self.store.local_revision());
         };
 
-        let ((result, after), made) = self.open(WholeEdit::MadeBefore, |workbook| {
+        let ((mut result, after), made) = self.open(WholeEdit::MadeBefore, |workbook| {
             apply_undo(&step, workbook, options)
         });
         let stays = match after {
@@ -127,14 +129,16 @@ impl Workbook {
             let step_back = UndoStep::new(changes.undo, step.revision());
             self.steps.put(back, step_back);
         }
-        self.steps
-            .go_past_rest(direction, stays, &self.store.object_formulas());
+        let formulas = self.store.object_formulas();
+        let lost = self.steps.go_past_rest(direction, stays, &formulas);
+        result.problems.extend(lost.map(steps_lost));
 
         result
     }
 
     /// Makes what the server has confirmed, all of it or nothing. No lock stops it, and it
-    /// isn't the person's to undo: the steps go past it.
+    /// isn't the person's to undo: the steps go past it. Returns what the person has to hear
+    /// when some of them couldn't.
     ///
     /// # Errors
     ///
@@ -143,16 +147,19 @@ impl Workbook {
         not(test),
         expect(dead_code, reason = "the sync with the server is the first caller")
     )]
-    pub(crate) fn make_confirmed(&mut self, changes: Vec<Change>) -> Result<(), ChangeRefusal> {
+    pub(crate) fn make_confirmed(
+        &mut self,
+        changes: Vec<Change>,
+    ) -> Result<Option<Problem>, ChangeRefusal> {
         let theirs: Vec<_> = changes.iter().flat_map(OthersChange::of).collect();
 
         let mut steps = self.store.changes_in_steps(WholeEdit::MadeBefore);
         steps.make(changes.into_iter().map(AllowedChange::confirmed).collect())?;
         steps.finish()?;
 
-        self.steps
-            .take_in(Finished::WithoutStep(theirs), &self.store.object_formulas());
-        Ok(())
+        let theirs = Finished::WithoutStep(theirs);
+        let lost = self.steps.take_in(theirs, &self.store.object_formulas());
+        Ok(lost.map(steps_lost))
     }
 
     fn open<T>(
