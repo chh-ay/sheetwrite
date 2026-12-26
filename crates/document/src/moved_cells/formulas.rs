@@ -251,7 +251,12 @@ impl Follower<'_> {
             Some(EffectOnSheet::Shift(shift)) => {
                 let after = shift.pieces(piece).first().copied()?;
 
-                let area = with_inserted_after(*shift, piece).unwrap_or(after);
+                let grown = match self.moved.made_by {
+                    MadeBy::ThisPerson | MadeBy::Peer => with_inserted_after(*shift, piece),
+                    // The cells only come back, with the rules that they had.
+                    MadeBy::Undo => None,
+                };
+                let area = grown.unwrap_or(after);
                 Some((false, self.moved.on_the_sheet(area)?))
             }
             Some(EffectOnSheet::CutAway(cut)) => Some(

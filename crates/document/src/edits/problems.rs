@@ -240,6 +240,14 @@ pub(super) fn nothing_left_to_undo() -> Problem {
     )
 }
 
+/// The rest of the step is still made. What is gone has no address any more.
+pub(super) fn partly_gone() -> Problem {
+    Problem::new(
+        ProblemCode::ChangedByOther,
+        "A part of this edit doesn't come back: somebody else has deleted it since.".to_owned(),
+    )
+}
+
 /// Cells that an undo can't move back.
 pub(super) fn torn_by_other(sheet: &EditedSheet, areas: &[Area]) -> Option<Problem> {
     changed_by_other_as(sheet, areas, |reference| {

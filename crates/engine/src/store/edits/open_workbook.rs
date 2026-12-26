@@ -5,13 +5,14 @@ use std::cell::RefCell;
 
 use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, AllowedUndo, AlreadyClosed, BlockSize, CalculatedCells, CellBlock,
-    ChangeRefusal, CopiedCells, CopiedStyles, DocumentObject, EditPart, EditableWorkbook,
-    EditedSheet, EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState,
-    MadeBy, MoveChange, NoCells, NoOrder, NoTyping, ObjectScope, ObjectType, OnDemandObject,
-    Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue,
-    SeriesCells, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell,
-    TypedCells, UndoList, UndoPart, UndoableWorkbook, ValidationRule,
+    cells_of_object, objects_that_hold, AllowedChange, AllowedUndo, AlreadyClosed, BlockSize,
+    CalculatedCells, CellBlock, ChangeRefusal, CopiedCells, CopiedStyles, DocumentObject, EditPart,
+    EditableWorkbook, EditedSheet, EditedWorkbook, FillRule, Formula, FormulaReference,
+    FormulaReferences, LockState, MadeBy, MoveChange, NoCells, NoOrder, NoTyping, ObjectKey,
+    ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook,
+    RowOrder, RowsToRemove, RuleAnswer, RuleValue, SeriesCells, SheetArea, SheetId,
+    SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList, UndoPart,
+    UndoableWorkbook, ValidationRule,
 };
 
 use crate::calc::parse;
@@ -441,6 +442,20 @@ impl EditableWorkbook for OpenWorkbook<'_> {
 impl UndoableWorkbook for OpenWorkbook<'_> {
     fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet> {
         self.read(|store| store.edited_sheet(store.tabs.with_id(sheet_id)?).ok())
+    }
+
+    fn cells_of_object(&self, key: &ObjectKey) -> Vec<SheetArea> {
+        self.read(|store| {
+            let object = store.objects.document().objects().object(key);
+            object.map_or_else(Vec::new, |own| cells_of_object(key, own))
+        })
+    }
+
+    fn objects_that_hold(&self, theirs: &[ObjectKey], moved: &MoveChange) -> Vec<SheetArea> {
+        self.read(|store| {
+            let objects = store.objects.document().objects();
+            objects_that_hold(objects, theirs, moved, &store.object_formulas())
+        })
     }
 
     fn make_undo(&mut self, part: AllowedUndo) -> Result<(), ChangeRefusal> {

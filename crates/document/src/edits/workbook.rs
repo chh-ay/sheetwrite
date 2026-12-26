@@ -4,7 +4,7 @@ use sheetwrite_base::{Area, Axis, CellError, CellPos, LineShift, Lines, PartShif
 
 use crate::block_area::area_of_block;
 use crate::cell_block::{BlockSize, CellBlock};
-use crate::change::ChangeRefusal;
+use crate::change::{ChangeRefusal, MoveChange};
 use crate::document::RowsToRemove;
 use crate::edits::allowed_change::{AllowedChange, AllowedUndo};
 use crate::edits::apply::Permissions;
@@ -13,6 +13,7 @@ use crate::edits::copied_parts::CopiedStyles;
 use crate::edits::edit::FillRule;
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
+use crate::object::change::ObjectKey;
 use crate::object_type::ObjectType;
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
@@ -422,6 +423,12 @@ pub trait EditableWorkbook: EditedWorkbook {
 /// A workbook in which edits are taken back.
 pub trait UndoableWorkbook: EditableWorkbook {
     fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<EditedSheet>;
+
+    /// Empty when it's gone or on no cells.
+    fn cells_of_object(&self, key: &ObjectKey) -> Vec<SheetArea>;
+
+    /// As [`crate::undo_step::objects_that_hold`] says, with the parts so far in place.
+    fn objects_that_hold(&self, theirs: &[ObjectKey], moved: &MoveChange) -> Vec<SheetArea>;
 
     /// Makes a part of an undo. It doesn't finish the edit.
     ///

@@ -51,6 +51,15 @@ impl From<InPlaceChange> for Change {
     }
 }
 
+impl InPlaceChange {
+    pub(crate) const fn as_cells(&self) -> Option<&CellChange> {
+        match self {
+            Self::Cells(cells) => Some(cells),
+            Self::Objects(_) => None,
+        }
+    }
+}
+
 impl EditPart {
     /// The changes of one edit. What stands beside a move belongs to it.
     #[must_use]
@@ -134,17 +143,20 @@ impl EditPart {
         std::iter::once(first).chain(second)
     }
 
-    /// Somebody else has changed this object since.
-    pub(crate) fn leave_out(&mut self, key: &ObjectKey) {
+    /// Somebody else has changed this object since. Returns whether the part changes it, too.
+    pub(crate) fn leave_out(&mut self, key: &ObjectKey) -> bool {
+        let mut is_in_it = false;
         for changes in self.in_place_lists() {
             changes.retain_mut(|change| match change {
                 InPlaceChange::Cells(_) => true,
                 InPlaceChange::Objects(changes) => {
+                    is_in_it |= changes.objects.iter().any(|(own, _)| own == key);
                     changes.objects.remove(key);
                     !changes.is_empty()
                 }
             });
         }
+        is_in_it
     }
 
     /// Of the cells, the styles and the order of a sort. Everything else is small.

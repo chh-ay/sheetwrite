@@ -1,3 +1,4 @@
+mod beside_others;
 mod copies;
 mod undo;
 

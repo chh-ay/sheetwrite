@@ -14,6 +14,16 @@ pub enum BlockParts {
     ContentAndStyles,
 }
 
+impl BlockParts {
+    pub(crate) const fn has_content(self) -> bool {
+        matches!(self, Self::Content | Self::ContentAndStyles)
+    }
+
+    pub(crate) const fn has_styles(self) -> bool {
+        matches!(self, Self::Styles | Self::ContentAndStyles)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextId(u32);
 
