@@ -7,7 +7,6 @@ mod arguments;
 mod calculation;
 mod cell_content;
 mod edit;
-mod edited_workbook;
 mod formula_text;
 mod formula_tokens;
 mod inspect;

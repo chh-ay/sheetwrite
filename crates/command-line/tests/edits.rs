@@ -423,7 +423,12 @@ fn the_column_names_of_a_table_stay() {
         ),
     });
 
-    for (target, exit_code) in [("Data!B1", 4), ("Data!B2", 0), ("Data!C1", 0)] {
+    for (target, exit_code) in [
+        ("Data!B1", 4),
+        ("Data!A1:B1", 4),
+        ("Data!B2", 0),
+        ("Data!C1", 0),
+    ] {
         let edits = write_edits(
             "table-header.json",
             &json!([{"action": "writeCells", "target": target, "values": "New"}]),
@@ -790,5 +795,113 @@ fn a_result_that_no_edit_reaches_stays_and_is_named_when_ours_differs() {
             .map(|problem| problem["message"].as_str().unwrap())
             .collect();
         assert_eq!(found, [message]);
+    }
+}
+
+/// The answer of the engine names at most 1,000 places.
+#[test]
+fn every_one_of_many_scattered_cells_is_saved() {
+    let edits: Vec<_> = (1..=1_001)
+        .map(|index| {
+            let target = format!("Data!D{}", index * 2);
+            json!({"action": "writeCells", "target": target, "values": index})
+        })
+        .collect();
+
+    let (report, xml) = edit_and_save("scattered", ROWS, &json!(edits));
+
+    assert_eq!(report["writtenCount"], 1_001);
+    for index in 1..=1_001 {
+        let cell = format!("<c r=\"D{}\"><v>{index}</v></c>", index * 2);
+        assert!(xml.contains(&cell), "{cell}");
+    }
+}
+
+#[test]
+fn an_edit_of_more_than_content_is_refused_and_saves_nothing() {
+    for edit in [
+        json!({"action": "setCellStyle", "target": "Data!A1", "style": {"font": {"bold": true}}}),
+        json!({"action": "copyCells", "source": "Data!A1", "target": "Data!C1"}),
+        json!({"action": "clearCells", "target": "Data!A1", "parts": ["content", "styles"]}),
+        json!({"action": "insertCells", "target": "Data!1:1"}),
+        json!({"action": "deleteCells", "target": "Data!A:A"}),
+        json!({"action": "moveCells", "source": "Data!A1", "startCell": "Data!C1"}),
+        json!({"action": "sortRows", "target": "Data!A1:B2", "keys": [{"column": "A", "by": {"value": {}}}]}),
+        json!({"action": "enterText", "target": "Data!A1", "text": "5%"}),
+    ] {
+        let book = one_sheet("more-than-content.xlsx", ROWS);
+        // The first edit could be saved alone.
+        let list = json!([{"action": "writeCells", "target": "Data!A1", "values": 7}, edit]);
+        let edits = write_edits("more-than-content.json", &list);
+        let output = new_path("more-than-content-saved.xlsx");
+
+        let (exit_code, report) =
+            run_for_json(&["edit", &book, "--edits", &edits, "--output", &output]);
+
+        assert_eq!(
+            (exit_code, &report["problems"][0]["code"]),
+            (4, &json!("edit-not-supported")),
+            "{edit}: {report}"
+        );
+        assert!(!PathBuf::from(&output).exists(), "{edit}");
+    }
+}
+
+#[test]
+fn content_can_be_typed_and_copied() {
+    let (_, xml) = edit_and_save(
+        "typed-and-copied",
+        ROWS,
+        &json!([
+            {"action": "enterText", "target": "Data!A1", "text": "12"},
+            {"action": "copyCells", "source": "Data!B1", "target": "Data!C1", "parts": ["content"]},
+        ]),
+    );
+
+    for cell in [
+        "<c r=\"A1\"><v>12</v></c>",
+        "<f>A1+1</f><v>13</v>",
+        "<f>B1+1</f><v>14</v>",
+    ] {
+        assert!(xml.contains(cell), "{cell}: {xml}");
+    }
+}
+
+/// Excel changes all cells of an array entered with Ctrl+Shift+Enter, or none.
+#[test]
+fn a_whole_old_array_can_be_replaced() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><f t=\"array\" ref=\"A1:A2\">{1;2}</f><v>1</v></c></row>\
+                <row r=\"2\"><c r=\"A2\"><v>2</v></c></row>";
+    let (_, xml) = edit_and_save(
+        "whole-array",
+        rows,
+        &json!([{"action": "writeCells", "target": "Data!A1:A2", "values": [[5], [6]]}]),
+    );
+
+    assert!(!xml.contains("<f"), "{xml}");
+    assert!(xml.contains("<c r=\"A1\"><v>5</v></c>"), "{xml}");
+    assert!(xml.contains("<c r=\"A2\"><v>6</v></c>"), "{xml}");
+}
+
+#[test]
+fn a_cell_beside_a_spill_or_in_it_can_be_written() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><v>2</v></c>\
+                <c r=\"C1\" cm=\"1\"><f t=\"array\" ref=\"C1:C2\">_xlfn.SEQUENCE(A1)</f><v>1</v></c></row>\
+                <row r=\"2\"><c r=\"C2\"><v>2</v></c></row>";
+
+    for (target, first_shows) in [
+        ("Data!D1", json!(null)),
+        ("Data!C2", json!({"error": "#SPILL!"})),
+    ] {
+        let edits = json!([{"action": "writeCells", "target": target, "values": 9}]);
+        let (report, xml) = edit_and_save("beside-a-spill", rows, &edits);
+
+        assert_eq!(report["writtenCount"], 1, "{target}: {report}");
+        assert_eq!(
+            report["results"]["changes"][0]["calculated"], first_shows,
+            "{target}: {report}"
+        );
+        assert!(xml.contains("<v>9</v>"), "{target}: {xml}");
+        assert!(xml.contains("_xlfn.SEQUENCE(A1)"), "{target}: {xml}");
     }
 }

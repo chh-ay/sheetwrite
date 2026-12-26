@@ -10,7 +10,7 @@ use crate::formula_tokens::FormulaTokens;
 use crate::moment::{stop_clock_at, MissingZone, Moment};
 use crate::sheet_size::{sizes_of_sheets, SheetSize};
 use crate::uncalculable::check_formulas;
-use crate::workbook_file::{last_filled_by, FileSheet, SheetCell, WorkbookFile};
+use crate::workbook_file::{id_of_sheet, last_filled_by, FileSheet, SheetCell, WorkbookFile};
 
 /// How far the clock is moved to find results that follow it: days back to files of the nineties,
 /// and forward. Each step also draws new random numbers.
@@ -88,38 +88,51 @@ impl<'a> Calculation<'a> {
         workbook: &'a WorkbookFile,
         asked: &CalculationArguments,
     ) -> Result<Self, Vec<Problem>> {
-        let (moment, missing_zone) = asked
-            .now
-            .map_or_else(Moment::of_this_machine, |given| (given, None));
-        let mut calculation = Self {
-            moment,
-            missing_zone: None,
-            seed: asked.seed,
-            formulas: Vec::new(),
-            circles: Vec::new(),
-            spills: Vec::new(),
-        };
+        let start = Start::of(asked);
+        let mut calculation = Self::empty(&start);
         if workbook.formula_count() == 0 {
             return Ok(calculation);
         }
 
-        if check_formulas(workbook)? {
-            calculation.missing_zone = missing_zone;
+        let follows_zone = check_formulas(workbook)?;
+        let store = store_before_edits(workbook, &start)?;
+        calculation.take_results(workbook, store)?;
+        calculation.missing_zone = start.missing_zone.filter(|_| follows_zone);
+        Ok(calculation)
+    }
+
+    /// The same after `edited` has given the workbook its changed cells.
+    pub(crate) fn after_edits(
+        workbook: &'a WorkbookFile,
+        start: Start,
+        edited: CellStore,
+    ) -> Result<Self, Vec<Problem>> {
+        let mut calculation = Self::empty(&start);
+        if workbook.formula_count() == 0 {
+            return Ok(calculation);
         }
 
-        let sizes = sizes_of_sheets(workbook);
-        let fill = |version| {
-            fill_store(workbook, &sizes, (moment, asked.seed), version)
-                .map_err(|reason| vec![Problem::new(ProblemCode::NotCalculated, reason)])
-        };
-        calculation.take_results(workbook, fill(Version::Edited)?)?;
-
+        let follows_zone = check_formulas(workbook)?;
+        calculation.take_results(workbook, edited)?;
         if workbook.has_edits() {
-            let earlier = fill(Version::BeforeEdits)?;
+            let earlier = store_before_edits(workbook, &start)?;
+            check_room(&earlier)?;
             calculation.leave_unreached(workbook, earlier);
         }
+        calculation.missing_zone = start.missing_zone.filter(|_| follows_zone);
 
         Ok(calculation)
+    }
+
+    const fn empty(start: &Start) -> Self {
+        Self {
+            moment: start.moment,
+            missing_zone: None,
+            seed: start.seed,
+            formulas: Vec::new(),
+            circles: Vec::new(),
+            spills: Vec::new(),
+        }
     }
 
     /// Takes the store itself, which holds every cell, so that it is gone before the workbook
@@ -129,6 +142,7 @@ impl<'a> Calculation<'a> {
         workbook: &'a WorkbookFile,
         mut store: CellStore,
     ) -> Result<(), Vec<Problem>> {
+        check_room(&store)?;
         self.spills = spills_of(workbook, &store);
         let circles = circles_of(&store.circular_references());
         self.formulas = compare_results(workbook, &store, &circles, &self.spills);
@@ -379,27 +393,65 @@ pub(crate) fn cells_of_area(area: Area) -> impl Iterator<Item = CellPos> {
     })
 }
 
-/// Which cells of a workbook file to calculate with.
-#[derive(Clone, Copy)]
-enum Version {
-    Edited,
-    BeforeEdits,
+/// The time and the random numbers that a calculation starts with.
+#[derive(Debug)]
+pub(crate) struct Start {
+    moment: Moment,
+    missing_zone: Option<MissingZone>,
+    seed: u64,
+}
+
+impl Start {
+    pub(crate) fn of(asked: &CalculationArguments) -> Self {
+        let (moment, missing_zone) = asked
+            .now
+            .map_or_else(Moment::of_this_machine, |given| (given, None));
+        Self {
+            moment,
+            missing_zone,
+            seed: asked.seed,
+        }
+    }
+}
+
+/// The cells as the file has them, calculated.
+pub(crate) fn store_before_edits(
+    workbook: &WorkbookFile,
+    start: &Start,
+) -> Result<CellStore, Vec<Problem>> {
+    fill_store(workbook, &sizes_of_sheets(workbook), start).map_err(|reason| {
+        // What can't be read says more than the size of a sheet.
+        let unread = check_formulas(workbook).err();
+        unread.unwrap_or_else(|| not_calculated(reason))
+    })
+}
+
+fn check_room(store: &CellStore) -> Result<(), Vec<Problem>> {
+    match store.sheets_without_room_for_spills().first() {
+        Some(sheet) => Err(not_calculated(format!(
+            "An array on the sheet {sheet} fills more cells than this program has room for."
+        ))),
+        None => Ok(()),
+    }
+}
+
+fn not_calculated(reason: String) -> Vec<Problem> {
+    vec![Problem::new(ProblemCode::NotCalculated, reason)]
 }
 
 fn fill_store(
     workbook: &WorkbookFile,
     sizes: &[SheetSize],
-    (moment, seed): (Moment, u64),
-    version: Version,
+    start: &Start,
 ) -> Result<CellStore, String> {
-    let clock = stop_clock_at(moment).map_err(|conflict| conflict.to_string())?;
-    let mut store = CellStore::for_host(clock, seed);
+    let clock = stop_clock_at(start.moment).map_err(|conflict| conflict.to_string())?;
+    let mut store = CellStore::for_host(clock, start.seed);
 
     // All sheets first, because a formula may read a later one.
     for (index, (sheet, size)) in workbook.sheets.iter().zip(sizes).enumerate() {
         let (row_count, column_count) = size.as_counts();
         let number = store.new_sheet(column_count, row_count)?;
-        if !store.set_sheet_name(number, &format!("sheet-{index}"), &sheet.name) {
+        if !store.set_sheet_name(number, &id_of_sheet(index), &sheet.name) {
             return Err(format!("Two sheets have the name {}.", sheet.name));
         }
     }
@@ -407,34 +459,16 @@ fn fill_store(
     store.begin_page_load();
     for (index, sheet) in workbook.sheets.iter().enumerate() {
         let handle = u32_from_usize(index);
-        let mut write = |at, cell| {
-            if set_cell(&mut store, handle, at, cell) {
-                return Ok(());
-            }
-            let place = sheet.location_of(at);
-            Err(format!("There is no room for the formula in {place}."))
-        };
-        match version {
-            Version::Edited => {
-                for (at, cell) in sheet.cells() {
-                    write(at, cell)?;
-                }
-            }
-            Version::BeforeEdits => {
-                for (at, cell) in sheet.cells_before_edits() {
-                    write(at, cell)?;
-                }
+        for (at, cell) in sheet.cells_before_edits() {
+            if !set_cell(&mut store, handle, at, cell) {
+                let place = sheet.location_of(at);
+                return Err(format!("There is no room for the formula in {place}."));
             }
         }
     }
     store.commit_sources();
 
-    match store.sheets_without_room_for_spills().first() {
-        Some(sheet) => Err(format!(
-            "An array on the sheet {sheet} fills more cells than this program has room for."
-        )),
-        None => Ok(store),
-    }
+    Ok(store)
 }
 
 /// Whether the store took the cell. It refuses a formula when it has no room for one more.

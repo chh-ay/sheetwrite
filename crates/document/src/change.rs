@@ -179,6 +179,19 @@ impl CellChange {
         }
     }
 
+    /// Whether it gives cells a format.
+    pub(crate) fn has_styles(&self) -> bool {
+        let block = match self {
+            Self::Block { cells, .. } => cells.block(),
+            Self::ScatteredCells { cells, .. } | Self::FollowedFormulas { cells, .. } => {
+                cells.block()
+            }
+            Self::ClearCells(_) => return false,
+            Self::Styles { .. } => return true,
+        };
+        block.styles().is_some()
+    }
+
     fn byte_length(&self) -> usize {
         match self {
             Self::Block { cells, .. } => cells.block().byte_length(),
@@ -322,7 +335,7 @@ pub enum ChangeRefusal {
     /// The document refuses it, for example a move that would tear a merge apart.
     Document(DocumentRefusal),
     /// This workbook can't make this kind of change. It goes once the engine makes changes of
-    /// tabs, the command line edits with the engine, and an undo knows every kind of object.
+    /// tabs, and an undo knows every kind of object.
     NotMadeHere,
     /// A mistake of our own, and what it is about, such as "the styles of a copy".
     Fault(&'static str),
