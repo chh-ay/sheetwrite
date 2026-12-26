@@ -710,6 +710,39 @@ fn every_reader_of_a_range_notices_cells_that_change_late() {
     assert!(compared > 4_000, "only {compared} formulas gave a result");
 }
 
+/// A1 reads D2:D4 while they are empty, then D1 fills them, then G1 reads them for the
+/// first time. What the pass kept for A1 must not reach G1.
+#[test]
+fn a_second_reader_gets_nothing_kept_from_before_a_spill() {
+    let readers = [
+        ("SUM(D2:D4)", "9"),
+        ("LARGE(D2:D4,1)", "4"),
+        ("MATCH(3,D2:D4,0)", "2"),
+        ("VLOOKUP(3,D2:D4,1,FALSE)", "3"),
+        ("SUMPRODUCT(D2:D4,D2:D4)", "29"),
+    ];
+    for (first, _) in readers {
+        for (second, expected) in readers {
+            for spill in [
+                "=SEQUENCE(4)",
+                "=SEQUENCE(4+H3)",
+                "=SEQUENCE(4+N(INDIRECT(\"H3\")))",
+            ] {
+                let mut store = CellStore::new();
+                let sheet = store.add_sheet(8, 40);
+                let size = format!("=SEQUENCE(1+IFERROR({first},0))");
+                let reader = format!("={second}");
+                store.set_formula(sheet, 0, 0, &size, 0);
+                store.set_formula(sheet, 0, 3, spill, 0);
+                store.set_formula(sheet, 0, 6, &reader, 0);
+                store.commit_sources();
+                let result = shown(&store, sheet, 0, 6);
+                assert_eq!(result, expected, "{first}, {second}, {spill}");
+            }
+        }
+    }
+}
+
 /// D1 reads the loop only while E1 has no result. In the second sheet, E1 also
 /// names a cell of the loop that it never reads.
 #[test]
