@@ -331,9 +331,10 @@ impl CellStore {
         loop {
             let mut watched = Self::late_areas(id, results);
             watched.extend(self.fillers_of(id, &areas, results));
-            let marked = self.mark_empty_cells(&watched);
-            let run = self.search_run(id, start, watched, &mut EvalPass { affected, results });
-            self.unmark(marked);
+            let covered = self.cover(id, &watched);
+            let mut pass = EvalPass { affected, results };
+            let run = self.search_run(id, start, (watched, covered), &mut pass);
+            self.uncover(run.covered);
 
             // OFFSET and INDIRECT can lead to a spill that only this run tells.
             let known = areas.len();

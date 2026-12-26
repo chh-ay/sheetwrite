@@ -10,7 +10,7 @@ use super::custom::CustomArgument;
 use super::recompute::{PendingAnchor, SpillResult};
 use super::{
     cached_formula_value, formula_error_with_entry, iteration, literal_cell_value, not_loaded,
-    EvalPass, FormulaError, KIND_ERROR,
+    EvalPass, FormulaError, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
 };
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaWork};
 use crate::sheet::SheetData;
@@ -64,6 +64,8 @@ pub(crate) struct UnfinishedFormulas {
     /// The cells that spills changed too late for an earlier run of the running
     /// formula, and those of these spills that this run read.
     watched: Vec<(CellRange, FormulaId)>,
+    /// The cells of `watched` that are covered now, each with its value.
+    covered: Vec<CoveredCell>,
     read_spills: Vec<FormulaId>,
     /// The guess on the stack without which the running formula would not read
     /// a formula that waits for it. It stays set until [`CellStore::advance_top`]
@@ -83,6 +85,26 @@ pub(crate) struct UnfinishedFormulas {
     /// and the ones before it, and how many of these calls this run has made.
     host_calls: Vec<HostCall>,
     calls_made: usize,
+}
+
+/// A cell that a watched run may only read through [`CellStore::eval_at`], with the
+/// value that a spill had put there.
+pub(super) type CoveredCell = (AbsCellKey, Option<(u8, u64)>);
+
+impl EvalPass<'_> {
+    /// The value of a cell without a source, `filled` as its storage tells it. Empty
+    /// without one.
+    #[inline]
+    pub(super) fn spilled_value(&self, filled: Option<(u8, u64)>) -> (u8, u64) {
+        let value = match filled {
+            Some((KIND_FORMULA, place)) => {
+                let covered = &self.results.unfinished.covered;
+                covered.get(place as usize).and_then(|&(_, value)| value)
+            }
+            shown => shown,
+        };
+        value.unwrap_or((KIND_EMPTY, 0))
+    }
 }
 
 impl UnfinishedFormulas {
@@ -120,9 +142,18 @@ impl UnfinishedFormulas {
         !self.watched.is_empty()
     }
 
-    pub(super) fn start_watching(&mut self, areas: Vec<(CellRange, FormulaId)>) {
+    pub(super) fn start_watching(
+        &mut self,
+        areas: Vec<(CellRange, FormulaId)>,
+        covered: Vec<CoveredCell>,
+    ) {
         self.watched = areas;
+        self.covered = covered;
         self.read_spills.clear();
+    }
+
+    pub(super) fn take_covered(&mut self) -> Vec<CoveredCell> {
+        std::mem::take(&mut self.covered)
     }
 
     /// The spills whose changed cells the watched run read.
@@ -654,12 +685,12 @@ impl CellStore {
             }
         }
 
-        let marked = self.watch(id, results);
+        self.watch(id, results);
         let run = match self.pending_anchor(id, results) {
             Some(anchor) => Run::Spill(anchor, self.run_anchor(anchor, affected, results)),
             None => Run::Value(self.eval_formula_body(id, &mut EvalPass { affected, results })),
         };
-        self.end_watch(id, marked, results);
+        self.end_watch(id, results);
         let unfinished = &mut results.unfinished;
         if let Some(top) = unfinished.stack.last_mut() {
             top.host_calls = std::mem::take(&mut unfinished.host_calls);

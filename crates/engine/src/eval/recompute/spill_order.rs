@@ -11,6 +11,7 @@ use std::cmp::Reverse;
 use super::waits::Waits;
 use crate::eval::dependency::visit_direct_readers;
 use crate::eval::rectangles::GrowingRectangles;
+use crate::eval::unfinished::CoveredCell;
 use crate::eval::*;
 use crate::formula_slots::FormulaBits;
 use crate::sorting::{key96, sort_by_key96};
@@ -77,19 +78,14 @@ impl CellStore {
     }
 
     /// Has the next run of `id` record which of the cells it reads that a spill
-    /// changed too late for an earlier run. Returns what [`Self::end_watch`] needs.
+    /// changed too late for an earlier run. [`Self::end_watch`] ends it.
     #[inline(always)]
-    pub(in crate::eval) fn watch(
-        &mut self,
-        id: FormulaId,
-        results: &mut FormulaResults,
-    ) -> Vec<AbsCellKey> {
+    pub(in crate::eval) fn watch(&mut self, id: FormulaId, results: &mut FormulaResults) {
         let watched = Self::late_areas(id, results);
-        let marked = self.mark_empty_cells(&watched);
         if !watched.is_empty() {
-            results.unfinished.start_watching(watched);
+            let covered = self.cover(id, &watched);
+            results.unfinished.start_watching(watched, covered);
         }
-        marked
     }
 
     /// The cells that spills changed too late for an earlier run of `id`.
@@ -104,49 +100,53 @@ impl CellStore {
             .collect()
     }
 
-    /// Puts a calculated blank into the empty cells of `areas`, and returns them:
-    /// reads of many cells at once leave calculated ones to the read of a single
-    /// cell. [`Self::unmark`] ends it.
-    pub(super) fn mark_empty_cells(&mut self, areas: &[(CellRange, FormulaId)]) -> Vec<AbsCellKey> {
-        let mut marked = Vec::new();
+    /// Covers the cells of `areas` for a run of `id`, blank and filled ones, except
+    /// those of its own spill, which it empties itself. [`Self::uncover`] ends it.
+    pub(super) fn cover(
+        &mut self,
+        id: FormulaId,
+        areas: &[(CellRange, FormulaId)],
+    ) -> Vec<CoveredCell> {
+        let mut covered: Vec<CoveredCell> = Vec::new();
+        if areas.is_empty() {
+            return covered;
+        }
+        let own = self.held_cells(id);
         let ranges: Vec<_> = areas.iter().map(|&(area, _)| area).collect();
         for cell in cells_in(&ranges) {
             let cells = &mut self.sheets[cell.sheet].cells;
             let (row, column) = (cell.row as usize, cell.column as usize);
-            if !cells.contains_cell(row, column) {
+            if !cells.contains_cell(row, column) || own.is_some_and(|area| area.contains(cell)) {
                 continue;
             }
             let index = cells.index(row, column);
-            if cells.source_kind_at(index) == KIND_EMPTY
-                && cells.calculated_cell_at(index).is_none()
-            {
-                cells.set_derived(index, KIND_EMPTY, 0);
-                marked.push(cell);
+            let value = cells.calculated_cell_at(index);
+            // Two areas can share a cell.
+            let is_covered = value.is_some_and(|(kind, _)| kind == KIND_FORMULA);
+            if cells.source_kind_at(index) == KIND_EMPTY && !is_covered {
+                cells.cover_watched(index, covered.len());
+                covered.push((cell, value));
             }
         }
-        marked
+        covered
     }
 
-    pub(super) fn unmark(&mut self, marked: Vec<AbsCellKey>) {
-        for cell in marked {
+    pub(super) fn uncover(&mut self, covered: Vec<CoveredCell>) {
+        for (cell, value) in covered {
             let cells = &mut self.sheets[cell.sheet].cells;
             let index = cells.index(cell.row as usize, cell.column as usize);
-            cells.remove_calculated(index);
+            cells.uncover_watched(index, value);
         }
     }
 
     /// Ends [`Self::watch`].
     #[inline(always)]
-    pub(in crate::eval) fn end_watch(
-        &mut self,
-        id: FormulaId,
-        marked: Vec<AbsCellKey>,
-        results: &mut FormulaResults,
-    ) {
+    pub(in crate::eval) fn end_watch(&mut self, id: FormulaId, results: &mut FormulaResults) {
         if !results.unfinished.is_watched() {
             return;
         }
-        self.unmark(marked);
+        let covered = results.unfinished.take_covered();
+        self.uncover(covered);
         let read = results.unfinished.end_watching();
         results.spill_pass().waits.note_reads(id, &read);
     }

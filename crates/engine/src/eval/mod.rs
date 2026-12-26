@@ -443,7 +443,7 @@ impl CellStore {
         let (kind, payload) = if source_kind == KIND_EMPTY {
             match data.cells.calculated_cell_at(i) {
                 Some(_) if self.waits_for_filler(sheet, row, column, pass) => (KIND_EMPTY, 0),
-                filled => filled.unwrap_or((KIND_EMPTY, 0)),
+                filled => pass.spilled_value(filled),
             }
         } else {
             (source_kind, source_payload)
@@ -1466,7 +1466,7 @@ impl CellStore {
             let i = data.cells.index(row, column);
             let value = match literals.and_then(|sources| sources.value_at(&self.strings, i)) {
                 Some(value) => value,
-                None if data.cells.holds_nothing_at(i) => Value::Blank,
+                None if data.cells.kind_at(i) == KIND_EMPTY => Value::Blank,
                 None => self.eval_at(EvalAt::new(sheet, depth + 1), row, column, pass),
             };
             if let (Value::Error(error), false) = (&value, values.keeps_errors()) {

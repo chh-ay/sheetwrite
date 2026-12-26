@@ -127,7 +127,9 @@ impl CellStore {
             if self.waits_for_filler(range.sheet, sheet_row, sheet_col, pass) {
                 return Ok(false);
             }
-            Ok(cells.kind_at(cells.index(sheet_row, sheet_col)) != KIND_EMPTY)
+            let index = cells.index(sheet_row, sheet_col);
+            Ok(cells.source_kind_at(index) != KIND_EMPTY
+                || pass.spilled_value(cells.calculated_cell_at(index)).0 != KIND_EMPTY)
         };
         let mut row_filled = |row| first_filled(0..columns, |column| filled(row, column));
         let first_row = first_filled(0..rows, |row| Ok(row_filled(row)?.is_some()))?

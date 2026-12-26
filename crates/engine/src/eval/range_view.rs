@@ -422,7 +422,7 @@ impl<'a> RangeView<'a> {
             .and_then(|sources| sources.value_at(&self.store.strings, index));
         let value = match literal {
             Some(value) => value,
-            None if self.data.cells.holds_nothing_at(index) => Value::Blank,
+            None if self.data.cells.kind_at(index) == KIND_EMPTY => Value::Blank,
             None => self
                 .store
                 .eval_at(EvalAt::new(self.sheet, self.depth + 1), row, column, pass),
@@ -483,11 +483,7 @@ impl<'a> RangeView<'a> {
         pass: &mut EvalPass<'_>,
         sink: &mut impl CellSink,
     ) -> Result<(), FormulaError> {
-        if self
-            .data
-            .cells
-            .holds_nothing_at(self.data.cells.index(row, column))
-        {
+        if self.data.cells.kind_at(self.data.cells.index(row, column)) == KIND_EMPTY {
             return Ok(());
         }
         let at = EvalAt::new(self.sheet, self.depth + 1);

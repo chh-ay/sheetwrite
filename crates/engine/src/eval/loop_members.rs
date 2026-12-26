@@ -11,7 +11,7 @@ use rustc_hash::FxHashSet;
 use super::matrix::EvalMatrix;
 use super::recompute::{spill_cells, PendingAnchor};
 use super::reference::RuntimeReads;
-use super::unfinished::LoopStart;
+use super::unfinished::{CoveredCell, LoopStart};
 use super::EvalPass;
 use crate::formula_slots::{FormulaId, FormulaMap, FormulaResults, FormulaWork};
 use crate::spill::SpillRange;
@@ -102,6 +102,7 @@ pub(super) struct SearchRun {
     pub(super) read: FormulaWork,
     /// The ranges that OFFSET and INDIRECT chose.
     pub(super) chose: Vec<CellRange>,
+    pub(super) covered: Vec<CoveredCell>,
 }
 
 impl CellStore {
@@ -116,7 +117,7 @@ impl CellStore {
                 affected: formulas,
                 results: &mut results,
             };
-            let run = self.search_run(id, LoopStart::Empty, Vec::new(), &mut pass);
+            let run = self.search_run(id, LoopStart::Empty, Default::default(), &mut pass);
             run.read
         });
         let mut loops = reads.loops();
@@ -148,7 +149,9 @@ impl CellStore {
         start: LoopStart,
         pass: &mut EvalPass<'_>,
     ) -> Option<CellRange> {
-        let array = self.search_run(anchor.id, start, Vec::new(), pass).array?;
+        let array = self
+            .search_run(anchor.id, start, Default::default(), pass)
+            .array?;
         let range = SpillRange::new(anchor.key.local(), array.rows, array.columns)?;
         self.if_free(anchor.key.sheet, range)
     }
@@ -161,14 +164,14 @@ impl CellStore {
         &self,
         id: FormulaId,
         start: LoopStart,
-        watched: Vec<(CellRange, FormulaId)>,
+        (watched, covered): (Vec<(CellRange, FormulaId)>, Vec<CoveredCell>),
         pass: &mut EvalPass<'_>,
     ) -> SearchRun {
         let results = &mut *pass.results;
         let chosen = results.spill_pass().chosen.get(id).cloned();
         let running = std::mem::take(&mut results.unfinished);
         results.unfinished.start_search(start);
-        results.unfinished.start_watching(watched);
+        results.unfinished.start_watching(watched, covered);
 
         let spill = self.pending_anchor(id, results);
         let array = if let Some(anchor) = spill {
@@ -189,6 +192,7 @@ impl CellStore {
             array,
             read: search.take_missing(),
             chose: chose.ranges,
+            covered: search.take_covered(),
         }
     }
 }

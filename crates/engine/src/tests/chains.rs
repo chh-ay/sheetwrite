@@ -580,52 +580,111 @@ fn loops_through_spills_end_and_show_the_same_however_they_are_typed() {
     }
 }
 
-/// A2:A6 is filled and emptied again within one calculation, and B1 has to notice
-/// both, also where it only skips empty cells or asks which ones are filled.
+/// The ways in which functions take a range, `R`. `S` begins before the changed cells.
+const RANGE_ARGUMENTS: [&str; 20] = [
+    "R",
+    "S",
+    "R,1",
+    "1,R",
+    "R,R",
+    "R,1,1",
+    "1,R,R",
+    "6,R,0",
+    "6,R,R",
+    "R,\">5\"",
+    "R,\">5\",R",
+    "R,R,\">5\"",
+    "\",\",TRUE,R",
+    "9,R",
+    "9,4,R",
+    "R,1,1,1",
+    "1,1,R",
+    "R,LAMBDA(x,SUM(x))",
+    "0,R,LAMBDA(a,b,a+b)",
+    "R,6,R,1",
+];
+
+/// A spill empties and fills cells within one calculation, after B1 has read them. For
+/// every function, B1 has to show the same as over typed numbers, however it reads the
+/// range, also where the sheet is kept in pages.
 #[test]
-fn a_reader_of_empty_cells_runs_again_when_a_spill_changes_them() {
-    let grows: [TypedCell; 3] = [
-        (
-            0,
-            0,
-            "=SEQUENCE(3+SUM(INDIRECT(\"C2:C3\"))+SUM(INDIRECT(\"D2:D3\")))",
-        ),
-        (0, 2, "=SEQUENCE(2,1,0,4)"),
-        (0, 3, "=SEQUENCE(2,1,0,-2)"),
+fn every_reader_of_a_range_notices_cells_that_change_late() {
+    // The spill of A1 first has the size `rows`, then less or more, then `rows` again.
+    let spills = |rows: usize, change: i32| {
+        [
+            (
+                0,
+                0,
+                format!("=SEQUENCE({rows}+SUM(INDIRECT(\"C21:C22\"))+SUM(INDIRECT(\"D21:D22\")))"),
+            ),
+            (19, 2, format!("=SEQUENCE(2,1,0,{change})")),
+            (19, 3, format!("=SEQUENCE(2,1,0,{})", -change)),
+        ]
+    };
+    // Random numbers, the time, and what asks for the formula of a cell.
+    let left_out = [
+        "RAND",
+        "RANDARRAY",
+        "RANDBETWEEN",
+        "NOW",
+        "TODAY",
+        "ISFORMULA",
+        "FORMULATEXT",
     ];
-    let shrinks: [TypedCell; 3] = [
-        (
-            0,
-            0,
-            "=SEQUENCE(7+SUM(INDIRECT(\"C2:C3\"))+SUM(INDIRECT(\"D2:D3\")))",
-        ),
-        (0, 2, "=SEQUENCE(2,1,0,-4)"),
-        (0, 3, "=SEQUENCE(2,1,0,4)"),
-    ];
-    for (reader, others, rows) in [
-        ("=SEQUENCE(ROWS(A2:.A14))", grows, 4),
-        ("=SEQUENCE(1+SUBTOTAL(3,A6:A7))", shrinks, 3),
-        ("=SEQUENCE(1+COUNT(A6:A7))", shrinks, 3),
-        (
-            "=SEQUENCE(1+ROUND(IFERROR(MEDIAN(A6:A7),0)/3,0))",
-            shrinks,
-            3,
-        ),
-        ("=SEQUENCE(1+ROUND(SUMSQ(A6:A7)/43,0))", shrinks, 3),
-    ] {
-        let [first, second, third] = others;
-        let typed = [first, (0, 1, reader), second, third];
-        let backwards: Vec<TypedCell> = typed.iter().rev().copied().collect();
-        for (cells, count) in [(&typed[..], 4), (&typed, 1), (&backwards, 1)] {
-            let mut store = CellStore::new();
-            let sheet = store.add_sheet(8, 14);
-            for some in cells.chunks(count) {
-                enter(&mut store, sheet, some);
+    let mut wrong = Vec::new();
+    let mut compared = 0;
+    for (rows, change) in [(7, -4), (3, 4)] {
+        let mut typed = CellStore::new();
+        let numbers = typed.add_sheet(8, 40);
+        for row in 0..rows {
+            typed.set_number(numbers, row, 0, (row + 1) as f64, 0);
+        }
+        for name in calc::function_names() {
+            if left_out.contains(&name.as_str()) {
+                continue;
             }
-            let filled = (0..14).filter(|&row| !shown(&store, sheet, row, 1).is_empty());
-            assert_eq!(filled.count(), rows, "{reader}, {count}, {cells:?}");
+            for arguments in RANGE_ARGUMENTS {
+                let arguments = arguments.replace('R', "A5:A7").replace('S', "A1:A7");
+                let arguments = arguments
+                    .replace("TA5:A7UE", "TRUE")
+                    .replace("A1:A7UM", "SUM");
+                let formula = format!("=VSTACK({name}({arguments}),1)");
+                typed.set_formula(numbers, 0, 1, &formula, 0);
+                typed.commit_sources();
+                let expected: Vec<String> =
+                    (0..19).map(|row| shown(&typed, numbers, row, 1)).collect();
+                if expected[0].starts_with('#') {
+                    continue;
+                }
+                for in_pages in [false, true] {
+                    let mut store = CellStore::new();
+                    let sheet = store.add_sheet(8, 40);
+                    if in_pages {
+                        store.convert_sheet_to_local_paged(SheetHandle::from_raw(sheet));
+                    }
+                    for (row, column, input) in &spills(rows, change) {
+                        store.set_formula(sheet, *row, *column, input, 0);
+                    }
+                    store.set_formula(sheet, 0, 1, &formula, 0);
+                    store.commit_sources();
+                    let late: Vec<String> =
+                        (0..19).map(|row| shown(&store, sheet, row, 1)).collect();
+                    if late != expected {
+                        wrong.push(format!(
+                            "{formula}, in pages: {in_pages}, {change}: {late:?}"
+                        ));
+                    }
+                    compared += 1;
+                }
+            }
         }
     }
+    assert!(
+        wrong.is_empty(),
+        "{} of {compared}: {wrong:#?}",
+        wrong.len()
+    );
+    assert!(compared > 4_000, "only {compared} formulas gave a result");
 }
 
 /// D1 reads the loop only while E1 has no result. In the second sheet, E1 also

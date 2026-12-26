@@ -648,16 +648,6 @@ impl CellStorage {
         }
     }
 
-    /// Whether the cell at `index` holds nothing, not even a calculated blank. A read
-    /// of many cells may skip only such a cell: a spill can have changed the others.
-    #[inline]
-    pub(crate) fn holds_nothing_at(&self, index: usize) -> bool {
-        if self.paged.is_none() {
-            return self.kind[index] == KIND_EMPTY;
-        }
-        self.source_kind_at(index) == KIND_EMPTY && self.calculated_cell_at(index).is_none()
-    }
-
     #[inline]
     pub(crate) fn calculated_cell_at(&self, index: usize) -> Option<(u8, u64)> {
         if self.paged.is_none() {
@@ -676,8 +666,30 @@ impl CellStorage {
     }
 
     pub(crate) fn set_derived(&mut self, index: usize, kind: u8, payload: u64) -> bool {
-        self.changed();
         self.note_result(index);
+        self.write_calculated(index, kind, payload)
+    }
+
+    /// Covers the cell at `index`, which has no source, while a run is watched: it
+    /// reads as a formula cell, so every reader leaves it to `eval_at`, which records
+    /// the read and takes the value at `place` of the pass's list. No result changes,
+    /// so none is noted.
+    pub(crate) fn cover_watched(&mut self, index: usize, place: usize) {
+        self.write_calculated(index, KIND_FORMULA, place as u64);
+    }
+
+    /// Ends [`Self::cover_watched`].
+    pub(crate) fn uncover_watched(&mut self, index: usize, value: Option<(u8, u64)>) {
+        match value {
+            Some((kind, payload)) => {
+                self.write_calculated(index, kind, payload);
+            }
+            None => self.drop_calculated(index),
+        }
+    }
+
+    fn write_calculated(&mut self, index: usize, kind: u8, payload: u64) -> bool {
+        self.changed();
         let column_room = self.column_room;
 
         if let Some(paged) = &mut self.paged {

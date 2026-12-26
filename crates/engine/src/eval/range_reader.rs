@@ -248,7 +248,7 @@ impl CellStore {
 
         let (kind, payload) = match cells.calculated_cell_at(index) {
             Some(_) if self.waits_for_filler(sheet, row, column, pass) => (KIND_EMPTY, 0),
-            filled => filled.unwrap_or((KIND_EMPTY, 0)),
+            filled => pass.spilled_value(filled),
         };
         super::literal_cell_value(&self.strings, kind, payload)
     }
