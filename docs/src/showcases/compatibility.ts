@@ -593,7 +593,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     evidence: [
       "packages/core/test/sheet-lifecycle.test.ts",
       "packages/xlsx/test/worksheet-lifecycle.test.ts",
-      "test/browser/vue-workbench.spec.ts",
+      "test/browser/grid.spec.ts",
     ],
     fixtureIds: ["worksheet-lifecycle-vectors", "worksheet-xlsx-vectors"],
     importBehavior:

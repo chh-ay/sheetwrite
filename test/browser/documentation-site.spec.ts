@@ -141,6 +141,27 @@ test("on the narrowest phone the home page's plan shows its revenue total, not #
   expect(drawn.filter((text) => /^#+$/.test(text))).toEqual([]);
 });
 
+test("on the home page Ana leaves her sheet to a reader who uses it", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const sheet = page.locator("#hers");
+  const server = page.locator(".way");
+  await sheet.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  // Her first change shows that she is at work.
+  await expect(server).toContainText("Bread", { timeout: 30_000 });
+  const box = await sheet.boundingBox();
+  if (box === null) throw new Error("Ana's sheet has no box.");
+  // Apples in the column "You": the second of four columns, the fourth of eight rows.
+  await page.mouse.click(box.x + box.width * (1.5 / 4), box.y + box.height * (3.5 / 8));
+  await page.waitForTimeout(ANA_TURN_MS);
+  await page.keyboard.type("77");
+  await page.keyboard.press("Enter");
+  await expect(server).toContainText(/Apples\s*77/);
+  const changes = await server.innerText();
+  await page.waitForTimeout(ANA_TURN_MS);
+  expect(await server.innerText()).toBe(changes);
+});
+
 test("the home page's code shows whole lines, and a name's type stays until another name is clicked", async ({
   page,
 }) => {
@@ -193,6 +214,8 @@ test("a reader who is saving data gets the home page's engine only after using t
   });
 });
 
+/** Longer than Ana's pause between two changes. */
+const ANA_TURN_MS = 3_000;
 const NARROW_PHONE_PX = 320;
 const NARROW_PHONE_HEIGHT_PX = 693;
 /** The plan's starting revenue total, as its `$#,##0` cell shows it. */
@@ -222,7 +245,7 @@ test("every page starts with a skip link, and a phone reaches every part from th
   for (const path of [
     "/",
     "/showcases/",
-    "/showcases/data-tools/#sort",
+    "/showcases/analysis/#dashboards",
     "/react/",
     "/docs/start/first-grid/",
   ]) {
@@ -530,7 +553,7 @@ test("the formula bar over the document operations finds a row by its name or it
   await expect(table.getByRole("heading", { name: "Sheets", exact: true })).toBeVisible();
 });
 
-test("on a wide screen a type's table reaches the edge, and a live sheet the outline", async ({
+test("on a wide screen a type's table reaches the edge, and a live sheet keeps the page's margin", async ({
   page,
 }) => {
   const width = 2377;
@@ -547,7 +570,8 @@ test("on a wide screen a type's table reaches the edge, and a live sheet the out
   // The body's edge, not the window's: a classic scrollbar keeps its room free beside it.
   expect((await edges(".api-type")).right).toBe((await edges("body")).right);
   await page.goto("/docs/start/first-grid/");
-  expect((await edges(".sw-live-grid")).right).toBe((await edges(".sw-toc")).left);
+  const margin = (await edges("h1")).left - (await edges(".sw-document__title")).left;
+  expect((await edges(".sw-toc")).left - (await edges(".sw-live-grid")).right).toBe(margin);
 });
 
 /** The first Pagefind query loads the index; a cold load can take a while in CI. */

@@ -3,6 +3,13 @@ import { type IdentifierSelection, NativeTypeEngine } from "../../hovers/native-
 /** Where a hovered symbol's definitions live; drives the docs hover-quality gate. */
 export type SheetwriteHoverOrigin = "lib" | "workspace" | "snippet";
 
+/** Where a name is declared; without `file`, in the sample itself. */
+export interface Declaration {
+  file?: string;
+  line: number;
+  character: number;
+}
+
 export interface SheetwriteTypeHover {
   type: "hover";
   text: string;
@@ -14,6 +21,10 @@ export interface SheetwriteTypeHover {
   line: number;
   character: number;
   origin?: SheetwriteHoverOrigin;
+  /** What the type checker resolves the name to. */
+  declarations?: readonly Declaration[];
+  /** The declarations of the type of a name that the sample declares. */
+  typeDeclarations?: readonly Declaration[];
 }
 
 export interface SheetwriteTypeEngineOptions {

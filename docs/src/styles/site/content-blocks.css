@@ -26,98 +26,6 @@
   font-size: var(--sw-text-small);
 }
 
-/* Collaboration sequence diagram. Colours come from the theme tokens, so the
-   SVG follows the light and dark themes; on phones the frame scrolls sideways
-   instead of shrinking the labels below a readable size. */
-.sw-collab-flow {
-  margin: var(--sw-space-8) 0;
-}
-.sw-collab-flow__frame {
-  overflow-x: auto;
-  border: var(--sw-hairline) solid var(--sw-border);
-  border-radius: var(--sw-radius-surface);
-  padding: var(--sw-space-3);
-  background: var(--sw-surface-1);
-}
-/* Never drawn below its own size (its viewBox is 760 wide): a narrower frame
-   scrolls it sideways, so its labels keep their full size on phones. */
-.sw-collab-flow svg {
-  display: block;
-  width: 100%;
-  min-width: var(--sw-collab-flow-width);
-  height: auto;
-  font-family: var(--sw-font-body);
-}
-.sw-collab-flow__lane rect {
-  fill: var(--sw-surface-2);
-  stroke: var(--sw-border-strong);
-}
-.sw-collab-flow__lane line {
-  stroke: var(--sw-border-strong);
-  stroke-dasharray: 4 5;
-}
-.sw-collab-flow__lane-title {
-  fill: var(--sw-fg-strong);
-  font-size: var(--sw-text-small);
-  font-weight: var(--sw-weight-semibold);
-}
-.sw-collab-flow__lane-detail {
-  fill: var(--sw-fg-muted);
-  font-family: var(--sw-font-mono);
-  font-size: var(--sw-text-eyebrow);
-}
-.sw-collab-flow__message line {
-  stroke: var(--sw-accent);
-  stroke-width: 1.6;
-}
-.sw-collab-flow__message path {
-  fill: var(--sw-accent);
-}
-.sw-collab-flow__message text {
-  fill: var(--sw-fg);
-  font-family: var(--sw-font-mono);
-  font-size: var(--sw-text-eyebrow);
-  paint-order: stroke;
-  stroke: var(--sw-surface-1);
-  stroke-width: 4;
-}
-.sw-collab-flow__message[data-kind="conflict"] line {
-  stroke: var(--sw-code-number);
-  stroke-dasharray: 6 4;
-}
-.sw-collab-flow__message[data-kind="conflict"] path {
-  fill: var(--sw-code-number);
-}
-.sw-collab-flow__note rect {
-  fill: color-mix(in srgb, var(--sw-accent) 9%, var(--sw-surface-1));
-  stroke: color-mix(in srgb, var(--sw-accent) 35%, var(--sw-border));
-}
-.sw-collab-flow__note[data-kind="conflict"] rect {
-  fill: color-mix(in srgb, var(--sw-code-number) 10%, var(--sw-surface-1));
-  stroke: color-mix(in srgb, var(--sw-code-number) 40%, var(--sw-border));
-}
-.sw-collab-flow__note text {
-  fill: var(--sw-fg);
-  font-size: var(--sw-text-eyebrow);
-}
-.sw-collab-flow__alt rect {
-  fill: none;
-  stroke: color-mix(in srgb, var(--sw-code-number) 45%, var(--sw-border));
-  stroke-dasharray: 5 4;
-}
-.sw-collab-flow__alt text {
-  fill: var(--sw-code-number);
-  font-family: var(--sw-font-mono);
-  font-size: var(--sw-text-eyebrow);
-  font-weight: var(--sw-weight-semibold);
-  letter-spacing: var(--sw-tracking-eyebrow);
-}
-.sw-collab-flow figcaption {
-  margin-top: var(--sw-space-2);
-  color: var(--sw-fg-muted);
-  font-size: var(--sw-text-small);
-}
-
 /* An install command as three cells of a sheet: the package manager, a list
    like the one Excel shows at a validated cell; Copy; and the command. */
 .sw-install {
@@ -131,44 +39,19 @@
   font: var(--sw-weight-regular) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
 }
 .sw-install__manager {
-  position: relative;
   border-right: var(--sw-hairline) solid var(--sw-border);
 }
-.sw-install__manager select {
-  width: 100%;
-  min-height: var(--sw-target-fine);
-  padding: 0 var(--sw-space-6) 0 var(--sw-space-3);
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  appearance: none;
-  cursor: pointer;
-}
-.sw-install__manager option {
-  background: var(--sw-surface-1);
-  color: var(--sw-fg);
-}
-/* The button that a sheet shows at a cell with a list. */
-.sw-install__manager::after,
-.sw-install__manager::before {
-  content: "";
+/* The cell is the list's field: its name is for screen readers, and it has no box of its own. */
+.sw-install__manager .sw-select__label {
   position: absolute;
-  pointer-events: none;
+  clip-path: inset(50%);
 }
-.sw-install__manager::before {
-  inset-block: var(--sw-space-1);
-  right: var(--sw-space-1);
-  width: var(--sw-icon-lg);
-  border: var(--sw-hairline) solid var(--sw-border-strong);
-}
-.sw-install__manager::after {
-  top: calc(50% - var(--sw-space-1) / 2);
-  right: var(--sw-space-3);
-  border: var(--sw-space-1) solid transparent;
-  border-top-color: currentColor;
-  border-bottom: 0;
+.sw-install__manager .sw-select__trigger {
+  min-height: var(--sw-target-fine);
+  padding: 0 var(--sw-space-3);
+  border: 0;
+  background: transparent;
+  font-weight: inherit;
 }
 .sw-install__copy {
   min-height: var(--sw-target-fine);
@@ -184,7 +67,7 @@
     background: var(--sw-accent-soft);
   }
 }
-.sw-install :is(select, button):focus-visible {
+.sw-install :is([role="combobox"], button):focus-visible {
   outline: var(--sw-focus-width) solid var(--sw-accent);
   outline-offset: calc(var(--sw-focus-width) * -1);
 }

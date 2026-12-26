@@ -11,7 +11,7 @@ import DataModelSnippetSource from "@docs/showcases/snippets/data-model.mdx?sour
 import { createFileRoute } from "@tanstack/solid-router";
 import { NoHydration } from "solid-js/web";
 
-import { DataModelDiagram } from "../art/diagrams.js";
+import CellPicture from "../cell/CellPicture.js";
 import { Island } from "../islands/Island.js";
 import { DataModelStage } from "../showcases/data-model/DataModelStage.js";
 import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
@@ -56,7 +56,7 @@ function DataModelShowcase() {
         explain={
           <ShowcaseSection
             id="data-model-rules"
-            figure={<DataModelDiagram />}
+            figure={<CellPicture name="keys" />}
             title="How the model reads the tables"
           >
             <ul>

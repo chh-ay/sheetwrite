@@ -18,6 +18,8 @@ const NAME_SELECTOR = "[data-sw-explains]";
 const STORE_SELECTOR = "template.sw-code-explanations";
 const EXPLANATION_CLASS = "sw-code-explanation";
 const NOTED_ATTRIBUTE = "data-noted";
+/** The line that a "Go to … in this code" link led to. */
+const GONE_TO_ATTRIBUTE = "data-gone-to";
 /** Code with a place of its own for the type of the chosen name; its value is the name chosen first. */
 const BESIDE_SELECTOR = "[data-types-beside]";
 const PLACE_SELECTOR = "[data-type-place]";
@@ -191,7 +193,54 @@ function handle_focus_out(event: FocusEvent): void {
   if (name_at(event.target) === noted) hide_note();
 }
 
+/** The scroll area that code has to itself, when it doesn't scroll with the page. */
+function scroll_pane(line: Element): Element | undefined {
+  for (let each = line.parentElement; each !== null; each = each.parentElement) {
+    if (each === document.body) return undefined;
+    const scrolls = /auto|scroll/.test(getComputedStyle(each).overflowY);
+    if (scrolls && each.scrollHeight > each.clientHeight) return each;
+  }
+  return undefined;
+}
+
+/** Leads to the place in this code that declares the name, and marks it until the next click. */
+function go_to_declaration(link: HTMLElement): void {
+  const [line_index, start = 0, length = 0] = (link.dataset.swGoesTo ?? "").split(":").map(Number);
+  const name =
+    link
+      .closest(BESIDE_SELECTOR)
+      ?.querySelector<HTMLElement>(`${NAME_SELECTOR}[aria-expanded="true"]`) ?? opened?.name;
+  const line = name?.closest("pre")?.querySelectorAll(".ec-line")[line_index ?? -1];
+  if (line === undefined) return;
+  close_explanation();
+  line.setAttribute(GONE_TO_ATTRIBUTE, "");
+  const code = line.querySelector(".code") ?? line;
+  const before = document.createRange();
+  before.selectNodeContents(code);
+  const declared = [...line.querySelectorAll<HTMLElement>(NAME_SELECTOR)].find((each) => {
+    before.setEndBefore(each);
+    return before.toString().length === start && each.textContent?.length === length;
+  });
+  (declared ?? name)?.focus({ preventScroll: true });
+  const is_still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const behavior = is_still ? "instant" : "smooth";
+  const pane = scroll_pane(line);
+  if (pane === undefined) {
+    line.scrollIntoView({ block: "center", behavior });
+    return;
+  }
+  const [place, frame] = [line.getBoundingClientRect(), pane.getBoundingClientRect()];
+  pane.scrollBy({ top: place.top - frame.top - (frame.height - place.height) / 2, behavior });
+}
+
 function handle_click(event: MouseEvent): void {
+  document.querySelector(`[${GONE_TO_ATTRIBUTE}]`)?.removeAttribute(GONE_TO_ATTRIBUTE);
+  const link =
+    event.target instanceof Element ? event.target.closest<HTMLElement>("[data-sw-goes-to]") : null;
+  if (link !== null) {
+    go_to_declaration(link);
+    return;
+  }
   const name = name_at(event.target);
   if (name === null) {
     const is_inside =

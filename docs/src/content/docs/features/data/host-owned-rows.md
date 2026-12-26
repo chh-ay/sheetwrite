@@ -37,7 +37,7 @@ const bridge = createRowBridge<InvoiceRow, string>({
 
 Editing Lin's total projects a cell delta with `rowId` `"invoice-2"` and `columnKey` `"total"`. `applyProjection` writes it back to the map. An inserted row gets `invoice-3` from `createRowId`.
 
-[Try it live → Host-owned rows showcase](/showcases/host-rows/). Sort and filter host-owned accounts and watch each delta name the same record ID.
+[Try it live: a bakery's orders](/showcases/host-rows/). The app keeps the orders and draws the cakes from them; each change names its order.
 
 <details>
 <summary>Full setup</summary>

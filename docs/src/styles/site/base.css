@@ -540,6 +540,16 @@ a {
   white-space: nowrap;
 }
 
+/* On a narrower window a cell breaks before the table scrolls. */
+@media (max-width: 64rem) {
+  .sw-prose .sw-table-frame :is(th, td) {
+    padding-inline: var(--sw-space-2);
+  }
+  .sw-prose .sw-table-frame :is(.sw-cell-short, .sw-code-token) {
+    white-space: normal;
+  }
+}
+
 /* Inline code in a table breaks only at its spaces and between the words of a
    name, where the build puts a <wbr> between unbreakable words
    (`Storage|Error`), never inside a word. It follows its cell: a short cell
@@ -801,8 +811,8 @@ a {
   }
 }
 
-/* On a phone, a two-column table, or a three-column one too wide for a phone
-   row, stacks each row: each cell under its column's heading. Side by side,
+/* On a phone, a table of up to five columns that is too wide for a phone row
+   stacks each row: each cell under its column's heading. Side by side,
    the last column (the replacement, the step to take) would scroll out of view. */
 @media (max-width: 36rem) {
   .sw-prose .sw-table-frame--stack > table,
@@ -829,6 +839,10 @@ a {
   .sw-prose .sw-table-frame--stack td {
     padding: 0 var(--sw-space-3);
     border-bottom: 0;
+  }
+
+  .sw-prose .sw-table-frame--stack td:empty {
+    display: none;
   }
 
   .sw-prose .sw-table-frame--stack td + td {

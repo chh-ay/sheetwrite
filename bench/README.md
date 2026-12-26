@@ -1289,12 +1289,14 @@ commit is the sheet's first height override. The
 of that size after one resized row. Smoke runs use the same sheets with fewer
 samples.
 
-The performance showcase reads `results/paged-results.json` and
-`results/interaction-results.json`. `bench:paged` writes the paged capture;
+`bench:paged` writes the paged capture, `results/paged-results.json`;
 `bench:interaction` measures the current values of the four interaction metrics
 on the current build — packed inverse-index lookup latency, inverse-index
 backing bytes, retained bytes after 100 distant edits, and the cold-route long
 task owned by Sheetwrite — with raw samples, their summary, and the runner.
+Captures up to 0.8.1 took the cold-route numbers from the performance showcase,
+later ones from the test page `/test/billion-cells/`, which loads the grid
+alone: don't compare the two.
 Those four metrics are held to the absolute release ceilings recorded in
 `src/interaction-gate.ts`, not to a comparison with another build: the version 1
 artifact was a one-off before/after pair, and a release cannot re-measure a

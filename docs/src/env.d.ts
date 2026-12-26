@@ -17,11 +17,11 @@ declare module "virtual:formula-tables" {
   export function formulaTableUrl(family: string): string | null;
 }
 
-/** A Svelte component: the /svelte/ workbench (vite.config.ts `frameworkWorkbenches`). */
+/** A Svelte component: the app of /svelte/ (vite.config.ts `frameworkWorkbenches`). */
 declare module "*.svelte" {
   import type { Component } from "svelte";
 
-  const component: Component;
+  const component: Component<Record<string, unknown>>;
   export default component;
 }
 

@@ -10,16 +10,10 @@ import {
   type XlsxBenchmarkArtifact,
   validateXlsxBenchmarkArtifact,
 } from "../bench/src/xlsx-bench.js";
-import { inlineIcon } from "../docs/src/icons/inline-icon.js";
 import type { ComparisonStyle } from "../docs/src/lib/comparison-rows.js";
 import type { SheetMachine, SheetMetric } from "../docs/src/lib/comparison-sheet.js";
 import { formatTimes, type PerfRow, type PerfStat } from "../docs/src/lib/perf-bars.js";
 import type { ChangeMachine } from "../docs/src/lib/release-change.js";
-import {
-  renderSpeedupStory,
-  STORY_CATEGORIES,
-  type StoryMachine,
-} from "../docs/src/lib/speedup-story.js";
 import { exists, frontmatter, posix, repositoryRoot } from "./docs-shared.js";
 import {
   allMeasurements,
@@ -158,31 +152,6 @@ async function read_size_report(): Promise<Pick<SizeReport, "metrics" | "engine"
   return JSON.parse(
     await readFile(join(repositoryRoot, "scripts/size-report.json"), "utf8"),
   ) as Pick<SizeReport, "metrics" | "engine">;
-}
-
-/**
- * The speed story as built HTML, for the landing page and the performance
- * showcase. It is its own generated file, inlined by the server render and
- * fetched as an asset after a client-side navigation, so no page script
- * carries it (docs/src/routes/index.tsx and showcases.performance.tsx import it).
- */
-export async function renderLandingStory(): Promise<string> {
-  const scale = await load_machine_captures(
-    captureMachines(),
-    "render-scale.json",
-    validate_render_artifact,
-  );
-  return scale.machines.length === 0
-    ? ""
-    : renderSpeedupStory(
-        {
-          id: "story",
-          baseName: "Handsontable",
-          style: COMPARISON_STYLE,
-          machines: story_machines(scale.machines),
-        },
-        (name) => inlineIcon(name),
-      );
 }
 
 const PRIMARY_ENGINE_MODULE = "primary";
@@ -767,14 +736,17 @@ const FORMULA_METHOD = bench_method(
   ],
 );
 
-/** The workbook size the speed story and the comparison sheet open on. */
-const STORY_ROWS = 100_000;
+/** The workbook size the comparison sheet opens on. */
+const COMPARED_ROWS = 100_000;
 
-/** How the speed story and the render comparison draw the two grids. */
+/** How the render comparison draws the two grids. */
 const COMPARISON_STYLE: ComparisonStyle = "pair";
 
+/** The kinds of interaction, in reading order. */
+const INTERACTION_KINDS = ["Scroll", "Edit", "Insert/remove rows", "Keyboard", "Paint"] as const;
+
 /** Each render scenario's kind, named after the scenario family. */
-const STORY_CATEGORY_OF: ReadonlyArray<readonly [RegExp, (typeof STORY_CATEGORIES)[number]]> = [
+const KIND_OF: ReadonlyArray<readonly [RegExp, (typeof INTERACTION_KINDS)[number]]> = [
   [/^scroll-/u, "Scroll"],
   [/^edit-/u, "Edit"],
   [/^altering\./u, "Insert/remove rows"],
@@ -782,13 +754,13 @@ const STORY_CATEGORY_OF: ReadonlyArray<readonly [RegExp, (typeof STORY_CATEGORIE
   [/^arrow-/u, "Keyboard"],
 ];
 
-/** The kind a render scenario belongs to, for the speed story and the comparison sheet. */
-function story_category(scenario: string): (typeof STORY_CATEGORIES)[number] {
-  return STORY_CATEGORY_OF.find(([pattern]) => pattern.test(scenario))?.[1] ?? "Paint";
+/** The kind a render scenario belongs to, for the comparison sheet. */
+function interaction_kind(scenario: string): (typeof INTERACTION_KINDS)[number] {
+  return KIND_OF.find(([pattern]) => pattern.test(scenario))?.[1] ?? "Paint";
 }
 
-/** Each render scenario named within its kind, for the speed story and the comparison sheet. */
-const STORY_SHORT_LABELS: Readonly<Record<string, string>> = {
+/** Each render scenario named within its kind, for the comparison sheet. */
+const SCENARIO_LABELS: Readonly<Record<string, string>> = {
   "scroll-down.top-left": "Down 50 px from the top",
   "scroll-down.middle": "Down 50 px from the middle",
   "scroll-smooth.same-window": "1 px, same rows",
@@ -804,54 +776,6 @@ const STORY_SHORT_LABELS: Readonly<Record<string, string>> = {
   "formatted-paint.top-left": "Formatted cells",
   "merge-heavy.paint": "Merged cells",
 };
-
-/** Each machine's interactions at `STORY_ROWS`: the speed story's data, on the pages and the landing. */
-function story_machines(
-  machines: readonly MachineEvidence<ValidatedRenderEvidence>[],
-): StoryMachine[] {
-  return machines.map(({ machine, evidence }) => {
-    const { name, detail } = machineName(machine);
-    const rounds = (engine: string, scenario: string): number[] =>
-      evidence.results
-        .filter(
-          (result) =>
-            result.rows === STORY_ROWS &&
-            result.engine === engine &&
-            result.scenarioId === scenario &&
-            result.status === "success",
-        )
-        .map((result) => result.medianMs);
-    return {
-      machine: machine.machine,
-      name,
-      detail,
-      note: `${formatCount(STORY_ROWS)} rows · median of ${evidence.metadata.rounds} rounds · Chromium ${evidence.metadata.browserVersion} · captured ${evidence.metadata.timestamp.slice(0, 10)}`,
-      interactions: evidence.config.scenarios.flatMap((scenario) => {
-        const ours = rounds("sheetwrite", scenario);
-        const theirs = rounds("handsontable", scenario);
-        if (ours.length === 0) return [];
-        return [
-          {
-            id: scenario,
-            label: readableId(scenario),
-            shortLabel: STORY_SHORT_LABELS[scenario] ?? readableId(scenario),
-            category: story_category(scenario),
-            measured: {
-              value: median(ours),
-              spread: [Math.min(...ours), Math.max(...ours)] as const,
-            },
-            ...(theirs.length === 0
-              ? {}
-              : {
-                  base: median(theirs),
-                  baseSpread: [Math.min(...theirs), Math.max(...theirs)] as const,
-                }),
-          },
-        ];
-      }),
-    };
-  });
-}
 
 /** One machine's capture as the comparison sheet reads it: every round, at every size and both metrics. */
 function sheet_machine({
@@ -887,8 +811,8 @@ function sheet_machine({
         metric,
         rows: evidence.config.scenarios.map((scenario) => ({
           id: scenario,
-          label: STORY_SHORT_LABELS[scenario] ?? readableId(scenario),
-          kind: story_category(scenario),
+          label: SCENARIO_LABELS[scenario] ?? readableId(scenario),
+          kind: interaction_kind(scenario),
           rounds: {
             sheetwrite: completed_rounds(size, "sheetwrite", scenario, metric),
             handsontable: completed_rounds(size, "handsontable", scenario, metric),
@@ -915,11 +839,11 @@ function render_comparison_sheet(
       { key: "sheetwrite", name: `Sheetwrite ${measured_release(versions.sheetwrite)}` },
       { key: "handsontable", name: `Handsontable ${versions.handsontable}` },
     ],
-    kinds: STORY_CATEGORIES,
+    kinds: INTERACTION_KINDS,
     sizes: BENCH_SIZES.filter((size) =>
       machines.some(({ evidence: capture }) => capture.config.rows.includes(size)),
     ),
-    defaultSize: STORY_ROWS,
+    defaultSize: COMPARED_ROWS,
     machines: machines.map(sheet_machine),
   });
 }
@@ -2003,9 +1927,9 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
     "`report.wasmBytesBefore` and `report.wasmBytesAfter` are committed linear-memory bytes, not live-cell bytes or process memory. `report.pauseMs` measures migration, excluding the idle wait. A release is not guaranteed to reduce committed bytes: surviving data, compact history, and migration scratch can still require substantial memory. Actual process-memory reclamation depends on garbage collection.",
     "",
     ...render_capture_header(captures),
-    "`bench:release` captures render-scale, the performance showcase's paged storage at `bench/results/paged-results.json`, the interaction evidence at `bench/results/interaction-results.json`, data, core paths, formula with every engine family resident, formula on the primary module alone, and XLSX, then re-records the render regression baseline last. Its smoke rehearsal writes only to `bench/results/smoke/`.",
+    "`bench:release` captures render-scale, paged storage at `bench/results/paged-results.json`, the interaction evidence at `bench/results/interaction-results.json`, data, core paths, formula with every engine family resident, formula on the primary module alone, and XLSX, then re-records the render regression baseline last. Its smoke rehearsal writes only to `bench/results/smoke/`.",
     "",
-    "The interaction capture (`bench:interaction`, schema `interaction-current-v2`) measures the current build, not a comparison: packed inverse-index lookup latency in nanoseconds, inverse-index backing bytes, retained bytes after 100 distant edits, and the cold-route long task owned by Sheetwrite. It records the raw samples, the summary derived from them, the runner, and the method, and it holds those four metrics to absolute release ceilings. Version 1 recorded a one-off before/after pair whose baseline build cannot be re-measured at a later release, so no old sample is carried forward into the current capture.",
+    "The interaction capture (`bench:interaction`, schema `interaction-current-v2`) measures the current build, not a comparison: packed inverse-index lookup latency in nanoseconds, inverse-index backing bytes, retained bytes after 100 distant edits, and the cold-route long task owned by Sheetwrite. It records the raw samples, the summary derived from them, the runner, and the method, and it holds those four metrics to absolute release ceilings. Version 1 recorded a one-off before/after pair whose baseline build cannot be re-measured at a later release, so no old sample is carried forward into the current capture. Captures up to 0.8.1 took the cold-route numbers from the performance showcase, later ones from a page with the grid alone, so the two can't be compared.",
     "",
     ...machineCaptureLines(machines),
     "## Matched local regression check",

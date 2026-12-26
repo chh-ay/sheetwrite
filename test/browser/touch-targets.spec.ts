@@ -200,7 +200,7 @@ test("at 390 px the ribbon shows whole tabs and lists the rest under More tabs @
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/showcases/data-tools/#sort");
+  await page.goto("/showcases/spreadsheet/");
   const ribbon = page.getByRole("region", { name: "Ribbon" });
   const tab_list = ribbon.getByRole("tablist", { name: "Ribbon tabs" });
   await expect(tab_list).toBeVisible({ timeout: 30_000 });
@@ -218,7 +218,7 @@ test("at 390 px the ribbon shows whole tabs and lists the rest under More tabs @
   await expect(data).toBeVisible();
   await expect(data).toHaveAttribute("aria-selected", "true");
   await expect_whole_tabs(tab_list);
-  await expect(ribbon.getByRole("button", { name: /^Sort/ }).first()).toBeVisible();
+  await expect(ribbon.getByRole("button", { name: "Get & Transform Data" })).toBeVisible();
 });
 
 test("on a desktop the ribbon's split arrows and its font, size and number boxes and their list buttons are at least 24 px", async ({

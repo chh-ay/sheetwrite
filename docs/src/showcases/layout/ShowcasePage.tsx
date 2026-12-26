@@ -75,10 +75,10 @@ export interface ShowcaseTabsPageProps {
  * A showcase's address with `?embed` shows its demo alone, for the hub's pictures
  * (figures/capture-hub-stills.ts; the styles are in showcase-layout.css). The mark is set before the page's first paint.
  */
-const EMBED_SCRIPT = `if (new URLSearchParams(location.search).has("embed")) document.documentElement.dataset.embed = "";`;
+export const EMBED_SCRIPT = `if (new URLSearchParams(location.search).has("embed")) document.documentElement.dataset.embed = "";`;
 
 /** The way back to the list of showcases, first on every showcase page. */
-function BackToShowcases() {
+export function BackToShowcases() {
   return (
     <a class="sw-showcase__back" href="/showcases/">
       <Icon name="arrow-left" size="sm" />
@@ -89,9 +89,10 @@ function BackToShowcases() {
 
 /** The name the showcase hub lists a page under: the page a row opens has the row's name. */
 function hub_name(id: string): string {
-  const href = `/showcases/${id}/`;
-  const row = HUB_INDEX.flatMap((group) => group.items).find((item) => item.href === href);
-  if (row === undefined) throw new Error(`No row on the showcase hub opens ${href}`);
+  const row = HUB_INDEX.flatMap((group) => group.items).find(
+    ({ href }) => href === `/showcases/${id}/` || href === `/${id}/`,
+  );
+  if (row === undefined) throw new Error(`No row on the showcase hub opens ${id}`);
 
   return row.name;
 }

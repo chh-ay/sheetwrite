@@ -1,9 +1,7 @@
 /**
  * Performance bars: the figure the Performance pages and release notes use to
  * show and compare measurements, so every bar shares one axis style, one
- * number format, one verdict wording and one table view. The speed story
- * (`speedup-story.ts`), on the Render page, the landing page and the
- * performance showcase, uses the same formats and icons.
+ * number format, one verdict wording and one table view.
  *
  * The renderer returns HTML. Build scripts write it into Markdown, so the
  * figure needs no JavaScript of its own. The caller supplies the icon markup,

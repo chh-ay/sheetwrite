@@ -439,6 +439,7 @@ test("a range Bram selects shows in Ana's grid as his flag, as the Try it step s
   await expect(
     page.locator('[data-testid="clb-a-grid"] [data-sheetwrite-presence="actor-bram"]').first(),
   ).toBeVisible({ timeout: 10_000 });
-  // His name shows for a moment, then folds into the flag.
+  // His name shows for a moment, then folds into the flag. Clicks go through it to the cells.
   await expect(label).toHaveAttribute("data-presence-kind", "flag", { timeout: 10_000 });
+  await expect(label).toHaveCSS("pointer-events", "none");
 });

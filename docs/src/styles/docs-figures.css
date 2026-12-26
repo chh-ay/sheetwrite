@@ -82,6 +82,11 @@
 .sw-prose .sw-grid-result__sheet td[data-type="number"] {
   text-align: right;
 }
+@media (max-width: 36rem) {
+  .sw-prose .sw-grid-result__sheet td {
+    min-width: 4.5rem;
+  }
+}
 .sw-prose .sw-grid-result__sheet .sw-grid-result__edge {
   min-width: 3.5rem;
 }

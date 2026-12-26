@@ -176,3 +176,16 @@
     color: var(--sw-accent);
   }
 }
+
+.expressive-code button.sw-code-explanation__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.expressive-code .ec-line[data-gone-to] {
+  background: var(--sw-code-line-highlight);
+}

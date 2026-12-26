@@ -8,18 +8,16 @@
  * latest-release card and the landing keep the newest published release.
  */
 
-/** One highlight in a post's summary figure: its number or one-word change, its title and up to two short lines. */
+/** One highlight on a release's share image: its number or one-word change, its title and up to two short lines. */
 type ReleaseTile = readonly [lead: string, title: string, lines: readonly string[]];
 
 /**
- * A release's figures, drawn by `art/docs-release-art.tsx`. Every number and
+ * What a release's share image shows (figures/og-card.ts). Every number and
  * claim comes from the post's Highlights and Changes sections.
  */
 interface ReleaseFigure {
-  /** The post's summary figure: one tile per highlight. */
+  /** One tile per highlight. */
   readonly tiles: readonly ReleaseTile[];
-  /** The heading id the summary follows; the lead paragraph when absent. */
-  readonly after?: string;
 }
 
 interface PublishedRelease {
@@ -102,7 +100,6 @@ const RELEASES: readonly Release[] = [
         ["−34%", "File > Open", ["A million-cell workbook", "in Bun, 1.2 s from 1.8 s"]],
         ["35 files", "Node import", ["Instead of 157 for", "a fresh import of core"]],
       ],
-      after: "highlights",
     },
   },
   {
@@ -222,7 +219,6 @@ const RELEASES: readonly Release[] = [
         ["Power Query M", "Saved queries", ["Refresh tables from", "CSV, JSON or your data"]],
         ["Restore", "Version history", ["Save, compare and", "restore versions"]],
       ],
-      after: "highlights",
     },
   },
   {

@@ -1,0 +1,2189 @@
+/* The pictures over the sheets of the framework pages (showcases/stack), drawn from their cells. */
+
+/* ── Vue: who works in each half hour stands on the sheet's columns ─── */
+.sw-stack:is([data-app="vue"], [data-app="bakery"]) .sw-stack__app {
+  display: flex;
+  flex-direction: column;
+}
+
+.sw-stack:is([data-app="vue"], [data-app="bakery"]) main {
+  flex: 0 1 auto;
+}
+
+/* The picture takes what the sheet leaves, and its squares grow with it. */
+.cafe {
+  --square: clamp(1.25rem, calc((100cqh - 4.5rem) / 10), 2.5rem);
+
+  position: relative;
+  flex: 1 0 15.625rem;
+  container-type: size;
+  overflow: hidden;
+  background: #fff1d2;
+}
+
+:root[data-theme="dark"] .cafe {
+  background: #241d33;
+}
+
+.cafe__facts {
+  position: absolute;
+  inset-block: var(--sw-space-3);
+  inset-inline-start: var(--sw-space-4);
+  font-size: var(--sw-text-body);
+}
+
+.cafe__facts :is(h2, p) {
+  margin: 0;
+}
+
+.cafe__facts h2 {
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) var(--sw-text-h2) / var(--sw-leading-heading) var(--sw-font-display);
+}
+
+.cafe__facts b {
+  color: var(--sw-fg-strong);
+  font-family: var(--sw-font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.cafe__empty b {
+  color: #c22a10;
+}
+
+:root[data-theme="dark"] .cafe__empty b {
+  color: #ff8a73;
+}
+
+.cafe__facts ul {
+  position: absolute;
+  bottom: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--sw-text-small);
+}
+
+.cafe__facts li {
+  display: flex;
+  align-items: center;
+  gap: var(--sw-space-2);
+}
+
+.cafe__facts i {
+  width: 1.375rem;
+  height: 0.75rem;
+}
+
+/* The half hours end where the sheet's columns end, one pixel for its frame. */
+.cafe__day {
+  position: absolute;
+  inset-inline-end: 1px;
+  bottom: 0.375rem;
+  display: flex;
+  align-items: end;
+}
+
+.cafe__day > div {
+  position: relative;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 3px;
+  box-sizing: border-box;
+  width: var(--slot);
+  padding-inline: 2px;
+}
+
+.cafe__day :is(span, button) {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  height: var(--square);
+  padding: 0;
+  overflow: hidden;
+  color: #1c1330;
+  font: var(--sw-weight-bold) clamp(0.5625rem, 0.72vw, 0.8125rem) / 1 var(--sw-font-body);
+  letter-spacing: -0.02em;
+  cursor: pointer;
+  transition: opacity var(--sw-motion-fast);
+}
+
+.cafe__day[data-lit] span:not([data-lit]) {
+  opacity: 0.28;
+}
+
+.cafe__day button {
+  border: 2.5px dashed;
+  background: #fff;
+  color: #161816;
+}
+
+.cafe__day button:enabled {
+  font-size: 0.875rem;
+}
+
+.cafe__day button:hover:enabled {
+  background: #161816;
+  color: #fff;
+}
+
+.cafe__day button:disabled {
+  cursor: default;
+}
+
+.cafe__day button:focus-visible {
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: 1px;
+}
+
+/* A half hour's column has no room for a number (vue/mount.ts). */
+@media (max-width: 71.999rem) {
+  /* The café: the day's facts, its people, the hours, then the names. */
+  .sw-stack[data-app="vue"] .sw-stack__app {
+    height: auto;
+  }
+
+  .sw-stack[data-app="vue"] main {
+    height: 30rem;
+    max-height: none;
+  }
+
+  .cafe {
+    --square: 1.125rem;
+
+    flex: none;
+    container-type: normal;
+    padding: var(--sw-space-3) 1px 1.75rem;
+  }
+
+  .cafe__facts {
+    position: static;
+    padding-inline: var(--sw-space-3);
+  }
+
+  .cafe__facts ul {
+    position: static;
+    display: flex;
+    gap: var(--sw-space-4);
+    margin-block: var(--sw-space-2) var(--sw-space-3);
+  }
+
+  .cafe__day {
+    position: static;
+    justify-content: end;
+    min-height: calc(10 * (var(--square) + 2px));
+  }
+
+  .cafe__day > div {
+    gap: 2px;
+    padding-inline: 0.5px;
+  }
+
+  .cafe__day > div::after {
+    position: absolute;
+    top: calc(100% + var(--sw-space-1));
+    inset-inline-start: 0;
+    color: var(--sw-fg-strong);
+    font-size: var(--sw-text-small);
+    content: attr(data-time);
+  }
+
+  .cafe__day span {
+    font-size: 0;
+  }
+
+  /* A place is half an hour wide; DayPicture.ts takes a finger's press beside it, too. */
+  .sw-stack[data-app="vue"] .cafe__day button {
+    min-width: 0;
+    min-height: 0;
+    border-width: 1.5px;
+  }
+
+  .cafe__day button:disabled {
+    font-size: 0;
+  }
+}
+
+/* ── Svelte: a field for each thing, beside its sheet ────────────────── */
+.sw-stack[data-app="svelte"] .sw-stack__app {
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) clamp(38.875rem, 30%, 56rem);
+  gap: 1.25rem;
+}
+
+.month {
+  position: relative;
+  overflow: hidden;
+}
+
+.month button {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  overflow: hidden;
+  border: solid var(--sw-surface-0);
+  border-width: 0 3px 3px 0;
+  background: var(--color) padding-box;
+  font-family: inherit;
+  line-height: 1.25;
+  text-align: start;
+  cursor: pointer;
+  transition-duration: 0.45s;
+  transition-property: left, top, width, height;
+}
+
+.month :is(strong, em, [data-layout="line"] span, [data-layout="upright"] span) {
+  white-space: nowrap;
+}
+
+.month span {
+  font-weight: var(--sw-weight-semibold);
+}
+
+.month strong {
+  font-family: var(--sw-font-display);
+  font-weight: var(--sw-weight-bold);
+  line-height: 1.1;
+}
+
+.month em {
+  margin-top: auto;
+  padding: 0.125rem 0.4375rem;
+  background: #b3200c;
+  color: #fff;
+  font-size: 0.875rem;
+  font-style: normal;
+  font-weight: var(--sw-weight-bold);
+}
+
+.month :is([data-layout="line"], [data-layout="upright"]) {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.month [data-layout="upright"] {
+  align-items: center;
+  writing-mode: vertical-rl;
+}
+
+.month [data-picked] {
+  z-index: 1;
+  outline: 3px solid var(--sw-fg-strong);
+  outline-offset: -6px;
+}
+
+.month button:focus-visible {
+  z-index: 2;
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: -5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .month button {
+    transition: none;
+  }
+}
+
+@media (max-width: 71.999rem) {
+  .sw-stack[data-app="svelte"] .sw-stack__app {
+    grid-template-rows: 27rem auto;
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+
+  .sw-stack[data-app="svelte"] main {
+    height: 30rem;
+    max-height: none;
+  }
+
+  /* A field is as large as its amount, also under a finger's size; the sheet has a row for each. */
+  .sw-stack[data-app="svelte"] .month button {
+    min-width: 0;
+    min-height: 0;
+  }
+}
+
+/* ── Plain TypeScript: the letter lies beside its sheet ──────────────── */
+.sw-stack[data-app="vanilla"] .sw-stack__app {
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: 56% minmax(0, 1fr);
+}
+
+.sw-stack[data-app="vanilla"] main > div {
+  height: 100%;
+}
+
+.desk {
+  container-type: size;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: var(--sw-hairline) solid var(--sw-border-strong);
+  border-inline-start: 0;
+  background: #dbe7df;
+}
+
+:root[data-theme="dark"] .desk {
+  background: #1b2a23;
+}
+
+/* The letter is paper in both themes, and as large as the desk has room for. */
+.desk article {
+  box-sizing: border-box;
+  width: 40em;
+  padding: 1.8em 2.1em 1.7em;
+  background: #fff;
+  box-shadow:
+    0 2px 0 #b9c9bf,
+    0 18px 40px #0c2a1d26;
+  color: #161816;
+  font-size: min(1.375rem, 100cqh / 56, 100cqw / 43);
+  line-height: 1.4;
+}
+
+.desk :is(p, h2, dl, dd, ul) {
+  margin: 0;
+  padding: 0;
+}
+
+.desk small {
+  display: block;
+  color: #525753;
+  font-size: 0.93em;
+}
+
+.desk header {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+}
+
+.desk header svg {
+  flex: none;
+  width: 4.5em;
+}
+
+.desk header b {
+  color: #1f6f54;
+  font: var(--sw-weight-bold) 1.43em / 1.2 var(--sw-font-display);
+}
+
+.desk h2 {
+  margin-inline-start: auto;
+  font: var(--sw-weight-bold) 1.7em / 1.2 var(--sw-font-display);
+}
+
+.desk dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em 2.4em;
+  margin-block: 1.15em 0.6em;
+  padding-block: 0.7em;
+  border-block: 2px solid #1f6f54;
+}
+
+.desk dt {
+  color: #525753;
+  font-size: 0.86em;
+}
+
+.desk dd {
+  font-weight: var(--sw-weight-bold);
+}
+
+.desk ul {
+  list-style: none;
+}
+
+.desk button {
+  display: grid;
+  grid-template-columns: 3.7em 1fr auto;
+  align-items: center;
+  gap: 0.86em;
+  width: 100%;
+  padding: 0.2em 0.55em;
+  border: 0;
+  border-bottom: 1px solid #e4e8e4;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.desk button svg {
+  display: block;
+  width: 3.7em;
+}
+
+.desk [data-selected] button {
+  background: #dff3e8;
+}
+
+.desk button:focus-visible {
+  outline: var(--sw-focus-width) solid #1f6f54;
+  outline-offset: -2px;
+}
+
+.desk em:not(:empty) {
+  display: inline-block;
+  white-space: nowrap;
+  margin-inline-start: 0.4em;
+  padding: 0.05em 0.45em;
+  background: #ffd9cf;
+  color: #9c2a10;
+  font-size: 0.92em;
+  font-style: normal;
+  font-weight: var(--sw-weight-bold);
+}
+
+.desk :is(strong, footer span) {
+  font-variant-numeric: tabular-nums;
+}
+
+.desk footer {
+  margin-top: 0.7em;
+}
+
+.desk footer p {
+  display: grid;
+  grid-template-columns: 1fr 9.5em;
+  align-items: baseline;
+  margin-block: 0.2em;
+  text-align: end;
+}
+
+.desk footer p:last-child {
+  font: var(--sw-weight-bold) 1.3em / 1.3 var(--sw-font-display);
+}
+
+.desk footer strong {
+  color: #1f6f54;
+  font-size: 1.3em;
+}
+
+@media (max-width: 71.999rem) {
+  .sw-stack[data-app="vanilla"] .sw-stack__app {
+    grid-template-rows: none;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sw-space-4);
+    height: auto;
+  }
+
+  .sw-stack[data-app="vanilla"] main {
+    height: 30rem;
+    max-height: none;
+  }
+
+  .desk {
+    container-type: inline-size;
+    padding: var(--sw-space-4);
+    border: 0;
+  }
+
+  .desk article {
+    width: min(100%, 40em);
+    padding: 1.4em 1.1em;
+    font-size: 0.9375rem;
+  }
+
+  .desk h2 {
+    font-size: 1.2em;
+  }
+}
+
+/* ── Performance: a million minutes of weather, days across, hours down ─ */
+.weather {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--sw-space-4);
+  font-variant-numeric: tabular-nums;
+}
+
+.weather > strong {
+  min-width: 9.5rem;
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) 2.875rem / 1 var(--sw-font-display);
+}
+
+.weather > p {
+  display: grid;
+  margin: 0;
+  font-size: var(--sw-text-body);
+}
+
+.weather > p b {
+  color: var(--sw-fg-strong);
+}
+
+.years {
+  grid-column: 1 / -1;
+  margin-top: var(--sw-space-3);
+}
+
+.years__picture {
+  position: relative;
+  height: clamp(8rem, 24dvh, 22rem);
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.years__picture:focus-visible {
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: calc(2 * var(--sw-focus-offset));
+}
+
+.years__picture canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.years__picture i {
+  position: absolute;
+  inset-block: -5px;
+  width: 3px;
+  margin-left: -1px;
+  background: var(--sw-fg-strong);
+  pointer-events: none;
+}
+
+.years__picture i b {
+  position: absolute;
+  left: -6px;
+  width: 15px;
+  height: 15px;
+  margin-top: -7px;
+  border: 3px solid #161816;
+  background: #fff;
+}
+
+.years__months {
+  position: relative;
+  height: 1.75rem;
+  overflow: hidden;
+  color: var(--sw-fg-muted);
+}
+
+.years__months span {
+  position: absolute;
+  top: 0.375rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 64rem) {
+  .years__months span:not([data-quarter]) {
+    display: none;
+  }
+}
+
+@media (max-width: 44rem) {
+  .weather > strong {
+    min-width: 6.5rem;
+    font-size: 2rem;
+  }
+
+  .weather > p {
+    font-size: var(--sw-text-small);
+  }
+}
+
+/* ── Your rows: a bakery's orders, each cake drawn from its row ──────── */
+.bakery {
+  --plate: #c9b49a;
+
+  display: flex;
+  flex: none;
+}
+
+.bakery section {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--sw-space-3) var(--sw-space-4) var(--sw-space-2);
+}
+
+.bakery [data-step="Ordered"] {
+  background: #e4ecff;
+}
+
+.bakery [data-step="Baking"] {
+  background: #ffe6d6;
+}
+
+.bakery [data-step="Ready"] {
+  background: #d9f3e2;
+}
+
+:root[data-theme="dark"] .bakery {
+  --plate: #6d6152;
+}
+
+:root[data-theme="dark"] .bakery [data-step="Ordered"] {
+  background: #1c2338;
+}
+
+:root[data-theme="dark"] .bakery [data-step="Baking"] {
+  background: #3a2318;
+}
+
+:root[data-theme="dark"] .bakery [data-step="Ready"] {
+  background: #173024;
+}
+
+.bakery [data-target] {
+  outline: 3px dashed var(--sw-accent);
+  outline-offset: -6px;
+}
+
+.bakery h2 {
+  margin: 0;
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) var(--sw-text-h3) / var(--sw-leading-heading) var(--sw-font-display);
+}
+
+.bakery h2 span {
+  color: var(--sw-fg-muted);
+}
+
+.bakery section > div {
+  display: flex;
+  flex: 1;
+  justify-content: space-between;
+  gap: var(--sw-space-1);
+}
+
+.bakery button {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  justify-items: center;
+  min-width: 0;
+  max-width: 13rem;
+  padding: var(--sw-space-1);
+  border: 0;
+  background: none;
+  color: var(--sw-fg);
+  font: var(--sw-weight-medium) var(--sw-text-small) / var(--sw-leading-ui) var(--font-sans);
+  text-align: center;
+  cursor: grab;
+  /* A finger that moves up or down still scrolls the page. */
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.bakery button svg {
+  width: 100%;
+}
+
+.bakery button b {
+  color: var(--sw-fg-strong);
+}
+
+.bakery button[aria-pressed="true"] {
+  outline: 3px solid var(--sw-accent);
+  outline-offset: -3px;
+}
+
+.bakery button:focus-visible {
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: calc(-1 * var(--sw-focus-width));
+}
+
+.bakery button[data-pulled] {
+  z-index: 3;
+  outline: 0;
+  pointer-events: none;
+  cursor: grabbing;
+}
+
+.cake__plate {
+  fill: var(--plate);
+}
+
+/* A very large window: the cakes stand in two rows, and are larger. */
+@media (min-width: 120rem) and (min-height: 70rem) {
+  .bakery {
+    flex: 1 0 auto;
+  }
+
+  .bakery button svg {
+    height: 100%;
+  }
+
+  .bakery section {
+    flex-grow: 1 !important;
+  }
+
+  .bakery section > div {
+    flex-wrap: wrap;
+    justify-content: start;
+  }
+
+  .bakery button {
+    flex: 1 0 30%;
+    max-width: 33%;
+  }
+}
+
+/* A phone: the three steps stay side by side, two cakes in a row. */
+@media (max-width: 44rem) {
+  .bakery section {
+    flex-grow: 1 !important;
+    padding: var(--sw-space-2) 2px;
+  }
+
+  .bakery h2 {
+    padding-inline: var(--sw-space-1);
+    font-size: var(--sw-text-small);
+  }
+
+  .bakery section > div {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    gap: 0;
+  }
+
+  .bakery button {
+    padding: 2px;
+    font-size: 0.75rem;
+  }
+}
+
+/* ── Filter, sort, validate: each flat of the sheet on a map of its town ─ */
+.sw-stack[data-app="flats"] .sw-stack__app {
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(46.125rem, 56%));
+  gap: 1.25rem;
+}
+
+.town {
+  --street: #dfe7dc;
+  --block: #f3f5ee;
+  --park: #b9dfb4;
+  --water: #8cc8ee;
+  --low: #1fa971;
+  --middle: #f0a81c;
+  --high: #ee5a3a;
+
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--street);
+}
+
+:root[data-theme="dark"] .town {
+  --street: #1a211d;
+  --block: #252e29;
+  --park: #1f4a33;
+  --water: #1f4d6b;
+}
+
+.town svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.town__ground {
+  transition: transform 0.5s;
+}
+
+.town__block {
+  fill: var(--block);
+}
+
+.town__park {
+  fill: var(--park);
+}
+
+.town path {
+  fill: none;
+  stroke: var(--street);
+  stroke-width: 74;
+}
+
+.town path.town__river {
+  stroke: var(--water);
+  stroke-width: 44;
+}
+
+.town__bridge {
+  fill: var(--street);
+}
+
+.town :is(circle, li)[data-level="low"] {
+  --level: var(--low);
+}
+
+.town :is(circle, li)[data-level="middle"] {
+  --level: var(--middle);
+}
+
+.town :is(circle, li)[data-level="high"] {
+  --level: var(--high);
+}
+
+.town circle {
+  fill: var(--level);
+  stroke: var(--block);
+  stroke-width: 1.4px;
+  vector-effect: non-scaling-stroke;
+  cursor: pointer;
+  transition: opacity 0.3s;
+}
+
+.town circle[data-gone] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.town circle[data-selected] {
+  stroke: var(--sw-fg-strong);
+  stroke-width: 3px;
+}
+
+.town button {
+  position: absolute;
+  padding: 0.25rem 0.75rem;
+  border: 0;
+  background: #161816;
+  color: #fff;
+  font: var(--sw-weight-bold) var(--sw-text-small) / var(--sw-leading-ui) var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transform: translateX(-50%);
+}
+
+/* A finger gets more room than the name takes. */
+.town button::after {
+  position: absolute;
+  inset: -0.5rem 0;
+  content: "";
+}
+
+.town button:is(:hover, [aria-pressed="true"]) {
+  background: #00754b;
+}
+
+.town button:focus-visible {
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: var(--sw-focus-offset);
+}
+
+.town__rent {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid #161816;
+  background: #fff;
+  color: #161816;
+  font: var(--sw-weight-bold) 0.8125rem / 1.1875rem var(--font-sans);
+  text-align: center;
+  pointer-events: none;
+  animation: town-rent 0.2s 0.4s backwards;
+}
+
+@keyframes town-rent {
+  from {
+    opacity: 0;
+  }
+}
+
+.town > :is(p, ul) {
+  position: absolute;
+  bottom: 0;
+  margin: 0;
+  padding: var(--sw-space-2) var(--sw-space-3);
+  background: var(--sw-surface-0);
+}
+
+.town > p {
+  left: 0;
+  padding-left: 0;
+  font-size: var(--sw-text-body);
+}
+
+.town > p b {
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) var(--sw-text-h3) / var(--sw-leading-heading) var(--sw-font-display);
+}
+
+.town > ul {
+  right: 0;
+  display: flex;
+  gap: var(--sw-space-3);
+  padding-right: 0;
+  list-style: none;
+}
+
+.town li::before {
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: 0.375rem;
+  border-radius: 50%;
+  background: var(--level);
+  content: "";
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .town :is(.town__ground, circle) {
+    transition: none;
+  }
+
+  .town__rent {
+    animation: none;
+  }
+}
+
+@media (max-width: 71.999rem) {
+  .sw-stack[data-app="flats"] .sw-stack__app {
+    grid-template-rows: 26rem auto;
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+
+  .sw-stack[data-app="flats"] main {
+    max-height: 30rem;
+  }
+}
+
+@media (max-width: 44rem) {
+  .sw-stack[data-app="flats"] .sw-stack__app {
+    grid-template-rows: 22rem auto;
+  }
+
+  .town > ul {
+    top: 0;
+    bottom: auto;
+    left: 0;
+    justify-content: space-between;
+    padding: var(--sw-space-1) 0;
+  }
+
+  .sw-stack[data-app="flats"] .town button {
+    min-height: 0;
+    padding-inline: 0.5rem;
+    font-size: 0.8125rem;
+  }
+
+  .town button[aria-pressed="true"] {
+    margin-top: var(--sw-space-6);
+  }
+}
+
+/* ── The spreadsheet app: a football league in the whole app ────────────── */
+
+/* The app's own parts, from the ribbon to the sheet tabs, take the whole frame. */
+.sw-stack[data-app="league"] .sw-stack__app {
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sw-stack[data-app="league"] main {
+  overflow: hidden;
+}
+
+/* ── Version history: a flower shop's week, each price on its flowers ───── */
+
+/* The sheet is as high as its rows, and the shop window takes the rest. */
+.sw-stack[data-app="flowers"] .sw-stack__app {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.sw-stack[data-app="flowers"] main {
+  display: grid;
+  height: 20rem;
+}
+
+/* The sheet of the past lies in the place of the sheet of now. */
+.sw-stack[data-app="flowers"] main > .sheetwrite {
+  grid-area: 1 / 1;
+}
+
+.sw-stack[data-app="flowers"] main > .sheetwrite[inert] {
+  visibility: hidden;
+}
+
+.flowers {
+  --glass: #ffe9ef;
+  --shelf: #b98a63;
+  --name: #3a1626;
+
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+:root[data-theme="dark"] .flowers {
+  --glass: #33202a;
+  --shelf: #6d4c33;
+  --name: #ffe3ec;
+}
+
+.flowers__window {
+  display: grid;
+  flex: 1;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  min-height: 0;
+  padding: var(--sw-space-3) var(--sw-space-4) 0;
+  border-bottom: 0.75rem solid var(--shelf);
+  background: var(--glass);
+}
+
+.flowers figure {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+}
+
+.flowers figure svg {
+  width: 100%;
+  height: 100%;
+}
+
+.flowers figcaption {
+  position: relative;
+  padding: var(--sw-space-1) 0;
+  color: var(--name);
+  font-weight: var(--sw-weight-bold);
+  text-align: center;
+}
+
+/* The price hangs on the bucket. */
+.flowers figcaption b {
+  position: absolute;
+  bottom: calc(100% + 0.5rem);
+  left: 50%;
+  padding: 0.1875rem 0.5rem;
+  border: 1.5px solid #161816;
+  background: #fff;
+  color: #161816;
+  font: var(--sw-weight-bold) 0.9375rem / 1.2 var(--sw-font-display);
+  transform: translateX(-50%);
+  transition: background-color 0.3s;
+}
+
+.flowers figcaption b[data-new] {
+  background: #ffd23f;
+}
+
+.flowers figcaption b[data-low] {
+  border-color: #b3200c;
+  background: #b3200c;
+  color: #fff;
+}
+
+.flowers__days {
+  position: relative;
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  background: var(--sw-surface-2);
+}
+
+/* The line lies over the buttons of the days. */
+.flowers__days > div {
+  position: absolute;
+  z-index: 1;
+  inset: 0.25rem 0 auto;
+  height: 2.5rem;
+  pointer-events: none;
+}
+
+.flowers__days svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.flowers__days polyline {
+  fill: none;
+  stroke: var(--sw-accent-strong);
+  stroke-width: 2.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.flowers__days button {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  padding: 2.75rem 0.25rem var(--sw-space-2);
+  border: 0;
+  background: none;
+  color: var(--sw-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.flowers__days button:is(:hover, [aria-pressed="true"]) {
+  background: var(--sw-surface-0);
+}
+
+.flowers__days button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--sw-accent-strong);
+}
+
+.flowers :is(.flowers__days, .flowers__says) button:focus-visible {
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: calc(-1 * var(--sw-focus-width));
+}
+
+.flowers__days i {
+  position: absolute;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  background: var(--sw-accent-strong);
+  transform: translate(-50%, -50%);
+}
+
+.flowers__days b {
+  color: var(--sw-fg-strong);
+}
+
+.flowers__days small {
+  color: var(--sw-fg-muted);
+  font-size: 0.8125rem;
+}
+
+.flowers__says {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sw-space-3);
+  min-height: 3.75rem;
+}
+
+.flowers__says p {
+  margin: 0;
+  font-size: var(--sw-text-body);
+}
+
+.flowers__says p b {
+  margin-right: var(--sw-space-2);
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) 1.0625rem / 1.2 var(--sw-font-display);
+}
+
+.flowers__says button {
+  flex: none;
+  min-height: 2.75rem;
+  padding: 0 var(--sw-space-4);
+  border: 0;
+  background: #00754b;
+  color: #fff;
+  font: var(--sw-weight-bold) var(--sw-text-small) / var(--sw-leading-ui) var(--font-sans);
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flowers figcaption b {
+    transition: none;
+  }
+}
+
+/* A low window: the flowers keep their size, and what is under them gets closer. */
+@media (min-width: 72rem) and (max-height: 54rem) {
+  .flowers__window {
+    padding-top: var(--sw-space-2);
+    border-bottom-width: 0.5rem;
+  }
+
+  .flowers figcaption {
+    padding: 0;
+  }
+
+  .flowers figcaption b {
+    bottom: calc(100% + 0.25rem);
+    padding-block: 0.0625rem;
+    font-size: 0.875rem;
+  }
+
+  .flowers__days > div {
+    height: 1.75rem;
+  }
+
+  .flowers__days button {
+    padding-block: 2rem 0.25rem;
+  }
+
+  .flowers__says {
+    min-height: 3.25rem;
+  }
+}
+
+/* A very large window has larger flowers, so their prices are larger too. */
+@media (min-width: 120rem) and (min-height: 70rem) {
+  .flowers figcaption {
+    font-size: 1.125rem;
+  }
+
+  .flowers figcaption b {
+    bottom: calc(100% + 1.5rem);
+    font-size: 1.5rem;
+  }
+}
+
+/* A small screen scrolls the page, so the whole sheet stands under the picture. */
+@media (max-width: 71.999rem) {
+  .sw-stack[data-app="flowers"] .sw-stack__app {
+    grid-template-rows: auto auto;
+    height: auto;
+  }
+
+  .flowers__window {
+    flex: none;
+    grid-template-rows: 11.5rem;
+  }
+}
+
+@media (max-width: 44rem) {
+  .sw-stack[data-app="flowers"] main {
+    height: 19rem;
+  }
+
+  .flowers__window {
+    grid-template-rows: repeat(2, 7.25rem);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: var(--sw-space-2) var(--sw-space-1) 0;
+    border-bottom-width: 0.375rem;
+  }
+
+  .flowers figcaption {
+    padding: 0.125rem 0;
+    font-size: 0.75rem;
+  }
+
+  .flowers figcaption b {
+    bottom: calc(100% + 0.25rem);
+    padding: 0.125rem 0.3125rem;
+    font-size: 0.75rem;
+  }
+
+  .flowers__days :is(b, small) span {
+    display: none;
+  }
+
+  .flowers__days small {
+    font-size: 0.75rem;
+  }
+
+  .flowers__says {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: var(--sw-space-2);
+    min-height: 0;
+    padding-block: var(--sw-space-3);
+  }
+}
+
+/* ── Saved queries: a class trip's sign-ups, tidied up in steps ─────────── */
+
+.sw-stack[data-app="signups"] .sw-stack__app {
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 48fr) minmax(0, 52fr);
+  gap: 1.25rem;
+}
+
+.signups {
+  --paper: #fff;
+  --ink: #161816;
+  --pale: #636b65;
+  --code: #00754b;
+
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+:root[data-theme="dark"] .signups {
+  --paper: #1a1d1b;
+  --ink: #eef2ec;
+  --pale: #949d96;
+  --code: #5fd3a2;
+}
+
+.signups__counts {
+  margin: 0 0 var(--sw-space-2);
+  font-size: var(--sw-text-body);
+}
+
+.signups__counts b {
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) var(--sw-text-h3) / var(--sw-leading-heading) var(--sw-font-display);
+}
+
+.signups__steps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sw-space-2);
+}
+
+.signups__steps button {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  border: var(--sw-hairline) solid var(--sw-border-strong);
+  background: var(--sw-surface-2);
+  color: var(--sw-fg);
+  font: var(--sw-weight-bold) var(--sw-text-small) / 1.2 var(--font-sans);
+  text-align: start;
+  cursor: pointer;
+}
+
+.signups :is(button, .signups__file):focus-visible {
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: calc(-1 * var(--sw-focus-width));
+}
+
+.signups__steps span {
+  margin-left: auto;
+  color: var(--sw-fg-muted);
+}
+
+.signups__steps i {
+  position: relative;
+  flex: none;
+  width: 2.125rem;
+  height: 1.25rem;
+  background: #7b847e;
+}
+
+.signups__steps i::after {
+  position: absolute;
+  inset: 0.1875rem auto auto 0.1875rem;
+  width: 0.875rem;
+  height: 0.875rem;
+  background: #fff;
+  transition: transform 0.15s;
+  content: "";
+}
+
+.signups__steps [aria-checked="true"] i {
+  background: #00754b;
+}
+
+.signups__steps [aria-checked="true"] i::after {
+  transform: translateX(0.875rem);
+}
+
+.signups__file {
+  flex: 1;
+  min-height: 0;
+  margin-top: 0.75rem;
+  overflow: auto;
+  padding: 0.625rem 0.875rem;
+  border: var(--sw-hairline) solid var(--sw-border-strong);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.signups__file h2 {
+  margin: 0 0 0.375rem;
+  color: var(--pale);
+  font: var(--sw-weight-bold) 0.8125rem / var(--sw-leading-ui) var(--font-sans);
+}
+
+.signups__file table {
+  border-collapse: collapse;
+  font: var(--sw-weight-medium) 0.78125rem / 1.4 var(--font-mono);
+}
+
+.signups__file :is(th, td) {
+  padding: 0 0.4375rem 0 0;
+  color: var(--pale);
+  font-weight: inherit;
+  text-align: start;
+  white-space: nowrap;
+  transition: color 0.25s;
+}
+
+.signups__file th {
+  padding-bottom: 0.25rem;
+}
+
+.signups__file [data-needed] {
+  color: var(--ink);
+  font-weight: var(--sw-weight-bold);
+}
+
+.signups__file [data-written-out] {
+  color: var(--code);
+}
+
+.signups__file tr[data-left-out] {
+  background: #ffe6df;
+}
+
+.signups__file tr[data-left-out] td {
+  color: #9c2a12;
+  text-decoration: line-through;
+}
+
+.signups__file tr[data-left-out="once"] {
+  background: #fff1c4;
+}
+
+.signups__file tr[data-left-out="once"] td {
+  color: #6b4a00;
+}
+
+:root[data-theme="dark"] .signups__file tr[data-left-out] {
+  background: #3a1d16;
+}
+
+:root[data-theme="dark"] .signups__file tr[data-left-out] td {
+  color: #ffb7a6;
+}
+
+:root[data-theme="dark"] .signups__file tr[data-left-out="once"] {
+  background: #382e10;
+}
+
+:root[data-theme="dark"] .signups__file tr[data-left-out="once"] td {
+  color: #ffe08a;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .signups :is(i, th, td),
+  .signups i::after {
+    transition: none;
+  }
+}
+
+/* A very large window has room for larger lines. */
+@media (min-width: 120rem) and (min-height: 70rem) {
+  .signups__file table {
+    font-size: 1.125rem;
+    line-height: 1.75;
+  }
+}
+
+@media (max-width: 71.999rem) {
+  .sw-stack[data-app="signups"] .sw-stack__app {
+    grid-template-rows: auto auto;
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+
+  .signups__file {
+    flex: none;
+    height: 22rem;
+  }
+
+  .sw-stack[data-app="signups"] main {
+    height: 34rem;
+    max-height: 34rem;
+  }
+}
+
+@media (max-width: 44rem) {
+  .sw-stack[data-app="signups"] .sw-stack__app {
+    gap: 0.625rem;
+  }
+
+  .signups__steps button {
+    gap: 0.4375rem;
+    padding: 0 0.4375rem;
+    font-size: 0.8125rem;
+  }
+
+  .signups__file {
+    height: 11rem;
+    padding: 0.375rem 0.5rem;
+  }
+
+  .signups__file table {
+    font-size: 0.6875rem;
+  }
+
+  .signups__file :is([data-field="sent"], [data-field="browser"]) {
+    display: none;
+  }
+}
+
+/* ── Analysis: an ice cream shop's summer, each cone as high as its sales ─── */
+
+.sw-stack[data-app="ice"] .sw-stack__app {
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(max(40rem, 32vw), 50%));
+  gap: 1.25rem;
+}
+
+.ice {
+  --chocolate: #7a4a30;
+  --chocolate-light: #96613f;
+
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 0.875rem 0.875rem 0.625rem;
+  background: #e3f4fb;
+}
+
+:root[data-theme="dark"] .ice {
+  --chocolate: #935c3e;
+  --chocolate-light: #b47a56;
+
+  background: #14262f;
+}
+
+.ice header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sw-space-2);
+}
+
+.ice button {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  padding: 0 0.875rem 0 0.5rem;
+  border: 0;
+  background: var(--sw-surface-0);
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) var(--sw-text-body) / var(--sw-leading-ui) var(--font-sans);
+  cursor: pointer;
+}
+
+.ice button[aria-pressed="true"] {
+  background: #00754b;
+  color: #fff;
+}
+
+.ice button:focus-visible {
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: var(--sw-focus-offset);
+}
+
+.ice button svg {
+  width: 1.625rem;
+  height: 1.625rem;
+}
+
+.ice__sun {
+  fill: #ffb020;
+  stroke: #ffb020;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.ice__sun circle {
+  stroke: none;
+}
+
+.ice__cloud {
+  fill: #b7c2cc;
+}
+
+.ice__cloud[data-weather="Rainy"] {
+  fill: #8596a5;
+}
+
+.ice__rain {
+  stroke: #4f8df0;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+
+.ice header p {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--sw-text-body);
+}
+
+.ice header p b {
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) var(--sw-text-h2) / var(--sw-leading-heading) var(--sw-font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.ice__cones {
+  display: grid;
+  flex: 1;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  min-height: 0;
+}
+
+.ice figure {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+}
+
+.ice figure svg {
+  width: 100%;
+  height: 100%;
+}
+
+.ice figure[data-flavour="Chocolate"] {
+  --scoop: var(--chocolate);
+  --light: var(--chocolate-light);
+}
+
+.ice figure[data-flavour="Strawberry"] {
+  --scoop: #ff7f97;
+  --light: #ffa3b4;
+}
+
+.ice figure[data-flavour="Vanilla"] {
+  --scoop: #ffe39a;
+  --light: #fff0c4;
+}
+
+.ice figure[data-flavour="Mint"] {
+  --scoop: #6fd2a4;
+  --light: #98e3c0;
+}
+
+.ice figure[data-flavour="Lemon"] {
+  --scoop: #ffd23d;
+  --light: #ffe27d;
+}
+
+.ice figure[data-flavour="Blueberry"] {
+  --scoop: #7d7bff;
+  --light: #a19fff;
+}
+
+.ice__scoop {
+  fill: var(--scoop);
+  animation: ice-scoop 0.25s backwards;
+}
+
+.ice__scoop .ice__light {
+  fill: none;
+  stroke: var(--light);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.ice__wafer {
+  fill: #d9a25f;
+}
+
+.ice__lines {
+  fill: none;
+  stroke: #b67d3c;
+  stroke-width: 2;
+}
+
+.ice figcaption {
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.ice figcaption b {
+  display: block;
+  color: var(--sw-fg-strong);
+}
+
+@keyframes ice-scoop {
+  from {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ice__scoop {
+    animation: none;
+  }
+}
+
+@media (max-width: 71.999rem) {
+  .sw-stack[data-app="ice"] .sw-stack__app {
+    grid-template-rows: 28rem 42rem;
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+}
+
+/* A phone: the cones stay side by side, and the names grow smaller. */
+@media (max-width: 44rem) {
+  .sw-stack[data-app="ice"] .sw-stack__app {
+    grid-template-rows: 25rem 47rem;
+  }
+
+  .ice {
+    padding: var(--sw-space-2);
+  }
+
+  .ice button {
+    flex: 1;
+    justify-content: center;
+    padding-inline: var(--sw-space-1);
+    font-size: var(--sw-text-small);
+  }
+
+  .ice figcaption {
+    font-size: 0.75rem;
+  }
+
+  .ice figcaption b {
+    font-size: 0.625rem;
+  }
+}
+
+/* ── Excel files: a weekend away, with its sheets as pages ──────────────── */
+
+.sw-stack[data-app="lisbon"] .sw-stack__app {
+  grid-template-rows: clamp(16.375rem, 30dvh, 30rem) minmax(0, 1fr);
+}
+
+.lisbon {
+  --desk: #dbe7df;
+  --shade: #0c2a1d26;
+
+  display: grid;
+  grid-template-columns: 17.5rem minmax(0, 1fr);
+  gap: 1.625rem;
+  min-width: 0;
+  min-height: 0;
+  /* Not `hidden`: the browser would scroll to a pressed button's hidden end. */
+  overflow: clip;
+  padding: var(--sw-space-4) 1.25rem 0;
+  background: var(--desk);
+}
+
+:root[data-theme="dark"] .lisbon {
+  --desk: #1b2a23;
+  --shade: #00000059;
+}
+
+.lisbon__file {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--sw-space-2);
+  min-height: 0;
+}
+
+.lisbon__file svg {
+  flex: none;
+  width: 2.75rem;
+  height: 3.375rem;
+}
+
+.lisbon__paper {
+  fill: #fff;
+  stroke: #9db3a6;
+  stroke-width: 1.5;
+}
+
+.lisbon__corner {
+  fill: #c9d8cf;
+}
+
+.lisbon__sign {
+  fill: #059669;
+}
+
+.lisbon__lines {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.75;
+}
+
+.lisbon h2 {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: var(--sw-space-2);
+  min-width: 0;
+  margin: 0;
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) var(--sw-text-h3) / var(--sw-leading-heading) var(--sw-font-display);
+}
+
+.lisbon h2 span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lisbon__file > :is(label, button) {
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  justify-self: start;
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  border: 0;
+  background: var(--sw-surface-0);
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) var(--sw-text-small) / var(--sw-leading-ui) var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lisbon__file > label {
+  position: relative;
+  background: #00754b;
+  color: #fff;
+}
+
+/* The label is the button; the browser's own field lies under it, for the keyboard. */
+.lisbon__file > label input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.lisbon__file > label:focus-within,
+.lisbon button:focus-visible {
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: var(--sw-focus-offset);
+}
+
+.lisbon p {
+  grid-column: 1 / -1;
+  margin: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.lisbon__pages {
+  display: flex;
+  gap: 1.625rem;
+  min-width: 0;
+  min-height: 0;
+}
+
+.lisbon__pages button {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-rows: auto minmax(0, 1fr);
+  justify-items: start;
+  min-width: 0;
+  max-width: 44rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  transform: translateY(1.125rem);
+  transition: transform 0.2s;
+}
+
+.lisbon__pages button:hover {
+  transform: translateY(0.5rem);
+}
+
+.lisbon__pages button[aria-pressed="true"] {
+  transform: none;
+}
+
+.lisbon__pages button:focus-visible {
+  outline-offset: calc(-1 * var(--sw-focus-width));
+}
+
+.lisbon__pages span {
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0.25rem 0.875rem;
+  background: #fff;
+  color: #161816;
+  font: var(--sw-weight-bold) var(--sw-text-small) / var(--sw-leading-ui) var(--font-sans);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lisbon__pages button[aria-pressed="true"] span {
+  background: #00754b;
+  color: #fff;
+}
+
+.lisbon__pages canvas {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: #fff;
+  box-shadow: 0 10px 26px var(--shade);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lisbon__pages button {
+    transition: none;
+  }
+}
+
+@media (max-width: 71.999rem) {
+  .sw-stack[data-app="lisbon"] .sw-stack__app {
+    grid-template-rows: 16.375rem minmax(0, 1fr);
+  }
+}
+
+/* A phone: the file and its two buttons first, then the pages side by side. */
+@media (max-width: 44rem) {
+  .sw-stack[data-app="lisbon"] .sw-stack__app {
+    grid-template-rows: auto 33rem;
+    height: auto;
+  }
+
+  .lisbon {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sw-space-3);
+    padding: var(--sw-space-3) var(--sw-space-3) 0;
+  }
+
+  .lisbon__file {
+    grid-template-rows: auto;
+  }
+
+  .lisbon__pages {
+    gap: var(--sw-space-2);
+    height: 9rem;
+  }
+
+  .lisbon__pages span {
+    padding-inline: var(--sw-space-2);
+    font-size: 0.8125rem;
+  }
+
+  .lisbon__pages button:nth-child(n + 4) {
+    display: none;
+  }
+}
+
+/* ── Sync: two people's sheets, and the shopping between them ───────────── */
+.sw-stack[data-app="shopping"] .sw-stack__app {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.shopping {
+  --you: #1b62c9;
+  --you-soft: #cfe0ff;
+  --you-text: #0c2461;
+  --sam: #c03a1a;
+  --sam-soft: #ffd9c9;
+  --sam-text: #5a1a06;
+
+  display: grid;
+  grid-template-columns: minmax(0, 31fr) minmax(0, 38fr) minmax(0, 31fr);
+  gap: 1.25rem;
+  min-height: 0;
+}
+
+:root[data-theme="dark"] .shopping {
+  --you: #8fb4ff;
+  --you-soft: #1f3768;
+  --you-text: #dce7ff;
+  --sam: #ff9a80;
+  --sam-soft: #5a2718;
+  --sam-text: #ffe0d4;
+}
+
+.shopping__person {
+  display: grid;
+  grid-template: 2.75rem auto auto / minmax(0, 1fr) auto;
+  align-content: start;
+  align-items: center;
+  min-width: 0;
+}
+
+.shopping__person > :is(main, p) {
+  grid-column: 1 / -1;
+}
+
+.shopping__person main {
+  box-sizing: border-box;
+  min-width: 0;
+  border: var(--sw-hairline) solid var(--sw-border-strong);
+  transition: opacity var(--sw-motion-base);
+}
+
+.shopping__person[data-cut] main {
+  border-style: dashed;
+  opacity: 0.72;
+}
+
+.shopping__person p {
+  margin: var(--sw-space-2) 0 0;
+  color: var(--sw-fg-muted);
+}
+
+.shopping h2 {
+  margin: 0;
+  font: var(--sw-weight-bold) var(--sw-text-h3) / var(--sw-leading-heading) var(--sw-font-display);
+}
+
+.shopping [data-who="You"] h2 {
+  color: var(--you);
+}
+
+.shopping [data-who="Sam"] h2 {
+  color: var(--sam);
+}
+
+.shopping [role="switch"] {
+  display: flex;
+  align-items: center;
+  gap: var(--sw-space-2);
+  min-height: 2.25rem;
+  padding: 0 var(--sw-space-3);
+  border: var(--sw-hairline) solid var(--sw-border-strong);
+  background: var(--sw-surface-2);
+  color: var(--sw-fg);
+  font: var(--sw-weight-medium) var(--sw-text-small) / var(--sw-leading-ui) var(--font-sans);
+  cursor: pointer;
+}
+
+/* The switch itself: a white square that moves to the right when there is a signal. */
+.shopping [role="switch"]::before {
+  width: 2.125rem;
+  height: 1.25rem;
+  background:
+    linear-gradient(#fff, #fff) 3px 50% / 0.875rem 0.875rem no-repeat,
+    #6b756f;
+  content: "";
+}
+
+.shopping [role="switch"][aria-checked="true"]::before {
+  background:
+    linear-gradient(#fff, #fff) calc(100% - 3px) 50% / 0.875rem 0.875rem no-repeat,
+    #00754b;
+}
+
+.shopping__goods {
+  display: grid;
+  grid-template-rows: 2.75rem minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.shopping__goods p {
+  align-self: center;
+  margin: 0;
+  text-align: center;
+}
+
+.shopping__goods p b {
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) var(--sw-text-h2) / 1 var(--sw-font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.shopping__goods > div {
+  display: grid;
+  grid-template: repeat(4, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr));
+  gap: var(--sw-space-2);
+  min-height: 0;
+}
+
+.shopping__goods button {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--sw-space-2) var(--sw-space-1);
+  border: 0;
+  background: var(--sw-surface-2);
+  color: var(--sw-fg);
+  font: var(--sw-weight-medium) var(--sw-text-small) / var(--sw-leading-ui) var(--font-sans);
+  cursor: pointer;
+  transition: background-color var(--sw-motion-base);
+}
+
+.shopping__goods svg {
+  height: 100%;
+  max-width: 100%;
+  transition: transform var(--sw-motion-base);
+}
+
+.shopping__goods button:hover svg {
+  transform: scale(1.07);
+}
+
+.shopping__goods [data-who="You"] {
+  background: var(--you-soft);
+  color: var(--you-text);
+}
+
+.shopping__goods [data-who="Sam"] {
+  background: var(--sam-soft);
+  color: var(--sam-text);
+}
+
+.shopping button:focus-visible {
+  outline: var(--sw-focus-width) solid var(--sw-focus-color);
+  outline-offset: var(--sw-focus-offset);
+}
+
+@media (max-width: 71.999rem) {
+  .sw-stack[data-app="shopping"] .sw-stack__app {
+    height: auto;
+  }
+
+  /* The things come first, and under them the two lists side by side. */
+  .shopping {
+    grid-template: auto auto / repeat(2, minmax(0, 1fr));
+  }
+
+  .shopping__goods {
+    grid-row: 1;
+    grid-column: 1 / -1;
+  }
+
+  .shopping__goods > div {
+    grid-template: repeat(3, 7.5rem) / repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 43.999rem) {
+  .shopping {
+    gap: var(--sw-space-2) 0.625rem;
+  }
+
+  .shopping__goods {
+    grid-template-rows: 2.25rem auto;
+  }
+
+  .shopping__goods > div {
+    grid-template-rows: repeat(3, 5.375rem);
+    gap: 5px;
+  }
+
+  .shopping__goods button {
+    padding: var(--sw-space-1) 2px;
+    font-size: var(--sw-text-caption);
+  }
+
+  .shopping [role="switch"] {
+    gap: var(--sw-space-1);
+    padding-inline: var(--sw-space-1);
+    font-size: var(--sw-text-caption);
+  }
+
+  .shopping__person p {
+    font-size: var(--sw-text-caption);
+  }
+}

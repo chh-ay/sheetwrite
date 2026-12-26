@@ -6,11 +6,9 @@
  * A component that throws while the server renders a page does not stop the
  * build: Solid serializes the error into the page's hydration data
  * (`_$HY.r[…]=$R[…]=Object.assign(new Error("…"),…)`), the page ships without
- * the part that threw, and its hydration fails in the browser. A blueprint
- * figure whose box holds more text than the kit allows is one such error.
+ * the part that threw, and its hydration fails in the browser.
  *
- * Figure captions and diagram notes are strings, not Markdown: their
- * renderers turn the runs between backticks into inline code. A caption
+ * Figure captions are strings, not Markdown: their renderers turn the runs between backticks into inline code. A caption
  * whose renderer skips that shows the backticks and plain-text identifiers.
  * API reference pages are generated from doc comments; a comment the
  * generator misreads shows its backticks, or only an empty pair of them.
@@ -34,9 +32,8 @@ export function renderErrors(html: string): string[] {
   );
 }
 
-/** A figure caption or a blueprint diagram's note, and what it holds. */
-const CAPTION =
-  /<figcaption\b[^>]*>([\s\S]*?)<\/figcaption>|<p\b[^>]*\bclass="sw-art-note"[^>]*>([\s\S]*?)<\/p>/g;
+/** A figure caption, and what it holds. */
+const CAPTION = /<figcaption\b[^>]*>([\s\S]*?)<\/figcaption>/g;
 const INLINE_CODE = /<code\b[^>]*>[\s\S]*?<\/code>/g;
 /** A tag, its quoted attribute values included: a code sample in an attribute may hold `>`. */
 const TAG = /<(?:[^>"']|"[^"]*"|'[^']*')*>/g;
@@ -44,7 +41,7 @@ const TAG = /<(?:[^>"']|"[^"]*"|'[^']*')*>/g;
 /** The text of each caption on a page that shows a backtick outside its inline code. */
 export function captionBackticks(html: string): string[] {
   return [...html.matchAll(CAPTION)]
-    .map(([, figcaption, note]) => (figcaption ?? note ?? "").replace(INLINE_CODE, "<code>"))
+    .map(([, caption = ""]) => caption.replace(INLINE_CODE, "<code>"))
     .filter((caption) => caption.includes("`"))
     .map((caption) => caption.replace(TAG, "").trim());
 }

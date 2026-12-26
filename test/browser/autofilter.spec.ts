@@ -1,10 +1,17 @@
 import type { Page } from "@playwright/test";
 
+import type { Grid } from "../../packages/core/src/types.js";
 import { expect, nextFrames, test } from "./fixtures.js";
 
 // Excel's AutoFilter, driven through the header buttons, the dropdown and the
-// keyboard, and the validation list and checkbox editors, on the Vue
-// workbench's grid in one boot.
+// keyboard, and the validation list and checkbox editors, on the test grid in
+// one boot.
+
+declare global {
+  interface Window {
+    __sheetwriteTestGrid?: Grid | undefined;
+  }
+}
 
 const SHEET = "autofilter";
 const ROWS: (string | number)[][] = [
@@ -18,15 +25,12 @@ const ROWS: (string | number)[][] = [
 
 /** A sheet of `rows`, active and with B2 selected; null leaves a cell empty. */
 async function open(page: Page, rows: readonly (readonly (string | number | null)[])[] = ROWS) {
-  await page.goto("/vue/");
-  await page.waitForSelector(".sheetwrite canvas", { state: "attached", timeout: 15_000 });
-  await expect
-    .poll(() => page.evaluate(() => Boolean(window.__sheetwriteVueWorkbench?.grid)))
-    .toBe(true);
+  await page.goto("/test/grid/");
+  await page.waitForFunction(() => window.__sheetwriteTestGrid, null, { timeout: 15_000 });
   await page.evaluate(
     ([sheet, values]) => {
-      const grid = window.__sheetwriteVueWorkbench?.grid;
-      if (!grid) throw new Error("Vue grid is unavailable");
+      const grid = window.__sheetwriteTestGrid;
+      if (!grid) throw new Error("The test grid is missing");
       grid.addSheet({
         id: sheet,
         name: "Filter",
@@ -57,13 +61,13 @@ async function open(page: Page, rows: readonly (readonly (string | number | null
     },
     [SHEET, rows] as const,
   );
-  await page.locator(".sw-demo-grid .sheetwrite").focus();
+  await page.locator(".sheetwrite").focus();
 }
 
 /** The Item column's text of every shown row, from the store's view. */
 function shown_items(page: Page): Promise<unknown[]> {
   return page.evaluate((sheet) => {
-    const store = window.__sheetwriteVueWorkbench?.grid.store;
+    const store = window.__sheetwriteTestGrid?.store;
     if (!store || !("viewRowCount" in store)) throw new Error("no store view");
     const view = store as unknown as {
       viewRowCount(sheet: string): number;
@@ -82,13 +86,13 @@ function shown_items(page: Page): Promise<unknown[]> {
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("the filter dropdown fills the screen under its column's name, with every value, OK, Cancel and Close in reach", async ({
+  test("the filter dropdown fills the screen under its column's name, with every value, OK, Cancel and Close in reach @fixture", async ({
     page,
   }) => {
     await open(page);
-    const grid = page.locator(".sw-demo-grid .sheetwrite");
+    const grid = page.locator(".sheetwrite");
     await grid.press("ControlOrMeta+Shift+L");
-    const button = page.locator(".sw-demo-grid .sheetwrite-autofilter-button").first();
+    const button = page.locator(".sheetwrite-autofilter-button").first();
     await nextFrames(page);
     const box = await button.boundingBox();
     if (!box) throw new Error("no filter button for the Item column");
@@ -131,15 +135,15 @@ test.describe("on a phone", () => {
     await expect.poll(() => shown_items(page)).toHaveLength(ROWS.length);
   });
 
-  test("a tap on a validation list's item stores it @portability", async ({
+  test("a tap on a validation list's item stores it @portability @fixture", async ({
     page,
     browserName: browser_name,
   }) => {
     test.skip(browser_name === "firefox", "Firefox has no mobile emulation");
     await open(page);
     await page.evaluate((sheet) => {
-      const grid = window.__sheetwriteVueWorkbench?.grid;
-      if (!grid) throw new Error("Vue grid is unavailable");
+      const grid = window.__sheetwriteTestGrid;
+      if (!grid) throw new Error("The test grid is missing");
       grid.setValidationRule({
         id: "touch-list",
         range: { sheet, start: { row: 1, col: 0 }, end: { row: 1, col: 0 } },
@@ -148,7 +152,7 @@ test.describe("on a phone", () => {
       });
       grid.setSelection({ kind: "cell", addr: { sheet, row: 1, col: 0 } });
     }, SHEET);
-    await page.locator(".sw-demo-grid .sheetwrite").press("Alt+ArrowDown");
+    await page.locator(".sheetwrite").press("Alt+ArrowDown");
     const choices = page.getByRole("listbox", { name: "Choices" });
     await choices.getByRole("option", { name: "pear" }).tap();
     await expect(choices).toBeHidden();
@@ -156,19 +160,19 @@ test.describe("on a phone", () => {
   });
 });
 
-test("AutoFilter (values, Number Filters, search, Clear) and validation editors from the header buttons and the keyboard", async ({
+test("AutoFilter (values, Number Filters, search, Clear) and validation editors from the header buttons and the keyboard @fixture", async ({
   page,
 }) => {
   await open(page);
-  const grid = page.locator(".sw-demo-grid .sheetwrite");
-  const buttons = page.locator(".sw-demo-grid .sheetwrite-autofilter-button");
+  const grid = page.locator(".sheetwrite");
+  const buttons = page.locator(".sheetwrite-autofilter-button");
   // The glyphs drawn over the buttons, from the icon sheet.
-  const glyphs = page.locator(".sw-demo-grid .sheetwrite-autofilter-glyph.sheetwrite-icon");
+  const glyphs = page.locator(".sheetwrite-autofilter-glyph.sheetwrite-icon");
   const item_dialog = page.getByRole("dialog", { name: "Filter Item" });
   const qty_dialog = page.getByRole("dialog", { name: "Filter Qty" });
   const item_values = item_dialog.getByRole("listbox", { name: "Values of Item" });
   const filters = () =>
-    page.evaluate(() => [...(window.__sheetwriteVueWorkbench?.grid.getColumnFilters() ?? [])]);
+    page.evaluate(() => [...(window.__sheetwriteTestGrid?.getColumnFilters() ?? [])]);
 
   // Ctrl+Shift+L shows the buttons; a value filter from a real pointer hit on
   // the button over the canvas hides the unticked rows, and the header stays.
@@ -190,7 +194,7 @@ test("AutoFilter (values, Number Filters, search, Clear) and validation editors 
   await expect(glyphs.first()).toHaveAttribute("data-icon", "filterActive");
   // The header cell keeps the selection, as in Excel.
   await expect
-    .poll(() => page.evaluate(() => window.__sheetwriteVueWorkbench?.grid.getSelection()))
+    .poll(() => page.evaluate(() => window.__sheetwriteTestGrid?.getSelection()))
     .toEqual({ kind: "cell", addr: { sheet: SHEET, row: 0, col: 0 } });
   // Undo brings the rows back; redo hides them again.
   await grid.press("ControlOrMeta+z");
@@ -257,28 +261,27 @@ test("AutoFilter (values, Number Filters, search, Clear) and validation editors 
   const order_cell = (row: number) =>
     page.evaluate(
       (at) =>
-        window.__sheetwriteVueWorkbench?.grid.store.getCell({ sheet: "orders", row: at, col: 0 })
-          .resolved,
+        window.__sheetwriteTestGrid?.store.getCell({ sheet: "orders", row: at, col: 0 }).resolved,
       row,
     );
   await page.evaluate(() => {
-    const vue_grid = window.__sheetwriteVueWorkbench?.grid;
-    if (!vue_grid) throw new Error("Vue grid is unavailable");
-    vue_grid.setActiveSheet("orders");
-    vue_grid.setValidationRule({
+    const test_grid = window.__sheetwriteTestGrid;
+    if (!test_grid) throw new Error("The test grid is missing");
+    test_grid.setActiveSheet("orders");
+    test_grid.setValidationRule({
       id: "browser-list",
       range: { sheet: "orders", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
       condition: { kind: "list", values: [1, 2, 3] },
       policy: "reject",
       helpText: "Choose an order ID",
     });
-    vue_grid.setValidationRule({
+    test_grid.setValidationRule({
       id: "browser-checkbox",
       range: { sheet: "orders", start: { row: 1, col: 0 }, end: { row: 1, col: 0 } },
       condition: { kind: "checkbox", checkedValue: true, uncheckedValue: false },
       policy: "reject",
     });
-    vue_grid.setSelection({ kind: "cell", addr: { sheet: "orders", row: 0, col: 0 } });
+    test_grid.setSelection({ kind: "cell", addr: { sheet: "orders", row: 0, col: 0 } });
   });
   // Alt+Down opens a list rule's list, as in Excel (F2 edits a list cell's
   // text). Typing filters the open list; Enter stores the item the text names
@@ -292,7 +295,7 @@ test("AutoFilter (values, Number Filters, search, Clear) and validation editors 
   await expect.poll(() => order_cell(0)).toBe(2);
   // F2 on a checkbox cell opens its checkbox, which Space toggles.
   await page.evaluate(() =>
-    window.__sheetwriteVueWorkbench?.grid.setSelection({
+    window.__sheetwriteTestGrid?.setSelection({
       kind: "cell",
       addr: { sheet: "orders", row: 1, col: 0 },
     }),
@@ -303,7 +306,7 @@ test("AutoFilter (values, Number Filters, search, Clear) and validation editors 
   await expect.poll(() => order_cell(1)).toBe(true);
 });
 
-test("a table's own AutoFilter filters from its header buttons beside the sheet AutoFilter", async ({
+test("a table's own AutoFilter filters from its header buttons beside the sheet AutoFilter @fixture", async ({
   page,
 }) => {
   // Table1 on A1:B6; the sheet's AutoFilter on D1:D6.
@@ -316,8 +319,8 @@ test("a table's own AutoFilter filters from its header buttons beside the sheet 
     ["grape", 12, null, "x"],
   ]);
   await page.evaluate((sheet) => {
-    const grid = window.__sheetwriteVueWorkbench?.grid;
-    if (!grid) throw new Error("Vue grid is unavailable");
+    const grid = window.__sheetwriteTestGrid;
+    if (!grid) throw new Error("The test grid is missing");
     grid.applyTransaction({
       patches: [
         {
@@ -340,22 +343,21 @@ test("a table's own AutoFilter filters from its header buttons beside the sheet 
     });
     grid.setAutoFilter({ sheet, start: { row: 0, col: 3 }, end: { row: 5, col: 3 } });
   }, SHEET);
-  const grid = page.locator(".sw-demo-grid .sheetwrite");
-  const buttons = page.locator(".sw-demo-grid .sheetwrite-autofilter-button");
+  const grid = page.locator(".sheetwrite");
+  const buttons = page.locator(".sheetwrite-autofilter-button");
   const item_dialog = page.getByRole("dialog", { name: "Filter Item" });
   const code_dialog = page.getByRole("dialog", { name: "Filter Code" });
   const table_filter = () =>
     page.evaluate(
       (sheet) =>
-        window.__sheetwriteVueWorkbench?.grid.store
-          .getWorkbook()
-          .sheets.find(({ id }) => id === sheet)?.tables?.[0]?.columns[0]?.filter ?? null,
+        window.__sheetwriteTestGrid?.store.getWorkbook().sheets.find(({ id }) => id === sheet)
+          ?.tables?.[0]?.columns[0]?.filter ?? null,
       SHEET,
     );
   const select = (row: number, col: number) =>
     page.evaluate(
       ([sheet, at_row, at_col]) =>
-        window.__sheetwriteVueWorkbench?.grid.setSelection({
+        window.__sheetwriteTestGrid?.setSelection({
           kind: "cell",
           addr: { sheet, row: at_row, col: at_col },
         }),
@@ -384,7 +386,7 @@ test("a table's own AutoFilter filters from its header buttons beside the sheet 
   await expect(buttons.and(page.locator('[data-filtered="true"]'))).toHaveCount(1);
   // The sheet's own filters stay as they were.
   await expect
-    .poll(() => page.evaluate(() => window.__sheetwriteVueWorkbench?.grid.getColumnFilters().size))
+    .poll(() => page.evaluate(() => window.__sheetwriteTestGrid?.getColumnFilters().size))
     .toBe(0);
 
   // The sheet's AutoFilter hides rows too: a row either one hides is hidden.

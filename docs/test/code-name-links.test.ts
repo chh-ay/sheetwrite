@@ -9,7 +9,11 @@ import { splitDocumentation } from "../src/lib/api-reference-routes.js";
 import { sheetwriteCodeNames } from "../src/lib/sheetwrite-code-names.js";
 
 /** The link targets in `code` rendered with hovers from a manifest of `exports` in @sheetwrite/core. */
-async function hover_links(exports: readonly object[], code: string): Promise<string[]> {
+async function hover_links(
+  exports: readonly object[],
+  code: string,
+  selector = "a",
+): Promise<string[]> {
   // A working directory inside docs/ resolves @sheetwrite/core as the site
   // does, and holds its own API manifest, so the test does not need the
   // generated docs data.
@@ -23,7 +27,9 @@ async function hover_links(exports: readonly object[], code: string): Promise<st
     );
     const renderer = new ExpressiveCode({ plugins: [sheetwriteCodeNames({ cwd })] });
     const rendered = await renderer.render({ language: "ts", code });
-    return selectAll("a", rendered.renderedGroupAst).map((link) => String(link.properties.href));
+    return selectAll(selector, rendered.renderedGroupAst).map((link) =>
+      String(link.properties.href ?? link.properties.dataSwGoesTo),
+    );
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
@@ -67,6 +73,26 @@ test("a name the sample declares links no API member that shares it", async () =
   expect(hrefs.filter((href) => href.includes("indexed-db-history-storage"))).toEqual([]);
   // The parameter's type still links, but its page holds no example of `undo`.
   expect(hrefs.filter((href) => href.endsWith("#examples"))).toEqual([]);
+});
+
+test("a name leads to the declaration the type checker finds, not to one that shares its name", async () => {
+  const links = await hover_links(
+    [
+      {
+        name: "ChartMarker",
+        source: "src/types/chart.ts#L1",
+        memberDocs: [{ name: "fill", documentation: "The marker's color." }],
+      },
+      { name: "GridSizeProps", source: "src/adapter.ts#L1" },
+    ],
+    [
+      'import type { GridSizeProps } from "@sheetwrite/core/adapter";',
+      "const size: GridSizeProps = { fill: true };",
+      "console.log(size);",
+    ].join("\n"),
+    ".ec-line:nth-child(n + 2) .sw-code-explanation__link",
+  );
+  expect(new Set(links)).toEqual(new Set(["/docs/api/core/grid-size-props/", "1:6:4"]));
 });
 
 test("manifest docs split into the hover summary and its tags", () => {

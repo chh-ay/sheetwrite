@@ -6,11 +6,8 @@ menu: Collaboration
 order: 60
 icon: users
 ---
-import CollaborationFlow from "../../../components/CollaborationFlow";
 
 Several people can edit one workbook at the same time (real-time collaboration) or offline. Sheetwrite queues each edit until your server accepts it, sends the queue in order and applies the edits of others. Your server puts the edits in order and stores the document. You also own user identity, permissions and the connection. Sheetwrite works with any transport, database and sign-in.
-
-<CollaborationFlow />
 
 `SyncCoordinator`, `CommentCoordinator`, `PresenceCoordinator` and `rebaseDocumentOperations` come from `@sheetwrite/core/sync`, so a grid that does not sync never loads them. Before 0.8.0 they came from `@sheetwrite/core`; see [Upgrade to 0.8.0](/docs/start/upgrade-to-0-8-0/).
 

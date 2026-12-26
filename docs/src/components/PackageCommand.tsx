@@ -1,7 +1,8 @@
 import { readPreference, writePreference } from "@docs/lib/preference-storage.js";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
 
 import { ActionError, pendingProps, useAction } from "../lib/use-action.js";
+import { Select } from "./Select.js";
 
 const MANAGERS = [
   { id: "npm", program: "npm", subcommand: "install" },
@@ -9,6 +10,7 @@ const MANAGERS = [
   { id: "yarn", program: "yarn", subcommand: "add" },
   { id: "bun", program: "bun", subcommand: "add" },
 ] as const;
+const MANAGER_OPTIONS = MANAGERS.map(({ id }) => ({ label: id, value: id }));
 
 type ManagerId = (typeof MANAGERS)[number]["id"];
 
@@ -41,17 +43,14 @@ export function PackageCommand(props: Readonly<PackageCommandProps>) {
   const [copied_command, set_copied_command] = createSignal<string | null>(null);
   let copied_timer: number | undefined;
   const copy = useAction();
+  const list_id = `sw-install-${createUniqueId()}`;
   const entry = createMemo(() => MANAGERS.find((item) => item.id === manager()) ?? MANAGERS[0]);
   const command = () => `${entry().program} ${entry().subcommand} ${props.packages}`;
   const copied = () => copied_command() === command();
-  let list!: HTMLSelectElement;
 
   onMount(() => {
-    // The list works before this code has loaded: what a reader chose by then counts.
-    const early = list.value;
     const stored = readPreference(MANAGER_STORAGE_KEY);
-    if (is_manager_id(early) && early !== manager()) choose(early);
-    else if (is_manager_id(stored)) set_manager(stored);
+    if (is_manager_id(stored)) set_manager(stored);
     const on_change = (event: Event) => {
       if (event instanceof CustomEvent && is_manager_id(event.detail)) set_manager(event.detail);
     };
@@ -70,27 +69,16 @@ export function PackageCommand(props: Readonly<PackageCommandProps>) {
 
   return (
     <figure class="sw-install" data-pagefind-ignore="true">
-      <span class="sw-install__manager">
-        <select
-          aria-label="Package manager"
-          autocomplete="off"
-          onChange={(event) => {
-            const { value } = event.currentTarget;
-            if (is_manager_id(value)) choose(value);
-          }}
-          ref={(element) => {
-            list = element;
-          }}
-        >
-          <For each={MANAGERS}>
-            {(item) => (
-              <option selected={item.id === manager()} value={item.id}>
-                {item.id}
-              </option>
-            )}
-          </For>
-        </select>
-      </span>
+      <Select
+        class="sw-install__manager"
+        id={list_id}
+        label="Package manager"
+        onChange={(value) => {
+          if (is_manager_id(value)) choose(value);
+        }}
+        options={MANAGER_OPTIONS}
+        value={manager()}
+      />
       <button
         class="sw-install__copy"
         {...pendingProps(copy.pending)}

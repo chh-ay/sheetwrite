@@ -10,14 +10,12 @@ import { createFileRoute } from "@tanstack/solid-router";
 import { For } from "solid-js";
 import { NoHydration } from "solid-js/web";
 
-import { EngineApiDiagram, FunctionFamiliesDiagram } from "../art/explain-diagrams.js";
 import { Island } from "../islands/Island.js";
 import { FormulasStage } from "../showcases/formulas/FormulasStage.js";
 import { FunctionsStage } from "../showcases/functions/FunctionsStage.js";
 import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
 import { ShowcaseTabsPage } from "../showcases/layout/ShowcasePage.js";
 
-import artStylesheet from "../art/art.css?url";
 import stylesheet from "../styles/showcases/formulas.css?url";
 import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
 import featureStylesheet from "@docs/styles/feature-showcases.css?url";
@@ -32,7 +30,6 @@ export const Route = createFileRoute("/showcases/formulas")({
       "/showcases/formulas/",
     ),
     links: [
-      { rel: "stylesheet", href: artStylesheet },
       { rel: "stylesheet", href: targetsStylesheet },
       { rel: "stylesheet", href: layoutStylesheet },
       { rel: "stylesheet", href: featureStylesheet },
@@ -90,7 +87,6 @@ function FormulasShowcase() {
             explain: (
               <ShowcaseSection
                 id="formulas-engines"
-                figure={<EngineApiDiagram />}
                 title="Functions load when a formula needs them"
               >
                 <p>
@@ -135,11 +131,7 @@ function FormulasShowcase() {
               />
             ),
             explain: (
-              <ShowcaseSection
-                id="functions-notes"
-                figure={<FunctionFamiliesDiagram />}
-                title="Where they run"
-              >
+              <ShowcaseSection id="functions-notes" title="Where they run">
                 <ul>
                   <li>
                     Engineering, financial, the Excel 2007 statistics names, byte-width text

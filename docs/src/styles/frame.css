@@ -249,10 +249,11 @@ input.sw-formula-bar__text:focus {
 
 /* ── A documentation page ──────────────────────────────────────────── */
 /* The row heads are the page's left column, painted once behind all rows.
-   What is a grid, or code, runs to the page's edge or to the outline; running
+   What is a grid, or code, takes the whole width between the two sides; running
    text keeps its measure (site-shell.css). */
 .sw-document {
-  --sw-article-end: 0px;
+  /* The text's right side has the space of its left side. */
+  --sw-article-end: var(--sw-cell-start);
 
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -279,7 +280,9 @@ input.sw-formula-bar__text:focus {
 .sw-document__header:not(:has(.sw-neighbours)) > .sw-document__title {
   grid-column: 1 / -1;
 }
-.sw-document > :not(.sw-document__header, .sw-toc) {
+/* A live part's wrapper draws no box, so what is in it takes the sides itself. */
+.sw-document > :not(.sw-document__header, .sw-toc),
+.sw-document > [data-island]:not(.sw-toc) > * {
   width: 100%;
   min-width: 0;
   padding-inline: var(--sw-cell-start) var(--sw-article-end);
@@ -551,11 +554,6 @@ html:has(.sw-nav-dialog[open]) {
   }
   .sw-neighbours ul {
     border-top: var(--sw-hairline) solid var(--sw-border);
-  }
-}
-@media (max-width: 48rem) {
-  .sw-document {
-    --sw-article-end: var(--sw-cell-start);
   }
 }
 @media (max-width: 42rem) {

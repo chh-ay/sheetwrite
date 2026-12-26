@@ -1,7 +1,5 @@
 import { test as base, expect, type Page } from "@playwright/test";
 
-import type { Grid } from "../../packages/core/src/types.js";
-
 export { expect };
 export { siteUrl } from "./playwright.config.js";
 
@@ -99,30 +97,6 @@ export const BOX_ROUNDING_PX = 1;
 /** Text of the cells in a grid's ARIA mirror. */
 export function gridCellTexts(page: Page, grid = ".sheetwrite"): Promise<string[]> {
   return page.locator(`${grid} [role="gridcell"]`).allTextContents();
-}
-
-/**
- * The resolved value of one cell, read from the Grid a page publishes on
- * `window` (a dotted path such as `__sheetwriteVueWorkbench.grid`).
- */
-export function cellValue(
-  page: Page,
-  handle: string,
-  sheet: string,
-  row: number,
-  col: number,
-): Promise<unknown> {
-  return page.evaluate(
-    ({ handle, sheet, row, col }) => {
-      const grid = handle
-        .split(".")
-        .reduce<unknown>((owner, key) => (owner as Record<string, unknown>)?.[key], window) as
-        | Grid
-        | undefined;
-      return grid?.store.getCell({ sheet, row, col }).resolved ?? null;
-    },
-    { handle, sheet, row, col },
-  );
 }
 
 /**

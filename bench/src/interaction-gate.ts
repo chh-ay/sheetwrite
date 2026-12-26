@@ -19,7 +19,7 @@ import type { ProtocolCaptureMeta } from "./protocol-meta.js";
 import type { Stat } from "./stats.js";
 
 /**
- * Schema of the performance showcase's interaction evidence.
+ * Schema of the interaction evidence.
  *
  * Version 1 recorded a before/after pair from a one-off comparison capture and
  * gated the improvement ratios of that pair. A ratio gate cannot be refreshed

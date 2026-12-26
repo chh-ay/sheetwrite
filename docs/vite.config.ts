@@ -48,7 +48,7 @@ const SHOWCASE_PAGES = [
     "queries",
     "version-history",
   ].map((id) => `/showcases/${id}/`),
-  // The framework workbenches (src/routes/{vanilla,react,vue,svelte}.tsx).
+  // The framework pages (src/routes/{vanilla,react,vue,svelte}.tsx).
   ...["vanilla", "react", "vue", "svelte"].map((framework) => `/${framework}/`),
 ];
 
@@ -57,16 +57,11 @@ const SHOWCASE_PAGES = [
  * /svelte/ pages demonstrate @sheetwrite/react and @sheetwrite/svelte, so their
  * workbenches stay written in React and Svelte: these files compile as React
  * (never as Solid), `.svelte` files compile with Svelte, and each runtime loads
- * only in its page's island (src/showcases/frameworks/FrameworkMount.tsx).
+ * only in its page's island (src/showcases/stack/StackApp.tsx).
  */
 export const REACT_WORKBENCH_FILES = [
-  "showcases/ReactWorkbench.tsx",
-  "showcases/ui/DemoButton.tsx",
-  "showcases/ui/DemoRadioGroup.tsx",
-  "showcases/ui/DemoRenderingMode.tsx",
-  "showcases/ui/DemoSelect.tsx",
-  "showcases/ui/Icon.tsx",
-  "showcases/ui/use-action.tsx",
+  // Every .tsx in an app's folder; the page around the apps, in stack/ itself, is Solid.
+  "showcases/stack/*/*.tsx",
   // The React fixture of /test/framework-lifecycle/react/ (test builds only).
   "test-fixtures/framework-lifecycle/ReactFixture.tsx",
 ].map((file) => `${DOCS_SOURCE}${file}`);

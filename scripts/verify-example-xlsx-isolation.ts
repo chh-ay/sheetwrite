@@ -116,12 +116,6 @@ async function main(): Promise<void> {
     }
   }
 
-  const react_page = await read_page("react/index.html");
-  const react_graph = await collectStaticGraph(react_page.modules);
-  if (!includes_backend(await collectLazyGraph(react_graph, react_page.routers))) {
-    throw new Error("React workbook XLSX action cannot reach the backend through a lazy import");
-  }
-
   const xlsx_page = await read_page("test/xlsx/index.html");
   const xlsx_graph = await collectStaticGraph(xlsx_page.modules);
   const xlsx_lazy_graph = await collectLazyGraph(xlsx_graph, xlsx_page.routers);

@@ -416,6 +416,8 @@
 
 .sw-prose .api-consumer-list li {
   display: inline-flex;
+  flex-wrap: wrap;
+  min-width: 0;
   gap: var(--sw-space-inside);
   align-items: baseline;
   margin: 0;

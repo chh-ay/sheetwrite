@@ -44,7 +44,7 @@ grid.setNote({ sheet: "sheet1", row: 1, col: 0 }, "Checked by finance");
 
 The setup has ten columns and at least 100 rows; A1:C3 contain the invoice data shown above. The code adds the rules and notes, not those input values. The result also shows what stays in C2 after an invalid local edit. `grid.getNote({ sheet: "sheet1", row: 1, col: 0 })` returns `"Checked by finance"`.
 
-**Try it live:** [Data tools showcase](/showcases/data-tools/) — try an invalid units value or a protected order-ID edit, and inspect the validation/protection feedback. Its rules differ from this invoice example.
+**Try it live:** [Filter, sort, validate](/showcases/data-tools/) — type a rent that is no number, and see it refused. Its rules differ from this invoice example.
 
 **Full setup:** create and initialize the grid with [Your first grid](/docs/start/first-grid/), using the sheet dimensions and input rows described above, then apply this snippet.
 

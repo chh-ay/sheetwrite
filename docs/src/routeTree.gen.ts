@@ -32,11 +32,13 @@ import { Route as ShowcasesPerformanceRouteImport } from './routes/showcases.per
 import { Route as ShowcasesQueriesRouteImport } from './routes/showcases.queries'
 import { Route as ShowcasesSpreadsheetRouteImport } from './routes/showcases.spreadsheet'
 import { Route as ShowcasesVersionHistoryRouteImport } from './routes/showcases.version-history'
+import { Route as TestBillionCellsRouteImport } from './routes/test.billion-cells'
 import { Route as TestCalculatedColumnsRouteImport } from './routes/test.calculated-columns'
 import { Route as TestCollaborationRouteImport } from './routes/test.collaboration'
 import { Route as TestDataModelRouteImport } from './routes/test.data-model'
 import { Route as TestFormulaControlsRouteImport } from './routes/test.formula-controls'
 import { Route as TestFormulasEngineRouteImport } from './routes/test.formulas-engine'
+import { Route as TestGridRouteImport } from './routes/test.grid'
 import { Route as TestGridMemoryRouteImport } from './routes/test.grid-memory'
 import { Route as TestHierarchiesRouteImport } from './routes/test.hierarchies'
 import { Route as TestIslandsRouteImport } from './routes/test.islands'
@@ -164,6 +166,11 @@ const ShowcasesVersionHistoryRoute = ShowcasesVersionHistoryRouteImport.update({
   path: '/showcases/version-history',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TestBillionCellsRoute = TestBillionCellsRouteImport.update({
+  id: '/test/billion-cells',
+  path: '/test/billion-cells',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TestCalculatedColumnsRoute = TestCalculatedColumnsRouteImport.update({
   id: '/test/calculated-columns',
   path: '/test/calculated-columns',
@@ -187,6 +194,11 @@ const TestFormulaControlsRoute = TestFormulaControlsRouteImport.update({
 const TestFormulasEngineRoute = TestFormulasEngineRouteImport.update({
   id: '/test/formulas-engine',
   path: '/test/formulas-engine',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TestGridRoute = TestGridRouteImport.update({
+  id: '/test/grid',
+  path: '/test/grid',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TestGridMemoryRoute = TestGridMemoryRouteImport.update({
@@ -263,11 +275,13 @@ export interface FileRoutesByFullPath {
   '/showcases/queries': typeof ShowcasesQueriesRoute
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
+  '/test/billion-cells': typeof TestBillionCellsRoute
   '/test/calculated-columns': typeof TestCalculatedColumnsRoute
   '/test/collaboration': typeof TestCollaborationRoute
   '/test/data-model': typeof TestDataModelRoute
   '/test/formula-controls': typeof TestFormulaControlsRoute
   '/test/formulas-engine': typeof TestFormulasEngineRoute
+  '/test/grid': typeof TestGridRoute
   '/test/grid-memory': typeof TestGridMemoryRoute
   '/test/hierarchies': typeof TestHierarchiesRoute
   '/test/islands': typeof TestIslandsRoute
@@ -303,11 +317,13 @@ export interface FileRoutesByTo {
   '/showcases/queries': typeof ShowcasesQueriesRoute
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
+  '/test/billion-cells': typeof TestBillionCellsRoute
   '/test/calculated-columns': typeof TestCalculatedColumnsRoute
   '/test/collaboration': typeof TestCollaborationRoute
   '/test/data-model': typeof TestDataModelRoute
   '/test/formula-controls': typeof TestFormulaControlsRoute
   '/test/formulas-engine': typeof TestFormulasEngineRoute
+  '/test/grid': typeof TestGridRoute
   '/test/grid-memory': typeof TestGridMemoryRoute
   '/test/hierarchies': typeof TestHierarchiesRoute
   '/test/islands': typeof TestIslandsRoute
@@ -344,11 +360,13 @@ export interface FileRoutesById {
   '/showcases/queries': typeof ShowcasesQueriesRoute
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
+  '/test/billion-cells': typeof TestBillionCellsRoute
   '/test/calculated-columns': typeof TestCalculatedColumnsRoute
   '/test/collaboration': typeof TestCollaborationRoute
   '/test/data-model': typeof TestDataModelRoute
   '/test/formula-controls': typeof TestFormulaControlsRoute
   '/test/formulas-engine': typeof TestFormulasEngineRoute
+  '/test/grid': typeof TestGridRoute
   '/test/grid-memory': typeof TestGridMemoryRoute
   '/test/hierarchies': typeof TestHierarchiesRoute
   '/test/islands': typeof TestIslandsRoute
@@ -386,11 +404,13 @@ export interface FileRouteTypes {
     | '/showcases/queries'
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
+    | '/test/billion-cells'
     | '/test/calculated-columns'
     | '/test/collaboration'
     | '/test/data-model'
     | '/test/formula-controls'
     | '/test/formulas-engine'
+    | '/test/grid'
     | '/test/grid-memory'
     | '/test/hierarchies'
     | '/test/islands'
@@ -426,11 +446,13 @@ export interface FileRouteTypes {
     | '/showcases/queries'
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
+    | '/test/billion-cells'
     | '/test/calculated-columns'
     | '/test/collaboration'
     | '/test/data-model'
     | '/test/formula-controls'
     | '/test/formulas-engine'
+    | '/test/grid'
     | '/test/grid-memory'
     | '/test/hierarchies'
     | '/test/islands'
@@ -466,11 +488,13 @@ export interface FileRouteTypes {
     | '/showcases/queries'
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
+    | '/test/billion-cells'
     | '/test/calculated-columns'
     | '/test/collaboration'
     | '/test/data-model'
     | '/test/formula-controls'
     | '/test/formulas-engine'
+    | '/test/grid'
     | '/test/grid-memory'
     | '/test/hierarchies'
     | '/test/islands'
@@ -507,11 +531,13 @@ export interface RootRouteChildren {
   ShowcasesQueriesRoute: typeof ShowcasesQueriesRoute
   ShowcasesSpreadsheetRoute: typeof ShowcasesSpreadsheetRoute
   ShowcasesVersionHistoryRoute: typeof ShowcasesVersionHistoryRoute
+  TestBillionCellsRoute: typeof TestBillionCellsRoute
   TestCalculatedColumnsRoute: typeof TestCalculatedColumnsRoute
   TestCollaborationRoute: typeof TestCollaborationRoute
   TestDataModelRoute: typeof TestDataModelRoute
   TestFormulaControlsRoute: typeof TestFormulaControlsRoute
   TestFormulasEngineRoute: typeof TestFormulasEngineRoute
+  TestGridRoute: typeof TestGridRoute
   TestGridMemoryRoute: typeof TestGridMemoryRoute
   TestHierarchiesRoute: typeof TestHierarchiesRoute
   TestIslandsRoute: typeof TestIslandsRoute
@@ -689,6 +715,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof ShowcasesVersionHistoryRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/test/billion-cells': {
+      id: '/test/billion-cells'
+      path: '/test/billion-cells'
+      fullPath: '/test/billion-cells'
+      preLoaderRoute: typeof TestBillionCellsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/test/calculated-columns': {
       id: '/test/calculated-columns'
       path: '/test/calculated-columns'
@@ -722,6 +755,13 @@ declare module '@tanstack/solid-router' {
       path: '/test/formulas-engine'
       fullPath: '/test/formulas-engine'
       preLoaderRoute: typeof TestFormulasEngineRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/test/grid': {
+      id: '/test/grid'
+      path: '/test/grid'
+      fullPath: '/test/grid'
+      preLoaderRoute: typeof TestGridRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/test/grid-memory': {
@@ -819,11 +859,13 @@ const rootRouteChildren: RootRouteChildren = {
   ShowcasesQueriesRoute: ShowcasesQueriesRoute,
   ShowcasesSpreadsheetRoute: ShowcasesSpreadsheetRoute,
   ShowcasesVersionHistoryRoute: ShowcasesVersionHistoryRoute,
+  TestBillionCellsRoute: TestBillionCellsRoute,
   TestCalculatedColumnsRoute: TestCalculatedColumnsRoute,
   TestCollaborationRoute: TestCollaborationRoute,
   TestDataModelRoute: TestDataModelRoute,
   TestFormulaControlsRoute: TestFormulaControlsRoute,
   TestFormulasEngineRoute: TestFormulasEngineRoute,
+  TestGridRoute: TestGridRoute,
   TestGridMemoryRoute: TestGridMemoryRoute,
   TestHierarchiesRoute: TestHierarchiesRoute,
   TestIslandsRoute: TestIslandsRoute,

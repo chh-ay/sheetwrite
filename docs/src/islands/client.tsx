@@ -367,6 +367,12 @@ if (forwarded === undefined || forwards_in_page) {
   if (home !== null) {
     void import("../home-page/home.js").then(({ startHome: start_home }) => start_home(home));
   }
+  const pictures = Array.from(document.querySelectorAll<SVGSVGElement>("[data-cell-scene]"));
+  if (pictures.length > 0) {
+    when_idle_after_load(() => {
+      void import("../cell/play.js").then(({ playPictures: play }) => play(pictures));
+    });
+  }
   revealAnchoredMember();
   injectAnalytics({ framework: "solid" });
   injectSpeedInsights({ framework: "solid" });

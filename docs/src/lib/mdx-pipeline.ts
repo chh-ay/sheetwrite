@@ -19,6 +19,7 @@ import { codeHangingIndent } from "./code-indent.ts";
 import { FORMULA_LANGUAGE, siteCodeThemes, typeScriptFragmentLanguages } from "./code-theme.ts";
 import { CALLOUTS, callout, contentComponents } from "./content-components.ts";
 import { gateHoverRules, scopeCopyButtonStates } from "./expressive-code-styles.ts";
+import { fileFences } from "./file-fence.ts";
 import { markGeneratedPages } from "./generated-content.ts";
 import { renderGridResults } from "./grid-result.ts";
 import { codeWords, SHORT_CODE_CLASS, SHORT_CODE_LENGTH } from "./inline-code.ts";
@@ -317,16 +318,18 @@ function table_rows(table: HastNode): HastNode[] {
   );
 }
 
-/** The characters a phone row holds side by side, at the table's text size, without scrolling. */
-const PHONE_ROW_CHARACTERS = 36;
+/** The characters a phone row holds side by side, at the table's text size: each column's padding takes three. */
+const phone_row_characters = (columns: number): number => 45 - 3 * columns;
+/** A wider table is a sheet of data, which scrolls. */
+const MOST_STACKED_COLUMNS = 5;
 
 /**
  * Whether a phone stacks the table's rows, each cell under its column's
  * heading, and labels each body cell with that heading when it does. A
  * two-column table always stacks, so its second column (the replacement, the
- * step to take) is never out of view. A three-column table stacks when its
- * longest cells, side by side, would not fit a phone row; a short one, such as
- * a few rows of data, stays a grid.
+ * step to take) is never out of view. One of three to five columns stacks when
+ * its longest cells, side by side, would not fit a phone row; a short one, such
+ * as a few rows of data, stays a grid.
  */
 function stack_on_phones(table: HastNode): boolean {
   const [heading, ...body] = table_rows(table);
@@ -339,8 +342,10 @@ function stack_on_phones(table: HastNode): boolean {
       ),
     ),
   );
-  const fits = widest.reduce((sum, length) => sum + length, 0) <= PHONE_ROW_CHARACTERS;
-  if (labels.length < 2 || labels.length > 3 || (labels.length === 3 && fits)) return false;
+  const fits =
+    widest.reduce((sum, length) => sum + length, 0) <= phone_row_characters(labels.length);
+  if (labels.length < 2 || labels.length > MOST_STACKED_COLUMNS) return false;
+  if (labels.length > 2 && fits) return false;
   for (const row of body) {
     for (const [index, cell] of child_elements(row, "td").entries()) {
       cell.properties = { ...cell.properties, dataLabel: labels[index] };
@@ -352,8 +357,8 @@ function stack_on_phones(table: HastNode): boolean {
 /**
  * Markdown tables get a scroll frame: a wide table scrolls inside the column
  * instead of widening the page, so short cells can stay on one line.
- * Two-column tables, and three-column ones too wide for a phone, stack their
- * rows on a phone instead, so no column is out of view.
+ * Tables of up to five columns that are too wide for a phone stack their rows
+ * there instead, so no column is out of view.
  * Tables with their own class are designed layouts and keep their markup.
  */
 function wrap_prose_tables() {
@@ -597,6 +602,7 @@ export function expressiveCodeAssets(): Plugin {
 /** The docs Markdown pipeline: vite.config.ts compiles every page with it. */
 export const DOCS_MDX_OPTIONS = {
   remarkPlugins: [
+    fileFences,
     remarkFrontmatter,
     [markGeneratedPages, { contentRoot: new URL("../content/docs/", import.meta.url).pathname }],
     remarkMdxFrontmatter,

@@ -641,6 +641,7 @@
 
 .sw-prose .size-history__table th,
 .sw-prose .size-history__table td {
+  overflow-wrap: anywhere;
   border: 0;
   border-top: 1px solid var(--sw-border);
   padding: var(--sw-space-2) var(--sw-space-2);
@@ -706,6 +707,13 @@
   color: var(--sw-fg-muted);
 }
 
+/* On a narrower window the change stands under its size. */
+@media (max-width: 64rem) {
+  .size-history__table td {
+    white-space: normal;
+  }
+}
+
 .size-history__footer {
   display: flex;
   gap: var(--sw-space-4);
@@ -758,6 +766,7 @@
 
   .size-history__table td small {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--sw-space-1);
     margin: var(--sw-space-1) 0 0;
     font-size: var(--sw-text-eyebrow);

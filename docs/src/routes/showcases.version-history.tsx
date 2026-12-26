@@ -1,93 +1,27 @@
 import { pageMeta } from "@docs/lib/seo.js";
-import { authorName, BASELINE_NAME, SAM } from "@docs/showcases/scenarios/version-history.js";
-import VersionHistorySnippet from "@docs/showcases/snippets/version-history.mdx";
-import VersionHistorySnippetSource from "@docs/showcases/snippets/version-history.mdx?source";
 import { createFileRoute } from "@tanstack/solid-router";
 import { NoHydration } from "solid-js/web";
 
-import { VersionsDiagram } from "../art/explain-diagrams.js";
-import { Island } from "../islands/Island.js";
-import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
-import { ShowcasePage } from "../showcases/layout/ShowcasePage.js";
-import { VersionHistoryStage } from "../showcases/version-history/VersionHistoryStage.js";
-
-import artStylesheet from "../art/art.css?url";
-import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
-import featureStylesheet from "@docs/styles/feature-showcases.css?url";
-import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
-import workbookStylesheet from "@docs/styles/showcase-workbook.css?url";
+import FlowersCode from "../showcases/stack/flowers/code.mdx";
+import { stackLinks, StackPage } from "../showcases/stack/StackPage.js";
 
 export const Route = createFileRoute("/showcases/version-history")({
   head: () => ({
     meta: pageMeta(
       "Version history — Sheetwrite showcases",
-      "Edit a shared budget with a teammate, save named versions, compare a version with the current document by author, and restore a range or a sheet.",
+      "A flower shop's prices over a week. Look at the sheet of any day, and bring back Wednesday's prices while Friday's new stock stays.",
       "/showcases/version-history/",
     ),
-    links: [
-      { rel: "stylesheet", href: artStylesheet },
-      { rel: "stylesheet", href: targetsStylesheet },
-      { rel: "stylesheet", href: layoutStylesheet },
-      { rel: "stylesheet", href: featureStylesheet },
-      { rel: "stylesheet", href: workbookStylesheet },
-    ],
+    links: stackLinks,
   }),
-  component: VersionHistoryShowcase,
-});
-
-function VersionHistoryShowcase() {
-  return (
+  component: () => (
     <NoHydration>
-      <ShowcasePage
-        explain={
-          <ShowcaseSection
-            id="version-history-rules"
-            figure={<VersionsDiagram />}
-            title="How versions are kept"
-          >
-            <ul>
-              <li>
-                The server records each committed change in the archive, with its author. Edits that
-                are not committed yet never reach a version.
-              </li>
-              <li>
-                Versions store each block of cells once and share the blocks that did not change, so
-                a new version costs only what changed.
-              </li>
-              <li>
-                A restore is one undoable change and one synced transaction, so Sam's client
-                receives it like any other edit.
-              </li>
-            </ul>
-          </ShowcaseSection>
-        }
-        code={{
-          title: "The code behind it",
-          Snippet: VersionHistorySnippet,
-          source: VersionHistorySnippetSource,
-        }}
-        guide={{
-          href: "/docs/features/data/persistence/#opt-in-version-archives",
-          label: "Read the version history guide",
-        }}
-        id="version-history"
-        stage={
-          <Island
-            component={VersionHistoryStage}
-            name="showcase-version-history"
-            props={{
-              baselineName: BASELINE_NAME,
-              teammate: authorName(SAM),
-            }}
-          />
-        }
-        task={
-          <>
-            Edit a shared budget with a teammate, save a version, compare it with the approved
-            budget and restore part of it.
-          </>
-        }
-      ></ShowcasePage>
+      <StackPage
+        Code={FlowersCode}
+        app="flowers"
+        text="A flower shop's prices. Find the day they went wrong, and bring back the ones before."
+        title="Version history"
+      />
     </NoHydration>
-  );
-}
+  ),
+});

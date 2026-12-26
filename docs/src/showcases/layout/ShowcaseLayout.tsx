@@ -102,11 +102,10 @@ export interface ShowcaseSectionProps {
   readonly figure?: JSX.Element;
   /**
    * How the text and its figure share the row: the text beside the figure
-   * (`beside`, the default), half the row each for a panel of controls
-   * (`half`), or the figure under the heading at full width, for a section
-   * whose own content is one small control (`stack`).
+   * (`beside`, the default), or half the row each for a panel of controls
+   * (`half`).
    */
-  readonly layout?: "beside" | "half" | "stack";
+  readonly layout?: "beside" | "half";
 }
 
 /** A section of explanation; with a figure, the text sits beside its picture. */

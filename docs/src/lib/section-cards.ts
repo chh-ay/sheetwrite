@@ -19,30 +19,17 @@ import {
  */
 const CARDS_TAG = "sw-section-cards";
 
-/**
- * The illustration (public/figures/illustrations) on the card of each page
- * that has one. Other cards show the page's sidebar icon.
- */
-const SECTION_ILLUSTRATIONS: Readonly<Record<string, string>> = {
-  "/docs/features/grid/": "grid",
+/** The picture (cell/pictures.ts) on the card of a page. Other cards show the page's sidebar icon. */
+const SECTION_PICTURES: Readonly<Record<string, string>> = {
+  "/docs/features/grid/": "selection",
   "/docs/features/formatting/": "formatting",
-  "/docs/features/data/": "data",
-  "/docs/features/formulas/": "formula-references",
-  "/docs/features/analysis/": "analysis",
-  "/docs/features/collaboration/": "collaboration",
-  "/docs/features/worker-rendering/": "worker-rendering",
-  "/docs/features/accessibility/": "accessibility",
-  "/docs/frameworks/vanilla/": "vanilla",
-  "/docs/frameworks/react/": "react",
-  "/docs/frameworks/vue/": "vue",
-  "/docs/frameworks/svelte/": "svelte",
-  "/docs/frameworks/lifecycle/": "lifecycle",
-  "/docs/tutorials/excel-in-javascript/": "excel-in-javascript",
-  "/docs/tutorials/excel-in-react/": "excel-in-react",
-  "/docs/tutorials/excel-in-vue/": "excel-in-vue",
-  "/docs/tutorials/excel-in-svelte/": "excel-in-svelte",
-  "/docs/tutorials/excel-in-nodejs/": "excel-in-nodejs",
-  "/docs/tutorials/spreadsheet-app-with-ribbon/": "ribbon-app",
+  "/docs/features/data/": "filter",
+  "/docs/features/formulas/": "dominoes",
+  "/docs/features/analysis/": "groups",
+  "/docs/features/collaboration/": "bottles",
+  "/docs/features/worker-rendering/": "two-floors",
+  "/docs/features/accessibility/": "radio",
+  "/docs/tutorials/spreadsheet-app-with-ribbon/": "building",
 };
 
 /**
@@ -214,13 +201,13 @@ export function renderSectionCards(options: { contentRoot: string }) {
         const cards = pages.map((page) => {
           // The current release is the newest one, the next release included.
           const is_new = navigationBadge(page, CURRENT_RELEASE) === "new";
-          const illustration = SECTION_ILLUSTRATIONS[page.href];
+          const picture = SECTION_PICTURES[page.href];
           return docCard({
             title: page.label,
             href: page.href,
             body: [{ type: "text", value: description(options.contentRoot, page.href) }],
-            illustration,
-            icon: illustration === undefined ? sidebar_icon(page) : undefined,
+            picture,
+            icon: picture === undefined ? sidebar_icon(page) : undefined,
             badge: is_new
               ? element("span", [{ type: "text", value: "New" }], {
                   className: ["sw-nav-badge"],

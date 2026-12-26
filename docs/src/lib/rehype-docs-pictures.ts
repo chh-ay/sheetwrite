@@ -1,17 +1,10 @@
-// Puts the docs art into compiled pages: each section card's illustration,
-// and a diagram after each heading the placement table names
+// Puts the pictures into compiled pages: one on each section card that has one,
+// and one after each heading the placement table names
 // (art/docs-pictures.ts). Runs after rehype-slug, so headings have their ids.
 // A placement whose heading is missing fails the build, so the table can't
 // drift from the pages.
-import {
-  AFTER_LEAD,
-  AT_START,
-  CARD_ART_NAMES,
-  DOCS_PICTURE_PLACEMENTS,
-  type PicturePlacement,
-} from "../art/docs-pictures.js";
-import { FIGURES_STYLESHEET, framedShot } from "./content-components.js";
-import { RELEASES, releaseHref } from "./releases.js";
+import { AFTER_LEAD, AT_START, DOCS_PICTURE_PLACEMENTS } from "../art/docs-pictures.js";
+import { CARD_PICTURE_TAG, FIGURES_STYLESHEET, framedShot } from "./content-components.js";
 
 interface HastNode {
   type: string;
@@ -26,7 +19,7 @@ interface HastNode {
 
 /** Content files sit under docs/src/content/docs/; a file path holds this once. */
 const CONTENT_ROOT = "/src/content/docs/";
-const PICTURE_MODULE = new URL("../art/DocsPicture.tsx", import.meta.url).pathname;
+const PICTURE_MODULE = new URL("../cell/CellPicture.tsx", import.meta.url).pathname;
 const ART_STYLESHEET = new URL("../art/art.css", import.meta.url).pathname;
 
 /** The docs address of a content file: `start/index.md` is `/docs/start/`. */
@@ -43,7 +36,7 @@ function page_address(path: string): string | undefined {
 function picture(attributes: Record<string, string>, flow: boolean): HastNode {
   return {
     type: flow ? "mdxJsxFlowElement" : "mdxJsxTextElement",
-    name: "DocsPicture",
+    name: "CellPicture",
     attributes: Object.entries(attributes).map(([name, value]) => ({
       type: "mdxJsxAttribute",
       name,
@@ -53,38 +46,23 @@ function picture(attributes: Record<string, string>, flow: boolean): HastNode {
   };
 }
 
-/** The `<use href>` target of an `<svg>` that draws one sprite or file symbol. */
-function use_href(node: HastNode): string | undefined {
-  const use = node.children?.find((child) => child.tagName === "use");
-  const href = use?.properties?.href;
-  return typeof href === "string" ? href : undefined;
-}
-
-function has_class(node: HastNode, name: string): boolean {
-  const class_name = node.properties?.className;
-  return Array.isArray(class_name) && class_name.includes(name);
-}
-
-/** Swaps card illustrations for their art; returns whether any changed. */
-function replace_images(node: HastNode): boolean {
+/** Puts in the cards' pictures; returns whether there are any. */
+function place_card_pictures(node: HastNode): boolean {
   let changed = false;
   node.children = node.children?.map((child) => {
-    if (child.tagName === "svg" && has_class(child, "sw-card__art")) {
-      const name = /\/figures\/illustrations\/([\w-]+)\.svg#art$/.exec(use_href(child) ?? "")?.[1];
-      if (name !== undefined && CARD_ART_NAMES.has(name)) {
-        changed = true;
-        return picture({ card: name }, false);
-      }
+    if (child.tagName === CARD_PICTURE_TAG) {
+      changed = true;
+      return picture({ name: String(child.properties?.dataName), place: "card" }, false);
     }
-    if (replace_images(child)) changed = true;
+    if (place_card_pictures(child)) changed = true;
     return child;
   });
   return changed;
 }
 
-/** What a page's placements put in: drawn diagrams, screenshots, or both. */
+/** What a page's placements put in: drawn pictures, screenshots, or both. */
 interface Placed {
-  readonly diagrams: boolean;
+  readonly pictures: boolean;
   readonly shots: boolean;
 }
 
@@ -100,26 +78,15 @@ function insertion_index(children: readonly HastNode[], after: string): number {
   return anchor < 0 ? -1 : anchor + 1;
 }
 
-/** A page's placements: the table's, and a release post's summary from the release registry. */
-function page_placements(address: string): readonly PicturePlacement[] {
-  const table = DOCS_PICTURE_PLACEMENTS[address] ?? [];
-  const release = RELEASES.find((entry) => releaseHref(entry.version) === address);
-  if (release === undefined) return table;
-  return [
-    ...table,
-    { after: release.figure.after ?? AFTER_LEAD, picture: `release-${release.version}` },
-  ];
-}
-
-/** Inserts each placed diagram or screenshot at the top, after its heading, or after the lead paragraph. */
+/** Inserts each placed picture or screenshot at the top, after its heading, or after the lead paragraph. */
 function place_pictures(tree: HastNode, address: string): Placed {
-  const placements = page_placements(address);
+  const placements = DOCS_PICTURE_PLACEMENTS[address] ?? [];
   const children = tree.children ?? [];
   for (const placement of placements) {
     const { after } = placement;
     const index = insertion_index(children, after);
     const what =
-      "picture" in placement ? `${placement.picture} diagram` : `${placement.shot.name} screenshot`;
+      "picture" in placement ? `${placement.picture} picture` : `${placement.shot.name} screenshot`;
     if (index < 0) {
       const anchor =
         after === AT_START ? "body" : after === AFTER_LEAD ? "lead paragraph" : `heading #${after}`;
@@ -133,7 +100,7 @@ function place_pictures(tree: HastNode, address: string): Placed {
   }
   tree.children = children;
   return {
-    diagrams: placements.some((placement) => "picture" in placement),
+    pictures: placements.some((placement) => "picture" in placement),
     shots: placements.some((placement) => "shot" in placement),
   };
 }
@@ -158,7 +125,7 @@ function stylesheet_import(name: string, sheet: string) {
 }
 
 /**
- * Imports DocsPicture and the art stylesheet when the page draws art, and the
+ * Imports CellPicture and the art stylesheet when the page draws art, and the
  * figures stylesheet when it places screenshots, and adds those stylesheets to
  * the page's `stylesheets` export.
  */
@@ -173,7 +140,7 @@ function link_pictures(
       {
         type: "ImportDeclaration",
         specifiers: [
-          { type: "ImportDefaultSpecifier", local: { type: "Identifier", name: "DocsPicture" } },
+          { type: "ImportDefaultSpecifier", local: { type: "Identifier", name: "CellPicture" } },
         ],
         source: literal(PICTURE_MODULE),
       },
@@ -233,9 +200,9 @@ export function rehypeDocsPictures() {
   return (tree: HastNode, file: { path?: string }): void => {
     const address = page_address(file.path ?? "");
     if (address === undefined) return;
-    const replaced = replace_images(tree);
+    const replaced = place_card_pictures(tree);
     const placed = place_pictures(tree, address);
-    if (replaced || placed.diagrams || placed.shots)
-      link_pictures(tree, { art: replaced || placed.diagrams, shots: placed.shots });
+    if (replaced || placed.pictures || placed.shots)
+      link_pictures(tree, { art: replaced || placed.pictures, shots: placed.shots });
   };
 }
