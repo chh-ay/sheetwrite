@@ -2246,6 +2246,11 @@
     [7, "-[>5]", "-", "with a character beside it, only that is shown"],
     [3, "-[>5]", "3", ""],
     [7, "[>5]_]", " ", ""],
-    [7, "[$-409][>5]", "", "a language beside it leaves nothing"]
+    [7, "[$-409][>5]", "", "a language beside it leaves nothing"],
+    [-5, "[<0]", "-5", "the sign stays with a condition alone"],
+    [-5, "[<-2]", "-5", ""],
+    [-5, "[<0];0.0", "5", "and goes as soon as there is a second section"],
+    [-5, "0;[<0]", "5", ""],
+    [-5, "[>5];[<0]", "5", ""]
   ]
 }

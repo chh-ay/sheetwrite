@@ -15,7 +15,7 @@ pub(super) enum Choice<'a> {
     General,
     /// As General would, in the color of this section, which is only a condition and colors.
     /// Excel 16.0.20625 shows 7 with `[>5][Red]` as 7, and with `-[>5]` as `-`.
-    GeneralIn(&'a str),
+    GeneralIn(&'a str, f64),
     /// `#VALUE!`: no section takes the number.
     Nothing,
 }
@@ -42,7 +42,9 @@ pub(super) fn section_for(number: f64, code: &str) -> Choice<'_> {
     };
 
     match conditional {
-        Some(Choice::Section(part, _)) if is_condition_alone(part) => Choice::GeneralIn(part),
+        Some(Choice::Section(part, value)) if is_condition_alone(part) => {
+            Choice::GeneralIn(part, value)
+        }
         Some(choice) => choice,
         None => match (parts.len(), number) {
             (1, _) => Choice::Section(parts[0], number),
@@ -83,11 +85,12 @@ fn conditional_section<'a>(parts: &[&'a str], number: f64, skips_text: bool) -> 
     let first = section_condition(first_part);
     let second = second_part.and_then(section_condition);
 
-    let is_only_general = second_part.is_none() && shows_general(first_part);
+    let is_only_general =
+        second_part.is_none() && (shows_general(first_part) || is_condition_alone(first_part));
 
     match first {
         Some(condition) if condition.meets(number) => {
-            // `[<0]General` keeps the sign, unlike `[<0]0`.
+            // `[<0]General` and `[<0]` keep the sign, unlike `[<0]0` and `[<0];0`.
             let value = if is_only_general {
                 number
             } else {
@@ -115,13 +118,11 @@ fn conditional_section<'a>(parts: &[&'a str], number: f64, skips_text: bool) -> 
     let Some(part) = second_part else {
         // A code of digits falls back to General. A code of General itself does not, and neither does
         // a condition alone.
-        return Some(
-            if skips_text || is_only_general || is_condition_alone(first_part) {
-                Choice::Nothing
-            } else {
-                Choice::General
-            },
-        );
+        return Some(if skips_text || is_only_general {
+            Choice::Nothing
+        } else {
+            Choice::General
+        });
     };
     let shows_magnitude =
         third_part.is_some() || first.is_some_and(Condition::parts_at_zero_or_below);
