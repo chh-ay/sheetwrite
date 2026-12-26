@@ -23,3 +23,15 @@ mod confirmed_changes;
 mod tests;
 #[cfg(test)]
 mod whole_store;
+
+#[cfg(test)]
+mod stories_objects;
+
+#[cfg(test)]
+mod stories_fresh;
+
+#[cfg(test)]
+mod stories_measure;
+
+#[cfg(test)]
+mod stories_waiting;
