@@ -6,7 +6,7 @@ import {
   adoptPublishedModule,
   createInstance,
   engineUrl,
-  setFamilyHook,
+  setFamilyHooks,
 } from "./pkg/sheetwrite_wasm_factory.js";
 
 export * from "./pkg/sheetwrite_wasm.js";
@@ -48,7 +48,7 @@ async function compile_family(name, isRetry) {
 }
 
 export const families = createFamilyLoader({ compile: compile_family });
-setFamilyHook(families.attach);
+setFamilyHooks(families.attach, families.noteAsked);
 
 /**
  * The primary's source for wasm-bindgen's `init`; a compiled engine also hands its families to
