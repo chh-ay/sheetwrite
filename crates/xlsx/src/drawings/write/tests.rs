@@ -4,7 +4,7 @@ use sheetwrite_document::{
     from_json, ContentId, ImageFormat, KeptFrame, NewImage, Picture, ProblemCode,
 };
 
-use crate::drawings::DrawnObjects;
+use crate::drawn_objects::DrawnObjects;
 use crate::package::relationships::Target;
 use crate::workbook_writer::tests::{part, plain_sheet};
 use crate::{Limits, NewSheet, NewWorkbook, PackageReader};

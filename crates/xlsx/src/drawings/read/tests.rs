@@ -12,7 +12,8 @@ use sheetwrite_document::{
 };
 
 use super::LinePlaces;
-use crate::drawings::{DrawingTarget, DrawnObjects};
+use crate::drawings::DrawingTarget;
+use crate::drawn_objects::DrawnObjects;
 use crate::package::relationships::Target;
 use crate::tests::fixture;
 use crate::workbook_writer::tests::{part, plain_sheet};
@@ -307,6 +308,19 @@ fn a_diagram_from_excel_keeps_its_parts_and_its_links() {
     ] {
         assert!(xml.contains(text), "{text} in {xml}");
     }
+}
+
+#[test]
+fn a_changed_picture_that_loses_its_link_is_reported() {
+    let first = open_sheet(fixture("excel-diagram.xlsx"), 0);
+    let shown = pictures(&first.objects);
+    assert_eq!(shown.len(), 1, "the one with a link: {shown:?}");
+
+    let renamed = shown.into_iter().map(|picture| Picture {
+        name: None,
+        ..picture
+    });
+    save(&first, renamed.collect(), &[ProblemCode::OriginalNotKept]);
 }
 
 #[test]

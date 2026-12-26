@@ -9,8 +9,9 @@ use sheetwrite_document::{FileProblems, OnDemandObject, Problem, Style};
 pub use self::changed::SheetChanges;
 use crate::date_system::DateSystem;
 use crate::defined_names::{DefinedName, DefinedNames};
-use crate::drawings::read::{read_drawing, DrawingTarget};
+use crate::drawings::read::{DrawingPart, DrawingTarget};
 use crate::drawings::SheetNames;
+use crate::drawn_objects::reader_of_frame;
 use crate::error::{Error, PackageFault, Result, SheetFault};
 use crate::formats::{Palette, Styles};
 use crate::input::Input;
@@ -256,7 +257,8 @@ impl<F: Read + Seek> WorkbookReader<F> {
             ids: target.sheet_ids,
             own: index,
         };
-        read_drawing(&mut self.package, part, sheets, target, problems)
+        let drawing = DrawingPart::open(&mut self.package, part, sheets)?;
+        drawing.objects(&mut self.package, reader_of_frame, target, problems)
     }
 }
 

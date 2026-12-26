@@ -17,7 +17,6 @@ use crate::error::{Error, PackageFault, Result};
 use crate::package::relationships::{Relationship, Target};
 use crate::package::sealed::{NotSealed, Sealer};
 use crate::package::PackageReader;
-use crate::subjects;
 use crate::xml::kept_element::KeptElement;
 use crate::xml::reader::{Token, XmlReader};
 
@@ -99,83 +98,16 @@ pub(crate) struct NotRead(pub(crate) Option<Loss<'static>>);
 
 pub(crate) type FrameResult = Result<OnDemandObject, NotRead>;
 pub(crate) type ReadFrame = fn(&FoundFrame<'_>, &mut FrameSources<'_>) -> FrameResult;
+/// Who reads this kind of frame, if anybody does.
+pub(crate) type ReaderOfFrame = fn(&str) -> Option<ReadFrame>;
 
 /// What all frames of a drawing share.
-struct DrawingPart<'p> {
+pub(crate) struct DrawingPart<'p> {
     name: &'p str,
+    xml: String,
     /// By their ids.
     links: FxHashMap<String, Relationship>,
     sheets: SheetNames<'p>,
-}
-
-/// The objects of a drawing, from the lowest to the highest.
-pub(crate) fn read_drawing<F: Read + Seek>(
-    package: &mut PackageReader<F>,
-    name: &str,
-    sheets: SheetNames<'_>,
-    target: &mut DrawingTarget<'_>,
-    problems: &mut FileProblems,
-) -> Result<Vec<OnDemandObject>> {
-    let xml = package.text(name)?;
-    let links = package.relationships(name)?.into_iter();
-    let drawing = DrawingPart {
-        name,
-        links: links.map(|link| (link.id.clone(), link)).collect(),
-        sheets,
-    };
-
-    let mut sealer = Sealer::default();
-    let mut objects = Vec::new();
-    for (layer, raw) in (0..).zip(raw_frames(&xml, name)?) {
-        let Some(anchor) = raw.anchor.settle(target.lines) else {
-            problems.report(NO_PLACE, None);
-            continue;
-        };
-
-        let cell = anchor.first_cell();
-        let sealed = drawing.seal(&raw, package, &mut sealer, target.contents);
-        let original = match sealed {
-            Ok(frame) => Some(frame),
-            Err(reason) => {
-                problems.report(reason.loss(), cell);
-                None
-            }
-        };
-
-        let described = &raw.described;
-        let found = FoundFrame {
-            place: Place {
-                id: target.new_ids.next(),
-                anchor,
-                layer: Layer(layer),
-                is_unlocked: raw.is_unlocked,
-                is_left_out_of_print: raw.is_left_out_of_print,
-            },
-            name: described.name.as_deref().and_then(ShortText::new),
-            alt_text: described.alt_text.as_deref().and_then(AltText::new),
-            element: &raw.xml.as_bytes()[described.element.clone()],
-            drawing: &drawing,
-        };
-        let mut sources = FrameSources {
-            parts: &mut *package,
-            images: &mut *target.images,
-            contents: &mut *target.contents,
-            original: original.clone(),
-        };
-
-        let reader = subjects::reader_of_frame(&described.kind).ok_or(NotRead(None));
-        match reader.and_then(|read_frame| read_frame(&found, &mut sources)) {
-            Ok(object) => objects.push(object),
-            Err(NotRead(loss)) => {
-                if let Some(known) = loss {
-                    problems.report(known, cell);
-                }
-                objects.extend(original.map(|frame| kept_frame(found.place, frame)));
-            }
-        }
-    }
-
-    Ok(objects)
 }
 
 fn kept_frame(place: Place, frame: SealedFrame) -> OnDemandObject {
@@ -189,7 +121,81 @@ fn kept_frame(place: Place, frame: SealedFrame) -> OnDemandObject {
     }))
 }
 
-impl DrawingPart<'_> {
+impl<'p> DrawingPart<'p> {
+    pub(crate) fn open<F: Read + Seek>(
+        package: &mut PackageReader<F>,
+        name: &'p str,
+        sheets: SheetNames<'p>,
+    ) -> Result<Self> {
+        let links = package.relationships(name)?.into_iter();
+        Ok(Self {
+            name,
+            xml: package.text(name)?,
+            links: links.map(|link| (link.id.clone(), link)).collect(),
+            sheets,
+        })
+    }
+
+    /// From the lowest to the highest.
+    pub(crate) fn objects<F: Read + Seek>(
+        &self,
+        package: &mut PackageReader<F>,
+        reader_of: ReaderOfFrame,
+        target: &mut DrawingTarget<'_>,
+        problems: &mut FileProblems,
+    ) -> Result<Vec<OnDemandObject>> {
+        let mut sealer = Sealer::default();
+        let mut objects = Vec::new();
+        for (layer, raw) in (0..).zip(raw_frames(&self.xml, self.name)?) {
+            let Some(anchor) = raw.anchor.settle(target.lines) else {
+                problems.report(NO_PLACE, None);
+                continue;
+            };
+
+            let cell = anchor.first_cell();
+            let sealed = self.seal(&raw, package, &mut sealer, target.contents);
+            let original = match sealed {
+                Ok(frame) => Some(frame),
+                Err(reason) => {
+                    problems.report(reason.loss(), cell);
+                    None
+                }
+            };
+
+            let described = &raw.described;
+            let found = FoundFrame {
+                place: Place {
+                    id: target.new_ids.next(),
+                    anchor,
+                    layer: Layer(layer),
+                    is_unlocked: raw.is_unlocked,
+                    is_left_out_of_print: raw.is_left_out_of_print,
+                },
+                name: described.name.as_deref().and_then(ShortText::new),
+                alt_text: described.alt_text.as_deref().and_then(AltText::new),
+                element: &raw.xml.as_bytes()[described.element.clone()],
+                drawing: self,
+            };
+            let mut sources = FrameSources {
+                parts: &mut *package,
+                images: &mut *target.images,
+                contents: &mut *target.contents,
+                original: original.clone(),
+            };
+
+            let reader = reader_of(&described.kind).ok_or(NotRead(None));
+            let read = reader.and_then(|read_frame| read_frame(&found, &mut sources));
+            if let Err(NotRead(Some(loss))) = read {
+                problems.report(loss, cell);
+            }
+
+            let kept = || original.map(|frame| kept_frame(found.place, frame));
+            objects.extend(read.ok().or_else(kept));
+        }
+
+        Ok(objects)
+    }
+
     /// Each link once, also when the frame names it twice.
     fn links_named<'i>(&self, ids: impl Iterator<Item = &'i str>) -> Vec<Relationship> {
         let mut seen = FxHashSet::default();

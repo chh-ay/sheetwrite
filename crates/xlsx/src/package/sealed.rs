@@ -8,7 +8,8 @@ mod write;
 use sheetwrite_document::{ContentRefusal, Loss, ProblemCode, SealedLink, SealedTarget, ShortText};
 
 pub(crate) use self::read::Sealer;
-pub(crate) use self::write::{shared_target, Written};
+pub(crate) use self::write::shared_target;
+pub(crate) use self::write::Written;
 use crate::error::Error;
 
 #[derive(Debug)]

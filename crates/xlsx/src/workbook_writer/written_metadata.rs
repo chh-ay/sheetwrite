@@ -4,9 +4,9 @@
 use sheetwrite_base::CellError;
 
 use crate::sheet::{ErrorReason, SpillObstacle, WrittenCell, WrittenValue};
-use crate::spreadsheet::{MAIN_NAMESPACE, OFFICE_RELATIONSHIPS};
+use crate::spreadsheet::MAIN_NAMESPACE;
 use crate::xml::writer::{DistinctElements, OpenTag};
-use crate::xml::XML_DECLARATION;
+use crate::xml::{OFFICE_RELATIONSHIPS, XML_DECLARATION};
 
 const RICH_DATA: &str = "http://schemas.microsoft.com/office/spreadsheetml/2017/richdata";
 const RICH_DATA_RELATIONSHIPS: &str = "http://schemas.microsoft.com/office/2017/06/relationships";

@@ -1,25 +1,30 @@
 //! What proves that the locks were asked about a change.
 
 mod moves;
+mod undo;
+mod undone_objects;
 
 pub(super) use moves::Judged;
+pub(super) use undo::count_of_first_part;
+pub(super) use undo::has_only_marks;
+pub(super) use undo::NotUndone;
+pub(super) use undo::UndoneCells;
 
 use sheetwrite_base::{Area, CellPos, Cut, Shift};
 
+use crate::block_area::area_of_block;
 use crate::cell_block::CellBlock;
 use crate::change::Change;
 use crate::document::without_cells::{without_cells, WithoutCells};
 use crate::document::DocumentChanges;
 use crate::edits::apply::Permissions;
 use crate::edits::closed_cells::{
-    closed_range_problem, refused_by_ranges, refused_content, refused_formats, refused_on_sheet,
+    closed_range_problem, refused_content, refused_formats, refused_on_sheet,
 };
 use crate::edits::open_cells::open_cells;
 use crate::edits::problems::RefusedCells;
 use crate::edits::target::Target;
-use crate::edits::workbook::{
-    area_of_block, CalculatedCells, EditedSheet, EditedWorkbook, ProtectedWorkbook,
-};
+use crate::edits::workbook::{CalculatedCells, EditedSheet, EditedWorkbook, ProtectedWorkbook};
 use crate::formula::FormulaReferences;
 use crate::ids::ObjectScope;
 use crate::moved_cells::MadeBy;
@@ -43,9 +48,7 @@ pub struct AllowedChange {
 }
 
 impl AllowedChange {
-    /// For what the server has confirmed. No lock stops it any more. Only the engine's
-    /// tests can call it, until the engine reads what a server sends.
-    #[cfg(feature = "confirmed-changes")]
+    /// For what the server has confirmed. No lock stops it any more.
     #[must_use]
     pub const fn confirmed(change: Change) -> Self {
         Self {
@@ -134,6 +137,51 @@ impl EditedObject {
         areas
     }
 
+    /// What speaks against the edit.
+    fn problems(
+        &self,
+        sheet: Option<&EditedSheet>,
+        workbook: &dyn ProtectedWorkbook,
+        given: &Permissions,
+    ) -> Vec<Problem> {
+        let action = locks_of(self).action();
+        let refused = sheet
+            .zip(action)
+            .and_then(|(own, wanted)| refused_on_sheet(own, wanted, workbook));
+        match refused {
+            Some(problem) => vec![problem],
+            None => self.closed(sheet, self.areas(), workbook, given),
+        }
+    }
+
+    /// Why the caller may not change it on these cells, whatever the sheet allows.
+    fn closed(
+        &self,
+        sheet: Option<&EditedSheet>,
+        areas: Vec<Area>,
+        workbook: &dyn ProtectedWorkbook,
+        given: &Permissions,
+    ) -> Vec<Problem> {
+        match (locks_of(self), sheet) {
+            (LocksOfObject::ItsCells { asked, .. }, Some(own)) => {
+                asked.problems(own, areas, workbook, given)
+            }
+            (LocksOfObject::ItsPermission, _) => {
+                let closed = self
+                    .before()
+                    .and_then(|before| closed_range_problem(before, workbook, given));
+                closed.into_iter().collect()
+            }
+
+            (LocksOfObject::Unknown, _) => vec![Problem::new(
+                ProblemCode::EditNotSupported,
+                "Objects of this type can't be edited here yet.",
+            )],
+            (LocksOfObject::Sheet(_) | LocksOfObject::None, _)
+            | (LocksOfObject::ItsCells { .. }, None) => Vec::new(),
+        }
+    }
+
     fn into_changes(self, scope: ObjectScope) -> DocumentChanges {
         match self {
             Self::New(object) => ObjectChanges::of_one(&scope, object).into(),
@@ -168,9 +216,20 @@ enum LocksOfObject {
     ItsPermission,
     /// Only whether a protected sheet allows it.
     Sheet(SheetAction),
+    /// The object has "Locked" turned off.
     None,
     /// Nobody has decided it yet.
     Unknown,
+}
+
+impl LocksOfObject {
+    const fn action(self) -> Option<SheetAction> {
+        match self {
+            Self::ItsCells { action, .. } => action,
+            Self::Sheet(action) => Some(action),
+            Self::ItsPermission | Self::None | Self::Unknown => None,
+        }
+    }
 }
 
 /// Which locks of its cells count.
@@ -178,45 +237,41 @@ enum LocksOfObject {
 enum AskedLocks {
     Content,
     Format,
-    /// Those of protected ranges, but not the cells that a protected sheet locks.
-    Ranges,
 }
 
 impl AskedLocks {
-    fn refused(
+    fn problems(
         self,
-        cells: &Target<'_>,
+        sheet: &EditedSheet,
+        areas: Vec<Area>,
         workbook: &dyn ProtectedWorkbook,
         given: &Permissions,
-    ) -> Vec<RefusedCells> {
-        match self {
-            Self::Content => refused_content(cells, workbook, given),
-            Self::Format => refused_formats(cells, workbook, given, false),
-            Self::Ranges => refused_by_ranges(cells, workbook, given),
-        }
+    ) -> Vec<Problem> {
+        let refused = areas.into_iter().flat_map(|area| {
+            let cells = Target { sheet, area };
+            match self {
+                Self::Content => refused_content(&cells, workbook, given),
+                Self::Format => refused_formats(&cells, workbook, given, false),
+            }
+        });
+        refused.map(|cells| cells.problem).collect()
     }
 }
 
-/// For a protected sheet as recorded in Excel, where a rule can always be removed and a note
-/// always be changed.
+/// For a protected sheet as recorded in Excel with real keys. Clearing cells asks nothing
+/// here: a link then goes with their content.
 fn locks_of(object: &EditedObject) -> LocksOfObject {
-    let is_removed = matches!(object, EditedObject::Removed(_));
     let its_cells = |asked, action| LocksOfObject::ItsCells { asked, action };
 
     match object.object_type() {
         ObjectType::Merge => its_cells(AskedLocks::Content, Some(SheetAction::MergeCells)),
-        ObjectType::Link if is_removed => its_cells(AskedLocks::Content, None),
         ObjectType::Link => its_cells(AskedLocks::Content, Some(SheetAction::InsertLinks)),
-        ObjectType::ValidationRule if is_removed => its_cells(AskedLocks::Ranges, None),
         ObjectType::ValidationRule => {
             its_cells(AskedLocks::Content, Some(SheetAction::SetValidationRules))
         }
         ObjectType::ConditionalFormat => its_cells(AskedLocks::Format, None),
         ObjectType::ProtectedRange => LocksOfObject::ItsPermission,
-        ObjectType::Note if matches!(object, EditedObject::New(_)) => {
-            LocksOfObject::Sheet(SheetAction::EditObjects)
-        }
-        ObjectType::Note => LocksOfObject::None,
+        ObjectType::Note => LocksOfObject::Sheet(SheetAction::EditObjects),
         // Recorded for pictures and text boxes: only a new one asks the sheet if this one
         // isn't locked itself.
         ObjectType::Picture | ObjectType::KeptFrame if object.was_unlocked() => LocksOfObject::None,
@@ -252,41 +307,12 @@ impl AllowedChange {
         workbook: &dyn ProtectedWorkbook,
         given: &Permissions,
     ) -> Result<AllowedObject, Vec<Problem>> {
-        let on_sheet = |own, action| refused_on_sheet(own, action, workbook);
-        let locks = locks_of(&object);
-        let problems = match (locks, sheet) {
-            (LocksOfObject::None, _)
-            | (LocksOfObject::ItsCells { .. } | LocksOfObject::Sheet(_), None) => Vec::new(),
-            (LocksOfObject::Sheet(action), Some(own)) => {
-                on_sheet(own, action).into_iter().collect()
-            }
-            (LocksOfObject::ItsCells { asked, action }, Some(own)) => {
-                if let Some(problem) = action.and_then(|wanted| on_sheet(own, wanted)) {
-                    return Err(vec![problem]);
-                }
-
-                let places = object.areas().into_iter();
-                let refused = places.flat_map(|area| {
-                    let cells = Target { sheet: own, area };
-                    asked.refused(&cells, workbook, given)
-                });
-                refused.map(|cells| cells.problem).collect()
-            }
-            (LocksOfObject::ItsPermission, _) => {
-                let closed = object
-                    .before()
-                    .and_then(|before| closed_range_problem(before, workbook, given));
-                closed.into_iter().collect()
-            }
-            (LocksOfObject::Unknown, _) => vec![Problem::new(
-                ProblemCode::EditNotSupported,
-                "Objects of this type can't be edited here yet.",
-            )],
-        };
+        let problems = object.problems(sheet, workbook, given);
         if !problems.is_empty() {
             return Err(problems);
         }
 
+        let locks = locks_of(&object);
         // One closed cell would have refused the object, so all of them are open.
         let open = match (locks, sheet) {
             (

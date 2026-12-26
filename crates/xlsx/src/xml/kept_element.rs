@@ -13,7 +13,7 @@ use crate::number::parse_index;
 
 /// The second is that of files saved as "Strict Open XML".
 const RELATIONSHIP_NAMESPACES: [&str; 2] = [
-    crate::spreadsheet::OFFICE_RELATIONSHIPS,
+    super::OFFICE_RELATIONSHIPS,
     "http://purl.oclc.org/ooxml/officeDocument/relationships",
 ];
 

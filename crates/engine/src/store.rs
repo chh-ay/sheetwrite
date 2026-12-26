@@ -110,9 +110,8 @@ pub use cell_reads::CellSnapshot;
 use circular::Circular;
 use edit_state::{EditState, WriteMode};
 use edits::room::EditedCells;
-use edits::undo_record::UndoRecorder;
 use sheetwrite_base::Area;
-use sheetwrite_document::{BlockParts, StyleTable};
+use sheetwrite_document::StyleTable;
 use storage_limits::StorageLimits;
 use tabs::Tabs;
 
@@ -140,8 +139,6 @@ pub struct CellStore {
     /// so readers with `&self` can take the index out and put it back.
     regex_patterns: std::cell::Cell<Option<Box<crate::eval::regex_patterns::PatternIndex>>>,
     pub(crate) edit: EditState,
-    /// `None` unless someone wants the undo of the edits.
-    undo_record: Option<Box<UndoRecorder>>,
     unsaved_before: unsaved_before::UnsavedBefore,
     /// Drops the formulas that ingest keeps for reuse with the store; held
     /// only for that.
@@ -200,7 +197,6 @@ impl CellStore {
             custom_functions: None,
             regex_patterns: std::cell::Cell::new(None),
             edit: EditState::default(),
-            undo_record: None,
             unsaved_before: Vec::new(),
             _formula_templates: crate::calc::FormulaTemplatesHold,
             bindings: names::Bindings::default(),
@@ -588,14 +584,11 @@ impl CellStore {
         let Some(area) = self.area_in_sheet(handle, (r0, c0), (r1, c1)) else {
             return false;
         };
-        let parts = match (contents, style) {
-            (true, true) => BlockParts::ContentAndStyles,
-            (true, false) => BlockParts::Content,
-            (false, true) => BlockParts::Styles,
-            (false, false) => return true,
-        };
+        if !contents && !style {
+            return true;
+        }
         if self
-            .prepare_edit(handle, EditedCells::Cleared(area), parts, mode)
+            .prepare_edit(handle, EditedCells::Cleared(area), mode)
             .is_err()
         {
             return false;
@@ -710,7 +703,7 @@ impl CellStore {
             .zip(new_ids.iter().copied())
             .collect();
         if self
-            .prepare_edit(handle, EditedCells::Cleared(area), BlockParts::Styles, mode)
+            .prepare_edit(handle, EditedCells::Cleared(area), mode)
             .is_err()
         {
             return false;

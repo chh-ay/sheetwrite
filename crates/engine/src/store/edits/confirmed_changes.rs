@@ -18,7 +18,7 @@ impl CellStore {
 
     pub(crate) fn make_undo(&mut self, undo: &Undo) -> Result<MadeChanges, ChangeRefusal> {
         let mut steps = self.changes_in_steps(WholeEdit::MadeBefore);
-        steps.make_undo(undo)?;
+        steps.try_undo(undo.changes())?;
         steps.finish()
     }
 }

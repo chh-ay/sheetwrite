@@ -2,12 +2,49 @@ use sheetwrite_document::{ContentId, ImageFormat, Images, Loss, Picture, Problem
 
 use super::{SVG_EXTENSION, SVG_NAMESPACE};
 use crate::drawings::frame::{Frame, FrameContent, FramePart, Given, Naming, NewFrame, Place};
+use crate::xml::tag::StartTag;
 use crate::xml::writer::Element;
 
 const NO_PNG: Loss<'static> = (
     ProblemCode::DrawingNotSaved,
     "Excel shows an SVG or WebP picture only with a PNG beside it. One without it wasn't saved.",
 );
+
+/// What this picture says too, or what changes nothing about it: Excel's own marks, an outline
+/// without a color, and the choice around a frame.
+const SAID: [&[u8]; 31] = [
+    b"AlternateContent",
+    b"Choice",
+    b"Fallback",
+    b"pic",
+    b"nvPicPr",
+    b"cNvPr",
+    b"cNvPicPr",
+    b"picLocks",
+    b"decorative",
+    b"creationId",
+    b"blipFill",
+    b"blip",
+    b"svgBlip",
+    b"useLocalDpi",
+    b"srcRect",
+    b"stretch",
+    b"fillRect",
+    b"spPr",
+    b"xfrm",
+    b"off",
+    b"ext",
+    b"extLst",
+    b"avLst",
+    b"noFill",
+    b"ln",
+    b"prstDash",
+    b"round",
+    b"bevel",
+    b"miter",
+    b"headEnd",
+    b"tailEnd",
+];
 
 /// A picture with what Excel shows of its image.
 pub(crate) struct PictureFrame<'a> {
@@ -49,7 +86,10 @@ impl Frame for PictureFrame<'_> {
     fn content(&self) -> FrameContent<'_> {
         match self.picture.unchanged_frame() {
             Some(original) => FrameContent::Sealed(&original.piece),
-            None => FrameContent::New(self),
+            None => FrameContent::New {
+                frame: self,
+                original: self.picture.original.as_ref().map(|own| &own.frame.piece),
+            },
         }
     }
 }
@@ -76,6 +116,15 @@ impl NewFrame for PictureFrame<'_> {
             .child("xdr:spPr")
             .content()
             .fixed("<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>");
+    }
+
+    fn says(&self, tag: StartTag<'_>) -> bool {
+        match tag.local_name() {
+            b"prstGeom" => tag
+                .attribute(b"prst")
+                .is_some_and(|shape| shape.bytes() == b"rect"),
+            name => SAID.contains(&name),
+        }
     }
 }
 

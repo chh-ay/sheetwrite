@@ -113,6 +113,10 @@ record! {
 impl FollowsCells for KeptFrame {
     const PLACE_FIELDS: &'static [&'static str] = &["anchor"];
 
+    fn anchor(&self) -> Option<&Anchor> {
+        Some(&self.anchor)
+    }
+
     fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self> {
         self.frame
             .missing_sheet(tabs)

@@ -31,13 +31,14 @@ use crate::limits::Limits;
 use crate::linked_workbooks::LinkedWorkbook;
 use crate::package::relationships::{Relationship, Target};
 use crate::package::{NewPart, PackageWriter};
-use crate::spreadsheet::{spreadsheet_part, OFFICE_RELATIONSHIPS};
+use crate::spreadsheet::spreadsheet_part;
 use crate::subjects::{FORMATS, LINKED_WORKBOOKS, SHARED_STRINGS, WORKSHEETS};
 use crate::tables::Table;
 use crate::workbook::Visibility;
 use sheetwrite_document::{Contents as SealedContents, FileProblems, Images, Problem};
 
 use crate::xml::writer::Element;
+use crate::xml::OFFICE_RELATIONSHIPS;
 use crate::zip::writer::DeflatedBytes;
 
 const SPREADSHEET_TYPES: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml";

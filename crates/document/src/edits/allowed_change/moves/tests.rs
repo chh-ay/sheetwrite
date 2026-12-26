@@ -4,13 +4,14 @@ use sheetwrite_base::{
 };
 
 use crate::address::A1Reference;
+use crate::block_area::cells_of;
 use crate::document::tests::Random;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::Permissions;
 use crate::edits::plan::tests::model::{
     area, position, Model, COLUMN_COUNT, READS_BY_ROW, ROW_COUNT,
 };
-use crate::edits::target::{cells_of, sheet_of, Target};
+use crate::edits::target::{sheet_of, Target};
 use crate::formula::a1_text::A1Text;
 use crate::from_json;
 use crate::ids::{ObjectScope, SheetId};

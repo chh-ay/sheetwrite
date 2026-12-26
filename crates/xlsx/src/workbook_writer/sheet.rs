@@ -14,7 +14,7 @@ use super::tables::{NewTable, TableRow};
 use super::{
     content_type, relate_all, relationship, Contents, NewWorkbook, WorkbookWriter, BUFFER_BYTES,
 };
-use crate::drawings::DrawnObjects;
+use crate::drawn_objects::DrawnObjects;
 use crate::error::{Error, Result, SheetFault};
 use crate::formats::NewFormats;
 use crate::package::relationships::Target;

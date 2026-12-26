@@ -57,6 +57,10 @@ impl Picture {
 impl FollowsCells for Picture {
     const PLACE_FIELDS: &'static [&'static str] = &["anchor"];
 
+    fn anchor(&self) -> Option<&Anchor> {
+        Some(&self.anchor)
+    }
+
     fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self> {
         match &self.original {
             Some(original) if original.names_missing_sheet(tabs) => {

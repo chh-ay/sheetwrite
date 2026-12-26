@@ -9,11 +9,9 @@ use crate::number::{parse_flag, parse_index};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 use crate::xml::writer::OpenTag;
+use crate::xml::OFFICE_RELATIONSHIPS;
 
 pub(crate) const MAIN_NAMESPACE: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-
-pub(crate) const OFFICE_RELATIONSHIPS: &str =
-    "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 /// The second is that of files saved as "Strict Open XML".
 const NAMESPACES: [&str; 2] = [

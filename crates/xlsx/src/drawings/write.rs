@@ -13,9 +13,10 @@ use crate::file_words::FileWord as _;
 use crate::package::relationships::{Relationship, Target};
 use crate::package::sealed::{shared_target, Written};
 use crate::package::{PackageWriter, PartName};
-use crate::spreadsheet::OFFICE_RELATIONSHIPS;
 use crate::xml::kept_element::{CheckedXml, IdInXml, KeptElement};
+use crate::xml::reader::{Token, XmlReader};
 use crate::xml::writer::{Element, OpenTag};
+use crate::xml::OFFICE_RELATIONSHIPS;
 
 const CONTENT_TYPE: &str = "application/vnd.openxmlformats-officedocument.drawing+xml";
 const IMAGE_STEM: &str = "xl/media/image";
@@ -28,6 +29,11 @@ const CONTROL: Loss<'static> = (
     ProblemCode::DrawingNotSaved,
     "A form control or an embedded object, such as a button, a check box or a list box, can't be \
      saved yet. Only a hidden shape of it stays in the file.",
+);
+const ORIGINAL: Loss<'static> = (
+    ProblemCode::OriginalNotKept,
+    "An object from the file was changed here, so what only Excel knows of it, such as its border, \
+     a link or a macro, can't be saved.",
 );
 const CONNECTOR_END: Loss<'static> = (
     ProblemCode::ConnectorEnd,
@@ -129,6 +135,7 @@ impl<'a> NewDrawing<'a> {
         let mut placed: Vec<_> = own.map(|frame| (frame.place(), frame.content())).collect();
         // A later frame lies above an earlier one.
         placed.sort_by(|(one, _), (other, _)| (one.layer, &one.id).cmp(&(other.layer, &other.id)));
+        report_originals(&placed, name.as_str(), contents, problems)?;
         let frames = settle(placed, name.as_str(), contents, problems)?;
 
         let mut relationships = Vec::new();
@@ -146,6 +153,49 @@ impl<'a> NewDrawing<'a> {
         }
         part.write(drawing_xml(&frames).as_bytes())?;
         part.finish()
+    }
+}
+
+/// Reports each object that is written anew and says less than its original did.
+fn report_originals(
+    frames: &[(Place, FrameContent<'_>)],
+    part_name: &str,
+    contents: &Contents,
+    problems: &mut FileProblems,
+) -> Result<()> {
+    for (place, content) in frames {
+        let FrameContent::New {
+            frame,
+            original: Some(piece),
+        } = content
+        else {
+            continue;
+        };
+
+        let bytes = contents
+            .get(piece.content)
+            .ok_or(PackageFault::MissingPart)?;
+        if says_more(XmlReader::new(bytes, part_name), *frame)? {
+            problems.report(ORIGINAL, place.anchor.first_cell());
+        }
+    }
+    Ok(())
+}
+
+fn says_more(mut original: XmlReader<&[u8]>, frame: &dyn NewFrame) -> Result<bool> {
+    loop {
+        match original.next_token()? {
+            Token::Start(tag) => {
+                let runs_macro = tag
+                    .attribute(b"macro")
+                    .is_some_and(|name| !name.bytes().is_empty());
+                if runs_macro || !frame.says(tag) {
+                    return Ok(true);
+                }
+            }
+            Token::End | Token::Text(_) => {}
+            Token::Finish => return Ok(false),
+        }
     }
 }
 
@@ -218,7 +268,7 @@ fn settle<'a>(
                         new_links,
                     }
                 }
-                FrameContent::New(frame) => {
+                FrameContent::New { frame, .. } => {
                     let parts = frame.parts();
                     let given = Given {
                         number: numbers.next(),
@@ -464,12 +514,14 @@ fn open_anchor<'e>(drawing: &'e mut Element<'_>, anchor: &Anchor) -> Element<'e>
             write_corner(&mut element, "xdr:to", span.to());
             element
         }
+
         Anchor::Cell(at_cell) => {
             let mut element = drawing.child("xdr:oneCellAnchor").content();
             write_corner(&mut element, "xdr:from", &at_cell.corner);
             write_size(&mut element, &at_cell.size);
             element
         }
+
         Anchor::Fixed(fixed) => {
             let mut element = drawing.child("xdr:absoluteAnchor").content();
             element

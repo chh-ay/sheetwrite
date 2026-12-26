@@ -7,7 +7,9 @@ use sheetwrite_document::{
     AltText, Anchor, ContentId, ImageFormat, Layer, ObjectId, SealedPiece, ShortText,
 };
 
+use crate::xml::tag::StartTag;
 use crate::xml::writer::Element;
+
 /// The extension that marks an object as decorative for screen readers.
 const DECORATIVE_EXTENSION: &str = "{C183D7F6-B498-43B3-948B-1728B52AA6E4}";
 const DECORATIVE_NAMESPACE: &str = "http://schemas.microsoft.com/office/drawing/2017/decorative";
@@ -30,7 +32,11 @@ pub(crate) trait Frame {
 pub(crate) enum FrameContent<'a> {
     /// As the file had it.
     Sealed(&'a SealedPiece),
-    New(&'a dyn NewFrame),
+    New {
+        frame: &'a dyn NewFrame,
+        /// What the file had, if the object came from one and says something else by now.
+        original: Option<&'a SealedPiece>,
+    },
 }
 
 pub(crate) trait NewFrame {
@@ -40,6 +46,10 @@ pub(crate) trait NewFrame {
     /// Writes one element, the frame's own, or `mc:AlternateContent` around it. The prefixes
     /// `xdr`, `a` and `r` are known there.
     fn write(&self, inside: &mut Element<'_>, given: &Given);
+
+    /// Whether the new frame says what this tag of the original does, or the tag says nothing.
+    /// The user hears about any other one.
+    fn says(&self, tag: StartTag<'_>) -> bool;
 }
 
 #[expect(dead_code, reason = "charts are the first with parts of their own")]
