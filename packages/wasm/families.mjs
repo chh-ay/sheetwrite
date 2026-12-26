@@ -55,7 +55,7 @@ function mask_of(names) {
 }
 
 /**
- * @param {{ compile(name: string): Promise<WebAssembly.Module>, compileSync?(name: string): WebAssembly.Module }} source
+ * @param {{ compile(name: string, isRetry: boolean): Promise<WebAssembly.Module>, compileSync?(name: string): WebAssembly.Module }} source
  */
 export function createFamilyLoader(source) {
   /** @type {Map<string, WebAssembly.Module>} */
@@ -76,6 +76,8 @@ export function createFamilyLoader(source) {
   const awaited = new Set();
   /** The awaited families whose last load failed, with its error. @type {Map<string, unknown>} */
   const failed = new Map();
+  /** Why the last try of each family that isn't there failed, whoever asked for it. @type {Map<string, unknown>} */
+  const errors = new Map();
   /** How many of {@link RETRY_PAUSES_MS} this outage used. */
   let tries = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -99,27 +101,33 @@ export function createFamilyLoader(source) {
     const size = DEEP_FAMILIES.has(name) ? DEEP_STACK_BYTES : STACK_BYTES;
     const bottom = instance.exports.__wbindgen_malloc(size, STACK_ALIGN) >>> 0;
     const top = bottom + size;
-    const family = new WebAssembly.Instance(module, {
-      primary: instance.exports,
-      env: { stack_top: top },
-    });
+    let family;
+    try {
+      family = new WebAssembly.Instance(module, {
+        primary: instance.exports,
+        env: { stack_top: top },
+      });
+    } catch (error) {
+      instance.exports.__wbindgen_free(bottom, size, STACK_ALIGN);
+      if (!(error instanceof WebAssembly.LinkError)) throw error;
+
+      throw new Error(
+        `Sheetwrite: ${FAMILY_URLS[name]()} is from another build than the engine. Serve all files of @sheetwrite/wasm from one version; a cache may still hold an old one.`,
+        { cause: error },
+      );
+    }
     family.exports.__set_stack_limits(top, bottom);
     instance.exports.setFamilyStack(FAMILY_BITS[name], bottom, top);
   }
 
-  /** @param {Iterable<string>} names */
-  function install_everywhere(names) {
-    const mask = resident_mask();
+  function live_instances() {
+    const live = [];
     for (const reference of instances) {
       const instance = reference.deref();
-      if (instance === undefined) {
-        instances.delete(reference);
-        continue;
-      }
-      for (const name of names)
-        install(instance, name, /** @type {WebAssembly.Module} */ (compiled.get(name)));
-      instance.exports.setResidentFamilies(mask);
+      if (instance === undefined) instances.delete(reference);
+      else live.push(instance);
     }
+    return live;
   }
 
   /** The factory's hook: an engine instance whose exports are ready. @param {WebAssembly.Instance} instance */
@@ -134,32 +142,53 @@ export function createFamilyLoader(source) {
    * the others are: one that is slow or fails holds back none that need it not.
    */
   function install_fetched() {
-    const arrived = [...fetched.keys()].filter((name) =>
+    const ready = [...fetched.keys()].filter((name) =>
       with_requirements([name]).every((needed) => fetched.has(needed) || compiled.has(needed)),
     );
-    if (arrived.length === 0) return;
+    const live = live_instances();
+    const arrived = [];
+    // What a family requires goes first: without it, the family waits on.
+    for (const name of new Set(ready.flatMap((each) => with_requirements([each]).reverse()))) {
+      const module = fetched.get(name);
+      if (
+        module === undefined ||
+        with_requirements([name]).some((needed) => needed !== name && !compiled.has(needed))
+      )
+        continue;
 
-    for (const name of arrived) {
-      compiled.set(name, /** @type {WebAssembly.Module} */ (fetched.get(name)));
       fetched.delete(name);
+      try {
+        for (const instance of live) install(instance, name, module);
+      } catch (error) {
+        note_failure(name, error);
+        continue;
+      }
+      compiled.set(name, module);
       awaited.delete(name);
       failed.delete(name);
+      errors.delete(name);
+      arrived.push(name);
     }
-    if (failed.size === 0) end_outage();
+    if (arrived.length === 0) return;
 
-    install_everywhere(arrived);
+    if (failed.size === 0) end_outage();
+    for (const instance of live) instance.exports.setResidentFamilies(resident_mask());
     announce(mask_of(arrived));
     // The formulas that recalculated may already wait for another family.
     if (awaited.size === 0) tell_awaiting(false);
   }
 
-  /** Fetches, compiles and installs `name` once, however many calls ask for it. @param {string} name */
+  /**
+   * Fetches, compiles and installs `name` once, however many calls ask for it. What fails is
+   * noted in {@link errors}.
+   * @param {string} name
+   */
   function fetch_family(name) {
     if (fetched.has(name)) return Promise.resolve();
 
     let arriving = in_flight.get(name);
     if (arriving === undefined) {
-      arriving = source.compile(name).then(
+      arriving = source.compile(name, errors.has(name)).then(
         (module) => {
           in_flight.delete(name);
           if (compiled.has(name)) return;
@@ -168,8 +197,7 @@ export function createFamilyLoader(source) {
         },
         (error) => {
           in_flight.delete(name);
-          if (awaited.has(name) && !compiled.has(name)) note_failure(name, error);
-          throw error;
+          if (!compiled.has(name)) note_failure(name, error);
         },
       );
       in_flight.set(name, arriving);
@@ -184,15 +212,22 @@ export function createFamilyLoader(source) {
    */
   async function load(names) {
     const wanted = with_requirements(names).filter((name) => !compiled.has(name));
-    const results = await Promise.allSettled(wanted.map(fetch_family));
-
-    const failure = results.find((result) => result.status === "rejected");
-    if (failure !== undefined) throw failure.reason;
+    await Promise.all(wanted.map(fetch_family));
+    throw_failure(wanted);
     return mask_of(wanted);
   }
 
-  /** Keeps `name` for the next try. @param {string} name @param {unknown} error */
+  /** @param {readonly string[]} names */
+  function throw_failure(names) {
+    const missing = names.find((name) => errors.has(name));
+    if (missing !== undefined) throw errors.get(missing);
+  }
+
+  /** Keeps `name` for the next try, when cells or a feature wait for it. @param {string} name @param {unknown} error */
   function note_failure(name, error) {
+    errors.set(name, error);
+    if (!awaited.has(name)) return;
+
     if (failed.size === 0) globalThis.addEventListener?.("online", try_again_online);
     failed.set(name, error);
     if (retry_timer !== undefined) return;
@@ -243,6 +278,7 @@ export function createFamilyLoader(source) {
     const arrived = with_requirements(names).filter((name) => !compiled.has(name));
     for (const name of arrived) fetched.set(name, source.compileSync(name));
     install_fetched();
+    throw_failure(arrived);
   }
 
   /**

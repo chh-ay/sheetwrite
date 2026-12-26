@@ -3,8 +3,36 @@ import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
 import { createFamilyLoader } from "../families.mjs";
 
 const NORM_DIST_AT_ONE = 0.841344746068543;
-/** An empty module: these loaders have no engine to install it in. */
-const MODULE = new WebAssembly.Module(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
+const WASM_HEADER = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0];
+const text = (value: string) => [value.length, ...new TextEncoder().encode(value)];
+/** Exports what the loader calls: `__set_stack_limits(i32, i32)`. */
+const FITTING = new WebAssembly.Module(
+  new Uint8Array([
+    ...WASM_HEADER,
+    ...[1, 6, 1, 0x60, 2, 0x7f, 0x7f, 0],
+    ...[3, 2, 1, 0],
+    ...[7, 22, 1, ...text("__set_stack_limits"), 0, 0],
+    ...[10, 4, 1, 2, 0, 0x0b],
+  ]),
+);
+/** Imports a function that this engine doesn't have, as a file of another build does. */
+const FOREIGN = new WebAssembly.Module(
+  new Uint8Array([
+    ...WASM_HEADER,
+    ...[1, 4, 1, 0x60, 0, 0],
+    ...[2, 13, 1, ...text("primary"), ...text("x"), 0, 0],
+  ]),
+);
+/** What the loader uses of an engine. */
+const ENGINE = {
+  exports: {
+    __wbindgen_malloc: () => 0,
+    __wbindgen_free: () => {},
+    setFamilyStack: () => {},
+    setResidentFamilies: () => {},
+    takePendingFamilies: () => 0,
+  },
+};
 
 it("loads a family a formula asks for and recalculates the formula", async () => {
   // A fresh process: the loader reads the preload choice once, when the package loads.
@@ -40,9 +68,13 @@ describe("a family that does not load", () => {
     jest.useRealTimers();
   });
 
-  /** A loader whose families in `unreachable` fail; `asked` counts the requests of each. */
+  /**
+   * A loader whose families in `unreachable` fail, and those in `foreign` are from another build;
+   * `asked` counts the requests of each.
+   */
   function loader_without(...names: string[]) {
     const unreachable = new Set(names);
+    const foreign = new Set<string>();
     const asked: Record<string, number> = {};
     const reports: string[][] = [];
     const loader = createFamilyLoader({
@@ -50,9 +82,10 @@ describe("a family that does not load", () => {
         asked[name] = (asked[name] ?? 0) + 1;
         return unreachable.has(name)
           ? Promise.reject(new Error(`no ${name}`))
-          : Promise.resolve(MODULE);
+          : Promise.resolve(foreign.has(name) ? FOREIGN : FITTING);
       },
     });
+    loader.attach(ENGINE);
     loader.onFailure((failed) => reports.push(failed));
 
     /** Asks as a painted frame does, or with `retry` as a change by the user does. */
@@ -66,7 +99,7 @@ describe("a family that does not load", () => {
         for (let turn = 0; turn < 10; turn++) await Promise.resolve();
       }
     };
-    return { loader, unreachable, asked, reports, ask, pass };
+    return { loader, unreachable, foreign, asked, reports, ask, pass };
   }
 
   it("holds back no other family", async () => {
@@ -88,6 +121,22 @@ describe("a family that does not load", () => {
     await loader.load(["array"]);
     expect([loader.isResident("array"), loader.isResident("lambda")]).toEqual([true, true]);
     expect(asked).toEqual({ array: 1, lambda: 2 });
+  });
+
+  it("counts as missing while the server has a file of another build", async () => {
+    const { loader, foreign, asked, reports, ask, pass } = loader_without();
+    foreign.add("lambda");
+    await expect(loader.load(["lambda"])).rejects.toThrow("lambda.wasm is from another build");
+
+    await ask(["array"]);
+    await pass(20_000);
+    expect(reports).toEqual([["lambda"]]);
+    expect([loader.isResident("array"), loader.isResident("lambda")]).toEqual([false, false]);
+
+    foreign.clear();
+    await ask([], true);
+    expect([loader.isResident("array"), loader.isResident("lambda")]).toEqual([true, true]);
+    expect(asked).toEqual({ array: 1, lambda: 7 });
   });
 
   it("is tried four more times and reported once, however many frames ask for it", async () => {
