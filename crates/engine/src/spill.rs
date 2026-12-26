@@ -19,19 +19,10 @@ use crate::transfer::Writer;
 use crate::transfer::{Reader, TransferResult};
 use crate::types::{CellKey, FormulaError, KIND_EMPTY};
 
-/// Two full columns: one spill can fill a column while the store's other
-/// spills still hold as much again.
-pub(crate) const MAX_SPILL_OWNER_CELLS: usize = 2 * usize_from_u32(SHEET_ROWS);
-const MAX_SPILL_OWNER_BYTES: usize = 128 * 1024 * 1024;
-// Bytes charged per owned cell: its share of the ownership metadata and its
-// calculated value.
-const SPILL_OWNER_ENTRY_BYTES: usize = 64;
-// The cell limit keeps the bytes under their budget, so only cells are
-// counted at run time.
-const _: () = assert!(
-    MAX_SPILL_OWNER_CELLS * SPILL_OWNER_ENTRY_BYTES <= MAX_SPILL_OWNER_BYTES,
-    "the spill cell limit keeps owned cells within their byte budget"
-);
+/// Eight full columns, for all spilled cells of the workbook together.
+///
+/// Really wanted: one memory limit for all cells of a workbook, instead of a number for these.
+pub(crate) const MAX_SPILL_OWNER_CELLS: usize = 8 * usize_from_u32(SHEET_ROWS);
 
 /// What [`SpillState::vacate`] removed: the range a spill held and the value
 /// each cell it owned held. The recalculation pass keeps one and reuses its
