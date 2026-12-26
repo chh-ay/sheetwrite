@@ -94,15 +94,7 @@ async function write_hook(
       tell();
       const queried =
         power_query?.withPowerQuery(preserved, validated, context, undefined) ?? preserved;
-      return data_model.slopPivotsOverKeptModel(
-        queried,
-        kept,
-        validated,
-        content,
-        context,
-        stored,
-        excel,
-      );
+      return data_model.slopPivotsOverKeptModel(queried, kept, validated, content, context, excel);
     }
 
     // A kept model that this save can't write back, such as one over its size limit, is written anew.

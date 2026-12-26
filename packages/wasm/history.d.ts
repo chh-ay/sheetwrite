@@ -1,4 +1,5 @@
 export { DiffKernel } from "./pkg-history/sheetwrite_history.js";
+export type { PageCells } from "./pkg-history/sheetwrite_history.js";
 
 /**
  * Instantiate the history-only diff kernel once. It is a separate WASM module

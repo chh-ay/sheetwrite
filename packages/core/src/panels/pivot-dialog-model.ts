@@ -7,12 +7,13 @@ import {
   PIVOT_GROUP_FIELD_BASE,
   pivotValueCaption,
 } from "../pivot-calculations.js";
-import type { CellScalar } from "../types/cell.js";
+import { choiceOf, everyItem } from "../pivot-item-choice.js";
 import type { Range, SheetId } from "../types/coordinates.js";
 import type {
   PivotAggregation,
   PivotDefinition,
   PivotFieldSettings,
+  PivotFilter,
   PivotLayout,
   PivotResultView,
   PivotShowValues,
@@ -300,14 +301,11 @@ export function clearedPivot(pivot: PivotDefinition): PivotDefinition {
  * Analyze › Clear › Clear Filters: the filters of the row and column fields
  * go, and each field in the Filters area stays there showing (All).
  */
-export function withoutFilters(
-  pivot: PivotDefinition,
-  distinctValues: (field: number) => CellScalar[],
-): PivotDefinition {
+export function withoutFilters(pivot: PivotDefinition): PivotDefinition {
   const axis = new Set([...pivot.rows, ...pivot.columns]);
   const filters = (pivot.filters ?? [])
     .filter((filter) => !axis.has(filter.field))
-    .map((filter) => ({ field: filter.field, values: distinctValues(filter.field) }));
+    .map((filter): PivotFilter => ({ field: filter.field, ...everyItem(choiceOf(filter)) }));
   const { filters: _filters, ...rest } = pivot;
   return filters.length === 0 ? rest : { ...rest, filters };
 }

@@ -4,12 +4,15 @@
 use super::lost_formulas::{CellBefore, LostFormulas, LostSources};
 use super::objects::ObjectMove;
 use super::*;
-use crate::calc::{inserted_or_removed, AxisEdit};
-use crate::convert::usize_from_u32;
+use crate::calc::{inserted_or_removed, is_external_sheet, AxisEdit};
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::place::FormulaOriginGuard;
 use crate::tables::TableEdit;
 use sheetwrite_base::{Axis, LineMove, LineShift, Lines, Shift};
-use sheetwrite_document::MadeBy;
+use sheetwrite_document::{MadeBy, NoRoom};
+
+/// Rows and columns.
+type Size = (usize, usize);
 
 impl CellStore {
     pub fn add_rows(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {
@@ -237,6 +240,62 @@ impl CellStore {
         true
     }
 
+    /// Makes the sheet large enough for the cell in `row` and `column`, by empty lines at
+    /// its end. This is no edit: every cell and reference stays, and there is nothing to
+    /// undo or to send. On error nothing changes.
+    pub(crate) fn grow_to_hold(
+        &mut self,
+        sheet: SheetHandle,
+        (row, column): (usize, usize),
+    ) -> Result<(), NoRoom> {
+        let cells = &self.sheets[sheet].cells;
+        if cells.contains_cell(row, column) {
+            return Ok(());
+        }
+
+        let (rows, columns) = self.size_to_hold(sheet, (row, column))?;
+        let cells_max = self.dense_cells_left(Some(sheet));
+        let fits_dense = rows.saturating_mul(columns) <= cells_max;
+        let cells = &mut self.sheets[sheet].cells;
+        let made_pages = if cells.is_paged() || fits_dense {
+            Ok(())
+        } else {
+            cells.convert_to_local_paged()
+        };
+        made_pages
+            .and_then(|()| cells.grow(rows, columns, cells_max))
+            .map_err(|_no_memory| NoRoom::Memory)?;
+
+        // Formulas read cells past the end as empty, so they stay as they are. Only in a
+        // linked workbook such a cell was unknown.
+        if is_external_sheet(&self.tabs.names()[sheet]) {
+            self.sheets[sheet].formulas.mark_dirty_rect(DirtyRect {
+                row_start: 0,
+                col_start: 0,
+                row_end: u32_from_usize(rows - 1),
+                col_end: u32_from_usize(columns - 1),
+            });
+        }
+        Ok(())
+    }
+
+    /// The rows and columns that the sheet has once it holds this cell, too.
+    pub(crate) fn size_to_hold(
+        &self,
+        sheet: SheetHandle,
+        (row, column): (usize, usize),
+    ) -> Result<Size, NoRoom> {
+        let cells = &self.sheets[sheet].cells;
+        let (rows, columns) = (
+            cells.row_count().max(row + 1),
+            cells.n_cols().max(column + 1),
+        );
+
+        sheets::check_sheet_size(rows, columns)
+            .map(|()| (rows, columns))
+            .map_err(|_too_large| NoRoom::FarCell)
+    }
+
     fn resize_sheet(&mut self, sheet: SheetHandle, axis: Axis, length: usize) -> bool {
         let Some(old_length) = self.sheet_length(sheet, axis) else {
             return false;
@@ -244,12 +303,16 @@ impl CellStore {
         if length == old_length {
             return true;
         }
+        if length > old_length {
+            let last = match axis {
+                Axis::Row => (length - 1, 0),
+                Axis::Column => (0, length - 1),
+            };
+            return self.grow_to_hold(sheet, last).is_ok();
+        }
 
-        let inserted = length > old_length;
-        let (Ok(first), Ok(count)) = (
-            u32::try_from(length.min(old_length)),
-            u32::try_from(length.abs_diff(old_length)),
-        ) else {
+        let (Ok(first), Ok(count)) = (u32::try_from(length), u32::try_from(old_length - length))
+        else {
             return false;
         };
         let Some(lines) = Lines::new(axis, first, count) else {
@@ -261,13 +324,13 @@ impl CellStore {
             Axis::Row => (length, data.cells.n_cols()),
             Axis::Column => (data.cells.row_count(), length),
         };
-        if !inserted && data.holds_cells_in(lines) {
+        if data.holds_cells_in(lines) {
             return false;
         }
 
         let resize = |store: &mut Self| {
             let resized = store.begin_structural_edit(sheet, rows, columns)
-                && store.sheets[sheet].shift_cells(lines, inserted).is_ok();
+                && store.sheets[sheet].shift_cells(lines, false).is_ok();
             for data in &mut store.sheets {
                 data.formulas.mark_all_dirty();
             }
@@ -275,10 +338,6 @@ impl CellStore {
 
             resized
         };
-        if inserted {
-            return resize(self);
-        }
-
         let removed = LineShift::Remove(lines);
         let moved_cells = ObjectMove::Shift(Shift::Lines(removed));
         // No object refuses to lose the last lines, whoever asks.

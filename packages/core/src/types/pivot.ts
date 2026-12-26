@@ -143,13 +143,24 @@ export interface PivotCalculatedField {
   formula: string;
 }
 
-/** Keep-list filter: only source rows whose `field` value is in `values` contribute. */
-export interface PivotFilter {
+/**
+ * Some items of a field: `only` the listed ones, or `allBut` them. `allBut`
+ * also takes items that come later, as Excel's "Include new items in manual
+ * filter" does; `only` leaves them out.
+ */
+export type PivotItemChoice =
+  /** At least one item. */
+  { only: CellScalar[]; allBut?: never } | { allBut: CellScalar[]; only?: never };
+
+/**
+ * The item filter of one source field: source rows with an item that isn't
+ * chosen don't count. Without `only` or `allBut` it is Excel's "(All)": the
+ * field stands in the Filters area and every row counts, whatever comes later.
+ */
+export type PivotFilter = {
   /** Zero-based index of the source field to filter on. */
   field: number;
-  /** The values to keep; source rows with any other value are left out. */
-  values: CellScalar[];
-}
+} & (PivotItemChoice | { only?: never; allBut?: never });
 
 /**
  * Excel's Date Filters › Between, which a timeline sets: only source rows

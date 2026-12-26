@@ -187,7 +187,12 @@ import { validateSheetName } from "./sheet-name.js";
 import type { SheetTabs } from "./sheet-tabs.js";
 import { ShownMerges } from "./shown-merges.js";
 import { mountSidePanel, PanelWidth } from "./side-panel.js";
-import { slicerSelectionOps, workbookSlicers } from "./slicers.js";
+import {
+  selectionProblem,
+  type SlicerChoice,
+  slicerSelectionOps,
+  workbookSlicers,
+} from "./slicers.js";
 import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
@@ -5548,14 +5553,13 @@ export class GridImpl implements Grid {
     return this.document.commit([{ op: "removeSlicer", sheet: owner, id }], "api");
   }
 
-  setSlicerSelection(
-    id: string,
-    selection: readonly CellScalar[] | { start: number; end: number } | null,
-  ): ApplyTransactionResult {
+  setSlicerSelection(id: string, selection: SlicerChoice | null): ApplyTransactionResult {
     const sheets = this.store.getWorkbook().sheets;
     const slicer = workbookSlicers(sheets).find((entry) => entry.slicer.id === id)?.slicer;
-    const ops = slicer ? slicerSelectionOps(sheets, slicer, selection ?? undefined) : [];
-    return this.document.commit(ops, "api");
+    if (!slicer) return this.document.commit([], "api");
+    const problem = selection === null ? undefined : selectionProblem(slicer.kind, selection);
+    if (problem) return this.refuse(problem);
+    return this.document.commit(slicerSelectionOps(sheets, slicer, selection ?? undefined), "api");
   }
 
   selectChart(id: string | null, sheet: SheetId = this.active_sheet): void {
@@ -6476,18 +6480,20 @@ export class GridImpl implements Grid {
     if (plan.kind === "unchanged") {
       return { status: "noop", epoch: this.store_epoch, reason: "empty" };
     }
-    if (plan.kind === "refused") {
-      const issue: MutationIssue = {
-        kind: "invalid-operation",
-        severity: "error",
-        operationIndex: 0,
-        message: plan.message,
-      };
-      for (const fn of this.listeners["mutation-rejected"]) fn({ issues: [issue] });
-      return { status: "rejected", epoch: this.store_epoch, issues: [issue] };
-    }
+    if (plan.kind === "refused") return this.refuse(plan.message);
 
     return this.document.commit(plan.operations, "sort");
+  }
+
+  private refuse(message: string): ApplyTransactionResult {
+    const issue: MutationIssue = {
+      kind: "invalid-operation",
+      severity: "error",
+      operationIndex: 0,
+      message,
+    };
+    for (const fn of this.listeners["mutation-rejected"]) fn({ issues: [issue] });
+    return { status: "rejected", epoch: this.store_epoch, issues: [issue] };
   }
 
   /**

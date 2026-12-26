@@ -19,7 +19,7 @@ import type {
 } from "../types/dashboard.js";
 import type { DataModel, TableRelationship } from "../types/data-model.js";
 import type { Sheet } from "../types/document.js";
-import type { PivotDefinition, PivotFilter } from "../types/pivot.js";
+import type { PivotDefinition } from "../types/pivot.js";
 import type { WorkbookTable } from "../types/table.js";
 
 /** Slicer selections that hold only in one view, by item ID; null keeps every value. */
@@ -35,16 +35,13 @@ export function slicerSelection(
   return override ?? item.selected;
 }
 
-/** `filters` with `values` kept on `field`: both keep-lists when the field has one. */
+/** Beside the filter that the pivot has on `field`: the engine keeps the rows that pass both. */
 function with_filter(
-  filters: readonly PivotFilter[],
+  pivot: PivotDefinition,
   field: number,
   values: readonly CellScalar[],
-): PivotFilter[] {
-  const current = filters.find((filter) => filter.field === field);
-  if (current === undefined) return [...filters, { field, values: [...values] }];
-  const kept = current.values.filter((value) => values.includes(value));
-  return filters.map((filter) => (filter === current ? { field, values: kept } : filter));
+): PivotDefinition {
+  return { ...pivot, filters: [...(pivot.filters ?? []), { field, only: [...values] }] };
 }
 
 /** `pivot` with one slicer's keep-list, or `pivot` when the slicer's table is out of its reach. */
@@ -65,16 +62,13 @@ function sliced(
       .find((candidate) => candidate.id === base)
       ?.columns.findIndex((candidate) => candidate.id === column);
     if (field === undefined || field < 0) return pivot;
-    return { ...pivot, filters: with_filter(pivot.filters ?? [], field, values) };
+    return with_filter(pivot, field, values);
   }
   const reached =
     table === base || relatedTables(base, tables, relationships).some((t) => t.id === table);
   const added = reached ? withModelField(pivot, tables, slicer.field) : null;
   if (added === null) return pivot;
-  return {
-    ...added.pivot,
-    filters: with_filter(added.pivot.filters ?? [], added.field, values),
-  };
+  return with_filter(added.pivot, added.field, values);
 }
 
 /** The slicers of `sheet` in item order, with the values each keeps in this view. */

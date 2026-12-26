@@ -14,9 +14,11 @@ import { HistoryError } from "./codec.js";
 import {
   comparedPieces,
   HISTORY_DIFF_NONE,
-  type HistoryDiffDetail,
+  type HistoryDiffCell,
   type HistoryDiffPage,
   type Piece,
+  type Rect,
+  removedRects,
   type SheetShape,
   type Tracking,
   writtenCells,
@@ -48,14 +50,6 @@ const PAGE_SAFE_OPERATIONS: Readonly<Partial<Record<DocumentOp["op"], true>>> = 
  * it, the sparse rebuild costs about as much as a whole one.
  */
 const MAX_PAGE_SHARE = 0.25;
-
-/** Rectangle of cells, inclusive. */
-interface Rect {
-  r0: number;
-  c0: number;
-  r1: number;
-  c1: number;
-}
 
 /** The cells that a version's log tail writes, by sheet. */
 export type TailWrites = Map<SheetId, Rect[]>;
@@ -349,7 +343,8 @@ function every_page(sheet: CheckpointSheet): Set<string> {
  * of it is compared, through the log's axis maps, with one earlier page of
  * the same content ID and no tail writes either. Every page that a marked
  * page's cells are compared with is marked too, so a compared pair is read on
- * both sides or on neither. A sheet whose columns changed is read whole.
+ * both sides or on neither. The cells of removed rows are read as well, and a
+ * sheet whose columns changed is read whole.
  *
  * Returns `undefined` when the pages to read are more than a quarter of both
  * versions' pages: the whole rebuild is then as cheap.
@@ -400,7 +395,7 @@ export function selectPages(
     const selection = new SheetSelection(
       later_grid,
       earlier_grid,
-      comparedPieces(state, later_shape, earlier_shape),
+      comparedPieces(state, later_shape),
       budget,
     );
 
@@ -410,7 +405,7 @@ export function selectPages(
       }
     }
 
-    for (const rect of earlierWrites.get(id) ?? []) {
+    for (const rect of [...(earlierWrites.get(id) ?? []), ...removedRects(state, earlier_shape)]) {
       for (const position of earlier_grid.overlapping(rect)) {
         selection.markEarlier(position);
       }
@@ -434,16 +429,17 @@ export function selectedPages(
   return (sheet, [row, col]) => pages[sheet]?.has(page_key(row, col)) ?? false;
 }
 
-/** A detail of a page whose cell on one side needs the whole version for its calculated value. */
+/** A cell of a page that needs the whole version for its calculated value. */
 export interface CalculatedDetail {
-  detail: HistoryDiffDetail;
   sheet: SheetId;
   row: number;
   col: number;
+  /** Puts the cell of the whole version into the page. */
+  replace(cell: HistoryDiffCell): void;
 }
 
 /**
- * Details of `page` whose cell on `side` holds a formula or a reference in
+ * Cells of `page` which on `side` hold a formula or a reference in
  * the sparse version: their calculated value can read cells that the sparse
  * version does not hold. A literal's value is the literal itself.
  */
@@ -463,20 +459,38 @@ export function calculatedDetails(
     );
   }
 
-  const { cells } = page;
+  const { cells, removedCells: removed } = page;
   const by_sheet = new Map<SheetId, CalculatedDetail[]>();
-  page.details.forEach((detail, at) => {
-    const sheet = page.sheetIds[cells.sheet[at] ?? 0];
-    const row = (side === "after" ? cells.row : cells.beforeRow)[at] ?? HISTORY_DIFF_NONE;
-    const col = (side === "after" ? cells.col : cells.beforeCol)[at] ?? HISTORY_DIFF_NONE;
+  const add = (
+    sheet_at: number | undefined,
+    row = HISTORY_DIFF_NONE,
+    col = HISTORY_DIFF_NONE,
+    replace: CalculatedDetail["replace"],
+  ): void => {
+    const sheet = page.sheetIds[sheet_at ?? 0];
     if (sheet === undefined || row === HISTORY_DIFF_NONE) {
       return;
     }
 
     const list = by_sheet.get(sheet) ?? [];
-    list.push({ detail, sheet, row, col });
+    list.push({ sheet, row, col, replace });
     by_sheet.set(sheet, list);
+  };
+
+  const rows = side === "after" ? cells.row : cells.beforeRow;
+  const cols = side === "after" ? cells.col : cells.beforeCol;
+  page.details.forEach((detail, at) => {
+    add(cells.sheet[at], rows[at], cols[at], (cell) => {
+      detail[side] = cell;
+    });
   });
+  if (side === "before") {
+    page.removedDetails.forEach((detail, at) => {
+      add(removed.sheet[at], removed.row[at], removed.col[at], (cell) => {
+        detail.before = cell;
+      });
+    });
+  }
 
   const calculated: CalculatedDetail[] = [];
   for (const [sheet, list] of by_sheet) {

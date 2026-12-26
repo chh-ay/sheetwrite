@@ -2853,47 +2853,38 @@ function history_diff_fixture(): TimedFixture {
   }
   before.store.free();
   const writes = history_writes();
-  const no_styles = new Uint32Array();
+  const only_default_style = Uint32Array.of(0);
   let checksum = Number.NaN;
   return {
     store: after.store,
     run: () => {
       const kernel = new DiffKernel(HISTORY_PAGE);
       try {
-        const slot = kernel.addSheet(HISTORY_ROWS, HISTORY_COLS, true);
+        const slot = kernel.addEarlierSheet(HISTORY_ROWS, HISTORY_COLS, true);
         for (const write of writes) {
           kernel.touch(slot, write.row, write.col, write.row, write.col, write.author);
         }
-        kernel.setStyles(no_styles, no_styles);
+        kernel.finishSheet(slot, HISTORY_ROWS, HISTORY_COLS);
+        kernel.setStyles(only_default_style, only_default_style);
         for (const window of windows) {
-          assert(kernel.loadAfter(window.after), "later window loaded");
-          assert(kernel.loadBefore(window.before), "earlier window loaded");
+          kernel.loadAfter(slot, window.row0, 0, window.after);
+          kernel.loadBefore(slot, window.row0, 0, window.before);
           const cells = window.rows * HISTORY_COLS;
-          const next = kernel.compare(
-            slot,
-            true,
-            0,
-            0,
-            window.rows,
-            HISTORY_COLS,
-            window.row0,
-            0,
-            window.row0,
-            0,
-            0,
-          );
+          const next = kernel.compare(slot, window.row0, 0, window.rows, HISTORY_COLS, 0);
           if (next < cells) break;
         }
-        const rows = kernel.pageRows();
-        const cols = kernel.pageCols();
-        const authors = kernel.pageAuthors();
+        const page = kernel.takeChanged();
+        const rows = page.takeRows();
+        const cols = page.takeCols();
+        const authors = page.takeAuthors();
         assert(
-          kernel.pageSheets().length === rows.length &&
-            kernel.pageBeforeRows().length === rows.length &&
-            kernel.pageBeforeCols().length === rows.length &&
-            kernel.pageFlags().length === rows.length,
+          page.takeSheets().length === rows.length &&
+            page.takeBeforeRows().length === rows.length &&
+            page.takeBeforeCols().length === rows.length &&
+            page.takeFlags().length === rows.length,
           "page columns have one entry per change",
         );
+        page.free();
         checksum = 0;
         for (const [index, row] of rows.entries()) {
           checksum += history_change_checksum(row, cols[index] ?? 0, authors[index] ?? 0);

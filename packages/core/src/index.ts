@@ -376,6 +376,7 @@ export type {
   PivotFieldSettings,
   PivotFieldType,
   PivotFilter,
+  PivotItemChoice,
   PivotItemName,
   PivotLabelFilter,
   PivotLabelOp,

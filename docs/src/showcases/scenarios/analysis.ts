@@ -7,7 +7,6 @@ import {
   DIP_REGION,
   PRICE_CHANGE_MONTH,
   STORY_COMPANY,
-  STORY_REGIONS,
   type StoryOrders,
 } from "@docs/showcases/scenarios/orders-story.js";
 import { siteGridTheme } from "@docs/showcases/site-grid-theme.js";
@@ -248,7 +247,7 @@ export function quarterlyMixPivot(orders: StoryOrders): PivotDefinition {
         showValuesAs: { calculation: "percentOfColumnTotal" },
       },
     ],
-    filters: [{ field: REGION_FIELD, values: [...STORY_REGIONS] }],
+    filters: [{ field: REGION_FIELD }],
     layout: "tabular",
   };
 }

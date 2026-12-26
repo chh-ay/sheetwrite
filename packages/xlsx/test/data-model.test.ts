@@ -7,6 +7,7 @@ import {
   initSheetwrite,
   SheetwriteStore,
   type PivotDefinition,
+  type PivotFilter,
   type PowerQueryCodec,
   type SavedQuery,
   type SnapshotCell,
@@ -125,6 +126,45 @@ function authored(
   );
 }
 
+// Excel names (All) in the page field, and one chosen item too (recorded in Excel 16.0.20625).
+it.each([
+  ["(All)", undefined, "North", "[Customers].[Region].[All]"],
+  ["(All) beside a blank", undefined, null, "[Customers].[Region].[All]"],
+  ["a chosen item that is the only one", ["East"], "East", "[Customers].[Region].&amp;[East]"],
+] as const)("keeps a model pivot's report filter at %s", async (_name, only, west, page) => {
+  const filter: PivotFilter = only ? { field: 0, only: [...only] } : { field: 0 };
+  const by_customer: PivotDefinition = {
+    ...by_region,
+    source: {
+      model: {
+        table: "orders",
+        fields: [
+          { table: "customers", column: "region" },
+          { table: "orders", column: "amount" },
+          { table: "orders", column: "customer" },
+        ],
+      },
+    },
+    rows: [2],
+    filters: [filter],
+  };
+  const model = { relationships: [orders_to_customers] };
+  const opened = await fromXlsxWorkbook(
+    withoutSidecar(await toXlsxWorkbook(authored(model, [by_customer]))),
+  );
+  expect(sheetAt(opened).pivots?.[0]?.filters).toMatchObject([only ? { only: [...only] } : {}]);
+
+  for (const { cells } of sheetAt(opened).cells) {
+    for (const cell of cells) {
+      if (cell.value.kind === "literal" && cell.value.value === "West") {
+        cell.value = { kind: "literal", value: west };
+      }
+    }
+  }
+  const saved = partText(await toXlsxWorkbook(opened), "xl/pivotTables/pivotTable1.xml");
+  expect(/<pageField [^>]*name="([^"]*)"/.exec(saved)?.[1]).toBe(page);
+});
+
 it("round-trips relationships, measures and model pivots through Sheetwrite metadata", async () => {
   const measure = { id: "total", name: "Total", table: "orders", formula: "=SUM(Orders[Amount])" };
   const { warnings, onWarning: on_warning } = collectWarnings();
@@ -204,7 +244,7 @@ it("writes a model pivot as Excel's own, laid out from the model and showing its
     },
     anchor: { row: 4, col: 0 },
     values: [{ field: 1, aggregation: "SUM" }, { measure: "total" }],
-    filters: [{ field: 2, values: [1] }],
+    filters: [{ field: 2, only: [1] }],
   };
   const input = authored(
     {
@@ -1610,7 +1650,7 @@ it("keeps Excel's data model when a pivot over it changes, unless it needs more 
     "its fields on the other axis": changed({ rows: [], columns: [0] }),
     "one value less": changed({ values: by_region.values }),
     "a measure that the model has": changed({ values: [{ measure: "rows" }] }),
-    "a filter": changed({ filters: [{ field: 0, values: ["East"] }] }),
+    "a filter": changed({ filters: [{ field: 0, only: ["East"] }] }),
   })) {
     expect({ edit, ...(await after(change)) }).toEqual({ edit, ...stays });
   }
@@ -1659,7 +1699,7 @@ it("keeps a report filter at (All) over numbers that Excel's data model holds as
             ],
           },
         },
-        filters: [{ field: 2, values: ["East", "West"] }],
+        filters: [{ field: 2 }],
       },
     ]),
   );
@@ -1668,7 +1708,7 @@ it("keeps a report filter at (All) over numbers that Excel's data model holds as
       xml.replace(/<c r="E([23])"[^>]*>.*?<\/c>/g, '<c r="E$1"><v>$1</v></c>'),
   });
   const { saved, warnings } = await saved_after(file, (snapshot) => {
-    expect(sheetAt(snapshot).pivots?.[0]?.filters).toEqual([{ field: 1, values: [2, 3] }]);
+    expect(sheetAt(snapshot).pivots?.[0]?.filters).toEqual([{ field: 1 }]);
   });
 
   expect(partText(file, table_part)).toContain("[Region].[All]");

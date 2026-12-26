@@ -251,7 +251,12 @@ export async function readSourceSheets(loaded: LoadedWorkbookPackage, context: X
     }
   }
 
-  let metadata: SheetwriteMetadata = { snapshot: null, formatsFromType: new Set() };
+  let metadata: SheetwriteMetadata = {
+    snapshot: null,
+    formatsFromType: new Set(),
+    pivotsLeftOut: new Set(),
+    savedByOthers: true,
+  };
   let metadata_index = -1;
   for (const [index, sheet] of parsed_sheets.entries()) {
     const parsed = metadataFromSheet(sheet, context);

@@ -5,14 +5,9 @@
  * output as cells, as before, and the export says why.
  */
 
-import type { CellScalar, PivotDefinition, WorkbookSnapshot } from "@sheetwrite/core";
+import type { PivotDefinition, WorkbookSnapshot } from "@sheetwrite/core";
 
-import {
-  heldValues,
-  type ModelAggregation,
-  type ModelImplicitMeasure,
-  type ModelNames,
-} from "./item-data.js";
+import { type ModelAggregation, type ModelImplicitMeasure, type ModelNames } from "./item-data.js";
 import type { ModelPivot, ModelPivotField, ModelPivotValue } from "./model-pivot.js";
 
 /** Definition properties an OLAP model pivot writes; any other one keeps the pivot in metadata. */
@@ -54,12 +49,6 @@ export interface ModelPivotPlan {
   readonly implicitMeasures: readonly ModelImplicitMeasure[];
   /** Each model pivot by ID: resolved, or why it stays in metadata. */
   readonly pivots: ReadonlyMap<string, ModelPivot | string>;
-}
-
-/** Keys compare as the model compares them: text without case. */
-function key_of(value: CellScalar): string {
-  if (value === null) return "blank";
-  return typeof value === "string" ? `s${value.toLowerCase()}` : `${typeof value}${String(value)}`;
 }
 
 /** Resolves one model pivot against the model, collecting the implicit measures it needs. */
@@ -195,14 +184,13 @@ class PivotResolver {
       const column = field && this.model.tables[field.table]?.columns[field.column];
       if (!column) return "a filter names a column outside the data model";
       const on_axis = pivot.rows.includes(filter.field) || pivot.columns.includes(filter.field);
-      const all = new Set(heldValues(column).map(key_of));
-      const keys = new Set(filter.values.map(key_of));
-      if (keys.size === all.size && [...all].every((key) => keys.has(key))) {
+      if (filter.allBut) return "a filter also takes items that come later";
+      if (!filter.only) {
         if (!on_axis) pages.set(filter.field, undefined);
         continue;
       }
       const items: (string | number)[] = [];
-      for (const value of filter.values) {
+      for (const value of filter.only) {
         if (column.type === "date" || (typeof value !== "string" && typeof value !== "number")) {
           return "a filter keeps an item Excel's data model pivot cannot name";
         }

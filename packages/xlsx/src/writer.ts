@@ -1,4 +1,5 @@
 import type {
+  Column,
   PivotDefinition,
   SheetSnapshot,
   SnapshotCell,
@@ -32,7 +33,7 @@ import {
   ExternalLinkExport,
   externalLinkPartXml,
 } from "./external-links.js";
-import { META_MARKER, META_STEM, sheetPrintName } from "./format.js";
+import { META_MARKER, META_STEM, metadataSheetHead, sheetPrintName } from "./format.js";
 import { exportWorkbookFormulas, formulaSpelling } from "./formula.js";
 import type { ModelPivotParts } from "./model/model-pivot.js";
 import {
@@ -81,6 +82,8 @@ const META_CHUNK = 30_000;
 const CHUNK_BYTES = 64 * 1024;
 /** Cells of a sheet without a store that go to the engine at once. */
 const PLAIN_GROUP_CELLS = 4096;
+/** Stands for each column behind the last one that the snapshot lists, which a spill can reach. */
+const PAST_THE_COLUMNS: Column = { key: "", header: "", width: 0 };
 
 export interface AbsoluteCell {
   readonly row: number;
@@ -621,7 +624,7 @@ function* write_workbook(
     return (target) =>
       target.writeSheet(
         sheet.id,
-        (column, style) => styles.cellStyleId(sheet.columns[column]!, style),
+        (column, style) => styles.cellStyleId(sheet.columns[column] ?? PAST_THE_COLUMNS, style),
         sheet.merges ?? [],
         cellsShownOtherwise(
           sheet,
@@ -683,7 +686,7 @@ function* write_workbook(
     visibility: "veryHidden",
     rows: [],
     properties: "",
-    beforeCells: `<dimension ref="A1:A${metadata.length}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/>`,
+    beforeCells: metadataSheetHead(metadata.length),
     afterCells: "",
     extensions: "",
     relationships: [],
