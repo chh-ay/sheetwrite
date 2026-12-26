@@ -2,8 +2,9 @@
 
 use std::ops::Range;
 
+use super::pieces::{Piece, Pieces};
+use super::sections;
 use super::tokens::{parse_section, Token};
-use super::{code_bytes, sections};
 
 pub const SECONDS_PER_HOUR: u64 = 3_600;
 pub const SECONDS_PER_MINUTE: u64 = 60;
@@ -195,64 +196,46 @@ impl<'a> DateParts<'a> {
                     end + run_len(self.code, start + 1),
                 );
             }
-            b'[' => return self.bracket(start),
-            _ => return self.text(start, run),
+            b'a' if meridiem_len(&self.code[start..]) > 0 => {
+                return (
+                    DateUnit::Meridiem,
+                    start + meridiem_len(&self.code[start..]),
+                );
+            }
+            b'/' => return (DateUnit::Separator, start + 1),
+            // Several in a row show one.
+            b':' | b',' => DateUnit::Text(start..start + 1),
+            _ => return self.text(start),
         };
 
         (unit, end)
     }
 
-    fn bracket(&self, start: usize) -> (DateUnit, usize) {
-        let rest = &self.code[start + 1..];
-        let Some(length) = rest.iter().position(|&byte| byte == b']') else {
-            return (DateUnit::Unreadable, self.code.len());
-        };
-
-        // A color, a condition or a language shows nothing.
-        let unit = elapsed_unit(&rest[..length]).map_or(DateUnit::Text(0..0), DateUnit::Elapsed);
-        (unit, start + length + 2)
-    }
-
-    /// Quoted text, an escaped character, a gap, a fill, or a run of bytes that start no code. Every
-    /// cut falls between characters.
-    fn text(&self, start: usize, run: usize) -> (DateUnit, usize) {
+    /// A piece that starts no unit by a letter: quoted text, an escaped character, a gap, a fill, a
+    /// bracket, or a run of bytes that mean nothing.
+    fn text(&self, start: usize) -> (DateUnit, usize) {
         const CODE_BYTES: &[u8] = b"eymdhsabg.,:[\"\\_*/";
 
-        let code = self.code;
-        // A character's bytes behind the first one start with the bits `10`.
-        let next_character_end = || {
-            let rest = code.get(start + 2..).unwrap_or_default();
-            let continuation = rest.iter().take_while(|&&byte| (byte & 0xC0) == 0x80);
-            (start + 2 + continuation.count()).min(code.len())
-        };
-        let (shown, end) = match code[start] {
-            b'a' if meridiem_len(&code[start..]) > 0 => {
-                return (DateUnit::Meridiem, start + meridiem_len(&code[start..]));
+        let mut pieces = Pieces::of(self.code);
+        pieces.skip_to(start);
+        let unit = match pieces.next() {
+            Some((_, Piece::Text(text))) => DateUnit::Text(text),
+            Some((_, Piece::Gap(_))) => DateUnit::Gap,
+            Some((_, Piece::Fill(_))) => DateUnit::Text(start..start),
+            // A color, a condition or a language shows nothing.
+            Some((_, Piece::Bracket(inside))) => {
+                elapsed_unit(&self.code[inside]).map_or(DateUnit::Text(0..0), DateUnit::Elapsed)
             }
-            b'/' => return (DateUnit::Separator, start + 1),
-            b'_' => return (DateUnit::Gap, next_character_end()),
-            b'*' => (start..start, next_character_end()),
-            b'\\' => {
-                let end = next_character_end();
-                ((start + 1).min(end)..end, end)
-            }
-            b'"' => {
-                let inside = start + 1;
-                let closing = code[inside..].iter().position(|&byte| byte == b'"');
-                let end = closing.map_or(code.len(), |length| inside + length);
-                (inside..end, (end + 1).min(code.len()))
-            }
-            // Several in a row show one.
-            b':' | b',' => (start..start + 1, start + run),
-            _ => {
-                let end = code[start + 1..]
+            Some((_, Piece::OpenBracket)) => return (DateUnit::Unreadable, self.code.len()),
+            Some((_, Piece::SectionEnd | Piece::Character(_))) | None => {
+                let end = self.code[start + 1..]
                     .iter()
                     .position(|next| CODE_BYTES.contains(next))
-                    .map_or(code.len(), |offset| start + 1 + offset);
-                (start..end, end)
+                    .map_or(self.code.len(), |offset| start + 1 + offset);
+                return (DateUnit::Text(start..end), end);
             }
         };
-        (DateUnit::Text(shown), end)
+        (unit, pieces.at())
     }
 }
 
@@ -292,9 +275,18 @@ pub fn is_second_fraction(code: &[u8], at: usize) -> bool {
 
 /// A second, or its fraction alone (`mm:.0`), makes an `m` before it minutes; `[s]` doesn't.
 fn second_follows(rest: &[u8]) -> bool {
-    code_bytes(rest)
-        .find(|&(at, byte)| b"seymdhb[".contains(&byte) || is_second_fraction(rest, at))
-        .is_some_and(|(_, byte)| matches!(byte, b's' | b'.'))
+    let next = Pieces::of(rest).find_map(|(at, piece)| match piece {
+        Piece::Character(byte) if b"seymdhb".contains(&byte) || is_second_fraction(rest, at) => {
+            Some(byte)
+        }
+        Piece::Bracket(_) | Piece::OpenBracket => Some(b'['),
+        Piece::Text(_)
+        | Piece::Gap(_)
+        | Piece::Fill(_)
+        | Piece::SectionEnd
+        | Piece::Character(_) => None,
+    });
+    matches!(next, Some(b's' | b'.'))
 }
 
 /// The length of the `AM/PM` or `A/P` that `rest` starts with, in any case; 0 without one.

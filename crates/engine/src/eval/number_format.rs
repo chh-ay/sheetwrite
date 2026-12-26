@@ -3,7 +3,9 @@
 //! `1.01`. Every rule here therefore works on those 15 decimal digits, never on a scaled binary
 //! value, so ROUND, TEXT and `&` agree with what a cell shows.
 
-use sheetwrite_base::format_code::{code_bytes, parse_section, sections, MAX_SECTIONS};
+use sheetwrite_base::format_code::{
+    brackets, parse_section, sections, Piece, Pieces, MAX_SECTIONS,
+};
 
 use super::number_locale::Shown;
 use crate::convert::{i32_from_usize, usize_from_u32};
@@ -436,30 +438,22 @@ pub(crate) fn section_color(number: f64, code: &str) -> u8 {
     let Choice::Section(part, _) = section_for(number, code) else {
         return 0;
     };
-    let mut rest = part;
-    while let Some((_, after)) = rest.split_once('[') {
-        let Some((inside, next)) = after.split_once(']') else {
-            return 0;
-        };
-        if let Some(index) = NAMES
-            .iter()
-            .position(|name| inside.eq_ignore_ascii_case(name))
-        {
-            return index as u8 + 1;
-        }
+    brackets(part)
+        .find_map(|inside| {
+            let named = NAMES
+                .iter()
+                .position(|name| inside.eq_ignore_ascii_case(name));
+            if let Some(index) = named {
+                return Some(index as u8 + 1);
+            }
 
-        let numbered = inside
-            .get(..5)
-            .filter(|word| word.eq_ignore_ascii_case("Color"))
-            .and_then(|_| inside[5..].trim().parse().ok())
-            .filter(|number| (1..=LAST_COLOR).contains(number));
-        if let Some(color) = numbered {
-            return color;
-        }
-        rest = next;
-    }
-
-    0
+            inside
+                .get(..5)
+                .filter(|word| word.eq_ignore_ascii_case("Color"))
+                .and_then(|_| inside[5..].trim().parse().ok())
+                .filter(|number| (1..=LAST_COLOR).contains(number))
+        })
+        .unwrap_or(0)
 }
 
 /// The text section is the fourth, or the last one when it holds `@`.
@@ -472,32 +466,17 @@ pub(crate) fn format_text(text: &str, code: &str) -> String {
     }
 
     let mut shown = String::with_capacity(section.len() + text.len());
-    let mut chars = section.chars();
-    while let Some(ch) = chars.next() {
-        match ch {
-            '@' => shown.push_str(text),
-            '"' => {
-                let quoted = chars.as_str();
-                let (inside, rest) = quoted.split_once('"').unwrap_or((quoted, ""));
-                shown.push_str(inside);
-                chars = rest.chars();
+    let mut pieces = Pieces::of(section.as_bytes());
+    while let Some((start, piece)) = pieces.next() {
+        match piece {
+            Piece::Character(b'@') => shown.push_str(text),
+            Piece::Text(taken) => shown.push_str(&section[taken]),
+            Piece::Gap(_) => shown.push(' '),
+            Piece::Fill(_) | Piece::Bracket(_) => {}
+            Piece::OpenBracket => break,
+            Piece::SectionEnd | Piece::Character(_) => {
+                shown.push_str(&section[start..pieces.at()]);
             }
-            '\\' => {
-                if let Some(next) = chars.next() {
-                    shown.push(next);
-                }
-            }
-            '_' => {
-                chars.next();
-                shown.push(' ');
-            }
-            '*' => {
-                chars.next();
-            }
-            '[' => {
-                chars.any(|next| next == ']');
-            }
-            _ => shown.push(ch),
         }
     }
     shown
@@ -612,7 +591,7 @@ pub(super) fn whole_text(number: f64) -> String {
 }
 
 fn has_text_placeholder(section: &str) -> bool {
-    code_bytes(section.as_bytes()).any(|(_, byte)| byte == b'@')
+    Pieces::of_code_with(b'@', section.as_bytes()).any(|(_, piece)| piece == Piece::Character(b'@'))
 }
 
 /// Excel shows no numerator from here on.

@@ -10,7 +10,7 @@ use rustc_hash::FxHashMap;
 
 use super::number_format::{cell_number_text, general_in_places, significant};
 use super::text_entry::{Conventions, DateOrder};
-use sheetwrite_base::format_code::NumberForm;
+use sheetwrite_base::format_code::{brackets, NumberForm};
 
 const MONTHS: usize = 12;
 const DAYS: usize = 7;
@@ -367,9 +367,8 @@ impl<'a> Shown<'a> {
 }
 
 fn locale_id(section: &str) -> Option<u32> {
-    let start = section.find("[$")?;
-    let rest = &section[start + 2..];
-    let (_, id) = rest[..rest.find(']')?].rsplit_once('-')?;
+    let tag = brackets(section).find_map(|inside| inside.strip_prefix('$'))?;
+    let (_, id) = tag.rsplit_once('-')?;
     u32::from_str_radix(id, 16).ok()
 }
 

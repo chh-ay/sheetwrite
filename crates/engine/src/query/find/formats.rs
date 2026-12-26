@@ -6,6 +6,7 @@ use std::cell::Cell;
 
 use super::*;
 use crate::eval::number_locale::{formula_bar_shows, NumberLocale, NumberLocales};
+use sheetwrite_base::format_code::{parse_section, sections, Token};
 
 thread_local! {
     /// The count of tables passed so far numbers each table.
@@ -203,40 +204,24 @@ pub(super) fn ascii_set(text: &str) -> u128 {
 const NUMBER_CHARACTERS: &str = "0123456789-+.,%/ ()e";
 
 /// The characters are folded ([`ascii_set`]) and leave out the locale's separators. Under Look in:
-/// Values the code's quoted, escaped and fill characters and its currency symbol count too. Returns
-/// `None` when the code can show any character: one with a date or time part, an elapsed time or
-/// another letter token (`General`, `AM/PM`) besides the exponent's `E`.
+/// Values the code's text and its currency symbol count too. Returns `None` when the code can show
+/// any character: one of a date or time, or with General.
 fn code_alphabet(code: &str, formulas: bool) -> Option<u128> {
-    let mut literals = String::new();
-    let mut chars = code.chars();
-    while let Some(ch) = chars.next() {
-        match ch {
-            '"' => literals.extend(chars.by_ref().take_while(|&next| next != '"')),
-            '\\' | '*' => literals.extend(chars.next()),
-            '_' => {
-                chars.next();
-            }
-            '[' => {
-                let inside: String = chars.by_ref().take_while(|&next| next != ']').collect();
-                if !inside.is_empty()
-                    && inside
-                        .chars()
-                        .all(|next| matches!(next.to_ascii_lowercase(), 'h' | 'm' | 's'))
-                {
-                    return None;
-                }
-                // A currency tag (`[$USD-409]`) shows its symbol.
-                if let Some(currency) = inside.strip_prefix('$') {
-                    literals.extend(currency.chars().take_while(|&next| next != '-'));
-                }
-            }
-            'e' | 'E' => {}
-            _ if ch.is_ascii_alphabetic() => return None,
-            _ => literals.push(ch),
+    let (parts, count) = sections(code);
+    let mut shown = ascii_set(NUMBER_CHARACTERS);
+    for part in &parts[..count] {
+        let section = parse_section(part)?;
+        if section.tokens.contains(&Token::General) {
+            return None;
+        }
+        if !formulas {
+            shown |= section
+                .tokens
+                .iter()
+                .fold(0, |set, token| set | ascii_set(token.literal()));
         }
     }
-    let shown = if formulas { 0 } else { ascii_set(&literals) };
-    Some(ascii_set(NUMBER_CHARACTERS) | shown)
+    Some(shown)
 }
 
 const fn is_general(code: &str) -> bool {

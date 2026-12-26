@@ -1,6 +1,8 @@
 //! Which section of a format code shows a number.
 
-use sheetwrite_base::format_code::{code_bytes, sections, starts_with_general, MAX_SECTIONS};
+use sheetwrite_base::format_code::{
+    brackets, sections, starts_with_general, Piece, Pieces, MAX_SECTIONS,
+};
 
 use super::has_text_placeholder;
 
@@ -116,7 +118,9 @@ fn conditional_section<'a>(parts: &[&'a str], number: f64, skips_text: bool) -> 
 }
 
 fn shows_general(part: &str) -> bool {
-    code_bytes(part.as_bytes()).any(|(at, _)| part.get(at..).is_some_and(starts_with_general))
+    Pieces::of(part.as_bytes()).any(|(start, piece)| {
+        matches!(piece, Piece::Character(b'G' | b'g')) && starts_with_general(&part[start..])
+    })
 }
 
 /// A comparison in a section's brackets, such as `[<=100]`.
@@ -194,14 +198,5 @@ impl Condition {
 /// The first condition among the brackets of `section`; colors and other
 /// brackets are skipped.
 fn section_condition(section: &str) -> Option<Condition> {
-    let mut rest = section;
-    loop {
-        let (open, _) = code_bytes(rest.as_bytes()).find(|&(_, byte)| byte == b'[')?;
-        let inside = &rest[open + 1..];
-        let close = inside.find(']')?;
-        if let Some(condition) = Condition::parse(&inside[..close]) {
-            return Some(condition);
-        }
-        rest = &inside[close + 1..];
-    }
+    brackets(section).find_map(Condition::parse)
 }

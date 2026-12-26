@@ -1,5 +1,7 @@
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::cmp::Ordering;
+use std::collections::VecDeque;
 use std::hash::Hasher;
 
 use rustc_hash::FxHasher;
@@ -287,8 +289,35 @@ pub(super) fn whole_number_operand(value: &Value) -> Result<Option<f64>, Formula
     }
 }
 
+/// One for each TEXT of a row, as formulas are often calculated row by row.
+const KEPT_CODES: usize = 16;
+
+thread_local! {
+    /// The last codes that TEXT took, kept for the next calls: a column of TEXT has one code in every
+    /// row, and checking an accounting code takes a third as long as showing a number with it.
+    static ACCEPTED_CODES: RefCell<VecDeque<String>> = const { RefCell::new(VecDeque::new()) };
+}
+
+/// Whether TEXT refuses the code. Nothing but the code decides that, so a kept one stays right.
+fn is_refused(code: &str) -> bool {
+    ACCEPTED_CODES.with_borrow_mut(|accepted| {
+        if accepted.iter().any(|kept| kept == code) {
+            return false;
+        }
+
+        let refused = is_malformed(code);
+        if !refused {
+            if accepted.len() == KEPT_CODES {
+                accepted.pop_front();
+            }
+            accepted.push_back(code.to_owned());
+        }
+        refused
+    })
+}
+
 pub(super) fn format_basic_text(value: &Value, format: &str) -> Result<String, FormulaError> {
-    if is_malformed(format) {
+    if is_refused(format) {
         return Err(if let Value::Error(error) = value {
             *error
         } else {
