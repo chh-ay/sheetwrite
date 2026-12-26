@@ -57,6 +57,39 @@ pub enum ObjectRefusal {
 }
 
 impl ObjectRefusal {
+    /// As [`crate::ChangeRefusal::is_same_for_everybody`].
+    pub(crate) const fn is_same_for_everybody(&self) -> bool {
+        match self {
+            // Images come on their own way, and this one may still be on it.
+            Self::ImageNotFound(_) => false,
+            Self::NotFound(_)
+            | Self::CellHasNote(_)
+            | Self::CellHasSparkline(_)
+            | Self::OverlapsMerge(_)
+            | Self::TearsMerge(_)
+            | Self::OverlapsTable(_)
+            | Self::TearsTable(_)
+            | Self::RemovesTableHeader(_)
+            | Self::RemovesTableRows(_)
+            | Self::TableDoesntFitItsArea(_)
+            | Self::FormulaTooLong(_)
+            | Self::PartsCellsFromLock(_)
+            | Self::TooManyAreas(_)
+            | Self::TooMany(_)
+            | Self::NameTaken(_)
+            | Self::RelatesTableToItself(_)
+            | Self::ColumnsAlreadyRelated(_)
+            | Self::TablesAlreadyRelated(_)
+            | Self::ClosesRelationshipCycle(_)
+            | Self::OutputTableTaken(_)
+            | Self::JoinsMissingQuery { .. }
+            | Self::JoinsItself(_)
+            | Self::PivotHasProblem { .. }
+            | Self::PivotsReadDifferentSources(_)
+            | Self::OverlapsDashboardItem(_) => true,
+        }
+    }
+
     /// The stable name of the reason, for programs.
     #[must_use]
     pub const fn code(&self) -> &'static str {

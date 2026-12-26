@@ -3,9 +3,10 @@ mod undo;
 
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 use sheetwrite_document::{
-    edits_from_json, CellChange, Change, ChangeRefusal, DocumentChanges, EditOptions, EditResult,
-    EditStatus, MoveChange, OnRefusedCell, OthersChange, ProblemCode, ScatteredCells,
-    SettingsChange, SheetId, UndoOptions,
+    edits_from_json, from_json, CellChange, Change, ChangeRefusal, DocumentChanges,
+    DocumentRefusal, EditOptions, EditResult, EditStatus, ImageId, MoveChange, ObjectChanges,
+    ObjectRefusal, OnRefusedCell, OthersChange, ProblemCode, ScatteredCells, SettingsChange,
+    SheetId, UndoOptions,
 };
 
 use super::steps::Finished;
@@ -280,6 +281,28 @@ fn undo_finds_my_cells_in_their_new_rows() {
     workbook.redo(&UndoOptions::default());
     workbook.redo(&UndoOptions::default());
     assert_eq!(shown(&workbook), ["", "", "3", "9"]);
+}
+
+/// Whoever has the image makes the change, so it must not be passed over here.
+#[test]
+fn a_confirmed_picture_waits_for_its_image() {
+    let picture = format!(
+        r#"[{{"type":"picture","sheetId":"s1","put":{{"id":"p1","imageId":"{}","layer":0,
+            "anchor":{{"fixed":{{"fromLeftInEmu":0,"fromTopInEmu":0,
+                "size":{{"widthInEmu":9525,"heightInEmu":9525}}}}}}}}}}]"#,
+        ImageId::of(b"not here").to_text()
+    );
+    let put: ObjectChanges = from_json(&picture).unwrap();
+    let refused = empty().make_confirmed(vec![Change::Document(put.into())]);
+    assert!(
+        matches!(
+            refused,
+            Err(ChangeRefusal::Document(DocumentRefusal::Object(
+                ObjectRefusal::ImageNotFound(_)
+            )))
+        ),
+        "{refused:?}"
+    );
 }
 
 #[test]
@@ -612,7 +635,7 @@ fn a_sort_that_locked_a_row_can_be_undone() {
 #[test]
 fn an_inserted_row_can_go_again_where_no_row_may_be_deleted() {
     let mut workbook = empty();
-    let protection = sheetwrite_document::from_json(r#"{"allowsInsertingRows":true}"#).unwrap();
+    let protection = from_json(r#"{"allowsInsertingRows":true}"#).unwrap();
     let of_sheet = DocumentChanges {
         settings: vec![(
             SheetId::new("s1").unwrap(),
@@ -696,7 +719,7 @@ fn an_edit_with_a_permission_moves_the_steps_before_it() {
     let mut workbook = empty();
     write(&mut workbook, "Data!A1", "[[1]]");
     let options = EditOptions {
-        permissions: sheetwrite_document::from_json(r#"["r9"]"#).unwrap(),
+        permissions: from_json(r#"["r9"]"#).unwrap(),
         ..EditOptions::default()
     };
     insert_row_with(&mut workbook, &options);

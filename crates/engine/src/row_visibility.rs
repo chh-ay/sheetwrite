@@ -244,9 +244,8 @@ fn missing_runs(kept: &[u32], row_count: u32) -> Option<Vec<RowRun>> {
     Some(runs)
 }
 
-/// `runs` after `count` rows are inserted at `at`, for
-/// [`RowVisibility::insert_rows`].
-/// Rows that are pushed past Excel's last one go.
+/// `runs` after `count` rows are inserted at `at`. Rows that are pushed past Excel's last
+/// one go. For [`RowVisibility::insert_rows`].
 fn runs_after_insert(runs: Vec<RowRun>, at: u32, count: u32) -> Vec<RowRun> {
     let last_row = Axis::Row.length() - 1;
     let mut out = Vec::with_capacity(runs.len() + 1);

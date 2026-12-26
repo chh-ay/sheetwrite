@@ -349,7 +349,9 @@ impl ChangeRefusal {
     #[must_use]
     pub const fn is_same_for_everybody(&self) -> bool {
         match self {
-            Self::Document(_) | Self::NoSuchSheet(_) => true,
+            Self::Document(DocumentRefusal::Object(refusal)) => refusal.is_same_for_everybody(),
+            Self::Document(DocumentRefusal::Tab(_) | DocumentRefusal::NoSuchSheet(_))
+            | Self::NoSuchSheet(_) => true,
             Self::NoRoom(_)
             | Self::OutsideSheet(_)
             | Self::NotLoaded(_)
