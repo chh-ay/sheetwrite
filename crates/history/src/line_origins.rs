@@ -1,14 +1,5 @@
 use sheetwrite_base::LineShift;
-
-/// Neighbouring rows or columns of the later version that were neighbours in the
-/// earlier one too, or that are all new.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct KeptLines {
-    pub first: u32,
-    pub count: u32,
-    /// Where the first one was. `None` for new lines.
-    pub earlier_first: Option<u32>,
-}
+use sheetwrite_document::KeptLines;
 
 /// Where each row, or each column, of the later version was in the earlier one, so
 /// that an inserted row does not make every row below it a changed row.
