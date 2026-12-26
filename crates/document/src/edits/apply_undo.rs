@@ -16,11 +16,12 @@ use crate::edits::problems::{
 use crate::edits::result::{EditResult, NewPlace};
 use crate::edits::workbook::{EditedSheet, UndoList, UndoableWorkbook};
 use crate::ids::SheetId;
+use crate::object::change::ObjectKey;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::record;
 use crate::sheet_area::SheetArea;
 use crate::undo_step::{
-    each_once, places_before, without_covered, LeftOfStep, PartsLeft, UndoStep,
+    each_once, places_after, places_before, without_covered, LeftOfStep, PartsLeft, UndoStep,
 };
 use crate::undo_steps::others_cells::OthersCells;
 
@@ -209,11 +210,14 @@ fn make_parts(
     list: &mut PlannedList,
 ) -> Result<MadeParts, NotMade> {
     let theirs = &left.others_objects;
-    let on_cells = |own: &_| -> Vec<Vec<SheetArea>> {
+    let mut older = workbook.older_merges_beside(theirs);
+    older.retain(|key| !left.parts.iter().any(|own| own.part.changes_object(key)));
+    let on_cells = |own: &_, keys: &[ObjectKey]| -> Vec<Vec<SheetArea>> {
         let places = |key| UndoableWorkbook::cells_of_object(own, key);
-        theirs.iter().map(places).collect()
+        keys.iter().map(places).collect()
     };
-    let objects_before = on_cells(&*workbook);
+    let theirs_before = on_cells(&*workbook, theirs);
+    let older_before = on_cells(&*workbook, &older);
 
     let mut all = MadeParts {
         held_by: left.held_by,
@@ -252,8 +256,16 @@ fn make_parts(
     }
 
     // Each of two objects can fit by itself where both together don't.
-    let both = objects_before.into_iter().zip(on_cells(&*workbook));
+    let both = theirs_before.into_iter().zip(on_cells(&*workbook, theirs));
     let gone = both.filter(|(_, now)| now.is_empty());
+    all.held_by.extend(gone.flat_map(|(before, _)| before));
+
+    // An older merge may only go with its cells.
+    let both = older_before.into_iter().zip(on_cells(&*workbook, &older));
+    let gone = both.filter(|(before, now)| {
+        let mut left_of_it = places_after(&moves, before.clone()).into_iter();
+        now.is_empty() && left_of_it.any(|own| own.area.first() != own.area.last())
+    });
     all.held_by.extend(gone.flat_map(|(before, _)| before));
     Ok(all)
 }

@@ -143,6 +143,13 @@ impl EditPart {
         std::iter::once(first).chain(second)
     }
 
+    pub(crate) fn changes_object(&self, key: &ObjectKey) -> bool {
+        self.in_place().any(|change| match change {
+            InPlaceChange::Cells(_) => false,
+            InPlaceChange::Objects(changes) => changes.objects.get(key).is_some(),
+        })
+    }
+
     /// Somebody else has changed this object since. Returns whether the part changes it, too.
     pub(crate) fn leave_out(&mut self, key: &ObjectKey) -> bool {
         let mut is_in_it = false;

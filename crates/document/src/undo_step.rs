@@ -22,6 +22,7 @@ use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::MadeBy;
 use crate::object::change::ObjectKey;
 use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
 use crate::objects::{for_each_area, references_of, Objects};
 use crate::sheet_area::SheetArea;
 use crate::undo_steps::others_cells::OthersCells;
@@ -527,6 +528,15 @@ pub(crate) fn places_before(moves: &[&MoveChange], cells: Vec<SheetArea>) -> Vec
     })
 }
 
+/// Where cells are after these moves.
+pub(crate) fn places_after(moves: &[&MoveChange], cells: Vec<SheetArea>) -> Vec<SheetArea> {
+    let mut after = cells;
+    for moved in moves {
+        after = cells_after(moved, after).areas();
+    }
+    after
+}
+
 /// The part without content in cells that somebody's merge hides, or that are the header of
 /// their table. `before` and `after` are those cells on each side of its move.
 pub(crate) fn without_covered(
@@ -549,6 +559,26 @@ pub(crate) fn without_covered(
             after: without(&own.after, &covered(after), left_out)?,
         }),
     })
+}
+
+/// Merges that were there before all of `theirs`. One gives way when it comes into a table or
+/// meets another merge.
+#[must_use]
+pub fn older_merges_beside(objects: &Objects, theirs: &[ObjectKey]) -> Vec<ObjectKey> {
+    let can_push_out =
+        |key: &&ObjectKey| matches!(key.object_type, ObjectType::Merge | ObjectType::Table);
+    let scopes: Vec<_> = theirs
+        .iter()
+        .filter(can_push_out)
+        .map(|key| &key.scope)
+        .collect();
+    let merges = objects.of_types(&[ObjectType::Merge]);
+
+    merges
+        .filter(|(scope, _)| scopes.contains(scope))
+        .map(|(scope, merge)| ObjectKey::of(merge, scope))
+        .filter(|key| !theirs.contains(key))
+        .collect()
 }
 
 /// Cells of others where a value of mine would be hidden or would rename a column: everything

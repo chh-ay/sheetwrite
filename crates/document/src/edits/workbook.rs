@@ -433,6 +433,9 @@ pub trait UndoableWorkbook: EditableWorkbook {
     /// As [`crate::undo_step::covered_cells`] says, with the parts so far in place.
     fn covered_cells(&self, theirs: &[ObjectKey], moved: Option<&MoveChange>) -> Vec<SheetArea>;
 
+    /// As [`crate::undo_step::older_merges_beside`] says.
+    fn older_merges_beside(&self, theirs: &[ObjectKey]) -> Vec<ObjectKey>;
+
     /// Makes a part of an undo. It doesn't finish the edit.
     ///
     /// # Errors

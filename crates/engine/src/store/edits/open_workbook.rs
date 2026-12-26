@@ -5,14 +5,14 @@ use std::cell::RefCell;
 
 use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
-    cells_of_object, covered_cells, objects_that_hold, AllowedChange, AllowedUndo, AlreadyClosed,
-    BlockSize, CalculatedCells, CellBlock, ChangeRefusal, CopiedCells, CopiedStyles,
-    DocumentObject, EditPart, EditableWorkbook, EditedSheet, EditedWorkbook, FillRule, Formula,
-    FormulaReference, FormulaReferences, LockState, MadeBy, MoveChange, NoCells, NoOrder, NoTyping,
-    ObjectKey, ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange,
-    ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SeriesCells, SheetArea,
-    SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
-    UndoPart, UndoableWorkbook, ValidationRule,
+    cells_of_object, covered_cells, objects_that_hold, older_merges_beside, AllowedChange,
+    AllowedUndo, AlreadyClosed, BlockSize, CalculatedCells, CellBlock, ChangeRefusal, CopiedCells,
+    CopiedStyles, DocumentObject, EditPart, EditableWorkbook, EditedSheet, EditedWorkbook,
+    FillRule, Formula, FormulaReference, FormulaReferences, LockState, MadeBy, MoveChange, NoCells,
+    NoOrder, NoTyping, ObjectKey, ObjectScope, ObjectType, OnDemandObject, Permissions,
+    ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SeriesCells,
+    SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells,
+    UndoList, UndoPart, UndoableWorkbook, ValidationRule,
 };
 
 use crate::calc::parse;
@@ -463,6 +463,10 @@ impl UndoableWorkbook for OpenWorkbook<'_> {
             let objects = store.objects.document().objects();
             covered_cells(objects, theirs, moved, &store.object_formulas())
         })
+    }
+
+    fn older_merges_beside(&self, theirs: &[ObjectKey]) -> Vec<ObjectKey> {
+        self.read(|store| older_merges_beside(store.objects.document().objects(), theirs))
     }
 
     fn make_undo(&mut self, part: AllowedUndo) -> Result<(), ChangeRefusal> {

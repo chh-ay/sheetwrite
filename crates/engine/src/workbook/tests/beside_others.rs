@@ -507,26 +507,53 @@ fn a_rule_of_two_areas_beside_my_cells_does_not_hold_the_undo() {
 /// Each of them would fit by itself, but my row would bring the merge into the table.
 #[test]
 fn an_undo_does_not_bring_somebodys_merge_into_their_table() {
-    let mut store = CellStore::new();
-    let sheet = store.add_sheet(6, 14);
-    store.set_sheet_name(sheet, "s1", "Data");
-    let mut workbook = Workbook::new(store);
-    write(&mut workbook, "Data!A5", "[[5]]");
+    for merge_is_older_than_my_move in [false, true] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(6, 14);
+        store.set_sheet_name(sheet, "s1", "Data");
+        let mut workbook = Workbook::new(store);
+        write(&mut workbook, "Data!A5", "[[5]]");
+        if merge_is_older_than_my_move {
+            put_as_other(&mut workbook, "merge", r#"{"id":"m9","area":"B5:C5"}"#);
+        }
+        make(
+            &mut workbook,
+            r#"{"action":"moveCells","source":"Data!5:5","startCell":"Data!A11",
+                "destinationMode":"insert"}"#,
+        );
+        let table = r#"{"id":"o9","name":"Theirs","area":"B3:C7",
+            "columns":[{"id":"b","name":"b"},{"id":"c","name":"c"}]}"#;
+        put_as_other(&mut workbook, "table", table);
+        if !merge_is_older_than_my_move {
+            put_as_other(&mut workbook, "merge", r#"{"id":"m9","area":"B10:C10"}"#);
+        }
+
+        let undone = workbook.undo(&UndoOptions::default());
+
+        let merges = workbook.store().sheet_objects(0, "merge");
+        assert!(merges.unwrap().contains("B10:C10"), "{undone:?}");
+        assert_eq!(codes(&undone), [ProblemCode::ChangedByOther], "{undone:?}");
+    }
+}
+
+/// Doing it again takes my rows away once more, and the older merge with them.
+#[test]
+fn a_redo_that_deletes_an_older_merge_is_not_held_by_a_new_table() {
+    let mut workbook = empty();
+    put_as_other(&mut workbook, "merge", r#"{"id":"m9","area":"A2:B2"}"#);
     make(
         &mut workbook,
-        r#"{"action":"moveCells","source":"Data!5:5","startCell":"Data!A11",
-            "destinationMode":"insert"}"#,
+        r#"{"action":"deleteCells","target":"Data!2:2"}"#,
     );
-    let table = r#"{"id":"o9","name":"Theirs","area":"B3:C7",
-        "columns":[{"id":"b","name":"b"},{"id":"c","name":"c"}]}"#;
+    workbook.undo(&UndoOptions::default());
+    let table = r#"{"id":"o9","name":"Theirs","area":"A5:B7",
+        "columns":[{"id":"a","name":"a"},{"id":"b","name":"b"}]}"#;
     put_as_other(&mut workbook, "table", table);
-    put_as_other(&mut workbook, "merge", r#"{"id":"m9","area":"B10:C10"}"#);
 
-    let undone = workbook.undo(&UndoOptions::default());
+    let redone = workbook.redo(&UndoOptions::default());
 
-    let merges = workbook.store().sheet_objects(0, "merge");
-    assert!(merges.unwrap().contains("B10:C10"), "{undone:?}");
-    assert_eq!(codes(&undone), [ProblemCode::ChangedByOther], "{undone:?}");
+    assert_eq!(redone.status, EditStatus::Changed, "{redone:?}");
+    assert_eq!(redone.problems, []);
 }
 
 #[test]
