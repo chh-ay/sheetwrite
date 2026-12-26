@@ -8,6 +8,7 @@
 
 use std::cmp::Reverse;
 
+use super::waits::Waits;
 use crate::eval::dependency::visit_direct_readers;
 use crate::eval::rectangles::GrowingRectangles;
 use crate::eval::*;
@@ -108,8 +109,8 @@ impl CellStore {
     /// cell. [`Self::unmark`] ends it.
     pub(super) fn mark_empty_cells(&mut self, areas: &[(CellRange, FormulaId)]) -> Vec<AbsCellKey> {
         let mut marked = Vec::new();
-        let areas: Vec<_> = areas.iter().map(|&(area, _)| area).collect();
-        for cell in cells_in(&areas) {
+        let ranges: Vec<_> = areas.iter().map(|&(area, _)| area).collect();
+        for cell in cells_in(&ranges) {
             let cells = &mut self.sheets[cell.sheet].cells;
             let (row, column) = (cell.row as usize, cell.column as usize);
             if !cells.contains_cell(row, column) {
@@ -203,7 +204,7 @@ impl CellStore {
             return;
         }
 
-        if bound.is_none_or(|bound| bound.known().is_none()) {
+        if bound.is_none_or(|size| size.known().is_none()) {
             spills.unsized_ids.push(id);
         }
         let cells = self.expected_range(id).map_or_else(
@@ -469,8 +470,7 @@ impl CellStore {
     }
 
     /// Has each formula of `sent` run again that has a result, because of the spill or
-    /// group beside it, and all that rests on it. A group starts again as a whole when
-    /// the change came from outside. This is the only way back for a result.
+    /// group beside it, and all that rests on it. This is the only way back for a result.
     pub(super) fn send_all_back(
         &mut self,
         mut sent: Vec<(FormulaId, FormulaId)>,
@@ -478,60 +478,96 @@ impl CellStore {
         results: &mut FormulaResults,
     ) {
         while let Some((id, cause)) = sent.pop() {
-            if !self.has_used(id, affected, results) {
-                // It was sent back before, but a loop that rests on it kept its result.
-                if results.spill_pass().waits.has_groups() {
-                    let mut users = self.users_of(&[id], results.spill_pass());
-                    users.retain(|&(user, _)| {
-                        results.spill_pass().waits.is_fixed(user)
-                            && self.has_used(user, affected, results)
-                    });
-                    sent.extend(users.into_iter().map(|(user, _)| (user, cause)));
-                }
-                continue;
-            }
-            let own_group = self.group_with_known_loop(id, results);
-            self.join_pass(id, affected, results);
-            let spill_pass = results.spill_pass();
-            let waits = &mut spill_pass.waits;
-            let is_swept = own_group.is_some() && waits.swept == own_group;
-            if is_swept || waits.are_together(id, cause) {
-                let formulas = if !waits.is_fixed(id) {
-                    vec![id]
-                } else if !is_swept {
-                    let opened = waits.open_loop(id, cause);
-                    if !opened.is_empty() {
-                        self.circular.take_spill_loop_of(id);
-                    }
-                    opened
-                } else {
-                    continue;
-                };
-                for &id in &formulas {
-                    self.take_back(id, affected, results);
-                }
-                sent.append(&mut self.users_of(&formulas, results.spill_pass()));
-                continue;
-            }
-
-            let is_source = own_group.is_some() || spill_pass.spills.ids.contains(id);
-            let mut group = own_group;
-            if is_source && waits.has_groups() {
-                let circle = waits.note_sent(id, cause);
-                if !circle.is_empty() {
-                    group = Some(waits.join(&circle).0);
-                }
-            }
-            if let Some(group) = group {
-                let members = self.start_group_again(group, affected, results);
-                sent.append(&mut self.users_of(&members, results.spill_pass()));
-                continue;
-            }
-            self.take_back(id, affected, results);
-            let users = self.users_of(&[id], results.spill_pass()).into_iter();
-            // What only passes a value on isn't a cause.
-            sent.extend(users.map(|(user, _)| (user, if is_source { id } else { cause })));
+            let mut next = if self.has_used(id, affected, results) {
+                self.send_one_back(id, cause, affected, results)
+            } else {
+                self.loops_resting_on(id, cause, affected, results)
+            };
+            sent.append(&mut next);
         }
+    }
+
+    /// The formulas in loops that rest on `id`, each with `cause`. They kept their result
+    /// when `id` was sent back before, so a change of what it reads goes on to them.
+    fn loops_resting_on(
+        &self,
+        id: FormulaId,
+        cause: FormulaId,
+        affected: &FormulaWork,
+        results: &mut FormulaResults,
+    ) -> Vec<(FormulaId, FormulaId)> {
+        if !results.spill_pass().waits.has_groups() {
+            return Vec::new();
+        }
+        let mut users = self.users_of(&[id], results.spill_pass());
+        users.retain(|&(user, _)| {
+            results.spill_pass().waits.is_fixed(user) && self.has_used(user, affected, results)
+        });
+        users.into_iter().map(|(user, _)| (user, cause)).collect()
+    }
+
+    /// Has `id` run again because of `cause`, and returns those that used its result, each
+    /// with what has it run again. A group starts again as a whole when the change came
+    /// from outside.
+    fn send_one_back(
+        &mut self,
+        id: FormulaId,
+        cause: FormulaId,
+        affected: &mut FormulaWork,
+        results: &mut FormulaResults,
+    ) -> Vec<(FormulaId, FormulaId)> {
+        let own_group = self.group_with_known_loop(id, results);
+        self.join_pass(id, affected, results);
+        let spill_pass = results.spill_pass();
+        let is_source = own_group.is_some() || spill_pass.spills.ids.contains(id);
+        let waits = &mut spill_pass.waits;
+        let is_swept = own_group.is_some() && waits.swept == own_group;
+        if is_swept || waits.are_together(id, cause) {
+            let formulas = self.members_again(id, cause, is_swept, waits);
+            for &member in &formulas {
+                self.take_back(member, affected, results);
+            }
+            return self.users_of(&formulas, results.spill_pass());
+        }
+
+        let mut group = own_group;
+        if is_source && waits.has_groups() {
+            let circle = waits.note_sent(id, cause);
+            if !circle.is_empty() {
+                group = Some(waits.join(&circle).0);
+            }
+        }
+        if let Some(whole) = group {
+            let members = self.start_group_again(whole, affected, results);
+            return self.users_of(&members, results.spill_pass());
+        }
+        self.take_back(id, affected, results);
+        let users = self.users_of(&[id], results.spill_pass()).into_iter();
+        // What only passes a value on isn't a cause.
+        let next = if is_source { id } else { cause };
+        users.map(|(user, _)| (user, next)).collect()
+    }
+
+    /// What runs again when `cause` changed what `id` of the same group read: `id`, or all
+    /// formulas of its loop. None while that loop is swept, or if `cause` is in it.
+    fn members_again(
+        &mut self,
+        id: FormulaId,
+        cause: FormulaId,
+        is_swept: bool,
+        waits: &mut Waits,
+    ) -> Vec<FormulaId> {
+        if !waits.is_fixed(id) {
+            return vec![id];
+        }
+        if is_swept {
+            return Vec::new();
+        }
+        let opened = waits.open_loop(id, cause);
+        if !opened.is_empty() {
+            self.circular.take_spill_loop_of(id);
+        }
+        opened
     }
 
     pub(super) fn readers_of(

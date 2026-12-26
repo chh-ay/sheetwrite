@@ -16,6 +16,14 @@ use crate::types::CellKey;
 
 type SpilledValues = (Option<CellRange>, Vec<Value>);
 
+/// What the search finds for a loop.
+struct FoundLoop {
+    formulas: Vec<FormulaId>,
+    /// Formulas beside it that have to run before it ends: what a member reads can
+    /// depend on them.
+    beside: Vec<FormulaId>,
+}
+
 /// A loop that is being ended.
 struct OpenLoop {
     formulas: Vec<FormulaId>,
@@ -97,15 +105,13 @@ impl CellStore {
     }
 
     /// Every formula of the pass on the loop that `chain` closes. Written references
-    /// only say who can't have a result yet, because it may rest on the loop. The error
-    /// lists formulas beside the loop that have to run before it ends: what a member
-    /// reads can depend on them.
+    /// only say who can't have a result yet, because it may rest on the loop.
     fn whole_loop(
         &mut self,
         chain: &[FormulaId],
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
-    ) -> Result<Vec<FormulaId>, Vec<FormulaId>> {
+    ) -> FoundLoop {
         let has_array = chain.iter().any(|&id| self.has_array(id, results));
         let start = if self.circular.is_iterating() && !has_array {
             LoopStart::Shown
@@ -169,23 +175,22 @@ impl CellStore {
 
         // With the values of its run, a formula beside the loop can lead to a member,
         // although it did not from empty cells. Then the wait closes a circle with it.
-        let mut beside = Vec::new();
-        if matches!(start, LoopStart::Empty) {
-            for (member, read) in reads.beside(&found) {
-                if results.can_go_first(read) && results.spill_pass().waits.wait_for(member, read) {
-                    beside.push(read);
-                }
-            }
-        }
-        if beside.is_empty() {
-            return Ok(self.in_rows(&found));
-        }
+        let mut beside: Vec<(FormulaId, FormulaId)> = reads.beside(&found).collect();
+        beside.retain(|&(member, read)| {
+            matches!(start, LoopStart::Empty)
+                && results.can_go_first(read)
+                && results.spill_pass().waits.wait_for(member, read)
+        });
+        let beside: Vec<FormulaId> = beside.into_iter().map(|(_, read)| read).collect();
         // None of its spills runs before them, also not on a guess.
         let spill_pass = results.spill_pass();
         for id in found.ids().filter(|&id| spill_pass.spills.ids.contains(id)) {
             spill_pass.waits.note_reads(id, &beside);
         }
-        Err(beside)
+        FoundLoop {
+            formulas: self.in_rows(&found),
+            beside,
+        }
     }
 
     /// Takes back the results of the formulas `open` for a search. Returns those that
@@ -228,13 +233,12 @@ impl CellStore {
     ) {
         while let Some(id) = open.id_at(from) {
             from += 1;
-            // Nothing has a result that rests on a formula that never had one. A spill
-            // that hasn't run yet can fill its cells from the last pass, and one that
-            // started again filled them before.
+            // Nothing has a result that rests on a formula that never had one: a reader of
+            // the cells that a spill fills from the last pass waits for that spill. One that
+            // started again filled some in this pass.
             let has_had_one = !affected.contains(id)
                 || results.spill_pass().has_run(id)
-                || results.spill_pass().waits.wanted(id).is_some()
-                || self.held_cells(id).is_some();
+                || results.spill_pass().waits.wanted(id).is_some();
             if results.has(id) || has_had_one {
                 open.extend(self.open_readers(id, results));
             }
@@ -347,16 +351,17 @@ impl CellStore {
         if self.join_group(chain, affected, results) {
             return;
         }
-        let mut formulas = match self.whole_loop(chain, affected, results) {
-            Ok(formulas) => formulas,
-            Err(beside) => {
-                for &id in chain {
-                    self.take_back(id, affected, results);
-                }
-                results.run_first(chain[0], beside);
-                return;
+        let FoundLoop {
+            mut formulas,
+            beside,
+        } = self.whole_loop(chain, affected, results);
+        if !beside.is_empty() {
+            for &id in chain {
+                self.take_back(id, affected, results);
             }
-        };
+            results.run_first(chain[0], beside);
+            return;
+        }
         affected.extend(formulas.iter().copied());
         if self.join_group(&formulas, affected, results) {
             return;
@@ -457,12 +462,11 @@ impl CellStore {
     /// run before. Returns them.
     pub(super) fn start_group_again(
         &mut self,
-        group: usize,
+        mut group: usize,
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) -> Vec<FormulaId> {
         let waits = &mut results.spill_pass().waits;
-        let mut group = group;
         let mut formulas = waits.members(group).to_vec();
         let mut at = 0;
         while let Some(&id) = formulas.get(at) {
@@ -532,14 +536,14 @@ impl CellStore {
         results: &mut FormulaResults,
     ) {
         let is_iterating = self.circular.is_iterating();
-        let shown = if is_iterating {
+        let value = if is_iterating {
             Value::Number(0.0)
         } else {
             shown
         };
         results.spill_pass().waits.fix(id);
         self.note_result_change(id, results.spill_pass());
-        self.settle_result(id, shown, results);
+        self.settle_result(id, value, results);
         if is_iterating {
             self.circular.insert(id);
         }

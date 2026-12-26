@@ -13,18 +13,22 @@
 //! Another member of the group can still change what a fixed formula read. Then its
 //! loop runs again, and formulas that do this to each other in turns are one loop.
 //!
-//! **Why this ends.** Compare two moments of a pass by these numbers, the first that
-//! differs decides:
-//! 1. groups that can still be joined,
-//! 2. waits between groups that aren't known yet,
-//! 3. loops of a group that can still be joined, or sent back by a member for the
-//!    first time,
-//! 4. formulas of a group that aren't fixed,
-//! 5. waits within a group that aren't known yet.
+//! **Why this ends.** First, what can happen to the groups:
+//! 1. Groups are *joined*. That leaves fewer, and nothing takes a group apart.
+//! 2. A wait between two groups becomes known, or that one sends the other back, or
+//!    does so with more cells. That is *recorded*, and only 1 forgets it.
 //!
-//! Every step in [`Waits`] lowers one of them, and only those after it can rise
-//! again: a group that starts again forgets what is fixed in it and its own waits.
-//! Between two steps, the known waits form no circle, so each formula of the pass
+//! While neither happens, the groups form no circle: a change that comes back to its
+//! group on a recorded way joins all groups on it. So changes only go on to later
+//! groups, and a group starts again only after one before it changed.
+//!
+//! Second, what can happen in a group from one start to the next:
+//! 3. A loop *opens* for a member that never opened it, or is joined with the loop of
+//!    that member. Nothing takes a loop apart.
+//! 4. A formula is *fixed*. Only 3 changes that.
+//! 5. A wait in the group becomes known. Nothing forgets it.
+//!
+//! Between two of these steps, the known waits form no circle, so each formula of the pass
 //! runs at most once more. [`Waits::count_run`] checks that number. If a mistake here
 //! made it wrong, the pass would still end: nothing runs again from then on, and what
 //! rests on an old value shows a loop.
@@ -80,7 +84,10 @@ impl Groups {
             if before == Some(group) {
                 continue;
             }
-            let joining = before.map_or(vec![id], |known| std::mem::take(&mut self.members[known]));
+            let joining = before.map_or_else(
+                || vec![id],
+                |known| std::mem::take(&mut self.members[known]),
+            );
             for &member in &joining {
                 *self.of.get_or_insert(member, None) = Some(group);
             }
