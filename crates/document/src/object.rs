@@ -6,7 +6,6 @@ pub(crate) mod shifted;
 
 use crate::anchor::Anchor;
 use crate::areas::Areas;
-use crate::defined_name::NameTarget;
 use crate::formula::FormulaChange;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::images::ImageId;
@@ -279,7 +278,7 @@ impl DocumentObject {
         match self {
             Self::OnDemand(_) => true,
             Self::ProtectedRange(range) => range.locked_when.is_some(),
-            Self::DefinedName(name) => matches!(name.target, NameTarget::Formula(_)),
+            Self::DefinedName(name) => name.target.formula_that_moves().is_some(),
             Self::Table(table) => table.has_formulas(),
             Self::Note(_) | Self::Link(_) | Self::Merge(_) | Self::SpillHolder(_) => false,
         }
