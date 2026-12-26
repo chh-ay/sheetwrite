@@ -179,12 +179,6 @@ impl Images {
         self.images.insert(place, (id, held));
         Ok(())
     }
-
-    /// An undo can still name an image that no picture shows.
-    pub fn keep_only(&mut self, is_named: impl Fn(ContentId) -> bool) {
-        self.images.retain(|(id, _)| is_named(*id));
-        self.byte_count = self.images.iter().map(|(_, image)| image.byte_count).sum();
-    }
 }
 
 #[cfg(test)]

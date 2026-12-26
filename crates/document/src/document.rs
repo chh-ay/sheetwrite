@@ -194,23 +194,21 @@ impl Document {
         self.contents.add(bytes)
     }
 
-    /// For saving. `is_named_by_undo` says which bytes an undo or a redo can
-    /// bring back.
-    pub fn drop_unused_contents(&mut self, is_named_by_undo: impl Fn(ContentId) -> bool) {
+    /// What a saved file needs. The open workbook keeps the others too, because the undo of
+    /// another person can still bring back an object that names them.
+    #[must_use]
+    pub fn named_contents(&self) -> BTreeSet<ContentId> {
         let objects = self.objects.all();
         let mut named: BTreeSet<_> = objects
             .flat_map(|(_, object)| object.content_ids())
             .collect();
 
-        self.images
-            .keep_only(|id| named.contains(&id) || is_named_by_undo(id));
-        named.extend(
-            self.images
-                .iter()
-                .filter_map(|(_, image)| image.png_for_excel),
-        );
-        self.contents
-            .keep_only(|id| named.contains(&id) || is_named_by_undo(id));
+        let images = self.images.iter().filter(|(id, _)| named.contains(id));
+        let pngs: Vec<_> = images
+            .filter_map(|(_, image)| image.png_for_excel)
+            .collect();
+        named.extend(pngs);
+        named
     }
 
     /// Makes all the changes, or none of them if the workbook would break a

@@ -225,7 +225,7 @@ on_demand_objects! {
     KeptPart(Box<KeptPart>),
 }
 
-/// The bytes that saving must not drop. A type that names some says so here, or they are lost.
+/// The bytes that a saved file needs. A type that names some says so here, or they are lost.
 fn content_ids(object: &OnDemandObject) -> Vec<ContentId> {
     match object {
         OnDemandObject::Picture(picture) => vec![picture.image_id],
