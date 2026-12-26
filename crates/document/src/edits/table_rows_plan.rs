@@ -27,8 +27,6 @@ type Totals = Vec<Option<ColumnTotal>>;
 /// The cell of one column in the totals row.
 struct TotalCell<'t> {
     column: &'t TableColumn,
-    /// Where the column's own formulas are written for.
-    first_data: CellPos,
     at: CellPos,
 }
 
@@ -59,7 +57,7 @@ impl Planner<'_> {
             if table.has_totals {
                 self.hide_totals(&sheet, table)?;
             } else {
-                self.show_totals(&sheet, table)?;
+                self.show_totals(name, &sheet, &table)?;
             }
         }
         if !changes_header || self.list.is_refused {
@@ -78,7 +76,12 @@ impl Planner<'_> {
         }
     }
 
-    fn show_totals(&mut self, sheet: &EditedSheet, table: Table) -> Result<(), Refusal> {
+    fn show_totals(
+        &mut self,
+        name: &str,
+        sheet: &EditedSheet,
+        table: &Table,
+    ) -> Result<(), Refusal> {
         let area = table.area;
         let shown = table
             .with_totals_row()
@@ -87,11 +90,11 @@ impl Planner<'_> {
             sheet,
             area: last_row(shown.area),
         };
-        let totals = match table.hidden_totals() {
-            Some(hidden) => hidden,
-            None => table.first_totals(self.last_column_holds_numbers(&row, &table)?),
+        let first_totals = if table.hidden_totals().is_none() {
+            Some(table.first_totals(self.last_column_holds_numbers(&row, table)?))
+        } else {
+            None
         };
-        let written = self.new_totals(&row, &table, &totals)?;
 
         let down = LinesEdit::insert(Some(InsertShift::Down));
         self.insert_or_delete(&row.reference(row.area), down)?;
@@ -100,10 +103,23 @@ impl Planner<'_> {
         }
 
         self.make_planned()?;
-        self.change_table(sheet, table, shown);
+        // Its hidden formulas have followed the cells below.
+        let (moved_sheet, moved) = self
+            .workbook
+            .table_named(name)
+            .ok_or_else(|| no_such_table(name))?;
+        let totals = first_totals
+            .or_else(|| moved.hidden_totals())
+            .unwrap_or_default();
+        let written = new_totals(&moved, row.area, totals);
+
+        let shown = moved
+            .with_totals_row()
+            .ok_or_else(|| no_room(&moved_sheet, area))?;
+        self.change_table(&moved_sheet, moved, shown);
         for new in written {
             let cell = Target {
-                sheet,
+                sheet: &moved_sheet,
                 area: Area::new(new.at, new.at),
             };
             self.write_one(&cell, &new.input)?;
@@ -118,36 +134,6 @@ impl Planner<'_> {
         let cells = row.sheet_area(data);
         self.check_loaded(row, &cells)?;
         self.workbook.shows_only_numbers(&cells).map_err(no_block)
-    }
-
-    fn new_totals(
-        &self,
-        row: &Target<'_>,
-        table: &Table,
-        totals: &Totals,
-    ) -> Result<Vec<NewCell>, Refusal> {
-        let mut new = Vec::new();
-        for (cell, total) in total_cells(table, row.area).zip(totals) {
-            let at = cell.at;
-            let input = match total {
-                None => continue,
-                Some(ColumnTotal::Label(label)) => {
-                    CellInput::Text(Cow::Owned(label.as_str().to_owned()))
-                }
-                Some(ColumnTotal::Function(function)) => {
-                    let column_name = cell.column.name.as_str();
-                    let formula = function.formula(table.name.as_str(), column_name);
-                    CellInput::Formula(Cow::Owned(format!("={formula}")))
-                }
-                Some(ColumnTotal::Formula(formula)) => {
-                    let own = self.formula(row, formula.as_str(), cell.first_data, at)?;
-                    CellInput::Formula(Cow::Owned(own.into_owned()))
-                }
-            };
-            new.push(NewCell { at, input });
-        }
-
-        Ok(new)
     }
 
     fn hide_totals(&mut self, sheet: &EditedSheet, table: Table) -> Result<(), Refusal> {
@@ -186,49 +172,9 @@ impl Planner<'_> {
                 } else {
                     content
                 };
-                self.total_in(row, table, &cell, &kept)
+                total_in(row, table, &cell, &kept)
             });
         totals.collect()
-    }
-
-    /// What a cell of the totals row says, as its column keeps it while the row is hidden.
-    fn total_in(
-        &self,
-        row: &Target<'_>,
-        table: &Table,
-        cell: &TotalCell<'_>,
-        content: &BlockCell<'_>,
-    ) -> Result<Option<ColumnTotal>, Refusal> {
-        let total = match content {
-            BlockCell::Blank => return Ok(None),
-            BlockCell::Text(text) => ShortText::new(text).map(ColumnTotal::Label),
-            BlockCell::Formula(formula) => {
-                let text = formula.text();
-                let own = text.strip_prefix('=').unwrap_or(text);
-                let column_name = cell.column.name.as_str();
-                if let Some(function) =
-                    TotalsFunction::of_formula(own, table.name.as_str(), column_name)
-                {
-                    Some(ColumnTotal::Function(function))
-                } else {
-                    let kept = self.formula(row, text, cell.at, cell.first_data)?;
-                    Formula::new(&kept).map(ColumnTotal::Formula)
-                }
-            }
-            BlockCell::Number(_)
-            | BlockCell::Bool(_)
-            | BlockCell::Error(_)
-            | BlockCell::NotLoaded => None,
-        };
-
-        total.map(Some).ok_or_else(|| {
-            let place = row.reference(Area::new(cell.at, cell.at));
-            invalid(
-                format!("A hidden totals row can't keep what {place} holds."),
-                "Clear the cell first, or write a short text or a formula there.",
-                &place,
-            )
-        })
     }
 
     fn show_header(
@@ -303,14 +249,63 @@ impl Planner<'_> {
 }
 
 fn total_cells(table: &Table, row: Area) -> impl Iterator<Item = TotalCell<'_>> {
-    let columns = table.columns_with_cells().into_iter().flatten();
+    let columns = table.columns.as_slice().iter();
     columns
         .zip(row.cells())
-        .map(|((column, data), at)| TotalCell {
-            column,
-            first_data: data.first(),
-            at,
-        })
+        .map(|(column, at)| TotalCell { column, at })
+}
+
+fn new_totals(table: &Table, row: Area, totals: Totals) -> Vec<NewCell> {
+    let cells = total_cells(table, row).zip(totals);
+    let new = cells.filter_map(|(cell, total)| {
+        let input = match total? {
+            ColumnTotal::Label(label) => CellInput::Text(Cow::Owned(label.as_str().to_owned())),
+            ColumnTotal::Function(function) => {
+                let column_name = cell.column.name.as_str();
+                let formula = function.formula(table.name.as_str(), column_name);
+                CellInput::Formula(Cow::Owned(format!("={formula}")))
+            }
+            ColumnTotal::Formula(formula) => {
+                CellInput::Formula(Cow::Owned(formula.as_str().to_owned()))
+            }
+        };
+        Some(NewCell { at: cell.at, input })
+    });
+    new.collect()
+}
+
+/// What a cell of the totals row says, as its column keeps it while the row is hidden. A
+/// formula goes on to read the same cells, and one in the row itself is lost, as in Excel.
+fn total_in(
+    row: &Target<'_>,
+    table: &Table,
+    cell: &TotalCell<'_>,
+    content: &BlockCell<'_>,
+) -> Result<Option<ColumnTotal>, Refusal> {
+    let total = match content {
+        BlockCell::Blank => return Ok(None),
+        BlockCell::Text(text) => ShortText::new(text).map(ColumnTotal::Label),
+        BlockCell::Formula(formula) => {
+            let text = formula.text();
+            let own = text.strip_prefix('=').unwrap_or(text);
+            let column_name = cell.column.name.as_str();
+            TotalsFunction::of_formula(own, table.name.as_str(), column_name)
+                .map(ColumnTotal::Function)
+                .or_else(|| Formula::new(text).map(ColumnTotal::Formula))
+        }
+        BlockCell::Number(_) | BlockCell::Bool(_) | BlockCell::Error(_) | BlockCell::NotLoaded => {
+            None
+        }
+    };
+
+    total.map(Some).ok_or_else(|| {
+        let place = row.reference(Area::new(cell.at, cell.at));
+        invalid(
+            format!("A hidden totals row can't keep what {place} holds."),
+            "Clear the cell first, or write a short text or a formula there.",
+            &place,
+        )
+    })
 }
 
 /// Without its header or as plain cells, a table has no buttons that could bring back the
