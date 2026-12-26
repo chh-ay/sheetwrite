@@ -1,10 +1,8 @@
 //! A section of a number format as tokens.
 
-use std::iter::Peekable;
-use std::str::CharIndices;
-
 use super::date_parts::{elapsed_unit, meridiem_len};
 use super::is_date_letter;
+use super::pieces::{Piece, Pieces};
 
 /// Literal text borrows from the format code.
 #[cfg_attr(
@@ -98,21 +96,14 @@ pub struct Section<'a> {
 }
 
 impl Section<'_> {
-    /// The number that `rest` starts with, the 16 of `?/16`. A place right behind it is taken by
-    /// Excel, which then can't show it.
-    fn read_denominator(
-        &mut self,
-        rest: &str,
-        chars: &mut Peekable<CharIndices<'_>>,
-    ) -> Option<Token<'static>> {
+    /// The number that `rest` starts with, the 16 of `?/16`, and its length. A place right behind it
+    /// is taken by Excel, which then can't show it.
+    fn read_denominator(&mut self, rest: &str) -> Option<(Token<'static>, usize)> {
         let end = rest.find(|next: char| !next.is_ascii_digit());
         let (digits, behind) = rest.split_at(end.unwrap_or(rest.len()));
         self.refused |= behind.starts_with(['0', '#', '?']);
-        for _ in 1..digits.len() {
-            chars.next();
-        }
-
-        digits.parse().ok().map(Token::Denominator)
+        let written = digits.parse().ok()?;
+        Some((Token::Denominator(written), digits.len()))
     }
 
     fn ends_in_denominator(&self) -> bool {
@@ -138,84 +129,72 @@ impl Section<'_> {
     }
 }
 
-fn char_at(code: &str, index: usize, ch: char) -> &str {
-    &code[index..index + ch.len_utf8()]
-}
-
 /// `None` when the section is one of a date or time, or can't be read.
 pub fn parse_section(code: &str) -> Option<Section<'_>> {
+    let bytes = code.as_bytes();
     let mut section = Section::default();
-    let mut chars = code.char_indices().peekable();
+    let mut pieces = Pieces::of(bytes);
     // From the slash of a fraction up to its denominator, with any text between.
     let mut awaits_denominator = false;
-    while let Some((index, ch)) = chars.next() {
-        let token = match ch {
-            '0' | '#' | '?' => {
-                awaits_denominator = false;
-                Token::Digit(ch)
+    while let Some((start, piece)) = pieces.next() {
+        let token = match piece {
+            // A `\` at the end of the code.
+            Piece::Text(text) if text.is_empty() && bytes[start] == b'\\' => return None,
+            Piece::Text(text) => Token::Literal(&code[text]),
+            Piece::Gap(_) => Token::Literal(" "),
+            Piece::Fill(_) => Token::Literal(""),
+            Piece::Bracket(inside) => match bracket_symbol(&code[inside])? {
+                "" => continue,
+                symbol => Token::Literal(symbol),
+            },
+            Piece::OpenBracket => {
+                let symbol = bracket_symbol(&code[start + 1..])?;
+                pieces.skip_to(code.len());
+                Token::Literal(symbol)
             }
-            '1'..='9' if awaits_denominator => {
-                awaits_denominator = false;
-                section.read_denominator(&code[index..], &mut chars)?
-            }
-            '.' => Token::Point,
-            '%' => Token::Percent,
-            ',' => Token::Comma,
-            // Excel takes a digit behind the places of a denominator and then can't show it.
-            '1'..='9' if section.ends_in_denominator() => {
-                section.refused = true;
-                Token::Literal(char_at(code, index, ch))
-            }
-            '/' => {
-                awaits_denominator = section.tokens.iter().any(Token::is_place);
-                Token::Slash
-            }
-            '"' => {
-                let closing = chars.by_ref().find(|&(_, next)| next == '"');
-                let end = closing.map_or(code.len(), |(at, _)| at);
-                Token::Literal(&code[index + 1..end])
-            }
-            '\\' => {
-                let (next_index, next) = chars.next()?;
-                Token::Literal(char_at(code, next_index, next))
-            }
-            '_' => {
-                chars.next();
-                Token::Literal(" ")
-            }
-            '*' => {
-                chars.next();
-                Token::Literal("")
-            }
-            // Colors and conditions change no characters; a currency tag writes its symbol.
-            '[' => {
-                let rest = &code[index + 1..];
-                let inside = rest.split_once(']').map_or(rest, |(inside, _)| inside);
-                if elapsed_unit(inside.as_bytes()).is_some() {
-                    return None;
+            Piece::SectionEnd => Token::Literal(";"),
+            Piece::Character(byte) => match byte {
+                b'0' | b'#' | b'?' => {
+                    awaits_denominator = false;
+                    Token::Digit(char::from(byte))
                 }
-
-                chars.by_ref().find(|&(_, next)| next == ']');
-                match bracket_symbol(inside) {
-                    "" => continue,
-                    symbol => Token::Literal(symbol),
+                b'1'..=b'9' if awaits_denominator => {
+                    awaits_denominator = false;
+                    let (denominator, length) = section.read_denominator(&code[start..])?;
+                    pieces.skip_to(start + length);
+                    denominator
                 }
-            }
-            // A second exponent is text. TEXT refuses such a code, but a cell can have it.
-            'E' | 'e'
-                if matches!(chars.peek(), Some((_, '+' | '-'))) && !section.has_exponent() =>
-            {
-                Token::Exponent {
-                    always_signed: chars.next().map(|(_, sign)| sign) == Some('+'),
+                b'.' => Token::Point,
+                b'%' => Token::Percent,
+                b',' => Token::Comma,
+                // Excel takes a digit behind the places of a denominator and then can't show it.
+                b'1'..=b'9' if section.ends_in_denominator() => {
+                    section.refused = true;
+                    Token::Literal(&code[start..pieces.at()])
                 }
-            }
-            'G' | 'g' if starts_with_general(&code[index..]) => {
-                chars.nth(GENERAL.len() - 2);
-                Token::General
-            }
-            'A' | 'a' if starts_date_word(&code.as_bytes()[index..]) => return None,
-            _ if is_date_letter(ch) => return None,
-            _ => Token::Literal(char_at(code, index, ch)),
+                b'/' => {
+                    awaits_denominator = section.tokens.iter().any(Token::is_place);
+                    Token::Slash
+                }
+                // A second exponent is text. TEXT refuses such a code, but a cell can have it.
+                b'E' | b'e'
+                    if matches!(bytes.get(pieces.at()), Some(b'+' | b'-'))
+                        && !section.has_exponent() =>
+                {
+                    let sign = pieces.at();
+                    pieces.skip_to(sign + 1);
+                    Token::Exponent {
+                        always_signed: bytes[sign] == b'+',
+                    }
+                }
+                b'G' | b'g' if starts_with_general(&code[start..]) => {
+                    pieces.skip_to(start + GENERAL.len());
+                    Token::General
+                }
+                b'A' | b'a' if starts_date_word(&bytes[start..]) => return None,
+                _ if is_date_letter(byte) => return None,
+                _ => Token::Literal(&code[start..pieces.at()]),
+            },
         };
         if section.tokens.is_empty() {
             // Not before: a date's section ends above, without a token.
@@ -244,13 +223,15 @@ pub fn starts_with_general(code: &str) -> bool {
         .is_some_and(|start| start.eq_ignore_ascii_case(GENERAL))
 }
 
-/// Returns `€` for `[$€-407]` and `CHF` for `[$CHF]`; empty for a locale tag alone (`[$-407]`) and
-/// for any other bracket.
-fn bracket_symbol(content: &str) -> &str {
-    let Some(tag) = content.strip_prefix('$') else {
-        return "";
-    };
-    tag.split_once('-').map_or(tag, |(symbol, _)| symbol)
+/// What a bracket shows: `€` for `[$€-407]`, `CHF` for `[$CHF]`, and nothing for a language alone
+/// (`[$-407]`), a color or a condition. `None` for an elapsed time, which numbers don't have.
+fn bracket_symbol(inside: &str) -> Option<&str> {
+    if elapsed_unit(inside.as_bytes()).is_some() {
+        return None;
+    }
+
+    let tag = inside.strip_prefix('$').unwrap_or_default();
+    Some(tag.split_once('-').map_or(tag, |(symbol, _)| symbol))
 }
 
 #[derive(Clone, Copy, PartialEq)]
