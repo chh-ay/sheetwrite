@@ -132,6 +132,10 @@ function copy_of(cells: CellsBySheet): CellsBySheet {
   return new Map([...cells].map(([sheet, columns]) => [sheet, columns.copy()]));
 }
 
+/**
+ * Which cells of each sheet came from its data source or an edit. The engine and a snapshot show a
+ * blank cell and a row that never came alike; only this knows the difference.
+ */
 export class CellLoads {
   private complete = new Set<SheetId>();
   /**

@@ -87,6 +87,13 @@ function load_all(store: SheetwriteStore): void {
   store.loadPage("s", { start: 0, columns, rows: rows as DataSourcePage["rows"] });
 }
 
+function blank_snapshot(): WorkbookSnapshot {
+  const store = new SheetwriteStore(workbook());
+  const snapshot = store.exportSnapshot();
+  store.dispose();
+  return snapshot;
+}
+
 function new_server(): SheetwriteStore {
   const server = new SheetwriteStore(workbook());
   load_all(server);
@@ -101,10 +108,12 @@ function open_grid(
   snapshot?: WorkbookSnapshot,
 ) {
   const server = new_server();
+  const requests: string[] = [];
   let answers: Array<{ signal: AbortSignal; send: () => Promise<DataSourcePage> }> = [];
   const datasource: DataSource = {
     capabilities: { columns: "windowed" },
-    getRows: ({ start, end, columns, signal }) => {
+    getRows: ({ sheet, start, end, columns, signal }) => {
+      if (sheet === "s") requests.push(`${start}-${end}`);
       const asked = new Set(columns.flatMap(({ keys }) => keys));
       const rows = shown_cells(server)
         .slice(start, end)
@@ -169,6 +178,7 @@ function open_grid(
     grid,
     server,
     store,
+    requests,
     unsaved,
     save,
     answer,
@@ -435,6 +445,23 @@ describe.each(["paged", "dense"] as const)("pages that arrive late in a %s sheet
     await answer_until_quiet();
 
     expect(shown_cells(store)).toEqual(shown_cells(server));
+  });
+
+  it.each(with_restart)("are asked for once, also after %s", async (_name, run) => {
+    for (const snapshot of [undefined, blank_snapshot()]) {
+      const opened = open_grid(mode, "at once", snapshot);
+      await opened.answer_until_quiet();
+      await loadEngineFamilies(["memory"]);
+      await opened.store.keepDocument();
+      const asked = [...opened.requests];
+      expect(asked).toEqual([`0-${ROWS}`]);
+
+      await run(opened);
+      await opened.answer_until_quiet();
+
+      expect(opened.requests).toEqual(asked);
+      await initSheetwrite();
+    }
   });
 
   it("leave an edit in rows of which only some are there", async () => {
