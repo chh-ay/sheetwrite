@@ -85,13 +85,15 @@ fn conditional_section<'a>(parts: &[&'a str], number: f64, skips_text: bool) -> 
     let first = section_condition(first_part);
     let second = second_part.and_then(section_condition);
 
-    let is_only_general =
-        second_part.is_none() && (shows_general(first_part) || is_condition_alone(first_part));
+    // Excel saves `[<5]0` as `[<5]0;General`, so such a code has a second section. A section that
+    // shows General gets none, and by the numbers shown, neither does one before a text section.
+    let is_only_section = second_part.is_none()
+        && (skips_text || shows_general(first_part) || is_condition_alone(first_part));
 
     match first {
         Some(condition) if condition.meets(number) => {
-            // `[<0]General` and `[<0]` keep the sign, unlike `[<0]0` and `[<0];0`.
-            let value = if is_only_general {
+            // `[<0]General`, `[<0]` and `[<0]0;@` keep the sign, unlike `[<0]0` and `[<0];0`.
+            let value = if is_only_section {
                 number
             } else {
                 condition.shown(number)
@@ -116,9 +118,7 @@ fn conditional_section<'a>(parts: &[&'a str], number: f64, skips_text: bool) -> 
     }
 
     let Some(part) = second_part else {
-        // A code of digits falls back to General. A code of General itself does not, and neither does
-        // a condition alone.
-        return Some(if skips_text || is_only_general {
+        return Some(if is_only_section {
             Choice::Nothing
         } else {
             Choice::General
