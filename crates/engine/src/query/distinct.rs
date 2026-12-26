@@ -348,7 +348,7 @@ fn distinct_over(
         let mut scan = DistinctScan::new(store, data, reach);
         let mut needs_content = false;
         for row in rows.clone() {
-            let index = column * data.cells.row_count() + row;
+            let index = data.cells.column_start(column) + row;
             let Some((kind, met)) = met_at(store, data, index, pooled) else {
                 needs_content = true;
                 break;
@@ -383,7 +383,7 @@ fn distinct_dense(
     } = dense.raw_slices();
     let kinds = column_kinds.get(rows.clone())?;
     let payloads = column_payloads.get(rows.clone())?;
-    let first = column * data.cells.row_count() + rows.start;
+    let first = data.cells.column_start(column) + rows.start;
     let mut scan = DistinctScan::new(store, data, reach);
     let mut offset = 0;
     while let (Some(&kind), Some(&payload)) = (kinds.get(offset), payloads.get(offset)) {

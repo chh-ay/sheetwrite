@@ -1,8 +1,10 @@
 //! Exported M must read back to the same steps, and unsupported M must stay text.
 
+use std::collections::BTreeSet;
+
 use sheetwrite_document::{from_json, to_json, SavedQuery};
 
-use super::{emit_section, import_section, Loss, SectionImport};
+use super::{emit_section, import_section, Loss, SectionImport, CONVERSION_LOSS};
 
 /// Member, reason and detail of one unsupported member.
 type ReasonRow<'a> = (&'a str, &'a str, &'a str);
@@ -82,13 +84,23 @@ fn exported_sections_import_to_the_same_queries() {
         losses: import_losses,
         unsupported,
     } = import_section(&section.text).unwrap();
-    assert_eq!(
-        (unsupported, import_losses),
-        (vec![], vec![]),
-        "{}",
-        section.text
-    );
+    assert_eq!(unsupported, vec![], "{}", section.text);
     assert_eq!(imported.len(), queries.len());
+
+    // Both ways name the same conversions that M can do differently.
+    let conversions = |losses: &[Loss], name_of: &dyn Fn(usize) -> String| -> BTreeSet<_> {
+        let converted = losses.iter().filter(|loss| loss.code == CONVERSION_LOSS);
+        converted
+            .map(|loss| (name_of(loss.query), loss.step))
+            .collect()
+    };
+    assert_eq!(
+        conversions(&import_losses, &|query| imported[query]
+            .name
+            .as_str()
+            .to_owned()),
+        conversions(&section.losses, &|query| section.members[query].clone())
+    );
 
     // Member names drop characters M forbids; the app keeps the original name.
     for (original, member) in queries.iter().zip(&section.members) {
@@ -125,6 +137,22 @@ fn exported_sections_import_to_the_same_queries() {
         step: None,
         code: "source-locator",
     }));
+}
+
+/// Without the join, Excel would show the rows that it leaves out.
+#[test]
+fn a_query_with_a_step_that_cannot_run_is_exported_as_an_error() {
+    let join = r#"{"join":{"queryId":"Rates","kind":"inner","keys":[{"leftColumnId":"A","rightColumnId":"A"}]}}"#;
+    for step in [join, r#"{"select":["B"]}"#] {
+        let section = emit_section(&[query("Q", ONE_HOST_COLUMN, step)]);
+
+        assert!(section.losses.contains(&Loss {
+            query: 0,
+            step: Some(0),
+            code: "query-error",
+        }));
+        assert!(section.text.ends_with("in\n    #\"Failure\";\n"), "{step}");
+    }
 }
 
 /// Workbook queries in the forms the M documentation shows, plus members outside the subset.
@@ -186,14 +214,12 @@ fn workbook_queries_from_m_documentation_forms_import() {
         unsupported,
     } = import_section(text).unwrap();
     // The amounts are whole numbers in M, which rounds them; a step does not.
-    assert_eq!(
-        losses,
-        vec![Loss {
-            query: 0,
-            step: None,
-            code: "number-type",
-        }]
-    );
+    let loss = |code| Loss {
+        query: 0,
+        step: None,
+        code,
+    };
+    assert_eq!(losses, [loss("number-type"), loss(CONVERSION_LOSS)]);
 
     let imported: Vec<String> = queries.iter().map(to_json).collect();
     assert_eq!(

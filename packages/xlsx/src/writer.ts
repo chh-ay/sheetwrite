@@ -1,9 +1,11 @@
 import type {
+  Column,
   PivotDefinition,
   SheetSnapshot,
   SnapshotCell,
   WorkbookSnapshot,
   WorkbookTable,
+  XlsxSourceDataModel,
   XlsxWorkbookExportContext,
 } from "@sheetwrite/core";
 import {
@@ -31,7 +33,7 @@ import {
   ExternalLinkExport,
   externalLinkPartXml,
 } from "./external-links.js";
-import { META_MARKER, META_STEM, sheetPrintName } from "./format.js";
+import { META_MARKER, META_STEM, metadataSheetHead, sheetPrintName } from "./format.js";
 import { exportWorkbookFormulas, formulaSpelling } from "./formula.js";
 import type { ModelPivotParts } from "./model/model-pivot.js";
 import {
@@ -80,6 +82,8 @@ const META_CHUNK = 30_000;
 const CHUNK_BYTES = 64 * 1024;
 /** Cells of a sheet without a store that go to the engine at once. */
 const PLAIN_GROUP_CELLS = 4096;
+/** Stands for each column behind the last one that the snapshot lists, which a spill can reach. */
+const PAST_THE_COLUMNS: Column = { key: "", header: "", width: 0 };
 
 export interface AbsoluteCell {
   readonly row: number;
@@ -113,8 +117,8 @@ export interface WorkbookWriteHook {
   readonly definedNames?: readonly string[];
   /** Whole `<ext>` elements the hook adds to the workbook `<extLst>`, after the slicer lists. */
   readonly workbookExtensions?: readonly string[];
-  /** Whether the hook writes back Excel's data model as the file had it, so no model is built. */
-  readonly keptDataModel?: boolean;
+  /** Excel's data model when the hook writes it back as the file had it, so no model is built. */
+  readonly keptDataModel?: XlsxSourceDataModel;
   /**
    * The native parts of a pivot over the data model, when the hook writes the
    * model: undefined for other pivots, a reason when the pivot stays in metadata.
@@ -560,6 +564,7 @@ function* write_workbook(
   const pivots = preparePivots(snapshot, ordered, styles, context, {
     outputs: content.pivotOutputs,
     itemizedFields: slicerFields(ordered),
+    keepsModel: hook?.keptDataModel !== undefined,
     ...(hook?.modelPivot
       ? { modelPivot: (pivot: PivotDefinition) => hook.modelPivot?.(pivot) }
       : {}),
@@ -619,7 +624,7 @@ function* write_workbook(
     return (target) =>
       target.writeSheet(
         sheet.id,
-        (column, style) => styles.cellStyleId(sheet.columns[column]!, style),
+        (column, style) => styles.cellStyleId(sheet.columns[column] ?? PAST_THE_COLUMNS, style),
         sheet.merges ?? [],
         cellsShownOtherwise(
           sheet,
@@ -681,7 +686,7 @@ function* write_workbook(
     visibility: "veryHidden",
     rows: [],
     properties: "",
-    beforeCells: `<dimension ref="A1:A${metadata.length}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/>`,
+    beforeCells: metadataSheetHead(metadata.length),
     afterCells: "",
     extensions: "",
     relationships: [],

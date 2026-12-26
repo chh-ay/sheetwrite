@@ -72,3 +72,22 @@ fn dependents_are_the_direct_readers_and_follow_edits() {
     );
     assert!(store.dependents(99, at(0, 0)).is_empty());
 }
+
+#[test]
+fn all_dependents_are_found_through_formulas_and_filled_cells() {
+    let (mut store, data, summary) = store();
+    store.set_number(data, 0, 0, 1.0, 0);
+    store.set_formula(data, 0, 1, "=A1*{1;2;3}", 0);
+    store.set_formula(summary, 0, 0, "=Data!B3+1", 0);
+    store.set_formula(summary, 1, 0, "=SUM(A1:A1)", 0);
+    store.set_formula(summary, 2, 0, "=1+1", 0);
+    store.commit_sources();
+
+    let mut found = store.all_dependents(&[(data, at(0, 0))]);
+    found.sort_unstable();
+    assert_eq!(
+        found,
+        [(data, at(0, 1)), (summary, at(0, 0)), (summary, at(1, 0))]
+    );
+    assert!(store.all_dependents(&[(summary, at(1, 0))]).is_empty());
+}

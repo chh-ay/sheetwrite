@@ -34,6 +34,15 @@ export const META_STEM = "__sheetwrite_meta__";
 export const META_MARKER = "sheetwrite-workbook-metadata-v1";
 
 /**
+ * What Sheetwrite has written before the rows of its hidden sheet since 0.5. A program that opens
+ * and saves the file writes it in its own way, so this tells whose file it is. Changing it makes
+ * every older file look like one that another program has saved.
+ */
+export function metadataSheetHead(rows: number): string {
+  return `<dimension ref="A1:A${rows}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/>`;
+}
+
+/**
  * Excel's sheet print names: XLSX writes them with the `_xlnm.` prefix and a
  * `localSheetId`, and Name Manager lists them without it, scoped to the sheet.
  */

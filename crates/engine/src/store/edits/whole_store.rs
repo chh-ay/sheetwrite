@@ -9,6 +9,7 @@ use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::Bindings;
 use crate::store::CellStore;
+use crate::types::KIND_EMPTY;
 
 /// One line for each thing, so that a failed comparison shows what differs.
 pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
@@ -81,25 +82,30 @@ fn sheet_lines(store: &CellStore, sheet: SheetHandle, data: &SheetData) -> Vec<S
         visibility,
     } = data;
 
-    // Cells are compared one by one: how they lie in pages is up to their storage.
+    // Cells are compared one by one: how they lie in pages is up to their storage. Blank ones
+    // are left out, since a sheet that has grown for an edit keeps its size and shows the same.
     let (rows, columns) = (cells.row_count(), cells.n_cols());
     let places = (0..rows).flat_map(|row| (0..columns).map(move |column| (row, column)));
     let mut lines: Vec<_> = places
-        .map(|(row, column)| {
+        .filter_map(|(row, column)| {
             let cell = store.get_cell(sheet.raw(), row, column);
-            let place = (u32_from_usize(row), u32_from_usize(column));
-            format!(
-                "{row},{column}: {:?} {} {} {:?} style {} spilled from {:?}",
-                store.formula_source(sheet.raw(), row, column),
-                cell.kind(),
-                cell.num().to_bits(),
-                cell.string(),
-                cell.style(),
-                spill.owner(place)
-            )
+            let formula = store.formula_source(sheet.raw(), row, column);
+            let owner = spill.owner((u32_from_usize(row), u32_from_usize(column)));
+            let is_blank = cell.kind() == KIND_EMPTY
+                && cell.style() == 0
+                && formula.is_none()
+                && owner.is_none();
+            (!is_blank).then(|| {
+                format!(
+                    "{row},{column}: {formula:?} {} {} {:?} style {} spilled from {owner:?}",
+                    cell.kind(),
+                    cell.num().to_bits(),
+                    cell.string(),
+                    cell.style(),
+                )
+            })
         })
         .collect();
-    lines.push(format!("{rows} rows, {columns} columns"));
     lines.push(format!("hidden {visibility:?}"));
 
     let unsaved_cells = cells.unsaved_cells().into_iter();

@@ -12,12 +12,7 @@ import { sheetNameKey } from "@sheetwrite/core/codec";
 import { META_MARKER, META_STEM } from "./format.js";
 import { columnsWithNewFormat } from "./reader-columns.js";
 import type { ParsedSheet } from "./reader-types.js";
-import {
-  boundedErrorText,
-  emitLockWarning,
-  emitWarning,
-  type XlsxCodecContext,
-} from "./resources.js";
+import { boundedErrorText, emitWarning, type XlsxCodecContext } from "./resources.js";
 import { sidecarFromVersion1 } from "./sidecar-from-version-1.js";
 import { readableMetadata } from "./sidecar-repair.js";
 
@@ -88,6 +83,8 @@ export interface SheetwriteMetadata {
    * 0.8. That version wrote a `text` column as General, so General in the file isn't an edit there.
    */
   readonly formatsFromType: ReadonlySet<Column>;
+  /** Another program has saved the file since. It may have moved cells, and deleted things on purpose. */
+  readonly savedByOthers: boolean;
 }
 
 export function metadataFromSheet(
@@ -116,7 +113,11 @@ export function metadataFromSheet(
     const read = readableMetadata(today, context);
     if ("snapshot" in read) {
       const formats_from_type = columnsWithNewFormat(saved, read.snapshot);
-      return { snapshot: read.snapshot, formatsFromType: formats_from_type };
+      return {
+        snapshot: read.snapshot,
+        formatsFromType: formats_from_type,
+        savedByOthers: !sheet.beginsAsMetadata,
+      };
     }
     reason = read.fault;
   } catch (error) {
@@ -124,11 +125,11 @@ export function metadataFromSheet(
     // snapshot; any other error is a bug and fails the import.
     if (!(error instanceof SyntaxError || error instanceof RangeError)) throw error;
   }
-  // Its protected ranges go with it.
-  emitLockWarning(context, {
+  emitWarning(context, {
     code: "invalid-metadata",
     message: boundedErrorText(`Ignored unreadable or invalid Sheetwrite metadata${reason}`),
     sheet: sheet.name,
+    lost: "All protected ranges",
   });
   return null;
 }

@@ -14,6 +14,7 @@ use crate::types::{AbsCellKey, CellRange, FormulaEntry, ReadSet};
 
 mod dirty_walk;
 
+pub(crate) use dirty_walk::all_readers;
 pub(crate) use dirty_walk::always_calculated_formulas;
 pub(super) use dirty_walk::collect_affected_formulas;
 pub(crate) use dirty_walk::direct_readers;

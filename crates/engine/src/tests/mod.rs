@@ -20,6 +20,7 @@ mod formula_syntax;
 mod formula_text;
 mod formulas_e2e;
 mod functions;
+mod growing_while_calculating;
 mod indirect;
 mod iteration;
 mod local_paged;

@@ -21,6 +21,7 @@ import {
   hasExcelDataModel,
   readExcelDataModel,
   readExcelModelTables,
+  withoutLostRelationships,
 } from "./data-model.js";
 import { type ChartReader, readDrawings } from "./drawing-read.js";
 import { FALLBACK_DEFAULT_FONT } from "./format.js";
@@ -469,14 +470,7 @@ async function assemble_loaded(
     sheetIds: sheet_ids,
     resolvedMetadata: resolved_metadata,
     formatsFromType: formats_from_type,
-  } = buildWorkbookSheets(
-    source_sheets,
-    sheetwrite_metadata,
-    loaded.styles,
-    // Excel and others write this part, and Sheetwrite doesn't.
-    loaded.packageFile.archive.has("docProps/app.xml"),
-    context,
-  );
+  } = buildWorkbookSheets(source_sheets, sheetwrite_metadata, loaded.styles, context);
   const active_sheet = workbookActiveSheet(workbook_root, references, source_references, sheets);
   const native_named_ranges = parseNativeDefinedNames(
     workbook_root,
@@ -491,13 +485,14 @@ async function assemble_loaded(
 
   const calculation = workbookCalculation(workbook_root);
   const default_font = workbook_default_font(loaded.styles.defaultFont, metadata);
-  const { model: data_model, tables: model_tables } = await workbook_data_model(
+  const { model: read_model, tables: model_tables } = await workbook_data_model(
     loaded,
     metadata,
     sheets,
     context,
     read_options.preserveOpaqueParts !== false,
   );
+  const data_model = withoutLostRelationships(read_model, metadata?.sheets ?? [], sheets, context);
   const plain_style = loaded.styles.at(0).style;
   const snapshot: WorkbookSnapshot = {
     schemaVersion: 2,
@@ -573,17 +568,9 @@ async function assemble_loaded(
     context,
     { ...read_options, hasCells: !goes_to_store },
   );
-  // A model with tables that queries or other sources load is kept as Excel wrote it, unless
-  // model pivots need the model Sheetwrite writes. Tables only Excel's model holds keep it
-  // all the same: the rows of the stored tables are read from it, and written back from it.
-  if (
-    model_tables?.loaded.length &&
-    read_options.preserveOpaqueParts !== false &&
-    (model_tables.modelOnly.length > 0 ||
-      !snapshot.sheets.some((sheet) => sheet.pivots?.some((pivot) => "model" in pivot.source)))
-  ) {
+  if (model_tables && read_options.preserveOpaqueParts !== false) {
     const { keepExcelModel: keep_excel_model } = await import("./model/model-keep.js");
-    await keep_excel_model(loaded, snapshot, model_tables, context);
+    await keep_excel_model(loaded, snapshot, model_tables, read_pivots.tables, context);
   }
 
   return goes_to_store ? { snapshot, cells } : { snapshot };

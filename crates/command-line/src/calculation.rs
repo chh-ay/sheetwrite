@@ -2,13 +2,14 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
 use sheetwrite_document::{A1Reference, BlockCell, Problem, ProblemCode};
-use sheetwrite_engine::CellStore;
+use sheetwrite_engine::{local_names, CellStore};
 
 use crate::arguments::CalculationArguments;
 use crate::cell_content::CellContent;
+use crate::formula_tokens::FormulaTokens;
 use crate::moment::{stop_clock_at, MissingZone, Moment};
 use crate::sheet_size::{sizes_of_sheets, SheetSize};
-use crate::uncalculable::{check_formulas, replaced_formulas_without_result};
+use crate::uncalculable::check_formulas;
 use crate::workbook_file::{last_filled_by, FileSheet, SheetCell, WorkbookFile};
 
 /// How far the clock is moved to find results that follow it: days back to files of the nineties,
@@ -54,8 +55,8 @@ pub(crate) struct CalculatedFormula<'a> {
     pub(crate) saved_area: Area,
     pub(crate) area: Area,
     pub(crate) kind: ResultKind,
-    /// Our result before the edits, where the file had another one.
-    doubtful_before: Option<CellContent>,
+    /// Where our result before the edits was another one than the file's.
+    doubtful_before: Option<Difference>,
 }
 
 /// How the file's result and ours compare.
@@ -107,18 +108,15 @@ impl<'a> Calculation<'a> {
         }
 
         let sizes = sizes_of_sheets(workbook);
-        let fill = |version: &Version<'_>| {
+        let fill = |version| {
             fill_store(workbook, &sizes, (moment, asked.seed), version)
                 .map_err(|reason| vec![Problem::new(ProblemCode::NotCalculated, reason)])
         };
-        calculation.take_results(workbook, fill(&Version::Edited)?)?;
+        calculation.take_results(workbook, fill(Version::Edited)?)?;
 
-        let replaced = workbook
-            .has_edits()
-            .then(|| replaced_formulas_without_result(workbook));
-        if let Some(without_result) = &replaced.flatten() {
-            let earlier = fill(&Version::BeforeEdits { without_result })?;
-            calculation.leave_unreached(workbook, &earlier);
+        if workbook.has_edits() {
+            let earlier = fill(Version::BeforeEdits)?;
+            calculation.leave_unreached(workbook, earlier);
         }
 
         Ok(calculation)
@@ -145,35 +143,53 @@ impl<'a> Calculation<'a> {
         Ok(())
     }
 
-    /// Marks the formulas that give the same as before the edits.
-    fn leave_unreached(&mut self, workbook: &WorkbookFile, earlier: &CellStore) {
-        let spills_before = spills_of(workbook, earlier);
+    /// Marks the formulas that keep the file's result: those that don't depend on the edits, and
+    /// those whose result was right in the file and is still the same.
+    fn leave_unreached(&mut self, workbook: &WorkbookFile, mut earlier: CellStore) {
+        let spills_before = spills_of(workbook, &earlier);
         let before = spills_by_place(&spills_before);
         let now = spills_by_place(&self.spills);
-
-        for formula in &mut self.formulas {
-            let Some(saved) = &formula.saved else {
-                continue;
-            };
-            if formula.kind == ResultKind::Circular || formula.sheet.is_changed(formula.at) {
-                continue;
-            }
-
+        let sheets = workbook.sheets.iter();
+        let filled_in_file: Vec<_> = sheets.map(FileSheet::filled_by_cell).collect();
+        let results = self.formulas.iter().map(|formula| {
             let place = (usize_from_u32(formula.sheet_index), formula.at);
-            let earlier_result = read_result(earlier, formula.sheet_index, formula.at);
-            let fills_other = before.get(&place) != now.get(&place);
-            let is_reached = earlier_result != formula.calculated || fills_other;
-            // The clock explains the other differences.
-            let is_doubtful =
-                !saved.is_nearly(&earlier_result) && formula.kind != ResultKind::ChangesByItself;
-            if is_doubtful {
-                formula.doubtful_before = Some(earlier_result);
+            let spill = before.get(&place).copied();
+            let result = read_result(&earlier, formula.sheet_index, formula.at);
+            let fills_other = spill != now.get(&place).copied();
+            let is_changed = result != formula.calculated || fills_other;
+            EarlierResult {
+                from_file: difference_from_file(formula, result, spill, &filled_in_file[place.0]),
+                is_changed,
+                fills_other,
             }
-            if !is_reached {
+        });
+        let earlier_results: Vec<_> = results.collect();
+        // Only then does it matter which formulas depend on the edits.
+        let dependent = if earlier_results.iter().any(EarlierResult::is_stale) {
+            dependent_on_edits(workbook, &self.formulas, &earlier_results, &mut earlier)
+        } else {
+            FxHashSet::default()
+        };
+
+        for (formula, was) in self.formulas.iter_mut().zip(earlier_results) {
+            let is_left_out =
+                formula.kind == ResultKind::Circular || formula.sheet.is_changed(formula.at);
+            if formula.saved.is_none() || is_left_out {
+                continue;
+            }
+
+            let is_renewed =
+                was.is_stale() && dependent.contains(&(formula.sheet_index, formula.at));
+            // The clock explains the other differences.
+            if formula.kind != ResultKind::ChangesByItself {
+                formula.doubtful_before = was.from_file;
+            }
+            if !was.is_changed && !is_renewed {
                 formula.kind = ResultKind::NotReached;
             }
             let is_small_change = formula.kind == ResultKind::OtherLastDigits;
-            let is_in_other_cells = formula.kind == ResultKind::Same && fills_other;
+            let is_in_other_cells =
+                formula.kind == ResultKind::Same && (was.fills_other || is_renewed);
             if is_small_change || is_in_other_cells {
                 formula.kind = ResultKind::Different;
             }
@@ -183,36 +199,45 @@ impl<'a> Calculation<'a> {
     /// What to know about results that the edits changed, or should have.
     pub(crate) fn warnings_after_edits(&self) -> Vec<Problem> {
         let mut problems = Vec::new();
-        let doubtful = self.formulas.iter().filter_map(|formula| {
-            let earlier = formula.doubtful_before.as_ref()?;
-            Some((formula, earlier, formula.saved.as_ref()?))
-        });
+        let doubtful = self
+            .formulas
+            .iter()
+            .filter_map(|formula| Some((formula, formula.doubtful_before.as_ref()?)));
         let (unreached, reached): (Vec<_>, Vec<_>) =
-            doubtful.partition(|(formula, ..)| formula.kind == ResultKind::NotReached);
+            doubtful.partition(|(formula, _)| formula.kind == ResultKind::NotReached);
 
-        if let Some((formula, earlier, saved)) = reached.first() {
+        if let Some((formula, before)) = reached.first() {
             let message = format!(
-                "Before the edits this program already got {earlier} where the file has {saved}, so \
-                 the new result {} may be wrong too.",
-                formula.calculated
+                "Before the edits this program already got {} where the file has {}, so the new \
+                 result may be wrong too.",
+                before.ours.in_words(),
+                before.in_file.in_words()
             );
             problems.push(
                 Problem::new(ProblemCode::SavedResultDiffers, message)
-                    .at(formula.location())
+                    .at(formula.sheet.location_of(before.at))
                     .in_places(u32_from_usize(reached.len())),
             );
         }
 
         let mut written = self.formulas.iter();
         let has_new_formula = written.any(|formula| formula.sheet.is_changed(formula.at));
-        if let Some((formula, earlier, saved)) = unreached.first().filter(|_| has_new_formula) {
+        if let Some((formula, before)) = unreached.first() {
+            let risk = if has_new_formula {
+                " A new formula that reads it may have a wrong result."
+            } else {
+                ""
+            };
             let message = format!(
-                "This program gets {earlier} where the file has {saved}, so a new formula that reads \
-                 this cell may have a wrong result."
+                "This program gets {} where the file has {}. The cell doesn't depend on the edits, \
+                 so it stays as it was.{risk}",
+                before.ours.in_words(),
+                before.in_file.in_words()
             );
             problems.push(
                 Problem::new(ProblemCode::SavedResultDiffers, message)
-                    .at(formula.location())
+                    .with_hint("Run `sheetwrite recalc` to save this program's results.")
+                    .at(formula.sheet.location_of(before.at))
                     .in_places(u32_from_usize(unreached.len())),
             );
         }
@@ -234,21 +259,138 @@ impl<'a> Calculation<'a> {
     }
 }
 
+/// What a formula gave before the edits.
+struct EarlierResult {
+    from_file: Option<Difference>,
+    /// Its result or the cells that it fills are others now.
+    is_changed: bool,
+    /// It fills other cells now, or the same with other values.
+    fills_other: bool,
+}
+
+impl EarlierResult {
+    const fn is_stale(&self) -> bool {
+        !self.is_changed && self.from_file.is_some()
+    }
+}
+
+/// A cell in which this program shows something else than the file.
+#[derive(Debug)]
+struct Difference {
+    at: CellPos,
+    ours: CellContent,
+    in_file: CellContent,
+}
+
+/// The first difference between a formula's results and those that the file saved, in its own cell
+/// or in one that it fills. `None` also when the file saved no result, and when an edit wrote to
+/// one of the cells: the file's results stood in for ours then.
+fn difference_from_file(
+    formula: &CalculatedFormula<'_>,
+    result: CellContent,
+    spill: Option<&Spill>,
+    filled_in_file: &FxHashMap<CellPos, BlockCell<'_>>,
+) -> Option<Difference> {
+    let saved = formula.saved.as_ref()?;
+    if formula.sheet.has_changes_in(formula.saved_area) {
+        return None;
+    }
+    if !saved.is_nearly(&result) {
+        return Some(Difference {
+            at: formula.at,
+            ours: result,
+            in_file: saved.clone(),
+        });
+    }
+
+    let ours = spill.into_iter().flat_map(|own| &own.results);
+    let own_cell = Area::new(formula.at, formula.at);
+    let area = spill.map_or(own_cell, |filled| filled.area);
+    // The file may fill more cells than this program does.
+    let others = cells_of_area(formula.saved_area).filter(|at| !area.contains(*at));
+    let shown = ours
+        .map(|(at, value)| (*at, value))
+        .chain(others.map(|at| (at, &CellContent::Blank)));
+    for (at, value) in shown {
+        let cell = filled_in_file.get(&at);
+        let in_file = cell
+            .and_then(|filled| CellContent::value_of(*filled))
+            .unwrap_or(CellContent::Blank);
+        if !in_file.is_nearly(value) {
+            let ours = value.clone();
+            return Some(Difference { at, ours, in_file });
+        }
+    }
+
+    None
+}
+
+/// The formulas that read a cell that the edits changed, directly or through others.
+///
+/// `INDIRECT` and `OFFSET` choose what they read while they run, so a formula with one of them may
+/// read any cell and counts always, as in Excel.
+fn dependent_on_edits(
+    workbook: &WorkbookFile,
+    formulas: &[CalculatedFormula<'_>],
+    earlier_results: &[EarlierResult],
+    earlier: &mut CellStore,
+) -> FxHashSet<(u32, CellPos)> {
+    let mut changed = Vec::new();
+    for (index, sheet) in workbook.sheets.iter().enumerate() {
+        let sheet_index = u32_from_usize(index);
+        let cells = sheet.changed_cells().chain(sheet.cells_left_by_formulas());
+        changed.extend(cells.map(|(at, _)| (sheet_index, at)));
+    }
+
+    let mut dependent = FxHashSet::default();
+    for (formula, was) in formulas.iter().zip(earlier_results) {
+        let may_read_any_cell = calls_one_of(formula.text, &["INDIRECT", "OFFSET"]);
+        if may_read_any_cell {
+            dependent.insert((formula.sheet_index, formula.at));
+        }
+        if may_read_any_cell || was.is_changed {
+            let areas = [formula.saved_area, formula.area];
+            let cells = areas.into_iter().flat_map(cells_of_area);
+            changed.extend(cells.map(|at| (formula.sheet_index, at)));
+        }
+    }
+
+    dependent.extend(earlier.all_dependents(&changed));
+    dependent
+}
+
+fn calls_one_of(formula: &str, functions: &[&str]) -> bool {
+    let local = local_names(formula);
+    let tokens = FormulaTokens::of(formula);
+    let mut called = tokens.calls(&local);
+    called.any(|name| {
+        let mut known = functions.iter();
+        known.any(|function| function.eq_ignore_ascii_case(name))
+    })
+}
+
+pub(crate) fn cells_of_area(area: Area) -> impl Iterator<Item = CellPos> {
+    let columns = area.first().col.index()..=area.last().col.index();
+    let rows = area.first().row.index()..=area.last().row.index();
+    rows.flat_map(move |row| {
+        columns
+            .clone()
+            .filter_map(move |column| cell_at(row, column))
+    })
+}
+
 /// Which cells of a workbook file to calculate with.
-enum Version<'a> {
+#[derive(Clone, Copy)]
+enum Version {
     Edited,
-    /// As the file has them. A replaced formula that can't be calculated, such as one with a wrong
-    /// name, keeps the file's result, so that everything reading it counts as reached.
-    BeforeEdits {
-        without_result: &'a FxHashSet<SheetCell>,
-    },
+    BeforeEdits,
 }
 
 fn fill_store(
     workbook: &WorkbookFile,
     sizes: &[SheetSize],
     (moment, seed): (Moment, u64),
-    version: &Version<'_>,
+    version: Version,
 ) -> Result<CellStore, String> {
     let clock = stop_clock_at(moment).map_err(|conflict| conflict.to_string())?;
     let mut store = CellStore::for_host(clock, seed);
@@ -265,23 +407,29 @@ fn fill_store(
     store.begin_page_load();
     for (index, sheet) in workbook.sheets.iter().enumerate() {
         let handle = u32_from_usize(index);
+        let mut write = |at, cell| {
+            if set_cell(&mut store, handle, at, cell) {
+                return Ok(());
+            }
+            let place = sheet.location_of(at);
+            Err(format!("There is no room for the formula in {place}."))
+        };
         match version {
             Version::Edited => {
                 for (at, cell) in sheet.cells() {
-                    set_cell(&mut store, handle, at, cell);
+                    write(at, cell)?;
                 }
             }
-            Version::BeforeEdits { without_result } => {
-                for (at, cell) in sheet.cells_of_file() {
-                    let has_no_result = without_result.contains(&(index, at));
-                    set_cell(&mut store, handle, at, shown_before(cell, has_no_result));
+            Version::BeforeEdits => {
+                for (at, cell) in sheet.cells_before_edits() {
+                    write(at, cell)?;
                 }
             }
         }
     }
     store.commit_sources();
 
-    match store.make_room_for_spills().first() {
+    match store.sheets_without_room_for_spills().first() {
         Some(sheet) => Err(format!(
             "An array on the sheet {sheet} fills more cells than this program has room for."
         )),
@@ -289,23 +437,8 @@ fn fill_store(
     }
 }
 
-fn shown_before(cell: BlockCell<'_>, has_no_result: bool) -> BlockCell<'_> {
-    if !has_no_result {
-        return cell;
-    }
-
-    match cell {
-        BlockCell::Formula(formula) => formula.saved().unwrap_or(BlockCell::Blank),
-        BlockCell::Blank
-        | BlockCell::Number(_)
-        | BlockCell::Text(_)
-        | BlockCell::Bool(_)
-        | BlockCell::Error(_)
-        | BlockCell::NotLoaded => cell,
-    }
-}
-
-fn set_cell(store: &mut CellStore, sheet_index: u32, at: CellPos, cell: BlockCell<'_>) {
+/// Whether the store took the cell. It refuses a formula when it has no room for one more.
+fn set_cell(store: &mut CellStore, sheet_index: u32, at: CellPos, cell: BlockCell<'_>) -> bool {
     let (row, column) = (
         usize_from_u32(at.row.index()),
         usize_from_u32(at.col.index()),
@@ -327,9 +460,11 @@ fn set_cell(store: &mut CellStore, sheet_index: u32, at: CellPos, cell: BlockCel
             store.set_error(sheet_index, row, column, slot, NO_STYLE);
         }
         BlockCell::Formula(formula) => {
-            store.set_formula(sheet_index, row, column, formula.text(), NO_STYLE);
+            let result = store.set_formula(sheet_index, row, column, formula.text(), NO_STYLE);
+            return !result.is_nan();
         }
     }
+    true
 }
 
 fn read_result(store: &CellStore, sheet_index: u32, at: CellPos) -> CellContent {
@@ -423,15 +558,12 @@ fn spills_of(workbook: &WorkbookFile, store: &CellStore) -> Vec<Spill> {
                 continue;
             };
 
-            let rows = first_row..=last_row;
-            let cells = rows.flat_map(|row| {
-                (first_column..=last_column).filter_map(move |column| cell_at(row, column))
-            });
+            let area = Area::new(first, last);
+            let filled = cells_of_area(area).filter(|at| *at != first);
             spills.push(Spill {
                 sheet_index,
-                area: Area::new(first, last),
-                results: cells
-                    .filter(|at| *at != first)
+                area,
+                results: filled
                     .map(|at| (at, read_result(store, handle, at)))
                     .collect(),
             });
@@ -441,7 +573,7 @@ fn spills_of(workbook: &WorkbookFile, store: &CellStore) -> Vec<Spill> {
     spills
 }
 
-pub(crate) fn cell_at(row: u32, column: u32) -> Option<CellPos> {
+fn cell_at(row: u32, column: u32) -> Option<CellPos> {
     Some(CellPos {
         row: Row::new(row)?,
         col: Col::new(column)?,

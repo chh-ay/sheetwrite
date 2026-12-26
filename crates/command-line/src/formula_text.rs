@@ -1,7 +1,6 @@
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::CellPos;
-use sheetwrite_engine::{convert_xlsx_formulas, export_xlsx_formulas, translate_formula};
+use sheetwrite_engine::{formula_for_file, translate_formula, typed_formula, SeveralValues};
 use sheetwrite_xlsx::{FileFormula, FormulaKind, FormulaText};
 
 /// Turns the formulas of one sheet of a file into the text that people type.
@@ -63,27 +62,22 @@ pub(crate) struct FormulaInFile {
 }
 
 pub(crate) fn formula_in_file(typed: &str) -> FormulaInFile {
-    let end = u32_from_usize(typed.encode_utf16().count());
-    let mut dynamic = [0];
-    let converted = export_xlsx_formulas(typed, &[end], &[], "", &mut [0], &mut dynamic);
-
-    let changed = converted.ok().and_then(|texts| texts.into_iter().next());
-    let text = changed.unwrap_or_else(|| typed.to_owned());
+    let (changed, needs_mark) = formula_for_file(typed);
+    let text = changed.as_deref().unwrap_or(typed);
     FormulaInFile {
-        text: text.strip_prefix('=').unwrap_or(&text).to_owned(),
-        needs_mark: dynamic != [0],
+        text: text.strip_prefix('=').unwrap_or(text).to_owned(),
+        needs_mark,
     }
 }
 
 fn typed_text(formula: FileFormula<'_>) -> String {
     let written = format!("={}", formula.text);
     // A formula without the mark was saved for an Excel before dynamic arrays, unless it fills an
-    // area.
-    let is_legacy = !formula.is_marked && formula.kind != FormulaKind::Array;
-    let end = u32_from_usize(written.encode_utf16().count());
-    // The program doesn't read tables yet, so references to them keep the file's spelling.
-    let converted = convert_xlsx_formulas(&written, &[end], false, is_legacy, &[], "", &mut [0]);
-
-    let changed = converted.ok().and_then(|texts| texts.into_iter().next());
-    changed.unwrap_or(written)
+    // area. The program doesn't read tables yet, so references to them keep the file's spelling.
+    let several = if formula.is_marked || formula.kind == FormulaKind::Array {
+        SeveralValues::Array
+    } else {
+        SeveralValues::Intersection
+    };
+    typed_formula(&written, several).unwrap_or(written)
 }

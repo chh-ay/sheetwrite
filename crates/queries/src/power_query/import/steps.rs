@@ -16,15 +16,13 @@ use super::arguments::{
     column_pairs, conversions, identifier, is_number, name_or_names, names, pairs, text,
     type_mapping, Conversion,
 };
-use super::{
-    refuse, ColumnBudget, ColumnIds, Outcome, Refusal, COLUMN_COUNT_MAX, NUMBER_TYPE_LOSS,
-};
+use super::{refuse, ColumnBudget, ColumnIds, Outcome, Refusal, COLUMN_COUNT_MAX};
 use crate::column::{Batch, Column};
-use crate::execute::apply_step;
+use crate::execute::columns_after;
 use crate::limits::Limits;
 use crate::name_index::NameIndex;
 use crate::power_query::syntax::{Expr, Junction, Kind};
-use crate::power_query::{join_form, JoinForm, LEFT_ROW, MATCHES, RIGHT_ROW};
+use crate::power_query::{conversion_loss, join_form, JoinForm, LEFT_ROW, MATCHES, RIGHT_ROW};
 
 const JOIN_KINDS: [QueryJoinKind; 8] = [
     QueryJoinKind::Inner,
@@ -206,7 +204,7 @@ impl Builder<'_> {
 
         let table = std::mem::take(&mut self.table);
         self.table =
-            apply_step(table, &step, self.inputs, &self.limits).map_err(|issue| Refusal {
+            columns_after(table, &step, self.inputs, &self.limits).map_err(|issue| Refusal {
                 reason: "plan",
                 detail: format!("{function}: {}", issue.code),
             })?;
@@ -274,14 +272,16 @@ impl Builder<'_> {
     ) -> Outcome<()> {
         let null_columns = NameIndex::new(null_on_error);
         for (name, mapping) in conversions {
+            let column = self.column(name)?;
+            let own_loss = conversion_loss(column.column_type(), mapping.column_type);
             let step = QueryStep::ChangeType(QueryTypeChange {
-                column_id: self.column_id(name)?,
+                column_id: column.id().clone(),
                 column_type: mapping.column_type,
                 turns_errors_into_null: null_columns.contains(name),
             });
-            if !mapping.is_exact {
-                self.losses.push((self.steps.len(), NUMBER_TYPE_LOSS));
-            }
+            let losses = mapping.loss.into_iter().chain(own_loss);
+            self.losses
+                .extend(losses.map(|code| (self.steps.len(), code)));
             self.push(step, "Table.TransformColumnTypes")?;
         }
 

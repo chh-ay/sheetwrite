@@ -21,13 +21,13 @@
   "raises": [
     {
       "file": "packages/xlsx/src/pivot.ts",
-      "lines": 2954,
-      "reason": "a pivot's cells keep the whole format under their number format"
+      "lines": 2962,
+      "reason": "a pivot's cells keep the whole format under their number format, a pivot over Excel's data model its saved values, and the save asks before such a pivot stays only as cells"
     },
     {
       "file": "packages/core/src/document-protocol.ts",
-      "lines": 3914,
-      "reason": "checks the workbook's plain style"
+      "lines": 3917,
+      "reason": "checks the workbook's plain style, the name of a table that Excel's data model loads, and what the pivots over it are and need"
     },
     {
       "file": "packages/core/src/interaction-sessions.ts",
