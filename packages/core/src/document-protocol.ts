@@ -3057,9 +3057,7 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
 
     for (const key of ["queries", "externalLink"]) {
       const digest = ownValue(graph, key);
-      if (digest !== undefined && (typeof digest !== "string" || !/^[0-9a-f]{16}$/.test(digest))) {
-        invalid(errors, `${graph_path}.${key}`, `${key} must be a 64-bit hex digest`);
-      }
+      if (digest !== undefined) check_digest(digest, `${graph_path}.${key}`, errors);
     }
 
     const unsupported_path = `${graph_path}.unsupportedQueries`;
@@ -3118,7 +3116,7 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
 /** The digest of what a kept part was made from, 16 lowercase hex digits. */
 function check_digest(digest: unknown, path: string, errors: DocumentValidationError[]): void {
   if (typeof digest === "string" && /^[\da-f]{16}$/.test(digest)) return;
-  invalid(errors, `${path}.digest`, "digest must be 16 lowercase hex digits");
+  invalid(errors, path, "a digest must be 16 lowercase hex digits");
 }
 
 /** Check the sheets a kept graph depends on. */
@@ -3141,7 +3139,7 @@ function check_dependencies(value: unknown, path: string, errors: DocumentValida
     }
     const digest = ownValue(dependency, "digest");
     if (digest === undefined && scope === "values") continue;
-    check_digest(digest, dependency_path, errors);
+    check_digest(digest, `${dependency_path}.digest`, errors);
   }
 }
 
@@ -3153,7 +3151,7 @@ function check_kept_data_model(
 ): void {
   const model = recordAt(value, path, errors);
   if (!model) return;
-  check_digest(ownValue(model, "digest"), path, errors);
+  check_digest(ownValue(model, "digest"), `${path}.digest`, errors);
   for (const [key, fields] of Object.entries(KEPT_MODEL_LISTS)) {
     const list_path = `${path}.${key}`;
     const entries = arrayAt(ownValue(model, key), list_path, errors);
