@@ -7,7 +7,7 @@ use crate::sheet_handle::SheetHandle;
 use crate::{NameInput, NameTarget};
 
 /// 4 columns and 8 rows with a data source, all loaded except column D.
-fn paged() -> Workbook {
+pub(super) fn paged() -> Workbook {
     let mut store = CellStore::new();
     let sheet = store.new_paged_sheet(4, 8, 0, 1 << 20, 100).unwrap();
     store.set_sheet_name(sheet, "s1", "Data");
@@ -25,7 +25,7 @@ fn unsaved(workbook: &Workbook) -> usize {
     workbook.store.unsaved_cells(SheetHandle::from_raw(0)).len()
 }
 
-fn put_as_other(workbook: &mut Workbook, object_type: &str, json: &str) {
+pub(super) fn put_as_other(workbook: &mut Workbook, object_type: &str, json: &str) {
     put_on_sheet(workbook, "s1", object_type, json);
 }
 
@@ -36,7 +36,7 @@ fn put_on_sheet(workbook: &mut Workbook, sheet_id: &str, object_type: &str, json
     workbook.make_confirmed(vec![change]).unwrap();
 }
 
-fn protect_sheet(workbook: &mut Workbook) {
+pub(super) fn protect_sheet(workbook: &mut Workbook) {
     let protection: SheetProtection = from_json("{}").unwrap();
     let on_sheet = DocumentChanges {
         settings: vec![(
@@ -85,7 +85,7 @@ fn a_joined_edit_leaves_somebody_elses_value() {
 }
 
 /// "Data" and "Other", with numbers in A1:B3 and D5:E7 of "Data".
-fn two_sheets() -> Workbook {
+pub(super) fn two_sheets() -> Workbook {
     let mut store = CellStore::new();
     for (id, name) in [("s1", "Data"), ("s2", "Other")] {
         let sheet = store.add_sheet(6, 12);
