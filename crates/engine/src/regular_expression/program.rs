@@ -1,6 +1,7 @@
 use super::look::Look;
 use super::syntax::{Class, Node, NodeKind, Syntax};
 use super::PatternRefused;
+use crate::convert::usize_from_u32;
 
 /// With more, looking for one costs as much as trying a start.
 const FIRSTS_MAX: usize = 4;
@@ -84,7 +85,7 @@ impl Program {
             size: builder.size,
             classes,
             group_count,
-            shortest: usize::try_from(root.shortest).unwrap_or(usize::MAX),
+            shortest: usize_from_u32(root.shortest),
             firsts,
             last_needed,
         })
@@ -101,10 +102,7 @@ impl Program {
     }
 
     pub(super) fn is_in_class(&self, class: u32, character: char) -> bool {
-        usize::try_from(class)
-            .ok()
-            .and_then(|index| self.classes.get(index))
-            .is_some_and(|found| found.contains(character))
+        self.classes[usize_from_u32(class)].contains(character)
     }
 
     fn takes(&self, needed: Needed, character: char) -> bool {
@@ -317,7 +315,9 @@ impl Builder {
             starts.push(self.node(choice, next)?);
         }
 
-        let last = starts.pop().unwrap_or(next);
+        let last = starts
+            .pop()
+            .expect("the syntax makes a choice only of two or more alternatives");
         starts
             .into_iter()
             .rev()

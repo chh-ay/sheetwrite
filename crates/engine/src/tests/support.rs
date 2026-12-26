@@ -67,10 +67,6 @@ impl CellStore {
         self.new_sheet(columns, rows).unwrap()
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes the same arguments as `new_paged_sheet`"
-    )]
     pub(crate) fn add_paged_sheet(
         &mut self,
         columns: usize,
@@ -197,8 +193,6 @@ pub(crate) fn write_cells(store: &mut CellStore, sheet: u32, data: &[&[&str]]) {
                 store.set_number(sheet, row, column, number, 0);
             } else if !input.is_empty() {
                 store.set_string(sheet, row, column, input, 0);
-            } else {
-                // An empty input leaves the cell blank.
             }
         }
     }

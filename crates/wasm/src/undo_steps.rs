@@ -88,10 +88,6 @@ impl UndoSteps {
     /// Adds what the person just did. With `joins`, from `openStep` right after the
     /// edit before, one undo takes both back.
     #[wasm_bindgen(js_name = push)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the lists as they are, without building an object per call"
-    )]
     pub fn push(
         &mut self,
         name: &str,
