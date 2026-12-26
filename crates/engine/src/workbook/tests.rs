@@ -1,4 +1,5 @@
 mod copies;
+mod object_stories;
 mod shape_probe;
 mod undo;
 mod undone_objects;

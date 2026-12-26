@@ -549,7 +549,7 @@ impl CellStore {
         })
     }
 
-    pub(super) fn objects_on(
+    pub(crate) fn objects_on(
         &self,
         sheet_id: &SheetId,
         object_type: ObjectType,
