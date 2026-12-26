@@ -1,13 +1,22 @@
 // Really wanted: no patches. Each action of the grid names its edit, and `await workbook.edit(…)`
 // makes the list.
 
+import { packCellBlock } from "@sheetwrite/wasm";
+
 import { colToA1, rangeA1 } from "../a1.js";
-import { packedCellValue, packedSources } from "../packed-cell.js";
 import type { CellValue } from "../types/cell.js";
 import type { CellAddress, Range, SheetId } from "../types/coordinates.js";
-import type { DocumentOp, SnapshotCell, SortKey } from "../types/document.js";
+import type { DocumentOp, PackedCellBlock, SnapshotCell, SortKey } from "../types/document.js";
 import type { Style } from "../types/style.js";
 import { normalizedRange } from "./ranges.js";
+import {
+  ERROR_SENTINELS,
+  KIND_BOOL,
+  KIND_EMPTY,
+  KIND_ERROR,
+  KIND_NUMBER,
+  KIND_STRING,
+} from "./wire-tags.js";
 
 type SlopCell = string | number | boolean | null | { formula: string } | { error: string };
 
@@ -16,10 +25,10 @@ export type SlopEdit =
   | {
       action: "writeCells";
       target: string;
-      values: SlopCell | SlopCell[][];
-      styles?: Record<string, Style>;
-      /** A name of `styles` for each cell. `null` leaves the cell's format as it is. */
-      cellStyles?: (string | null)[][];
+      /** A block is named by its place in the list that goes beside the edits. */
+      values: SlopCell | { block: number };
+      /** Each cell of the block names one of them. `null` is no format of its own. */
+      styles?: (Style | null)[];
     }
   | { action: "clearCells"; target: string; parts: ("content" | "styles")[] }
   | { action: "setCellStyle"; target: string; style: Style }
@@ -65,6 +74,8 @@ type PatchOf<Kind extends DocumentOp["op"]> = Extract<DocumentOp, { op: Kind }>;
 type Translation<Kind extends DocumentOp["op"]> = (
   patch: PatchOf<Kind>,
   sheets: SheetNames,
+  /** Where a translation puts the blocks that its edits name. */
+  blocks: Uint8Array[],
 ) => SlopEdits;
 
 const waits = (waitsFor: SlopSubject) => (): SlopEdits => ({ edits: [], waitsFor });
@@ -126,51 +137,97 @@ function cell_of(value: CellValue): SlopCell {
   return value.value;
 }
 
-/** Writes a block whose cells lose the formats that they had. `style_at` counts row by row. */
-function styled_block(
-  target: string,
-  values: SlopCell[][],
-  style_at: (offset: number) => Style | null | undefined,
-): SlopEdit[] {
-  const names = new Map<Style, string>();
-  let has_plain = false;
-  let offset = 0;
-  const cellStyles = values.map((row) =>
-    row.map(() => {
-      const style = style_at(offset++);
-      if (!style) {
-        has_plain = true;
-        return null;
+/** A patch counts its cells row by row, and the engine's block column by column. */
+function packed({ rowCount: rows, colCount: cols, ...block }: PackedCellBlock): Uint8Array {
+  const count = rows * cols;
+  const kinds = new Uint8Array(count);
+  const numbers = new Float64Array(count);
+  const styles = new Uint32Array(count);
+  const texts = new Array<string | undefined>(count).fill(undefined);
+  const place_of = (offset: number) => (offset % cols) * rows + Math.floor(offset / cols);
+  for (let col = 0; col < cols; col++) {
+    for (let row = 0; row < rows; row++) {
+      const offset = row * cols + col;
+      const place = col * rows + row;
+      const value = block.values[offset] ?? null;
+      if (typeof value === "number") {
+        kinds[place] = KIND_NUMBER;
+        numbers[place] = value;
+      } else if (typeof value === "string") {
+        kinds[place] = KIND_STRING;
+        texts[place] = value;
+      } else if (value !== null) {
+        kinds[place] = KIND_BOOL;
+        numbers[place] = Number(value);
       }
+      styles[place] = block.styleIds?.[offset] ?? 0;
+    }
+  }
+  for (const [offset, error] of block.errors ?? []) {
+    kinds[place_of(offset)] = KIND_ERROR;
+    numbers[place_of(offset)] = ERROR_SENTINELS.indexOf(error);
+  }
 
-      const name = names.get(style) ?? `s${names.size}`;
-      names.set(style, name);
-      return name;
-    }),
-  );
-  const plain: SlopEdit[] = has_plain ? [{ action: "clearCells", target, parts: ["styles"] }] : [];
-  if (names.size === 0) return [...plain, { action: "writeCells", target, values }];
-
-  const styles = Object.fromEntries([...names].map(([style, name]) => [name, style]));
-  return [...plain, { action: "writeCells", target, values, styles, cellStyles }];
+  const formulas = block.formulas ?? [];
+  // The value beside a formula is what it showed.
+  for (const [offset] of formulas) kinds[place_of(offset)] = KIND_EMPTY;
+  return packCellBlock({
+    rows,
+    cols,
+    kinds,
+    numbers,
+    texts,
+    styles,
+    formulaOffsets: Uint32Array.from(formulas, ([offset]) => place_of(offset)),
+    formulaSources: formulas.map(([, source]) => source),
+  });
 }
 
-/** Cells of a `setRange` in one block when it names them all, else in runs along the rows. */
-function runs_of(
-  cells: readonly SnapshotCell[],
-  width: number,
-  height: number,
-): SnapshotCell[][][] {
+function block_edit(target: string, block: PackedCellBlock, blocks: Uint8Array[]): SlopEdit {
+  const { styleIds, styleTable = [] } = block;
+  const values = { block: blocks.push(packed(block)) - 1 };
+
+  // Without styles, a patch takes away the ones that the cells had.
+  const styles = styleIds === undefined ? [null] : styleTable;
+  return { action: "writeCells", target, values, styles };
+}
+
+/** Cells row by row as one block, of `cols` columns. */
+function block_of(
+  cells: readonly { value: CellValue; style?: Style | null }[],
+  cols: number,
+): PackedCellBlock {
+  const styleTable: (Style | null)[] = [null];
+  const places = new Map<Style, number>();
+  const block = {
+    rowCount: cells.length / cols,
+    colCount: cols,
+    values: cells.map(({ value }) => (value.kind === "literal" ? value.value : null)),
+    formulas: cells.flatMap(({ value }, offset): [number, string][] =>
+      value.kind === "formula" ? [[offset, value.src]] : [],
+    ),
+    errors: cells.flatMap(({ value }, offset) =>
+      value.kind === "error" ? [[offset, value.error] satisfies [number, string]] : [],
+    ),
+    styleIds: cells.map(({ style }) => {
+      if (!style) return 0;
+
+      const place = places.get(style) ?? styleTable.push(style) - 1;
+      places.set(style, place);
+      return place;
+    }),
+  };
+  return { ...block, styleTable };
+}
+
+/** Cells of a `setRange` in one piece when it names them all, else in runs along the rows. */
+function runs_of(cells: readonly SnapshotCell[], cell_count: number): SnapshotCell[][] {
   const sorted = cells.toSorted(
     (one, other) => one.rowOffset - other.rowOffset || one.colOffset - other.colOffset,
   );
-  if (sorted.length === width * height) {
-    return [
-      Array.from({ length: height }, (_, row) => sorted.slice(row * width, (row + 1) * width)),
-    ];
-  }
+  if (sorted.length === cell_count) return [sorted];
 
-  const runs: SnapshotCell[][][] = [];
+  const runs: SnapshotCell[][] = [];
   let run: SnapshotCell[] = [];
   let before: SnapshotCell | undefined;
   for (const cell of sorted) {
@@ -178,7 +235,7 @@ function runs_of(
       before?.rowOffset === cell.rowOffset && before.colOffset + 1 === cell.colOffset;
     if (!continues) {
       run = [];
-      runs.push([run]);
+      runs.push(run);
     }
     run.push(cell);
     before = cell;
@@ -222,33 +279,30 @@ function shifted_cells(range: Range, to: CellAddress, sheets: SheetNames): SlopE
 
 const TRANSLATIONS: { readonly [Kind in DocumentOp["op"]]: Translation<Kind> } = {
   // Really wanted: enterText for typing, writeCells from an app.
-  set: ({ addr, value, style }, sheets) => {
+  set: ({ addr, value, style }, sheets, blocks) => {
     const target = sheets.cell(addr);
-    const write: SlopEdit = { action: "writeCells", target, values: cell_of(value) };
 
-    return style === undefined
-      ? ready(write)
-      : ready(...styled_block(target, [[cell_of(value)]], () => style));
+    return ready(
+      style === undefined
+        ? { action: "writeCells", target, values: cell_of(value) }
+        : block_edit(target, block_of([{ value, style }], 1), blocks),
+    );
   },
 
   // Really wanted: writeCells with a block, and `styles`; copyCells and fillCells for cells of this
   // workbook.
-  setRange: ({ range, cells }, sheets) => {
+  setRange: ({ range, cells }, sheets, blocks) => {
     const { sheet, start, end } = normalizedRange(range);
-    const runs = runs_of(cells, end.col - start.col + 1, end.row - start.row + 1);
-    const edits = runs.flatMap((rows) => {
-      const [first] = rows.flat();
+    const cols = end.col - start.col + 1;
+    const cell_count = cols * (end.row - start.row + 1);
+    const edits = runs_of(cells, cell_count).flatMap((run) => {
+      const [first] = run;
       if (first === undefined) return [];
 
-      const row = start.row + first.rowOffset;
-      const col = start.col + first.colOffset;
-      const last = { row: row + rows.length - 1, col: col + (rows[0]?.length ?? 1) - 1 };
-      const styles = rows.flat().map(({ style }) => style);
-      return styled_block(
-        sheets.range({ sheet, start: { row, col }, end: last }),
-        rows.map((cells_of_row) => cells_of_row.map(({ value }) => cell_of(value))),
-        (offset) => styles[offset],
-      );
+      const block = block_of(run, run.length === cell_count ? cols : run.length);
+      const from = { row: start.row + first.rowOffset, col: start.col + first.colOffset };
+      const to = { row: from.row + block.rowCount - 1, col: from.col + block.colCount - 1 };
+      return block_edit(sheets.range({ sheet, start: from, end: to }), block, blocks);
     });
 
     return ready(...edits);
@@ -256,18 +310,8 @@ const TRANSLATIONS: { readonly [Kind in DocumentOp["op"]]: Translation<Kind> } =
 
   // Really wanted: writeCells with a block, and `styles`; copyCells and fillCells for cells of this
   // workbook.
-  setBlock: ({ range, block }, sheets) => {
-    const target = sheets.range(normalizedRange(range));
-    const sources = packedSources(block);
-    const values = Array.from({ length: block.rowCount }, (_, row) =>
-      Array.from({ length: block.colCount }, (_, col) =>
-        cell_of(packedCellValue(block, sources, row * block.colCount + col)),
-      ),
-    );
-    const { styleIds = [], styleTable = [] } = block;
-
-    return ready(...styled_block(target, values, (offset) => styleTable[styleIds[offset] ?? -1]));
-  },
+  setBlock: ({ range, block }, sheets, blocks) =>
+    ready(block_edit(sheets.range(normalizedRange(range)), block, blocks)),
 
   // Really wanted: nothing. Workbook::undo brings cells back, and other people send changes.
   restoreBlock: () => {
@@ -490,20 +534,26 @@ function translated<Kind extends DocumentOp["op"]>(
   op: Kind,
   patch: PatchOf<Kind>,
   sheets: SheetNames,
+  blocks: Uint8Array[],
 ): SlopEdits {
-  return TRANSLATIONS[op](patch, sheets);
+  return TRANSLATIONS[op](patch, sheets, blocks);
 }
 
-/** What a person's step says as edits, the subjects that it still waits for, and why it is refused. */
+/**
+ * What a person's step says as edits, with the blocks that they name, the subjects that it still
+ * waits for, and why it is refused.
+ */
 export function slopEditsOf(
   patches: readonly DocumentOp[],
   sheets: readonly { readonly id: SheetId; readonly name: string }[],
-): { edits: SlopEdit[]; waitsFor: SlopSubject[]; refused: string[] } {
+): { edits: SlopEdit[]; blocks: Uint8Array[]; waitsFor: SlopSubject[]; refused: string[] } {
   const names = new SheetNames(sheets);
-  const all = patches.map((patch) => translated(patch.op, patch, names));
+  const blocks: Uint8Array[] = [];
+  const all = patches.map((patch) => translated(patch.op, patch, names, blocks));
 
   return {
     edits: all.flatMap(({ edits }) => edits),
+    blocks,
     waitsFor: [...new Set(all.flatMap(({ waitsFor }) => waitsFor ?? []))],
     refused: all.flatMap(({ refused }) => refused ?? []),
   };

@@ -215,6 +215,22 @@ export interface SparseCellBlock extends Omit<CellBlock, "formulaOffsets"> {
 }
 
 /**
+ * The cells of a block for {@link packCellBlock}, column by column. The edit
+ * says where they go. A style is its place in the list `styles` of the edit.
+ */
+export type PackedCells = Omit<CellBlock, "row" | "col">;
+
+/**
+ * Pack a block of cells for `CellStore.edit`. The edit names it by its place
+ * in the list of blocks: `{ "action": "writeCells", "target": "Data!A1",
+ * "values": { "block": 0 } }`. The engine checks the cells, not this function.
+ *
+ * @param cells - The block's size and its cells, column by column.
+ * @returns The bytes that `CellStore.edit` takes.
+ */
+export declare function packCellBlock(cells: PackedCells): Uint8Array;
+
+/**
  * Write some cells of one rectangle with `CellStore.setSparseBlock`, with one
  * text per cell. This function packs the text into the UTF-8 buffer and
  * offsets that the store method takes; call the method itself only when you

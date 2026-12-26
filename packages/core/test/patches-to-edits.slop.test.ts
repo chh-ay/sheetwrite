@@ -44,7 +44,7 @@ const KNOWN_DIFFERENCES: readonly { why: string; holds: (step: Step) => boolean 
       /^(add|remove|move)(Rows|Columns)$/.test(kind) && !was_applied && status === "changed",
   },
   {
-    why: "decided: a list of cells asks only for the locks of the cells that it names",
+    why: "decided on Dec 26, 2026: a list of cells asks only for the locks of the cells it names",
     holds: ({ kind, was_applied, status }) =>
       kind === "setRange" && !was_applied && status === "changed",
   },
@@ -367,15 +367,16 @@ function run_story(seed: number, tally: Map<string, number>): string | undefined
       patches.push(...one_of(below, [set, setRangeStyle, clearRange])(below, corner, patched));
     }
 
-    const { edits, waitsFor, refused } = slopEditsOf(patches, sheets);
+    const { edits, blocks, waitsFor, refused } = slopEditsOf(patches, sheets);
     expect([...waitsFor, ...refused]).toEqual([]);
     const list = JSON.stringify(edits);
     // Today an edit that changes nothing is a step to undo. In Excel and in the workbook it isn't.
-    if (read(wasm.check(list, EDIT_OPTIONS)).status === "unchanged") return undefined;
+    if (read(wasm.check(list, EDIT_OPTIONS, blocks)).status === "unchanged") return undefined;
 
     steps.push(JSON.stringify(patches));
     const { status } = controller.commit(patches, "api");
-    return { kind, was_applied: status === "applied", ...read(wasm.edit(list, EDIT_OPTIONS)) };
+    const answer = read(wasm.edit(list, EDIT_OPTIONS, blocks));
+    return { kind, was_applied: status === "applied", ...answer };
   };
 
   const tell = (what: string) =>
