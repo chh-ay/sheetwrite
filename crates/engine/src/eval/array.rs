@@ -236,7 +236,7 @@ impl<'v> UniqueItems<'v> {
 }
 
 impl CellStore {
-    /// An array expression as one matrix. `None` for a scalar expression.
+    /// An array expression as one matrix; see [`Self::eval_array`].
     pub(super) fn eval_dynamic_array(
         &self,
         ast: &Ast,
@@ -250,8 +250,8 @@ impl CellStore {
     /// An array expression as rows of one base. The row steps (FILTER, SORT,
     /// UNIQUE, TAKE, DROP, CHOOSEROWS) pick rows of their argument's rows
     /// instead of copying them, and an array constant shares its values with
-    /// the formula tree; any other array is one computed matrix. `None` for a
-    /// scalar expression.
+    /// the formula tree; any other array is one computed matrix. See
+    /// [`Self::eval_array`] for `None`.
     pub(super) fn eval_rows(
         &self,
         ast: &Ast,
@@ -265,6 +265,10 @@ impl CellStore {
     /// The one array dispatch, built once per result form so that a caller
     /// that wants a matrix gets a computed one as it is, and a row step's
     /// argument keeps the rows of its base.
+    ///
+    /// `None` means that `ast` is no array expression. One that ends in a
+    /// single value, such as `LET(r,A1:A3,SUM(r))`, gives
+    /// [`EvalMatrix::one_value`].
     pub(super) fn eval_array<T: ArrayResult>(
         &self,
         ast: &Ast,
@@ -276,6 +280,10 @@ impl CellStore {
             calls.enter_array();
         }
         let array = T::calculate(self, ast, EvalAt::new(sheet, depth), pass);
+        debug_assert!(
+            array.is_some() || !ast_produces_array(ast, pass.shapes(self.name_scope(sheet))),
+            "an array expression gives an array, one value or an error"
+        );
         if let Some(calls) = pass.results.existing_call_frame_mut() {
             calls.exit_array();
         }
@@ -393,27 +401,26 @@ impl CellStore {
                 };
                 return self.eval_let_slot_array(name, sheet, pass, depth);
             }
-            Ast::DefinedName(used, _) => {
+            Ast::DefinedName(used, gave_array) => {
                 let read = self.name_scope(sheet).read(*used);
-                if read.range().is_none() {
-                    return read
-                        .with_formula(|expression| self.eval_array(expression, sheet, pass, depth))
-                        .flatten();
+                if read.range().is_some() {
+                    return Some(
+                        self.eval_matrix_arg(ast, sheet, pass, depth + 1)
+                            .and_then(T::computed),
+                    );
                 }
-                self.eval_matrix_arg(ast, sheet, pass, depth + 1)
+
+                let array = read
+                    .with_formula(|expression| self.eval_array(expression, sheet, pass, depth))
+                    .flatten();
+                // The name can have another formula since this one was bound to it.
+                if array.is_some() || !gave_array {
+                    return array;
+                }
+                self.eval_one_value(ast, sheet, pass, depth)
             }
             Ast::Func(Func::Let, arguments, _) => {
-                let rewrite = RewriteAt {
-                    at: EvalAt::new(sheet, depth + 1),
-                    scope: RewriteScope::Root,
-                };
-                let array =
-                    self.with_expanded_let(arguments, rewrite.at, pass, |tree, tree_pass| {
-                        let resolved =
-                            self.resolve_let_runtime_refs(arguments, tree, rewrite, tree_pass);
-                        self.eval_array(&resolved, sheet, tree_pass, depth + 1)
-                    });
-                return array.unwrap_or_else(|error| Some(Err(error)));
+                return self.eval_let_array(ast, arguments, EvalAt::new(sheet, depth), pass);
             }
             Ast::Func(Func::Filter, arguments, _) => {
                 return Some(
@@ -515,6 +522,33 @@ impl CellStore {
             _ => return None,
         };
         Some(result.and_then(T::computed))
+    }
+
+    /// `call` is the LET with these arguments. One that could have given an array
+    /// can end in one value: `LET(r,A1:A3,SUM(r))`.
+    fn eval_let_array<T: ArrayResult>(
+        &self,
+        call: &Ast,
+        arguments: &[Ast],
+        EvalAt { sheet, depth }: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Result<T, FormulaError>> {
+        let is_array = ast_produces_array(call, pass.shapes(self.name_scope(sheet)));
+        let rewrite = RewriteAt {
+            at: EvalAt::new(sheet, depth + 1),
+            scope: RewriteScope::Root,
+        };
+        let result = self.with_expanded_let(arguments, rewrite.at, pass, |tree, tree_pass| {
+            let end = self.resolve_let_runtime_refs(arguments, tree, rewrite, tree_pass);
+            let array = self.eval_array(&end, sheet, tree_pass, depth + 1);
+            if array.is_some() || !is_array {
+                return array;
+            }
+
+            let value = self.eval_one_value(&end, sheet, tree_pass, depth + 1);
+            Some(value.and_then(T::computed))
+        });
+        result.unwrap_or_else(|error| Some(Err(error)))
     }
 
     /// An array function's source as rows. One value, from a cell or a
