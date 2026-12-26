@@ -2,6 +2,7 @@ use std::io::Cursor;
 
 use sheetwrite_document::PackedValue;
 
+use super::backup_writer::{FileGroup, NewBackup, NewFile};
 use super::lz77::decompress;
 use super::segments::Segment;
 use super::*;
@@ -45,46 +46,28 @@ fn utf16(text: &str) -> Vec<u8> {
     text.encode_utf16().flat_map(u16::to_le_bytes).collect()
 }
 
-/// An archive of `files` as Excel lays it out, with no block compressed.
 fn part_of(files: &Files) -> Vec<u8> {
-    const PAGE_BYTES: usize = 4096;
-    let mut part = vec![0; PAGE_BYTES];
-    let (mut directory, mut log) = (String::new(), String::new());
-    let mut store = |part: &mut Vec<u8>, name: &str, stored: &[u8]| {
-        directory += &format!(
-            "<BackupFile><Path>{name}</Path><Size>{}</Size><m_cbOffsetHeader>{}</m_cbOffsetHeader></BackupFile>",
-            stored.len() + 4,
-            part.len()
-        );
-        part.extend_from_slice(stored);
-        part.extend_from_slice(&[0; 4]);
+    let file = |(name, content): &(String, Vec<u8>)| NewFile {
+        path: format!(r"db.0.db\Sales.0.dim\{name}"),
+        content: content.clone(),
     };
-    for (index, (name, content)) in files.iter().enumerate() {
-        let mut stored = Vec::new();
-        for block in content.chunks(PAGE_BYTES) {
-            let size = u16::try_from(block.len()).unwrap().to_le_bytes();
-            stored.extend_from_slice(&[size, size].concat());
-            stored.extend_from_slice(block);
-        }
-        store(&mut part, &index.to_string(), &stored);
-        log += &format!(
-            "<BackupFile><Path>C:\\db.0.db\\Sales.0.dim\\{name}</Path><StoragePath>{index}</StoragePath></BackupFile>"
-        );
-    }
-    store(
-        &mut part,
-        "LOG",
-        &utf16(&format!("<BackupLog>{log}</BackupLog>")),
-    );
+    let group = FileGroup {
+        class: 100_006,
+        id: "Sales".to_owned(),
+        name: "Sales".to_owned(),
+        version: 0,
+        folder: r"db.0.db\Sales.0.dim".to_owned(),
+        object_id: String::new(),
+        files: files.iter().map(file).collect(),
+    };
+    let backup = NewBackup {
+        database: "db".to_owned(),
+        partitions: Vec::new(),
+        groups: vec![group],
+    };
 
-    let offset = part.len();
-    let directory_part = utf16(&format!("<VirtualDirectory>{directory}</VirtualDirectory>"));
-    let header = utf16(&format!(
-        "\u{feff}STREAM_STORAGE<BackupLog><m_cbOffsetHeader>{offset}</m_cbOffsetHeader><DataSize>{}</DataSize></BackupLog>",
-        directory_part.len()
-    ));
-    part[..header.len()].copy_from_slice(&header);
-    part.extend_from_slice(&directory_part);
+    let mut part = Vec::new();
+    backup.write_to(&mut part).unwrap();
     part
 }
 

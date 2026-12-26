@@ -2,9 +2,11 @@
 //! the definitions of its tables and, for each column, a dictionary and the packed rows.
 
 mod backup;
+mod backup_writer;
 pub(crate) mod definitions;
 mod dictionary;
 mod lz77;
+mod packing;
 mod segments;
 mod table_store;
 #[cfg(test)]

@@ -20,7 +20,7 @@ const CHECKSUM_BYTES: usize = 4;
 const LOG: &str = "LOG";
 /// The folder on the writing machine that the log's paths start with. Excel names one of its own in
 /// each model that it has loaded, also if it changed nothing.
-const SERVER_ROOT: &str = r"\\?\C:\Sheetwrite\VertiPaq";
+pub(super) const SERVER_ROOT: &str = r"\\?\C:\Sheetwrite\VertiPaq";
 /// What errors in the archive's lists name as their place.
 const LISTS: &str = "the data model";
 
