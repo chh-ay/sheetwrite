@@ -7,4 +7,4 @@ Saving a workbook keeps Excel's data model as Excel wrote it until somebody chan
 
 The data model also stays when a table that it loaded is renamed or deleted, as in Excel. Pivots over the data model stay pivots, too, and refresh from Excel's own model. Without a data model, the saved file has no connection to one any more; Excel refused such files. If a change to the model means that Excel can't refresh a table from its query any more, or that something is missing from the file, the warning says so in a plain sentence.
 
-**Breaking:** `XlsxSourceDataModel` no longer has `sheets`, because changed cells don't matter any more. `XlsxSourceDefinedName` and `XlsxSourceModelTable` have the optional `worksheetTable` and `worksheetTableName`, the worksheet table that a hidden name or a table of the model stands for.
+**Breaking:** `XlsxSourceDataModel` no longer has `sheets`, because changed cells don't matter any more. `XlsxSourceDefinedName` and `XlsxSourceModelTable` have the optional `worksheetTable`, the worksheet table that a hidden name or a table of the model stands for, and `XlsxSourceModelTable` also its name at import, `worksheetTableName`.
