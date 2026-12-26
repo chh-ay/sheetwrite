@@ -1325,7 +1325,7 @@ export class SheetwriteStore implements Store {
       // Change listeners run inside this call too: a trap in a listener's
       // engine read stops the engine the same way.
       const thrown = this.stop_on_trap(error);
-      if (!this.failure && this.generation === engineGeneration()) this.unfinished = null;
+      if (this.isRunning) this.unfinished = null;
       throw thrown;
     } finally {
       preparation.dispose();
@@ -1472,7 +1472,7 @@ export class SheetwriteStore implements Store {
     this.unfinished = null;
     this.kept?.add(transaction, this.load_count, remote_load);
     // A formula of this commit may call a family that is not loaded yet.
-    requestMissingCode(this.workbook.sheets);
+    this.go_on_after_stop(() => requestMissingCode(this.workbook.sheets));
 
     if (this.listeners.size > 0) {
       const event: ChangeEvent = {
@@ -1483,8 +1483,8 @@ export class SheetwriteStore implements Store {
         epoch: this.epoch,
       };
 
-      this.engine.captureChartRecalculation(event.epoch);
-      for (const listener of this.listeners) listener(event);
+      this.go_on_after_stop(() => this.engine.captureChartRecalculation(event.epoch));
+      for (const listener of this.listeners) this.go_on_after_stop(() => listener(event));
     }
 
     return {
@@ -1494,6 +1494,20 @@ export class SheetwriteStore implements Store {
       ...(policy.warnings.length > 0 ? { warnings: policy.warnings } : {}),
       ...(policy.rejections.length > 0 ? { rejections: policy.rejections } : {}),
     };
+  }
+
+  /**
+   * Runs a step after a change was made. When the engine stops in it, or has
+   * stopped before, the change stays made: a restart brings it back, so whoever
+   * saves changes must still get it.
+   */
+  private go_on_after_stop(step: () => void): void {
+    try {
+      step();
+    } catch (error) {
+      const thrown = this.stop_on_trap(error);
+      if (this.isRunning) throw thrown;
+    }
   }
 
   /** When it fails, the workbook holds half a transaction that nobody was told of, so it stops. */
@@ -1588,7 +1602,8 @@ export class SheetwriteStore implements Store {
   acknowledgeOperations(operations: readonly DocumentOp[], storageRevision?: bigint): void {
     this.confirmation_count += 1;
     this.kept?.confirm(operations, storageRevision);
-    this.engine.acknowledgeOperations(operations, storageRevision);
+    // The server goes on saving without the engine; a new one learns it from the kept list.
+    if (this.isRunning) this.engine.acknowledgeOperations(operations, storageRevision);
   }
 
   exportSnapshot(): WorkbookSnapshot {
@@ -1635,6 +1650,10 @@ export class SheetwriteStore implements Store {
     if (this.generation !== engineGeneration()) return;
 
     this.engine.dispose();
+  }
+
+  private get isRunning(): boolean {
+    return !this.failure && this.generation === engineGeneration();
   }
 
   /** Refuse work once the engine stopped: its instance can be half-written. */

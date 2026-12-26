@@ -349,6 +349,114 @@ describe("restart after an engine failure", () => {
     grid.destroy();
   });
 
+  /** The engine really stops right after the `nth` call into it from now on. */
+  function stop_after_call(nth: number): { readonly isDone: boolean; restore(): void } {
+    const { prototype } = getEngine().CellStore;
+    const methods = Object.getOwnPropertyDescriptors(prototype) as Record<
+      string,
+      PropertyDescriptor
+    >;
+    // It lies past the end of the engine's memory.
+    const nowhere = Object.assign(Object.create(prototype), { __wbg_ptr: 0x7fff_fff0 });
+    let calls = 0;
+    for (const [name, method] of Object.entries(methods)) {
+      const { value: call } = method;
+      if (typeof call !== "function" || ["constructor", "free"].includes(name)) continue;
+      Object.defineProperty(prototype, name, {
+        ...method,
+        value(this: unknown, ...given: unknown[]) {
+          const result: unknown = Reflect.apply(call, this, given);
+          calls += 1;
+          if (calls === nth) nowhere.getCell(0, 0, 0);
+          return result;
+        },
+      });
+    }
+    return {
+      get isDone() {
+        return calls >= nth;
+      },
+      restore: () => void Object.defineProperties(prototype, methods),
+    };
+  }
+
+  it.each(["this person", "somebody else"])(
+    "never shows a change of %s that is neither saved nor asked for again",
+    async (who) => {
+      const outcomes = new Set<boolean>();
+      for (let nth = 1; ; nth++) {
+        const { grid } = await mount_kept_grid();
+        const never_answers = {
+          load: () => new Promise<never>(() => {}),
+          commit: () => new Promise<never>(() => {}),
+        };
+        const sync = new SyncCoordinator(grid, never_answers, {
+          documentId: "d",
+          serverVersion: 0,
+        });
+        let is_asked_again = false;
+        sync.on(({ type }) => {
+          is_asked_again ||= type === "reload-required";
+        });
+        const told = mock((_event: unknown) => {});
+        grid.store.on("change", told);
+
+        const notice = notice_with(grid, "had to restart");
+        const stop = stop_after_call(nth);
+        try {
+          if (who === "this person") grid.applyTransaction({ patches: [set_text("new")] });
+          else await sync.applyVersionedOperation({ version: 1, operations: [set_text("new")] });
+        } catch (error) {
+          expect_engine_failed(error);
+        } finally {
+          stop.restore();
+        }
+        if (stop.isDone) {
+          await notice;
+          const is_shown = text_at(grid, 0) === "new";
+          const is_known = who === "this person" ? sync.pendingCount === 1 : !is_asked_again;
+          expect([is_known, told.mock.calls.length === 1], `stop after call ${nth}`).toEqual([
+            is_shown,
+            is_shown,
+          ]);
+          outcomes.add(is_shown);
+        }
+        sync.destroy();
+        grid.destroy();
+        if (!stop.isDone) break;
+      }
+      // Some stops come before the change is made, and some after it.
+      expect(outcomes).toEqual(new Set([false, true]));
+    },
+  );
+
+  it("goes on saving when the workbook can't be made again", async () => {
+    const grid = mount_grid();
+    const commits: string[] = [];
+    let version = 0;
+    const server = {
+      load: () => new Promise<never>(() => {}),
+      commit: async (request: { clientMutationId: string }) => {
+        commits.push(request.clientMutationId);
+        version += 1;
+        return { status: "applied", version, clientMutationId: request.clientMutationId } as const;
+      },
+    };
+    const sync = new SyncCoordinator(grid, server, { documentId: "d", serverVersion: 0 });
+    for (const text of ["first", "second", "third"]) {
+      grid.applyTransaction({ patches: [set_text(text)] });
+    }
+    const notice = notice_with(grid, "can't go on");
+    stop_through(grid);
+    await notice;
+    await sync.flush();
+
+    expect(commits).toHaveLength(3);
+    expect(sync.pendingCount).toBe(0);
+    sync.destroy();
+    grid.destroy();
+  });
+
   it("makes one new workbook for all grids of a store, also for one that comes later", async () => {
     const { grid, store } = await mount_kept_grid();
     const second = mount_grid(store);
