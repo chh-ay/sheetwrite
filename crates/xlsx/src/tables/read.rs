@@ -1,0 +1,292 @@
+use rustc_hash::FxHashSet;
+use sheetwrite_base::number_conversion::usize_from_u32;
+use sheetwrite_base::{name_key, Area, NameKey};
+use sheetwrite_document::{
+    ColumnId, ColumnTotal, FileProblems, HeaderText, ObjectId, ShortText, Style, Table,
+    TableColumn, TableColumns, TableFilter, TableFilterColumn, TableFilterColumns, TableName,
+    TableSortKey, TableSortKeys, TableStyle, TotalsFunction,
+};
+
+use super::{ColumnFormulas, FileTable, ObjectFormula};
+use crate::address::parse_area;
+use crate::defined_names::DefinedName;
+use crate::error::{PackageFault, Result, SheetFault, XmlFault};
+use crate::escaped_text::decode_escapes;
+use crate::file_words::FileWord;
+use crate::filters::{read_filter, read_sort, FileFilter, SortedColumn};
+use crate::input::Input;
+use crate::number::{parse_flag, parse_index};
+use crate::problem::{SORT_SETTING, UNKNOWN_TOTAL};
+use crate::spreadsheet::{is_root, read_text};
+use crate::subjects::TABLES;
+use crate::xml::reader::{Token, XmlReader};
+use crate::xml::tag::StartTag;
+
+/// The attributes of the root, and what the elements in it say.
+struct Parsed {
+    id: ObjectId,
+    name: TableName,
+    area: Area,
+    hides_header: bool,
+    has_totals: bool,
+    columns: Vec<TableColumn>,
+    formulas: Vec<ColumnFormulas>,
+    filter: Option<FileFilter>,
+    sorted: Vec<SortedColumn>,
+    style: Option<TableStyle>,
+}
+
+impl FileTable {
+    /// `changes` are the formats that hold the colors of filters and sorts.
+    pub(crate) fn read(
+        mut xml: XmlReader<impl Input>,
+        sheet: usize,
+        changes: &[Style],
+        taken_numbers: &mut TakenNumbers,
+        problems: &mut FileProblems,
+    ) -> Result<Self> {
+        let Token::Start(root) = xml.next_token()? else {
+            return Err(xml.locate(XmlFault::Syntax));
+        };
+
+        if !is_root(root, TABLES.word.as_bytes()) {
+            return Err(xml.locate(PackageFault::Root));
+        }
+
+        let parsed = Parsed::of(root, taken_numbers).ok_or(SheetFault::Table);
+        let mut table = parsed.map_err(|fault| xml.locate(fault))?;
+        let mut taken_columns = TakenNumbers::default();
+
+        loop {
+            match xml.next_token()? {
+                Token::Start(tag) if tag.local_name() == b"tableColumn" => {
+                    let number = taken_columns.take(&tag);
+                    let id = format!("{}-column-{number}", table.id.as_str());
+                    let read = column(tag, &id, problems).ok_or(SheetFault::Table);
+                    table.columns.push(read.map_err(|fault| xml.locate(fault))?);
+                    table.formulas.push(ColumnFormulas::read(&mut xml)?);
+                }
+                Token::Start(tag) if tag.local_name() == b"tableColumns" => {}
+                Token::Start(tag) if tag.local_name() == b"autoFilter" => {
+                    table.filter = Some(read_filter(&mut xml, changes, problems)?);
+                }
+                Token::Start(tag) if tag.local_name() == b"sortState" => {
+                    let is_case_sensitive = flag(tag, b"caseSensitive");
+                    match read_sort(&mut xml, is_case_sensitive, changes)? {
+                        Some(keys) => table.sorted = keys,
+                        None => problems.report(SORT_SETTING, None),
+                    }
+                }
+                Token::Start(tag) if tag.local_name() == b"tableStyleInfo" => {
+                    table.style = Some(style(tag));
+                    xml.skip_element()?;
+                }
+                Token::Start(_) => xml.skip_element()?,
+                Token::Finish => {
+                    let finished = table.finish(sheet).ok_or(SheetFault::Table);
+                    return finished.map_err(|fault| xml.locate(fault));
+                }
+                Token::End | Token::Text(_) => {}
+            }
+        }
+    }
+}
+
+impl Parsed {
+    fn of(tag: StartTag<'_>, taken_numbers: &mut TakenNumbers) -> Option<Self> {
+        let has_row = |name: &[u8], default: bool| match tag.attribute(name) {
+            Some(count) => match parse_index(count.bytes())? {
+                0 => Some(false),
+                1 => Some(true),
+                _ => None,
+            },
+            None => Some(default),
+        };
+
+        Some(Self {
+            id: ObjectId::new(&format!("xlsx-table-{}", taken_numbers.take(&tag)))?,
+            name: TableName::new(&tag.attribute(b"displayName")?.decode())?,
+            area: parse_area(tag.attribute(b"ref")?.bytes())?,
+            hides_header: !has_row(b"headerRowCount", true)?,
+            has_totals: has_row(b"totalsRowCount", false)?,
+            columns: Vec::new(),
+            formulas: Vec::new(),
+            filter: None,
+            sorted: Vec::new(),
+            style: None,
+        })
+    }
+
+    /// `None` for a table with which Excel opens no workbook.
+    fn finish(self, sheet: usize) -> Option<FileTable> {
+        let is_filtered = self.filter.as_ref().is_some_and(|filter| filter.is_active);
+        let id_at = |place: u32| {
+            let column = self.columns.get(usize_from_u32(place));
+            column.map(|found| found.id.clone())
+        };
+        let filter = self.filter.and_then(|written| {
+            // Of two conditions for one column, the first counts.
+            let mut seen = FxHashSet::default();
+            let mut columns = written.columns;
+            columns.retain(|filtered| seen.insert(filtered.place));
+            let known = columns.into_iter().filter_map(|filtered| {
+                Some(TableFilterColumn {
+                    column_id: id_at(filtered.place)?,
+                    condition: filtered.condition,
+                    hides_button: filtered.hides_button,
+                })
+            });
+            TableFilterColumns::new(known.collect()).map(|columns| TableFilter { columns })
+        });
+        let first_column = self.area.first().col.index();
+        let keys = self.sorted.into_iter().filter_map(|key| {
+            Some(TableSortKey {
+                column_id: id_at(key.column.index().checked_sub(first_column)?)?,
+                by: key.by,
+                is_descending: key.is_descending,
+            })
+        });
+        let sort_keys = TableSortKeys::new(keys.collect());
+
+        // While the totals row is shown, only its cells say what it holds.
+        let mut columns = self.columns;
+        let mut formulas = self.formulas;
+        if self.has_totals {
+            for (column, own) in columns.iter_mut().zip(&mut formulas) {
+                column.hidden_total = None;
+                own.total = None;
+            }
+        }
+
+        let table = Table {
+            id: self.id,
+            name: self.name,
+            area: self.area,
+            hides_header: self.hides_header,
+            has_totals: self.has_totals,
+            columns: TableColumns::new(columns)?,
+            style: self.style,
+            // Its buttons are in the header.
+            filter: filter.filter(|_| !self.hides_header),
+            sort_keys: sort_keys.filter(|keys| !keys.as_slice().is_empty()),
+        };
+        table.fits_its_area().then_some(FileTable {
+            sheet,
+            table,
+            formulas,
+            is_filtered,
+        })
+    }
+}
+
+fn column(tag: StartTag<'_>, id: &str, problems: &mut FileProblems) -> Option<TableColumn> {
+    let function = match tag.attribute(b"totalsRowFunction").map(|word| word.bytes()) {
+        // The formula of `custom` follows in an element of its own.
+        None | Some(b"none" | b"custom") => None,
+        Some(word) => {
+            let known = TotalsFunction::from_word(word);
+            if known.is_none() {
+                problems.report(UNKNOWN_TOTAL, None);
+            }
+
+            known
+        }
+    };
+    let label = || ShortText::new(&text(tag, b"totalsRowLabel")?).map(ColumnTotal::Label);
+
+    Some(TableColumn {
+        id: ColumnId::new(id)?,
+        name: HeaderText::new(&text(tag, b"name")?)?,
+        formula: None,
+        hidden_total: function.map(ColumnTotal::Function).or_else(label),
+    })
+}
+
+fn style(tag: StartTag<'_>) -> TableStyle {
+    TableStyle {
+        name: text(tag, b"name").and_then(|name| ShortText::new(&name)),
+        shows_first_column: flag(tag, b"showFirstColumn"),
+        shows_last_column: flag(tag, b"showLastColumn"),
+        shows_row_stripes: flag(tag, b"showRowStripes"),
+        shows_column_stripes: flag(tag, b"showColumnStripes"),
+    }
+}
+
+fn text(tag: StartTag<'_>, name: &[u8]) -> Option<String> {
+    let mut decoded = tag.attribute(name)?.decode().into_owned();
+    decode_escapes(&mut decoded, 0);
+    Some(decoded)
+}
+
+fn flag(tag: StartTag<'_>, name: &[u8]) -> bool {
+    let written = tag.attribute(name);
+    written.is_some_and(|value| parse_flag(value.bytes()))
+}
+
+impl ColumnFormulas {
+    /// Reads the open `<tableColumn>` up to its end tag.
+    fn read(xml: &mut XmlReader<impl Input>) -> Result<Self> {
+        let mut found = Self::default();
+        loop {
+            match xml.next_token()? {
+                Token::Start(tag) if tag.local_name() == b"calculatedColumnFormula" => {
+                    found.calculated = Some(ObjectFormula::read(flag(tag, b"array"), xml)?);
+                }
+                Token::Start(tag) if tag.local_name() == b"totalsRowFormula" => {
+                    found.total = Some(ObjectFormula::read(flag(tag, b"array"), xml)?);
+                }
+                Token::Start(_) => xml.skip_element()?,
+                Token::End | Token::Finish => return Ok(found),
+                Token::Text(_) => {}
+            }
+        }
+    }
+}
+
+impl ObjectFormula {
+    /// Reads the element whose start tag was given last, and which says `is_array`.
+    fn read(is_array: bool, xml: &mut XmlReader<impl Input>) -> Result<Self> {
+        let mut text = String::new();
+        read_text(xml, &mut text)?;
+        Ok(Self { text, is_array })
+    }
+}
+
+/// The numbers that a file gave so far, to its tables or to the columns of one.
+#[derive(Default)]
+pub(crate) struct TakenNumbers {
+    taken: FxHashSet<u32>,
+    last_free: u32,
+}
+
+impl TakenNumbers {
+    /// The number of `tag`. Without one, or when another has it, the next that is free.
+    fn take(&mut self, tag: &StartTag<'_>) -> u32 {
+        let written = tag.attribute(b"id").and_then(|id| parse_index(id.bytes()));
+        if let Some(number) = written.filter(|number| self.taken.insert(*number)) {
+            return number;
+        }
+
+        loop {
+            self.last_free += 1;
+            if self.taken.insert(self.last_free) {
+                return self.last_free;
+            }
+        }
+    }
+}
+
+/// The names that no further table can have: those of the whole workbook and of the tables so far.
+pub(crate) struct TakenNames(FxHashSet<NameKey>);
+
+impl TakenNames {
+    pub(crate) fn of(names: &[DefinedName]) -> Self {
+        let of_workbook = names.iter().filter(|defined| defined.sheet.is_none());
+        Self(of_workbook.map(|defined| name_key(&defined.name)).collect())
+    }
+
+    /// Gives `false` for a name that is taken, with which Excel opens no workbook.
+    pub(crate) fn take(&mut self, name: &TableName) -> bool {
+        self.0.insert(name_key(name.as_str()))
+    }
+}

@@ -267,9 +267,9 @@ fn is_excels_own(defined: &DefinedName) -> bool {
 fn table_headers_on<F: Read + Seek>(workbook: &WorkbookReader<F>, sheet_index: usize) -> Vec<Area> {
     let tables = workbook.tables().iter();
     tables
-        .filter(|table| table.sheet == sheet_index && table.has_header_row)
+        .filter(|table| table.sheet == sheet_index && !table.table.hides_header)
         .map(|table| {
-            let (first, last) = (table.area.first(), table.area.last());
+            let (first, last) = (table.area().first(), table.area().last());
             let end = CellPos {
                 row: first.row,
                 col: last.col,
@@ -283,15 +283,16 @@ fn names_defined_by<F: Read + Seek>(workbook: &WorkbookReader<F>) -> FxHashSet<N
     let defined_names = workbook.names().iter();
     let names = defined_names
         .filter(|defined| !is_excels_own(defined))
-        .map(|defined| &defined.name);
-    let tables = workbook.tables().iter().map(|table| &table.name);
+        .map(|defined| defined.name.as_str());
+    let tables = workbook.tables().iter();
+    let table_names = tables.map(|table| table.table.name.as_str());
     // Formulas refer to a linked workbook by its number, `[1]` for the first.
     let links =
         (1..=workbook.linked_workbooks().len()).map(|number| name_key(&format!("[{number}]")));
 
     names
-        .chain(tables)
-        .map(|name| name_key(name))
+        .chain(table_names)
+        .map(name_key)
         .chain(links)
         .collect()
 }

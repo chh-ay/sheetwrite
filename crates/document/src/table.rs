@@ -154,7 +154,8 @@ impl Table {
     /// Whether it has a column for each one of its area, at least one row between
     /// header and totals, a header under the buttons of its filter, and no hidden
     /// totals beside a row that shows them.
-    pub(crate) fn fits_its_area(&self) -> bool {
+    #[must_use]
+    pub fn fits_its_area(&self) -> bool {
         let column_count = self.area.lines(Axis::Column).count();
         let mut columns = self.columns.as_slice().iter();
 

@@ -5,13 +5,14 @@ use std::path::Path;
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{
-    BlockCell, CellOffset, ColumnId, FormatCode, NumberFormat, ObjectId, Style,
+    BlockCell, CellOffset, ColumnId, FormatCode, NumberFormat, ObjectId, Style, Table, TableColumn,
+    TableColumns,
 };
 
 use super::shown;
 use crate::{
-    FileFormula, FormulaKind, FormulaText, Limits, NewFormats, NewSheet, NewWorkbook, PlacedBlock,
-    Result, RowSettings, Table, WorkbookReader, WrittenCell, WrittenFormula, WrittenValue,
+    FileFormula, FileTable, FormulaKind, FormulaText, Limits, NewFormats, NewSheet, NewWorkbook,
+    PlacedBlock, Result, RowSettings, WorkbookReader, WrittenCell, WrittenFormula, WrittenValue,
 };
 
 /// Keeps the kind of a formula in front of its text.
@@ -137,19 +138,31 @@ fn is_something(cell: &Cell) -> bool {
     cell.formula.is_some() || cell.value != Value::Blank || cell.style != 0
 }
 
-/// The tables with one id for all, because a new file counts them anew, and without what their
-/// filters hide, which isn't written.
-fn unfiltered(workbook: &OpenWorkbook<'_>) -> Vec<Table> {
-    let mut tables = workbook.tables().to_vec();
-    for table in &mut tables {
-        table.id = ObjectId::new("table").unwrap();
-        table.is_filtered = false;
-        for column in &mut table.columns {
-            column.id = ColumnId::new("column").unwrap();
-        }
-    }
+/// The tables with new ids, because a new file counts them anew, and without their style, filter
+/// and sort keys, which aren't written.
+fn written_part(workbook: &OpenWorkbook<'_>) -> Vec<FileTable> {
+    let tables = workbook.tables().iter().map(|own| {
+        let columns = (0..).zip(own.table.columns.as_slice());
+        let renumbered = columns.map(|(place, column)| TableColumn {
+            id: ColumnId::new(&format!("column-{place}")).unwrap(),
+            ..column.clone()
+        });
+        let table = Table {
+            id: ObjectId::new("table").unwrap(),
+            columns: TableColumns::new(renumbered.collect()).unwrap(),
+            style: None,
+            filter: None,
+            sort_keys: None,
+            ..own.table.clone()
+        };
 
-    tables
+        FileTable {
+            table,
+            is_filtered: false,
+            ..own.clone()
+        }
+    });
+    tables.collect()
 }
 
 /// Every format of the workbook, in its place, without what it only says to be off.
@@ -309,7 +322,7 @@ fn a_copy_of_every_workbook_reads_the_same() {
                 let written = &written_formats[usize_from_u32(*place)];
                 assert_eq!(by_code(written), by_code(&expected), "{name}");
             }
-            assert_eq!(unfiltered(&read), unfiltered(&original), "{name}");
+            assert_eq!(written_part(&read), written_part(&original), "{name}");
             assert_eq!(read.names(), original.names(), "{name}");
             assert_eq!(
                 read.linked_workbooks(),

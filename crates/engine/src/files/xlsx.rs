@@ -33,7 +33,7 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::Area;
 use sheetwrite_document::{A1Reference, FileProblems, Loss, Problem, ProblemCode};
 pub use sheetwrite_xlsx::Limits;
-use sheetwrite_xlsx::{DefinedName, RowSettings, Table, WorkbookReader};
+use sheetwrite_xlsx::{DefinedName, FileTable, RowSettings, WorkbookReader};
 
 use self::date_shift::DateShift;
 use self::export::position;
@@ -166,7 +166,7 @@ pub struct AttachedWorkbook {
 pub struct LoadedWorkbook {
     sheets: Vec<LoadedSheet>,
     names: Vec<DefinedName>,
-    tables: Vec<Table>,
+    tables: Vec<FileTable>,
     links: LinkedWorkbooks,
     format_count: u32,
     problems: Vec<Problem>,
@@ -196,8 +196,8 @@ impl LoadedWorkbook {
                 .filter(|table| table.sheet == index);
             let sheet_tables: Vec<_> = on_sheet
                 .map(|table| SheetTable {
-                    name: table.name.clone(),
-                    area: table.area,
+                    name: table.table.name.as_str().to_owned(),
+                    area: table.area(),
                 })
                 .collect();
             if let Some(mut reader) = workbook.sheet(index)? {

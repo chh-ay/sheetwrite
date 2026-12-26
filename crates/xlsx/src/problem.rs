@@ -46,6 +46,14 @@ pub(crate) const OVERLAPPING_ARRAY: Loss<'static> = (
     ProblemCode::OverlappingArray,
     "The results of two formulas overlap. The second one keeps the values from the file.",
 );
+pub(crate) const FILTER_SETTING: Loss<'static> = (
+    ProblemCode::ContentNotRead,
+    "A filter of a table can't be read here. Its column was left without one.",
+);
+pub(crate) const SORT_SETTING: Loss<'static> = (
+    ProblemCode::ContentNotRead,
+    "How a table was sorted can't be read here. Its rows were kept in their order.",
+);
 pub(crate) const UNKNOWN_TOTAL: Loss<'static> = (
     ProblemCode::UnknownTotal,
     "A total in a table can't be read. The formula in its cell was kept.",

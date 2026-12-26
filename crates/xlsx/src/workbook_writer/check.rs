@@ -12,7 +12,7 @@ use crate::error::{Error, Result, SheetFault};
 use crate::formats::NewFormats;
 use crate::linked_workbooks::LinkedWorkbook;
 use crate::rows::{RowSettings, OUTLINE_LEVEL_MAX};
-use crate::tables::{Table, TakenNames};
+use crate::tables::TakenNames;
 use crate::workbook::Visibility;
 
 pub(super) fn check_workbook(workbook: &NewWorkbook) -> Result<()> {
@@ -99,26 +99,19 @@ fn check_tables(workbook: &NewWorkbook) -> Result<()> {
     for table in &workbook.tables {
         let on_sheet = areas.get_mut(table.sheet);
         let is_apart = on_sheet.is_some_and(|others| {
-            let is_free = !others.iter().any(|other| other.intersects(table.area));
-            others.push(table.area);
+            let is_free = !others.iter().any(|other| other.intersects(table.area()));
+            others.push(table.area());
             is_free
         });
 
-        let is_complete = table.has_fitting_columns() && has_data_row(table);
-        if !is_complete || !is_apart || !taken_names.take(table) {
-            let subject = format!("the table \"{}\"", table.name);
+        let own = &table.table;
+        if !own.fits_its_area() || !is_apart || !taken_names.take(&own.name) {
+            let subject = format!("the table \"{}\"", own.name.as_str());
             return Err(refused(SheetFault::Table, subject));
         }
     }
 
     Ok(())
-}
-
-/// Excel opens no workbook with a table that is only a header or a totals row.
-fn has_data_row(table: &Table) -> bool {
-    let special_count = u32::from(table.has_header_row) + u32::from(table.has_totals_row);
-    let area = table.area;
-    area.last().row.index() - area.first().row.index() >= special_count
 }
 
 /// A formula refers to a linked workbook by its place, so none can be left out.

@@ -3,13 +3,12 @@
 use std::io::Write;
 
 use sheetwrite_base::{Area, CellError};
-use sheetwrite_document::ObjectId;
 
-use super::{cell, column, formula, hidden, plain_sheet, write, write_sheet, write_with_tables};
+use super::{cell, formula, hidden, plain_sheet, write, write_sheet, write_with_tables};
 use crate::address::parse_area;
 use crate::{
-    DefinedName, LinkedName, LinkedWorkbook, NewSheet, NewWorkbook, RowHeight, RowSettings, Table,
-    Visibility, WrittenCell, WrittenFormula, WrittenValue,
+    DefinedName, FileTable, LinkedName, LinkedWorkbook, NewSheet, NewWorkbook, RowHeight,
+    RowSettings, Visibility, WrittenCell, WrittenFormula, WrittenValue,
 };
 
 /// An output that must stay empty.
@@ -29,17 +28,8 @@ fn reason(workbook: NewWorkbook) -> String {
     workbook.write_to(Untouched).unwrap_err().to_string()
 }
 
-fn table(name: &str, area: &str) -> Table {
-    Table {
-        id: ObjectId::new("xlsx-table-1").unwrap(),
-        sheet: 0,
-        name: name.to_owned(),
-        area: parse_area(area.as_bytes()).unwrap(),
-        has_header_row: true,
-        has_totals_row: false,
-        is_filtered: false,
-        columns: vec![column(1, "a", None), column(2, "b", None)],
-    }
+fn table(name: &str, area: &str) -> FileTable {
+    super::table(&format!(r#""name":"{name}","area":"{area}""#), &["a", "b"])
 }
 
 fn one_sheet() -> NewWorkbook {
@@ -150,7 +140,7 @@ fn names_need_a_formula_and_a_sheet_that_exists() {
 
 #[test]
 fn tables_need_names_columns_and_cells_of_their_own() {
-    let on_missing_sheet = Table {
+    let on_missing_sheet = FileTable {
         sheet: 1,
         ..table("T", "A1:B3")
     };
@@ -165,7 +155,6 @@ fn tables_need_names_columns_and_cells_of_their_own() {
     for (tables, names) in [
         (&[table("t", "D1:E3"), table("T", "A1:B3")][..], &[][..]),
         (&[table("T", "A1:B3")], &[rate]),
-        (&[table("", "A1:B3")], &[]),
         (&[table("T", "A1:C3")], &[]),
         (&[table("T", "A1:B1")], &[]),
         (&[table("One", "B3:C5"), table("T", "A1:B3")], &[]),
@@ -181,7 +170,7 @@ fn tables_need_names_columns_and_cells_of_their_own() {
             message,
             format!(
                 "A table is incomplete, its columns don't fit, or its name is taken (the table \"{}\").",
-                last.name
+                last.table.name.as_str()
             ),
         );
     }
@@ -340,10 +329,10 @@ fn a_formula_that_fills_cells_of_a_table_is_refused() {
             ..WrittenCell::new(filled.first(), WrittenValue::Number(1.0))
         }
     };
-    let without_header = Table {
-        has_header_row: false,
-        ..table("T", "B2:C4")
-    };
+    let without_header = super::table(
+        r#""name":"T","area":"B2:C4","hideHeader":true"#,
+        &["a", "b"],
+    );
     let write_filled = |place| {
         let tables = std::slice::from_ref(&without_header);
         write_with_tables(tables, &plain_sheet(), &[filling(area(place))])
