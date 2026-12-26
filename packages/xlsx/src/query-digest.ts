@@ -62,14 +62,22 @@ export function modelDigest(
   tables: readonly XlsxSourceModelTable[],
 ): string {
   const now = new Map(
-    snapshot.sheets.flatMap((sheet) => (sheet.tables ?? []).map((table) => [table.id, table.name])),
+    snapshot.sheets.flatMap((sheet) => (sheet.tables ?? []).map((table) => [table.id, table])),
   );
   const names = new Map(
     tables.flatMap(({ worksheetTable: id, worksheetTableName: name }) => {
       const current = now.get(id ?? "");
-      return current === undefined || name === undefined ? [] : [[current.toLowerCase(), name]];
+      return current === undefined || name === undefined
+        ? []
+        : [[current.name.toLowerCase(), name]];
     }),
   );
+  // Another table can have the name now that one of the model's had at import.
+  const imported = new Set([...names.values()].map((name) => name.toLowerCase()));
+  for (const { id, name } of now.values()) {
+    const key = name.toLowerCase();
+    if (!names.has(key) && imported.has(key)) names.set(key, id);
+  }
   const imported_name = (table: string, piece: string) => {
     const name = names.get(table.toLowerCase());
     return name === undefined ? piece : daxTable(name);
@@ -78,10 +86,14 @@ export function modelDigest(
     entries?.map((entry) => ({ ...entry, formula: withDaxTables(entry.formula, imported_name) }));
   const model = snapshot.workbook.dataModel;
   const pivots = snapshot.sheets.flatMap((sheet) =>
-    (sheet.pivots ?? []).filter((pivot) => "model" in pivot.source),
-  );
-  const columns = snapshot.sheets.flatMap((sheet) =>
-    (sheet.tables ?? []).map((table) => [table.id, table.columns.map((column) => column.name)]),
+    (sheet.pivots ?? []).flatMap((pivot) => {
+      if (!("model" in pivot.source)) return [];
+      const columns = pivot.source.model.fields.map(
+        (field) =>
+          now.get(field.table)?.columns.find((column) => column.id === field.column)?.name ?? null,
+      );
+      return [{ pivot, columns }];
+    }),
   );
   return textDigest(
     JSON.stringify(
@@ -95,7 +107,6 @@ export function modelDigest(
           : null,
         snapshot.workbook.queries ?? [],
         pivots,
-        ...(pivots.length > 0 ? [columns] : []),
       ]),
     ),
   );

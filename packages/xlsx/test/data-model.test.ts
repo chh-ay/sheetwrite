@@ -25,6 +25,7 @@ import { writeModelBackup } from "../src/model/container.js";
 import { cryptKeyBytes, decryptDataSourceText } from "../src/model/data-source-cipher.js";
 import { readExcelMeasures } from "../src/model/measure-import.js";
 import { decodeStoredTables, readStoredTables } from "../src/model/stored-table-read.js";
+import { keptDataModelFresh } from "../src/preservation.js";
 import { packageProblems } from "./raw-opc.js";
 import {
   book,
@@ -1471,6 +1472,64 @@ it.each([
     ]);
   },
 );
+
+it("tells a change of the data model from a change of other tables, beside a pivot over the model", async () => {
+  const input = authored({ relationships: [orders_to_customers] }, [by_region]);
+  const notes = table("notes", "Notes", 3, [
+    ["note", "Note"],
+    ["day", "Day"],
+  ]);
+  notes.range = { sheet: "data", start: { row: 7, col: 3 }, end: { row: 8, col: 4 } };
+  const data = sheetAt(input);
+  data.tables?.push(notes);
+  data.cells.push({
+    startRow: 7,
+    startCol: 3,
+    rowCount: 1,
+    colCount: 2,
+    cells: ["Note", "Day"].map((value, col_offset) => ({
+      rowOffset: 0,
+      colOffset: col_offset,
+      value: { kind: "literal", value },
+    })),
+  });
+  const opened = await sheetwriteWorkbookBackend.fromXlsxWorkbook(
+    await sheetwriteWorkbookBackend.toXlsxWorkbook(input),
+  );
+  const stays = (edit: (tables: WorkbookTable[]) => void) => {
+    const snapshot = structuredClone(opened);
+    edit(sheetAt(snapshot).tables ?? []);
+    return keptDataModelFresh(snapshot);
+  };
+  const column_of = (tables: WorkbookTable[], name: string, index: number) => {
+    const column = tables.find((one) => one.name === name)?.columns[index];
+    if (!column) throw new Error(`no column ${index} in ${name}`);
+    return column;
+  };
+
+  expect({
+    untouched: stays(() => {}),
+    "another table goes": stays((tables) => {
+      tables.splice(
+        tables.findIndex((one) => one.name === "Notes"),
+        1,
+      );
+    }),
+    "another table comes": stays((tables) => tables.push({ ...notes, id: "more", name: "More" })),
+    "a column of another table": stays((tables) => {
+      column_of(tables, "Notes", 0).name = "Text";
+    }),
+    "a column that the pivot shows": stays((tables) => {
+      column_of(tables, "Customers", 1).name = "Area";
+    }),
+  }).toEqual({
+    untouched: true,
+    "another table goes": true,
+    "another table comes": true,
+    "a column of another table": true,
+    "a column that the pivot shows": false,
+  });
+});
 
 it("keeps a pivot over Excel's data model that Sheetwrite can't show when a number changes", async () => {
   const written = await sheetwriteWorkbookBackend.toXlsxWorkbook(

@@ -1010,6 +1010,14 @@ export function withoutModelConnections(
       lost: "Excel's data model",
       part: model.target,
     });
+    for (const { name, source: read } of snapshot.sheets.flatMap((sheet) => sheet.pivots ?? [])) {
+      if (!("model" in read)) continue;
+      emitWarning(context, {
+        code: "model-loss",
+        message: `The pivot table ${name} no longer works in Excel, because the saved file has no data model.`,
+        lost: `PivotTable ${name} over Excel's data model`,
+      });
+    }
   }
   const graph = source?.graphs.find((entry) => relationship_kind(entry.type) === "connections");
   const part = source?.parts.find((entry) => entry.name === graph?.target);
