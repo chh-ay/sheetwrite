@@ -9,6 +9,7 @@ mod step;
 pub use condition::QueryComparison;
 pub use condition::QueryCondition;
 pub use condition::QueryConditions;
+pub use condition::QueryFilter;
 pub use condition::QueryOperator;
 pub use condition::QueryTextSearch;
 pub use locator::PublicLocator;
@@ -34,10 +35,14 @@ pub use step::QueryJoinKind;
 pub use step::QueryRename;
 pub use step::QueryRenames;
 pub use step::QueryStep;
+pub use step::QueryStepChange;
+pub use step::QueryStepId;
 pub use step::QuerySteps;
+pub use step::QueryStepsPatch;
 pub use step::QuerySummary;
 pub use step::QueryTypeChange;
 pub use step::QueryUnpivot;
+pub use step::SavedQueryStep;
 
 use crate::column_id::is_a_name;
 use crate::ids::{ObjectId, ObjectScope};
@@ -78,7 +83,8 @@ record! {
 
 impl SavedQuery {
     pub fn joined_query_ids(&self) -> impl Iterator<Item = &ObjectId> {
-        self.steps.as_slice().iter().filter_map(|step| match step {
+        let steps = self.steps.as_slice().iter();
+        steps.filter_map(|entry| match &entry.step {
             QueryStep::Join(join) => Some(&join.query_id),
             QueryStep::Filter(_)
             | QueryStep::Select(_)

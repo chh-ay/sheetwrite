@@ -5,9 +5,9 @@
 use sheetwrite_document::{
     CellText, Chosen, ColumnId, ColumnName, FiniteNumber, NewQueryColumn, ObjectId, QueryAggregate,
     QueryAggregates, QueryColumnIds, QueryColumnType, QueryComparison, QueryCondition,
-    QueryConditions, QueryGrouping, QueryJoin, QueryJoinKey, QueryJoinKeys, QueryJoinKind,
-    QueryOperator, QueryRename, QueryRenames, QueryStep, QuerySummary, QueryTextSearch,
-    QueryTypeChange, QueryUnpivot, ScalarValue,
+    QueryConditions, QueryFilter, QueryGrouping, QueryJoin, QueryJoinKey, QueryJoinKeys,
+    QueryJoinKind, QueryOperator, QueryRename, QueryRenames, QueryStep, QuerySummary,
+    QueryTextSearch, QueryTypeChange, QueryUnpivot, ScalarValue,
 };
 
 use sheetwrite_base::number_conversion::usize_from_u32;
@@ -160,8 +160,8 @@ impl Builder<'_> {
         }
         match (function, rest) {
             ("Table.SelectRows", [each, ..]) => {
-                let condition = self.condition(each)?;
-                self.push(QueryStep::Filter(condition), function)
+                let filter = QueryFilter::new(self.condition(each)?);
+                self.push(QueryStep::Filter(within_limit(filter, function)?), function)
             }
             ("Table.SelectColumns", [list, ..]) => {
                 let columns = self.columns(name_or_names(list), function)?;

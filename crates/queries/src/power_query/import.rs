@@ -227,9 +227,8 @@ fn import_member(
     let (Some(id), Some(name)) = (ObjectId::new(&member.name), QueryName::new(&member.name)) else {
         return refuse("limit", "shared");
     };
-    // The list also refuses a condition that is nested too deeply to be saved.
-    let Some(steps) = QuerySteps::new(builder.steps) else {
-        return refuse("limit", "Table.SelectRows");
+    let Some(steps) = QuerySteps::in_this_order(builder.steps) else {
+        return refuse("limit", "let");
     };
 
     let source_losses = loss

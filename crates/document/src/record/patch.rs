@@ -1,40 +1,108 @@
-//! Changes that name only some fields of a record, so that two people can change
-//! different ones at the same time.
+//! Changes that name only some fields of a record, and only some entries of a list by key,
+//! so that two people can change different ones at the same time.
 
-use super::{read_with, Fields, OnDemandCode, RecordError};
+use super::{read_with, to_json, Fields, OnDemandCode, Record, RecordError};
 
-/// Some fields of a record, by their places in its `FIELDS`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct FieldSet(u64);
+/// The keys of some entries of a list by key. They are kept as sorted JSON, so that one
+/// patch can hold keys of different types.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EntryKeys(Vec<String>);
 
-impl FieldSet {
-    pub(crate) const FIELD_COUNT_MAX: usize = 64;
-
-    /// Says of each field, in order, whether it is in the set.
-    pub(crate) fn new(is_in_set: impl IntoIterator<Item = bool>) -> Self {
-        let bits = is_in_set.into_iter().enumerate();
-        Self(bits.fold(0, |all, (place, is_in)| all | u64::from(is_in) << place))
+impl EntryKeys {
+    pub(crate) fn of<'k, K: Record + 'k>(keys: impl Iterator<Item = &'k K>) -> Self {
+        let mut texts: Vec<_> = keys.map(to_json).collect();
+        texts.sort_unstable();
+        texts.dedup();
+        Self(texts)
     }
 
-    pub(crate) fn named(fields: &[&str], is_in_set: impl Fn(&str) -> bool) -> Self {
-        Self::new(fields.iter().map(|name| is_in_set(name)))
+    pub(crate) fn has(&self, key: &impl Record) -> bool {
+        self.0.binary_search(&to_json(key)).is_ok()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FieldChange {
+    Nothing,
+    /// Only in a list by key (see `by_id!`).
+    Entries(EntryKeys),
+    Whole,
+}
+
+/// What a patch changes in each field of a record, in the order of its `FIELDS`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ChangedFields(Vec<FieldChange>);
+
+impl ChangedFields {
+    pub(crate) const fn new(changes: Vec<FieldChange>) -> Self {
+        Self(changes)
     }
 
-    /// For each field, in order, whether it is in the set.
-    pub(crate) fn each(self) -> impl Iterator<Item = bool> {
-        (0..Self::FIELD_COUNT_MAX).map(move |place| self.0 >> place & 1 == 1)
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.iter().all(|change| *change == FieldChange::Nothing)
     }
 
-    pub(crate) const fn is_empty(self) -> bool {
-        self.0 == 0
+    /// `fields` are the `FIELDS` of the record.
+    pub(crate) fn change_one_of(&self, names: &[&str], fields: &[&str]) -> bool {
+        let mut changes = self.0.iter().zip(fields);
+        changes.any(|(change, field)| *change != FieldChange::Nothing && names.contains(field))
     }
 
-    pub(crate) const fn meets(self, other: Self) -> bool {
-        self.0 & other.0 != 0
+    /// The fields of `together` change as a whole when one of them changes at all. `fields`
+    /// are the `FIELDS` of the record.
+    pub(crate) fn with_dependent(self, together: &[&str], fields: &[&str]) -> Self {
+        if !self.change_one_of(together, fields) {
+            return self;
+        }
+
+        let changes = self.0.into_iter().zip(fields);
+        Self(
+            changes
+                .map(|(change, field)| {
+                    if together.contains(field) {
+                        FieldChange::Whole
+                    } else {
+                        change
+                    }
+                })
+                .collect(),
+        )
     }
 
-    pub(crate) const fn joined_with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
+    pub(crate) fn values(&self) -> ChangedValues<'_> {
+        ChangedValues {
+            changes: &self.0,
+            place: 0,
+        }
+    }
+}
+
+/// Goes through the fields of a record in their order.
+pub(crate) struct ChangedValues<'c> {
+    changes: &'c [FieldChange],
+    place: usize,
+}
+
+impl ChangedValues<'_> {
+    /// The next field after the patch, with what changes taken from `source`. `None` when a
+    /// list would have too many entries.
+    pub(crate) fn next<T: Record + Clone>(&mut self, own: &T, source: &T) -> Option<T> {
+        let change = &self.changes[self.place];
+        self.place += 1;
+
+        match change {
+            FieldChange::Nothing => Some(own.clone()),
+            FieldChange::Entries(keys) => own.with_entries_of(source, keys),
+            FieldChange::Whole => Some(source.clone()),
+        }
+    }
+}
+
+pub(crate) fn change_between<T: Record + PartialEq>(one: &T, other: &T) -> FieldChange {
+    if one == other {
+        FieldChange::Nothing
+    } else {
+        one.change_from(other)
     }
 }
 
@@ -78,34 +146,35 @@ pub(crate) trait ChangedByField: Clone {
     const FIELDS: &'static [&'static str];
 
     /// With the fields that a text names. `null` stands for the default, and is refused
-    /// for a field that has none.
-    fn with_read_fields(&self, fields: &Fields<'_, '_>) -> Self;
+    /// for a field that has none. A list by key gets the changes of its entries.
+    fn with_read_fields(&self, fields: &Fields<'_, '_>) -> ReadFields<Self>;
 
-    fn with_fields_of(&self, other: &Self, fields: FieldSet) -> Self;
+    /// `None` when a list would have too many entries.
+    fn with_fields_of(&self, other: &Self, fields: &ChangedFields) -> Option<Self>;
 
-    fn fields_unlike(&self, other: &Self) -> FieldSet;
+    fn fields_unlike(&self, other: &Self) -> ChangedFields;
 }
 
 impl<T: ChangedByField> ChangedByField for Box<T> {
     const FIELDS: &'static [&'static str] = T::FIELDS;
 
-    fn with_read_fields(&self, fields: &Fields<'_, '_>) -> Self {
-        Self::new(T::with_read_fields(self, fields))
+    fn with_read_fields(&self, fields: &Fields<'_, '_>) -> ReadFields<Self> {
+        T::with_read_fields(self, fields).map(Self::new)
     }
 
-    fn with_fields_of(&self, other: &Self, fields: FieldSet) -> Self {
-        Self::new(T::with_fields_of(self, other, fields))
+    fn with_fields_of(&self, other: &Self, fields: &ChangedFields) -> Option<Self> {
+        T::with_fields_of(self, other, fields).map(Self::new)
     }
 
-    fn fields_unlike(&self, other: &Self) -> FieldSet {
+    fn fields_unlike(&self, other: &Self) -> ChangedFields {
         T::fields_unlike(self, other)
     }
 }
 
-/// A record with new values from a text, and the fields that the text names.
+/// A record with new values from a text, and what the text changes.
 pub(crate) struct ReadFields<T> {
     pub(crate) record: T,
-    pub(crate) fields: FieldSet,
+    pub(crate) fields: ChangedFields,
 }
 
 impl<T> ReadFields<T> {
@@ -123,12 +192,9 @@ pub(crate) fn read_onto<T: ChangedByField>(
     text: &str,
 ) -> Result<ReadFields<T>, RecordError> {
     read_with(text, OnDemandCode::Loaded, |input| {
-        let fields = Fields::open(input, T::FIELDS);
-        let named = FieldSet::named(T::FIELDS, |name| fields.has(name));
-
-        ReadFields {
-            record: record.with_read_fields(&fields),
-            fields: named,
-        }
+        record.with_read_fields(&Fields::open(input, T::FIELDS))
     })
 }
+
+#[cfg(test)]
+mod tests;

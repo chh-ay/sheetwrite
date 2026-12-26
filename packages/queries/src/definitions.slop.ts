@@ -73,6 +73,12 @@ type DocumentStep =
       unpivot: { columnIds: readonly string[]; nameColumn: NamedColumn; valueColumn: NamedColumn };
     };
 
+interface SavedStep {
+  id: string;
+  order: number;
+  step: DocumentStep;
+}
+
 interface DocumentFile {
   sourceId: string;
   locator?: string;
@@ -281,6 +287,13 @@ function public_step(step: DocumentStep): QueryStep {
   return { kind: "unpivot", columns, attribute, value };
 }
 
+const saved_steps = (steps: readonly QueryStep[]): SavedStep[] =>
+  steps.map((step, index) => ({
+    id: `${index + 1}`,
+    order: index,
+    step: document_step(step, index),
+  }));
+
 const document_columns = (columns: readonly QueryColumnSpec[]): QueryColumnSpec[] =>
   columns.map(({ id, name, type }) => ({ id, name, type }));
 
@@ -342,7 +355,7 @@ export function sourceJson(source: QuerySource): string {
 }
 
 export function stepsJson(steps: readonly QueryStep[]): string {
-  return json_of(steps.map(document_step));
+  return json_of(saved_steps(steps));
 }
 
 /** Without the output table, which Power Query's language has no place for. */
@@ -351,18 +364,18 @@ export function savedQueryJson(query: SavedQuery): string {
     id: query.id,
     name: query.name,
     source: document_source(query.source),
-    steps: query.steps.map(document_step),
+    steps: saved_steps(query.steps),
   });
 }
 
 export function savedQueryOf(json: string): SavedQuery {
-  const query: { id: string; name: string; source: DocumentSource; steps: DocumentStep[] } =
+  const query: { id: string; name: string; source: DocumentSource; steps: SavedStep[] } =
     JSON.parse(json);
 
   return {
     id: query.id,
     name: query.name,
     source: public_source(query.source),
-    steps: query.steps.map(public_step),
+    steps: query.steps.map(({ step }) => public_step(step)),
   };
 }

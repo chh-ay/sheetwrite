@@ -2,7 +2,7 @@ use crate::ids::ObjectScope;
 use crate::object::change::ObjectKey;
 use crate::object::shared::SharedObject;
 use crate::object::DocumentObject;
-use crate::record::{FieldSet, RecordError};
+use crate::record::{ChangedFields, RecordError};
 
 /// New values for some fields of an object. It never brings back an object that is gone.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -11,7 +11,7 @@ pub struct ObjectPatch {
     /// The object that the patch was made for, with the new values. While the patch waits,
     /// in an undo for example, it follows moved cells, and the new values with it.
     whole: SharedObject,
-    fields: FieldSet,
+    fields: ChangedFields,
 }
 
 impl ObjectPatch {
@@ -33,7 +33,7 @@ impl ObjectPatch {
         Ok(Self::new(scope, read.record.into(), read.fields))
     }
 
-    fn new(scope: ObjectScope, whole: SharedObject, changed: FieldSet) -> Self {
+    fn new(scope: ObjectScope, whole: SharedObject, changed: ChangedFields) -> Self {
         let fields = whole.with_dependent_fields(changed);
 
         Self {
@@ -68,7 +68,7 @@ impl ObjectPatch {
         &self.whole
     }
 
-    pub(crate) const fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.fields.is_empty()
     }
 
@@ -76,14 +76,14 @@ impl ObjectPatch {
         *self.whole == *object
     }
 
-    /// `None` for an object of another type.
+    /// `None` when a list would have too many entries, and for an object of another type.
     pub(crate) fn applied_to(&self, object: &DocumentObject) -> Option<DocumentObject> {
-        object.with_fields_of(&self.whole, self.fields)
+        object.with_fields_of(&self.whole, &self.fields)
     }
 
     /// Whether it says on which cells the object is.
     pub(crate) fn has_its_place(&self) -> bool {
-        self.whole.have_its_place(self.fields)
+        self.whole.have_its_place(&self.fields)
     }
 
     /// The same patch, for an object that has moved.

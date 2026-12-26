@@ -15,7 +15,7 @@ use crate::anchor::Anchor;
 use crate::areas::Areas;
 use crate::formula::FormulaChange;
 use crate::ids::{ObjectScope, SheetId};
-use crate::record::{ChangedByField, FieldSet};
+use crate::record::{ChangedByField, ChangedFields};
 use crate::sheet_area::SheetArea;
 use crate::sheet_cell::SheetCell;
 use crate::sorted_rows::{RowPlaces, SortedRows};
@@ -46,20 +46,13 @@ pub(crate) trait OwnFormulas: FollowsCells + ChangedByField {
     /// for the first cell of the areas.
     const CHANGED_TOGETHER: &'static [&'static str];
 
-    fn with_dependent_fields(&self, fields: FieldSet) -> FieldSet {
-        let together = FieldSet::named(Self::FIELDS, |name| Self::CHANGED_TOGETHER.contains(&name));
-
-        if fields.meets(together) {
-            fields.joined_with(together)
-        } else {
-            fields
-        }
+    fn with_dependent_fields(&self, fields: ChangedFields) -> ChangedFields {
+        fields.with_dependent(Self::CHANGED_TOGETHER, Self::FIELDS)
     }
 
     /// Whether one of these fields says on which cells the object is.
-    fn have_its_place(&self, fields: FieldSet) -> bool {
-        let place = FieldSet::named(Self::FIELDS, |name| Self::PLACE_FIELDS.contains(&name));
-        fields.meets(place)
+    fn have_its_place(&self, fields: &ChangedFields) -> bool {
+        fields.change_one_of(Self::PLACE_FIELDS, Self::FIELDS)
     }
 
     /// The cells of a rule, which is cut up when only some of them move. The formulas of
@@ -453,7 +446,8 @@ impl<'a> MovedCells<'a> {
     }
 
     /// The sheets whose cells move or are pasted over.
-    pub(crate) fn sheet_ids(&self) -> Vec<&SheetId> {
+    #[must_use]
+    pub fn sheet_ids(&self) -> Vec<&SheetId> {
         match self.movement {
             Movement::OnSheet { sheet_id, .. } | Movement::Sort { sheet_id, .. } => vec![sheet_id],
             Movement::ToOtherSheet {

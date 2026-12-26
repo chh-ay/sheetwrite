@@ -1,10 +1,9 @@
 use crate::column_id::ColumnId;
-use crate::record::{checked_list, choice, one_of, record};
+use crate::record::{checked_list, choice, one_of, record, Input, Record};
 use crate::scalar_value::ScalarValue;
 
 /// Each level takes two of the 128 levels that the JSON reader allows, and the
-/// document around a query needs some. A deeper condition could be saved but
-/// never read.
+/// document around a query needs some.
 const DEPTH_MAX: usize = 48;
 const CONDITION_COUNT_MAX: usize = 16_384;
 
@@ -53,11 +52,38 @@ one_of! {
     }
 }
 
-impl QueryCondition {
-    pub(super) fn fits_in_a_file(&self) -> bool {
-        self.is_within_depth(DEPTH_MAX)
+/// A condition that can be saved: a deeper one could be written but never read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QueryFilter(QueryCondition);
+
+impl QueryFilter {
+    #[must_use]
+    pub fn new(condition: QueryCondition) -> Option<Self> {
+        condition
+            .is_within_depth(DEPTH_MAX)
+            .then_some(Self(condition))
     }
 
+    #[must_use]
+    pub const fn condition(&self) -> &QueryCondition {
+        &self.0
+    }
+}
+
+impl Record for QueryFilter {
+    fn read(input: &mut Input<'_, '_>) -> Self {
+        let filter = Self::new(QueryCondition::read(input));
+        input.checked(filter, || {
+            Self(QueryCondition::And(QueryConditions(Vec::new())))
+        })
+    }
+
+    fn write(&self, out: &mut String) {
+        self.0.write(out);
+    }
+}
+
+impl QueryCondition {
     fn is_within_depth(&self, depth: usize) -> bool {
         let Some(inner_depth) = depth.checked_sub(1) else {
             return false;

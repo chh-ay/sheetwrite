@@ -12,9 +12,9 @@ fn join(kind: &str, keys: &[(&str, &str)]) -> QuerySteps {
         .map(|(left, right)| format!(r#"{{"leftColumnId":"{left}","rightColumnId":"{right}"}}"#))
         .collect();
     let list = pairs.join(",");
-    steps(&format!(
+    steps(&[format!(
         r#"{{"join":{{"queryId":"right","kind":"{kind}","keys":[{list}]}}}}"#
-    ))
+    )])
 }
 
 #[expect(clippy::unwrap_used, reason = "a test helper: the id is not empty")]
@@ -173,7 +173,7 @@ fn malformed_sources_and_duplicate_definitions_are_rejected() {
     }
 
     let batch = parse_source(br#"[{"Key":"a"}]"#, &source, &Limits::default()).unwrap();
-    let twice = steps(r#"{"select":["key","key"]}"#);
+    let twice = steps(&[r#"{"select":["key","key"]}"#]);
 
     assert_eq!(
         execute(batch, &twice, &[], &Limits::default())

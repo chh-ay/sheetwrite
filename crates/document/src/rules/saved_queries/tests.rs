@@ -19,7 +19,12 @@ fn key(id: &str) -> ObjectKey {
 fn query_with(id: &str, name: &str, joins: &[&str], output: &str) -> ObjectChange {
     let steps: Vec<String> = joins
         .iter()
-        .map(|joined| format!(r#"{{"join":{{"queryId":"{joined}","kind":"inner","keys":[]}}}}"#))
+        .enumerate()
+        .map(|(index, joined)| {
+            format!(
+                r#"{{"id":"{index}","order":{index},"step":{{"join":{{"queryId":"{joined}","kind":"inner","keys":[]}}}}}}"#
+            )
+        })
         .collect();
     let json = format!(
         r#"{{"id":"{id}","name":"{name}","source":{{"host":{{"sourceId":"s","columns":[{{"id":"a","name":"A","type":"text"}}]}}}},"steps":[{}]{output}}}"#,

@@ -1,13 +1,23 @@
 use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineShift, Lines, Row, Shift};
 
-use super::{PublicLocator, QueryCondition, QueryConditions, QuerySource, QuerySteps, SavedQuery};
+use super::{
+    PublicLocator, QueryCondition, QueryConditions, QueryFilter, QuerySource, QuerySteps,
+    SavedQuery,
+};
 use crate::column_id::ColumnId;
 use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
+use crate::object::patch::ObjectPatch;
+use crate::object::DocumentObject;
+use crate::on_demand_object::OnDemandObject;
 use crate::record::{from_json, to_json, RecordError};
 use crate::saved_query::QueryStep;
 
 const COLUMNS: &str = r#"[{"id":"a","name":"A","type":"number"}]"#;
+
+fn saved(step: &str) -> String {
+    format!(r#"{{"id":"1","order":0,"step":{step}}}"#)
+}
 
 fn query(source: &str, steps: &str) -> String {
     format!(r#"{{"id":"q1","name":"Sales","source":{source},"steps":[{steps}]}}"#)
@@ -51,7 +61,7 @@ fn each_source_and_step_is_written_as_it_was_read() {
         r#"{"filter":{"compare":{"columnId":"a","operator":"notEqual","value":"x"}}}"#,
         r#"{"filter":{"compare":{"columnId":"a","operator":"greater","value":false}}}"#,
     ] {
-        let text = query(&host(), step);
+        let text = query(&host(), &saved(step));
         let read: SavedQuery = from_json(&text).unwrap_or_else(|error| panic!("{error:?}: {text}"));
         assert_eq!(to_json(&read), text);
     }
@@ -80,7 +90,8 @@ fn a_value_no_query_can_have_is_refused() {
         r#"{"select":null}"#,
         r#"{"select":["a"],"filter":{"isNull":"a"}}"#,
     ] {
-        assert_eq!(refused_field(&query(&host(), step)), "steps[0]", "{step}");
+        let field = refused_field(&query(&host(), &saved(step)));
+        assert_eq!(field, "steps[0].step", "{step}");
     }
 
     for (step, field) in [
@@ -98,8 +109,9 @@ fn a_value_no_query_can_have_is_refused() {
             "group.aggregates[0].summary.rowCount",
         ),
     ] {
-        let expected = format!("steps[0].{field}");
-        assert_eq!(refused_field(&query(&host(), step)), expected, "{step}");
+        let expected = format!("steps[0].step.{field}");
+        let refused = refused_field(&query(&host(), &saved(step)));
+        assert_eq!(refused, expected, "{step}");
     }
 
     for delimiter in ["", ";;", "é", "\\n", "\\\"", "\\u0000"] {
@@ -112,7 +124,7 @@ fn a_value_no_query_can_have_is_refused() {
 
     let no_columns = r#"{"host":{"sourceId":"s","columns":[]}}"#;
     assert!(from_json::<QuerySource>(no_columns).is_err());
-    let too_many = vec![r#"{"select":["a"]}"#; 257].join(",");
+    let too_many = vec![saved(r#"{"select":["a"]}"#); 257].join(",");
     let expected = RecordError::TooManyEntries {
         field: "steps".to_owned(),
         count_max: 256,
@@ -145,7 +157,7 @@ fn a_condition_that_can_be_saved_can_be_read() {
         let condition = (1..depth).fold(innermost, |inner, _| {
             QueryCondition::And(QueryConditions::new(vec![inner]).unwrap())
         });
-        QuerySteps::new(vec![QueryStep::Filter(condition)])
+        QuerySteps::in_this_order(vec![QueryStep::Filter(QueryFilter::new(condition)?)])
     };
 
     let deepest = to_json(&nested(48).unwrap());
@@ -193,6 +205,37 @@ fn cell(row: u32, column: u32) -> CellPos {
         row: Row::new(row).unwrap(),
         col: Col::new(column).unwrap(),
     }
+}
+
+fn patched(before: &DocumentObject, fields: &str) -> DocumentObject {
+    let patch = ObjectPatch::read(ObjectScope::Workbook, before, fields).unwrap();
+    patch.applied_to(before).unwrap()
+}
+
+/// Ana changes what is filtered while Ben, who hasn't seen it, puts a step between the two.
+#[test]
+fn two_people_who_change_different_steps_both_keep_their_change() {
+    let step = |id: &str, order: i64, step: &str| {
+        format!(r#"{{"id":"{id}","order":{order},"step":{step}}}"#)
+    };
+    let (kept, chosen) = (r#"{"filter":{"isTrue":"a"}}"#, r#"{"select":["a"]}"#);
+    let (new_filter, renamed) = (r#"{"filter":{"isNull":"a"}}"#, r#"{"rename":[]}"#);
+    let whole = |steps: &[String]| -> DocumentObject {
+        let read = from_json::<SavedQuery>(&query(&host(), &steps.join(","))).unwrap();
+        OnDemandObject::SavedQuery(Box::new(read)).into()
+    };
+
+    let before = whole(&[step("keep", 0, kept), step("choose", 10, chosen)]);
+    let ana = format!(r#"{{"steps":[{{"put":{}}}]}}"#, step("keep", 0, new_filter));
+    let ben = format!(r#"{{"steps":[{{"put":{}}}]}}"#, step("name", 5, renamed));
+    let both = whole(&[
+        step("keep", 0, new_filter),
+        step("name", 5, renamed),
+        step("choose", 10, chosen),
+    ]);
+
+    let bens = ObjectPatch::read(ObjectScope::Workbook, &before, &ben).unwrap();
+    assert_eq!(bens.applied_to(&patched(&before, &ana)), Some(both));
 }
 
 /// A place is a sheet, a row and a column.
