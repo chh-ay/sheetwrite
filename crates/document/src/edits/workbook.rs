@@ -8,8 +8,11 @@ use crate::document::RowsToRemove;
 use crate::edits::allowed_change::AllowedChange;
 use crate::edits::apply::Permissions;
 use crate::edits::cell_input::CellInput;
+use crate::edits::copied_parts::CopiedStyles;
+use crate::edits::edit::FillRule;
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
+use crate::object_type::ObjectType;
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
 use crate::sheet_protection::SheetProtection;
@@ -20,6 +23,13 @@ use crate::style_runs::StyleRuns;
 use crate::table::Table;
 use crate::validation_rule::ValidationRule;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoCells {
+    NoSuchSheet,
+    /// The data source of the sheet has no rows or no columns.
+    EmptySheet,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditedSheet {
     pub sheet_id: SheetId,
@@ -29,7 +39,7 @@ pub struct EditedSheet {
     pub whole: Area,
     /// From A1 to its last stored cell. The ones behind it are blank, and an edit there makes
     /// the sheet larger.
-    pub cells: Area,
+    pub stored: Area,
 }
 
 impl EditedSheet {
@@ -41,7 +51,7 @@ impl EditedSheet {
             sheet_id,
             name,
             whole: area_of_block(CellPos::A1, excel_size)?,
-            cells: area_of_block(CellPos::A1, size)?,
+            stored: area_of_block(CellPos::A1, size)?,
         })
     }
 
@@ -49,7 +59,7 @@ impl EditedSheet {
     #[must_use]
     pub fn of_fixed_size(self) -> Self {
         Self {
-            whole: self.cells,
+            whole: self.stored,
             ..self
         }
     }
@@ -58,14 +68,14 @@ impl EditedSheet {
     /// can need.
     pub(crate) fn cells_for(&self, part: PartShift) -> Area {
         let axis = part.shift().axis();
-        let stored = self.cells.lines(axis).last();
+        let stored = self.stored.lines(axis).last();
         let last = match part.shift() {
             LineShift::Insert(lines) => stored.max(lines.last()) + lines.count(),
             LineShift::Remove(lines) => stored.max(lines.last() + lines.count()),
             LineShift::Move(_) => stored,
         };
         let end = last.min(self.whole.lines(axis).last());
-        Lines::between(axis, 0, end).map_or(self.cells, |all| self.cells.with_lines(all))
+        Lines::between(axis, 0, end).map_or(self.stored, |all| self.stored.with_lines(all))
     }
 }
 
@@ -109,6 +119,16 @@ pub enum NoTyping {
     NotHere,
     /// The number locale of a column that nobody has passed: `1,5` is another number in each.
     UnknownLocale(String),
+}
+
+/// What a copy of some cells takes along.
+#[derive(Clone, Debug)]
+pub struct CopiedCells {
+    pub content: CellBlock,
+    /// The style that each cell shows, also where that is the one of its column.
+    pub styles: StyleRuns,
+    /// For each column, the style that its cells without one of their own show.
+    pub column_styles: Vec<u32>,
 }
 
 /// Cells in which a typed text makes the same.
@@ -209,7 +229,11 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     fn local_revision(&self) -> u32;
 
     /// By the name as someone typed it, in capital or small letters.
-    fn sheet(&self, typed_name: &str) -> Option<EditedSheet>;
+    ///
+    /// # Errors
+    ///
+    /// Why there are no cells to edit.
+    fn sheet(&self, typed_name: &str) -> Result<EditedSheet, NoCells>;
 
     /// Those with a cell in one of the areas.
     fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule>;
@@ -266,9 +290,17 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// As [`Self::holds`], for blank cells.
     fn is_blank(&self, area: &SheetArea) -> bool;
 
-    /// As [`Self::is_blank`], and without a note, a link or a merge that has all its
-    /// cells there.
+    /// As [`Self::is_blank`], and without a sparkline, a note, a link or a merge that has
+    /// all its cells there.
     fn has_nothing(&self, area: &SheetArea) -> bool;
+
+    /// Whether an object of the type goes with the cells, as [`Objects::go_with`] says.
+    ///
+    /// [`Objects::go_with`]: crate::objects::Objects::go_with
+    fn has_object(&self, cells: &SheetArea, object_type: ObjectType) -> bool;
+
+    /// The numbers of the styles in this workbook. `None` where cells can't get styles.
+    fn add_styles(&self, styles: &[Style]) -> Option<Vec<u32>>;
 
     /// The rows in the order of the keys, without a header.
     ///
@@ -284,6 +316,30 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// The styles of the cells after a change of what they show, or without a style of
     /// their own. `None` where cells can't get styles.
     fn styles_after(&self, cells: &SheetArea, change: Option<&Style>) -> Option<StyleRuns>;
+
+    /// The cells are loaded. Without `is_values`, a cell that only shows a part of a spill
+    /// comes as blank. `None` where cells can't be copied.
+    fn copied_cells(&self, cells: &SheetArea, is_values: bool) -> Option<CopiedCells>;
+
+    /// What a fill of the target writes, down one column after the other, with `None` for a
+    /// cell that gets a copy of its source cell. `None` where cells can't be filled.
+    fn series_after(
+        &self,
+        source: Area,
+        copied: &CopiedCells,
+        target: Area,
+        rule: &FillRule,
+    ) -> Option<Vec<Option<CellInput<'static>>>>;
+
+    /// The styles of the cells after a paste of these. With `keeps_locks`, each cell
+    /// stays as locked as it is. `None` where cells can't get styles.
+    fn styles_after_paste(
+        &self,
+        sheet_id: &SheetId,
+        pasted: &StyleRuns,
+        parts: CopiedStyles,
+        keeps_locks: bool,
+    ) -> Option<StyleRuns>;
 
     /// The formula in cell `at` that says what `text` says in `written_at`.
     ///

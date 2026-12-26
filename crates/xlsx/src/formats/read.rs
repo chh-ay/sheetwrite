@@ -16,7 +16,7 @@ use self::border::read_borders;
 pub(crate) use self::color::Palette;
 use self::fill::read_fill;
 use self::font::read_font;
-use super::{Use, GRAY_FILL_PLACE};
+use super::{Use, GRAY_FILL_PLACE, NO_FILL_PLACE};
 use crate::error::{Result, SheetFault};
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index};
@@ -131,10 +131,13 @@ impl Styles {
     }
 
     fn fill(&self, place: usize) -> Option<Fill> {
-        if place == GRAY_FILL_PLACE {
-            return PatternFill::new(Some(Pattern::Gray125), None, None).map(Fill::Pattern);
+        match place {
+            NO_FILL_PLACE => None,
+            GRAY_FILL_PLACE => {
+                PatternFill::new(Some(Pattern::Gray125), None, None).map(Fill::Pattern)
+            }
+            _ => self.fills.get(place).cloned().flatten(),
         }
-        self.fills.get(place).cloned().flatten()
     }
 
     pub(crate) fn changes(&self) -> &[Style] {

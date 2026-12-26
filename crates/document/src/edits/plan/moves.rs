@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 
 use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, PartShift, Shift};
 
-use super::{not_possible, without_unused_lines, Planner};
+use super::{invalid, not_possible, without_unused_lines, Planner};
 use crate::address::A1Reference;
 use crate::edits::allowed_change::{AllowedChange, Judged};
 use crate::edits::edit::{DeleteShift, DestinationMode, EditAction, InsertShift};
@@ -137,7 +137,7 @@ impl Planner<'_> {
     }
 
     fn shift_lines(&mut self, sheet: &EditedSheet, shift: LineShift) {
-        self.keep_shift(sheet, Shift::Lines(shift), shift.split(sheet.cells));
+        self.keep_shift(sheet, Shift::Lines(shift), shift.split(sheet.stored));
     }
 
     /// Excel's Shift cells: the cells up to the end of the sheet go along.
@@ -249,7 +249,7 @@ impl Planner<'_> {
     fn cut(&mut self, from: &Target<'_>, to: &Target<'_>) -> Result<(), Refusal> {
         let source = Target {
             sheet: from.sheet,
-            area: without_unused_lines(from.area, from.sheet.cells),
+            area: without_unused_lines(from.area, from.sheet.stored),
         };
         self.check_size(&source)?;
         let Some(cut) = Cut::new(source.area, to.area.first()) else {
@@ -310,7 +310,7 @@ impl Planner<'_> {
         };
         let moved = LineMove::new(from, to).ok_or_else(|| not_possible(EditAction::MoveCells))?;
         let shift = LineShift::Move(moved);
-        self.keep_shift(sheet, Shift::Lines(shift), shift.split(sheet.cells));
+        self.keep_shift(sheet, Shift::Lines(shift), shift.split(sheet.stored));
         Ok(())
     }
 
@@ -328,7 +328,7 @@ impl Planner<'_> {
                 address,
             ));
         };
-        let all = without_unused_lines(named, sheet.cells);
+        let all = without_unused_lines(named, sheet.stored);
         let rows = all.lines(Axis::Row);
         let first = rows.first() + u32::from(has_header_row);
         let Some(data) = Lines::between(Axis::Row, first, rows.last()) else {
@@ -467,9 +467,4 @@ fn one_start_cell(start: &A1Reference) -> Refusal {
         "Give only the first cell of the place, as in Data!B2.",
         start,
     )
-}
-
-fn invalid(message: String, hint: &str, place: &A1Reference) -> Refusal {
-    let problem = Problem::new(ProblemCode::InvalidEdit, message);
-    Box::new(problem.with_hint(hint).at(place.clone()))
 }

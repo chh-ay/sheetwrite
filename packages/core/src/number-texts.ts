@@ -283,9 +283,10 @@ export class TypedTexts {
   private readonly entries: Float64Array;
   private readonly formats: readonly string[];
 
-  constructor({ text, spans }: CellTexts, locale = "") {
+  /** `format` is the cells' number format; General when left out. */
+  constructor({ text, spans }: CellTexts, locale = "", format = "") {
     const formatter = formatter_with([locale]);
-    this.entries = formatter.readEntries(text, spans, locale);
+    this.entries = formatter.readEntries(text, spans, format, locale);
     this.formats = entry_formats_of(formatter, locale);
   }
 

@@ -46,7 +46,7 @@ impl AllowedChange {
 
         let past_the_end = match shift {
             // Blank lines that aren't stored fall off by themselves.
-            Shift::Lines(lines) => lines_past_the_end(sheet.cells, lines),
+            Shift::Lines(lines) => lines_past_the_end(sheet.stored, lines),
             Shift::Part(_) | Shift::Cut(_) => None,
         };
         let fallen_off = past_the_end.map(|lines| Shift::Lines(LineShift::Remove(lines)));

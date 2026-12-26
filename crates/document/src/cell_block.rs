@@ -49,6 +49,10 @@ pub struct BlockSize {
 }
 
 impl BlockSize {
+    pub const ONE_CELL: Self = Self {
+        rows: NonZeroU32::MIN,
+        columns: NonZeroU32::MIN,
+    };
     /// A run of cells in the bytes stores its count in 31 bits.
     pub const CELLS_MAX: u32 = u32::MAX >> 1;
 

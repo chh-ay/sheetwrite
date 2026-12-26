@@ -1,7 +1,8 @@
 //! Which section of a format code shows a number.
 
-use super::tokens::starts_with_general;
-use super::{code_bytes, has_text_placeholder, sections, MAX_SECTIONS};
+use sheetwrite_base::format_code::{code_bytes, sections, starts_with_general, MAX_SECTIONS};
+
+use super::has_text_placeholder;
 
 /// How a code shows one number.
 pub(super) enum Choice<'a> {

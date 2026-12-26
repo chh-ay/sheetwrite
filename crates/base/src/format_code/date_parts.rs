@@ -5,13 +5,13 @@ use std::ops::Range;
 use super::tokens::{parse_section, Token};
 use super::{code_bytes, sections};
 
-pub(in crate::eval) const SECONDS_PER_HOUR: u64 = 3_600;
-pub(in crate::eval) const SECONDS_PER_MINUTE: u64 = 60;
+pub const SECONDS_PER_HOUR: u64 = 3_600;
+pub const SECONDS_PER_MINUTE: u64 = 60;
 
 /// What a number format makes of a number, for Excel's formula bar and in a CSV file. Of two forms
 /// in one code, the later one here wins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum NumberForm {
+pub enum NumberForm {
     /// Also General and formats of text alone.
     Decimal,
     Percent,
@@ -21,7 +21,8 @@ pub(crate) enum NumberForm {
 
 impl NumberForm {
     /// The whole code decides, whichever section shows the number (verified in Excel 16.0.20625).
-    pub(crate) fn of_code(code: &str) -> Self {
+    #[must_use]
+    pub fn of_code(code: &str) -> Self {
         const NUMBER_SECTIONS: usize = 3;
 
         let (parts, count) = sections(code);
@@ -47,8 +48,8 @@ impl NumberForm {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub(in crate::eval) enum DateUnit {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DateUnit {
     Year {
         digits: usize,
     },
@@ -100,12 +101,14 @@ impl DateUnit {
     }
 
     /// Whether it makes a section one of a date or time, which `AM/PM` does.
-    pub(in crate::eval) fn is_code(&self) -> bool {
+    #[must_use]
+    pub fn is_code(&self) -> bool {
         self.form().is_some() || *self == Self::Meridiem
     }
 
     /// The seconds in a unit of time.
-    pub(in crate::eval) const fn seconds(&self) -> Option<u64> {
+    #[must_use]
+    pub const fn seconds(&self) -> Option<u64> {
         match self {
             Self::Hour => Some(SECONDS_PER_HOUR),
             Self::Minute => Some(SECONDS_PER_MINUTE),
@@ -127,14 +130,15 @@ impl DateUnit {
     }
 }
 
-pub(in crate::eval) struct DatePart {
-    pub(in crate::eval) unit: DateUnit,
+#[derive(Debug)]
+pub struct DatePart {
+    pub unit: DateUnit,
     /// Its letters in the section, or the letters inside its brackets.
-    pub(in crate::eval) letters: Range<usize>,
+    pub letters: Range<usize>,
 }
 
 /// What the next `m` or `mm` means.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum NextM {
     Month,
     Minutes,
@@ -147,14 +151,16 @@ enum NextM {
 /// Reads a section in lowercase. `m` and `mm` are minutes after an hour or a second, also with a day
 /// between them, and right before a second. After a second they are the month again when the minutes
 /// came before it, as in `mm:ss mm`.
-pub(in crate::eval) struct DateParts<'a> {
+#[derive(Debug)]
+pub struct DateParts<'a> {
     code: &'a [u8],
     at: usize,
     next_m: NextM,
 }
 
 impl<'a> DateParts<'a> {
-    pub(in crate::eval) const fn of(code: &'a [u8]) -> Self {
+    #[must_use]
+    pub const fn of(code: &'a [u8]) -> Self {
         Self {
             code,
             at: 0,
@@ -279,7 +285,8 @@ impl Iterator for DateParts<'_> {
 
 /// Whether the point at `at` starts the fraction of a second, which it does behind any unit:
 /// `hh.00` shows it too.
-pub(in crate::eval) fn is_second_fraction(code: &[u8], at: usize) -> bool {
+#[must_use]
+pub fn is_second_fraction(code: &[u8], at: usize) -> bool {
     code[at] == b'.' && code.get(at + 1) == Some(&b'0')
 }
 
@@ -291,7 +298,7 @@ fn second_follows(rest: &[u8]) -> bool {
 }
 
 /// The length of the `AM/PM` or `A/P` that `rest` starts with, in any case; 0 without one.
-pub(in crate::eval) fn meridiem_len(rest: &[u8]) -> usize {
+pub fn meridiem_len(rest: &[u8]) -> usize {
     [&b"am/pm"[..], b"a/p"]
         .into_iter()
         .find(|word| {
@@ -317,7 +324,8 @@ pub(super) fn elapsed_unit(inside: &[u8]) -> Option<u64> {
         .then_some(seconds)
 }
 
-pub(in crate::eval) fn run_len(code: &[u8], index: usize) -> usize {
+#[must_use]
+pub fn run_len(code: &[u8], index: usize) -> usize {
     code[index..]
         .iter()
         .take_while(|&&next| next == code[index])

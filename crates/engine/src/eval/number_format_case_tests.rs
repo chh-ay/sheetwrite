@@ -1,9 +1,10 @@
 //! TEXT against the recorded number formats in
 //! `test/fixtures/number-format-cases.json`.
 
-use super::number_format::{general_in_places, NumberForm};
+use super::number_format::general_in_places;
 use super::value::format_basic_text;
 use crate::types::Value;
+use sheetwrite_base::format_code::NumberForm;
 
 const CASES: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -89,7 +90,14 @@ fn a_format_makes_a_number_a_date_a_time_or_a_percentage() {
         "d/m/yyyy;0",
     ];
     let times = ["h:mm", "mm:ss.0", "[h]:mm", "[mm]", "[Red]s"];
-    let percentages = ["0%", "0.0%_)", "0%;-0", "[Red]0%\" of all\""];
+    let percentages = [
+        "0%",
+        "0.0%_)",
+        "0%;-0",
+        "0%;;",
+        "0;-0%",
+        "[Red]0%\" of all\"",
+    ];
     let decimals = [
         "General",
         "0.00",

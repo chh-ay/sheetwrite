@@ -35,7 +35,19 @@ fn sheet_of((rows, columns): Size) -> CellStore {
     store
 }
 
-const EDITS: [&str; 37] = [
+const EDITS: [&str; 51] = [
+    // Right behind the stored cells of column D follow those of column E, which has formulas.
+    r#"{"action":"copyCells","source":"Data!D13:D16","target":"Data!I1","parts":["values"]}"#,
+    r#"{"action":"copyCells","source":"Data!A10:A15","target":"Data!C1"}"#,
+    r#"{"action":"copyCells","source":"Data!A1:H1","target":"Data!A20"}"#,
+    r#"{"action":"copyCells","source":"Data!A1:A3","target":"Data!K4"}"#,
+    r#"{"action":"copyCells","source":"Data!E2:E4","target":"Data!I11"}"#,
+    r#"{"action":"copyCells","source":"Data!G1:J2","target":"Data!A5"}"#,
+    r#"{"action":"copyCells","source":"Data!A20:A22","target":"Data!F1"}"#,
+    r#"{"action":"copyCells","source":"Data!A:A","target":"Data!M:M"}"#,
+    r#"{"action":"copyCells","source":"Data!1:1","target":"Data!21:21"}"#,
+    r#"{"action":"fillCells","source":"Data!A11:A12","target":"Data!A11:A30"}"#,
+    r#"{"action":"fillCells","source":"Data!A1:A2","target":"Data!A1:L2"}"#,
     r#"{"action":"insertCells","target":"Data!3:3"}"#,
     r#"{"action":"insertCells","target":"Data!21:21"}"#,
     r#"{"action":"insertCells","target":"Data!B:B"}"#,
@@ -73,6 +85,10 @@ const EDITS: [&str; 37] = [
     r#"{"action":"writeCells","target":"Data!G200","values":5}"#,
     r#"{"action":"sortRows","target":"Data!A10:C22","keys":[{"column":"A","by":{"value":{"isCaseSensitive":false}},"isDescending":true}]}"#,
     r#"{"action":"sortRows","target":"Data!F4:L6","keys":[{"column":"F","by":{"value":{"isCaseSensitive":false}},"isDescending":true}]}"#,
+    // On and across Excel's last row.
+    r#"{"action":"copyCells","source":"Data!A1:A2","target":"Data!A1048575"}"#,
+    r#"{"action":"copyCells","source":"Data!A1:A3","target":"Data!A1048575"}"#,
+    r#"{"action":"copyCells","source":"Data!A1048575:A1048576","target":"Data!C1"}"#,
 ];
 
 const NOTE: &str = r#"{"id":"n","cell":"A14","text":"n"}"#;
@@ -87,13 +103,29 @@ const LOCKED_NEAR: &str = r#"{"id":"r","areas":["B20:B22","K4:L6"]}"#;
 const LOCKED_BY_CELL: &str = r#"{"id":"r","areas":["B20:B22","K4:L6"],"lockedWhen":"=$A$1=1"}"#;
 const LOCKED_BY_ROW: &str = r#"{"id":"r","areas":["B9:L400"],"lockedWhen":"=$A9=12"}"#;
 
-/// What an edit says, and what the sheet holds after it.
-fn told(size: Size, objects: Objects<'_>, edit: &str) -> (EditStatus, Vec<ProblemCode>, String) {
-    let mut store = sheet_of(size);
-    put(&mut store, objects);
-    let result = apply(&mut store, &format!("[{edit}]")).0;
-    let codes = codes(&result).into_iter().map(|(code, _)| code);
+/// What an edit says, and what the sheet holds after it, after its undo and after its redo.
+type Told = (EditStatus, Vec<ProblemCode>, [String; 3]);
 
+fn told(size: Size, objects: Objects<'_>, edit: &str) -> Told {
+    let mut store = sheet_of(size);
+    let bold =
+        r#"[{"action":"setCellStyle","target":"Data!B1:B5","style":{"font":{"bold":true}}}]"#;
+    assert_eq!(apply(&mut store, bold).0.status, EditStatus::Changed);
+    put(&mut store, objects);
+
+    let (result, made) = apply(&mut store, &format!("[{edit}]"));
+    let codes = codes(&result).into_iter().map(|(code, _)| code);
+    let edited = held(&store);
+    let mut back = made.map(|own| own.changes.undo);
+    let [undone, redone] = [(); 2].map(|()| {
+        back = back.take().map(|own| store.make_undo(&own).unwrap().undo);
+        store.recompute(0);
+        held(&store)
+    });
+    (result.status, codes.collect(), [edited, undone, redone])
+}
+
+fn held(store: &CellStore) -> String {
     let kinds = [
         "protectedRange",
         "conditionalFormat",
@@ -108,10 +140,11 @@ fn told(size: Size, objects: Objects<'_>, edit: &str) -> (EditStatus, Vec<Proble
         for column in 0..20 {
             let cell = store.get_cell(0, row, column);
             let formula = store.formula_source(0, row, column);
-            held += &format!("{}/{}/{formula:?} ", cell.kind(), cell.num());
+            let style = store.cell_style_id(0, row, column);
+            held += &format!("{}/{}/{formula:?}/{style} ", cell.kind(), cell.num());
         }
     }
-    (result.status, codes.collect(), held)
+    held
 }
 
 /// What the edits say and leave on a sheet of another size than [`SMALL`], where it differs.
@@ -122,6 +155,8 @@ fn differences(objects: Objects<'_>, others: &[Size]) -> Vec<String> {
         let told_there = others.iter().map(|&size| (size, told(size, objects, edit)));
         wrong.extend(
             told_there
+                // No sheet can store all columns down to Excel's last row.
+                .filter(|(size, other)| *size != ALL_COLUMNS || other.1 != [ProblemCode::NoRoom])
                 .filter(|(_, other)| *other != small)
                 .map(|(size, other)| {
                     format!("{edit} with {objects:?}:\n  {SMALL:?} {small:?}\n  {size:?} {other:?}")
@@ -229,5 +264,49 @@ fn blank_cells_behind_the_stored_ones_count() {
         assert_eq!(apply(&mut store, far).0.status, EditStatus::Changed);
         let grown = store.get_cell(0, 0, 3).num();
         assert_eq!(grown, expected, "{formula} on the larger sheet");
+    }
+}
+
+#[test]
+fn spare_rows_stay_within_the_limit_of_dense_cells() {
+    const CELLS_MAX: usize = 200;
+    let dense_cells = |store: &CellStore| -> usize {
+        let sheets = store.sheets.iter();
+        sheets.map(|data| data.cells.dense_cells()).sum()
+    };
+
+    let mut store = sheet_of(SMALL);
+    store.set_dense_cells_max(CELLS_MAX);
+    let near = r#"[{"action":"enterText","target":"Data!A20","text":"7"}]"#;
+    assert_eq!(apply(&mut store, near).0.status, EditStatus::Changed);
+    assert!(!store.is_paged(0), "160 cells fit");
+    assert!(dense_cells(&store) <= CELLS_MAX, "{}", dense_cells(&store));
+
+    let mut wide = CellStore::new();
+    let sheet = wide.add_sheet(8, 2);
+    wide.set_sheet_name(sheet, "s1", "Data");
+    let last_column = r#"[{"action":"enterText","target":"Data!XFD2","text":"7"}]"#;
+    assert_eq!(apply(&mut wide, last_column).0.status, EditStatus::Changed);
+    assert_eq!(wide.get_cell(sheet, 1, 16_383).num(), 7.0);
+    assert_eq!(
+        dense_cells(&wide),
+        2 * 16_384,
+        "a wide sheet takes no spare rows"
+    );
+}
+
+#[test]
+fn a_data_source_without_rows_is_a_sheet_without_cells() {
+    let mut store = CellStore::new();
+    let sheet = store.add_paged_sheet(3, 0, 16, 1 << 20, 100);
+    store.set_sheet_name(sheet, "s1", "Data");
+
+    for (target, code) in [
+        ("Data!A1", ProblemCode::OutsideSheet),
+        ("Missing!A1", ProblemCode::SheetNotFound),
+    ] {
+        let edit = format!(r#"[{{"action":"enterText","target":"{target}","text":"7"}}]"#);
+        let result = apply(&mut store, &edit).0;
+        assert_eq!(codes(&result), [(code, target.to_owned())]);
     }
 }

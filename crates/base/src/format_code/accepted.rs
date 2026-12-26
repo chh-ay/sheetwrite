@@ -176,7 +176,7 @@ const fn is_foreign_letter(ch: char) -> bool {
 }
 
 /// True of codes TEXT refuses, such as `0 kg` without quotes.
-pub(in crate::eval) fn is_malformed(code: &str) -> bool {
+pub fn is_malformed(code: &str) -> bool {
     let mut number = 1;
     let mut parts = SectionParts::default();
     let mut chars = code.chars();
