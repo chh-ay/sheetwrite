@@ -725,6 +725,13 @@ impl CellStore {
         let array = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
         let by_col = option?;
         let (array_rows, array_cols) = array.shape();
+        // One cell with an error is the result, whatever the sort index says.
+        if (array_rows, array_cols) == (1, 1) {
+            if let Some(Value::Error(error)) = array.value(0, 0) {
+                return Err(error);
+            }
+        }
+
         let dimension = if by_col { array_rows } else { array_cols };
         // Rows that show the same stay together, so they are sorted as one.
         let groups = (!by_col && array.repeats_rows()).then(|| array.row_groups());

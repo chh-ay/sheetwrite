@@ -170,6 +170,21 @@ fn a_let_name_for_a_chosen_cell_is_the_cell() {
 }
 
 #[test]
+fn a_let_name_for_a_cell_with_an_error_reads_like_the_cell() {
+    assert_results_on(
+        &[&["1"], &["=NA()"], &["3"]],
+        &[
+            ("=SORT(A2,2)", "#N/A"),
+            ("=LET(x,IF(TRUE,A2,5),SORT(x,2))", "#N/A"),
+            ("=LET(x,IF(TRUE,A2,5),SORT(2,x))", "#N/A"),
+            ("=LET(x,IF(TRUE,A2,5),CHOOSEROWS(x,2))", "#VALUE!"),
+            ("=LET(x,IF(TRUE,A2,5),INDEX(x,2))", "#REF!"),
+            ("=LET(x,IF(TRUE,A2,5),DROP(x,2))", "#CALC!"),
+        ],
+    );
+}
+
+#[test]
 fn lookups_read_modes_and_patterns_as_excel_does() {
     assert_results_on(
         LISTS,
