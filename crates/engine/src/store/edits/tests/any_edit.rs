@@ -55,9 +55,11 @@ impl Random {
         let fields = match action {
             "writeCells" => match self.below(3) {
                 0 => format!(r#""target":"{area}","values":7"#),
-                1 => format!(r#""target":"{cell}","styles":{{"styles":[{style}],"cells":[[0]]}}"#),
+                1 => format!(
+                    r#""target":"{cell}","styles":{{"new":{style}}},"cellStyles":[["new"]]"#
+                ),
                 _ => format!(
-                    r#""target":"{cell}","values":[[7]],"styles":{{"styles":[{style}],"cells":[[0]]}}"#
+                    r#""target":"{cell}","values":[[7]],"styles":{{"new":{style}}},"cellStyles":[["new"]]"#
                 ),
             },
             "enterText" => format!(r#""target":"{area}","text":"50%""#),

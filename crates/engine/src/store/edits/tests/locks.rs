@@ -25,7 +25,7 @@ fn no_format_takes_the_lock_off_a_cell_of_a_protected_sheet() {
     let of_all = give("setCellStyle", &format!(r#""style":{open}"#));
     let of_each = give(
         "writeCells",
-        &format!(r#""styles":{{"styles":[{open}],"cells":[[0]]}}"#),
+        &format!(r#""styles":{{"open":{open}}},"cellStyles":[["open"]]"#),
     );
 
     for unlock in [of_all, of_each] {
