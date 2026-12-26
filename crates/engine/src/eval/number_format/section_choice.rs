@@ -58,10 +58,10 @@ pub(super) fn section_for(number: f64, code: &str) -> Choice<'_> {
 fn is_condition_alone(part: &str) -> bool {
     section_condition(part).is_some()
         && Pieces::of(part.as_bytes()).all(|(_, piece)| {
-            let Piece::Bracket(inside) = piece else {
+            let Piece::Bracket(range) = piece else {
                 return false;
             };
-            let inside = &part[inside];
+            let inside = &part[range];
             Condition::parse(inside).is_some() || color_number(inside).is_some()
         })
 }
