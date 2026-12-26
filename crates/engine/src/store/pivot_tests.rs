@@ -22,6 +22,9 @@ pub(super) use payload::PivotPayload;
 const SOURCE_RANGE: f64 = 0.0;
 const SOURCE_MODEL: f64 = 3.0;
 const MEASURE_VALUE: f64 = 7.0;
+const CHOICE_ALL: f64 = 0.0;
+const CHOICE_ONLY: f64 = 1.0;
+const CHOICE_ALL_BUT: f64 = 2.0;
 const FILTER_NUMBER: f64 = 1.0;
 const FILTER_TEXT: f64 = 2.0;
 const SORT_ROWS: f64 = 0.0;
@@ -714,10 +717,6 @@ fn pivot_anchored_right_of_its_sheet_computes_without_placing() {
 
 /// Source for the multi-level cases: region, city, product, flag (the
 /// filter field), quarter (the column field) and sales.
-#[expect(
-    clippy::type_complexity,
-    reason = "a literal table, one source row per line"
-)]
 const LEVEL_ROWS: [(&str, &str, &str, f64, f64, f64); 12] = [
     ("North", "Oslo", "Pen", 1.0, 1.0, 10.0),
     ("North", "Bergen", "Ink", 2.0, 2.0, 20.0),

@@ -3,7 +3,7 @@
 use crate::data_model::ModelColumn;
 use crate::ids::ObjectId;
 use crate::moved_cells::{FollowsCells, WithoutMissingSheets};
-use crate::pivot::PivotItems;
+use crate::pivot::PivotItemChoice;
 use crate::record::{one_of, record, Fields, Input, ObjectWriter, Record};
 use crate::short_text::ShortText;
 use crate::slicer::ItemsWithoutData;
@@ -104,7 +104,7 @@ record! {
     DashboardSlicer {
         column: ModelColumn = "column",
         /// `None` keeps every value.
-        kept_values: Option<PivotItems> = "keptValues",
+        kept_values: Option<PivotItemChoice> = "keptValues",
         /// `None` shows the name of the column.
         title: Option<ShortText> = "title",
         /// `None` shows them faded.

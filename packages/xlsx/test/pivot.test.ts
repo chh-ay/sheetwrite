@@ -6,6 +6,7 @@ import {
   PIVOT_CALCULATED_FIELD_BASE,
   PIVOT_GROUP_FIELD_BASE,
   type PivotDefinition,
+  type PivotFilter,
   type SheetSlicer,
   type SheetSnapshot,
   SheetwriteStore,
@@ -111,8 +112,8 @@ describe("XLSX pivot tables", () => {
         columns: [2],
         values,
         filters: [
-          { field: 0, values: ["a", "c"] },
-          { field: 2, values: [JAN_1, JAN_3] },
+          { field: 0, only: ["a", "c"] },
+          { field: 2, only: [JAN_1, JAN_3] },
         ],
         savedOutput: {
           rows: 5,
@@ -138,7 +139,7 @@ describe("XLSX pivot tables", () => {
         rows: [0],
         columns: [],
         values,
-        filters: [{ field: 2, values: [NOV_11, NOV_13] }],
+        filters: [{ field: 2, only: [NOV_11, NOV_13] }],
         savedOutput: {
           rows: 6,
           cols: 2,
@@ -227,6 +228,94 @@ describe("XLSX pivot tables", () => {
     expect(partText(bytes, TABLE_ONE)).toContain(`<items count="4">${items}<item t="default"/>`);
   });
 
+  // As Excel 16.0.20625 writes them. The items are East, North and West.
+  const without_north = '<item x="0"/><item x="1" h="1"/><item x="2"/>';
+  const every_item = '<item x="0"/><item x="1"/><item x="2"/>';
+  it.each<[string, PivotFilter, string, string, string, string[]?]>([
+    ["(All)", { field: 0 }, "", every_item, '<pageField fld="0" hier="-1"/>'],
+    [
+      "one item",
+      { field: 0, only: ["North"] },
+      "",
+      every_item,
+      '<pageField fld="0" item="1" hier="-1"/>',
+    ],
+    [
+      "some items",
+      { field: 0, only: ["East", "West"] },
+      ' multipleItemSelectionAllowed="1"',
+      without_north,
+      '<pageField fld="0" hier="-1"/>',
+    ],
+    [
+      "all but one item, new ones included",
+      { field: 0, allBut: ["North"] },
+      ' multipleItemSelectionAllowed="1" includeNewItemsInFilter="1"',
+      without_north,
+      '<pageField fld="0" hier="-1"/>',
+    ],
+    [
+      "none of today's items, new ones included",
+      { field: 0, allBut: ["East", "North", "West"] },
+      ' multipleItemSelectionAllowed="1" includeNewItemsInFilter="1"',
+      '<item x="0" h="1"/><item x="1" h="1"/><item x="2" h="1"/>',
+      '<pageField fld="0" hier="-1"/>',
+      // Excel opens the file, but ticks the first item and shows its values.
+      [expect.stringContaining("Excel can show another item instead")],
+    ],
+    [
+      "every item, new ones included",
+      { field: 0, allBut: [] },
+      ' includeNewItemsInFilter="1"',
+      every_item,
+      '<pageField fld="0" hier="-1"/>',
+    ],
+  ])("writes and reads a filter at %s", async (_name, filter, settings, items, page, lost = []) => {
+    for (const on_rows of [false, true]) {
+      // On a row field, (All) is no filter, and a single item is hidden items as any other choice.
+      if (on_rows && !("allBut" in filter) && filter.only?.length !== 2) continue;
+      const pivot = pivot_on({ rows: [on_rows ? 0 : 1], filters: [filter] });
+      const { warnings, onWarning: on_warning } = collectWarnings();
+      const bytes = await toXlsxWorkbook(authored([pivot]), { onWarning: on_warning });
+
+      const xml = partText(bytes, TABLE_ONE);
+      const own_settings = on_rows
+        ? settings.replace(' multipleItemSelectionAllowed="1"', "")
+        : settings;
+      const axis = on_rows ? "axisRow" : "axisPage";
+      const sort = on_rows ? ' sortType="ascending"' : "";
+      expect(xml).toContain(`<pivotField axis="${axis}"${own_settings} showAll="0"${sort}>`);
+      expect(xml).toContain(`<items count="4">${items}<item t="default"/></items>`);
+      if (!on_rows) expect(xml).toContain(page);
+      const messages = warnings.map((warning) => warning.message);
+      expect(messages.filter((message) => message.includes("Pivot"))).toEqual(lost);
+
+      const read = await fromXlsxWorkbook(withoutSidecar(bytes));
+      expect(sheetNamed(read, "Report").pivots?.[0]?.filters).toEqual([filter]);
+    }
+  });
+
+  it("keeps a chosen item that is the only one left, or says that the file can't", async () => {
+    const saved_with = async (pivot: PivotDefinition) => {
+      const snapshot = authored([pivot]);
+      for (const { cells } of sheetNamed(snapshot, "Data").cells) {
+        for (const cell of cells) {
+          if (cell.value.kind === "literal" && ["West", "North"].includes(String(cell.value.value)))
+            cell.value = { kind: "literal", value: "East" };
+        }
+      }
+      const { warnings, onWarning: on_warning } = collectWarnings();
+      const bytes = await toXlsxWorkbook(snapshot, { onWarning: on_warning });
+      const read = await fromXlsxWorkbook(withoutSidecar(bytes));
+      const about = warnings.filter((warning) => warning.message.includes("keeps chosen items"));
+      return [sheetNamed(read, "Report").pivots?.[0]?.filters, about.length];
+    };
+
+    const filters: PivotFilter[] = [{ field: 0, only: ["East"] }];
+    expect(await saved_with(pivot_on({ rows: [1], filters }))).toEqual([filters, 0]);
+    expect(await saved_with(pivot_on({ rows: [0], filters }))).toEqual([undefined, 1]);
+  });
+
   it("round-trips aggregations, Show Values As shares, totals, subtotals, sorting, layout, style, Enable Show Details, +/- Buttons, blank or logical filters, and label and value filters", async () => {
     const pivot = pivot_on({
       name: "Units by region",
@@ -242,8 +331,8 @@ describe("XLSX pivot tables", () => {
         { field: 2, aggregation: "SUM", showValuesAs: { calculation: "percentOfColumnTotal" } },
       ],
       filters: [
-        { field: 0, values: ["East", "West"] },
-        { field: 3, values: [true, null] },
+        { field: 0, only: ["East", "West"] },
+        { field: 3, only: [true, null] },
       ],
       labelFilters: [
         { field: 0, op: "notContains", value: "or*" },
@@ -817,6 +906,19 @@ const items_xml = (count: number) =>
 const X14 = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 
 describe("XLSX pivot grouping, Show Values As, calculated fields and sorts by value", () => {
+  it("doesn't open a filter at (All) whose only year has no rows any more", async () => {
+    const pivot = sales_pivot({
+      groups: [{ field: 0, dates: { by: "years" } }],
+      filters: [{ field: GROUP, only: [2020] }],
+    });
+    const xml = partText(await toXlsxWorkbook(dated([pivot])), TABLE_ONE);
+
+    const years = /<pivotField axis="axisPage"[^>]*>.*?<\/pivotField>/u.exec(xml)?.[0] ?? "";
+    const items = years.match(/<item [^>]*x="\d+"[^>]*>/gu) ?? [];
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.filter((item) => !item.includes('h="1"'))).toEqual([]);
+  });
+
   it.each<[string, PivotDefinition]>([
     [
       "a date field grouped by months and a years field",
@@ -838,7 +940,7 @@ describe("XLSX pivot grouping, Show Values As, calculated fields and sorts by va
           { field: 2, numbers: { by: 2, start: 0, end: 8 } },
           { field: 1, items: [{ name: "Coasts", items: ["East", "West"] }] },
         ],
-        filters: [{ field: GROUP + 2, values: ["Coasts"] }],
+        filters: [{ field: GROUP + 2, only: ["Coasts"] }],
       }),
     ],
     [
@@ -1157,7 +1259,7 @@ describe("XLSX pivot grouping, Show Values As, calculated fields and sorts by va
 describe("XLSX worksheet slicers and timelines", () => {
   it("round-trips a slicer and a timeline as Excel parts, with the timeline's date filter", async () => {
     const pivot = sales_pivot({
-      filters: [{ field: 1, values: ["East"] }],
+      filters: [{ field: 1, only: ["East"] }],
       dateFilters: [{ field: 0, start: 46023, end: 46081 }],
     });
     const slicers: SheetSlicer[] = [
@@ -1201,6 +1303,15 @@ describe("XLSX worksheet slicers and timelines", () => {
     const report = sheetNamed(await fromXlsxWorkbook(saved), "Report");
     expect(report.pivots).toEqual([pivot]);
     expect(report.slicers).toEqual(slicers);
+
+    const all_but_east = sales_pivot({ filters: [{ field: 1, allBut: ["East"] }] });
+    sheetNamed(snapshot, "Report").pivots = [all_but_east];
+    const second = await toXlsxWorkbook(snapshot);
+    expect(partText(second, "xl/slicerCaches/slicerCache1.xml")).toContain(
+      '<items count="3"><i x="0"/><i x="1" s="1"/><i x="2" s="1"/></items>',
+    );
+    const reopened = sheetNamed(await fromXlsxWorkbook(withoutSidecar(second)), "Report");
+    expect(reopened.pivots?.[0]?.filters).toEqual(all_but_east.filters);
   });
 
   // Excel's sheet holds every row and column, so a slicer may sit below and right of the last

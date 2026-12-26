@@ -1,15 +1,15 @@
 // Worksheet slicers and timelines: their shape, and the PivotTable filters
 // that are their selection. A slicer keeps no selection of its own: it shows
-// the keep-list of its field on the first PivotTable it filters, and a click
-// sets that keep-list on every PivotTable it filters, as an Excel slicer cache
+// the item choice in its field on the first PivotTable it filters, and a click
+// sets that choice on every PivotTable it filters, as an Excel slicer cache
 // keeps its items in step with the fields of its PivotTables.
 
 import { type ChartAxisEdit, rebaseChartAnchor, sanitizeChartAnchor } from "./chart-definition.js";
-import { dataProperties, hasControlCharacters } from "./plain-data.js";
-import type { CellScalar } from "./types/cell.js";
+import { itemChoice, listedItems } from "./pivot-item-choice.js";
+import { dataProperties, hasControlCharacters, isPlainRecord, ownValue } from "./plain-data.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { DocumentOp, Sheet } from "./types/document.js";
-import type { PivotDateFilter, PivotDefinition } from "./types/pivot.js";
+import type { PivotDateFilter, PivotDefinition, PivotItemChoice } from "./types/pivot.js";
 import type { SheetSlicer, Slicer, Timeline } from "./types/slicer.js";
 
 /** What the slicer checks read of a sheet: a live sheet or a snapshot's. */
@@ -221,13 +221,13 @@ export function slicerPivots(
   });
 }
 
-/** The items `slicer` keeps: its field's keep-list on its first PivotTable; undefined keeps every item. */
+/** The items that `slicer` keeps: the choice in its field on its first PivotTable; undefined keeps every item. */
 export function slicerSelection(
   sheets: readonly SlicerSheet[],
   slicer: Slicer,
-): readonly CellScalar[] | undefined {
+): PivotItemChoice | undefined {
   const first = slicerPivots(sheets, slicer)[0]?.pivot;
-  return first?.filters?.find((filter) => filter.field === slicer.field)?.values;
+  return first && itemChoice(first, slicer.field);
 }
 
 /**
@@ -271,16 +271,36 @@ export function timelineSelection(
   return first?.dateFilters?.find((filter) => filter.field === timeline.field);
 }
 
+/** The items that a slicer keeps, or the first and last day of a timeline. */
+export type SlicerChoice = PivotItemChoice | { start: number; end: number };
+
+/** Why `selection` can't be one of a slicer of `kind`. A list of items alone would otherwise clear the filter. */
+export function selectionProblem(
+  kind: SheetSlicer["kind"],
+  selection: unknown,
+): string | undefined {
+  if (kind === "timeline") {
+    const has_days =
+      isPlainRecord(selection) &&
+      typeof ownValue(selection, "start") === "number" &&
+      typeof ownValue(selection, "end") === "number";
+    return has_days ? undefined : "The selection of a timeline has a start and an end, or is null";
+  }
+  const listed = isPlainRecord(selection) ? listedItems(selection) : undefined;
+  if (typeof listed === "string") return listed;
+  return listed ? undefined : "The selection of a slicer has only or allBut, or is null";
+}
+
 /** `pivot` with the selection of a slicer or timeline on `field`; `undefined` clears it. */
 function with_selection(
   pivot: PivotDefinition,
   kind: SheetSlicer["kind"],
   field: number,
-  selection: readonly CellScalar[] | { start: number; end: number } | undefined,
+  selection: SlicerChoice | undefined,
 ): PivotDefinition {
   if (kind === "slicer") {
     const filters = (pivot.filters ?? []).filter((filter) => filter.field !== field);
-    if (Array.isArray(selection)) filters.push({ field, values: [...selection] });
+    if (selection !== undefined && !("start" in selection)) filters.push({ field, ...selection });
     return { ...pivot, filters };
   }
   const dates = (pivot.dateFilters ?? []).filter((filter) => filter.field !== field);
@@ -298,7 +318,7 @@ function with_selection(
 export function slicerSelectionOps(
   sheets: readonly SlicerSheet[],
   slicer: SheetSlicer,
-  selection: readonly CellScalar[] | { start: number; end: number } | undefined,
+  selection: SlicerChoice | undefined,
 ): DocumentOp[] {
   return slicerPivots(sheets, slicer).map(({ sheet, pivot }) => ({
     op: "setPivot",

@@ -43,9 +43,7 @@ pub(super) fn usual_gap(gaps: &[f64]) -> FormulaResult<f64> {
         return Err(FormulaError::Num);
     }
 
-    let binned = gaps
-        .get(bins.before[chosen]..bins.before[chosen + 1])
-        .unwrap_or_default();
+    let binned = &gaps[bins.before[chosen]..bins.before[chosen + 1]];
 
     Ok(match (binned.first(), binned.last()) {
         (Some(low), Some(high)) if low == high => *low,
@@ -130,9 +128,10 @@ impl Bins {
 }
 
 fn whole(number: f64) -> FormulaResult<usize> {
-    usize::try_from(excel_integer(number)?).map_err(|_negative| FormulaError::Num)
+    usize::try_from(excel_integer(number)?).map_err(|_| FormulaError::Num)
 }
 
+/// `gaps` is not empty.
 fn most_common(gaps: &[f64]) -> f64 {
     let mut best: &[f64] = &[];
 
@@ -142,7 +141,7 @@ fn most_common(gaps: &[f64]) -> f64 {
         }
     }
 
-    best.first().copied().unwrap_or(f64::NAN)
+    best[0]
 }
 
 pub(super) fn shortest_first(gaps: &[f64]) -> Vec<f64> {

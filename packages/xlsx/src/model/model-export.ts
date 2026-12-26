@@ -57,7 +57,6 @@ import { DAX_FUNCTIONS } from "./dax-functions.js";
 import { DAX_PIECES, daxTable, withDaxTables } from "./dax-pieces.js";
 import {
   AGGREGATION_FUNCTIONS,
-  heldValues,
   type Model,
   type ModelColumn,
   type ModelColumnType,
@@ -874,29 +873,6 @@ function written_pivots<Loaded extends ModelNames>(
   };
 }
 
-/** The values of `column` in a worksheet table or a stored one, by which a filter knows that it keeps all. */
-function filter_values(
-  id: string,
-  source: SourceTable | undefined,
-  written: StoredWrite | string | undefined,
-  content: XlsxWorkbookExportContext,
-): readonly CellScalar[] {
-  if (written !== undefined && typeof written !== "string") {
-    const stored = written.columns.find((candidate) => candidate.id === id);
-    if (stored) return heldValues(stored);
-  }
-  const index = source?.table.columns.findIndex((candidate) => candidate.id === id) ?? -1;
-  if (source === undefined || index < 0) return content.calculatedColumns?.get(id) ?? [];
-  const { range, totalsRow } = source.table;
-  const values = new SheetValues(source.sheet, content);
-  // Import lists the cells for a filter at (All), whatever type the column has in the model.
-  const listed: CellScalar[] = [];
-  for (let row = range.start.row + 1; row <= range.end.row - (totalsRow ? 1 : 0); row += 1) {
-    listed.push(values.value(row, range.start.col + index));
-  }
-  return listed;
-}
-
 /**
  * The names and types of Excel's own model, with the IDs by which the workbook's pivots name its
  * tables and columns. No cell counts here: Excel looks at them at the next Refresh All.
@@ -906,25 +882,11 @@ function model_of_names(
   excel_columns: ReadonlyMap<string, readonly ExcelColumn[]>,
   summaries: readonly ExcelSummary[],
   snapshot: WorkbookSnapshot,
-  content: XlsxWorkbookExportContext,
-  stored: StoredWrites,
 ): { readonly model: ModelNames; readonly positions: ReadonlyMap<string, number> } {
   const data_model = snapshot.workbook.dataModel;
   const sources = new Map(
     snapshot.sheets.flatMap((sheet) =>
       (sheet.tables ?? []).map((table): [string, SourceTable] => [table.id, { table, sheet }]),
-    ),
-  );
-  const filtered = new Set(
-    snapshot.sheets.flatMap((sheet) =>
-      (sheet.pivots ?? []).flatMap(({ source, filters }) =>
-        "model" in source
-          ? (filters ?? []).map(
-              ({ field }) =>
-                `${source.model.fields[field]?.table} ${source.model.fields[field]?.column}`,
-            )
-          : [],
-      ),
     ),
   );
   const positions = new Map<string, number>();
@@ -945,11 +907,8 @@ function model_of_names(
     );
     const columns = (excel_columns.get(name) ?? []).map((column): ModelColumn => {
       const column_id = ids.get(column.name.toLowerCase());
-      if (id === undefined || column_id === undefined) return { ...column, values: [] };
-      const values = filtered.has(`${id} ${column_id}`)
-        ? filter_values(column_id, source, stored.get(id), content)
-        : [];
-      return { ...column, id: column_id, values };
+      const named = id === undefined || column_id === undefined ? {} : { id: column_id };
+      return { ...column, ...named, values: [] };
     });
     return { name, columns };
   });
@@ -990,7 +949,6 @@ export function slopPivotsOverKeptModel(
   snapshot: WorkbookSnapshot,
   content: XlsxWorkbookExportContext,
   context: XlsxCodecContext,
-  stored: StoredWrites = new Map(),
 ): WorkbookWriteHook {
   const retained = retainedModelConnections(snapshot, context);
   if (retained === undefined || retained === "other") return preserved;
@@ -1002,14 +960,7 @@ export function slopPivotsOverKeptModel(
     return { ...preserved, modelPivot: () => "the tables in Excel's data model can't be read" };
   }
   const summaries = readExcelSummaries(bytes, context.limits.maxEntryUncompressedBytes);
-  const { model: names, positions } = model_of_names(
-    kept,
-    columns,
-    summaries,
-    snapshot,
-    content,
-    stored,
-  );
+  const { model: names, positions } = model_of_names(kept, columns, summaries, snapshot);
   const { model: _model, ...pivots } = written_pivots(
     snapshot,
     content,
