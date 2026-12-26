@@ -162,7 +162,7 @@ fn an_object_of_a_file_that_cannot_be_used_costs_only_itself() {
         [
             "The relationship from Sales[Gone] to Größe[Region] names a column that isn't there, so it was left out.",
             "The relationship from Sales[Units] to Größe[Area] would connect two tables a second time, so it was left out.",
-            "The measure Odd has a formula that can't be calculated here, so it was left out.",
+            "The measure Odd uses the function NOSUCHFUNCTION, which isn't available here, so it was left out.",
         ]
     );
     let unread = &definitions.relationships;

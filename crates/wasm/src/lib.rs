@@ -12,6 +12,7 @@ pub mod cell_store;
 pub mod cells;
 pub mod csv;
 pub mod data_model;
+pub mod data_model_save;
 pub mod edits_and_loading;
 pub mod formula_text;
 mod host_functions;

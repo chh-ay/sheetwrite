@@ -141,11 +141,13 @@ export {
   xlsxFileExcess,
   type XlsxFileLimits,
   type XlsxPart,
+  type XlsxWrittenPart,
   type XlsxRelationship,
   type XlsxSheetParts,
   type XlsxWorkbookParts,
 } from "./xlsx-file.js";
 export { cellsOfSnapshot } from "./xlsx-snapshot-cells.js";
+export type { ExcelModelPlan, ExcelModelQuery, NewExcelModel } from "./new-excel-model.js";
 export { XlsxStoreCells } from "./xlsx-store-cells.js";
 export {
   type ExcelModelColumn,

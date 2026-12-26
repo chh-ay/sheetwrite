@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use rustc_hash::FxHashSet;
-use sheetwrite_document::{ColumnId, ModelColumn, Relationship};
+use sheetwrite_document::{CalculatedColumn, ColumnId, ModelColumn, Relationship};
 
 use super::model_items::{model_items, ItemField, ItemSource, MappedRelationship, ModelItems};
 use super::pivots::source::SourceRect;
@@ -322,22 +322,27 @@ fn calculated_values_family(store: &CellStore, column: &ModelColumn, rows: u32) 
 }
 
 impl CellStore {
+    /// One for each row of the column's table, or `None` without the table.
+    pub(crate) fn calculated_column_values(
+        &self,
+        column: &CalculatedColumn,
+    ) -> Option<Rc<[Value]>> {
+        let place = ModelColumn {
+            table_id: column.table_id.clone(),
+            column_id: ColumnId::new(column.id.as_str())?,
+        };
+        let rows = model_table_rows(self, column.table_id.as_str())?;
+        Some(calculated_values(self, &place, rows))
+    }
+
     /// The value of each row of the calculated column at `position`, which has none if there is no
     /// such column. Each is `#GETTING_DATA` while the DAX family loads.
     pub(super) fn calculated_column_output(&self, position: usize) -> PivotOutput {
         let mut output = PivotOutput::default();
         let calculated = self.calculated_columns();
-        let Some((column, rows)) = calculated.get(position).and_then(|found| {
-            let column = ModelColumn {
-                table_id: found.table_id.clone(),
-                column_id: ColumnId::new(found.id.as_str())?,
-            };
-            let rows = model_table_rows(self, column.table_id.as_str())?;
-            Some((column, rows))
-        }) else {
-            return output;
-        };
-        for value in calculated_values(self, &column, rows).iter() {
+        let column = calculated.get(position);
+        let values = column.and_then(|column| self.calculated_column_values(column));
+        for value in values.iter().flat_map(|values| values.iter()) {
             output.push(value);
         }
         output

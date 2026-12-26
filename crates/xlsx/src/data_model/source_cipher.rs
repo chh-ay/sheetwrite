@@ -43,7 +43,7 @@ const QUERY: &str = "Provider=Microsoft.Mashup.OleDb.1;Data Source=$Workbook$;Lo
 
 /// The connection of the query `name`, in the form that Excel gives a connection text.
 pub(super) fn sealed_connection(name: &str, starting_block: u64) -> String {
-    let location = if name.contains([';', '"']) {
+    let location = if name.contains([';', '\'', '"']) {
         Cow::Owned(format!("\"{}\"", name.replace('"', "\"\"")))
     } else {
         Cow::Borrowed(name)

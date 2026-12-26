@@ -1,6 +1,8 @@
 //! Between the data model of a workbook, whose objects name tables and columns by id, and that of an
 //! Excel file, which has only names. Only the engine can do it, because the names stand in DAX, too.
 
+pub mod save;
+
 use sheetwrite_document::{
     CalculatedColumn, ChangeError, ColumnId, DateTable, DaxFormula, Document, DocumentObject,
     DocumentRefusal, Hierarchy, HierarchyLevels, MadeBy, Measure, ModelColumn, ModelName,
@@ -14,7 +16,7 @@ use sheetwrite_xlsx::{
 
 use crate::calc::same_name;
 use crate::dax::names::DaxName;
-use crate::dax::{check_dax_syntax, with_dax_names};
+use crate::dax::{check_dax_syntax, with_dax_names, DaxFault};
 use crate::families::{is_loaded, is_resident, Module};
 
 /// A table of the model: one on a sheet, or one that only the model holds.
@@ -435,10 +437,9 @@ impl FromExcel<'_> {
             let mut found = found.filter(|one| same_name(&one.excel_name, table));
             found.next().map(|one| one.name.clone())
         });
-        let readable = named.filter(|text| check_dax_syntax(text) == Some(true));
-        readable
-            .and_then(|text| DaxFormula::new(&text))
-            .ok_or_else(|| unused(what, "has a formula that can't be calculated here"))
+        checked_dax(named)
+            .and_then(|text| DaxFormula::new(&text).ok_or_else(|| UNREADABLE_DAX.to_owned()))
+            .map_err(|reason| unused(what, &reason))
     }
 
     /// An id that nothing saved and nothing read so far has.
@@ -488,6 +489,20 @@ const fn reason(refusal: &DocumentRefusal) -> &'static str {
 
 fn model_name(name: &str, what: &dyn Fn() -> String) -> Translated<ModelName> {
     ModelName::new(name).ok_or_else(|| unused(what, "has a name that can't be used here"))
+}
+
+const UNREADABLE_DAX: &str = "has a formula that can't be read";
+
+/// The text again, or what is wrong with it, as the rest of a sentence.
+fn checked_dax(text: Option<String>) -> Result<String, String> {
+    let text = text.ok_or(UNREADABLE_DAX)?;
+    match check_dax_syntax(&text) {
+        Some(Ok(())) => Ok(text),
+        Some(Err(DaxFault::UnknownFunction(name))) => Err(format!(
+            "uses the function {name}, which isn't available here"
+        )),
+        Some(Err(DaxFault::Unreadable)) | None => Err(UNREADABLE_DAX.to_owned()),
+    }
 }
 
 fn unused(what: &dyn Fn() -> String, reason: &str) -> Problem {
@@ -820,12 +835,13 @@ impl ForExcel<'_> {
             self.refuse(subject, &format!("names {table}, which isn't a table"));
             return None;
         }
-        let readable = named.filter(|text| check_dax_syntax(text) == Some(true));
-        let written = readable.as_deref().and_then(|text| text.strip_prefix('='));
-        if written.is_none() {
-            self.refuse(subject, "has a formula that DAX can't read");
+        match checked_dax(named) {
+            Ok(text) => Some(text.strip_prefix('=').unwrap_or(&text).to_owned()),
+            Err(reason) => {
+                self.refuse(subject, &reason);
+                None
+            }
         }
-        written.map(str::to_owned)
     }
 }
 

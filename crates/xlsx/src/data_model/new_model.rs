@@ -53,7 +53,7 @@ pub enum Summary {
 }
 
 /// The rows of the column at `column` of the table at `table`.
-pub type RowsOf<'a> = dyn Fn(ColumnPlace) -> Cow<'a, PackedColumn> + 'a;
+pub type RowsOf<'a> = dyn Fn(ColumnPlace) -> Result<Cow<'a, PackedColumn>> + 'a;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ColumnPlace {

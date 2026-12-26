@@ -150,8 +150,12 @@
     "requires": ["xlsx"]
   },
   "dataModel": {
-    "paths": ["sheetwrite_xlsx::data_model::"],
-    "entries": ["^(__wbg_)?(excelmodel|excelmodeltable|excelmodelcolumn|storedtableimport)_"],
+    "paths": ["sheetwrite_xlsx::data_model::", "files::xlsx::data_model::save::"],
+    "entries": [
+      "^(__wbg_)?(excelmodel|excelmodeltable|excelmodelcolumn|storedtableimport|excelmodelrows|newexcelmodel)_",
+      "data_model_save::Rows as sheetwrite_wasm::cell_store::Reader>::before_change",
+      "^core::ptr::drop_glue::<sheetwrite_wasm::data_model_save::Rows>"
+    ],
     "requires": ["pivot", "lambda", "xlsx"]
   }
 }

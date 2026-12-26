@@ -638,7 +638,7 @@ impl<'o> ObjectWriter<'o> {
     }
 }
 
-pub(crate) fn write_string(out: &mut String, text: &str) {
+pub fn write_string(out: &mut String, text: &str) {
     out.push('"');
     for character in text.chars() {
         match character {

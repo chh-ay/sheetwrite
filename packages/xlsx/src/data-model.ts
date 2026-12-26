@@ -234,10 +234,11 @@ export function withoutLostRelationships(
 
 /** `tables` as Excel's model names them, with `stored`, which only that model holds. */
 export function slopModelTables(
-  tables: ExcelModelTables,
+  /** By Excel's names. */
+  worksheet: ReadonlyMap<string, WorkbookTable>,
   stored: readonly StoredTable[],
 ): SlopModelTable[] {
-  const on_sheets = [...tables.worksheet].map(([excelName, table]) => ({ ...table, excelName }));
+  const on_sheets = [...worksheet].map(([excelName, table]) => ({ ...table, excelName }));
   return [...on_sheets, ...stored.map((table) => ({ ...table, excelName: table.name }))];
 }
 

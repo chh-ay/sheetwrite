@@ -58,7 +58,7 @@ impl<'m, 'a, 'r> TableFiles<'m, 'a, 'r> {
         self.files.push(NewFile::new(path, content));
     }
 
-    fn rows(&self, column: usize) -> Cow<'r, PackedColumn> {
+    fn rows(&self, column: usize) -> Result<Cow<'r, PackedColumn>> {
         let table = self.table;
         (self.rows_of)(ColumnPlace { table, column })
     }
@@ -67,7 +67,7 @@ impl<'m, 'a, 'r> TableFiles<'m, 'a, 'r> {
     fn pack_all(&mut self) -> Result<String> {
         let table = &self.model.tables[self.table];
         let row_count = match table.columns.first() {
-            Some(_) => self.rows(0).ids().len(),
+            Some(_) => self.rows(0)?.ids().len(),
             None => 0,
         };
         let sizes = segment_sizes(row_count);
@@ -98,7 +98,7 @@ impl<'m, 'a, 'r> TableFiles<'m, 'a, 'r> {
     fn pack_column(&mut self, place: usize, list: &mut Element<'_>) -> Result<()> {
         let table = &self.model.tables[self.table];
         let column = &table.columns[place];
-        let rows = self.rows(place);
+        let rows = self.rows(place)?;
         let values = NewColumn::new(&rows);
         let packed = packed_rows(&values.ids);
         let stored = ValueColumn {
@@ -150,7 +150,7 @@ impl<'m, 'a, 'r> TableFiles<'m, 'a, 'r> {
                 continue;
             }
 
-            let rows = self.rows_of_keys(relationship);
+            let rows = self.rows_of_keys(relationship)?;
             let entry = RelationshipEntry {
                 id: &relationship.id,
                 foreign_key: model.names_of(relationship.foreign_key),
@@ -177,9 +177,9 @@ impl<'m, 'a, 'r> TableFiles<'m, 'a, 'r> {
     }
 
     /// For each id of the foreign key, the row with this primary key, or -1.
-    fn rows_of_keys(&self, relationship: &PlacedRelationship) -> Vec<i32> {
-        let foreign = (self.rows_of)(relationship.foreign_key);
-        let primary = (self.rows_of)(relationship.primary_key);
+    fn rows_of_keys(&self, relationship: &PlacedRelationship) -> Result<Vec<i32>> {
+        let foreign = (self.rows_of)(relationship.foreign_key)?;
+        let primary = (self.rows_of)(relationship.primary_key)?;
         let foreign_keys = NewColumn::new(&foreign);
         let primary_keys = NewColumn::new(&primary);
 
@@ -199,14 +199,15 @@ impl<'m, 'a, 'r> TableFiles<'m, 'a, 'r> {
             rows_by_key.get(&key).copied().unwrap_or(-1)
         });
         rows.extend(found);
-        rows
+        Ok(rows)
     }
 
     fn pack_hierarchies(&mut self, list: &mut Element<'_>) -> Result<()> {
         let table = &self.model.tables[self.table];
         for hierarchy in &table.hierarchies {
             let places = hierarchy.levels.iter();
-            let rows: Vec<_> = places.map(|level| self.rows(*level)).collect();
+            let rows = places.map(|level| self.rows(*level));
+            let rows = rows.collect::<Result<Vec<_>>>()?;
             let levels: Vec<_> = rows.iter().map(|level| NewColumn::new(level)).collect();
             let members = Members::of(&levels);
 

@@ -234,7 +234,10 @@ async function read_model_part(
       const stored = stored_tables(part, with_stored_tables ? tables : undefined, context).map(
         (table) => ({ ...table, id: saved_ids.get(table.name.toLowerCase()) ?? table.id }),
       );
-      const { model, problems } = await part.slopObjects(slopModelTables(tables, stored), saved);
+      const { model, problems } = await part.slopObjects(
+        slopModelTables(tables.worksheet, stored),
+        saved,
+      );
       for (const message of problems)
         emitWarning(context, { code: "unsupported-feature", message });
       return stored.length > 0 ? { ...model, storedTables: stored } : model;

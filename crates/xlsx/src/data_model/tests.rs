@@ -63,7 +63,12 @@ fn part_of(files: &Files) -> Vec<u8> {
     };
 
     let mut part = Vec::new();
-    backup.write_to(&mut part).unwrap();
+    backup
+        .write_to(&mut |bytes| {
+            part.extend_from_slice(bytes);
+            Ok(())
+        })
+        .unwrap();
     part
 }
 

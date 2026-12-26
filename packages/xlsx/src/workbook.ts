@@ -54,9 +54,7 @@ function has_model_pivot(snapshot: WorkbookSnapshot): boolean {
  * Those modules load only for such workbooks, so the XLSX chunk every import
  * and export loads stays small. When the model is written as Excel's own,
  * it writes the queries' connections, and the queries that fill its tables
- * load them. When Excel's model part no longer fits the workbook, the rows
- * of the tables only that part holds are read from it first, to be written
- * back with Sheetwrite's model.
+ * load them.
  */
 async function write_hook(
   snapshot: WorkbookSnapshot,
@@ -67,18 +65,9 @@ async function write_hook(
     ? await import("./power-query.js")
     : undefined;
   const data_model = has_data_model(snapshot) ? await import("./model/model-export.js") : undefined;
-  const stored =
-    data_model &&
-    snapshot.workbook.dataModel?.storedTables?.length &&
-    (has_model_pivot(snapshot) || !keptDataModelFresh(snapshot))
-      ? await import("./model/stored-table-write.js").then(({ readStoredWrites: read }) =>
-          read(snapshot, context),
-        )
-      : undefined;
-
   const excel = await data_model?.slopReadExcelModel(snapshot, context);
 
-  return (validated, content) => {
+  return (validated, content, cells) => {
     const fresh = keptDataModelFresh(validated);
     // If the file gets another model or none, the parts are prepared again, and only that counts.
     const told: XlsxWorkbookWarning[] = [];
@@ -98,9 +87,10 @@ async function write_hook(
     }
 
     // A kept model that this save can't write back, such as one over its size limit, is written anew.
-    const model = kept
-      ? undefined
-      : data_model?.prepareDataModel(validated, content, context, stored, excel);
+    const model =
+      kept || cells === undefined
+        ? undefined
+        : data_model?.prepareDataModel(validated, context, cells);
     const source = kept || model ? validated : withoutModelConnections(validated, context);
     if (fresh && source === validated) tell();
     else preserved = preparePreserved(source, context, source_tracked);

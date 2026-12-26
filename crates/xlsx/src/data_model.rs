@@ -135,6 +135,11 @@ impl<B: AsRef<[u8]>> ModelReader<B> {
         read_table_store(&xml, table)
     }
 
+    /// All rows read so far count towards the limit until this is called.
+    pub const fn forget_used_bytes(&mut self) {
+        self.budget.bytes_used = 0;
+    }
+
     /// Reads all rows of `table` and drops them, to know now whether they can be read.
     pub fn check_rows(&mut self, table: &TableLayout) -> Result<()> {
         for index in 0..table.columns.len() {

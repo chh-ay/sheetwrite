@@ -21,8 +21,8 @@ import { type ExcelModelColumn, OpenExcelModel, shownFormat } from "@sheetwrite/
 import { strFromU8, unzipSync, zipSync } from "fflate";
 
 import { sheetwriteWorkbookBackend, xlsxAddon } from "../src/index.js";
-import { writeModelBackup } from "../src/model/container.js";
-import { cryptKeyBytes, decryptDataSourceText } from "../src/model/data-source-cipher.js";
+import { writeModelBackup } from "./model-backup.js";
+import { cryptKeyBytes, decryptDataSourceText } from "./model-cipher.js";
 import { readExcelMeasures } from "../src/model/measure-import.js";
 import { keptDataModelFresh } from "../src/preservation.js";
 import { modelFile, modelFiles } from "./model-rules.js";
@@ -680,7 +680,7 @@ it("imports the measures of Excel's model part, as far as the measure language e
     },
   ]);
   expect(warnings.map((warning) => warning.message)).toContain(
-    "The measure Picked has a formula that can't be calculated here, so it was left out.",
+    "The measure Picked uses the function SELECTEDVALUE, which isn't available here, so it was left out.",
   );
 
   const with_metadata = await fromXlsxWorkbook(saved);

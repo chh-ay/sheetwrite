@@ -1,8 +1,6 @@
 //! Writes the archive that `backup` reads ([MS-XLDM] 2.1). No block is compressed, which is a form
 //! that Excel uses too.
 
-use std::io::Write;
-
 use super::backup::SERVER_ROOT;
 use crate::error::Result;
 use crate::xml::writer::{Element, OpenTag, XmlValue};
@@ -113,7 +111,7 @@ impl Directory {
 }
 
 impl NewBackup {
-    pub(super) fn write_to(&self, out: &mut impl Write) -> Result<()> {
+    pub(super) fn write_to(&self, out: &mut impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
         let partitions = utf16(&self.partitions_xml());
         let log = utf16(&self.log_xml());
         let mut directory = Directory::new();
@@ -130,7 +128,7 @@ impl NewBackup {
             list.len(),
             directory.files.len(),
         ));
-        out.write_all(&header)?;
+        out(&header)?;
         fill_page(out, header.len())?;
 
         write_with_checksum(out, &partitions)?;
@@ -140,7 +138,7 @@ impl NewBackup {
         write_with_checksum(out, &log)?;
         fill_page(out, directory.end)?;
 
-        out.write_all(&list)?;
+        out(&list)?;
         fill_page(out, list.len())
     }
 
@@ -263,7 +261,7 @@ fn stored_bytes(content_bytes: usize) -> usize {
     content_bytes + block_count * BLOCK_HEADER_BYTES
 }
 
-fn write_blocks(out: &mut impl Write, content: &[u8]) -> Result<()> {
+fn write_blocks(out: &mut impl FnMut(&[u8]) -> Result<()>, content: &[u8]) -> Result<()> {
     let mut checksum = Checksum::new();
     let empty = content.is_empty().then_some(content);
     for block in content.chunks(BLOCK_BYTES).chain(empty) {
@@ -271,23 +269,23 @@ fn write_blocks(out: &mut impl Write, content: &[u8]) -> Result<()> {
         // Its size, and its size as it is stored.
         for bytes in [&size, &size, block] {
             checksum.add(bytes);
-            out.write_all(bytes)?;
+            out(bytes)?;
         }
     }
 
-    Ok(out.write_all(&checksum.finish())?)
+    out(&checksum.finish())
 }
 
-fn write_with_checksum(out: &mut impl Write, content: &[u8]) -> Result<()> {
+fn write_with_checksum(out: &mut impl FnMut(&[u8]) -> Result<()>, content: &[u8]) -> Result<()> {
     let mut checksum = Checksum::new();
     checksum.add(content);
-    out.write_all(content)?;
-    Ok(out.write_all(&checksum.finish())?)
+    out(content)?;
+    out(&checksum.finish())
 }
 
-fn fill_page(out: &mut impl Write, written: usize) -> Result<()> {
+fn fill_page(out: &mut impl FnMut(&[u8]) -> Result<()>, written: usize) -> Result<()> {
     let missing = written.next_multiple_of(PAGE_BYTES) - written;
-    Ok(out.write_all(&[0; PAGE_BYTES][..missing])?)
+    Ok(out(&[0; PAGE_BYTES][..missing])?)
 }
 
 /// CRC-32 with the highest bit first, as in bzip2. The ZIP format's has the lowest bit first.

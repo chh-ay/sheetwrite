@@ -34,7 +34,7 @@ pub struct ExcelModelColumn(PackedColumn);
 /// The tables of the workbook that a model has, by the names that Excel gives them.
 #[wasm_bindgen]
 #[derive(Debug, Default)]
-pub struct ExcelModelTables(Vec<ModelTable>);
+pub struct ExcelModelTables(pub(crate) Vec<ModelTable>);
 
 #[wasm_bindgen]
 impl ExcelModelTables {
@@ -82,7 +82,7 @@ pub struct StoredTableImport {
     table: StoredTable,
 }
 
-const fn type_name(column_type: StoredColumnType) -> &'static str {
+pub(crate) const fn type_name(column_type: StoredColumnType) -> &'static str {
     match column_type {
         StoredColumnType::Text => "text",
         StoredColumnType::WholeNumber => "whole",
@@ -93,18 +93,26 @@ const fn type_name(column_type: StoredColumnType) -> &'static str {
     }
 }
 
+/// `unpacked_bytes_max` is the most that a file of the part, and all rows that are read, may take.
+pub(crate) fn open_model(
+    part: Vec<u8>,
+    unpacked_bytes_max: usize,
+) -> Result<ModelReader<Vec<u8>>, Error> {
+    let bytes_max = u64::from(u32_from_usize(unpacked_bytes_max));
+    let limits = Limits {
+        inflated_bytes_max: bytes_max,
+        part_bytes_max: bytes_max,
+    };
+    ModelReader::open(part, &limits)
+}
+
 #[wasm_bindgen]
 impl ExcelModel {
     /// Fails for a part whose list of files can't be read. `unpacked_bytes_max` is the most that
     /// a file of it, and all rows that are read, may take.
     #[wasm_bindgen(constructor)]
     pub fn new(part: Vec<u8>, unpacked_bytes_max: usize) -> Result<Self, JsError> {
-        let bytes_max = u64::from(u32_from_usize(unpacked_bytes_max));
-        let limits = Limits {
-            inflated_bytes_max: bytes_max,
-            part_bytes_max: bytes_max,
-        };
-        Ok(Self(ModelReader::open(part, &limits)?))
+        Ok(Self(open_model(part, unpacked_bytes_max)?))
     }
 
     /// First the relationships, measures, calculated columns, date tables and hierarchies, as the

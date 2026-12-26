@@ -219,7 +219,9 @@ impl CellStore {
         for row in 0..key.rows() {
             match self.key_value(key, row) {
                 Value::Blank => {}
-                Value::Number(_) if self.cell_shows_date(sheet, first_row + row, column) => {
+                Value::Number(_)
+                    if self.cell_shows_date(sheet, first_row + row, column) == Some(true) =>
+                {
                     has_date = true;
                 }
                 Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Error(_) => {
@@ -230,7 +232,8 @@ impl CellStore {
         has_date
     }
 
-    fn cell_shows_date(&self, sheet: SheetHandle, row: u32, column: u32) -> bool {
+    /// `None` for a cell without a number format of its own.
+    fn cell_shows_date(&self, sheet: SheetHandle, row: u32, column: u32) -> Option<bool> {
         let cells = &self.sheets[sheet].cells;
         let index = cells.index(usize_from_u32(row), usize_from_u32(column));
         let number = StyleId::from_number(cells.style_at(index));
@@ -238,7 +241,7 @@ impl CellStore {
             .styles
             .get(number)
             .and_then(|style| style.number_format.as_ref());
-        format.is_some_and(NumberFormat::shows_date)
+        format.map(NumberFormat::shows_date)
     }
 
     /// Checks the keys as the cells are now, also of a relationship that isn't in the model yet.
@@ -288,7 +291,31 @@ impl CellStore {
         })
     }
 
-    pub(super) fn key_value(&self, key: KeyColumn, row: u32) -> Value {
+    /// The columns of a table on a sheet, by their ids.
+    pub(crate) fn key_columns_of(&self, table_id: &str) -> Vec<(String, KeyColumn)> {
+        let table = self.table_by_id(table_id);
+        let columns = table.into_iter().flat_map(|table| {
+            let columns = table.columns.iter();
+            columns.map(|column| (column.id.to_string(), KeyColumn::at(table, column)))
+        });
+        columns.collect()
+    }
+
+    /// `None` for a cell without a number format of its own, and for a stored column.
+    pub(crate) fn key_shows_date(&self, key: KeyColumn, row: u32) -> Option<bool> {
+        let KeyColumn::Cells {
+            sheet,
+            first_row,
+            column,
+            ..
+        } = key
+        else {
+            return None;
+        };
+        self.cell_shows_date(sheet, first_row + row, column)
+    }
+
+    pub(crate) fn key_value(&self, key: KeyColumn, row: u32) -> Value {
         match key {
             KeyColumn::Cells {
                 sheet,

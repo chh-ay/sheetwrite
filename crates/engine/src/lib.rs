@@ -102,7 +102,7 @@ use sheetwrite_base::number_conversion as convert;
 
 pub use clock::{ChosenClock, Clock, ClockConflict};
 pub use data_model::KeyProblem;
-pub use dax::{check_dax_syntax, rename_dax_reference};
+pub use dax::{check_dax_syntax, rename_dax_reference, DaxFault};
 pub use eval::custom::{CustomArgument, CustomCallOrigin, CustomFunction, CustomImplementation};
 pub use eval::needed_code::request_code_of;
 pub use eval::SpillHolderChange;

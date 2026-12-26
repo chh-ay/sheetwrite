@@ -60,19 +60,27 @@ impl DaxError {
     }
 }
 
-/// Whether `text` is DAX syntax whose every call is a function the engine knows. Names of tables,
-/// columns and measures are not resolved.
-fn check_syntax(text: &str) -> bool {
-    parser::parse(text).is_ok_and(|syntax| {
-        syntax
-            .nodes
-            .iter()
-            .all(|node| !matches!(node, parser::Node::Call { name, .. } if !bind::is_function_name(name)))
-    })
+/// Why a text is no DAX formula for this engine.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DaxFault {
+    Unreadable,
+    /// The name of the first one, as the text has it.
+    UnknownFunction(String),
 }
 
+/// Names of tables, columns and measures are not resolved.
+fn check_syntax(text: &str) -> Result<(), DaxFault> {
+    let syntax = parser::parse(text).map_err(|_error| DaxFault::Unreadable)?;
+    let unknown = syntax.nodes.iter().find_map(|node| match node {
+        parser::Node::Call { name, .. } if !bind::is_function_name(name) => Some(name.to_string()),
+        _ => None,
+    });
+    unknown.map_or(Ok(()), |name| Err(DaxFault::UnknownFunction(name)))
+}
+
+/// `None` while the module isn't loaded.
 #[must_use]
-pub fn check_dax_syntax(text: &str) -> Option<bool> {
+pub fn check_dax_syntax(text: &str) -> Option<Result<(), DaxFault>> {
     is_resident(Module::Dax).then(|| dax_syntax_family(text))
 }
 
@@ -95,7 +103,7 @@ fn dax_names_family(source: &str, replace: &mut names::NewName<'_>) -> Option<St
 }
 
 #[inline(never)]
-fn dax_syntax_family(text: &str) -> bool {
+fn dax_syntax_family(text: &str) -> Result<(), DaxFault> {
     check_syntax(text)
 }
 

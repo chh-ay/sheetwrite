@@ -1,7 +1,5 @@
 //! Puts all files of a new data model in the order that Excel writes them.
 
-use std::io::Write;
-
 use sheetwrite_base::number_conversion::u64_from_usize;
 
 use super::backup_writer::{FileGroup, NewBackup, NewFile, NewPartition};
@@ -40,11 +38,13 @@ struct GroupWriter<'a> {
 pub struct BuiltModel(NewBackup);
 
 impl BuiltModel {
+    /// Hands all bytes of the part to `out`, piece by piece.
+    ///
     /// # Errors
     ///
     /// `out` fails.
-    pub fn write_to(&self, out: &mut impl Write) -> Result<()> {
-        self.0.write_to(out)
+    pub fn write_to(&self, mut out: impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
+        self.0.write_to(&mut out)
     }
 }
 
@@ -53,7 +53,7 @@ impl NewModel<'_> {
     ///
     /// # Errors
     ///
-    /// A definition names a table or a column that the model doesn't have.
+    /// A definition names a table or a column that the model doesn't have, or `rows_of` fails.
     pub fn build(&self, rows_of: &RowsOf<'_>) -> Result<BuiltModel> {
         let model = PlacedModel::new(self)?;
         let database_folder = format!("{}.0.db", model.id);

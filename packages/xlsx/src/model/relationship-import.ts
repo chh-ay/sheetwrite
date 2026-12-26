@@ -5,7 +5,7 @@
 
 import type { OpenExcelModel } from "@sheetwrite/core/codec";
 
-import type { ModelColumnType } from "./item-data.js";
+import type { ModelColumnType } from "./model-names.js";
 
 const DIMENSION = /\\[^\\]+\.\d+\.dim\.xml$/iu;
 const DECODER = new TextDecoder("utf-8");

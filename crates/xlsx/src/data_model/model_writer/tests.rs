@@ -131,11 +131,16 @@ fn a_written_model_reads_back_as_it_was() {
         }],
     };
     let stored = [sales.as_slice(), &regions];
-    let rows_of = |place: ColumnPlace| Cow::Borrowed(&stored[place.table][place.column]);
+    let rows_of = |place: ColumnPlace| Ok(Cow::Borrowed(&stored[place.table][place.column]));
     let written = |model: &NewModel<'_>| {
         let mut part = Vec::new();
         let built = model.build(&rows_of).unwrap();
-        built.write_to(&mut part).unwrap();
+        built
+            .write_to(|bytes| {
+                part.extend_from_slice(bytes);
+                Ok(())
+            })
+            .unwrap();
         ModelReader::open(part, &Limits::default()).unwrap()
     };
     let mut reader = written(&model);
