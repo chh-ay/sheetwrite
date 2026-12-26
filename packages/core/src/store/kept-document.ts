@@ -3,7 +3,6 @@ import type { Column } from "../types/cell.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { DocumentOp, WorkbookSnapshot } from "../types/document.js";
 import type { Transaction } from "../types/transaction.js";
-import type { StoreDataEngine } from "./data-engine.js";
 import type { SheetHandles } from "./sheet-registry.js";
 import type { KnownCells } from "./unloaded-cells.js";
 
@@ -13,10 +12,16 @@ const WEIGHT_MAX = 200_000;
 /** Of one operation, beside a weight of 1 for each cell that it holds. */
 const OPERATION_WEIGHT = 10;
 
-/** What the engine was told between two changes, when `after` of them were made. */
+/** What an engine can be told between two changes. */
+interface ToldEngine {
+  acknowledgeOperations(operations: readonly DocumentOp[], revision?: bigint): void;
+  ensureColumns(sheet: SheetId, columns: readonly Column[]): void;
+}
+
+/** What the engine was told when `after` changes were made. */
 interface StepBetween {
   after: number;
-  readonly make: (engine: StoreDataEngine) => void;
+  readonly make: (engine: ToldEngine) => void;
 }
 
 /**
@@ -65,7 +70,7 @@ export class KeptDocument {
 
   /** An edit that is saved gives way to newer values of the data source, in a new engine too. */
   confirm(operations: readonly DocumentOp[], revision: bigint | undefined): void {
-    const make = (engine: StoreDataEngine) => engine.acknowledgeOperations(operations, revision);
+    const make = (engine: ToldEngine) => engine.acknowledgeOperations(operations, revision);
     this.steps.push({ after: this.changes.length, make });
     this.weight += weight_of(operations);
   }
@@ -73,7 +78,7 @@ export class KeptDocument {
   /** Columns that nobody's change added, though later changes can write into them. */
   widen(sheet: SheetId, columns: readonly Column[]): void {
     const kept = structuredClone(columns);
-    const make = (engine: StoreDataEngine) => engine.ensureColumns(sheet, structuredClone(kept));
+    const make = (engine: ToldEngine) => engine.ensureColumns(sheet, structuredClone(kept));
     this.steps.push({ after: this.changes.length, make });
     this.weight += OPERATION_WEIGHT;
   }
