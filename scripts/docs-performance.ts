@@ -1623,13 +1623,8 @@ export const PERFORMANCE_PAGES: readonly PerformancePage[] = [
   {
     slug: "memory",
     title: "Memory",
-    description:
-      "Release retained engine memory, free grids and trim their caches, and read which owner holds each byte.",
-    sections: [
-      "Release retained engine memory",
-      "Grid lifetime and trimMemory",
-      "Runtime resource ownership",
-    ],
+    description: "Read and release the engine's memory, free grids and trim their caches.",
+    sections: ["Release retained engine memory", "Grid lifetime and trimMemory", "Text storage"],
   },
   {
     slug: "release-comparison",
@@ -1915,6 +1910,8 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
   const method_lines = [
     "## Release retained engine memory",
     "",
+    "[`engineMemoryBytes()`](/docs/api/core/engine-memory-bytes/) gives the memory that the engine has reserved for all grids of the page. It isn't what the cells fill at the moment, and saved queries have a memory of their own, which isn't counted.",
+    "",
     "WebAssembly linear memory grows but does not shrink after cells or stores are cleared. When your application is idle after a large import, clear, or workbook disposal, call [`releaseEngineMemory`](/docs/api/core/release-engine-memory/) explicitly. Sheetwrite never schedules a release automatically.",
     "",
     '```ts prelude="core" partial="requires an initialized application at an idle point" title="Explicit idle memory release"',
@@ -2018,21 +2015,11 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
     "",
   );
   method_lines.push(
-    "## Runtime resource ownership",
-    "",
-    "A [`RuntimeResourceSnapshot`](/docs/api/core/runtime-resource-snapshot/) keeps exclusive-owner logical bytes, allocated capacity, WASM committed pages, and independent browser runtime observations in separate buckets; committed pages are never summed into live payload. Bulk-edit before/settled deltas use [`diffRuntimeResourcePhases`](/docs/api/core/diff-runtime-resource-phases/) and omit unchanged owners.",
-    "",
-    "[`RUNTIME_RESOURCE_SCHEMA_VERSION`](/docs/api/core/runtime-resource-schema-version/) is the version of its shape. Detailed peak phases remain in the validated benchmark artifact.",
+    "## Text storage",
     "",
     "String collection reclaims text that no cell uses any more and renumbers the surviving strings. The engine keeps string text in large shared buffers (arenas), and each string is a span of one buffer. Automatic collection runs only at committed edit transaction barriers, never during painting or page loading, when the unreachable string storage exceeds both 256 KiB and the size of the live string storage. Growth-based backoff avoids repeatedly scanning unchanged live data. Bulk clears and sheet removal request a new threshold check at the next commit.",
     "",
     "`compactStringStorage()` explicitly collects unreachable text and trims growth slack outside an active mutation/page load. Raw IDs are valid only within `stringPoolEpoch()`; retain the epoch with projections and invalidate caches on a change, as described in the [worker rendering guide](/docs/features/worker-rendering/#raw-string-ids-and-epochs). History snapshots own captured text. Persist resolved values, not pool IDs. Reclaimed Rust ownership does not imply that WebAssembly committed linear memory shrinks.",
-    "",
-    "Reproduce and validate the full owner/operation matrix with:",
-    "",
-    '```sh verify title="Runtime resource evidence"',
-    "bun run --filter @sheetwrite/bench bench:resource",
-    "```",
     "",
   );
   lines.push("## Data engine benchmark", "");

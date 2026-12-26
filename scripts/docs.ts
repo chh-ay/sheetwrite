@@ -18,7 +18,6 @@ import {
   COMPATIBILITY_FIXTURES,
   COMPATIBILITY_INVENTORY,
 } from "../docs/src/showcases/compatibility.js";
-import { STORE_MEMORY_PROTOCOL_VERSION } from "../packages/core/src/resource-accounting.js";
 import type { ExcelAgreementCounts } from "./conformance/types.js";
 import {
   apiGuideIssues,
@@ -276,11 +275,7 @@ export function adapterContractIssues(manifest: PublicApiManifest): string[] {
 
 async function expected_generated_files(manifest: PublicApiManifest): Promise<ExpectedFile[]> {
   const compatibility_issues = [
-    ...collectCompatibilityIssues(
-      COMPATIBILITY_INVENTORY,
-      COMPATIBILITY_FIXTURES,
-      STORE_MEMORY_PROTOCOL_VERSION,
-    ),
+    ...collectCompatibilityIssues(COMPATIBILITY_INVENTORY, COMPATIBILITY_FIXTURES),
     ...collectMissingCompatibilityFiles(COMPATIBILITY_INVENTORY, COMPATIBILITY_FIXTURES, (path) =>
       existsSync(join(repositoryRoot, path)),
     ),

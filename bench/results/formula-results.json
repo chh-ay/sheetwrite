@@ -51,7 +51,7 @@
     "warmupSamples": 1,
     "measuredSamples": 5,
     "timing": "one complete untimed warmup fixture, then monotonic wall time for each fresh fixture after forced GC",
-    "allocation": "post-run store-owned allocated bytes plus evaluator peak transient matrix bytes and matrix allocation count for each timed fixture",
+    "allocation": "evaluator peak transient matrix bytes and matrix allocation count for each timed fixture",
     "correctness": "every warmup and measured fixture is checked against the workload's exact expected output before its sample is accepted"
   },
   "workloads": [
@@ -76,41 +76,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 216465,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 216465,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 216465,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 216465,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 216465,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 216465,
-          "p95": 216465,
-          "mean": 216465,
-          "stddev": 0,
-          "min": 216465,
-          "max": 216465,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -153,41 +139,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 229001,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 229001,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 229001,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 229001,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 229001,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 229001,
-          "p95": 229001,
-          "mean": 229001,
-          "stddev": 0,
-          "min": 229001,
-          "max": 229001,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -230,41 +202,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 2160826,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2160826,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2160826,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2160826,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2160826,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 2160826,
-          "p95": 2160826,
-          "mean": 2160826,
-          "stddev": 0,
-          "min": 2160826,
-          "max": 2160826,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -307,41 +265,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 2284962,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2284962,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2284962,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2284962,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2284962,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 2284962,
-          "p95": 2284962,
-          "mean": 2284962,
-          "stddev": 0,
-          "min": 2284962,
-          "max": 2284962,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -384,41 +328,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 21560423,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 21560423,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 21560423,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 21560423,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 21560423,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 21560423,
-          "p95": 21560423,
-          "mean": 21560423,
-          "stddev": 0,
-          "min": 21560423,
-          "max": 21560423,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -461,41 +391,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 22791439,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 22791439,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 22791439,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 22791439,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 22791439,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 22791439,
-          "p95": 22791439,
-          "mean": 22791439,
-          "stddev": 0,
-          "min": 22791439,
-          "max": 22791439,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -538,41 +454,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 3875,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3875,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3875,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3875,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3875,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 3875,
-          "p95": 3875,
-          "mean": 3875,
-          "stddev": 0,
-          "min": 3875,
-          "max": 3875,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -615,41 +517,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 5593,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5593,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5593,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5593,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5593,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 5593,
-          "p95": 5593,
-          "mean": 5593,
-          "stddev": 0,
-          "min": 5593,
-          "max": 5593,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -692,41 +580,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 9033,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 9033,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 9033,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 9033,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 9033,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 9033,
-          "p95": 9033,
-          "mean": 9033,
-          "stddev": 0,
-          "min": 9033,
-          "max": 9033,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -769,41 +643,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 15913,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 15913,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 15913,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 15913,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 15913,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 15913,
-          "p95": 15913,
-          "mean": 15913,
-          "stddev": 0,
-          "min": 15913,
-          "max": 15913,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -846,41 +706,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 244201,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 244201,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 244201,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 244201,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 244201,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 244201,
-          "p95": 244201,
-          "mean": 244201,
-          "stddev": 0,
-          "min": 244201,
-          "max": 244201,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -923,41 +769,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 23477255,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 23477255,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 23477255,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 23477255,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 23477255,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 23477255,
-          "p95": 23477255,
-          "mean": 23477255,
-          "stddev": 0,
-          "min": 23477255,
-          "max": 23477255,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -1000,41 +832,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 26954,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 26954,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 26954,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 26954,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 26954,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 26954,
-          "p95": 26954,
-          "mean": 26954,
-          "stddev": 0,
-          "min": 26954,
-          "max": 26954,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -1077,41 +895,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 243572,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 243572,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 243572,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 243572,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 243572,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 243572,
-          "p95": 243572,
-          "mean": 243572,
-          "stddev": 0,
-          "min": 243572,
-          "max": 243572,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -1154,41 +958,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 537870,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 537870,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 537870,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 537870,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 537870,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 537870,
-          "p95": 537870,
-          "mean": 537870,
-          "stddev": 0,
-          "min": 537870,
-          "max": 537870,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -1231,41 +1021,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 295087,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 295087,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 295087,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 295087,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 295087,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 295087,
-          "p95": 295087,
-          "mean": 295087,
-          "stddev": 0,
-          "min": 295087,
-          "max": 295087,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -1308,41 +1084,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 244201,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 244201,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 244201,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 244201,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 244201,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 244201,
-          "p95": 244201,
-          "mean": 244201,
-          "stddev": 0,
-          "min": 244201,
-          "max": 244201,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -1385,41 +1147,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 2522,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2522,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2522,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2522,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2522,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 2522,
-          "p95": 2522,
-          "mean": 2522,
-          "stddev": 0,
-          "min": 2522,
-          "max": 2522,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -1462,41 +1210,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 244201,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 244201,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 244201,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 244201,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 244201,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 244201,
-          "p95": 244201,
-          "mean": 244201,
-          "stddev": 0,
-          "min": 244201,
-          "max": 244201,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -1539,41 +1273,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 23477255,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 23477255,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 23477255,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 23477255,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 23477255,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 23477255,
-          "p95": 23477255,
-          "mean": 23477255,
-          "stddev": 0,
-          "min": 23477255,
-          "max": 23477255,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -1616,41 +1336,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 30794706,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 30794706,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 30794706,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 30794706,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 30794706,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 30794706,
-          "p95": 30794706,
-          "mean": 30794706,
-          "stddev": 0,
-          "min": 30794706,
-          "max": 30794706,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -1693,41 +1399,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 2284962,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2284962,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2284962,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2284962,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2284962,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 2284962,
-          "p95": 2284962,
-          "mean": 2284962,
-          "stddev": 0,
-          "min": 2284962,
-          "max": 2284962,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -1770,41 +1462,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 347622,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 347622,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 347622,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 347622,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 347622,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 347622,
-          "p95": 347622,
-          "mean": 347622,
-          "stddev": 0,
-          "min": 347622,
-          "max": 347622,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -1847,41 +1525,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 111069,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 111069,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 111069,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 111069,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 111069,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 111069,
-          "p95": 111069,
-          "mean": 111069,
-          "stddev": 0,
-          "min": 111069,
-          "max": 111069,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -1924,41 +1588,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 183784,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 183784,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 183784,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 183784,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 183784,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 183784,
-          "p95": 183784,
-          "mean": 183784,
-          "stddev": 0,
-          "min": 183784,
-          "max": 183784,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -2001,41 +1651,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 3902630,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3902630,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3902630,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3902630,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3902630,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 3902630,
-          "p95": 3902630,
-          "mean": 3902630,
-          "stddev": 0,
-          "min": 3902630,
-          "max": 3902630,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -2078,41 +1714,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 5202862,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5202862,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5202862,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5202862,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5202862,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 5202862,
-          "p95": 5202862,
-          "mean": 5202862,
-          "stddev": 0,
-          "min": 5202862,
-          "max": 5202862,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -2155,41 +1777,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 1148185,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1148185,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1148185,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1148185,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1148185,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 1148185,
-          "p95": 1148185,
-          "mean": 1148185,
-          "stddev": 0,
-          "min": 1148185,
-          "max": 1148185,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -2232,41 +1840,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 10892090,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 10892090,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 10892090,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 10892090,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 10892090,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 10892090,
-          "p95": 10892090,
-          "mean": 10892090,
-          "stddev": 0,
-          "min": 10892090,
-          "max": 10892090,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -2309,41 +1903,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 876652,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 876652,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 876652,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 876652,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 876652,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 876652,
-          "p95": 876652,
-          "mean": 876652,
-          "stddev": 0,
-          "min": 876652,
-          "max": 876652,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -2386,41 +1966,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 876684,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 876684,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 876684,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 876684,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 876684,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 876684,
-          "p95": 876684,
-          "mean": 876684,
-          "stddev": 0,
-          "min": 876684,
-          "max": 876684,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -2463,41 +2029,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 875652,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 875652,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 875652,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 875652,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 875652,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 875652,
-          "p95": 875652,
-          "mean": 875652,
-          "stddev": 0,
-          "min": 875652,
-          "max": 875652,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -2540,41 +2092,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 875684,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 875684,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 875684,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 875684,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 875684,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 875684,
-          "p95": 875684,
-          "mean": 875684,
-          "stddev": 0,
-          "min": 875684,
-          "max": 875684,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -2617,41 +2155,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 858700,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 858700,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 858700,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 858700,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 858700,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 858700,
-          "p95": 858700,
-          "mean": 858700,
-          "stddev": 0,
-          "min": 858700,
-          "max": 858700,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -2694,41 +2218,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 858732,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 858732,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 858732,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 858732,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 858732,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 858732,
-          "p95": 858732,
-          "mean": 858732,
-          "stddev": 0,
-          "min": 858732,
-          "max": 858732,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -2771,41 +2281,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 960700,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 960700,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 960700,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 960700,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 960700,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 960700,
-          "p95": 960700,
-          "mean": 960700,
-          "stddev": 0,
-          "min": 960700,
-          "max": 960700,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -2848,41 +2344,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 960732,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 960732,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 960732,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 960732,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 960732,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 960732,
-          "p95": 960732,
-          "mean": 960732,
-          "stddev": 0,
-          "min": 960732,
-          "max": 960732,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -2925,41 +2407,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 1454668,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1454668,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1454668,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1454668,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1454668,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 1454668,
-          "p95": 1454668,
-          "mean": 1454668,
-          "stddev": 0,
-          "min": 1454668,
-          "max": 1454668,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -3002,41 +2470,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 1454700,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1454700,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1454700,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1454700,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1454700,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 1454700,
-          "p95": 1454700,
-          "mean": 1454700,
-          "stddev": 0,
-          "min": 1454700,
-          "max": 1454700,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -3079,41 +2533,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 1471620,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1471620,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1471620,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1471620,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1471620,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 1471620,
-          "p95": 1471620,
-          "mean": 1471620,
-          "stddev": 0,
-          "min": 1471620,
-          "max": 1471620,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -3156,41 +2596,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 1471652,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1471652,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1471652,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1471652,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1471652,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 1471652,
-          "p95": 1471652,
-          "mean": 1471652,
-          "stddev": 0,
-          "min": 1471652,
-          "max": 1471652,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -3233,41 +2659,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 777940,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 777940,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 777940,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 777940,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 777940,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 777940,
-          "p95": 777940,
-          "mean": 777940,
-          "stddev": 0,
-          "min": 777940,
-          "max": 777940,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -3310,41 +2722,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 777940,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 777940,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 777940,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 777940,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 777940,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 777940,
-          "p95": 777940,
-          "mean": 777940,
-          "stddev": 0,
-          "min": 777940,
-          "max": 777940,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -3387,41 +2785,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 759988,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 759988,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 759988,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 759988,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 759988,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 759988,
-          "p95": 759988,
-          "mean": 759988,
-          "stddev": 0,
-          "min": 759988,
-          "max": 759988,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -3464,41 +2848,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 759988,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 759988,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 759988,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 759988,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 759988,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 759988,
-          "p95": 759988,
-          "mean": 759988,
-          "stddev": 0,
-          "min": 759988,
-          "max": 759988,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -3541,41 +2911,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 3902909,
           "peakTransientBytes": 3200000,
           "transientAllocations": 3
         },
         {
-          "retainedBytes": 3902909,
           "peakTransientBytes": 3200000,
           "transientAllocations": 3
         },
         {
-          "retainedBytes": 3902909,
           "peakTransientBytes": 3200000,
           "transientAllocations": 3
         },
         {
-          "retainedBytes": 3902909,
           "peakTransientBytes": 3200000,
           "transientAllocations": 3
         },
         {
-          "retainedBytes": 3902909,
           "peakTransientBytes": 3200000,
           "transientAllocations": 3
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 3902909,
-          "p95": 3902909,
-          "mean": 3902909,
-          "stddev": 0,
-          "min": 3902909,
-          "max": 3902909,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 3200000,
           "p95": 3200000,
@@ -3618,41 +2974,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 3902909,
           "peakTransientBytes": 3200000,
           "transientAllocations": 3
         },
         {
-          "retainedBytes": 3902909,
           "peakTransientBytes": 3200000,
           "transientAllocations": 3
         },
         {
-          "retainedBytes": 3902909,
           "peakTransientBytes": 3200000,
           "transientAllocations": 3
         },
         {
-          "retainedBytes": 3902909,
           "peakTransientBytes": 3200000,
           "transientAllocations": 3
         },
         {
-          "retainedBytes": 3902909,
           "peakTransientBytes": 3200000,
           "transientAllocations": 3
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 3902909,
-          "p95": 3902909,
-          "mean": 3902909,
-          "stddev": 0,
-          "min": 3902909,
-          "max": 3902909,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 3200000,
           "p95": 3200000,
@@ -3695,41 +3037,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 132607,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 132607,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 132607,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 132607,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 132607,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 132607,
-          "p95": 132607,
-          "mean": 132607,
-          "stddev": 0,
-          "min": 132607,
-          "max": 132607,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -3772,41 +3100,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 1314307,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1314307,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1314307,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1314307,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1314307,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 1314307,
-          "p95": 1314307,
-          "mean": 1314307,
-          "stddev": 0,
-          "min": 1314307,
-          "max": 1314307,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -3849,41 +3163,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 11736244,
           "peakTransientBytes": 8000000,
           "transientAllocations": 4
         },
         {
-          "retainedBytes": 11736244,
           "peakTransientBytes": 8000000,
           "transientAllocations": 4
         },
         {
-          "retainedBytes": 11736244,
           "peakTransientBytes": 8000000,
           "transientAllocations": 4
         },
         {
-          "retainedBytes": 11736244,
           "peakTransientBytes": 8000000,
           "transientAllocations": 4
         },
         {
-          "retainedBytes": 11736244,
           "peakTransientBytes": 8000000,
           "transientAllocations": 4
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 11736244,
-          "p95": 11736244,
-          "mean": 11736244,
-          "stddev": 0,
-          "min": 11736244,
-          "max": 11736244,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 8000000,
           "p95": 8000000,
@@ -3926,41 +3226,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 3902586,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3902586,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3902586,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3902586,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3902586,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 3902586,
-          "p95": 3902586,
-          "mean": 3902586,
-          "stddev": 0,
-          "min": 3902586,
-          "max": 3902586,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -4003,41 +3289,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 2732584,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2732584,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2732584,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2732584,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2732584,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 2732584,
-          "p95": 2732584,
-          "mean": 2732584,
-          "stddev": 0,
-          "min": 2732584,
-          "max": 2732584,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -4080,41 +3352,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 5202921,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5202921,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5202921,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5202921,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5202921,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 5202921,
-          "p95": 5202921,
-          "mean": 5202921,
-          "stddev": 0,
-          "min": 5202921,
-          "max": 5202921,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -4157,41 +3415,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 3902547,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3902547,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3902547,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3902547,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3902547,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 3902547,
-          "p95": 3902547,
-          "mean": 3902547,
-          "stddev": 0,
-          "min": 3902547,
-          "max": 3902547,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -4234,41 +3478,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 6502897,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 6502897,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 6502897,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 6502897,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 6502897,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 6502897,
-          "p95": 6502897,
-          "mean": 6502897,
-          "stddev": 0,
-          "min": 6502897,
-          "max": 6502897,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -4311,41 +3541,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 2602525,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2602525,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2602525,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2602525,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2602525,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 2602525,
-          "p95": 2602525,
-          "mean": 2602525,
-          "stddev": 0,
-          "min": 2602525,
-          "max": 2602525,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -4388,41 +3604,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 439443,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 439443,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 439443,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 439443,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 439443,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 439443,
-          "p95": 439443,
-          "mean": 439443,
-          "stddev": 0,
-          "min": 439443,
-          "max": 439443,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -4465,41 +3667,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 3902683,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3902683,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3902683,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3902683,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3902683,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 3902683,
-          "p95": 3902683,
-          "mean": 3902683,
-          "stddev": 0,
-          "min": 3902683,
-          "max": 3902683,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -4542,41 +3730,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 2602721,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2602721,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2602721,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2602721,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2602721,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 2602721,
-          "p95": 2602721,
-          "mean": 2602721,
-          "stddev": 0,
-          "min": 2602721,
-          "max": 2602721,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -4619,41 +3793,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 5203049,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5203049,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5203049,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5203049,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5203049,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 5203049,
-          "p95": 5203049,
-          "mean": 5203049,
-          "stddev": 0,
-          "min": 5203049,
-          "max": 5203049,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -4696,41 +3856,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 5380114,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5380114,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5380114,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5380114,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5380114,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 5380114,
-          "p95": 5380114,
-          "mean": 5380114,
-          "stddev": 0,
-          "min": 5380114,
-          "max": 5380114,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -4773,41 +3919,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 53741591,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 53741591,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 53741591,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 53741591,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 53741591,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 53741591,
-          "p95": 53741591,
-          "mean": 53741591,
-          "stddev": 0,
-          "min": 53741591,
-          "max": 53741591,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -4850,41 +3982,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 3055231,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3055231,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3055231,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3055231,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3055231,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 3055231,
-          "p95": 3055231,
-          "mean": 3055231,
-          "stddev": 0,
-          "min": 3055231,
-          "max": 3055231,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -4927,41 +4045,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 30491708,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 30491708,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 30491708,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 30491708,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 30491708,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 30491708,
-          "p95": 30491708,
-          "mean": 30491708,
-          "stddev": 0,
-          "min": 30491708,
-          "max": 30491708,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -5004,41 +4108,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 3112831,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3112831,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3112831,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3112831,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3112831,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 3112831,
-          "p95": 3112831,
-          "mean": 3112831,
-          "stddev": 0,
-          "min": 3112831,
-          "max": 3112831,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -5081,41 +4171,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 30909308,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 30909308,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 30909308,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 30909308,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 30909308,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 30909308,
-          "p95": 30909308,
-          "mean": 30909308,
-          "stddev": 0,
-          "min": 30909308,
-          "max": 30909308,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -5158,41 +4234,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 2833519,
           "peakTransientBytes": 16,
           "transientAllocations": 10000
         },
         {
-          "retainedBytes": 2833519,
           "peakTransientBytes": 16,
           "transientAllocations": 10000
         },
         {
-          "retainedBytes": 2833519,
           "peakTransientBytes": 16,
           "transientAllocations": 10000
         },
         {
-          "retainedBytes": 2833519,
           "peakTransientBytes": 16,
           "transientAllocations": 10000
         },
         {
-          "retainedBytes": 2833519,
           "peakTransientBytes": 16,
           "transientAllocations": 10000
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 2833519,
-          "p95": 2833519,
-          "mean": 2833519,
-          "stddev": 0,
-          "min": 2833519,
-          "max": 2833519,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 16,
           "p95": 16,
@@ -5235,41 +4297,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 28257340,
           "peakTransientBytes": 16,
           "transientAllocations": 100000
         },
         {
-          "retainedBytes": 28257340,
           "peakTransientBytes": 16,
           "transientAllocations": 100000
         },
         {
-          "retainedBytes": 28257340,
           "peakTransientBytes": 16,
           "transientAllocations": 100000
         },
         {
-          "retainedBytes": 28257340,
           "peakTransientBytes": 16,
           "transientAllocations": 100000
         },
         {
-          "retainedBytes": 28257340,
           "peakTransientBytes": 16,
           "transientAllocations": 100000
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 28257340,
-          "p95": 28257340,
-          "mean": 28257340,
-          "stddev": 0,
-          "min": 28257340,
-          "max": 28257340,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 16,
           "p95": 16,
@@ -5312,41 +4360,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 3342833,
           "peakTransientBytes": 16,
           "transientAllocations": 10000
         },
         {
-          "retainedBytes": 3342833,
           "peakTransientBytes": 16,
           "transientAllocations": 10000
         },
         {
-          "retainedBytes": 3342833,
           "peakTransientBytes": 16,
           "transientAllocations": 10000
         },
         {
-          "retainedBytes": 3342833,
           "peakTransientBytes": 16,
           "transientAllocations": 10000
         },
         {
-          "retainedBytes": 3342833,
           "peakTransientBytes": 16,
           "transientAllocations": 10000
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 3342833,
-          "p95": 3342833,
-          "mean": 3342833,
-          "stddev": 0,
-          "min": 3342833,
-          "max": 3342833,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 16,
           "p95": 16,
@@ -5389,41 +4423,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 33254109,
           "peakTransientBytes": 16,
           "transientAllocations": 100000
         },
         {
-          "retainedBytes": 33254109,
           "peakTransientBytes": 16,
           "transientAllocations": 100000
         },
         {
-          "retainedBytes": 33254109,
           "peakTransientBytes": 16,
           "transientAllocations": 100000
         },
         {
-          "retainedBytes": 33254109,
           "peakTransientBytes": 16,
           "transientAllocations": 100000
         },
         {
-          "retainedBytes": 33254109,
           "peakTransientBytes": 16,
           "transientAllocations": 100000
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 33254109,
-          "p95": 33254109,
-          "mean": 33254109,
-          "stddev": 0,
-          "min": 33254109,
-          "max": 33254109,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 16,
           "p95": 16,
@@ -5466,41 +4486,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 6225231,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 6225231,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 6225231,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 6225231,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 6225231,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 6225231,
-          "p95": 6225231,
-          "mean": 6225231,
-          "stddev": 0,
-          "min": 6225231,
-          "max": 6225231,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -5543,41 +4549,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 62191708,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 62191708,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 62191708,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 62191708,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 62191708,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 62191708,
-          "p95": 62191708,
-          "mean": 62191708,
-          "stddev": 0,
-          "min": 62191708,
-          "max": 62191708,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -5620,41 +4612,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 2514734,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2514734,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2514734,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2514734,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2514734,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 2514734,
-          "p95": 2514734,
-          "mean": 2514734,
-          "stddev": 0,
-          "min": 2514734,
-          "max": 2514734,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -5697,41 +4675,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 25054971,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 25054971,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 25054971,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 25054971,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 25054971,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 25054971,
-          "p95": 25054971,
-          "mean": 25054971,
-          "stddev": 0,
-          "min": 25054971,
-          "max": 25054971,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -5774,41 +4738,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 2416438,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2416438,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2416438,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2416438,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2416438,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 2416438,
-          "p95": 2416438,
-          "mean": 2416438,
-          "stddev": 0,
-          "min": 2416438,
-          "max": 2416438,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -5851,41 +4801,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 24092915,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 24092915,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 24092915,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 24092915,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 24092915,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 24092915,
-          "p95": 24092915,
-          "mean": 24092915,
-          "stddev": 0,
-          "min": 24092915,
-          "max": 24092915,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -5928,41 +4864,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 2511213,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2511213,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2511213,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2511213,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2511213,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 2511213,
-          "p95": 2511213,
-          "mean": 2511213,
-          "stddev": 0,
-          "min": 2511213,
-          "max": 2511213,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -6005,41 +4927,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 25026362,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 25026362,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 25026362,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 25026362,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 25026362,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 25026362,
-          "p95": 25026362,
-          "mean": 25026362,
-          "stddev": 0,
-          "min": 25026362,
-          "max": 25026362,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -6082,41 +4990,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 3807942,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3807942,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3807942,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3807942,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3807942,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 3807942,
-          "p95": 3807942,
-          "mean": 3807942,
-          "stddev": 0,
-          "min": 3807942,
-          "max": 3807942,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -6159,41 +5053,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 36604346,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 36604346,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 36604346,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 36604346,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 36604346,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 36604346,
-          "p95": 36604346,
-          "mean": 36604346,
-          "stddev": 0,
-          "min": 36604346,
-          "max": 36604346,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -6236,41 +5116,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 2284962,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2284962,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2284962,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2284962,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2284962,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 2284962,
-          "p95": 2284962,
-          "mean": 2284962,
-          "stddev": 0,
-          "min": 2284962,
-          "max": 2284962,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -6313,41 +5179,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 22791439,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 22791439,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 22791439,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 22791439,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 22791439,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 22791439,
-          "p95": 22791439,
-          "mean": 22791439,
-          "stddev": 0,
-          "min": 22791439,
-          "max": 22791439,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -6390,41 +5242,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 2615082,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2615082,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2615082,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2615082,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2615082,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 2615082,
-          "p95": 2615082,
-          "mean": 2615082,
-          "stddev": 0,
-          "min": 2615082,
-          "max": 2615082,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -6467,41 +5305,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 26091559,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 26091559,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 26091559,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 26091559,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 26091559,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 26091559,
-          "p95": 26091559,
-          "mean": 26091559,
-          "stddev": 0,
-          "min": 26091559,
-          "max": 26091559,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -6544,41 +5368,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 2560918,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2560918,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2560918,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2560918,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2560918,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 2560918,
-          "p95": 2560918,
-          "mean": 2560918,
-          "stddev": 0,
-          "min": 2560918,
-          "max": 2560918,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -6621,41 +5431,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 25398020,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 25398020,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 25398020,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 25398020,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 25398020,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 25398020,
-          "p95": 25398020,
-          "mean": 25398020,
-          "stddev": 0,
-          "min": 25398020,
-          "max": 25398020,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -6698,41 +5494,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 3042259,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3042259,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3042259,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3042259,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 3042259,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 3042259,
-          "p95": 3042259,
-          "mean": 3042259,
-          "stddev": 0,
-          "min": 3042259,
-          "max": 3042259,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -6775,41 +5557,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 29752527,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 29752527,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 29752527,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 29752527,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 29752527,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 29752527,
-          "p95": 29752527,
-          "mean": 29752527,
-          "stddev": 0,
-          "min": 29752527,
-          "max": 29752527,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -6852,41 +5620,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 2691540,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2691540,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2691540,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2691540,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2691540,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 2691540,
-          "p95": 2691540,
-          "mean": 2691540,
-          "stddev": 0,
-          "min": 2691540,
-          "max": 2691540,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -6929,41 +5683,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 26826689,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 26826689,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 26826689,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 26826689,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 26826689,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 26826689,
-          "p95": 26826689,
-          "mean": 26826689,
-          "stddev": 0,
-          "min": 26826689,
-          "max": 26826689,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -7006,41 +5746,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 412632,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 412632,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 412632,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 412632,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 412632,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 412632,
-          "p95": 412632,
-          "mean": 412632,
-          "stddev": 0,
-          "min": 412632,
-          "max": 412632,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -7083,41 +5809,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 44376746,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 44376746,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 44376746,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 44376746,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 44376746,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 44376746,
-          "p95": 44376746,
-          "mean": 44376746,
-          "stddev": 0,
-          "min": 44376746,
-          "max": 44376746,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -7160,41 +5872,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 40639470,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 40639470,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 40639470,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 40639470,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 40639470,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 40639470,
-          "p95": 40639470,
-          "mean": 40639470,
-          "stddev": 0,
-          "min": 40639470,
-          "max": 40639470,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -7237,41 +5935,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 26478024,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 26478024,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 26478024,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 26478024,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 26478024,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 26478024,
-          "p95": 26478024,
-          "mean": 26478024,
-          "stddev": 0,
-          "min": 26478024,
-          "max": 26478024,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -7314,41 +5998,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 26486216,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 26486216,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 26486216,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 26486216,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 26486216,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 26486216,
-          "p95": 26486216,
-          "mean": 26486216,
-          "stddev": 0,
-          "min": 26486216,
-          "max": 26486216,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -7391,41 +6061,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 94736,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 94736,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 94736,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 94736,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 94736,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 94736,
-          "p95": 94736,
-          "mean": 94736,
-          "stddev": 0,
-          "min": 94736,
-          "max": 94736,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -7468,41 +6124,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 5296918,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5296918,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5296918,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5296918,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 5296918,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 5296918,
-          "p95": 5296918,
-          "mean": 5296918,
-          "stddev": 0,
-          "min": 5296918,
-          "max": 5296918,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -7545,41 +6187,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 1222585,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1222585,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1222585,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1222585,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1222585,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 1222585,
-          "p95": 1222585,
-          "mean": 1222585,
-          "stddev": 0,
-          "min": 1222585,
-          "max": 1222585,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -7622,41 +6250,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 5261140,
           "peakTransientBytes": 4800000,
           "transientAllocations": 4
         },
         {
-          "retainedBytes": 5261140,
           "peakTransientBytes": 4800000,
           "transientAllocations": 4
         },
         {
-          "retainedBytes": 5261140,
           "peakTransientBytes": 4800000,
           "transientAllocations": 4
         },
         {
-          "retainedBytes": 5261140,
           "peakTransientBytes": 4800000,
           "transientAllocations": 4
         },
         {
-          "retainedBytes": 5261140,
           "peakTransientBytes": 4800000,
           "transientAllocations": 4
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 5261140,
-          "p95": 5261140,
-          "mean": 5261140,
-          "stddev": 0,
-          "min": 5261140,
-          "max": 5261140,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 4800000,
           "p95": 4800000,
@@ -7699,41 +6313,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 2668105,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2668105,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2668105,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2668105,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 2668105,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 2668105,
-          "p95": 2668105,
-          "mean": 2668105,
-          "stddev": 0,
-          "min": 2668105,
-          "max": 2668105,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -7776,41 +6376,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 446815,
           "peakTransientBytes": 320000,
           "transientAllocations": 2
         },
         {
-          "retainedBytes": 446815,
           "peakTransientBytes": 320000,
           "transientAllocations": 2
         },
         {
-          "retainedBytes": 446815,
           "peakTransientBytes": 320000,
           "transientAllocations": 2
         },
         {
-          "retainedBytes": 446815,
           "peakTransientBytes": 320000,
           "transientAllocations": 2
         },
         {
-          "retainedBytes": 446815,
           "peakTransientBytes": 320000,
           "transientAllocations": 2
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 446815,
-          "p95": 446815,
-          "mean": 446815,
-          "stddev": 0,
-          "min": 446815,
-          "max": 446815,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 320000,
           "p95": 320000,
@@ -7853,41 +6439,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 3956816,
           "peakTransientBytes": 3200000,
           "transientAllocations": 2
         },
         {
-          "retainedBytes": 3956816,
           "peakTransientBytes": 3200000,
           "transientAllocations": 2
         },
         {
-          "retainedBytes": 3956816,
           "peakTransientBytes": 3200000,
           "transientAllocations": 2
         },
         {
-          "retainedBytes": 3956816,
           "peakTransientBytes": 3200000,
           "transientAllocations": 2
         },
         {
-          "retainedBytes": 3956816,
           "peakTransientBytes": 3200000,
           "transientAllocations": 2
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 3956816,
-          "p95": 3956816,
-          "mean": 3956816,
-          "stddev": 0,
-          "min": 3956816,
-          "max": 3956816,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 3200000,
           "p95": 3200000,
@@ -7930,41 +6502,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 1549864,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1549864,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1549864,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1549864,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1549864,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 1549864,
-          "p95": 1549864,
-          "mean": 1549864,
-          "stddev": 0,
-          "min": 1549864,
-          "max": 1549864,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -8007,41 +6565,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 53032,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 53032,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 53032,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 53032,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 53032,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 53032,
-          "p95": 53032,
-          "mean": 53032,
-          "stddev": 0,
-          "min": 53032,
-          "max": 53032,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -8084,41 +6628,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 13005416,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 13005416,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 13005416,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 13005416,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 13005416,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 13005416,
-          "p95": 13005416,
-          "mean": 13005416,
-          "stddev": 0,
-          "min": 13005416,
-          "max": 13005416,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
@@ -8161,41 +6691,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 1302528,
           "peakTransientBytes": 1600000,
           "transientAllocations": 1
         },
         {
-          "retainedBytes": 1302528,
           "peakTransientBytes": 1600000,
           "transientAllocations": 1
         },
         {
-          "retainedBytes": 1302528,
           "peakTransientBytes": 1600000,
           "transientAllocations": 1
         },
         {
-          "retainedBytes": 1302528,
           "peakTransientBytes": 1600000,
           "transientAllocations": 1
         },
         {
-          "retainedBytes": 1302528,
           "peakTransientBytes": 1600000,
           "transientAllocations": 1
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 1302528,
-          "p95": 1302528,
-          "mean": 1302528,
-          "stddev": 0,
-          "min": 1302528,
-          "max": 1302528,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 1600000,
           "p95": 1600000,
@@ -8238,41 +6754,27 @@
       },
       "allocationSamples": [
         {
-          "retainedBytes": 1301032,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1301032,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1301032,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1301032,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         },
         {
-          "retainedBytes": 1301032,
           "peakTransientBytes": 0,
           "transientAllocations": 0
         }
       ],
       "allocationStat": {
-        "retainedBytes": {
-          "median": 1301032,
-          "p95": 1301032,
-          "mean": 1301032,
-          "stddev": 0,
-          "min": 1301032,
-          "max": 1301032,
-          "iters": 5
-        },
         "peakTransientBytes": {
           "median": 0,
           "p95": 0,
