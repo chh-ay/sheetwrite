@@ -9,7 +9,7 @@ A color, a language or a currency inside quotes is plain text. `"[Red]"0` shows 
 
 In a date format, the character behind `_` or `*` no longer decides whether `m` is a month or minutes: `mm_s` shows the month.
 
-A format that is only a condition shows other numbers as an error, as Excel does: `=TEXT(3,"[>5]")` is `#VALUE!`; before, it was `3`. In a cell, such a number fills the cell with `#`. With a character beside the condition, only that is shown: `=TEXT(7,"[$-409][>5]")` is empty.
+A format that is only a condition shows other numbers as an error, as Excel does: `=TEXT(3,"[>5]")` is `#VALUE!`; before, it was `3`. In a cell, such a number fills the cell with `#`. With a character beside the condition, only that is shown: `=TEXT(7,"-[>5]")` is `-`.
 
 Find finds every cell that is filled with `#`, also when the format itself has no `#`.
 
