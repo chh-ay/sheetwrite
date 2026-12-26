@@ -1,6 +1,8 @@
 //! Edits behind the last stored cell. How many cells a sheet stores is nothing that a user sees.
 
-use sheetwrite_document::{EditStatus, ProblemCode};
+use sheetwrite_document::{
+    from_json, Change, DocumentChanges, EditStatus, ProblemCode, SettingsChange, SheetId,
+};
 
 use super::{apply, check, codes, put};
 use crate::store::CellStore;
@@ -311,13 +313,59 @@ fn a_data_source_without_rows_is_a_sheet_without_cells() {
     }
 }
 
+/// All cells of a sheet are 17 billion. Columns B and K are open, and K is stored only on the
+/// larger sheet.
+#[test]
+fn whole_columns_of_a_protected_sheet_are_asked_at_once() {
+    let columns = r#"[
+        {"firstIndex":1,"lastIndex":1,"settings":{"format":{"protection":{"locked":false}}}},
+        {"firstIndex":10,"lastIndex":10,"settings":{"format":{"protection":{"locked":false}}}}
+    ]"#;
+    let link = r#"{"id":"l1","areas":["B30","K700:K800"],"target":{"web":"https://example.com"}}"#;
+    let everything = "Data!A:XFD";
+
+    for size in [SMALL, LARGE] {
+        for (target, is_refused) in [
+            (everything, true),
+            ("Data!C:C", true),
+            ("Data!B:C", true),
+            ("Data!B:B", false),
+            ("Data!K:K", false),
+        ] {
+            let mut store = sheet_of(size);
+            put(&mut store, &[("link", link)]);
+            let sheet_id = SheetId::new("s1").unwrap();
+            let settings = [
+                SettingsChange::Columns(from_json(columns).unwrap()),
+                SettingsChange::Protection(Some(Box::new(from_json("{}").unwrap()))),
+            ];
+            let of_sheet = DocumentChanges {
+                settings: settings.map(|change| (sheet_id.clone(), change)).into(),
+                ..DocumentChanges::default()
+            };
+            store.make_confirmed(&[Change::Document(of_sheet)]).unwrap();
+
+            let edit = format!(r#"[{{"action":"writeCells","target":"{target}","values":3}}]"#);
+            let result = apply(&mut store, &edit).0;
+            let reasons = codes(&result);
+            assert_eq!(
+                result.status == EditStatus::Refused,
+                is_refused,
+                "{size:?} {target}: {reasons:?}"
+            );
+        }
+    }
+}
+
 /// Nothing is written there, but the edit names the cells.
 #[test]
 fn locked_blank_cells_of_whole_lines_refuse_an_edit_behind_the_stored_ones() {
     let locked = r#"{"id":"r","areas":["K5","B30"]}"#;
+    let bold = r#"[{"action":"setCellStyle","target":"Data!A1","style":{"font":{"bold":true}}}]"#;
     for edit in [
         r#"{"action":"copyCells","source":"Data!3:3","target":"Data!5:5","parts":["content"]}"#,
         r#"{"action":"copyCells","source":"Data!A:A","target":"Data!B:B"}"#,
+        r#"{"action":"copyCells","source":"Data!A:A","target":"Data!B:B","parts":["styles"]}"#,
         r#"{"action":"fillCells","source":"Data!4:4","target":"Data!5:5"}"#,
         r#"{"action":"writeCells","target":"Data!5:5","values":3}"#,
         r#"{"action":"enterText","target":"Data!B:B","text":"3"}"#,
@@ -326,6 +374,7 @@ fn locked_blank_cells_of_whole_lines_refuse_an_edit_behind_the_stored_ones() {
     ] {
         for size in [SMALL, LARGE] {
             let mut store = sheet_of(size);
+            apply(&mut store, bold);
             put(&mut store, &[("protectedRange", locked)]);
 
             let result = apply(&mut store, &format!("[{edit}]")).0;

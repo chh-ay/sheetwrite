@@ -6,7 +6,7 @@ use sheetwrite_base::{Area, Axis, CellPos, Col, Row};
 
 use super::{
     allowed, cell_of, check_inside, invalid, new_block, no_memory, not_possible, offset_in, set,
-    size_of, without_unused_lines, Planner,
+    size_of, unused_parts, without_unused_lines, Planner,
 };
 use crate::address::A1Reference;
 use crate::cell_block::{BlockSize, CellBlock, CellOffset};
@@ -18,7 +18,7 @@ use crate::edits::copied_parts::{CopiedContent, CopiedParts, CopiedStyles};
 use crate::edits::edit::{EditAction, FillKind, FillRule};
 use crate::edits::problems::not_loaded_problem;
 use crate::edits::target::{cells_of, sheet_of, Refusal, Target};
-use crate::edits::workbook::{area_of_block, CopiedCells};
+use crate::edits::workbook::{area_of_block, CopiedCells, EditedSheet};
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::Choice;
@@ -169,11 +169,10 @@ impl Planner<'_> {
         let copied = self.copied(EditAction::CopyCells, source, taken)?;
         let pasted_to = pasted_area(address, copied.size)?;
         let room = copied.with_room(sheet.stored);
-        // Formats alone go onto locked cells, too.
         let area = if taken.content.is_some() {
             self.used_part(&sheet, pasted_to, room)
         } else {
-            without_unused_lines(pasted_to, room)
+            self.used_part_for_formats(&sheet, pasted_to, room)
         };
         let target = Target {
             sheet: &sheet,
@@ -192,6 +191,19 @@ impl Planner<'_> {
             self.report_left_out(source, ObjectType::ALL)?;
         }
         Ok(())
+    }
+
+    /// As [`Self::used_part`]. Pasted formats go onto the locked cells of a protected sheet,
+    /// but not onto those of a protected range.
+    fn used_part_for_formats(&mut self, sheet: &EditedSheet, named: Area, room: Area) -> Area {
+        let used = without_unused_lines(named, room);
+        if refused_on_sheet(sheet, SheetAction::FormatCells, self.workbook).is_none() {
+            for unused in unused_parts(sheet, named, used) {
+                self.restylable(&unused);
+            }
+        }
+
+        used
     }
 
     /// Names the kinds of objects on the source that a copy doesn't take along yet.
