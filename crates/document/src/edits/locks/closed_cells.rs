@@ -4,13 +4,14 @@ use std::iter::repeat;
 
 use sheetwrite_base::{Area, Axis, Lines};
 
+use crate::address::A1Reference;
 use crate::block_area::cells_of;
+use crate::change::on_sheet;
 use crate::edits::apply::Permissions;
 use crate::edits::open_cells::open_cells;
 use crate::edits::problems::{
     changed_locks_problem, locked_by_format_problem, refused_by_reason, sheet_problem, RefusedCells,
 };
-use crate::edits::target::Target;
 use crate::edits::workbook::{EditedSheet, LockState, ProtectedWorkbook};
 use crate::formula::{EndFromCell, Formula, ReferenceFromCell};
 use crate::ids::SheetId;
@@ -115,28 +116,32 @@ pub(in crate::edits) fn refused_on_sheet(
     })
 }
 
-/// The cells of the target whose content the caller may not change, by range and reason.
+/// The cells of the areas whose content the caller may not change, by range and reason.
 pub(in crate::edits) fn refused_content(
-    target: &Target<'_>,
+    sheet: &EditedSheet,
+    areas: &[Area],
     workbook: &dyn ProtectedWorkbook,
     asked: &Asked<'_>,
 ) -> Vec<RefusedCells> {
-    let mut refused = refused_by_ranges(target, workbook, asked);
-    refused.extend(locked_on_sheet(target, workbook, asked));
+    let mut refused = refused_by_ranges(sheet, areas, workbook, asked);
+    refused.extend(locked_on_sheet(sheet, areas, workbook, asked));
     refused
 }
 
-/// The cells of the target that a protected sheet locks.
+/// The cells of the areas that a protected sheet locks.
 pub(in crate::edits) fn locked_on_sheet(
-    target: &Target<'_>,
+    sheet: &EditedSheet,
+    areas: &[Area],
     workbook: &dyn ProtectedWorkbook,
     asked: &Asked<'_>,
 ) -> Option<RefusedCells> {
-    let sheet_id = &target.sheet.sheet_id;
+    let sheet_id = &sheet.sheet_id;
     workbook.sheet_protection(sheet_id)?;
-    let locked = workbook.locked_by_format(&target.sheet_area(target.area));
-    let areas = asked.closed_since(&Closer::ProtectedSheet, sheet_id, locked);
-    locked_by_format_problem(target.sheet, areas)
+    let locked = areas
+        .iter()
+        .flat_map(|&area| workbook.locked_by_format(&on_sheet(sheet_id, area)));
+    let since = asked.closed_since(&Closer::ProtectedSheet, sheet_id, locked.collect());
+    locked_by_format_problem(sheet, since)
 }
 
 /// What somebody wants for the format of cells.
@@ -148,67 +153,76 @@ pub(in crate::edits) enum FormatWish<'s> {
     KeepsLocks,
 }
 
-/// The cells of the target whose format the caller may not change. As in Excel, a
+/// The cells of the areas whose format the caller may not change. As in Excel, a
 /// protected sheet lets nobody change what locks a cell, and lets anybody clear the format
 /// of cells that aren't locked. They are locked then.
 pub(in crate::edits) fn refused_formats(
-    target: &Target<'_>,
+    sheet: &EditedSheet,
+    areas: &[Area],
     workbook: &dyn ProtectedWorkbook,
     asked: &Asked<'_>,
     wish: FormatWish<'_>,
 ) -> Vec<RefusedCells> {
-    let mut refused = refused_by_ranges(target, workbook, asked);
+    let mut refused = refused_by_ranges(sheet, areas, workbook, asked);
     if matches!(wish, FormatWish::Clear) {
-        refused.extend(locked_on_sheet(target, workbook, asked));
+        refused.extend(locked_on_sheet(sheet, areas, workbook, asked));
         return refused;
     }
 
-    let answer = refused_on_sheet(target.sheet, SheetAction::FormatCells, workbook, asked);
-    if let Some(on_sheet) = answer {
-        refused.push(RefusedCells {
-            problem: on_sheet.problem.at(target.reference(target.area)),
-            areas: vec![target.area],
-            ..on_sheet
+    let forbidden = refused_on_sheet(sheet, SheetAction::FormatCells, workbook, asked);
+    if let Some(on_sheet) = forbidden {
+        let of_each = areas.iter().map(|&area| RefusedCells {
+            problem: on_sheet
+                .problem
+                .clone()
+                .at(A1Reference::new(Some(&sheet.name), area)),
+            areas: vec![area],
+            closer: on_sheet.closer.clone(),
         });
+        refused.extend(of_each);
         return refused;
     }
 
     if let FormatWish::Change(style) = wish {
-        refused.extend(changed_locks(target, workbook, style));
+        refused.extend(changed_locks(sheet, areas, workbook, style));
     }
     refused
 }
 
 /// The cells of a protected sheet that the style would lock or unlock.
 fn changed_locks(
-    target: &Target<'_>,
+    sheet: &EditedSheet,
+    areas: &[Area],
     workbook: &dyn ProtectedWorkbook,
     style: &Style,
 ) -> Option<RefusedCells> {
-    workbook.sheet_protection(&target.sheet.sheet_id)?;
-    let locked = || workbook.locked_by_format(&target.sheet_area(target.area));
-    let areas = match (style.protection.formula_hidden, style.protection.locked) {
-        (Some(_), _) => vec![target.area],
-        (None, Some(false)) => locked(),
-        (None, Some(true)) => open_cells(target.area, &locked()),
-        (None, None) => Vec::new(),
-    };
-    changed_locks_problem(target.sheet, areas)
+    workbook.sheet_protection(&sheet.sheet_id)?;
+    let locked_in = |area| workbook.locked_by_format(&on_sheet(&sheet.sheet_id, area));
+    let changed = areas.iter().flat_map(|&area| {
+        match (style.protection.formula_hidden, style.protection.locked) {
+            (Some(_), _) => vec![area],
+            (None, Some(false)) => locked_in(area),
+            (None, Some(true)) => open_cells(area, &locked_in(area)),
+            (None, None) => Vec::new(),
+        }
+    });
+    changed_locks_problem(sheet, changed.collect())
 }
 
 fn refused_by_ranges(
-    target: &Target<'_>,
+    sheet: &EditedSheet,
+    areas: &[Area],
     workbook: &dyn ProtectedWorkbook,
     asked: &Asked<'_>,
 ) -> Vec<RefusedCells> {
     let formulas = workbook.formula_references();
-    let sheet_id = &target.sheet.sheet_id;
+    let sheet_id = &sheet.sheet_id;
 
-    closed_ranges(workbook, asked, sheet_id, &[target.area])
+    closed_ranges(workbook, asked, sheet_id, areas)
         .iter()
         .flat_map(|range| {
-            let closed = closed_cells(workbook, sheet_id, range, target.area, asked);
-            refused_by_reason(range, target.sheet, &closed, formulas)
+            let closed = closed_cells(workbook, sheet_id, range, areas, asked);
+            refused_by_reason(range, sheet, &closed, formulas)
         })
         .collect()
 }
@@ -232,21 +246,22 @@ pub(in crate::edits) fn closed_ranges(
     ranges
 }
 
-/// The cells of the area that the range closes, as they are now.
+/// The cells of the areas that the range closes, as they are now. Ask once for all areas:
+/// what the lock reads is looked up once for each call.
 pub(in crate::edits) fn closed_cells(
     workbook: &dyn ProtectedWorkbook,
     sheet_id: &SheetId,
     range: &ProtectedRange,
-    area: Area,
+    areas: &[Area],
     asked: &Asked<'_>,
 ) -> Vec<ClosedCells> {
     let closer = Closer::Range(range.id.clone());
-    let closed = closed_cells_now(workbook, sheet_id, range, area).into_iter();
+    let closed = closed_cells_now(workbook, sheet_id, range, areas).into_iter();
     let since = closed.flat_map(|ClosedCells { area, reason }| {
-        let areas = asked
+        let left = asked
             .closed_since(&closer, sheet_id, vec![area])
             .into_iter();
-        areas.map(move |area| ClosedCells { area, reason })
+        left.map(move |area| ClosedCells { area, reason })
     });
     since.collect()
 }
@@ -255,10 +270,12 @@ fn closed_cells_now(
     workbook: &dyn ProtectedWorkbook,
     sheet_id: &SheetId,
     range: &ProtectedRange,
-    area: Area,
+    areas: &[Area],
 ) -> Vec<ClosedCells> {
-    let own = range.areas.as_slice().iter();
-    let places = own.filter_map(|cells| cells.intersection(area));
+    let places = areas.iter().flat_map(|&area| {
+        let own = range.areas.as_slice().iter();
+        own.filter_map(move |cells| cells.intersection(area))
+    });
     let LockOfEachCell { lock, references } = match lock_of_each_cell(workbook, range) {
         Err(reason) => {
             let closed = places.map(|place| ClosedCells {

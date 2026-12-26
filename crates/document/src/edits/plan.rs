@@ -418,13 +418,13 @@ impl Planner<'_> {
     ) -> Result<bool, Refusal> {
         let sheet = sheet_of(self.workbook, address)?;
         let mut is_all_there = true;
+        let wish = change.map_or(FormatWish::Clear, FormatWish::Change);
 
         for &area in address.areas() {
             let used = without_unused_lines(area, sheet.stored);
             for unused in unused_parts(&sheet, area, used) {
                 let asked = &Asked::for_edit(&self.options.permissions);
-                let (_, problems) =
-                    RestylableCells::ask(&unused, self.workbook, asked, change.is_none());
+                let (_, problems) = RestylableCells::ask(&unused, self.workbook, asked, wish);
                 self.refuse(problems);
             }
             let target = Target {
