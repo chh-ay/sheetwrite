@@ -64,10 +64,28 @@ fn edits_of_objects_are_undone_and_redone() {
             r#"{"id":"o","area":"B2:C3"}"#,
             edit_of("removeObject", "merge", r#""id":"o""#),
         ),
+        // `moved-merge-parts`: a row that lands inside takes the merge apart in Excel.
+        (
+            "merge",
+            r#"{"id":"o","area":"B2:C3"}"#,
+            r#"{"action":"moveCells","source":"Data!6:6","startCell":"Data!A3","destinationMode":"insert"}"#
+                .to_owned(),
+        ),
+        (
+            "protectedRange",
+            r#"{"id":"o","areas":["B2"]}"#,
+            edit_of("removeObject", "protectedRange", r#""id":"o""#),
+        ),
+        (
+            "protectedRange",
+            r#"{"id":"o","areas":["B2"]}"#,
+            edit_of("setObject", "protectedRange", r#""object":{"areas":["C3"]}"#),
+        ),
     ] {
         let mut workbook = with(object_type, object);
         let before = objects(&workbook, object_type);
-        make(&mut workbook, &edit);
+        let made = make(&mut workbook, &edit);
+        assert!(!made.changed_objects.is_empty(), "{edit}");
         let after = objects(&workbook, object_type);
         assert_ne!(after, before, "{edit}");
 

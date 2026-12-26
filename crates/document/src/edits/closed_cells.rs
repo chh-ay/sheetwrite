@@ -18,6 +18,7 @@ use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
 use crate::sheet_protection::SheetAction;
+use crate::short_text::KeptText;
 
 /// Cells that lie together and are closed for the same reason.
 pub(super) struct ClosedCells {
@@ -139,20 +140,22 @@ pub(super) fn closed_ranges(
     ranges
 }
 
-/// A range without a permission is closed to everyone.
+/// Whether its cells are closed to the caller: to everyone without a permission.
 fn is_closed(
     range: &ProtectedRange,
     workbook: &dyn ProtectedWorkbook,
     given: &Permissions,
 ) -> bool {
-    range
-        .permission
-        .as_ref()
-        .is_none_or(|needed| !workbook.permissions().contains(needed) && !given.contains(needed))
+    let permission = range.permission.as_ref();
+    permission.is_none_or(|needed| is_missing(needed, workbook, given))
 }
 
-/// Why the caller may not change or remove this object: a protected range needs the same
-/// permission as its cells. `None` for any other object.
+fn is_missing(needed: &KeptText, workbook: &dyn ProtectedWorkbook, given: &Permissions) -> bool {
+    !workbook.permissions().contains(needed) && !given.contains(needed)
+}
+
+/// Why the caller may not change or remove this object: a protected range with a permission
+/// needs it. Without one, everyone may. `None` for any other object.
 pub(super) fn closed_range_problem(
     object: &DocumentObject,
     workbook: &dyn ProtectedWorkbook,
@@ -162,7 +165,9 @@ pub(super) fn closed_range_problem(
         return None;
     };
 
-    is_closed(range, workbook, given).then(|| {
+    let permission = range.permission.as_ref();
+    let is_refused = permission.is_some_and(|needed| is_missing(needed, workbook, given));
+    is_refused.then(|| {
         let message = "The protected range can only be changed with its permission.";
         Problem::new(ProblemCode::Protected, message)
             .with_hint("Add the range's permission to those of the workbook.")

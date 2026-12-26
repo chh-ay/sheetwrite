@@ -161,8 +161,8 @@ fn closed_problem(
             .with_hint(match permission {
                 Some(_) => format!("Write outside {reference}{or_permission}."),
                 None => format!(
-                "Write outside {reference}. The range has no permission, so nobody can change it."
-            ),
+                    "Write outside {reference}, or remove the range first. Everyone can, because it has no permission."
+                ),
             }),
         ClosedBy::Lock(LockState::Open | LockState::Locked) => locked("is true"),
         ClosedBy::Lock(LockState::Text) => locked("gives a text and not TRUE or FALSE"),

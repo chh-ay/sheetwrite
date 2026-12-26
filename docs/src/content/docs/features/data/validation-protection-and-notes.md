@@ -114,6 +114,8 @@ This goes beyond Excel: a dropdown list keeps working after a paste, and the use
 
 A `ProtectedRange` is saved with the workbook and enforced in the browser. Local edits to it are refused by default; your own `ProtectionResolver` can allow them. Atomic mode rejects the whole transaction. Partial mode applies the allowed operations and reports the rest.
 
+Without a permission (`permissionKey`), everybody can change or remove the range; its cells stay closed until then. If an app wants a range that nobody can just remove, it gives the range a permission.
+
 Protected ranges, links and notes always follow their cells, also when only a part of the cells moves. That is why a `ProtectedRange` and a `CellHyperlink` have a list of `ranges`: a cut that takes three cells out of the middle leaves one protected range with several areas, not several copies.
 
 ## Many rules at once

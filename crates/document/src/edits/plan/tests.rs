@@ -314,7 +314,7 @@ fn a_range_without_a_permission_is_closed_to_everyone() {
     assert_eq!(result.status, EditStatus::Refused);
     assert_eq!(
         result.problems[0].hint,
-        "Write outside Data!A1. The range has no permission, so nobody can change it."
+        "Write outside Data!A1, or remove the range first. Everyone can, because it has no permission."
     );
 }
 

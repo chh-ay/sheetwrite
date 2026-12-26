@@ -9,4 +9,6 @@ Conditional formats compare texts as Excel does:
 - **"Duplicate values"** counts as `COUNTIF` does: the number 5 and the text "5" are duplicates, and so are `ß` and `ss`.
 - One format that can't be applied, such as one that compares with a text of 9,000 characters, no longer keeps the sheet from being drawn. It is left out with a warning in the console.
 
+In an edit of `Workbook`, everyone can change or remove a protected range without a permission; its cells stay closed until then. The guide on validation and protection says so, too.
+
 `CellStore` no longer has `setConditionalRules`, `openMerges` and `openNotes`, and `mergesOnTables` is gone. The engine's `Workbook` adds, changes and removes notes, links, merged cells, rules and conditional formats as edits. The grid doesn't use these edits yet.

@@ -676,6 +676,47 @@ fn insert_row_with(workbook: &mut Workbook, options: &EditOptions) {
     assert_eq!(result.status, EditStatus::Changed, "{result:?}");
 }
 
+/// Its cells are closed in any case. The permission from before the edit counts.
+#[test]
+fn a_protected_range_is_changed_by_everyone_unless_it_has_a_permission() {
+    const REMOVED: &str =
+        r#"{"action":"removeObject","sheetName":"Data","type":"protectedRange","id":"r"}"#;
+    const RENAMED: &str = r#"{"action":"setObject","sheetName":"Data","type":"protectedRange","id":"r","object":{"label":"Totals"}}"#;
+    const OPENED: &str = r#"{"action":"setObject","sheetName":"Data","type":"protectedRange","id":"r","object":{"permission":null}}"#;
+    let open = r#"{"id":"r","areas":["A1"]}"#;
+    let open_with_lock = r#"{"id":"r","areas":["A1"],"lockedWhen":"=TRUE"}"#;
+    let of_finance = r#"{"id":"r","areas":["A1"],"permission":"finance"}"#;
+
+    for (range, edit, given, status) in [
+        (open, REMOVED, "[]", EditStatus::Changed),
+        (open, RENAMED, "[]", EditStatus::Changed),
+        (open_with_lock, REMOVED, "[]", EditStatus::Changed),
+        (of_finance, REMOVED, "[]", EditStatus::Refused),
+        (of_finance, RENAMED, "[]", EditStatus::Refused),
+        (of_finance, OPENED, "[]", EditStatus::Refused),
+        (of_finance, REMOVED, r#"["finance"]"#, EditStatus::Changed),
+        (of_finance, RENAMED, r#"["finance"]"#, EditStatus::Changed),
+    ] {
+        let mut workbook = empty();
+        protect(&mut workbook, range);
+        let write = r#"[{"action":"writeCells","target":"Data!A1","values":1}]"#;
+        let written = workbook.edit(edits_from_json(write).unwrap(), &EditOptions::default());
+        assert_eq!(written.status, EditStatus::Refused, "{range}");
+
+        let options = EditOptions {
+            permissions: sheetwrite_document::from_json(given).unwrap(),
+            ..EditOptions::default()
+        };
+        let edits = edits_from_json(&format!("[{edit}]")).unwrap();
+        let result = workbook.edit(edits, &options);
+
+        assert_eq!(
+            result.status, status,
+            "{edit} on {range} with {given}: {result:?}"
+        );
+    }
+}
+
 /// The user can't undo such an edit, but the own steps have to follow it.
 #[test]
 fn an_edit_with_a_permission_moves_the_steps_before_it() {

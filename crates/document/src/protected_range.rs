@@ -13,6 +13,8 @@ record! {
         id: ObjectId = "id",
         areas: Areas = "areas",
         label: Option<KeptText> = "label",
+        /// Without one, everyone may change or remove the range, and its cells stay closed
+        /// until then: it guards against mistakes, not against people.
         permission: Option<KeptText> = "permission",
         /// Closes only the cells for which it is true. It is written for the first
         /// cell of the first area, and says which rows or columns are done.
