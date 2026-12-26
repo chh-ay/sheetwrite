@@ -201,18 +201,14 @@ fn stops_of_cells(
     };
 
     let sheet = sheet_with_id(cells.sheet_id(), workbook)?;
-    let refused = cells.written_areas().into_iter().flat_map(|area| {
-        let target = Target {
-            sheet: &sheet,
-            area,
-        };
-        if is_format {
-            return refused_formats(&target, workbook, asked, false);
-        }
-        let mut refused = refused_pivots(&target, workbook, asked);
-        refused.extend(refused_content(&target, workbook, asked));
+    let areas = cells.written_areas();
+    let refused = if is_format {
+        refused_formats(&sheet, &areas, workbook, asked, false)
+    } else {
+        let mut refused = refused_pivots(&sheet, &areas, workbook, asked);
+        refused.extend(refused_content(&sheet, &areas, workbook, asked));
         refused
-    });
+    };
     Ok(stops_on(cells.sheet_id(), refused))
 }
 

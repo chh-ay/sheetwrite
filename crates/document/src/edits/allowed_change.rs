@@ -73,7 +73,12 @@ impl JudgedCells {
         workbook: &dyn ProtectedWorkbook,
         asked: &Asked<'_>,
     ) -> WithReasons<Self> {
-        let (closed, problems) = areas_and_problems(refused_content(target, workbook, asked));
+        let (closed, problems) = areas_and_problems(refused_content(
+            target.sheet,
+            &[target.area],
+            workbook,
+            asked,
+        ));
         let cells = target.sheet_area(target.area);
         (Self { cells, closed }, problems)
     }
@@ -135,7 +140,7 @@ impl RestylableCells {
         asked: &Asked<'_>,
         is_clear: bool,
     ) -> WithReasons<Vec<Self>> {
-        let refused = refused_formats(target, workbook, asked, is_clear);
+        let refused = refused_formats(target.sheet, &[target.area], workbook, asked, is_clear);
         let (closed, problems) = areas_and_problems(refused);
         let open = open_cells(target.area, &closed).into_iter();
         let cells = open.map(|area| Self(target.sheet_area(area)));
