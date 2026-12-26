@@ -1,3 +1,4 @@
+use super::super::argument::can_be_reference;
 use super::super::array::{ast_produces_array, Shapes};
 use super::super::functions::{numeric_entries, require_arity, FuncAccumulator};
 use super::super::lift::LiftedArgs;
@@ -229,7 +230,7 @@ impl Evaluation<'_, '_> {
 
     fn matrix(&mut self, ast: &Ast) -> Result<EvalMatrix, FormulaError> {
         let shapes = self.pass.shapes(self.store.name_scope(self.sheet));
-        if may_be_reference_list(ast, shapes) {
+        if may_be_reference_list(ast, shapes) && can_be_reference(ast, shapes.names()) {
             return Err(FormulaError::Value);
         }
 

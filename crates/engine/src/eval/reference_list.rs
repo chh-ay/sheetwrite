@@ -140,18 +140,25 @@ fn listing_arguments(func: Func, arguments: &[Ast]) -> Option<(Option<&Ast>, &[A
 
 /// Whether a call of `func` works out one reference for each entry of an array.
 pub(super) fn lists_references(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
-    let Some((source, positions)) = listing_arguments(func, arguments) else {
-        return false;
-    };
-    let gives_list = source.is_some_and(|start| may_be_reference_list(start, shapes))
-        || positions
-            .iter()
-            .any(|position| ast_produces_array(position, shapes));
-
-    gives_list && source.is_none_or(|start| can_be_reference(start, shapes.names()))
+    has_several_positions(func, arguments, shapes)
+        && listing_arguments(func, arguments)
+            .and_then(|(source, _)| source)
+            .is_none_or(|start| can_be_reference(start, shapes.names()))
 }
 
-/// Whether `ast` may stand for a list of references. `false` is certain.
+/// Whether a call of `func` gives something for each entry of an array: references,
+/// or the parts of an array, `TAKE({4,7;6,9},{1;2})`.
+fn has_several_positions(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
+    listing_arguments(func, arguments).is_some_and(|(source, positions)| {
+        source.is_some_and(|start| may_be_reference_list(start, shapes))
+            || positions
+                .iter()
+                .any(|position| ast_produces_array(position, shapes))
+    })
+}
+
+/// Whether `ast` may stand for a list of references, or of the parts of an array,
+/// which a function that takes references refuses one by one. `false` is certain.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node is one reference, or gives values"
@@ -175,7 +182,7 @@ pub(super) fn may_be_reference_list(ast: &Ast, shapes: Shapes<'_>) -> bool {
         Ast::Func(Func::Let | Func::If | Func::Ifs | Func::Switch | Func::Choose, arguments, _) => {
             any(arguments)
         }
-        Ast::Func(func, arguments, _) => lists_references(*func, arguments, shapes),
+        Ast::Func(func, arguments, _) => has_several_positions(*func, arguments, shapes),
         _ => false,
     }
 }

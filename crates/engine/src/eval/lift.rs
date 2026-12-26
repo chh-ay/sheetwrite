@@ -144,9 +144,11 @@ impl LiftedArgs {
     }
 
     /// The same arguments, where a range at `index`, which is below
-    /// [`FIRST_REPEATED`], gives one result for each cell.
+    /// [`FIRST_REPEATED`], gives one result for each cell, and a list of references
+    /// there is only its values.
     pub(super) const fn lifting_ranges_at(self, index: usize) -> Self {
         Self {
+            references: self.references & !(1 << index),
             refused_ranges: self.refused_ranges & !(1 << index),
             ..self
         }
@@ -611,11 +613,16 @@ impl CellStore {
             Argument::Reference(Reference::Range(range)) => {
                 Some(LiftedOperand::listing(ReferenceList::one(range)))
             }
+            // No part of an array is a reference.
+            Argument::Array(parts) => {
+                let refused = vec![Value::Error(FormulaError::Value); parts.cell_count()];
+                let values = EvalMatrix::new(parts.rows, parts.columns, refused);
+                Some(LiftedOperand::of(Operand::Array(values)))
+            }
             Argument::Value(error @ Value::Error(_)) => {
                 Some(LiftedOperand::of(Operand::Scalar(error)))
             }
             Argument::Reference(Reference::Union(_))
-            | Argument::Array(_)
             | Argument::Value(Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank) => {
                 None
             }

@@ -7,7 +7,7 @@ pub(super) fn reduce_produces_array<'a>(arguments: &'a [Ast], shapes: Shapes<'a>
     if shapes.nesting >= CALL_DEPTH_LIMIT {
         return false;
     }
-    let [initial, _, function] = arguments else {
+    let [initial, source, function] = arguments else {
         return false;
     };
     let Some((callee, created)) = shapes.callee(function) else {
@@ -21,7 +21,13 @@ pub(super) fn reduce_produces_array<'a>(arguments: &'a [Ast], shapes: Shapes<'a>
     } else {
         shapes.argument_kind(initial)
     };
-    body_produces_array(callee, created, &[accumulator, Kind::Scalar], shapes)
+    // Each entry of a list of references can be a range.
+    let element = if may_be_reference_list(source, shapes) {
+        Kind::Array
+    } else {
+        Kind::Scalar
+    };
+    body_produces_array(callee, created, &[accumulator, element], shapes)
 }
 
 /// The accumulator's size can change from one element to the next, as in Excel.
