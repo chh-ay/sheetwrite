@@ -23,7 +23,7 @@ import type { MergeRange, Range } from "../src/types/coordinates.js";
 import type { DataValidationCondition, DocumentOp, Sheet } from "../src/types/document.js";
 
 const FIRST_SEED = Number(process.env.SEED ?? 1);
-const STORIES = Number(process.env.STORIES ?? 150);
+const STORIES = Number(process.env.STORIES ?? 600);
 const STEPS = 7;
 const ROWS = 12;
 const COLUMNS = 8;
@@ -836,7 +836,7 @@ test("edits end as today's patches do", () => {
   }
   expect(different).toEqual([]);
   // A single story, run again for a failure, doesn't reach every kind.
-  if (STORIES < 100) return;
+  if (STORIES < 600) return;
   const others = ["undo", "redo", "states with rules", "states with formats"];
   for (const kind of [...Object.keys(KINDS), ...others]) {
     expect(tally.get(kind) ?? 0, kind).toBeGreaterThan(0);

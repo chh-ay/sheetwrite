@@ -107,7 +107,7 @@ export type SlopObjectType =
   | "validationRule";
 
 /** An object as the engine writes it. */
-export interface SlopHeldObject {
+interface SlopHeldObject {
   readonly id: string;
   readonly cell?: string;
   readonly area?: string;
