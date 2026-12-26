@@ -19,6 +19,7 @@ mod spill_pass;
 mod waits;
 
 pub(super) use run_spill::SpillResult;
+pub(super) use spill_loops::{OpenLoop, SpilledValues};
 pub(super) use spill_order::{spill_cells, PendingAnchor};
 pub(crate) use spill_pass::SpillPass;
 
@@ -41,8 +42,6 @@ impl CellStore {
         }
 
         let seeds = edited;
-
-        let _iteration_pass = IterationPassGuard::begin(self.circular.is_iterating());
 
         let mut memo = self.formula_results.take().unwrap_or_default();
         if !self.circular.formulas().is_empty() {
@@ -86,10 +85,10 @@ impl CellStore {
         }
 
         memo.spill_pass().seeded_sheets.extend(seeds);
-        // Without a new reference, a loop can only close through a changed cell.
-        let has_new_reads = self.has_edited_formula(seeds) || self.formula_slots.has_volatile();
-        if has_new_reads {
-            self.select_readers(0, affected.len(), &mut affected);
+        if let Some(index) = self.graph.index() {
+            let (sheets, slots) = (&self.sheets, &self.formula_slots);
+            let readers = readers_that_may_lead_back(sheets, slots, index, &affected);
+            affected.extend(readers.ids());
         }
         self.run_spills(&mut affected, &mut memo);
         let settled = memo.end_spills();
@@ -405,9 +404,14 @@ impl CellStore {
         if results.is_settled(id) || (results.has_pulled() && results.has(id)) {
             return;
         }
-        self.start_formula(id, results);
+        if self.circular.is_iterating() {
+            self.run_on_stack(id, affected, results);
+            return;
+        }
+        results.visiting.insert(id);
         let result = self.run_formula(id, affected, results);
-        self.finish_formula(id, result, affected, results);
+        results.visiting.remove(id);
+        self.settle_result(id, result, results);
         self.flush_pulled(results);
     }
 

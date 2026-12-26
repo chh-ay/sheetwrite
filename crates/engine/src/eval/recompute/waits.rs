@@ -114,7 +114,7 @@ pub(crate) struct Waits {
     /// Formulas in a loop, whose result stays until their group starts again.
     fixed: FormulaBits,
     /// The group whose loop is being swept. Its sweeps end by the limit of iterations.
-    pub(super) swept: Option<usize>,
+    pub(in crate::eval) swept: Option<usize>,
 
     /// All cells that a spill in a group wanted.
     wanted: FormulaMap<Option<CellRange>>,
@@ -316,6 +316,13 @@ impl Waits {
     /// Has the formula `id` keep its result.
     pub(super) fn fix(&mut self, id: FormulaId) {
         self.fixed.insert(id);
+    }
+
+    /// Makes one group of `formulas`, whose loop is swept from now on. Returns the group
+    /// that was swept before.
+    pub(in crate::eval) fn sweep_group_of(&mut self, formulas: &[FormulaId]) -> Option<usize> {
+        let (group, _) = self.join(formulas);
+        self.swept.replace(group)
     }
 
     /// Records that a loop has ended with the values that it shows.

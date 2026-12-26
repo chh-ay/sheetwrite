@@ -43,6 +43,11 @@ pub(super) fn branches_are_lifted(func: Func, arguments: &[Ast], shapes: Shapes<
     Branching::of(func).is_some_and(|kind| kind.lifts(arguments, shapes))
 }
 
+/// Whether a call of `func` can leave arguments after the first one unread.
+pub(super) fn chooses_arguments(func: Func) -> bool {
+    Branching::of(func).is_some()
+}
+
 pub(super) fn returnable_arguments(func: Func, arguments: &[Ast]) -> impl Iterator<Item = &Ast> {
     let kind = Branching::of(func);
     arguments

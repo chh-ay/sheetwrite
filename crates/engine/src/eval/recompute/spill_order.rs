@@ -71,7 +71,7 @@ impl CellStore {
                 break;
             };
             if !results.has(id) {
-                self.run_spill(id, affected, results);
+                self.run_on_stack(id, affected, results);
             }
         }
         results.spill_pass().is_done = true;
@@ -154,26 +154,19 @@ impl CellStore {
     }
 
     /// Adds what reads the formulas in `affected` from place `first` on, directly or
-    /// through others. Before place `selected`, only the readers of cells that a
-    /// spill fills are missing.
-    pub(super) fn select_readers(&self, first: usize, selected: usize, affected: &mut FormulaWork) {
+    /// through others.
+    pub(super) fn select_readers(&self, first: usize, affected: &mut FormulaWork) {
         let Some(index) = self.graph.index() else {
             return;
         };
         let mut place = first;
         while let Some(id) = affected.id_at(place) {
-            let mut cells = Vec::new();
-            if place >= selected {
-                cells.extend(self.formula_slots.location(id));
-            }
             place += 1;
+            let mut cells: Vec<_> = self.formula_slots.location(id).into_iter().collect();
             let held = self
                 .held_cells(id)
                 .filter(|area| (area.row_start, area.col_start) != (area.row_end, area.col_end));
             cells.append(&mut cells_in(held.as_slice()));
-            if cells.is_empty() {
-                continue;
-            }
             let keys: Vec<_> = cells.into_iter().map(|cell| (cell, 0)).collect();
             visit_direct_readers(index, &keys, &mut |reader, _| {
                 affected.insert(reader);

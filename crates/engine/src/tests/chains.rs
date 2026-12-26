@@ -745,6 +745,148 @@ fn a_second_reader_gets_nothing_kept_from_before_a_spill() {
     }
 }
 
+/// Changing C1 has A1 read another cell than before, although no formula changes. The
+/// array of A1 stays the same, so nothing tells B1 that a loop closes.
+#[test]
+fn a_value_that_switches_a_branch_can_close_a_loop() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(5, 4);
+    store.set_number(sheet, 0, 2, 0.0, 0);
+    let formulas = [
+        (0, 0, "=SEQUENCE(2,1,IF(C1,B1,7),0)"),
+        (0, 1, "=A2"),
+        (0, 3, "=B1+1"),
+    ];
+    enter(&mut store, sheet, &formulas);
+    for (chosen, expected, loops) in [
+        (0.0, ["7", "7", "8"], vec![]),
+        (1.0, ["0", "0", "1"], vec![2, sheet, 0, 0, sheet, 0, 1]),
+        (0.0, ["7", "7", "8"], vec![]),
+    ] {
+        store.set_number(sheet, 0, 2, chosen, 0);
+        store.commit_sources();
+        let values = [0, 1, 3].map(|column| shown(&store, sheet, 0, column));
+        assert_eq!(values, expected, "C1 {chosen}");
+        assert_eq!(store.circular_references(), loops, "C1 {chosen}");
+    }
+}
+
+/// Excel 16 shows 7 in all of them: a branch that isn't taken reads nothing.
+#[test]
+fn a_spill_reference_counts_only_in_the_branch_that_is_taken() {
+    for formula in [
+        "=IF(C1,SUM(A1#),7)",
+        "=IF(C1,A1#,7)",
+        "=IFERROR(7,A1#)",
+        "=CHOOSE(2,A1#,7)",
+        "=IFS(TRUE,7,C1,A1#)",
+        "=SWITCH(1,1,7,A1#)",
+        "=LET(x,7,IF(C1,SUM(A1#),x))",
+    ] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(5, 4);
+        enter(&mut store, sheet, &[(0, 0, "=A1+1"), (0, 1, formula)]);
+        assert_eq!(shown(&store, sheet, 0, 1), "7", "{formula}");
+        store.set_number(sheet, 0, 2, 1.0, 0);
+        store.commit_sources();
+    }
+}
+
+fn iterating(rows: usize, rounds: u32) -> (CellStore, u32) {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(8, rows);
+    assert!(store.set_iterative_calculation(true, rounds, 0.0));
+    (store, sheet)
+}
+
+/// A1 reads B1 only from the second round on, and B1 leads back to it. Excel 16 shows
+/// 4 and 5, whichever was typed first.
+#[test]
+fn a_loop_that_iterates_takes_in_what_it_reaches_later() {
+    let formulas = [
+        (0, 0, "=IF(C1,IF(A1=0,1,B1),0)"),
+        (0, 1, "=A1+1"),
+        (0, 3, "=B1*10"),
+    ];
+    for typed in orders(&formulas) {
+        for count in [1, 3] {
+            let (mut store, sheet) = iterating(4, 4);
+            for cells in typed.chunks(count) {
+                enter(&mut store, sheet, cells);
+            }
+            store.set_number(sheet, 0, 2, 1.0, 0);
+            store.commit_sources();
+            let values = [0, 1, 3].map(|column| shown(&store, sheet, 0, column));
+            assert_eq!(values, ["4", "5", "50"], "{typed:?}, {count}");
+        }
+    }
+}
+
+/// D1 has no result yet when the third round first reads it. The round goes on after it
+/// and is not made twice, so the counter shows the number of rounds.
+#[test]
+fn a_formula_beside_a_loop_costs_it_no_round() {
+    let (mut store, sheet) = iterating(4, 5);
+    store.set_number(sheet, 0, 2, 0.0, 0);
+    let formulas = [
+        (0, 0, "=IF(C1,IF(A1<2,A1+1,A1+1+D1),0)"),
+        (0, 3, "=IF(C1,E1,7)"),
+        (0, 4, "=C1*0"),
+    ];
+    enter(&mut store, sheet, &formulas);
+    store.set_number(sheet, 0, 2, 1.0, 0);
+    store.commit_sources();
+    let values = [0, 3, 4].map(|column| shown(&store, sheet, 0, column));
+    assert_eq!(values, ["5", "0", "0"]);
+}
+
+/// In the second round, each loop reads the one below it for the first time.
+#[test]
+fn a_chain_of_loops_that_iterate_needs_no_native_stack() {
+    const ROWS: usize = 5_000;
+    for (links_back, expected) in [(true, "1"), (false, "0")] {
+        let (mut store, sheet) = iterating(ROWS + 2, 2);
+        store.set_number(sheet, 0, 1, 0.0, 0);
+        for row in 1..=ROWS {
+            let above = if row == 1 || !links_back {
+                "$B$1".to_owned()
+            } else {
+                format!("A{}", row - 1)
+            };
+            let formula = format!("=IF({above},IF(A{row}=0,1,A{}),0)", row + 1);
+            store.set_formula(sheet, row - 1, 0, &formula, 0);
+        }
+        store.commit_sources();
+        store.set_number(sheet, 0, 1, 1.0, 0);
+        store.commit_sources();
+        let values = [0, 1, ROWS - 2, ROWS - 1].map(|row| shown(&store, sheet, row, 0));
+        assert_eq!(values, [expected, expected, expected, "0"], "{links_back}");
+    }
+}
+
+/// Both formulas of the loop end at 2, also when only the calculation finds it.
+#[test]
+fn a_loop_through_a_spill_iterates_however_it_is_found() {
+    for back in ["=A1/2+1", "=INDIRECT(\"A1\")/2+1", "=OFFSET(A2,-1,0)/2+1"] {
+        let formulas = [(0, 0, "=SEQUENCE(2,1,B1/2+1,1)"), (0, 1, back)];
+        for typed in orders(&formulas) {
+            for count in [1, 2] {
+                let (mut store, sheet) = iterating(4, 100);
+                for cells in typed.chunks(count) {
+                    enter(&mut store, sheet, cells);
+                }
+                let values = [(0, 0), (1, 0), (0, 1)].map(|(row, column)| {
+                    let value = shown(&store, sheet, row, column);
+                    value
+                        .parse::<f64>()
+                        .map_or(-1.0, |number| (number * 1e6).round() / 1e6)
+                });
+                assert_eq!(values, [2.0, 3.0, 2.0], "{typed:?}, {count}");
+            }
+        }
+    }
+}
+
 /// D1 reads the loop only while E1 has no result. In the second sheet, E1 also
 /// names a cell of the loop that it never reads.
 #[test]

@@ -118,14 +118,13 @@ pub(crate) use array::{
 use clipped_range::ClippedRange;
 pub(crate) use criteria::{sum_range_extent, Criterion};
 pub(crate) use date::excel_date_parts;
-use dependency::collect_affected_formulas;
 pub(crate) use dependency::{all_readers, always_calculated_formulas, build_dep_index, DepIndex};
+use dependency::{collect_affected_formulas, readers_that_may_lead_back};
 use functions::{
     apply_func_inline, counts_empty_value, empty_is_left_out, refuses_logical_value,
     treats_cell_as_reference, FuncAccumulator,
 };
 pub(crate) use iteration::IterationLimits;
-use iteration::IterationPassGuard;
 pub(crate) use kept_ranges::{KeptRanges, RangeStores};
 pub(crate) use let_expansion::expand_let_reachable_ast;
 use let_expansion::{expand_let_ast, valid_let_name};
@@ -853,7 +852,8 @@ impl CellStore {
         }
 
         match func {
-            Func::Offset
+            Func::AnchorArray
+            | Func::Offset
             | Func::Indirect
             | Func::RangeOp
             | Func::TrimRef(_)

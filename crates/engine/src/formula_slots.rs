@@ -954,13 +954,7 @@ impl FormulaResults {
     /// Forgets `id`'s result for this pass, so it is evaluated again.
     pub(crate) fn unsettle(&mut self, id: FormulaId) {
         self.forget_settled(id);
-        if self.pulled_bits.remove(id) {
-            let place = self.pulled_places[id.index()] as usize;
-            self.pulled.remove(place);
-            for (moved, _) in &self.pulled[place..] {
-                self.pulled_places[moved.index()] -= 1;
-            }
-        }
+        self.take_pulled(id);
     }
 
     /// The result of `id` that waits to be written.
@@ -998,6 +992,25 @@ impl FormulaResults {
                 .pulled_mut(id)
                 .expect("`pulled_bits` and `pulled` hold the same ids") = value;
         }
+    }
+
+    /// Where the result of `id` waits among the others.
+    pub(crate) fn pulled_place(&self, id: FormulaId) -> Option<u32> {
+        let is_waiting = self.pulled_bits.contains(id);
+        is_waiting.then(|| self.pulled_places[id.index()])
+    }
+
+    /// Takes the waiting result of `id`. The later ones move up.
+    pub(crate) fn take_pulled(&mut self, id: FormulaId) -> Option<EvalResult> {
+        if !self.pulled_bits.remove(id) {
+            return None;
+        }
+        let place = self.pulled_places[id.index()] as usize;
+        let (_, value) = self.pulled.remove(place);
+        for (moved, _) in &self.pulled[place..] {
+            self.pulled_places[moved.index()] -= 1;
+        }
+        Some(value)
     }
 
     /// Takes one waiting result for the pass to write. The order is not kept:

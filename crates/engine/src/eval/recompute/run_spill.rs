@@ -125,7 +125,7 @@ impl CellStore {
         }
 
         if self.held_cells(id).is_none() {
-            self.finish_formula(id, value, affected, results);
+            self.finish_formula(id, value, results);
             if shows_0 {
                 self.circular.insert(id);
             }
@@ -134,9 +134,7 @@ impl CellStore {
         // Its cells are there already, so its value can't wait for a loop.
         results.visiting.remove(id);
         self.settle_result(id, value, results);
-        if self.circular.is_iterating() {
-            self.finish_runtime_formula(key, affected, results);
-        }
+        self.sweep_open_loop(id, results);
     }
 
     /// Evaluates the anchor's formula, and keeps what it read through OFFSET and

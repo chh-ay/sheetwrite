@@ -74,6 +74,55 @@ pub(crate) fn all_readers(
     })
 }
 
+/// The formulas outside `pass` that rest on cells its spills fill, if one of them leads
+/// back to a formula of `pass`. Only then can they close a loop without a cell that
+/// changes: a value that changed can have a formula read other cells than before, as
+/// IF does. Otherwise none.
+///
+/// The cells are those that the spills fill now. When one fills others in the pass,
+/// their readers run after it anyway. OFFSET and INDIRECT have no written reference,
+/// so with one of them in `pass`, every formula may lead back.
+pub(in crate::eval) fn readers_that_may_lead_back(
+    sheets: &[SheetData],
+    slots: &FormulaStore,
+    index: &DepIndex,
+    pass: &FormulaWork,
+) -> FormulaWork {
+    let mut outside = FormulaWork::default();
+    with_group_marks(index, |fired| {
+        let mut walk = DirtyWalk::new(sheets, slots, index, fired);
+        for cell in pass.keys(slots) {
+            walk.readers_of_filled_cells(cell);
+        }
+        outside.extend(walk.affected.ids().filter(|&id| !pass.contains(id)));
+    });
+    if outside.is_empty() {
+        return outside;
+    }
+
+    let chooses_reads = |id| slots.get(id).is_some_and(FormulaEntry::reads_at_runtime);
+    let mut leads_back = pass.ids().any(chooses_reads);
+    with_group_marks(index, |fired| {
+        let mut walk = DirtyWalk::new(sheets, slots, index, fired);
+        walk.affected = outside;
+        let mut cursor = 0;
+        while let Some(id) = walk.affected.id_at(cursor) {
+            cursor += 1;
+            if pass.contains(id) {
+                leads_back = true;
+            } else if let Some(formula) = slots.location(id) {
+                walk.readers(formula);
+                walk.readers_of_filled_cells(formula);
+            }
+        }
+        if leads_back {
+            walk.affected
+        } else {
+            FormulaWork::default()
+        }
+    })
+}
+
 /// Whether a walk goes on from the cells that a formula's spill fills.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FilledCells {
@@ -133,11 +182,52 @@ impl<'a> DirtyWalk<'a> {
             return;
         };
 
+        let filled = DirtyRect {
+            row_start: spill.anchor.0,
+            col_start: spill.anchor.1,
+            row_end: spill.row_end,
+            col_end: spill.col_end,
+        };
+        let sources = self.index.exact_sources + self.index.range_groups.len();
+        if spill.cells() > sources {
+            self.readers_in(formula.sheet, &|area| filled.intersects(area));
+            return;
+        }
         let columns = spill.anchor.1..=spill.col_end;
         let cells = (spill.anchor.0..=spill.row_end)
             .flat_map(|row| columns.clone().map(move |column| (row, column)));
         for cell in cells {
             self.readers(AbsCellKey::from_local(formula.sheet, cell));
+        }
+    }
+
+    /// Selects the readers of every cell and range of `sheet` that `is_in` holds, by
+    /// going through all that are read.
+    fn readers_in(&mut self, sheet: SheetHandle, is_in: &dyn Fn(DirtyRect) -> bool) {
+        let index = self.index;
+        for (cell, readers) in index.exact_sources_of(sheet) {
+            let (row, column) = cell.local();
+            if is_in(DirtyRect {
+                row_start: row,
+                col_start: column,
+                row_end: row,
+                col_end: column,
+            }) {
+                self.select_readers(readers);
+            }
+        }
+        for (group, entry) in index.range_groups.iter().enumerate() {
+            let range = entry.range;
+            if range.sheet == sheet
+                && is_in(DirtyRect {
+                    row_start: range.row_start,
+                    col_start: range.col_start,
+                    row_end: range.row_end,
+                    col_end: range.col_end,
+                })
+            {
+                self.fire_group(group);
+            }
         }
     }
 
@@ -269,26 +359,10 @@ impl<'a> DirtyWalk<'a> {
         for cell in sheet.formulas.keys().filter(|&cell| contains(cell)) {
             self.select_cell(AbsCellKey::from_local(seed, cell));
         }
-        for (cell, readers) in index.exact_sources_of(seed) {
-            if contains(cell.local()) {
-                self.select_readers(readers);
-            }
-        }
-        for (group, entry) in index.range_groups.iter().enumerate() {
-            let range = entry.range;
-            if range.sheet == seed
-                && rects.iter().filter(|rect| !is_small(rect)).any(|rect| {
-                    rect.intersects(DirtyRect {
-                        row_start: range.row_start,
-                        col_start: range.col_start,
-                        row_end: range.row_end,
-                        col_end: range.col_end,
-                    })
-                })
-            {
-                self.fire_group(group);
-            }
-        }
+        self.readers_in(seed, &|area| {
+            let mut large = rects.iter().filter(|rect| !is_small(rect));
+            large.any(|rect| rect.intersects(area))
+        });
     }
 }
 
