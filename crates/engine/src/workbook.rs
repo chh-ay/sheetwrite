@@ -39,8 +39,8 @@ impl Workbook {
 
     fn open(&mut self, then: impl FnOnce(OpenWorkbook<'_>) -> EditResult) -> EditResult {
         let numbers = &self.numbers;
-        let read_typing = |text: &str, is_text_cell: bool, locale: &str| {
-            numbers.typed_input(text, is_text_cell, locale)
+        let read_typing = |text: &str, cell_format: Option<&str>, locale: &str| {
+            numbers.typed_input(text, cell_format, locale)
         };
 
         then(OpenWorkbook::new(

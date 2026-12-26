@@ -1,3 +1,5 @@
+use sheetwrite_base::format_code::{DateParts, DateUnit, NumberForm};
+
 use crate::record::{whole_number, write_string, Fields, Input, ObjectWriter, Record};
 use crate::text_rules::is_within;
 
@@ -9,6 +11,21 @@ pub enum NumberFormat {
     /// language: 14 is `m/d/yyyy` in one country and `dd.mm.yyyy` in another.
     BuiltIn(BuiltInFormat),
     Code(FormatCode),
+}
+
+impl NumberFormat {
+    /// Whether it shows a day, month or year.
+    #[must_use]
+    pub fn shows_date(&self) -> bool {
+        match self {
+            // 14 to 17 and 22 are dates everywhere, the others in East Asian versions of Excel. The
+            // numbers between them are times.
+            Self::BuiltIn(number) => {
+                matches!(number.get(), 14..=17 | 22 | 27..=31 | 36 | 50..=54 | 57 | 58)
+            }
+            Self::Code(code) => NumberForm::of_code(code.as_str()) == NumberForm::Date,
+        }
+    }
 }
 
 impl Record for NumberFormat {
@@ -73,3 +90,27 @@ impl Record for FormatCode {
         write_string(out, self.as_str());
     }
 }
+
+impl BuiltInFormat {
+    /// The one that shows a value most like `code` does. An amount loses its currency, because
+    /// Excel's own formats take the one of the computer.
+    #[must_use]
+    pub fn similar_to(code: &str) -> Self {
+        let lower = code.to_ascii_lowercase();
+        let has = |wanted: fn(&DateUnit) -> bool| {
+            DateParts::of(lower.as_bytes()).any(|part| wanted(&part.unit))
+        };
+
+        Self(match NumberForm::of_code(code) {
+            NumberForm::Decimal => 4,
+            NumberForm::Percent => 10,
+            NumberForm::Date if has(|unit| matches!(unit, DateUnit::Hour)) => 22,
+            NumberForm::Date => 14,
+            NumberForm::Time if has(|unit| matches!(unit, DateUnit::Elapsed(_))) => 46,
+            NumberForm::Time => 21,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

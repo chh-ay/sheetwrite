@@ -84,6 +84,7 @@ function open_editor(
     initial,
     selectAll: false,
     entering: false,
+    percent: false,
     rect,
     label: "Edit A, row 1",
     theme: DEFAULT_THEME,

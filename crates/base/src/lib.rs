@@ -8,6 +8,7 @@ pub mod calendar;
 mod cell_error;
 mod cell_kind;
 mod excel_decimal;
+pub mod format_code;
 mod json;
 mod lines;
 mod name_key;

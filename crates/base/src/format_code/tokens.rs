@@ -14,8 +14,8 @@ use super::is_date_letter;
         reason = "24 bytes on 64-bit hosts only; boxing the literal would allocate per token of every format"
     )
 )]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Token<'a> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Token<'a> {
     Literal(&'a str),
     Comma,
     /// `0` always shows a digit, `#` only a significant one, `?` a space for
@@ -35,11 +35,13 @@ pub(super) enum Token<'a> {
 }
 
 impl Token<'_> {
-    pub(super) const fn is_place(&self) -> bool {
+    #[must_use]
+    pub const fn is_place(&self) -> bool {
         self.placeholder().is_some()
     }
 
-    pub(super) const fn placeholder(&self) -> Option<char> {
+    #[must_use]
+    pub const fn placeholder(&self) -> Option<char> {
         if let Self::Digit(placeholder) = self {
             Some(*placeholder)
         } else {
@@ -47,7 +49,8 @@ impl Token<'_> {
         }
     }
 
-    pub(super) const fn written_denominator(&self) -> Option<u32> {
+    #[must_use]
+    pub const fn written_denominator(&self) -> Option<u32> {
         if let Self::Denominator(written) = self {
             Some(*written)
         } else {
@@ -62,7 +65,8 @@ impl Token<'_> {
     }
 
     /// The characters it takes, one for a place.
-    pub(super) fn shown_width(&self) -> usize {
+    #[must_use]
+    pub fn shown_width(&self) -> usize {
         if self.is_place() {
             1
         } else {
@@ -71,7 +75,8 @@ impl Token<'_> {
     }
 
     /// The token as text, where it stands for no digits.
-    pub(super) const fn literal(&self) -> &str {
+    #[must_use]
+    pub const fn literal(&self) -> &str {
         match self {
             Self::Literal(text) => text,
             Self::Comma => ",",
@@ -84,12 +89,12 @@ impl Token<'_> {
 }
 
 #[derive(Debug, Default)]
-pub(super) struct Section<'a> {
-    pub(super) tokens: Vec<Token<'a>>,
-    pub(super) grouped: bool,
-    pub(super) thousands_scale: i32,
+pub struct Section<'a> {
+    pub tokens: Vec<Token<'a>>,
+    pub grouped: bool,
+    pub thousands_scale: i32,
     /// A comma right behind a denominator, which Excel accepts and then can't show.
-    pub(super) refused: bool,
+    pub refused: bool,
 }
 
 impl Section<'_> {
@@ -138,7 +143,7 @@ fn char_at(code: &str, index: usize, ch: char) -> &str {
 }
 
 /// `None` when the section is one of a date or time, or can't be read.
-pub(super) fn parse_section(code: &str) -> Option<Section<'_>> {
+pub fn parse_section(code: &str) -> Option<Section<'_>> {
     let mut section = Section::default();
     let mut chars = code.char_indices().peekable();
     // From the slash of a fraction up to its denominator, with any text between.
@@ -233,7 +238,8 @@ fn starts_date_word(code: &[u8]) -> bool {
 
 pub(super) const GENERAL: &str = "General";
 
-pub(super) fn starts_with_general(code: &str) -> bool {
+#[must_use]
+pub fn starts_with_general(code: &str) -> bool {
     code.get(..GENERAL.len())
         .is_some_and(|start| start.eq_ignore_ascii_case(GENERAL))
 }

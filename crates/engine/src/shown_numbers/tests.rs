@@ -1,3 +1,5 @@
+use sheetwrite_document::CellInput;
+
 use super::{NumberFormat, NumberFormatter};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::tests::support::test_clock;
@@ -95,7 +97,15 @@ fn typed_entries_read_as_in_excel() {
         .collect();
 
     let read = formatter
-        .read_entries(&text, &spans, "", test_clock())
+        .read_entries(
+            &text,
+            &spans,
+            &NumberFormat {
+                code: "",
+                locale: "",
+            },
+            test_clock(),
+        )
         .unwrap();
     for ((text, kind, number, format), entry) in cases.into_iter().zip(read.chunks(2)) {
         let index = formats.iter().position(|code| code == format).unwrap();
@@ -104,6 +114,36 @@ fn typed_entries_read_as_in_excel() {
             [kind + 8.0 * f64::from(u32_from_usize(index)), number],
             "{text:?}"
         );
+    }
+}
+
+/// Excel 16.0: a fraction without a whole number is one only beside a number format.
+#[test]
+fn a_percent_fraction_needs_a_cell_with_a_number_format() {
+    let formatter = NumberFormatter::default();
+    for (text, number) in [
+        ("1/2%", 0.005),
+        ("3/4%", 0.0075),
+        ("50/100%", 0.005),
+        ("1/2 %", 0.005),
+        ("-1/2%", -0.005),
+    ] {
+        let as_text = CellInput::Text(text.into());
+        let read = |format| formatter.typed_input(text, format, "").unwrap().0;
+        assert_eq!(read(None), as_text, "{text}");
+        assert_eq!(read(Some("@")), as_text, "{text}");
+        for format in ["0%", "0.00", "# ?/?"] {
+            assert_eq!(
+                read(Some(format)),
+                CellInput::Number(number),
+                "{text}, {format}"
+            );
+        }
+    }
+
+    for text in ["1/2/2026%", "1-2%", "12:30%"] {
+        let read = formatter.typed_input(text, Some("0%"), "").unwrap().0;
+        assert_eq!(read, CellInput::Text(text.into()));
     }
 }
 
@@ -124,9 +164,9 @@ fn a_locale_that_was_not_added_shows_and_reads_nothing() {
         None
     );
     assert_eq!(
-        formatter.read_entries("1,5", &[0, 3], "it-IT", test_clock()),
+        formatter.read_entries("1,5", &[0, 3], &italian, test_clock()),
         None
     );
     assert_eq!(formatter.entry_formats("it-IT"), None);
-    assert_eq!(formatter.typed_input("1,5", false, "it-IT"), None);
+    assert_eq!(formatter.typed_input("1,5", None, "it-IT"), None);
 }
