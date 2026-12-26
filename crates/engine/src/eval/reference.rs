@@ -51,15 +51,53 @@ pub(crate) enum NamedCells {
     Range(CellRange),
     /// Its formula has to be calculated first, as with `OFFSET`.
     Calculated,
-    NoSuchName,
+    /// There is no such name, or it stands for something else, such as `#REF!` or a number.
+    NoCells,
 }
 
 impl NamedCells {
     const fn range(self) -> Option<CellRange> {
         match self {
             Self::Range(range) => Some(range),
-            Self::Calculated | Self::NoSuchName => None,
+            Self::Calculated | Self::NoCells => None,
         }
+    }
+}
+
+/// Whether the result of a name's formula can be cells.
+const fn can_give_cells(formula: &Ast) -> bool {
+    match formula {
+        // Also `A1:INDEX(…)`, a union and an intersection.
+        Ast::Func(..)
+        | Ast::UnknownFunc(_)
+        | Ast::DefinedName(..)
+        | Ast::Structured(_)
+        | Ast::Cell(..)
+        | Ast::Detached(_)
+        | Ast::AbsCell(..)
+        | Ast::Range(..)
+        | Ast::AbsRange(..)
+        | Ast::LetSlot { .. } => true,
+        Ast::Num(_)
+        | Ast::Str(_)
+        | Ast::Bool(_)
+        | Ast::Error(_)
+        | Ast::Missing
+        | Ast::Name(_)
+        | Ast::UnresolvedStructured(_)
+        | Ast::SheetSpan(_)
+        | Ast::InvalidRef
+        | Ast::Bin(..)
+        | Ast::Cmp(..)
+        | Ast::Neg(..)
+        | Ast::Pos(..)
+        | Ast::Percent(..)
+        | Ast::Chain(..)
+        | Ast::LetName { .. }
+        | Ast::Array(_)
+        | Ast::Parameter { .. }
+        | Ast::Lambda(_)
+        | Ast::RegexPattern(_) => false,
     }
 }
 
@@ -659,7 +697,7 @@ impl CellStore {
     /// What a typed name stands for, such as `Total` or `'Q1 Sales'!Total`.
     pub(crate) fn named_cells(&self, text: &str, formula_sheet: SheetHandle) -> NamedCells {
         self.found_name(text, formula_sheet)
-            .unwrap_or(NamedCells::NoSuchName)
+            .unwrap_or(NamedCells::NoCells)
     }
 
     fn found_name(&self, text: &str, formula_sheet: SheetHandle) -> Option<NamedCells> {
@@ -681,8 +719,12 @@ impl CellStore {
             }
             Ast::DefinedName(used, _) => {
                 let name = self.name_scope(sheet).read(*used);
-                let calculated = || name.formula().map(|_| NamedCells::Calculated);
-                name.range().map(NamedCells::Range).or_else(calculated)
+                if let Some(range) = name.range() {
+                    return Some(NamedCells::Range(range));
+                }
+
+                let formula = name.formula()?;
+                can_give_cells(formula).then_some(NamedCells::Calculated)
             }
             Ast::Num(_)
             | Ast::Str(_)

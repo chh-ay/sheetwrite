@@ -284,6 +284,31 @@ fn a_name_stands_for_its_cells() {
 }
 
 #[test]
+fn a_name_without_cells_is_gone() {
+    let mut store = store();
+    let names = [("Sales", "=Data!$B$1:$B$3"), ("Five", "=5")];
+    let answer = store.set_names(&names.map(|(name, formula)| crate::NameInput {
+        name,
+        scope: -1,
+        target: crate::NameTarget::Formula(formula),
+    }));
+    assert!(answer.is_empty(), "{answer:?}");
+    let named = |text: &str| {
+        let cells = format!(r#"{{"cells":{{"name":"{text}"}}}}"#);
+        format!(r#"{{"values":{cells},"name":{cells}}}"#)
+    };
+    put_series(&mut store, "column", &[named("Sales"), named("Five")]);
+    assert_eq!(plotted(&store, ALL).series[0].source_problem, None);
+
+    // The name stays, and its formula is `=#REF!` now.
+    assert!(store.remove_rows(0, 0, 3).is_some());
+    for series in &plotted(&store, ALL).series {
+        assert_eq!(series.source_problem, Some(SourceProblem::Gone));
+        assert_eq!(name(series), [r##""#REF!""##]);
+    }
+}
+
+#[test]
 fn a_name_that_calculates_its_cells_is_not_gone() {
     let mut store = store();
     let answer = store.set_names(&[crate::NameInput {

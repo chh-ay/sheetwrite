@@ -274,7 +274,7 @@ impl ChartReader<'_> {
                             .ok_or(SourceProblem::Gone)
                     }
                     NamedCells::Calculated => Err(SourceProblem::NotCalculated),
-                    NamedCells::NoSuchName => Err(SourceProblem::Gone),
+                    NamedCells::NoCells => Err(SourceProblem::Gone),
                 }]
             }
         };

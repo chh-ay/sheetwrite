@@ -52,11 +52,12 @@ pub struct PlottedSeries {
     pub source_problem: Option<SourceProblem>,
 }
 
+/// The worst last: a series names the greatest of its problems.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SourceProblem {
     /// A name whose formula calculates the cells, such as `OFFSET`. Nobody calculates it yet.
     NotCalculated,
-    /// The cells were deleted, or the name doesn't exist.
+    /// The cells were deleted, or the name doesn't exist or stands for no cells.
     Gone,
 }
 
