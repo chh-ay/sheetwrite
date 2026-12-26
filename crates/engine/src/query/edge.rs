@@ -3,10 +3,6 @@
 use super::*;
 
 impl CellStore {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn data_edge(&self, sheet: u32, row: usize, column: usize, d_row: i32, d_col: i32) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(handle.index()) else {
@@ -42,10 +38,6 @@ impl CellStore {
         edge_scan(position, limit, direction.signum() as isize, occupied) as u32
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
     pub fn data_edge_ordered(
         &self,
         sheet: u32,

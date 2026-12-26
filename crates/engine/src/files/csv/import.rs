@@ -422,7 +422,7 @@ impl FileSink for CellSink {
         };
 
         // The read itself stops at a limit and names the place.
-        let _past_a_limit = sample.read(self.options.read.limits, &mut survey);
+        _ = sample.read(self.options.read.limits, &mut survey);
         if self.options.quoted_fields == QuotedFields::KeepTextWhereNeedless
             && survey.quotes_every_value()
         {
