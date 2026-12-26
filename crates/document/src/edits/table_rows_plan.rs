@@ -87,7 +87,10 @@ impl Planner<'_> {
             sheet,
             area: last_row(shown.area),
         };
-        let totals = table.next_totals(self.holds_number(sheet, &table));
+        let last_shows_number = total_cells(&table, row.area)
+            .last()
+            .is_some_and(|cell| self.shows_number(sheet, cell.first_data));
+        let totals = table.next_totals(last_shows_number);
         let written = self.new_totals(&row, &table, &totals)?;
 
         let down = LinesEdit::insert(Some(InsertShift::Down));
@@ -108,23 +111,15 @@ impl Planner<'_> {
         Ok(())
     }
 
-    /// Whether the last column looks like numbers, by its first cell.
-    fn holds_number(&self, sheet: &EditedSheet, table: &Table) -> bool {
-        let columns = table.columns_with_cells().into_iter().flatten();
-        let Some((_, cells)) = columns.last() else {
-            return false;
-        };
-
-        let first = Target {
-            sheet,
-            area: Area::new(cells.first(), cells.first()),
-        };
-        let shown = self
-            .workbook
-            .copied_cells(&first.sheet_area(first.area), true);
+    fn shows_number(&self, sheet: &EditedSheet, at: CellPos) -> bool {
+        let area = Area::new(at, at);
+        let cell = Target { sheet, area }.sheet_area(area);
+        let shown = self.workbook.copied_cells(&cell, true);
         shown.is_some_and(|copied| {
-            let cell = cell_of(&copied.content, first.area, cells.first());
-            matches!(cell, Some(BlockCell::Number(_)))
+            matches!(
+                cell_of(&copied.content, area, at),
+                Some(BlockCell::Number(_))
+            )
         })
     }
 

@@ -224,6 +224,9 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// In any letter case, with its sheet.
     fn table_named(&self, name: &str) -> Option<(EditedSheet, Table)>;
 
+    /// Whether a table or a defined name has it.
+    fn is_table_name_taken(&self, name: &str) -> bool;
+
     /// The names that these cells give as headers of a table, from left to right. Blank cells
     /// give an empty one. The cells are loaded.
     ///

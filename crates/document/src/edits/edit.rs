@@ -31,6 +31,7 @@ choice! {
         SetObject = "setObject",
         RemoveObject = "removeObject",
         SetQueryResult = "setQueryResult",
+        CreateTable = "createTable",
         ResizeTable = "resizeTable",
         SetTableRows = "setTableRows",
         AddSheet = "addSheet",
@@ -183,6 +184,13 @@ pub enum Edit {
     RemoveObject(NamedObject),
     /// Writes what a refresh has brought into the query's table.
     SetQueryResult(Box<GivenQueryResult>),
+    /// Without a header row, the cells move down to make room for one.
+    CreateTable {
+        target: A1Reference,
+        has_header_row: bool,
+        /// `Table1` or the next free number without one.
+        name: Option<String>,
+    },
     /// Names new columns by what their header cells show, and writes the names that are missing.
     ResizeTable {
         name: String,
@@ -333,6 +341,14 @@ impl Edit {
                 let known = ["action", "id", "definitions", "columnNames", "rows"];
                 let fields = Fields::open(input, &known);
                 Self::SetQueryResult(Box::new(GivenQueryResult::read(&fields)))
+            }
+            EditAction::CreateTable => {
+                let fields = Fields::open(input, &["action", "target", "hasHeaderRow", "name"]);
+                Self::CreateTable {
+                    target: fields.field("target"),
+                    has_header_row: fields.field("hasHeaderRow"),
+                    name: fields.field("name"),
+                }
             }
             EditAction::ResizeTable => {
                 let fields = Fields::open(input, &["action", "name", "target"]);

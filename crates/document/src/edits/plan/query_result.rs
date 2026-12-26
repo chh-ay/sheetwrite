@@ -29,7 +29,7 @@ use crate::on_demand_object::OnDemandObject;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::{Fields, Input};
 use crate::saved_query::{QueryOutput, QueryOutputColumn, QueryOutputColumns, SavedQuery};
-use crate::table::{HeaderText, Table, TableColumn, TableColumns, TableName};
+use crate::table::{Table, TableName};
 
 /// More than a workbook has queries.
 const DEFINITION_COUNT_MAX: usize = 1_024;
@@ -281,7 +281,9 @@ impl Planner<'_> {
             return Err(Box::new(problem.at(target.reference(area))));
         }
 
-        let table = new_table(output, area, names)
+        let headers: Vec<_> = names.iter().map(ColumnName::as_str).collect();
+        let table = TableName::new(output.table_name.as_str())
+            .and_then(|name| Table::plain(output.table_id.clone(), name, area, &headers))
             .ok_or_else(|| invalid("The result has no columns for a table.", "Name them."))?;
         let place = ObjectPlace::on_sheet(sheet.clone());
         self.keep_object(
@@ -709,27 +711,4 @@ fn part_in_columns(block: &CellBlock, first: usize, count: usize) -> Result<Cell
     block
         .selected(size_of(part), &places, &mut str::to_owned)
         .map_err(no_memory)
-}
-
-fn new_table(output: &QueryOutput, area: Area, names: &[ColumnName]) -> Option<Table> {
-    let first_column = TableColumn {
-        id: ColumnId::numbered(1),
-        name: HeaderText::new("1")?,
-        formula: None,
-        hidden_total: None,
-    };
-    let start = Table {
-        id: output.table_id.clone(),
-        name: TableName::new(output.table_name.as_str())?,
-        area: area.with_lines(Lines::new(Axis::Column, area.first().col.index(), 1)?),
-        hides_header: false,
-        has_totals: false,
-        columns: TableColumns::new(vec![first_column])?,
-        style: None,
-        filter: None,
-        sort_keys: None,
-    };
-
-    let headers: Vec<_> = names.iter().map(ColumnName::as_str).collect();
-    start.with_columns_named(&headers)
 }

@@ -8,6 +8,7 @@ use crate::record::{record, ById, Keyed};
 record! {
     /// The buttons in the header row of a table. Which rows it hides is in the
     /// settings of the sheet.
+    #[derive(Default)]
     TableFilter {
         columns: TableFilterColumns = "columns",
     }

@@ -20,6 +20,7 @@ mod copies;
 mod fills;
 mod header_names;
 mod moves;
+mod new_tables;
 mod object_edits;
 mod query_results;
 mod table_rows;

@@ -103,7 +103,7 @@ impl Planner<'_> {
     }
 
     /// What the first row of the target shows.
-    fn header_texts(&self, target: &Target<'_>) -> Result<Vec<String>, Refusal> {
+    pub(super) fn header_texts(&self, target: &Target<'_>) -> Result<Vec<String>, Refusal> {
         let header = target.sheet_area(first_row(target.area));
         self.check_loaded(target, &header)?;
         self.workbook.header_texts(&header).map_err(no_memory)

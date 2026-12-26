@@ -11,6 +11,7 @@ mod copied_objects;
 pub(crate) mod copied_parts;
 pub(crate) mod edit;
 mod merge_plan;
+mod new_table_plan;
 mod object_plan;
 mod open_cells;
 pub(crate) mod plan;

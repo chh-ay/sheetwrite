@@ -202,6 +202,10 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         })
     }
 
+    fn is_table_name_taken(&self, name: &str) -> bool {
+        self.read(|store| store.document().is_table_name_taken(name))
+    }
+
     fn table_named(&self, name: &str) -> Option<(EditedSheet, Table)> {
         self.read(|store| {
             let (sheet_id, table) = store.document().table_named(name)?;
