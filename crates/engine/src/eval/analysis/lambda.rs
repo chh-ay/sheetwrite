@@ -1355,17 +1355,14 @@ fn by_line(
 }
 
 impl Context<'_, '_> {
-    /// An array is `#VALUE!`, even with one cell, which BYROW takes. An error, that one included, is
-    /// the value of its group.
+    /// A calculated value. An array or a reference is `#VALUE!`, even with one cell, which BYROW
+    /// takes. An error, that one included, is the value of its group.
     fn aggregation_value(&mut self, expression: &Ast) -> Value {
-        if !ast_produces_array(expression, self.shapes()) {
-            return self.scalar(expression);
-        }
-
-        match self.matrix(expression) {
-            Ok(matrix) if matrix.is_one_value() => matrix.into_first(),
-            Ok(_) => Value::Error(FormulaError::Value),
-            Err(error) => Value::Error(error),
+        let at = EvalAt::new(self.sheet, self.depth);
+        match self.store.eval_argument(expression, at, self.pass) {
+            Argument::Value(value) => value,
+            Argument::Array(matrix) if matrix.is_one_value() => matrix.into_first(),
+            Argument::Array(_) | Argument::Reference(_) => Value::Error(FormulaError::Value),
         }
     }
 }

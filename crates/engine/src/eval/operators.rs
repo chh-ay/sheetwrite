@@ -16,7 +16,7 @@ use super::math::excel_power;
 use super::matrix::{add_text_bytes, range_from_ast, EvalMatrix};
 use super::shape::Extent;
 use super::value::{compare_operands, number_from_value, text_from_value};
-use super::{near_zero, EvalPass};
+use super::{near_zero, EvalAt, EvalPass};
 
 #[derive(Clone, Copy)]
 pub(super) enum UnaryOp {
@@ -276,6 +276,13 @@ impl CellStore {
         depth: usize,
     ) -> Operand {
         match self.eval_dynamic_array(ast, sheet, pass, depth + 1) {
+            // `OFFSET(A1,0,0)` is one value here, and `{1}` an array.
+            Some(Ok(matrix))
+                if matrix.cell_count() == 1
+                    && self.gives_one_value(ast, EvalAt::new(sheet, depth + 1), pass) =>
+            {
+                Operand::Scalar(matrix.into_first())
+            }
             Some(Ok(matrix)) => matrix.into(),
             Some(Err(error)) => Operand::Scalar(Value::Error(error)),
             None => Operand::Scalar(self.eval_ast(ast, sheet, pass, depth + 1)),

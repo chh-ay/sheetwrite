@@ -319,3 +319,49 @@ fn lookup_reads_on_past_a_short_result_range() {
         ],
     );
 }
+
+/// A function whose arguments are all single values gives a single value, also where one of them
+/// could have been an array.
+#[test]
+fn a_function_of_single_values_is_one_value_in_a_group() {
+    let functions = [
+        ("ROUND(XLOOKUP(2,v,v,0),2)", ["0", "2", "0"]),
+        (r#"LEN(TEXT(XLOOKUP(2,v,v,0),"0.0"))"#, ["3", "3", "3"]),
+        ("ABS(INDEX(v,1,1))", ["1", "2", "3"]),
+        ("ABS(IF(SUM(v)>1,XLOOKUP(2,v,v,0),9))", ["9", "2", "0"]),
+        ("ROUND(CHOOSE(1,XLOOKUP(2,v,v,0),v),0)", ["0", "2", "0"]),
+        ("IFERROR(XLOOKUP(2,v,v),0)", ["0", "2", "0"]),
+    ];
+    let mut formulas = Vec::new();
+    for (body, values) in functions {
+        for (row, value) in (1..=3).zip(values) {
+            for formula in [
+                format!("=INDEX(GROUPBY(A1:A3,A1:A3,LAMBDA(v,{body}),0,0),{row},2)"),
+                format!(
+                    "=INDEX(PIVOTBY(A1:A3,A1:A3,A1:A3,LAMBDA(v,{body}),0,0,,0),{row}+1,{row}+1)"
+                ),
+                format!("=INDEX(BYROW(A1:A3,LAMBDA(v,{body})),{row})"),
+                format!("=INDEX(MAP(A1:A3,LAMBDA(v,{body})),{row})"),
+            ] {
+                formulas.push((formula, value));
+            }
+        }
+    }
+    for (body, expected) in [
+        ("OFFSET(A2,0,0)+0", "2"),
+        ("OFFSET(A2,0,0)", "#VALUE!"),
+        (r#"INDIRECT("A2")"#, "#VALUE!"),
+        ("IF(TRUE,A2)", "#VALUE!"),
+        ("A2", "#VALUE!"),
+        ("ROUND(v,0)", "#VALUE!"),
+        ("ROUND({5},0)", "#VALUE!"),
+    ] {
+        let formula = format!("=INDEX(GROUPBY(A1:A3,A1:A3,LAMBDA(v,{body}),0,0),1,2)");
+        formulas.push((formula, expected));
+    }
+    let cases: Vec<(&str, &str)> = formulas
+        .iter()
+        .map(|(formula, value)| (formula.as_str(), *value))
+        .collect();
+    assert_results_on(&[&["1"], &["2"], &["3"]], &cases);
+}
