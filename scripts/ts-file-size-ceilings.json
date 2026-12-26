@@ -21,7 +21,7 @@
   "raises": [
     {
       "file": "packages/xlsx/src/pivot.ts",
-      "lines": 2957,
+      "lines": 2960,
       "reason": "a pivot's cells keep the whole format under their number format, and a pivot over Excel's data model its saved values"
     },
     {

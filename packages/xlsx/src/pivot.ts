@@ -2131,12 +2131,15 @@ function location_attributes(
     });
     return `ref="${ref}" firstHeaderRow="${header_row}" firstDataRow="${output.headerRows - above}" firstDataCol="${output.labelCols}"`;
   }
-  // Saved output is written as the rendered cells, so the location covers them.
+  // Saved output is written as the rendered cells, so the location covers them. Its header has
+  // the caption row and one for each field in the columns, and for several values one more.
+  const levels = pivot.columns.length;
+  const header_rows = saved && levels > 0 ? 1 + levels + (values_on_columns ? 1 : 0) : 1;
   const ref =
     saved && saved.r1 >= saved.r0 + above
       ? rectA1({ ...saved, r0: saved.r0 + above })
       : cellA1(top, pivot.anchor.col);
-  return `ref="${ref}" firstHeaderRow="${saved ? header_row : 1}" firstDataRow="1" firstDataCol="1"`;
+  return `ref="${ref}" firstHeaderRow="${saved ? header_row : 1}" firstDataRow="${header_rows}" firstDataCol="1"`;
 }
 
 /**
