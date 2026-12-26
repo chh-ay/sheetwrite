@@ -79,12 +79,29 @@ impl CellStore {
         Ok(named)
     }
 
-    /// What the header cells hold where a cut has taken cells away or put them, as if it
-    /// were written there. Empty for any other move.
-    pub(super) fn headers_after_cut(
+    /// What a move leaves to do for the headers: a cut can empty them or bring other
+    /// contents, and an inserted column shows its new name.
+    pub(super) fn headers_after_move(
         &self,
         moved: &MoveChange,
-    ) -> Result<Vec<CellChange>, BlockError> {
+    ) -> Result<NamedHeaders, BlockError> {
+        if let MoveChange::Shift { sheet, shift } = moved {
+            let inserted = self.document().inserted_headers(sheet, *shift);
+            if !inserted.is_empty() {
+                return Ok(NamedHeaders {
+                    tables: Vec::new(),
+                    cells: Vec::from_iter(texts_in_cells(sheet, &inserted)?),
+                });
+            }
+        }
+
+        let contents = self.headers_after_cut(moved)?;
+        self.headers_named_by(&contents)
+    }
+
+    /// What the header cells hold where a cut has taken cells away or put them, as if it
+    /// were written there. Empty for any other move.
+    fn headers_after_cut(&self, moved: &MoveChange) -> Result<Vec<CellChange>, BlockError> {
         let places = match moved {
             MoveChange::Shift {
                 sheet,

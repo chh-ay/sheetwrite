@@ -188,6 +188,46 @@ fn a_totals_row_comes_back_as_it_was_also_when_it_was_cleared() {
     }
 }
 
+/// Recorded in Excel. The formula goes on to read the same cells, also when they move while
+/// the row is hidden, and a cell of the row itself is gone.
+#[test]
+fn a_formula_in_a_hidden_totals_row_follows_its_cells() {
+    let push_below = r#"[{"action":"insertCells","target":"Data!A5:B5","shift":"down"}]"#;
+    let new_row = r#"[{"action":"insertCells","target":"Data!3:3"}]"#;
+    for (cell, typed, between, expected) in [
+        ("B4", "=B6", None, "=B6"),
+        ("B4", "=$B$6", None, "=$B$6"),
+        ("B4", "=SUM(B2:B3)", None, "=SUM(B2:B3)"),
+        ("B4", "=B2", None, "=B2"),
+        ("B4", "=C4", None, "=C4"),
+        ("B4", "=A4/2", None, "=#REF!/2"),
+        ("A4", "=SUM(B4:B6)", None, "=SUM(B5:B6)"),
+        ("B4", "=B6", Some(push_below), "=B7"),
+        ("B4", "=$B$6", Some(push_below), "=$B$7"),
+        ("B4", "=SUM(B2:B3)", Some(push_below), "=SUM(B2:B3)"),
+        ("B4", "=A4/2", Some(push_below), "=#REF!/2"),
+        ("B4", "=SUM(B2:B3)", Some(new_row), "=SUM(B2:B4)"),
+        ("B4", "=A4/2", Some(new_row), "=#REF!/2"),
+    ] {
+        let mut store = store_with_table();
+        make(&mut store, &set_rows(r#""totals":true"#));
+        let formula = format!(r#"[[{{"formula":"{typed}"}}]]"#);
+        make(&mut store, &write(&format!("Data!{cell}"), &formula));
+
+        make(&mut store, &set_rows(r#""totals":false"#));
+        if let Some(edits) = between {
+            make(&mut store, edits);
+        }
+        make(&mut store, &set_rows(r#""totals":true"#));
+
+        let (_, table) = store.bindings.tables.with_id("t1").unwrap();
+        let totals = crate::convert::usize_from_u32(table.row_end);
+        let column = usize::from(cell == "B4");
+        let again = formula_text(&store, 0, totals, column);
+        assert_eq!(again, expected, "{typed}, {between:?}");
+    }
+}
+
 #[test]
 fn the_first_total_is_a_sum_only_for_a_column_of_numbers() {
     let as_dates = r#"[{"action":"setCellStyle","target":"Data!B2:B3","style":{"numberFormat":{"code":"m/d/yyyy"}}}]"#;

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use sheetwrite_base::{name_key, Area, Axis, CellPos, Lines};
+use sheetwrite_base::{name_key, Area, Axis, CellPos, LineShift, Lines, Shift};
 
 use super::Document;
 use crate::ids::{ObjectScope, SheetId};
@@ -92,6 +92,38 @@ impl Document {
     #[must_use]
     pub fn is_table_name_taken(&self, name: &str) -> bool {
         workbook_names::is_taken(&self.objects, name)
+    }
+
+    /// The header cells of the columns that this shift has just brought into tables, with
+    /// the names that they must show.
+    #[must_use]
+    pub fn inserted_headers(&self, sheet_id: &SheetId, shift: Shift) -> Vec<(CellPos, HeaderText)> {
+        let (lines, rows) = match shift {
+            Shift::Lines(lines) => (lines, None),
+            Shift::Part(part) => (part.shift(), Some(part.across())),
+            Shift::Cut(_) => return Vec::new(),
+        };
+        let LineShift::Insert(inserted) = lines else {
+            return Vec::new();
+        };
+        if inserted.axis() != Axis::Column {
+            return Vec::new();
+        }
+
+        let is_new = |cell: CellPos| {
+            inserted.contains(cell.col.index())
+                && rows.is_none_or(|across| across.contains(cell.row.index()))
+        };
+        let scope = ObjectScope::Sheet(sheet_id.clone());
+        self.tables(&scope)
+            .flat_map(|table| {
+                // The first row of the table is its header, unless that is hidden.
+                let columns = table.area.cells().zip(table.columns.as_slice());
+                columns.filter(|(cell, _)| table.header_at(*cell).is_some())
+            })
+            .filter(|(cell, _)| is_new(*cell))
+            .map(|(cell, column)| (cell, column.name.clone()))
+            .collect()
     }
 
     /// The header cells of tables among these, one row for each table.
