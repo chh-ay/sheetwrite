@@ -37,7 +37,8 @@ pub struct PlottedSeries {
     /// cells, or column fields of a pivot, give several parts, and an empty cell gives none.
     pub name: Option<Vec<Label>>,
     pub look: SeriesFormat,
-    /// `None` is a gap: an empty cell or `#N/A`. As in Excel, a text or another error is 0.
+    /// `None` is a gap: an empty cell or `#N/A`. As in Excel, a text or another error is 0, but
+    /// over a pivot every error is a gap.
     pub values: Vec<Option<f64>>,
     /// One for each value.
     pub value_formats: Vec<FormatPlace>,

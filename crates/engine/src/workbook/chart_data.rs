@@ -135,7 +135,6 @@ impl ChartReader<'_> {
             for value in typed.as_slice().iter().take(self.most_points) {
                 values.push(value.as_ref().map(|point| match point {
                     SeriesValue::Number(number) => number.get(),
-                    // As a text in a cell; for a typed one, this isn't recorded in Excel.
                     SeriesValue::Text(_) => 0.0,
                 }));
                 value_formats.push(general);
