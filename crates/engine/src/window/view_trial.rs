@@ -3,7 +3,7 @@
 
 use rustc_hash::FxHashMap;
 
-use super::{cell_text, CellStore, CondWindow, SheetHandle, WindowCells};
+use super::{cell_text, CellStore, CondWindow, RangeValues, SheetHandle, WindowCells};
 use crate::eval::number_format::{format_text, section_color};
 use crate::eval::number_locale::{NumberLocale, NumberLocales};
 use crate::types::{KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER, KIND_STRING};
@@ -52,6 +52,7 @@ pub struct ViewMemory {
     /// By number, and code and locale as one number.
     shown: FxHashMap<(u64, u32), KeptNumber>,
     texts: String,
+    ranges: RangeValues,
 }
 
 impl ViewMemory {
@@ -336,9 +337,8 @@ impl CellStore {
             let (columns, next) = after.split_at(*count as usize);
             rest = next;
             let handle = SheetHandle::from_raw(sheet);
-            if let Some(window) =
-                self.read_window(handle, (*first as usize, *end as usize), columns)
-            {
+            let rows = (*first as usize, *end as usize);
+            if let Some(window) = self.read_window(handle, rows, columns, &mut memory.ranges) {
                 pack(&seen(self, columns, window, memory), &mut packed);
             }
         }
@@ -394,7 +394,12 @@ mod tests {
             let first = 3 * (frame % 40);
             let started = Instant::now();
             let window = store
-                .read_window(SheetHandle::from_raw(sheet), (first, first + 62), &columns)
+                .read_window(
+                    SheetHandle::from_raw(sheet),
+                    (first, first + 62),
+                    &columns,
+                    &mut memory.ranges,
+                )
                 .unwrap();
             times[0].push(started.elapsed().as_nanos());
             let started = Instant::now();
@@ -409,6 +414,82 @@ mod tests {
         for (name, times) in ["read_window", "seen", "pack"].iter().zip(&mut times) {
             times.sort_unstable();
             println!("{name}: {} ns", times[times.len() / 2]);
+        }
+    }
+
+    /// The first window after an edit reads a color scale's whole range again, wherever the
+    /// values are kept; scrolling reads it once.
+    #[test]
+    #[ignore = "a timing"]
+    fn a_color_scale_over_a_large_range() {
+        const ROWS: usize = 100_000;
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(15, ROWS);
+        for row in 0..ROWS {
+            for column in 0..15_usize {
+                let number = ((row * 7_919 + column * 7) % 100_000) as f64;
+                store.set_number(sheet, row, column, number, 0);
+            }
+        }
+        store.set_conditional_rules(
+            sheet,
+            &[10],
+            &[0, 0, ROWS as u32 - 1, 0],
+            &[0.0],
+            vec![String::new()],
+            &[0],
+            &[2.0, 0.0, 0.0, 1.0, 0.0],
+            vec![String::new(); 2],
+            &[],
+        );
+        let columns: Vec<u32> = (0..15).collect();
+        let part: Vec<u32> = [100, 162, 15].into_iter().chain(0..15).collect();
+        let mut memory = ViewMemory::default();
+        assert!(memory.set_formats(
+            &[],
+            &["en-US".to_owned()],
+            Vec::new(),
+            [vec![0, 0], vec![0; 15], vec![1; 15]]
+        ));
+
+        let mut times = [const { Vec::new() }; 4];
+        for frame in 0..600_usize {
+            // The edited cell is outside the window; in every other frame nothing changes.
+            let edited = frame % 2 == 0;
+            if edited {
+                store.set_number(sheet, 5_000 + frame % 7, 0, 200_000.0 + frame as f64, 0);
+            }
+            for way in [frame / 2 % 2, 1 - frame / 2 % 2] {
+                let started = Instant::now();
+                if way == 0 {
+                    let mut window = store.get_window(sheet, 100, 162, &columns);
+                    assert_eq!(window.take_conditional_values().len(), 2);
+                } else {
+                    assert!(!store.view_trial(sheet, &part, &mut memory).is_empty());
+                }
+                times[way + 2 * usize::from(!edited)].push(started.elapsed().as_nanos());
+            }
+            let kept = memory.ranges.by_rule.values().next().unwrap();
+            let super::super::RangeStats::Thresholds(kept) = &**kept else {
+                panic!("a scale has thresholds");
+            };
+            assert_eq!(kept[1], 200_000.0 + (frame - frame % 2) as f64);
+        }
+        for (name, times) in [
+            "after an edit, today",
+            "after an edit, view",
+            "no edit, today",
+            "no edit, view",
+        ]
+        .iter()
+        .zip(&mut times)
+        {
+            times.sort_unstable();
+            println!(
+                "{name}: {} us, 95th {} us",
+                times[times.len() / 2] / 1_000,
+                times[times.len() * 95 / 100] / 1_000
+            );
         }
     }
 }

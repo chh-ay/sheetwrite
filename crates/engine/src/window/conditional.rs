@@ -52,10 +52,10 @@ pub(super) struct WindowRows<F> {
 /// window. A matched stop-if-true rule ends the cell.
 pub(super) fn cond_matches_for_window<F: Fn(usize) -> u32>(
     store: &CellStore,
-    sheet_index: SheetHandle,
+    (sheet_index, columns): (SheetHandle, &[u32]),
     rows: &WindowRows<F>,
-    columns: &[u32],
     cells: &WindowCells,
+    kept: &mut RangeValues,
 ) -> CondWindow {
     let n_rows = cells.n_rows;
     let rules = store.conditional_rules.for_sheet(sheet_index);
@@ -81,7 +81,7 @@ pub(super) fn cond_matches_for_window<F: Fn(usize) -> u32>(
             && rule.c1 >= first_col
         {
             active.push(index as u32);
-            evaluation.add(rule);
+            evaluation.add(rule, kept);
         }
     }
     if active.is_empty() {
@@ -121,8 +121,8 @@ struct WindowRules<'a> {
 }
 
 impl<'a> WindowRules<'a> {
-    fn add(&mut self, rule: &'a CondRule) {
-        let stats = rule.range_stats(self.store, self.sheet, &mut self.results);
+    fn add(&mut self, rule: &'a CondRule, kept: &mut RangeValues) {
+        let stats = rule.range_stats(self.store, self.sheet, &mut self.results, kept);
         self.rules.push((rule, stats));
         self.row_holds.push(None);
     }
@@ -212,6 +212,7 @@ impl<'a> WindowRules<'a> {
 }
 
 /// What a rule that reads its whole range read from it.
+#[derive(Debug)]
 pub(super) enum RangeStats {
     /// A Top/Bottom or Average rule: numbers past `bound` hold (below it
     /// with `low`), and the bound itself with `or_equal`.
@@ -296,7 +297,7 @@ impl RangeStats {
 /// How often each value occurs in a range: numbers by value, text without
 /// regard to case, as Excel's Duplicate Values compares them. The map types
 /// are ones the engine already has, so they add no code.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(super) struct ValueCounts {
     numbers: FxHashMap<u64, u32>,
     texts: FxHashMap<String, usize>,

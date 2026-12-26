@@ -301,18 +301,20 @@ struct CondRule {
 type SharedStats = Rc<RangeStats>;
 /// A rule that reaches a window, with what it read from its range.
 type WindowRule<'a> = (&'a CondRule, Option<SharedStats>);
-/// The value revision the cached statistics were read at, and each rule's,
-/// by the rule's address.
-type StatsCache = (u64, FxHashMap<usize, SharedStats>);
+
+/// What rules read from their whole ranges at one value revision
+/// ([`crate::cells::values_revision`]). It empties at the first read after any change, so a
+/// rule never meets a stale entry. A rule's address names it: a new rule takes an address
+/// only after rules change, which takes a new revision.
+#[derive(Debug, Default)]
+struct RangeValues {
+    read_at: u64,
+    by_rule: FxHashMap<usize, SharedStats>,
+}
 
 thread_local! {
-    /// What rules read from their ranges at one value revision
-    /// ([`crate::cells::values_revision`]). It holds entries only while rules
-    /// that read their range are being drawn, and empties at the first read
-    /// after any change, so a rule never meets a stale entry. A rule's
-    /// address names it: a new rule takes an address only after rules
-    /// change, which takes a new revision.
-    static RANGE_STATS: RefCell<StatsCache> = RefCell::new((0, FxHashMap::default()));
+    /// TRIAL: only today's windows keep theirs here; `view` has them in its memory.
+    static RANGE_STATS: RefCell<RangeValues> = RefCell::default();
 }
 
 impl CondRule {
@@ -345,13 +347,14 @@ impl CondRule {
 
     /// What the rule reads from its whole range; none for a rule that reads
     /// only its own cell. Windows read while nothing changes (scrolling)
-    /// share one read ([`RANGE_STATS`]). A scale with a formula threshold
+    /// share one read ([`RangeValues`]). A scale with a formula threshold
     /// reads other cells too, so it reads again for each window.
     fn range_stats(
         &self,
         store: &CellStore,
         sheet: SheetHandle,
         results: &mut FormulaResults,
+        kept: &mut RangeValues,
     ) -> Option<SharedStats> {
         let reads_only_its_range = if let CondPred::Scale(points) = self.pred_and_anchor().0 {
             points.iter().all(|point| point.formula.is_none())
@@ -363,19 +366,18 @@ impl CondRule {
         }
         let key = std::ptr::from_ref(self) as usize;
         let revision = values_revision();
-        RANGE_STATS.with_borrow_mut(|(read_at, cache)| {
-            if *read_at != revision {
-                *read_at = revision;
-                cache.clear();
-                cache.shrink_to_fit();
-            }
-            if let Some(stats) = cache.get(&key) {
-                return Some(Rc::clone(stats));
-            }
-            let stats = Rc::new(RangeStats::read(store, sheet, self, results)?);
-            cache.insert(key, Rc::clone(&stats));
-            Some(stats)
-        })
+        if kept.read_at != revision {
+            *kept = RangeValues {
+                read_at: revision,
+                by_rule: FxHashMap::default(),
+            };
+        }
+        if let Some(stats) = kept.by_rule.get(&key) {
+            return Some(Rc::clone(stats));
+        }
+        let stats = Rc::new(RangeStats::read(store, sheet, self, results)?);
+        kept.by_rule.insert(key, Rc::clone(&stats));
+        Some(stats)
     }
 }
 
@@ -648,7 +650,9 @@ impl CellStore {
         columns: &[u32],
     ) -> WindowView {
         let handle = SheetHandle::from_raw(sheet);
-        match self.read_window(handle, (row_start, row_end), columns) {
+        let window = RANGE_STATS
+            .with_borrow_mut(|kept| self.read_window(handle, (row_start, row_end), columns, kept));
+        match window {
             Some((cells, cond)) => WindowView::new(self.strings.epoch, cells, cond),
             None => WindowView::empty(self.strings.epoch),
         }
@@ -659,6 +663,7 @@ impl CellStore {
         handle: SheetHandle,
         (row_start, row_end): (usize, usize),
         columns: &[u32],
+        kept: &mut RangeValues,
     ) -> Option<(WindowCells, CondWindow)> {
         let data = self.sheets.get(handle.index())?;
         let clamped_row_start = row_start.min(data.cells.row_count());
@@ -694,7 +699,7 @@ impl CellStore {
             first: row_start_u,
             last: (clamped_row_end as u32).saturating_sub(1),
         };
-        let cond = cond_matches_for_window(self, handle, &rows, columns, &cells);
+        let cond = cond_matches_for_window(self, (handle, columns), &rows, &cells, kept);
 
         Some((cells, cond))
     }
@@ -736,7 +741,9 @@ impl CellStore {
             first: rows.iter().copied().min().unwrap_or_default(),
             last: rows.iter().copied().max().unwrap_or_default(),
         };
-        let cond = cond_matches_for_window(self, handle, &window_rows, columns, &cells);
+        let cond = RANGE_STATS.with_borrow_mut(|kept| {
+            cond_matches_for_window(self, (handle, columns), &window_rows, &cells, kept)
+        });
 
         WindowView::new(self.strings.epoch, cells, cond)
     }
