@@ -153,6 +153,17 @@ impl ProtectedWorkbook for OpenWorkbook<'_> {
         self.read_results(|store| store.locked_by_format(area))
     }
 
+    fn has_calculated_cells(&self, cells: &SheetArea) -> bool {
+        let [rows, columns] = [Axis::Row, Axis::Column].map(|axis| cells.area.lines(axis));
+        self.read(|store| {
+            store.tabs.with_id(&cells.sheet_id).is_none_or(|sheet| {
+                let mut formulas = store.sheets[sheet].formulas.keys();
+                formulas.any(|(row, column)| rows.contains(row) && columns.contains(column))
+                    || store.spills_over(sheet, cells.area).next().is_some()
+            })
+        })
+    }
+
     fn permissions(&self) -> &Permissions {
         self.permissions
     }

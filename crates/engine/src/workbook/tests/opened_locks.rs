@@ -62,6 +62,28 @@ fn a_sort_of_closed_states_opens_no_row_that_they_lock() {
     }
 }
 
+/// Row 1 is done, and its state is locked together with F1:G1.
+#[test]
+fn a_sort_of_the_states_beside_the_rows_opens_none_of_them() {
+    let mut workbook = empty();
+    let rows = r#"[[1,"","","","","",9,"Done"],[2,"","","","","",8,"Open"]]"#;
+    write(&mut workbook, "Data!A1:H2", rows);
+    for (id, areas) in [("r1", "A1:D4"), ("r2", "F1:H4")] {
+        let range = format!(r#"{{"id":"{id}","areas":["{areas}"],"lockedWhen":"=$H1=\"Done\""}}"#);
+        protect(&mut workbook, &range);
+    }
+
+    let sort = |cells: &str| {
+        let by_number = SORT_STATUS.replace(r#""A""#, r#""G""#);
+        by_number.replace("Status!A1:B4", cells)
+    };
+    let alone = status_of(&mut workbook, &sort("Data!F1:H2"));
+    assert_eq!(alone, EditStatus::Refused);
+    let with_the_rows = status_of(&mut workbook, &sort("Data!A1:H2"));
+    assert_eq!(with_the_rows, EditStatus::Changed);
+    assert_eq!(number_in_a1(&workbook), "2");
+}
+
 /// The person has sorted the states with their own locks. Since then, they lock rows of Data.
 #[test]
 fn an_undone_sort_of_states_opens_no_row_that_they_lock_since() {

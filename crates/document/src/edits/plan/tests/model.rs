@@ -388,6 +388,11 @@ impl ProtectedWorkbook for Model {
         )
     }
 
+    /// So that the locks are always compared.
+    fn has_calculated_cells(&self, _cells: &SheetArea) -> bool {
+        true
+    }
+
     fn permissions(&self) -> &Permissions {
         &self.permissions
     }
@@ -709,6 +714,10 @@ impl ProtectedWorkbook for ModelInSteps<'_> {
 
     fn locked_by_format(&self, area: &SheetArea) -> Vec<Area> {
         self.model.locked_by_format(area)
+    }
+
+    fn has_calculated_cells(&self, cells: &SheetArea) -> bool {
+        self.model.has_calculated_cells(cells)
     }
 
     fn permissions(&self) -> &Permissions {

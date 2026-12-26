@@ -195,6 +195,9 @@ pub trait ProtectedWorkbook {
     /// only on a protected sheet.
     fn locked_by_format(&self, area: &SheetArea) -> Vec<Area>;
 
+    /// Whether a formula fills one of these cells, from there or from another cell.
+    fn has_calculated_cells(&self, cells: &SheetArea) -> bool;
+
     /// Those of the person or the program that uses the workbook.
     fn permissions(&self) -> &Permissions;
 

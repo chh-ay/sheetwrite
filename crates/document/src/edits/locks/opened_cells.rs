@@ -4,21 +4,24 @@
 //! says is compared before and after the moves, instead of looking for what it reads.
 
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, Axis, Lines};
+use sheetwrite_base::{Area, Axis, Lines, Shift};
 
 use crate::area_index::AreaIndex;
 use crate::change::MoveChange;
-use crate::edits::locks::closed_cells::{closed_cells, closed_ranges, Asked};
+use crate::edits::locks::closed_cells::{closed_cells, closed_ranges, lock_references, Asked};
 use crate::edits::problems::opened_cells_problem;
 use crate::edits::workbook::{EditedSheet, ProtectedWorkbook};
+use crate::formula::EndFromCell;
 use crate::ids::SheetId;
 use crate::problem::Problem;
+use crate::protected_range::ProtectedRange;
+use crate::sheet_area::SheetArea;
 
 /// The closed cells before the moves, each where it has to be closed after them.
 pub(in crate::edits) struct CellsToKeepClosed(Vec<(EditedSheet, Vec<Area>)>);
 
 impl CellsToKeepClosed {
-    /// `None` when no closed cell moves. Everything that the moves change is then open to
+    /// `None` when no lock can say something else afterwards, or no closed cell moves. Everything that the moves change is then open to
     /// whoever makes them, and that person may also open what a lock reads there.
     pub(in crate::edits) fn before(
         moves: &[&MoveChange],
@@ -28,8 +31,17 @@ impl CellsToKeepClosed {
         if moves.is_empty() {
             return None;
         }
-        let places: Vec<_> = moves.iter().map(|moved| Places::after(moved)).collect();
         let sheets = workbook.sheets_with_ranges();
+        let can_open = |sheet: &EditedSheet| {
+            let ranges = closed_ranges(workbook, asked, &sheet.sheet_id, &[sheet.whole]);
+            let mut others = ranges.iter();
+            others.any(|range| !keeps_its_answers(range, &sheet.sheet_id, moves, workbook))
+        };
+        if !sheets.iter().any(can_open) {
+            return None;
+        }
+
+        let places: Vec<_> = moves.iter().map(|moved| Places::after(moved)).collect();
         let takes_any = |sheet: &EditedSheet| {
             let ranges = closed_ranges(workbook, asked, &sheet.sheet_id, &[sheet.whole]);
             let mut areas = ranges.iter().flat_map(|range| range.areas.as_slice());
@@ -68,6 +80,64 @@ impl CellsToKeepClosed {
             opened_cells_problem(sheet, &opened.collect::<Vec<_>>())
         })
     }
+}
+
+/// Whether the lock says the same for each cell after these moves, because all that it reads
+/// are values in the row of the cell, and they stay together. That is most locks, and saves
+/// asking about every row twice. When in doubt it is `false`, and they are compared.
+fn keeps_its_answers(
+    range: &ProtectedRange,
+    sheet_id: &SheetId,
+    moves: &[&MoveChange],
+    workbook: &dyn ProtectedWorkbook,
+) -> bool {
+    let Some(lock) = &range.locked_when else {
+        return true;
+    };
+    if !workbook.names_all_it_reads(lock) {
+        return false;
+    }
+
+    let own_row = [Some(0); 2];
+    let mut columns: Vec<Lines> = Vec::new();
+    for reference in lock_references(workbook, range, lock) {
+        let is_elsewhere = reference.sheet_id.as_ref().is_some_and(|id| id != sheet_id);
+        let read = reference.seen_from(range.areas.first_cell()).area();
+        let is_beside = reference.rows.map(EndFromCell::distance) == own_row;
+        let Some(cells) = read.filter(|_| is_beside && !is_elsewhere) else {
+            return false;
+        };
+        columns.push(cells.lines(Axis::Column));
+    }
+
+    let own = range.areas.as_slice();
+    let is_calculated = own.iter().any(|area| {
+        columns.iter().any(|&read| {
+            workbook.has_calculated_cells(&SheetArea {
+                sheet_id: sheet_id.clone(),
+                area: area.with_lines(read),
+            })
+        })
+    });
+    columns.extend(own.iter().map(|area| area.lines(Axis::Column)));
+    !is_calculated
+        && moves.iter().all(|moved| match moved {
+            MoveChange::Shift {
+                shift: Shift::Lines(_),
+                ..
+            } => true,
+            MoveChange::Permute(sort) => {
+                sort.sheet_id() != sheet_id || goes_or_stays(&columns, sort.columns())
+            }
+            MoveChange::Shift { .. } | MoveChange::CutToSheet { .. } => false,
+        })
+}
+
+/// Whether all of these columns are among the sorted ones, or none is.
+fn goes_or_stays(columns: &[Lines], sorted: &[Lines]) -> bool {
+    let meets = |own: &Lines| sorted.iter().any(|lines| lines.meets(*own));
+    let covers = |own: &Lines| sorted.iter().any(|lines| lines.covers(*own));
+    columns.iter().all(covers) || !columns.iter().any(meets)
 }
 
 fn closed_on(
