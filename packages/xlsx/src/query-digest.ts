@@ -5,7 +5,7 @@ import type {
   XlsxSourceModelTable,
 } from "@sheetwrite/core";
 
-import { withDaxTables } from "./model/dax-pieces.js";
+import { daxTable, withDaxTables } from "./model/dax-pieces.js";
 import { emitWarning, type XlsxCodecContext } from "./resources.js";
 
 // Stale-part checks run on every export, so they stay outside the lazily
@@ -70,8 +70,12 @@ export function modelDigest(
       return current === undefined || name === undefined ? [] : [[current.toLowerCase(), name]];
     }),
   );
+  const imported_name = (table: string, piece: string) => {
+    const name = names.get(table.toLowerCase());
+    return name === undefined ? piece : daxTable(name);
+  };
   const as_imported = <Entry extends { readonly formula: string }>(entries?: readonly Entry[]) =>
-    entries?.map((entry) => ({ ...entry, formula: withDaxTables(entry.formula, names) }));
+    entries?.map((entry) => ({ ...entry, formula: withDaxTables(entry.formula, imported_name) }));
   const model = snapshot.workbook.dataModel;
   const pivots = snapshot.sheets.flatMap((sheet) =>
     (sheet.pivots ?? []).filter((pivot) => "model" in pivot.source),

@@ -2086,14 +2086,14 @@ interface PivotPlacement {
   readonly output: DashboardItemExport | undefined;
 }
 
-/** The engine's current output of the pivot that `plan` writes, if core sent one. */
+/** The engine's current output of `pivot`, if core sent one. */
 function output_of(
   outputs: readonly DashboardExport[],
-  plan: WritePlan,
+  { owner, pivot }: Pick<WritePlan, "owner" | "pivot">,
 ): DashboardItemExport | undefined {
   return outputs
-    .find((entry) => entry.sheet === plan.owner.id)
-    ?.items.find((item) => item.id === plan.pivot.id);
+    .find((entry) => entry.sheet === owner.id)
+    ?.items.find((item) => item.id === pivot.id);
 }
 
 /**
@@ -2114,6 +2114,8 @@ function location_attributes(
   const { saved, output } = placement;
   const body_rows = output ? output.cells.length - above : 0;
   const body_cols = output?.reportCols ?? 0;
+  const values_on_columns = pivot.values.length > 1 && pivot.valuesOnRows !== true;
+  const header_row = pivot.columns.length === 0 && values_on_columns ? 0 : 1;
   if (
     output?.headerRows !== undefined &&
     output.labelCols !== undefined &&
@@ -2121,8 +2123,6 @@ function location_attributes(
     body_rows > output.headerRows - above &&
     body_cols > 0
   ) {
-    const values_on_columns = pivot.values.length > 1 && pivot.valuesOnRows !== true;
-    const header_row = pivot.columns.length === 0 && values_on_columns ? 0 : 1;
     const ref = rectA1({
       r0: top,
       c0: pivot.anchor.col,
@@ -2136,7 +2136,7 @@ function location_attributes(
     saved && saved.r1 >= saved.r0 + above
       ? rectA1({ ...saved, r0: saved.r0 + above })
       : cellA1(top, pivot.anchor.col);
-  return `ref="${ref}" firstHeaderRow="1" firstDataRow="1" firstDataCol="1"`;
+  return `ref="${ref}" firstHeaderRow="${saved ? header_row : 1}" firstDataRow="1" firstDataCol="1"`;
 }
 
 /**
@@ -2626,6 +2626,8 @@ export interface PivotWriteInput {
    * model as Excel's own; a reason when the pivot stays in metadata.
    */
   readonly modelPivot?: (pivot: PivotDefinition) => ModelPivotParts | string | undefined;
+  /** Whether the file keeps Excel's own data model, whose numbers a pivot over it saved. */
+  readonly keepsModel?: boolean;
 }
 
 /** A pivot over the data model that the save writes as an OLAP pivot. */
@@ -2664,19 +2666,24 @@ export function preparePivots(
   ordered: readonly SheetSnapshot[],
   styles: StylesRegistry,
   context: XlsxCodecContext,
-  { outputs = [], itemizedFields: itemized_fields, modelPivot: model_pivot }: PivotWriteInput = {},
+  {
+    outputs = [],
+    itemizedFields: itemized_fields,
+    modelPivot: model_pivot,
+    keepsModel: keeps_model,
+  }: PivotWriteInput = {},
 ): PivotWrite | undefined {
   if (!ordered.some((sheet) => (sheet.pivots?.length ?? 0) > 0)) return undefined;
 
   const plans: WritePlan[] = [];
   const saved_blocks = new Map<string, CellBlock[]>();
   const kept_outputs = new Map<string, NonNullable<PivotDefinition["savedOutput"]>>();
+  const show_cells = ({ id }: SheetSnapshot, block: CellBlock) =>
+    saved_blocks.set(id, [...(saved_blocks.get(id) ?? []), block]);
   // A pivot kept in metadata writes its current output as cells, as Excel
   // files carry every pivot's output, so Excel shows the values.
   const keep_in_metadata = (sheet: SheetSnapshot, pivot: PivotDefinition, reason: string) => {
-    const output = outputs
-      .find((entry) => entry.sheet === sheet.id)
-      ?.items.find((item) => item.id === pivot.id);
+    const output = output_of(outputs, { owner: sheet, pivot });
     emitWarning(context, {
       code: "unsupported-feature",
       message: `Pivot table ${pivot.name} was not written as a native pivot because ${reason}; ${output ? "its current values were written as cells and " : ""}it remains in Sheetwrite metadata`,
@@ -2684,9 +2691,7 @@ export function preparePivots(
     });
     if (output === undefined) return;
     const block = output_block(pivot, output);
-    const blocks = saved_blocks.get(sheet.id) ?? [];
-    blocks.push(block);
-    saved_blocks.set(sheet.id, blocks);
+    show_cells(sheet, block);
     if (block.rowCount * block.colCount <= MAX_SAVED_OUTPUT_CELLS) {
       kept_outputs.set(pivot.id, {
         rows: block.rowCount,
@@ -2789,8 +2794,7 @@ export function preparePivots(
     const saved = plan.pivot.savedOutput;
     // The table part names the place of the current output.
     if (saved_rect && saved && !output_of(outputs, plan)) {
-      const earlier = saved_blocks.get(plan.owner.id) ?? [];
-      saved_blocks.set(plan.owner.id, [...earlier, saved_output_block(saved, saved_rect)]);
+      show_cells(plan.owner, saved_output_block(saved, saved_rect));
     }
     if (!saved || saved_rect) native_ids.add(plan.pivot.id);
 
@@ -2869,21 +2873,20 @@ export function preparePivots(
     while (taken_cache_ids.has(String(cache_id))) cache_id += 1;
     // Excel lays the pivot out from the model on load; until then, and in an
     // application without the model, its current output shows as cells.
-    const output = outputs
-      .find((entry) => entry.sheet === plan.owner.id)
-      ?.items.find((item) => item.id === plan.pivot.id);
-    if (output) {
-      const blocks = saved_blocks.get(plan.owner.id) ?? [];
-      blocks.push(output_block(plan.pivot, output));
-      saved_blocks.set(plan.owner.id, blocks);
-    }
+    const output = output_of(outputs, plan);
+    // Excel's own model still has the rows that the saved values come from.
+    const saved_rect =
+      output || !keeps_model ? undefined : saved_output_rect(plan.owner, plan.pivot);
+    const saved = plan.pivot.savedOutput;
+    if (output) show_cells(plan.owner, output_block(plan.pivot, output));
+    else if (saved && saved_rect) show_cells(plan.owner, saved_output_block(saved, saved_rect));
     native_ids.add(plan.pivot.id);
     const pages = (plan.pivot.filters ?? []).filter(
       (filter) =>
         !plan.pivot.rows.includes(filter.field) && !plan.pivot.columns.includes(filter.field),
     ).length;
     const above = pages > 0 ? pages + PAGE_FILTER_GAP_ROWS : 0;
-    const location = location_attributes(plan.pivot, { saved: undefined, output }, above);
+    const location = location_attributes(plan.pivot, { saved: saved_rect, output }, above);
     parts.push(
       {
         name: `xl/pivotCache/pivotCacheDefinition${cache_number}.xml`,

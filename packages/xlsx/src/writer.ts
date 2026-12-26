@@ -561,6 +561,7 @@ function* write_workbook(
   const pivots = preparePivots(snapshot, ordered, styles, context, {
     outputs: content.pivotOutputs,
     itemizedFields: slicerFields(ordered),
+    keepsModel: hook?.keptDataModel !== undefined,
     ...(hook?.modelPivot
       ? { modelPivot: (pivot: PivotDefinition) => hook.modelPivot?.(pivot) }
       : {}),

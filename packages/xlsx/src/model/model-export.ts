@@ -54,6 +54,7 @@ import { emitWarning, type XlsxCodecContext } from "../resources.js";
 import type { WorkbookWriteHook } from "../writer.js";
 import { escapeXml, type XmlElement, xmlAttribute } from "../xml.js";
 import { DAX_FUNCTIONS } from "./dax-functions.js";
+import { DAX_NAME, daxTable, withDaxTables } from "./dax-pieces.js";
 import {
   heldValues,
   type Model,
@@ -413,8 +414,10 @@ function dax_expression(
   bracketed: BracketedNames,
 ): string {
   const expression = formula.replace(/^=/, "");
-  const tokens =
-    /'((?:[^']|'')+)'(?=\[)|([A-Za-z_][\w.]*)\s*(\(|\[)?|\[([^\]]+)\]|"(?:[^"]|"")*"|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[-+*/^&=<>(),\s]+/gy;
+  const tokens = new RegExp(
+    String.raw`'((?:[^']|'')+)'|(${DAX_NAME})\s*(\(|\[)?|\[((?:[^\]]|\]\])+)\]|"(?:[^"]|"")*"|\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?|[\-+*/^&=<>(),\s]+`,
+    "guy",
+  );
   let position = 0;
   let previous_table = false;
   for (let match = tokens.exec(expression); match !== null; match = tokens.exec(expression)) {
@@ -445,7 +448,7 @@ function dax_expression(
     } else if (
       bracketed_name !== undefined &&
       !previous_table &&
-      !bracketed.names.has(bracketed_name.toLowerCase())
+      !bracketed.names.has(bracketed_name.replaceAll("]]", "]").toLowerCase())
     ) {
       throw new ModelRefusal(
         `${described} names [${bracketed_name}], which is not ${bracketed.described}`,
@@ -456,7 +459,10 @@ function dax_expression(
   if (position !== expression.length) {
     throw new ModelRefusal(`${described} has a formula DAX cannot read`);
   }
-  return expression;
+  // Sheetwrite leaves `Größe` without quotes, and Excel does not.
+  return withDaxTables(expression, (table, piece) =>
+    piece === table && table_names.has(table.toLowerCase()) ? daxTable(table) : piece,
+  );
 }
 
 /**
