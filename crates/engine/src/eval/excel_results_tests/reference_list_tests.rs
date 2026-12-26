@@ -140,14 +140,31 @@ fn an_entry_can_be_picked_out_of_a_list() {
         ("INDEX(OFFSET(A1,{0;1},0,2,1),2,1)", "{6;4}"),
         ("INDEX(OFFSET(A1,{0;1},0,2,1),2)", "{#VALUE!}"),
         ("INDEX(OFFSET(A1,{0;1},0,2,1),0,1)", "{#VALUE!;#VALUE!}"),
+        ("INDEX(OFFSET(A1,{0;1},0,2,1),{1;2})", "{#VALUE!;#VALUE!}"),
     ]);
     assert_results_on(
         DATA,
         &[
             ("=SUM(INDEX(OFFSET(A1,{0;1},0,2,1),2,1))", "10"),
             ("=SUM(INDEX(OFFSET(A1,{0;1},0,2,1),1))", "4"),
+            ("=SUBTOTAL(9,INDEX(OFFSET(A1,{0;1},0,2,1),2))", "10"),
             ("=SUBTOTAL(9,TAKE(OFFSET(A1,{0;1},0,2,1),1))", "10"),
             ("=SUM(@OFFSET(A1,{0;1},0,2,1))", "10"),
+        ],
+    );
+}
+
+/// Excel takes a list as long as a column.
+#[test]
+fn a_list_can_be_as_long_as_a_column() {
+    assert_results_on(
+        DATA,
+        &[
+            (
+                "=SUM(SUBTOTAL(9,OFFSET(A1,MOD(SEQUENCE(65537),2),0,2,1)))",
+                "655370",
+            ),
+            ("=ROWS(OFFSET(A1,SEQUENCE(100000)-1,0))", "100000"),
         ],
     );
 }

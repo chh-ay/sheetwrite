@@ -12,15 +12,11 @@ use crate::types::{CellRange, FormulaError, FormulaResult, Value};
 use super::argument::{can_be_reference, Argument, Reference, ReferenceCall};
 use super::array::{ast_produces_array, node_shape, Shapes};
 use super::lift::{common_shape, element_args};
-use super::matrix::EvalMatrix;
+use super::matrix::{EvalMatrix, SPILL_MAX_CELLS};
 use super::operators::Operand;
 use super::reference::reference_ast;
 use super::shape::Extent;
 use super::{EvalAt, EvalPass};
-
-/// The most references of one list. Each is worked out on its own, and each is a
-/// range that the formula depends on.
-const MOST_REFERENCES: usize = 1 << 16;
 
 /// An entry that names no cells is its error.
 #[derive(Clone)]
@@ -169,9 +165,9 @@ fn listing_arguments(func: Func, arguments: &[Ast]) -> Option<(Option<&Ast>, &[A
     reason = "every other function gives the same for one position and for several"
 )]
 fn value_positions(func: Func, arguments: &[Ast]) -> &[Ast] {
-    match func {
-        Func::Index => arguments.get(1..).unwrap_or_default(),
-        Func::XLookup => arguments.get(..1).unwrap_or_default(),
+    match (func, arguments) {
+        (Func::Index, [_, positions @ ..]) => positions,
+        (Func::XLookup, [key, ..]) => std::slice::from_ref(key),
         _ => &[],
     }
 }
@@ -184,12 +180,23 @@ pub(super) fn lists_references(func: Func, arguments: &[Ast], shapes: Shapes<'_>
             .is_none_or(|start| can_be_reference(start, shapes.names()))
 }
 
-/// Whether a call of `func` is INDEX of what may be a list of references.
+/// What INDEX picks from, when that may be a list of references.
+fn picked_from<'a>(func: Func, arguments: &'a [Ast], shapes: Shapes<'_>) -> Option<&'a Ast> {
+    let source = arguments.first().filter(|_| func == Func::Index)?;
+    may_be_reference_list(source, shapes).then_some(source)
+}
+
+fn gives_several_values(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
+    value_positions(func, arguments)
+        .iter()
+        .any(|position| ast_produces_array(position, shapes))
+}
+
+/// Whether a call of `func` is INDEX of one entry of what may be a list of references.
 pub(super) fn picks_reference(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
-    func == Func::Index
-        && arguments.first().is_some_and(|source| {
-            may_be_reference_list(source, shapes) && can_be_reference(source, shapes.names())
-        })
+    picked_from(func, arguments, shapes)
+        .is_some_and(|source| can_be_reference(source, shapes.names()))
+        && !gives_several_values(func, arguments, shapes)
 }
 
 /// Whether a call of `func` gives something for each entry of an array: references,
@@ -231,9 +238,8 @@ pub(super) fn may_be_reference_list(ast: &Ast, shapes: Shapes<'_>) -> bool {
         }
         Ast::Func(func, arguments, _) => {
             has_several_positions(*func, arguments, shapes)
-                || value_positions(*func, arguments)
-                    .iter()
-                    .any(|position| ast_produces_array(position, shapes))
+                || gives_several_values(*func, arguments, shapes)
+                || picked_from(*func, arguments, shapes).is_some()
         }
         _ => false,
     }
@@ -263,6 +269,13 @@ pub(super) fn reference_list_shape(ast: &Ast) -> Shape {
                     .map(reference_list_shape)
                     .into_iter()
                     .chain(positions.iter().map(node_shape)),
+            ),
+            None if *func == Func::Index => Shape::any(
+                arguments
+                    .first()
+                    .map(reference_list_shape)
+                    .into_iter()
+                    .chain(value_positions(*func, arguments).iter().map(node_shape)),
             ),
             None => Shape::any(value_positions(*func, arguments).iter().map(node_shape)),
         },
@@ -295,7 +308,7 @@ impl CellStore {
         let (operands, _) = self.lifted_operands(func, arguments, at, pass)?;
         let (rows, columns) = common_shape(&operands);
         let size = Extent { rows, columns };
-        if size.cells() > MOST_REFERENCES {
+        if size.cells() > SPILL_MAX_CELLS {
             return Err(FormulaError::Num);
         }
 
