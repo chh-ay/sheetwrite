@@ -73,8 +73,8 @@ impl UndoneObject {
     /// `None` if nothing changes.
     fn new(
         key: &ObjectKey,
-        before: Option<DocumentObject>,
-        after: Option<SharedObject>,
+        held: Option<DocumentObject>,
+        undone: Option<SharedObject>,
         workbook: &impl UndoableWorkbook,
     ) -> Result<Option<Self>, ChangeRefusal> {
         let sheet = match &key.scope {
@@ -86,17 +86,16 @@ impl UndoneObject {
         };
 
         let mut only_cells = None;
-        let edited = match (before, after) {
+        let edited = match (held, undone) {
             (None, None) => return Ok(None),
             (None, Some(after)) => EditedObject::New((*after).clone()),
             (Some(before), None) => EditedObject::Removed(before),
             (Some(before), Some(after)) => {
                 only_cells = given_or_taken(key, &before, &after, workbook);
-                let patch = ObjectPatch::between(key.scope.clone(), &before, after);
-                let Some(patch) = patch.filter(|patch| !patch.is_empty()) else {
-                    return Ok(None);
-                };
-                EditedObject::Changed { before, patch }
+                match ObjectPatch::between(key.scope.clone(), &before, after) {
+                    Some(patch) if !patch.is_empty() => EditedObject::Changed { before, patch },
+                    _ => return Ok(None),
+                }
             }
         };
 
@@ -132,8 +131,8 @@ fn undone_objects(
     }
 
     let mut undone = Vec::new();
-    for (key, after) in objects.iter().filter(|(key, _)| asks_locks(key)) {
-        let after = after.cloned().map(SharedObject::from);
+    for (key, object) in objects.iter().filter(|(key, _)| asks_locks(key)) {
+        let after = object.cloned().map(SharedObject::from);
         let one = UndoneObject::new(key, workbook.object(key), after, workbook)?;
         undone.extend(one);
     }

@@ -312,12 +312,12 @@ pub(in crate::edits) fn has_only_marks(change: &Change) -> bool {
         objects,
         patches,
     } = own;
-    let mut objects = objects.iter().map(|(key, _)| key.object_type);
+    let mut changed = objects.iter().map(|(key, _)| key.object_type);
     let mut patched = patches.iter().map(|patch| patch.whole().object_type());
 
     tabs.is_empty()
         && settings.is_empty()
-        && objects.all(|kind| kind == ObjectType::SpillHolder)
+        && changed.all(|kind| kind == ObjectType::SpillHolder)
         && patched.all(|kind| kind == ObjectType::SpillHolder)
 }
 

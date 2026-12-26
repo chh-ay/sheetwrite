@@ -80,8 +80,7 @@ fn open<T>(
     };
     let mut made = None;
     let answer = then(OpenWorkbook::new(
-        store,
-        WholeEdit::New(new_ids),
+        store.changes_in_steps(WholeEdit::New(new_ids)),
         &permissions,
         new_ids,
         &read_typing,

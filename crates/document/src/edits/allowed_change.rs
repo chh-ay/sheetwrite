@@ -162,12 +162,12 @@ impl EditedObject {
                     .and_then(|before| closed_range_problem(before, workbook, given));
                 closed.into_iter().collect()
             }
+
             (LocksOfObject::Unknown, _) => vec![Problem::new(
                 ProblemCode::EditNotSupported,
                 "Objects of this type can't be edited here yet.",
             )],
-            (LocksOfObject::None | LocksOfObject::Sheet(_), _)
-            | (LocksOfObject::ItsCells { .. }, None) => Vec::new(),
+            (LocksOfObject::Sheet(_), _) | (LocksOfObject::ItsCells { .. }, None) => Vec::new(),
         }
     }
 
@@ -205,7 +205,6 @@ enum LocksOfObject {
     ItsPermission,
     /// Only whether a protected sheet allows it.
     Sheet(SheetAction),
-    None,
     /// Nobody has decided it yet.
     Unknown,
 }
@@ -215,7 +214,7 @@ impl LocksOfObject {
         match self {
             Self::ItsCells { action, .. } => action,
             Self::Sheet(action) => Some(action),
-            Self::ItsPermission | Self::None | Self::Unknown => None,
+            Self::ItsPermission | Self::Unknown => None,
         }
     }
 }
