@@ -1,4 +1,4 @@
-use super::{ViewMemory, NUMBERS_MAX};
+use super::{ViewMemory, FORMATS_MAX, NUMBERS_MAX};
 use crate::eval::number_locale::{NumberLocale, NumberLocales};
 
 fn german() -> NumberLocale {
@@ -38,4 +38,10 @@ fn a_full_memory_is_emptied_unless_the_view_needs_it_all() {
     assert_eq!(memory.numbers.len(), NUMBERS_MAX + 1);
     memory.make_room(1_000);
     assert_eq!(memory.numbers.len(), 0);
+
+    for digits in 0..=FORMATS_MAX {
+        memory.format(&format!("0;-0;\"{digits}\""), NumberLocale::us());
+    }
+    memory.make_room(1);
+    assert_eq!(memory.formats.len(), 0);
 }

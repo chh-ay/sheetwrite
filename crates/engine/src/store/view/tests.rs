@@ -1,6 +1,6 @@
-use sheetwrite_base::{Col, Row};
+use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{
-    from_json, Change, DocumentChanges, ProblemCode, SettingsChange, SheetId, Style,
+    from_json, Change, DocumentChanges, ProblemCode, SettingsChange, SheetArea, SheetId, Style,
 };
 
 use super::{View, ViewMemory, ViewedPart, ViewedValue, CELLS_MAX};
@@ -160,21 +160,126 @@ fn a_merge_that_begins_outside_brings_its_first_cell() {
 }
 
 #[test]
-fn a_view_is_refused_with_the_reason() {
+fn an_unknown_number_locale_is_named_and_shows_us_english() {
     let mut store = store();
+    set_columns(
+        &mut store,
+        r#"[{"firstIndex":6,"lastIndex":6,"settings":{"numberLocale":"xx-XX"}}]"#,
+    );
+    let mut memory = ViewMemory::default();
+    let views = store
+        .view(
+            &[part(&[0], &[GERMAN])],
+            &NumberLocales::default(),
+            &mut memory,
+        )
+        .unwrap();
+
+    assert_eq!(text_of(&views[0], 0), "1.5");
+    assert_eq!(views[0].locales, [""]);
+    assert_eq!(views[0].unknown_locales, ["xx-XX"]);
+}
+
+struct Random(u32);
+
+impl Random {
+    fn below(&mut self, limit: u32) -> u32 {
+        self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (self.0 >> 8) % limit
+    }
+
+    /// About two thirds of them, in any order.
+    fn some_of(&mut self, count: u32) -> Vec<u32> {
+        let mut lines: Vec<_> = (0..count)
+            .filter_map(|line| {
+                let order = self.below(1_500);
+                (order < 1_000).then_some((order, line))
+            })
+            .collect();
+        lines.sort_unstable();
+        lines.into_iter().map(|(_, line)| line).collect()
+    }
+}
+
+/// Edits ask `looks`, readers ask `view`, and the grid brings its columns itself.
+#[test]
+fn a_view_shows_the_looks_that_edits_start_from() {
+    let mut random = Random(7);
+    let mut memory = ViewMemory::default();
+    for _ in 0..20 {
+        let mut store = store();
+        let bold = from_json(r#"{"font":{"bold":true}}"#).unwrap();
+        let styles = [0, store.styles.add(bold).number()];
+        for row in 0..12 {
+            for column in 0..8 {
+                let style = styles[usize::from(random.below(3) == 0)];
+                store.set_number(0, row, column, 1.0, style);
+            }
+        }
+        let first = random.below(9) + 1;
+        let link = format!(
+            r#"[{{"type":"link","sheetId":"s1","put":{{"id":"l2","areas":["B{first}:F{}"],"target":{{"web":"https://example.com"}}}}}}]"#,
+            first + 2
+        );
+        assert!(!store.change_objects(&link).contains("\"code\""));
+
+        let sheet_id = SheetId::new("s1").unwrap();
+        let columns: Vec<_> = (0..8)
+            .map(|column| {
+                let style = store.style_of_column(&sheet_id, Col::new(column).unwrap());
+                let locale = if column == GERMAN { "de-DE" } else { "" };
+                (style, locale.to_owned())
+            })
+            .collect();
+
+        let asked = part(&random.some_of(12), &random.some_of(8));
+        let views = store
+            .view(
+                std::slice::from_ref(&asked),
+                &NumberLocales::default(),
+                &mut memory,
+            )
+            .unwrap();
+        let of_grid = store
+            .slop_view_beneath(
+                std::slice::from_ref(&asked),
+                &columns,
+                &NumberLocales::default(),
+                &mut memory,
+            )
+            .unwrap();
+        assert_eq!(format!("{of_grid:?}"), format!("{views:?}"));
+        let shown: Vec<Style> = (0..views[0].cells.len())
+            .map(|cell| look_of(&views[0], cell).clone())
+            .collect();
+
+        let cells = asked
+            .rows
+            .iter()
+            .flat_map(|&row| asked.columns.iter().map(move |&col| CellPos { row, col }));
+        for (cell, look) in cells.zip(shown) {
+            let alone = SheetArea {
+                sheet_id: asked.sheet_id.clone(),
+                area: Area::new(cell, cell),
+            };
+            let id = store.looks(&alone, cell.col)[0].look.shown;
+            let expected = store.styles.get(id).unwrap_or(store.styles.plain());
+            assert_eq!(&look, expected, "{cell:?}");
+        }
+    }
+}
+
+#[test]
+fn a_view_is_refused_with_the_reason() {
+    let store = store();
     let lines: Vec<u32> = (0..1_000).collect();
     let mut elsewhere = part(&[0], &[0]);
     elsewhere.sheet_id = SheetId::new("s9").unwrap();
     let cases = [
         (elsewhere, ProblemCode::SheetNotFound),
         (part(&lines, &lines), ProblemCode::TooManyCells),
-        (part(&[0], &[GERMAN]), ProblemCode::EditNotSupported),
     ];
     assert!(lines.len() * lines.len() > CELLS_MAX);
-    set_columns(
-        &mut store,
-        r#"[{"firstIndex":6,"lastIndex":6,"settings":{"numberLocale":"xx-XX"}}]"#,
-    );
 
     for (asked, code) in cases {
         let mut memory = ViewMemory::default();

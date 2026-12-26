@@ -1,17 +1,19 @@
 //! What somebody sees in a sheet: the shown texts and looks of the cells that a reader names.
 
 mod memory;
+mod shown_lines;
 
 use std::borrow::Cow;
 
-use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Row};
+use rustc_hash::FxHashMap;
+use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
 use sheetwrite_document::{
     DocumentObject, MergeArea, NumberFormat, ObjectScope, ObjectType, Problem, ProblemCode,
     SheetId, Style, StyleId,
 };
 
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::eval::number_format::format_text;
+use crate::eval::number_format::{changes_texts, format_text};
 use crate::eval::number_locale::{NumberLocale, NumberLocales};
 use crate::sheet_handle::SheetHandle;
 use crate::store::cell_look::{link_style, shown_look};
@@ -19,6 +21,7 @@ use crate::store::CellStore;
 use crate::types::{KIND_BOOL, KIND_ERROR, KIND_NUMBER, KIND_STRING};
 use crate::window::WindowCells;
 use memory::FormatPlace;
+use shown_lines::ShownLines;
 
 pub use memory::ViewMemory;
 
@@ -41,8 +44,10 @@ pub struct View<'w> {
     /// The texts of all cells, one after the other.
     pub texts: String,
     pub looks: Vec<Cow<'w, Style>>,
-    /// The number locales of its columns. US English can be an empty tag.
+    /// The number locales that its texts are written in. US English can be an empty tag.
     pub locales: Vec<&'w str>,
+    /// Those of its columns that nobody has added. Their numbers show as in US English.
+    pub unknown_locales: Vec<&'w str>,
     /// Those with a cell in the part.
     pub merges: Vec<ViewedMerge>,
 }
@@ -57,7 +62,8 @@ pub struct ViewedCell {
     /// Of the number format's section, 1 to 56 as in `[Color 10]`; 0 without one.
     pub section_color: u8,
     /// Only for a number shown as General: the place of its number locale in the locales of the
-    /// view. Its text has all digits, and whoever draws it shortens it to the width of the cell.
+    /// view, of which there are at most as many as columns, 16,384. Its text has all digits, and
+    /// whoever draws it shortens it to the width of the cell.
     pub general_locale: Option<u16>,
 }
 
@@ -96,6 +102,37 @@ impl CellStore {
         locales: &NumberLocales,
         memory: &mut ViewMemory,
     ) -> Result<Vec<View<'_>>, Problem> {
+        let beneath = |sheet_id: &SheetId, column| self.column_beneath(sheet_id, column);
+        self.view_over(parts, &beneath, locales, memory)
+    }
+
+    // The document doesn't have the grid's columns yet, so the grid brings them, until it switches.
+    // Really wanted: `view`.
+    pub(crate) fn slop_view_beneath<'w>(
+        &'w self,
+        parts: &[ViewedPart],
+        columns: &'w [(StyleId, String)],
+        locales: &NumberLocales,
+        memory: &mut ViewMemory,
+    ) -> Result<Vec<View<'w>>, Problem> {
+        let beneath = |_: &SheetId, column: Col| {
+            let own = columns.get(usize_from_u32(column.index()));
+            let look = own.and_then(|&(style, _)| self.styles.get(style));
+            ColumnBeneath {
+                look: Cow::Borrowed(look.unwrap_or_else(|| self.styles.plain())),
+                locale: own.map_or("", |(_, tag)| tag),
+            }
+        };
+        self.view_over(parts, &beneath, locales, memory)
+    }
+
+    fn view_over<'w>(
+        &'w self,
+        parts: &[ViewedPart],
+        beneath: &dyn Fn(&SheetId, Col) -> ColumnBeneath<'w>,
+        locales: &NumberLocales,
+        memory: &mut ViewMemory,
+    ) -> Result<Vec<View<'w>>, Problem> {
         let cell_count = parts.iter().fold(0_usize, |count, part| {
             count.saturating_add(part.rows.len().saturating_mul(part.columns.len()))
         });
@@ -111,10 +148,7 @@ impl CellStore {
 
         parts
             .iter()
-            .map(|part| {
-                let beneath = |column| self.column_beneath(&part.sheet_id, column);
-                self.view_over(part, &beneath, locales, memory)
-            })
+            .map(|part| self.view_part(part, beneath, locales, memory))
             .collect()
     }
 
@@ -132,10 +166,10 @@ impl CellStore {
         }
     }
 
-    fn view_over<'w>(
+    fn view_part<'w>(
         &'w self,
         part: &ViewedPart,
-        beneath: &dyn Fn(Col) -> ColumnBeneath<'w>,
+        beneath: &dyn Fn(&SheetId, Col) -> ColumnBeneath<'w>,
         locales: &NumberLocales,
         memory: &mut ViewMemory,
     ) -> Result<View<'w>, Problem> {
@@ -157,11 +191,16 @@ impl CellStore {
                 texts: String::new(),
                 looks: Vec::new(),
                 locales: Vec::new(),
+                unknown_locales: Vec::new(),
                 merges: Vec::new(),
             },
+            own_looks: FxHashMap::default(),
+            column_looks: Vec::new(),
+            link_looks: FxHashMap::default(),
+            formats: FxHashMap::default(),
         };
-        reader.add_cells(&part.rows, &part.columns)?;
-        reader.add_merges(part)?;
+        reader.add_cells(&part.rows, &part.columns);
+        reader.add_merges(part);
         Ok(reader.view)
     }
 }
@@ -170,23 +209,30 @@ struct Reader<'w, 'r> {
     store: &'w CellStore,
     sheet: SheetHandle,
     sheet_id: &'r SheetId,
-    beneath: &'r dyn Fn(Col) -> ColumnBeneath<'w>,
+    beneath: &'r dyn Fn(&SheetId, Col) -> ColumnBeneath<'w>,
     locales: &'r NumberLocales,
     memory: &'r mut ViewMemory,
     view: View<'w>,
+    // The places in the looks of the view of what cells show.
+    own_looks: FxHashMap<StyleId, u32>,
+    column_looks: Vec<u32>,
+    /// A linked cell's look by that of its column.
+    link_looks: FxHashMap<u32, u32>,
+    /// By look and number locale.
+    formats: FxHashMap<(u32, u16), ViewedFormat>,
 }
 
-/// What a column gives to its cells, with places in the looks of the view.
+/// What a column gives to its cells, with places in the lists of the view.
 struct ViewedColumn<'r> {
     look: u32,
     locale: &'r NumberLocale,
     locale_place: u16,
 }
 
-impl<'w> Reader<'w, '_> {
-    fn add_cells(&mut self, rows: &[Row], columns: &[Col]) -> Result<(), Problem> {
+impl<'w, 'r> Reader<'w, 'r> {
+    fn add_cells(&mut self, rows: &[Row], columns: &[Col]) {
         let Some(bounds) = bounds_of(rows, columns) else {
-            return Ok(());
+            return;
         };
         let store = self.store;
         let row_indexes: Vec<u32> = rows.iter().map(|row| row.index()).collect();
@@ -200,60 +246,79 @@ impl<'w> Reader<'w, '_> {
             .iter()
             .map(|&number| self.own_look(StyleId::from_number(number)))
             .collect();
-        let locales = self.locales;
         let shown_columns: Vec<ViewedColumn<'_>> = columns
             .iter()
-            .map(|&column| {
-                let beneath = (self.beneath)(column);
-                Ok(ViewedColumn {
-                    look: self.place_of(beneath.look),
-                    locale: known_locale(locales, beneath.locale)?,
-                    locale_place: self.place_of_locale(beneath.locale),
-                })
-            })
-            .collect::<Result<_, Problem>>()?;
-        let links = store.linked_areas(self.sheet_id, bounds);
-        let link_looks: Vec<Option<u32>> = shown_columns
-            .iter()
-            .map(|column| {
-                (!links.is_empty()).then(|| {
-                    let look = &self.view.looks[usize_from_u32(column.look)];
-                    let as_link = look.with(&link_style()).as_whole_format();
-                    self.place_of(Cow::Owned(as_link))
-                })
-            })
+            .map(|&column| self.shown_column(column))
             .collect();
+        let is_linked = self.linked_cells(bounds, rows, columns);
 
-        // A cell's number format comes from its look, and the locale from its column.
-        let mut formats: Vec<Option<ViewedFormat>> =
-            vec![None; self.view.looks.len() * columns.len()];
-        let places = rows.iter().flat_map(|&row| {
-            columns
-                .iter()
-                .enumerate()
-                .map(move |(at, &column)| (at, CellPos { row, col: column }))
-        });
-        for (slot, (at, cell)) in places.enumerate() {
-            let is_linked = links.iter().any(|area| area.contains(cell));
-            let look = shown_look(
-                own_looks[stored.style_index(slot)],
-                link_looks[at].filter(|_| is_linked),
-                shown_columns[at].look,
-            );
-            let known = &mut formats[usize_from_u32(look) * columns.len() + at];
-            let format = *known.get_or_insert_with(|| {
-                let style = &self.view.looks[usize_from_u32(look)];
-                let code = code_of(style);
-                ViewedFormat {
-                    place: self.memory.format(code, shown_columns[at].locale),
-                    general_locale: code.is_empty().then_some(shown_columns[at].locale_place),
-                    changes_text: may_change_text(code),
-                }
-            });
+        let columns_of_cells = rows.iter().flat_map(|_| &shown_columns);
+        for (slot, column) in columns_of_cells.enumerate() {
+            let own = own_looks[stored.style_index(slot)];
+            let shows_link = own.is_none() && is_linked.get(slot) == Some(&true);
+            let of_link = shows_link.then(|| self.link_look(column.look));
+            let look = shown_look(own, of_link, column.look);
+            let format = self.format_of(look, column);
             self.add_cell(&stored, slot, look, format);
         }
+    }
 
-        Ok(())
+    fn shown_column(&mut self, column: Col) -> ViewedColumn<'r> {
+        let beneath = (self.beneath)(self.sheet_id, column);
+        let look = self.column_look(beneath.look);
+        if let Some(locale) = self.locales.get(beneath.locale) {
+            return ViewedColumn {
+                look,
+                locale,
+                locale_place: place_in(&mut self.view.locales, beneath.locale),
+            };
+        }
+
+        place_in(&mut self.view.unknown_locales, beneath.locale);
+        ViewedColumn {
+            look,
+            locale: NumberLocale::us(),
+            locale_place: place_in(&mut self.view.locales, ""),
+        }
+    }
+
+    /// Whether each cell has a link, row by row. Empty when none has.
+    fn linked_cells(&self, bounds: Area, rows: &[Row], columns: &[Col]) -> Vec<bool> {
+        let links = self.store.linked_areas(self.sheet_id, bounds);
+        if links.is_empty() {
+            return Vec::new();
+        }
+
+        let mut is_linked = vec![false; rows.len() * columns.len()];
+        let shown_rows = ShownLines::of_rows(rows);
+        let shown_columns = ShownLines::of_columns(columns);
+        for area in links {
+            for down in shown_rows.places_in(area) {
+                for right in shown_columns.places_in(area) {
+                    is_linked[down * columns.len() + right] = true;
+                }
+            }
+        }
+        is_linked
+    }
+
+    /// The number format comes from the look, and the locale from the column.
+    fn format_of(&mut self, look: u32, column: &ViewedColumn<'_>) -> ViewedFormat {
+        let Self {
+            view,
+            memory,
+            formats,
+            ..
+        } = self;
+        let known = formats.entry((look, column.locale_place));
+        *known.or_insert_with(|| {
+            let code = code_of(&view.looks[usize_from_u32(look)]);
+            ViewedFormat {
+                place: memory.format(code, column.locale),
+                general_locale: code.is_empty().then_some(column.locale_place),
+                changes_text: changes_texts(code),
+            }
+        })
     }
 
     fn add_cell(&mut self, stored: &WindowCells, slot: usize, look: u32, format: ViewedFormat) {
@@ -312,30 +377,33 @@ impl<'w> Reader<'w, '_> {
         ViewedValue::Text
     }
 
-    fn add_merges(&mut self, part: &ViewedPart) -> Result<(), Problem> {
+    fn add_merges(&mut self, part: &ViewedPart) {
         let Some(bounds) = bounds_of(&part.rows, &part.columns) else {
-            return Ok(());
+            return;
         };
         let scope = ObjectScope::Sheet(part.sheet_id.clone());
         let objects = self.store.objects.document().objects();
-        for object in objects.meeting(&scope, ObjectType::Merge, &[bounds]) {
+        let merges = objects.meeting(&scope, ObjectType::Merge, &[bounds]);
+        let shown_rows = ShownLines::of_rows(&part.rows);
+        let shown_columns = ShownLines::of_columns(&part.columns);
+        for object in merges {
             let DocumentObject::Merge(merge) = object else {
                 continue;
             };
             let covered = merge.area.area();
-            let in_rows = |row: &Row| covered.lines(Axis::Row).contains(row.index());
-            let in_columns = |column: &Col| covered.lines(Axis::Column).contains(column.index());
-            if !part.rows.iter().any(in_rows) || !part.columns.iter().any(in_columns) {
+            let mut places = [&shown_rows, &shown_columns].map(|lines| lines.places_in(covered));
+            if places.iter_mut().any(|lines| lines.next().is_none()) {
                 continue;
             }
 
             let first = merge.area.first();
-            let at_row = part.rows.iter().position(|&row| row == first.row);
-            let at_column = part.columns.iter().position(|&column| column == first.col);
+            let corner = Area::new(first, first);
+            let at_row = shown_rows.places_in(corner).next();
+            let at_column = shown_columns.places_in(corner).next();
             let first_cell = if let (Some(down), Some(right)) = (at_row, at_column) {
                 down * part.columns.len() + right
             } else {
-                self.add_cells(&[first.row], &[first.col])?;
+                self.add_cells(&[first.row], &[first.col]);
                 self.view.cells.len() - 1
             };
             self.view.merges.push(ViewedMerge {
@@ -343,41 +411,53 @@ impl<'w> Reader<'w, '_> {
                 first_cell: u32_from_usize(first_cell),
             });
         }
-
-        Ok(())
     }
 
     /// `None` for a cell without a format of its own.
     fn own_look(&mut self, id: StyleId) -> Option<u32> {
+        let looks = &mut self.view.looks;
         let styles = &self.store.styles;
-        (id != StyleId::NOT_LISTED).then(|| {
+        let known = (id != StyleId::NOT_LISTED).then(|| self.own_looks.entry(id))?;
+        Some(*known.or_insert_with(|| {
             let style = styles.get(id).unwrap_or_else(|| styles.plain());
-            self.place_of(Cow::Borrowed(style))
+            added(looks, Cow::Borrowed(style))
+        }))
+    }
+
+    /// Neighbouring columns mostly look alike.
+    fn column_look(&mut self, look: Cow<'w, Style>) -> u32 {
+        let looks = &mut self.view.looks;
+        let mut known = self.column_looks.iter();
+        let same = known.find(|&&place| *looks[usize_from_u32(place)] == *look);
+        same.copied().unwrap_or_else(|| {
+            let place = added(looks, look);
+            self.column_looks.push(place);
+            place
         })
     }
 
-    fn place_of_locale(&mut self, tag: &'w str) -> u16 {
-        let locales = &mut self.view.locales;
-        let known = locales.iter().position(|&one| one == tag);
-        let place = known.unwrap_or_else(|| {
-            locales.push(tag);
-            locales.len() - 1
-        });
-        u16::try_from(place).expect("a sheet has fewer columns than this can count")
+    fn link_look(&mut self, of_column: u32) -> u32 {
+        let looks = &mut self.view.looks;
+        *self.link_looks.entry(of_column).or_insert_with(|| {
+            let beneath = &looks[usize_from_u32(of_column)];
+            let as_link = beneath.with(&link_style()).as_whole_format();
+            added(looks, Cow::Owned(as_link))
+        })
     }
+}
 
-    fn place_of(&mut self, look: Cow<'w, Style>) -> u32 {
-        let known = self
-            .view
-            .looks
-            .iter()
-            .position(|one| std::ptr::eq(&raw const **one, &raw const *look) || **one == *look);
-        let place = known.unwrap_or_else(|| {
-            self.view.looks.push(look);
-            self.view.looks.len() - 1
-        });
-        u32_from_usize(place)
-    }
+fn added<'w>(looks: &mut Vec<Cow<'w, Style>>, look: Cow<'w, Style>) -> u32 {
+    looks.push(look);
+    u32_from_usize(looks.len() - 1)
+}
+
+fn place_in<'w>(tags: &mut Vec<&'w str>, tag: &'w str) -> u16 {
+    let known = tags.iter().position(|&one| one == tag);
+    let place = known.unwrap_or_else(|| {
+        tags.push(tag);
+        tags.len() - 1
+    });
+    u16::try_from(place).expect("a sheet has fewer columns than this can count")
 }
 
 #[derive(Clone, Copy)]
@@ -393,20 +473,6 @@ fn code_of(style: &Style) -> &str {
     format
         .and_then(NumberFormat::shown_code)
         .unwrap_or_default()
-}
-
-/// A code that shows texts in another way has `@` or a fourth section.
-fn may_change_text(code: &str) -> bool {
-    code != "@" && (code.contains('@') || code.split(';').count() > 3)
-}
-
-fn known_locale<'l>(locales: &'l NumberLocales, tag: &str) -> Result<&'l NumberLocale, Problem> {
-    locales.get(tag).ok_or_else(|| {
-        Problem::new(
-            ProblemCode::EditNotSupported,
-            format!("How numbers look in the number locale \"{tag}\" isn't known here."),
-        )
-    })
 }
 
 /// `None` when there is no row or no column.

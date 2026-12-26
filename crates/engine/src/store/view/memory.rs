@@ -8,12 +8,15 @@ use crate::eval::number_locale::NumberLocale;
 /// Scrolling meets most numbers again in the next frame. Finding the text of one takes about
 /// 11 ns, writing it 160 to 280.
 const NUMBERS_MAX: usize = 16_384;
+const FORMATS_MAX: usize = 1_024;
 
 /// What a reader keeps from one view to the next: the texts of numbers. It is only faster with
 /// it. One memory can serve several workbooks.
 #[derive(Debug, Default)]
 pub struct ViewMemory {
     formats: Vec<KnownFormat>,
+    /// Mostly one for each code: a sheet has few number locales.
+    formats_by_code: FxHashMap<String, Vec<FormatPlace>>,
     numbers: FxHashMap<(NumberKey, FormatPlace), KnownNumber>,
     texts: String,
 }
@@ -41,25 +44,30 @@ impl ViewMemory {
     /// Empties a memory that is full. It keeps twice the cells of a view: with fewer, a view of
     /// more numbers than [`NUMBERS_MAX`] would write all of them again each time.
     pub(super) fn make_room(&mut self, cell_count: usize) {
-        if self.numbers.len() > NUMBERS_MAX.max(cell_count.saturating_mul(2)) {
+        let of_view = cell_count.saturating_mul(2);
+        let is_full = self.numbers.len() > NUMBERS_MAX.max(of_view)
+            || self.formats.len() > FORMATS_MAX.max(of_view);
+        if is_full {
             *self = Self::default();
         }
     }
 
     pub(super) fn format(&mut self, code: &str, locale: &NumberLocale) -> FormatPlace {
-        let known = self
-            .formats
-            .iter()
-            .position(|format| format.code == code && format.locale == *locale);
-        let place = known.unwrap_or_else(|| {
+        let of_code = self.formats_by_code.get(code);
+        let known = of_code.into_iter().flatten().copied().find(|place| {
+            let format = &self.formats[usize_from_u32(place.0)];
+            format.locale == *locale
+        });
+        known.unwrap_or_else(|| {
+            let place = FormatPlace(u32_from_usize(self.formats.len()));
             self.formats.push(KnownFormat {
                 code: code.to_owned(),
                 locale: locale.clone(),
             });
-            self.formats.len() - 1
-        });
-
-        FormatPlace(u32_from_usize(place))
+            let of_code = self.formats_by_code.entry(code.to_owned());
+            of_code.or_default().push(place);
+            place
+        })
     }
 
     /// The text of a number and the color of its format's section.
@@ -68,6 +76,7 @@ impl ViewMemory {
             formats,
             numbers,
             texts,
+            ..
         } = self;
         let key = (NumberKey::of(number), format);
         let known = *numbers.entry(key).or_insert_with(|| {

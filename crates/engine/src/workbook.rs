@@ -5,7 +5,7 @@ mod steps;
 use sheetwrite_document::{
     apply_edits, apply_undo, check_edits, steps_lost, AllowedChange, Change, ChangeRefusal,
     Direction, Edit, EditOptions, EditResult, OthersChange, Permissions, Problem, StepAfter,
-    UndoList, UndoOptions, UndoStep,
+    StyleId, UndoList, UndoOptions, UndoStep,
 };
 
 use crate::shown_numbers::NumberFormatter;
@@ -184,19 +184,43 @@ impl Workbook {
         (answer, made)
     }
 
+    /// Takes in number locales beside Excel's own, in the packed form of
+    /// [`NumberFormatter::set_locales`], instead of those before. False when it isn't whole.
+    pub fn set_number_locales(&mut self, packed: &[String]) -> bool {
+        self.numbers.set_locales(packed)
+    }
+
     /// What somebody sees in each of these parts, such as the panes of a grid. A calculation
     /// doesn't say yet which cells are unfinished: a cell that waits says so itself, and the
     /// whole answer will once formulas know what they wait for.
     ///
     /// # Errors
     ///
-    /// A sheet that doesn't exist, too many cells, or a column with an unknown number locale.
+    /// A sheet that doesn't exist, or too many cells.
     pub fn view(
         &self,
         parts: &[ViewedPart],
         memory: &mut ViewMemory,
     ) -> Result<Vec<View<'_>>, Problem> {
         self.store.view(parts, self.numbers.locales(), memory)
+    }
+
+    /// As [`Self::view`], on the styles and number locales that the grid gives its columns.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::view`].
+    // The document doesn't have the grid's columns yet, so the grid brings them, until it switches.
+    // Really wanted: `view`.
+    pub fn slop_view_beneath<'w>(
+        &'w self,
+        parts: &[ViewedPart],
+        columns: &'w [(StyleId, String)],
+        memory: &mut ViewMemory,
+    ) -> Result<Vec<View<'w>>, Problem> {
+        let locales = self.numbers.locales();
+        self.store
+            .slop_view_beneath(parts, columns, locales, memory)
     }
 
     #[must_use]
