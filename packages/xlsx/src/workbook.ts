@@ -11,7 +11,12 @@ import {
   XlsxStoreCells,
 } from "@sheetwrite/core/codec";
 
-import { admitPreserved, keptDataModelFresh, preparePreserved } from "./preservation.js";
+import {
+  admitPreserved,
+  keptDataModelFresh,
+  preparePreserved,
+  withoutModelConnections,
+} from "./preservation.js";
 import { readCheckedWorkbook, readWorkbook } from "./reader.js";
 import {
   createCodecContext,
@@ -70,7 +75,11 @@ async function write_hook(
       : undefined;
 
   return (validated, content) => {
-    const preserved = preparePreserved(validated, context, source_tracked);
+    const fresh = keptDataModelFresh(validated);
+    const prepare = () => data_model?.prepareDataModel(validated, content, context, stored);
+    const anew = fresh ? undefined : prepare();
+    const source = fresh || anew ? validated : withoutModelConnections(validated, context);
+    const preserved = preparePreserved(source, context, source_tracked);
     // Excel's own model part, kept from the file, holds what Sheetwrite's model cannot.
     const kept = preserved?.keptDataModel;
     if (preserved && kept && data_model && has_model_pivot(validated)) {
@@ -86,11 +95,10 @@ async function write_hook(
       );
     }
 
-    const model = kept
-      ? undefined
-      : data_model?.prepareDataModel(validated, content, context, stored);
+    // A kept model that this save can't write back, such as one over its size limit, is written anew.
+    const model = fresh && !kept ? prepare() : anew;
     const queried = power_query
-      ? power_query.withPowerQuery(preserved, validated, context, model?.queryTables)
+      ? power_query.withPowerQuery(preserved, source, context, model?.queryTables)
       : preserved;
     return model && data_model
       ? data_model.withDataModel(queried, model, validated, content, context)

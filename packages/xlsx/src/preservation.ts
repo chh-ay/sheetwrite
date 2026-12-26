@@ -212,18 +212,7 @@ const X15_NS = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
  * don't matter: Excel leaves its model as it is too, until the next Refresh All.
  */
 function kept_model_fresh(model: XlsxSourceDataModel, snapshot: WorkbookSnapshot): boolean {
-  return model.digest === modelDigest(snapshot) && has_its_tables(model, snapshot);
-}
-
-/** Whether the worksheet tables that `model` takes its rows from are there. */
-function has_its_tables(
-  model: XlsxSourceDataModel | undefined,
-  snapshot: WorkbookSnapshot,
-): boolean {
-  const tables = worksheet_tables(snapshot);
-  return (model?.names ?? []).every(
-    ({ worksheetTable: table }) => table === undefined || tables.has(table),
-  );
+  return model.digest === modelDigest(snapshot);
 }
 
 function worksheet_tables(snapshot: WorkbookSnapshot): ReadonlyMap<string, WorkbookTable> {
@@ -273,11 +262,8 @@ function model_loss(
   if (model_only.length === 0 && !writes_model) {
     emitWarning(context, {
       code: "model-loss",
-      message: `The saved file has no data model for Excel any more, because ${
-        has_its_tables(graph.dataModel, snapshot)
-          ? "the data model was changed and has no relationship and no measure left"
-          : "a table that it takes its rows from was removed"
-      }.`,
+      message:
+        "The saved file has no data model for Excel any more, because the data model was changed and has no relationship and no measure left.",
       lost: "Excel's data model",
       part: graph.target,
     });
@@ -286,7 +272,7 @@ function model_loss(
 
 /**
  * The hidden names by which connections find their worksheet tables. As in Excel, they follow a
- * rename, and name nothing once the table is gone.
+ * rename, and keep the bare name of a table that is gone.
  */
 function model_names(
   model: XlsxSourceDataModel,
@@ -296,7 +282,8 @@ function model_names(
   return model.names.map((entry) => {
     if (entry.worksheetTable === undefined) return entry;
     const table = tables.get(entry.worksheetTable);
-    return { ...entry, formula: table === undefined ? "#REF!" : `${table.name}[]` };
+    const formula = table === undefined ? entry.formula.replace("[]", "") : `${table.name}[]`;
+    return { ...entry, formula };
   });
 }
 
@@ -1006,6 +993,80 @@ function select_preserved(
       graph.dataModel ? model_names(graph.dataModel, snapshot) : [],
     ),
   };
+}
+
+/** Whether `connection` belongs to Excel's data model: the model itself, or the source of a table in it. */
+function is_model_connection(connection: XmlElement): boolean {
+  const extensions = xmlChildren(xmlChild(connection, "extLst") ?? connection, "ext");
+  const own = extensions.flatMap((extension) => xmlChildren(extension, "connection"));
+  return own.some(
+    (extension) =>
+      xmlAttribute(extension, "model") === "1" ||
+      xmlChild(extension, "rangePr") !== undefined ||
+      (xmlAttribute(connection, "type") === "100" && xmlAttribute(extension, "id") !== undefined),
+  );
+}
+
+/**
+ * `snapshot` for a file that gets no data model: without the kept connections to the model and the
+ * kept pivots over it. Excel refuses a file with connections to a model that isn't there.
+ */
+export function withoutModelConnections(
+  snapshot: WorkbookSnapshot,
+  context: XlsxCodecContext,
+): WorkbookSnapshot {
+  const source = snapshot.workbook.xlsxSource;
+  const graph = source?.graphs.find((entry) => relationship_kind(entry.type) === "connections");
+  const part = source?.parts.find((entry) => entry.name === graph?.target);
+  const root = parsed_part(part, context);
+  if (!source || !graph || !part || !root) return snapshot;
+  const connections = xmlChildren(root, "connection");
+  const others = connections.filter((connection) => !is_model_connection(connection));
+  if (others.length === connections.length) return snapshot;
+
+  const other_ids = new Set(others.map((connection) => xmlAttribute(connection, "id")));
+  const over_model = (name: string) => {
+    if (!PIVOT_CACHE_PART.test(name)) return false;
+    const cache = parsed_part(
+      source.parts.find((entry) => entry.name === name),
+      context,
+    );
+    const from = cache && xmlChild(cache, "cacheSource");
+    return (
+      from !== undefined &&
+      xmlAttribute(from, "type") === "external" &&
+      !other_ids.has(xmlAttribute(from, "connectionId"))
+    );
+  };
+  const graphs = source.graphs.filter((entry) => {
+    if (entry === graph) return others.length > 0;
+    if (!entry.parts.some(over_model)) return true;
+    if (PIVOT_TABLE_PART.test(entry.target)) {
+      drop_warning(context, entry.target, "the saved file has no data model for Excel any more");
+    }
+    return false;
+  });
+
+  const entry = storedEntryFromBytes(
+    new TextEncoder().encode(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>${elementXml({ ...root, children: others })}`,
+    ),
+  );
+  const rewritten = {
+    ...part,
+    method: entry.method,
+    crc32: entry.crc32,
+    uncompressedSize: entry.uncompressedSize,
+    data: entry.data.toBase64(),
+  };
+  const xlsx_source = {
+    ...source,
+    parts: source.parts.map((one) => (one === part ? rewritten : one)),
+    graphs: graphs.map((one) =>
+      one.dataModel ? { ...one, dataModel: { ...one.dataModel, names: [] } } : one,
+    ),
+  };
+  return { ...snapshot, workbook: { ...snapshot.workbook, xlsxSource: xlsx_source } };
 }
 
 /** The writer hook for the retained graphs a save writes back; see `select_preserved`. */

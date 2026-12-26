@@ -1222,7 +1222,7 @@ it.each([
   },
 );
 
-it("keeps Excel's data model when a table that it loads gets another name, and not without the table", async () => {
+it("keeps Excel's data model when a table that it loads gets another name", async () => {
   const file = await file_with_model(undefined);
   const rename = (snapshot: WorkbookSnapshot) => {
     const table = sheetAt(snapshot, 0).tables?.find((one) => one.name === "Customers");
@@ -1233,19 +1233,6 @@ it("keeps Excel's data model when a table that it loads gets another name, and n
   // The connection finds the table by this hidden name.
   expect(partText(renamed, "xl/workbook.xml")).toContain(
     '<definedName name="_xlcn.WorksheetConnection_Customers" hidden="1">Buyers[]</definedName>',
-  );
-
-  const { saved: without, warnings } = await saved_after(file, (snapshot) => {
-    const data = sheetAt(snapshot, 0);
-    data.tables = data.tables?.filter((table) => table.name !== "Customers");
-    delete snapshot.workbook.dataModel;
-  });
-  expect(packageProblems(without)).toEqual([]);
-  expect(warnings.map(({ message }) => message)).toContain(
-    "The saved file has no data model for Excel any more, because a table that it takes its rows from was removed.",
-  );
-  expect(partText(without, "xl/workbook.xml")).toContain(
-    '<definedName name="_xlcn.WorksheetConnection_Customers" hidden="1">#REF!</definedName>',
   );
 });
 
@@ -1310,6 +1297,51 @@ it("writes a pivot over Excel's data model whose calculated column has no values
   expect(unzipSync(saved)[MODEL_PART]).toEqual(unzipSync(file)[MODEL_PART]);
   expect(cache_of(saved)).toBe(cache_of(file));
   expect(warnings).toEqual([]);
+});
+
+it.each([
+  ["stays when a table that it loaded is deleted, as in Excel", false],
+  ["leaves no pivot or connection behind when the model goes", true],
+] as const)("Excel's data model %s", async (_case, model_goes) => {
+  const over_orders: PivotDefinition = {
+    ...by_region,
+    source: { model: { table: "orders", fields: [{ table: "orders", column: "amount" }] } },
+    values: [{ field: 0, aggregation: "SUM" }],
+  };
+  const measure = { id: "total", name: "Total", table: "orders", formula: "=SUM(Orders[Amount])" };
+  const written = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    authored({ relationships: [], ...(model_goes ? { measures: [measure] } : {}) }, [over_orders]),
+  );
+  // A pivot with a tag is one that Sheetwrite can't show, so it's kept as a part.
+  const pivot = "xl/pivotTables/pivotTable1.xml";
+  const file = editParts(withoutSidecar(written), {
+    [pivot]: (xml) => xml.replace("<pivotTableDefinition ", '<pivotTableDefinition tag="x" '),
+  });
+
+  const { saved, warnings } = await saved_after(file, (snapshot) => {
+    const data = sheetAt(snapshot, 0);
+    if (model_goes) delete snapshot.workbook.dataModel;
+    else data.tables = data.tables?.filter((table) => table.name !== "Orders");
+  });
+
+  const parts = unzipSync(saved);
+  if (model_goes) {
+    expect(packageProblems(saved)).toEqual([]);
+    // Excel refuses a file with a connection to a model that isn't there.
+    for (const part of [MODEL_PART, pivot, "xl/connections.xml"])
+      expect(parts[part]).toBeUndefined();
+    expect(warnings.map(({ lost }) => lost)).toEqual(
+      expect.arrayContaining(["Excel's data model", expect.stringContaining("PivotTable")]),
+    );
+    return;
+  }
+  expect(parts[MODEL_PART]).toEqual(unzipSync(file)[MODEL_PART]);
+  expect(partText(saved, pivot)).toBe(partText(file, pivot));
+  // Excel writes the bare name of a table that is gone.
+  expect(partText(saved, "xl/workbook.xml")).toContain(
+    '<definedName name="_xlcn.WorksheetConnection_Orders" hidden="1">Orders</definedName>',
+  );
+  expect(warnings.filter(({ lost }) => lost !== undefined)).toEqual([]);
 });
 
 it("keeps a pivot over Excel's data model that Sheetwrite can't show when a number changes", async () => {
