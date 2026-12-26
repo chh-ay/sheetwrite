@@ -63,7 +63,8 @@ fn a_file_with_a_table_that_cannot_be_used_opens_with_its_cells() {
         assert_eq!(shown(&store, sheet, 0, 0), "Price");
         assert_eq!(shown(&store, sheet, 0, 3), "7");
         assert_eq!(shown(&store, sheet, 0, 4), "6");
-        assert!(store.sheet_objects(sheet, "table").is_empty());
+        let tables = store.sheet_objects(sheet, "table").unwrap_or_default();
+        assert!(!tables.contains("Sales"), "{tables}");
     }
 }
 

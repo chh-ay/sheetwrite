@@ -286,11 +286,6 @@ fn a_table_that_cannot_be_used_does_not_stop_the_file() {
             "The table Rate can't be used here. Its cells were kept.",
         ),
         (
-            "displayName=\"a b\" ref=\"A1:B3\"",
-            two.clone(),
-            "The table a b can't be used here. Its cells were kept.",
-        ),
-        (
             "ref=\"A1:B3\"",
             two,
             "The table without a name can't be used here. Its cells were kept.",

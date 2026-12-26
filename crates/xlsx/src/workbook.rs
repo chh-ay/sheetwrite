@@ -8,7 +8,7 @@ use sheetwrite_document::{FileProblems, Problem, Style};
 pub use self::changed::SheetChanges;
 use crate::date_system::DateSystem;
 use crate::defined_names::{DefinedName, DefinedNames};
-use crate::error::{Error, PackageFault, Result, SheetFault};
+use crate::error::{PackageFault, Result, SheetFault};
 use crate::formats::{Palette, Styles};
 use crate::input::Input;
 use crate::limits::Limits;
