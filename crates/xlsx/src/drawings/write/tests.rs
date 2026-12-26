@@ -215,8 +215,9 @@ fn copies_of_a_chart_have_their_own_parts_and_a_diagram_keeps_its_links() {
     assert_eq!(links.len(), 3, "{links:?}");
 }
 
+/// Recorded in Excel 16.0 build 20625.
 #[test]
-fn a_copied_line_joins_the_copy_of_its_shape() {
+fn a_copied_line_joins_only_a_shape_that_was_copied_with_it() {
     let numbers = |xml: &str, before: &str| -> Vec<String> {
         let after = xml.split(before).skip(1);
         after
@@ -226,8 +227,8 @@ fn a_copied_line_joins_the_copy_of_its_shape() {
     let same = shape(2);
     let line = connector(2);
 
-    // Shape and line, each with a copy, and then the copy of a line alone. The lines lie below.
-    for (has_copied_shape, shape_of_copy) in [(true, 3), (false, 2)] {
+    // The lines lie below, the shapes above them.
+    for (has_copied_shape, joined_frames) in [(true, vec![2, 3]), (false, vec![2])] {
         let mut kept_frames = vec![
             kept("k1", 0, &line, None),
             kept("k2", 1, &line, None),
@@ -247,8 +248,13 @@ fn a_copied_line_joins_the_copy_of_its_shape() {
         let xml = part(&file, DRAWING);
         // In the order of the layers.
         let own = numbers(&xml, "<xdr:cNvPr id=\"");
-        let expected = [own[2].clone(), own[shape_of_copy].clone()];
-        assert_eq!(numbers(&xml, "<a:endCxn id=\""), expected, "{xml}");
+        let expected = joined_frames
+            .into_iter()
+            .map(|place: usize| own[place].clone());
+        assert!(
+            numbers(&xml, "<a:endCxn id=\"").into_iter().eq(expected),
+            "{xml}"
+        );
     }
 }
 

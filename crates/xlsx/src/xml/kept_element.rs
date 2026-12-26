@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::number_conversion::usize_from_u64;
 
 use super::reader::{Token, XmlReader};
@@ -31,6 +31,19 @@ pub(crate) struct KeptElement<'x> {
 struct PlacedId {
     place: Range<usize>,
     id: IdInXml,
+    /// The element of a connector's end, which goes when the connector loses that end.
+    end_element: Option<Range<usize>>,
+}
+
+/// What changes in a frame when it goes into a drawing.
+#[derive(Debug, Default)]
+pub(crate) struct ChangedIds<'n> {
+    /// By the numbers that the frame has.
+    pub(crate) shapes: FxHashMap<u32, u32>,
+    /// By the ids that the frame has.
+    pub(crate) links: FxHashMap<&'n str, String>,
+    /// The numbers of shapes that no connector of the frame ends at any more.
+    pub(crate) lost_ends: FxHashSet<u32>,
 }
 
 /// XML that was read to its end without a fault.
@@ -81,10 +94,22 @@ impl<'x> KeptElement<'x> {
             };
 
             let tag_start = usize_from_u64(reader.offset()) - tag_bytes;
-            ids.extend(in_tag.into_iter().map(|PlacedId { place, id }| PlacedId {
-                place: tag_start + place.start..tag_start + place.end,
-                id,
-            }));
+            let is_end = |placed: &PlacedId| matches!(placed.id, IdInXml::ConnectorEnd(_));
+            let end_element = if in_tag.iter().any(is_end) {
+                reader.skip_element()?;
+                Some(tag_start..usize_from_u64(reader.offset()))
+            } else {
+                None
+            };
+            ids.extend(
+                in_tag
+                    .into_iter()
+                    .map(|PlacedId { place, id, .. }| PlacedId {
+                        place: tag_start + place.start..tag_start + place.end,
+                        id,
+                        end_element: end_element.clone(),
+                    }),
+            );
         }
     }
 
@@ -104,19 +129,27 @@ impl<'x> KeptElement<'x> {
     }
 
     /// With the new ids in place of those that they are listed under.
-    pub(crate) fn with_ids(
-        &self,
-        shapes: &FxHashMap<u32, u32>,
-        links: &FxHashMap<&str, String>,
-    ) -> CheckedXml {
+    pub(crate) fn with_ids(&self, new: &ChangedIds<'_>) -> CheckedXml {
         let mut changed = String::with_capacity(self.xml.len());
         let mut copied_end = 0;
-        for PlacedId { place, id } in &self.ids {
-            let new_id = match id {
-                IdInXml::Shape(number) | IdInXml::ConnectorEnd(number) => {
-                    shapes.get(number).map(u32::to_string)
+        for PlacedId {
+            place,
+            id,
+            end_element,
+        } in &self.ids
+        {
+            let new_id = match (id, end_element) {
+                (IdInXml::ConnectorEnd(number), Some(element))
+                    if new.lost_ends.contains(number) =>
+                {
+                    changed.push_str(&self.xml[copied_end..element.start]);
+                    copied_end = element.end;
+                    continue;
                 }
-                IdInXml::Link(link) => links.get(link.as_str()).cloned(),
+                (IdInXml::Shape(number) | IdInXml::ConnectorEnd(number), _) => {
+                    new.shapes.get(number).map(u32::to_string)
+                }
+                (IdInXml::Link(link), _) => new.links.get(link.as_str()).cloned(),
             };
             if let Some(written) = new_id {
                 changed.push_str(&self.xml[copied_end..place.start]);
@@ -146,6 +179,7 @@ fn add_link_prefixes(tag: StartTag<'_>, prefixes: &mut Vec<Vec<u8>>) {
     }
 }
 
+/// Their places count from the start of the tag, and the elements of ends aren't known yet.
 fn ids_in(tag: StartTag<'_>, link_prefixes: &[Vec<u8>]) -> Vec<PlacedId> {
     let mut ids = Vec::new();
     for (attribute, place) in tag.attributes_with_places() {
@@ -160,7 +194,11 @@ fn ids_in(tag: StartTag<'_>, link_prefixes: &[Vec<u8>]) -> Vec<PlacedId> {
                 is_link.then(|| IdInXml::Link(attribute.value.decode().into_owned()))
             }
         };
-        ids.extend(id.map(|known| PlacedId { place, id: known }));
+        ids.extend(id.map(|known| PlacedId {
+            place,
+            id: known,
+            end_element: None,
+        }));
     }
 
     ids

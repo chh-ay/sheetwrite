@@ -13,7 +13,7 @@ use crate::file_words::FileWord as _;
 use crate::package::relationships::{Relationship, Target};
 use crate::package::sealed::{shared_target, Written};
 use crate::package::{PackageWriter, PartName};
-use crate::xml::kept_element::{CheckedXml, IdInXml, KeptElement};
+use crate::xml::kept_element::{ChangedIds, CheckedXml, IdInXml, KeptElement};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::writer::{Element, OpenTag};
 use crate::xml::OFFICE_RELATIONSHIPS;
@@ -249,8 +249,11 @@ fn settle<'a>(
     let mut kept = FxHashMap::default();
     for (index, xml, own_numbers, new_links) in numbered {
         // A line can end at a frame that comes after it.
-        let new_numbers = numbers.with_ends(xml, own_numbers);
-        kept.insert(index, (xml.with_ids(&new_numbers, &new_links), new_links));
+        let new_ids = ChangedIds {
+            links: new_links,
+            ..numbers.with_ends(xml, own_numbers)
+        };
+        kept.insert(index, (xml.with_ids(&new_ids), new_ids.links));
     }
     for _ in 0..numbers.lost_end_count(checked.values()) {
         problems.report(CONNECTOR_END, None);
@@ -357,20 +360,31 @@ impl ShapeNumbers {
         settled
     }
 
-    /// A copy of a line joins the copies of the shapes at its ends. Where a shape wasn't copied
-    /// with it, the line stays at the shape itself.
-    fn with_ends(&self, xml: &KeptElement<'_>, own: OwnNumbers) -> FxHashMap<u32, u32> {
-        let mut new_numbers = own.new;
+    /// As recorded in Excel 16.0: a copy of a line joins the copies of the shapes at its ends, and
+    /// loses an end whose shape wasn't copied with it.
+    fn with_ends<'n>(&self, xml: &KeptElement<'_>, own: OwnNumbers) -> ChangedIds<'n> {
+        let mut new_ids = ChangedIds {
+            shapes: own.new,
+            ..ChangedIds::default()
+        };
         for id in xml.ids() {
             let IdInXml::ConnectorEnd(end) = id else {
                 continue;
             };
+            if new_ids.shapes.contains_key(end) {
+                continue;
+            }
+
             let of_copy = self.kept.get(end).and_then(|frames| frames.get(own.copy));
             if let Some(new) = of_copy {
-                new_numbers.entry(*end).or_insert(*new);
+                new_ids.shapes.insert(*end, *new);
+            } else if own.copy > 0 {
+                new_ids.lost_ends.insert(*end);
+            } else {
+                // Its shape isn't in the drawing any more, which is reported.
             }
         }
-        new_numbers
+        new_ids
     }
 
     /// The ends of connectors at shapes that aren't in the drawing as the file had them.

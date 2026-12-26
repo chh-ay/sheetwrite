@@ -84,9 +84,12 @@ fn kept_frames(objects: &[OnDemandObject]) -> Vec<KeptFrame> {
 }
 
 /// What a save of `excel-drawings.xlsx` reports: the list box, of which only a shape stays.
-const LIST_BOX: &[ProblemCode] = &[ProblemCode::DrawingNotSaved];
+const LIST_BOX: &[Reported] = &[(ProblemCode::DrawingNotSaved, None)];
 
-fn save(opened: &Opened, pictures: Vec<Picture>, lost: &[ProblemCode]) -> Vec<u8> {
+/// With how often, if it is more than once.
+type Reported = (ProblemCode, Option<u32>);
+
+fn save(opened: &Opened, pictures: Vec<Picture>, lost: &[Reported]) -> Vec<u8> {
     let drawn = DrawnObjects {
         pictures,
         kept_frames: kept_frames(&opened.objects),
@@ -110,7 +113,10 @@ fn save(opened: &Opened, pictures: Vec<Picture>, lost: &[ProblemCode]) -> Vec<u8
     for _ in 0..2 {
         writer = writer.start_sheet().unwrap().finish().unwrap();
     }
-    let reported: Vec<_> = writer.problems().map(|problem| problem.code).collect();
+    let problems = writer.problems();
+    let reported: Vec<_> = problems
+        .map(|problem| (problem.code, problem.count))
+        .collect();
     assert_eq!(reported, lost);
     writer.finish().unwrap()
 }
@@ -310,6 +316,20 @@ fn a_diagram_from_excel_keeps_its_parts_and_its_links() {
     }
 }
 
+/// Excel shows nothing where they were.
+#[test]
+fn each_form_control_is_reported_at_saving() {
+    let first = open_sheet(fixture("excel-form-controls.xlsx"), 0);
+    // A list box, a check box and a button.
+    assert_eq!(kept_frames(&first.objects).len(), 3);
+
+    save(
+        &first,
+        Vec::new(),
+        &[(ProblemCode::DrawingNotSaved, Some(3))],
+    );
+}
+
 #[test]
 fn a_changed_picture_that_loses_its_link_is_reported() {
     let first = open_sheet(fixture("excel-diagram.xlsx"), 0);
@@ -320,7 +340,11 @@ fn a_changed_picture_that_loses_its_link_is_reported() {
         name: None,
         ..picture
     });
-    save(&first, renamed.collect(), &[ProblemCode::OriginalNotKept]);
+    save(
+        &first,
+        renamed.collect(),
+        &[(ProblemCode::OriginalNotKept, None)],
+    );
 }
 
 #[test]
