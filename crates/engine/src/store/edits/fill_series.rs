@@ -8,7 +8,7 @@ use sheetwrite_base::number_conversion::{f64_from_i64, u32_from_usize, usize_fro
 use sheetwrite_base::{Area, Axis};
 use sheetwrite_document::{
     in_letters_of, BlockCell, CellInput, CellOffset, ChangeRefusal, CopiedCells, CountedText,
-    FillKind, FillLists, FillRule, NumberFormat, StyleId, WORD_LISTS,
+    FillKind, FillLists, FillRule, NumberFormat, SeriesCells, StyleId, WORD_LISTS,
 };
 
 use super::held_cells::cells_of;
@@ -379,7 +379,7 @@ impl CellStore {
         copied: &CopiedCells,
         target: Area,
         rule: &FillRule,
-    ) -> Result<Vec<Option<CellInput<'static>>>, ChangeRefusal> {
+    ) -> Result<SeriesCells, ChangeRefusal> {
         let content = copied
             .content
             .content()

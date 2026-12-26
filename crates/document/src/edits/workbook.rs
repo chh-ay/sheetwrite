@@ -106,6 +106,10 @@ pub struct TypedCells {
     pub style: Option<u32>,
 }
 
+/// What a fill writes, down one column of its target after the other. `None` is a copy of
+/// the source cell.
+pub type SeriesCells = Vec<Option<CellInput<'static>>>;
+
 /// The result of a formula in a validation rule.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum RuleValue {
@@ -295,9 +299,6 @@ pub trait EditedWorkbook: ProtectedWorkbook {
         is_values: bool,
     ) -> Result<CopiedCells, ChangeRefusal>;
 
-    /// What a fill of the target writes, down one column after the other, with `None` for a
-    /// cell that gets a copy of its source cell.
-    ///
     /// # Errors
     ///
     /// Why the cells can't be filled.
@@ -307,7 +308,7 @@ pub trait EditedWorkbook: ProtectedWorkbook {
         copied: &CopiedCells,
         target: Area,
         rule: &FillRule,
-    ) -> Result<Vec<Option<CellInput<'static>>>, ChangeRefusal>;
+    ) -> Result<SeriesCells, ChangeRefusal>;
 
     /// The styles of the cells after a paste of these. With `keeps_locks`, each cell
     /// stays as locked as it is.

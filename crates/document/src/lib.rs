@@ -261,6 +261,7 @@ pub use edits::workbook::NoTyping;
 pub use edits::workbook::ProtectedWorkbook;
 pub use edits::workbook::RuleAnswer;
 pub use edits::workbook::RuleValue;
+pub use edits::workbook::SeriesCells;
 pub use edits::workbook::TriedCell;
 pub use edits::workbook::TypedCells;
 pub use edits::workbook::UndoList;

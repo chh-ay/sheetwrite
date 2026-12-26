@@ -5,12 +5,12 @@ use std::cell::RefCell;
 
 use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, BlockSize, CalculatedCells, CellBlock, CellInput, Change, ChangeRefusal,
-    CopiedCells, CopiedStyles, DocumentObject, EditableWorkbook, EditedSheet, EditedWorkbook,
-    FillRule, Formula, FormulaReference, FormulaReferences, LockState, NoOrder, NoTyping,
-    ObjectScope, ObjectType, OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook,
-    RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys,
-    Style, StyleRuns, Table, TriedCell, TypedCells, UndoList, UndoableWorkbook, ValidationRule,
+    AllowedChange, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal, CopiedCells,
+    CopiedStyles, DocumentObject, EditableWorkbook, EditedSheet, EditedWorkbook, FillRule, Formula,
+    FormulaReference, FormulaReferences, LockState, NoOrder, NoTyping, ObjectScope, ObjectType,
+    OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove,
+    RuleAnswer, RuleValue, SeriesCells, SheetArea, SheetId, SheetProtection, SortKeys, Style,
+    StyleRuns, Table, TriedCell, TypedCells, UndoList, UndoableWorkbook, ValidationRule,
 };
 
 use crate::calc::parse;
@@ -322,7 +322,7 @@ impl EditedWorkbook for OpenWorkbook<'_> {
         copied: &CopiedCells,
         target: Area,
         rule: &FillRule,
-    ) -> Result<Vec<Option<CellInput<'static>>>, ChangeRefusal> {
+    ) -> Result<SeriesCells, ChangeRefusal> {
         self.read(|store| store.series_after(source, copied, target, rule))
     }
 

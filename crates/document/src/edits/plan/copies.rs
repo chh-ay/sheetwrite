@@ -19,7 +19,7 @@ use crate::edits::copied_parts::{CopiedContent, CopiedParts, CopiedStyles};
 use crate::edits::edit::{EditAction, FillKind, FillRule};
 use crate::edits::problems::not_loaded_problem;
 use crate::edits::target::{sheet_of, Refusal, Target};
-use crate::edits::workbook::CopiedCells;
+use crate::edits::workbook::{CopiedCells, SeriesCells};
 use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode};
 use crate::record::Choice;
@@ -51,8 +51,8 @@ struct Pasted<'c> {
     copied: &'c Copied,
     /// Where one copy begins. The others lie around it.
     first: CellPos,
-    /// For a fill, the cells of the target that go on with a series.
-    series: Vec<Option<CellInput<'static>>>,
+    /// Empty for a paste.
+    series: SeriesCells,
 }
 
 /// The styles that cells get.

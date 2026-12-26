@@ -18,7 +18,8 @@ use crate::edits::edit::{edits_from_json, Edit, FillRule};
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
     CalculatedCells, CopiedCells, EditableWorkbook, EditedSheet, EditedWorkbook, LockState,
-    NoOrder, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, TypedCells, UndoList,
+    NoOrder, NoTyping, ProtectedWorkbook, RuleAnswer, RuleValue, SeriesCells, TriedCell,
+    TypedCells, UndoList,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
@@ -554,10 +555,6 @@ impl EditedWorkbook for Model {
 
     /// Numbers, percents and formulas. Only a percent brings a format.
     fn typed_cells(&self, cells: &SheetArea, text: &str) -> Result<Vec<TypedCells>, NoTyping> {
-        #[expect(
-            clippy::map_err_ignore,
-            reason = "the model reads only numbers, and why a text is none changes no answer"
-        )]
         let refused = |_| NoTyping::Refused(self.refusal.clone());
         let number = |digits: &str| digits.parse::<f64>().map_err(refused);
         let (input, style) = if text.starts_with('=') {
@@ -623,7 +620,7 @@ impl EditedWorkbook for Model {
         _copied: &CopiedCells,
         _target: Area,
         _rule: &FillRule,
-    ) -> Result<Vec<Option<CellInput<'static>>>, ChangeRefusal> {
+    ) -> Result<SeriesCells, ChangeRefusal> {
         Err(self.refusal.clone())
     }
 
@@ -830,7 +827,7 @@ impl EditedWorkbook for ModelInSteps<'_> {
         copied: &CopiedCells,
         target: Area,
         rule: &FillRule,
-    ) -> Result<Vec<Option<CellInput<'static>>>, ChangeRefusal> {
+    ) -> Result<SeriesCells, ChangeRefusal> {
         self.model.series_after(source, copied, target, rule)
     }
 

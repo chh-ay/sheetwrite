@@ -5,11 +5,11 @@ use std::sync::LazyLock;
 
 use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, CellInput, Change,
-    ChangeRefusal, CopiedCells, CopiedStyles, EditOptions, EditableWorkbook, EditedSheet,
-    EditedWorkbook, FillRule, Formula, FormulaReference, FormulaReferences, LockState, NoOrder,
-    NoTyping, ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove,
-    RuleAnswer, RuleValue, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table,
+    AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, Change, ChangeRefusal,
+    CopiedCells, CopiedStyles, EditOptions, EditableWorkbook, EditedSheet, EditedWorkbook,
+    FillRule, Formula, FormulaReference, FormulaReferences, LockState, NoOrder, NoTyping,
+    ObjectType, Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer,
+    RuleValue, SeriesCells, SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table,
     TriedCell, TypedCells, UndoList, ValidationRule,
 };
 use sheetwrite_engine::check_formula_syntax;
@@ -247,7 +247,7 @@ impl EditedWorkbook for FileEdits<'_> {
         _copied: &CopiedCells,
         _target: Area,
         _rule: &FillRule,
-    ) -> Result<Vec<Option<CellInput<'static>>>, ChangeRefusal> {
+    ) -> Result<SeriesCells, ChangeRefusal> {
         Err(ChangeRefusal::NotMadeHere)
     }
 
