@@ -49,7 +49,8 @@ pub(crate) fn own_name(object: &DocumentObject) -> Option<&str> {
         | OnDemandObject::Relationship(_)
         | OnDemandObject::DateTable(_)
         | OnDemandObject::Pivot(_)
-        | OnDemandObject::KeptPart(_) => None,
+        | OnDemandObject::KeptPart(_)
+        | OnDemandObject::KeptFrame(_) => None,
     }
 }
 

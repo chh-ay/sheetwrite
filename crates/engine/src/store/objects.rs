@@ -13,10 +13,10 @@ use crate::tables::TableEdit;
 use sheetwrite_base::{CellPos, Cut, LineMove, LineShift, PartShift, Shift};
 use sheetwrite_document::{
     change_answer, document_as_changes, from_json_with, move_answer, objects_answer,
-    refusal_answer, shifted_areas, to_json, ChangeError, Document, DocumentChanges, DocumentObject,
-    DocumentRefusal, MadeBy, MovedCells, MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal,
-    ObjectScope, ObjectType, OnDemandCode, RecordError, RowOrder, SheetId, SheetName,
-    SheetVisibility, SortedRows, Tab, TabChange,
+    refusal_answer, shifted_areas, to_json, ChangeError, ContentId, Document, DocumentChanges,
+    DocumentObject, DocumentRefusal, ImageRefusal, MadeBy, MovedCells, MovedObjects, NewImage,
+    ObjectChanges, ObjectKey, ObjectRefusal, ObjectScope, ObjectType, OnDemandCode, RecordError,
+    RowOrder, SheetId, SheetName, SheetVisibility, SortedRows, Tab, TabChange,
 };
 
 /// The names of sheets and the frozen rows and columns are given from outside,
@@ -297,6 +297,11 @@ impl CellStore {
                 .change_tabs_and_objects(Vec::new(), changes, made_by)?;
         self.objects_changed(&undo);
         Ok(undo)
+    }
+
+    pub(crate) fn add_image(&mut self, image: NewImage) -> Result<ContentId, ImageRefusal> {
+        let id = ContentId::of(&image.bytes);
+        self.objects.document.add_image(id, image).map(|()| id)
     }
 
     /// Changes objects and settings together, or none of them. Returns what undoes it.

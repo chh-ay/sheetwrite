@@ -1,7 +1,8 @@
 //! A workbook as everything outside the engine sees it.
 
 use sheetwrite_document::{
-    apply_edits, check_edits, Edit, EditOptions, EditResult, NewIds, Permissions,
+    apply_edits, check_edits, ContentId, Edit, EditOptions, EditResult, ImageRefusal, NewIds,
+    NewImage, Permissions,
 };
 
 use crate::shown_numbers::NumberFormatter;
@@ -39,6 +40,12 @@ impl Workbook {
     /// result that isn't calculated yet.
     pub fn check(&mut self, edits: Vec<Edit>, options: &EditOptions) -> EditResult {
         self.open(|workbook| check_edits(edits, workbook, options))
+    }
+
+    /// Gives the id by which a picture names the image. It is no edit: nobody sees the image
+    /// before a picture shows it, and there is nothing to undo.
+    pub fn add_image(&mut self, image: NewImage) -> Result<ContentId, ImageRefusal> {
+        self.store.add_image(image)
     }
 
     fn open(&mut self, then: impl FnOnce(OpenWorkbook<'_>) -> EditResult) -> EditResult {

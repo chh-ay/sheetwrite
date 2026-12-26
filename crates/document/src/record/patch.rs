@@ -84,6 +84,9 @@ pub(crate) trait ChangedByField: Clone {
     fn with_fields_of(&self, other: &Self, fields: FieldSet) -> Self;
 
     fn fields_unlike(&self, other: &Self) -> FieldSet;
+
+    /// As an object of JSON that has only these fields, without those that can be left out.
+    fn write_fields(&self, fields: FieldSet, out: &mut String);
 }
 
 impl<T: ChangedByField> ChangedByField for Box<T> {
@@ -99,6 +102,10 @@ impl<T: ChangedByField> ChangedByField for Box<T> {
 
     fn fields_unlike(&self, other: &Self) -> FieldSet {
         T::fields_unlike(self, other)
+    }
+
+    fn write_fields(&self, fields: FieldSet, out: &mut String) {
+        T::write_fields(self, fields, out);
     }
 }
 

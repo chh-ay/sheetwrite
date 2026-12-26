@@ -201,6 +201,7 @@ fn for_each_on_demand_area(object: &OnDemandObject, visit: &mut dyn FnMut(Area))
         }
         OnDemandObject::NamedView(_)
         | OnDemandObject::Picture(_)
+        | OnDemandObject::KeptFrame(_)
         | OnDemandObject::Chart(_)
         | OnDemandObject::Slicer(_)
         | OnDemandObject::Timeline(_)

@@ -65,6 +65,29 @@ impl Image {
 }
 
 impl NewImage {
+    /// With the format and the size that the bytes themselves state. `None` for an SVG, which
+    /// states none, and for any other format.
+    #[must_use]
+    pub fn read(bytes: SharedBytes) -> Option<Self> {
+        let formats = [
+            ImageFormat::Png,
+            ImageFormat::Jpeg,
+            ImageFormat::Gif,
+            ImageFormat::WebP,
+        ];
+        let mut stated = formats.into_iter();
+        let (format, [width_in_pixels, height_in_pixels]) =
+            stated.find_map(|format| Some((format, stated_size(format, &bytes)?)))?;
+
+        Some(Self {
+            format,
+            width_in_pixels,
+            height_in_pixels,
+            bytes,
+            png_for_excel: None,
+        })
+    }
+
     fn byte_count(&self) -> usize {
         self.bytes.len() + self.png_for_excel.as_ref().map_or(0, |png| png.len())
     }

@@ -1,7 +1,8 @@
 //! Notes, links and merges as edits of the store.
 
 use sheetwrite_document::{
-    from_json, Change, DocumentChanges, EditStatus, ProblemCode, SettingsChange, SheetId,
+    from_json, Change, ContentId, DocumentChanges, EditStatus, NewImage, ProblemCode,
+    SettingsChange, SheetId,
 };
 
 use super::{apply, check, clear, codes, put, store, write};
@@ -566,6 +567,107 @@ fn a_protected_sheet_allows_the_edits_of_objects_that_excel_allows() {
 
         assert_eq!(made, expected, "{edits:?} with {allowed:?}");
     }
+}
+
+/// The header of a PNG of 2 by 3 pixels.
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x02\0\0\0\x03";
+const AT_B2: &str = r#""anchor":{"cell":{"corner":{"cell":"B2","xOffsetInEmu":0,"yOffsetInEmu":0},"size":{"widthInEmu":9525,"heightInEmu":9525}}},"layer":0"#;
+
+/// With a picture `p` and a shape `k` that only Excel can show.
+fn store_with_drawing(is_unlocked: bool) -> CellStore {
+    let mut store = store();
+    let image = store
+        .add_image(NewImage::read(PNG.into()).unwrap())
+        .unwrap();
+    let id = image.to_text();
+    put(
+        &mut store,
+        &[
+            (
+                "picture",
+                &format!(r#"{{"id":"p","imageId":"{id}",{AT_B2},"unlocked":{is_unlocked}}}"#),
+            ),
+            (
+                "keptFrame",
+                &format!(
+                    r#"{{"id":"k",{AT_B2},"unlocked":{is_unlocked},"frame":{{"piece":{{"content":"{id}","links":[],"parts":[]}},"namedSheets":[]}}}}"#
+                ),
+            ),
+        ],
+    );
+    store
+}
+
+fn new_picture() -> String {
+    let id = ContentId::of(PNG).to_text();
+    add_object("picture", &format!(r#"{{"imageId":"{id}",{AT_B2}}}"#))
+}
+
+/// Recorded in Excel 16.0 build 20625. There, a program can also change the order and the lock of
+/// a locked object; here it can't.
+#[test]
+fn a_protected_sheet_asks_the_lock_of_a_drawn_object_and_never_its_cells() {
+    let edits = [
+        change_object("picture", "p", r#"{"name":"Logo"}"#),
+        remove_object("picture", "p"),
+        change_object("keptFrame", "k", r#"{"layer":3}"#),
+        remove_object("keptFrame", "k"),
+        new_picture(),
+    ];
+    for (is_unlocked, allowed, expected) in [
+        (false, "", [false, false, false, false, false]),
+        (true, "", [true, true, true, true, false]),
+        (
+            false,
+            "allowsEditingObjects",
+            [true, true, true, true, true],
+        ),
+    ] {
+        let mut store = store_with_drawing(is_unlocked);
+        protect(&mut store, allowed);
+
+        let made = edits
+            .each_ref()
+            .map(|edit| check(&mut store, edit).status == EditStatus::Changed);
+
+        assert_eq!(made, expected, "unlocked: {is_unlocked}, {allowed:?}");
+    }
+}
+
+#[test]
+fn no_edit_brings_what_only_a_file_can_have() {
+    let id = ContentId::of(PNG).to_text();
+    let frame = format!(
+        r#""frame":{{"piece":{{"content":"{id}","links":[],"parts":[]}},"namedSheets":[],"mayNameAnySheet":true}}"#
+    );
+    let original = format!(r#"{{"original":{{{frame},"digest":"{id}"}}}}"#);
+
+    for edits in [
+        add_object("keptFrame", &format!("{{{AT_B2},{frame}}}")),
+        change_object("keptFrame", "k", &format!("{{{frame}}}")),
+        change_object("picture", "p", &original),
+    ] {
+        let mut store = store_with_drawing(false);
+
+        let result = check(&mut store, &edits);
+
+        let found: Vec<_> = codes(&result).into_iter().map(|(code, _)| code).collect();
+        assert_eq!(found, [ProblemCode::InvalidEdit], "{edits}");
+    }
+}
+
+#[test]
+fn a_picture_needs_its_image_before_the_edit() {
+    let mut without_image = store();
+    let refused = check(&mut without_image, &new_picture());
+    let found: Vec<_> = codes(&refused).into_iter().map(|(code, _)| code).collect();
+    assert_eq!(found, [ProblemCode::ImageNotFound]);
+
+    let mut store = store_with_drawing(false);
+    let (added, _) = apply(&mut store, &new_picture());
+    assert_eq!(codes(&added), []);
+    let pictures = store.sheet_objects(0, "picture").unwrap();
+    assert_eq!(pictures.matches("imageId").count(), 2, "{pictures}");
 }
 
 /// `allowed` is a field of the protection, or nothing.

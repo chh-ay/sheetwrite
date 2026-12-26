@@ -11,6 +11,8 @@ use crate::areas::Areas;
 use crate::contents::ContentId;
 use crate::formula::FormulaChange;
 use crate::ids::{ObjectId, ObjectScope};
+use crate::kept_frame::{Original, SealedFrame};
+use crate::kept_part::{KeptPart, SealedPiece};
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, OwnFormulas, WithoutMissingSheets};
 use crate::object_type::{object_kinds, ObjectType};
 use crate::record::{
@@ -245,27 +247,56 @@ macro_rules! on_demand_objects {
 
 object_kinds!(on_demand_objects);
 
-/// The bytes that a saved file needs. A type that names some says so here, or they are lost.
+/// What an object has from a file and nobody here reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FromFile<'o> {
+    Frame(&'o SealedFrame),
+    Original(&'o Original),
+    Part(&'o KeptPart),
+}
+
+impl<'o> FromFile<'o> {
+    pub(crate) const fn piece(self) -> &'o SealedPiece {
+        match self {
+            Self::Frame(frame) => &frame.piece,
+            Self::Original(original) => &original.frame.piece,
+            Self::Part(part) => &part.piece,
+        }
+    }
+}
+
+/// The bytes that a saved file needs.
 fn content_ids(object: &OnDemandObject) -> Vec<ContentId> {
-    match object {
-        OnDemandObject::Picture(picture) => vec![picture.image_id],
-        OnDemandObject::KeptPart(part) => part.piece.content_ids().collect(),
-        OnDemandObject::ValidationRule(_)
-        | OnDemandObject::ConditionalFormat(_)
-        | OnDemandObject::NamedView(_)
-        | OnDemandObject::SparklineGroup(_)
-        | OnDemandObject::Chart(_)
-        | OnDemandObject::Slicer(_)
-        | OnDemandObject::Timeline(_)
-        | OnDemandObject::DashboardItem(_)
-        | OnDemandObject::Relationship(_)
-        | OnDemandObject::Measure(_)
-        | OnDemandObject::CalculatedColumn(_)
-        | OnDemandObject::DateTable(_)
-        | OnDemandObject::Hierarchy(_)
-        | OnDemandObject::StoredTable(_)
-        | OnDemandObject::SavedQuery(_)
-        | OnDemandObject::Pivot(_) => Vec::new(),
+    let kept = object.from_file().map(FromFile::piece);
+    let of_piece = kept.into_iter().flat_map(SealedPiece::content_ids);
+    of_piece.chain(object.image_id()).collect()
+}
+
+impl OnDemandObject {
+    /// A type that keeps something says so here, or its bytes are lost and any edit could bring
+    /// them.
+    pub(crate) fn from_file(&self) -> Option<FromFile<'_>> {
+        match self {
+            Self::Picture(picture) => picture.original.as_deref().map(FromFile::Original),
+            Self::KeptFrame(kept) => Some(FromFile::Frame(&kept.frame)),
+            Self::KeptPart(part) => Some(FromFile::Part(part)),
+            Self::ValidationRule(_)
+            | Self::ConditionalFormat(_)
+            | Self::NamedView(_)
+            | Self::SparklineGroup(_)
+            | Self::Chart(_)
+            | Self::Slicer(_)
+            | Self::Timeline(_)
+            | Self::DashboardItem(_)
+            | Self::Relationship(_)
+            | Self::Measure(_)
+            | Self::CalculatedColumn(_)
+            | Self::DateTable(_)
+            | Self::Hierarchy(_)
+            | Self::StoredTable(_)
+            | Self::SavedQuery(_)
+            | Self::Pivot(_) => None,
+        }
     }
 }
 

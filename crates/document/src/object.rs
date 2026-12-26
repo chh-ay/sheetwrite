@@ -11,7 +11,7 @@ use crate::formula::FormulaChange;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, OwnFormulas, WithoutMissingSheets};
 use crate::object_type::{object_kinds, ObjectType};
-use crate::on_demand_object::{read_family, BoxedOnDemandObject, OnDemandObject};
+use crate::on_demand_object::{read_family, BoxedOnDemandObject, FromFile, OnDemandObject};
 use crate::record::{
     read_onto, read_with, to_json, ChangedByField, FieldSet, Fields, ObjectWriter, OnDemandCode,
     ReadFields, Record, RecordError,
@@ -248,6 +248,10 @@ impl DocumentObject {
         } else {
             None
         }
+    }
+
+    pub(crate) fn from_file(&self) -> Option<FromFile<'_>> {
+        self.on_demand()?.from_file()
     }
 
     pub(crate) fn content_ids(&self) -> Vec<ContentId> {

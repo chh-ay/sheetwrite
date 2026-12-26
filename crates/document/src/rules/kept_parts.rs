@@ -5,7 +5,7 @@ use crate::object::change::ObjectChanges;
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::objects::Objects;
-use crate::on_demand_object::OnDemandObject;
+use crate::on_demand_object::FromFile;
 
 pub(super) fn check(
     objects: &Objects,
@@ -13,20 +13,20 @@ pub(super) fn check(
     previous: &ObjectChanges,
 ) -> Result<(), ObjectRefusal> {
     for (key, _) in previous.iter() {
-        let object = objects.object(key).and_then(DocumentObject::on_demand);
-        let Some(OnDemandObject::KeptPart(part)) = object else {
+        let Some(kept) = objects.object(key).and_then(DocumentObject::from_file) else {
             continue;
         };
 
-        if !hangs_on(part, &key.scope) || !part.piece.is_whole(Some(&part.name)) {
+        let piece = kept.piece();
+        let is_whole = match kept {
+            FromFile::Part(part) => hangs_on(part, &key.scope) && piece.is_whole(Some(&part.name)),
+            FromFile::Frame(_) | FromFile::Original(_) => piece.is_whole(None),
+        };
+        if !is_whole {
             return Err(ObjectRefusal::KeptPartIsDamaged(key.clone()));
         }
 
-        let has_all = part
-            .piece
-            .content_ids()
-            .all(|id| contents.get(id).is_some());
-        if !has_all {
+        if !piece.content_ids().all(|id| contents.get(id).is_some()) {
             return Err(ObjectRefusal::ContentNotFound(key.clone()));
         }
     }

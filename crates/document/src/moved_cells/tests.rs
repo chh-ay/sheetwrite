@@ -147,6 +147,7 @@ fn cells_of_object(object: &DocumentObject) -> BTreeSet<CellPos> {
         DocumentObject::OnDemand(on_demand) => match on_demand.object() {
             // They float over the cells; `anchor/tests.rs` has their cases.
             OnDemandObject::Picture(_)
+            | OnDemandObject::KeptFrame(_)
             | OnDemandObject::Chart(_)
             | OnDemandObject::Slicer(_)
             | OnDemandObject::Timeline(_) => BTreeSet::new(),

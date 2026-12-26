@@ -26,6 +26,7 @@ use crate::object::patch::ObjectPatch;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use crate::objects::for_each_area;
+use crate::on_demand_object::OnDemandObject;
 use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
 use crate::sheet_protection::SheetAction;
@@ -103,6 +104,15 @@ impl EditedObject {
             Self::New(object) => Some(object),
             Self::Changed { patch, .. } => Some(patch.whole()),
             Self::Removed(_) => None,
+        }
+    }
+
+    /// Whether it was there and has "Locked" turned off.
+    fn was_unlocked(&self) -> bool {
+        match self.before().and_then(DocumentObject::on_demand) {
+            Some(OnDemandObject::Picture(picture)) => picture.is_unlocked,
+            Some(OnDemandObject::KeptFrame(kept)) => kept.is_unlocked,
+            Some(_) | None => false,
         }
     }
 
@@ -188,11 +198,16 @@ fn locks_of(object: &EditedObject) -> LocksOfObject {
             LocksOfObject::Sheet(SheetAction::EditObjects)
         }
         ObjectType::Note => LocksOfObject::None,
+        // Recorded for pictures and text boxes: only a new one asks the sheet if this one
+        // isn't locked itself.
+        ObjectType::Picture | ObjectType::KeptFrame if object.was_unlocked() => LocksOfObject::None,
+        ObjectType::Picture | ObjectType::KeptFrame => {
+            LocksOfObject::Sheet(SheetAction::EditObjects)
+        }
         ObjectType::SpillHolder
         | ObjectType::Table
         | ObjectType::DefinedName
         | ObjectType::NamedView
-        | ObjectType::Picture
         | ObjectType::SparklineGroup
         | ObjectType::Chart
         | ObjectType::Slicer

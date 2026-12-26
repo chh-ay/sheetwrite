@@ -59,8 +59,11 @@ const fn rules_about(object_type: ObjectType) -> &'static [Rule] {
         ObjectType::Table => &[Rule::WorkbookNames, Rule::Tables],
         ObjectType::DefinedName => &[Rule::WorkbookNames],
         ObjectType::NamedView => &[Rule::OnDemand(OnDemandRule::NamedViews)],
-        ObjectType::Picture => &[Rule::OnDemand(OnDemandRule::Pictures)],
-        ObjectType::KeptPart => &[Rule::OnDemand(OnDemandRule::KeptParts)],
+        ObjectType::Picture => &[
+            Rule::OnDemand(OnDemandRule::Pictures),
+            Rule::OnDemand(OnDemandRule::KeptParts),
+        ],
+        ObjectType::KeptPart | ObjectType::KeptFrame => &[Rule::OnDemand(OnDemandRule::KeptParts)],
         ObjectType::SparklineGroup => &[Rule::OnDemand(OnDemandRule::Sparklines)],
         ObjectType::Slicer | ObjectType::Timeline => &[Rule::OnDemand(OnDemandRule::Slicers)],
         ObjectType::DashboardItem => &[Rule::OnDemand(OnDemandRule::DashboardItems)],

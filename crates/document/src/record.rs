@@ -741,6 +741,15 @@ macro_rules! record {
             fn fields_unlike(&self, other: &Self) -> $crate::record::FieldSet {
                 $crate::record::FieldSet::new([$(self.$field != other.$field),*])
             }
+
+            fn write_fields(&self, fields: $crate::record::FieldSet, out: &mut String) {
+                let mut is_written = fields.each();
+                let mut object = $crate::record::ObjectWriter::open(out);
+                $(if is_written.next() == Some(true) {
+                    object.field($name, &self.$field);
+                })*
+                object.close();
+            }
         }
     };
 
