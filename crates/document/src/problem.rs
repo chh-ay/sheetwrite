@@ -124,6 +124,11 @@ choice! {
         ExcelNameNotRead = "excel-name-not-read",
         /// The sheet stays locked, and no password opens it.
         DamagedPassword = "damaged-password",
+        /// Without it, the sheet can't be unlocked.
+        PasswordNeeded = "password-needed",
+        WrongPassword = "wrong-password",
+        /// The file guards its password in a way that isn't known here.
+        UnsupportedPassword = "unsupported-password",
         /// Rules and merged cells, against which Excel would check an edit.
         EditRulesNotRead = "edit-rules-not-read",
     }
@@ -167,6 +172,9 @@ impl ProblemCode {
             | Self::Protected
             | Self::Locked
             | Self::ProtectedSheet
+            | Self::PasswordNeeded
+            | Self::WrongPassword
+            | Self::UnsupportedPassword
             | Self::PivotOutput
             | Self::SplitsSpill
             | Self::ChangedByOther
@@ -323,6 +331,10 @@ impl ProblemCode {
             Self::LiveDataFormula => "Enter the formula again in Excel.",
             Self::GettingData => "Wait until the data is there, and save again.",
             Self::ContentNotRead | Self::CalculationContentNotRead | Self::HiddenRowsNotRead | Self::PivotTableNotRead | Self::ExcelNameNotRead | Self::EditRulesNotRead => "Look at them in Excel.",
+            Self::PasswordNeeded | Self::WrongPassword => {
+                "Ask whoever protected the sheet for the password."
+            }
+            Self::UnsupportedPassword => "Take the protection off in Excel.",
             Self::DamagedPassword => "Take the protection off in Excel, or use a copy from before.",
         }
     }

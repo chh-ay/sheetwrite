@@ -43,3 +43,14 @@ pub(crate) fn sizes_of_sheets(workbook: &WorkbookFile) -> Vec<SheetSize> {
         })
         .collect()
 }
+
+/// Also as large as the blank cells with a format of their own need.
+pub(crate) fn sizes_with_formats(workbook: &WorkbookFile) -> Vec<SheetSize> {
+    let mut sizes = sizes_of_sheets(workbook);
+    for (size, sheet) in sizes.iter_mut().zip(&workbook.sheets) {
+        for (at, _, _) in sheet.formatted_cells() {
+            size.grow_to(at);
+        }
+    }
+    sizes
+}

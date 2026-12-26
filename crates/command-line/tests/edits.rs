@@ -391,34 +391,6 @@ fn what_cannot_be_done_is_refused_with_its_reason() {
 }
 
 #[test]
-fn a_protected_sheet_is_changed_only_when_asked() {
-    let book = write_workbook(&Written {
-        file_name: "protected.xlsx",
-        after_sheets: "",
-        sheets: &[(
-            "Data",
-            &format!("<sheetData>{ROWS}</sheetData><sheetProtection sheet=\"1\" password=\"?\"/>"),
-        )],
-        table: None,
-        pivot: None,
-    });
-    let edits = write_edits(
-        "protected.json",
-        &json!([{"action": "writeCells", "target": "Data!A1", "values": 5}]),
-    );
-    let command = ["edit", book.to_str().unwrap(), "--edits", &edits];
-
-    let (exit_code, report) = run_for_json(&command);
-    assert_eq!(
-        (exit_code, &report["problems"][0]["code"]),
-        (4, &json!("protected"))
-    );
-
-    let asked = [&command[..], &["--ignore-protection"]].concat();
-    assert_eq!(run(&asked).exit_code, 0);
-}
-
-#[test]
 fn the_column_names_of_a_table_stay() {
     let book = write_workbook(&Written {
         file_name: "table-header.xlsx",
@@ -432,6 +404,7 @@ fn the_column_names_of_a_table_stay() {
              </tableColumns>",
         ),
         pivot: None,
+        formats: None,
     });
 
     for (target, exit_code) in [
@@ -1139,6 +1112,7 @@ fn a_write_into_a_pivot_table_is_refused() {
         sheets: &[("Data", &format!("<sheetData>{ROWS}</sheetData>"))],
         table: None,
         pivot: Some("ref=\"D3:E6\" rowPageCount=\"1\" colPageCount=\"1\""),
+        formats: None,
     });
 
     for (target, exit_code) in [
@@ -1201,6 +1175,7 @@ fn a_damaged_pivot_table_stops_no_command_but_an_edit_names_it() {
         sheets: &[("Data", &format!("<sheetData>{ROWS}</sheetData>"))],
         table: None,
         pivot: Some("ref=\"D3:E6"),
+        formats: None,
     });
     let path = book.to_str().unwrap();
     let edits = write_edits(

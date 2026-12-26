@@ -8,7 +8,7 @@ use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Area, Axis, CellPos, Col, Lines, Row};
 use sheetwrite_document::{
     A1Reference, BlockCell, BlockFormula, CellBlock, CellOffset, ChangeRefusal, Problem,
-    ProblemCode, SheetArea,
+    ProblemCode, SheetArea, SheetProtection, Style,
 };
 use sheetwrite_engine::Workbook;
 use sheetwrite_xlsx::{
@@ -24,6 +24,9 @@ use crate::report::{ExitStatus, Failure};
 const PIECE_ROWS: u32 = 65_536;
 const PIECE_COLUMNS: u32 = 16;
 
+/// Its place in the file's list of cell formats. The first is that of cells without one.
+pub(crate) type FormatNumber = u32;
+
 /// The place of a sheet, and a cell of it.
 pub(crate) type SheetCell = (usize, CellPos);
 
@@ -36,6 +39,8 @@ pub(crate) struct WorkbookFile {
     pub(crate) sheets: Vec<FileSheet>,
     /// What belongs to no sheet and is not read.
     pub(crate) problems: Vec<Problem>,
+    /// The formats of cells by their number; empty unless the file was opened for an edit.
+    pub(crate) formats: Vec<Style>,
     /// The names that formulas may use because the workbook defines them, in lower case.
     pub(crate) own_names: FxHashSet<String>,
 }
@@ -45,7 +50,10 @@ pub(crate) struct FileSheet {
     pub(crate) name: String,
     pub(crate) visibility: Visibility,
     pub(crate) problems: Vec<Problem>,
-    pub(crate) is_protected: bool,
+    pub(crate) protection: Option<SheetProtection>,
+    /// Without those that the file has no settings for.
+    pub(crate) column_formats: Vec<(Lines, FormatNumber)>,
+    pub(crate) has_row_formats: bool,
     /// The smallest area with every value and formula; `None` for an empty sheet.
     pub(crate) used_area: Option<Area>,
     /// The same before any edit.
@@ -114,11 +122,13 @@ impl WorkbookFile {
 
     /// Excel compares sheet names without regard to case.
     pub(crate) fn sheet_named(&self, name: &str) -> Result<&FileSheet, Problem> {
+        Ok(&self.sheets[self.place_of_sheet(name)?])
+    }
+
+    pub(crate) fn place_of_sheet(&self, name: &str) -> Result<usize, Problem> {
         let wanted = name.to_lowercase();
-        let found = self
-            .sheets
-            .iter()
-            .find(|sheet| sheet.name.to_lowercase() == wanted);
+        let mut sheets = self.sheets.iter();
+        let found = sheets.position(|sheet| sheet.name.to_lowercase() == wanted);
 
         found.ok_or_else(|| {
             let names: Vec<&str> = self.sheets.iter().map(|sheet| &*sheet.name).collect();
@@ -206,7 +216,9 @@ fn read_workbook(path: &Path, limits: &Limits, purpose: Purpose) -> Result<Workb
             name: sheet.name,
             visibility: sheet.visibility,
             problems: Vec::new(),
-            is_protected: false,
+            protection: None,
+            column_formats: Vec::new(),
+            has_row_formats: false,
             used_area: None,
             used_area_in_file: None,
             counts: CellCounts::default(),
@@ -229,7 +241,10 @@ fn read_workbook(path: &Path, limits: &Limits, purpose: Purpose) -> Result<Workb
 
             read.find_filled_areas(&formulas.old_arrays);
             read.problems = cells.problems().to_vec();
-            read.is_protected = cells.protection().is_some();
+            read.protection = cells.protection().cloned();
+            let columns = cells.columns().iter();
+            read.column_formats = columns.map(|run| (run.columns, run.style)).collect();
+            read.has_row_formats = cells.rows().iter().any(|row| row.style.is_some());
             read.problems.extend(hidden_rows(cells.rows()));
         }
 
@@ -244,13 +259,25 @@ fn read_workbook(path: &Path, limits: &Limits, purpose: Purpose) -> Result<Workb
         sheets.push(read);
     }
 
+    let formats = match purpose {
+        Purpose::Editing => formats_of(&workbook),
+        Purpose::Reading => Vec::new(),
+    };
     Ok(WorkbookFile {
         name: path.display().to_string(),
         bytes,
         sheets,
         problems,
+        formats,
         own_names,
     })
+}
+
+fn formats_of<F: Read + Seek>(workbook: &WorkbookReader<F>) -> Vec<Style> {
+    let numbers = 0..workbook.cell_format_count();
+    numbers
+        .map(|number| workbook.cell_format(number).unwrap_or_default())
+        .collect()
 }
 
 fn names_and_links_not_read<F: Read + Seek>(workbook: &WorkbookReader<F>) -> Vec<Problem> {
@@ -420,6 +447,33 @@ impl FileSheet {
     pub(crate) fn cells_of_file(&self) -> impl Iterator<Item = (CellPos, BlockCell<'_>)> {
         let blocks = self.block_columns.iter().flatten();
         blocks.flat_map(|placed| cells_of(placed.first, &placed.block, area_of(placed)))
+    }
+
+    /// The cells as the file has them, also the blank ones with a format of their own.
+    pub(crate) fn formatted_cells(
+        &self,
+    ) -> impl Iterator<Item = (CellPos, BlockCell<'_>, FormatNumber)> {
+        let blocks = self.block_columns.iter().flatten();
+        blocks.flat_map(|placed| {
+            let (content, styles) = (placed.block.content(), placed.block.styles());
+            let cells = offsets_of(&placed.block).filter_map(move |offset| {
+                let own = content.and_then(|cells| cells.cell(offset));
+                let cell = own.unwrap_or(BlockCell::Blank);
+                let format = styles.and_then(|numbers| numbers.style(offset));
+                let format = format.unwrap_or_default();
+                if matches!(cell, BlockCell::Blank) && format == 0 {
+                    return None;
+                }
+
+                Some((
+                    moved(placed.first, offset.row, offset.column)?,
+                    cell,
+                    format,
+                ))
+            });
+            let plain = placed.plain_blanks.iter();
+            cells.chain(plain.map(|at| (*at, BlockCell::Blank, 0)))
+        })
     }
 
     /// The cells as the file has them, to calculate what the edits change. Where they replaced a

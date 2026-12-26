@@ -10,8 +10,13 @@ impl CellStore {
     ///
     /// Why the text is no style.
     pub fn set_plain_style(&mut self, format: &str) -> Result<(), RecordError> {
-        self.styles.set_plain(from_json(format)?);
+        self.set_plain(from_json(format)?);
         Ok(())
+    }
+
+    /// [`Self::set_plain_style`] for a style that is read already.
+    pub fn set_plain(&mut self, style: Style) {
+        self.styles.set_plain(style);
     }
 
     /// The number of a cell's whole format.

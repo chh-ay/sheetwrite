@@ -1,0 +1,313 @@
+//! Runs the built program on protected sheets: which cells `edit` may write, and how a sheet is
+//! unlocked.
+
+// Clippy lets only test code unwrap, and it knows that code by this attribute.
+#[cfg(test)]
+#[path = "commands/support.rs"]
+mod support;
+
+#[cfg(test)]
+#[path = "edits/files.rs"]
+mod files;
+
+use std::fs;
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+use serde_json::{json, Value};
+
+use crate::files::{new_path, sheet_xml, write_edits};
+use crate::support::{run, run_for_json, write_workbook, Written};
+
+/// The usual format, an unlocked one, and one for text.
+const FORMATS: &str = "<xf numFmtId=\"0\"/>\
+    <xf numFmtId=\"0\" applyProtection=\"1\"><protection locked=\"0\"/></xf>\
+    <xf numFmtId=\"49\" applyNumberFormat=\"1\"/>";
+
+/// Of the password `test`, as Excel saves it.
+const OLD_PASSWORD: &str = "password=\"CBEB\"";
+const PASSWORD: &str = "algorithmName=\"SHA-512\" \
+    hashValue=\"BzCkbn4x/mMZ3M8Z37Ils5RsfymVXgVBp/ZywwAI466z8sBZfFPxKykYNVAfpvRJpf3iEC73psEvxvvqJXMo0Q==\" \
+    saltValue=\"yMB2Q9zAHNa9D7RMbusIxg==\" spinCount=\"100000\"";
+
+/// `inside` is what the `<worksheet>` of the sheet Data has.
+fn book(file_name: &str, formats: &str, inside: &str) -> String {
+    let path = write_workbook(&Written {
+        file_name,
+        after_sheets: "",
+        sheets: &[("Data", inside)],
+        table: None,
+        pivot: None,
+        formats: Some(formats),
+    });
+    path.to_str().unwrap().to_owned()
+}
+
+/// One value in A1, and the attributes of the protection.
+fn protected_book(file_name: &str, attributes: &str) -> String {
+    let inside = format!(
+        "<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c></row></sheetData>\
+         <sheetProtection sheet=\"1\" {attributes}/>"
+    );
+    book(file_name, FORMATS, &inside)
+}
+
+/// The exit code and the codes of the problems when 5 is written into the cell.
+fn write_five(book: &str, name: &str, cell: &str, more: &[&str]) -> (i32, Vec<String>) {
+    let edit = json!([{"action": "writeCells", "target": format!("Data!{cell}"), "values": 5}]);
+    let edits = write_edits(&format!("{name}.json"), &edit);
+    let command = [&["edit", book, "--edits", &edits], more].concat();
+
+    let (exit_code, report) = run_for_json(&command);
+
+    let problems = report["problems"].as_array().unwrap().iter();
+    let codes = problems.map(|problem| problem["code"].as_str().unwrap().to_owned());
+    (exit_code, codes.collect())
+}
+
+/// An input form: most cells that people may fill in are blank.
+#[test]
+fn only_unlocked_cells_of_a_protected_sheet_are_written() {
+    let inside = |protection: &str| {
+        format!(
+            "<cols><col min=\"3\" max=\"5\" style=\"1\"/><col min=\"5\" max=\"5\" style=\"0\"/></cols>\
+             <sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\" s=\"1\"><v>1</v></c>\
+             <c r=\"C1\" s=\"0\"><v>1</v></c></row>\
+             <row r=\"2\"><c r=\"A2\" s=\"1\"/><c r=\"C2\" s=\"0\"/></row>\
+             <row r=\"30\"><c r=\"A30\" s=\"1\"/></row></sheetData>{protection}"
+        )
+    };
+    let protection = "<sheetProtection sheet=\"1\"/>";
+    let form = book("form.xlsx", FORMATS, &inside(protection));
+    let open_form = book("open-form.xlsx", FORMATS, &inside(""));
+
+    for (cell, is_open) in [
+        ("A1", false),
+        ("B1", true),
+        // The format of the cell counts before that of its column.
+        ("C1", false),
+        ("A2", true),
+        ("B2", false),
+        ("C2", false),
+        ("C3", true),
+        ("D1", true),
+        // Two runs of columns name it, and the later one counts.
+        ("E1", false),
+        ("A30", true),
+        ("A40", false),
+        ("C40", true),
+        // Only in part.
+        ("A1:B1", false),
+    ] {
+        let expected = if is_open {
+            (0, vec![])
+        } else {
+            (4, vec!["protected-sheet".to_owned()])
+        };
+        assert_eq!(write_five(&form, "form", cell, &[]), expected, "{cell}");
+        let unlocked = write_five(&form, "form", cell, &["--unlock", "data"]);
+        assert_eq!(unlocked, (0, vec![]), "{cell}");
+        assert_eq!(
+            write_five(&open_form, "form", cell, &[]),
+            (0, vec![]),
+            "{cell}"
+        );
+    }
+
+    let output = new_path("form-saved.xlsx");
+    let more = ["--unlock", "Data", "--output", &output];
+    assert_eq!(write_five(&form, "form", "A1", &more).0, 0);
+    let xml = sheet_xml(&output);
+    assert!(
+        xml.contains("<v>5</v>") && xml.contains(protection),
+        "{xml}"
+    );
+}
+
+/// Excel gives the first format to every cell that names none.
+#[test]
+fn a_workbook_can_have_all_its_cells_unlocked() {
+    let formats = "<xf numFmtId=\"0\" applyProtection=\"1\"><protection locked=\"0\"/></xf>\
+                   <xf numFmtId=\"0\" applyProtection=\"1\"><protection locked=\"1\"/></xf>";
+    let inside =
+        "<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\" s=\"1\"><v>1</v></c></row>\
+                  </sheetData><sheetProtection sheet=\"1\"/>";
+    let book = book("all-unlocked.xlsx", formats, inside);
+
+    for (cell, exit_code) in [("A1", 0), ("Z99", 0), ("B1", 4)] {
+        let written = write_five(&book, "all-unlocked", cell, &[]);
+        assert_eq!(written.0, exit_code, "{cell}");
+    }
+}
+
+#[test]
+fn a_sheet_with_a_password_is_unlocked_only_with_it() {
+    let password_file = |name: &str, text: &str| {
+        let path = new_path(name);
+        fs::write(&path, text).unwrap();
+        path
+    };
+    let right = password_file("right-password.txt", "test\n");
+    let wrong = password_file("wrong-password.txt", "Test");
+    let unknown_method = PASSWORD.replace("SHA-512", "MD5");
+    let damaged = PASSWORD.replace("BzCkbn4x/mMZ", "?");
+
+    for (name, attributes, password, code) in [
+        ("new-right", PASSWORD, Some(&right), None),
+        ("old-right", OLD_PASSWORD, Some(&right), None),
+        ("none-needed", "", None, None),
+        ("not-needed", "", Some(&wrong), None),
+        ("new-wrong", PASSWORD, Some(&wrong), Some("wrong-password")),
+        (
+            "old-wrong",
+            OLD_PASSWORD,
+            Some(&wrong),
+            Some("wrong-password"),
+        ),
+        ("missing", PASSWORD, None, Some("password-needed")),
+        (
+            "unknown-method",
+            &unknown_method,
+            Some(&right),
+            Some("unsupported-password"),
+        ),
+        ("damaged", &damaged, Some(&right), Some("damaged-password")),
+        ("damaged-missing", &damaged, None, Some("damaged-password")),
+    ] {
+        let book = protected_book(&format!("{name}.xlsx"), attributes);
+        let output = new_path(&format!("{name}-saved.xlsx"));
+        let edit = json!([{"action": "writeCells", "target": "Data!A1", "values": 5}]);
+        let edits = write_edits(&format!("{name}.json"), &edit);
+        let mut command = vec![
+            "edit", &book, "--edits", &edits, "--unlock", "Data", "--output", &output,
+        ];
+        if let Some(path) = password {
+            command.extend(["--password-file", path]);
+        }
+
+        let as_text = run(&[&command[..], &["--json"]].concat());
+        let report: Value = serde_json::from_str(as_text.output.lines().next().unwrap()).unwrap();
+
+        assert_eq!(
+            as_text.exit_code,
+            if code.is_some() { 4 } else { 0 },
+            "{name}"
+        );
+        if let Some(code) = code {
+            assert_eq!(report["problems"][0]["code"], code, "{name}");
+            assert!(!fs::exists(&output).unwrap(), "{name}");
+        } else {
+            let protection = format!("<sheetProtection sheet=\"1\" {attributes}/>");
+            assert!(sheet_xml(&output).contains(&protection), "{name}");
+        }
+        let said = format!("{}{}", as_text.output, as_text.messages).to_lowercase();
+        let paths = said
+            .replace("right-password.txt", "")
+            .replace("wrong-password.txt", "");
+        assert!(
+            !paths.contains("\"test\"") && !paths.contains(" test "),
+            "{said}"
+        );
+    }
+}
+
+#[test]
+fn a_password_can_come_from_standard_input_but_not_beside_the_edits() {
+    let book = protected_book("typed-password.xlsx", PASSWORD);
+    let edit = json!([{"action": "writeCells", "target": "Data!A1", "values": 5}]);
+    let edits = write_edits("typed-password.json", &edit);
+
+    let refused = "can't both come from standard input";
+    for (edits, exit_code, message) in [(edits.as_str(), 0, ""), ("-", 2, refused)] {
+        let mut program = Command::new(env!("CARGO_BIN_EXE_sheetwrite"))
+            .args(["edit", &book, "--edits", edits, "--unlock", "Data"])
+            .args(["--password-file", "-"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // The second one ends without reading it.
+        _ = program.stdin.take().unwrap().write_all(b"test\r\n");
+        let ended = program.wait_with_output().unwrap();
+        let said = String::from_utf8(ended.stderr).unwrap();
+        assert_eq!(ended.status.code(), Some(exit_code), "{said}");
+        assert!(said.contains(message), "{said}");
+    }
+
+    let without_sheet = run(&["edit", &book, "--edits", &edits, "--password-file", "-"]);
+    assert_eq!(without_sheet.exit_code, 2);
+    let no_sheet = write_five(&book, "typed-password", "A1", &["--unlock", "Other"]);
+    assert_eq!(no_sheet, (2, vec!["sheet-not-found".to_owned()]));
+}
+
+/// They open cells for some people, so they never close one.
+#[test]
+fn ranges_for_certain_people_open_nothing_and_close_nothing() {
+    let inside = "<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\" s=\"1\"><v>1</v></c></row></sheetData>\
+                  <sheetProtection sheet=\"1\"/>\
+                  <protectedRanges><protectedRange sqref=\"A1:B1\" name=\"Team\"/></protectedRanges>";
+    let book = book("ranges.xlsx", FORMATS, inside);
+
+    let closed = (4, vec!["protected-sheet".to_owned()]);
+    assert_eq!(write_five(&book, "ranges", "A1", &[]), closed);
+    let open = (0, vec!["not-checked".to_owned()]);
+    assert_eq!(write_five(&book, "ranges", "B1", &[]), open);
+}
+
+/// The format of a row can lock its blank cells, and it isn't read yet.
+#[test]
+fn a_protected_sheet_with_formatted_rows_stays_closed() {
+    let rows = "<sheetData><row r=\"1\"><c r=\"A1\" s=\"1\"><v>1</v></c></row>\
+                <row r=\"2\" s=\"0\" customFormat=\"1\"/></sheetData>";
+    let protected = format!("{rows}<sheetProtection sheet=\"1\"/>");
+    let closed = book("formatted-rows.xlsx", FORMATS, &protected);
+    let open = book("formatted-rows-open.xlsx", FORMATS, rows);
+
+    let refused = (4, vec!["protected-sheet".to_owned()]);
+    assert_eq!(write_five(&closed, "formatted-rows", "A1", &[]), refused);
+    let unlocked = write_five(&closed, "formatted-rows", "A1", &["--unlock", "Data"]);
+    assert_eq!(unlocked, (0, vec![]));
+    assert_eq!(write_five(&open, "formatted-rows", "A1", &[]), (0, vec![]));
+}
+
+#[test]
+fn typed_text_stays_as_it_is_in_a_cell_for_text() {
+    let inside = "<cols><col min=\"2\" max=\"2\" style=\"2\"/></cols>\
+                  <sheetData><row r=\"1\"><c r=\"A1\" s=\"2\"/><c r=\"C1\"><v>1</v></c></row></sheetData>";
+    let book = book("typed-text.xlsx", FORMATS, inside);
+    let typed = |cell: &str, text: &str| {
+        let edit = json!([{"action": "enterText", "target": format!("Data!{cell}"), "text": text}]);
+        let edits = write_edits("typed-text.json", &edit);
+        run_for_json(&["edit", &book, "--edits", &edits])
+    };
+
+    for text in ["0012", "2026-01-02", "1/2", "TRUE", "=A1", "5%"] {
+        // By its own format, and by that of its column.
+        for cell in ["A1", "B1", "B9"] {
+            let (exit_code, report) = typed(cell, text);
+            assert_eq!(exit_code, 0, "{cell} {text} {report}");
+            assert_eq!(report["written"][0]["after"], text, "{cell} {report}");
+        }
+    }
+
+    let (_, report) = typed("C1", "0012");
+    assert_eq!(report["written"][0]["after"], 12);
+    let (exit_code, report) = typed("C1", "5%");
+    assert_eq!(
+        (exit_code, &report["problems"][0]["code"]),
+        (4, &json!("edit-not-supported"))
+    );
+}
+
+#[test]
+fn a_locked_cell_says_how_to_go_on() {
+    let book = protected_book("locked-cell.xlsx", "");
+    let edit = json!([{"action": "writeCells", "target": "Data!A1", "values": 5}]);
+    let edits = write_edits("locked-cell.json", &edit);
+
+    let ran = run(&["edit", &book, "--edits", &edits]);
+
+    assert_eq!(ran.exit_code, 4);
+    assert!(ran.messages.contains("--unlock"), "{}", ran.messages);
+}

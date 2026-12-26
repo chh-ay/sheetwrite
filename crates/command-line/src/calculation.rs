@@ -8,7 +8,7 @@ use crate::arguments::CalculationArguments;
 use crate::cell_content::CellContent;
 use crate::formula_tokens::FormulaTokens;
 use crate::moment::{stop_clock_at, MissingZone, Moment};
-use crate::sheet_size::{sizes_of_sheets, SheetSize};
+use crate::sheet_size::{sizes_of_sheets, sizes_with_formats, SheetSize};
 use crate::uncalculable::check_formulas;
 use crate::workbook_file::{id_of_sheet, last_filled_by, FileSheet, SheetCell, WorkbookFile};
 
@@ -488,11 +488,42 @@ pub(crate) fn store_before_edits(
     workbook: &WorkbookFile,
     start: &Start,
 ) -> Result<CellStore, Vec<Problem>> {
-    fill_store(workbook, &sizes_of_sheets(workbook), start).map_err(|reason| {
-        // What can't be read says more than the size of a sheet.
-        let unread = check_formulas(workbook).err();
-        unread.unwrap_or_else(|| not_calculated(reason))
-    })
+    let mut store = empty_store(workbook, &sizes_of_sheets(workbook), start)?;
+    fill_store(&mut store, workbook, |sheet| {
+        let cells = sheet.cells_before_edits();
+        cells.map(|(at, cell)| (at, cell, NO_STYLE))
+    })?;
+    Ok(store)
+}
+
+/// The same with what the cells look like, on which locks and typed text depend. No edit has
+/// changed a cell yet.
+pub(crate) fn store_with_formats(
+    workbook: &WorkbookFile,
+    start: &Start,
+) -> Result<CellStore, Vec<Problem>> {
+    let mut store = empty_store(workbook, &sizes_with_formats(workbook), start)?;
+    if let Some(plain) = workbook.formats.first() {
+        store.set_plain(plain.clone());
+    }
+    let formats = workbook.formats.iter().cloned();
+    let styles: Vec<u32> = formats.map(|format| store.add_style(format)).collect();
+
+    fill_store(&mut store, workbook, |sheet| {
+        let styles = &styles;
+        let cells = sheet.formatted_cells();
+        cells.map(move |(at, cell, format)| {
+            let style = styles.get(usize_from_u32(format));
+            (at, cell, style.copied().unwrap_or(NO_STYLE))
+        })
+    })?;
+    Ok(store)
+}
+
+/// What can't be read says more than the size of a sheet.
+fn not_filled(workbook: &WorkbookFile, reason: String) -> Vec<Problem> {
+    let unread = check_formulas(workbook).err();
+    unread.unwrap_or_else(|| not_calculated(reason))
 }
 
 fn check_room(store: &CellStore) -> Result<(), Vec<Problem>> {
@@ -508,62 +539,89 @@ fn not_calculated(reason: String) -> Vec<Problem> {
     vec![Problem::new(ProblemCode::NotCalculated, reason)]
 }
 
-fn fill_store(
+/// Without a cell. All sheets come first, because a formula may read a later one.
+fn empty_store(
     workbook: &WorkbookFile,
     sizes: &[SheetSize],
     start: &Start,
-) -> Result<CellStore, String> {
-    let clock = stop_clock_at(start.moment).map_err(|conflict| conflict.to_string())?;
+) -> Result<CellStore, Vec<Problem>> {
+    let clock =
+        stop_clock_at(start.moment).map_err(|conflict| not_calculated(conflict.to_string()))?;
     let mut store = CellStore::for_host(clock, start.seed);
 
-    // All sheets first, because a formula may read a later one.
     for (index, (sheet, size)) in workbook.sheets.iter().zip(sizes).enumerate() {
         let (row_count, column_count) = size.as_counts();
-        let number = store.new_sheet(column_count, row_count)?;
+        let number = store.new_sheet(column_count, row_count).map_err(|reason| {
+            not_filled(
+                workbook,
+                format!("The sheet {} is too large. {reason}.", sheet.name),
+            )
+        })?;
         if !store.set_sheet_name(number, &id_of_sheet(index), &sheet.name) {
-            return Err(format!("Two sheets have the name {}.", sheet.name));
+            let reason = format!("Two sheets have the name {}.", sheet.name);
+            return Err(not_filled(workbook, reason));
         }
     }
 
+    Ok(store)
+}
+
+/// `cells_of` gives the cells of a sheet, each with the number of its style.
+fn fill_store<'a, C: Iterator<Item = (CellPos, BlockCell<'a>, u32)>>(
+    store: &mut CellStore,
+    workbook: &'a WorkbookFile,
+    cells_of: impl Fn(&'a FileSheet) -> C,
+) -> Result<(), Vec<Problem>> {
     store.begin_page_load();
     for (index, sheet) in workbook.sheets.iter().enumerate() {
         let handle = u32_from_usize(index);
-        for (at, cell) in sheet.cells_before_edits() {
-            if !set_cell(&mut store, handle, at, cell) {
+        for (at, cell, style) in cells_of(sheet) {
+            if !set_cell(store, handle, at, cell, style) {
                 let place = sheet.location_of(at);
-                return Err(format!("There is no room for the formula in {place}."));
+                let reason = format!("There is no room for the formula in {place}.");
+                return Err(not_filled(workbook, reason));
             }
         }
     }
     store.commit_sources();
 
-    Ok(store)
+    Ok(())
 }
 
 /// Whether the store took the cell. It refuses a formula when it has no room for one more.
-fn set_cell(store: &mut CellStore, sheet_index: u32, at: CellPos, cell: BlockCell<'_>) -> bool {
+fn set_cell(
+    store: &mut CellStore,
+    sheet_index: u32,
+    at: CellPos,
+    cell: BlockCell<'_>,
+    style: u32,
+) -> bool {
     let (row, column) = (
         usize_from_u32(at.row.index()),
         usize_from_u32(at.col.index()),
     );
 
     match cell {
-        BlockCell::Blank | BlockCell::NotLoaded => {}
+        BlockCell::Blank | BlockCell::NotLoaded => {
+            if style != NO_STYLE {
+                store.clear_cell(sheet_index, row, column, style);
+            }
+        }
         BlockCell::Number(number) => {
-            store.set_number(sheet_index, row, column, number, NO_STYLE);
+            store.set_number(sheet_index, row, column, number, style);
         }
         BlockCell::Bool(is_true) => {
-            store.set_bool(sheet_index, row, column, is_true, NO_STYLE);
+            store.set_bool(sheet_index, row, column, is_true, style);
         }
         BlockCell::Text(text) => {
-            store.set_string(sheet_index, row, column, text, NO_STYLE);
+            store.set_string(sheet_index, row, column, text, style);
         }
         BlockCell::Error(error) => {
             let slot = u32_from_usize(error.slot());
-            store.set_error(sheet_index, row, column, slot, NO_STYLE);
+            store.set_error(sheet_index, row, column, slot, style);
         }
         BlockCell::Formula(formula) => {
-            let result = store.set_formula(sheet_index, row, column, formula.text(), NO_STYLE);
+            let result = store.set_formula(sheet_index, row, column, formula.text(), style);
             return !result.is_nan();
         }
     }

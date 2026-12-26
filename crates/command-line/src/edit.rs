@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use sheetwrite_base::{Area, CellPos};
@@ -8,17 +8,20 @@ use sheetwrite_document::{
     change_problem, edits_from_json, A1Reference, BlockCell, ClearedPart, CopiedContent,
     CopiedParts, Edit, EditOptions, EditStatus, Problem, ProblemCode, ProblemSeverity, SheetArea,
 };
-use sheetwrite_engine::Workbook;
 
 use crate::arguments::EditArguments;
-use crate::calculation::{store_before_edits, Calculation, Spill, Start};
+use crate::calculation::{Calculation, Spill, Start};
 use crate::cell_content::CellContent;
+use crate::opened_workbook::{open, unlock};
 use crate::recalculate::ChangedResults;
 use crate::report::{counted, write_json_line, ExitStatus, Failure, Outcome, ProblemList, Report};
 use crate::saved_workbook::SaveTarget;
 use crate::workbook_file::{id_of_sheet, FileSheet, WorkbookFile};
 
 const PROBLEMS_LISTED_MAX: usize = 1_000;
+
+const STANDARD_INPUT: &str = "-";
+const UNLOCK_HINT: &str = "Write to an unlocked cell, or use --unlock with the name of the sheet.";
 
 /// What a list of edits does to the workbook.
 #[derive(Debug, Serialize)]
@@ -47,8 +50,16 @@ struct WrittenCell {
 pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     let source = &asked.calculation.source;
     let target = SaveTarget::of(source, &asked.save)?;
+    let sources = [Some(&asked.edits), asked.password_file.as_ref()];
+    let is_typed = |path: &PathBuf| path.as_os_str() == STANDARD_INPUT;
+    if sources.iter().all(|path| path.is_some_and(is_typed)) {
+        let message = "The edits and the password can't both come from standard input.";
+        let problem = Problem::new(ProblemCode::FileAccess, message);
+        return Err(Failure::new(ExitStatus::WrongArguments, vec![problem]));
+    }
     let edits = read_edits(&asked.edits)?;
     let mut workbook = WorkbookFile::open_for_edit(source)?;
+    unlock(&mut workbook, asked)?;
 
     let refused = |problems| Failure::new(ExitStatus::Refused, problems);
     let not_saved: Vec<_> = (0..)
@@ -60,9 +71,10 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     }
 
     let start = Start::of(&asked.calculation);
-    let mut cells = Workbook::new(store_before_edits(&workbook, &start).map_err(refused)?);
+    let mut cells = open(&workbook, &start).map_err(refused)?;
     let (result, changed) = cells.edit_cells(edits, &EditOptions::default());
-    let mut list = listed(result.problems);
+    let problems = result.problems.into_iter().map(with_own_hint);
+    let mut list = listed(problems.collect());
     if result.status == EditStatus::Refused {
         return Err(Failure::new(ExitStatus::Refused, list));
     }
@@ -83,9 +95,9 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
         return Err(Failure::new(ExitStatus::Refused, headers));
     }
 
-    let protected = protected_sheets(&workbook);
-    if !protected.is_empty() && !asked.ignore_protection {
-        return Err(Failure::new(ExitStatus::Refused, protected));
+    let unknown = unknown_locks(&workbook);
+    if !unknown.is_empty() {
+        return Err(refused(unknown));
     }
 
     list.problems.extend(unchecked_content(&workbook));
@@ -123,20 +135,33 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     })
 }
 
-fn read_edits(path: &Path) -> Result<Vec<Edit>, Failure> {
-    let is_standard_input = path.as_os_str() == "-";
-    let text = if is_standard_input {
+/// The engine can't know how this program opens a protected sheet.
+fn with_own_hint(problem: Problem) -> Problem {
+    if problem.code == ProblemCode::ProtectedSheet {
+        problem.with_hint(UNLOCK_HINT)
+    } else {
+        problem
+    }
+}
+
+/// The text of a file, or of standard input for `-`.
+pub(crate) fn read_text(path: &Path) -> Result<String, Failure> {
+    let text = if path.as_os_str() == STANDARD_INPUT {
         let mut typed = String::new();
         io::stdin().read_to_string(&mut typed).map(|_| typed)
     } else {
         std::fs::read_to_string(path)
     };
 
-    let list = text.map_err(|error| {
+    text.map_err(|error| {
         let message = format!("{}: {error}", path.display());
         let problem = Problem::new(ProblemCode::FileAccess, message);
         Failure::new(ExitStatus::FileFailed, vec![problem])
-    })?;
+    })
+}
+
+fn read_edits(path: &Path) -> Result<Vec<Edit>, Failure> {
+    let list = read_text(path)?;
     edits_from_json(&list).map_err(|problems| Failure::new(ExitStatus::WrongArguments, problems))
 }
 
@@ -258,18 +283,23 @@ fn changed_headers(workbook: &WorkbookFile) -> Vec<Problem> {
         .collect()
 }
 
-fn protected_sheets(workbook: &WorkbookFile) -> Vec<Problem> {
-    let mut problems = Vec::new();
-    for sheet in &workbook.sheets {
-        let has_edits = sheet.changed_cells().next().is_some();
-        if has_edits && sheet.is_protected {
-            let message = format!("The sheet {} is protected.", sheet.name);
-            let problem = Problem::new(ProblemCode::Protected, message);
-            problems.push(problem.with_hint("Write to another sheet, or use --ignore-protection."));
-        }
-    }
-
-    problems
+/// A cell without a format of its own is locked by that of its row, which isn't read yet.
+fn unknown_locks(workbook: &WorkbookFile) -> Vec<Problem> {
+    let sheets = workbook.sheets.iter();
+    let unknown = sheets.filter(|sheet| {
+        let is_unknown = sheet.protection.is_some() && sheet.has_row_formats;
+        is_unknown && sheet.changed_cells().next().is_some()
+    });
+    unknown
+        .map(|sheet| {
+            let message = format!(
+                "The sheet {} is protected, and its rows have formats that can lock cells.",
+                sheet.name
+            );
+            let problem = Problem::new(ProblemCode::ProtectedSheet, message);
+            problem.with_hint(UNLOCK_HINT)
+        })
+        .collect()
 }
 
 /// What Excel would check or renew, and this program can't.
