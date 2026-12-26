@@ -18,6 +18,7 @@ use super::lost_formulas::CellBefore;
 use super::names::Bindings;
 use super::*;
 use crate::calc::same_name;
+use crate::convert::usize_from_u32;
 use crate::spill::SpillRange;
 use crate::tables::TableEdit;
 pub(super) use from_document::tables_among;
@@ -199,8 +200,8 @@ impl CellStore {
 
         let cells = &self.sheets[sheet].cells;
         let last = table.area.last();
-        let is_on_sheet = crate::convert::usize_from_u32(last.row.index()) < cells.row_count()
-            && crate::convert::usize_from_u32(last.col.index()) < cells.n_cols();
+        let is_on_sheet = usize_from_u32(last.row.index()) < cells.row_count()
+            && usize_from_u32(last.col.index()) < cells.n_cols();
         if !is_on_sheet {
             return Err(TableRefusal::BeyondSheet);
         }
@@ -272,10 +273,50 @@ impl CellStore {
 }
 
 impl CellStore {
-    /// Has the formulas follow the tables among changed objects.
-    pub(super) fn tables_have_changed(&mut self, before: &ObjectChanges) {
-        let edits = self.read_changed_tables(&tables_among(before));
+    /// Has the formulas follow the tables among changed objects. Returns those that
+    /// changing the tables back doesn't restore, such as `Sales[Units]` after that column
+    /// left the table.
+    pub(super) fn tables_have_changed(&mut self, before: &ObjectChanges) -> Vec<CellBefore> {
+        let keys = tables_among(before);
+        let mut lost = self.users_of_reduced_tables(&keys);
+        let edits = self.read_changed_tables(&keys);
         self.after_table_edits(&edits);
+
+        let text_now = |at: AbsCellKey| {
+            let (row, column) = at.local();
+            self.formula_source(at.sheet.raw(), usize_from_u32(row), usize_from_u32(column))
+        };
+        lost.retain(|cell| text_now(cell.at).as_ref() != Some(&cell.source));
+        lost
+    }
+
+    /// Before the tables are read again: the formulas are written with their names.
+    fn users_of_reduced_tables(&self, keys: &[ObjectKey]) -> Vec<CellBefore> {
+        let reduced = keys.iter().filter_map(|key| {
+            let (slot, table) = self.bindings.tables.with_id(key.id.as_str())?;
+            let after = self.table_from_document(key);
+            let is_whole = after.is_some_and(|now| now.has_all_of(table));
+            (!is_whole).then_some(slot)
+        });
+
+        self.table_users_as_written(reduced)
+    }
+
+    /// The formulas that use the tables in `slots`, with their text.
+    fn table_users_as_written(&self, slots: impl Iterator<Item = u16>) -> Vec<CellBefore> {
+        let names = self.written_names();
+        let users = slots.flat_map(|slot| self.formula_slots.table_users(slot, true));
+
+        users
+            .filter_map(|formula| {
+                let entry = self.formula_slots.get(formula)?;
+
+                Some(CellBefore {
+                    at: self.formula_slots.location(formula)?,
+                    source: entry.source(&names).into_owned(),
+                })
+            })
+            .collect()
     }
 
     /// Follow edits of tables: refresh the cells of the formulas that use them, by
@@ -385,16 +426,11 @@ impl CellStore {
 
             at
         };
-        let names = self.written_names();
 
-        let users = gone.flat_map(|(slot, _)| self.formula_slots.table_users(slot, true));
-        lost_cells.extend(users.filter_map(|formula| {
-            let entry = self.formula_slots.get(formula)?;
-
-            Some(CellBefore {
-                at: place_before(self.formula_slots.location(formula)?),
-                source: entry.source(&names).into_owned(),
-            })
+        let users = self.table_users_as_written(gone.map(|(slot, _)| slot));
+        lost_cells.extend(users.into_iter().map(|cell| CellBefore {
+            at: place_before(cell.at),
+            ..cell
         }));
     }
 

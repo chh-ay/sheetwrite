@@ -5,13 +5,13 @@ use std::cell::RefCell;
 
 use sheetwrite_base::{Area, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, BlockSize, CalculatedCells, CellBlock, CellInput, Change, ChangeRefusal,
-    CopiedCells, CopiedStyles, DocumentObject, EditableWorkbook, EditedSheet, EditedWorkbook,
-    FillRule, FinishedEdit, Formula, FormulaReference, FormulaReferences, LockState, NewIds,
-    NoOrder, NoTyping, ObjectId, ObjectKey, ObjectScope, ObjectType, Permissions, ProtectedRange,
-    ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue, SheetArea, SheetId,
-    SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells, UndoList,
-    UndoableWorkbook,
+    AllowedChange, BlockError, BlockSize, CalculatedCells, CellBlock, CellInput, Change,
+    ChangeRefusal, CopiedCells, CopiedStyles, DocumentObject, EditableWorkbook, EditedSheet,
+    EditedWorkbook, FillRule, FinishedEdit, Formula, FormulaReference, FormulaReferences,
+    LockState, NewIds, NoOrder, NoTyping, ObjectId, ObjectKey, ObjectScope, ObjectType,
+    Permissions, ProtectedRange, ProtectedWorkbook, RowOrder, RowsToRemove, RuleAnswer, RuleValue,
+    SheetArea, SheetId, SheetProtection, SortKeys, Style, StyleRuns, Table, TriedCell, TypedCells,
+    UndoList, UndoableWorkbook,
 };
 
 use super::made_changes::no_memory;
@@ -200,6 +200,18 @@ impl EditedWorkbook for OpenWorkbook<'_> {
                 .into_iter();
             found.filter_map(table).cloned().collect()
         })
+    }
+
+    fn table_named(&self, name: &str) -> Option<(EditedSheet, Table)> {
+        self.read(|store| {
+            let (sheet_id, table) = store.document().table_named(name)?;
+            let sheet = store.edited_sheet(store.tabs.with_id(&sheet_id)?)?;
+            Some((sheet, table.clone()))
+        })
+    }
+
+    fn header_texts(&self, cells: &SheetArea) -> Result<Vec<String>, BlockError> {
+        self.read_results(|store| store.header_texts(cells))
     }
 
     fn rows_to_remove(&self, sheet_id: &SheetId, rows: Lines) -> RowsToRemove {

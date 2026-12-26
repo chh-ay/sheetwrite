@@ -114,7 +114,7 @@ impl Planner<'_> {
     }
 
     /// From here on, every question is answered with what is planned so far in place.
-    fn make_planned(&mut self) -> Result<(), Refusal> {
+    pub(super) fn make_planned(&mut self) -> Result<(), Refusal> {
         let changes = self.list.take_changes();
         if changes.is_empty() {
             return Ok(());
@@ -182,6 +182,7 @@ impl Planner<'_> {
             Edit::MergeCells { target } => self.merge_cells(&target),
             Edit::SetObject(object) => self.set_object(object),
             Edit::RemoveObject(object) => self.remove_object(object),
+            Edit::ResizeTable { name, target } => self.resize_table(&name, &target),
 
             Edit::InsertCells { target, shift } => {
                 self.insert_or_delete(&target, LinesEdit::insert(shift))
@@ -366,7 +367,7 @@ impl Planner<'_> {
         self.take_cells(&open, object_type, |_| false)
     }
 
-    fn report_unchanged(&mut self, address: &A1Reference, is_all_there: bool) {
+    pub(super) fn report_unchanged(&mut self, address: &A1Reference, is_all_there: bool) {
         if is_all_there {
             let message = format!("{address} already holds this.");
             self.report(Problem::new(ProblemCode::NoChange, message).at(address.clone()));
@@ -552,7 +553,7 @@ impl Planner<'_> {
     }
 
     /// Returns whether the cells hold the value already.
-    fn write_one(
+    pub(super) fn write_one(
         &mut self,
         target: &Target<'_>,
         value: &CellInput<'static>,
@@ -906,7 +907,7 @@ fn set(
         .map_err(no_memory)
 }
 
-fn invalid(message: String, hint: &str, place: &A1Reference) -> Refusal {
+pub(super) fn invalid(message: String, hint: &str, place: &A1Reference) -> Refusal {
     let problem = Problem::new(ProblemCode::InvalidEdit, message);
     Box::new(problem.with_hint(hint).at(place.clone()))
 }
@@ -915,7 +916,7 @@ pub(super) fn not_possible(action: EditAction) -> Refusal {
     Box::new(not_possible_problem(action))
 }
 
-fn no_memory(_: BlockError) -> Refusal {
+pub(super) fn no_memory(_: BlockError) -> Refusal {
     Box::new(no_room_problem(NoRoom::Memory))
 }
 

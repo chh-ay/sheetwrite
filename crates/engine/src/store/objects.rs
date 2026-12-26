@@ -3,6 +3,7 @@
 
 mod merges_in_spills;
 
+use super::lost_formulas::CellBefore;
 use super::object_formulas::ObjectFormulas;
 use super::tables::tables_among;
 use super::*;
@@ -33,6 +34,13 @@ pub(crate) struct WorkbookObjects {
     pub(in crate::store) moved_merges: Vec<(SheetId, DirtyRect)>,
     /// New tables whose header cells no load has brought yet.
     pub(in crate::store) unchecked_tables: Vec<ObjectKey>,
+}
+
+/// What undoes a change of the document.
+pub(crate) struct DocumentUndo {
+    pub(crate) changes: DocumentChanges,
+    /// The formulas that these don't restore.
+    pub(crate) lost_formulas: Vec<CellBefore>,
 }
 
 fn on_demand_code() -> OnDemandCode {
@@ -132,11 +140,14 @@ impl CellStore {
         (marked, without_formula)
     }
 
-    fn objects_changed(&mut self, undo: &ObjectChanges) {
+    /// Returns the formulas that changing the objects back doesn't restore.
+    fn objects_changed(&mut self, undo: &ObjectChanges) -> Vec<CellBefore> {
         self.spill_holders_changed(undo);
         self.objects.note_merges(undo);
-        self.tables_have_changed(undo);
+        let lost = self.tables_have_changed(undo);
         self.names_have_changed(undo);
+
+        lost
     }
 
     pub(crate) const fn document(&self) -> &Document {
@@ -333,12 +344,12 @@ impl CellStore {
         Ok(before)
     }
 
-    /// Changes objects and settings together, or none of them. Returns what undoes it.
+    /// Changes objects and settings together, or none of them.
     pub(crate) fn change_document(
         &mut self,
         changes: DocumentChanges,
         made_by: MadeBy,
-    ) -> Result<DocumentChanges, DocumentRefusal> {
+    ) -> Result<DocumentUndo, DocumentRefusal> {
         self.check_names(&changes.objects)?;
         let mut undo = self.objects.document.change_made_by(changes, made_by)?;
         if let Err(refusal) = write_new_names(&mut self.objects.document, &mut undo) {
@@ -347,8 +358,11 @@ impl CellStore {
             return Err(refusal);
         }
 
-        self.objects_changed(&undo.objects_before());
-        Ok(undo)
+        let lost_formulas = self.objects_changed(&undo.objects_before());
+        Ok(DocumentUndo {
+            changes: undo,
+            lost_formulas,
+        })
     }
 
     /// The objects that moving the cells back doesn't restore after the last move;

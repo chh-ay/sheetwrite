@@ -1,4 +1,4 @@
-use sheetwrite_document::{from_json, MadeBy, Table};
+use sheetwrite_document::{from_json, MadeBy, ProblemCode, Table};
 
 use super::object_edits::{add_object, change_object, remove_object};
 use super::{apply, check, codes, put, store, write};
@@ -80,6 +80,124 @@ fn every_formula_follows_a_table_and_a_header_to_the_new_name() {
         assert_eq!(texts(&store), before, "undo of {edits}");
         store.make_undo(&redo).unwrap();
         assert_eq!(texts(&store), after, "redo of {edits}");
+    }
+}
+
+fn resize(name: &str, target: &str) -> String {
+    format!(r#"[{{"action":"resizeTable","name":"{name}","target":"{target}"}}]"#)
+}
+
+#[test]
+fn a_resized_table_shows_the_names_of_its_columns_and_formulas_follow() {
+    for (target, header, read_by_formula) in [
+        ("A1:B5", r#"["Item","Units"]"#, "=SUM(Sales[Units])"),
+        (
+            "A1:C3",
+            r#"["Item","Units","Column1"]"#,
+            "=SUM(Sales[Units])",
+        ),
+        ("data!A1:A3", r#"["Item","Units"]"#, "=SUM(#REF!)"),
+        ("B1:B3", r#"["Item","Units"]"#, "=SUM(Sales[Units])"),
+    ] {
+        let mut store = store_with_table();
+        let state = |store: &CellStore| {
+            let table = store.sheet_objects(0, "table");
+            (table, store.formula_source(0, 0, 3))
+        };
+        let before = state(&store);
+
+        let (result, made) = apply(&mut store, &resize("sales", target));
+
+        assert_eq!(codes(&result), [], "{target}");
+        let after = state(&store);
+        let area = target.trim_start_matches("data!");
+        assert!(
+            after.0.as_ref().unwrap().contains(&format!("\"{area}\"")),
+            "{target}: {after:?}"
+        );
+        assert_eq!(after.1.as_deref(), Some(read_by_formula), "{target}");
+        let same = write("Data!A1", &format!("[{header}]"));
+        assert_eq!(
+            codes(&check(&mut store, &same)),
+            [(ProblemCode::NoChange, "Data!A1".to_owned())],
+            "{target}"
+        );
+
+        let redo = store.make_undo(&made.unwrap().changes.undo).unwrap().undo;
+        assert_eq!(state(&store), before, "undo to {target}");
+        store.make_undo(&redo).unwrap();
+        assert_eq!(state(&store), after, "redo to {target}");
+    }
+}
+
+#[test]
+fn the_totals_row_goes_to_the_end_of_a_longer_table() {
+    let mut store = store_with_table();
+    put(
+        &mut store,
+        &[(
+            "table",
+            r#"{"id":"t1","name":"Sales","area":"A1:B4","totals":true,"columns":[{"id":"a","name":"Item"},{"id":"b","name":"Units"}]}"#,
+        )],
+    );
+    let cells = write(
+        "Data!A4:B4",
+        r#"[["Total",{"formula":"=SUBTOTAL(109,Sales[Units])"}]]"#,
+    );
+    assert_eq!(codes(&apply(&mut store, &cells).0), []);
+    let totals = |store: &CellStore| [3, 5].map(|row| store.formula_source(0, row, 1));
+    let before = totals(&store);
+
+    // Without the totals row, or over something that stands there.
+    let beside = write("Data!A7", r#"[["stays"]]"#);
+    assert_eq!(codes(&apply(&mut store, &beside).0), []);
+    for (target, place) in [("A1:B3", "A1:B3"), ("A1:B7", "Data!A7:B7")] {
+        let refused = check(&mut store, &resize("Sales", target));
+        let expected = (ProblemCode::InvalidEdit, place.to_owned());
+        assert_eq!(codes(&refused), [expected], "{target}");
+    }
+
+    let (result, made) = apply(&mut store, &resize("Sales", "A1:B6"));
+
+    assert_eq!(codes(&result), []);
+    let after = totals(&store);
+    let subtotal = Some("=SUBTOTAL(109,Sales[Units])".to_owned());
+    assert_eq!(after, [None, subtotal]);
+    let redo = store.make_undo(&made.unwrap().changes.undo).unwrap().undo;
+    assert_eq!(totals(&store), before);
+    store.make_undo(&redo).unwrap();
+    assert_eq!(totals(&store), after);
+}
+
+#[test]
+fn a_table_that_cant_be_resized_stays_as_it_is() {
+    for (name, target, code, place) in [
+        ("Orders", "A1:B5", ProblemCode::ObjectNotFound, ""),
+        ("Sales", "A2:B5", ProblemCode::InvalidEdit, "A2:B5"),
+        ("Sales", "A1:B1", ProblemCode::InvalidEdit, "A1:B1"),
+        ("Sales", "E1:F3", ProblemCode::InvalidEdit, "E1:F3"),
+        (
+            "Sales",
+            "A1:B2,A3:B3",
+            ProblemCode::InvalidEdit,
+            "A1:B2,A3:B3",
+        ),
+        (
+            "Sales",
+            "Other!A1:B5",
+            ProblemCode::InvalidEdit,
+            "Other!A1:B5",
+        ),
+    ] {
+        let mut store = store_with_table();
+        let before = store.sheet_objects(0, "table");
+
+        let (result, made) = apply(&mut store, &resize(name, target));
+
+        let expected = (code, place.to_owned());
+        assert_eq!(codes(&result), [expected], "{name} to {target}");
+        assert!(made.is_none(), "{name} to {target}");
+        assert_eq!(store.sheet_objects(0, "table"), before);
     }
 }
 

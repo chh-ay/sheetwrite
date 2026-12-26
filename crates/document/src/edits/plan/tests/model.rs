@@ -7,6 +7,7 @@ use sheetwrite_base::{Area, CellError, CellPos, Col, Lines, Row};
 
 use crate::areas::Areas;
 use crate::block_area::{area_of_block, cells_of, offset_in};
+use crate::cell_block::builder::BlockError;
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
 use crate::change::{Change, ChangeRefusal, NoRoom};
 use crate::document::RowsToRemove;
@@ -485,6 +486,14 @@ impl EditedWorkbook for Model {
         Vec::new()
     }
 
+    fn table_named(&self, _name: &str) -> Option<(EditedSheet, Table)> {
+        None
+    }
+
+    fn header_texts(&self, _cells: &SheetArea) -> Result<Vec<String>, BlockError> {
+        unreachable!("there are no tables here")
+    }
+
     fn rows_to_remove(&self, _sheet_id: &SheetId, rows: Lines) -> RowsToRemove {
         RowsToRemove {
             removed: vec![rows],
@@ -778,6 +787,14 @@ impl EditedWorkbook for ModelInSteps<'_> {
 
     fn tables(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<Table> {
         self.model.tables(sheet_id, areas)
+    }
+
+    fn table_named(&self, name: &str) -> Option<(EditedSheet, Table)> {
+        self.model.table_named(name)
+    }
+
+    fn header_texts(&self, cells: &SheetArea) -> Result<Vec<String>, BlockError> {
+        self.model.header_texts(cells)
     }
 
     fn rows_to_remove(&self, sheet_id: &SheetId, rows: Lines) -> RowsToRemove {

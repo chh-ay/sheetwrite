@@ -77,7 +77,7 @@ impl CellStore {
         self.read_changed_tables(&keys);
     }
 
-    fn table_from_document(&self, key: &ObjectKey) -> Option<Table> {
+    pub(super) fn table_from_document(&self, key: &ObjectKey) -> Option<Table> {
         let table = self.document().objects().object(key).and_then(table_in)?;
         let (first, last) = (table.area.first(), table.area.last());
         let columns = table.columns.as_slice().iter();

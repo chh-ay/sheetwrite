@@ -360,6 +360,50 @@ impl Table {
         )
     }
 
+    /// The table in another area. A column that is in both stays the same one. A new one is named
+    /// by `header_texts`, which has an entry for each column of the area, or like an inserted one
+    /// where that is empty. `None` when the areas share no column, or no data row is left.
+    #[must_use]
+    pub fn resized(&self, area: Area, header_texts: &[&str]) -> Option<Self> {
+        let before = self.area.lines(Axis::Column);
+        let after = area.lines(Axis::Column);
+        if before.first() > after.last() || after.first() > before.last() {
+            return None;
+        }
+
+        // The new ones come first, so that none gets the id of a column that leaves.
+        let mut columns = self.columns.as_slice().to_vec();
+        let new_on_left = before.first().saturating_sub(after.first());
+        let new_on_right = after.last().saturating_sub(before.last());
+        let end = columns.len();
+        headers::insert_columns(&mut columns, end, new_on_right);
+        headers::insert_columns(&mut columns, 0, new_on_left);
+
+        let gone_on_left = usize_from_u32(after.first().saturating_sub(before.first()));
+        let gone_on_right = usize_from_u32(before.last().saturating_sub(after.last()));
+        let on_right = columns.split_off(columns.len() - gone_on_right);
+        let gone: Vec<_> = columns
+            .drain(..gone_on_left)
+            .chain(on_right)
+            .map(|column| column.id)
+            .collect();
+
+        let new_places = (0..usize_from_u32(new_on_left))
+            .chain(columns.len() - usize_from_u32(new_on_right)..columns.len());
+        let typed: Vec<_> = new_places
+            .filter_map(|place| Some((place, *header_texts.get(place)?)))
+            .filter(|(_, text)| !text.is_empty())
+            .collect();
+
+        let resized = Self {
+            area,
+            ..self.clone()
+        }
+        .with_columns(TableColumns::new(columns)?, &gone)
+        .with_headers(&typed);
+        resized.fits_its_area().then_some(resized)
+    }
+
     fn with_columns(self, columns: TableColumns, without_rules: &[ColumnId]) -> Self {
         Self {
             columns,

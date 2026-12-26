@@ -469,7 +469,8 @@ impl Planner<'_> {
         })
     }
 
-    fn write_headers(
+    /// Writes the names of the table's columns into their header cells.
+    pub(in crate::edits) fn write_headers(
         &mut self,
         sheet: &EditedSheet,
         table: &Table,
@@ -523,7 +524,12 @@ impl Planner<'_> {
     }
 
     /// Nothing when both are the same.
-    fn keep_changed(&mut self, place: &ObjectPlace, before: DocumentObject, after: DocumentObject) {
+    pub(in crate::edits) fn keep_changed(
+        &mut self,
+        place: &ObjectPlace,
+        before: DocumentObject,
+        after: DocumentObject,
+    ) {
         let between = ObjectPatch::between(place.scope(), &before, after.into());
         if let Some(patch) = between.filter(|changed| !changed.is_empty()) {
             self.keep_object(place, EditedObject::Changed { before, patch });

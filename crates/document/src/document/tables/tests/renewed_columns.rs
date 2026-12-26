@@ -1,4 +1,4 @@
-//! A table whose columns come anew, as when a query is refreshed.
+//! A table that gets other columns: when a query is refreshed, or when it is resized.
 
 use super::area;
 use crate::table::Table;
@@ -50,4 +50,31 @@ fn a_column_whose_name_comes_again_stays_the_same_one() {
     let kept = table.with_columns_named(&["Day"]).unwrap();
     assert_eq!(kept.columns.as_slice()[0], table.columns.as_slice()[0]);
     assert_eq!(table.with_columns_named(&[]), None);
+}
+
+#[test]
+fn a_resized_table_keeps_the_columns_that_stay_in_it() {
+    let table: Table = crate::from_json(TABLE).unwrap();
+    for (to, texts, expected, stays_sorted) in [
+        ("B2:D20", &[][..], "a Day, b Meal, c Count", true),
+        ("B2:B8", &[], "a Day", false),
+        ("C2:D8", &[], "b Meal, c Count", true),
+        (
+            "A2:F8",
+            &["Guest", "Day", "Meal", "Count", "", "meal"],
+            "new Guest, a Day, b Meal, c Count, new Column1, new meal2",
+            true,
+        ),
+        // A text above a column that was there is no new name for it.
+        ("B2:C8", &["Other", ""], "a Day, b Meal", true),
+    ] {
+        let resized = table.resized(area(to), texts).unwrap();
+        assert_eq!(described(&resized), expected);
+        assert_eq!(resized.area, area(to), "{expected}");
+        assert_eq!(resized.sort_keys.is_some(), stays_sorted, "{expected}");
+    }
+
+    for elsewhere in ["F2:G8", "B2:D2"] {
+        assert_eq!(table.resized(area(elsewhere), &[]), None, "{elsewhere}");
+    }
 }

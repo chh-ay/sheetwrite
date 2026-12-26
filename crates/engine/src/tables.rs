@@ -36,6 +36,17 @@ pub(crate) struct Table {
 }
 
 impl Table {
+    /// Whether every reference to `earlier` still has its cells here.
+    pub(crate) fn has_all_of(&self, earlier: &Self) -> bool {
+        let has_column = |column: &TableColumn| self.columns.iter().any(|now| now.id == column.id);
+
+        self.header_row >= earlier.header_row
+            && self.totals_row >= earlier.totals_row
+            && self.row_start <= earlier.row_start
+            && self.row_end >= earlier.row_end
+            && earlier.columns.iter().all(has_column)
+    }
+
     /// The rows between the header row and the totals row, if any.
     pub(crate) fn body_rows(&self) -> Option<(u32, u32)> {
         let start = self.row_start + u32::from(self.header_row);

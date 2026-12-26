@@ -16,6 +16,7 @@ mod open_cells;
 pub(crate) mod plan;
 mod problems;
 pub(crate) mod result;
+mod table_plan;
 mod taken_cells;
 mod target;
 mod validation;

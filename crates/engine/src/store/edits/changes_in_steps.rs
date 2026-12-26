@@ -257,10 +257,12 @@ impl ChangesInSteps<'_> {
 
         // Before the cells: a formula beside a new header means the new name.
         let renamed = ObjectChanges::new(tables).filter(|list| !list.is_empty());
-        let names = renamed
+        let made = renamed
             .map(|list| self.store.change_document(list.into(), made_by))
             .transpose()
             .map_err(ChangeRefusal::Document)?;
+        // Formulas follow a new name there and back.
+        let names = made.map(|undo| undo.changes);
         if let Err(refusal) = self.store.write_checked(&checked, self.revision) {
             self.store.take_names_back(names);
             return Err(refusal);

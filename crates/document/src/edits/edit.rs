@@ -31,6 +31,7 @@ choice! {
         SetObject = "setObject",
         RemoveObject = "removeObject",
         SetQueryResult = "setQueryResult",
+        ResizeTable = "resizeTable",
         AddSheet = "addSheet",
         UpdateSheetSettings = "updateSheetSettings",
         RemoveSheet = "removeSheet",
@@ -181,6 +182,12 @@ pub enum Edit {
     RemoveObject(NamedObject),
     /// Writes what a refresh has brought into the query's table.
     SetQueryResult(Box<GivenQueryResult>),
+    /// Names new columns by what their header cells show, and writes the names that are missing.
+    ResizeTable {
+        name: String,
+        /// With the header and the totals row.
+        target: A1Reference,
+    },
     /// Whole rows and columns need no `shift`.
     InsertCells {
         target: A1Reference,
@@ -319,6 +326,13 @@ impl Edit {
                 let known = ["action", "id", "definitions", "columnNames", "rows"];
                 let fields = Fields::open(input, &known);
                 Self::SetQueryResult(Box::new(GivenQueryResult::read(&fields)))
+            }
+            EditAction::ResizeTable => {
+                let fields = Fields::open(input, &["action", "name", "target"]);
+                Self::ResizeTable {
+                    name: fields.field("name"),
+                    target: fields.field("target"),
+                }
             }
             EditAction::InsertCells => {
                 let fields = Fields::open(input, &["action", "target", "shift"]);

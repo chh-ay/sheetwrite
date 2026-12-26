@@ -119,12 +119,10 @@ impl CellStore {
             } => self.make_part_shift(sheet, *part, made_by),
             Change::Permute(sort) => self.make_sort(sort, made_by),
             Change::Document(changes) => {
-                let undo = self.make_document_change(changes, made_by)?;
-                Ok(vec![Change::Document(undo)])
+                self.make_document_change(changes, made_by, Change::Document)
             }
             Change::FollowedObjects(changes) => {
-                let undo = self.make_document_change(changes, made_by)?;
-                Ok(vec![Change::FollowedObjects(undo)])
+                self.make_document_change(changes, made_by, Change::FollowedObjects)
             }
             Change::Cells { .. }
             | Change::ScatteredCells { .. }
@@ -185,13 +183,18 @@ impl CellStore {
         &mut self,
         changes: &DocumentChanges,
         made_by: MadeBy,
-    ) -> Result<DocumentChanges, ChangeRefusal> {
+        change_back: fn(DocumentChanges) -> Change,
+    ) -> Result<Vec<Change>, ChangeRefusal> {
         if !changes.tabs.is_empty() {
             return Err(ChangeRefusal::NotMadeHere);
         }
 
-        self.change_document(changes.clone(), made_by)
-            .map_err(ChangeRefusal::Document)
+        let undo = self
+            .change_document(changes.clone(), made_by)
+            .map_err(ChangeRefusal::Document)?;
+        let mut back = vec![change_back(undo.changes)];
+        back.extend(self.formulas_back(undo.lost_formulas)?);
+        Ok(back)
     }
 
     fn make_line_shift(

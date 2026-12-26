@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use sheetwrite_base::{Area, CellError, CellPos, Lines};
 
 use crate::block_area::area_of_block;
+use crate::cell_block::builder::BlockError;
 use crate::cell_block::{BlockSize, CellBlock};
 use crate::change::{Change, ChangeRefusal};
 use crate::document::RowsToRemove;
@@ -219,6 +220,17 @@ pub trait EditedWorkbook: ProtectedWorkbook {
 
     /// Those with a cell in one of the areas.
     fn tables(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<Table>;
+
+    /// In any letter case, with its sheet.
+    fn table_named(&self, name: &str) -> Option<(EditedSheet, Table)>;
+
+    /// The names that these cells give as headers of a table, from left to right. Blank cells
+    /// give an empty one. The cells are loaded.
+    ///
+    /// # Errors
+    ///
+    /// When there is no memory for them.
+    fn header_texts(&self, cells: &SheetArea) -> Result<Vec<String>, BlockError>;
 
     /// See [`crate::Document::rows_to_remove`].
     fn rows_to_remove(&self, sheet_id: &SheetId, rows: Lines) -> RowsToRemove;

@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use sheetwrite_base::{Area, Axis, CellPos, Lines};
 use sheetwrite_document::{
-    AllowedChange, BlockCell, BlockSize, CalculatedCells, CellBlock, CellInput, Change,
+    AllowedChange, BlockCell, BlockError, BlockSize, CalculatedCells, CellBlock, CellInput, Change,
     ChangeRefusal, CopiedCells, CopiedStyles, DocumentObject, EditOptions, EditableWorkbook,
     EditedSheet, EditedWorkbook, FillRule, FinishedEdit, Formula, FormulaReference,
     FormulaReferences, LockState, NewIds, NoOrder, NoTyping, ObjectChanges, ObjectId, ObjectKey,
@@ -158,6 +158,15 @@ impl EditedWorkbook for FileEdits<'_> {
     /// Asked only for a sort, and nobody can sort here.
     fn tables(&self, _sheet_id: &SheetId, _areas: &[Area]) -> Vec<Table> {
         Vec::new()
+    }
+
+    fn table_named(&self, _name: &str) -> Option<(EditedSheet, Table)> {
+        None
+    }
+
+    /// Asked only for a table.
+    fn header_texts(&self, _cells: &SheetArea) -> Result<Vec<String>, BlockError> {
+        Ok(Vec::new())
     }
 
     /// There are no tables here that could keep a row.

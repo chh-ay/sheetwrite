@@ -17,7 +17,7 @@ use crate::sort_keys::{SortBy, SortKeys};
 
 /// Lines or single cells that come or go.
 #[derive(Clone, Copy)]
-pub(super) struct LinesEdit {
+pub(in crate::edits) struct LinesEdit {
     action: EditAction,
     /// Along which single cells are pushed or pulled up.
     along: Option<Axis>,
@@ -63,7 +63,7 @@ impl AreaShift {
 }
 
 impl Planner<'_> {
-    pub(super) fn insert_or_delete(
+    pub(in crate::edits) fn insert_or_delete(
         &mut self,
         address: &A1Reference,
         edit: LinesEdit,
@@ -202,7 +202,7 @@ impl Planner<'_> {
         Ok(())
     }
 
-    pub(super) fn move_cells(
+    pub(in crate::edits) fn move_cells(
         &mut self,
         source: &A1Reference,
         start: &A1Reference,

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use sheetwrite_base::{Area, Axis, CellPos, Lines};
+use sheetwrite_base::{name_key, Area, Axis, CellPos, Lines};
 
 use super::Document;
 use crate::ids::{ObjectScope, SheetId};
@@ -68,6 +68,23 @@ impl Document {
         }
 
         TypedHeaders { tables, shown }
+    }
+
+    /// The table with a name, in any letter case, and where it is.
+    #[must_use]
+    pub fn table_named(&self, name: &str) -> Option<(SheetId, &Table)> {
+        let key = self
+            .objects
+            .named(&[ObjectType::Table], &name_key(name))
+            .next()?;
+        let DocumentObject::Table(table) = self.objects.object(&key)? else {
+            return None;
+        };
+
+        match key.scope {
+            ObjectScope::Sheet(sheet_id) => Some((sheet_id, table)),
+            ObjectScope::Workbook => None,
+        }
     }
 
     /// The header cells of tables among these, one row for each table.

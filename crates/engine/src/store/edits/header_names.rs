@@ -7,7 +7,7 @@
 use std::borrow::Cow;
 
 use rustc_hash::FxHashMap;
-use sheetwrite_base::{Area, CellPos, Shift};
+use sheetwrite_base::{Area, Axis, CellPos, Shift};
 use sheetwrite_document::{
     AllowedChange, BlockCell, BlockError, BlockParts, BlockSize, CellBlock, CellBlockBuilder,
     CellOffset, CellSource, Change, DocumentObject, HeaderText, ObjectChange, ObjectScope,
@@ -78,6 +78,24 @@ impl CellStore {
         }
 
         Ok(named)
+    }
+
+    /// The names that the cells give as headers of a table, from left to right. A formula gives
+    /// its value, and a blank cell an empty text.
+    pub(super) fn header_texts(&self, cells: &SheetArea) -> Result<Vec<String>, BlockError> {
+        let sheet = self
+            .tabs
+            .with_id(&cells.sheet_id)
+            .ok_or(BlockError::InvalidContent)?;
+        let values = self.copied_content(sheet, cells.area, true)?;
+
+        let columns = cells.area.lines(Axis::Column).count();
+        let texts = (0..columns).map(|column| {
+            let content = values.content()?;
+            let text = header_text(content.cell(CellOffset { row: 0, column })?)?;
+            Some(text.into_owned())
+        });
+        Ok(texts.map(Option::unwrap_or_default).collect())
     }
 
     /// What the header cells hold where a cut has taken cells away or put them, as if it
