@@ -141,6 +141,27 @@ test("on the narrowest phone the home page's plan shows its revenue total, not #
   expect(drawn.filter((text) => /^#+$/.test(text))).toEqual([]);
 });
 
+test("on the home page Ana leaves her sheet to a reader who uses it", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const sheet = page.locator("#hers");
+  const server = page.locator(".way");
+  await sheet.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  // Her first change shows that she is at work.
+  await expect(server).toContainText("Bread", { timeout: 30_000 });
+  const box = await sheet.boundingBox();
+  if (box === null) throw new Error("Ana's sheet has no box.");
+  // Apples in the column "You": the second of four columns, the fourth of eight rows.
+  await page.mouse.click(box.x + box.width * (1.5 / 4), box.y + box.height * (3.5 / 8));
+  await page.waitForTimeout(ANA_TURN_MS);
+  await page.keyboard.type("77");
+  await page.keyboard.press("Enter");
+  await expect(server).toContainText(/Apples\s*77/);
+  const changes = await server.innerText();
+  await page.waitForTimeout(ANA_TURN_MS);
+  expect(await server.innerText()).toBe(changes);
+});
+
 test("the home page's code shows whole lines, and a name's type stays until another name is clicked", async ({
   page,
 }) => {
@@ -193,6 +214,8 @@ test("a reader who is saving data gets the home page's engine only after using t
   });
 });
 
+/** Longer than Ana's pause between two changes. */
+const ANA_TURN_MS = 3_000;
 const NARROW_PHONE_PX = 320;
 const NARROW_PHONE_HEIGHT_PX = 693;
 /** The plan's starting revenue total, as its `$#,##0` cell shows it. */

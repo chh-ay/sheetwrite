@@ -197,8 +197,8 @@ const ANA_EVERY_MS = 2_600;
 const ANA_AWAKE_MS = 30_000;
 const ANA_STEPS = [5, -4, 6, 3, -5, 8] as const;
 
-/** Ana works while somebody looks. */
-function keep_ana_busy(section: HTMLElement, ana: Person, top: number): void {
+/** Ana works while somebody looks, until the reader uses her sheet. */
+function keep_ana_busy(section: HTMLElement, sheet: HTMLElement, ana: Person, top: number): void {
   let is_seen = false;
   let last_touch = 0;
   let turn = 0;
@@ -215,7 +215,7 @@ function keep_ana_busy(section: HTMLElement, ana: Person, top: number): void {
   for (const event of ["pointermove", "keydown", "pointerdown"]) {
     section.addEventListener(event, touch, { passive: true });
   }
-  setInterval(() => {
+  const work = setInterval(() => {
     if (!is_seen || document.hidden || performance.now() - last_touch > ANA_AWAKE_MS) return;
     // Every second line, and after three turns the lines between them.
     const line = ((turn * 2) % LINES.length) + (Math.floor(turn / 3) % 2);
@@ -223,9 +223,12 @@ function keep_ana_busy(section: HTMLElement, ana: Person, top: number): void {
     const step = ANA_STEPS[turn % ANA_STEPS.length] ?? 0;
     const next = Math.max(0, Number(ana.grid.store.getCell(address).resolved) + step);
     turn += 1;
-    ana.grid.setSelection({ kind: "cell", addr: address });
     ana.grid.applyTransaction({ patches: [entry(SHEET, address.row, address.col, next)] });
   }, ANA_EVERY_MS);
+  // A click, not a pointer that goes down: a finger that scrolls past doesn't use the sheet.
+  for (const event of ["click", "keydown"]) {
+    sheet.addEventListener(event, () => clearInterval(work), { capture: true, once: true });
+  }
 }
 
 /* ── The scene ──────────────────────────────────────────────────────── */
@@ -344,7 +347,7 @@ export const startPeople: StartScene = async (section) => {
     hers.followTheme();
     tell();
   });
-  keep_ana_busy(section, persons.hers, top);
+  keep_ana_busy(section, hosts.hers, persons.hers, top);
 
   onThemeChange(() => {
     persons.mine.followTheme();
