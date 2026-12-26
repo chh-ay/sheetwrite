@@ -4,8 +4,7 @@ mod write;
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{ColumnTotal, Formula, Table, TableColumn, TableColumns, TotalsFunction};
 
-pub(crate) use read::TakenNames;
-pub(crate) use read::TakenNumbers;
+pub(crate) use read::{report_unusable, TakenNames, TakenNumbers};
 pub(crate) use write::NewTable;
 pub(crate) use write::TableRow;
 

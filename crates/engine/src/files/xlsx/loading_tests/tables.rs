@@ -1,6 +1,6 @@
 //! Formulas from a file that read a workbook table.
 
-use sheetwrite_document::MadeBy;
+use sheetwrite_document::{MadeBy, ProblemCode};
 
 use super::{formula, load, problems, read, shown, write_workbook_with, Extras, MAIN};
 use crate::store::names::{NameInput, NameTarget};
@@ -31,6 +31,40 @@ fn formulas_read_a_table() {
     assert_eq!(shown(&store, sheet, 0, 3), "7");
     assert_eq!(shown(&store, sheet, 1, 1), "6");
     assert_eq!(formula(&store, sheet, 1, 1).as_deref(), Some("=[@Price]*2"));
+}
+
+/// Sheetwrite 0.8.1 saved a table without a row of data when somebody had deleted them all.
+#[test]
+fn a_file_with_a_table_that_cannot_be_used_opens_with_its_cells() {
+    for (area, columns) in [("A1:B1", ["Price", "Twice"]), ("A1:B2", ["Price", ""])] {
+        let [first, second] = columns;
+        let table = format!(
+            "<table xmlns=\"{MAIN}\" id=\"1\" name=\"Sales\" displayName=\"Sales\" ref=\"{area}\">\
+             <tableColumns count=\"2\"><tableColumn id=\"1\" name=\"{first}\"/>\
+             <tableColumn id=\"2\" name=\"{second}\"/></tableColumns></table>"
+        );
+        let file = write_workbook_with(
+            &["<row r=\"1\"><c r=\"A1\" t=\"str\"><v>Price</v></c>\
+                 <c r=\"D1\"><f>SUM(Sales[Price])</f><v>7</v></c><c r=\"E1\"><f>A2*2</f></c></row>\
+                 <row r=\"2\"><c r=\"A2\"><v>3</v></c></row>"],
+            &Extras {
+                table: Some(&table),
+                ..Extras::default()
+            },
+        );
+
+        let (store, attached) = load(file);
+        let sheet = attached.sheets[0];
+        let codes: Vec<_> = problems(&attached)
+            .into_iter()
+            .map(|(code, _)| code)
+            .collect();
+        assert!(codes.contains(&ProblemCode::TableNotLoaded), "{codes:?}");
+        assert_eq!(shown(&store, sheet, 0, 0), "Price");
+        assert_eq!(shown(&store, sheet, 0, 3), "7");
+        assert_eq!(shown(&store, sheet, 0, 4), "6");
+        assert!(store.sheet_objects(sheet, "table").is_empty());
+    }
 }
 
 /// Excel 16.0.20625 takes all of these, and changes none.

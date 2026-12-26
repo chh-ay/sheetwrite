@@ -16,13 +16,14 @@ use crate::linked_workbooks::LinkedWorkbook;
 use crate::package::relationships::{Relationship, Target};
 use crate::package::PackageReader;
 use crate::pivot_areas::{read_areas, PivotAreas, PIVOT_TABLES};
+use crate::problem::SHARED_TABLE;
 use crate::rich_errors::{RichErrors, RichValueKinds, RichValues};
 use crate::shared_strings::SharedStrings;
 use crate::sheet::{Shared, SheetReader};
 use crate::skipped;
 use crate::spreadsheet::{check_root, relationship_id};
 use crate::subjects::{FORMATS, LINKED_WORKBOOKS, SHARED_STRINGS, TABLES, WORKSHEETS};
-use crate::tables::{FileTable, TakenNames, TakenNumbers};
+use crate::tables::{report_unusable, FileTable, TakenNames, TakenNumbers};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 use crate::zip::reader::PartReader;
@@ -380,7 +381,8 @@ impl Sheet {
     }
 }
 
-/// Excel also refuses tables that overlap and names it doesn't allow; whoever puts the tables into a document checks those.
+/// Nothing about a single table stops the file: one that can't be used is reported. Excel also refuses
+/// tables that overlap; whoever puts the tables into a document checks those.
 fn read_tables<F: Read + Seek>(
     package: &mut PackageReader<F>,
     sheets: &[Sheet],
@@ -402,16 +404,21 @@ fn read_tables<F: Read + Seek>(
             };
 
             if !parts.insert(part.to_ascii_lowercase()) {
-                return Err(Error::from(SheetFault::Table).at(part, None));
+                problems.report(SHARED_TABLE, None);
+                continue;
             }
 
             let xml = package.xml(part)?;
-            let table = FileTable::read(xml, index, changes, &mut taken_numbers, problems)?;
-            if !taken_names.take(&table.table.name) {
-                return Err(Error::from(SheetFault::Table).at(part, None));
-            }
+            let read = FileTable::read(xml, index, changes, &mut taken_numbers, problems)?;
+            let Some(table) = read else {
+                continue;
+            };
 
-            tables.push(table);
+            if taken_names.take(&table.table.name) {
+                tables.push(table);
+            } else {
+                report_unusable(table.table.name.as_str(), problems);
+            }
         }
     }
 

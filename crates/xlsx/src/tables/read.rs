@@ -1,16 +1,16 @@
 use rustc_hash::FxHashSet;
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{name_key, Area, NameKey};
+use sheetwrite_base::{name_key, Area, Axis, NameKey};
 use sheetwrite_document::{
-    ColumnId, ColumnTotal, FileProblems, HeaderText, ObjectId, ShortText, Style, Table,
-    TableColumn, TableColumns, TableFilter, TableFilterColumn, TableFilterColumns, TableName,
-    TableSortKey, TableSortKeys, TableStyle, TotalsFunction,
+    ColumnId, ColumnTotal, FileProblems, HeaderText, ObjectId, ProblemCode, ShortText, Style,
+    Table, TableColumn, TableColumns, TableFilter, TableFilterColumn, TableFilterColumns,
+    TableName, TableSortKey, TableSortKeys, TableStyle, TotalsFunction,
 };
 
 use super::{ColumnFormulas, FileTable, ObjectFormula};
 use crate::address::parse_area;
 use crate::defined_names::DefinedName;
-use crate::error::{PackageFault, Result, SheetFault, XmlFault};
+use crate::error::{PackageFault, Result, XmlFault};
 use crate::escaped_text::decode_escapes;
 use crate::file_words::FileWord;
 use crate::filters::{read_filter, read_sort, FileFilter, SortedColumn};
@@ -38,14 +38,15 @@ struct Parsed {
 }
 
 impl FileTable {
-    /// `changes` are the formats that hold the colors of filters and sorts.
+    /// `None` for a table that a workbook can't have, which is reported: its cells stay, and the
+    /// rest of the file opens. `changes` are the formats that hold the colors of filters and sorts.
     pub(crate) fn read(
         mut xml: XmlReader<impl Input>,
         sheet: usize,
         changes: &[Style],
         taken_numbers: &mut TakenNumbers,
         problems: &mut FileProblems,
-    ) -> Result<Self> {
+    ) -> Result<Option<Self>> {
         let Token::Start(root) = xml.next_token()? else {
             return Err(xml.locate(XmlFault::Syntax));
         };
@@ -54,8 +55,12 @@ impl FileTable {
             return Err(xml.locate(PackageFault::Root));
         }
 
-        let parsed = Parsed::of(root, taken_numbers).ok_or(SheetFault::Table);
-        let mut table = parsed.map_err(|fault| xml.locate(fault))?;
+        let name = text(root, b"displayName").and_then(|name| ShortText::new(&name));
+        let name = name.as_ref().map_or("without a name", ShortText::as_str);
+        let Some(mut table) = Parsed::of(root, taken_numbers) else {
+            report_unusable(name, problems);
+            return Ok(None);
+        };
         let mut taken_columns = TakenNumbers::default();
 
         loop {
@@ -63,8 +68,11 @@ impl FileTable {
                 Token::Start(tag) if tag.local_name() == b"tableColumn" => {
                     let number = taken_columns.take(&tag);
                     let id = format!("{}-column-{number}", table.id.as_str());
-                    let read = column(tag, &id, problems).ok_or(SheetFault::Table);
-                    table.columns.push(read.map_err(|fault| xml.locate(fault))?);
+                    let Some(column) = column(tag, &id, problems) else {
+                        report_unusable(name, problems);
+                        return Ok(None);
+                    };
+                    table.columns.push(column);
                     table
                         .formulas
                         .push(ColumnFormulas::read(&mut xml, problems)?);
@@ -88,9 +96,20 @@ impl FileTable {
                     problems.report(TABLE_SETTING, None);
                     xml.skip_element()?;
                 }
+                Token::Finish if !table.has_data_row() => {
+                    let message = format!(
+                        "The table {name} had no row for data, so its cells are an ordinary range now."
+                    );
+                    problems.report((ProblemCode::TableNotLoaded, &message), None);
+                    return Ok(None);
+                }
                 Token::Finish => {
-                    let finished = table.finish(sheet).ok_or(SheetFault::Table);
-                    return finished.map_err(|fault| xml.locate(fault));
+                    let finished = table.finish(sheet);
+                    if finished.is_none() {
+                        report_unusable(name, problems);
+                    }
+
+                    return Ok(finished);
                 }
                 Token::End | Token::Text(_) => {}
             }
@@ -122,6 +141,12 @@ impl Parsed {
             sorted: Vec::new(),
             style: None,
         })
+    }
+
+    /// Sheetwrite 0.8.1 let people delete all rows of data, and saved the table without one.
+    fn has_data_row(&self) -> bool {
+        let own_rows = u32::from(!self.hides_header) + u32::from(self.has_totals);
+        self.area.lines(Axis::Row).count() > own_rows
     }
 
     /// `None` for a table with which Excel opens no workbook.
@@ -185,6 +210,11 @@ impl Parsed {
             is_filtered,
         })
     }
+}
+
+pub(crate) fn report_unusable(name: &str, problems: &mut FileProblems) {
+    let message = format!("The table {name} can't be used here. Its cells were kept.");
+    problems.report((ProblemCode::TableNotLoaded, &message), None);
 }
 
 fn column(tag: StartTag<'_>, id: &str, problems: &mut FileProblems) -> Option<TableColumn> {
