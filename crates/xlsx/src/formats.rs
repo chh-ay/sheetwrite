@@ -13,7 +13,9 @@ pub(crate) use self::read::Styles;
 pub use self::write::NewFormats;
 use crate::file_words::file_words;
 
-/// Excel shows this pattern for the second fill, whatever the file has there.
+/// Excel shows nothing for the first fill and gray dots for the second, whatever the file has
+/// there.
+const NO_FILL_PLACE: usize = 0;
 const GRAY_FILL_PLACE: usize = 1;
 
 /// Who uses a format. The same XML means something else in each.
