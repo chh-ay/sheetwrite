@@ -13,8 +13,8 @@ use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, OwnFormulas, Witho
 use crate::object_type::{object_kinds, ObjectType};
 use crate::on_demand_object::{read_family, BoxedOnDemandObject, OnDemandObject};
 use crate::record::{
-    read_onto, read_with, to_json, ChangedByField, FieldSet, Fields, ObjectWriter, OnDemandCode,
-    ReadFields, Record, RecordError,
+    read_onto, read_with, to_json, ChangedByField, ChangedFields, Fields, ObjectWriter,
+    OnDemandCode, ReadFields, Record, RecordError,
 };
 use crate::tabs::Tabs;
 
@@ -64,11 +64,15 @@ macro_rules! resident_objects {
                 }
             }
 
-            /// `None` for objects of two types.
-            pub(crate) fn with_fields_of(&self, other: &Self, fields: FieldSet) -> Option<Self> {
+            /// `None` when a list would have too many entries, and for objects of two types.
+            pub(crate) fn with_fields_of(
+                &self,
+                other: &Self,
+                fields: &ChangedFields,
+            ) -> Option<Self> {
                 match (self, other) {
                     $((Self::$variant(object), Self::$variant(source)) => {
-                        Some(Self::$variant(object.with_fields_of(source, fields)))
+                        object.with_fields_of(source, fields).map(Self::$variant)
                     })*
                     (Self::OnDemand(object), Self::OnDemand(source)) => {
                         object.with_fields_of(source, fields).map(Self::OnDemand)
@@ -78,7 +82,7 @@ macro_rules! resident_objects {
             }
 
             /// `None` for objects of two types.
-            pub(crate) fn fields_unlike(&self, other: &Self) -> Option<FieldSet> {
+            pub(crate) fn fields_unlike(&self, other: &Self) -> Option<ChangedFields> {
                 match (self, other) {
                     $((Self::$variant(object), Self::$variant(source)) => {
                         Some(object.fields_unlike(source))
@@ -91,7 +95,7 @@ macro_rules! resident_objects {
             }
 
             /// With the fields that only change together with one of these.
-            pub(crate) fn with_dependent_fields(&self, fields: FieldSet) -> FieldSet {
+            pub(crate) fn with_dependent_fields(&self, fields: ChangedFields) -> ChangedFields {
                 match self {
                     $(Self::$variant(object) => object.with_dependent_fields(fields),)*
                     Self::OnDemand(object) => object.with_dependent_fields(fields),

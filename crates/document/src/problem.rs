@@ -72,6 +72,7 @@ choice! {
         PartsCellsFromLock = "parts-cells-from-lock",
         TooManyAreas = "too-many-areas",
         TooManyObjects = "too-many-objects",
+        TooManyEntries = "too-many-entries",
         NameTaken = "name-taken",
         RelatesTableToItself = "relates-table-to-itself",
         ColumnsAlreadyRelated = "columns-already-related",
@@ -212,6 +213,7 @@ impl ProblemCode {
             | Self::PartsCellsFromLock
             | Self::TooManyAreas
             | Self::TooManyObjects
+            | Self::TooManyEntries
             | Self::NameTaken
             | Self::RelatesTableToItself
             | Self::ColumnsAlreadyRelated
@@ -360,7 +362,7 @@ impl ProblemCode {
             Self::FormulaTooLong => "Shorten the formula first.",
             Self::PartsCellsFromLock => "Insert, delete or move whole rows or columns instead.",
             Self::TooManyAreas => "Use fewer areas.",
-            Self::TooManyObjects | Self::TooManySheets => "Remove some first.",
+            Self::TooManyObjects | Self::TooManyEntries | Self::TooManySheets => "Remove some first.",
             Self::NameTaken => "Choose another name.",
             Self::RelatesTableToItself => "Choose two tables.",
             Self::ColumnsAlreadyRelated => "Change the relationship that is there.",

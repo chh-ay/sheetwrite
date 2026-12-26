@@ -1,17 +1,21 @@
-use sheetwrite_base::{Axis, LineShift, Lines, Shift};
+use sheetwrite_base::{Area, Axis, LineShift, Lines, Shift};
 
 use crate::change::passed_edits::PassedEdit;
 use crate::change::Change;
-use crate::document::tests::on_sheet;
+use crate::document::tests::{on_sheet, pivot};
 use crate::document::{Document, DocumentChanges, DocumentRefusal};
 use crate::formula::a1_text::A1Text;
-use crate::ids::SheetId;
+use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::{MadeBy, MovedCells};
 use crate::object::change::{ObjectChange, ObjectChanges, ObjectKey};
 use crate::object::patch::ObjectPatch;
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
-use crate::record::from_json;
+use crate::on_demand_object::OnDemandObject;
+use crate::pivot::Pivot;
+use crate::record::{from_json, to_json};
+use crate::sheet_area::SheetArea;
+use crate::sheet_cell::SheetCell;
 
 const NOTE: (&str, &str) = ("note", r#"{"id":"o","cell":"B3","text":"Old"}"#);
 const LINK: (&str, &str) = (
@@ -158,6 +162,171 @@ fn an_undo_brings_back_cells_where_they_are_after_rows_came_in_above() {
         }
         assert_eq!(now(&document, &before), Some(object((kind.0, expected))));
     }
+}
+
+/// Over the columns A to C of the sheet `s1`, whose fields are `A`, `B` and `C`.
+fn with_a_pivot(values: &str) -> (Document, DocumentObject) {
+    let sheet_id = SheetId::new("s1").unwrap();
+    let cell = |a1: &str| from_json(&format!(r#""{a1}""#)).unwrap();
+    let source = SheetArea {
+        sheet_id: sheet_id.clone(),
+        area: Area::new(cell("A1"), cell("C9")),
+    };
+    let start = SheetCell {
+        sheet_id,
+        cell: cell("F1"),
+    };
+    let without_values = pivot("p", &source, &start);
+    let object = without_values.read_onto(values).unwrap().record;
+
+    let mut document = Document::with_sheets(&["s1"]);
+    let put = ObjectChange::Put {
+        scope: ObjectScope::Workbook,
+        object: object.clone(),
+    };
+    let changes = ObjectChanges::new(vec![put]).unwrap();
+    document.change_as_this_person(changes.into()).unwrap();
+    (document, object)
+}
+
+fn pivot_patch(object: &DocumentObject, fields: &str) -> DocumentChanges {
+    DocumentChanges {
+        patches: vec![ObjectPatch::read(ObjectScope::Workbook, object, fields).unwrap()],
+        ..DocumentChanges::default()
+    }
+}
+
+fn pivot_now(document: &Document, like: &DocumentObject) -> Pivot {
+    let key = ObjectKey::of(like, &ObjectScope::Workbook);
+    let object = document.objects().object(&key).unwrap();
+    match object.on_demand() {
+        Some(OnDemandObject::Pivot(pivot)) => (**pivot).clone(),
+        other => panic!("the pivot is one: {other:?}"),
+    }
+}
+
+fn value(id: &str, order: u32, caption: &str) -> String {
+    format!(
+        r#"{{"id":"{id}","order":{order},"source":{{"field":{{"fieldId":"B","aggregation":"sum"}}}},"caption":"{caption}"}}"#
+    )
+}
+
+fn captions(pivot: &Pivot) -> Vec<&str> {
+    let values = pivot.values.as_slice().iter();
+    values
+        .filter_map(|value| value.caption.as_ref())
+        .map(|caption| caption.as_str())
+        .collect()
+}
+
+#[test]
+fn two_people_change_different_entries_of_one_list() {
+    let put = |entry: String| format!(r#"{{"put":{entry}}}"#);
+    let first = value("v1", 0, "First");
+    let start = format!(r#"{{"values":[{}]}}"#, put(first.clone()));
+
+    for (mine, theirs, both, after_my_undo) in [
+        (
+            put(value("v2", 5, "Mine")),
+            put(value("v3", 9, "Theirs")),
+            &["First", "Mine", "Theirs"][..],
+            &["First", "Theirs"][..],
+        ),
+        (
+            r#"{"remove":"v1"}"#.to_owned(),
+            put(value("v3", 9, "Theirs")),
+            &["Theirs"],
+            &["First", "Theirs"],
+        ),
+        // It says how the entry was, which changes nothing.
+        (
+            put(first),
+            put(value("v1", 0, "Theirs")),
+            &["Theirs"],
+            &["Theirs"],
+        ),
+    ] {
+        let (mut document, before) = with_a_pivot(&start);
+        let change = |entry: &str| pivot_patch(&before, &format!(r#"{{"values":[{entry}]}}"#));
+
+        document
+            .change_made_by(change(&theirs), MadeBy::Peer)
+            .unwrap();
+        let undo = document.change_as_this_person(change(&mine)).unwrap();
+        assert_eq!(captions(&pivot_now(&document, &before)), both);
+
+        document.change_made_by(undo, MadeBy::Undo).unwrap();
+        assert_eq!(captions(&pivot_now(&document, &before)), after_my_undo);
+    }
+}
+
+#[test]
+fn the_last_free_entry_of_a_list_goes_to_one_of_two_people() {
+    let entries: Vec<_> = (0..255)
+        .map(|place| {
+            let entry = value(&format!("v{place}"), place, "Value");
+            format!(r#"{{"put":{entry}}}"#)
+        })
+        .collect();
+    let (mut document, before) = with_a_pivot(&format!(r#"{{"values":[{}]}}"#, entries.join(",")));
+    let one_more = |id: &str| {
+        let entry = value(id, 900, id);
+        pivot_patch(&before, &format!(r#"{{"values":[{{"put":{entry}}}]}}"#))
+    };
+
+    document
+        .change_made_by(one_more("theirs"), MadeBy::Peer)
+        .unwrap();
+    let refusal = document
+        .change_as_this_person(one_more("mine"))
+        .unwrap_err();
+
+    let key = ObjectKey::of(&before, &ObjectScope::Workbook);
+    let expected = DocumentRefusal::Object(ObjectRefusal::TooManyEntries(key));
+    assert_eq!(refusal, expected);
+    let now = pivot_now(&document, &before);
+    assert_eq!(captions(&now).last(), Some(&"theirs"));
+}
+
+#[test]
+fn an_undo_finds_its_entry_after_the_columns_have_moved() {
+    let (mut document, before) = with_a_pivot("{}");
+    let named = r#"{"fields":[{"put":{"id":"B","source":{"sheetColumn":{"sheetId":"s1","column":"B"}},"caption":"Mine"}}]}"#;
+    let undo = document
+        .change_as_this_person(pivot_patch(&before, named))
+        .unwrap();
+
+    let sheet = SheetId::new("s1").unwrap();
+    let shift = Shift::Lines(LineShift::Insert(Lines::new(Axis::Column, 0, 1).unwrap()));
+    let moved = MovedCells::on_sheet(&sheet, shift).made_by(MadeBy::Peer);
+    document
+        .move_cells(&moved, ObjectChanges::default(), &A1Text)
+        .unwrap();
+    let theirs = r#"{"fields":[{"put":{"id":"C","source":{"sheetColumn":{"sheetId":"s1","column":"D"}},"caption":"Theirs"}}]}"#;
+    let moved_pivot = OnDemandObject::Pivot(Box::new(pivot_now(&document, &before))).into();
+    document
+        .change_made_by(pivot_patch(&moved_pivot, theirs), MadeBy::Peer)
+        .unwrap();
+
+    let waiting = [Change::Document(undo)];
+    let passed = PassedEdit::new(&waiting, vec![Change::Shift { sheet, shift }], &A1Text).unwrap();
+    for change in passed.left {
+        let Change::Document(changes) = change else {
+            panic!("an undo of an object stays one: {change:?}");
+        };
+        document.change_made_by(changes, MadeBy::Undo).unwrap();
+    }
+
+    let after = pivot_now(&document, &before);
+    let fields: Vec<_> = after.fields.as_slice().iter().map(to_json).collect();
+    assert_eq!(
+        fields,
+        [
+            r#"{"id":"A","source":{"sheetColumn":{"sheetId":"s1","column":"B"}}}"#,
+            r#"{"id":"B","source":{"sheetColumn":{"sheetId":"s1","column":"C"}}}"#,
+            r#"{"id":"C","source":{"sheetColumn":{"sheetId":"s1","column":"D"}},"caption":"Theirs"}"#,
+        ]
+    );
 }
 
 #[test]

@@ -13,7 +13,8 @@ use crate::sorted_positions::sorted_positions;
 /// somebody else changes another.
 ///
 /// No two entries have the same key. `Patch` names whole entries: `{"put":{…}}` for a new or
-/// changed one, `{"remove":key}` for one that goes.
+/// changed one, `{"remove":key}` for one that goes. A patch of an object that has such a list
+/// says the same in place of the list, and changes no other entry.
 macro_rules! by_id {
     (
         $(#[$attribute:meta])*
@@ -22,7 +23,8 @@ macro_rules! by_id {
     ) => {
         $crate::record::by_id! {
             @list $(#[$attribute])* $list of $entry, up to $count_max,
-            |entries| $crate::record::sorted_by(entries, |one, other| one.$field.cmp(&other.$field))
+            |entries| $crate::record::sorted_by(entries, |one, other| one.$field.cmp(&other.$field)),
+            by $field, $change in $patch
         }
 
         $crate::record::by_id! {
@@ -56,7 +58,8 @@ macro_rules! by_id {
                         one.$order.cmp(&other.$order).then_with(|| by_key(one, other))
                     })
                 })
-            }
+            },
+            by $field, $change in $patch
         }
 
         $crate::record::by_id! {
@@ -181,6 +184,7 @@ macro_rules! by_id {
     (
         @list $(#[$attribute:meta])*
         $list:ident of $item:ident, up to $count_max:expr, |$items:ident| $sorted:expr
+        $(, by $field:ident, $change:ident in $patch:ident)?
     ) => {
         $(#[$attribute])*
         #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -212,6 +216,42 @@ macro_rules! by_id {
             fn write(&self, out: &mut String) {
                 $crate::record::write_list(out, &self.0);
             }
+
+            $(
+                fn read_change(
+                    &self,
+                    input: &mut $crate::record::Input<'_, '_>,
+                ) -> (Self, $crate::record::FieldChange) {
+                    let patch = <$patch as $crate::record::Record>::read(input);
+                    let mut after = self.clone();
+                    // Only the entries that really change: somebody else can have changed one
+                    // that the patch puts as it was.
+                    let undo = input.checked(after.apply(&patch), $patch::default);
+                    let keys = undo.0.iter().map($change::key);
+                    let changed = $crate::record::EntryKeys::of(keys);
+
+                    (after, $crate::record::FieldChange::Entries(changed))
+                }
+
+                fn change_from(&self, other: &Self) -> $crate::record::FieldChange {
+                    let own = self.0.iter().filter(|&entry| other.get(&entry.$field) != Some(entry));
+                    let others = other.0.iter().filter(|&entry| self.get(&entry.$field) != Some(entry));
+                    let keys = own.chain(others).map(|entry| &entry.$field);
+
+                    $crate::record::FieldChange::Entries($crate::record::EntryKeys::of(keys))
+                }
+
+                fn with_entries_of(
+                    &self,
+                    source: &Self,
+                    keys: &$crate::record::EntryKeys,
+                ) -> Option<Self> {
+                    let kept = self.0.iter().filter(|entry| !keys.has(&entry.$field));
+                    let taken = source.0.iter().filter(|entry| keys.has(&entry.$field));
+
+                    Self::new(kept.chain(taken).cloned().collect())
+                }
+            )?
         }
     };
 }

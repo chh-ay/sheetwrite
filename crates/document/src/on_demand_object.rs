@@ -14,7 +14,7 @@ use crate::images::ImageId;
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, OwnFormulas, WithoutMissingSheets};
 use crate::object_type::{object_kinds, ObjectType};
 use crate::record::{
-    read_onto, ChangedByField, FieldSet, Fields, ObjectWriter, ReadFields, Record, RecordError,
+    read_onto, ChangedByField, ChangedFields, Fields, ObjectWriter, ReadFields, Record, RecordError,
 };
 use crate::tabs::Tabs;
 
@@ -31,10 +31,10 @@ trait OnDemand {
     fn with_fields_of(
         &self,
         other: &OnDemandObject,
-        fields: FieldSet,
+        fields: &ChangedFields,
     ) -> Option<BoxedOnDemandObject>;
-    fn fields_unlike(&self, other: &OnDemandObject) -> Option<FieldSet>;
-    fn with_dependent_fields(&self, fields: FieldSet) -> FieldSet;
+    fn fields_unlike(&self, other: &OnDemandObject) -> Option<ChangedFields>;
+    fn with_dependent_fields(&self, fields: ChangedFields) -> ChangedFields;
     fn after_move(
         &self,
         scope: &ObjectScope,
@@ -116,11 +116,11 @@ macro_rules! on_demand_objects {
             fn with_fields_of(
                 &self,
                 other: &OnDemandObject,
-                fields: FieldSet,
+                fields: &ChangedFields,
             ) -> Option<BoxedOnDemandObject> {
                 let after = match (self, other) {
                     $((Self::$variant(object), Self::$variant(source)) => {
-                        Self::$variant(object.with_fields_of(source, fields))
+                        Self::$variant(object.with_fields_of(source, fields)?)
                     })*
                     _ => return None,
                 };
@@ -128,7 +128,7 @@ macro_rules! on_demand_objects {
                 Some(BoxedOnDemandObject::new(after))
             }
 
-            fn fields_unlike(&self, other: &OnDemandObject) -> Option<FieldSet> {
+            fn fields_unlike(&self, other: &OnDemandObject) -> Option<ChangedFields> {
                 match (self, other) {
                     $((Self::$variant(object), Self::$variant(source)) => {
                         Some(object.fields_unlike(source))
@@ -137,7 +137,7 @@ macro_rules! on_demand_objects {
                 }
             }
 
-            fn with_dependent_fields(&self, fields: FieldSet) -> FieldSet {
+            fn with_dependent_fields(&self, fields: ChangedFields) -> ChangedFields {
                 match self {
                     $(Self::$variant(object) => object.with_dependent_fields(fields)),*
                 }
@@ -271,15 +271,15 @@ impl BoxedOnDemandObject {
         self.0.read_onto(text)
     }
 
-    pub(crate) fn with_fields_of(&self, other: &Self, fields: FieldSet) -> Option<Self> {
+    pub(crate) fn with_fields_of(&self, other: &Self, fields: &ChangedFields) -> Option<Self> {
         self.0.with_fields_of(other.object(), fields)
     }
 
-    pub(crate) fn fields_unlike(&self, other: &Self) -> Option<FieldSet> {
+    pub(crate) fn fields_unlike(&self, other: &Self) -> Option<ChangedFields> {
         self.0.fields_unlike(other.object())
     }
 
-    pub(crate) fn with_dependent_fields(&self, fields: FieldSet) -> FieldSet {
+    pub(crate) fn with_dependent_fields(&self, fields: ChangedFields) -> ChangedFields {
         self.0.with_dependent_fields(fields)
     }
 

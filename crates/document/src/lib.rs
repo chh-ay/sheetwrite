@@ -463,6 +463,8 @@ pub use protected_range::ProtectedRange;
 pub use record::from_json;
 pub use record::from_json_with;
 pub use record::to_json;
+pub use record::EntryKeys;
+pub use record::FieldChange;
 pub use record::Input;
 pub use record::OnDemandCode;
 pub use record::Record;

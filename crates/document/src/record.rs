@@ -21,9 +21,12 @@ pub(crate) use numbers::decimal_number;
 pub(crate) use numbers::whole_number;
 pub(crate) use numbers::write_number;
 pub(crate) use numbers::write_whole_number;
+pub(crate) use patch::change_between;
 pub(crate) use patch::read_onto;
 pub(crate) use patch::ChangedByField;
-pub(crate) use patch::FieldSet;
+pub(crate) use patch::ChangedFields;
+pub use patch::EntryKeys;
+pub use patch::FieldChange;
 pub(crate) use patch::ReadFields;
 pub(crate) use shapes::checked_list;
 pub(crate) use shapes::checked_text;
@@ -110,6 +113,27 @@ pub trait Record: Sized {
 
     fn is_left_out(&self) -> bool {
         false
+    }
+
+    /// Reads what a patch says of this field. A list by key gets the changes of its
+    /// entries; anything else is replaced.
+    fn read_change(&self, input: &mut Input<'_, '_>) -> (Self, FieldChange) {
+        (Self::read(input), FieldChange::Whole)
+    }
+
+    /// What a patch has to name so that it makes this value of the other one, which is not
+    /// the same.
+    fn change_from(&self, _other: &Self) -> FieldChange {
+        FieldChange::Whole
+    }
+
+    /// With the entries of these keys as they are in `source`, or without them if they
+    /// aren't there. `None` for too many entries.
+    fn with_entries_of(&self, source: &Self, _keys: &EntryKeys) -> Option<Self>
+    where
+        Self: Clone,
+    {
+        Some(source.clone())
     }
 }
 
@@ -518,6 +542,19 @@ impl<'a, 'f> Fields<'a, 'f> {
         T::read(&mut self.input_of(name, T::CAN_BE_LEFT_OUT))
     }
 
+    /// The field after a patch, and what the patch changes in it.
+    pub(crate) fn changed<T: Record + Clone>(
+        &self,
+        name: &'static str,
+        before: &T,
+    ) -> (T, FieldChange) {
+        if !self.has(name) {
+            return (before.clone(), FieldChange::Nothing);
+        }
+
+        before.read_change(&mut self.input_of(name, T::CAN_BE_LEFT_OUT))
+    }
+
     /// For a value that is only read. It can't be left out.
     pub(crate) fn read<T>(
         &self,
@@ -720,37 +757,34 @@ macro_rules! record {
             }
         }
 
-        const _: () = assert!(
-            <$record as $crate::record::ChangedByField>::FIELDS.len()
-                <= $crate::record::FieldSet::FIELD_COUNT_MAX
-        );
-
         impl $crate::record::ChangedByField for $record {
             const FIELDS: &'static [&'static str] = &[$($name),*];
 
-            fn with_read_fields(&self, fields: &$crate::record::Fields<'_, '_>) -> Self {
-                Self {
-                    $($field: if fields.has($name) {
-                        fields.field($name)
-                    } else {
-                        self.$field.clone()
-                    }),*
+            fn with_read_fields(
+                &self,
+                fields: &$crate::record::Fields<'_, '_>,
+            ) -> $crate::record::ReadFields<Self> {
+                $(let $field = fields.changed($name, &self.$field);)*
+
+                $crate::record::ReadFields {
+                    fields: $crate::record::ChangedFields::new(vec![$($field.1),*]),
+                    record: Self { $($field: $field.0),* },
                 }
             }
 
-            fn with_fields_of(&self, other: &Self, fields: $crate::record::FieldSet) -> Self {
-                let mut is_taken = fields.each();
-                Self {
-                    $($field: if is_taken.next() == Some(true) {
-                        other.$field.clone()
-                    } else {
-                        self.$field.clone()
-                    }),*
-                }
+            fn with_fields_of(
+                &self,
+                other: &Self,
+                fields: &$crate::record::ChangedFields,
+            ) -> Option<Self> {
+                let mut values = fields.values();
+                Some(Self { $($field: values.next(&self.$field, &other.$field)?),* })
             }
 
-            fn fields_unlike(&self, other: &Self) -> $crate::record::FieldSet {
-                $crate::record::FieldSet::new([$(self.$field != other.$field),*])
+            fn fields_unlike(&self, other: &Self) -> $crate::record::ChangedFields {
+                $crate::record::ChangedFields::new(vec![
+                    $($crate::record::change_between(&self.$field, &other.$field)),*
+                ])
             }
         }
     };
