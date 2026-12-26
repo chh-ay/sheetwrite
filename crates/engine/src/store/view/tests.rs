@@ -1,0 +1,189 @@
+use sheetwrite_base::{Col, Row};
+use sheetwrite_document::{
+    from_json, Change, DocumentChanges, ProblemCode, SettingsChange, SheetId, Style,
+};
+
+use super::{View, ViewMemory, ViewedPart, ViewedValue, CELLS_MAX};
+use crate::eval::number_locale::NumberLocales;
+use crate::store::CellStore;
+
+const DOLLARS: u32 = 1;
+const TEXT_COLUMN: u32 = 2;
+const LINKED: u32 = 3;
+const FOUR_SECTIONS: u32 = 4;
+const ERRORS: u32 = 5;
+const GERMAN: u32 = 6;
+const BOOLEANS: u32 = 7;
+
+/// Two rows with a cell of each kind, and a merge over A5:B6.
+fn store() -> CellStore {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(8, 12);
+    store.set_sheet_name(sheet, "s1", "Data");
+    set_columns(
+        &mut store,
+        r##"[
+            {"firstIndex":1,"lastIndex":1,"settings":{"format":{"numberFormat":{"code":"$0.00"}}}},
+            {"firstIndex":2,"lastIndex":2,"settings":{"format":{"numberFormat":{"code":"@"}}}},
+            {"firstIndex":4,"lastIndex":4,"settings":{"format":{"numberFormat":{"code":"0;[Red]-0;0;\"<\"@\">\""}}}},
+            {"firstIndex":6,"lastIndex":6,"settings":{"numberLocale":"de-DE"}}
+        ]"##,
+    );
+    let answer = store.change_objects(
+        r#"[
+            {"type":"link","sheetId":"s1","put":{"id":"l1","areas":["D1"],"target":{"web":"https://example.com"}}},
+            {"type":"merge","sheetId":"s1","put":{"id":"m1","area":"A5:B6"}}
+        ]"#,
+    );
+    assert!(!answer.contains("\"code\""), "{answer}");
+
+    store.set_number(sheet, 0, 0, 1234.5, 0);
+    store.set_number(sheet, 0, 1, 1.5, 0);
+    store.set_string(sheet, 0, 2, "5%", 0);
+    store.set_string(sheet, 0, 3, "a link", 0);
+    store.set_string(sheet, 0, 4, "x", 0);
+    store.set_number(sheet, 1, 4, -3.0, 0);
+    store.set_formula(sheet, 0, 5, "=1/0", 0);
+    store.set_number(sheet, 0, 6, 1.5, 0);
+    store.set_formula(sheet, 0, 7, "=1=1", 0);
+    store.set_string(sheet, 4, 0, "merged", 0);
+    store.commit_sources();
+    store
+}
+
+fn set_columns(store: &mut CellStore, columns: &str) {
+    let settings = SettingsChange::Columns(from_json(columns).unwrap());
+    let changes = DocumentChanges {
+        settings: vec![(SheetId::new("s1").unwrap(), settings)],
+        ..DocumentChanges::default()
+    };
+    store.make_confirmed(&[Change::Document(changes)]).unwrap();
+}
+
+fn part(rows: &[u32], columns: &[u32]) -> ViewedPart {
+    ViewedPart {
+        sheet_id: SheetId::new("s1").unwrap(),
+        rows: rows.iter().map(|&row| Row::new(row).unwrap()).collect(),
+        columns: columns.iter().map(|&col| Col::new(col).unwrap()).collect(),
+    }
+}
+
+fn text_of<'v>(view: &'v View<'_>, cell: usize) -> &'v str {
+    let end = |at: usize| usize::try_from(view.cells[at].text_end).unwrap();
+    let start = cell.checked_sub(1).map_or(0, end);
+    &view.texts[start..end(cell)]
+}
+
+fn look_of<'v>(view: &'v View<'_>, cell: usize) -> &'v Style {
+    &view.looks[usize::try_from(view.cells[cell].look).unwrap()]
+}
+
+#[test]
+fn each_cell_has_the_text_and_the_look_of_its_place() {
+    let store = store();
+    let columns = [
+        BOOLEANS,
+        GERMAN,
+        ERRORS,
+        FOUR_SECTIONS,
+        LINKED,
+        TEXT_COLUMN,
+        DOLLARS,
+        0,
+    ];
+    let expected = [
+        ("", ViewedValue::Blank),
+        ("", ViewedValue::Blank),
+        ("", ViewedValue::Blank),
+        ("-3", ViewedValue::Number(-3.0)),
+        ("", ViewedValue::Blank),
+        ("", ViewedValue::Blank),
+        ("", ViewedValue::Blank),
+        ("", ViewedValue::Blank),
+        ("TRUE", ViewedValue::Boolean(true)),
+        ("1,5", ViewedValue::Number(1.5)),
+        ("#DIV/0!", ViewedValue::Error),
+        ("<x>", ViewedValue::Text),
+        ("a link", ViewedValue::Text),
+        ("5%", ViewedValue::Text),
+        ("$1.50", ViewedValue::Number(1.5)),
+        ("1234.5", ViewedValue::Number(1234.5)),
+    ];
+
+    let mut memory = ViewMemory::default();
+    for _ in 0..2 {
+        let views = store
+            .view(
+                &[part(&[1, 0], &columns)],
+                &NumberLocales::default(),
+                &mut memory,
+            )
+            .unwrap();
+        let view = &views[0];
+        let shown: Vec<_> = (0..view.cells.len())
+            .map(|cell| (text_of(view, cell), view.cells[cell].value))
+            .collect();
+
+        assert_eq!(shown, expected);
+        assert_eq!(view.cells[3].section_color, 3);
+        let general = view.cells.iter().filter(|cell| cell.is_general_number);
+        assert_eq!(
+            general.count(),
+            2,
+            "only G1 and A1 are shortened to their width"
+        );
+        assert!(
+            look_of(view, 12).font.color.is_some(),
+            "D1 looks like a link"
+        );
+        assert!(look_of(view, 4).font.color.is_none(), "D2 has no link");
+    }
+}
+
+#[test]
+fn a_merge_that_begins_outside_brings_its_first_cell() {
+    let store = store();
+    let mut memory = ViewMemory::default();
+    let parts = [
+        part(&[5, 6], &[1, 2]),
+        part(&[4, 5], &[0, 1]),
+        part(&[7], &[0]),
+    ];
+    let views = store
+        .view(&parts, &NumberLocales::default(), &mut memory)
+        .unwrap();
+
+    let first_cells = views.iter().map(|view| {
+        let merge = view.merges.first()?;
+        let cell = usize::try_from(merge.first_cell).unwrap();
+        Some((cell, text_of(view, cell)))
+    });
+    let expected = [Some((4, "merged")), Some((0, "merged")), None];
+    assert!(first_cells.eq(expected));
+}
+
+#[test]
+fn a_view_is_refused_with_the_reason() {
+    let mut store = store();
+    let lines: Vec<u32> = (0..1_000).collect();
+    let mut elsewhere = part(&[0], &[0]);
+    elsewhere.sheet_id = SheetId::new("s9").unwrap();
+    let cases = [
+        (elsewhere, ProblemCode::SheetNotFound),
+        (part(&lines, &lines), ProblemCode::TooManyCells),
+        (part(&[0], &[GERMAN]), ProblemCode::EditNotSupported),
+    ];
+    assert!(lines.len() * lines.len() > CELLS_MAX);
+    set_columns(
+        &mut store,
+        r#"[{"firstIndex":6,"lastIndex":6,"settings":{"numberLocale":"xx-XX"}}]"#,
+    );
+
+    for (asked, code) in cases {
+        let mut memory = ViewMemory::default();
+        let problem = store
+            .view(&[asked], &NumberLocales::default(), &mut memory)
+            .unwrap_err();
+        assert_eq!(problem.code, code);
+    }
+}

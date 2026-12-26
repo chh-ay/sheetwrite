@@ -42,12 +42,10 @@ impl CellStore {
                 let place = (usize_from_u32(row), usize_from_u32(column.index()));
                 let cell = self.get_cell(sheet.raw(), place.0, place.1);
                 let own = StyleId::from_number(cell.style());
-                let shown = if own == StyleId::NOT_LISTED {
-                    of_column
-                } else {
-                    own
-                };
-                Look { own, shown }
+                Look {
+                    own,
+                    shown: shown_look(listed(own), None, of_column),
+                }
             })
             .collect();
 
@@ -104,7 +102,7 @@ impl CellStore {
         style.is_none_or(|own| own.protection.locked != Some(false))
     }
 
-    fn linked_areas(&self, sheet_id: &SheetId, asked: Area) -> Vec<Area> {
+    pub(in crate::store) fn linked_areas(&self, sheet_id: &SheetId, asked: Area) -> Vec<Area> {
         let scope = ObjectScope::Sheet(sheet_id.clone());
         let objects = self.objects.document().objects();
         let links = objects.meeting(&scope, ObjectType::Link, &[asked]);
@@ -124,8 +122,17 @@ impl CellStore {
     }
 }
 
+/// The format of the cell itself, else that of its link, else that of its column.
+pub(in crate::store) fn shown_look<T>(own: Option<T>, of_link: Option<T>, of_column: T) -> T {
+    own.or(of_link).unwrap_or(of_column)
+}
+
+fn listed(own: StyleId) -> Option<StyleId> {
+    (own != StyleId::NOT_LISTED).then_some(own)
+}
+
 /// The blue and the underline of Excel's Hyperlink style.
-fn link_style() -> Style {
+pub(in crate::store) fn link_style() -> Style {
     let blue = Rgb {
         red: 0x05,
         green: 0x63,
@@ -149,8 +156,8 @@ fn show_as_link(looks: &mut [Look], asked: Area, linked: Area, of_link: StyleId)
     let row_count = usize_from_u32(linked.lines(Axis::Row).count());
 
     let rows = looks.iter_mut().skip(start).take(row_count);
-    for look in rows.filter(|look| look.own == StyleId::NOT_LISTED) {
-        look.shown = of_link;
+    for look in rows {
+        look.shown = shown_look(listed(look.own), Some(of_link), look.shown);
     }
 }
 
